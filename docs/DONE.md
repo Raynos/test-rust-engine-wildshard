@@ -91,10 +91,11 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: 26 December, 06:30; not at 04:00, because counting the
-      sound for 30 minutes in each of the ten zones takes two hours, and it
-      starts only after the memory run. Needs: the memory run, the water at
-      three places, and that count.\
+      Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30,
+      then the pictures of Pine Hollow's water, which is still wrong at second
+      1800. Needs: the memory run, that count, and release 45's file of Pine
+      Hollow with the cures for its waterfall and its river. If the river needs
+      a new cook, it waits for release 46.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
@@ -102,10 +103,13 @@ have release 42's files, byte for byte. A number from an older release says so.
       turn red. `63bc7c7f`, 10 places in 10 zones: nothing builds up in the
       picture, no late frames, the music is the same. Still open: the page's
       memory rose from 686 to 716 MB on average, and it isn't known where that
-      stops. At second 1800 the water is wrong at three places (`81cb582c`):
-      Mossgate's mill race, Brasscap's river and Pine Hollow's waterfall. They
-      are checked on the recooked files. A second source of sound put in on
-      purpose wasn't counted.
+      stops. At second 1800 the water was wrong in three zones (`81cb582c`). On
+      release 44.1's files, 25 December, one place each, pictures looked at:
+      Mossgate's mill race and Brasscap's river are right now. In Pine Hollow
+      two places are still wrong: the waterfall is thinner and has gaps, and
+      the river turns to fine grain. Its cures (`3028fa29`, `f74b9faa`) are in
+      the source, but not in the file online. A second source of sound put in
+      on purpose wasn't counted.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
       December, drawn in software: one source at the start, in three zones
       after a change, on the map, in the menu and back, and with the tab away
@@ -114,9 +118,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       window, so the page was only told that it was hidden. Broken on purpose,
       each turned the count red: a second source, a second output, a media
       element, and the page's own stop taken out.
-      Missing: the two hours of memory, the water at those three places, and
-      that count for 30 minutes in each of the ten zones, because the run of 30
-      minutes counted no sources at all.
+      Missing: the two hours of memory, Pine Hollow's water, and that count for
+      30 minutes in each of the ten zones, because the run of 30 minutes
+      counted no sources at all.
 
 ## Size and loading
 
@@ -463,13 +467,26 @@ people to have it, it still needs the signing key.
       window on the screen. All of it ran without one, so the size is what the
       app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
-      Who: Mac app. When: 26 December, 11:00, if two repeats are enough. Needs:
-      two turns at the card, a look at the pictures, and a turn without keys
-      that has to come out wrong.\
+      Who: Mac app. When: 26 December, 18:00, with release 45; the film is
+      there, but in it choosing a hero goes wrong. Needs: the cure `fde36c77`
+      in 45's app and page, then the film once more.\
       Proof: the page's own film, taken in the app, next to the page's.
-      Missing: the film. Its ten steps are one list, and one player drives the
-      page and the app at the same time with the same keys; nothing of it has
-      been at the card yet.
+      On `870889d0`, with eight lines more that only tell the check something,
+      and release 44's page (`8880352b`) and world, 25 December: one player
+      drives page and app at the same time with the same keys, without a
+      window. All ten steps are right on both, one place each, and every pair
+      of pictures was looked at. Page and app: gliding 7.9 and 8.3 m/s, walking
+      5.0 and 5.0, jumping 1.28 m and 1.28, swimming 3.6 m/s and 3.6, diving
+      2.5 and 2.5, the board 5.5 and 5.5, horse 7.0 and 7.4, camel 6.0 and 6.2,
+      boar 7.2 and 7.6, sailboat 6.2 and 6.3, the elk 9.4 and 9.4; a ladder up
+      and down, a lift for two rounds of 4.5 m, a crate pushed 0.41 m and 0.35.
+      The spirit and all eight heroes look the same. Without keys all of it
+      turned red; for the heroes that says little, because then nobody was
+      chosen at all.
+      The fault, in the page as well: whoever stands and chooses another hero
+      while others are near can stay who they were for over a minute. The nine
+      came right only because the film flies (F) while it changes.
+      Missing: a hero chosen on foot among others, and the film on release 45.
 - [x] **Other people, names and waving.** Proof: the app and a tab meet.
       `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
       a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
@@ -640,8 +657,10 @@ few places were looked at.
       down the 5.5 m ladder of Brasscap's tower (2 s each way). With the keys
       not pressed, walking, jumping and gliding turned red for the hunter; the
       ladder film had no such run today. All pictures looked at.
-      Not part of this proof, but seen: after a change of hero it sometimes
-      took more than 20 s until they were there, on a busy Mac (load 37 to 54).
+      Not part of this proof, but wrong on release 44: whoever stands and
+      chooses another hero while others are near can stay who they were for
+      over a minute, because no body is free for the new one. Cured in
+      `fde36c77`, for release 45.
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero

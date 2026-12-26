@@ -15,6 +15,19 @@
   - A full server gets its line at the same place: "Too many people are here right now. You come in when there is room."
   - Done when a picture of each shows the line with a server of another version, and none shows it with the right one.
 
+- [ ] **A page that has given up for good stops downloading.** With small pools in a Chrome that draws with
+  software, the page says within 15 s "This graphics chip can't open the world yet": the pools need 1,024 texture layers, and that
+  card has 256. By then 8 requests for land and 3.0 MB had come. At second 30 it was the same, and then it went on: 258 MB by
+  second 45, 392.5 MB in 615 requests by second 60. On a phone that is somebody's data plan, for a world they can't open. Measured
+  once on `b74763d5` and once on release 44, which does the same: 392.5 MB in 611 requests. So it isn't new in 45.
+  - The likely cause, read in the code and not tried: after 30 s the loader opens the other zones although nobody can fly yet
+    (`ALONE` in `crates/client/src/fetcher.rs`), and nobody tells it that the page has given up.
+  - Once the page has given up, everything that is being downloaded breaks off, and nothing begins again until somebody presses
+    "Try again". That holds for each way of giving up: at the start, while loading and in flight.
+  - A page that loads itself again, or that opens the card again, hasn't given up.
+  - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
+    the line may still come. The same test has to be red on today's code.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
@@ -64,6 +77,23 @@
   `snow-3` about one in ten goes round in circles until they let go of a key. Done when the count
   (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
   `hw_scramble`, which stays as it is.
+
+## Pine Hollow's wood
+
+The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 12.8 M, 8.6 ms. All numbers here were measured on
+25 December at one place in the wood, standing still, at 2938 x 1670.
+
+- [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
+  The file for 46 is there: fe7dde0b, 39,374,048 bytes, cooked by `ed1e1538`. What is solid is byte for byte as in 45's file.
+  - Its source is `4d336dd9` (branch `sprays-final`) and goes on main only once 45 is online: until then Pine Hollow's source
+    on main has to fit 45's file.
+  - Price in the wood: 12.33 M of the card's clocks instead of 12.86, before the far trees. The number for the wood in 46 is
+    the one with the far trees, measured in the night after 26 December.
+  - Done when the pictures beside today's file are a yes, the far trees are made for this file, and both are measured together.
+- [ ] **Far trees as pictures.** 12.08 M instead of 12.78, on one page and in one world. The still pair looks the same.
+  - Done when the films from the side at 20 and 100 m/s and the views from above show nothing that jumps, and two more places in
+    the wood are measured.
+- [ ] **Both together.** Nobody adds the two up: one measurement of today, cut, and cut with far trees decides.
 
 ## Plants
 
