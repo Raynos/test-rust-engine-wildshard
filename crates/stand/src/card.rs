@@ -1753,10 +1753,23 @@ impl Canvas {
     /// The screen shows a new picture from this moment on, so the one after it can be drawn. While it goes
     /// on saying that, pictures come in its time and not every `period`.
     pub fn beat(&self, at: Instant) {
-        let beat = &mut *self.beat.lock().unwrap();
-        *beat = (beat.0 + 1, Some(at));
-        if let Some(d) = &*self.drawer.lock().unwrap() {
+        {
+            let mut beat = self.beat.lock().unwrap();
+            *beat = (beat.0 + 1, Some(at));
+        }
+        // It rings with no lock held: the drawing thread looks at the beat while it holds the one that `nudge`
+        // waits for, and both would wait forever.
+        let drawer = self.drawer.lock().unwrap().clone();
+        if let Some(d) = drawer {
             d.nudge();
+        }
+    }
+    /// For tests: as if the thread that draws hung. It does nothing more, and whoever has a word for it waits
+    /// forever.
+    pub fn hang(&self) {
+        let drawer = self.drawer.lock().unwrap().clone();
+        if let Some(d) = drawer {
+            std::thread::spawn(move || d.hang());
         }
     }
     pub(crate) fn last_beat(&self) -> Option<(u64, Instant)> {

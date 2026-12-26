@@ -24,6 +24,7 @@ use crate::Asked;
 use crate::losses::{Losses, RESTARTING, Verdict, without_losses};
 use crate::music::Music;
 use crate::play::{Heard, Player, lands, leave};
+use crate::quit::quit;
 use crate::saved::{Frame, Saved, Shelf};
 use crate::screen::{Beating, Screen};
 use crate::ui::{Ask, Front, Scene};
@@ -672,11 +673,14 @@ impl ApplicationHandler<Ring> for App {
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.look();
-        self.saved.starting = None;
-        self.shelf.end(&self.saved);
-        if self.hangs {
-            // Nothing in this one can be put away in good order.
+        // However it ends: by the window's button, the menu, or the system's own way for Command and Q.
+        if let Err(e) = &self.end {
+            eprintln!("app: {e}");
+        }
+        quit((self.hangs || self.end.is_err()).into(), || {
+            self.look();
+            self.saved.starting = None;
+            self.shelf.end(&self.saved);
             if let (true, Ok(program)) = (self.goes_on, std::env::current_exe()) {
                 let next = Command::new(program)
                     .args(std::env::args_os().skip(1))
@@ -685,11 +689,11 @@ impl ApplicationHandler<Ring> for App {
                     eprintln!("app: can't start again: {e}");
                 }
             }
-            std::process::exit(1);
-        }
-        if let Some(open) = &self.open {
-            leave(&open.engine);
-        }
+            // One that hangs can't be put away in good order.
+            if let (false, Some(open)) = (self.hangs, &self.open) {
+                leave(&open.engine);
+            }
+        })
     }
 }
 

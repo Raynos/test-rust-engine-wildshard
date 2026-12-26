@@ -30,6 +30,7 @@ mod menu;
 mod music;
 mod people;
 mod play;
+mod quit;
 mod saved;
 mod screen;
 mod ui;

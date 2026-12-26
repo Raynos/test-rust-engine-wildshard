@@ -19,6 +19,7 @@ use crate::Asked;
 use crate::lands::Lands;
 use crate::losses::{Losses, Verdict, without_losses};
 use crate::music::Music;
+use crate::quit::{CARD, quit};
 use crate::saved::{Frame, Saved, Shelf};
 use crate::ui::{Ask, Front, Scene};
 
@@ -63,6 +64,8 @@ pub enum Step {
     Fly(PathBuf),
     /// `full`: full screen or back, as the Mac's own key does it. Only with a window that is seen.
     Full,
+    /// `hang`: the drawing thread hangs from now on.
+    Hang,
     /// `listen`: from now on each line of the standard input has steps. After each it prints `done`.
     Listen,
     /// `shown`: what the screen showed since the last time. Only with a window that is on it.
@@ -110,6 +113,7 @@ fn step(s: &str) -> Option<Step> {
         "music" => Step::Music(with.into()),
         "fly" => Step::Fly(with.into()),
         "full" => Step::Full,
+        "hang" => Step::Hang,
         "listen" => Step::Listen,
         "shown" => Step::Shown,
         _ => return None,
@@ -440,6 +444,7 @@ impl Player {
                     self.lines = Some((from, true));
                 }
                 Step::Full => self.turns = true,
+                Step::Hang => s.canvas.hang(),
                 Step::Fly(file) => {
                     let (poses, laps, seconds) = path(&file)?;
                     self.asked += 1;
@@ -596,10 +601,10 @@ fn save(shot: &Shot, to: &Path) -> Result<(), String> {
     png.write_image_data(&shot.pixels).map_err(|e| text(&e))
 }
 
-/// Gives the card back before the program ends.
+/// Gives the card back before the program ends. If the drawing thread hangs this may never come back.
 pub fn leave(engine: &Engine) {
     engine.leave();
-    let until = Instant::now() + Duration::from_secs(1);
+    let until = Instant::now() + CARD;
     // Rings now and then, so that it is looked at.
     while engine.now(Now::Gone) == 0.0 && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(5));
@@ -741,7 +746,11 @@ pub fn unseen(a: &Asked, steps: &[Step]) -> Result<(), String> {
         saved.look(&engine);
     }
     saved.starting = None;
-    shelf.end(&saved);
-    leave(&engine);
-    done
+    if let Err(e) = &done {
+        eprintln!("app: {e}");
+    }
+    quit(done.is_err().into(), || {
+        shelf.end(&saved);
+        leave(&engine);
+    })
 }
