@@ -14,6 +14,7 @@ import { height } from './land.ts';
 import { smoke } from './smoke.ts';
 import { swing } from './trees.ts';
 import { eaveShade, type Eave } from './eaves.ts';
+import { standLight, underClouds } from './shade.ts';
 
 const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'wisps', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { eaves: Eave[]; turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
@@ -73,10 +74,11 @@ export function village(zone: Zone, clear: Clear): void {
     }
     return g;
   };
-  const plot = (name: string, fn: (m: Kit) => void): void => { zone.scene.add(shapes(name, fn)); };
+  const lit = (g: Group): Group => { for (const o of g.children as Mesh[]) underClouds(o.geometry); return g; };
+  const plot = (name: string, fn: (m: Kit) => void): void => { zone.scene.add(lit(shapes(name, fn))); };
   /** Something with a straw roof. How far away the straws are counts from their origin, which is the zone's middle: it moves into the roof's. */
   const roofed = (name: string, fn: (m: Kit) => void): void => {
-    const g = shapes(name, fn), straws = g.children.find((c) => c.name === `${name} straws`) as Mesh | undefined;
+    const g = lit(shapes(name, fn)), straws = g.children.find((c) => c.name === `${name} straws`) as Mesh | undefined;
     if (zone.travel && straws) { straws.geometry.computeBoundingBox(); const c = straws.geometry.boundingBox!.getCenter(straws.position); straws.geometry.translate(-c.x, -c.y, -c.z); far(straws, 'none', STRAWS); }
     zone.scene.add(g);
   };
@@ -100,7 +102,7 @@ export function village(zone: Zone, clear: Clear): void {
   const stand = (name: string, x: number, z: number, ry: number, fn: (m: Kit) => void): void => { if (!clear(x, z)) plot(name, (m) => m.turn(x, height(x, z), z, ry, () => fn(m))); };
   const copies = (name: string, thing: Object3D, places: { x: number; z: number; turn: number; size?: number; lift?: number }[], of?: 'plant'): void => {
     const list = places.filter((p) => !clear(p.x, p.z));
-    if (list.length) zone.scatter(name, thing, list.length, (at, i) => { const p = list[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); }, of ? { kind: of } : {});
+    if (list.length) zone.scatter(name, thing, list.length, (at, i) => { const p = list[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); const [r, g, b] = standLight(p.x, p.z); at.tint.setRGB(r, g, b); }, of ? { kind: of } : {});
   };
 
   const mouths: [number, number, number][] = [];
@@ -148,8 +150,8 @@ export function village(zone: Zone, clear: Clear): void {
     crop(m, dice, is, 0, 0, 0);
     const geometry = swing(m.geometry(), (_x, y, _z, extra) => extra * extra * Math.min(1, y * 2)); geometry.name = `${is} ${half}`;
     zone.scatter(geometry.name, new Mesh(geometry, mats.leafy), list.length, (at, i) => {
-      const [x, , z] = list[i], light = dice.range(0.55, 0.8);
-      at.position.set(x, height(x, z) + 0.03, z); at.rotation.y = dice() * 6.28; at.scale.setScalar(dice.range(0.85, 1.2)); at.tint.setRGB(light, light, light * 0.95);
+      const [x, , z] = list[i], light = dice.range(0.55, 0.8), [r, g, b] = standLight(x, z);
+      at.position.set(x, height(x, z) + 0.03, z); at.rotation.y = dice() * 6.28; at.scale.setScalar(dice.range(0.85, 1.2)); at.tint.setRGB(light * r, light * g, light * 0.95 * b);
     }, { kind: 'plant' });
   }
 
@@ -182,6 +184,7 @@ export function table(zone: Zone): void {
   }
   const slab = new BufferGeometry(); slab.name = 'table';
   slab.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); slab.setAttribute('color', new BufferAttribute(new Float32Array(c), 3)); slab.setIndex(ix); slab.computeVertexNormals();
+  underClouds(slab, x, z);
   const top = new Mesh(slab, stone); top.name = 'table'; top.position.set(x, y, z);
   m.place(x, y, z, 0.35, () => {
     for (let k = 0; k < 3; k++) { const a = k * 2.094 + 0.4; m.stone(Math.cos(a) * 0.5, 0.24, Math.sin(a) * 0.5, 0.26, 0.42, 0.22, tint(grey, 0.85), { seed: k + 2, detail: 2, sharp: 0.9 }); }
@@ -189,7 +192,7 @@ export function table(zone: Zone): void {
   });
   m.stone(-15, height(-15, 12.2) + 0.17, 12.17, 0.34, 0.31, 0.27, tint(grey, 0.9), { seed: 41, detail: 2, sharp: 0.8 });
   for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = r.range(1.5, 3.9), fx = x + Math.cos(a) * d, fz = z + Math.sin(a) * d; m.stone(fx, height(fx, fz), fz, r.range(0.25, 0.45), 0.06, r.range(0.25, 0.42), tint(grey, r.range(0.75, 1)), { seed: i, detail: 1, sharp: 0.8 }); }
-  const seats = m.geometry() as BufferGeometry; seats.deleteAttribute('extra'); seats.name = 'seats';
+  const seats = m.geometry() as BufferGeometry; seats.deleteAttribute('extra'); seats.name = 'seats'; underClouds(seats);
   const round = new Mesh(seats, stone); round.name = 'seats';
   zone.add(solid(top, { surface: 'stone' }), solid(round, { surface: 'stone' }));
   // A map of the land in nine worn slabs, each with a little of its own light.

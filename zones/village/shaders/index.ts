@@ -87,6 +87,13 @@ ${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky
 });
 export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain });
 
+/** Takes from the sun all but `left`, and nothing from the sky. */
+const SHADED = `  if (left < 1.0) {
+    let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
+    col *= (sky + sun * left) / max(sky + sun, vec3f(1e-4));
+  }
+`;
+
 /** What a thing is made of: 0 plaster, 1 stone, 2 wood, 3 straw, 4 anything even. */
 const matterCode = (name: string, last = ''): string => `
 fn ${name}_fbm(q0: vec3f) -> f32 {
@@ -114,7 +121,8 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let grown = smoothstep(0.35, 0.75, p.nrm.y * 0.75 + ${name}_fbm(q * 2.1) * 0.7 - 0.62 + $moss);
     col = mix(col, vec3f(0.085, 0.12, 0.03) * (0.6 + 0.9 * ws_noise3(q * 17.0)), grown * 0.85);
   }
-${last}  var s: Surface;
+  var left = p.col.a;     // of the sun: a cloud's shade, underClouds in parts/shade.ts
+${last}${SHADED}  var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = $rough; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   return s;
 }`;
@@ -149,8 +157,7 @@ ${matterCode('village_eaves', `  let below = p.extra.x;
       shade = mix(shade, (1.0 - light) * mix(0.55, 1.0, smoothstep(0.2, 0.6, torn)), seen);
     }
     shade = mix(shade, 1.0, 1.0 - smoothstep(-0.012, 0.02 + soft, edge)) * (1.0 - smoothstep(35.0, 55.0, p.dist));
-    let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
-    col *= (sky + sun * (1.0 - shade)) / max(sky + sun, vec3f(1e-4));
+    left *= 1.0 - shade;
   }
 `)}`,
 });
@@ -160,8 +167,9 @@ const thatch = wgsl({
   name: 'village_thatch', textures: ['straw'],
   code: /* wgsl */ `
 fn surface_village_thatch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  var s: Surface;
-  s.color = p.col.rgb * ws_tex(m, $straw, p.uv, p.ddx_uv, p.ddy_uv).rgb * ${STRAW_MOST.toFixed(1)};
+  var col = p.col.rgb * ws_tex(m, $straw, p.uv, p.ddx_uv, p.ddy_uv).rgb * ${STRAW_MOST.toFixed(1)}; let left = p.col.a;
+${SHADED}  var s: Surface;
+  s.color = col;
   s.alpha = 1.0; s.nrm = p.nrm; s.rough = 1.0; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   return s;
 }`,
@@ -188,11 +196,16 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.nrm = normalize(mix(own, vec3f(0.0, 1.0, 0.0), $lift));
   // The sun and the sky through a leaf: greener and warmer than off it.
   let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  let col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
+  ${turned ? 'let' : 'let left = p.col.a; var'} col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
   let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
-  s.glow = leaf * (z.sun_col.rgb * p.sun * through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
-  s.color = col; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
-  return s;
+  s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
+${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}  s.color = col; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
+${turned ? '' : `  // The trailer's leaves have no gloss, and the engine's paled the rim of each crown. So a matt leaf gives back what the engine is going to add: ws_light_from at rough = 1.
+  if ($rough >= 1.0) {
+    let ndl = max(dot(s.nrm, z.sun_dir.xyz), 0.0); let half = normalize(z.sun_dir.xyz + p.view); let gloss = 0.04 + 0.96 * pow(1.0 - max(dot(p.view, half), 0.0), 5.0);
+    s.glow -= z.sun_col.rgb * p.sun * (ndl * gloss * 0.5 / (ndl + max(dot(s.nrm, p.view), 1e-3))) * 0.3183;
+  }
+`}  return s;
 }`;
 /** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
 const plant = wgsl({

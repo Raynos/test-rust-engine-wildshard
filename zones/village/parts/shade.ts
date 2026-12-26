@@ -1,5 +1,7 @@
 // The clouds' shade on the land, as the trailer has it: a pattern of patches some 240 m wide that takes up to half the sun. It stands still, as the
-// trailer's does, and so nearly do the clouds. The ground carries it in its picture's fourth channel, what grows on it in its own colour.
+// trailer's does, and so nearly do the clouds. The ground carries it in its picture's fourth channel, what grows on it and what stands in many places in its
+// own colour, a house in the fourth number of its points. All of them ask `cloudShade`.
+import { BufferAttribute, type BufferGeometry } from 'three';
 import { map, smooth } from './land.ts';
 
 const part = (v: number): number => v - Math.floor(v);
@@ -24,5 +26,14 @@ export const CHANNEL = { half: 120, all: 250 } as const;
 export const asChannel = (left: number): number => CHANNEL.half + (CHANNEL.all - CHANNEL.half) * (2 * left - 1);
 /** The sun's part of the light on standing grass and through it, red, green and blue. The rest is the sky's, which no cloud here takes away. */
 const SUNS = [0.9, 0.83, 0.66] as const;
+const lightLeft = (left: number): number[] => SUNS.map((s) => 1 - s * (1 - left));
 /** What the shade leaves of the light on what grows here. */
-export const grassLight = (x: number, z: number): number[] => { const gone = 1 - landShade(x, z); return SUNS.map((s) => 1 - s * gone); };
+export const grassLight = (x: number, z: number): number[] => lightLeft(landShade(x, z));
+/** The same, in steps of a 64th, for what stands here in many places: a tree, a sheaf, a sheep. Each copy has one colour, so it can't tell its sunny side from the other. */
+export const standLight = (x: number, z: number): number[] => lightLeft(cloudShade(x, z)).map((v) => Math.round(v * 64) / 64);
+/** For what stands in one place only: how much of the sun is left goes into the fourth number of each point's colour, and the shader takes it from the sun alone (`shaded` in
+ * shaders/index.ts). A wall out of the sun stays as it is. */
+export function underClouds(g: BufferGeometry, x = 0, z = 0): void {
+  const p = g.getAttribute('position'), c = g.getAttribute('color'); if (!c) return;
+  g.setAttribute('color', new BufferAttribute(Float32Array.from({ length: p.count * 4 }, (_, i) => { const k = i >> 2, e = i & 3; return e < 3 ? c.getComponent(k, e) : Math.round(cloudShade(x + p.getX(k), z + p.getZ(k)) * 64) / 64; }), 4));
+}
