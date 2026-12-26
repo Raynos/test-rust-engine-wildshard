@@ -20,7 +20,7 @@ const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
     let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.1, 0.3, k.r)) * smoothstep(45.0, 110.0, p.dist);
     let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
     if (corn > 0.0) {
-      let ears = mix(0.3, smoothstep(0.5, 0.78, ws_noise2(p.pos.xz * vec2f(6.1, 4.7))), 1.0 - smoothstep(0.09, 0.25, pixel)); let tufts = mix(0.5, ws_noise2(p.pos.xz * vec2f(1.9, 1.5) + 7.0), 1.0 - smoothstep(0.3, 0.9, pixel));
+      let ears = mix(0.3, 1.99 * village_ground_ears(p.pos.xz, p.ddy_pos.xz, pixel) - 0.094, 1.0 - smoothstep(0.09, 0.25, pixel)); let tufts = mix(0.5, ws_noise2(p.pos.xz * vec2f(1.9, 1.5) + 7.0), 1.0 - smoothstep(0.3, 0.9, pixel));
       let tone = mix(vec3f(1.05, 1.11, 1.28), vec3f(0.84, 0.84, 0.98), smoothstep(110.0, 260.0, p.dist));
       col *= mix(vec3f(1.0), tone * (0.61 + 0.8 * ears + 0.3 * tufts), corn * smoothstep(30.0, 80.0, p.dist));
     }
@@ -41,6 +41,18 @@ const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
 const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
+// Ears of corn seen from the air: one in each cell of 36 cm. They stand, so each is long in the direction that runs up the screen.
+fn village_ground_ears(at: vec2f, up: vec2f, pixel: f32) -> f32 {
+  let d = up / max(length(up), 1e-6); let first = floor(at / 0.36 - 0.5); let soft = min(pixel * 5.5, 0.9); var most = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let cell = first + vec2f(f32(i & 1), f32(i >> 1u)); let h = ws_pcg(bitcast<u32>(i32(cell.x)) + ws_pcg(bitcast<u32>(i32(cell.y))));
+    let dice = vec3f(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) / 1023.0;
+    let o = at - (cell + 0.5 + 0.7 * (dice.xy - 0.5)) * 0.36;
+    let r = length(vec2f(dot(o, d) / 0.2, (o.x * d.y - o.y * d.x) / 0.045) / (0.8 + 0.35 * dice.z));
+    most = max(most, (1.0 - smoothstep(1.0 - soft, 1.0 + soft, r)) * (0.6 + 0.6 * dice.z));
+  }
+  return most;
+}
 fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let seen = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv); var col = seen.rgb;
   let k = ws_tex(m, $mask, p.uv, p.ddx_uv, p.ddy_uv);
