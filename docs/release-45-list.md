@@ -38,11 +38,11 @@ or on 27 December. No check is dropped to hold the hour.
 | The phone that never stops loading | page | on main |
 | Shaders that only some browsers take | page | on main |
 | Trunks, rocks and houses hide what stands behind them | page | on main |
-| The wood's cuts that are measured by then | page | 11:00 |
+| The wood's further cuts: none was ready, for 46 | page | out |
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
 | A page that loads slowly doesn't load itself again | page | on main |
 | Finer land in Sky Reach on phones, models with a floor | page | on main |
-| Maybe: light and shadows for Nalati | page | 10:30 |
+| Light and shadows for Nalati: not in, first thing in 46 | page | out |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
