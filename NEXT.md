@@ -370,13 +370,13 @@ Then, on top and each with its own tests:
 - **First:** find out what takes the room in the four largest files: Sky Reach 70 MB, Cratefall 63, Brasscap 47, Signal Dunes 42.
 - **Trap:** if the 240 MB come back one day, every pair of pictures goes to Jake before the file goes in.
 
-### 3.11 Cards that can't read ASTC
+### 3.11 Windows PCs and Intel Macs
 
-The engine refuses every graphics card without ASTC (`crates/gpu/src/device.rs`). That is every Intel Mac, and as far
-as known also nearly every Windows PC with an Nvidia or AMD card. Those read BC7. A block of BC7 is as large as one of
-ASTC 4 x 4, and the reader already makes most ASTC blocks itself (`crates/format/src/coder/astc.rs`), so it could make
-BC7 there and the download would stay the same. Tiles stored as ASTC (form 0) and the ground's need a way across.
-A second hurdle is memory, see 3.12. Work on it began on 26 December, and it was not tried on any such computer yet.
+They read BC7 and not ASTC. The loaders now make BC7 from the same files, so the download stays the same
+(`crates/format/src/coder/bc7.rs`). On such cards the canvas also follows the speed (`crates/client/src/canvas.rs`),
+and the Mac app has a part for Intel. It should work, but it was only tried on an Apple chip that did as if
+(`?lacks=`). Missing: the first real try, see [docs/try-on-a-pc.md](docs/try-on-a-pc.md), and then the prices.
+A second hurdle is memory, see 3.12.
 
 ### 3.12 Five gigabytes
 

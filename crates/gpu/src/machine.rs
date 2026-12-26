@@ -64,7 +64,7 @@ pub(crate) fn tell(adapter: Option<&GpuAdapter>, ours: Option<Ours>) {
     if let Some(o) = ours {
         let blocks = if o.blocks == Blocks::Astc { "ASTC" } else { "BC7" };
         let without = if o.without.is_empty() { "nothing".into() } else { o.without.join(", ") };
-        lines.push(format!("uses {blocks} textures and {} MB of pools, without {without}", o.sizes.bytes() >> 20));
+        lines.push(format!("uses {blocks} textures and {} MB of pools, lacks {without}", o.sizes.bytes() >> 20));
     }
     if let Some(a) = adapter {
         let info = a.info();

@@ -648,12 +648,41 @@
     pausedBox.replaceChildren(key(button("Downloading is paused. Keep going", keepGoing), "K"));
     show(pausedBox);
   }
+  /** A minute of flight with few pictures a second makes one report, or we'd never hear of a slow card. */
+  const FEW = 25, LOOK_S = 5;
+  let slowFor = 0, drawn = null;
+  const watching = setInterval(() => {
+    const n = !document.hidden && window.engine2?.canFly?.() ? hear.counts?.() : null, before = drawn;
+    drawn = n?.frames ?? null;
+    if (drawn === null || before === null) return void (slowFor = 0);
+    slowFor = drawn - before < FEW * LOOK_S ? slowFor + LOOK_S : 0;
+    if (slowFor < 60) return;
+    clearInterval(watching);
+    send("slow", details());
+    if (builtIn()) sayWeaker();
+  }, LOOK_S * 1000);
+  /** Windows may give the browser the weaker of two graphics chips. Only Intel's names say for sure that one is built
+   *  in: its cards have "hpg" in theirs. Once closed it never comes again. */
+  const WEAKER = "engine2.weaker", builtIn = () => /Windows/.test(navigator.userAgent) && /^adapter intel (?!.*hpg)/m.test(machine);
+  let weakerBox = null;
+  function sayWeaker() {
+    try { if (localStorage.getItem(WEAKER)) return; } catch { /* no storage */ }
+    const box = weakerBox = notice("weaker"), keys = make("div", "keys"), name = /Edg\//.test(navigator.userAgent) ? "Edge" : "Chrome";
+    keys.append(key(button("Close", closeWeaker), "X"));
+    box.append(make("p", "", `The world runs slowly here. ${name} may be using the weaker of two graphics chips. You can try this: in the Windows Settings open System, Display, Graphics. Add ${name}, or choose it in the list, and set its Options to High performance. Then restart ${name}.`), keys);
+    show(box);
+    note("Said that the weaker of two graphics chips may be in use");
+  }
+  function closeWeaker() {
+    hide(weakerBox);
+    try { localStorage.setItem(WEAKER, "1"); } catch { /* it comes again next time */ }
+  }
   /** Says whether the key was for the panel. The menu takes all keys while it is open, so it asks here first. */
   hear.pausedKey = (e) => {
     if (faulty || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return false;
     const open = (box) => box?.isConnected && !box.classList.contains("small"), run = {
       KeyK: much?.stopped && keepGoing, KeyR: open(renewedBox) && (() => location.reload()),
-      KeyX: open(pausedBox) ? closePaused : open(renewedBox) && (() => hide(renewedBox)) }[e.code];
+      KeyX: open(pausedBox) ? closePaused : open(renewedBox) ? () => hide(renewedBox) : open(weakerBox) && closeWeaker }[e.code];
     if (!run) return false;
     run();
     return true;
@@ -1366,6 +1395,10 @@
     p.card.start();
     note(`Engine code here${size ? `, ${mb(size)}` : ""}`);
   };
+
+  /** With the numbers of the corner, for when all runs and something still isn't right: slow, or wrong in the picture. */
+  const details = () => `${report()}\n${window.engine2?.says?.() ?? ""}`;
+  hear.copyDetails = (b) => copy(b, details());
 
   /** Bytes of the world that lie on this computer's disk by now, as the loader counts them, or null. */
   hear.saved = () => (rest?.total ? rest.total - rest.missing : null);
