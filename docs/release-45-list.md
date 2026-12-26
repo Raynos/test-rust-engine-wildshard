@@ -34,6 +34,7 @@ or on 27 December. No check is dropped to hold the hour.
 | Climbing walls | page | on main |
 | Rook's scarf, which stood straight up in every jump | page, his file | on main |
 | Another hero comes at once, also among others | page | on main |
+| Boats and swimmers follow the waves | page | on main |
 | The phone that never stops loading | page | on main |
 | Shaders that only some browsers take | page | on main |
 | Trunks, rocks and houses hide what stands behind them | page | on main |
@@ -41,7 +42,6 @@ or on 27 December. No check is dropped to hold the hour.
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
 | Maybe: a page that loads slowly doesn't load itself again | page | 10:00 |
 | Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
-| Maybe: boats that follow the waves | page | 10:30 |
 | Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
@@ -86,7 +86,8 @@ If a cure in one of the two crates comes in after that, all three are built agai
 those three: they see each other, see each other wave and read the names.
 
 **What the play test does,** besides flying, walking and climbing in the changed zones: it stands among others, in Driftwood
-for one, and chooses three heroes, one after the other. Yes when each has come within 5 s.
+for one, and chooses three heroes, one after the other. Yes when each has come within 5 s. In Driftwood it also chooses
+another hero while it swims, and sails past somebody who swims.
 
 ## 120 pictures a second in the two heaviest places
 
