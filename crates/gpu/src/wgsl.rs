@@ -134,6 +134,8 @@ pub struct ZoneShader {
     /// `surface_<name>`, `move_<name>` if `moves`, and private helpers.
     pub wgsl: String,
     pub moves: bool,
+    /// Its text has `far_<name>` too.
+    pub far: bool,
 }
 
 /// The painted look of a zone that has looks which keep their picture far away. `looks`: the shader of each, whose text
@@ -156,6 +158,12 @@ pub fn far(looks: &[ZoneShader]) -> String {
     assemble(None, &[], looks, Alpha::Solid, &wear)
 }
 
+/// Where a zone's own shader gives way to the painted look, as entry.wgsl has it, and for a look that keeps its picture.
+/// That one is nearly the same picture for half the price, so it needs no long way over, and must not pay for both on it.
+const LIVE: &str = "  let live = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);\n";
+const SOONER: &str = "  let ends = select(ws_frame.blend.xy, ws_frame.blend.xx * vec2f(0.8, 1.0), (v.ids.z & 0x30000u) != 0u);
+  let live = 1.0 - smoothstep(ends.x, ends.y, p.dist);\n";
+
 /// How much a point is of each look. It slides as all else does, but each by itself.
 const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
     var kept = ws_kept(ws_pages[at + 4u] >> 16u);
@@ -164,6 +172,8 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
     }
     o.extra.y = kept.x; o.extra.z = kept.y;
   }
+  // Past the end of its own shader a shape of that material is all of its look.
+  if (c.material != BAKED) { o.extra.y = f32((placed.bits >> 16u) & 1u); o.extra.z = f32((placed.bits >> 17u) & 1u); }
 ";
 
 /// The whole module for a group. With no shaders it is the baked look.
@@ -188,14 +198,28 @@ fn assemble(
         shaders.len() <= GROUP_SIZE,
         "a group holds up to {GROUP_SIZE} shaders"
     );
+    let wears = alpha == Alpha::Solid && shaders.iter().any(|s| s.far);
     let mut moves = String::new();
     let mut surfaces = String::new();
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
     } else {
+        surfaces.push_str("  if (keep < 1.0) {\n");
+        if wears {
+            // The picture has to be there before its own shader is gone, or a ring without it would go with the eye.
+            surfaces.push_str(
+                "    let kept = 1.0 - smoothstep(FAR_LOOK_ENDS.x, FAR_LOOK_ENDS.y, p.dist);\n    \
+                 if ((v.ids.z & 0x30000u) != 0u && kept > 0.004) {\n      let m = ws_materials[v.ids.y];\n      \
+                 switch (v.ids.z & 7u) {\n",
+            );
+            for (i, s) in shaders.iter().enumerate().filter(|(_, s)| s.far) {
+                writeln!(surfaces, "        case {i}u: {{ ws_wear(far_{}(p, m, z), kept, p, z); }}", s.name).unwrap();
+            }
+            surfaces.push_str("        default: {}\n      }\n    }\n");
+        }
         surfaces.push_str(
-            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
+            "    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
              light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
              if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
              switch (v.ids.z & 7u) {\n",
@@ -255,7 +279,7 @@ fn assemble(
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
         .replace("//@ALPHA\n", cut)
         .replace("//@MIST\n", mist);
-    let mut entry = entry;
+    let mut entry = if wears { entry.replace(LIVE, SOONER) } else { entry };
     if alpha == Alpha::Mask {
         // For the shadow picture: nothing but the holes, so that leaves throw the shadows of leaves.
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
@@ -479,6 +503,21 @@ pub fn content_hash(wgsl: &str) -> u64 {
 mod tests {
     use super::*;
 
+    /// The rule of `format::far::worn`, by which the cook's check says what gets lost.
+    #[test]
+    fn far_looks_are_worn_as_the_cook_thinks() {
+        use format::types::cluster_flags as f;
+        let number = |name: &str| -> u32 {
+            let start = format!("const {name} = ");
+            let line = [CULL, WORLD, CUT].iter().find_map(|t| t.split(&start).nth(1)).expect(name);
+            line.split(['u', ';']).next().unwrap().parse().expect(name)
+        };
+        assert!(CULL.contains("(c.flags & (FAR_LOOK | LOOSE | SEE_THROUGH | CUT_OUT)) == FAR_LOOK"));
+        assert!(CULL.contains("cell.open >> select(8u, 18u, (c.flags & DOUBLE_SIDED) != 0u)"));
+        let names = ["FAR_LOOK", "LOOSE", "SEE_THROUGH", "CUT_OUT", "DOUBLE_SIDED"].map(number);
+        assert_eq!(names, [f::FAR_LOOK, f::LOOSE, f::BLEND | f::ADD, f::MASK, f::DOUBLE_SIDED]);
+    }
+
     fn module_info(module: &naga::Module) -> naga::valid::ModuleInfo {
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -511,6 +550,7 @@ mod tests {
                    return Far(t.rgb - 0.5, t.bbb * 2.0, 0.75); }}"
             );
             s.wgsl.push_str(&own);
+            s.far = true;
             if !text {
                 s.wgsl.clear();
             }
@@ -523,6 +563,14 @@ mod tests {
             assert!(!code.contains("//@"));
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
         }
+        // Its own shader wears it as it ends, but not where the same bits are the level of its holes.
+        let own = group(&[shader("sand", false), far("rock", true)], Alpha::Solid);
+        check(&own);
+        assert!(own.contains("case 1u: { ws_wear(far_rock(p, m, z), kept, p, z); }") && !own.contains("far_sand"));
+        assert!(own.contains(SOONER) && !own.contains(LIVE) && CULL.contains("select(ws_frame.blend.y, ws_frame.blend.x, own_far != 0u)"));
+        assert!(!group(&one, Alpha::Mask).contains("ws_wear(far_") && group(&one, Alpha::Mask).contains(LIVE));
+        assert!(!group(&[shader("sand", false)], Alpha::Solid).contains("ws_wear(far_"));
+        assert!(CULL.contains(&format!("const KEEPS = {:#x}u;", crate::rows::PlacedRow::KEEPS.iter().sum::<u32>())));
         let plain = group(&[], Alpha::Solid);
         assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
     }
@@ -544,6 +592,7 @@ mod tests {
             name: name.into(),
             wgsl,
             moves,
+            far: false,
         }
     }
 
@@ -624,6 +673,7 @@ mod tests {
             name: "night".into(),
             wgsl: "fn surface_night(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(p.nrm * m.p[0].x, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }".into(),
             moves: false,
+            far: false,
         };
         let under = group_under(Some(&night), std::slice::from_ref(&water), Alpha::Solid);
         check(&under);

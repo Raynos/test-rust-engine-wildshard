@@ -42,6 +42,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 Err(e) => println!("WARNING: what it costs the page isn't known: {e}"),
             }
+            if let Some(line) = cook::worn::said(&file)? {
+                println!("  {line}");
+            }
             let proof = cook::prove::Prover::new(&file).and_then(|mut p| p.run(200, 1));
             if let (Err(e), Err(_)) = (&fits, &proof) {
                 println!("{e}");

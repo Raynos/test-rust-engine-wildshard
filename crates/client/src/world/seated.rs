@@ -701,6 +701,11 @@ impl World {
         k.at.shaders = true;
         k.write_bits(r, &self.tables.baked);
         if !k.facts.keeps.is_empty() {
+            let lists = k.far_lists();
+            if lists & 1023 == 0 || lists >> 10 == 0 {
+                let why = format!("{}: some of its far shapes lose their picture, since its tables are of another version", k.name);
+                web_sys::console::warn_1(&why.into());
+            }
             self.tables.change(n as u32, false);
         }
         Some(())
@@ -879,7 +884,7 @@ impl World {
             shapes,
             parts,
             part_count,
-            open: (self.opened[place] > 0) as u32 | throws | k.far_list() << 8,
+            open: (self.opened[place] > 0) as u32 | throws | k.far_lists() << 8,
             movers: room.map_or(NONE, |r| r.poses.first),
             lamps: tables.map_or(0, |t| t.lamps),
             lamp_count: tables.map_or(0, |_| k.facts.lamps.len() as u32),
@@ -952,11 +957,15 @@ impl Kind {
         self.spaces.extend(rows);
     }
 
-    /// The draw list of its looks that keep their picture far away, or 0, which is the painted look's.
-    fn far_list(&self) -> u32 {
-        let job = self.facts.jobs.iter().position(|j| j.kind == FAR);
-        let list = job.and_then(|j| self.lists.get(j)).copied().filter(|&l| l != NONE);
-        list.filter(|_| self.at.shaders && self.at.tables.is_some()).unwrap_or(0)
+    /// The draw lists of its looks that keep their picture far away, or 0, which is the painted look's: for shapes with
+    /// one side, and 10 bits further up for those with two.
+    fn far_lists(&self) -> u32 {
+        let of = |kind: u32| {
+            let job = self.facts.jobs.iter().position(|j| j.kind == kind);
+            let list = job.and_then(|j| self.lists.get(j)).copied().filter(|&l| l != NONE);
+            list.filter(|_| self.at.shaders && self.at.tables.is_some()).unwrap_or(0)
+        };
+        of(FAR) | of(FAR_TWO_SIDED) << 10
     }
 
     /// Which draw list each material is on: that of its own shader, or a baked one.

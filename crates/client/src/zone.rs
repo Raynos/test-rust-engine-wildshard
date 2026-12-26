@@ -37,6 +37,9 @@ use crate::ups::Ups;
 pub const SKY: u32 = 8;
 /// The kind of the job that draws a zone's looks which keep their picture far away. As a `Variant` it is solid.
 pub const FAR: u32 = 16;
+/// The same for shapes with two sides, which the cook makes of nearly all that stands far off. Not the one for both, or
+/// the insides of the others would be drawn too.
+pub const FAR_TWO_SIDED: u32 = FAR | 4;
 /// An answer starts with how many finer groups, texture blocks and coarser groups there are, and
 /// room for the most there can be; then come the pages.
 pub const MOST_KIDS: usize = 32;
@@ -108,7 +111,7 @@ pub fn check_all(body: &dyn Body) -> Result<(), String> {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Job {
-    /// `Variant::bits`, `SKY` or `FAR`.
+    /// `Variant::bits`, `SKY`, `FAR` or `FAR_TWO_SIDED`.
     pub kind: u32,
     pub hash: [u32; 2],
 }
@@ -848,6 +851,10 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         if m.alpha == format::alpha::MASK {
             bits |= ((m.cutoff.clamp(0.0, 1.0) * 255.0) as u32) << 16;
         }
+        if m.shader != NONE && variant & 3 == format::alpha::OPAQUE as u32 && shard.shader_functions[m.shader as usize].flags & 8 != 0 {
+            let kept = material_flags::KEEPS.iter().zip(PlacedRow::KEEPS).filter(|(look, _)| m.flags & *look != 0);
+            bits |= kept.fold(0, |all, (_, bit)| all | bit);
+        }
         if m.flags & material_flags::NO_FOG != 0 {
             bits |= PlacedRow::NO_FOG;
         }
@@ -877,7 +884,8 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             }
         }
         let group = of(&functions[0])?.group;
-        plans.push(Plan { group, kind: FAR, functions });
+        plans.push(Plan { group, kind: FAR, functions: functions.clone() });
+        plans.push(Plan { group, kind: FAR_TWO_SIDED, functions });
     }
     facts.keeps = keeps;
     let part = |f: u32, wgsl: &str| -> ZoneShader {
@@ -887,6 +895,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             name: name.trim_end_matches('\0').into(),
             wgsl: wgsl.into(),
             moves: f.flags & 1 != 0,
+            far: f.flags & 8 != 0,
         }
     };
     // Mirrors show the sky of the zone's first space.
@@ -908,7 +917,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             .collect();
         let code = if p.kind == SKY {
             wgsl::sky(shaders.first())
-        } else if p.kind == FAR {
+        } else if p.kind & FAR != 0 {
             // The second look may be in another group of the file, or have the first one's function.
             let mut looks = shaders;
             if let Some((s, &f)) = looks.get_mut(1).zip(p.functions.get(1)) {
@@ -1152,6 +1161,15 @@ mod tests {
     use crate::plan::{self, Bench};
     use format::Model;
     use stream::ChildRef;
+
+    /// `cull.wgsl` chooses between the two by the sides of a shape alone, and neither may pass for a sky.
+    #[test]
+    fn the_two_kinds_of_far_looks_differ_in_their_sides() {
+        let [one, two] = [FAR, FAR_TWO_SIDED].map(|k| (Variant::from_bits(k as u8), crate::needs::rung_of(&Job { kind: k, hash: [0; 2] })));
+        assert_eq!((one.0.alpha, two.0.alpha), (gpu::wgsl::Alpha::Solid, gpu::wgsl::Alpha::Solid));
+        assert_eq!((one.0.double_sided, two.0.double_sided), (false, true));
+        assert_eq!(one.1, two.1, "both come with the zone's shaders");
+    }
 
     /// The page looks up a field's tiles by its rows, so a part that stays behind ends the flight.
     #[test]

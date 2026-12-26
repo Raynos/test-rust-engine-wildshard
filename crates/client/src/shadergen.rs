@@ -374,7 +374,7 @@ pub fn group(seed: u32, count: usize, ops: usize) -> Vec<ZoneShader> {
             if moves {
                 wgsl += &function(&mut r, (ops / 4).max(8), &name, Stage::Move);
             }
-            ZoneShader { name, wgsl, moves }
+            ZoneShader { name, wgsl, moves, far: false }
         })
         .collect()
 }

@@ -103,6 +103,10 @@ fn far_points_say_which_look_they_keep() {
     let (whole, mixed) = count(&file, true);
     println!("{whole:?} points of one look, {mixed} between");
     assert!(whole.iter().all(|n| *n > 50), "{whole:?}");
+    let marked = ::cook::worn::marked(&file).expect("read");
+    println!("{marked:?}");
+    assert!(marked.one + marked.two > 0 && marked.lost == 0, "{marked:?}");
+    assert!(::cook::worn::said(&file).expect("nothing lost").is_some());
     // And so in the form that goes over the line, and in the pages that a page makes of it.
     let (new, _) = ::cook::renew::renew(&file).expect("new form");
     ::cook::renew::same(&file, &new).expect("the same shares");
@@ -121,6 +125,7 @@ fn without_a_mark_nothing_is_said_and_nothing_paid() {
     let pack = builder(false).finish();
     assert!(!Pack::read(&pack).expect("pack").json.materials.iter().any(|m| m.far.is_some()));
     let file = cook_pack(&pack, &options).expect("cook").file;
+    assert_eq!(::cook::worn::said(&file), Ok(None));
     let (whole, mixed) = count(&file, false);
     assert_eq!((whole[0], whole[1], mixed), (0, 0, 0));
     let (new, _) = ::cook::renew::renew(&file).expect("new form");

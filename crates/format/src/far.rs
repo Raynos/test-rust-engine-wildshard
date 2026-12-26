@@ -10,6 +10,13 @@
 /// All of it is this look.
 pub const WHOLE: u8 = 63;
 
+/// Whether a page draws a shape with these `cluster_flags` in the look that its points keep: `cull` in cull.wgsl. One
+/// side or two is all the same, but the page has no such pipeline for what has holes or can be seen through.
+pub fn worn(flags: u32) -> bool {
+    use crate::types::cluster_flags::{ADD, BLEND, FAR_LOOK, LOOSE, MASK};
+    flags & (FAR_LOOK | LOOSE | MASK | BLEND | ADD) == FAR_LOOK
+}
+
 /// Both shares as the one number.
 pub fn join(shares: [u8; 2]) -> i32 {
     shares[0].min(WHOLE) as i32 | (shares[1].min(WHOLE) as i32) << 6
@@ -23,6 +30,14 @@ pub fn split(v: i32) -> [u8; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_sides_are_worn_and_holes_are_not() {
+        use crate::types::cluster_flags::{BLEND, DOUBLE_SIDED, FAR_LOOK, FLAT, LOOSE, MASK};
+        assert!([0, DOUBLE_SIDED, FLAT, DOUBLE_SIDED | FLAT].iter().all(|f| worn(FAR_LOOK | f)));
+        assert!([MASK, BLEND, LOOSE].iter().all(|f| !worn(FAR_LOOK | f)));
+        assert!(!worn(DOUBLE_SIDED), "it keeps no picture");
+    }
 
     #[test]
     fn shares_come_back_and_fit_beside_the_ground() {

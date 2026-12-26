@@ -1,6 +1,9 @@
 // Has Chrome's own reader (Tint) compile every shader of finished zones, as the engine puts them together:
 //
-//   node tools/shaders/check.ts <zone.wshard | zone.wspack> ...
+//   node tools/shaders/check.ts <zone.wshard | zone.wspack | text.wgsl> ...
+//
+// A text goes in as it is: tools/nagaboth writes those of a release's pipelines with DUMP=<folder>, the far looks among them,
+// which aren't put together here.
 //
 // naga, which the cook and the tests use, lets through what Chrome refuses, such as && beside || without brackets. A browser
 // then draws nothing where that shader belongs. It needs Chrome (or CHROME=<its path>), but not the graphics card: the
@@ -53,8 +56,8 @@ async function compile(list: string[]): Promise<string[][]> {
 }
 
 const files = process.argv.slice(2);
-if (!files.length) throw new Error('Usage: check.ts <zone.wshard | zone.wspack> ...');
-const all = files.map((f) => ({ name: basename(f), groups: f.endsWith('.wspack') ? ofPack(f) : ofShard(f) }));
+if (!files.length) throw new Error('Usage: check.ts <zone.wshard | zone.wspack | text.wgsl> ...');
+const all = files.map((f) => ({ name: basename(f), groups: f.endsWith('.wgsl') ? [{ names: [basename(f)], code: readFileSync(f, 'utf8') }] : f.endsWith('.wspack') ? ofPack(f) : ofShard(f) }));
 const chrome = await Chrome.start(); let bad = 0;
 try {
   for (const { name, groups } of all) {

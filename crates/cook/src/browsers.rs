@@ -50,7 +50,8 @@ pub fn take(pack: &Pack) -> Result<()> {
 
 fn part(s: &ShaderModule) -> ZoneShader {
     let moves = s.wgsl.contains(&format!("fn move_{}(", s.name));
-    ZoneShader { name: s.name.clone(), wgsl: s.wgsl.clone(), moves }
+    let far = s.wgsl.contains(&format!("fn far_{}(", s.name));
+    ZoneShader { name: s.name.clone(), wgsl: s.wgsl.clone(), moves, far }
 }
 
 /// What naga says, and where in the text.

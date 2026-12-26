@@ -247,6 +247,9 @@ impl PlacedRow {
     /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
     /// how metallic.
     pub const STANDARD: u32 = 1 << 27;
+    /// Add one of these for a solid material whose look keeps its picture far away, the zone's first or second such look.
+    /// Only a cut-out one has its level there.
+    pub const KEEPS: [u32; 2] = [1 << 16, 1 << 17];
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
         debug_assert!(function < 8 && list < 256);
@@ -313,7 +316,7 @@ pub struct CellRow {
     /// How many parts it has room for: those of the models that can be seen from here.
     pub part_count: u32,
     /// Bit 0: it shows more than its far shape. `THROWS`. From bit 8: the draw list of its looks that keep their
-    /// picture far away, or 0.
+    /// picture far away, or 0, for shapes with one side; from bit 18 for those with two.
     pub open: u32,
     /// Models with parts from this one on, counted from 1, only got their room at `came`, in the
     /// world's seconds, and grow in from then on. 0: there are none.

@@ -12,6 +12,7 @@
 const CUT_OUT = 8u;
 const FAR_LOOK = 256u;
 const FAR_LOOK_END = 1100.0;   // FAR_LOOK_ENDS.y in shade.wgsl
+const KEEPS = 0x30000u;        // in a material's bits: its look keeps its picture far away, PlacedRow::KEEPS
 fn ws_baked_list(flags: u32) -> u32 {
   var variant = select(0u, 1u, (flags & CUT_OUT) != 0u);
   variant = select(variant, 2u, (flags & 16u) != 0u);
@@ -97,12 +98,14 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var lamps = 0u;
   var baked = c.material == BAKED;
   var far_list = 0u;
+  var own_far = 0u;   // the same for one that has its own shader, for where that ends
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
     lamps = cell.lamp_count;
-    // The zone's pipeline for this has one side, and no holes.
-    if (baked && (c.flags & (FAR_LOOK | LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = cell.open >> 8u; }
+    // The zone has two pipelines for this, by how many sides a shape has. Neither has holes.
+    let far_wear = (cell.open >> select(8u, 18u, (c.flags & DOUBLE_SIDED) != 0u)) & 1023u;
+    if (baked && (c.flags & (FAR_LOOK | LOOSE | SEE_THROUGH | CUT_OUT)) == FAR_LOOK) { far_list = far_wear; }
     baked = baked || cell.materials == NONE;
     if (baked) {
       bits = (ws_baked_list(c.flags) << 4u) | select(0u, 0x800000u, (c.flags & CUT_OUT) != 0u);
@@ -110,6 +113,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     } else {
       material = cell.materials + c.material;
       bits = ws_tables[8u + material];
+      if ((bits & KEEPS) != 0u && (c.flags & (LOOSE | SEE_THROUGH | CUT_OUT)) == 0u) { own_far = far_wear; }
     }
   }
 
@@ -151,9 +155,13 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
   // What its shader cuts out by a picture stays there too: the baked one would draw whole squares.
   let beside = all(abs(ws_home(inst) - ws_frame.cam_cell.xy) <= vec2i(1));
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
+  // Where the look keeps its picture its own shader ends sooner: `SOONER` in wgsl.rs.
+  let ends = select(ws_frame.blend.y, ws_frame.blend.x, own_far != 0u);
+  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ends && (c.flags & CUT_OUT) == 0u
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
-    bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
+    // One whose look keeps its picture goes on wearing it there, as the painted shapes beside it do.
+    let wears = own_far != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END;
+    bits = (bits & ~0x3ff0u) | (select(ws_baked_list(c.flags), own_far, wears) << 4u);
   }
 
   // For the picture of what the sun sees the shape is enough.

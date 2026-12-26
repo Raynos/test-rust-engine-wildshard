@@ -48,6 +48,7 @@ pub mod tables;
 pub mod texture;
 pub mod thin;
 pub mod world;
+pub mod worn;
 pub mod wspack;
 
 pub use format::zone::half;
