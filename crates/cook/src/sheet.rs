@@ -87,6 +87,8 @@ pub(crate) struct Copy {
     pub(crate) to: Affine3A,
     pub(crate) size: f32,
     pub(crate) gone: f32,
+    /// Its own colour, on top of its points'.
+    pub(crate) tint: Vec3,
 }
 
 /// A zone file as the engine draws it.
@@ -187,6 +189,7 @@ impl Zone {
                             to: Affine3A::from_scale_rotation_translation(size, turn, c.pos.into()),
                             size: size.max_element(),
                             gone: r.gone_at,
+                            tint: Vec3::from([c.tint[0], c.tint[1], c.tint[2]].map(|v| v as f32 / 255.0)).powf(2.0),
                         });
                     }
                 }

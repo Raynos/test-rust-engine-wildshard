@@ -141,15 +141,25 @@ pub struct Kind {
     pub carrier: u32,
     pub others: Vec<u32>,
     pub seen: Vec<u32>,
+    /// How much of the carrier's own colour each of those has. Copies are tinted, and the picture gets the carrier's tint.
+    pub tints: Vec<Vec3>,
     pub copies: usize,
 }
 
 pub fn kinds(z: &Zone, least: usize) -> Vec<Kind> {
     let mut places = BTreeMap::<[i32; 3], Vec<u32>>::new();
+    let at = |c: &crate::sheet::Copy| [c.to.translation.x, c.to.translation.y, c.to.translation.z].map(|v| (v * 100.0).round() as i32);
+    let mut tints = std::collections::HashMap::<([i32; 3], u32), Vec3>::new();
     for c in &z.copies {
-        let at = c.to.translation;
-        places.entry([at.x, at.y, at.z].map(|v| (v * 100.0).round() as i32)).or_default().push(c.model);
+        places.entry(at(c)).or_default().push(c.model);
+        tints.insert((at(c), c.model), c.tint);
     }
+    // The mean over all places where both stand, and how far a single one is from it at most.
+    let against = |m: u32, carrier: u32| {
+        let all: Vec<Vec3> = z.copies.iter().filter(|c| c.model == carrier).filter_map(|c| Some(*tints.get(&(at(c), m))? / c.tint.max(Vec3::splat(1e-3)))).collect();
+        let mean = all.iter().sum::<Vec3>() / all.len().max(1) as f32;
+        (mean, all.iter().map(|t| (*t - mean).abs().max_element()).fold(0.0, f32::max))
+    };
     let mut sets = BTreeMap::<Vec<u32>, usize>::new();
     for mut list in places.into_values() {
         list.sort_unstable();
@@ -173,7 +183,10 @@ pub fn kinds(z: &Zone, least: usize) -> Vec<Kind> {
         let foot = |m: u32| z.models[m as usize].iter().fold(f32::MAX, |l, p| l.min(p.lo.y));
         let ground = wood.iter().map(|&m| foot(m)).fold(f32::MAX, f32::min);
         let wood: Vec<u32> = wood.into_iter().filter(|&m| foot(m) < ground + 0.3).collect();
-        out.push(Kind { carrier, others: list.iter().copied().filter(|&m| m != carrier).collect(), seen: vec![most(&crowns), most(&wood)], copies });
+        let seen = vec![most(&crowns), most(&wood)];
+        let tints: Vec<_> = seen.iter().map(|&m| against(m, carrier)).collect();
+        println!("  tints of {seen:?} against {carrier}'s, and the furthest from that: {tints:.2?}");
+        out.push(Kind { carrier, others: list.iter().copied().filter(|&m| m != carrier).collect(), seen, tints: tints.iter().map(|t| t.0).collect(), copies });
     }
     out
 }
@@ -296,7 +309,8 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind], tile: [usize; 2]) -> Result
     let keys = keys(file)?;
     let mut rows = Vec::new();
     for k in kinds {
-        let tris: Vec<Seen> = k.seen.iter().flat_map(|m| models[m].iter().copied()).collect();
+        let tinted = |t: &Seen, tint: Vec3| (t.0, t.1.map(|l| Look { color: (Vec3::from(l.color) * tint).to_array(), ..l }));
+        let tris: Vec<Seen> = k.seen.iter().zip(&k.tints).flat_map(|(m, tint)| models[m].iter().map(|t| tinted(t, *tint))).collect();
         let points = || tris.iter().flat_map(|t| t.0);
         let wide = points().map(|p| p.x.hypot(p.z)).fold(0.0, f32::max) * 1.02;
         let (lo, hi) = points().fold((f32::MAX, f32::MIN), |b, p| (b.0.min(p.y), b.1.max(p.y)));
