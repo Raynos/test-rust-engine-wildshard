@@ -41,13 +41,16 @@
   - A page that loads itself again, or that opens the card again, hasn't given up.
   - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
     the line may still come. The same test has to be red on today's code.
+  - Written, on branch `giveup46` and in `next46`. In software drawing, three pairs: 214 to 330 MB came after giving up before,
+    0.0 MB with the change. The test is `tools/pages/gaveup.ts`, red on the code before. Pages that load themselves again keep what
+    is on the disk, 0.0 MB each time in two pairs. Not tried: giving up in flight, and Safari's engine.
 
 - [ ] **Land comes sharp again after a flight.** Whoever lets go in full flight can keep coarse land until they move. On a phone
   that was 8 of 96 views in Sky Reach under 60 % of their distances, and none in the other nine zones; with middle and large
   pools none either. A step of 28 m within one picture ends the same way, at 13 to 22 %. In 45 it is as before.
   - The cause: what was loaded ahead for the flight still counted as needed for seconds after stopping. Detail gave way for it
     and then stayed there.
-  - The cure is `f5f4c4e3` on branch `let46`, and it hasn't met all of its bars yet. Not again: the one line on branch
+  - The cure is on branch `let46` (`f5f4c4e3` and `ca2aec1d`) and in `next46`. Not again: the one line on branch
     `slide45` (`6aac45a6`), with which detail turned round and round in a small pool for somebody who only stands there.
   - Done when all of these hold:
     - Becoming sharp is one turn, and that one is free. After it detail falls back by at most 3 % in one go, at most twice, and
@@ -55,8 +58,26 @@
     - Where today's rule gets sharp, there are no more turns than today.
     - The gaps along the way, summed over all views, are no more than today's, and no piece within 200 m is missing for longer
       than two pictures.
-  - Order on main: `let46` first, then `hero-ahead` (a hero who comes late) with the tests of both on top. Both touch what
-    loads first in flight.
+  - Counted without the card in Sky Reach's three hardest views on a phone, upright and sideways: after letting go .529 of the
+    distances or more, before as little as .103. At most two turns, detail falls back by at most 2.5 %, and nothing moves after 11 s.
+    With a pool 20 % smaller it comes to rest within 25 s and stays as coarse as before: the pool is simply too small.
+  - One bar isn't met there: setting off again, 7 pieces within 200 m come late instead of 3, by at most 2.7 pixels for at most
+    9 pictures. All four new ones are in one view, and a picture of it, before and after, has to show whether anybody sees it.
+  - Open: the count over all views. 4 of its 14 jobs are through, the hard ones. Missing are all of Sky Reach on a phone, with the
+    whole pool and with the smaller one, the Village and Sky Reach on middle and large pools, Cratefall and Pine Hollow.
+  - Order on main: `let46`, `giveup46`, `outside46`, then `hero-ahead` (a hero who comes late), then `fartrees`. The first three
+    are together on branch `next46`.
+
+- [ ] **The wait for Play doesn't grow with the number of kinds.** Before one can fly, zones outside the 5 x 5 cells round the
+  player came too, and in a world that fits on the disk even their detail. Measured on release 44's page at the graphics card, with
+  32 kinds of zones on a first visit: 32 MB from nine zones outside, about 24 MB of it detail.
+  - Now nothing of them comes until one can fly. Then they open, the nearest first, and their detail follows once all have their
+    first look. Until then they stand there as the world file's coarse shapes, so those need calm new ones.
+  - Written, on branch `outside46` and in `next46`, with tests of the rule that were red before. Where every kind stands in the
+    5 x 5, as in today's world, a test finds the same zones opening in the same order.
+  - Open, all on a real page: with 32 kinds nothing from outside before one can fly; with nine kinds the same files and MB as
+    45; the time until one can fly and until the first view is sharp, no longer than before, in two pairs; and a picture at the
+    first flight and one 10 s later.
 
 - [ ] **Fine detail of things that move is loaded all along their way.** The streamer takes a moving thing for near from every
   place on its way, wherever it is just now. Sky Reach's great animal flies a round about 600 m wide, so most of its finest
@@ -85,6 +106,29 @@
     and in Sky Reach, with nothing attached between the readings, rise by at most 0.1 MB a minute from minute 40 to 120. Forty
     minutes in all would be too short: single readings scatter by more than the limit allows. A leak put in on purpose runs
     beside them and has to be found.
+
+- [ ] **People meet on the page at GitHub, too.** With 45 they only meet on the page that the server itself hands out, because the
+  server lets in no other page. GitHub's page is built without a server's address until then.
+  - The server lets GitHub's page in as well, which is one line outside this repository, plus a run by Jake.
+  - GitHub's page is built with `PEOPLE_SERVER` and goes up with `--people`.
+  - Done when somebody on each of the two pages sees the other, and when GitHub's page starts as fast as without the address,
+    with inhabitants and without a panel, while the server is missing, refuses or stays silent.
+
+- [ ] **The server reads a world with the release in its names.** It looks for `world.wsworld`, `world.winds`, `world.carries` and
+  `world.water`. In a folder laid out for a release they are called `world-45.*` and so on: the server starts and answers, but
+  says "no shared crates", and nobody shares one. Until then the four files lie there under their plain names as well. Done when
+  it starts on a laid-out folder with its crates shared, and when it stops with a clear word if there is no world at all.
+
+- [ ] **On a slow line the loading screen says that it is the line.** Today it shows a speed such as "2 MB/s" and not whose limit that
+  is. Seen on 26 December on the page online, over a Wi-Fi with about 30 Mbit/s: it looked as if the page itself were slow.
+  - It says, for example: "Your connection: about 2 MB/s, 390 MB left, about 3 minutes. You can fly already." All numbers are what
+    the page measures itself, and the last sentence only stands there once it is true.
+  - "Your connection" is only said when the line is the limit: bytes keep coming, and what has come doesn't pile up unread. If the page or
+    the card is behind, it says that instead.
+  - The report names the same cause. Its line "questions to the loaders were open for 3 s or more while nothing was downloaded" is to be
+    explained first: at 30 Mbit/s it isn't known whether the line stood still or the page asked too little.
+  - Done when the sentence is right at 10, 30 and 200 Mbit/s and on a slow card, when the minutes are at most a third off after the
+    first ten seconds, and when it fits on a phone.
 
 - [ ] **On a phone the button says what it does.** It reads WALK all the time (`web/touch.js`), also for somebody who walks or
   swims and wants to fly. It reads WALK while one flies, and FLY while one walks or swims, so nobody caught somewhere has to
@@ -364,10 +408,13 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
 - [ ] **The Village's flowers and leaves have the trailer's form.** By the recipe ours are coarser: the blue meadow's flowers have four
   wide petals that close to a square, where the trailer's have five; oaks and lindens have about a third of the trailer's leaves,
   each about three times as large. From the tall meadow we also show too many flowers: 323 white spots against the trailer's
-  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Written, not built yet: petals,
-  sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
-  those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
-  again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
+  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Built, not seen in the game
+  yet: petals, sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar
+  (`wip/village-46`), or only on those within 30 m of a road or a path (`wip/village-46-leaves-by-the-way`).
+  **Not in 46 as they are:** the Village's file grows from 27 MB to 35 with all leaves, or 38 with those by the ways, and the
+  download has to shrink. They come only together with something that saves at least as much. Done when that is so, when both
+  places look like the trailer, old and new beside it, the spots are counted again, and start, door and way cost at most
+  0.3 million triangles more, measured together with the clouds' shade.
 
 - [ ] **The Village's thin lawns show earth between the blades, as the trailer's do.** Measured on 45's pictures: brown pixels in a
   thin lawn beside the way are 18 % of ours and 61 % of the trailer's, and farther into the same lawn 0 % and 45 %. The land's
