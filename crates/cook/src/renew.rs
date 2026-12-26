@@ -401,11 +401,15 @@ pub fn told(v: f32) -> f32 {
 
 /// Lowest and highest of the values that a shader reads as they are, or for the extra ones a finer range where
 /// even steps would lose small values beside large ones. Whole numbers stay whole.
-fn ranges(points: impl Iterator<Item = (u8, [f32; 8])>) -> [[f32; 2]; 8] {
+/// Each point comes with whether its shader moves it by them. Then every extra value of the group is kept as the half float
+/// it is: blocks that share a point have ranges of their own, and steps of them would move it to two places.
+fn ranges(points: impl Iterator<Item = (u8, bool, [f32; 8])>) -> [[f32; 2]; 8] {
     let mut r = [[f32::MAX, f32::MIN]; 8];
     let mut whole = [true; 8];
+    let mut moved = false;
     let mut extras: Vec<[f32; 4]> = Vec::new();
-    for (has, v) in points {
+    for (has, moves, v) in points {
+        moved |= moves;
         if has & parts::EXTRA != 0 {
             extras.push([v[4], v[5], v[6], v[7]]);
         }
@@ -421,11 +425,17 @@ fn ranges(points: impl Iterator<Item = (u8, [f32; 8])>) -> [[f32; 2]; 8] {
             r[k] = [0.0; 2];
         } else if k >= 4 && whole[k] && r[k][1] - r[k][0] <= 1023.0 {
             r[k][1] = r[k][0] + 1023.0;
+        } else if k >= 4 && moved {
+            r[k] = exact(extras.iter().map(|v| v[k - 4]));
         } else if k >= 4 {
             r[k] = range(r[k], whole[k], extras.iter().map(|v| v[k - 4]));
         }
     }
     r
+}
+/// The range that keeps every half float as it is.
+fn exact(values: impl Iterator<Item = f32>) -> [f32; 2] {
+    group::halves(0, values.map(group::half_order).min().unwrap_or(0))
 }
 /// The range for the values of one kind that go from `even[0]` to `even[1]`: that, if it is fine enough for each.
 fn range(even: [f32; 2], whole: bool, values: impl Iterator<Item = f32> + Clone) -> [f32; 2] {
@@ -440,7 +450,7 @@ fn range(even: [f32; 2], whole: bool, values: impl Iterator<Item = f32> + Clone)
         let r = group::halves(shift, least >> shift);
         values.clone().all(|v| off(v, r) <= if whole { 0.0 } else { told(v).min(step) }).then_some(r)
     };
-    (1..=group::MAX_SHIFT).rev().find_map(fine).unwrap_or(group::halves(0, least))
+    (1..=group::MAX_SHIFT).rev().find_map(fine).unwrap_or_else(|| exact(values.clone()))
 }
 /// The number that stands for an extra value: the other way round is `group::extra`.
 fn put(v: f32, range: [f32; 2]) -> u16 {
@@ -814,7 +824,7 @@ fn renew_group(src: &Source<'_>, plans: &[Vec<Plan>], g: u32) -> Result<(Group, 
             // Only of points themselves: no renderer reads such a value of an end, and old pages have zeros there.
             p.order.points.iter().map(move |&v| (p.parts[which], o, o.c.first_point as usize + v as usize))
         });
-        ranges(points.filter(|v| v.0 & (parts::AUTHOR | parts::EXTRA) != 0).map(|(has, o, p)| (has, o.near(p))))
+        ranges(points.filter(|v| v.0 & (parts::AUTHOR | parts::EXTRA) != 0).map(|(has, o, p)| (has, src.moved(o) > 0.0, o.near(p))))
     };
     (out.ranges, near.ranges) = (values(0), values(1));
     let mut slots = Vec::new();
@@ -2040,6 +2050,8 @@ fn looks(
     let lamps = if c.parts & parts::LIT != 0 { src.lamps(o) } else { vec![] };
     // With a colour to be lit on the page it may say no more than the share of ground.
     let lit = |old: [u8; 4], new: [u8; 4], painted: bool| new == old || painted && new[2..] == [0, old[3]];
+    // What a shader moves by has to be the same number in every block.
+    let moves = src.moved(o) > 0.0;
     let close = |c: &Cluster, r: &[[f32; 2]; 8], p: &Point, q: usize| {
         let on = |part| c.parts & part != 0;
         let old = &o.points[q];
@@ -2058,7 +2070,7 @@ fn looks(
             && (!on(parts::LIT) || lit(src.finished(o, q, &lamps), p.lit, on(parts::COLOR)))
             && (!on(parts::LIT) || !on(parts::COLOR) || src.form.frozen || p.lit[..2] == o.kept(q))
             && (0..4).all(|k| !on(parts::AUTHOR) || (p.author[k] as f32 / 255.0 - share(v[k], r[k]).sqrt()).abs() <= 0.51 / 255.0)
-            && (4..8).all(|k| !on(parts::EXTRA) || (group::extra(p.extra[k - 4], r[k]) - v[k]).abs() <= told(v[k]) * 1.001)
+            && (4..8).all(|k| !on(parts::EXTRA) || (group::extra(p.extra[k - 4], r[k]) - v[k]).abs() <= if moves { 0.0 } else { told(v[k]) * 1.001 })
     };
     let live = near.map(|(c, g)| (c, g, g.points_of(c)));
     for (i, p) in points.iter().enumerate() {
@@ -2083,7 +2095,7 @@ mod tests {
     use super::*;
 
     fn through(list: &[f32]) -> ([f32; 2], Vec<f32>) {
-        let r = ranges(list.iter().map(|&v| (parts::EXTRA, [0.0, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0])))[4];
+        let r = ranges(list.iter().map(|&v| (parts::EXTRA, false, [0.0, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0])))[4];
         (r, list.iter().map(|&v| group::extra(put(v, r), r)).collect())
     }
     fn halved(v: f32) -> f32 {
@@ -2116,6 +2128,48 @@ mod tests {
             assert!((v - w).abs() <= told(*v), "{v} became {w}");
         }
         assert_eq!((now[200], now[201]), (halved(1101.0), 0.0));
+    }
+    /// A point on the border of two blocks that a wave moves. Each block has a range of its own.
+    #[test]
+    fn what_moves_a_shared_point_is_the_same_in_both_blocks() {
+        let blocks = [[0.08, 0.7333, 0.1201, 0.655], [0.9912, 0.7333, 0.3, 0.655]].map(|b| b.map(halved));
+        let read = |moves: bool| {
+            blocks.map(|b| {
+                let r = ranges(b.iter().map(|&v| (parts::EXTRA, moves, [0.0, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0])))[4];
+                [1, 3].map(|i| halved(group::extra(put(b[i], r), r)))
+            })
+        };
+        let [a, b] = read(false);
+        assert_ne!(a, b, "even steps would do here, so this test says nothing");
+        let [a, b] = read(true);
+        assert_eq!((a, b), ([blocks[0][1], blocks[0][3]], [blocks[1][1], blocks[1][3]]));
+    }
+    /// A half float is as coarse as a whole metre from 1,024 on, and what lies in the middle goes up. Both blocks round the author's number once and alike, before
+    /// they are blocks, so they still agree, however different their other values are.
+    #[test]
+    fn large_values_are_coarse_but_the_same_in_both_blocks() {
+        for (author, kept) in [(1101.3f32, 1101.0), (1500.7, 1501.0), (3001.0, 3002.0), (3003.0, 3004.0), (-1101.3, -1101.0), (0.1, 0.099975586)] {
+            let shared = halved(author);
+            assert_eq!(shared, kept);
+            for others in [vec![0.003, 0.7], vec![-65504.0, 65504.0], vec![1100.0, 1102.0], vec![]] {
+                let block: Vec<f32> = others.into_iter().map(halved).chain([shared]).collect();
+                let r = ranges(block.iter().map(|&v| (parts::EXTRA, true, [0.0, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0])))[4];
+                for v in &block {
+                    // As the page keeps it for the card.
+                    assert_eq!(halved(group::extra(put(*v, r), r)), *v, "{block:?}");
+                }
+            }
+        }
+    }
+    /// Zero has no sign afterwards, the same in every block.
+    #[test]
+    fn every_half_float_stays_as_it_is() {
+        for h in (0..0x7c00u16).flat_map(|h| [h, h | 0x8000]) {
+            let v = half::decode(h);
+            for r in [exact([v].into_iter()), exact([v, -70.5].into_iter()), exact([v, -65504.0].into_iter())] {
+                assert_eq!(group::extra(put(v, r), r), v);
+            }
+        }
     }
     #[test]
     fn others_keep_even_steps() {

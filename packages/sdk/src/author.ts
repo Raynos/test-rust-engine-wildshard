@@ -85,6 +85,12 @@ export function offsetOfLight(who: string, light: DirectionalLight): { offset?: 
   const { bias, normalBias, camera } = light.shadow;
   return sunOffset(who, { normal: Math.max(0, normalBias), along: Math.max(0, -bias * (camera.far - camera.near)) });
 }
+/** The reach as the pack has it: none without one, so such a sun stays as it was. */
+export function sunReach(who: string, reach: number | undefined): { reach?: number } {
+  if (reach === undefined) return {};
+  if (!(reach >= 10 && reach <= 2000)) throw new ZoneError(who, `its shadows reach ${reach} m`, 'give metres, 10 to 2000: the shadow distance of the room, such as `shadow.camera.far` of a SunLight');
+  return { reach };
+}
 export interface SunOptions {
   /** Degrees clockwise from north (-z), and up from the horizon. */
   azimuth?: number; elevation?: number;
@@ -97,6 +103,11 @@ export interface SunOptions {
    * The SDK reads them by itself only when the sun is a DirectionalLight in the scene that casts shadow.
    */
   offset?: SunOffset;
+  /**
+   * How many metres away towards the sun something may stand and still throw its shadow; the shadow fades over the last fifth of that. 10 to 2000.
+   * Say it where the room's shadow picture ends, so that a far tower darkens nothing the room shows in the sun. Without it everything throws its shadow, however far off.
+   */
+  reach?: number;
 }
 export interface SkyOptions { zenith: ColorRepresentation; horizon: ColorRepresentation; ground: ColorRepresentation; /** A surface() that paints the sky: `p.nrm` is the way you look, and it returns finished light. */ shader?: SurfaceMaterial }
 export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ density?: number; /** Metres of clear air first. */ start?: number; /** Instead of density: where it is almost solid. */ end?: number;
@@ -167,7 +178,7 @@ export class Space {
   /** An ordinary three.js scene. Add anything to it; `part` only keeps things tidy. */
   readonly scene = new Scene();
   readonly options: SpaceOptions;
-  sunOptions: { dir: Vec3; color: Vec3; offset?: SunOffset } | null | undefined;
+  sunOptions: { dir: Vec3; color: Vec3; offset?: SunOffset; reach?: number } | null | undefined;
   skyOptions: SkyOptions | undefined;
   fogOptions: FogOptions | undefined;
   ambientExtra: { up: Vec3; down: Vec3 } | undefined;
@@ -285,7 +296,7 @@ export class Space {
     const d = options.towards ? new Vector3(...triple(options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     if (!(d.length() > 0)) throw new ZoneError(`${this.name} sun`, 'its direction has no length', 'point it somewhere');
     d.normalize();
-    this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)), ...sunOffset(`${this.name} sun`, options.offset) };
+    this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)), ...sunOffset(`${this.name} sun`, options.offset), ...sunReach(`${this.name} sun`, options.reach) };
   }
   sky(options: SkyOptions): void { this.skyOptions = options; }
   /** Without this call, `scene.fog` is used. */

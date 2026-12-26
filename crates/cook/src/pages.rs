@@ -762,7 +762,17 @@ fn bounds(c: &Cluster, targets: &[Vert], grid: Grid) -> ([f32; 4], [i8; 4]) {
     let own: Vec<DVec3> = c.verts.iter().map(|v| grid.decode(v.pos)).collect();
     let to: Vec<DVec3> = targets.iter().map(|v| grid.decode(v.pos)).collect();
     let list: Vec<[f64; 4]> = own.iter().chain(&to).map(|p| [p.x, p.y, p.z, 0.0]).collect();
-    let s = crate::mesh::sphere_around(&list);
+    let mut s = crate::mesh::sphere_around(&list);
+    // The zone file writes the middle within the box round a cluster's own points, or gives it one point more where they
+    // all slide to one side. A full cluster has no room for that, and would get other lamps there than here.
+    if c.verts.len() == format::MAX_CLUSTER_POINTS {
+        let (lo, hi) = own.iter().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let at = DVec3::new(s[0], s[1], s[2]);
+        let inside = at.clamp(lo, hi);
+        if inside != at {
+            s = [inside.x, inside.y, inside.z, own.iter().chain(&to).map(|p| p.distance(inside)).fold(0.0, f64::max)];
+        }
+    }
     let sphere = [s[0] as f32, s[1] as f32, s[2] as f32, (s[3] * 1.00001 + 1e-4) as f32];
     let mut normals = Vec::with_capacity(c.tris.len() * 5);
     for t in &c.tris {
@@ -805,4 +815,27 @@ pub(crate) fn crown_fits(g: &GroupOut, surfaces: &Surfaces) -> bool {
 
 pub(crate) fn model_pages(g: &GroupOut, surfaces: &Surfaces) -> usize {
     split(g, surfaces).len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All points slide 40 m to one side. With 63 of them the ball is the least one, and the zone file adds a point at its
+    /// middle. With 64 there is no room for one, so the middle has to lie among the points.
+    #[test]
+    fn a_full_clusters_ball_has_its_middle_among_its_points() {
+        let grid = Grid { origin: [0.0; 3], log2: 4 };
+        let vert = |x: u32, y: u32, z: u32| Vert { pos: [x, y, z], uv: [0; 2], color: [0; 4], normal: [0; 2], light: [0; 2], near: NONE, surface: 0 };
+        for n in [63, 64] {
+            let own: Vec<Vert> = (0..n).map(|i| vert(i % 8 * 16, i / 8 * 16, 0)).collect();
+            let to: Vec<Vert> = (0..n).map(|i| vert(i % 8 * 16, i / 8 * 16, 640)).collect();
+            let c = Cluster { verts: own.clone(), tris: vec![[0, 1, 8]], surface: 0, source: NONE, source_error: 0.0, source_sphere: [0.0; 4], own_error: 0.0, leaves: vec![], crown: false };
+            let ([x, y, z, r], _) = bounds(&c, &to, grid);
+            assert_eq!(z == 0.0, n == 64, "{n} points: the middle is {z} m from them");
+            for v in own.iter().chain(&to) {
+                assert!(grid.decode(v.pos).as_vec3().distance(Vec3::new(x, y, z)) <= r, "{n} points: one is outside");
+            }
+        }
+    }
 }

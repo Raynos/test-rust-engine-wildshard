@@ -7,6 +7,7 @@
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
 //! `cook back <zone file> <out.wshard>` writes the shard that a loader makes from the new form; `cook check-back` compares
 //! it with the one the zone came from, and `cook check-made` runs the crack proof on it.
+//! `cook check-moved <zone file>` is the crack proof for points that shaders move, by waves and wind.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
 
@@ -122,6 +123,11 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::prove::Prover::of_made(&read(path)?)?.run(200, 1)?);
             Ok(())
         }
+        // The crack proof for what shaders move, on the zone file itself.
+        [cmd, path] if cmd == "check-moved" => {
+            println!("{}", cook::moved::whole(&read(path)?)?);
+            Ok(())
+        }
         // The shard that a zone file stands for, as the loader makes its pages. Compared with the one it came from.
         // `--frozen`: it was made with finished light, which never is rounding alone.
         [cmd, input, output, more @ ..] if cmd == "back" && more.iter().filter(|m| *m != "--frozen").count() < 2 => {
@@ -168,8 +174,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=")) => {
-            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=")) => {
+            let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, ..Default::default() };
             // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
             if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
                 options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
@@ -190,7 +197,7 @@ fn run(args: &[String]) -> Result<(), String> {
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
                   | cook back <in.wshard, new form> <out.wshard> [the old shard] [--frozen] | cook check-back <old shard> <in.wshard, new form> <what back wrote> | cook check-screen <old shard> <what back wrote> \
-                  | cook check-made <what back wrote> \
+                  | cook check-made <what back wrote> | cook check-moved <in.wshard, new form> \
                   | cook relink <in.wshard, new form> <out.wshard> | cook thin <file.wshard> [places] | cook levels <file.wshard> <out> [model] \
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),

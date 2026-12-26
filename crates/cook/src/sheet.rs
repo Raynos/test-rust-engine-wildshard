@@ -1526,6 +1526,60 @@ pub fn sheet(z: &Zone, shots: usize, cleared: usize) -> (Vec<Row>, Vec<Shot>, [u
     (rows.into_iter().map(|r| r.0).collect(), out, checked)
 }
 
+/// The zone's own shape as an eye at `eye` has it that looks at `to`, `size` pixels large at 1,964 rows, each pixel the mean of
+/// 8 by 8 looks. With `source` as the author made it.
+pub fn paint(z: &Zone, eye: Vec3, to: Vec3, size: [usize; 2], source: bool) -> Vec<[u8; 3]> {
+    const FINE: usize = 8;
+    let front = (to - eye).normalize();
+    let right = front.cross(Vec3::Y).normalize();
+    let up = right.cross(front);
+    let (w, h) = (size[0] * FINE, size[1] * FINE);
+    let f = FOCAL * FINE as f32;
+    let mut depth = vec![f32::MAX; w * h];
+    let mut color = vec![[150.0f32, 175.0, 205.0]; w * h];
+    for p in z.models[0].iter().filter(|p| if source { p.source == NONE } else { z.shown(p, eye) }) {
+        for (t, c) in p.tris.iter().zip(&p.colors) {
+            let q = t.map(|v| v - eye).map(|v| Vec3::new(v.dot(right), v.dot(up), v.dot(front)));
+            if q.iter().any(|v| v.z < 1.0) {
+                continue;
+            }
+            let s = q.map(|v| [w as f32 / 2.0 + f * v.x / v.z, h as f32 / 2.0 - f * v.y / v.z]);
+            let lo = |k: usize| s.iter().map(|v| v[k]).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
+            let hi = |k: usize, most: usize| (s.iter().map(|v| v[k]).fold(f32::MIN, f32::max).ceil().max(0.0) as usize).min(most);
+            let area = (s[1][0] - s[0][0]) * (s[2][1] - s[0][1]) - (s[1][1] - s[0][1]) * (s[2][0] - s[0][0]);
+            // Down the picture is up in the numbers, so what faces the eye has a negative area.
+            if area >= 0.0 {
+                continue;
+            }
+            for y in lo(1)..hi(1, h) {
+                for x in lo(0)..hi(0, w) {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let e = |a: usize, b: usize| ((s[b][0] - s[a][0]) * (py - s[a][1]) - (s[b][1] - s[a][1]) * (px - s[a][0])) / area;
+                    let l = [e(1, 2), e(2, 0), e(0, 1)];
+                    if l.iter().any(|l| *l < 0.0) {
+                        continue;
+                    }
+                    let away = 1.0 / (0..3).map(|k| l[k] / q[k].z).sum::<f32>();
+                    if away < depth[y * w + x] {
+                        depth[y * w + x] = away;
+                        color[y * w + x] = std::array::from_fn(|i| (0..3).map(|k| l[k] * c[k][i] as f32).sum());
+                    }
+                }
+            }
+        }
+    }
+    (0..size[0] * size[1])
+        .map(|i| {
+            let (x, y) = (i % size[0] * FINE, i / size[0] * FINE);
+            // The mean of the light, not of its roots.
+            std::array::from_fn(|k| {
+                let sum: f32 = (0..FINE * FINE).map(|j| color[(y + j / FINE) * w + x + j % FINE][k].powi(2)).sum();
+                (sum / (FINE * FINE) as f32).sqrt().round() as u8
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

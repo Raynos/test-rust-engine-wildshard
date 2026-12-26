@@ -272,7 +272,7 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
                 let corners = tris.iter().map(|t| t.map(|v| mesh.verts[v as usize]));
                 let part = Mesh::build(corners);
                 let locked = |k: u64| shared.contains(&k);
-                match simplify(&part, &surfaces, &locked, &|_| false, goal) {
+                match simplify(&part, &surfaces, &locked, &|_| false, goal, &Default::default()) {
                     Some(s) => {
                         let at = |v: u32| {
                             Vert { pos: s.pos[v as usize], ..part.verts[v as usize] }
@@ -382,13 +382,23 @@ fn triangle_page(kind: u32, shapes: &[&[(Tri, u8)]], fine: f32) -> (Vec<u8>, Vec
         (min, max) = (min.min(b.0), max.max(b.1));
     }
     let step = ((max - min).max_element() / 65_000.0).max(fine);
+    // Land is counted from the same marks on every page. A point then lies at the same place whatever else is on its page, and
+    // two pages meet without a gap: a few millimetres decide whether somebody slides out of a corner or stays in it. Only a page
+    // of more than 507 m has steps of its own.
+    let marks = kind == LAND && step == fine;
+    if marks {
+        min = (min / step).floor() * step;
+    }
+    // From the zone's middle and not from the page's corner: that difference would lose digits, and a point between two marks
+    // would fall to this one or that one by where its page begins. A mark is a power of two, so nothing else is rounded here.
+    let count = |p: Vec3| if marks { (p / step).round() - min / step } else { ((p - min) / step).round() };
     let mut list: Vec<[u16; 3]> = vec![];
     let (mut tris, mut kinds) = (vec![], vec![]);
     let mut index: FxHashMap<[u16; 3], u16> = FxHashMap::default();
     for s in shapes {
         for (t, k) in s.iter() {
             let t = t.map(|p| {
-                let q = ((p - min) / step).to_array().map(|v| v.round() as u16);
+                let q = count(p).to_array().map(|v| v as u16);
                 *index.entry(q).or_insert_with(|| {
                     list.push(q);
                     list.len() as u16 - 1
@@ -987,4 +997,33 @@ pub fn solid(
         out.notes.push(format!("not solid, {reason}: {n} ({})", names.join(", ")));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A point almost in the middle between two marks. Counted from its page's corner it lost its last digit, and fell to this
+    /// mark or the next by where the page begins.
+    #[test]
+    fn a_point_between_two_marks_always_falls_to_the_same_one() {
+        for near in [-3e-6f32, 3e-6] {
+            let p = Vec3::splat(12.0 * STEP + STEP / 2.0 + near);
+            let place = |corner: f32| {
+                let own = ([p, p + Vec3::X, p + Vec3::Z], 0);
+                let far = Vec3::splat(corner);
+                let list = [own, ([far, far + Vec3::X, far + Vec3::Z], 0)];
+                let (raw, ..) = triangle_page(LAND, &[&list], STEP);
+                let words: Vec<u32> = raw.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+                let page = format::coder::solid::triangles(&words).expect("triangles");
+                assert_eq!(page.step, STEP);
+                let q = page.points[page.tris[0][0] as usize];
+                [0, 1, 2].map(|c| ((page.origin[c] + f32::from(q[c]) * page.step) / STEP) as i32)
+            };
+            let mark = if near < 0.0 { 12 } else { 13 };
+            for corner in [0.05, -20.3, -100.7, -200.1, -240.3] {
+                assert_eq!(place(corner), [mark; 3], "{near} from the middle, on a page from {corner}");
+            }
+        }
+    }
 }

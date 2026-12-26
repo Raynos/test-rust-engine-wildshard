@@ -212,6 +212,9 @@ json! {
         /// Where the room asks for the sun's shade of a point, if not right at it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         offset: Option<SunOffset>,
+        /// Metres towards the sun in which things throw their shadow, if not all of them do. It fades over the last fifth.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reach: Option<f32>,
     }
     /// Metres from a point: along its normal, and from there on towards the sun. What stands nearer throws no shade
     /// on it. A shadow picture's `normalBias` and `bias` do the same.
@@ -574,6 +577,9 @@ impl Pack {
             {
                 return Err(format!("spaces[{i}].sun.offset takes metres from 0 to 5"));
             }
+            if s.sun.as_ref().and_then(|s| s.reach).is_some_and(|r| !(10.0..=2_000.0).contains(&r)) {
+                return Err(format!("spaces[{i}].sun.reach takes metres from 10 to 2000"));
+            }
             if let Some(f) = &s.fog.sun {
                 finite(&f.color, format!("spaces[{i}].fog.sun"))?;
                 if !(f.power.is_finite() && f.power > 0.0) || s.sun.is_none() {
@@ -744,7 +750,7 @@ impl PackBuilder {
             instances: vec![],
             spaces: vec![Space {
                 name: "open".into(),
-                sun: Some(Sun { dir: [0.5, 0.7, 0.3], color: [3.0, 2.9, 2.6], offset: None }),
+                sun: Some(Sun { dir: [0.5, 0.7, 0.3], color: [3.0, 2.9, 2.6], offset: None, reach: None }),
                 sky: Sky {
                     zenith: [0.2, 0.4, 0.8],
                     horizon: [0.6, 0.7, 0.8],

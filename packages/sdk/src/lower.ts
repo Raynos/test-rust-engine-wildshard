@@ -147,7 +147,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   };
 
   // ---- the walk ----
-  const suns: { color: Vec3; dir: Vec3; path: string; offset?: SunOffset }[][] = zone.spaces.map(() => []), ambient = zone.spaces.map(() => ({ up: [0, 0, 0] as Vec3, down: [0, 0, 0] as Vec3 }));
+  const suns: { color: Vec3; dir: Vec3; path: string; offset?: SunOffset; reach?: number }[][] = zone.spaces.map(() => []), ambient = zone.spaces.map(() => ({ up: [0, 0, 0] as Vec3, down: [0, 0, 0] as Vec3 }));
   const addTo = (into: Vec3, c: Color, times: number): void => { into[0] += c.r * times; into[1] += c.g * times; into[2] += c.b * times; };
 
   const visit = (object: Object3D, parent: Place, number: number): void => {
@@ -303,7 +303,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const fog = fogOf(space), sky = space.skyOptions, plain = back ?? fog.color;
     if (!sky && i === 0) notes.push('no sky() was given, so the sky is one flat colour');
     return {
-      name: space.name, sun: sun ? { dir: sun.dir, color: sun.color, ...(sun.offset ? { offset: sun.offset } : {}) } : null,
+      name: space.name, sun: sun ? { dir: sun.dir, color: sun.color, ...(sun.offset ? { offset: sun.offset } : {}), ...(sun.reach ? { reach: sun.reach } : {}) } : null,
       sky: {
         zenith: sky ? linear(sky.zenith) : plain, horizon: sky ? linear(sky.horizon) : plain, ground: sky ? linear(sky.ground) : plain,
         ...(sky?.shader ? { material: skyMaterial(sky.shader, space.name) } : {}),
