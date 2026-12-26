@@ -41,6 +41,15 @@
   is: up to about 29 m for boats and 15 m for swimmers.
   - Done when every boat and swimmer up to 60 m away goes up and down with the water under it, with nobody jumping when they
     come nearer, and at a price of at most 0.05 ms a picture.
+- [ ] **Boats and swimmers sit closer on a fast wave.** In 45 they are up to 12 cm (boat) and 15 cm (swimmer) off the water for
+  a moment: the card's word comes some pictures late, and the body follows within 0.1 s. Before 45 they didn't follow at all.
+  - Done when nobody is more than 5 cm off the drawn water in their own tab, and nobody trembles.
+- [ ] **Driftwood's sea has no straight seams.** Seen from the water, light and dark patches break off along straight and slanted
+  lines, some of them dotted, and a pale upright strip stands in the water off the camp. 44.1 has all three too.
+  - The lines: probably because `surface_sea` takes the water's lean from each flat triangle of 2 m, so the tone jumps at its
+    edges. The lean of the waves themselves would have no edges. That goes into the zone's next cook.
+  - The strip: cause not found yet. It isn't a reflection, for this sea mirrors only the sky's colour.
+  - Done when ten pictures from the water at fixed sea times show none of the three, on middle and on large pools.
 
 ## Walking
 
