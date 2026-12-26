@@ -235,9 +235,10 @@
   // It turns with you: up is what lies ahead, so left on it is left on the screen, and a small N says where north is.
   // Its ground is a picture of the nine zones round you, painted when you come into another one.
   //
-  // It is one canvas, and it is painted in EVERY frame, also when nothing has changed. Measured on 2026-12-23: a page
-  // that shows something new only now and then over the engine's picture makes frames late, 5 of 60 at 20 changes a
-  // second, and one that does so in every frame makes none.
+  // It is one canvas, and while you move it is painted in EVERY frame, also in those that change nothing. Measured on
+  // 2026-12-23: a page that shows something new only now and then over the engine's picture makes frames late, 5 of 60 at
+  // 20 changes a second, and one that does so in every frame makes none. So it never paints at a lower rate: it goes on
+  // for a second after the last change, and then not at all until something on it changes again.
 
   const ground = make("canvas"), face = make("canvas"), north = make("canvas"), frame = make("canvas");
   const small = button("", "Map", () => show(true), face), pen = face.getContext("2d");
@@ -250,9 +251,13 @@
   const ROOM = 10, NAME = 36;
   /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
   let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null, people = 1;
+  /** What was painted last, and when something on the map last changed. */
+  let shown = null, stirred = 0;
+  const RESTS_MS = 1000;
 
   /** What lies over the ground and doesn't turn: ring, arrow and name. And the N, by itself. */
   function paintFrame() {
+    shown = null;
     const g = frame.getContext("2d"), c = (ROOM + radius) * dots, kind = middle && kindAt(...middle), narrow = radius < 70;
     [frame.width, frame.height] = [face.width, face.height];
     for (const [colour, wide, out] of [["rgba(6, 14, 22, .9)", 3, 0.5], [lit ? "#8fe3ff" : "rgba(143, 227, 255, .45)", lit ? 2 : 1, 2.5]]) {
@@ -329,11 +334,21 @@
   function follow() {
     ticking = requestAnimationFrame(follow);
     const at = world() && here();
-    if (at) paintSmall(at);
+    if (!at) return;
+    const now = performance.now();
+    if (stirs(at)) stirred = now;
+    if (now - stirred < RESTS_MS) paintSmall(at);
+  }
+  /** Whether anything on it has changed since it was painted last. A slow glide counts too, though no pixel changes for
+   *  many frames: else the map would paint now and then. */
+  function stirs(at) {
+    return !shown || people !== at.people || painted !== edition || reach !== (at.onFoot ? NEAR : FAR)
+      || Math.hypot(at.x - shown.x, at.z - shown.z) > 0.001 || Math.abs(at.heading - shown.heading) > 1e-5;
   }
   function paintSmall(at) {
     if (people !== at.people) { people = at.people; paintFrame(); }
     if (!middle || middle[0] !== at.cell[0] || middle[1] !== at.cell[1] || painted !== edition) paintGround(at.cell);
+    shown = at;
     const wanted = at.onFoot ? NEAR : FAR;
     reach = !reach || calm || Math.abs(wanted - reach) < 1 ? wanted : reach + (wanted - reach) * 0.1;
     const tile = ground.width / 3, c = (ROOM + radius) * dots, scale = radius * dots / reach * CELL / tile;
@@ -354,7 +369,7 @@
     [radius, dots] = [60, Math.min(3, devicePixelRatio || 1)];
     [face.width, face.height] = [(radius + ROOM) * 2 * dots, (radius * 2 + ROOM + NAME) * dots].map(Math.round);
     paintSmall({ x: 0, z: 0, cell: [0, 0], heading: 0.5, onFoot: false, people: 2 });
-    [middle, reach] = [null, 0];
+    [middle, reach, shown] = [null, 0, null];
   }
   /** Only while somebody flies. */
   function look() {

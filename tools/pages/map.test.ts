@@ -88,3 +88,48 @@ test('the map comes too when its files were an error at first', () => page(async
   await until('document.querySelector("#minimap") && document.querySelector("#map")');
   assert.deepEqual(await chrome.evaluate('wrong'), []);
 }, ['/map.js', '/map.css']));
+
+test('the small map is painted in every frame while something on it moves, and rests when nothing does', () => page(async (chrome, until, style) => {
+  style();
+  await chrome.evaluate(`(() => {
+    menuWorld.world = { stands: new Int32Array(9), turns: new Uint8Array(9), many: [9], cells: 9, side: 3, half: 1, name: () => "village" };
+    window.at = { cell: [0, 0], x: 0, z: 0, heading: 0, people: 1 };
+    engine2.place = () => ({ ...window.at });
+    menu.mode = () => "flying";
+    [window.turns, window.paints] = [0, 0];
+    const { clearRect } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.closest("#minimap")) paints++; clearRect.apply(this, a); };
+    requestAnimationFrame(function turn() { turns++; requestAnimationFrame(turn); });
+  })()`);
+  await chrome.evaluate(CLICK);
+  await until('document.querySelector("#minimap:not([hidden])")');
+  const rests = async () => {
+    for (let tries = 0, last = -1; ; tries++, await sleep(300)) {
+      const n = await chrome.evaluate('paints') as number;
+      if (n > 0 && n === last) return;
+      assert.ok(tries < 30, `it never rests: ${n} paintings`);
+      last = n;
+    }
+  };
+  /** Turns of the page and paintings of the map, while \`moves\` runs every 10 ms for as long as is said. */
+  const during = async (moves: string, ms: number) => chrome.evaluate(`new Promise((r) => { const from = [turns, paints], t = setInterval(() => { ${moves} }, 10); setTimeout(() => { clearInterval(t); r([turns - from[0], paints - from[1]]); }, ${ms}); })`) as Promise<number[]>;
+  await rests();
+  const [turned, still] = await during('', 500);
+  assert.ok(turned! > 5, `the page turned ${turned} times`);
+  assert.equal(still, 0);
+  // Also at 0.2 m a second, when most frames look the same, and between steps that are 0.2 s apart.
+  for (const moves of ['at.x += 1', 'at.heading += 0.01', 'at.x += 0.002', 'at.x = Math.floor(performance.now() / 200)']) {
+    await during(moves, 700);
+    const [all, painted] = await during(moves, 700);
+    assert.ok(all! > 5 && Math.abs(all! - painted!) <= 1, `${moves}: ${painted} paintings in ${all} turns`);
+    await rests();
+  }
+  // Each of these is seen, though nobody moves.
+  for (const change of ['at.people = 2', 'at.walking = true', 'dispatchEvent(new Event("resize"))']) {
+    const before = await chrome.evaluate('paints') as number;
+    await chrome.evaluate(`void (${change})`);
+    await until(`paints > ${before}`);
+    await rests();
+  }
+  assert.deepEqual(await chrome.evaluate('wrong'), []);
+}));
