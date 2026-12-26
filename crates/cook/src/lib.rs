@@ -5,6 +5,7 @@ pub mod astc;
 pub mod back;
 pub mod browsers;
 pub mod bvh;
+pub mod cards;
 /// Unfinished, and nothing calls it: here for its own tests alone.
 #[cfg(test)]
 #[allow(dead_code)]

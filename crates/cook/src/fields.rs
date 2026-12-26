@@ -1,6 +1,7 @@
 //! Fields of plants: grass, flowers and ferns that a zone gives as maps, not one by one.
 //! The rule for where each plant stands is `format::field`.
 
+use crate::cards;
 use crate::cluster::clusterize_leaves;
 use crate::dag::{Builder, Dag, GroupOut, Options};
 use crate::heads;
@@ -24,6 +25,8 @@ const STEPS: usize = 3;
 const LAST_TRIANGLES: usize = 4;
 /// Of its outline a body keeps at least this at every step, from the sides and from above.
 const KEEPS: f64 = 0.5;
+/// Surfaces of cards: seen from both sides, with a picture that has holes.
+const CARD: u32 = cluster_flags::DOUBLE_SIDED | cluster_flags::MASK | cluster_flags::HAS_UV;
 /// Metres away for each metre of error at which a plant changes to a coarser step, in a window 800 pixels high.
 const CHANGES: f32 = 115.0;
 /// How far above the ground light is measured. The ground's own triangles cut its bumps.
@@ -163,6 +166,15 @@ pub fn fields(
             let painted = |s: u32| (surfaces.list[s as usize].flags & cluster_flags::HAS_UV != 0).then(|| surfaces.baked[s as usize]);
             let skin = hull::around(mesh, *grid, KEEPS, painted).map(|m| build(&m, 0.0)).filter(|c| count(c) < count(&less));
             skin.map_or((less.clone(), lost), |s| (s, most))
+        };
+        // Cards keep their picture and their own shader, and change where they always did. If no fewer do, the step before
+        // stays, never the painted one: that would be a black shard.
+        let masked = first.iter().all(|c| surfaces.list[c.surface as usize].flags & CARD == CARD);
+        let few_cards = if masked && leaves.is_empty() { cards::fewer(mesh, *grid, KEEPS) } else { None };
+        let (last, most) = match few_cards.map(|m| build(&m, 0.0)) {
+            Some(c) if count(&c) < count(&less) => (c, most),
+            Some(_) => (less.clone(), lost),
+            None => (last, most),
         };
         let little = [(&less, lost), (&last, most)].map(|(c, error)| (share(c).sides, error)).into_iter().filter(|s| s.0 < KEEPS);
         if let Some((share, error)) = little.min_by(|a, b| a.0.total_cmp(&b.0)) {
