@@ -37,6 +37,9 @@
   aside stays there, from 2 of 487 places; S or a jump frees them. On `snow-1` and `snow-3` in Nalati 40 of 440 who hold W and a
   sideways key go round in circles until they let go of a key. Done when the count (`crates/physics/examples/circles.rs`,
   with `UP=1`, and with `AIR=1` too) has none of either on all 28, except `hw_scramble`, which stays as it is.
+- [ ] **Signal Dunes: a hollow at the foot of a rock lets nobody out without F.** At [178.66, -2.04, 31.53], in 44's file and
+  in 45's alike: from 3 of 9 starts there, neither running nor jumping leads out within 10 seconds. A step out, or the
+  hollow closed, with a cook of the zone (a0d5a515552aafe8a). Yes when all 9 starts get out on foot, or nobody gets in.
 
 ## Plants
 

@@ -47,4 +47,5 @@
 
 - Those of [release 44](release-44.md) [? which of them are cured]
 - In Driftwood's camp, whoever walks out from under the red awning towards the fire still stops dead. Walking west leads out
+- In the desert there's a hollow at the foot of a rock where you may need F to get out
 - Firefox gets no graphics card in our tests, so nobody has seen the page there
