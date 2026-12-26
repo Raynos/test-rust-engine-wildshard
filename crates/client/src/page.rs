@@ -17,18 +17,15 @@ use crate::camera::keys;
 use crate::params::Choice;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
+use crate::asleep::{LOOK_MS, Next, Seen, Watch};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
 use crate::who::Who;
 
-/// How often the page looks whether the worker still gets frames, and how many such looks without
-/// one mean that it doesn't.
-const LOOK_MS: i32 = 250;
 /// How often it is looked whether the player still waits for solid shapes.
 const WAITS_MS: i32 = 100;
 /// Milliseconds between two looks whether the picture has to go dark. A wind goes 1.5 m in that time.
 const DARK_MS: i32 = 50;
-const ASLEEP_LOOKS: u32 = 10;
 /// A card that isn't open again after so many looks won't be: 30 s. Then only a new page helps.
 const REOPEN_LOOKS: u32 = 120;
 const OVERLAY_MS: i32 = 250;
@@ -147,6 +144,10 @@ impl Page {
 
     /// Loads the page once more, because it can't go on. Too often in a minute, and it says so.
     fn again(&self, why: &str, within_ms: f64) {
+        self.again_as("The graphics card was lost", why, within_ms);
+    }
+
+    fn again_as(&self, what: &str, why: &str, within_ms: f64) {
         let now = js_sys::Date::now();
         let before = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
         let mut times: Vec<f64> = before
@@ -165,12 +166,16 @@ impl Page {
             let kept = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
             if kept.as_string().as_deref() == Some(with[1]) {
                 web_sys::console::warn_1(&format!("Loading the page again: {why}").into());
+                let loading = get(&self.window, "loadingScreen");
+                if let Ok(tell) = get(&loading, "reloads").dyn_into::<Function>() {
+                    let _ = tell.call1(&loading, &format!("{what}: {why}").into());
+                }
                 let _ = self.window.location().reload();
                 return;
             }
         }
         let text = format!(
-            "The graphics card was lost: {why}. Please close other programs and tabs, \
+            "{what}: {why}. Please close other programs and tabs, \
              and load the page again."
         );
         if let Ok(loading) = get(&self.window, "loadingScreen").dyn_into::<Function>() {
@@ -1274,28 +1279,40 @@ pub fn start() -> Result<(), JsValue> {
 /// see why there are no frames, and a busy computer may hold them back for a while too.
 fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
     let (d, p) = (document.clone(), page.clone());
-    let (last, still, asleep) = (Cell::new(0.0), Cell::new(0), Cell::new(0.0));
+    let watch = RefCell::new(Watch::default());
     let opens = Cell::new(0);
     let ask: JsValue = obj(&[("awake", true.into())]).into();
     let look = Closure::<dyn FnMut()>::new(move || {
-        let (beat, says) = (p.shared.get(Now::Beat), p.shared.get(Now::Asleep));
-        let waits = p.shared.get(Now::State) == crate::draw::RESTARTING && !d.hidden();
+        let state = p.shared.get(Now::State);
+        let waits = state == crate::draw::RESTARTING && !d.hidden();
         opens.set(if waits { opens.get() + 1 } else { 0 });
         if opens.get() == REOPEN_LOOKS {
             p.again("the graphics card went away and doesn't come back", AGAIN_SLOW_MS);
         }
-        let stands = last.replace(beat) == beat && beat > 0.0 && !d.hidden();
-        still.set(if stands { still.get() + 1 } else { 0 });
-        if still.get() < ASLEEP_LOOKS {
-            return asleep.set(says);
-        }
+        let seen = Seen {
+            at: js_sys::Date::now(),
+            beat: p.shared.get(Now::Beat),
+            signs: p.shared.get(Now::Signs),
+            answers: p.shared.get(Now::Asleep),
+            loading: state == crate::draw::LOADING && p.shared.get(Now::FliesAt) == 0.0,
+            hidden: d.hidden(),
+        };
         // A worker that is only busy doesn't answer. One that does and has no frames is lost.
-        if let Some(w) = &*p.worker.borrow() {
-            let _ = w.post_message(&ask);
-        }
-        if says >= asleep.get() + ASLEEP_LOOKS as f64 {
-            asleep.set(f64::INFINITY);
-            p.again("the browser stopped asking for pictures, though the page still answers", AGAIN_MS);
+        match watch.borrow_mut().look(seen) {
+            Next::Nothing => {}
+            Next::Ask => {
+                if let Some(w) = &*p.worker.borrow() {
+                    let _ = w.post_message(&ask);
+                }
+            }
+            Next::Lost if seen.loading => p.again_as(
+                "This page came to a standstill while it was loading",
+                "for a minute there was no new picture, and no shader was finished",
+                AGAIN_SLOW_MS,
+            ),
+            Next::Lost => {
+                p.again("the browser stopped asking for pictures, though the page still answers", AGAIN_MS)
+            }
         }
     });
     window.set_interval_with_callback_and_timeout_and_arguments_0(

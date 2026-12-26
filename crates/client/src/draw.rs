@@ -69,7 +69,7 @@ const STOCK: usize = 24;
 const STILL_AT: f64 = 100.0;
 /// Frames a new window size must hold still before the screen targets are made again.
 const RESIZE_AFTER: u32 = 12;
-const LOADING: f64 = 0.0;
+pub const LOADING: f64 = 0.0;
 const RUNNING: f64 = 1.0;
 const DONE: f64 = 2.0;
 pub const FAILED: f64 = 3.0;
@@ -2144,6 +2144,9 @@ async fn run(
             if now_ms() - a.beat.1 > ASLEEP_MS {
                 let n = a.shared.get(Now::Asleep);
                 a.put(Now::Asleep, n + 1.0);
+            }
+            if let Some(r) = &a.renderer {
+                a.put(Now::Signs, (r.pipelines.heard() + r.submits_done()) as f64);
             }
             return;
         }
