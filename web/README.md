@@ -113,6 +113,7 @@ repeats what they say.
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
 | `pools`         | fits     | one of the sizes in the table below            |
+| `pages`         |          | so many pages in place of what that size has   |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4                      |
 | `pipelines`     | 48       | Draw lists, each with its own group            |

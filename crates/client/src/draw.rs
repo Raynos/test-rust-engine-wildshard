@@ -1805,7 +1805,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     }
     let (sizes, size, taken) = {
         let a = app.borrow();
-        let sizes = a.taken.share.sizes();
+        let sizes = a.params.sizes(a.taken.share);
         let size = wanted_size(&a.shared, &a.params, a.most_pixels);
         a.put(Now::PoolBytes, sizes.bytes() as f64);
         a.put(Now::Width, size.0 as f64);
@@ -1918,7 +1918,7 @@ async fn run(
         tell(scope, "pools", taken.share.name());
         tell(scope, "takes", &taken.says());
         size = wanted_size(shared, &params, taken.share.pixels());
-        let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
+        let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
         let setup = Setup { sky_smaller: params.skies, floors: params.floors, ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
@@ -2002,7 +2002,7 @@ async fn run(
     for (n, v) in [
         (Now::Width, size.0 as f64),
         (Now::Height, size.1 as f64),
-        (Now::PoolBytes, taken.share.sizes().bytes() as f64),
+        (Now::PoolBytes, params.sizes(taken.share).bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
         (Now::Lists, renderer.lists() as f64),
