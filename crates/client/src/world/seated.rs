@@ -995,8 +995,10 @@ impl Kind {
             .map(|(i, (l, sheet))| {
                 let list = own(Some(sheet)).or_else(|| own(self.lists.get(l.job as usize)));
                 let list = list.filter(|_| !self.own.passes_by(&self.facts, i));
-                // The painted look of what is solid has room for a layer: floor.wgsl.
-                let is_painted = list.is_none() && Variant::from_bits(l.variant as u8).alpha == Alpha::Solid;
+                // The painted look of what is solid has room for a layer: floor.wgsl. A list of its own has that look
+                // too where no shader was asked for.
+                let has_shader = self.jobs.get(l.job as usize).is_some_and(|&h| h != Handle::NONE);
+                let is_painted = (list.is_none() || !has_shader) && Variant::from_bits(l.variant as u8).alpha == Alpha::Solid;
                 let floor = self.floor.as_ref().filter(|_| is_painted).map_or(0, |f| f.bits(i));
                 l.bits | floor | list.unwrap_or(baked[l.variant as usize & 7]) << 4
             });
