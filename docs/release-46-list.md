@@ -156,11 +156,36 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
 
 - [ ] **Far plants keep their form and their colour.** Every plant of a field has three steps, and the cook folds the
   third to one to four triangles in the engine's painted look. That is too few, in every zone with fields.
+  - **Far plants are also thinned out, and too early.** A field stands whole only to an eighth of its reach, then goes with the
+    square of the distance. Counted on 26 December on Pine Hollow's river bank, left of the birch, 25 to 60 m away: we place 55
+    ferns and draw 24, the original draws all of its 56; of tufts we draw 25, it draws 60. It draws every fern to 60 m, every tuft
+    to 46 m. The share of plants left by our rule (reckoned):
+
+    | field                       | whole to | at 30 m | at 50 m | at 80 m |
+    |-----------------------------|---------:|--------:|--------:|--------:|
+    | Village grass, lawn         |     20 m |    44 % |    13 % |     2 % |
+    | Village flax                |     21 m |    50 % |    15 % |     3 % |
+    | Village wheat               |     27 m |    87 % |    28 % |     8 % |
+    | Nalati grass                |     15 m |    23 % |     5 % |     1 % |
+    | Cratefall meadow            |     16 m |    27 % |     7 % |     1 % |
+    | Pine Hollow tufts           |     20 m |    44 % |    13 % |     2 % |
+    | Pine Hollow ferns           |     25 m |    71 % |    23 % |     6 % |
+
+    1. How far a field stands whole becomes the zone author's word, for each field, in the zone's source and in its file. Without
+       it today's rule holds, and older files open as before. The table by hand in `crates/client/src/plants.rs` goes away, and
+       Mossgate's 45 m move into its source.
+    2. Pine Hollow does as its room does: ferns whole to 60 m, tufts to 46 m, then they thin out softly. Only together with
+       the far cards below, or there would be more black shards.
+    3. The Village: grass and lawn whole to 30 m, as a second try to 45 m, always together with fuller far tufts. The blades get no
+       wider than today, or the meadow turns coarse. First try to pay for it with fewer triangles a tuft from 15 m on. Priced at start,
+       door and way. All that is new in the Village in 46 may cost 0.3 M more together.
+    4. Nobody sees where whole turns into thinned: no ring, no popping, in a film walking and in one standing.
+    5. Then Nalati and Cratefall.
   - **Black shards in Pine Hollow.** On the river bank its grass, three crossed cards with a cut-out picture, ends as one flat
     triangle, 1.1 x 0.6 m, without its picture and without its shader. Proven on 26 December: with the third step coloured in the
-    page's own program every shard takes the colour. By size of the tuft it comes in from 22 to 84 m (reckoned). It is dark because
-    the page turns its normal over on the side seen from behind, and because the painted look lacks the light that the
-    zone's shader gives back under trees. Ferns lose as much: 144 triangles become one or two.
+    page's own program every shard takes the colour. By size of the tuft it comes in from 22 to 84 m (reckoned). Why it is so dark
+    is only half known: with its normal kept up its green is 55 of 255 and with the light that the zone's shader gives back under
+    trees 64, where today it is 51 and with whole cards 94 (measured in software). Ferns lose as much: 144 triangles become one or two.
   - **Bare meadows.** In the Village and in Nalati a tuft keeps up to 5 % of its outline at the third step, measured over their fields.
     Whether that makes them browner than the trailer's comes first: the same meadow at 50, 80 and 120 m with the third step
     and with the second one in its place.
@@ -168,7 +193,7 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
     newcomer's had.
   - The cure is in the cook. Cards stay whole cards, with their picture and the zone's shader. Loose blades become two or three
     broad ones in their mean colour. Bodies keep half of their outline. The cook names once per zone what still loses most of it.
-  - Order: Pine Hollow, with its next cook; the Village's tall meadow; Nalati.
+  - Order: Pine Hollow, with its one cook for 46, and Cratefall with its own; the Village's tall meadow; Nalati.
   - Done when no step of a plant is black or gone, when a slow flight shows no plant change its form, when ferns and tufts
     stand beside the original's from 20 to 85 m, and when it costs at most 0.2 M more in the wood and in the Village's meadow.
 
