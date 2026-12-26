@@ -690,3 +690,33 @@ fn over_the_top_of_a_wall_nobody_goes_down_the_next_one_with_the_key_still_held(
         }
     }
 }
+
+/// Over the top of one wall and on up the next one right behind it, with the key held all the way: nobody waits there.
+#[test]
+fn from_the_top_of_a_wall_straight_on_up_the_next_one() {
+    for deep in [0.8, 1.2, 2.0, 3.0] {
+        for degrees in [-30.0f32, 0.0, 30.0] {
+            // (over a wide ledge a slant leads past the next wall's end)
+            if deep > 1.5 && degrees != 0.0 {
+                continue;
+            }
+            let x = 3.0 + deep;
+            let more = block(Vec3::new(x, 7.0, -5.0), Vec3::new(12.0, 14.0, 5.0));
+            let t = tower(&format!("{WALL}\nwall b {x} 8 0 {x} 14 0 -1 0 3"), more);
+            let mut w = on(Vec3::new(2.2, 0.0, 0.0));
+            for _ in 0..30 {
+                go(&mut w, &t, Vec3::ZERO, false);
+            }
+            let (mut secs, mut top) = (0.0f32, None);
+            while w.feet().y < 9.0 && secs < 20.0 {
+                go(&mut w, &t, slanting(1.0, degrees), false);
+                secs += DT;
+                if top.is_none() && w.feet().y > 7.95 {
+                    top = Some(secs);
+                }
+            }
+            let waits = secs - top.unwrap_or(0.0);
+            assert!(waits < 1.2, "{deep} m deep, {degrees} degrees: {waits:.2} s, {w:?}");
+        }
+    }
+}

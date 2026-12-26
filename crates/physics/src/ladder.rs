@@ -199,7 +199,8 @@ impl Held {
         })
     }
 
-    /// What somebody takes hold of, of walls only if `walls`. `wants` counts the seconds for which they have walked against it.
+    /// What somebody takes hold of, and down a wall only if `walls`. `wants` counts the seconds for which they have walked
+    /// against it.
     pub fn take(
         touch: Here,
         near: &[Near],
@@ -218,7 +219,7 @@ impl Held {
                 continue;
             }
             for face in touch.air.faces(n.zone) {
-                if !face.has(p.y) || face.wall && !walls {
+                if !face.has(p.y) {
                     continue;
                 }
                 let [out, aside] = face.off(p);
@@ -239,7 +240,9 @@ impl Held {
                 let front =
                     into > means && (-0.2..REACH).contains(&out) && p.y < face.head.y - near_top;
                 // Over the edge at its head or off a ledge in it, to climb down.
-                let behind = who.steps_off
+                let down = walls || !face.wall;
+                let behind = down
+                    && who.steps_off
                     && !who.ground
                     && into < -PUSHES
                     && p.y > face.foot.y + 1.0
@@ -248,7 +251,7 @@ impl Held {
                     (close, best) = (Some((*face, n.at, out, aside, behind, false)), fits);
                 }
                 // Or on the floor there, on their way to it.
-                let on_top = who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
+                let on_top = down && who.ground && into < -TOWARDS && (p.y - face.head.y).abs() < 0.4;
                 let on_top = on_top
                     && (out > -FROM_TOP || {
                         let edge = face.at(face.head.y) - face.out * FROM_TOP + n.at;

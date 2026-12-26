@@ -41,9 +41,10 @@ const IN_FROM_LADDER: [f32; 3] = [0.36, 0.5, 0.7];
 const ON: f32 = 0.1;
 /// Seconds after a jump off a ladder in which nobody takes hold again.
 const FREE: f32 = 0.35;
-/// Whoever came over the top of a wall is on their own feet for so many seconds, or lets go of the keys once, before they take
-/// hold of a wall again. Else a key held at a slant leads over the top, down the next wall and up again without an end. So long
-/// they also stop at the head of a wall that they would climb down, or they would fall there.
+/// Whoever came over the top of a wall is on their own feet for so many seconds, or lets go of the keys once, before they
+/// climb down a wall. Else a key held at a slant leads over the top, down the next wall and up again without an end. Up the
+/// next one they go at once. So long they also stop at the head of a wall that they would climb down, or they would fall
+/// there.
 const STANDS: f32 = 1.0;
 /// Kept free of the edge on the way round it.
 const SPARE: f32 = 0.03;
