@@ -166,8 +166,10 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     await page.ask(go);
     await sleep(500);
     if (!await step(`${zone}: go`, () => until("engine2.canFly()", 60_000))) notes.push(`${zone}: not ready to fly after 60 s`);
-    // With small pools it never settles. To compare two runs let it wait long: 20 s, or 30 where a zone's sky comes late.
-    await step(`${zone}: settle`, () => until("!engine2.results(true).view_to.unsettled", Number(o.wait) * 1000));
+    // Until nothing new has come onto the card for 3 s. `waiting` says nothing: small pools always want more than they hold.
+    await page.ask("window.lastCopy = [-1, 0], 1");
+    const isQuiet = "(() => { const n = engine2.results(true).stream.copied, l = window.lastCopy; if (n !== l[0]) window.lastCopy = [n, performance.now()]; return n === l[0] && performance.now() - l[1] > 3000; })()";
+    if (!await step(`${zone}: settle`, () => until(isQuiet, Number(o.wait) * 1000))) notes.push(`${zone}: still loading after ${o.wait} s, so what follows was measured while it did`);
     if (does.includes("stand")) await measure(`${zone}: stand`, secs * 1000);
     await shoot(zone);
     if (does.includes("fly")) {
