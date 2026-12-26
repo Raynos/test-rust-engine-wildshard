@@ -569,8 +569,10 @@ people to have it, it still needs the signing key.
 
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
-      Who: Release. When: 25 December, 22:00, on release 44's commit. Needs:
-      somebody new at the end of the README, with a picture of their zone.\
+      Who: Release. When: 25 December, 23:30; not at 22:00, because the
+      newcomer's picture still stands in the line for the card, and the tests
+      have to run on the last commit, not on release 44's. Needs: that picture,
+      and all tests on the commit of release 45's rehearsal.\
       Proof: somebody new follows it once.
       Missing: somebody new, who is at it now, and the tests on the last
       commit. For release 44 887 tests without a graphics card passed, none was
