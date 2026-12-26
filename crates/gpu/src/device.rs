@@ -111,6 +111,8 @@ pub struct Gpu {
     pub has_timestamps: bool,
     /// Shaders may use half floats, if they begin with `enable f16;`. Every Apple chip can.
     pub has_f16: bool,
+    /// Its memory is the computer's, with a small one of its own for the picture it draws.
+    pub is_apple: bool,
     /// What the pictures' tiles come in.
     pub blocks: Blocks,
     /// What the world is drawn into before tone mapping.
@@ -287,6 +289,11 @@ impl Gpu {
 
         let info = adapter.info();
         let name = format!("{} {}", info.vendor(), info.architecture());
+        // Firefox names no card.
+        let is_apples = match info.vendor().as_str() {
+            "" => blocks == Blocks::Astc,
+            vendor => vendor == "apple",
+        };
         let small_format = if small_light {
             "rg11b10ufloat"
         } else {
@@ -303,6 +310,7 @@ impl Gpu {
             name,
             has_timestamps,
             has_f16,
+            is_apple: is_apples && !setup.lacks.has("apple"),
             blocks,
             light_format: if alpha { "rgba16float" } else { small_format },
             small_format,

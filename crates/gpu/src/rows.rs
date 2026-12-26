@@ -436,13 +436,14 @@ pub struct Setup {
 pub struct Lacks(u8);
 impl Lacks {
     /// The words for the page's address, and the feature that each stands for. `limits` is all beyond what every card
-    /// with WebGPU has.
-    const NAMES: [(&str, &str); 5] = [
+    /// with WebGPU has, and without `apple` the card is somebody else's.
+    const NAMES: [(&str, &str); 6] = [
         ("astc", "texture-compression-astc"),
         ("f16", "shader-f16"),
         ("light", "rg11b10ufloat-renderable"),
         ("times", "timestamp-query"),
         ("limits", "limits"),
+        ("apple", "apple"),
     ];
     /// Reads words with commas between them. None: there is no such word.
     pub fn named(words: &str) -> Option<Lacks> {

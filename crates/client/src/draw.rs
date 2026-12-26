@@ -23,6 +23,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Edge, Input, WorldPos, keys};
+use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
@@ -317,6 +318,7 @@ struct App {
     crowded: f64,
     copies_lowest: f32,
     pace: Pace,
+    canvas: Canvas,
     /// The canvas gets no more pixels than this.
     most_pixels: f64,
     /// `View::test`, and whether fields go without plants.
@@ -1016,11 +1018,24 @@ impl App {
     fn resize(&mut self) {
         let Some(r) = &mut self.renderer else { return };
         let (width, height) = r.size();
-        let fewer = self.pace.canvas(width as f64 * height as f64);
-        // With the largest share there is memory enough, and a busy Mac shouldn't cost sharpness.
-        let shrinks = fewer.is_some() && self.taken.share.pixels().is_finite();
-        if let (true, Some(fewer)) = (shrinks, fewer) {
-            self.most_pixels = fewer;
+        let now = width as f64 * height as f64;
+        let mut other = self.pace.canvas(now);
+        if r.gpu.is_apple {
+            // With the largest share there is memory enough, and a busy Mac shouldn't cost sharpness.
+            other = other.filter(|_| self.taken.share.pixels().is_finite());
+        } else {
+            let whole = |most| {
+                let (w, h) = wanted_size(&self.shared, &self.params, most);
+                w as f64 * h as f64
+            };
+            let ratio = self.shared.load(In::Ratio).max(100) as f64 / 100.0;
+            let points = whole(f64::INFINITY) / (ratio * ratio);
+            let most = whole(self.taken.share.pixels());
+            other = self.canvas.wants(now, most, points, self.pace.part, other);
+        }
+        let changes = other.is_some();
+        if let Some(pixels) = other {
+            self.most_pixels = pixels;
             self.size_held = RESIZE_AFTER;
         }
         let size = wanted_size(&self.shared, &self.params, self.most_pixels);
@@ -1028,7 +1043,7 @@ impl App {
             self.size_held = 0;
             return;
         }
-        self.size_held = if shrinks || size == self.new_size {
+        self.size_held = if changes || size == self.new_size {
             self.size_held + 1
         } else {
             0
@@ -1039,7 +1054,7 @@ impl App {
             if let Err(e) = r.resize(size.0, size.1) {
                 r.gpu.errors.borrow_mut().add(e);
             }
-            if shrinks {
+            if changes {
                 self.pace.starts_over(r.frame_number() + 1);
             }
             if let Some(w) = &mut self.world {
@@ -1309,6 +1324,7 @@ impl App {
         }
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
+            self.canvas.passed(dt, self.pace.part);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if r.most_in_flight > 1 {
@@ -2095,6 +2111,7 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         pace: Pace::new(params.ms),
+        canvas: Canvas::default(),
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
         crowns: 0,
