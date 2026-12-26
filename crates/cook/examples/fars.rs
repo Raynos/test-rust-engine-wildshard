@@ -21,7 +21,7 @@ fn main() -> Result<(), String> {
         let read = |p: &str| std::fs::read(p).map_err(|e| e.to_string());
         let (file, pictures) = (read(&a[1])?, read(&a[2])?);
         if a.get(3).is_none() {
-            let ok = fars::fits(&z, &file, pictures, None)?;
+            let ok = fars::fits(&z, &file, pictures, None)?.is_empty();
             println!("{}", if ok { "all fit" } else { "NOT ALL FIT" });
             std::process::exit(!ok as i32);
         }
@@ -29,12 +29,14 @@ fn main() -> Result<(), String> {
         let mut missed = 0;
         for x in 0..many {
             for y in x + 1..many {
-                let ok = fars::fits(&z, &file, pictures.clone(), Some([x, y]))?;
-                println!("{x} and {y} swapped: {}", if ok { "NOT NOTICED" } else { "noticed" });
-                missed += ok as i32;
+                let mut wrong = fars::fits(&z, &file, pictures.clone(), Some([x, y]))?;
+                wrong.sort_unstable();
+                let ok = wrong == [x, y];
+                println!("{x} and {y} swapped: {wrong:?} {}", if ok { "JUST THOSE" } else { "MISSED" });
+                missed += !ok as i32;
             }
         }
-        println!("{missed} swaps not noticed");
+        println!("{missed} of {} swaps not seen as just those two", many * (many - 1) / 2);
         std::process::exit((missed > 0) as i32);
     }
     let n = |i: usize, or: f32| a.get(i).map_or(or, |v| v.parse().expect("a number"));

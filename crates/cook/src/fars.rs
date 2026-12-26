@@ -169,6 +169,10 @@ pub fn kinds(z: &Zone, least: usize) -> Vec<Kind> {
         }
         let carrier = *list.iter().max_by(|a, b| gone(**a).total_cmp(&gone(**b)).then(finest(**b).cmp(&finest(**a)))).unwrap();
         let most = |of: &[u32]| *of.iter().max_by_key(|&&m| finest(m)).unwrap();
+        // The crown for far away has no leaves either. The wood is what reaches the ground.
+        let foot = |m: u32| z.models[m as usize].iter().fold(f32::MAX, |l, p| l.min(p.lo.y));
+        let ground = wood.iter().map(|&m| foot(m)).fold(f32::MAX, f32::min);
+        let wood: Vec<u32> = wood.into_iter().filter(|&m| foot(m) < ground + 0.3).collect();
         out.push(Kind { carrier, others: list.iter().copied().filter(|&m| m != carrier).collect(), seen: vec![most(&crowns), most(&wood)], copies });
     }
     out
@@ -385,8 +389,8 @@ pub fn keys(file: &[u8]) -> Result<Vec<u64>, String> {
 
 /// Lays the outline of every kind's own trees, as they stand near by, over every kind's picture from the same side, and says
 /// how much of the two is one: the worst side of eight. The models are found by the picture's keys, as the page finds them.
-/// False if a picture fits its own trees badly, or another kind's better. `swap`: these two kinds have each other's keys.
-pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) -> Result<bool, String> {
+/// Gives the kinds whose picture fits their own trees badly, or another kind's better. `swap`: these two have each other's keys.
+pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) -> Result<Vec<usize>, String> {
     let mut f = far_trees::File::read(pictures)?;
     if let Some([a, b]) = swap {
         f.models.swap(a, b);
@@ -398,7 +402,13 @@ pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) 
     let near: Vec<Vec<usize>> = f.models.iter().map(|list| {
         let all: Vec<usize> = list.iter().map(|k| keys.iter().position(|o| o == k).expect("found before")).collect();
         let first = all.iter().map(|&m| gone(m)).fold(f32::MAX, f32::min);
-        all.into_iter().filter(|&m| gone(m) == first).collect()
+        let foot = |m: usize| z.models[m].iter().flat_map(|p| p.tris.iter().flatten()).fold(f32::MAX, |l, p| l.min(p.y));
+        let mut near: Vec<usize> = all.iter().copied().filter(|&m| gone(m) == first).collect();
+        // A young tree has one trunk for all distances.
+        if near.iter().all(|&m| foot(m) > 1.0) {
+            near.extend(all.iter().copied().min_by(|a, b| foot(*a).total_cmp(&foot(*b))));
+        }
+        near
     }).collect();
     let [w, h, round] = [f.tile[0] as usize, f.tile[1] as usize, f.sides as usize];
     let mut rows = Vec::new();
@@ -420,11 +430,11 @@ pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) 
         let own = fit[k];
         let (other, best) = fit.iter().enumerate().filter(|e| e.0 != k).map(|e| (e.0, *e.1)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((k, 0.0));
         let ok = own >= FITS && best < own;
-        rows.push((own, ok, format!("kind {k}, models {:?} ({:.0} m high, {:.0} m wide): fits its own trees {own:.2}, and best of the others kind {other} {best:.2}{}", near[k], half * 2.0, wide * 2.0, if ok { "" } else { "  WRONG" })));
+        rows.push((own, (!ok).then_some(k), format!("kind {k}, models {:?} ({:.0} m high, {:.0} m wide): fits its own trees {own:.2}, and best of the others kind {other} {best:.2}{}", near[k], half * 2.0, wide * 2.0, if ok { "" } else { "  WRONG" })));
     }
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.iter().for_each(|r| println!("{}", r.2));
-    Ok(rows.iter().all(|r| r.1))
+    Ok(rows.iter().filter_map(|r| r.1).collect())
 }
 /// So much of a picture's outline and its trees' has to be one.
 const FITS: f32 = 0.85;
