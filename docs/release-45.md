@@ -66,7 +66,7 @@ swimmers ride the waves.
 
 ## How it was checked
 
-- All tests are green on the page's own commit: 1,102 in Rust, 54 more on the graphics card and 543 in TypeScript. A second count
+- All tests are green on the page's own commit: 1,157 in Rust, 54 more on the graphics card and 543 in TypeScript. A second count
   shows that every test in the source ran
 - Three people in Driftwood, on the finished page with its own server: on foot, on mounts, in the water, in a boat, on the
   lift and with crates, all 21 points right. Sailing past a swimmer wasn't tried
