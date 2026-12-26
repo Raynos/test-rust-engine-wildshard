@@ -195,13 +195,31 @@
     belongs there, but the water between doesn't swallow it, as it does the land. That goes into its own shader's text.
   - Done when ten pictures from the water at fixed sea times show none of these, on middle and on large pools.
 - [ ] **Driftwood's one cook for 46.** In it: numbers that move a point stored exactly, for the dots above.
-  - Looked at, and nothing to change: the cable's shadow on the beach is in the original too. The pit at
-    (154.2, -54.2, 224.3) lies in a closed hollow that nobody gets into. The floor of the Maelstrom is in shadow in the
+  - Looked at, and nothing to change: the cable's shadow on the beach is in the original too. The floor of the Maelstrom is in shadow in the
     original as well at all six places that were reported; on a tenth of it our shadow comes from further off than the
     original can throw one, and ours is the true one.
   - Left out: the footprints that are still drawn from 95 to 148 m, since their shader has hidden them there. And water in the
     ring behind the Maelstrom's wall: 45 of 72 people would fall into the Deep, which has no way out on foot
     ([why](next-cook.md#35-driftwood-the-sea-ends-before-the-maelstroms-wall)).
+- [ ] **Driftwood: whoever dives by the Trench comes up again.** In 44.1 and 45 people sink through a roof they can't see and are
+  held under it, 36 m down, for instance at (153.7, -52.1, 225.4) and round (149.5, -50.7, 144). Only F frees them.
+  - The underside of the land is set 12 m above the Deep's floor. By the Trench that floor comes up through the sea's bed, so
+    the underside hung in open water, over 292 corners of the ground's grid in seven places (x 68 to 228, z 116 to 224). Its
+    face looks down, so it stops people only on their way up. The original has it too, at 176 corners.
+  - Now an underside stays at least 1 m under its own ground (`terrain.ts`), and none hangs in the open. It needs the one cook.
+  - Done when `cargo run --release -p physics --example dives -- ZONE.wshard ZONE.water 6000 160,165,84,58 0.6 1.5` says that
+    nobody is caught, on the new file, and the same without the last three words for the whole zone. 45's file is red.
+- [ ] **No cracks where a shader moves the points.** Neighbouring blocks stored the same number a little differently, so they
+  moved a shared point to two places. Now such numbers are stored as the half floats that they are.
+  - Widest gaps in 45's files while a page is open for two hours: the fires of Sky Reach 1.4 m and of Signal Dunes 156 mm,
+    Nalati's bushes 24 mm, Sky Reach's whale 7 mm, Pine Hollow's boughs 5 mm. In the pictures of the Dunes' fire at 60, 1,800
+    and 7,200 s nothing gapes; single tongues only lean another way.
+  - Each zone that is written for 46 gets it by itself. Signal Dunes, Sky Reach and Nalati need no cook for it, only their
+    small files written again from the large ones.
+  - Done when `cook check-moved ZONE 60,1800,7200` finds no gap over 0.05 mm in Driftwood's two sheets of water.
+  - Left for 47: 451 points in Sky Reach (its wind and its whale) up to 1.1 mm apart, since their place on a picture or
+    their normal moves them. And both fires multiply by a time that only grows, so their own arithmetic gets coarser by the hour;
+    the flames never repeat, so that clock can't begin again as the sea's does.
   - Done when no shared point is torn by more than 0.05 mm in either sheet of water at all 12 moments (`cook check-moved`), the
     file is at most 3 % larger, borders are closed, walks end no worse, and no level jumps.
 
