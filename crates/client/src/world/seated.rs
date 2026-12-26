@@ -388,12 +388,15 @@ impl World {
 
     /// The trees of the zone that the pictures were taken in learn which of their models stay away while they wear one.
     fn wear(&self, r: &Renderer, kind: usize, first: u32) {
-        let Some(trees) = r.far_trees.as_ref().filter(|_| self.kinds[kind].name.starts_with("pine-hollow")) else { return };
-        let mut rows: Vec<ModelRow> = self.kinds[kind].facts.models.clone();
-        for (i, m) in rows.iter_mut().enumerate() {
-            m.tree |= trees.file.mark(i as u32);
+        let k = &self.kinds[kind];
+        let Some(trees) = r.far_trees.as_ref().filter(|t| t.file.zone == k.name) else { return };
+        match trees.file.marks(&k.facts.models, &k.facts.parts) {
+            Ok(marks) => {
+                let rows: Vec<ModelRow> = k.facts.models.iter().zip(marks).map(|(m, t)| ModelRow { tree: m.tree | t, ..*m }).collect();
+                r.pools.write_models(first, &rows);
+            }
+            Err(why) => trees.refused.set(Some(why)),
         }
-        r.pools.write_models(first, &rows);
     }
 
     pub fn wear_pictures(&self, r: &Renderer) {

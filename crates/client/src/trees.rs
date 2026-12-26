@@ -34,6 +34,9 @@ impl TreesOnCard {
                 w.wear_pictures(r);
             }
         }
+        if let Some(why) = r.far_trees.as_ref().and_then(|t| t.refused.take()) {
+            return Some(why);
+        }
         let name = params.trees.as_ref().filter(|_| !self.asked)?;
         self.asked = true;
         let (url, at) = (format!("./data/{name}"), params.trees_at);

@@ -1,5 +1,6 @@
 //! Far trees as pictures: how much there is to win, and the pictures themselves.
 
+use gpu::far_trees;
 use crate::sheet::{Zone, bounds};
 use format::lod::K_OVER_LIMIT;
 use format::{NONE, lod::distance};
@@ -261,18 +262,22 @@ impl Texel {
     }
 }
 
-/// `PIC1`, then the numbers of kinds, a tile's width and height, views and levels, `ABOVE`. For each kind 16 words: the
-/// middle's height, half the width, half the height, the carrier, how many others, and up to eleven of them. Then for each
-/// level each kind's row of tiles: r, g, b as roots and the cover; then the same way the normal, sun and sky; then the glow.
-pub fn bake(file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(usize, usize, Vec<u8>)>), String> {
+/// `PIC2`, then the numbers of kinds, a tile's width and height, views and levels, `ABOVE`, and the zone's name in 32 bytes.
+/// For each kind `EACH` words: the middle's height, half the width, half the height, how many models, and their keys, the
+/// carrier's first. Then for each level each kind's row of tiles: r, g, b as roots and the cover; then the same way the normal, sun and sky; then the glow.
+pub fn bake(zone: &str, file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(usize, usize, Vec<u8>)>), String> {
     let wanted: Vec<u32> = kinds.iter().flat_map(|k| k.seen.iter().copied()).collect();
     let models = read(file, &wanted)?;
-    let mut out = b"PIC1".to_vec();
+    let mut out = b"PIC2".to_vec();
     let put = |out: &mut Vec<u8>, v: u32| out.extend(v.to_le_bytes());
     for n in [kinds.len(), TILE[0], TILE[1], ROUND, LEVELS] {
         put(&mut out, n as u32);
     }
     put(&mut out, ABOVE.to_bits());
+    let mut name = zone.as_bytes().to_vec();
+    name.resize(32, 0);
+    out.extend(name);
+    let keys = keys(file)?;
     let mut rows = Vec::new();
     for k in kinds {
         let tris: Vec<Seen> = k.seen.iter().flat_map(|m| models[m].iter().copied()).collect();
@@ -283,11 +288,13 @@ pub fn bake(file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(usize, usize, 
         // Seen from a little above, its foot and its tip reach out by its width as well.
         let half = ((hi - lo) / 2.0 * ABOVE.cos() + wide * ABOVE.sin()) * 1.01;
         println!("carrier {}: {} copies, {} triangles, {:.1} m wide, {lo:.1} to {hi:.1} m high", k.carrier, k.copies, tris.len(), 2.0 * wide);
-        for v in [middle.to_bits(), wide.to_bits(), half.to_bits(), k.carrier, k.others.len() as u32] {
+        for v in [middle.to_bits(), wide.to_bits(), half.to_bits(), 1 + k.others.len() as u32] {
             put(&mut out, v);
         }
-        for i in 0..11 {
-            put(&mut out, k.others.get(i).copied().unwrap_or(0));
+        assert!(k.others.len() < far_trees::MODELS, "a tree of too many models");
+        let all: Vec<u32> = std::iter::once(k.carrier).chain(k.others.iter().copied()).collect();
+        for i in 0..far_trees::MODELS {
+            out.extend(all.get(i).map_or(0, |&m| keys[m as usize]).to_le_bytes());
         }
         let mut row = vec![Texel::default(); TILE[0] * ROUND * TILE[1]];
         for view in 0..ROUND {
@@ -363,6 +370,96 @@ pub fn bake(file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(usize, usize, 
     out.extend(b);
     out.extend(c);
     Ok((out, pictures))
+}
+
+/// What each model of a zone file is known by.
+pub fn keys(file: &[u8]) -> Result<Vec<u64>, String> {
+    let s = format::Shard::parse(file).map_err(|e| format!("{e:?}"))?;
+    let mut groups = vec![Vec::new(); s.tables.models.len()];
+    s.tables.groups.iter().for_each(|g| groups[g.model as usize].push((g.sphere, g.error)));
+    // As the streamer lays them. Model 0 is the zone itself, which is no model there.
+    groups[0].clear();
+    groups.iter_mut().for_each(|g| g.sort_by(|a, b| b.1.total_cmp(&a.1)));
+    Ok(s.tables.models.iter().zip(groups).map(|(m, g)| far_trees::key(m.sphere, g.into_iter())).collect())
+}
+
+/// Lays the outline of every kind's own trees, as they stand near by, over every kind's picture from the same side, and says
+/// how much of the two is one: the worst side of eight. The models are found by the picture's keys, as the page finds them.
+/// False if a picture fits its own trees badly, or another kind's better. `swap`: these two kinds have each other's keys.
+pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) -> Result<bool, String> {
+    let mut f = far_trees::File::read(pictures)?;
+    if let Some([a, b]) = swap {
+        f.models.swap(a, b);
+    }
+    let keys = keys(file)?;
+    f.marks_of(&keys)?;
+    let gone = |m: usize| z.copies.iter().find(|c| c.model as usize == m).map_or(0.0, |c| if c.gone > 0.0 { c.gone } else { 1e9 });
+    // What stands there near by: of a kind's models those that are gone first.
+    let near: Vec<Vec<usize>> = f.models.iter().map(|list| {
+        let all: Vec<usize> = list.iter().map(|k| keys.iter().position(|o| o == k).expect("found before")).collect();
+        let first = all.iter().map(|&m| gone(m)).fold(f32::MAX, f32::min);
+        all.into_iter().filter(|&m| gone(m) == first).collect()
+    }).collect();
+    let [w, h, round] = [f.tile[0] as usize, f.tile[1] as usize, f.sides as usize];
+    let mut rows = Vec::new();
+    for (k, &[middle, wide, half]) in f.sizes.iter().enumerate() {
+        let mut fit = vec![1f32; near.len()];
+        for view in 0..round {
+            let there = |x: usize, y: usize| f.bytes[f.at + ((k * h + y) * w * round + view * w + x) * 4 + 3] >= 128;
+            for (own, list) in near.iter().enumerate() {
+                let o = outline(z, list, view as f32 / round as f32, f.above, [middle, wide, half], [w, h]);
+                let (mut both, mut any) = (0, 0);
+                for (i, &o) in o.iter().enumerate() {
+                    let p = there(i % w, i / w);
+                    both += (o && p) as u32;
+                    any += (o || p) as u32;
+                }
+                fit[own] = fit[own].min(both as f32 / any.max(1) as f32);
+            }
+        }
+        let own = fit[k];
+        let (other, best) = fit.iter().enumerate().filter(|e| e.0 != k).map(|e| (e.0, *e.1)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((k, 0.0));
+        let ok = own >= FITS && best < own;
+        rows.push((own, ok, format!("kind {k}, models {:?} ({:.0} m high, {:.0} m wide): fits its own trees {own:.2}, and best of the others kind {other} {best:.2}{}", near[k], half * 2.0, wide * 2.0, if ok { "" } else { "  WRONG" })));
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.iter().for_each(|r| println!("{}", r.2));
+    Ok(rows.iter().all(|r| r.1))
+}
+/// So much of a picture's outline and its trees' has to be one.
+const FITS: f32 = 0.85;
+
+/// Where one sees these models. It is drawn by lines and not as `one` draws, so that both wouldn't have the same fault.
+fn outline(z: &Zone, list: &[usize], turn: f32, above: f32, [middle, wide, half]: [f32; 3], [w, h]: [usize; 2]) -> Vec<bool> {
+    const EACH: usize = 3;
+    let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+    let mut lines = vec![false; w * h * EACH * EACH];
+    let across = w * EACH;
+    for t in list.iter().flat_map(|&m| &z.models[m]).filter(|p| p.source == NONE).flat_map(|p| p.tris.iter()) {
+        let q = t.map(|p| {
+            let (right, ahead, high) = (p.x * cos - p.z * sin, p.x * sin + p.z * cos, p.y - middle);
+            [(right / wide + 1.0) * 0.5 * across as f32, (1.0 - (high * above.cos() - ahead * above.sin()) / half) * 0.5 * (h * EACH) as f32]
+        });
+        let (lo, hi) = q.iter().fold((f32::MAX, f32::MIN), |b, p| (b.0.min(p[1]), b.1.max(p[1])));
+        for y in (lo - 0.5).ceil().max(0.0) as usize..((hi + 0.5).floor().max(0.0) as usize).min(h * EACH) {
+            let at = y as f32 + 0.5;
+            let mut from = [f32::MAX, f32::MIN];
+            for (a, b) in [(q[0], q[1]), (q[1], q[2]), (q[2], q[0])] {
+                if (a[1] <= at) != (b[1] <= at) {
+                    let x = a[0] + (b[0] - a[0]) * (at - a[1]) / (b[1] - a[1]);
+                    from = [from[0].min(x), from[1].max(x)];
+                }
+            }
+            if from[0] > from[1] {
+                continue;
+            }
+            for x in (from[0] - 0.5).ceil().max(0.0) as usize..((from[1] + 0.5).floor().max(0.0) as usize).min(across) {
+                lines[y * across + x] = true;
+            }
+        }
+    }
+    let there = |i: usize| (0..EACH * EACH).filter(|s| lines[(i / w * EACH + s / EACH) * across + i % w * EACH + s % EACH]).count();
+    (0..w * h).map(|i| there(i) * 2 > EACH * EACH).collect()
 }
 
 /// How bright a colour is. A pixel keeps the mean of what glows, and not of how many times its colour each part does.
