@@ -230,9 +230,10 @@ Beyond that one in four is left at a quarter of `reach`, one in sixteen at half 
 `reach: 140` that begins at 18 m, and one sees it from about 40 m on. So give the ground the field's colour.
 `inspect --png` draws every plant and doesn't thin them out.
 
-Give a plant flat blades that are seen from both sides (`side: THREE.DoubleSide`), not a closed body such as a cone.
-The cook folds a small body up to almost nothing for further away, and the ground shows bare from a few metres on. A
-shape of up to four triangles stays as it is at every distance.
+Further away the cook makes each plant simpler, down to a few triangles; one of up to four stays as it is. Flat blades
+that are seen from both sides (`side: THREE.DoubleSide`) suit that best. A small closed body such as a cone keeps its
+rough form. Crossed cards with a cut-out picture stay whole cards, only fewer. If a plant loses more than half of its
+outline all the same, `build` prints a line that names the worst ones. Then try a few broad blades.
 
 ```ts
 zone.field('grass', [tuft, tuftB], { density: (x) => (Math.abs(x) < 8 ? 0 : 1), perM2: 40, size: [0.3, 0.9], tint: (x, z) => '#7f9a3a', reach: 160 });
