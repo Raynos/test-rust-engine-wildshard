@@ -28,13 +28,21 @@
   - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
     the line may still come. The same test has to be red on today's code.
 
-- [ ] **Land comes sharp for whoever is put a few metres further and stands still.** On a phone one spot in Sky Reach stays at .13 to
-  .22 of its distance until one moves, in 45 as before. It comes from a step of 28 m within one picture, which is too short to
-  count as a jump, so it doesn't end as sharp as a jump does.
-  - Not again: the one line on branch `slide45` (`6aac45a6`). In a small pool detail turned round and round with it, for
-    somebody who only stands there.
-  - Done when no arrival turns detail round more often than today, when nothing moves any more after 30 s, also with a pool
-    20 % smaller, and when fast flight on a slow page isn't taken for a jump.
+- [ ] **Land comes sharp again after a flight.** Whoever lets go in full flight can keep coarse land until they move. On a phone
+  that was 8 of 96 views in Sky Reach under 60 % of their distances, and none in the other nine zones; with middle and large
+  pools none either. A step of 28 m within one picture ends the same way, at 13 to 22 %. In 45 it is as before.
+  - The cause: what was loaded ahead for the flight still counted as needed for seconds after stopping. Detail gave way for it
+    and then stayed there.
+  - The cure is `f5f4c4e3` on branch `let46`, and it hasn't met all of its bars yet. Not again: the one line on branch
+    `slide45` (`6aac45a6`), with which detail turned round and round in a small pool for somebody who only stands there.
+  - Done when all of these hold:
+    - Becoming sharp is one turn, and that one is free. After it detail falls back by at most 3 % in one go, at most twice, and
+      nothing moves any more after 30 s.
+    - Where today's rule gets sharp, there are no more turns than today.
+    - The gaps along the way, summed over all views, are no more than today's, and no piece within 200 m is missing for longer
+      than two pictures.
+  - Order on main: `let46` first, then `hero-ahead` (a hero who comes late) with the tests of both on top. Both touch what
+    loads first in flight.
 
 ## Light
 
