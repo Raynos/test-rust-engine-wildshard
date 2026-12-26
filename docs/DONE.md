@@ -91,10 +91,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30,
-      then the pictures of Pine Hollow's water, which is still wrong at second
-      1800. Needs: the memory run, that count, and release 45's file of Pine
-      Hollow with the cures for its waterfall and its river.\
+      Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30.
+      Needs: the memory run, that count, and Pine Hollow's new file
+      (`4ab862be`) laid into release 45.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
@@ -105,10 +104,12 @@ have release 42's files, byte for byte. A number from an older release says so.
       stops. At second 1800 the water was wrong in three zones (`81cb582c`). On
       release 44.1's files, 25 December, one place each, pictures looked at:
       Mossgate's mill race and Brasscap's river are right now. In Pine Hollow
-      two places are still wrong: the waterfall is thinner and has gaps, and
-      the river turns to fine grain. Its cures (`3028fa29`, `f74b9faa`) are in
-      the source, but not in the file online. A second source of sound put in
-      on purpose wasn't counted.
+      the waterfall moves a third less by then, and the river turns to fine
+      grain where its way changes. With their cures in a new file (`4ab862be`),
+      on a page made for release 45 (`8405f171`), both are right at second
+      1800: the grain is gone, and by the card's pictures the waterfall moves
+      as much as at minute 1. That file isn't online yet. A second source of
+      sound put in on purpose wasn't counted.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
       December, drawn in software: one source at the start, in three zones
       after a change, on the map, in the menu and back, and with the tab away
@@ -117,8 +118,8 @@ have release 42's files, byte for byte. A number from an older release says so.
       window, so the page was only told that it was hidden. Broken on purpose,
       each turned the count red: a second source, a second output, a media
       element, and the page's own stop taken out.
-      Missing: the two hours of memory, Pine Hollow's water, and that count for
-      30 minutes in each of the ten zones, because the run of 30 minutes
+      Missing: the two hours of memory, that file in release 45, and that count
+      for 30 minutes in each of the ten zones, because the run of 30 minutes
       counted no sources at all.
 
 ## Size and loading
