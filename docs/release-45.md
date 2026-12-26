@@ -37,7 +37,8 @@ swimmers ride the waves.
   Nalati and Driftwood have no clean pair on a page of 45: in the trial of this change alone they took at most 0.14 M more
 - **At a climbing wall, whoever presses to a side gets past a ledge and keeps their hold.** On `eyrie-3` in Nalati, pressing
   back in 11 directions, 57 of 165 fell more than 7 m before, and now none does. That was counted without the page, by the
-  walker alone. On the finished page 4 of 12 tries with the keys fell on 44.1 and none on 45. What still goes wrong at walls and ladders stands under the known faults
+  walker alone. On the finished page 4 of 12 tries with the keys fell on 44.1 and none on 45. What still goes wrong at walls
+  and ladders stands under the known faults
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
   test the arrival ends within 5 seconds of the last load. On the finished page at a phone's
@@ -83,8 +84,11 @@ swimmers ride the waves.
   never opened itself again. The four changed zones were looked at beside 44.1, and from afar beside the original too. In the
   other six only what moves by itself differs. Pine Hollow draws 3.1 million triangles near by instead of 4.4, and nothing is
   missing. That was looked at from one near and one far place only
-- [? the changed zones in Safari's engine, and at the size of a phone, upright and on its side]
-- [? from 44.1 to 45, three ways, in Chrome and in Safari's engine]
+- The four changed zones in Safari's engine, near and far, at a laptop's size and at a phone's, upright and on its side: 24
+  pictures beside 44.1's, nothing missing and no error. This ran on a Mac
+- Every zone as two of its neighbours see it, once in a small window: 20 views beside 44.1's, nothing missing
+- From 44.1 to 45 in Chrome and in Safari's engine, three ways each: first 44.1 and then 45, 45 while 44.1 is still open, and
+  with only half of the new zones there. Every time one could fly, and no fault came up
 - [? the play test: how long, where, what was seen]
 - No real phone was used
 
@@ -106,6 +110,7 @@ swimmers ride the waves.
 - In Driftwood, whoever dives to the bottom at the shore by the Trench's edge can get caught under the shore. Press F to
   fly out; on a phone tap WALK, which flies too. 44.1 has it too, and 46 cures it
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
+- Signal Dunes' cliffs are smooth from afar, without the beds and cracks of the original. They come in 46 at the earliest
 - Against the original, Glowfen's mushrooms don't show in the water, its wide green haze is weaker, and the zones around it
   shine as if it were day. In Pine Hollow the hole in the floor is still too black, and from afar the boughs are too dark. Both
   zones were so in 44.1 too
