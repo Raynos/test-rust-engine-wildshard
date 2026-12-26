@@ -9,7 +9,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue};
 
 use crate::js::{get, list, message, now_ms, obj, set};
-use crate::rows::{PAGE_BYTES, PoolSizes, Setup, TILES_PER_LAYER};
+use crate::rows::{Card, PAGE_BYTES, PoolSizes, Setup, TILES_PER_LAYER};
 
 const KEPT_ERRORS: usize = 8;
 
@@ -128,6 +128,23 @@ fn early_adapter() -> Option<js_sys::Promise> {
     let asked = get(&global, "earlyAdapter").dyn_into().ok()?;
     set(&global, "earlyAdapter", &JsValue::UNDEFINED);
     Some(asked)
+}
+
+impl Card {
+    /// Of what `web/worker.js` asked for, which `Gpu::open` still opens. None if nobody asked, or nothing came.
+    pub async fn asked() -> Option<Card> {
+        let asked = get(&js_sys::global(), "earlyAdapter").dyn_into().ok()?;
+        let adapter = heard(asked, 1).await.ok()?.ok()?;
+        if adapter.is_null() {
+            return None;
+        }
+        let adapter: GpuAdapter = adapter.unchecked_into();
+        let vendor = adapter.info().vendor().to_lowercase();
+        // A browser may keep the name to itself. Among computers only Apple's chips read ASTC.
+        let apple = vendor.contains("apple")
+            || (vendor.is_empty() && adapter.features().has("texture-compression-astc"));
+        Some(Card { apple })
+    }
 }
 
 impl Gpu {

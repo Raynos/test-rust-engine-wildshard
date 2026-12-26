@@ -513,6 +513,13 @@ pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
 pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
 
+/// What a size is chosen by. It's known before the card opens: see `Card::asked`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Card {
+    /// Apple's chips share all of the computer's memory. Any other card may have far less of its own.
+    pub apple: bool,
+}
+
 impl PoolSizes {
     pub fn table_words(&self) -> u32 {
         TABLE_SHAPES + self.part_shapes * (size_of::<PartShape>() / 4) as u32
