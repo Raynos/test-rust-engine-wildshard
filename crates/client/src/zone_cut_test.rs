@@ -261,6 +261,80 @@ fn compare(pictures: Option<u32>) {
     assert!(expected.len() > copies.len());
 }
 
+/// When a frame doesn't fit, `crowd` lets the cut run once more. Copies get other instances then, so the rows of the first round
+/// would put pictures of trees where something else stands. In a frame that fits, the list has to stay.
+#[test]
+fn a_second_round_of_the_cut_begins_the_list_of_pictures_anew() {
+    for (lost, stays) in [(0, 7), (1, 0)] {
+        let Some(trees) = after_crowd(lost) else {
+            eprintln!("no graphics card, so nothing was compared");
+            return;
+        };
+        assert_eq!(trees, [4, stays, 0, 0], "{lost} clusters found no room");
+    }
+}
+
+/// The first words of the list of pictures after `crowd`, with 7 trees in it before.
+fn after_crowd(lost: u32) -> Option<Vec<u32>> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let steps = gpu::wgsl::cut_steps(&gpu::rows::PoolSizes::LAPTOP);
+    let (entry, code) = steps.iter().find(|s| s.0 == "crowd").unwrap();
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(code.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some(entry),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let buffer = |words: &[u32], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: cast_slice(words),
+            usage: usage | wgpu::BufferUsages::COPY_SRC,
+        })
+    };
+    let store = |words: &[u32]| buffer(words, wgpu::BufferUsages::STORAGE);
+    let frame = buffer(cast_slice(&[FrameRow::zeroed()]), wgpu::BufferUsages::UNIFORM);
+    // `Lists`: 256 rows, what is seen, and what found no room.
+    let mut lists = vec![0; 1 << 18];
+    lists[257] = lost;
+    let trees = store(&[4, 7, 0, 0]);
+    let own = [store(&lists), store(&[0; 8]), store(&[0; 136]), store(&[0; 136]), store(&[0; 136])];
+    let all = [(&frame, 0)].into_iter().chain(own.iter().zip(3..)).chain([(&trees, 8)]);
+    let entries = all.map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &entries.collect::<Vec<_>>(),
+    });
+    let back = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: trees.size(),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&trees, 0, &back, 0, trees.size());
+    queue.submit([encoder.finish()]);
+    back.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+    let view = back.slice(..).get_mapped_range().expect("mapped");
+    Some(bytemuck::pod_collect_to_vec(&view[..]))
+}
+
 fn on_the_card(
     pages: &[u32],
     spots: &[[u32; 4]],
