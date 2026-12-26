@@ -191,8 +191,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       sideways, at 64 points, 3 heights and 4 directions. 150 views are under
       60%, all in Sky Reach. The lowest has 23%: 2 m above the ground at (-35,
       -7, 35), sideways. In Cratefall and Nalati the lowest is 96% and 99%, in
-      the other seven zones 100%. With one rule broken on purpose, 19 of 19
-      views turned red.
+      the other seven zones 100%.
       1,207 views hadn't come to rest when they were counted, 815 of them in
       Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
       land under them and count all the same.
