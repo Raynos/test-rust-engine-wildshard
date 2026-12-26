@@ -51,7 +51,12 @@ fn sea_of(zone: &Zone, facts: &Facts) -> Sea {
             continue;
         }
         let answer = zone.answer(bench, &Ask::Group(g)).unwrap();
-        for (p, page) in answer[PAGES_AT..].chunks_exact(PAGE_SIZE).enumerate() {
+        for (p, page) in answer[PAGES_AT..]
+            .as_chunks::<PAGE_SIZE>()
+            .0
+            .iter()
+            .enumerate()
+        {
             let page: Vec<u32> = words(page);
             let head: &[PageHeader] = cast_slice(&page[..16]);
             let count = head[0].cluster_count as usize;
@@ -77,13 +82,18 @@ fn sea_of(zone: &Zone, facts: &Facts) -> Sea {
                 if sea.job != look.job as usize {
                     continue;
                 }
+                // Fire moves and is seen through as well. Water lies flat: so says `find` too.
+                let [p, q, r] = triangle(&page, i);
+                if (q - p).cross(r - p).normalize_or_zero().y.abs() < 0.8 {
+                    continue;
+                }
                 sea.clusters.push(SeenRow {
                     cluster: slot * PAGE as u32 + 16 + i as u32 * 16,
                     material: c.material as u32 | 0xffff << 16,
                     bits: look.bits | LIST << 4,
                     ..Zeroable::zeroed()
                 });
-                sea.corners.push(corner(&page, i));
+                sea.corners.push(p);
             }
             if sea.clusters.len() == before {
                 continue;
@@ -103,17 +113,20 @@ fn sea_of(zone: &Zone, facts: &Facts) -> Sea {
     sea
 }
 
-/// The first corner of a cluster's first triangle, as `ws_cluster` and `ws_grid` read it.
-fn corner(page: &[u32], cluster: usize) -> Vec3 {
+/// The corners of a cluster's first triangle, as `ws_cluster` and `ws_grid` read them.
+fn triangle(page: &[u32], cluster: usize) -> [Vec3; 3] {
     let c = &page[16 + cluster * 16..][..16];
     let (offsets, triangles) = (page[4], page[5] & 0xffff);
-    let first = page[(triangles / 4 + (c[11] >> 16)) as usize] & 63;
-    let at = ((offsets >> 16) / 4 + ((c[11] & 0xffff) + first) * 5) as usize;
-    let (a, b) = (page[at], page[at + 1]);
-    let grid = [a & 0x3ffff, a >> 18 | (b & 15) << 14, b >> 4 & 0x3ffff];
+    let three = page[(triangles / 4 + (c[11] >> 16)) as usize];
     let step = (-(c[7] as i8 as f32)).exp2();
     let from = Vec3::from_array([c[4], c[5], c[6]].map(f32::from_bits));
-    from + Vec3::from_array(grid.map(|n| n as f32)) * step
+    [0, 8, 16].map(|k| {
+        let n = (c[11] & 0xffff) + (three >> k & 63);
+        let at = ((offsets >> 16) / 4 + n * 5) as usize;
+        let (a, b) = (page[at], page[at + 1]);
+        let grid = [a & 0x3ffff, a >> 18 | (b & 15) << 14, b >> 4 & 0x3ffff];
+        from + Vec3::from_array(grid.map(|n| n as f32)) * step
+    })
 }
 
 /// The card with that sea on it.
@@ -344,6 +357,8 @@ fn the_sea_of_a_real_file_lifts_swimmers_and_boats() {
     let Ok(path) = std::env::var("ZONE_FILE") else {
         return eprintln!("ZONE_FILE isn't set: nothing checked");
     };
+    // Where the zone says that one can swim there is a sea. A lake to wade in only trembles.
+    let swims = std::path::Path::new(&path).with_extension("water").exists();
     let (zone, facts, codes) = Zone::open(Box::new(std::fs::read(path).unwrap()), None).unwrap();
     let sea = sea_of(&zone, &facts);
     if sea.clusters.is_empty() {
@@ -454,5 +469,9 @@ fn the_sea_of_a_real_file_lifts_swimmers_and_boats() {
         }
     }
     let most = spans.iter().fold(0.0, |a: f32, &b| a.max(b));
-    assert!(most > 0.3, "nobody goes up and down by more than {most} m");
+    let least = if swims { 0.3 } else { 0.01 };
+    assert!(
+        most > least,
+        "nobody goes up and down by more than {most} m"
+    );
 }
