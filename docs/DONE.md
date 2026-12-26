@@ -39,23 +39,26 @@ have release 42's files, byte for byte. A number from an older release says so.
       Missing: Jake's yes, and the flight. Pine Hollow's wood is too slow for
       it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
       to about 6.9 ms with release 44.1.
-- [ ] **200 other players.**\
-      Who: People. When: 26 December, 00:30; not at 21:00, because only the
-      Village was measured on a quiet Mac. Needs: one quiet turn at the card
-      for Glowfen, from 00:10 on.\
+- [x] **200 other players.**\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
-      On release 44's page (`8880352b`), 25 December, 1280 x 720, reckoned at
-      the card's full clock of 1620 MHz, nobody else at the card. The Village,
-      quiet, at 19:15: 0.98 ms, three runs with the 200 (0.96, 0.97 and 1.00,
-      the worst 0.997) and three with nobody, in turns. All our own jobs
-      rested; the load of 7 was other programs. That is under 1.0, but not by
-      much. Everybody drawn twice on purpose: 1.20 ms, and the check turned
-      red.
-      Glowfen, at 19:10, not quiet, with the load falling from 38 to 11: 0.92
-      ms, one run with the 200 and two with nobody.
+      On release 44's page (`8880352b`), 1280 x 720, reckoned at the card's
+      full clock of 1620 MHz, nobody else at the card, all our own jobs
+      resting. In 2 of the ten zones, one place in each.
+      Glowfen, 26 December, 00:11, load 5: 0.95 ms, three runs with the 200 and
+      three with nobody, in turns.
+      The Village, twice: 0.98 ms on 25 December at 19:15 (three runs with the
+      200, load 7) and 0.99 ms on 26 December at 00:12 (two runs, load 4 to 5).
+      The worst single run was 0.997 ms. That is under 1.0, but not by much.
+      Everybody drawn twice on purpose, in the Village at 19:15: 1.20 ms, and
+      the check turned red. The fault was not tried in Glowfen.
+      Glowfen's number is reckoned, not read off: its night is so light that
+      the card ran at only about 640 MHz with nobody and 1475 with the 200.
+      Clocks were compared, not times. Over all our runs they hardly change
+      with the speed: 0.71 to 0.75 million with nobody, 2.21 to 2.27 with the
+      200. The worst pair of these makes 0.97 ms. Nobody's scene was never
+      measured at full speed there.
       The 200 stand around the player, half of them ride, and only a part is in
       the picture; the zone was drawn alone, without its neighbours.
-      Missing: Glowfen on a quiet Mac.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
       zones, for the sky; the flight is in line for tonight.\
