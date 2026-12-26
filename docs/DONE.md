@@ -95,32 +95,30 @@ have release 42's files, byte for byte. A number from an older release says so.
       filmed.
 - [ ] **Still good after 30 minutes.**\
       Who: Films. When: no hour yet; not on the morning of 26 December, because
-      the memory didn't stop rising in two hours. Needs: a run with nothing
-      attached to the page, to see whether the page's memory rises at all or
-      only our measuring makes it rise.\
+      our own measuring made the memory rise. Needs: a long run in Village and
+      in Sky Reach with nothing attached to the page.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
       Sky Reach (after the browser has tidied up). Faults put in on purpose
       turn red. `63bc7c7f`, 10 places in 10 zones: nothing builds up in the
       picture, no late frames, the music is the same.
-      Memory, on a page made for release 45 (`8405f171`), 26 December, 00:31 to
-      02:43, load 15 to 73: it didn't stop. Over two hours, at 9 pictures a
-      second, the page rose by 0.40 to 0.42 MB a minute, the Village measured
-      twice and Sky Reach once; 0.1 is allowed. It rose as fast in the last 40
-      minutes as before: in Sky Reach from 659 to 676 MB. A leak put in on
-      purpose had turned the check red in the rehearsal.
-      That run didn't tidy up in all of the page's workers. A second one did,
-      03:03 to 03:24, 10 minutes each in Sky Reach at 120 pictures a second,
-      load 34 to 80: release 44.1 rises by 2.9 MB a minute and the page for
-      release 45 by 3.1, from minute 4 on. So release 45 is no worse than what
-      is online.
-      The script's memory, tidied up in every worker, and the engine's own
-      don't grow. What does isn't known, and it may be our own measuring: the
-      rise fits the number of pictures (0.4 to 0.7 MB for every 1,000) no
-      better than the number of readings we took (0.4 to 0.5 MB for each). A
-      run with nothing attached to the page has to tell. No run has gone past
-      72,000 pictures.
+      Memory, on a page made for release 45 (`8405f171`), 26 December: neither
+      right nor wrong yet, because our own measuring made the page grow. It
+      copied the engine's table of the last pictures out of the page again and
+      again, and the page keeps the room for such a copy.
+      Measured that way, the page didn't stop rising. Two hours at 9 pictures a
+      second, the Village twice and Sky Reach once: 0.40 to 0.42 MB a minute,
+      where 0.1 is allowed. About half of that isn't explained. Ten minutes in
+      Sky Reach at 120 pictures a second: 3.1 MB a minute, and 2.9 on release
+      44.1, so release 45 is no worse than what is online.
+      With nothing attached to the page, Sky Reach at 120 pictures a second
+      went from 577 to 578 MB in 2.6 minutes, too short to say more: single
+      readings differ by up to 4 MB. The table itself does belong to the page.
+      By its size in the code it ends at 25 MB, after some 18 minutes at that
+      rate.
+      A leak put in on purpose had turned the check red in the rehearsal, with
+      the old way of measuring.
       At second 1800 the water was wrong in three zones (`81cb582c`). On
       release 44.1's files, 25 December, and on the page made for release 45,
       26 December, pictures looked at: Mossgate's mill race and Brasscap's
