@@ -1,0 +1,61 @@
+// Do the zone files in a folder belong to its world file? Every page server here asks this before it opens its door.
+//
+// The world file holds the sum of each zone. The page refuses a zone with another one and flies on: what lies near is
+// missing, and from afar its coarse shape stands there for good. Tests that took pictures of such a folder have cost a
+// night, so a server that is given one ends with an error that says which zone it is.
+//
+//   node tools/pages/fits.ts <shard files> [built page]     ends with 1 if a page would refuse a zone
+import { existsSync, openSync, closeSync, readFileSync, readSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { zstdDecompressSync } from 'node:zlib';
+import { MADE, madeOf } from './names.ts';
+
+/** The 32 bytes from here on in a zone's file are the sum that the world file knows it by. */
+const ROOT = 224;
+const RELEASE = /-\d{2,3}\.wsworld$/;
+
+/** Each zone that a world file names, with its sum. */
+export function sums(sent: Buffer): Map<string, Buffer> {
+  const file = sent.length > 4 && sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent, found = new Map<string, Buffer>();
+  if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return found;
+  for (let at = 128; at < file.readUInt32LE(12); at += 32) {
+    if (file.toString('latin1', at, at + 4) !== 'SHRD') continue;
+    const [stride, from, rows] = [4, 8, 12].map((n) => file.readUInt32LE(at + n)) as [number, number, number];
+    for (let i = from; i < from + rows * stride; i += stride) found.set(file.toString('utf8', i + 40, i + 80).replace(/\0.*$/s, '').replace(/\.wshard$/, ''), file.subarray(i, i + 32));
+  }
+  return found;
+}
+
+/** The sum in a zone's own file, or nothing if that is no zone: tests lay out empty ones. */
+function own(path: string): Buffer | null {
+  const file = openSync(path, 'r'), head = Buffer.alloc(ROOT + 32);
+  try { return readSync(file, head, 0, head.length, 0) === head.length && head.toString('latin1', 0, 6) === 'WSHARD' ? head.subarray(ROOT) : null; } finally { closeSync(file); }
+}
+
+/** What a page would refuse. `made` is the ending of the names it asks for. A zone that isn't there is another matter. */
+export function misfits(data: string, made = MADE): string[] {
+  const all = readdirSync(data).filter((n) => n.endsWith('.wsworld')), today = made ? all.filter((n) => n.endsWith(`${made}.wsworld`)) : [];
+  // A working folder's names carry no release, and a server gives them today's.
+  const worlds = today.length ? today : all.filter((n) => !RELEASE.test(n)), wrong: string[] = [];
+  if (all.length && !worlds.length) return [`${data} has only ${all.join(', ')}, and this page asks for names with "${made}"`];
+  for (const world of worlds) for (const [zone, sum] of sums(readFileSync(join(data, world)))) {
+    const path = join(data, `${zone}.wshard`), is = existsSync(path) ? own(path) : null;
+    if (is && !is.equals(sum)) wrong.push(`${zone}.wshard is ${is.toString('hex', 0, 4)}, and ${world} was made with ${sum.toString('hex', 0, 4)}`);
+  }
+  return wrong;
+}
+
+/** For a server, before it opens. */
+export function mustFit(page: string, data: string): void {
+  const wrong = misfits(data, madeOf(page) || MADE);
+  if (wrong.length) throw new Error(`the world and its zones don't belong together, and the page would refuse them:\n  ${wrong.join('\n  ')}`);
+}
+
+if (import.meta.main) {
+  const [data, page] = process.argv.slice(2);
+  if (!data) throw new Error('Usage: fits.ts <shard files> [built page]');
+  const wrong = misfits(data, (page && madeOf(page)) || MADE);
+  for (const w of wrong) console.log(`WRONG ${w}`);
+  console.log(wrong.length ? `${wrong.length} wrong` : 'all right: every zone here is the one that the world was made with');
+  process.exitCode = wrong.length ? 1 : 0;
+}

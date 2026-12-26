@@ -13,6 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { mustFit } from './fits.ts';
 import { givenOut } from './names.ts';
 import { online, renamed } from './online.ts';
 
@@ -31,6 +32,7 @@ interface Sending { /** Nothing more goes out from this byte on, and nobody says
 export async function serve(dist: string, data: string, work: string, card = true): Promise<Site> {
   const none = 'for (const N of [self.Navigator, self.WorkerNavigator]) if (N) Object.defineProperty(N.prototype, "gpu", { get: () => undefined });\n';
   const ear = (card ? '' : none) + readFileSync(join(import.meta.dirname, 'ear.js'), 'utf8');
+  mustFit(dist, data);
   mkdirSync(join(work, 'packed'), { recursive: true });
   const key = join(work, 'key.pem'), cert = join(work, 'cert.pem');
   if (!existsSync(cert)) execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
