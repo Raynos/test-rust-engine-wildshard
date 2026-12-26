@@ -32,20 +32,22 @@ by the size of its regions in macOS's `footprint -v`: a buffer or a texture of o
 - **All of it hangs on the place, and on what was seen before.** What the corners took is seldom given back: the same
   view of the start had 1,196 MB of them, and 2,524 after shapes were hidden and shown again.
 
-The guess about the corners holds. The same views with `Varying` cut down to the place, two flat numbers and so many
-rows of four numbers; graphics process, MB. One round, scale not held, so triangles differ by up to 4 % where noted *:
+The guess about the corners holds, but the clean proof is still to come. The same views with `Varying` cut down to the
+place, two flat numbers and so many rows of four numbers; graphics process in MB, millions of triangles in brackets:
 
-| Place          | Today | None   | Nine  |
-|----------------|------:|-------:|------:|
-| Start          | 3,749 | 2,526* | 4,142 |
-| Brasscap, far  | 3,269 | 2,551* | 3,460 |
-| Camp           | 2,925 | 2,588* | 3,558 |
-| Wood           | 4,982 | 2,793* | 7,462 |
-| Sky reach, far | 4,126 | 2,793* | 7,431 |
-| Cratefall, far | 4,041 | 2,787* | 7,451 |
+| Place          | Today        | None         | Nine         |
+|----------------|-------------:|-------------:|-------------:|
+| Start          | 3,749 (2.87) | 2,526 (2.77) | 4,142 (2.87) |
+| Brasscap, far  | 3,269 (2.87) | 2,551 (2.77) | 3,460 (2.85) |
+| Camp           | 2,925 (0.94) | 2,588 (0.78) | 3,558 (0.77) |
+| Wood           | 4,982 (2.86) | 2,793 (2.76) | 7,462 (0.91) |
+| Sky reach, far | 4,126 (2.87) | 2,793 (2.78) | 7,431 (2.90) |
+| Cratefall, far | 4,041 (2.87) | 2,787 (2.77) | 7,451 (2.88) |
 
-At the start the 0.5 MB regions alone went from 1,207 to 190, in the wood from 2,545 to 422. Our own buffers stayed the
-same. The wood is the heaviest place found: 5.7 GB in all.
+One round, one place after the other in the same page. The page chose the picture's scale by itself, so it differed too
+(0.7 to 1, mostly larger with no rows, which speaks against a mistake in their favour). At the start the 0.5 MB regions
+alone went from 1,207 to 190, in the wood from 2,545 to 422, while our own buffers stayed the same. Still to do: two
+more rounds with the scale held. The wood is the heaviest place found: 5.7 GB in all, 6.0 with the scale held at 1.
 
 ## Where it has to go
 
