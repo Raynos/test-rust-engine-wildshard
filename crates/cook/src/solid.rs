@@ -382,6 +382,12 @@ fn triangle_page(kind: u32, shapes: &[&[(Tri, u8)]], fine: f32) -> (Vec<u8>, Vec
         (min, max) = (min.min(b.0), max.max(b.1));
     }
     let step = ((max - min).max_element() / 65_000.0).max(fine);
+    // Land is counted from the same marks on every page. A point then lies at the same place whatever else is on its page, and
+    // two pages meet without a gap: a few millimetres decide whether somebody slides out of a corner or stays in it. Only a page
+    // of more than 507 m has steps of its own.
+    if kind == LAND && step == fine {
+        min = (min / step).floor() * step;
+    }
     let mut list: Vec<[u16; 3]> = vec![];
     let (mut tris, mut kinds) = (vec![], vec![]);
     let mut index: FxHashMap<[u16; 3], u16> = FxHashMap::default();
