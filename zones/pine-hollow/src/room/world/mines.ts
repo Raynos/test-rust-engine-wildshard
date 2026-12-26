@@ -398,7 +398,7 @@ function brazier(k: Kit, x: number, y: number, z: number, s = 1, lit = true): vo
   k.log('bronze', x, y + 0.18 * s, z, x, y + 1.05 * s, z, 0.12 * s, { seg: 6, solid: true });
   k.log('bronze', x, y + 1.05 * s, z, x, y + 1.5 * s, z, 0.32 * s, { seg: 10, r2: 0.68 * s });
   if (!lit) { k.box('black', x, y + 1.44 * s, z, 0.9 * s, 0.06, 0.9 * s, { solid: false, yaw: 0.4 }); return; }
-  k.box('ember', x, y + 1.46 * s + 0.02, z, 0.85 * s, 0.08, 0.85 * s, { solid: false, yaw: 0.4 });     // (2 cm over the bowl's lid: at one height the lid could hide the coals)
+  k.box('ember', x, y + 1.46 * s, z, 0.85 * s, 0.08, 0.85 * s, { solid: false, yaw: 0.4 });
   k.fires.push({ x, y: y + 1.6 * s, z, size: 1.25 * s });   // (at 0.8 a hall's brazier burned like a candle stub)
   k.lamp(x, y + 2.3 * s, z, BRAZIER, 26 * s, 22 * s, 0.3);
 }
@@ -908,7 +908,7 @@ function market(k: Kit, G: Glow): void {
   for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.283; k.box('blocks', HX + Math.cos(a) * 4.4, Y + 0.3, HZ + Math.sin(a) * 4.4, 1.6, 0.6, 0.9, { yaw: -a + Math.PI / 2 }); }
   k.log('bronze', HX, Y, HZ, HX, Y + 0.9, HZ, 1.0, { seg: 12, r2: 0.6, solid: true });
   k.log('bronze', HX, Y + 0.9, HZ, HX, Y + 1.6, HZ, 1.2, { seg: 16, r2: 2.0 });
-  k.box('ember', HX, Y + 1.57, HZ, 2.6, 0.1, 2.6, { yaw: 0.3, solid: false });
+  k.box('ember', HX, Y + 1.55, HZ, 2.6, 0.1, 2.6, { yaw: 0.3, solid: false });
   k.fires.push({ x: HX, y: Y + 1.7, z: HZ, size: 1.7 }); k.lamp(HX, Y + 3.5, HZ, BRAZIER, 60, 42, 0.3);
   // stalls round the hall and along the terrace
   const stalls: [number, number][] = [[40, -12], [44, -3], [66, -5], [75, -6], [77, -27], [83, -18], [78, -34], [36, -14]];
