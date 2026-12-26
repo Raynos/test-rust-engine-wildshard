@@ -5,6 +5,8 @@ objected: V2 took very long to build. So its streets, squares, stairs, landmarks
 its own forms, colours, signs and light. Only the weight goes: repeated things become copies, houses become light
 closed shells with V2's fronts on them, and what nobody can see is left out. Three entrances are added. Budgets,
 the way of building and the tests below still hold; the new places and rings below do not.
+Jake allows any technique under it: "change the way the city is rendered, and how we use assets and models and triangles
+etc and use different rendering techniques with 99% of the same look". The bar is the same camera in V2 and here.
 
 Jake, 26 December 2026: rebuild and redesign V2 "in spirit using better techniques for an MMO, we still want it to look
 dense, lived in, full of detail and amazing". So V2 is the picture to live up to, not a list of pieces to copy.
