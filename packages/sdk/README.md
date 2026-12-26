@@ -266,6 +266,8 @@ zone.mover('skiff', skiff, { kind: 'craft' });
 People fall through a mover unless `src/carries.ts` (or `carries.ts` beside `zone.ts`) names it:
 
 ```ts
+import type { CarryList } from '@engine2/sdk';
+
 export const carries: CarryList = {
   'lift *': { from: 'drawn', boxed: true, least: .8, surface: 'metal' },
   ferry: { from: 'solid' },
