@@ -194,6 +194,7 @@ impl Taken {
             clock: self.clock,
             transient: self.without < 1,
             warm_draws: self.without < 2,
+            lacks: Default::default(),
         }
     }
 

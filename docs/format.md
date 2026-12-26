@@ -706,7 +706,9 @@ of 20 bits), and where every 256th pack starts
 - **Tiles of packing 4** are pictures with loss. A tile's channels are turned onto axes of their own, cut
   into squares of 4, 8 or 16 texels and those into cosines, rounded to whole steps and packed by the coder.
   The reader makes the ASTC blocks from that ([astc.rs](../crates/format/src/coder/astc.rs)), 16,384 bytes as for
-  every other tile. `cook renew` packs them like that if it gets the zone's pack as well: from the source, so
+  every other tile. For a card that can't read ASTC it makes BC7 blocks in their place, and turns the ready-made
+  tiles of the other packings into BC7 too ([bc7.rs](../crates/format/src/coder/bc7.rs)): as large, and the file
+  stays the same. `cook renew` packs them like that if it gets the zone's pack as well: from the source, so
   that nothing is lost twice. Each tile is as small as it can be while it keeps to these rules, and stays as it
   was if it can't:
   - Its error against the source is at most 1 dB above that of the tile before, or 42 dB. Colour counts as much

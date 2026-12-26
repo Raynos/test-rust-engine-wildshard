@@ -7,11 +7,13 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use format::coder::bc7;
+use format::zone::Blocks;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
 use gpu::reports::Silence;
-use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, SkyView, View, ZoneRow};
+use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
 use gpu::wgsl::{Uses, Variant};
 use js_sys::{Array, Float64Array, JsString};
@@ -144,6 +146,11 @@ impl scene::Sink for ToPools<'_> {
         self.0.pools.write_page(slot, bytes);
     }
     fn tile(&mut self, slot: u32, bytes: &[u8]) {
+        if self.0.gpu.blocks == Blocks::Bc7 {
+            let mut made = Vec::new();
+            bc7::from_astc(bytes, &mut made).expect_throw("a tile of the scene");
+            return self.0.pools.write_tile(slot, &made);
+        }
         self.0.pools.write_tile(slot, bytes);
     }
     fn placed(&mut self, first: u32, rows: &[PlacedRow]) {
@@ -1804,7 +1811,8 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), taken.setup(params.aa));
+    let block = old.counter_block();
+    let setup = Setup { lacks: params.lacks, ..taken.setup(params.aa) };
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1909,7 +1917,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = taken.setup(params.aa);
+        let setup = Setup { lacks: params.lacks, ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {

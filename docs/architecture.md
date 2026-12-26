@@ -326,7 +326,8 @@ fn far_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far          // only with
 ## 6. The shard file, `.wshard`
 
 Start from [shard-format.md](research/shard-format.md) section 5, with the plan's
-changes: a `SHDR` chunk (grouped WGSL), textures in 128 x 128 ASTC tiles of 16 KiB, light
+changes: a `SHDR` chunk (grouped WGSL), textures in 128 x 128 ASTC tiles of 16 KiB
+(a card that reads only BC7 gets that, made by the page), light
 per space, `MOVR`/`CLIP` for movers, extra near attributes in separate pages, and real
 bounds that may pass 250 m. `crates/format` owns the exact layout and writes it down in
 `docs/format.md`. It isn't frozen until step 4 of the plan.

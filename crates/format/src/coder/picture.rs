@@ -8,8 +8,10 @@
 //! The writer knows exactly what readers will see, so it can choose the step by the error in the end.
 
 use super::{BAD, Coder, Decoder, OF_PICTURES, Shares, Tables, first, unpack_shares};
-use super::astc::Maker;
+use super::astc::{Maker, Texels};
+use super::bc7;
 use crate::read::Result;
+use crate::zone::Blocks;
 use std::sync::OnceLock;
 
 /// Texels on a side.
@@ -488,7 +490,8 @@ pub fn texels(p: &Picture, levels: &[u8], learnt: &Learnt) -> Vec<[f32; AREA]> {
 pub const NEAR: [f32; 4] = [0.0, 12.0, 28.0, 52.0];
 
 /// The blocks for the card, 16 bytes for 4 x 4 texels.
-pub fn blocks(texels: &[[f32; AREA]], edges: u8, maker: &Maker, to: &mut Vec<u8>) {
+/// `make` makes each: [`Maker::block`] or [`bc7::block`].
+pub fn blocks(texels: &[[f32; AREA]], edges: u8, make: impl Fn(&Texels, bool) -> [u8; 16], to: &mut Vec<u8>) {
     to.clear();
     to.reserve(AREA);
     let four = SIDE / 4;
@@ -514,7 +517,7 @@ pub fn blocks(texels: &[[f32; AREA]], edges: u8, maker: &Maker, to: &mut Vec<u8>
                 };
             }
         }
-        to.extend(maker.block(&block, edges > 0));
+        to.extend(make(&block, edges > 0));
     }
 }
 
@@ -559,9 +562,13 @@ impl Opener {
         Ok(all)
     }
     /// Reads a pack: a tile's 16,384 bytes.
-    pub fn open(&self, t: &Tables, pack: &[u8], to: &mut Vec<u8>) -> Result<()> {
+    pub fn open(&self, t: &Tables, pack: &[u8], kind: Blocks, to: &mut Vec<u8>) -> Result<()> {
         let (p, levels) = self.read(t, pack)?;
-        blocks(&texels(&p, &levels, &self.learnt), p.edges, &self.maker, to);
+        let texels = texels(&p, &levels, &self.learnt);
+        match kind {
+            Blocks::Astc => blocks(&texels, p.edges, |t, edges| self.maker.block(t, edges), to),
+            Blocks::Bc7 => blocks(&texels, p.edges, bc7::block, to),
+        }
         Ok(())
     }
 }

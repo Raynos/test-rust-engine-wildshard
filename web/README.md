@@ -95,6 +95,9 @@ repeats what they say.
 | `swap`          | 1        | 0 compiles new groups but never shows them     |
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
+| `lacks`         | none     | As if the card lacked these: `astc`, `f16`,    |
+|                 |          | `light` for the small format of light, `times`,|
+|                 |          | `limits` for all beyond what each one has      |
 | `clock`         | 0        | 1 times the card's passes once all is loaded   |
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |

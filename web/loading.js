@@ -1038,7 +1038,7 @@
   }
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks clock ms hide within bloom lose lose_at lose_why packs";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks lacks clock ms hide within bloom lose lose_at lose_why packs";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
@@ -1235,7 +1235,7 @@
     [/graphics card was lost/, "The graphics card went away again and again", ["Close other pages and programs that draw a lot.", RELOAD]],
     [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", BROWSER]],
-    [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.", "Nothing you set here changes that. Open this page on another computer."]],
+    [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC or BC7, and the browser says that this one reads neither. Nearly every computer's card reads one of them.", "Nothing you set here changes that. Open this page on another computer."]],
     // Both only come after the engine has tried its smallest size by itself.
     [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],

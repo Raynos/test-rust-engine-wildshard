@@ -9,7 +9,9 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue};
 
 use crate::js::{get, list, message, now_ms, obj, set};
+use crate::machine::{self, Ours};
 use crate::rows::{PAGE_BYTES, PoolSizes, Setup, TILES_PER_LAYER};
+use format::zone::Blocks;
 
 const KEPT_ERRORS: usize = 8;
 
@@ -20,6 +22,9 @@ const PAUSES: [i32; 5] = [0, 500, 1_000, 2_000, 4_000];
 /// What helps when the browser gives us no card, although it knows WebGPU.
 pub const NO_CARD: &str = "no graphics card is available. Either the browser's graphics process \
     crashed, or its graphics acceleration is off";
+
+/// The page and the app have more words for whoever reads "ASTC" here.
+const NO_BLOCKS: &str = "this graphics card can read neither ASTC nor BC7 textures";
 
 /// How the error begins when the card has too little memory.
 pub const NO_ROOM: &str = "the graphics card has no room for the pools";
@@ -106,6 +111,8 @@ pub struct Gpu {
     pub has_timestamps: bool,
     /// Shaders may use half floats, if they begin with `enable f16;`. Every Apple chip can.
     pub has_f16: bool,
+    /// What the pictures' tiles come in.
+    pub blocks: Blocks,
     /// What the world is drawn into before tone mapping.
     pub light_format: &'static str,
     /// For pictures that need no alpha.
@@ -141,7 +148,7 @@ impl Gpu {
     ) -> Result<Gpu, String> {
         let gpu = get(&get(&js_sys::global(), "navigator"), "gpu");
         if gpu.is_undefined() {
-            crate::machine::tell(None);
+            machine::tell(None, None);
             // Browsers hide WebGPU from pages that came over plain http.
             return Err(if get(&js_sys::global(), "isSecureContext").is_truthy() {
                 "this browser has no WebGPU".into()
@@ -181,24 +188,25 @@ impl Gpu {
             .await?
             .map_err(|_| NO_CARD)?;
         if adapter.is_null() {
-            crate::machine::tell(None);
+            machine::tell(None, None);
             return Err(NO_CARD.into());
         }
         let adapter: GpuAdapter = adapter.unchecked_into();
-        crate::machine::tell(Some(&adapter));
+        machine::tell(Some(&adapter), None);
 
-        let has = |name: &str| adapter.features().has(name);
-        if !has("texture-compression-astc") {
-            return Err(
-                "this graphics card can't read ASTC textures. Every Apple chip can, \
-                and no Intel Mac"
-                    .into(),
-            );
-        }
+        let has = |name: &str| adapter.features().has(name) && !setup.lacks.has(name);
+        // The files hold ASTC, so that costs least. Whoever loads makes BC7 from it for a card that reads only that.
+        let (blocks, reads) = if has("texture-compression-astc") {
+            (Blocks::Astc, "texture-compression-astc")
+        } else if has("texture-compression-bc") {
+            (Blocks::Bc7, "texture-compression-bc")
+        } else {
+            return Err(NO_BLOCKS.into());
+        };
         let has_timestamps = setup.clock && has("timestamp-query");
         let small_light = has("rg11b10ufloat-renderable");
         let has_f16 = has("shader-f16");
-        let mut features = vec![JsValue::from("texture-compression-astc")];
+        let mut features = vec![JsValue::from(reads)];
         if has_timestamps {
             features.push("timestamp-query".into());
         }
@@ -220,7 +228,13 @@ impl Gpu {
         ];
         let limits = Object::new();
         for (name, need) in needs {
+            let least: f64 = match name {
+                "maxTextureArrayLayers" => 256.0,
+                "maxBufferSize" => 268_435_456.0,
+                _ => 134_217_728.0,
+            };
             let have = get(&adapter.limits(), name).as_f64().unwrap_or(0.0);
+            let have = if setup.lacks.has("limits") { least } else { have };
             if have < need {
                 return Err(format!("{NEED}{name} of {need}, but it is {have} here"));
             }
@@ -232,6 +246,10 @@ impl Gpu {
             };
             set(&limits, name, &need.max(default.min(have)).into());
         }
+        // Sent before the card is opened, since that may go wrong.
+        let helps = ["shader-f16", "rg11b10ufloat-renderable"];
+        let without = helps.into_iter().filter(|f| !has(f)).collect();
+        machine::tell(Some(&adapter), Some(Ours { blocks, sizes, without }));
         let ask = obj(&[
             (
                 "requiredFeatures",
@@ -285,6 +303,7 @@ impl Gpu {
             name,
             has_timestamps,
             has_f16,
+            blocks,
             light_format: if alpha { "rgba16float" } else { small_format },
             small_format,
             canvas_format,

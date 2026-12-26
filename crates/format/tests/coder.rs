@@ -8,6 +8,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use format::coder::write::Written;
+use format::zone::Blocks;
 use format::coder::picture::{self, Opener, Picture, SIDE};
 use format::coder::linked::Above;
 use format::coder::{LINKED_FILE, LINKED_HASH, LINKED_VERSION, Loss, TABLES_FILE, TABLES_HASH, Tables, VERSION, Ways, model, solid};
@@ -387,7 +388,7 @@ fn tiles_come_back_as_they_were() {
         assert!(same == p);
         let bytes = w.pack_picture(Tables::ours()).unwrap();
         assert!(o.read(Tables::ours(), &bytes).unwrap() == (p, levels));
-        o.open(Tables::ours(), &bytes, &mut out).unwrap();
+        o.open(Tables::ours(), &bytes, Blocks::Astc, &mut out).unwrap();
         assert_eq!(out.len(), 16384);
     }
 }
@@ -410,7 +411,7 @@ fn damaged_tiles_are_harmless() {
                 let at = if rng.below(3) == 0 { rng.below(24) } else { rng.below(bad.len() as u64) };
                 bad[at as usize] = rng.next() as u8;
             }
-            let took = most(|| o.open(t, &bad, &mut out).is_ok());
+            let took = most(|| o.open(t, &bad, Blocks::Astc, &mut out).is_ok());
             assert!(took < 1 << 21, "{took} bytes of memory");
         }
     }

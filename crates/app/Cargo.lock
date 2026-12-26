@@ -744,6 +744,7 @@ name = "gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "format",
  "glam 0.34.4",
  "hero",
  "js-sys",

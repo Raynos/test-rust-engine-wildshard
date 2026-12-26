@@ -8,6 +8,7 @@
 //! would be a hundred thousand pieces for ten zones, so neighbours are one piece together.
 
 use format::solid::Solid;
+use format::zone::Blocks;
 use format::zone::today::{Of, Today};
 use format::{NONE, PageEntry, Segment, Shard, page_kind, tag};
 
@@ -33,8 +34,8 @@ pub enum Ask {
     Group(u32),
     /// Near pages of a group, a bit for each: `Zone::near_pages`.
     Near(u32, u32),
-    /// So many texture tiles from this one on: `Zone::tiles`.
-    Tiles(u32, u32),
+    /// So many texture tiles from this one on, in the blocks that the card reads: `Zone::tiles`.
+    Tiles(u32, u32, Blocks),
     /// `Zone::solid`.
     Solid(u32),
 }
@@ -250,7 +251,7 @@ impl Pieces {
                     add(near.ok_or("no such near page")?.segment as usize);
                 }
             }
-            Ask::Tiles(first, count) => {
+            Ask::Tiles(first, count, _) => {
                 for tile in first..first.saturating_add(count) {
                     let i = shard
                         .tile_segments
@@ -309,7 +310,7 @@ impl Pieces {
             today.needs(page, &mut packs).map_err(bad)?;
         }
         match *ask {
-            Ask::Tiles(first, count) => {
+            Ask::Tiles(first, count, _) => {
                 let tiles = first..first.saturating_add(count);
                 let tiles = tiles.map(|t| today.tile_piece(t).ok_or("no such texture tile"));
                 packs = tiles.collect::<Result<_, _>>()?;
@@ -482,7 +483,7 @@ mod tests {
             }
             let tiles = shard.root.header.tile_count;
             if tiles > 0 {
-                let pieces = ask(Ask::Tiles(0, tiles));
+                let pieces = ask(Ask::Tiles(0, tiles, Blocks::Astc));
                 assert!(today.is_some() || pieces == all.segments - all.pages);
             }
             if !shard.solid.is_empty() {

@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 
+use format::zone::Blocks;
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
 use web_sys::{
@@ -282,15 +283,16 @@ impl Pools {
         .await?;
 
         let layers = sizes.tiles.div_ceil(TILES_PER_LAYER);
+        let (plain, srgb) = match gpu.blocks {
+            Blocks::Astc => ("astc-4x4-unorm", "astc-4x4-unorm-srgb"),
+            Blocks::Bc7 => ("bc7-rgba-unorm", "bc7-rgba-unorm-srgb"),
+        };
         let size = js_sys::Array::of3(&512.into(), &256.into(), &layers.into());
         let d = obj(&[
             ("label", "tiles".into()),
             ("size", size.into()),
-            ("format", "astc-4x4-unorm".into()),
-            (
-                "viewFormats",
-                Array::of1(&"astc-4x4-unorm-srgb".into()).into(),
-            ),
+            ("format", plain.into()),
+            ("viewFormats", Array::of1(&srgb.into()).into()),
             ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
         ]);
         gpu.watch_room();
@@ -306,7 +308,7 @@ impl Pools {
                 .create_view_with_descriptor(d.unchecked_ref())
                 .map_err(|e| message(&e))
         };
-        let (tiles_plain, tiles_srgb) = (view("astc-4x4-unorm")?, view("astc-4x4-unorm-srgb")?);
+        let (tiles_plain, tiles_srgb) = (view(plain)?, view(srgb)?);
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -608,7 +610,7 @@ impl Pools {
             .write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
     }
 
-    /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
+    /// Copies one tile of 128 x 128 texels, in blocks as `Gpu::blocks` says, into a slot. Allowed during a frame.
     pub fn write_tile(&self, slot: u32, tile: &[u8]) {
         assert!(slot < self.sizes.tiles && tile.len() == TILE_BYTES as usize);
         self.count(tile.len());
