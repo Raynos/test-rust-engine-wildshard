@@ -67,7 +67,9 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
 /** `results()` of web/README.md, as far as `say` reads it. */
 interface Numbers { frames: Record<string, any>; stream: Record<string, any>; memory: Record<string, number>; pools: string; width: number; height: number; device_losses: number; gpu_errors: number }
 interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers }
-const steps: Step[] = [], notes: string[] = [];
+/** What the loading screen counts: pictures sent, shaders made, bytes sent to the card and more. */
+interface Counts { frames: number; shaders: number; warming: number; compiling: number; waiting: number; pages: number; sentBytes: number }
+const steps: Step[] = [], notes: string[] = [], line: (Counts & { at: number })[] = [];
 let opened = 0;
 
 /** The page's numbers since the last reset. Of the frames that came late only the worst five. */
@@ -84,7 +86,11 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
   };
   /** Looks now and then whether it's still the same page: Safari and the engine both load a page again by themselves.
    *  Not by `performance.timeOrigin`: Safari works it out anew for each question, some milliseconds apart. */
-  const still = async () => { if (!await page.ask<boolean>("window.sameVisit === true")) throw new Gone("the page was loaded again"); };
+  const still = async () => {
+    const n = await page.ask<Counts | null>("window.sameVisit === true ? window.loadingScreen?.counts?.() ?? {} : null");
+    if (!n) throw new Gone("the page was loaded again");
+    if (n.frames !== undefined) line.push({ at: Date.now(), ...n });
+  };
   const until = async (test: string, ms: number) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
       await still();
@@ -92,7 +98,7 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     }
     return false;
   };
-  const wait = async (ms: number) => { for (const end = Date.now() + ms; Date.now() < end; await still()) await sleep(Math.min(2000, end - Date.now())); };
+  const wait = async (ms: number) => { for (const end = Date.now() + ms; Date.now() < end; await still()) await sleep(Math.min(1000, end - Date.now())); };
   const measure = async (what: string, ms: number) => {
     // The page's own `fps` begins only when all of the world is there, so the pictures are counted here.
     const count = "[engine2.progress().frames, performance.now()]";
@@ -168,6 +174,14 @@ function say(memory: Memory, end: string): string {
     const slow = measured.sort((a, b) => b.numbers!.frames.cpu_ms.p50 - a.numbers!.frames.cpu_ms.p50)[0]!;
     lines.push(`${slow.what}, ms of a frame: ${Object.entries<any>(slow.numbers!.frames.cpu_parts_ms).map(([part, v]) => `${part} ${v.p50?.toFixed(1)}`).join(", ")}`);
   }
+  // How it goes on, at most twenty lines of it.
+  const every = Math.max(1, Math.ceil(line.length / 20)), some = line.filter((_, i) => i % every === 0 || i === line.length - 1);
+  lines.push("", `${["at s", "fps", "shaders", "warming", "making", "pages", "sent MB", "page MB", "card MB"].map((h) => h.padStart(8)).join("")}`);
+  some.forEach((n, i) => {
+    const was = some[i - 1] ?? n, near = (rows: Sample[]) => rows.reduce<Sample | undefined>((m, r) => (r.at <= n.at + 250 ? r : m), undefined)?.mb ?? 0;
+    lines.push([(n.at - opened) / 1000, (n.frames - was.frames) / Math.max(0.001, (n.at - was.at) / 1000), n.shaders, n.warming, n.compiling + n.waiting, n.pages, n.sentBytes / 1e6, near(memory.page), near(memory.card)]
+      .map((v, k) => v.toFixed(k < 2 ? 1 : 0).padStart(8)).join(""));
+  });
   return [...lines, ...notes].join("\n");
 }
 
@@ -204,7 +218,7 @@ inspector.stop();
 const all = await memory.stop();
 if (end) notes.push(...all.said.filter((l) => /exceeded mem limit|killing_highwater/.test(l)), ...ended(udid, began));
 const text = say(all, end);
-writeFileSync(join(out, "run.json"), JSON.stringify({ name: o.name, query: o.query, end, opened, steps, notes, console: console_, memory: all }, null, 1));
+writeFileSync(join(out, "run.json"), JSON.stringify({ name: o.name, query: o.query, end, opened, steps, notes, console: console_, line, memory: all }, null, 1));
 writeFileSync(join(out, "run.txt"), `${text}\n`);
 console.log(`\n${text}\n${out}`);
 process.exit(failed ? 1 : 0);

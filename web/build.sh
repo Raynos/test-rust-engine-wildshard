@@ -37,7 +37,7 @@ wasm-opt "${WASM_OPT:--O3}" --enable-simd --enable-bulk-memory --enable-bulk-mem
 cargo build --release --target wasm32-unknown-unknown -p life
 wasm-bindgen --target no-modules --no-typescript --out-dir "$out" --out-name life \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/life.wasm"
-wasm-opt -Oz --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
+wasm-opt "${WASM_OPT:--Oz}" --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/life_bg.wasm" -o "$dist/life_bg.wasm"
