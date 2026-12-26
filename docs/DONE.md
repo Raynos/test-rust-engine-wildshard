@@ -327,9 +327,10 @@ and holes still counts. A number from an older release says so.
       release 44.1 4 of the same 12 did.
       Missing: all 28 with people who come running, on release 45's files; a
       cure for eyrie-1; the hollow at hw_scramble's right edge, whose cure in
-      the zone's list of walls isn't proven yet; and after that the film of all 28 on release 45's page, with
-      the spirit and all eight heroes. The six from release 42 don't count any
-      more, because the walker has changed.
+      the zone's list of walls isn't proven yet; and after that the film of
+      all 28 on release 45's page, with the spirit and all eight heroes. The
+      six from release 42 don't count any more, because the walker has
+      changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
       Who: Ladders and lifts. When: 26 December, 21:00, with release 45; not
       today, because 5 of 704 rides are still wrong. Needs: a cure for these
@@ -453,7 +454,7 @@ and holes still counts. A number from an older release says so.
       rider rides straight on, and the others begin as the spirit.
       The boat on the waves, on release 45's page and files (`2e485a4f`), 26
       December, with three tabs on this Mac at the card, in Driftwood, the
-      only zone with boats, one place, pictures looked at: for the other tab
+      zone with the sailboat, one place, pictures looked at: for the other tab
       the boat goes up and down by 0.58 m with the water. There a rider leans
       too, and nobody is pale in the first 3 s. The boat's check wasn't broken
       on purpose on this page.
