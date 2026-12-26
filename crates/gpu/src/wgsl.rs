@@ -149,8 +149,8 @@ pub fn far(looks: &[ZoneShader]) -> String {
         let row = if x == "x" { "z" } else { "w" };
         writeln!(
             wear,
-            "  if (kept.{x} > 0.004 && z.light.{row} > 0.0) {{ \
-             ws_wear(far_{}(p, ws_materials[u32(z.light.{row}) - 1u], z), kept.{x}, p, z); }}",
+            "  if (kept.{x} > 0.004 && z.light.{row} > 0.0) {{ ws_far_now = true; \
+             ws_wear(far_{}(ws_facing(p), ws_materials[u32(z.light.{row}) - 1u], z), kept.{x}, p, z); }}",
             look.name
         )
         .unwrap();
@@ -159,10 +159,34 @@ pub fn far(looks: &[ZoneShader]) -> String {
 }
 
 /// Where a zone's own shader gives way to the painted look, as entry.wgsl has it, and for a look that keeps its picture.
-/// That one is nearly the same picture for half the price, so it needs no long way over, and must not pay for both on it.
+/// That one is nearly the same picture, so it needs no long way over, on which each pixel pays for both.
 const LIVE: &str = "  let live = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);\n";
-const SOONER: &str = "  let ends = select(ws_frame.blend.xy, ws_frame.blend.xx * vec2f(0.8, 1.0), (v.ids.z & 0x30000u) != 0u);
+const SHORTER: &str = "  let ends = select(ws_frame.blend.xy, ws_frame.blend.yy * vec2f(0.9, 1.0), (v.ids.z & 0x30000u) != 0u);
   let live = 1.0 - smoothstep(ends.x, ends.y, p.dist);\n";
+
+/// A picture is read in two sizes and blended, each time. The far look reads one where that is nearly all of it, for it
+/// asks for many pictures and is worn by much of what one sees. Only in texts that wear one.
+const SIZES: &str = "  let low = u32(lod);
+  let a = ws_tile(first_mip, mips, flags, at, low);
+  let between = fract(lod);\n";
+const ONE_SIZE: &str = "  var low = u32(lod);
+  var between = fract(lod);
+  if (ws_far_now) {
+    between = saturate((between - 0.35) / 0.3);
+    if (between >= 1.0) { low += 1u; between = 0.0; }
+  }
+  let a = ws_tile(first_mip, mips, flags, at, low);\n";
+
+/// Added to texts that wear one. A far look that takes its pictures from the sides of the world reads each from two, and
+/// the second counts for next to nothing on most of a cliff. So it is told a normal that lies on a side sooner: what
+/// is less than half of the largest part of it is none.
+const FACING: &str = "var<private> ws_far_now: bool = false;
+fn ws_facing(p: PixelIn) -> PixelIn {
+  let a = abs(p.nrm);
+  var q = p;
+  q.nrm = normalize(sign(p.nrm) * saturate(a / max(a.x, max(a.y, a.z)) * 2.0 - 1.0));
+  return q;
+}\n";
 
 /// How much a point is of each look. It slides as all else does, but each by itself.
 const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
@@ -211,12 +235,12 @@ fn assemble(
             surfaces.push_str(
                 "    let kept = 1.0 - smoothstep(FAR_LOOK_ENDS.x, FAR_LOOK_ENDS.y, p.dist);\n    \
                  if ((v.ids.z & 0x30000u) != 0u && kept > 0.004) {\n      let m = ws_materials[v.ids.y];\n      \
-                 switch (v.ids.z & 7u) {\n",
+                 ws_far_now = true;\n      switch (v.ids.z & 7u) {\n",
             );
             for (i, s) in shaders.iter().enumerate().filter(|(_, s)| s.far) {
-                writeln!(surfaces, "        case {i}u: {{ ws_wear(far_{}(p, m, z), kept, p, z); }}", s.name).unwrap();
+                writeln!(surfaces, "        case {i}u: {{ ws_wear(far_{}(ws_facing(p), m, z), kept, p, z); }}", s.name).unwrap();
             }
-            surfaces.push_str("        default: {}\n      }\n    }\n");
+            surfaces.push_str("        default: {}\n      }\n      ws_far_now = false;   // its own shader reads as ever\n    }\n");
         }
         surfaces.push_str(
             "    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
@@ -279,12 +303,13 @@ fn assemble(
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
         .replace("//@ALPHA\n", cut)
         .replace("//@MIST\n", mist);
-    let mut entry = if wears { entry.replace(LIVE, SOONER) } else { entry };
+    let mut entry = if wears { entry.replace(LIVE, SHORTER) } else { entry };
     if alpha == Alpha::Mask {
         // For the shadow picture: nothing but the holes, so that leaves throw the shadows of leaves.
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
     }
-    join(if text.is_empty() { shaders } else { text }, sky, &entry)
+    let all = join(if text.is_empty() { shaders } else { text }, sky, &entry);
+    if wears || !wear.is_empty() { all.replacen(SIZES, ONE_SIZE, 1) + FACING } else { all }
 }
 
 const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
@@ -562,17 +587,19 @@ mod tests {
             check(&code);
             assert!(!code.contains("//@"));
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
+            assert!(code.contains(ONE_SIZE) && !code.contains(SIZES));
         }
         // Its own shader wears it as it ends, but not where the same bits are the level of its holes.
         let own = group(&[shader("sand", false), far("rock", true)], Alpha::Solid);
         check(&own);
-        assert!(own.contains("case 1u: { ws_wear(far_rock(p, m, z), kept, p, z); }") && !own.contains("far_sand"));
-        assert!(own.contains(SOONER) && !own.contains(LIVE) && CULL.contains("select(ws_frame.blend.y, ws_frame.blend.x, own_far != 0u)"));
+        assert!(own.contains("case 1u: { ws_wear(far_rock(ws_facing(p), m, z), kept, p, z); }") && !own.contains("far_sand"));
+        assert!(own.contains(ONE_SIZE) && own.contains("ws_far_now = false;") && group(&[], Alpha::Solid).contains(SIZES));
+        assert!(own.contains(SHORTER) && !own.contains(LIVE));
         assert!(!group(&one, Alpha::Mask).contains("ws_wear(far_") && group(&one, Alpha::Mask).contains(LIVE));
         assert!(!group(&[shader("sand", false)], Alpha::Solid).contains("ws_wear(far_"));
         assert!(CULL.contains(&format!("const KEEPS = {:#x}u;", crate::rows::PlacedRow::KEEPS.iter().sum::<u32>())));
         let plain = group(&[], Alpha::Solid);
-        assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
+        assert!(!plain.contains("//@") && !plain.contains("ws_far_now") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
     }
 
     fn shader(name: &str, moves: bool) -> ZoneShader {

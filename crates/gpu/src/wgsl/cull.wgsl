@@ -155,9 +155,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
   // What its shader cuts out by a picture stays there too: the baked one would draw whole squares.
   let beside = all(abs(ws_home(inst) - ws_frame.cam_cell.xy) <= vec2i(1));
-  // Where the look keeps its picture its own shader ends sooner: `SOONER` in wgsl.rs.
-  let ends = select(ws_frame.blend.y, ws_frame.blend.x, own_far != 0u);
-  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ends && (c.flags & CUT_OUT) == 0u
+  if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     // One whose look keeps its picture goes on wearing it there, as the painted shapes beside it do.
     let wears = own_far != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END;
