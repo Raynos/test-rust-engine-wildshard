@@ -72,6 +72,8 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         clock.push((name.to_string(), at));
     };
     let pack_file = Pack::read(bytes)?;
+    // Asked again at the end, where the tables are written: nobody should wait for a whole cook to hear that a shader is too big.
+    crate::shader::group_shaders(&pack_file, &mut Default::default())?;
     crate::browsers::take(&pack_file)?;
     let json = &pack_file.json;
     let src = sources(&pack_file)?;
