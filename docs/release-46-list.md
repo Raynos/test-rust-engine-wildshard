@@ -64,6 +64,7 @@
   - One bar isn't met there: setting off again, 7 pieces within 200 m come late instead of 3, by at most 2.7 pixels for at most
     9 pictures. All four new ones are in one view. One pair of pictures of it from the graphics card, 38 and 39 m after setting
     off, shows no difference in anything that stands still. A ship covers a part of it in one of the two.
+    This is accepted on one condition: the count over all views shows no worse place.
   - Open: the count over all views. 4 of its 14 jobs are through, the hard ones. Missing are all of Sky Reach on a phone, with the
     whole pool and with the smaller one, the Village and Sky Reach on middle and large pools, Cratefall and Pine Hollow.
   - Order on main: `let46`, `giveup46`, `outside46`, then `hero-ahead` (a hero who comes late), then `fartrees`. The first three
