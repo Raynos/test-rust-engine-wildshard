@@ -62,7 +62,8 @@
     distances or more, before as little as .103. At most two turns, detail falls back by at most 2.5 %, and nothing moves after 11 s.
     With a pool 20 % smaller it comes to rest within 25 s and stays as coarse as before: the pool is simply too small.
   - One bar isn't met there: setting off again, 7 pieces within 200 m come late instead of 3, by at most 2.7 pixels for at most
-    9 pictures. All four new ones are in one view, and a picture of it, before and after, has to show whether anybody sees it.
+    9 pictures. All four new ones are in one view. One pair of pictures of it from the graphics card, 38 and 39 m after setting
+    off, shows no difference in anything that stands still. A ship covers a part of it in one of the two.
   - Open: the count over all views. 4 of its 14 jobs are through, the hard ones. Missing are all of Sky Reach on a phone, with the
     whole pool and with the smaller one, the Village and Sky Reach on middle and large pools, Cratefall and Pine Hollow.
   - Order on main: `let46`, `giveup46`, `outside46`, then `hero-ahead` (a hero who comes late), then `fartrees`. The first three
