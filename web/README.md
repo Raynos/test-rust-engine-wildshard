@@ -77,6 +77,8 @@ repeats what they say.
 |                 |          | a picture, as leaves are                       |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
+| `fps`           | 0        | so many pictures a second are enough; 0: as    |
+|                 |          | many as the screen shows                       |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |
 |                 |          | for no limit. The picture gets smaller first,  |
 |                 |          | down to 0.7 of the screen each way, then       |

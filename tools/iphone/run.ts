@@ -68,7 +68,9 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
 interface Numbers { frames: Record<string, any>; stream: Record<string, any>; memory: Record<string, number>; pools: string; width: number; height: number; device_losses: number; gpu_errors: number }
 interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers }
 /** What the loading screen counts: pictures sent, shaders made, bytes sent to the card and more. */
-interface Counts { frames: number; shaders: number; warming: number; compiling: number; waiting: number; pages: number; sentBytes: number }
+interface Counts { frames: number; shaders: number; warming: number; compiling: number; waiting: number; pages: number; sentBytes: number;
+  /** On foot: held for want of ground. And where, in metres of the world. */
+  waits?: number; x?: number; z?: number }
 const steps: Step[] = [], notes: string[] = [], line: (Counts & { at: number })[] = [];
 let opened = 0;
 
@@ -87,9 +89,12 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
   /** Looks now and then whether it's still the same page: Safari and the engine both load a page again by themselves.
    *  Not by `performance.timeOrigin`: Safari works it out anew for each question, some milliseconds apart. */
   const still = async () => {
-    const n = await page.ask<Counts | null>("window.sameVisit === true ? window.loadingScreen?.counts?.() ?? {} : null");
+    const n = await page.ask<Counts | null>(`window.sameVisit !== true ? null : (() => {
+      const n = window.loadingScreen?.counts?.() ?? {}, p = window.engine2?.progress?.();
+      return p ? { ...n, waits: p.solidWaits, x: p.cell[0] * 562.5 + p.at[0], z: p.cell[1] * 562.5 + p.at[2] } : n;
+    })()`);
     if (!n) throw new Gone("the page was loaded again");
-    if (n.frames !== undefined) line.push({ at: Date.now(), ...n });
+    if (n.frames !== undefined) line.push({ ...n, at: Date.now() });
   };
   const until = async (test: string, ms: number) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
@@ -182,6 +187,11 @@ function say(memory: Memory, end: string): string {
     // Where a frame's time on our own thread goes, in the slowest step.
     const slow = measured.sort((a, b) => b.numbers!.frames.cpu_ms.p50 - a.numbers!.frames.cpu_ms.p50)[0]!;
     lines.push(`${slow.what}, ms of a frame: ${Object.entries<any>(slow.numbers!.frames.cpu_parts_ms).map(([part, v]) => `${part} ${v.p50?.toFixed(1)}`).join(", ")}`);
+  }
+  for (const s of steps.filter((s) => s.what.endsWith(": walk"))) {
+    const seen = line.filter((n) => n.at >= s.from && n.at <= s.to && n.x !== undefined), held = seen.filter((n) => n.waits).length;
+    const metres = seen.slice(1).reduce((m, n, i) => m + Math.hypot(n.x! - seen[i]!.x!, n.z! - seen[i]!.z!), 0);
+    lines.push(`${s.what}: ${metres.toFixed(0)} m, held for want of ground in ${held} of ${seen.length} looks, one a second`);
   }
   // How it goes on, at most twenty lines of it.
   const every = Math.max(1, Math.ceil(line.length / 20)), some = line.filter((_, i) => i % every === 0 || i === line.length - 1);

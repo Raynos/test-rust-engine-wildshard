@@ -24,7 +24,7 @@ use crate::camera::{Camera, Edge, Input, WorldPos, keys};
 use crate::company::Company;
 use crate::crowd::Sight;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
-use crate::fit::{Pace, within};
+use crate::fit::{Pace, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::{Hiding, Trunks};
@@ -271,6 +271,8 @@ struct App {
     ahead: Follows,
     route_time: f64,
     last_raf: f64,
+    /// The beat of the last picture that was sent to the card.
+    drawn_raf: f64,
     /// Where the time of this frame went.
     parts: Parts,
     rows: usize,
@@ -1368,6 +1370,9 @@ impl App {
         let report = r.draw(&view, self.sent + 1);
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
+        if report.drawn {
+            self.drawn_raf = raf;
+        }
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
@@ -2060,6 +2065,7 @@ async fn run(
         ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
+        drawn_raf: 0.0,
         parts: Parts::default(),
         rows: 0,
         job_rows: 0,
@@ -2119,6 +2125,9 @@ async fn run(
         a.beat = (a.beat.0 + 1.0, start);
         a.put(Now::Beat, a.beat.0);
         a.ask_for_frame();
+        if !is_due(raf, a.drawn_raf, a.params.fps) {
+            return;
+        }
         if let (Some(after), Some(since)) = (a.lose, a.measuring_since)
             && raf - since >= after * 1000.0
         {

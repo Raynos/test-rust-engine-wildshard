@@ -44,6 +44,16 @@ pub fn within((width, height): (u32, u32), pixels: f64) -> (u32, u32) {
     (less(width), less(height))
 }
 
+/// A beat of the screen comes this many milliseconds early or late.
+const JITTER: f64 = 3.0;
+
+/// Does this beat of the screen get a picture? `last`: when the last picture was drawn, both in milliseconds. `most`: so
+/// many a second are enough, 0 for all there can be. A phone that draws 45 one second and 25 the next looks worse than
+/// one that always draws 30, and it gets hot. A beat without room for a picture doesn't count, so the next one is due.
+pub fn is_due(now: f64, last: f64, most: f64) -> bool {
+    most <= 0.0 || now - last > 1000.0 / most - JITTER
+}
+
 /// Steers by the time that frames take on the card. Many are judged together, by the quickest:
 /// other programs share the card, and a frame that waits for them says nothing about what we draw.
 /// Between giving way and coming back lies a wide band where nothing changes.
@@ -244,6 +254,25 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thirty_a_second_on_every_screen() {
+        let drawn = |beats: f64, most: f64| {
+            let (mut last, mut n) = (-1e9, 0);
+            for i in 0..(beats as u32 * 10) {
+                // Beats are never quite on time.
+                let now = i as f64 * 1000.0 / beats + [0.0, 1.2, -1.1][i as usize % 3];
+                if is_due(now, last, most) {
+                    (last, n) = (now, n + 1);
+                }
+            }
+            n / 10
+        };
+        assert_eq!([60.0, 90.0, 120.0].map(|beats| drawn(beats, 30.0)), [30; 3]);
+        assert_eq!(drawn(60.0, 0.0), 60);
+        // A slower screen gets all it can show.
+        assert_eq!(drawn(24.0, 30.0), 24);
+    }
 
     const FRAME: f32 = 1.0 / 60.0;
 

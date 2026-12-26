@@ -82,6 +82,8 @@ pub struct Params {
     pub loaders: u32,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
+    /// So many pictures a second are enough. 0: as many as the screen shows.
+    pub fps: f64,
     pub cap: usize,
     /// Shaders made at once until one can fly.
     pub compiles: usize,
@@ -187,6 +189,7 @@ impl Default for Params {
             pools: None,
             loaders: 4,
             ahead: 4,
+            fps: 0.0,
             cap: 192,
             compiles: 4,
             packs: None,
@@ -340,6 +343,7 @@ impl Params {
             }
             "loaders" => self.loaders = between(value, 1, 4)?,
             "ahead" => self.ahead = between(value, 1, 4)?,
+            "fps" => self.fps = between(value, 0.0, 240.0)?,
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js
