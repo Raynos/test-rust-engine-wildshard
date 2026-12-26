@@ -28,6 +28,7 @@ or on 27 December. No check is dropped to hold the hour.
 | --- | --- | --- |
 | The Village's final file, 513989f8, with ears and flowers | cooked | there |
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
+| Pine Hollow: the texts of its water anew, so that it runs on | file changed | 09:30 |
 | Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
 | Maybe: cracks in Signal Dunes' far cliffs from both sides | page | 10:30 |
 | Glowfen: black water, mist and the wide glow, fa8cb070 | page, cooked | there |
@@ -42,6 +43,7 @@ or on 27 December. No check is dropped to hold the hour.
 | Maybe: a page that loads slowly doesn't load itself again | page | 10:00 |
 | Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
 | Maybe: boats that follow the waves | page | 10:30 |
+| Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
@@ -67,6 +69,8 @@ tables, needs new ways, and passes every check below like a cooked one.
 | Climbs, rides and water, if a solid is another one | changed | no |
 | Every test of the final commit, in Rust and in TypeScript | all | a minute |
 | Every shader through both versions of naga and Chrome's reader | all | no |
+| Every shader text in a file is the one in the source, or on a list | all | no |
+| The page starts in software and opens itself only once | all | no |
 | Pictures beside the original and beside 44's | changed | yes |
 | Price, in clean pairs against 44: trunks and rocks hide everywhere | all | yes |
 | Zones with 44.1's file look as before, near and far | all others | yes |
