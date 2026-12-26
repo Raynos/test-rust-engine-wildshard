@@ -135,6 +135,23 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   - The shards' cure may cost at most 0.2 M more at the river bank, measured together with the sprays and the far trees.
   - The cook is branch `line46`, at `54ba557f` today. The cure still comes on top, so its last commit isn't there yet.
   - If the clefts or the ways aren't through in time, the file below rides, with sprays and water only.
+- [ ] **Pine Hollow's sun reaches the river bank.** Our bake let the giant tree throw its shadow over a bank 240 to 380 m away. In the
+  room the shadow picture ends after 110 m, and the crowns of the giant trees throw none. Both go into the one new file.
+  - Cook and SDK are `0415f66b` (branch `sun46`, on `54ba557f`): `zone.sun({ ..., reach: 110 })`. The zone is `fb10ef76` (branch
+    `pinesun46`, on `4d336dd9`) and needs that SDK.
+  - Of the points of the finest step 24 % get more sun and none gets less. In software pictures the bank looks as in the room, and
+    the foot of the giant tree stays in its shadow.
+  - No other zone needs the word: at most 0.1 % of the ground in Cratefall, Mossgate, Sky Reach and Nalati has its shadow
+    from further off than in its room.
+  - Small, for the next cook of each: orchard grass and scrub darken 1.2 % of Mossgate's ground, ferns and herbs 0.3 % of Nalati's,
+    and in their rooms they throw no shadow.
+  - The land comes out a little differently, so its border, pictures and price are looked at anew.
+  - If the page's own moving shadows come to Pine Hollow, they have to end after 110 m too, or that shadow is back.
+- [ ] **Pine Hollow's mist and dark boughs.** In the room trunks stand in pale mist behind nearly black boughs; ours is evenly green
+  and clear. Seen in software pictures only, so first the measurement, on the card once 45 is online.
+  - River bank, the wood's floor, the foot of the giant tree and one view to the sun: today's page and the room from the same
+    spot with the same field of view.
+  - Brightness and colour of trunks 20, 50 and 100 m away, and how dark the near boughs are.
 - [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
   The file to fall back on is there: bfbe6147, 39,374,772 bytes, cooked by `ed1e1538`, with the
   two texts of its water that run on after half an hour. What is solid is byte for byte as in 45's file.
