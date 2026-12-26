@@ -4,6 +4,7 @@ import { far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engin
 import { barkMaterial, birchMaterial, boughMaterial } from '../shaders/tree.ts';
 import { askedOf, tex, texPair, pending } from './cuts/gfx.ts';
 import { boughs as cut, FEW, SPRAY, spikes } from './fronds.ts';
+import { lean } from './sprays.ts';
 import { Forest } from './room/world/forest.ts';
 import { Species, type TreeInst } from './room/world/layout.ts';
 import { CELL, type TreeModel } from './room/world/treegen.ts';
@@ -144,7 +145,7 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
     for (const small of [false, true]) {
       const list = inside.filter((t) => is(t) && young(t) === small);
       if (!list.length) continue;
-      const wood = small ? kind.model[1].bark : near.bark, crown = small ? thin(near.leaf, SAPLING_SHARE, 4) : near.leaf, one = new Group();
+      const wood = small ? kind.model[1].bark : near.bark, leaf6 = sp === Species.Birch ? near.leaf : lean(near.leaf, name, !small), crown = small ? thin(leaf6, SAPLING_SHARE, 4) : leaf6, one = new Group();
       wood.name = `${name}${small ? ' sapling' : ''} wood`; crown.name = `${name}${small ? ' sapling' : ''} boughs`;
       const whole = new Mesh(wood, bark[sp]); one.add(small ? far(whole, 'none', YOUNG) : whole);
       if (!small) {
@@ -153,7 +154,7 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
       const rings = boughRings(near.leaf, cells[sp], FAR[sp]); rings.name = `${name}${small ? ' sapling' : ''} far`;
       if (small) { const [full, rest] = crowns(crown, rings, 1.15, leaf[sp], late[sp], true); one.add(full, far(rest, 'none', YOUNG)); }
       else {
-        const spruce = sp === Species.Spruce, middle = spruce ? wideSprays(near.leaf, cells[sp]) : kind.model[1].leaf.clone(); middle.name = `${name} middle`;
+        const spruce = sp === Species.Spruce, middle = spruce ? wideSprays(near.leaf, cells[sp]) : sp === Species.Pine ? lean(kind.model[1].leaf, name, false) : kind.model[1].leaf.clone(); middle.name = `${name} middle`;
         const [full, rest] = crowns(crown, middle, 1.15, leaf[sp], late[sp], spruce);
         one.add(full, far(rest, 'none', MIDDLE), far(crowns(crown, rings, 1.15, leaf[sp], last[sp], true)[1], 'none', LAST));
       }
