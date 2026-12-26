@@ -23,6 +23,7 @@ struct FarOut {
   @location(2) uv: vec3f,                               // of two sides, and one height
   @location(3) @interpolate(flat) ids: vec3u,           // instance, kind, space
   @location(4) @interpolate(flat) shares: vec2f,        // of the second side, and of the whole picture
+  @location(5) @interpolate(flat) wood: vec3f,          // the root of its colour. The list is for this stage alone
 }
 
 @vertex fn vs_far_tree(@builtin(vertex_index) corner: u32, @builtin(instance_index) i: u32) -> FarOut {
@@ -57,6 +58,7 @@ struct FarOut {
   let across = by.x * 0.5 + 0.5;
   o.uv = vec3f((first + across) / FAR_SIDES, (fract((first + 1.0) / FAR_SIDES) * FAR_SIDES + across) / FAR_SIDES, 0.5 - by.y * 0.5);
   o.ids = vec3u(row.x, row.y & 0xffffu, inst.space & 0xffffu);
+  o.wood = unpack4x8unorm(kind.wood).rgb;
   o.shares = vec2f(side - first, f32(row.y >> 16u) / 255.0);
   return o;
 }
@@ -110,8 +112,7 @@ fn far_tuft(at: vec2f, seed: f32) -> vec2f {
   ws_ground(0.0, v.uv, p.dist, z);
   var light = vec3f(0.0);
   if (leaves < 1.0) {
-    let wood = unpack4x8unorm(far_trees.kinds[o.ids.y].wood).rgb;
-    light = ws_shade(ws_baked(vec4f(wood * wood * inst.tint.rgb, 0.0), v.col.a, false, vec2f(0.9, 0.0), p), p, z);
+    light = ws_shade(ws_baked(vec4f(o.wood * o.wood * inst.tint.rgb, 0.0), v.col.a, false, vec2f(0.9, 0.0), p), p, z);
   }
   if (leaves > 0.0) {
     let done = vec4f(v.baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), v.baked.a);
