@@ -1,0 +1,52 @@
+# still: what a standing picture costs, old against new
+
+This is how the wood of Pine Hollow and all ten zones were priced on 25 and 26 December
+2026. macOS on Apple silicon, Google Chrome, Node 24.18 or later, Xcode's `clang`.
+Everything runs headless and without sound.
+
+A side is `page:data`: the folder of a built page and the folder with its zone files.
+The pages are served by the repo's own server: `cargo build --release -p server`, or
+`SERVER=<path>`.
+
+```sh
+cd tools/still
+
+# The price: old new new old old new, each a load of its own.
+OLD=<page>:<data> NEW=<page>:<data> node price.ts wood,village-far <folder>
+
+# Do the pictures it took look the same?
+python3 steady.py <folder> wood
+
+# The same path on several pages, one still for each pose. For everything that switches while one moves.
+SHOTS=path.json Q_old='&trunks=0' Q_again='&trunks=0' \
+  node stills.ts <folder> old=<page>:<data> new=<page>:<data> again=<page>:<data>
+```
+
+| Setting          | Means                                         |
+|------------------|-----------------------------------------------|
+| `Q_OLD`, `Q_NEW` | goes behind the address, such as `&trunks=0`  |
+| `ORDER`          | such as `old,new,new,old` for two pairs       |
+| `BLOCKS`         | clean measurements for each visit, usually 5  |
+| `SIZE`           | the picture, usually `2938x1670`              |
+| `LIMIT`, `LAST`  | seconds at the card, last start of a load     |
+| `RUNNING`        | the file that says who has the card           |
+
+Only one may measure at a time: both scripts wait for the place in `out/flight/running`. In a
+second worktree set `RUNNING` to the first one's file, or two measure at once.
+
+`places.json` has the places: zone's cell and floor, camera, turn, tilt.
+
+## How to read it
+
+- **M** are millions of the card's clocks. A time in ms changes with the card's speed, the
+  clocks don't. 12.4 M are 8.3 ms at 1.49 GHz, which is one picture at 120 a second on an M5 Max.
+- **Only the pairs count**, each new less the old beside it. The same page in the
+  same wood gave 12.78 M in one turn and 12.86 M in another.
+- **"Disturbed"** means somebody else used the card for 2 % of the time or more. Then the pair
+  is no number, whatever it says.
+- **Look at the line "stands at" first.** Both sides must stand at the same detail. If the
+  triangles differ, you should know why.
+- **When a saving is 0.0**, first check that the change was on at all, and that both sides really are
+  two pages or two worlds. The far trees once came out at nothing because they weren't switched on.
+- **Never add two savings up.** Two ways to leave out the same trees save them once.
+- People walk through the pictures, even with the clock held. A difference with a hat is a person.
