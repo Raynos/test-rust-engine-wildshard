@@ -49,7 +49,10 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let whole_at = ws_far_trees.whole_at;
   var wears = 0.0;
   if (picture != 0u && whole_at > 0.0 && ws_frame.soft.w >= 0.0) {
-    wears = saturate(10.0 * length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz) / whole_at - 9.0);
+    let foot = ws_from_eye(carrier, pos) - ws_frame.detail.xyz;
+    let far = length(foot);
+    // The pictures were taken from the side. Who looks down at a tree by more than 20 to 30 degrees sees the tree itself.
+    wears = saturate(10.0 * far / whole_at - 9.0) * saturate((0.5 + foot.y / far) / 0.16);
     if (wears >= 1.0 && picture == 255u) { return; }
   }
   let test = u32(ws_frame.detail.w);   // `View::crowns`
