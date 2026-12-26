@@ -120,15 +120,22 @@
 The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 12.8 M, 8.6 ms. All numbers here were measured on
 25 December at one place in the wood, standing still, at 2938 x 1670.
 
+- [ ] **Pine Hollow gets one new file, not two.** In it: the cut sprays, the water, its clefts closed, the cure for the black shards
+  on the river bank (under "Plants"), and the new texts for ground and rock if their price says yes. It isn't cooked yet.
+  - In this order: the clefts to close are chosen; the shards' cure is priced once 45 is online; the cook; ways, ladders
+    and rides anew; the far trees are baked for it; then its tables.
+  - The shards' cure may cost at most 0.2 M more at the river bank, measured together with the sprays and the far trees.
+  - The cook is branch `line46`, at `54ba557f` today. The cure still comes on top, so its last commit isn't there yet.
+  - If the clefts or the ways aren't through in time, the file below rides, with sprays and water only.
 - [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
-  The file for 46 is there: bfbe6147, 39,374,772 bytes, cooked by `ed1e1538`, with the
+  The file to fall back on is there: bfbe6147, 39,374,772 bytes, cooked by `ed1e1538`, with the
   two texts of its water that run on after half an hour. What is solid is byte for byte as in 45's file.
   - Its source is `4d336dd9` (branch `sprays-final`) and goes on main only once 45 is online: until then Pine Hollow's source
     on main has to fit 45's file.
   - Price in the wood: 12.33 M of the card's clocks instead of 12.86, before the far trees. The number for the wood in 46 is
     the one with the far trees, measured in the night after 26 December.
-  - A second file, with main's texts for ground and rock (`df0d7d76`), is priced after that. If it is no dearer and looks the
-    same, it takes this one's place.
+  - Main's texts for ground and rock (`df0d7d76`) are priced after that. If they are no dearer and look the same, they go into
+    the one new file.
   - Done when the pictures beside today's file are a yes, the far trees are made for this file, and both are measured together.
 - [ ] **Far trees as pictures.** 12.08 M instead of 12.78, on one page and in one world. The still pair looks the same.
   - Done when the films from the side at 20 and 100 m/s and the views from above show nothing that jumps, and two more places in
@@ -194,6 +201,8 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   - The cure is in the cook. Cards stay whole cards, with their picture and the zone's shader. Loose blades become two or three
     broad ones in their mean colour. Bodies keep half of their outline. The cook names once per zone what still loses most of it.
   - Order: Pine Hollow, with its one cook for 46, and Cratefall with its own; the Village's tall meadow; Nalati.
+  - Cratefall's cook gets the cure at a price of its own, at most 0.2 M more in the meadow, and also the rock at (-237, 31, 248)
+    that is already written.
   - Done when no step of a plant is black or gone, when a slow flight shows no plant change its form, when ferns and tufts
     stand beside the original's from 20 to 85 m, and when it costs at most 0.2 M more in the wood and in the Village's meadow.
 
