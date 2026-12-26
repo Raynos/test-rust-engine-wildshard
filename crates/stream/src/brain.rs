@@ -8,7 +8,7 @@ use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
-use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
+use crate::pos::{Box3, V3, WorldPos, box_dist, len, scale, top_speed, travel};
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
@@ -746,6 +746,8 @@ pub struct Brain {
     closing: f32,
     pub(crate) speed: f32,
     pub(crate) vel: V3,
+    /// What the last picture said it was.
+    said_vel: V3,
     pub(crate) top: f32,
     pub(crate) now: f64,
     /// Seconds since something came in, while something is waiting.
@@ -1007,6 +1009,7 @@ impl Brain {
             closing: 0.0,
             speed: 0.0,
             vel: [0.0; 3],
+            said_vel: [0.0; 3],
             top: 100.0,
             now: 0.0,
             still_s: 0.0,
@@ -1354,8 +1357,12 @@ impl Brain {
         }
         self.last_cam = Some(i.cam);
         self.surface = i.surface;
-        self.speed = len(i.vel);
-        self.vel = i.vel;
+        // A speed counts once it has lasted for two pictures. In one alone somebody was put elsewhere, and what would be ahead
+        // at that speed asks for so much room that detail went far down for it.
+        let (was, now) = (len(std::mem::replace(&mut self.said_vel, i.vel)), len(i.vel));
+        let vel = if was < now { scale(i.vel, was / now) } else { i.vel };
+        self.speed = len(vel);
+        self.vel = vel;
         let old_top = std::mem::replace(&mut self.top, top_speed(i.surface));
         let old_path = self.path;
         let share = (self.speed / self.top).min(1.0);
@@ -1366,13 +1373,14 @@ impl Brain {
         let swing = if self.jump { 1.0 } else { (dt * 6.0).min(1.0) };
         for (path, by) in [(&mut self.far_path, far), (&mut self.path, near)] {
             for k in 0..3 {
-                path[k] += (i.vel[k] * by - path[k]) * swing;
+                path[k] += (vel[k] * by - path[k]) * swing;
             }
         }
         let end = len(std::array::from_fn(|k| self.path[k] - old_path[k] + step[k]));
-        // It grows at once with the speed, and goes slowly.
+        // It grows at once with the speed, and goes slowly. Whoever rests has nothing ahead, so there it goes at once: else its
+        // pages take room for seconds more, and detail gives way for them.
         let old_lead = self.live_lead;
-        self.live_lead = (self.speed * self.cfg.near_lead_s).clamp(NEAR_SPARE, LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
+        self.live_lead = (self.speed * self.cfg.near_lead_s).clamp(NEAR_SPARE, LIVE_AT).max(if self.sizes.lets_go { 0.0 } else { old_lead - LEAD_GOES * self.dt });
         let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
