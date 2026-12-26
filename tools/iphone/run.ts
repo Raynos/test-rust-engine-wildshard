@@ -4,6 +4,7 @@
 //   PHONE_QUEUE=<phone-queue.mjs> node tools/iphone/run.ts                      the Village alone, about a minute
 //   ... run.ts --zones village,pine-hollow,sky-reach,brasscap                    the whole tour
 //   ... run.ts --query 'pools=tiny&hiding=0' --name tiny                         the page's own options, and a name
+//   ... run.ts --empty                                                           a first visit: nothing of the world is on the phone yet
 //
 // The phone is shared. A run started by hand only puts itself into the phone's queue, whose keeper cools the phone, holds
 // its lock, starts this file again and parks Safari afterwards. The page is silent: its volume is 0 before its first line
@@ -21,7 +22,7 @@ const ROOT = resolve(import.meta.dirname, "../..");
 const { values: o } = parseArgs({ options: {
   zones: { type: "string", default: "village" }, query: { type: "string", default: "" }, name: { type: "string", default: "run" },
   out: { type: "string" }, seconds: { type: "string", default: "8" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" },
-  wait: { type: "string", default: "10" },
+  wait: { type: "string", default: "10" }, empty: { type: "boolean", default: false },
 } });
 const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
 const out = resolve(ROOT, o.out ?? join("out/iphone", `${new Date().toISOString().slice(5, 19).replace(/[-:]/g, "").replace("T", "-")}-${o.name}`));
@@ -133,11 +134,28 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
   };
   const key = (code: string) => page.ask(`for (const t of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(t, { code: "${code}", bubbles: true, cancelable: true })); 1`);
 
+  if (o.empty) {
+    // What the page keeps of the world, and only that: its settings stay. The tab shows an empty text of ours by now, so
+    // no engine holds the files.
+    await page.ask(`window.sameVisit = true, (async () => {
+      const top = await navigator.storage.getDirectory();
+      for (const name of await Array.fromAsync(top.keys())) await top.removeEntry(name, { recursive: true });
+      for (const name of await caches.keys()) await caches.delete(name);
+      return "yes";
+    })().then((r) => { window.emptied = r; }, (e) => { window.emptied = String(e); }), 1`);
+    await until("window.emptied", 30_000);
+    const emptied = await page.ask<string>("window.emptied ?? 'no answer in 30 s'");
+    if (emptied !== "yes") throw new Error(`the store couldn't be emptied: ${emptied}`);
+  }
   await step("open", () => page.open(url));
   await page.ask("window.sameVisit = true");
   const flies = await step("start", () => until("window.engine2?.canFly?.()", Number(o.start) * 1000));
+  if (o.empty && flies) {
+    await page.ask("engine2.ready.then(() => { window.isSharp = true; }, () => {}), 1");
+    if (!await step("sharp", () => until("window.isSharp", 120_000))) notes.push("not all was there after another 120 s");
+  }
   if (!flies) {
-    notes.push(`it could not be flown within ${o.start} s: ${await page.ask<string>("(document.getElementById('loading')?.innerText ?? document.body.innerText).slice(0, 700)")}`);
+    notes.push(`it could not be flown within ${o.start} s: ${await page.ask<string>("(document.getElementById('loading')?.innerText ?? document.body.innerText).slice(0, 6000)")}`);
     await shoot("start");
     return;
   }
