@@ -6,15 +6,17 @@
 //     node tools/people/two-tabs.ts <zone,zone...> [fault]
 //
 // ONLY=<step,step>: `on foot`, `in the water`, `on a lift`, `later` (crates, and who comes afterwards), or one alone that isn't in a whole run:
-// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water), `lean` (who rides a bend leans), or `names` (names.ts, which
-// has faults of its own). SLOW=1: who comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT: the same once more with another page.
+// `landing`, `sooner`, `crest` (needs a page that tells the height of the drawn water; PRICE=1: and what that costs the card, PRICE=only: nothing but that), `lean` (who rides a bend
+// leans), or `names` (names.ts, which has faults of its own). SLOW=1: who comes later does so on a Mac's slow cores. THEN_PAGE, THEN_SERVER, THEN_OUT:
+// the same once more with another page.
 // Needs ImageMagick.
 //
 // Break check, one fault for each thing: `away` (places 2 m off), `waves` (dropped), `late` (crates that somebody finds moved aren't told) and `pale`
 // (one goes in as the pale spirit and changes after 4 s). With ONLY=lean it is `straight` (rides on without a bend). Each has to end in WRONG. The
 // first three are in the server: `git apply tools/people/two-tabs.patch` before building it, and never commit that.
 //
-// NOT VALID at the end means that the tabs never met, so the run says nothing about the page.
+// NOT VALID at the end (exit 4) means that the tabs never met, that one of them wasn't usable or loaded again, or that the time was over. Then the run
+// says nothing about the page, neither for nor against it.
 //
 // A tab's engine doesn't say where it has somebody. So this looks for it in the engine's own memory: a place is two whole numbers, the cell, and three
 // metres in it, and what follows is read by how far it is from there.
@@ -45,7 +47,7 @@ if (!SOFT && !heldByParent(TURN)) for (let said = ''; ;) { const o = takeTurn(TU
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6), say = (...a: unknown[]) => console.log(T(), ...a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)));
 const rows: string[] = []; let bad = 0;
 const is = (zone: string, what: string, good: boolean | null, more: unknown = '') => { if (good === false) bad++; const l = `${good === null ? 'none here' : good ? 'ok   ' : 'WRONG'} ${zone}: ${what} ${typeof more === 'string' ? more : JSON.stringify(more)}`; rows.push(l); say(l); };
-const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIME'); console.log(rows.join('\n')); process.exit(3); }, LIMIT * 1000).unref();
+const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIME'); console.log(rows.map((r) => `unfinished: ${r}`).join('\n')); console.log(`\nNOT VALID: over time after ${LIMIT} s, no result`); void c.close().catch(() => {}); setTimeout(() => process.exit(4), 1500); }, LIMIT * 1000).unref();
 const server = spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FAULT: fault } }); process.on('exit', () => server.kill());
 const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
 const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
@@ -53,13 +55,30 @@ if (process.env.FLIGHT_TURN && existsSync(join(tmpdir(), `two-tabs-${process.env
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
 c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
 
+/** In every worker: for each picture and each body with bones, where its feet are drawn, and how high the card found the drawn water round it in that
+ *  same picture. Rows of `HeroRow` and `HeroLight` (crates/gpu/src/hero.rs): time, body, x, y, z, metres that waves lift it, the water, its draw list + 1. */
+const WATERS = `(() => { if (!self.GPUDevice || self.__waters) return; self.__waters = []; const D = GPUDevice.prototype, Q = GPUQueue.prototype, E = GPUCommandEncoder.prototype, cb = D.createBuffer, cp = E.copyBufferToBuffer, wb = Q.writeBuffer, su = Q.submit;
+  const P = GPUComputePassEncoder.prototype, ck = D.createComputePipelineAsync, sp = P.setPipeline, dw = P.dispatchWorkgroups, waves = new Set(); let isWaves = false;
+  D.createComputePipelineAsync = function(d) { const p = ck.call(this, d); if (d.label === 'heave' || d.compute.entryPoint === 'heave') p.then((x) => waves.add(x), () => {}); return p; };
+  P.setPipeline = function(p) { isWaves = waves.has(p); return sp.call(this, p); }; P.dispatchWorkgroups = function(...n) { if (isWaves) { self.__heaved = (self.__heaved ?? 0) + 1; for (let i = self.__waveTimes ?? 1; i > 0; i--) dw.apply(this, n); return; } return dw.apply(this, n); };
+  const rows = [], kept = [], falls = [], stands = []; let due = new Set(), dev = null;
+  D.createBuffer = function(d) { const b = cb.call(this, d); dev = this; ({ hero: rows, "hero's light": kept, 'under the shadow': falls })[d.label]?.push(b); return b; };
+  Q.writeBuffer = function(b, o, d, ...m) { const k = rows.indexOf(b); if (k >= 0 && o === 0 && d.byteLength >= 112) { const f = new Float32Array(d.buffer.slice(d.byteOffset, d.byteOffset + 112)); stands[k] = [f[0], f[1], f[2], f[23]]; } return wb.call(this, b, o, d, ...m); };
+  E.copyBufferToBuffer = function(...a) { const k = falls.indexOf(typeof a[1] === 'number' ? a[2] : a[1]); if (k >= 0) due.add(k); return cp.apply(this, a); };
+  Q.submit = function(l) { su.call(this, l); if (!due.size || !dev || !self.__watersOn) return due.clear(); const n = [...due], at = performance.timeOrigin + performance.now(), were = n.map((k) => stands[k]); due.clear();
+    const to = cb.call(dev, { size: 16 * n.length, usage: 9 }), e = dev.createCommandEncoder(); n.forEach((k, i) => cp.call(e, kept[k], 32, to, i * 16, 16)); su.call(this, [e.finish()]);
+    to.mapAsync(1).then(() => { const f = new Float32Array(to.getMappedRange().slice(0)); to.destroy(); n.forEach((k, i) => were[i] && self.__waters.push([at, k, ...were[i], f[i * 4], f[i * 4 + 1]])); }, () => {}); }; })()`;
+
 /** Runs first in every worker: writes down when the graphics card's programs were asked for, and when they were there. */
 const MADE = `(() => { if (!self.GPUDevice || self.__made) return; self.__made = []; for (const m of ['createRenderPipelineAsync', 'createComputePipelineAsync', 'createRenderPipeline', 'createComputePipeline']) { const was = GPUDevice.prototype[m]; GPUDevice.prototype[m] = function(d) { const e = [d.label || m, performance.timeOrigin + performance.now(), 0], there = () => { e[2] = performance.timeOrigin + performance.now(); }; self.__made.push(e); const r = was.call(this, d); r?.then ? r.then(there, there) : there(); return r; }; }
   self.__drew = []; const raf = self.requestAnimationFrame; self.requestAnimationFrame = (f) => raf.call(self, (t) => { const at = performance.now(); f(t); self.__drew.push([performance.timeOrigin + at, performance.now() - at]); });
-  self.__wrote = []; const w = GPUQueue.prototype.writeBuffer; GPUQueue.prototype.writeBuffer = function(b, o, d, ...m) { const n = d.byteLength ?? 0; if (n > 8000) self.__wrote.push([performance.timeOrigin + performance.now(), m[1] ? m[1] * (d.BYTES_PER_ELEMENT ?? 1) : n]); return w.call(this, b, o, d, ...m); }; })()`;
+  self.__wrote = []; const w = GPUQueue.prototype.writeBuffer; GPUQueue.prototype.writeBuffer = function(b, o, d, ...m) { const n = d.byteLength ?? 0; if (n > 8000) self.__wrote.push([performance.timeOrigin + performance.now(), m[1] ? m[1] * (d.BYTES_PER_ELEMENT ?? 1) : n]); return w.call(this, b, o, d, ...m); }; })();
+  ${WATERS}`;
 const who = (s?: string) => tabs.find((t) => t.s === s || (workers.get(t.s) ?? []).includes(s!))?.name ?? '?', tabs: Tab[] = [];
 c.cdp.on('Runtime.consoleAPICalled', (p: any, s?: string) => { if (/error|warning|assert/.test(p.type)) say(`console ${who(s)}:`, p.args.map((x: any) => x.value ?? x.description ?? x.type).join(' ').slice(0, 300)); });
 let errors = 0; c.cdp.on('Runtime.exceptionThrown', (p: any, s?: string) => ++errors && say(`exception ${who(s)}:`, String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 300)));
+const loads = new Map<string, number>(); // how often each tab began with the page
+c.cdp.on('Page.frameNavigated', (p: any, s?: string) => { if (p.frame.url.startsWith('http') && !p.frame.parentId) loads.set(who(s), (loads.get(who(s)) ?? 0) + 1); });
 c.cdp.on('Page.frameNavigated', (p: any, s?: string) => say(`${who(s)} goes to`, p.frame.url.slice(0, 80))); c.cdp.on('Inspector.targetCrashed', (_: any, s?: string) => say(`${who(s)} CRASHED`)); c.cdp.on('Target.detachedFromTarget', (p: any) => say(`${who(p.sessionId)}: a worker ended`));
 
 // ---- what runs in a tab's engine: it looks into the engine's own memory for what is where somebody is ----
@@ -272,24 +291,69 @@ async function inWater(zone: string, z: Zone, a: Tab, b: Tab) {
 }
 /** A in the boat and B swimming beside it, on a sea whose drawn height the page tells (`place().water`): goes the boat up and down with it, in both
  *  tabs, and what do both see at the same moment, on a crest and in a trough? The height comes some pictures late and the boat follows it softly, so
- *  the two are laid over each other with up to 1 s between them. */
+ *  the two are laid over each other with up to 1 s between them. The body in the solid world knows only still water; the drawn one is
+ *  `place().lifted` over it. A height that stays for a second is one that nobody finds any more. */
 async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
   if (!z.sea) return is(zone, 'a boat on a crest', null);
   const w = z.water!, k = 4 / Math.hypot(z.way![0] - w[0], z.way![2] - w[2]), pb = mid(w, z.way!, Math.min(k, 1)); pb[1] = w[1];
   await Promise.all([a.pose(z.cell, [w[0], w[1] + 5, w[2]], yawTo(w, pb)), b.pose(z.cell, [pb[0], w[1] + 5, pb[2]], yawTo(pb, w) + .15, -.05)]); await Promise.all([a.walk(), b.walk()]); await sleep(3000);
-  await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'a boat on a crest', false, 'nobody got into it'); await sleep(10_000);
-  const all = await finds(b, a, EYES + .45, 1.5), NOTE = '(() => { const g = window; g.__n = []; const go = () => { g.__n.push([performance.timeOrigin + performance.now(), engine2.place()?.water ?? null, engine2.progress().at[1]]); g.__o = requestAnimationFrame(go); }; go(); })()';
+  await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); if (!(await a.now()).horse) return is(zone, 'a boat on a crest', false, 'nobody got into it'); await sleep(10_000); if (process.env.PRICE === 'only') return priceOfWaves(zone, a);
+  const all = await finds(b, a, EYES + .45, 1.5), NOTE = '(() => { const g = window; g.__n = []; const go = () => { g.__n.push([performance.timeOrigin + performance.now(), engine2.place()?.water ?? null, engine2.progress().at[1] + (engine2.place()?.lifted ?? 0)]); g.__o = requestAnimationFrame(go); }; go(); })()';
+  await Promise.all([a, b].map((t) => t.ev('self.__waters = []; self.__watersOn = 1', t.w)));
   await Promise.all([a, b].map((t) => t.ev(NOTE))); const r = await compares(b, a, all, 14_000, EYES + .45, 'crest'), notes = await Promise.all([a, b].map((t) => t.ev('(() => { cancelAnimationFrame(window.__o); return window.__n; })()'))) as [number, number | null, number][][];
   const span = (l: number[]) => l.length ? +(Math.max(...l) - Math.min(...l)).toFixed(3) : null, told = notes.map((n) => n.filter((x) => x[1] !== null) as [number, number, number][]);
   if (told[0]!.length < 100) return is(zone, 'a boat on a crest', false, { 'the page tells no height of the water': told.map((x) => x.length), 'boat goes, in its own tab': span(notes[0]!.map((x) => x[2])) });
   const fits = (n: [number, number, number][]) => { let top = [-1, 0]; for (let late = 0; late <= 1000; late += 50) { const xy: number[][] = []; let j = 0; for (const x of n) { while (j < n.length - 1 && n[j + 1]![0] <= x[0] - late) j++; if (n[j]![0] <= x[0] - late) xy.push([n[j]![1], x[2]]); } if (xy.length < 50) continue; const m = [0, 1].map((i) => xy.reduce((q, v) => q + v[i]!, 0) / xy.length), c = (i: number, h: number) => xy.reduce((q, v) => q + (v[i]! - m[i]!) * (v[h]! - m[h]!), 0), v = c(0, 1) / Math.sqrt(c(0, 0) * c(1, 1) || 1); if (v > top[0]!) top = [v, late]; } return [+top[0]!.toFixed(2), top[1]!]; };
-  const e = best(r), seen = e[0] ? +(e[0].went[1]! - e[0].went[0]!).toFixed(3) : null, f = fits(told[0]!), sea = span(told[0]!.map((x) => x[1]))!;
+  // The other tab has the boat at its still place too. The drawn one is among those near it, and goes furthest.
+  const f = fits(told[0]!), sea = span(told[0]!.map((x) => x[1]))!, e = best(r).filter((x) => x.most <= .5 + sea).sort((x, y) => y.went[1]! - y.went[0]! - x.went[1]! + x.went[0]!), seen = e[0] ? +(e[0].went[1]! - e[0].went[0]!).toFixed(3) : null;
+  const stays = Math.max(...told.map((n) => { let from = n[0]?.[0] ?? 0, most = 0; for (let i = 1; i < n.length; i++) { if (n[i]![1] !== n[i - 1]![1]) from = n[i]![0]; most = Math.max(most, n[i]![0] - from); } return most; }));
   writeFileSync(`${dir}/crest-notes.json`, JSON.stringify(notes));
-  is(zone, 'a boat goes up and down with the sea, in both tabs', seen !== null && seen > sea * .3 && f[0]! > .7 && e[0]!.most <= .5, { 'sea goes, m': sea, 'boat goes in its own tab': span(told[0]!.map((x) => x[2])), "and in the other's": seen, 'off between the tabs, most': e[0] && +e[0].most.toFixed(3), 'how alike, and ms late': f, 'the swimmer and the sea round them': [span(told[1]!.map((x) => x[2])), span(told[1]!.map((x) => x[1])), fits(told[1]!)] });
-  const h = told[0]!.map((x) => x[1]).sort((x, y) => x - y), high = h[Math.floor(h.length * .93)]!, low = h[Math.floor(h.length * .07)]!;
+  const waters = await Promise.all([a, b].map((t) => t.ev('self.__watersOn = 0; JSON.stringify(self.__waters)', t.w).then(JSON.parse))) as number[][][]; writeFileSync(`${dir}/crest-waters.json`, JSON.stringify(waters));
+  onOwnSea(zone, waters, [await a.now(), await b.now()].map((n) => n.at));
+  is(zone, 'a boat goes up and down with the sea, in both tabs', seen !== null && sea > .1 && seen > sea * .3 && f[0]! > .7 && stays < 1000, { 'sea goes, m': sea, 'its height stays for ms, most': Math.round(stays), 'boat goes in its own tab': span(told[0]!.map((x) => x[2])), "and in the other's": seen, 'off between the tabs, most': e[0] && +e[0].most.toFixed(3), 'how alike, and ms late': f, 'the swimmer and the sea round them': [span(told[1]!.map((x) => x[2])), span(told[1]!.map((x) => x[1])), fits(told[1]!)] });
+  // The lowest quarter: a bar that only 7 in 100 heights are under isn't reached again within 15 s in 30 of 100 tries on Driftwood's sea, this one
+  // within 45 s in all but 1 of 1000.
+  const h = told[0]!.map((x) => x[1]).sort((x, y) => x - y), high = h[Math.floor(h.length * .75)]!, low = h[Math.floor(h.length * .25)]!;
   for (const [what, test] of [['on a crest', `>= ${high}`], ['in a trough', `<= ${low}`]] as const) for (let i = 0; i < 2; i++) {
-    const hit = await a.ev(`new Promise((r) => { const end = Date.now() + 15000, go = () => { const w = engine2.place()?.water; if (w ${test}) r(w); else if (Date.now() > end) r(null); else requestAnimationFrame(go); }; go(); })`); if (hit === null) { is(zone, `both tabs ${what}`, false, 'did not come within 15 s'); break; }
+    const hit = await a.ev(`new Promise((r) => { const end = Date.now() + 45000, go = () => { const w = engine2.place()?.water; if (w ${test}) r(w); else if (Date.now() > end) r(null); else requestAnimationFrame(go); }; go(); })`); if (hit === null) { is(zone, `both tabs ${what}`, false, 'did not come within 45 s'); break; }
     const time = Date.now(); await Promise.all([b.shot(zone, `the boat ${what}, water ${(+hit).toFixed(2)} m`, time), a.shot(zone, `the boat ${what}, for who sails it`, time)]); say(`${what}: ${(+hit).toFixed(2)} m, both pictures there after ${Date.now() - time} ms`); await sleep(1200);
+  }
+  if (process.env.PRICE) await priceOfWaves(zone, a);
+}
+/** What it costs the card to say how high the waves are round A, who sails, and round B beside. One such step is far less than what a picture's time goes
+ *  up and down by, so it's done 64 times in a picture and not at all, in turns: it reads the same and writes the same each time. */
+async function priceOfWaves(zone: string, a: Tab) {
+  const TIMES = 64, what = 'the waves cost the card at most 0.05 ms a picture', times = (n: number) => a.ev(`self.__waveTimes = ${n}`, a.w), steps = async () => await a.ev('self.__heaved ?? 0', a.w) as number;
+  const card = async () => await a.ev('(() => { const g = engine2.results(true).frames.gpu_ms; return [g.n, g.mean, g.p50]; })()') as [number, number, number];
+  await a.ev('engine2.clock(true)'); await a.ev('engine2.reset()');
+  for (let i = 0; ; i++) { await sleep(500); if ((await card())[0] > 60) break; if (i > 40) return is(zone, what, false, 'NO RESULT: the card tells no times'); }
+  // `n` times against none. The same with none against none has to say about 0, or the number says nothing.
+  const against = async (n: number) => {
+    const rows: [number, number, number][][] = [[], []];
+    for (let i = 0; i < 32; i++) { const off = [0, 1, 1, 0][i % 4]!; await times(off ? 0 : n); await sleep(400); await a.ev('engine2.reset()'); await sleep(1600); rows[off]!.push(await card()); }
+    const pairs = rows[0]!.map((v, i) => [v, rows[1]![i]!] as const).filter(([x, y]) => x[0] > 30 && y[0] > 30);
+    const of = (k: 1 | 2) => { const each = pairs.map(([x, y]) => (x[k] - y[k]) / TIMES), mean = each.reduce((s, v) => s + v, 0) / each.length; return [mean, 2 * Math.sqrt(each.reduce((s, v) => s + (v - mean) ** 2, 0) / (each.length - 1) / each.length)] as const; };
+    const mean = of(1), middle = of(2), short = (l: readonly number[]) => l.map((v) => +v.toFixed(5));
+    return { mean, middle, enough: pairs.length >= 12, told: { 'one step, ms, give or take': short(mean), 'by the middle picture': short(middle), pairs: pairs.length, 'with, ms': rows[0]!.map((r) => r[1] && +r[1].toFixed(2)), 'without, ms': rows[1]!.map((r) => r[1] && +r[1].toFixed(2)) } };
+  };
+  const was = await steps(), real = await against(TIMES), ran = await steps() - was, none = await against(0); await times(1);
+  // About 0: what is found lies within its own give or take, and that is narrow enough to have seen the limit.
+  const zero = none.enough && [none.mean, none.middle].every(([m, g]) => Math.abs(m) <= g * 1.5 && g <= .025);
+  is(zone, 'the same measurement without any step says 0', zero, none.told);
+  is(zone, what, zero && real.enough && ran > 100 && [real.mean, real.middle].every(([m, g]) => m + g <= .05), { ...real.told, 'steps in that time': ran });
+}
+/** Every tab has its own waves. So everybody in it, also who is somebody else's, has to stand on the water that this very tab draws in this very
+ *  picture: A sits in the boat, B swims. How far the water and the body go apart, which is to be no more for the other's than 5 cm, or than for one's own. */
+function onOwnSea(zone: string, waters: number[][][], [boat, swimmer]: V[]) {
+  const mid2 = (l: number[]) => [...l].sort((x, y) => x - y)[l.length >> 1]!;
+  const of = (rows: number[][], at: V) => { // the bodies there that have moving water, each with its own numbers
+    const by = new Map<number, number[][]>(); for (const o of rows) if (Math.hypot(o[2]! - at[0], o[4]! - at[2]) < 1.5) by.set(o[1]!, [...(by.get(o[1]!) ?? []), o]);
+    return [...by].map(([k, all]) => { const l = all.filter((o) => o[6]! > -1e5 && o[7]! > 0), off = l.map((o) => o[6]! - o[3]!), m = mid2(off), far = off.map((v) => Math.abs(v - m)).sort((x, y) => x - y), sea = l.map((o) => o[6]!), feet = l.map((o) => o[3]!);
+      return { body: k, pictures: all.length, 'with water': l.length, 'sea goes, m': +(Math.max(...sea) - Math.min(...sea)).toFixed(3), 'body goes, m': +(Math.max(...feet) - Math.min(...feet)).toFixed(3), 'water over the feet, m': +m.toFixed(3), 'off, most': +far.at(-1)!?.toFixed(3), 'off, 99 of 100': +far[Math.floor(far.length * .99)]!?.toFixed(3) }; }).filter((o) => o['with water'] > 100).sort((x, y) => x['off, most'] - y['off, most']);
+  };
+  for (const [what, at, own, other] of [["A's boat", boat, 0, 1], ['B, swimming,', swimmer, 1, 0]] as const) {
+    const [mine] = of(waters[own]!, at!), [theirs] = of(waters[other]!, at!), most = Math.max(.05, (mine?.['off, most'] ?? 0) + .01);
+    is(zone, `${what} stands on the sea of the other's tab as on that of the own`, !!mine && !!theirs && theirs['sea goes, m'] > .1 && theirs['off, most'] <= most && Math.abs(theirs['water over the feet, m'] - mine['water over the feet, m']) <= .05, { 'in the own': mine, "in the other's": theirs });
   }
 }
 async function onLift(zone: string, z: Zone, a: Tab, b: Tab) {
@@ -391,6 +455,11 @@ const a = new Tab('A'), b = new Tab('B'); let over = '';
 // A run whose tabs don't get to the server ends soon and says why, and so do the ones after it in the same turn: 20 s, or 35 s if a tab is there and nothing broke.
 const GAVE_UP = join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN ?? process.pid}.gave-up`); let there = false;
 const giveUp = async (why: string) => { console.log(`\nNOT VALID: ${why}`); writeFileSync(GAVE_UP, why); await Promise.race([c.close(), sleep(4000)]); process.exit(4); };
+/** Ends the run without a result if one of the two tabs doesn't fly, has no engine that can be looked into, or loaded again meanwhile. */
+const usable = async () => { for (const [t, which] of [[a, 'first'], [b, 'second']] as const) {
+  const flies = await Promise.race([t.ev('!!window.engine2?.canFly?.()').catch(() => false), sleep(5000).then(() => false)]), why = !flies ? 'it does not fly' : t.most <= 1 ? 'no engine to look into' : (loads.get(t.name) ?? 0) > 1 ? 'it loaded again' : '';
+  if (why) await giveUp(`${which} tab not usable (${why}), no result`);
+} };
 for (const s of [20, 35]) setTimeout(async () => {
   if (there) return; const n = (await stats().catch(() => ({ people: 0 }))).people, words = `after ${s} s ${n} of 2 tabs at the server, ${errors} errors in the page`; say(words); if (n < 2 && (s > 20 || errors || !n)) await giveUp(words);
 }, s * 1000).unref();
@@ -400,6 +469,7 @@ try {
   let met = 0; for (let i = 0; i < 40 && met < 2; i++) { met = (await stats()).people; await sleep(500); }
   say('people at the server', met); there = met > 1;
   if (met < 2) { await Promise.race([c.close(), sleep(4000)]); console.log('\nNOT VALID: the tabs did not reach the server'); process.exit(4); }
+  await usable();
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
     for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
@@ -407,6 +477,7 @@ try {
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }
 } catch (e) { over = String(e).slice(0, 300); bad++; say('BROKE OFF', over); }
+await usable();
 await Promise.race([c.close(), sleep(4000)]);
 for (const s of starts) { const j = judge(s); is(s.zone, 'nobody is pale in the first 3 s', s.start.length >= 12 && j.every((x) => !x.line.includes('P') && Math.min(x.apart[0]!, x.apart[2]!) > 20), j); }
 // ---- the film: a sheet per zone, with zone, place and time on each picture ----

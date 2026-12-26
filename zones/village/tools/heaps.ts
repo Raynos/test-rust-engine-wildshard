@@ -20,9 +20,16 @@ function boxes(open: OpenPack, name: string): number[][] {
   });
 }
 
+/** The load of a cart ends on its boards, whose tops are so far above its wheels' foot. */
+const BOARDS = 0.875;
+function hanging(open: OpenPack): string[] {
+  const { pack } = open, feet = pack.instances.filter((i) => pack.meshes[i.mesh].name === 'cart straw').flatMap((i) => { const xf = open.f32(i.xf, 12); return Array.from({ length: i.xf.n }, (_, k) => xf[k * 12 + 7]); });
+  return boxes(open, 'cart straw').flatMap((box, i) => (box[1] - feet[i] < BOARDS - 0.01 ? [`cart ${i}: its hay hangs to ${(box[1] - feet[i]).toFixed(3)} m, and the boards are at ${BOARDS}`] : []));
+}
+
 /** Every core lies inside its skin, on the same foot. */
 export function heapFaults(open: OpenPack, say: (line: string) => void = () => {}): string[] {
-  const faults: string[] = [];
+  const faults = hanging(open);
   for (const [name, count] of Object.entries(HEAPS)) {
     const skins = boxes(open, `${name} straw`), cores = boxes(open, `${name} core`);
     if (skins.length !== count || cores.length !== count) { faults.push(`${name}: ${skins.length} skins and ${cores.length} cores, not ${count} of each`); continue; }

@@ -2,6 +2,9 @@
 import { Color, type Texture } from 'three';
 import { clouds, surface, wgsl, type SurfaceMaterial, type Vec3 } from '@engine2/sdk';
 import { grade, gradeLight } from '../trailer/grade.js';
+import { CHANNEL } from '../parts/shade.ts';
+import { ACROSS } from './sun.ts';
+import { FIELDS } from '../trailer/ground.js';
 
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
 export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
@@ -11,11 +14,47 @@ export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9,
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
+/** Where the vegetables and the corn have faded out, the land takes their colours: green rows with brown soil between them, as `gardens` in trailer/props.js plants them, and ears in the corn. What a pixel can't show goes over into its mean, and the cook paints the coarse land with that. Measured against the film's own pictures from 45 and 85 m up. */
+const BEDS = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'veg' || f.kind === 'green'), n1 = (v: number): string => v.toFixed(4);
+const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
+    let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.1, 0.3, k.r)) * smoothstep(45.0, 110.0, p.dist);
+    let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
+    if (corn > 0.0) {
+      let ears = mix(0.3, 1.99 * village_ground_ears(p.pos.xz, p.ddy_pos.xz, pixel) - 0.094, 1.0 - smoothstep(0.09, 0.25, pixel)); let tufts = mix(0.5, ws_noise2(p.pos.xz * vec2f(1.9, 1.5) + 7.0), 1.0 - smoothstep(0.3, 0.9, pixel));
+      let tone = mix(vec3f(1.05, 1.11, 1.28), vec3f(0.84, 0.84, 0.98), smoothstep(110.0, 260.0, p.dist));
+      col *= mix(vec3f(1.0), tone * (0.61 + 0.8 * ears + 0.3 * tufts), corn * smoothstep(30.0, 80.0, p.dist));
+    }
+    if (bed > 0.0) {
+      let beds = array<vec4f, ${BEDS.length}>(${BEDS.map((f) => `vec4f(${[f.at[0], f.at[1], f.c, f.s].map(n1).join(', ')})`).join(', ')}); let halves = array<vec3f, ${BEDS.length}>(${BEDS.map((f) => `vec3f(${[f.half[0], f.half[1], f.kind === 'veg' ? 0.95 : 0.8].map(n1).join(', ')})`).join(', ')});
+      for (var i = 0; i < ${BEDS.length}; i++) {
+        let d = p.pos.xz - beds[i].xy; let u = dot(d, beds[i].zw); let v = dot(d, vec2f(-beds[i].w, beds[i].z)); let h = halves[i]; if (abs(u) > h.x + 1.0 || abs(v) > h.y + 1.0) { continue; }
+        let at = (v + h.y - 0.8) / h.z + 0.5; let ragged = 0.3 * (ws_noise2(p.pos.xz * 2.3) - 0.5);
+        let leaf = mix(0.58, 1.0 - smoothstep(0.42, 0.72, abs(fract(at) - 0.5) * 2.0 + ragged), 1.0 - smoothstep(0.35, 0.8, pixel / h.z));
+        col *= mix(vec3f(1.0), mix(vec3f(0.8, 0.68, 0.9), vec3f(0.8, 1.86, 1.0), leaf), bed); break;
+      }
+    }
+  }
+  // From the air a path is less yellow than at your feet.
+  col *= mix(vec3f(1.0), vec3f(1.03, 1.06, 1.35), k.b * smoothstep(90.0, 220.0, p.dist));
+`;
+
 const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
+// Ears of corn seen from the air: one in each cell of 36 cm. They stand, so each is long in the direction that runs up the screen.
+fn village_ground_ears(at: vec2f, up: vec2f, pixel: f32) -> f32 {
+  let d = up / max(length(up), 1e-6); let first = floor(at / 0.36 - 0.5); let soft = min(pixel * 5.5, 0.9); var most = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let cell = first + vec2f(f32(i & 1), f32(i >> 1u)); let h = ws_pcg(bitcast<u32>(i32(cell.x)) + ws_pcg(bitcast<u32>(i32(cell.y))));
+    let dice = vec3f(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) / 1023.0;
+    let o = at - (cell + 0.5 + 0.7 * (dice.xy - 0.5)) * 0.36;
+    let r = length(vec2f(dot(o, d) / 0.2, (o.x * d.y - o.y * d.x) / 0.045) / (0.8 + 0.35 * dice.z));
+    most = max(most, (1.0 - smoothstep(1.0 - soft, 1.0 + soft, r)) * (0.6 + 0.6 * dice.z));
+  }
+  return most;
+}
 fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  var col = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv).rgb;
+  let seen = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv); var col = seen.rgb;
   let k = ws_tex(m, $mask, p.uv, p.ddx_uv, p.ddy_uv);
   let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
   let cover = min(k.r * 2.0, 1.0); let short = cover - clamp(k.r * 2.0 - 1.0, 0.0, 1.0);     // half is a lawn, one is tall grass
@@ -34,6 +73,10 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let lawn = mix(${vec(LAWN.under)}, ${vec(LAWN.tone)}, smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
   let tall = mix(${vec(TALL.under)}, ${vec(TALL.tone)}, smoothstep(${TALL.from.toFixed(1)}, ${TALL.to.toFixed(1)}, p.dist));
   col *= mix(vec3f(1.0), mix(mix(tall, lawn, short / max(cover, 0.001)), ${vec(AIR.grass)}, air), cover) * mix(vec3f(1.0), ${vec(AIR.corn)}, air * k.a);
+${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky: parts/shade.ts.
+  let left = clamp(0.5 + 0.5 * (seen.a * 255.0 - ${CHANNEL.half.toFixed(1)}) / ${(CHANNEL.all - CHANNEL.half).toFixed(1)}, 0.5, 1.0);
+  let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
+  col *= (sky + sun * left) / max(sky + sun, vec3f(1e-4));
   var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.0);
@@ -45,38 +88,71 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain });
 
 /** What a thing is made of: 0 plaster, 1 stone, 2 wood, 3 straw, 4 anything even. */
-const matter = wgsl({
-  name: 'village_matter', params: { kind: 0, moss: 0, rough: 0.9 },
-  code: /* wgsl */ `
-fn village_matter_fbm(q0: vec3f) -> f32 {
+const matterCode = (name: string, last = ''): string => `
+fn ${name}_fbm(q0: vec3f) -> f32 {
   var q = q0; var s = 0.0; var a = 0.5;
   for (var i = 0; i < 4; i++) { s += a * ws_noise3(q); q = q.yzx * 2.03 + vec3f(3.1, 7.7, 1.3); a *= 0.5; }
   return s;
 }
-fn surface_village_matter(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = p.pos; let kind = i32($kind);
   var col = p.col.rgb; var tone = 1.0;
   let fine = 1.0 - smoothstep(30.0, 90.0, p.dist);     // the smallest grain fades to its mean
   if (kind == 0) {
-    let a = village_matter_fbm(q * 0.9);
-    tone = 0.8 + 0.24 * a + 0.12 * village_matter_fbm(q * 5.0) + 0.05 * mix(0.5, ws_noise3(q * 41.0), fine);
+    let a = ${name}_fbm(q * 0.9);
+    tone = 0.8 + 0.24 * a + 0.12 * ${name}_fbm(q * 5.0) + 0.05 * mix(0.5, ws_noise3(q * 41.0), fine);
   } else if (kind == 1) {
     let crack = smoothstep(0.06, 0.0, abs(ws_noise3(q * 1.7 + 9.0) - 0.5));
-    tone = (0.62 + 0.5 * village_matter_fbm(q * 2.3) + 0.22 * ws_noise3(q * 11.0) + 0.16 * mix(0.5, ws_noise3(q * 37.0), fine)) * (1.0 - 0.35 * crack * fine);
+    tone = (0.62 + 0.5 * ${name}_fbm(q * 2.3) + 0.22 * ws_noise3(q * 11.0) + 0.16 * mix(0.5, ws_noise3(q * 37.0), fine)) * (1.0 - 0.35 * crack * fine);
   } else if (kind == 2) {
     tone = 0.62 + 0.3 * ws_noise3(q * 5.0) + 0.34 * mix(0.5, ws_noise3(q * vec3f(31.0, 7.0, 31.0)), fine) + 0.22 * mix(0.5, ws_noise3(q * vec3f(83.0, 9.0, 83.0)), fine);
   } else if (kind == 3) {
-    tone = 0.68 + 0.4 * village_matter_fbm(q * 0.8) + 0.22 * mix(0.5, ws_noise3(q * vec3f(23.0, 3.0, 23.0)), fine);
-  } else { tone = 0.86 + 0.28 * village_matter_fbm(q * 3.0); }
+    tone = 0.68 + 0.4 * ${name}_fbm(q * 0.8) + 0.22 * mix(0.5, ws_noise3(q * vec3f(23.0, 3.0, 23.0)), fine);
+  } else { tone = 0.86 + 0.28 * ${name}_fbm(q * 3.0); }
   col *= tone;
   if ($moss > 0.0) {
-    let grown = smoothstep(0.35, 0.75, p.nrm.y * 0.75 + village_matter_fbm(q * 2.1) * 0.7 - 0.62 + $moss);
+    let grown = smoothstep(0.35, 0.75, p.nrm.y * 0.75 + ${name}_fbm(q * 2.1) * 0.7 - 0.62 + $moss);
     col = mix(col, vec3f(0.085, 0.12, 0.03) * (0.6 + 0.9 * ws_noise3(q * 17.0)), grown * 0.85);
   }
-  var s: Surface;
+${last}  var s: Surface;
   s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = $rough; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   return s;
-}`,
+}`;
+const matterParams = { kind: 0, moss: 0, rough: 0.9 };
+const matter = wgsl({ name: 'village_matter', params: matterParams, code: matterCode('village_matter') });
+/** The same under an eave. The straws that hang from it are thinner than a pixel of the shadow picture, so their shade is drawn here: thin stripes from where the
+ * shade of the solid straw ends, `eave` in parts/eaves.ts. Counted across the sun's rays, so that they go on over a shutter and a door as real ones do. Before a
+ * stripe is less than two pixels wide it has gone over into the mean of all. */
+const eaves = wgsl({
+  name: 'village_eaves', params: matterParams, extra: ['eave'],
+  code: `// How much light the straws of one layer leave at r, v metres below the edge: each its own width, blur (1.5 to 3.5 cm), length and strength; a third fade out before their end, a quarter are broken in the middle.
+fn village_eaves_straws(r: f32, v: f32, gap: f32, wide: f32, short: f32, long: f32, soft: f32, own: f32) -> f32 {
+  let first = floor(r / gap - 0.5); var light = 1.0;
+  for (var k = 0; k < 2; k++) {
+    let cell = first + f32(k); let a = ws_hash2(vec2f(cell, own)); let b = ws_hash2(vec2f(cell, own + 1.0)); let c = ws_hash2(vec2f(cell, own + 2.0)); let e = fract(b * 17.0);
+    let t = v / mix(short, long, b); let half = wide * (0.6 + 0.8 * c) * (1.0 - 0.4 * t); let blur = soft + 0.007 + 0.011 * fract(c * 13.0);
+    let off = abs(r - (cell + 0.5 + 0.5 * (a - 0.5)) * gap - v * 1.8 * gap * (fract(c * 7.0) - 0.5));
+    let end = select(1.0 - smoothstep(0.8, 1.0, t), 1.0 - smoothstep(0.2, 0.75, t), e < 0.34); let whole = select(1.0, 0.25 + 0.75 * smoothstep(0.0, 0.22, abs(t - 0.5)), e > 0.75);
+    light *= 1.0 - (1.0 - smoothstep(half - blur, half + blur, off)) * end * whole * (0.62 + 0.38 * fract(c * 29.0));
+  }
+  return light;
+}
+${matterCode('village_eaves', `  let below = p.extra.x;
+  if (below < 0.42 && p.sun > 0.0 && p.dist < 55.0) {
+    let pixel = max(length(p.ddx_pos), length(p.ddy_pos)); let soft = 0.5 * pixel;
+    let across = ${vec([ACROSS[0], ACROSS[1], ACROSS[2]])}; let r = dot(p.pos, across) - below * 0.8 * dot(p.nrm, across);
+    let seen = 1.0 - smoothstep(0.008, 0.014, pixel); let v = max(below, 0.0);
+    var shade = 0.7 * exp(-8.0 * v) * (1.0 - smoothstep(0.25, 0.4, v)); var edge = below;
+    if (seen > 0.0) {
+      let torn = ws_noise2(vec2f(r * 24.0, below * 9.0)); edge -= 0.045 * torn * seen;
+      let light = village_eaves_straws(r, v, 0.05, 0.013, 0.06, 0.32, soft, 3.0) * village_eaves_straws(r, v, 0.085, 0.019, 0.1, 0.4, soft, 11.0);
+      shade = mix(shade, (1.0 - light) * mix(0.55, 1.0, smoothstep(0.2, 0.6, torn)), seen);
+    }
+    shade = mix(shade, 1.0, 1.0 - smoothstep(-0.012, 0.02 + soft, edge)) * (1.0 - smoothstep(35.0, 55.0, p.dist));
+    let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
+    col *= (sky + sun * (1.0 - shade)) / max(sky + sun, vec3f(1e-4));
+  }
+`)}`,
 });
 /** A roof's straw. The picture says how each straw differs from the roof's own colour, up to `STRAW_MOST` times as bright. */
 export const STRAW_MOST = 4;
@@ -90,9 +166,11 @@ fn surface_village_thatch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const thatchMaterial = (straw: Texture): SurfaceMaterial => surface(thatch, { straw }, { name: 'thatch' });
-const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9] } as const;
+export const thatchMaterial = (straw: Texture, name = 'thatch'): SurfaceMaterial => surface(thatch, { straw }, { name });
+const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9], glass: [4, 0, 0.12] } as const;
 export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: is });
+/** The same on a mesh that carries `eave`. */
+export const eavesMaterial = (is: 'plaster' | 'wood' | 'glass'): SurfaceMaterial => surface(eaves, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: `${is} under eaves` });
 
 /** How the wind crosses the land, the same for all that bends. A shader's helpers must carry its own name. */
 const gust = (name: string): string => `

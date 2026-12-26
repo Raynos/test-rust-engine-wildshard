@@ -257,6 +257,28 @@ fn crowd_wants(
     }
 }
 
+/// Whoever is worn keeps their seat until the new one is there. If the others filled all the rest, the new one would
+/// wait until they are gone, so one of the others gives theirs up. `comes`: has no seat yet, and can be had at all.
+fn room_for_new(wants: &mut [Option<Who>; SEATS], worn: Option<Who>, comes: impl Fn(Who) -> bool) {
+    let new = wants[0].filter(|who| comes(*who));
+    if let (Some(_), Some(worn)) = (new, worn)
+        && !wants.contains(&Some(worn))
+    {
+        wants[SEATS - 1] = Some(worn);
+    }
+}
+
+/// An empty seat, or that of somebody who isn't wanted and whom nobody sees.
+fn free_seat(
+    bodies: &[Body; SEATS],
+    wants: &[Option<Who>],
+    worn: impl Fn(Who) -> bool,
+) -> Option<usize> {
+    let idle = |b: &Body| (b.who).is_some_and(|w| !wants.contains(&Some(w)) && !worn(w));
+    let empty = bodies.iter().position(|b| b.who.is_none());
+    empty.or_else(|| bodies.iter().position(idle))
+}
+
 /// The seat that somebody has.
 fn seat(bodies: &[Body; SEATS], who: Who) -> Option<usize> {
     bodies.iter().position(|b| b.who == Some(who))
@@ -301,6 +323,8 @@ impl Walks {
             self.wanted = who;
         }
         let seated = |who| seat(&self.bodies, who).is_some();
+        let worn = self.now.as_ref().map(|n| n.worn.who());
+        room_for_new(&mut wants, worn, |who| !seated(who) && !self.failed(who));
         crowd_wants(&mut wants, others, at, &hero_of, seated);
         // Nobody begins to come to a place that is passed in a moment.
         let calm = soon || velocity.length() < HURRIES;
@@ -407,14 +431,10 @@ impl Walks {
         self.failed & 1 << who.number() != 0
     }
 
-    /// A seat for somebody new: an empty one, or that of somebody who isn't wanted and whom nobody sees.
+    /// A seat for somebody new.
     fn free(&mut self, r: &mut Renderer, wants: &[Option<Who>], who: Who) -> Option<usize> {
         let worn = |who| (self.now.as_ref()).is_some_and(|n| n.worn.part(who).is_some());
-        let empty = self.bodies.iter().position(|b| b.who.is_none());
-        let own = empty.or_else(|| {
-            let idle = |b: &Body| b.who.is_some_and(|w| !wants.contains(&Some(w)) && !worn(w));
-            self.bodies.iter().position(idle)
-        })?;
+        let own = free_seat(&self.bodies, wants, worn)?;
         // With the painters goes all that they have on the card, and with the inbox whatever is still on its way.
         r.heroes[own] = None;
         r.others[own].clear();
@@ -499,6 +519,11 @@ impl Walks {
             let learnt = b.learnt || self.moves.over();
             b.who.filter(|_| matches!(b.state, State::Ready) && learnt)
         })
+    }
+
+    /// Metres that the waves lift whoever is on foot or rides, as drawn.
+    pub fn lifted(&self) -> f32 {
+        self.now.as_ref().map_or(0.0, |n| n.floats)
     }
 
     /// The height of the water around whoever is on foot, in metres of the zone's cell.
@@ -661,11 +686,11 @@ impl Walks {
         now.floats = floats(now.floats, off, dt);
         // Not into the ground or a jetty.
         let lift = Vec3::Y * now.floats;
-        let part = match o.feet.sweep(0.25, swims_at + Vec3::Y * 0.9, lift) {
+        let part_up = match o.feet.sweep(0.25, swims_at + Vec3::Y * 0.9, lift) {
             Some(hit) if now.floats != 0.0 => hit.part,
             _ => 1.0,
         };
-        let feet = feet.moved(lift * part);
+        let feet = feet.moved(lift * part_up);
         if afloat {
             let climbs = (now.floats - was) / dt.max(1e-3);
             (self.horse.under).goes_with_waves(feet, climbs, motion.velocity, dt);
@@ -733,7 +758,13 @@ impl Walks {
                 feet_lit,
                 to_sun,
                 shows: shot.shows,
-                board: if player.rides() { DIPS } else { 0.0 },
+                board: match (player.rides(), afloat) {
+                    (true, _) => DIPS,
+                    // The still water is at their feet, or a little below.
+                    (_, true) => -DIPS,
+                    _ => 0.0,
+                },
+                lifted: lift.y * part_up,
                 part,
                 other: false,
             };
@@ -761,6 +792,7 @@ impl Walks {
                     to_sun,
                     shows: shown * self.horse.under.shows,
                     board: 0.0,
+                    lifted: 0.0,
                     part: Part::ALL,
                     other: false,
                 };
@@ -840,4 +872,67 @@ async fn once(url: &str, soon: bool) -> Result<Option<Vec<u8>>, String> {
     let bytes = response.array_buffer().map_err(text)?;
     let bytes = JsFuture::from(bytes).await.ok();
     Ok(bytes.map(|b| Uint8Array::new(&b).to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever changes who they are, with somebody of a third kind beside them: who is wanted then, and the seat that
+    /// is left for somebody new.
+    fn change(
+        new: Who,
+        worn: Who,
+        beside: Who,
+        failed: impl Fn(Who) -> bool,
+    ) -> ([Option<Who>; SEATS], Option<usize>) {
+        let bodies = [worn, Who::SPIRIT, beside].map(|who| Body {
+            who: Some(who),
+            ..Default::default()
+        });
+        let at = WorldPos::new([0, 0], Vec3::ZERO);
+        let other = Other {
+            id: 1,
+            choice: Choice::Always(beside),
+            at: WorldPos::new([0, 0], Vec3::new(0.0, 0.0, -5.0)),
+            velocity: Vec3::ZERO,
+            yaw: 0.0,
+            on_ground: true,
+            stance: Default::default(),
+            waves: None,
+            name: None,
+            steed: None,
+            ride: None,
+            empty: false,
+            shows: 1.0,
+        };
+        let seated = |who| seat(&bodies, who).is_some();
+        let mut wants = [None; SEATS];
+        wants[0] = Some(new);
+        room_for_new(&mut wants, Some(worn), |who| !seated(who) && !failed(who));
+        crowd_wants(&mut wants, &[other], at, |_| None, seated);
+        (wants, free_seat(&bodies, &wants, |who| who == worn))
+    }
+
+    #[test]
+    fn with_others_beside_one_somebody_new_still_gets_a_seat() {
+        let [a, b, c] = [2, 3, 4].map(Who::made_up);
+        // Not that of the one who is worn until then, nor the spirit's.
+        assert_eq!(change(a, b, c, |_| false).1, Some(2));
+    }
+
+    #[test]
+    fn whoever_cannot_be_had_takes_nobodys_seat_for_good() {
+        let [a, b, c] = [2, 3, 4].map(Who::made_up);
+        let (wants, _) = change(a, b, c, |who| who == a);
+        assert_eq!(wants, [Some(a), Some(Who::SPIRIT), Some(c)]);
+    }
+
+    #[test]
+    fn whoever_has_a_seat_already_takes_nobody_elses() {
+        let [b, c] = [3, 4].map(Who::made_up);
+        let mut wants = [Some(c), None, None];
+        room_for_new(&mut wants, Some(b), |who| who != c);
+        assert_eq!(wants, [Some(c), None, None]);
+    }
 }

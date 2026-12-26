@@ -16,7 +16,7 @@ pub const LIVE_AT: f32 = 240.0;
 const PAINTED: f32 = 0.24;
 /// The painted look never comes nearer than this, in metres. It has no holes, so grass and ferns
 /// on cards would stand there as dark boards. A change of look that shows is the lesser evil.
-const PAINTED_FROM: f32 = 40.0;
+pub(crate) const PAINTED_FROM: f32 = 40.0;
 
 /// More detail than this share takes zones' own shaders no further out. Some zones' own look is duller far off than
 /// the painted one, so where detail is high it would show, and its near pages would take room and upload.

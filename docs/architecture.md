@@ -98,6 +98,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   gone?: number; thin?: number;                 // with far "none": metres by which it is gone, and where it
                                                 // starts to thin out (0.8 of gone at most)
   shade?: false;                                // throws no shade on its space; it is still lit
+  casts?: false;                                // throws no shadow: the sun shines through it
   mover?: number }                              // moves with this mover; xf is relative to it
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
   cutoff?: number;
@@ -110,7 +111,8 @@ interface ShaderModule { name: string; wgsl: string;          // the functions o
   hash: string; nodes: number; textures: number; maxOffset: number;
   usesExtra: string[]; animated: boolean }
 interface Texture { name: string; w: number; h: number; layers: number; srgb: boolean;
-  wrap: "repeat" | "clamp"; rgba: Ref /*u8x4*/ }
+  wrap: "repeat" | "clamp"; rgba: Ref /*u8x4*/;
+  exact?: true }                           // numbers, not colours: one channel, stored without loss
 interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3;
          offset?: { normal: number; along: number } /*metres off a surface, 0 to 5 each, where the test for its shade
            starts: out along the normal, at least 0.02, and on towards the sun; default 0.02 and 0*/ } | null;
@@ -139,7 +141,8 @@ interface Field { name: string; meshes: number[] /*1 to 4 shapes of one plant*/;
   height: Ref /*f32, w x h, the ground under the plants*/; density: Ref /*u8, 255 = perM2*/;
   tint?: Ref /*u8x4 linear*/; tall?: Ref /*u8, 0 to 255 between size[0] and size[1]*/;
   perM2: number; size: [number, number]; upright: number /*1 straight up, 0 along the slope*/;
-  reach: number /*metres at which the last plant is gone*/ }
+  reach: number /*metres at which the last plant is gone*/;
+  casts?: false /*as for instances*/ }
 interface Ride { name: string; kind: "board" | "animal" | "boat" | "flyer" | "swimmer";
   pos: Vec3; facing: number; mover: number /*its parked craft, or -1*/; cruise: number; boost: number }
 interface Route { name: string; pts: Ref /*f32x3, centre line*/; width: number;
@@ -158,6 +161,19 @@ without, before it asks for it.
 A copy whose top lies inside something, where no light comes, gets the mean light of its faces: always,
 not only when a zone asks. So a pack without the new values isn't the same byte for byte as with the
 cook before; only light differs.
+
+**Pictures of numbers.** A picture may hold numbers instead of colours, such as a height or a distance. A
+zone says so with `exact(texture)`: one channel, 8 bits, no sRGB, one layer. The zone file then stores it
+without loss (`Texture.form` 1, packing 7), and `ws_tex` gives the number in r, g and b. On the card such
+tiles have a pool of their own (r8unorm, 256 tiles, 4 MiB, binding 17 of the world's group), made when the
+first one comes; a world without one takes nothing for it. If the pool is full, a smaller mip stands in,
+and the report counts it as `numbers_lost`. A reader refuses a form or a packing it doesn't know.
+
+**No shadow.** What throws no shadow in its room is marked with `castsShadow(object, false)`, or
+`casts: false` for a field of plants. The sun shines through it in the baked light, the sky's light
+doesn't, and bit 15 of each of its clusters' flags (`NO_SHADOW`) tells the page to leave it out of the
+picture of what the sun sees. Without the mark a thing throws a shadow. `throwsShade(object, false)` is
+about the bake alone, for stand-ins.
 
 ### Loose leaves
 

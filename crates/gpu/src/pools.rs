@@ -177,6 +177,20 @@ fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String
 }
 
 impl Pools {
+    /// What a group's vertex stage reads, by its place in the group of the world.
+    pub(crate) fn vertex_parts(&self) -> [(u32, &GpuBuffer); 8] {
+        [
+            (0, &self.frame),
+            (1, &self.pages),
+            (2, &self.near_pages),
+            (3, &self.seen),
+            (4, &self.instances),
+            (5, &self.zones),
+            (6, &self.materials),
+            (7, &self.live),
+        ]
+    }
+
     /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
     /// spaces, the live values and the lamps.
     pub(crate) fn for_a_crowd(&self) -> [GpuBuffer; 8] {

@@ -62,7 +62,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -368,20 +368,6 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
 /// By kind, how many metres its far shape is off.
 fn far_errors(layout: &Layout) -> Vec<f32> {
     layout.far.iter().map(|f| f.header.error).collect()
-}
-
-/// `bounds` is the box round the whole zone.
-fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
-    const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
-    let [a, b, c, d, e, f] = *bounds;
-    let mut row = ZoneRow {
-        box_min: [a, b, c, 0.0],
-        box_max: [d, e, f, 0.0],
-        sun_fog: s.sun_fog,
-        ..Default::default()
-    };
-    bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
-    row
 }
 
 impl World {

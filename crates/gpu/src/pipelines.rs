@@ -306,6 +306,19 @@ impl PipelineManager {
         }
     }
 
+    /// What it draws and its whole module, once it draws.
+    pub(crate) fn ready(&self, h: Handle) -> Option<(u64, &JsString)> {
+        let key = self.scheduler.key(h)?;
+        let ready = self.scheduler.state(h) == State::Ready;
+        ready.then_some((key.content, self.code[h.index()].as_ref()?))
+    }
+
+    /// Nothing waits to be made, and nothing is being made.
+    pub(crate) fn rests(&self) -> bool {
+        let c = self.scheduler.counts();
+        c.queued + c.compiling + c.warming == 0
+    }
+
     pub fn state(&self, h: Handle) -> State {
         self.scheduler.state(h)
     }
@@ -327,6 +340,11 @@ impl PipelineManager {
 
     pub fn scheduler(&self) -> &Scheduler {
         &self.scheduler
+    }
+
+    /// How many compiles the browser has finished, with those that wait for the next frame.
+    pub fn heard(&self) -> u64 {
+        self.scheduler.totals().finished + self.browser.inbox.borrow().len() as u64
     }
 
     /// The oldest finished job nobody has read yet. Read them every frame: only the last

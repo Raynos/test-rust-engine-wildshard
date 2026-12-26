@@ -7,6 +7,7 @@ import { rng } from '../trailer/rng.js';
 import { AIR, bladeMaterial, plantMaterial } from '../shaders/index.ts';
 import { DEEP, meadowShown } from './ground.ts';
 import { height, map, smooth } from './land.ts';
+import { grassLight } from './shade.ts';
 
 type C = readonly [number, number, number];
 const shown = (r: number, g: number, b: number): C => grade([r, g, b]) as unknown as C;
@@ -63,10 +64,18 @@ export function plants(zone: Zone): void {
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
   const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
-  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, { height: steps(100, (x, z) => height(x, z) - 0.015), ...o });
+  const add = (name: string, shapes: Mesh[], o: Omit<FieldOptions, 'height'>): void => zone.field(name, shapes, {
+    height: steps(100, (x, z) => height(x, z) - 0.015), ...o,
+    // The clouds' shade is in the colour of all that grows. In steps of a 64th, as the meadow's own.
+    tint: (x, z) => { const own = (o.tint?.(x, z, 0) ?? [1, 1, 1]) as readonly number[]; return grassLight(x, z).map((v, k) => Math.round(own[k] * v * 64) / 64); },
+  });
 
   // Short grass is a field of its own. A shape shrinks as a whole, so tall grass made 12 cm high has blades of 3 mm, far less than a pixel.
-  const sward = (x: number, z: number): number => smooth(0.02, 0.11, tall(x, z)), lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
+  // A map's samples are a metre or two apart, and between them it runs down evenly. So a sample keeps to the least round it, or blades stood over the beds and the paths.
+  const edged = (by: number) => (x: number, z: number): number => Math.min(...[[0, 0], [by, by], [-by, by], [by, -by], [-by, -by]].map(([a, b]) => smooth(0.02, 0.11, tall(x + a, z + b)))), sward = edged(0.35);
+  /** Round the path of the trailer and the crossroads the blades at your feet are mapped twice as finely as elsewhere: with a sample every 2 m they stood in the beds and on the path. */
+  const PATH = { centre: [-44, 54], size: [132, 132] } as const, outside = (x: number, z: number): number => (Math.abs(x + 44) < 66 && Math.abs(z - 54) < 66 ? 0 : smooth(0.02, 0.11, tall(x, z)));
+  const lawn = (x: number, z: number): number => 1 - smooth(0.17, 0.25, tall(x, z)), 
     // In steps of a 64th: a map of round numbers is a third smaller, and no eye sees it.
     meadowTint = (even: boolean) => (x: number, z: number): number[] => meadowShown(x, z, map('wear', 3, x, z), even).map((v) => Math.round((v / DIM) * 64) / 64);
   const blade = (t: Tuft, i: number, k: number, r2: typeof r, o: { spread: number; tall: readonly [number, number]; width: readonly [number, number]; parts: number; bright?: number; lean?: readonly [number, number]; vary?: boolean }): void => {
@@ -82,11 +91,13 @@ export function plants(zone: Zone): void {
     ...span(0.08, 0.95, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); }),
   });
 
-  add('seed', four.map((k) => { const t = new Tuft(), turn = k * 1.7, at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); t.head(at(0.74), at(1), 0.013, STRAW, shown(0.7, 0.55, 0.28), 0.8); return t.mesh(`seed ${k}`, stalk); }), {
-    perM2: 14, reach: 90, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
+  // Golden stems with seeds strung along them, as the film has them. One long head on each looked like straw that somebody had thrown there.
+  const SEEDS = shown(0.5, 0.37, 0.1), PALE = shown(0.6, 0.47, 0.17), strung = (t: Tuft, at: (t: number) => C, from: number, n: number, radius: number): void => { for (let i = 0; i < n; i++) { const a = from + (1 - from) * (i / n); t.head(at(a), at(a + 0.55 * (1 - from) / n), radius, SEEDS, PALE, 0.8); } };
+  add('seed', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn: k * 1.7, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); strung(t, at, 0.66, 4, 0.0055); return t.mesh(`seed ${k}`, stalk); }), {
+    perM2: 5, reach: 90, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
   });
-  add('plume', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.45 + 0.08 * k, turn: k * 2.1, width: 0.003, parts: 4, foot: GREEN, tip: STRAW }); t.head(at(0.6), at(0.86), 0.016, shown(0.42, 0.34, 0.19), shown(0.74, 0.64, 0.44), 0.6); t.head(at(0.76), at(1.02), 0.014, shown(0.45, 0.36, 0.2), shown(0.8, 0.7, 0.5), 0.85); return t.mesh(`plume ${k}`, stalk); }), {
-    perM2: 14, reach: 80, density: (x, z) => smooth(0.5, 0.66, tall(x, z)) * smooth(0.5, 0.66, noise(x * 0.31 + 31, z * 0.31 + 31)), ...span(0.7, 1.4, (x, z) => tall(x, z) * 1.3 + 0.1),
+  add('plume', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.45 + 0.08 * k, turn: k * 2.1, width: 0.003, parts: 4, foot: GREEN, tip: STRAW }); strung(t, at, 0.6, 5, 0.007); return t.mesh(`plume ${k}`, stalk); }), {
+    perM2: 5, reach: 80, density: (x, z) => smooth(0.5, 0.66, tall(x, z)) * smooth(0.5, 0.66, noise(x * 0.31 + 31, z * 0.31 + 31)), ...span(0.7, 1.4, (x, z) => tall(x, z) * 1.3 + 0.1),
   });
 
   add('wheat', four.map((k) => {
@@ -128,10 +139,12 @@ export function plants(zone: Zone): void {
   });
   // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
   const feet = rng('feet') as typeof r;
-  add('turf', four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); }), {
-    perM2: 130, reach: 44, step: 2, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)),
-  });
-  add('thicket', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 9; i++) blade(t, i, k, feet, { spread: 0.24, tall: [0.5, 1.2], width: [0.005, 0.0085], parts: 3, bright: 1.1, lean: [0.25, 1.15] }); return t.mesh(`thicket ${k}`, grass, true); }), {
-    perM2: 55, reach: 48, step: 2, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))), tint: meadowTint(true), ...span(0.08, 0.95, steps(64, tall)),
-  });
+  const turf = four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); });
+  const turfLook = { perM2: 130, reach: 44, tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)) };
+  add('turf', turf, { ...turfLook, step: 2, density: steps(16, (x, z) => outside(x, z) * lawn(x, z)) });
+  add('turf by the path', turf, { ...turfLook, area: PATH, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)) });
+  const thicket = four.map((k) => { const t = new Tuft(); for (let i = 0; i < 9; i++) blade(t, i, k, feet, { spread: 0.24, tall: [0.5, 1.2], width: [0.005, 0.0085], parts: 3, bright: 1.1, lean: [0.25, 1.15] }); return t.mesh(`thicket ${k}`, grass, true); });
+  const thicketLook = { perM2: 55, reach: 48, tint: meadowTint(true), ...span(0.08, 0.95, steps(64, tall)) };
+  add('thicket', thicket, { ...thicketLook, step: 2, density: steps(16, (x, z) => outside(x, z) * (1 - lawn(x, z))) });
+  add('thicket by the path', thicket, { ...thicketLook, area: PATH, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))) });
 }

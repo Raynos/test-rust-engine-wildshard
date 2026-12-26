@@ -39,23 +39,26 @@ have release 42's files, byte for byte. A number from an older release says so.
       Missing: Jake's yes, and the flight. Pine Hollow's wood is too slow for
       it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
       to about 6.9 ms with release 44.1.
-- [ ] **200 other players.**\
-      Who: People. When: 26 December, 00:30; not at 21:00, because only the
-      Village was measured on a quiet Mac. Needs: one quiet turn at the card
-      for Glowfen, from 00:10 on.\
+- [x] **200 other players.**\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
-      On release 44's page (`8880352b`), 25 December, 1280 x 720, reckoned at
-      the card's full clock of 1620 MHz, nobody else at the card. The Village,
-      quiet, at 19:15: 0.98 ms, three runs with the 200 (0.96, 0.97 and 1.00,
-      the worst 0.997) and three with nobody, in turns. All our own jobs
-      rested; the load of 7 was other programs. That is under 1.0, but not by
-      much. Everybody drawn twice on purpose: 1.20 ms, and the check turned
-      red.
-      Glowfen, at 19:10, not quiet, with the load falling from 38 to 11: 0.92
-      ms, one run with the 200 and two with nobody.
+      On release 44's page (`8880352b`), 1280 x 720, reckoned at the card's
+      full clock of 1620 MHz, nobody else at the card, all our own jobs
+      resting. In 2 of the ten zones, one place in each.
+      Glowfen, 26 December, 00:11, load 5: 0.95 ms, three runs with the 200 and
+      three with nobody, in turns.
+      The Village, twice: 0.98 ms on 25 December at 19:15 (three runs with the
+      200, load 7) and 0.99 ms on 26 December at 00:12 (two runs, load 4 to 5).
+      The worst single run was 0.997 ms. That is under 1.0, but not by much.
+      Everybody drawn twice on purpose, in the Village at 19:15: 1.20 ms, and
+      the check turned red. The fault was not tried in Glowfen.
+      Glowfen's number is reckoned, not read off: its night is so light that
+      the card ran at only about 640 MHz with nobody and 1475 with the 200.
+      Clocks were compared, not times. Over all our runs they hardly change
+      with the speed: 0.71 to 0.75 million with nobody, 2.21 to 2.27 with the
+      200. The worst pair of these makes 0.97 ms. Nobody's scene was never
+      measured at full speed there.
       The 200 stand around the player, half of them ride, and only a part is in
       the picture; the zone was drawn alone, without its neighbours.
-      Missing: Glowfen on a quiet Mac.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
       zones, for the sky; the flight is in line for tonight.\
@@ -91,21 +94,46 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: 26 December, 06:30; not at 04:00, because counting the
-      sound for 30 minutes in each of the ten zones takes two hours, and it
-      starts only after the memory run. Needs: the memory run, the water at
-      three places, and that count.\
+      Who: Films. When: 26 December, 12:00, if the run starts by 08:45, else 27
+      December, 01:00; not at 06:30, because our own measuring made the memory
+      rise. Needs: two hours in Village and in Sky Reach with nothing attached
+      to the page, and Pine Hollow's new file in release 45.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
       Sky Reach (after the browser has tidied up). Faults put in on purpose
       turn red. `63bc7c7f`, 10 places in 10 zones: nothing builds up in the
-      picture, no late frames, the music is the same. Still open: the page's
-      memory rose from 686 to 716 MB on average, and it isn't known where that
-      stops. At second 1800 the water is wrong at three places (`81cb582c`):
-      Mossgate's mill race, Brasscap's river and Pine Hollow's waterfall. They
-      are checked on the recooked files. A second source of sound put in on
-      purpose wasn't counted.
+      picture, no late frames, the music is the same.
+      Memory, on a page made for release 45 (`8405f171`), 26 December: neither
+      right nor wrong yet, because our own measuring made the page grow. It
+      copied the engine's table of the last pictures out of the page again and
+      again, and the page keeps the room for such a copy.
+      Measured that way, the page didn't stop rising. Two hours at 9 pictures a
+      second, the Village twice and Sky Reach once: 0.40 to 0.42 MB a minute,
+      where 0.1 is allowed. About half of that isn't explained. Ten minutes in
+      Sky Reach at 120 pictures a second: 3.1 MB a minute, and 2.9 on release
+      44.1, so release 45 is no worse than what is online.
+      With nothing attached to the page, Sky Reach at 120 pictures a second
+      went from 577 to 578 MB in 2.6 minutes, too short to say more: single
+      readings differ by up to 4 MB. The table itself does belong to the page.
+      By its size in the code it ends at 25 MB, after some 18 minutes at that
+      rate.
+      A leak put in on purpose had turned the check red in the rehearsal, with
+      the old way of measuring.
+      At second 1800 the water was wrong in three zones (`81cb582c`). On
+      release 44.1's files, 25 December, and on the page made for release 45,
+      26 December, pictures looked at: Mossgate's mill race and Brasscap's
+      river are right now, the river at two places on the 26th. At one of them
+      the check says that the river moves a third less by then, on both days;
+      in the picture it's another part of the pattern, with lines as wide and
+      as sharp as before. In Pine Hollow the waterfall moves a third less by
+      then, and the river turns to fine grain where its way changes. With their
+      cures in a new file (`4ab862be`), on the same page made for release 45,
+      both are right at second 1800: the grain is gone, and by the card's
+      pictures the waterfall moves as much as at minute 1. That file isn't
+      online yet.
+      A second source of sound put in on purpose wasn't counted in that first
+      run.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
       December, drawn in software: one source at the start, in three zones
       after a change, on the map, in the menu and back, and with the tab away
@@ -114,9 +142,14 @@ have release 42's files, byte for byte. A number from an older release says so.
       window, so the page was only told that it was hidden. Broken on purpose,
       each turned the count red: a second source, a second output, a media
       element, and the page's own stop taken out.
-      Missing: the two hours of memory, the water at those three places, and
-      that count for 30 minutes in each of the ten zones, because the run of 30
-      minutes counted no sources at all.
+      The same count for 30 minutes in each of the ten zones, 26 December,
+      02:48 to 04:57, one place each, standing still, on the same page and
+      drawn in software: from the first look to the last of 180 exactly one
+      source, begun once and never ended, one output, no media element. A
+      second source put in on purpose turned a page of two minutes red. The
+      page for release 45 plays with the same program (`music.js`).
+      Missing: memory that stops rising, and Pine Hollow's new file in release
+      45.
 
 ## Size and loading
 
@@ -149,13 +182,34 @@ have release 42's files, byte for byte. A number from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 26 December, 06:00; not on 25 December at 20:00,
-      because some 35 jobs stood before it in the line for the card, and the
-      two-hour memory run has the night. Needs: the flight, 10 minutes at the
-      card.\
+      Who: Films. When: with release 46's page, in the night of 26 December or
+      on 27 December; moved from 26 December, 06:00 and then 17:00, because the
+      flight at 04:15 had a busy Mac, and release 45's page can only end wrong:
+      it lacks the cure for the downloads. Needs: that page, and a quiet Mac
+      for nine kinds three times and 32 once.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
-      Missing: the flight. The 32 files are made, nobody has flown over them.
+      Flown on release 44's page (`8880352b`), 26 December, 04:15, load 64 to
+      78, at 3456 x 2234: nine kinds twice, then 32, each a first visit. All 32
+      zones came, no error of the card, nothing left out of the picture, the
+      same detail.
+      Memory on the card at its highest: 4,211 and 4,900 MB with nine kinds,
+      4,302 with 32. The same world twice differs by 16%, and 5% is allowed, so
+      this shows nothing either way.
+      What counts as around you: before one can fly, only the 5 x 5 cells round
+      the start, and from outside nothing, not even a zone's first look. After
+      that, detail may come from everywhere if the world fits on the disk.
+      Downloads: 547 MB in all, and the 32 zones along the way are 535 MB; no
+      zone came twice. Before one could fly it was 421 MB, 388 without the
+      zones outside; the 23 zones round the start are 377. So 32 MB came from
+      nine zones outside, and that's wrong. Their first looks have 8 MB, the
+      rest is detail.
+      The page allows detail from everywhere at any time if all files of the
+      world fit on its disk (1 GB), and these 32 do. Counted without the card:
+      with 32 kinds detail came from eight zones outside, with 100, which don't
+      fit, from none, but 75 MB of first looks from 75 zones.
+      Missing: memory on a quiet Mac, and nothing from outside before one can
+      fly. Release 45 doesn't have that cure yet, release 46 is to bring it.
 - [ ] **100 kinds of zones.**\
       Who: Release. When: no hour yet; not today. Needs:
       memory that stays the same with 100 kinds.\
@@ -177,17 +231,34 @@ have release 42's files, byte for byte. A number from an older release says so.
       Proof: a flight and a walk in each, no frame over 33 ms.
       Missing: both, in all ten zones.
 - [ ] **The land stays fine on a phone.**\
-      Who: Phone. When: the count 25 December, 23:30; the tick not before a
-      release with a cure. Needs: a cure for the middle of Sky Reach.\
-      In the worst place of Sky Reach its detail falls to 7% today. Proof: no
-      place in ten zones under 60%. Counted without the card on release 42's
-      files, at rest: at 57 places in ten zones the lowest is 85 %, in Pine
-      Hollow. On the page, at 4 places, the lowest moment is 78 %. That is too
-      few places, so a grid of 29,184 views over all ten zones is being
-      counted, also without the card. It is red already: in Sky Reach 19 of the
-      first 768 views are under 60 %, the lowest has 42 %, at (-35, -7, 35).
-      Missing: a cure for the middle of Sky Reach, the rest of the grid, and a
-      look at that place on the page.
+      Who: Phone. When: no hour yet; the count is there since 25 December, and
+      the cure planned for release 45 isn't enough. Needs: a cure for the
+      middle of Sky Reach that leaves no view under 60%.\
+      In the worst place of Sky Reach its detail fell to 7% before. Proof: no
+      place in ten zones under 60%.
+      Counted without the card on release 44's files, at rest: 29,184 views, in
+      two cells of each of the ten zones (the Village one), upright and
+      sideways, at 64 points, 3 heights and 4 directions, with the rows of the
+      picture that the page draws. 70 views are under 60%, all in Sky Reach: 38
+      upright, the lowest at 39%, and 32 sideways, the lowest at 46%. The
+      lowest of both are at the same place, 2 m above the ground at (-35, -7,
+      35). In the other nine zones every view has 100%.
+      1,335 views hadn't come to rest when they were counted, 940 of them in
+      Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
+      land under them and count all the same.
+      Broken on purpose, by taking away one rule, zones that are right turned
+      red: upright, in one cell each, 40 of 768 views in Brasscap and 12 in
+      Cratefall, but none in Pine Hollow.
+      With the cure planned for release 45, counted the same way after 6
+      seconds of rest: 15 of 29,184 views stay under 60%, 8 upright and 7
+      sideways, all in Sky Reach, the lowest at 53%. Without it, on the same
+      main, 68.
+      On the page, at the card, 12 seconds of standing still at five of the bad
+      views in Sky Reach: with today's streaming 39 to 51% at four of them and
+      12% at the fifth. With the cure the four sideways ones have 57, 57, 60
+      and 15%. The last one is worse than the count says, and why isn't known.
+      Missing: a cure that is enough, the reason for that one view, and more
+      than one fast flight in each cell.
 - [ ] **It fits a phone.**\
       Who: Phone. When: no hour yet; not today, because there is no cure to
       measure. Needs: a fast half turn without a coarse moment.\
@@ -463,13 +534,28 @@ people to have it, it still needs the signing key.
       window on the screen. All of it ran without one, so the size is what the
       app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
-      Who: Mac app. When: 26 December, 11:00, if two repeats are enough. Needs:
-      two turns at the card, a look at the pictures, and a turn without keys
-      that has to come out wrong.\
+      Who: Mac app. When: 26 December, 18:00, with release 45; the film is
+      there, but in it choosing a hero goes wrong. Needs: a film in which the
+      cure (`1aa319bd`) changes a neighbour to the spirit and back without a
+      flicker, then the film once more with the app and page of release 45's
+      last commit.\
       Proof: the page's own film, taken in the app, next to the page's.
-      Missing: the film. Its ten steps are one list, and one player drives the
-      page and the app at the same time with the same keys; nothing of it has
-      been at the card yet.
+      On `870889d0`, with eight lines more that only tell the check something,
+      and release 44's page (`8880352b`) and world, 25 December: one player
+      drives page and app at the same time with the same keys, without a
+      window. All ten steps are right on both, one place each, and every pair
+      of pictures was looked at. Page and app: gliding 7.9 and 8.3 m/s, walking
+      5.0 and 5.0, jumping 1.28 m and 1.28, swimming 3.6 m/s and 3.6, diving
+      2.5 and 2.5, the board 5.5 and 5.5, horse 7.0 and 7.4, camel 6.0 and 6.2,
+      boar 7.2 and 7.6, sailboat 6.2 and 6.3, the elk 9.4 and 9.4; a ladder up
+      and down, a lift for two rounds of 4.5 m, a crate pushed 0.41 m and 0.35.
+      The spirit and all eight heroes look the same. Without keys all of it
+      turned red; for the heroes that says little, because then nobody was
+      chosen at all.
+      The fault, in the page as well: whoever stands and chooses another hero
+      while others are near can stay who they were for over a minute. The nine
+      came right only because the film flies (F) while it changes.
+      Missing: a hero chosen on foot among others, and the film on release 45.
 - [x] **Other people, names and waving.** Proof: the app and a tab meet.
       `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
       a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
@@ -578,8 +664,7 @@ people to have it, it still needs the signing key.
       how to build a zone.\
       Who: Release. When: 26 December, 15:00; not on 25 December, because all
       tests run once more on release 45's last commit, from 11:00 on. Needs:
-      that run without a red test, and somebody new who follows the README's
-      finished section from top to bottom.\
+      that run without a red test.\
       Proof: somebody new follows it once.
       On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
       tests in Rust without the graphics card passed, none was red; the 19
@@ -590,14 +675,19 @@ people to have it, it still needs the signing key.
       the zone pass. 12 were left out: 8 in Rust, of which three passed by
       themselves on the real zone files, 1 at the card, and 3 in TypeScript
       that need a real world or a saved visit.
-      Somebody new built a zone of their own, a stone circle with trees, a pond
-      and a lamp, from an empty clone of `eb985ad1` up to three pictures from
-      the engine, looked at. But the README said nothing about zones then. They
-      found the way through two other READMEs, some guesses and the source, and
-      wrote the section "Build a zone of your own" from that (`85fdc452`,
-      `3e5a0e61`). Nobody new has followed that section yet.
-      Missing: all tests on the last commit, and somebody new who follows the
-      section once; they are at it now.
+      The README is proven: on 25 December somebody new followed "Build a zone
+      of your own" from top to bottom, from an empty clone of `e3086273`, with
+      only the two pages it links to and without opening the source. They came
+      out with a zone of their own in the engine, a moor with a copper kettle
+      as big as a house, a tea pond and heather; log read and pictures looked
+      at.
+      One big gap on the way: a field of small closed cones was gone in the
+      engine from about 10 m on, without a warning; with flat blades it stands,
+      but gets thin from 40 m on. And ten small ones, such as a type that the
+      example uses and the kit doesn't give out, or where `--accept` belongs.
+      The first newcomer had found no word about zones in the README and wrote
+      the section from what they learned (`85fdc452`, `3e5a0e61`).
+      Missing: all tests on the last commit.
 
 ## Online, but not proven
 
@@ -640,8 +730,10 @@ few places were looked at.
       down the 5.5 m ladder of Brasscap's tower (2 s each way). With the keys
       not pressed, walking, jumping and gliding turned red for the hunter; the
       ladder film had no such run today. All pictures looked at.
-      Not part of this proof, but seen: after a change of hero it sometimes
-      took more than 20 s until they were there, on a busy Mac (load 37 to 54).
+      Not part of this proof, but wrong on release 44: whoever stands and
+      chooses another hero while others are near can stay who they were for
+      over a minute, because no body is free for the new one. Cured in
+      `1aa319bd`, for release 45.
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero

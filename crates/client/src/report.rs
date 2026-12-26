@@ -244,9 +244,10 @@ pub enum Now {
     /// Whether the picture is good enough to fly where the camera was last put.
     CanFly,
     /// Frames the browser gave the drawing worker, and how often it was asked for one in vain,
-    /// see `page::watch_frames`.
+    /// see `page::watch_frames`. Then what the card has finished while no frame came.
     Beat,
     Asleep,
+    Signs,
     /// Pixels that missing things are off by, near by and anywhere in view.
     NearPx,
     SeenPx,
@@ -317,6 +318,10 @@ pub enum Now {
     /// On foot: steps held for want of ground, falls out of the world, and whether it stands.
     WalkHeld,
     WalkRescued,
+    /// How high the card found the water around the hero, in metres of the cell, or less than -1e5.
+    WaterHere,
+    /// Metres that the waves lift the hero as drawn, or what the hero rides.
+    Lifted,
     Stands,
     /// On the hoverboard.
     Rides,
