@@ -468,8 +468,10 @@ people to have it, it still needs the signing key.
       app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
       Who: Mac app. When: 26 December, 18:00, with release 45; the film is
-      there, but in it choosing a hero goes wrong. Needs: the cure `fde36c77`
-      in 45's app and page, then the film once more.\
+      there, but in it choosing a hero goes wrong. Needs: a film in which the
+      cure (`1aa319bd`) changes a neighbour to the spirit and back without a
+      flicker, then the film once more with the app and page of release 45's
+      last commit.\
       Proof: the page's own film, taken in the app, next to the page's.
       On `870889d0`, with eight lines more that only tell the check something,
       and release 44's page (`8880352b`) and world, 25 December: one player
@@ -664,7 +666,7 @@ few places were looked at.
       Not part of this proof, but wrong on release 44: whoever stands and
       chooses another hero while others are near can stay who they were for
       over a minute, because no body is free for the new one. Cured in
-      `fde36c77`, for release 45.
+      `1aa319bd`, for release 45.
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero
