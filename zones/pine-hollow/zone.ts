@@ -29,7 +29,8 @@ const light = (r: number, g: number, b: number): Color => new Color(r, g, b);
 
 export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026, source: `pine-hollow-clean-room@${source.commit}`, ground: 0 }, async (zone) => {
   // The room's forest mood: a low sun, blue sky light, and a second soft light from behind the sun, added to the sky's here.
-  zone.sun({ towards: SUN_DIR.toArray(), colour: SUN_COLOR, intensity: 5.6 });
+  // Its shadow picture ends 110 m from the eye, so the giant tree darkens the wood at its foot and not the river 200 m away.
+  zone.sun({ towards: SUN_DIR.toArray(), colour: SUN_COLOR, intensity: 5.6, reach: 110 });
   zone.ambient(light(0.57, 0.66, 0.72), light(0.24, 0.2, 0.1), 1.6);
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
