@@ -62,6 +62,8 @@ world, which you don't have yet. If something else has port 8200, say
 
 ### The point of Engine 2
 
+This is the goal, not what is there today. Nine Dragon, for one, isn't in the world yet.
+
 Jake, 2026-12-22: turn the Wildshard MMO trailer into a real, high-performance,
 multiplayer engine tech demo. It must prove that you can go from zone to zone to
 zone, for as long as you like, like Minecraft: the world just keeps loading,
@@ -102,28 +104,29 @@ the first demo. No character, movement or physics. It must feel like magic:
 - a great render distance, with the neighbouring zones and the ones beyond them
   always visible.
 
-**Try it online:** <https://raynos.github.io/test-rust-engine-wildshard/>. Nine
-kinds of zone in a 9 x 9 world. It needs an Apple-chip Mac and an up-to-date
-Chrome, and the first visit downloads 637 MB. W, A, S, D fly, Q is down, E is
-up, the wheel changes speed, P flies by itself.
+**Try it online:** <https://raynos.github.io/test-rust-engine-wildshard/>. Ten kinds of
+zone, the village and nine rooms, in a world of 81 x 81 cells. You can start before everything
+has come; the rest, about 450 MB in all, loads while you fly and stays in the browser, so the
+next visit is quick. W, A, S, D fly, Q is down, E is up and the wheel changes the speed. F walks,
+B takes the hoverboard, H calls a mount or a boat, M opens the map, and P flies by itself.
+Esc has the menu with all keys. What is new, and what is known to be wrong:
+[docs/release-45.md](docs/release-45.md).
 
-**Where it runs,** tried on 22 December 2026 on an Apple-chip Mac with the build
-that comes after the one online:
+**Where it runs,** as far as it was tried up to release 45, on Apple-chip Macs:
 
-| Browser or device      | Flies    | Why, or how it was tried           |
+| Browser or device      | Runs     | Why, or how it was tried           |
 |------------------------|----------|------------------------------------|
-| Chrome on the Mac      | yes      | Chrome 159, whole world            |
-| Safari's engine, Mac   | yes      | Playwright's WebKit 27.2, in phone |
+| Chrome on the Mac      | yes      | every release, whole world         |
+| Safari's engine, Mac   | yes      | Playwright's WebKit, also in phone |
 |                        |          | size; not the Safari app itself    |
-| Safari, private window | not yet  | Gets no disk, and reads one large  |
-|                        |          | zone too big at once; fix written  |
-| Firefox on the Mac     | unknown  | The test's Firefox gets no         |
-|                        |          | graphics card, and the page says so|
-| iPhone, iOS 26 or newer| unknown  | Menu, loading and error screens    |
-|                        |          | are right in the simulator. The    |
-|                        |          | memory of a real one may not do    |
-| iPad, Android, Windows | not tried| Needs WebGPU                       |
-| Any without WebGPU     | no       | The page says what to do           |
+| Safari, private window | yes      | the same engine without a disk,    |
+|                        |          | two flights of 10 minutes          |
+| Firefox on the Mac     | unknown  | the test's Firefox gets no graphics|
+|                        |          | card; the library that reads its   |
+|                        |          | shaders takes all of ours          |
+| iPhone, iOS 26 or newer| unknown  | no real phone tried yet            |
+| iPad, Android, Windows | not tried| needs WebGPU                       |
+| Any without WebGPU     | no       | the page says what to do           |
 
 `tools/pages/browsers.ts` tries Chrome, Safari's engine and Firefox again, on a
 computer and in phone sizes. `tools/pages/publish.sh` uploads nothing that fails it.
@@ -134,8 +137,10 @@ does everything in it show when you stand at it?
 `tools/whole` compares a cooked zone with its source on main before every upload: its
 rooms, its movers, its named places, and whether its walks arrive.
 
-It runs on Jake's laptop, in the browser. The VPS comes later, and so do the other
-zones' heroes and the rest of the movement.
+It runs in the browser, and as a Mac app ([docs/mac-app.md](docs/mac-app.md)). Walking,
+climbing, swimming, the hoverboard, mounts, boats and lifts are in. People can see each
+other through `crates/server`, which so far runs only on one's own computer
+([docs/people.md](docs/people.md)); online you meet inhabitants played by the page.
 
 **The spirit** is the trailer's own, made light enough to play. Its body underneath
 is a model of [MakeHuman](http://www.makehumancommunity.org/), which is given away
