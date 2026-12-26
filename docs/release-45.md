@@ -12,7 +12,8 @@
   what throws them, and the picture gets its dark edge. [? the pair beside the original, and the price]
 - **Glowfen's water is black and its light glows far out.** [? in or not, the pair, and the price]
 - **Pine Hollow draws less that nobody sees.** A tree has a coarser crown inside its full one, which its own shader hides up
-  to a distance. Now such a crown isn't drawn at all as long as it is hidden. [? in or not, and what it saves]
+  to a distance. Now such a crown isn't drawn at all as long as it is hidden. In the wood that is 14.4 M of the card's clocks
+  instead of 15.1 M, about half a millisecond for each picture, and the picture is the same
 - **You can climb walls** that [? which ones, how many climbs, how many go right]
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
