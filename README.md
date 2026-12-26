@@ -44,6 +44,10 @@ world, which you don't have yet.
 
 - The first build after you take out the example's tower and lift stops, because things
   are gone. That is meant to be: build once more with `--accept`.
+- `no hero: ./data/spirit.wshero: status 404` in the browser's console is harmless: the
+  heroes' files aren't in this repo. F still lets you walk and jump, seen from eye height,
+  and B still rides, but you see neither your body nor the board. H calls no mount: the
+  page says that your ride can't come.
 - `pnpm install` adds your zone to `pnpm-lock.yaml`. Commit that with the zone.
 - Every call, with lamps, water, roads and shaders:
   [packages/sdk/README.md](packages/sdk/README.md). The page's options and keys:

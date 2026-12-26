@@ -1,7 +1,8 @@
 //! What each zone has of its own in light: how its shade is lit, whether it takes the sun from the shadow picture, and how
 //! dark the corners of the picture are. `world` writes them into the card's rows.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use crate::params::Params;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// How a zone's original lights what is in the shade, for zones that had a look beside it. All others dim the
 /// light of sky and ground, together, by the share of open sky that the cook found.
@@ -36,6 +37,10 @@ const FRAMES: [(&str, [f32; 2]); 8] = [
     ("sky-reach", [0.118, 0.3]),
 ];
 
+/// The wide glow round bright things, `shrink` in bloom.wgsl, and how strong each of its three sizes is; 0 is none. Glowfen's original is
+/// UnrealBloomPass at strength 0.9 and radius 0.55. The engine's own glow stands for its two narrow sizes, this one for the other three.
+const WIDE: [(&str, f32); 1] = [("glowfen", 1.4)];
+
 /// What of all this somebody has looked at in a zone, with the very file of it that goes online. The rest stays switched
 /// off, and such a zone looks as it did in release 42. So one zone can go online alone.
 struct Goes {
@@ -69,7 +74,22 @@ const GOES: [Goes; 2] = [
 ];
 
 /// `?looks=1`, for trials: everything in every zone, whoever has looked at it.
-pub static ALL: AtomicBool = AtomicBool::new(false);
+static ALL: AtomicBool = AtomicBool::new(false);
+
+/// What an address asks for of the two trials, `looks` and `wide`. Online nothing: there it is the same picture for everybody.
+fn asked(p: &Params) -> (bool, f32) {
+    if p.made.is_empty() {
+        (p.looks, p.wide)
+    } else {
+        (false, 1.0)
+    }
+}
+/// Before the first zone's rows are written.
+pub fn try_out(p: &Params) {
+    let (all, wider) = asked(p);
+    ALL.store(all, Relaxed);
+    WIDER.store(wider.to_bits(), Relaxed);
+}
 
 fn goes(zone: &str, all: bool) -> Goes {
     let none = Goes {
@@ -130,9 +150,26 @@ pub fn frame_of(zone: &str) -> [f32; 2] {
     known.map_or([0.0; 2], |f| f.1)
 }
 
+/// `?wide=0` leaves the wide glow out, `?wide=1.5` makes it half as strong again: the bits of the number.
+static WIDER: AtomicU32 = AtomicU32::new(1f32.to_bits());
+
+/// How strong the wide glow of a zone is, or 0.
+pub fn wide_of(zone: &str) -> f32 {
+    let known = WIDE.iter().find(|w| w.0 == zone);
+    known.map_or(0.0, |w| w.1 * f32::from_bits(WIDER.load(Relaxed)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_address_changes_the_picture_online() {
+        let mut p = Params::parse("?looks=1&wide=0").unwrap();
+        assert_eq!(asked(&p), (true, 0.0));
+        p.made = "-45".into();
+        assert_eq!(asked(&p), asked(&Params::default()));
+    }
 
     #[test]
     fn only_zones_with_a_look_get_their_own_shade() {
@@ -156,6 +193,7 @@ mod tests {
             [0.0, 2.0, 0.0, 0.0],
             "the Undercroft"
         );
+        assert!(wide_of("glowfen") > 0.0 && wide_of("village") == 0.0);
         assert_eq!(light("village", 0, false), [2.0, 1.8, 0.0, 0.0]);
         assert_eq!(light("village", 0, true), [2.0, 3.8, 0.0, 0.0]);
         assert_eq!(light("village", 1, false), [0.0; 4], "under a roof");
@@ -167,7 +205,7 @@ mod tests {
     #[test]
     fn every_name_is_a_zone() {
         let zones = concat!(env!("CARGO_MANIFEST_DIR"), "/../../zones");
-        let names = SHADE.iter().chain(&CROWNS).map(|s| s.0);
+        let names = SHADE.iter().chain(&CROWNS).chain(&WIDE).map(|s| s.0);
         for name in names
             .chain(FRAMES.iter().map(|f| f.0))
             .chain(GOES.iter().map(|g| g.zone))

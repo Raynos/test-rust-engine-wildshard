@@ -6,7 +6,7 @@ import { encodePack, PackData, type Pack } from '../../../packages/sdk/src/pack.
 import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/sdk/src/read.ts';
 import { BANK, SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { holes, LEEWAY, overlaps } from '../src/faults.ts';
-import { addRing, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
+import { addRing, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
 import { Rim } from '../src/rim.ts';
@@ -49,6 +49,11 @@ test('any two zones meet point for point along the middle of the road, at height
   // Along the outer border, by how far along it: a zone's own point must be there on the other side as well.
   const border = (pts: { p: number[] }[], axis: 0 | 2, sign: number): number[] => [...new Set(pts.filter(({ p }) => Math.abs(p[axis] - sign * HALF) < 1e-4).map(({ p }) => { assert.ok(Math.abs(p[1]) < 0.46, `${p}`); if (Math.hypot(HALF - Math.abs(p[0]), HALF - Math.abs(p[2])) > 6.2) assert.equal(p[1], 0); return Math.round(p[2 - axis] * 1000); }))].sort((a, b) => a - b);
   for (const a of sets) for (const b of sets) for (const axis of [0, 2] as const) { const [mine, theirs] = [border(a, axis, 1), border(b, axis, -1)]; assert.ok(mine.length > 50, `${mine.length} points`); assert.deepEqual(mine, theirs); }
+});
+test('verges and cliffs wear the land\'s own material if it asks for that by its name, and the road never does', { skip }, () => {
+  const wears = (name: string): string[] => { const l = structuredClone(LANDS.high.pack); l.materials[0]!.name = name; const from = Object.assign(Object.create(Object.getPrototypeOf(LANDS.high)) as OpenPack, LANDS.high, { pack: l }), { pack, first } = addRing(from, pieces(), landOf(from), colours); return pack.instances.slice(first).filter((g) => { const m = pack.materials[g.material]!; assert.ok(g.material > 0 && m.name !== name, 'it keeps its own name'); return JSON.stringify(m.standard) === JSON.stringify(l.materials[0]!.standard); }).map((g) => pack.meshes[g.mesh]!.name.split(/[ ,]/)[0]!); };
+  assert.deepEqual(wears('grey'), []);
+  const own = new Set(wears(DRESS)); assert.ok(own.has('verge') && own.has('cliff'), [...own].join()); assert.ok(![...own].some((n) => !/^(verge|lip|cliff)/.test(n)), [...own].join());
 });
 test('every road end meets the gate of its zone', { skip }, () => {
   for (const l of Object.values(LANDS)) {

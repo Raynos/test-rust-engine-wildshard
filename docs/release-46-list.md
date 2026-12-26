@@ -15,16 +15,80 @@
   - A full server gets its line at the same place: "Too many people are here right now. You come in when there is room."
   - Done when a picture of each shows the line with a server of another version, and none shows it with the right one.
 
+- [ ] **A page that has given up for good stops downloading.** With small pools in a Chrome that draws with
+  software, the page says within 15 s "This graphics chip can't open the world yet": the pools need 1,024 texture layers, and that
+  card has 256. By then 8 requests for land and 3.0 MB had come. At second 30 it was the same, and then it went on: 258 MB by
+  second 45, 392.5 MB in 615 requests by second 60. On a phone that is somebody's data plan, for a world they can't open. Measured
+  once on `b74763d5` and once on release 44, which does the same: 392.5 MB in 611 requests. So it isn't new in 45.
+  - The likely cause, read in the code and not tried: after 30 s the loader opens the other zones although nobody can fly yet
+    (`ALONE` in `crates/client/src/fetcher.rs`), and nobody tells it that the page has given up.
+  - Once the page has given up, everything that is being downloaded breaks off, and nothing begins again until somebody presses
+    "Try again". That holds for each way of giving up: at the start, while loading and in flight.
+  - A page that loads itself again, or that opens the card again, hasn't given up.
+  - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
+    the line may still come. The same test has to be red on today's code.
+
+## Light
+
+- [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
+  its black horizon. After the water, that is the biggest difference from the original, where all is dark out there:
+  [the original left, 44 right](research/img/night-neighbours.jpg).
+  - The idea: what lies in another zone goes, with distance, into the haze and night of the zone one stands in. Colour
+    and strength come from that zone's own light, and they change slowly while one crosses.
+  - One rule for every pair of zones. By day nothing changes: from a bright zone the great view stays as it is.
+  - Work begins once 45 is online.
+  - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
+    same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
+
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for
   45 and is on `wip/ducking-45`. Walkers went through a rock in Cratefall with it, 36 times in 2,880 walks and never without
   it: (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). Done when nobody goes through anything in all ten zones, and one
   walks straight out from under the awning.
+- [ ] **Ladders grabbed out of the air, and the snow walls.** Whoever starts on a ladder or a wall gets up on 27 of 28. Out of the
+  air, on the 26 counted so far, some hold on and get no further with W and a sideways key, until S or a jump frees them:
+  234 of 2,106 tries on Brasscap's `tower` (wedged between the roof's rim and the tower, just under the ladder's foot), 26 of
+  2,412 on `walk_1`, 12 of 2,922 on `chimney_1`, 2 of 2,514 on `walk_4`, and 6 of 2,724 on Nalati's `eyrie-3`. On `snow-1` and
+  `snow-3` about one in ten goes round in circles until they let go of a key. Done when the count
+  (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
+  `hw_scramble`, which stays as it is.
+
+## Pine Hollow's wood
+
+The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 12.8 M, 8.6 ms. All numbers here were measured on
+25 December at one place in the wood, standing still, at 2938 x 1670.
+
+- [ ] **Sprays without their empty edges.** Every spray stays, only its card is cut to what is on it: 12.33 M instead of 12.86.
+  Birches cut the same way brought nothing that could be shown, so they stay. The file is cooked and passes every check: sum
+  `fe7dde0bd50cc923`, 39,374,048 bytes, solids the same byte for byte as in 45's. Its source is `4d336dd9`, and goes on main once
+  45 is online.
+  - Done when pictures from 5 m to 5 km look the same.
+- [ ] **Far trees as pictures.** 12.08 M instead of 12.78, on one page and in one world. The still pair looks the same.
+  - Done when the films from the side at 20 and 100 m/s and the views from above show nothing that jumps, and two more places in
+    the wood are measured.
+- [ ] **Both together.** Nobody adds the two up: one measurement of today, cut, and cut with far trees decides.
+
+## Plants
+
+- [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
+  tone and which of its parts it is in one number, so from about 55 m on some would get a wrong brightness. They are two
+  numbers now (`zones/mossgate/shaders/plants.ts`, `src/convert.ts`); not cooked or looked at yet. Done when a meadow with spikes
+  looks the same at 5, 12 and 60 m, old beside new, and its price is known: its three fields go from 97 to 293 thousand
+  triangles by the count, with everything in sight.
+
+- [ ] **The Village's flowers and leaves have the trailer's form.** By the recipe ours are coarser: the blue meadow's flowers have four
+  wide petals that close to a square, where the trailer's have five; oaks and lindens have about a third of the trailer's leaves,
+  each about three times as large. From the tall meadow we also show too many flowers: 323 white spots against the trailer's
+  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Written, not built yet: petals,
+  sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
+  those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
+  again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
 
 ## Zones that aren't in the world yet
 
-- [ ] **Nine Dragon has too many triangles of its own.** Its test "repeats stay copies" is red: 3,527,817, and 3,200,000 are
-  allowed. Nobody saw it, because the release's run of all tests left out the ones in TypeScript, so since when is not
-  known. Nobody works on it before it is this zone's turn. Done when the test is green, or when the number it allows is
-  another one, with the reason beside it.
+- [x] **Nine Dragon had too many triangles of its own.** Its test "repeats stay copies" was red: 3,527,817, and 3,200,000 are
+  allowed. Since `b488787f` of 22 December: it joined copies of up to 3,000 triangles instead of 1,000, to have fewer models.
+  Nobody saw it, because the release's run of all tests left out the ones in TypeScript. The 1,000 are back, and the zone has
+  3,011,947 of its own. It draws as many as before, 16,731,988, but has 2,587 groups of copies instead of 2,244. The test and
+  the number it allows are unchanged. All 7 tests of the zone and all 148 of the SDK pass.

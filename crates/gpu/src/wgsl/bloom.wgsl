@@ -39,6 +39,31 @@ fn ws_bright(at: vec2i, size: vec2i) -> vec4f {
     + ws_bright(p + vec2i(-1, 1), size) + ws_bright(p + vec2i(1, 1), size);
   return vec4f(sum.rgb / max(sum.a, 1e-4), 1.0);
 }
+// The wide glow, for a zone whose original has one, like a lamp in mist: the same light, halved a few times more. Its first
+// picture has as many rows on every screen, so it is as wide a part of the picture on a phone as on a big one. The step to it
+// and the one back are no halvings, so they go by their place in the picture.
+struct Wide { @builtin(position) at: vec4f, @location(0) uv: vec2f }
+@vertex fn vs_wide(@builtin(vertex_index) i: u32) -> Wide {
+  let at = vec2f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0);
+  return Wide(vec4f(at, 0.0, 1.0), vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5));
+}
+@fragment fn shrink(v: Wide) -> @location(0) vec4f {
+  // On a screen that shows less than the texture holds, only this part of it is drawn.
+  let part = floor(ws_looks[PICTURE].xy / 32.0) / vec2f(textureDimensions(ws_from));
+  let step = fwidth(v.uv) * 0.25;
+  var sum = vec3f(0.0);
+  for (var i = 0; i < 16; i++) {
+    sum += ws_at((v.uv + (vec2f(vec2i(i & 3, i >> 2u)) - 1.5) * step) * part).rgb;
+  }
+  return vec4f(sum / 16.0 * ws_looks[LOOKS + 1u].z, 1.0);
+}
+@fragment fn join(v: Wide) -> @location(0) vec4f {
+  let h = 0.5 / vec2f(textureDimensions(ws_from));
+  let sum = ws_at(v.uv + vec2f(-2.0 * h.x, 0.0)) + ws_at(v.uv + vec2f(2.0 * h.x, 0.0))
+    + ws_at(v.uv + vec2f(0.0, -2.0 * h.y)) + ws_at(v.uv + vec2f(0.0, 2.0 * h.y))
+    + (ws_at(v.uv + vec2f(-h.x, h.y)) + ws_at(v.uv + h) + ws_at(v.uv + vec2f(h.x, -h.y)) + ws_at(v.uv - h)) * 2.0;
+  return vec4f(sum.rgb / 12.0, 1.0);
+}
 @fragment fn down(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let texel = 1.0 / vec2f(textureDimensions(ws_from));
   let uv = at.xy * 2.0 * texel;

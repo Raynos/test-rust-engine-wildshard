@@ -99,6 +99,8 @@ function clip(poly: P[], axis: 0 | 2, sign: 1 | -1): P[] {
 const MEET = 0.6;
 /** Room between a whole copy and the edge of the cell. */
 const CLEAR = 0.01;
+/** A zone whose land has a material of this name wants it on its verges and cliffs too: a mist of its own must not end at the land's edge. It has to use the points' colours. */
+export const DRESS = 'land-and-verges';
 
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
 export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number; verge: ReturnType<typeof vergeOf> } {
@@ -240,6 +242,14 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   }
   const cut = cutLand(data, zone, wanted); zone.pack.meshes.forEach((m, i) => { pack.meshes[i] = cut.get(i) ?? copyMesh(m, zone, data); });
   for (const g of grounds) g.put(add(g.mesh, g.points, g.uvs, g.tris, /kerb/.test(g.mesh) ? Float32Array.from(g.turned) : normals(Float32Array.from(g.points), g.tris)));
+
+  const dress = zone.pack.materials.findIndex((m) => m.name === DRESS);
+  if (dress >= 0) {
+    const own = pack.instances.slice(first).filter((g) => /^(verge|lip|cliff)/.test(pack.meshes[g.mesh].name));
+    // Under their own name and with their own sides, for by those the cook tells what is solid, and as what.
+    const worn = new Map<number, number>(); for (const g of own) { if (!worn.has(g.material)) { const { name, side } = pack.materials[g.material]; worn.set(g.material, pack.materials.push({ ...pack.materials[dress], name, side }) - 1); } g.material = worn.get(g.material)!; }
+    notes.push(`Its ${own.length} verges and cliffs wear the land's own material.`);
+  }
 
   const grown = (b: readonly number[]): Pack['zone']['bounds'] => [Math.min(b[0], -HALF), Math.min(b[1], low), Math.min(b[2], -HALF), Math.max(b[3], HALF), Math.max(b[4], high), Math.max(b[5], HALF)];
   pack.zone.bounds = grown(pack.zone.bounds); pack.spaces[0].box = grown(pack.spaces[0].box);
