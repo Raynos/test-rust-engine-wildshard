@@ -575,7 +575,7 @@ people to have it, it still needs the signing key.
       Proof: somebody new follows it once.
       On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
       tests in Rust without the graphics card passed, none was red; the 19
-      programs that need the card passed too, with 50 tests. In TypeScript 516
+      programs that need the card passed too, with 50 tests. In TypeScript 538
       passed and one is red, in Nine Dragon, which isn't in the release: it has
       3.53 million triangles of its own, and 3.2 are allowed. 12 were left out:
       8 in Rust, of which three passed by themselves on the real zone files, 1
