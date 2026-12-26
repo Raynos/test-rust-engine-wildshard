@@ -6,7 +6,7 @@ import { castsShadow, marksOf, offsetOfLight, solid, takesShade, throwsShade, ki
 import { ZoneError } from './errors.ts';
 import { leavesOf } from './leaves.ts';
 import type { SunOffset } from './pack.ts';
-import { LIFT, Shades, SKY as sky, SKY_REACH, SUN_REACH, skyAt, startOf, sunAt, sunRays, type Start } from './rays.ts';
+import { LIFT, passes, Shades, SKY as sky, SKY_REACH, skyAt, startOf, sunAt, sunRays, type Start } from './rays.ts';
 
 export interface ShadeOptions {
   /** Which copies to look at. All that stay where they are, if left out. */
@@ -27,8 +27,8 @@ const SPOTS = 48;
 
 /** Everything in a space that throws shade, its sun, and how bright its lights are. `each` is told of every set of copies that stays where it is. */
 function standing(space: Space, each?: (mesh: InstancedMesh, first: number, marks: Marks) => void): { shades: Shades; sun: Vector3 | undefined; start: Start; power: number; ambient: (y: number) => number; full: number } {
-  const bright = (c: readonly number[]): number => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], glow = { up: bright(space.ambientExtra?.up ?? [0, 0, 0]), down: bright(space.ambientExtra?.down ?? [0, 0, 0]) }, lamps: { dir: Vector3; power: number; offset?: SunOffset }[] = [];
-  if (space.sunOptions) lamps.push({ dir: new Vector3().fromArray(space.sunOptions.dir).normalize(), power: bright(space.sunOptions.color), offset: space.sunOptions.offset });
+  const bright = (c: readonly number[]): number => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], glow = { up: bright(space.ambientExtra?.up ?? [0, 0, 0]), down: bright(space.ambientExtra?.down ?? [0, 0, 0]) }, lamps: { dir: Vector3; power: number; offset?: SunOffset; reach?: number }[] = [];
+  if (space.sunOptions) lamps.push({ dir: new Vector3().fromArray(space.sunOptions.dir).normalize(), power: bright(space.sunOptions.color), offset: space.sunOptions.offset, reach: space.sunOptions.reach });
   const shades = new Shades(), one = new Matrix4();
   space.scene.updateMatrixWorld(true);
   const walk = (o: Object3D, above: Marks): void => {
@@ -48,7 +48,7 @@ function standing(space: Space, each?: (mesh: InstancedMesh, first: number, mark
   };
   walk(space.scene, {}); shades.close();
   const brightest = lamps.sort((a, b) => b.power - a.power)[0], sun = brightest?.dir, power = brightest?.power ?? 0, ambient = (y: number): number => glow.down + (glow.up - glow.down) * (y * .5 + .5), full = power + ambient(sun ? sun.y : 1);
-  return { shades, sun, start: startOf(sun, brightest?.offset), power, ambient, full };
+  return { shades, sun, start: { ...startOf(sun, brightest?.offset), reach: brightest?.reach }, power, ambient, full };
 }
 
 /** The light at each point of a mesh, as shares of all that a face looking at the sun in the open gets. */
@@ -94,14 +94,14 @@ export function keepShade(space: Space, { only, carries, weldedAs, share = .12, 
       let lit = 0, sees = 0;
       for (const [x, z] of [[0, 0], [.5, 0], [-.5, 0], [0, .5], [0, -.5]]) {
         p.set((min.x + max.x) / 2 + x * (max.x - min.x) / 2, max.y, (min.z + max.z) / 2 + z * (max.z - min.z) / 2).applyMatrix4(one); p.y += .1 + LIFT;
-        if (sun && (marks.takes === false || !shades.blocked(q.copy(p).addScaledVector(up, start.lift - LIFT).add(start.on), sun, SUN_REACH, -1))) lit += .2; sees += open(p, up, -1) / 5;
+        if (sun) lit += .2 * (marks.takes === false ? 1 : passes(shades, q.copy(p).addScaledVector(up, start.lift - LIFT).add(start.on), sun, start.reach)); sees += open(p, up, -1) / 5;
       }
       const but = alone && first >= 0 ? first + i : -1, own = first >= 0 ? first + i : -1; let off = 0;
       // What stands in the ground or in a wall is seen by nobody.
       const spots = all.filter((s) => { n.copy(s.n).transformDirection(turn); return !shades.inside(p.copy(s.p).applyMatrix4(one).addScaledVector(n, LIFT), own); });
       for (const s of spots) {
         n.copy(s.n).transformDirection(turn); p.copy(s.p).applyMatrix4(one).addScaledVector(n, LIFT);
-        const faces = sun ? Math.max(0, n.dot(sun)) : 0, sunny = sun && faces > 0 && (marks.takes === false || !shades.blocked(q.copy(p).addScaledVector(n, start.lift - LIFT).add(start.on), sun, SUN_REACH, but)) ? 1 : 0;
+        const faces = sun ? Math.max(0, n.dot(sun)) : 0, sunny = !sun || !(faces > 0) ? 0 : marks.takes === false ? 1 : passes(shades, q.copy(p).addScaledVector(n, start.lift - LIFT).add(start.on), sun, start.reach, but);
         if (Math.abs((sunny - lit) * faces * power + (open(p, n, but, alone) - sees) * ambient(n.y)) > step * full) off++;
       }
       const part = spots.length ? off / spots.length : 0; report.copies++; told.copies++; told.off.push(part); if (part > share) weld.push(i);

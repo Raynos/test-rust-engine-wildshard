@@ -148,6 +148,10 @@ stands nearer than that shades nothing: a batten on its roof, a shutter on its w
 `along` is `-shadow.bias * (shadow.camera.far - shadow.camera.near)`. A `DirectionalLight` in the scene
 that casts shadow brings its own. Without them, or with both under a centimetre, nothing changes.
 
+**Where shade ends.** `zone.sun({ ..., reach: 110 })` lets things throw their shadow only on what lies within so
+many metres of them, and fades it over the last fifth. Say it where the room's shadow picture ends, so that a
+far tower darkens nothing the room shows in the sun. Without it every shadow goes on for 2 km.
+
 **Dark corners.** Light is kept at corners. A corner that lies in a post or under a rib gets none, and
 darkens its whole face: a wall of two triangles between posts turns black in full sun. `zone.faceLight()`
 asks the cook for corners that suit the faces around them. The file gets no larger. It is off unless you ask,

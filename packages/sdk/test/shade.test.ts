@@ -55,6 +55,20 @@ test('what takes no shade has the whole sun behind a wall, and the sky it had', 
   assert.equal(told.welded, 0, 'the edge of a shadow is not on them');
 });
 
+test('where the sun\'s reach ends a wall shades nothing, and shortly before that a little', async () => {
+  // The wall's face stands 100 m from the first point. The sun is at 45 degrees, so its rays meet the wall after 141, 71 and 64 m.
+  const lit = async (reach?: number): Promise<number[]> => {
+    let sun!: Float32Array;
+    await build((zone) => {
+      zone.sun({ towards: [-1, 1, 0], intensity: 3, reach }); zone.ambient('#ffffff', '#ffffff', .6); const plain = new THREE.MeshStandardMaterial();
+      const strip = new THREE.Mesh(new THREE.BufferGeometry(), plain); strip.geometry.setAttribute('position', new THREE.Float32BufferAttribute([100, 0, 0, 50, 0, 0, 45, 0, 0, 500, 0, 0], 3)); strip.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+      zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 120, 400).translate(-.5, 60, 0), plain)); sun = lightOn(zone, strip).sun;
+    }); return [...sun].map((s) => s / Math.max(...sun));
+  };
+  assert.deepEqual(await lit(), [0, 0, 0, 1]); const [far, late, near, open] = await lit(75); assert.deepEqual([far, open], [1, 1]);
+  assert.ok(late > .6 && late < .8 && near > .15 && near < .35, `${late} ${near}`);
+});
+
 test('with the sun\'s offset a low batten shades nothing beside it, and a wall still does', async () => {
   // The strip lies on the ground: at x 0.5 to 1 in the shade of a batten 0.2 m high, and at 22 in that of a wall 2 m high.
   const lit = async (offset?: { normal: number; along: number }): Promise<number[]> => {
