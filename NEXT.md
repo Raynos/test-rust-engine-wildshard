@@ -14,7 +14,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | Page | release 45, `2e485a4f`, online since 26 December, 07:09 |
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
 | People's server | runs; its address isn't on. **OPEN: one step** |
-| Proven | 20 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
+| Proven | 21 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [docs/release-45.md](docs/release-45.md) |
 | Next release | [docs/release-46-list.md](docs/release-46-list.md) |
 
