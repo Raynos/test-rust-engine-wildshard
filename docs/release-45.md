@@ -77,7 +77,10 @@ swimmers ride the waves.
   them, and Chrome's own reader takes all 258 texts of the zones
 - Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. No zone is worse
   beyond chance. In Signal Dunes one walker more is held for a while in a hollow that is the same in 44, and F frees them
-- [? pictures of the changed zones beside the original and beside 44.1's, how many places in how many zones]
+- Pictures on the graphics card, one near and one far in each of the ten zones, beside 44.1's: no zone was refused, and the page
+  never opened itself again. The four changed zones were looked at beside 44.1, and from afar beside the original too. In the
+  other six only what moves by itself differs. Pine Hollow draws 3.1 million triangles near by instead of 4.4, and nothing is
+  missing. That was looked at from one near and one far place only
 - [? the changed zones in Safari's engine, and at the size of a phone, upright and on its side]
 - [? from 44.1 to 45, three ways, in Chrome and in Safari's engine]
 - [? the play test: how long, where, what was seen]
@@ -101,6 +104,9 @@ swimmers ride the waves.
 - In Driftwood, whoever dives to the bottom at the shore by the Trench's edge can get caught under the shore. Press F to
   fly out; on a phone tap WALK, which flies too. 44.1 has it too, and 46 cures it
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
+- Against the original, Glowfen's mushrooms don't show in the water, its wide green haze is weaker, and the zones around it
+  shine as if it were day. In Pine Hollow the hole in the floor is still too black, and from afar the boughs are too dark. Both
+  zones were so in 44.1 too
 - The page keeps a record of its last pictures, which takes up to 25 MB in the first 18 minutes and then stops. 44.1 has it
   too. In 46 it gets much smaller
 - Firefox gets no graphics card in our tests, so nobody has seen the page there

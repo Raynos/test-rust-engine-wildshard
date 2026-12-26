@@ -165,6 +165,11 @@
   - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
     same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
 
+- [ ] **Glowfen's mushrooms show in its water, and its haze glows as wide as the original's.** In the original every mushroom by the
+  shore stands on its head in the black water, and the teal light round them reaches much further. 45 has the black water and
+  a wide glow, but no mirrored mushrooms, and the haze is weaker.
+  - Done when the far picture has both beside the original, and no place in Glowfen costs more than 0.3 million clocks more.
+
 - [ ] **Far rock keeps its beds and cracks.** A far cliff is smooth today, since far shapes only know one colour at each of
   their points. For Signal Dunes the cure is written, on `cracks45`: far cliffs look like the original's, from both sides,
   and nothing shows where the rock's own shader takes over, about 123 m away at 1440 rows. It isn't in 45 because of its
@@ -297,6 +302,7 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   - River bank, the wood's floor, the foot of the giant tree and one view to the sun: today's page and the room from the same
     spot with the same field of view.
   - Brightness and colour of trunks 20, 50 and 100 m away, and how dark the near boughs are.
+  - The other way round up on the giant stump: there our boughs are darker than the original's, in 44.1 and in 45.
 - [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
   The file to fall back on is there: bfbe6147, 39,374,772 bytes, cooked by `ed1e1538`, with the
   two texts of its water that run on after half an hour. What is solid is byte for byte as in 45's file.
