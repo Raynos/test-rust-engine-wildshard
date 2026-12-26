@@ -112,8 +112,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=")) => {
-            let options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), ..Default::default() };
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("light=")) => {
+            let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
+            let options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, ..Default::default() };
             let pack = read(input)?;
             // `shut`: cooks again where a border opens, with the outline held there. As many cooks more as that takes.
             // `shut=<file>`: that file is what this cook made of the pack before, so the first one is done.

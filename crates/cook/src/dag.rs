@@ -80,10 +80,12 @@ pub struct Options {
     pub rounded: bool,
     /// Where the outline along the border and the road ring has to stay by the finest one: see `rim`.
     pub open: Vec<crate::prove::Gap>,
+    /// A pack whose shapes throw the shade instead of this one's: for shapes cut closer that shade as much as before.
+    pub light: Option<std::sync::Arc<Vec<u8>>>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![] }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None }
     }
 }
 

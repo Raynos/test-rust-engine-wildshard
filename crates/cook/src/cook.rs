@@ -73,7 +73,19 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let json = &pack_file.json;
     let src = sources(&pack_file)?;
     let all = sets(&pack_file)?;
-    let shadows = shade(&pack_file, &src, &all);
+    let shadows = match &options.light {
+        None => shade(&pack_file, &src, &all),
+        Some(was) => {
+            let was = Pack::read(was)?;
+            let (old_src, old_all) = (sources(&was)?, sets(&was)?);
+            let names = |p: &Pack| p.json.meshes.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+            let place = |s: &Set| (s.mesh, s.space, s.list.iter().map(|p| p.to).collect::<Vec<_>>());
+            if names(&was) != names(&pack_file) || all.len() != old_all.len() || all.iter().zip(&old_all).any(|(a, b)| place(a) != place(b)) {
+                return Err("light=: that pack has other things, or has them in other places".into());
+            }
+            shade(&was, &old_src, &old_all)
+        }
+    };
     let pictures = Pictures::new(&pack_file)?;
     let looks = Looks::new(&pack_file, &pictures)?;
     lap("read");
