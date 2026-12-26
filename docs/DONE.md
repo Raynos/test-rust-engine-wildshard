@@ -94,8 +94,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30,
       then the pictures of Pine Hollow's water, which is still wrong at second
       1800. Needs: the memory run, that count, and release 45's file of Pine
-      Hollow with the cures for its waterfall and its river. If the river needs
-      a new cook, it waits for release 46.\
+      Hollow with the cures for its waterfall and its river.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
