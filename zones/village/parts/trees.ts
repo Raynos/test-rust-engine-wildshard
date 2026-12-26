@@ -5,6 +5,7 @@ import { plan } from '../trailer/plan.js';
 import { tree } from '../trailer/shapes.js';
 import { matterMaterial, plantMaterial } from '../shaders/index.ts';
 import { height } from './land.ts';
+import { standLight } from './shade.ts';
 
 export interface Tree { kind: string; x: number; z: number; size: number; turn: number; seed: number }
 /** Share of the trailer's leaves in the nearest step; each is bigger, so the crown is as full. */
@@ -30,11 +31,11 @@ function outward(g: BufferGeometry): BufferGeometry {
 }
 
 export function trees(zone: Zone, clear: (x: number, z: number) => boolean): void {
-  const bark = matterMaterial('bark'), leaf = plantMaterial('leaf', { through: 0.55, rough: 0.6 }), all = (plan() as Tree[]).filter((t) => !clear(t.x, t.z)), kinds = new Map<string, Tree[]>();
+  const bark = matterMaterial('bark'), leaf = plantMaterial('leaf', { through: 0.55, rough: 1 }), all = (plan() as Tree[]).filter((t) => !clear(t.x, t.z)), kinds = new Map<string, Tree[]>();
   // This oak's low boughs reach over the edge of the wide south road.
   if (zone.travel) for (const t of all) if (t.x === -7 && t.z === 53) t.x -= 2.5;
   for (const t of all) { const id = t.kind + t.seed; kinds.set(id, [...(kinds.get(id) ?? []), t]); }
-  const stand = (at: { position: { set(x: number, y: number, z: number): unknown }; rotation: { y: number }; scale: { setScalar(v: number): unknown } }, t: Tree): void => { at.position.set(t.x, height(t.x, t.z), t.z); at.rotation.y = t.turn; at.scale.setScalar(t.size); };
+  const stand = (at: { position: { set(x: number, y: number, z: number): unknown }; rotation: { y: number }; scale: { setScalar(v: number): unknown }; tint?: { setRGB(r: number, g: number, b: number): unknown } }, t: Tree): void => { at.position.set(t.x, height(t.x, t.z), t.z); at.rotation.y = t.turn; at.scale.setScalar(t.size); const [r, g, b] = standLight(t.x, t.z); at.tint?.setRGB(r, g, b); };
   for (const [id, list] of kinds) {
     const made = tree(list[0].kind, 'tree-' + id, 0, MANY[list[0].kind]) as { wood: BufferGeometry; leaf: BufferGeometry }, one = new Group();
     made.wood.deleteAttribute('extra'); made.wood.name = `${id} wood`; made.leaf.name = `${id} leaves`;
