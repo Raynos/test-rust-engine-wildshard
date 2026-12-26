@@ -37,7 +37,7 @@ or on 27 December. No check is dropped to hold the hour.
 | Shaders that only some browsers take | page | on main |
 | Trunks, rocks and houses hide what stands behind them | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
-| Maybe: the cure for walkers left hanging, alone | page | 11:00 |
+| The cure for walkers left hanging: not needed, see the ladders | page | out |
 | Maybe: the hero loads before far land | page | 09:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
@@ -381,10 +381,11 @@ of them; 2 get stuck, 54 never reached the ladder. For 45:
 - The place beside `eyrie-3`, (-116.7, 66.0, -203.1), holds nobody: 0 of 9 people put down there are stuck.
 - Of the 14 others that people came running to, 11 have nobody wrong. `wallA` 9 of 308, `dl_chamber` 2 of 56 and `walk_3`
   1 of 100 are open.
-- **On the way up with W and a sideways key held** 24 of 5,544 tries hang under something that juts out (`walk_1` 11,
-  `walk_6` 2, `hw_scramble` 11) and 40 go in circles (`snow-1` 20, `snow-3` 20). With 44's walker it was 39 and 40, so the
-  cure made nothing worse: the 15 on `eyrie-3` are gone. S or a jump frees each who hangs, and any key each who circles.
-  The 24 begin at only three places, all at a wall's very edge. First the hangs, then the circles.
+- **On the way up with W and a sideways key held** nobody hangs on 27 of the 28 when everybody begins where they have
+  room: 3,894 tries. The 13 counted before on `walk_1` and `walk_6` had been put inside a beam, which was the count's
+  fault, so no cure goes into 45. The 11 on `hw_scramble` hang under the wall's foot at its very edge; S or a jump frees
+  them, and its width stays, as above. Who grabs `chimney_1` out of the air 0.6 m under its head and 0.34 m aside stays
+  there too, from 2 of 487 places; S or a jump frees them, for 46. 40 go in circles (`snow-1` 20, `snow-3` 20), and any key frees them.
 
 Yes when all 28 are played by people who come running and nobody gets stuck on any of them, and then the film.
 
