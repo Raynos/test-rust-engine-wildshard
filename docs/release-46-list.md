@@ -186,6 +186,18 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
   again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
 
+- [ ] **The Village's thin lawns show earth between the blades, as the trailer's do.** Measured on 45's pictures: brown pixels in a
+  thin lawn beside the way are 18 % of ours and 61 % of the trailer's, and farther into the same lawn 0 % and 45 %. The land's
+  picture has about one point every half metre, so earth and green mix into one olive there, and the way's edge turns soft. Written, not
+  seen in the game yet: the picture carries the grass's height, and up to 45 m the shader mixes earth and green by the trailer's own rule.
+  Its spots go over into their mean before they get as small as two pixels. Done when the shares are near the trailer's at the
+  same places, when nothing flickers more than in 45, standing and walking, and when no line shows where the mix ends. Its
+  price is measured after 45 is online.
+
+- [x] **Four places on a steep slope in the Village that 45 shut: left as they are.** At (-214, 150) the land is the same in 44 and 45, but
+  one of its triangles is 50.00° steep, exactly the limit for standing, so most likely the rounding of its points tipped it.
+  That wasn't traced in the two files. It was a foothold between steeper walls, and nobody is blocked.
+
 ## Zones that aren't in the world yet
 
 - [x] **Nine Dragon had too many triangles of its own.** Its test "repeats stay copies" was red: 3,527,817, and 3,200,000 are
