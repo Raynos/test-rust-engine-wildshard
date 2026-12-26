@@ -159,7 +159,9 @@ pub fn fields(
         let (last, most) = if keeps(&last) {
             (last, most)
         } else {
-            let skin = hull::around(mesh, *grid, KEEPS).map(|m| build(&m, 0.0)).filter(|c| count(c) < count(&less));
+            // It takes `trim`'s error, though it is made another way: its real distance from the plant may be larger.
+            let painted = |s: u32| (surfaces.list[s as usize].flags & cluster_flags::HAS_UV != 0).then(|| surfaces.baked[s as usize]);
+            let skin = hull::around(mesh, *grid, KEEPS, painted).map(|m| build(&m, 0.0)).filter(|c| count(c) < count(&less));
             skin.map_or((less.clone(), lost), |s| (s, most))
         };
         let little = [(&less, lost), (&last, most)].map(|(c, error)| (share(c).sides, error)).into_iter().filter(|s| s.0 < KEEPS);

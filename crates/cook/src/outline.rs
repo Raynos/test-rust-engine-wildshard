@@ -2,7 +2,7 @@
 
 use crate::mesh::{Cluster, Grid};
 use glam::{DVec2, DVec3};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Sides that it is looked at from, all the way round.
 const SIDES: usize = 8;
@@ -18,15 +18,20 @@ pub fn triangles(clusters: &[Cluster], grid: Grid) -> Vec<Triangle> {
 }
 
 /// Whether it is a body, as a cone or a stone is, and not loose blades or a flat leaf: more of its edges lie between two
-/// triangles than are open. That goes by places, since a hard edge has several points at one.
+/// triangles than are open. That goes by places, since a hard edge has several points at one. A card stored once for each
+/// side has two triangles at every edge and is still a card.
 pub fn is_body(clusters: &[Cluster]) -> bool {
+    // By its three places, the least first and the others in their order round it.
+    let turned = |k: [u64; 3]| {
+        let first = (0..3).fold(0, |b, i| if k[i] < k[b] { i } else { b });
+        [k[first], k[(first + 1) % 3], k[(first + 2) % 3]]
+    };
+    let places = |c: &Cluster| -> Vec<[u64; 3]> { c.tris.iter().map(|t| turned(t.map(|v| c.verts[v as usize].key()))).collect() };
+    let all: HashSet<[u64; 3]> = clusters.iter().flat_map(places).collect();
     let mut edges: HashMap<[u64; 2], u32> = HashMap::new();
-    for c in clusters {
-        for t in &c.tris {
-            let k = t.map(|v| c.verts[v as usize].key());
-            for [a, b] in [[k[0], k[1]], [k[1], k[2]], [k[2], k[0]]] {
-                *edges.entry([a.min(b), a.max(b)]).or_default() += 1;
-            }
+    for k in all.iter().filter(|k| !all.contains(&[k[0], k[2], k[1]])) {
+        for [a, b] in [[k[0], k[1]], [k[1], k[2]], [k[2], k[0]]] {
+            *edges.entry([a.min(b), a.max(b)]).or_default() += 1;
         }
     }
     let open = edges.values().filter(|n| **n == 1).count();

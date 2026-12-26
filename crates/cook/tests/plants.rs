@@ -41,6 +41,11 @@ fn flower(b: &mut PackBuilder, heads: u32, petals: u32, wide: f32, grown: bool) 
 
 /// A clump of blades that lean outwards, as Nalati and the Village grow them.
 fn clump(b: &mut PackBuilder, blades: u32) -> usize {
+    clump_of(b, blades, false)
+}
+
+/// `both`: each triangle is stored once for each side.
+fn clump_of(b: &mut PackBuilder, blades: u32, both: bool) -> usize {
     let (mut pos, mut col, mut tris) = (vec![], vec![], vec![]);
     for i in 0..blades {
         let a = i as f32 * 2.4;
@@ -60,6 +65,9 @@ fn clump(b: &mut PackBuilder, blades: u32) -> usize {
             tris.extend([[from + k, from + k + 1, from + k + 2], [from + k + 1, from + k + 3, from + k + 2]]);
         }
         tris.push([from + 4, from + 5, from + 6]);
+    }
+    if both {
+        tris.extend(tris.clone().iter().map(|t| [t[0], t[2], t[1]]));
     }
     b.mesh("clump", &pos, &tris, &col)
 }
@@ -216,6 +224,14 @@ fn grass_is_what_it_was() {
     assert_eq!(told, GRASS, "{told:#x?}");
 }
 const GRASS: [u64; 3] = [0xc17e_9e3c_eccc_72ba, 0x73bf_1ecd_f5d7_b29a, 0x5629_39f2_c188_0461];
+
+/// Every edge of such grass has two triangles, and still it is no closed body.
+#[test]
+fn grass_stored_for_both_sides_is_what_it_was() {
+    let told = [5, 9, 16].map(|n| steps(|b| clump_of(b, n, true)).sum);
+    assert_eq!(told, DOUBLED, "{told:#x?}");
+}
+const DOUBLED: [u64; 3] = [0x216c_632c_6a9a_48ff, 0xaa16_a30e_194b_4542, 0x084d_6642_1589_e66f];
 
 /// `grow` takes the last step whose error is small enough for its distance. So exactly one is drawn at any distance, if no step
 /// has a smaller error than the one before; and where two steps are the same plant their errors are too, or it would change
