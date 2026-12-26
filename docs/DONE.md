@@ -91,10 +91,11 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films; the water: Zones. When: the memory and the sound 26 December,
-      06:30; the tick has no hour yet, because Pine Hollow's water is still
-      wrong at second 1800. Needs: the memory run, that count, and Pine
-      Hollow's file with its water's cure.\
+      Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30,
+      then the pictures of Pine Hollow's water, which is still wrong at second
+      1800. Needs: the memory run, that count, and release 45's file of Pine
+      Hollow with the cures for its waterfall and its river. If the river needs
+      a new cook, it waits for release 46.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
