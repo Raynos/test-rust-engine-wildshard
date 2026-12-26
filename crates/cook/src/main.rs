@@ -98,6 +98,14 @@ fn run(args: &[String]) -> Result<(), String> {
             write(output, &new)
         }
         // A finished zone file with the better coder for shapes, everything else as it is stored.
+        // Copies whose shader hides them near by say so: `shown OLD NEW pine_bough=3`, the shader and the number of the value with the metres.
+        [cmd, input, output, hides @ ..] if cmd == "shown" && !hides.is_empty() => {
+            let hides = hides.iter().map(|h| h.split_once('=').and_then(|(n, v)| Some((n.to_owned(), v.parse().ok().filter(|v| *v < 32)?))).ok_or_else(|| format!("'{h}' isn't SHADER=NUMBER")));
+            let (new, said) = cook::renew::shown_from(&read(input)?, &hides.collect::<Result<Vec<_>, _>>()?)?;
+            let known = |f: &[u8]| format::hash16(f).iter().map(|b| format!("{b:02x}")).collect::<String>();
+            println!("{said}\nhash16, as its .shade has it: before {}, now {}", known(&read(input)?), known(&new));
+            write(output, &new)
+        }
         [cmd, input, output] if cmd == "relink" => write(output, &cook::renew::relink(&read(input)?)?),
         // For files that are there already. The zone file says how fine its steps are.
         [cmd, old, zone, made] if cmd == "check-back" => {

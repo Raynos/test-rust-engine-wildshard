@@ -51,3 +51,5 @@ pub mod renderer;
 pub(crate) mod sun_picture;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod timers;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub(crate) mod trunks;

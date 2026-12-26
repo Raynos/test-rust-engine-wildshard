@@ -137,6 +137,8 @@ pub struct Params {
     pub view: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
+    /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
+    pub trunks: u32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
@@ -210,6 +212,7 @@ impl Default for Params {
             back: 0.8,
             view: true,
             hiding: true,
+            trunks: 20,
             sun: 1,
             frame: true,
             clock: false,
@@ -373,6 +376,7 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
+            "trunks" => self.trunks = between(value, 0, 1000)?,
             "frame" => self.frame = on()?,
             "looks" => crate::looks::ALL.store(on()?, std::sync::atomic::Ordering::Relaxed),
             "sun" => self.sun = between(value, 0, 2)?,

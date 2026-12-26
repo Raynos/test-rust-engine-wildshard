@@ -20,6 +20,7 @@ const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
 const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
+const TRUNKS: &str = include_str!("wgsl/trunks.wgsl");
 const COVER_DRAW: &str = include_str!("wgsl/cover_draw.wgsl");
 pub const PYRAMID: &str = include_str!("wgsl/pyramid.wgsl");
 const PLANT: &str = include_str!("wgsl/plant.wgsl");
@@ -366,6 +367,12 @@ pub fn cover_draw() -> String {
     format!("{WORLD}{COVER_DRAW}")
 }
 
+/// Picks near trunks, rocks and houses for the second round: `trunks.rs`.
+pub fn trunks() -> String {
+    let sizes = format!("const HIDE_DRAWS = {}u;\nconst HIDE_ROOM = {}u;\n", crate::rows::HIDE_SLOTS * 2, crate::rows::HIDE_ROOM);
+    format!("{sizes}{WORLD}{CUT}{CELL_TABLE}{TRUNKS}")
+}
+
 /// The rule for where plants stand, for a test that compares it with the cook's.
 pub fn plant_rule() -> String {
     format!("{HELPERS}{PLANT}")
@@ -444,6 +451,7 @@ pub fn own() -> Vec<Own> {
     put("names".into(), crate::names::code());
     put("far trees".into(), crate::far_trees::code());
     put("what hides".into(), cover_draw());
+    put("trunks that hide".into(), trunks());
     put("pyramid".into(), PYRAMID.into());
     put("bloom".into(), BLOOM.into());
     put("tone".into(), TONE.into());
@@ -566,7 +574,7 @@ mod tests {
         {
             assert_eq!(code.contains("fn ws_hidden("), asks, "{entry}");
         }
-        for code in [cover(), cover_draw(), PYRAMID.into()] {
+        for code in [cover(), cover_draw(), trunks(), PYRAMID.into()] {
             check(&code);
         }
         check(TONE);

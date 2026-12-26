@@ -497,6 +497,12 @@ impl JsString {
     pub fn length(&self) -> u32 {
         self.0.text().map_or(0, |s| s.encode_utf16().count() as u32)
     }
+    /// From its beginning on: nobody asks for more.
+    pub fn includes(&self, part: &str, from: i32) -> bool {
+        assert_eq!(from, 0);
+        self.0.text().is_some_and(|s| s.contains(part))
+    }
+
     /// The first place alone, as in the browser. There `$` in `to` would mean something, so nobody may write one.
     pub fn replace(&self, from: &str, to: &str) -> JsString {
         debug_assert!(!to.contains('$'));

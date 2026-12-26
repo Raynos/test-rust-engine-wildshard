@@ -56,9 +56,88 @@ impl Hiding {
     }
 }
 
+/// The same for trunks, rocks and houses that hide things on top of what the land does: `gpu::trunks`. How much they save
+/// only shows beside a frame without them. So now and then one frame goes the other way.
+#[derive(Debug)]
+pub struct Trunks {
+    pays: bool,
+    /// One bit for each of the last 64 frames: was it on?
+    was_on: u64,
+    /// The newest frame that was counted, and its clusters.
+    last: Option<(u64, u32)>,
+}
+
+/// While on, a single frame in so many goes without.
+const LEAVE_EVERY: u64 = 120;
+/// Frames this near to each other show the same.
+const NEAR_BY: u64 = 4;
+
+impl Default for Trunks {
+    fn default() -> Self {
+        Trunks {
+            pays: true,
+            was_on: 0,
+            last: None,
+        }
+    }
+}
+
+impl Trunks {
+    /// Which frames had it stays known: some of them are still being counted.
+    pub fn jumped(&mut self) {
+        (self.pays, self.last) = (true, None);
+    }
+
+    pub fn now(&mut self, frame: u64) -> bool {
+        let every = if self.pays { LEAVE_EVERY } else { TRY_EVERY };
+        let on = self.pays != frame.is_multiple_of(every);
+        let bit = 1 << (frame % 64);
+        self.was_on = self.was_on & !bit | if on { bit } else { 0 };
+        on
+    }
+
+    /// What the card drew in a frame, a few frames later. `hiding`: the land hid things in it, or nothing did.
+    pub fn counted(&mut self, frame: u64, clusters: u32, hiding: bool) {
+        if !hiding {
+            self.last = None;
+            return;
+        }
+        let on = |f: u64| self.was_on >> (f % 64) & 1 != 0;
+        if let Some((before, then)) = self.last.replace((frame, clusters))
+            && frame.saturating_sub(before) <= NEAR_BY
+            && on(frame) != on(before)
+        {
+            let saved = if on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
+            self.pays = saved > if self.pays { WORTH * 3 / 4 } else { WORTH };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trunks_stay_on_only_where_they_save_enough() {
+        let mut t = Trunks::default();
+        let mut on = 0;
+        let mut stand = |t: &mut Trunks, frames: std::ops::Range<u64>, without: u32, with: u32| {
+            on = 0;
+            for f in frames {
+                on += t.now(f) as u32;
+                if f >= 3 {
+                    let was = t.was_on >> ((f - 3) % 64) & 1 != 0;
+                    t.counted(f - 3, if was { with } else { without }, true);
+                }
+            }
+            on
+        };
+        // Pine Hollow's wood, Driftwood's camp, and the wood again.
+        assert!(stand(&mut t, 1..601, 180_000, 138_600) > 590);
+        assert!(stand(&mut t, 601..1201, 19_444, 19_390) < 150);
+        assert!(stand(&mut t, 1201..1801, 19_444, 19_390) <= 20);
+        assert!(stand(&mut t, 1801..2401, 180_000, 138_600) > 560);
+    }
 
     #[test]
     fn it_stays_on_only_where_it_pays() {
