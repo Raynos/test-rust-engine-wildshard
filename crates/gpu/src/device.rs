@@ -213,7 +213,9 @@ impl Gpu {
             return Err(NO_CARD.into());
         }
         let adapter: GpuAdapter = adapter.unchecked_into();
-        crate::machine::tell(Some(&adapter));
+        let binds = get(&adapter.limits(), "maxStorageBufferBindingSize").as_f64().unwrap_or(0.0);
+        let in_two = sizes.in_two(binds);
+        crate::machine::tell(Some((&adapter, sizes.pages, in_two)));
 
         let has = |name: &str| adapter.features().has(name);
         if !has("texture-compression-astc") {
@@ -237,8 +239,6 @@ impl Gpu {
             features.push("shader-f16".into());
         }
 
-        let binds = get(&adapter.limits(), "maxStorageBufferBindingSize").as_f64().unwrap_or(0.0);
-        let in_two = sizes.in_two(binds);
         let biggest = sizes.biggest(in_two);
         let needs = [
             ("maxBufferSize", biggest),
