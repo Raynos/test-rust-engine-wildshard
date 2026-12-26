@@ -42,6 +42,8 @@ leaves out the pages that hold only the places of copies, about 6,000 in view ne
 - **`quiet/quiet.ts`** says whether the card's times of a visit count: awake at least 99 % of the time, its clock within
   5 % for old and new at the same place, the empty scene within 10 %, and nobody else drew. Its first lines show how to call it. It prints times as they
   were measured. Test: `node --test tools/probe/quiet/quiet.test.ts`. Only for Macs with Apple's own chip.
+- **`crowd.ts`** says what 200 other people cost the card, half of them riding, in Glowfen and in the village. Its first lines show
+  how to call it. It takes a turn at the card.
 - **`unpack/`** times unpacking in WebAssembly:
   `cargo build --release -p unpack --target wasm32-unknown-unknown`, then
   `node unpack/unpack.mjs target/wasm32-unknown-unknown/release/unpack.wasm $F`.
