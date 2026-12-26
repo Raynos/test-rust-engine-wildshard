@@ -1,0 +1,132 @@
+// How long does a first visit take until everything is here? Opens a page in a Chrome that knows nothing (new profile,
+// empty cache, empty disk store), without a window and without sound, and waits until all of the world has come.
+//
+//   node tools/pages/nocache.ts <address, or built page,shard files> ... [options]
+//
+// With several pages they take turns, there and back again: old, new, new, old. A built page and its files are served
+// from this Mac through a line of its own making (`line.ts`), an address is loaded from where it is.
+//
+//   --times 3        so many visits of each page
+//   --mbit 50        the line of the served pages, for everything together; 0: as fast as this Mac
+//   --delay 100      milliseconds until an answer begins, and so much more on a new connection
+//   --limit 900      seconds for one visit
+//   --json out.json  everything that was measured
+//   --root <folder>  whose out/flight/running says who has the graphics card
+//
+// It says for each visit: seconds until one could fly and until all was here, bytes and requests, how large and how many
+// at once, and how long none of them was under way or all only waited. For a real line it also says what went through
+// this Mac's network in all, because whoever else loads something takes a share.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { loadavg, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
+import { takeTurn } from '../flight/src/steps.ts';
+import { serve, type Site } from './line.ts';
+
+const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
+  times: { type: 'string', default: '3' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, limit: { type: 'string', default: '900' },
+  json: { type: 'string' }, root: { type: 'string', default: join(import.meta.dirname, '../..') },
+} });
+if (!positionals.length) throw new Error('Usage: nocache.ts <address, or built page,shard files> ... [options], see the top of the file');
+
+interface Ask { url: string; host: string; bytes: number; from: number; first: number; to: number; came: number; conn: string; proto: string; status: number }
+interface Visit { page: string; at: string; fly: number | null; all: number | null; why: string; mb: number; world: number; asks: Ask[]; whole: number; load: number; stores: Record<string, { ms: number; bytes: number; calls: number }> }
+
+const through = () => { try { return execFileSync('netstat', ['-ib'], { encoding: 'utf8' }).split('\n').filter((l) => /^en\d.*<Link/.test(l)).reduce((n, l) => n + Number(l.trim().split(/\s+/)[6]), 0); } catch { return 0; } };
+
+async function visit(name: string, url: string, trust: string[], site: Site | null): Promise<Visit> {
+  const chrome = await Chrome.start({ headed: false, width: 1496, height: 752, flags: [SHARP, ...trust] });
+  const asks = new Map<string, Ask>(), heard = site?.heard.length ?? 0;
+  try {
+    // Workers have workers of their own, and only who listens to each one hears of its requests.
+    chrome.cdp.on('Target.attachedToTarget', (p, s) => {
+      const to = p.sessionId as string;
+      void chrome.cdp.send('Network.enable', {}, to).catch(() => {});
+      void chrome.cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, to).catch(() => {}).finally(() => chrome.cdp.send('Runtime.runIfWaitingForDebugger', {}, to).catch(() => {}));
+      void s;
+    });
+    await chrome.send('Network.enable');
+    await chrome.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    // Its clock is the same one for all threads.
+    let zero = 0;
+    const key = (p: any, s?: string) => `${s}/${p.requestId}`;
+    chrome.cdp.on('Network.requestWillBeSent', (p, s) => {
+      zero ||= p.timestamp;
+      const range = /bytes=(\d+)-(\d+)/.exec(p.request.headers.Range ?? p.request.headers.range ?? '');
+      asks.set(key(p, s), { url: p.request.url, host: new URL(p.request.url).host, bytes: range ? Number(range[2]) + 1 - Number(range[1]) : 0, from: p.timestamp - zero, first: 0, to: 0, came: 0, conn: '', proto: '', status: 0 });
+    });
+    chrome.cdp.on('Network.responseReceived', (p, s) => { const a = asks.get(key(p, s)); if (p.response.fromServiceWorker) asks.delete(key(p, s)); else if (a) Object.assign(a, { first: p.timestamp - zero, conn: String(p.response.connectionId), proto: p.response.protocol ?? '', status: p.response.status }); });
+    chrome.cdp.on('Network.dataReceived', (p, s) => { const a = asks.get(key(p, s)); if (a) { a.came += p.dataLength; a.to = p.timestamp - zero; } });
+    chrome.cdp.on('Network.loadingFinished', (p, s) => { const a = asks.get(key(p, s)); if (a) a.to = p.timestamp - zero; });
+    const before = through(), began = Date.now(), v: Visit = { page: name, at: new Date().toTimeString().slice(0, 8), fly: null, all: null, why: '', mb: 0, world: 0, asks: [], whole: 0, load: 0, stores: {} };
+    await chrome.goto(url);
+    let said = 0;
+    while (Date.now() - began < Number(o.limit) * 1000) {
+      const now: any = await chrome.evaluate('(() => { const p = window.loadingScreen?.progress?.(); return p && { fly: !!window.engine2?.canFly?.(), ready: p.ready, fault: p.fault && String(p.fault.text ?? p.fault), got: p.got, total: p.total, trouble: p.trouble }; })()').catch(() => null);
+      if (now?.fly || now?.ready) v.fly ??= (Date.now() - began) / 1000;
+      if (now?.ready) { v.all = (Date.now() - began) / 1000; break; }
+      if (now?.fault || chrome.crashed) { v.why = chrome.crashed ?? now.fault; break; }
+      if (Date.now() - began > (said + 1) * 30_000) console.error(`  ${name}: ${++said * 30} s, ${((now?.got ?? 0) / 1e6).toFixed(0)} of ${((now?.total ?? 0) / 1e6).toFixed(0)} MB ${now?.trouble ?? ''}`);
+      await sleep(100);
+    }
+    if (!v.all && !v.why) v.why = 'not all of it in time';
+    v.whole = (through() - before) / ((Date.now() - began) / 1000) / 1e6;
+    v.load = loadavg()[0]!;
+    // The threads count what they read and write on disk (`ear.js`).
+    if (site) { await sleep(1500); for (const h of site.heard.slice(heard)) for (const [kind, what,,, more] of h.heard) if (kind === 'disk') { const d = v.stores[what] ??= { ms: 0, bytes: 0, calls: 0 }; d.ms += more?.ms ?? 0; d.bytes += more?.bytes ?? 0; d.calls += more?.calls ?? 0; } }
+    v.asks = [...asks.values()];
+    v.mb = v.asks.reduce((n, a) => n + a.came, 0) / 1e6;
+    v.world = v.asks.filter((a) => /\.wshard/.test(a.url)).reduce((n, a) => n + a.came, 0) / 1e6;
+    for (const line of chrome.console.slice(0, 5)) console.error(`  ${line.level}: ${line.text.slice(0, 200)}`);
+    return v;
+  } finally { await chrome.close(); }
+}
+
+const median = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? NaN;
+/** Seconds that at least one of these lasted. */
+function covered(spans: [number, number][]): number {
+  let sum = 0, end = -Infinity;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) if (b > end) { sum += b - Math.max(a, end); end = b; }
+  return sum;
+}
+function tell(v: Visit): string {
+  const parts = v.asks.filter((a) => /\.wshard/.test(a.url) && a.bytes > 1), span = [Math.min(...parts.map((a) => a.from)), Math.max(...parts.map((a) => a.to))] as const, lasts = span[1] - span[0];
+  const over = parts.filter((a) => a.to > a.from), under = covered(over.map((a) => [a.from, a.to])), coming = covered(over.filter((a) => a.first).map((a) => [a.first, a.to])), sizes = parts.map((a) => a.bytes / 1024);
+  const conns = new Set(parts.map((a) => `${a.host} ${a.conn}`)), hosts = new Map<string, number>();
+  for (const a of parts) hosts.set(a.host, (hosts.get(a.host) ?? 0) + a.came);
+  const n = (x: number | null, d = 1) => (x === null || Number.isNaN(x) ? '-' : x.toFixed(d)), share = (s: number) => `${(100 * s / lasts).toFixed(1)}%`;
+  return [
+    `${v.at} ${v.page}: fly ${n(v.fly)} s, all ${n(v.all)} s ${v.why}, ${v.mb.toFixed(1)} MB (zones ${v.world.toFixed(1)}), ${(v.world / lasts).toFixed(2)} MB/s; this Mac ${v.whole.toFixed(2)} MB/s, load ${v.load.toFixed(0)}`,
+    `   ${parts.length} parts, ${conns.size} connections ${[...new Set(parts.map((a) => a.proto))].join()}; KB median ${n(median(sizes), 0)}, under 64: ${sizes.filter((s) => s < 64).length}, 64-256: ${sizes.filter((s) => s >= 64 && s < 256).length}, 256-1024: ${sizes.filter((s) => s >= 256 && s < 1024).length}, 1024 and more: ${sizes.filter((s) => s >= 1024).length}`,
+    `   at once ${(over.reduce((s, a) => s + a.to - a.from, 0) / lasts).toFixed(1)}; first byte median ${n(median(parts.map((a) => a.first - a.from)), 2)} s; nothing under way ${share(lasts - under)}, all only waiting ${share(under - coming)}; not 206: ${parts.filter((a) => a.status !== 206).length}; from ${[...hosts].map(([h, b]) => `${h} ${(b / 1e6).toFixed(0)} MB`).join(', ')}`,
+    ...(Object.keys(v.stores).length ? [`   on disk: ${Object.entries(v.stores).map(([k, d]) => `${k} ${(d.ms / 1000).toFixed(2)} s, ${(d.bytes / 1e6).toFixed(0)} MB in ${d.calls}`).join('; ')}`] : []),
+  ].join('\n');
+}
+
+const place = resolve(o.root!, 'out/flight/running');
+for (let other = takeTurn(place), told = false; other; other = takeTurn(place)) { if (!told) console.error(`waiting for the graphics card: ${other.other}`); told = true; await sleep(2000); }
+
+const pages: { name: string; url: string; trust: string[]; site: Site | null }[] = [];
+for (const [i, p] of positionals.entries()) {
+  const [name, what] = p.includes('=') && !/^https?:/.test(p) ? [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)] : [String.fromCharCode(65 + i), p];
+  if (/^https?:/.test(what)) { pages.push({ name, url: what, trust: [], site: null }); continue; }
+  const [dist, data] = what.split(',') as [string, string], work = join(tmpdir(), 'nocache-line');
+  mkdirSync(work, { recursive: true });
+  const site = await serve(dist, data, work);
+  site.line(Number(o.mbit) || null, Number(o.delay));
+  pages.push({ name, url: site.url, trust: [site.trust], site });
+}
+const all: Visit[] = [];
+for (let i = 0; i < Number(o.times); i++) for (const p of i % 2 ? [...pages].reverse() : pages) {
+  const v = await visit(p.name, p.url, p.trust, p.site);
+  all.push(v);
+  console.log(tell(v));
+  if (o.json) writeFileSync(o.json, JSON.stringify(all));
+}
+if (pages.length > 1 || Number(o.times) > 1) for (const p of pages) {
+  const own = all.filter((v) => v.page === p.name), list = (of: (v: Visit) => number | null) => own.map((v) => of(v)?.toFixed(1) ?? '-').join(' ');
+  console.log(`${p.name}: all ${list((v) => v.all)}   fly ${list((v) => v.fly)}   parts ${own.map((v) => v.asks.filter((a) => /\.wshard/.test(a.url)).length).join(' ')}`);
+}
+process.exit(0);
