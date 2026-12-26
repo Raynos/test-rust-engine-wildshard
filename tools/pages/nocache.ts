@@ -24,13 +24,14 @@
 // at once, and how long none of them was under way or all only waited. For a real line it also says what went through
 // this Mac's network in all, because whoever else loads something takes a share.
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { loadavg, tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
 import { helper } from '../flight/src/native.ts';
 import { takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 import { serve, type Site } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -164,8 +165,7 @@ const pages: { name: string; url: string; trust: string[]; site: Site | null }[]
 for (const [i, p] of positionals.entries()) {
   const [name, what] = p.includes('=') && !/^https?:/.test(p) ? [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)] : [String.fromCharCode(65 + i), p];
   if (/^https?:/.test(what)) { pages.push({ name, url: what, trust: [], site: null }); continue; }
-  const [dist, data] = what.split(',') as [string, string], work = join(tmpdir(), 'nocache-line');
-  mkdirSync(work, { recursive: true });
+  const [dist, data] = what.split(',') as [string, string], work = temporary('nocache-');
   const site = await serve(dist, data, work);
   site.line(Number(o.mbit) || null, Number(o.delay));
   site.queue(Number(o.queue) * Number(o.mbit) * 125_000);

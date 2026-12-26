@@ -1,10 +1,10 @@
 // The Mac app out of sight, driven a line at a time: no window, no icon in the Dock, no sound. `crates/app/src/play.rs` lists the steps.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { atMyTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 
 export type V = [number, number, number];
 /** What `tell` says. `way`: 0 flies through everything, 1 flies, 2 walks. */
@@ -37,7 +37,7 @@ export class App {
     // Both open a window, and the first puts it before everything else on the screen.
     if (all.some((w) => /^--(ghost|hidden)$/.test(w))) throw new Error('no window, ever: neither --ghost nor --hidden');
     // A folder of its own for what it remembers: the player's is neither read nor written.
-    const folder = h.folder ?? mkdtempSync(join(tmpdir(), 'wildshard-'));
+    const folder = h.folder ?? temporary('wildshard-');
     this.#child = spawn(h.program, all, { stdio: 'pipe', env: { ...process.env, WILDSHARD_FOLDER: folder } });
     process.on('exit', () => { if (process.env.APP_LOG) appendFileSync(process.env.APP_LOG, this.said.join('\n') + '\n==\n'); this.#child.kill(); if (!h.folder) rmSync(folder, { recursive: true, force: true }); });
     const hear = (line: string) => {

@@ -28,15 +28,16 @@
 // as GitHub Pages does it (`line.ts`), and every thread says itself what it does (`ear.js`). The report goes
 // to out/start/<time>/: waterfall.md to read, and all that was heard as JSON.
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { cpus, loadavg, tmpdir } from 'node:os';
+import { cpus, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { helper } from '../flight/src/native.ts';
 import { code, hand, RULES, type Said, takeTurns, timeless, told as sideBySide, WHY } from '../flight/src/pair.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 import { BIN, serve, type Asked, type Site } from './line.ts';
 import { forget, kept, portOf } from './origins.ts';
 
@@ -90,7 +91,7 @@ const chromes = async (profile: string) => {
 };
 
 async function browse(browser: 'safari' | 'chrome', site: Site, picture: string, query: string): Promise<Visit[]> {
-  const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = mkdtempSync(join(tmpdir(), 'waterfall-')), before = new Set((await webkits()).map((w) => w.pid));
+  const phone = (o.size ?? (browser === 'safari' ? 'phone' : 'computer')) === 'phone', profile = temporary('waterfall-'), before = new Set((await webkits()).map((w) => w.pid));
   const context = await pw[browser === 'safari' ? 'webkit' : 'chromium'].launchPersistentContext(profile, {
     headless: true, ...(browser === 'chrome' ? { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', site.trust, ...(o['no-card'] ? ['--disable-gpu'] : [])] } : { ignoreHTTPSErrors: true }),
     ...(phone ? { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE } : { viewport: { width: 1496, height: 752 }, deviceScaleFactor: 2 }),

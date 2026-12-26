@@ -197,7 +197,8 @@ mod tests {
 
     #[test]
     fn only_what_changed_comes_and_only_a_whole_world_counts() {
-        let all = std::env::temp_dir().join(format!("wildshard-world-{}", std::process::id()));
+        let temp = crate::temp::Temp::new("world");
+        let all = &temp.0;
         let [own, theirs, beside] = ["own", "theirs", "beside"].map(|n| all.join(n));
         for f in [&own, &theirs] {
             fs::create_dir_all(f).unwrap();
@@ -226,7 +227,6 @@ mod tests {
         fs::remove_dir_all(&beside).unwrap();
         assert!(update(&own, &beside, from).unwrap_err().contains("broken"));
         assert!(newer(&own, &beside).is_empty());
-        fs::remove_dir_all(all).unwrap();
     }
 
     #[test]

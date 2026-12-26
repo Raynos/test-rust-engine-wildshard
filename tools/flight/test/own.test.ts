@@ -1,15 +1,15 @@
 import { openedIn, worldIn } from "../src/own.ts";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ownServer, proof } from "../src/own.ts";
 import { takeTurn } from "../src/steps.ts";
+import { temporary } from "../src/temp.ts";
 
 /** A build, a world, and a stand-in for the server that serves the folders it is given, or others. */
 function made(serves: { dir?: string; data?: string } = {}) {
-  const at = mkdtempSync(join(tmpdir(), "flight-own-")), build = join(at, "dist"), data = join(at, "data"), server = join(at, "server");
+  const at = temporary("flight-own-"), build = join(at, "dist"), data = join(at, "data"), server = join(at, "server");
   for (const folder of [build, data]) mkdirSync(folder);
   for (const f of ["client_bg.wasm", "client.js"]) writeFileSync(join(build, f), `mine: ${f} ${at}`);
   writeFileSync(join(data, "world.wsworld"), "the world");
