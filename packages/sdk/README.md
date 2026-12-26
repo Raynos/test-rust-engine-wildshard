@@ -228,6 +228,8 @@ engine grows them near the camera. `build` and `inspect` say how many there are.
 `reach` is where the last plant is gone, not how far the field looks full. All of them stand up to an eighth of it.
 Beyond that one in four is left at a quarter of `reach`, one in sixteen at half of it, each a little wider. With
 `reach: 140` that begins at 18 m, and one sees it from about 40 m on. So give the ground the field's colour.
+`whole: 45` keeps all of them up to 45 m instead, and they thin out from there. It may be up to eight tenths of `reach`,
+and it costs: twice the metres are four times the plants.
 `inspect --png` draws every plant and doesn't thin them out.
 
 Further away the cook makes each plant simpler, down to a few triangles; one of up to four stays as it is. Flat blades
