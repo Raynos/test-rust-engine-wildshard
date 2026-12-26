@@ -95,8 +95,8 @@ have release 42's files, byte for byte. A number from an older release says so.
       filmed.
 - [ ] **Still good after 30 minutes.**\
       Who: Films. When: no hour yet; not on the morning of 26 December, because
-      the memory didn't stop rising in two hours. Needs: a run that tidies up
-      in every worker, and a cure if it still rises.\
+      the memory didn't stop rising in two hours. Needs: the reason why the
+      page's memory grows with the pictures, and a cure.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
@@ -109,12 +109,16 @@ have release 42's files, byte for byte. A number from an older release says so.
       twice and Sky Reach once; 0.1 is allowed. It rose as fast in the last 40
       minutes as before: in Sky Reach from 659 to 676 MB. A leak put in on
       purpose had turned the check red in the rehearsal.
-      At 120 pictures a second, 10 minutes in Sky Reach only, it rose by 3 to 4
-      MB a minute. So it goes mostly with the pictures: about 0.4 to 0.7 MB for
-      every 1,000.
-      But the tidying up didn't reach all of the page's workers, and their
-      memory wasn't counted by itself. So part of the rise, or all of it, may
-      be what the browser would still have thrown away. What grows isn't known.
+      That run didn't tidy up in all of the page's workers. A second one did,
+      03:03 to 03:24, 10 minutes each in Sky Reach at 120 pictures a second,
+      load 34 to 80: release 44.1 rises by 2.9 MB a minute and the page for
+      release 45 by 3.1, from minute 4 on. So it's an old fault, and it's
+      online already. It goes mostly with the pictures: 0.4 to 0.5 MB for every
+      1,000 here, 0.7 in the slow run.
+      The script's memory, tidied up in every worker, and the engine's own
+      don't grow. What does isn't known, and the measuring itself isn't ruled
+      out. No run has gone past 72,000 pictures, so nobody knows how far it
+      rises.
       At second 1800 the water was wrong in three zones (`81cb582c`). On
       release 44.1's files, 25 December, and on the page made for release 45,
       26 December, pictures looked at: Mossgate's mill race and Brasscap's
