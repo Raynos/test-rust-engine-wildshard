@@ -133,6 +133,23 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
     the wood are measured.
 - [ ] **Both together.** Nobody adds the two up: one measurement of today, cut, and cut with far trees decides.
 
+## Cheaper by new texts alone
+
+- [ ] **Four zones read pictures only where they show, without a cook.** On main since the morning of 25 December, and not in
+  45's files, because a zone file carries the shader texts of the day it was made:
+  - Pine Hollow: ground and rock (`df0d7d76`)
+  - Cratefall: land and paving (`52ce6981`)
+  - Nalati: ground (`d6df83a6`)
+  - Sky Reach: ground (`8932961e`)
+
+  The texts can be changed in the finished file, as was done for Pine Hollow's river and waterfall in 45: geometry, solids and
+  everything else stay the same byte for byte. Done when each zone has one price pair and one picture pair, old beside new from
+  the same place, and the price is lower and the picture the same.
+  - **Brasscap only in part.** Its ground also keeps its picture far away (`ff875c9b`). That needs a mark on the material in the
+    zone file, so it waits for the zone's cook. For its mine, blocks, plants and copies new texts would be enough.
+  - **Mossgate not at all.** Its flower text (`f258bb30`) reads numbers that only a new cook writes. With the text alone the
+    flowers would be drawn wrong.
+
 ## Plants
 
 - [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
