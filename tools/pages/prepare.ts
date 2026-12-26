@@ -74,8 +74,8 @@ for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(
 names.push(list);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
-// and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.
-for (const n of ['winds', 'water', 'carries', 'ways'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
+// and pictures of far trees, `cook trees`, and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.
+for (const n of ['winds', 'water', 'carries', 'trees', 'ways'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
 // Nobody lives in a zone without ways of its own, and the page says nothing of it. So it is said here.
 const ways = existsSync(join(data, `${world}.ways`)) ? readFileSync(join(data, `${world}.ways`)) : Buffer.alloc(0);
 const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf(join(data, n))));

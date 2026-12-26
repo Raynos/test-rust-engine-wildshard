@@ -996,8 +996,8 @@ Six kinds in 81 x 81 cells are 223,007 bytes: 203,851 of front and about 3.2 KB 
 
 `cook trees ZONE.wshard ZONE.trees` takes pictures of every kind of tree that stands in 20 places or more. It is run
 again after every cook of the zone, and ends with an error if a picture's outline doesn't fit its own trees. A
-world's file is its zones' files one after the other: `cat *.trees > world.trees`. Zones without trees have none, and
-so may a world: then all trees are drawn as they are.
+world's file is its zones' files one after the other: `tables` in crates/client joins and checks them. Zones without
+trees have none, and so may a world: then all trees are drawn as they are.
 
 | Bytes | Holds |
 | ---: | --- |

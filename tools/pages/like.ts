@@ -35,7 +35,7 @@ function add(address: string, file: string): void {
 }
 for (const n of readdirSync(dist)) add(`/${n}`, join(dist, n));
 const given = givenOut(data);
-for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${given(n)}`, join(data, n));
+for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|trees|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`/data/${given(n)}`, join(data, n));
 for (const [name, text] of Object.entries(online(dist, data))) served.set(`/${name}`, { ...served.get('/index.html')!, file: undefined, text: Buffer.from(text), size: Buffer.byteLength(text) });
 served.set('/', served.get('/index.html')!);
 

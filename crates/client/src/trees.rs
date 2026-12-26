@@ -50,8 +50,11 @@ impl TreesOnCard {
             _ => None,
         });
         let (url, chosen) = match &params.trees {
-            Some(name) => (format!("./data/{name}"), true),
-            None => (params.beside(name?, "trees"), false),
+            Some(name) => (format!("./data/{name}.trees"), true),
+            None => {
+                let name = name?;
+                (params.beside(name, "trees"), false)
+            }
         };
         self.asked = true;
         let at = params.trees_at;

@@ -500,9 +500,9 @@ pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) 
 /// What the card reads out of blocks.
 fn opened(blocks: &[u8], w: usize) -> Vec<[u8; 4]> {
     let mut out = vec![[0; 4]; blocks.len()];
-    for (i, b) in blocks.chunks_exact(16).enumerate() {
+    for (i, b) in blocks.as_chunks::<16>().0.iter().enumerate() {
         let at = i / (w / 4) * 4 * w + i % (w / 4) * 4;
-        let ok = astc_decode::astc_decode_block(b.try_into().expect("16 bytes"), astc_decode::Footprint::new(4, 4), |x, y, c| out[at + y as usize * w + x as usize] = c);
+        let ok = astc_decode::astc_decode_block(b, astc_decode::Footprint::new(4, 4), |x, y, c| out[at + y as usize * w + x as usize] = c);
         assert!(ok, "a block that no card reads");
     }
     out

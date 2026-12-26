@@ -204,6 +204,11 @@ without a cook. `tables` joins them to `world.carries`, and the page asks for th
 like that, the shape stays away and the console says so. Without the file one falls through whatever moves.
 `cargo run --release -p physics --example carries -- zone.wshard zone.carries` rides each for a whole round.
 
+**Far trees.** `cook trees zone.wshard zone.trees` takes pictures of a zone's trees from eight sides, 2 MB for Pine
+Hollow, and has to run after each cook of it. `tables` joins them to `world.trees`, and refuses those of another zone
+file. The page asks for that once the first view is whole; from 216 m on trees turn into their pictures tuft by tuft
+(`crates/gpu/src/far_trees.rs`). Without the file all trees are drawn whole. `?trees=0` is the same.
+
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is
 open (`brief.rs`). With that the picture begins with only the kind at the start, which has the line for itself until

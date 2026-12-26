@@ -33,7 +33,7 @@ const numberOf = (made: string) => Number(made.slice(1, 3)) + Number(made.slice(
 const follows = (number: number, before: number) => number === Math.floor(before) + 1 || number === Math.round(before * 10 + 1) / 10;
 
 /** The world's own files, then what goes with a zone. */
-const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.tables$/;
+const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|trees|ways)$/, TABLES = /^([\w-]+)\.tables$/;
 /** A name as it is online. One that is already stays, and so does any other file. */
 export const named = (name: string, made = MADE) => (made && name.includes(`${made}.`) ? name : name.replace(WORLD, `$1${made}.$2`).replace(TABLES, `$1${made}.tables`));
 /** Whether a folder goes online: its files have today's names, and those of the release before may lie beside them. */

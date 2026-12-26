@@ -49,8 +49,27 @@ fn wanted(error: f32, away: f32, radius: f32) -> f32 {
     ((reach - (away - radius).max(0.0)) / (reach * 0.25)).clamp(0.0, 1.0)
 }
 
+/// From here on trees are nothing but pictures, and they begin at nine tenths of it.
+const WHOLE_AT: f32 = 240.0;
+
 #[test]
 fn every_model_of_a_zone_is_cut_by_its_own_groups() {
+    compare(None);
+}
+
+/// The first model carries a picture, the second stays away while its tree wears one, the third is no tree.
+#[test]
+fn trees_far_away_are_pictures_and_nothing_else() {
+    compare(Some(1000));
+}
+
+#[test]
+fn a_tree_that_finds_no_room_for_its_picture_is_drawn_as_it_is() {
+    compare(Some(4));
+}
+
+/// `pictures`: how many trees may wear one, or None if there are no pictures.
+fn compare(pictures: Option<u32>) {
     // Model 0 is the zone's own shape, with one group. Groups are sorted coarse first over the
     // whole zone, so those of different models take turns.
     let mut groups = vec![Group {
@@ -150,7 +169,12 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     }
 
     let mut expected = Cut::new();
+    let whole = |m: usize, away: f32| pictures.is_some() && m < 2 && away >= WHOLE_AT;
     for (c, &(m, away)) in copies.iter().enumerate() {
+        // The few that may be pictures are looked at by themselves.
+        if whole(m, away) {
+            continue;
+        }
         for (step, &(error, kids)) in TREES[m].iter().enumerate() {
             let weight = wanted(error, away, 2.0);
             if weight <= 0.0 {
@@ -180,15 +204,50 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
     words[TABLE_CELLS as usize..][..16].copy_from_slice(cast_slice(&[cell]));
     let first = (TABLE_MODELS + FIRST_MODEL * 8) as usize;
     words[first..first + models.len() * 8].copy_from_slice(cast_slice(&models));
+    if pictures.is_some() {
+        // In `ModelRow::tree`.
+        words[first + 8 + 2] |= 1 << 8;
+        words[first + 2 * 8 + 2] |= gpu::far_trees::AWAY << 8;
+    }
     let first = TABLE_SHAPES as usize + FIRST_SHAPE as usize * 5;
     words[first..first + shapes.len() * 5].copy_from_slice(cast_slice(&shapes));
     let mut rows = vec![PartRow::default(); FIRST_PART as usize];
     rows.extend(parts);
 
-    let Some(cut) = on_the_card(&pages, &spots, &words, &rows) else {
+    let mut trees = vec![0u32; gpu::far_trees::HEAD as usize / 4 + copies.len() * 2];
+    if let Some(room) = pictures {
+        trees[4..8].copy_from_slice(&[WHOLE_AT.to_bits(), room, 0, 1f32.to_bits()]);
+    }
+    let Some((mut cut, trees)) = on_the_card(&pages, &spots, &words, &rows, &trees) else {
         eprintln!("no graphics card, so nothing was compared");
         return;
     };
+    if let Some(room) = pictures {
+        let share = |away: f32| ((10.0 * away / WHOLE_AT - 9.0).clamp(0.0, 1.0) * 255.0).round() as u32;
+        let mut shares: Vec<_> = copies.iter().filter(|c| c.0 == 0 && c.1 > 0.9 * WHOLE_AT).map(|c| share(c.1)).collect();
+        shares.sort_unstable();
+        assert!(shares.len() > 20 && shares[0] < 255);
+        assert_eq!(trees[1] as usize, shares.len(), "each carrier wears one");
+        let listed = shares.len().min(room as usize);
+        let rows = &trees[gpu::far_trees::HEAD as usize / 4..][..copies.len() * 2];
+        let mut told: Vec<_> = rows.chunks(2).take(listed).map(|r| (r[1] >> 16, r[1] & 0xffff)).collect();
+        told.sort_unstable();
+        assert!(told.iter().all(|t| t.1 == 0), "all are of the first kind");
+        assert!(rows[listed * 2..].iter().all(|w| *w == 0), "nothing is written where there is no room");
+        if listed == shares.len() {
+            assert!(told.iter().zip(&shares).all(|(a, b)| a.0.abs_diff(*b) <= 1), "{told:?}, {shares:?}");
+        }
+        // Whatever isn't in the list is drawn, and what its picture replaces is not.
+        let mut seen: Vec<_> = cut.keys().map(|k| k.1 as usize).filter(|&c| whole(copies[c].0, copies[c].1)).collect();
+        seen.dedup();
+        seen.sort_unstable();
+        seen.dedup();
+        assert!(seen.iter().all(|&c| copies[c].0 == 0), "a model that has to stay away is there");
+        let far = copies.iter().filter(|c| c.0 == 0 && whole(0, c.1)).count();
+        let hidden = told.iter().filter(|t| t.0 == 255).count();
+        assert_eq!(seen.len(), far - hidden, "of {far} trees {hidden} are pictures");
+        cut.retain(|k, _| !whole(copies[k.1 as usize].0, copies[k.1 as usize].1));
+    }
     for key in expected.keys().chain(cut.keys()) {
         let (a, b) = (expected.get(key), cut.get(key));
         let same = matches!((a, b), (Some(a), Some(b)) if a.abs_diff(*b) <= 2);
@@ -207,7 +266,8 @@ fn on_the_card(
     spots: &[[u32; 4]],
     tables: &[u32],
     parts: &[PartRow],
-) -> Option<Cut> {
+    trees: &[u32],
+) -> Option<(Cut, Vec<u32>)> {
     const MOST: usize = 8192;
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -274,7 +334,8 @@ fn on_the_card(
             entries: &entries.collect::<Vec<_>>(),
         })
     };
-    let first = [&copies, &tables, &chores, &instances, &chores_next, &done];
+    let trees = store(cast_slice(trees));
+    let first = [&copies, &tables, &chores, &instances, &chores_next, &done, &trees];
     let then = [
         &chores,
         &tables,
@@ -349,5 +410,5 @@ fn on_the_card(
         let copy = spots.iter().position(|s| stands(s) == x);
         ((p[0], copy.expect("a copy we made") as u32), p[2] >> 16)
     });
-    Some(cut.collect())
+    Some((cut.collect(), read(&trees)))
 }
