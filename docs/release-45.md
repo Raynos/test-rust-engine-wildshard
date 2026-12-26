@@ -62,6 +62,7 @@ swimmers ride the waves.
   there instead of 61
 - Rook's file is new, exactly as large as the old one: only his jump and his fall differ
 - The files of the world end in `-45`. 44.1's names stay online for one release
+- 44.1 stays complete in the release `online-44.1`
 
 ## How it was checked
 
