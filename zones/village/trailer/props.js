@@ -34,15 +34,19 @@ export function cart(m, r) {
 }
 
 /** `count` thin stalks on the round body that `m.straw` holds from index `first` on. Each begins on the body's own skin: begun a hand's breadth under it, its foot lay in the body's shade, and the dark feet looked like holes. */
-function strew(m, r, first, count, floor, w, c) {
+function strew(m, r, first, count, floor, w, big, c) {
   const { p, i } = m.straw, at = (k) => new Vector3(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]), back = m.straw.m.clone().invert(), faces = [], far = []; let all = 0;
   for (let k = first; k < i.length; k += 3) { const q = [at(i[k]), at(i[k + 1]), at(i[k + 2])].map((v) => v.applyMatrix4(back)), n = q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])), size = n.length(); if (size < 1e-9 || n.y / size < -0.2) continue; faces.push([...q, n.divideScalar(size)]); far.push(all += size); }
   for (let k = 0; k < count; k++) {
     const pick = r() * all; let lo = 0, hi = far.length - 1; while (lo < hi) { const h = (lo + hi) >> 1; if (far[h] < pick) lo = h + 1; else hi = h; }
     let u = r(), v = r(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const [A, B, C, n] = faces[lo], q = A.clone().multiplyScalar(1 - u - v).addScaledVector(B, u).addScaledVector(C, v).addScaledVector(n, 0.012);
-    const t = r() * 6.28, l = r.range(0.1, 0.26), end = [q.x + (Math.cos(t) + n.x * 0.5) * l, q.y + (r.range(-0.6, 0.3) + n.y * 0.4) * l, q.z + (Math.sin(t) + n.z * 0.5) * l], col = tint(c, r.range(0.65, 1.35)); if (q.y < floor + 0.02) continue;
-    // None leans back into the pile: its end would lie in the dark there, and look like an ant on it.
-    const out = n.x * (end[0] - q.x) + n.y * (end[1] - q.y) + n.z * (end[2] - q.z), lift = Math.max(0, 0.12 * l - out); end[0] += n.x * lift; end[1] += n.y * lift; end[2] += n.z * lift;
+    const t = r() * 6.28, l = r.range(0.1, 0.26), drop = r.range(-0.6, 0.3), lies = r() < (big ? 0.55 : 0.65), col = tint(c, r.range(0.65, 1.35)); if (q.y < floor + 0.02) continue;
+    // More than half lie along the pile, the others stand out from it as the trailer's do. None leans back into it: its end would lie in the dark there, and look like an ant on it.
+    const way = new Vector3(Math.cos(t), drop, Math.sin(t)), stands = big && !lies; if (!lies) way.addScaledVector(n, 0.5);
+    const out = way.dot(n); if (lies || out < 0.12) way.addScaledVector(n, (lies ? (big ? 0.1 : 0.16) : 0.12) - out);
+    // On a stack those that stand out do so on its round top as much as at its sides, hanging a little, and none is long.
+    if (stands) { way.addScaledVector(n, r.range(0.5, 1) - way.dot(n)); way.y -= 0.25; way.multiplyScalar(r.range(0.12, 0.22) / (l * way.length())); }
+    const end = [q.x + way.x * l, q.y + way.y * l, q.z + way.z * l];
     // Its flat side lies on the pile, and its front is the side one sees.
     const along = new Vector3(end[0] - q.x, end[1] - q.y, end[2] - q.z), side = n.clone().cross(along).normalize().multiplyScalar(w), o = n.toArray();
     m.straws.tri(m.straws.v(q.x - side.x, q.y - side.y, q.z - side.z, col, o), m.straws.v(...end, col, o), m.straws.v(q.x + side.x, q.y + side.y, q.z + side.z, col, o));
@@ -53,10 +57,13 @@ function strew(m, r, first, count, floor, w, c) {
 export function hay(m, r, x, y, z, rx, ry, rz, count = 700, c = STRAW) {
   const first = m.straw.i.length, big = ry > 1.5, slim = (ny) => (big ? 1 - 0.42 * Math.max(0, ny) ** 1.5 : 1); // a tall stack draws in to its pole
   if (big) { m.straw.tube([0, 0.2, 0.4, 0.6, 0.8, 0.93, 1].map((t) => { const b = Math.sqrt(1 - t * t); return [x, y + ry * (0.35 + 0.75 * t) - (t ? 0 : ry * 0.3), z, Math.max(0.05, rx * b * slim(t) * 0.97)]; }), 24, tint(c, 0.72)); m.wood.tube([[x, y, z, 0.07], [x, y + ry * 1.3, z, 0.05]], 6, OAK); }
-  else m.straw.stone(x, y + ry * 0.35, z, rx, ry * 0.75, rz, tint(c, 0.72), { seed: x + z, detail: 4, sharp: 0.15, flat: false });
+  else {
+    const from = m.straw.p.length; m.straw.stone(x, y + ry * 0.35, z, rx, ry * 0.75, rz, tint(c, 0.72), { seed: x + z, detail: 4, sharp: 0.15, flat: false });
+    for (let k = from + 1; k < m.straw.p.length; k += 3) m.straw.p[k] = Math.max(m.straw.p[k], y - 0.005);     // it lies on the boards and doesn't hang through them
+  }
   // The village's dice are thrown as often as they always were, or its hens and sheep would move. The straws have dice of their own.
   for (let i = 0; i < 900; i++) { r(); if (y + ry * 0.35 + (1 - r() * 1.15) * ry * 0.74 < y) continue; for (let k = 0; k < 4; k++) r(); }
-  strew(m, rng(`hay ${rx}`), first, count, y, big ? 0.011 : 0.009, c);
+  strew(m, rng(`hay ${rx}`), first, count, y, 0.008, big, c);
 }
 
 /** sheaves leaned together to dry */
