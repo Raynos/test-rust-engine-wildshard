@@ -44,7 +44,6 @@ or on 27 December. No check is dropped to hold the hour.
 | Finer land in Sky Reach on phones, models with a floor | page | on main |
 | Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
 | Maybe: the Village's tall meadow without its edge at 35 m | page | 10:30 |
-| Maybe: land comes sharp again for whoever stands still | page | 10:00 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
