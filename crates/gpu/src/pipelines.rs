@@ -329,6 +329,11 @@ impl PipelineManager {
         &self.scheduler
     }
 
+    /// How many compiles the browser has finished, with those that wait for the next frame.
+    pub fn heard(&self) -> u64 {
+        self.scheduler.totals().finished + self.browser.inbox.borrow().len() as u64
+    }
+
     /// The oldest finished job nobody has read yet. Read them every frame: only the last
     /// 64 are kept.
     pub fn next_record(&mut self) -> Option<JobRecord> {

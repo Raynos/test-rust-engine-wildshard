@@ -18,7 +18,7 @@
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
   /** After so long the page loads itself again, once in each tab. */
-  const STUCK_MS = 60_000, AGAIN = "loading-again", NEWER = "loading-newer";
+  const STUCK_MS = 60_000, AGAIN = "loading-again", RELOADED = "loading-reloaded", NEWER = "loading-newer";
 
   if (document.documentElement.className === "bare") {
     document.getElementById("loading").remove();
@@ -1115,6 +1115,16 @@
   }
   function askAboutLast() {
     let old = null;
+    try {
+      old = JSON.parse(sessionStorage.getItem(RELOADED));
+      sessionStorage.removeItem(RELOADED);
+    } catch { /* no storage */ }
+    if (old?.text) {
+      note(`Loaded again by itself: ${old.why}`);
+      send("reload", `The page loaded itself again ${old.flew ? "in flight" : `at ${Math.floor(old.share * 100)} %`}. ${old.why}\n${old.text}`, true);
+      if (!old.flew) offer(`This page has loaded itself again. ${old.why}.`, "Copy details", (b) => copy(b, old.text));
+      return;
+    }
     try { old = JSON.parse(sessionStorage.getItem(AGAIN)); } catch { /* no storage */ }
     if (old?.text) {
       try { sessionStorage.setItem(AGAIN, "true"); } catch { /* no storage */ }
@@ -1221,6 +1231,7 @@
       "If it says the same again: Chrome's Settings, System, switch on graphics acceleration. The address chrome://gpu shows what Chrome thinks of the card."]],
     [/refused to open/, "The graphics card didn't open", [QUIT, RELOAD]],
     [/\bBlocked\b/, "The graphics card went away, and a part of the picture didn't come back", ["The engine opened the card again, but it doesn't use the shader again that was running then.", RELOAD, "If it happens again, copy the details and send them to us."]],
+    [/came to a standstill/, "Loading came to a standstill", [CLOSE, RELOAD, "If it happens again, copy the details and send them to us."]],
     [/graphics card was lost/, "The graphics card went away again and again", ["Close other pages and programs that draw a lot.", RELOAD]],
     [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", BROWSER]],
@@ -1253,6 +1264,11 @@
     location.reload();
     return true;
   }
+
+  /** The engine is about to load this page again. The next one says and reports why, since this one has no time left. */
+  hear.reloads = (why) => {
+    try { sessionStorage.setItem(RELOADED, JSON.stringify({ why, flew: gone, share: shown, text: report() })); } catch { /* no storage */ }
+  };
 
   /** Shows why it stopped, on this same screen, also when that happens in flight. */
   hear.fail = (error) => {

@@ -135,9 +135,14 @@ memory never does. A shader that was blamed, or refused, draws in its baked look
 took, and what it tries next. The first line that isn't followed by another names the culprit.
 
 When Chrome's whole graphics process has died, the drawing worker may get no frames any more, and
-nothing it draws is shown. The page notices within about 2 s and loads itself again. The third time
+nothing it draws is shown. The page notices within about 5 s and loads itself again. The third time
 within a minute was the last: then it stops with a message (`Page::again` in
 `crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
+
+A slow card gives no frames either while it makes a shader. So until one can fly, the page only loads
+itself again after a minute without a frame, a finished shader or a picture the card reports
+(`crates/client/src/asleep.rs`), at most three times in ten minutes. A hidden page and a sleeping computer don't
+count. The page after that says why, and sends it as the report `reload`.
 
 **A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
 engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s

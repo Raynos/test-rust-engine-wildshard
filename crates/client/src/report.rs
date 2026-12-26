@@ -244,9 +244,10 @@ pub enum Now {
     /// Whether the picture is good enough to fly where the camera was last put.
     CanFly,
     /// Frames the browser gave the drawing worker, and how often it was asked for one in vain,
-    /// see `page::watch_frames`.
+    /// see `page::watch_frames`. Then what the card has finished while no frame came.
     Beat,
     Asleep,
+    Signs,
     /// Pixels that missing things are off by, near by and anywhere in view.
     NearPx,
     SeenPx,
