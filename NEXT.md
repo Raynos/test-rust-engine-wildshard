@@ -361,7 +361,9 @@ Then, on top and each with its own tests:
 
 - **Decided by Jake on 26 December:** GitHub's page stays without people and gets a clear button, "Play with others", that
   leads to <https://rust-engine-test.wildshard.io>. The server keeps letting in only its own page and the Mac app.
-- **Missing:** the button, in the menu and on the loading screen, on GitHub's page only.
+- **Built,** not yet online: the button in the menu, on GitHub's page only. It rides with the next release.
+- **Seen on 26 December** at that address, from one Mac: tabs and the Mac app have each other (DONE.md, "Online for everyone").
+  Missing: two people on two networks.
 - **Trap:** each release has to go to both pages, for the server only lets in a page built from the same source.
 
 ### 3.10 A smaller world

@@ -494,10 +494,21 @@ and holes still counts. A number from an older release says so.
       who finds no way leaves and comes in anew. The hour before the cure, on
       a server, came out wrong: 8 stuck for 10 s.
 - [ ] **Online for everyone.**\
-      Who: Jake. When: waits for Jake: the server's public address. Needs:
-      that address, then the meeting.\
+      The address is on since 26 December, 12:02:
+      <https://rust-engine-test.wildshard.io>. Needs: somebody at home elsewhere.\
       Proof: two people on two networks meet on the public page.
-      Missing: the server's public address, then the meeting.
+      Seen there on 26 December, all from one Mac, in Driftwood, with release 45:
+      two tabs, and later a third one, have each other on foot, on a mount, in
+      the water, in a boat and on the ferry, 0.2 to 0.6 cm off at rest and 4.6 cm
+      in the mean on the moving ferry; 20 of 21 checks right. In the last one a
+      pushed crate lay 6.4 cm apart for A and B at the moment of looking, and in
+      one place for whoever came later. A tab and the Mac app have each other
+      too, wave, and read each other's name; 10 of 12 checks right. The other two
+      only count pixels in a picture that was still getting sharper: the raised
+      hand is there in the film, and at 46 m no name is.
+      GitHub's page has no people, by Jake's choice, but a button that leads to
+      the page that has them (on main, not yet online).
+      Missing: the second network.
       The server has to be built from the same source as each release: it
       doesn't let in a page with other messages or other rules of movement.
 
