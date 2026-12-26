@@ -1059,14 +1059,10 @@ impl Line {
 
     /// How the line does: bytes a second in all, and seconds until an answer began.
     pub fn measured(&mut self, rate: f64) {
-        let mix = |old: f64, new: f64| {
-            if old == 0.0 {
-                new
-            } else {
-                old + (new - old) * 0.2
-            }
+        self.rate = match self.rate == 0.0 {
+            true => rate,
+            false => self.rate + (rate - self.rate) * 0.2,
         };
-        self.rate = mix(self.rate, rate);
     }
 
     /// An answer began, so many seconds after it was asked for. A server sends ahead into the connection, and each answer
