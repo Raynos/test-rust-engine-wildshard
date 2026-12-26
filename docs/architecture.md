@@ -400,17 +400,19 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
 
 - *At the start:* the kind that the player stands in, with any within 150 m, and with it the picture begins. It has
   the line for itself at first. Then come the kinds whose far shape is wrong by more than 7.5% of the picture's
-  height where the camera looks, however far off they are, the largest first. For this a kind counts as wide as its
+  height where the camera looks, if they stand in the 5 x 5, the largest first. For this a kind counts as wide as its
   cell, and as wrong as its far record says. Nothing gets finer until they are there. They open without their fields of plants (`FELD`), which
   nobody sees from there; if those can't be had, they are asked for again every 10 s. One can fly once these are in the picture. Then the plants follow, and the others in the
   5 x 5 cells, one for each loader, the nearest first. All of these come whole and at full line speed. PLAY waits
   for them all.
 - *In flight:* also those that will stand in the 5 x 5 one cell further. They get the line first, for at
   most 10 s.
-- *When the line is idle:* the others, the nearest first, two at a time, up to 300 MB of openings
-  together, and 80 MB without a disk. An opening is a kind's front, its tables and its coarse look, step 7 and up. No
+- *Once one can fly:* the others, the nearest first, two at a time, up to 300 MB of openings
+  together, and 80 MB without a disk. In a world that fits on the disk they begin as soon as the 5 x 5 is open, in a larger one
+  when the line is idle. Before one can fly nothing of them comes, so that the wait for PLAY doesn't grow with the number of
+  kinds. An opening is a kind's front, its tables and its coarse look, step 7 and up. No
   detail comes for a kind that hasn't been in the 5 x 5, unless the files of the whole world fit on the
-  disk. When the disk is full, these openings go before anything of the 5 x 5, the farthest first.
+  disk, and then only after all openings. When the disk is full, these openings go before anything of the 5 x 5, the farthest first.
 - *Until then* the kind's far record from the world file stands there, in the kind's own light and haze, and `Brain::shut` keeps the
   streamer from asking for anything.
 

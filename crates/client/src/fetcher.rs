@@ -267,6 +267,7 @@ impl Fetcher {
         if !first.is_empty() {
             openings.alone();
         }
+        openings.grounded();
         openings.all_fit((0..kinds).map(|k| tally.size(k)).sum::<u64>() <= MOST);
         let fetcher = Rc::new(Fetcher {
             scope,
@@ -674,10 +675,11 @@ impl Fetcher {
         }
     }
 
-    /// Has zones further out opened while the line has nothing else to do.
+    /// Has zones further out opened: in a small world as soon as one can fly, in a large one while the line has nothing
+    /// else to do.
     fn open_far(&self) {
         let near = self.begun.get() && self.heard.get() && !self.openings.borrow().is_busy();
-        if !near || !self.line.borrow().is_idle() {
+        if !near || !self.openings.borrow().is_small() && !self.line.borrow().is_idle() {
             return;
         }
         let mut line = self.line.borrow_mut();
@@ -838,6 +840,9 @@ impl Fetcher {
         self.way.set(way);
         {
             let mut openings = self.openings.borrow_mut();
+            if flies {
+                openings.flies();
+            }
             if openings.holds() {
                 openings.begins(shown);
                 let from = self.alone_from.get().unwrap_or(now);

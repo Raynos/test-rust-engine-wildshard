@@ -359,6 +359,14 @@ impl Brain {
         }
     }
 
+    /// The same for all kinds.
+    pub fn all_may_come(&mut self) {
+        for i in 0..self.queued.len() {
+            let a = self.asset_mut(self.queued[i]);
+            (a.tries, a.not_before) = (0, 0.0);
+        }
+    }
+
     fn close_ticket(&mut self, h: u32) {
         let a = *self.asset(h);
         if h & TILE == 0 && let Some(b) = &mut self.pages.slots.blocks {

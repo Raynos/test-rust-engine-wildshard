@@ -687,6 +687,10 @@ impl World {
         self.kinds[kind].open(o);
         self.stand_whole();
         self.brain.opened(kind as u32);
+        // In a small world detail from outside the 5 x 5 was refused until now.
+        if !self.brain.is_any_shut() {
+            self.brain.all_may_come();
+        }
         self.measure_grades(at.cell);
     }
 
@@ -1353,9 +1357,12 @@ impl World {
         self.fit_here
     }
 
-    /// The kinds that the first picture shows large and that aren't open, the worst first.
+    /// The kinds that the first picture shows large and that aren't open, the worst first. Those outside the 5 x 5 open only
+    /// once one can fly.
     fn closed_in_view(&self) -> Vec<u32> {
-        self.brain.closed_in_view(self.shown, &far_errors(&self.layout))
+        let mut kinds = self.brain.closed_in_view(self.shown, &far_errors(&self.layout));
+        kinds.retain(|&k| self.was_near[k as usize]);
+        kinds
     }
 
     fn waited_enough(&self) -> bool {

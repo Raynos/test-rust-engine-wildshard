@@ -1,7 +1,8 @@
 //! Which kinds of zone are open, and which ones to open next: those that stand in the 5 x 5 cells round
 //! the player, the nearest first, and those that will once the flight has gone one cell further. When nothing of these is
 //! missing, the others follow, the nearest first: of them comes only the opening, their front, their
-//! tables and their coarse look. Until a kind is open its far shape from the world file stands there.
+//! tables and their coarse look. Nothing of them comes before one can fly, so that nobody waits longer for Play in a
+//! world with more kinds. Until a kind is open its far shape from the world file stands there.
 //!
 //! At the start the zone that the player is in has the line for itself, until one can fly there.
 
@@ -59,11 +60,16 @@ pub struct Openings {
     loaders: usize,
     /// By kind: the cells it stands in.
     cells: Vec<Vec<[i32; 2]>>,
-    /// The disk holds the whole world. Then what the picture wants comes from everywhere.
+    /// The disk holds the whole world. Then what the picture wants comes from everywhere, after all the openings.
+    /// See `is_near`.
     fits: bool,
+    /// One can fly, or could already on this visit. Before that nothing comes from outside the 5 x 5.
+    flies: bool,
+    /// Outside the 5 x 5 nothing opens any more: all are open, or there is no room for others.
+    far_done: bool,
     /// Only kinds within so many metres are opened, until one can fly.
     within: Option<f32>,
-    /// And these, however far they are: the first picture shows them large.
+    /// And these: the first picture shows them large.
     shown: Vec<u32>,
 }
 
@@ -85,6 +91,8 @@ impl Openings {
             near,
             cells: cells.collect(),
             fits: false,
+            flies: true,
+            far_done: false,
             within: None,
             shown: Vec::new(),
         }
@@ -93,6 +101,16 @@ impl Openings {
     /// At the start nothing opens beside the first ones. Where the camera is, nobody has said yet.
     pub fn alone(&mut self) {
         self.within = Some(-1.0);
+    }
+
+    /// A visit begins, and one can't fly yet.
+    pub fn grounded(&mut self) {
+        self.flies = false;
+    }
+
+    /// One can fly. From here on the kinds outside the 5 x 5 open too.
+    pub fn flies(&mut self) {
+        self.flies = true;
     }
 
     /// The camera is known, so what lies right beside it may open too, and `shown`: what is large in the picture.
@@ -153,9 +171,15 @@ impl Openings {
             || both.any(|(is, soon)| *is == Is::Coming && *soon)
     }
 
-    /// May its detail come? In a large world only its coarse look does before it has been in the 5 x 5.
+    /// The disk holds all of it.
+    pub fn is_small(&self) -> bool {
+        self.fits
+    }
+
+    /// May its detail come? Before it has been in the 5 x 5 only its coarse look does: in a large world always, in a
+    /// small one until all have theirs.
     pub fn is_near(&self, kind: usize) -> bool {
-        self.near[kind] || self.fits
+        self.near[kind] || self.fits && self.flies && (self.far_done || self.is_all())
     }
 
     /// Whatever stands somewhere is open.
@@ -244,11 +268,12 @@ impl Openings {
                     .min_by(f32::total_cmp)
             };
             let here = near(&from[0]);
+            if here.is_none() && !self.flies {
+                continue;
+            }
             let later = || from[1..].iter().filter_map(near).min_by(f32::total_cmp);
             // All that is needed here comes before what is needed next, unless the line can't keep up.
-            let rank = here.map(|d| (0, d)).or_else(|| later().map(|d| (1, d)));
-            // What the first picture shows large opens however far off it is.
-            let Some(rank) = rank.or_else(|| self.shows(kind).map(|_| (2, 0.0))) else {
+            let Some(rank) = here.map(|d| (0, d)).or_else(|| later().map(|d| (1, d))) else {
                 continue;
             };
             self.near[kind] |= here.is_some();
@@ -314,7 +339,7 @@ impl Openings {
         bytes: impl Fn(usize) -> Option<u64>,
     ) -> Vec<u32> {
         let coming = self.is.iter().filter(|s| **s == Is::Coming).count();
-        if coming >= TOGETHER || self.is_all() {
+        if !self.flies || coming >= TOGETHER || self.is_all() {
             return Vec::new();
         }
         let from = [eye[0], eye[2]].map(|m| m / CELL_METRES);
@@ -335,6 +360,7 @@ impl Openings {
                 found.push(k as u32);
             }
         }
+        self.far_done = coming == 0 && found.is_empty();
         found
     }
 }
@@ -436,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_first_picture_shows_large_opens_however_far_it_is() {
+    fn what_the_first_picture_shows_large_opens_before_the_others() {
         let mut o = Openings::new(&all_new(), &[kind(0, 0)], EACH);
         let eye = [0.0, 50.0, 0.0];
         o.alone();
@@ -637,9 +663,6 @@ mod tests {
         assert_eq!(o.coming(), 0, "PLAY waits for none of them");
         assert!(!o.is_busy());
         let k = kind(3, 0) as usize;
-        o.all_fit(true);
-        assert!(o.is_near(k), "a small world looks as if all were near");
-        o.all_fit(false);
         assert!(!o.is_near(k), "only its coarse look comes");
         // The flight goes there: what is open needn't open again, and now all of it may come.
         let ahead = o.look([900.0, 50.0, 0.0], [0.0; 2], 0.0, 0.0);
@@ -650,6 +673,119 @@ mod tests {
             opened.borrow()[k]
         });
         assert_eq!(far.len(), TOGETHER);
+    }
+
+    /// The wait before Play mustn't grow with the number of kinds.
+    #[test]
+    fn nothing_from_outside_the_five_by_five_comes_before_one_can_fly() {
+        let eye = [0.0, 2.0, 0.0];
+        let mut o = Openings::new(&all_new(), &[kind(0, 0)], EACH);
+        o.alone();
+        o.grounded();
+        o.all_fit(true);
+        o.opened(kind(0, 0) as usize);
+        // The page may name one that stands large in the picture and lies outside, and the camera may glide.
+        o.begins(&[kind(4, 0), kind(1, 0)]);
+        assert_eq!(o.look(eye, [0.0; 2], 0.0, 0.0), [kind(1, 0)]);
+        o.opened(kind(1, 0) as usize);
+        assert_eq!(o.coming_beside(eye), 0, "a flight waits for none outside");
+        assert_eq!(o.far(eye, 0.0, 300 << 20, |_| None), []);
+        // Nobody waits any longer, but one still can't fly.
+        o.go_on();
+        let rest = o.look(eye, [100.0, 0.0], 0.0, 0.0);
+        assert_eq!(rest.len(), 23);
+        assert!(rest.iter().all(|k| round(0, 0).contains(k)));
+        rest.iter().for_each(|&k| o.opened(k as usize));
+        assert_eq!(o.far(eye, 0.0, 300 << 20, |_| None), []);
+        assert!(!o.is_near(kind(3, 0) as usize) && o.is_near(kind(2, 0) as usize));
+        // Now one can.
+        o.flies();
+        assert_eq!(o.far(eye, 0.0, 300 << 20, |_| None).len(), TOGETHER);
+    }
+
+    #[test]
+    fn a_small_world_brings_all_first_looks_before_any_detail_from_outside() {
+        let eye = [0.0, 2.0, 0.0];
+        let mut o = Openings::new(&all_new()[..60], &[], EACH);
+        o.grounded();
+        o.all_fit(true);
+        o.flies();
+        let mut order = Vec::new();
+        loop {
+            assert!(!o.is_near(0), "others still lack their first look");
+            let next = o.far(eye, 0.0, u64::MAX, |_| None);
+            if next.is_empty() {
+                break;
+            }
+            for k in next {
+                order.push(k);
+                o.opened(k as usize);
+                if o.is_all() {
+                    break;
+                }
+            }
+            if o.is_all() {
+                break;
+            }
+        }
+        assert_eq!(order.len(), 60);
+        assert_eq!(order[0], 52, "the nearest first");
+        assert!(o.is_near(0), "then it looks as if all were near");
+        // Without a disk not all may open. Then those that may are enough.
+        let mut o = Openings::new(&all_new()[..60], &[], EACH);
+        o.all_fit(true);
+        while let [k, ..] = o.far(eye, 0.0, 80 << 20, |_| None)[..] {
+            assert!(!o.is_near(0));
+            (0..60).filter(|&i| o.is[i] == Is::Coming).collect::<Vec<_>>().iter().for_each(|&i| o.opened(i));
+            assert!(k < 60);
+        }
+        assert!(!o.is_all() && o.is_near(0));
+        o.all_fit(false);
+        assert!(!o.is_near(0), "in a large world never");
+    }
+
+    /// Wherever one starts there: the same kinds open in the same order as if nobody knew about flying.
+    #[test]
+    fn where_every_kind_is_in_the_five_by_five_nothing_changes() {
+        let mut places = vec![Vec::new(); 10];
+        for (i, p) in all_new().into_iter().enumerate() {
+            places[(i % 21 + i / 21 * 3) % 10].extend(p);
+        }
+        let run = |fits: bool, knows: bool, shown: &[u32]| {
+            let (mut o, mut order) = (Openings::new(&places, &[3], 4), Vec::new());
+            o.alone();
+            if knows {
+                o.grounded();
+            }
+            o.all_fit(fits);
+            let eye = [30.0, 2.0, -40.0];
+            o.opened(3);
+            for step in 0..40 {
+                match step {
+                    1 => o.begins(shown),
+                    12 => {
+                        o.go_on();
+                        if knows {
+                            o.flies();
+                        }
+                    }
+                    _ => (),
+                }
+                let mut next = o.look(eye, [0.0; 2], f64::from(step), 0.0);
+                // As `Fetcher::open_far` asks.
+                if !o.is_busy() {
+                    next.extend(o.far(eye, f64::from(step), 300 << 20, |_| None));
+                }
+                let near: Vec<bool> = (0..10).map(|k| o.is_near(k)).collect();
+                next.iter().for_each(|&k| o.opened(k as usize));
+                order.push((next, near, o.coming(), o.coming_beside(eye), o.is_busy()));
+            }
+            assert!(o.is_all());
+            order
+        };
+        for shown in [&[][..], &[7, 1]] {
+            assert_eq!(run(true, true, shown), run(true, false, shown));
+        }
     }
 
     /// As in the world of today: whatever comes near is open already.
