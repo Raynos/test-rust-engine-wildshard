@@ -1509,6 +1509,10 @@ target/release/examples/shadefile LARGE zone.txt zone.shade SMALL
 - **In it:** cut needles, water that stays right, the sun's reach, ferns that stay cards, a forest floor that reads fewer
   pictures (0.7 to 1.5 M less at two places, the same picture).
 - **Waits for:** the clefts. If they aren't settled, cook without them.
+  **The clefts on this branch aren't finished; without them, `zones46`, is the fallback.** Counted with one order of the
+  triangles only: 78 people held of 1,602, online 665 of 1,769, none at the post, all 192 ways end, three places worse than
+  online. Missing: two more orders, whether people get out at the 290 places, `count.py` from beginning to end, the price of
+  the steps, and a plug for the cave at (-168, 32, -87), which holds people for good.
 - **A trial without the clefts** had 75,944,028 bytes large and 39,597,927 small. Its river bank is clean, the black shards
   are gone and the sun lies on it. The sea's cure and the forest floor weren't in it, so it isn't the final file.
 - **Checks afterwards:**
