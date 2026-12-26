@@ -64,9 +64,11 @@
   - **Cratefall, Mossgate, Sky Reach and Glowfen** hardly change, so something else is missing there. In Mossgate it is a
     large shadow on the meadow that the original has.
 - [ ] **Signal Dunes: no picture later for its shadows.** With a moving camera 11 of 3,690 pictures took over 8.33 ms in 45
-  with the shadows, 5 of 3,872 without (25 December, load 24). Two things to find out:
-  - Why flying costs more than standing: whether the shadow picture is drawn anew at every step. A low flight at 100 m/s
-    cost 0.42 M more in its middle picture, standing with nothing to draw anew 0.35 M.
+  with the shadows, 5 of 3,872 without (25 December, load 24). What is known and what is open:
+  - Flying costs more than standing because the shadow picture is drawn anew more often, one of its 11 strips at a time.
+    The room to the side is only 8 m, so all of them are due again after 8 m of way. Worked out from the rule in
+    `sun.rs`, at 120 pictures a second: a strip in 99 % of the pictures at 100 m/s, in 39 % at 40 m/s, in 5 % on foot.
+    A strip costs about 0.3 M. To try: read the shadows less far when fast, which leaves more room and so fewer strips.
   - Whether the walk's one picture of 14.6 ms comes from the shadows: more pictures, at low load. Without them the longest
     took 9.8 ms.
   - Done when a moving camera has no more pictures over 8.33 ms with the shadows than without.
