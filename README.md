@@ -102,26 +102,32 @@ the first demo. No character, movement or physics. It must feel like magic:
 - a great render distance, with the neighbouring zones and the ones beyond them
   always visible.
 
-**Try it online:** <https://raynos.github.io/test-rust-engine-wildshard/>. Nine
-kinds of zone in a 9 x 9 world. It needs an Apple-chip Mac and an up-to-date
-Chrome, and the first visit downloads 637 MB. W, A, S, D fly, Q is down, E is
-up, the wheel changes speed, P flies by itself.
+**Try it online:** <https://raynos.github.io/test-rust-engine-wildshard/>. It is far
+past the first demo: ten kinds of zone in the whole 81 x 81 grid, where you fly, walk,
+climb, glide, swim, ride and sail. It needs an Apple-chip Mac and an up-to-date Chrome.
+"Fly early" comes a few seconds after the start on a fast line; all ten zones with music
+and heroes are about 440 MB, and the page keeps them for the next visit. W, A, S, D fly,
+Q is down, E is up, the wheel changes speed, F walks, M is the map. The menu has the
+rest.
 
-**Where it runs,** tried on 22 December 2026 on an Apple-chip Mac with the build
-that comes after the one online:
+What is new in each release: `docs/release-45.md` and the ones before it. How to go on
+with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
+[docs/DONE.md](docs/DONE.md).
+
+**Where it runs:**
 
 | Browser or device      | Flies    | Why, or how it was tried           |
 |------------------------|----------|------------------------------------|
-| Chrome on the Mac      | yes      | Chrome 159, whole world            |
-| Safari's engine, Mac   | yes      | Playwright's WebKit 27.2, in phone |
+| Chrome on the Mac      | yes      | Every release is tried in it       |
+| Safari's engine, Mac   | yes      | Playwright's WebKit, in phone      |
 |                        |          | size; not the Safari app itself    |
-| Safari, private window | not yet  | Gets no disk, and reads one large  |
-|                        |          | zone too big at once; fix written  |
+| Private window there   | yes      | Two flights of 10 minutes          |
+| Mac app                | yes      | Built from this repository, see    |
+|                        |          | [docs/mac-app.md](docs/mac-app.md) |
 | Firefox on the Mac     | unknown  | The test's Firefox gets no         |
 |                        |          | graphics card, and the page says so|
-| iPhone, iOS 26 or newer| unknown  | Menu, loading and error screens    |
-|                        |          | are right in the simulator. The    |
-|                        |          | memory of a real one may not do    |
+| iPhone, iOS 26 or newer| unknown  | Tried at its size on a Mac only.   |
+|                        |          | A real one may lack the memory     |
 | iPad, Android, Windows | not tried| Needs WebGPU                       |
 | Any without WebGPU     | no       | The page says what to do           |
 
@@ -133,9 +139,6 @@ does everything in it show when you stand at it?
 
 `tools/whole` compares a cooked zone with its source on main before every upload: its
 rooms, its movers, its named places, and whether its walks arrive.
-
-It runs on Jake's laptop, in the browser. The VPS comes later, and so do the other
-zones' heroes and the rest of the movement.
 
 **The spirit** is the trailer's own, made light enough to play. Its body underneath
 is a model of [MakeHuman](http://www.makehumancommunity.org/), which is given away

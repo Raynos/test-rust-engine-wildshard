@@ -1,0 +1,447 @@
+# Next: how to go on with Engine 2
+
+> Written by: Claude, 26 December 2026, the day of release 45. For somebody who knows nothing of the work so far:
+> a person, or a new Claude. Everything named here is in this repository or in its releases on GitHub.
+
+Engine 2 is a game engine in Rust that runs in the browser and as a Mac app: ten zones from the Wildshard trailer in one
+world of 81 x 81 cells, where one flies, walks, rides, swims and meets others. The [README](README.md) says what it is for,
+and [docs/architecture.md](docs/architecture.md) how it works.
+
+## 1. Where it stands
+
+| What | State |
+|---|---|
+| Page | release 45, `2e485a4f`. **OPEN: online since when** |
+| Mac app | 0.45.0, 454 MB, not offered for download (section 2) |
+| People's server | `rust-engine-test.wildshard.io`. **OPEN: is it up** |
+| Proven | 19 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
+| Notes and faults | [docs/release-45.md](docs/release-45.md) |
+| Next release | [docs/release-46-list.md](docs/release-46-list.md) |
+
+The page: <https://raynos.github.io/test-rust-engine-wildshard/>
+
+A box in DONE.md is ticked only when everything its proof asks for was seen, with the numbers beside it. Under each open
+box stands what it still needs. Read it before you believe any number, also those below. The names and hours under "Who" and
+"When" there are those of the night before 45. Nobody works on these boxes any more until somebody takes one.
+
+### The honest numbers
+
+"M" is a million clocks of the graphics card. At full speed the card does 12.4 M in 8.3 ms, and that is the limit for 120
+pictures a second. All at 2938 x 1670 on an M5 Max.
+
+- **120 FPS isn't proven.** Pine Hollow's wood takes 12.8 M, 8.6 ms. The slowest corner of the world, cell (34,35), took
+  9.96 ms with release 40, and nobody has measured it since. A ten-minute flight in a window has never been done.
+- **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45. The goal is 240. A first
+  visit doesn't wait for all of it: "Fly early" comes within 6 s at 50 Mbit/s.
+- **The phone** was only tried at a phone's size on a Mac, never on a real one. Standing still after a jump, 15 of 29,184
+  views have land that is too coarse, all in Sky Reach (counted, not filmed). After stopping in full flight it is 8 of 96
+  views there, and those stay so until one moves.
+- **Memory:** two hours have never been flown without our own measuring script, and that script makes memory of its own.
+  With it, 44.1 and 45 grow alike. About half of the slow growth, 0.4 MB a minute, has no explanation.
+- **More zones than ten:** a world with 32 kinds was flown on 44's page. Before one could fly, the page also loaded 32 MB from
+  zones far away. 100 kinds were only opened in software drawing. The cure is written (see 3.1).
+
+## 2. Build, test, run, release
+
+You need a Mac with an Apple chip, Node 24.18, pnpm 10.21, Chrome, Rust through rustup, `wasm-bindgen` 0.2.130 and
+`wasm-opt` (`brew install binaryen`).
+
+```sh
+git clone https://github.com/Raynos/test-rust-engine-wildshard engine2 && cd engine2
+pnpm install
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # if Homebrew has a Rust of its own
+```
+
+| What | Command |
+|---|---|
+| Get the world | `node tools/pages/get-world.ts out/world` |
+| Build the page | `web/build.sh` |
+| Run it | `web/run.sh --data out/world` |
+| Rust's tests | `HEROES=$PWD/out/world cargo test --workspace` |
+| Rust's hints | `cargo clippy --workspace --all-targets` |
+| Kit and zones | `pnpm -r --workspace-concurrency=1 test` |
+| The page's tools | `node --test 'tools/pages/*.test.ts'` |
+| Mac app | `crates/app/mac/bundle.sh "$PWD/out/world" Wildshard.app` |
+| Try a release | `tools/pages/publish.sh dist out/world world --try` |
+| Release | the same without `--try` |
+
+Three places here are still open and marked **OPEN**: when 45 went online, the people's server, and the app in a window.
+
+**Tried on 26 December in an empty clone** of `main`, on a very busy Mac:
+
+- `pnpm install`, `web/build.sh` (7 minutes) and `cargo build --release -p server -p cook` (6 minutes) went through.
+- `cargo test --workspace` without `HEROES` is red in three tests of `client`, which ask for the heroes' files. With the fetched
+  world as `HEROES` all 347 of that program pass. Cargo stops at the first red program, so what comes after it wasn't run there.
+- `get-world.ts`: all 53 files are the same as those online, 3 minutes. It comes with branch `wip/kinds46`. If `main` doesn't
+  have it yet: `git checkout origin/wip/kinds46 -- tools/pages/get-world.ts tools/pages/get-world.test.ts`.
+- Not run there: clippy, the kit's and the page's tests, the app, and the built page with the fetched world.
+
+`web/run.sh` prints the address, `http://127.0.0.1:8200/`. Two tabs there see each other, because the same program is the
+people's server. The page's options stand in [web/README.md](web/README.md).
+
+### The world's files aren't in git
+
+- **Fetch them:** `get-world.ts` takes what is online now out of this repository's release `online-demo`, about 450 MB,
+  compares every sum and gives the files their plain names. It needs no login. The page has to be built from a commit whose
+  `crates/format` still fits: right after 45 that is `main`. If the page refuses the world, build the commit that
+  `docs/release-45.md` names.
+- **Cook one zone:** the README, "Build a zone of your own". It works for the ten as well: `pnpm --dir zones/village build`.
+- **Cook a zone for the world,** with its roads, and lay out the world: [tools/world/README.md](tools/world/README.md). After
+  a cook come, in this order, the shade file, the pictures of far trees (3.4), the ways and the tables. What each zone still
+  wants, and the checks before and after a cook: [docs/next-cook.md](docs/next-cook.md). There is no one command for
+  all of it; entry 46 on branch `wip/zones46` has them in order.
+- **Music** is made by `tools/music`. `get-world.ts` brings the finished pieces along.
+
+### Other people
+
+[docs/people.md](docs/people.md) has it all. On this Mac: `web/run.sh`, and everybody who opens that address meets. On a
+machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; then that machine's owner starts it.
+
+- The server lets in only pages with the same `crates/net` and `crates/physics`. So page, app and server always come from
+  one commit, and the server goes up right before the page.
+- A folder laid out for a release has names like `world-45.ways`. The server looks for `world.ways` and says "no shared
+  crates" otherwise: put the four `world.*` files there under both names (46's list has the cure).
+- **The public one** is <https://rust-engine-test.wildshard.io>, with its line at `wss://rust-engine-test.wildshard.io/live`. It
+  hands out the page and the files itself, and lets in only that page and the Mac app. **OPEN: whether it is up, or what is
+  missing.**
+
+### The Mac app
+
+[docs/mac-app.md](docs/mac-app.md). `crates/app` has a Cargo workspace of its own, so the commands above don't test it:
+`cargo test --release --manifest-path crates/app/Cargo.toml`. 45's app is made from branch `wip/mac-app`, one commit after
+`2e485a4f`: before it the app knows no server but one on its own Mac.
+
+- **To build it** with the public people's server:
+
+  ```sh
+  PEOPLE_SERVER=wss://rust-engine-test.wildshard.io/live RELEASE="45 (2e485a4f)" \
+    crates/app/mac/bundle.sh "$PWD/out/world" Wildshard.app 0.45.0
+  ```
+
+  Without `PEOPLE_SERVER` it looks for a server only on its own Mac, port 8200. If the music lies elsewhere than in the world's
+  folder, `MUSIC=<folder>` names it; without any the app is silent.
+- **Tried so far,** all without a window: with the network blocked it starts from its own world, one place in each of the ten
+  zones; it remembers after being killed; a missing or silent server doesn't hold it up, and the 20 inhabitants come. Its 38
+  tests pass. **OPEN: music and heroes on this build, and the test in a window.**
+- **Not tried:** meeting somebody over the internet, and notarisation by Apple. It is signed only for the Mac that made it and
+  isn't offered for download: without a Developer ID macOS warns everybody else. With one, put `SIGN="Developer ID Application:
+  ..."` before the same command.
+- **Traps:** macOS lets only one Wildshard run at a time. `--hidden`, `--ghost` and `--seen` all make a window; a run without one is
+  `--play "STEPS"` alone.
+
+### A release
+
+1. Everything is committed. Page, tables, app and server come from that one commit.
+2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. Then raise `MADE` in
+   `tools/pages/names.ts`, if a single byte of the world's files changed.
+3. Write `docs/release-NN.md`. Its numbers have to be measured on the final files.
+4. `web/build.sh`, make the tables with that build, then `publish.sh ... --try`. It runs all checks in three browsers and
+   uploads nothing. It wants turns at the graphics card.
+5. The same without `--try`. It fills the release `online-demo` and starts the workflow that puts the page online.
+
+**To go back to the release before:** `tools/pages/go-back.sh online-44.1 --try`, then without `--try`. It compares every sum with
+what is online, puts back what differs, takes away what is new, and starts the workflow. The script comes to `main`
+after 45.
+
+**Before each release, put what is online into a release of its own first,** named `online-` and its number. A new release puts
+its changed zone files over the old ones under the same names, so without that copy there is no quick way back.
+
+## 3. What to do next, in this order
+
+The goal of 46: the wood under 8.3 ms, land that is always sharp, one sea for all, nobody caught.
+
+### 3.1 The page's cures that are written
+
+- **Why:** land stays coarse after a flight; a page that gave up downloads 214 to 330 MB more; before one can fly, things come
+  from zones that nobody sees.
+- **Branch:** `wip/next46`. It holds `let46`, `giveup46` and `outside46`.
+- **Proven:** the three together were never tested as a whole. Sharp land alone: 489 tests; in Sky Reach's hard views on a
+  phone at least 0.529 of the distances after letting go, before as little as 0.103, and nothing moves after 11 s. Giving up, drawn
+  in software: 0.0 MB come after the message.
+- **Missing:** for sharp land 10 of the 14 jobs that count all views. For giving up: in flight, and in Safari's engine. For things
+  from far zones any run on a real page.
+- **Known price:** in one view, setting off again, 7 near pieces come late instead of 3, by at most 2.7 pixels for at most 9
+  pictures. One pair of still pictures shows no difference.
+- **First:** `git merge origin/wip/next46 && cargo test --workspace`
+- **Trap:** don't take the easy way of branch `slide45` for sharp land: in a small pool the detail went round and round.
+
+Then, on top and each with its own tests:
+
+- **`wip/hero-ahead`:** on a slow line the hero of a zone comes late, because their file shares the line with about 100 pieces of
+  land. At 10 Mbit/s 2 of 15 changes came 3.0 and 2.3 s late. The branch fetches the file of the zone ahead first and lets finer
+  land wait for up to 5 s. Its 345 tests of `client` passed before `main` was merged in; the whole suite after that was never
+  finished. **Missing** is what decides: flights at the graphics card with and without it, 12 borders for each page. Yes only if no hero comes later than 1 s, no more land is missing and the land looks
+  alike. It touches `fetcher.rs`, as `next46` does, so test it again after that merge. The flights, part 0 and then part 1, each
+  under five minutes:
+
+  ```sh
+  WITH=<page> WITHOUT=<page> CELLS=<world> OUT=<folder> node tools/pages/heroahead.ts 0
+  ```
+- **`wip/frametable`:** the page's record of its pictures takes 1.4 MB instead of 26. 455 Rust tests and 65 of the page pass. It can
+  go in at any time. Missing: the page on the card, and two hours in one go. First: `web/build.sh && node tools/pages/kept.ts dist`.
+- **`wip/fartrees-one`:** see 3.4.
+
+### 3.2 The download is slow
+
+- **Why:** Jake finds it slow, and it is the first thing that anybody sees.
+- **Known,** measured once on 26 December on one Mac's Wi-Fi (2.4 GHz, 30 Mbit/s by the system's own test, Mac very busy):
+
+  | From | Connections | MB/s |
+  |---|---:|---:|
+  | GitHub | 1 | 0.8 to 1.0 |
+  | GitHub | 4 | 1.8 |
+  | GitHub | 12 | 2.9 |
+  | Cloudflare | 1 | 2.4 |
+  | GitHub, the page itself | many | about 2 |
+
+  The world is ten cooked files, asked for in about 615 pieces. One error report says that 34 requests stood open for 3 s
+  without a byte coming.
+- **Not known:** whether the page gets as much as `curl` does on the same line. The line may be only a part of the cause.
+- **First:** on a calm, fast line, the page against 12 `curl` at once, three pairs in turns.
+- **Then:** the loading screen says whose limit it is (46's list), and the files get smaller (3.10). The files could also come from
+  a second host; nobody has measured whether that helps.
+- **Trap:** a slow line, a busy Mac and a slow page look the same on the loading screen. Change nothing before the three pairs.
+
+### 3.3 One cook for 46: Pine Hollow, Cratefall, Driftwood
+
+- **Why:** the three wait for things that only the cook can give, and every cook of a zone is a new download for everybody. So
+  all of it goes into one cook.
+- **Branches:** `wip/zones46` is the source of all three: the cook, the sea, Cratefall's edge, Pine Hollow. `wip/zones46-clefts` is
+  the same with Pine Hollow's clefts closed. `wip/blades46` and `wip/whole46` have the far plants and must still be merged into
+  `zones46`; `wip/plants46` shows how the conflicts were solved, but it stands on an older `zones46` and was never built.
+- **How:** entry 46 of `docs/next-cook.md` on `zones46` has every command, what goes in and the checks for each zone. Pine Hollow's
+  cook takes 4 minutes, its small file, shade and world 20 more, on a busy Mac.
+- **Proven:** on the cook's branch before the merge 98 of its 99 library tests; the last one is mended, but hasn't run since. A
+  world file of ten zones cooks. **Not tested:** `zones46` as a whole. It was never built, and nothing has been cooked from it. An earlier
+  trial of Pine Hollow without the clefts has no black shards and sun on its river bank.
+- **Waits for:** Cratefall for nothing, so it goes first. Pine Hollow for the clefts, or cook it without them. Driftwood goes
+  online only with 46's page.
+- **Before the far plants go in:** the broad blades come too early, at about 20 m, and look coarse there. Try `SOONEST` in
+  `crates/cook/src/fields.rs` at about 1.8 instead of 1.25. In the shade of trees the far grass is nearly black. Their price is
+  missing too: at most 0.2 M in Pine Hollow and Cratefall, 0.3 M in the Village.
+- **Also in it, without a cook:** what stands far away for a zone that isn't loaded is one closed hill, not triangles in the air
+  (entry 47). It needs its price, a film over three borders and one line in the page.
+- **First:** `git switch -c cook origin/wip/zones46 && cargo test --release -p format -p cook`
+- **Trap:** freeze the source before the first cook. A change of the cook after that means all three again.
+
+### 3.4 Pine Hollow's wood under 8.3 ms
+
+- **Why:** it is too slow for 120 pictures a second, and the ten-minute flight waits for it.
+- **Branches:** the cut needles are in `wip/zones46` and need the zone's cook (3.3). Far trees as pictures: `wip/fartrees-one`,
+  for the page.
+- **On `main` already:** cheaper texts for ground and rock. 0.7 M less on the forest floor, 0.9 to 1.5 M at the cliff, the same
+  picture, measured on one busy Mac. They come with the zone's next file.
+- **Proven, at one place:** needles 12.86 to 12.33 M; far trees 12.78 to 12.08 M, three pairs.
+- **Tests of the far trees:** 598 of `gpu`, `client` and `stream` pass. The last few of `stream`, the page's and the cook's haven't
+  run since `main` was merged in.
+- **Missing:** both together. Measured once on a busy Mac: today 13.22 and 13.57 M, needles 12.59, 13.27 and 12.49, both
+  12.53. So both are cheaper than today, but nobody knows yet whether 12.4 is reached. Then films from the side at 20 and
+  100 m/s, views from above, and two more places in the wood.
+- **First, after the zone's cook,** and again after every later one:
+
+  ```sh
+  cargo run --release -p cook -- trees out/world/pine-hollow.wshard out/world/pine-hollow.trees
+  cargo run --release -p client --bin tables -- out/world/world.wsworld
+  cargo run --release -p client --bin tables -- check out/world/world.wsworld
+  web/build.sh
+  node tools/treefilm/film.ts dist out/world out/treefilm/with            # has never run
+  node tools/treefilm/film.ts dist out/world out/treefilm/without '&trees=0'
+  python3 tools/treefilm/jumps.py out/treefilm/without/film out/treefilm/with/film out/treefilm/jumps.png
+  ```
+
+  An older form showed yellow dots on far trees; no film has shown yet that they are gone. Measure the price with
+  `wip/still-tools`: `tools/still/price.ts`, place `wood`.
+- **Trap:** never add two savings up; measure today, one and both in one turn on a quiet Mac. Two things were tried and are
+  out: leaving needles away (the trunks stand bare), and near boughs that hide what is behind (0.2 M dearer).
+
+### 3.5 Driftwood's sea, Cratefall's edge, and nobody caught
+
+- **Why:** every tab has waves of its own; a diver can get caught under the shore; Cratefall's rocks at the edge are torn, and
+  people walk into them; some ladders hold on to people.
+- **Branches:** the sea and the rocks are in `wip/zones46`, ducking and ladders in `wip/ducking-46`.
+- **Proven for the sea** (`wip/end46`): 586 Rust tests and the kit's 148 pass. The cook leaves no crack in eight of ten zones;
+  Cratefall keeps 9, up to 0.08 mm, Sky Reach 451, up to 1.1 mm. On 45's file 7 of 6,000 divers get caught by the Trench. **Not
+  proven:** that nobody does on the new land. The test is there, `dives` in `crates/physics/examples`, but wasn't finished.
+- **Proven for walking.** Ducking: 600 walks in each of ten zones, nobody goes through anything. Ladders and walls: on all 28
+  nobody hangs or goes round and round any more, before it was 274 and 843 tries. Rocks: on the zone without a cook 1,440
+  walks at each of the two bad places, nobody through anything and nobody inside a rock.
+- **Missing:** `ducking-46` passes the 264 tests of `physics` and `format`, but page and server weren't built with it.
+  Cratefall's cook, and then all of it again on the cooked file, with a film along the north edge near (-235, 30), where rocks lie
+  less than 1 mm apart. The 28 ladders and walls filmed on the page. Two tabs with the same wave.
+- **First:** merge `ducking-46`, then `cargo test --release --workspace`. Then Cratefall's cook, as entry 46 says.
+- **Pine Hollow's clefts, not finished** (`wip/zones46-clefts`): between and under the cliffs one can slip into gaps and not get
+  out. Stone that isn't drawn closes them. At 290 places 78 of 1,602 people are held instead of about 660 of 1,770, but that is
+  one order of the triangles, and the bar asks for three. Three places got worse, and the walker's price isn't measured.
+  The worst spot is a cave at (-168.2, 32.3, -87.3): 23 of 26 never got out. Idea, not tried: one solid, drawn rock in its mouth.
+  Next: `python3 zones/pine-hollow/tools/clefts/count.py ONLINE.wshard NEW places --orders 3`, then the same with `traps`, then
+  `steps` on a quiet Mac. The script has never run from end to end. Until it says yes, Pine Hollow is cooked without the clefts.
+- **The way out of the Deep, half proven** (`wip/deep-way-out`, on release 41's code): under Driftwood's sea one can fall into
+  the Deep, and only F leads out. On this branch risers and the root lift carry people up, and a hollow without a way out lets go after 4 s.
+  All of 675 people came up. The other half of the count and its counter-check haven't run.
+- **Trap:** ducking goes in only together with Cratefall's new file: people walk through its torn rock while they duck. And a
+  zone built without a cook has no road round it, so walkers fall at its edge: the example `roadside` in `crates/physics`, on
+  `ducking-46`, puts the road there.
+
+### 3.6 The Village like its trailer
+
+- **Why:** the Village has to look like the trailer, and its new flowers and leaves make its file 8 to 11 MB larger.
+- **Branch:** `wip/village-46`, `2f327694f1a5c5465b6962cf3608b6f2f99a9357`. For 46 only `01d7982a` of it: the clouds' shade, earth
+  between the blades of thin lawns, paler straw, waves of wind in grass and corn, fuller tufts, dark soil in the beds, and a
+  firm edge to the gravel.
+- **What still differs, in the order one sees it:** the tall meadow, the grass from 15 m on, thin lawns and the path's edge,
+  leaves, wheat, beds, shade by the fences, birds and smoke. Each stands in 46's list, "The Village beside the trailer".
+- **Proven:** it merges cleanly. Only the clouds' shade was ever drawn by the page.
+- **Missing:** how `01d7982a` looks and flickers, and its price, at most 0.3 M for all that is new. Flowers and leaves wait for
+  something that saves at least 8 MB in this zone's download.
+- **First:** a trial of `01d7982a` lies cooked on Jake's Mac only, in `out/village-trailer/world-n5`. Elsewhere cook the zone
+  from that commit first. Then, from the root of the repository:
+
+  ```sh
+  O=$PWD/out/village-trailer; export CARD_LINE=$PWD/out/flight/running
+  git worktree add --detach ../engine2-village origin/wip/village-46 && cd ../engine2-village
+  node tools/flight/trailer.ts page $O/page-44.1 $O/world-n5 n5 $O    # films it; has never run to its end
+  node tools/flight/trailer.ts sheet $O film 45 n5                    # lays it beside the trailer
+  ```
+- **Trap:** don't merge the tip of the branch. Our tall meadow ends in an edge at 35 m; its cure is `wip/blades46`, because
+  the page's own way costs 0.8 M.
+
+### 3.7 Light in the other zones
+
+- **Why:** Nalati's light is ready and only came too late for 45, and at night the neighbours of Glowfen are as bright as at noon.
+- **Branch:** `wip/nalati45`, `82e2eaa543d1f88fb719baad3de02522473e40b5`. A zone gets the light by an entry in `GOES` in
+  `crates/client/src/looks.rs`; `?looks=1` turns it on everywhere on a page that is built here.
+- **Proven:** Nalati on 45's files: 0.17 M more at the start, 0.29 M in the west (0.3 are allowed), no more late pictures.
+- **Missing:** the same on 46's page. Brasscap and Driftwood look right with it, but on foot too many pictures come late.
+- **First:** `git cherry-pick eefa28757b39c480e644221ef0f3b8dd9abb4af8`
+- **Trap:** make the moving shadows cheaper before the next zone gets them: read them less far when one goes fast.
+
+### 3.8 The proofs that only need a quiet Mac
+
+| Proof | With | Takes |
+|---|---|---|
+| The slowest corner | `wip/still-tools` | nobody knows |
+| Memory over two hours | `wip/memory-run` | 2 h 5 min |
+| 32 kinds of zones | `wip/kinds46` | about 40 min |
+| No jumps, ten zones | `tools/flight` | five turns of 5 min |
+| 100 kinds of zones | `wip/hundred-kinds` | not known |
+
+- **The slowest corner,** cell (34,35), has to come down to 7.0 ms on two quiet runs. It took 9.96 ms with release 40 and wasn't
+  measured since, so the first run only says how much is missing.
+- **Memory:** `node tools/memory/two-hours.ts <built page> <world> <folder>`, then `node tools/memory/judge.ts <folder>`. First
+  once with `TRIAL=1`: it has never run through. It passes if the line through minutes 40 to 120 rises by at most 0.1 MB a
+  minute in the Village and in Sky Reach, and if a leak of 0.3 put in on purpose is found.
+- **32 kinds:** `node tools/zonegen/kinds.ts --kinds 9,32`, then `node flight.ts kinds <built page> --only 9,32` in
+  `tools/flight`. Red on 44's page: 32 MB came from outside before one could fly. The graphics card's memory differed by 16 %
+  between two flights over the same world, so it needs a quiet Mac and says nothing yet. Fly it on `next46`.
+- **First visits, two pages side by side:** `tools/flight/first.ts` on `wip/kinds46`. Its rule is tested, but in software drawing the
+  real world never got ready in 15 minutes on a busy Mac. So nobody has seen it work.
+- **100 kinds:** `wip/hundred-kinds` keeps the memory the same whatever the number of kinds, 933 tests on an older `main`. Merging it
+  gives conflicts in ten files. Two need thought: the sea's clock and its sea of cloud use the same free numbers of the frame,
+  and both sides load winds and lifts in their own way. If today's page doesn't go over its memory with 100 kinds, the
+  branch isn't needed.
+- **Trap:** the `tables` program has to come from the same commit as the page.
+
+### 3.9 People meet on the public page
+
+- **Why:** on GitHub's page nobody sees anybody; people only meet on the page that the server itself hands out.
+- **Missing:** the server lets GitHub's page in (one line in its start command, by whoever looks after the machine). Then
+  `PEOPLE_SERVER=wss://rust-engine-test.wildshard.io/live web/build.sh` and `publish.sh --people`.
+- **Trap:** the page has to start as fast and without a panel while the server is missing, refuses or stays silent.
+
+### 3.10 A smaller world
+
+- **Why:** the goal is 240 MB for the ten zones, and 151 are too many.
+- **Missing:** the choice what may look different. About 360 MB is possible without any change of the picture.
+- **First:** find out what takes the room in the four largest files: Sky Reach 70 MB, Cratefall 63, Brasscap 47, Signal Dunes 42.
+- **Trap:** every pair of pictures goes to Jake before the file goes in.
+
+## 4. Open branches
+
+They are at origin as `wip/<name>`. [docs/release-46-list.md](docs/release-46-list.md) has the details of most.
+
+**Merge, in this order**
+
+| Branch | What | Still needs |
+|---|---|---|
+| `next46` | sharp land, giving up, nothing from outside | 3.1 |
+| `hero-ahead` | nobody waits for a hero's body | flights at the card |
+| `frametable` | the page's record takes 1.4 MB, not 26 | the page on the card |
+| `fits46` | test servers stop if world and zones differ | its tests |
+| `newcomer46` | the kit's README; last commit after `whole46` | a reader |
+| `fartrees-one` | far trees as pictures | films, 3.4 |
+| `pipes46` | tries every pipeline without a card | after `fartrees-one` |
+| `zones46` | cook, sea, Cratefall's edge, Pine Hollow | 3.3 |
+| `blades46` | far tufts end in broad blades | into `zones46`, look, price |
+| `whole46` | a zone says how far a field stands whole | the same |
+| `zones46-clefts` | the same with Pine Hollow's clefts closed | counts, 3.5 |
+| `ducking-46` | ducking, ladders | Cratefall's new file |
+| `mac-app` | the app of 45, over the internet | test in a window |
+| `nalati45` | Nalati's light | price on 46 |
+| `nalati-placed` | its targets, flags and sheep | price, cook |
+| `nalati-cure` | its cliffs are rock from both sides | cook |
+| `rail-cure` | Mossgate's root-lift: no standing outside | cook, a ride |
+| `hides-tool` | finds what a shader hides by distance | after the cook |
+| `app-script` | one script makes a release's app | pass on `PEOPLE_SERVER` |
+
+Of `nalati-cure`, `rail-cure` and `hides-tool` take only the last commit, with `git cherry-pick`. One cure has no branch: in
+`zones/nalati/zone.ts` the eagle crag's third strip gets the width .8 in place of 1.2, so its climbing wall ends before the
+ledge beside it. Count that wall again with the example `circles` in `crates/physics`.
+
+**Tools, whenever you need them:** `memory-run`, `kinds46`, `still-tools`, `crowd-cost` (what 200 other players cost).
+
+**Finish first**
+
+| Branch | What | Still needs |
+|---|---|---|
+| `hundred-kinds` | the same memory with any number of kinds | merge, 3.8 |
+| `deep-way-out` | people come up out of the Deep | onto main, 3.5 |
+| `village-46` | the trailer's flowers and leaves | 8 MB, 3.6 |
+| `cracks45` | far rock keeps its cracks | 0.87 M at the pool |
+| `stillmap` | the small map rests | does it save a picture? |
+| `sky-noise` | noise in shaders stops at its last layer | pictures, price |
+| `small-sky` | the smooth sky from a small picture | onto main, price |
+| `meadows` | how far two meadows stand whole | its numbers into `whole46` |
+
+**Already in others, only for looking things up:** `let46`, `giveup46` (in `next46`); `cook46`, `sun46`, `sea46`, `end46`,
+`crate-squeeze`, `far-hill` (in `zones46`); `cards46` (in `blades46`); `plants46`,
+`sprays-final`, `pinesun46`, `pine46`, `exact46`, `village-46-leaves-by-the-way`.
+
+**Drop:** `hiders-trial`. `trace46` is a trial too: entry 48 on `zones46` says what it is for. The other branches at origin are
+older copies, named after the folder they came from. Nobody has gone through them one by one, so look before you delete any.
+
+## 5. What waits for Jake
+
+- **A yes to a window** on the M5 Max for ten minutes: the 120 FPS flight in Chrome, the app's smooth flight, and app against
+  Chrome in the slowest corner. Nothing else may run on the Mac.
+- **Ten minutes with a real iPhone 17 Pro.**
+- **The ten pairs of pictures,** zone beside original: a yes or no to each.
+- **The pairs of pictures for smaller zones,** once somebody has made them (3.10).
+- **The people's server:** GitHub's page let in at the server, then two people on two networks meet.
+- **Older pictures beside the originals:** may they stay public? They lie in `zones/brasscap/pictures/pairs`, in
+  `zones/sky-reach/pictures/room` and `room-and-zone`, in `pictures/beside` of Driftwood, Mossgate and Nalati, and as
+  `docs/research/img/night-neighbours.jpg`. The six `docs/research/img/village-1-waking.jpg` to `village-6-tree-tiers.jpg`, shown
+  in `docs/research/village.md`, are from the trailer's village by their names and captions. Until there is an answer they stay,
+  and the history isn't rewritten.
+- **A signing key** (Developer ID), so that the app opens on other Macs.
+
+## 6. Rules learned the hard way
+
+- **One commit for all.** Page, `tables`, app and server come from the same commit. Mixed ones refuse each other, or worse,
+  nearly work.
+- **Never a mixed world folder.** Files of two releases in one folder, or names with `-45` beside plain ones, open wrong
+  zones without an error. A new folder for each world.
+- **A build folder for each copy of the source.** Two that share a `CARGO_TARGET_DIR` get each other's old parts.
+- **Prices in clocks, not milliseconds.** The card slows down when it has little to do, so milliseconds lie. Measure old, new,
+  new, old in turns, with the same detail on both sides, and say how busy the Mac was.
+- **One at a time at the graphics card.** Every tool that draws waits for its turn through `takeTurn` in
+  `tools/flight/src/steps.ts`. Going past the line spoils somebody else's numbers without a sign.
+- **Every check has to have been red once.** Put the fault in on purpose, see it red, then believe the green.
+- **Say how many you looked at:** places, zones, and whether a visit was really a first one. Most wrong yeses came from too
+  few looks.
+- **Our own tools change what they measure.** A script that asks the page for numbers twice a second made most of the
+  memory that we took for a leak.
+- **What came right in a test of the source can be wrong in the cooked file.** Look at the file that goes online.
+- **After the last hour things are only taken out of a release,** never put in.
+- **The repository is public.** What stays out: Pine Hollow's room pictures and models, new pictures of the original rooms and
+  of the trailer, and sound files. Older ones that are there already: see 5.
+- **Test in browsers without a window and muted.**
