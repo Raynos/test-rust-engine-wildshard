@@ -35,6 +35,9 @@
   after 12 to 24 seconds, sometimes not for over a minute. Now it takes under 2.4
 - **Boats and swimmers ride Driftwood's waves.** They used to stay at the height of the still sea while the waves went
   through them. How far off that ends stands under the known faults
+- **A slow graphics card may load in peace.** Whoever's card took long over a shader had the page load itself again, up to
+  three times, and then read that the card was lost. Now it only does so after a minute in which nothing moved at all, and
+  the next page says why
 - **Rook's scarf** no longer stands straight up over his head in every jump
 - **A zone by anybody can't trip Firefox or the Mac app any more** over the way our page switched off what a zone doesn't use.
   They refused some shaders that are right. All ten zones were fine in 44 already; this is for those to come
