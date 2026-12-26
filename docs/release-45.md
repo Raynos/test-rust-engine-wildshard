@@ -31,7 +31,10 @@ swimmers ride the waves.
   (12.31 to 12.46), a tenth of a millisecond
 - **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
   off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
-  [? the price of all ten zones against 44.1]
+  The finished page was held against 44.1's in the four changed zones, near and far, two pairs each: the dearest is Glowfen from afar with
+  0.10 M more in one pair and nothing more in the other, and Pine Hollow in the wood takes 4.3 to 4.4 M fewer. Some of these pairs were
+  disturbed by other work on the computer. Sky Reach and Mossgate cost no more on the page before the last one. Brasscap, Cratefall,
+  Nalati and Driftwood have no clean pair on a page of 45: in the trial of this change alone they took at most 0.14 M more
 - **At a climbing wall, whoever presses to a side gets past a ledge and keeps their hold.** On `eyrie-3` in Nalati, pressing
   back in 11 directions, 57 of 165 fell more than 7 m before, and now none does. Counted without the page, by the walker
   alone. What still goes wrong at walls and ladders stands under the known faults
