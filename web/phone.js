@@ -14,9 +14,19 @@
 
   // The engine gives a phone a size of its own: `share.rs`.
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
-  // The low graphics: what is picked in the settings, or else what fits. The engine reads it when it starts.
-  window.lowGraphics = phone;
-  try { window.lowGraphics = { low: true, full: false }[localStorage.getItem("engine2.graphics")] ?? phone; } catch { /* no storage */ }
+  // The graphics: what is picked in the settings, or else what fits. `own` is where a switch differs from Low or High.
+  // The engine reads the last two lines when it starts, and `menu.js` the rest.
+  const graphics = window.graphics = {
+    phone, low: phone, own: {},
+    sets: { low: { density: 1, sun: false, bloom: true, aa: false }, high: { density: 2, sun: true, bloom: true, aa: true } },
+  };
+  try {
+    graphics.low = { low: true, full: false }[localStorage.getItem("engine2.graphics")] ?? phone;
+    graphics.own = JSON.parse(localStorage.getItem("engine2.graphics.own")) ?? {};
+  } catch { /* no storage, or none of ours in it */ }
+  window.lowGraphics = graphics.low;
+  window.pickedGraphics = Object.entries({ ...(phone && !graphics.low ? { density: 2 } : {}), ...graphics.own })
+    .map(([name, value]) => `${name}=${name === "aa" ? (value ? 4 : 1) : Number(value)}`).join("&");
   if (!phone) return;
   // The numbers would cover the whole picture, and once they stand in it the engine doesn't take them away.
   // So it hears that they are off before its first picture.

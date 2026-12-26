@@ -74,8 +74,13 @@ repeats what they say.
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `low`           |          | 1: the low graphics, 0: the full ones; without |
 |                 |          | it the menu's setting, which is low on phones. |
-|                 |          | Low is `painted=1` and `hold=30`, and either   |
-|                 |          | of them in the address goes before it          |
+|                 |          | Low is `painted=1`, `density=1`, `sun=0`,      |
+|                 |          | `floors=1`, `aa=1`, `fps=60` and `ms=0`, and   |
+|                 |          | each of them in the address goes before it, as |
+|                 |          | it goes before the menu's switches             |
+| `density`       | 0        | pixels drawn for one of the page's own, never  |
+|                 |          | more than the screen has; 0: all that it has.  |
+|                 |          | `scale` in the address goes before it          |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |

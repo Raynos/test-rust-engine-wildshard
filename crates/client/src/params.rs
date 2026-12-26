@@ -76,6 +76,8 @@ pub struct Params {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub scale: f32,
+    /// So many pixels are drawn for one of the page's own, but never more than the screen has. 0: all that it has.
+    pub density: f32,
     /// How much of the card to take. `None`: what fits the machine.
     pub pools: Option<Share>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
@@ -194,6 +196,7 @@ impl Default for Params {
             width: None,
             height: None,
             scale: 1.0,
+            density: 0.0,
             pools: None,
             loaders: 4,
             ahead: 4,
@@ -245,6 +248,9 @@ impl Default for Params {
     }
 }
 
+/// What the page's settings have a switch for: `web/menu.js`.
+const SWITCHES: [&str; 4] = ["density", "sun", "bloom", "aa"];
+
 impl Params {
     /// Real zones, and not the made-up test world.
     pub fn real(&self) -> bool {
@@ -270,34 +276,38 @@ impl Params {
     }
 
     /// What the low graphics are. Measured on an iPhone 13, on which the Village's own shaders alone gave 8 pictures a
-    /// second and these 30.
+    /// second.
     fn go_low(&mut self) {
         self.low = true;
         self.painted = 1;
         self.floors = true;
         // Four samples took three quarters of the time there: Pine Hollow went from 14 pictures a second to 58.
         self.aa = 1;
-        self.hold = 30.0;
+        // The size stays as it is picked, or the picture would get soft and sharp by itself.
+        (self.density, self.ms) = (1.0, 0.0);
+        self.sun = 0;
+        self.fps = 60.0;
     }
 
-    /// `low`: what the page's setting says. The address goes before it, also in every single thing that low graphics change.
-    pub fn on_page(query: &str, low: bool) -> Result<Params, String> {
+    /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before
+    /// both, also in every single thing that low graphics change.
+    pub fn on_page(query: &str, low: bool, picked: &str) -> Result<Params, String> {
         let ours = Params::ours(query).trim_start_matches('?');
         let told = ours.split('&').filter_map(|part| match part {
             "low" | "low=1" | "low=true" => Some(true),
             "low=0" | "low=false" => Some(false),
             _ => None,
         });
-        Params::read(ours, told.last().unwrap_or(low))
+        Params::read(ours, told.last().unwrap_or(low), picked)
     }
 
     /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a
     /// typing mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
-        Params::on_page(query, false)
+        Params::on_page(query, false, "")
     }
 
-    fn read(query: &str, low: bool) -> Result<Params, String> {
+    fn read(query: &str, low: bool, picked: &str) -> Result<Params, String> {
         let mut p = Params::default();
         if low {
             p.go_low();
@@ -315,6 +325,12 @@ impl Params {
             // A real zone starts out as the contract says it should look.
             (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
             p.warmup = 0.0; // it settles first anyway
+        }
+        // They come out of the browser's store, where anything may stand. What makes no sense is as if it weren't there.
+        for (name, value) in picked.split('&').filter_map(|s| s.split_once('=')) {
+            if SWITCHES.contains(&name) {
+                p.set(name, value);
+            }
         }
         for part in parts() {
             let (name, value) = part.split_once('=').unwrap_or((part, "1"));
@@ -364,7 +380,9 @@ impl Params {
             "swap" => self.swap = on()?,
             "w" => self.width = Some(between(value, 16, 8192)?),
             "h" => self.height = Some(between(value, 16, 8192)?),
-            "scale" => self.scale = between(value, 0.1, 2.0)?,
+            // A size from the address stands as it is.
+            "scale" => (self.scale, self.density) = (between(value, 0.1, 2.0)?, 0.0),
+            "density" => self.density = between(value, 0.0, 4.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "compiles" => self.compiles = between(value, 1, 48)?,
@@ -492,18 +510,32 @@ mod tests {
     #[test]
     fn low_graphics_come_from_the_page_unless_the_address_says_otherwise() {
         let of = |query: &str, low| {
-            let p = Params::on_page(query, low).unwrap();
-            (p.low, p.painted, p.hold)
+            let p = Params::on_page(query, low, "").unwrap();
+            (p.low, p.painted, p.fps)
         };
-        let (full, low) = ((false, 0, 0.0), (true, 1, 30.0));
+        let (full, low) = ((false, 0, 0.0), (true, 1, 60.0));
         assert_eq!([of("", false), of("?menu=0", false), of("", true), of("?menu=0", true)], [full, full, low, low]);
         assert_eq!([of("?low=1", false), of("?low", false), of("?low=0", true)], [low, low, full]);
         // One thing alone, wherever it stands in the address.
-        assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 30.0); 2]);
-        assert_eq!(of("?hold=0", true), (true, 1, 0.0));
+        assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 60.0); 2]);
+        assert_eq!(of("?fps=0", true), (true, 1, 0.0));
         assert!(Params::parse("?low=2").is_err());
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    #[test]
+    fn switches_go_before_low_graphics_and_the_address_before_both() {
+        let of = |query: &str, low, picked: &str| {
+            let p = Params::on_page(query, low, picked).unwrap();
+            (p.density, p.sun, p.bloom, p.aa)
+        };
+        assert_eq!([of("", false, ""), of("", true, "")], [(0.0, 1, true, 4), (1.0, 0, true, 1)]);
+        assert_eq!(of("", true, "density=1.5&sun=1&bloom=0"), (1.5, 1, false, 1));
+        assert_eq!(of("?density=2&sun=0", true, "density=1.5&sun=1"), (2.0, 0, true, 1));
+        assert_eq!(of("?scale=0.5", true, "density=1.5").0, 0.0);
+        // Nothing else can be picked there, and what makes no sense does no harm.
+        assert_eq!(of("", true, "density=NaN&sun=7&low=0&zone=x&&="), (1.0, 0, true, 1));
     }
 
     #[test]

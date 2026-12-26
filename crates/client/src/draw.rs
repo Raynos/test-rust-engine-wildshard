@@ -1692,8 +1692,10 @@ impl App {
 /// The window's size in real pixels, but no more than `most` of them. A size from the address
 /// stands as it is.
 fn wanted_size(shared: &Shared, p: &Params, most: f64) -> (u32, u32) {
+    let ratio = shared.load(In::Ratio).max(100) as f32 / 100.0;
+    let part = p.scale * if p.density > 0.0 { (p.density / ratio).min(1.0) } else { 1.0 };
     let size = |fixed: Option<u32>, place| {
-        fixed.unwrap_or((shared.load(place).max(16) as f32 * p.scale) as u32)
+        fixed.unwrap_or((shared.load(place).max(16) as f32 * part).round() as u32)
     };
     let all = (size(p.width, In::Width), size(p.height, In::Height));
     match (p.width, p.height) {
@@ -1875,7 +1877,8 @@ async fn run(
     shared: &Shared,
     data: &JsValue,
 ) -> Result<(), String> {
-    let mut params = Params::on_page(&get(data, "query").as_string().unwrap_or_default(), get(data, "low").is_truthy())?;
+    let word = |name| get(data, name).as_string().unwrap_or_default();
+    let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
     crate::looks::try_out(&params);
     if params.real() {

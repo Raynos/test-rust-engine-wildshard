@@ -1132,6 +1132,7 @@ pub fn start() -> Result<(), JsValue> {
             ("known", known),
             ("phone", is_phone(&window).into()),
             ("low", get(&window, "lowGraphics")),
+            ("picked", get(&window, "pickedGraphics")),
             ("begin", begin.into()),
             ("made", made.into()),
         ],

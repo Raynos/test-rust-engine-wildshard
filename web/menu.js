@@ -717,19 +717,48 @@
     return [...rows, ...savedRow(), creditsRow()];
   }
 
-  /** What the engine draws with is settled when it starts, so another choice loads the page again. `phone.js` reads it. */
+  /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.
+   *  Low and High set every switch, and Custom only says that one of them stands elsewhere. */
   function graphicsRow() {
-    const now = option("low") === null ? !!window.lowGraphics : !["0", "false"].includes(option("low"));
-    const pick = (low) => {
-      if (low === now) return;
-      try { localStorage.setItem("engine2.graphics", low ? "low" : "full"); } catch { return void set(help, "This browser lets the page keep nothing, so it can't be changed here."); }
-      if (option("low") === null) return location.reload();
-      const url = new URL(location.href);
-      url.searchParams.delete("low");
-      location.replace(url);
+    const was = window.graphics, asked = option("low"), box = make("div");
+    if (!was) return [];
+    box.style.display = "contents";
+    const want = { low: asked === null ? was.low : !["0", "false"].includes(asked), own: { ...was.own } };
+    const word = () => JSON.stringify([want.low, Object.entries(want.own).sort()]), before = word();
+    const load = () => {
+      try {
+        localStorage.setItem("engine2.graphics", want.low ? "low" : "full");
+        localStorage.setItem("engine2.graphics.own", JSON.stringify(want.own));
+      } catch { return void set(help, "This browser lets the page keep nothing, so it can't be changed here."); }
+      const url = new URL(location.href), old = url.search;
+      for (const name of ["low", "density", "scale", "sun", "bloom", "aa"]) url.searchParams.delete(name);
+      if (url.search === old) location.reload(); else location.replace(url);
     };
-    const help = make("p", "", "Low is for phones: plainer walls and ground, more pictures a second. Another choice loads the page again.");
-    return [choices("Graphics", now, [["Low", true], ["Full", false]], pick), help];
+    const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more pictures a second.");
+    const paint = () => {
+      const base = was.sets[want.low ? "low" : "high"], now = { ...base, ...want.own }, onOff = [["On", true], ["Off", false]];
+      const one = (name, key, options) => choices(name, now[key], options, (value) => {
+        if (value === base[key]) delete want.own[key]; else want.own[key] = value;
+        paint();
+      });
+      const preset = Object.keys(want.own).length ? "custom" : want.low ? "low" : "high";
+      const all = choices("Graphics", preset, [["Low", "low"], ["High", "high"], ["Custom", "custom"]], (name) => {
+        [want.low, want.own] = [name === "low", {}];
+        paint();
+      });
+      all.querySelector(".choices").lastChild.disabled = true;
+      const at = [...box.querySelectorAll("button")].indexOf(document.activeElement);
+      box.replaceChildren(all,
+        one("Pixel density", "density", [["1×", 1], ["1.25×", 1.25], ["1.5×", 1.5], ["2×", 2]]),
+        one("Shadows", "sun", onOff),
+        one("Bloom", "bloom", onOff),
+        // A phone's sizes of memory have one sample a pixel, whatever is picked: `share.rs`.
+        ...(was.phone ? [] : [one("Smooth edges", "aa", onOff)]),
+        help, ...(word() === before ? [] : [make("div", "setting", make("span", "", "It takes a new start"), make("div", "choices", button("choice", load, "Load the page again")))]));
+      box.querySelectorAll("button")[at]?.focus();
+    };
+    paint();
+    return [box];
   }
 
   /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
