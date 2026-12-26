@@ -181,17 +181,25 @@ have release 42's files, byte for byte. A number from an older release says so.
       Proof: a flight and a walk in each, no frame over 33 ms.
       Missing: both, in all ten zones.
 - [ ] **The land stays fine on a phone.**\
-      Who: Phone. When: the count 25 December, 23:30; the tick not before a
-      release with a cure. Needs: a cure for the middle of Sky Reach.\
-      In the worst place of Sky Reach its detail falls to 7% today. Proof: no
-      place in ten zones under 60%. Counted without the card on release 42's
-      files, at rest: at 57 places in ten zones the lowest is 85 %, in Pine
-      Hollow. On the page, at 4 places, the lowest moment is 78 %. That is too
-      few places, so a grid of 29,184 views over all ten zones is being
-      counted, also without the card. It is red already: in Sky Reach 19 of the
-      first 768 views are under 60 %, the lowest has 42 %, at (-35, -7, 35).
-      Missing: a cure for the middle of Sky Reach, the rest of the grid, and a
-      look at that place on the page.
+      Who: Phone. When: no hour yet; the count is there since 25 December, and
+      the cure planned for release 45 isn't enough. Needs: a cure for the
+      middle of Sky Reach that leaves no view under 60%.\
+      In the worst place of Sky Reach its detail fell to 7% before. Proof: no
+      place in ten zones under 60%.
+      Counted without the card on release 44's files, at rest: 29,184 views, in
+      two cells of each of the ten zones (the Village one), upright and
+      sideways, at 64 points, 3 heights and 4 directions. 150 views are under
+      60%, all in Sky Reach. The lowest has 23%: 2 m above the ground at (-35,
+      -7, 35), sideways. In Cratefall and Nalati the lowest is 96% and 99%, in
+      the other seven zones 100%. With one rule broken on purpose, 19 of 19
+      views turned red.
+      1,207 views hadn't come to rest when they were counted, 815 of them in
+      Cratefall, none in Sky Reach. 37 of the 64 points in Sky Reach have no
+      land under them and count all the same.
+      With the cure planned for release 45, 55 of Sky Reach's 3,072 views are
+      still under 60%, the lowest at 27%.
+      Missing: a cure that is enough, a look at that place on the page, and
+      more than one fast flight in each cell.
 - [ ] **It fits a phone.**\
       Who: Phone. When: no hour yet; not today, because there is no cure to
       measure. Needs: a fast half turn without a coarse moment.\
