@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 const ROUND: usize = 4;
 /// So many missing spots in a row are a gap.
 const ROW: usize = 3;
-/// In a model that stands once or a few times nothing may be gone that is this wide and this long, in pixels. Only what lies
-/// further than `ROUND` from everything still there counts, so a gap in a ring has to be four pixels longer.
+/// In a model that stands once or a few times nothing may be gone that is this wide and this long, in pixels.
 const OPEN: [f32; 2] = [0.7, 8.0];
+/// And of what was drawn within `ROUND` so much has to be left there, as the sheet of models asks. A beam that has become a
+/// sliver leaves a dot here and there: no gap between two of them is long, yet the beam is gone.
+const LEFT: f32 = 1.0 / 3.0;
 /// A picture with more spots than this costs more than it can show.
 const LARGEST: usize = 1 << 24;
 
@@ -45,7 +47,7 @@ pub fn gaps(fine: &[[Vec3; 3]], now: &[[Vec3; 3]], narrow: &[bool], pixel: f32, 
     if list.iter().all(|&t| fine[t] == now[t]) {
         return Vec::new();
     }
-    let mut all: Vec<u32> = SIDES.into_par_iter().flat_map_iter(|to| from_side(Vec3::from_array(to).normalize(), fine, now, &list, pixel / 2.0, spots(seen), 0.0, looks)).collect();
+    let mut all: Vec<u32> = SIDES.into_par_iter().flat_map_iter(|to| from_side(Vec3::from_array(to).normalize(), fine, now, &list, pixel / 2.0, spots(seen), 0.0, 0.0, looks)).collect();
     all.sort_unstable();
     all.dedup();
     all
@@ -59,15 +61,15 @@ fn spots(pixels: f32) -> usize {
 /// Whether anything is gone, narrow or not, that one sees from `pixel` on: see `OPEN`.
 pub fn open(fine: &[[Vec3; 3]], now: &[[Vec3; 3]], pixel: f32, looks: &Looks) -> bool {
     let list: Vec<usize> = (0..fine.len()).filter(|&t| fine[t] != now[t]).collect();
-    let side = |to: &[f32; 3]| !from_side(Vec3::from_array(*to).normalize(), fine, now, &list, pixel / 2.0, spots(OPEN[0]), 2.0 * OPEN[1], looks).is_empty();
+    let side = |to: &[f32; 3]| !from_side(Vec3::from_array(*to).normalize(), fine, now, &list, pixel / 2.0, spots(OPEN[0]), 2.0 * OPEN[1], LEFT, looks).is_empty();
     !list.is_empty() && SIDES.par_iter().any(side)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sample: f32, wide: usize, long: f32, looks: &Looks) -> Vec<u32> {
+fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sample: f32, wide: usize, long: f32, left: f32, looks: &Looks) -> Vec<u32> {
     looks.all.fetch_add(1, Relaxed);
     let look = |list: &[usize], how: Look| look(to, fine, now, list, how);
-    let full = Look { sample, wide, long, round: ROUND, touched: None };
+    let full = Look { sample, wide, long, left, round: ROUND, touched: None };
     if let Some(found) = look(list, full) {
         return found;
     }
@@ -97,7 +99,7 @@ fn from_side(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], sa
     let mut coarse = sample.max((hi - lo).max_element() / LARGEST as f32).max(f32::MIN_POSITIVE);
     let found = loop {
         let as_coarse = |spots: usize| ((spots as f32 * sample / coarse).ceil() as usize).max(1);
-        if let Some(found) = look(&moved, Look { sample: coarse, wide: as_coarse(wide), long: long * sample / coarse, round: as_coarse(ROUND), touched: Some(thin) }) {
+        if let Some(found) = look(&moved, Look { sample: coarse, wide: as_coarse(wide), long: long * sample / coarse, left, round: as_coarse(ROUND), touched: Some(thin) }) {
             break found;
         }
         coarse *= 1.1;
@@ -126,13 +128,15 @@ fn is_there(t: &[Vec3; 3], thin: f32) -> bool {
     normal(t).length() > thin * longest
 }
 
-/// `sample`: how wide a spot is. `wide`, `long` and `round` are in spots, `long` from corner to corner. `touched`: a triangle covers every spot that it
+/// `sample`: how wide a spot is. `wide`, `long` and `round` are in spots, `long` from corner to corner. `left`: the share of
+/// what was drawn within `round` that has to be there still, or with 0 any spot of it. `touched`: a triangle covers every spot that it
 /// touches, instead of those whose middle it covers, and is there at all if it is wider than this.
 #[derive(Clone, Copy)]
 struct Look {
     sample: f32,
     wide: usize,
     long: f32,
+    left: f32,
     round: usize,
     touched: Option<f32>,
 }
@@ -184,7 +188,7 @@ fn rows(q: [Vec2; 3], touched: bool, [w, h]: [usize; 2], mut put: impl FnMut(usi
 
 /// None if the picture would be too large.
 fn look(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], how: Look) -> Option<Vec<u32>> {
-    let Look { sample, wide, long, round: beside, touched } = how;
+    let Look { sample, wide, long, left, round: beside, touched } = how;
     let (right, up) = to.any_orthonormal_pair();
     let flat = |t: &[Vec3; 3]| t.map(|p| Vec2::new(p.dot(right), p.dot(up)) / sample);
     let (lo, hi) = list.iter().flat_map(|&t| flat(&fine[t])).fold((Vec2::MAX, Vec2::MIN), |r, p| (r.0.min(p), r.1.max(p)));
@@ -213,10 +217,34 @@ fn look(to: Vec3, fine: &[[Vec3; 3]], now: &[[Vec3; 3]], list: &[usize], how: Lo
     let mut there = vec![false; w * h];
     now.iter().filter(|t| touched.is_none_or(|thin| is_there(t, thin))).for_each(|t| draw(t, &mut |row| there[row].fill(true)));
     let round = |v: usize, n: usize, by: usize| v.saturating_sub(by)..(v + by + 1).min(n);
-    for i in runs.iter().cloned().flatten() {
-        let (x, y) = (i % w, i / w);
-        if gone[i] != 0 && (there[i] || round(y, h, beside).any(|v| there[v * w..][round(x, w, beside)].contains(&true))) {
-            gone[i] = 0;
+    if left > 0.0 {
+        // How many spots of its row lie before each, in both pictures, so that a row of a square costs one difference.
+        let before = |drawn: &dyn Fn(usize) -> bool| {
+            let mut sums = vec![0u32; (w + 1) * h];
+            for y in 0..h {
+                for x in 0..w {
+                    sums[y * (w + 1) + x + 1] = sums[y * (w + 1) + x] + drawn(y * w + x) as u32;
+                }
+            }
+            sums
+        };
+        let (was, is) = (before(&|i| gone[i] != 0), before(&|i| there[i]));
+        let around = |sums: &[u32], x: usize, y: usize| -> u32 {
+            let across = round(x, w, beside);
+            round(y, h, beside).map(|v| sums[v * (w + 1) + across.end] - sums[v * (w + 1) + across.start]).sum()
+        };
+        for i in runs.iter().cloned().flatten() {
+            let (x, y) = (i % w, i / w);
+            if around(&is, x, y) as f32 >= left * around(&was, x, y) as f32 {
+                gone[i] = 0;
+            }
+        }
+    } else {
+        for i in runs.iter().cloned().flatten() {
+            let (x, y) = (i % w, i / w);
+            if gone[i] != 0 && (there[i] || round(y, h, beside).any(|v| there[v * w..][round(x, w, beside)].contains(&true))) {
+                gone[i] = 0;
+            }
         }
     }
     runs.retain(|run| gone[run.clone()].iter().any(|g| *g != 0));
@@ -298,11 +326,14 @@ mod tests {
         let (whole, looks) = (ring(24), Looks::default());
         let is_open = |now: &[[Vec3; 3]], pixel| open(&whole, now, pixel, &looks);
         assert!(!is_open(&whole, 0.02));
-        // 30 cm of a ring 6 cm wide: 15 by 3 pixels, then 10 by 2, which is too short with two pixels less at each end.
-        assert!(is_open(&ring(21), 0.02));
-        assert!(!is_open(&ring(21), 0.03));
+        // 30 cm of a ring 6 cm wide: 15 by 3 pixels, then 10 by 2, then 6 by 1, which is too short.
+        assert!(is_open(&ring(21), 0.02) && is_open(&ring(21), 0.03));
+        assert!(!is_open(&ring(21), 0.05));
         // A half of the ring is long enough from far off, but there it's a third of a pixel wide.
         assert!(is_open(&ring(12), 0.06) && !is_open(&ring(12), 0.2));
+        // Slivers a tenth as wide leave a dot here and there, and no long gap between them. Half as wide is still a ring.
+        let slim = |part: f32| ring(24).into_iter().zip(ring(0)).map(|(t, line)| [0, 1, 2].map(|k| line[k].lerp(t[k], part))).collect::<Vec<_>>();
+        assert!(is_open(&slim(0.1), 0.05) && !is_open(&slim(0.5), 0.05));
         // And from so near that the picture is too large.
         assert!(is_open(&ring(21), 1e-6) && !is_open(&whole, 1e-6));
     }
