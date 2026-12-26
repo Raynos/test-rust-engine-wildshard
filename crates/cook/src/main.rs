@@ -128,6 +128,17 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::moved::whole(&read(path)?)?);
             Ok(())
         }
+        // The widest gap of each material at each of some seconds that a page is open: `cook check-moved ZONE 60,1800`.
+        [cmd, path, seconds] if cmd == "check-moved" => {
+            let file = read(path)?;
+            for t in seconds.split(',') {
+                let t: f32 = t.parse().map_err(|_| format!("{t} isn't a number of seconds"))?;
+                for m in cook::moved::torn_at(&file, &[(t, 1.0)])?.iter().filter(|m| m.torn > 0) {
+                    println!("{t} s  {}: {} of {} torn, half by more than {:.3} mm, the widest {:.3} mm at {:.2?}", m.name, m.torn, m.shared, m.middle * 1e3, m.widest * 1e3, m.at);
+                }
+            }
+            Ok(())
+        }
         // The shard that a zone file stands for, as the loader makes its pages. Compared with the one it came from.
         // `--frozen`: it was made with finished light, which never is rounding alone.
         [cmd, input, output, more @ ..] if cmd == "back" && more.iter().filter(|m| *m != "--frozen").count() < 2 => {
@@ -196,7 +207,7 @@ fn run(args: &[String]) -> Result<(), String> {
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
                   | cook back <in.wshard, new form> <out.wshard> [the old shard] [--frozen] | cook check-back <old shard> <in.wshard, new form> <what back wrote> | cook check-screen <old shard> <what back wrote> \
-                  | cook check-made <what back wrote> | cook check-moved <in.wshard, new form> \
+                  | cook check-made <what back wrote> | cook check-moved <in.wshard, new form> [seconds,seconds] \
                   | cook relink <in.wshard, new form> <out.wshard> | cook thin <file.wshard> [places] | cook levels <file.wshard> <out> [model] \
                   | cook light <in.wspack> <its shard> [one face in how many [x y z metres]] \
                   | cook size <in.wspack> [its shard] | cook size <in.wshard>".into()),
