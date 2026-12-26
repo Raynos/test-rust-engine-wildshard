@@ -8,11 +8,15 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 /// 1: a plain hemisphere light, which nothing dims.
 /// 2: the sky's light by the share of sky that is seen, and the light off the ground on top of it.
 /// It holds for a zone's first space, under the open sky. Caves and vaults are spaces of their own and stay.
-const SHADE: [(&str, f32); 2] = [("signal-dunes", 1.0), ("village", 2.0)];
-
-/// Zones that take the sun from the shadow picture and not from what the cook stored at the corners of triangles.
-/// The others stay as they are until they had a look of their own.
-const SHADOWS: [&str; 3] = ["signal-dunes", "brasscap", "village"];
+/// Brasscap, Cratefall, Driftwood, Mossgate and Sky Reach aren't here: their own shaders light everything, and none of
+/// them asks for the share of open sky.
+const SHADE: [(&str, f32); 5] = [
+    ("glowfen", 1.0),
+    ("nalati", 1.0),
+    ("pine-hollow", 1.0),
+    ("signal-dunes", 1.0),
+    ("village", 2.0),
+];
 
 /// How much sun a leaf gets on the outside of a crown where it faces the sun, as a share; less the more it faces away,
 /// down to none. For crowns the shadow picture doesn't reach. The Village's is calculated from the trailer's oaks and
@@ -37,6 +41,7 @@ const FRAMES: [(&str, [f32; 2]); 8] = [
 struct Goes {
     zone: &'static str,
     shade: bool,
+    /// It takes the sun from the shadow picture and not from what the cook stored at the corners of triangles.
     shadows: bool,
     /// Far crowns lie in the shade of their own leaves: `CROWNS`.
     crowns: bool,
@@ -44,14 +49,24 @@ struct Goes {
     /// How bright a painted point glows goes across a triangle, and not how many times its colour: `ws_glow` in shade.wgsl.
     glow: bool,
 }
-const GOES: [Goes; 1] = [Goes {
-    zone: "village",
-    shade: true,
-    shadows: true,
-    crowns: true,
-    frame: false,
-    glow: false,
-}];
+const GOES: [Goes; 2] = [
+    Goes {
+        zone: "signal-dunes",
+        shade: true,
+        shadows: true,
+        crowns: false,
+        frame: true,
+        glow: true,
+    },
+    Goes {
+        zone: "village",
+        shade: true,
+        shadows: true,
+        crowns: true,
+        frame: false,
+        glow: false,
+    },
+];
 
 /// `?looks=1`, for trials: everything in every zone, whoever has looked at it.
 pub static ALL: AtomicBool = AtomicBool::new(false);
@@ -79,7 +94,7 @@ fn light(zone: &str, space: usize, all: bool) -> [f32; 4] {
     let shade = SHADE
         .iter()
         .find(|s| goes.shade && space == 0 && s.0 == zone);
-    let shadow = goes.shadows && space == 0 && SHADOWS.contains(&zone);
+    let shadow = goes.shadows && space == 0;
     let bits = if shadow { SHADOW } else { 0 } | if goes.glow { GLOW } else { 0 };
     let crown = CROWNS
         .iter()
@@ -125,32 +140,34 @@ mod tests {
         assert_eq!(shade("signal-dunes", 0), 1.0);
         assert_eq!(shade("signal-dunes", 1), 0.0, "the Undercroft");
         assert_eq!(shade("village", 0), 2.0);
-        assert_eq!(shade("pine-hollow", 0), 0.0);
+        assert_eq!(shade("brasscap", 0), 0.0, "its own shaders do it");
     }
 
-    /// The nine other zones go online with the files of release 42, so nothing of theirs may look different.
+    /// The other zones look as they did in release 42 until somebody has seen their own pictures.
     #[test]
     fn what_nobody_has_looked_at_stays_as_it_was() {
-        for (zone, frame) in FRAMES {
+        for (zone, frame) in FRAMES.into_iter().filter(|f| f.0 != "signal-dunes") {
             assert_eq!(light(zone, 0, false), [0.0; 4], "{zone}");
             assert!(frame[0] > 0.0 && !goes(zone, false).frame && goes(zone, true).frame);
         }
+        assert_eq!(light("signal-dunes", 0, false), [1.0, 3.0, 0.0, 0.0]);
+        assert_eq!(
+            light("signal-dunes", 1, false),
+            [0.0, 2.0, 0.0, 0.0],
+            "the Undercroft"
+        );
         assert_eq!(light("village", 0, false), [2.0, 1.8, 0.0, 0.0]);
         assert_eq!(light("village", 0, true), [2.0, 3.8, 0.0, 0.0]);
         assert_eq!(light("village", 1, false), [0.0; 4], "under a roof");
         assert!(
-            takes_shadows(light("brasscap", 0, true)) && !takes_shadows(light("nalati", 0, true))
+            takes_shadows(light("nalati", 0, true)) && !takes_shadows(light("nalati", 0, false))
         );
     }
 
     #[test]
     fn every_name_is_a_zone() {
         let zones = concat!(env!("CARGO_MANIFEST_DIR"), "/../../zones");
-        let names = SHADE
-            .iter()
-            .chain(&CROWNS)
-            .map(|s| s.0)
-            .chain(SHADOWS);
+        let names = SHADE.iter().chain(&CROWNS).map(|s| s.0);
         for name in names
             .chain(FRAMES.iter().map(|f| f.0))
             .chain(GOES.iter().map(|g| g.zone))

@@ -221,6 +221,7 @@ fn ws_sun(stored: f32, rel: vec3f, nrm: vec3f, space: u32, flags: u32) -> f32 {
 
 // `dx` and `dy` are how far the surface moves across a pixel. They come from `to_eye`, which is
 // small near the camera, so they stay exact where zone metres would have run out of digits.
+// Without the shadow and the haze: `ws_in_light` adds those, and a hole never asks for them.
 fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3f) -> PixelIn {
   ws_glows = ws_zones[v.ids.x].light.y >= 2.0;
   let dist = length(v.to_eye);
@@ -234,14 +235,22 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let r0 = ws_instances[v.ids.w].r0.w;
   let r1 = ws_instances[v.ids.w].r1.w;
   let r2 = ws_instances[v.ids.w].r2.w;
-  let air = ws_air(v.pos, view, dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
   return PixelIn(v.pos, nrm, v.uv, v.col, v.extra, view, dist,
-                 ws_sun(v.light.x, -v.to_eye, nrm, v.ids.x, v.ids.z >> 24u), select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
-                 ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, air);
+                 v.light.x, select(v.light.y, 1.0, ws_zones[v.ids.x].light.x == 1.0), ws_frame.cam_pos.w, fract(ws_instances[v.ids.w].seed),
+                 ddx, ddy, dx, dy, vec3f(r0, r1, r2), front, v.clip.xy, 0.0);
+}
+
+// The shadow and the haze. In a wood more than half of all pixels drawn are holes in leaves, so these wait until it is
+// known that there is something to light.
+fn ws_in_light(v: Varying, seen: PixelIn) -> PixelIn {
+  var p = seen;
+  p.sun = ws_sun(v.light.x, -v.to_eye, p.nrm, v.ids.x, v.ids.z >> 24u);
+  p.air = ws_air(v.pos, p.view, p.dist, ws_zones[v.ids.x].box_min.xyz, ws_zones[v.ids.x].box_max.xyz);
+  return p;
 }
 
 @fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  let p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
+  var p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];
   ws_first_live = ws_own(z).x;
@@ -249,9 +258,11 @@ fn ws_pixel(v: Varying, front: bool, ddx: vec2f, ddy: vec2f, dx: vec3f, dy: vec3
   let live = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);
   let keep = select(live, 0.0, bare);
   ws_lamps_here = v.lamps;
+//@SCREEN
+//@HOLE
+  p = ws_in_light(v, p);
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
 //@FAR
-//@SCREEN
   var light = vec3f(0.0);
   var alpha = 1.0;
 //@SURFACES

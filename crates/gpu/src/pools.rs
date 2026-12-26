@@ -19,7 +19,7 @@ use crate::rows::*;
 pub(crate) const MAP_READ: u32 = 0x1;
 pub(crate) const COPY_SRC: u32 = 0x4;
 pub(crate) const COPY_DST: u32 = 0x8;
-const INDEX: u32 = 0x10;
+pub(crate) const INDEX: u32 = 0x10;
 pub(crate) const UNIFORM: u32 = 0x40;
 pub(crate) const STORAGE: u32 = 0x80;
 pub(crate) const INDIRECT: u32 = 0x100;
@@ -36,7 +36,7 @@ pub struct Pools {
     pub(crate) frame: GpuBuffer,
     pub(crate) pages: GpuBuffer,
     near_pages: GpuBuffer,
-    placed: GpuBuffer,
+    pub(crate) placed: GpuBuffer,
     pub(crate) seen: GpuBuffer,
     pub(crate) entries: GpuBuffer,
     pub(crate) tables: GpuBuffer,
@@ -514,6 +514,13 @@ impl Pools {
         })
     }
 
+    /// As `world_plain`, with other rows for the seen ones.
+    pub(crate) fn world_with_rows(&self, gpu: &Gpu, rows: &GpuBuffer) -> GpuBindGroup {
+        let mut parts = self.world_parts.clone();
+        parts.iter_mut().filter(|p| p.0 == 3).for_each(|p| p.1 = obj(&[("buffer", rows.into())]).into());
+        with_pictures(gpu, &self.world_layout, &parts, &self.empty_views)
+    }
+
     /// Shaders see this picture of the sky from now on, or none.
     pub(crate) fn show_sky(&mut self, gpu: &Gpu, sky: Option<JsValue>) {
         self.show(gpu, 0, sky);
@@ -596,7 +603,9 @@ impl Pools {
         let at = slot as f64 * PAGE_BYTES as f64 + byte as f64;
         self.count(words.len() * 4);
         let bytes = bytemuck::cast_slice(words);
-        let _ = self.queue.write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
+        let _ = self
+            .queue
+            .write_buffer_with_f64_and_u8_slice(&self.pages, at, bytes);
     }
 
     /// Copies one 128 x 128 ASTC 4x4 tile into a slot. Allowed during a frame.
@@ -614,8 +623,8 @@ impl Pools {
             );
     }
 
-    /// The same, from byte `at` of a buffer JavaScript holds.
-    pub fn write_tile_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+    /// The same, from byte `at` of what a loader has made.
+    pub fn write_tile_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
         assert!(slot < self.sizes.tiles);
         self.count(TILE_BYTES as usize);
         self.aim_tile(slot, at);
@@ -628,8 +637,8 @@ impl Pools {
         );
     }
 
-    /// A tile of numbers into its own pool, from byte `at` of a buffer JavaScript holds.
-    pub fn write_numbers_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+    /// A tile of numbers into its own pool, from byte `at` of what a loader has made.
+    pub fn write_numbers_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
         assert!(slot < self.sizes.numbers);
         let Some((_, to)) = &self.numbers else { return };
         self.count(TILE_BYTES as usize);
@@ -703,7 +712,7 @@ impl Pools {
         );
     }
     /// One block of a field's map, straight from a loader's message. `at` is where it starts there.
-    pub fn write_field_map_from(&self, block: u32, from: &js_sys::Uint8Array, at: u32) {
+    pub fn write_field_map_from(&self, block: u32, from: &crate::js::Made, at: u32) {
         let size = FIELD_BLOCK_WORDS * 4;
         self.count(size as usize);
         let to = (FIELD_MAPS + block * FIELD_BLOCK_WORDS) as f64 * 4.0;
@@ -734,9 +743,8 @@ impl Pools {
         self.write(&self.tables, word, words);
     }
 
-    /// Copies one page, from byte `at` of a buffer JavaScript holds, straight to the graphics
-    /// card.
-    pub fn write_page_from(&self, slot: u32, from: &js_sys::Uint8Array, at: u32) {
+    /// Copies one page, from byte `at` of what a loader has made, straight to the graphics card.
+    pub fn write_page_from(&self, slot: u32, from: &crate::js::Made, at: u32) {
         assert!(slot < self.sizes.pages);
         self.count(PAGE_BYTES as usize);
         self.queue

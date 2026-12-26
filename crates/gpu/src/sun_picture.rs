@@ -29,6 +29,8 @@ pub(crate) struct Shapes {
     bad: Function,
     /// One more is there since the last picture.
     fresh: bool,
+    /// For the small depth picture of what hides other things, seen by the eye and not by the sun.
+    screen: bool,
 }
 
 /// Their names in `Shapes`; groups have their hashes.
@@ -71,8 +73,6 @@ impl SunPicture {
             ("depthStencilAttachment", (&depth).into()),
         ]);
         let row = || buffer(gpu, "frame of the sun", size_of::<FrameRow>() as u64, 0x4 | 0x8); // COPY_SRC | COPY_DST
-        let inbox = Inbox::default();
-        let (good, bad) = (inbox.clone(), inbox.clone());
         Ok(SunPicture {
             texture,
             edge,
@@ -81,14 +81,7 @@ impl SunPicture {
             depth,
             layers,
             rows: [row()?, row()?],
-            shapes: Shapes {
-                made: HashMap::new(),
-                busy: None,
-                inbox,
-                good: callback(move |p| *good.borrow_mut() = Some(Some(p.unchecked_into()))),
-                bad: callback(move |_| *bad.borrow_mut() = Some(None)),
-                fresh: false,
-            },
+            shapes: Shapes::new(false),
             strips: None,
             more: 0,
             reach: None,
@@ -137,6 +130,24 @@ impl SunPicture {
 }
 
 impl Shapes {
+    pub fn of_the_screen() -> Shapes {
+        Shapes::new(true)
+    }
+
+    fn new(screen: bool) -> Shapes {
+        let inbox = Inbox::default();
+        let (good, bad) = (inbox.clone(), inbox.clone());
+        Shapes {
+            made: HashMap::new(),
+            busy: None,
+            inbox,
+            good: callback(move |p| *good.borrow_mut() = Some(Some(p.unchecked_into()))),
+            bad: callback(move |_| *bad.borrow_mut() = Some(None)),
+            fresh: false,
+            screen,
+        }
+    }
+
     pub fn get(&self, name: u64) -> Option<&GpuRenderPipeline> {
         self.made.get(&name)?.as_ref()
     }
@@ -157,7 +168,7 @@ impl Shapes {
         }
         let module = gpu.device.create_shader_module(obj(&[("code", code().into())]).unchecked_ref());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
-        let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", "none".into())]);
+        let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[
             ("format", FORMAT.into()),
             ("depthWriteEnabled", true.into()),
@@ -172,7 +183,11 @@ impl Shapes {
             ("primitive", shape.into()),
             ("depthStencil", depth.into()),
         ]);
-        if name != SOLID {
+        if self.screen {
+            crate::js::set(&d, "depthStencil", &crate::pipelines::depth_state(true, "greater"));
+            crate::js::set(&d, "multisample", &obj(&[("count", crate::cover::SAMPLES.into())]));
+        }
+        if name != SOLID && !self.screen {
             let holes = obj(&[
                 ("module", (&module).into()),
                 ("entryPoint", "fs_sun".into()),

@@ -12,11 +12,12 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 43 since 25 December, 13:58: page `9c046546`, engine
-`8f7d6485`. Only the Village's file is new in it. The other nine zones have
-release 42's files, byte for byte. A number from an older release says so.
-Release 44 has a new Village. Its Signal Dunes differs from 43's only in three
-shader texts, so walks, climbs, holes and sizes counted there still count.
+Online is release 44.1 since 25 December, 17:12, with release 44's page
+`afe310fd` and engine `8880352b`. Only Driftwood's file is new in it, and in
+that only the texts of five shaders. Release 44 had a new Village, and three new
+shader texts in Signal Dunes. So what was counted in Driftwood and Signal Dunes
+about walks, climbs, rides, water and holes still counts. The other seven zones
+have release 42's files, byte for byte. A number from an older release says so.
 
 ## Speed
 
@@ -29,30 +30,40 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
       Missing: 3 ms. Release 40 took 9.96 ms there, from one pair only. Nobody
       has measured this corner since.
 - [ ] **120 FPS over the whole world.**\
-      Who: Prices, then Jake. When: no hour yet; the wood and the camp come
-      first. Needs: both places under 8.3 ms; then it waits for Jake: the yes
-      to a window.\
+      Who: Prices, then Jake. When: no hour yet; Pine Hollow's wood comes
+      first. Needs: the wood under 8.3 ms; then it waits for Jake: the yes to a
+      window.\
       Proof: a 10-minute flight through all ten zones in a visible Chrome
       window on the M5 Max, with at most 1 frame in 1,000 late. Needs Jake's
       yes for the window.
-      Missing: Jake's yes, and the flight. Two places are too slow for it: when
-      last measured, Pine Hollow's wood took 11.5 ms and Driftwood's camp 12.6.
-      They are the headline of release 45.
+      Missing: Jake's yes, and the flight. Pine Hollow's wood is too slow for
+      it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
+      to about 6.9 ms with release 44.1.
 - [ ] **200 other players.**\
-      Who: People. When: 25 December, 17:30. Needs: one quiet turn at the
-      card.\
+      Who: People. When: 26 December, 00:30; not at 21:00, because only the
+      Village was measured on a quiet Mac. Needs: one quiet turn at the card
+      for Glowfen, from 00:10 on.\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
-      No number now: the old ones were taken while
-      the card's clock was low, so they said more about the clock.
-      Missing: a quiet measurement in both places, on release 43.
+      On release 44's page (`8880352b`), 25 December, 1280 x 720, reckoned at
+      the card's full clock of 1620 MHz, nobody else at the card. The Village,
+      quiet, at 19:15: 0.98 ms, three runs with the 200 (0.96, 0.97 and 1.00,
+      the worst 0.997) and three with nobody, in turns. All our own jobs
+      rested; the load of 7 was other programs. That is under 1.0, but not by
+      much. Everybody drawn twice on purpose: 1.20 ms, and the check turned
+      red.
+      Glowfen, at 19:10, not quiet, with the load falling from 38 to 11: 0.92
+      ms, one run with the 200 and two with nobody.
+      The 200 stand around the player, half of them ride, and only a part is in
+      the picture; the zone was drawn alone, without its neighbours.
+      Missing: Glowfen on a quiet Mac.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
-      zones, for the sky; the flight is in line for this afternoon.\
+      zones, for the sky; the flight is in line for tonight.\
       Proof: the film of a half turn and of a fast flight in every zone, looked
       at frame by frame, shows no change.
       The first visit to every zone shows no step in the sky either; in
       Brasscap its clouds still come up to 5 seconds late (`64750a32`).
-      Missing: the film of the ten zones on release 43, and the sky on first
+      Missing: the film of the ten zones on release 44, and the sky on first
       visits.
 - [ ] **No holes in thin things.**\
       Who: Zones. When: not today, because the zones have to be cooked
@@ -99,14 +110,14 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.**\
-      Who: Zones, then Jake. When: not today, because release 44 makes no
-      zone smaller. Needs: 150 MB less; then it waits for Jake: the pairs of
+      Who: Zones, then Jake. When: not today, because release 44 made no
+      zone smaller. Needs: 151 MB less; then it waits for Jake: the pairs of
       pictures.\
       Proof: the sum of the files online. About 360 is possible without any
       change of the picture. The rest changes the zones, so Jake sees each pair
       of pictures first.
-      Missing: 150 MB. The ten zone files of release 43 have 389.6 MB, and
-      everything online together has 431.
+      Missing: 151 MB. The ten zone files of release 44.1 have 390.7 MB, and the
+      music, the heroes and the page come on top.
 - [x] **"Fly early" within 6 seconds** at 50 Mbit/s, in Chrome and in Safari's
       engine at phone size. Proof: the first-visit timeline, quiet. `06a76f31`:
       5.4 seconds in Chrome and 5.0 in Safari's engine, the slowest of three
@@ -127,13 +138,13 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 25 December, 17:30. Needs: the flight, 10 minutes at
-      the card.\
+      Who: Films. When: 25 December, 20:00; not at 17:30, because release 44
+      and 44.1 had the card. Needs: the flight, 10 minutes at the card.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
 - [ ] **100 kinds of zones.**\
-      Who: Release. When: not today, because release 44 comes first. Needs:
+      Who: Release. When: no hour yet; not today. Needs:
       memory that stays the same with 100 kinds.\
       Proof: the same with 100. Memory in the page and on the card and the
       detail differ from the world with ten kinds by less than 5%. The disk
@@ -185,9 +196,9 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
 
 - [ ] **All 28 ladders, up and down,** on and off at both ends, for the spirit
       and every hero.\
-      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
-      because climbs still go wrong at three walls in Nalati. Needs: all 28
-      right for people who come running, then the film.\
+      Who: Ladders and lifts. When: 26 December, 21:00, with release 45; not
+      today, because climbs still go wrong at three walls in Nalati. Needs: all
+      28 right for people who come running, then the film.\
       Proof: one table from the ladder test, no gap in it: each taken at its
       left edge, right edge and middle, standing and running, and a film from
       the page.
@@ -232,8 +243,9 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
       the spirit and all eight heroes. The six from release 42 don't count any
       more, because the walker has changed.
 - [ ] **Lifts keep you,** wherever you stand on them.\
-      Who: Ladders and lifts. When: with release 45, no hour yet; not today,
-      because 5 of 704 rides are still wrong. Needs: a cure for these five.\
+      Who: Ladders and lifts. When: 26 December, 21:00, with release 45; not
+      today, because 5 of 704 rides are still wrong. Needs: a cure for these
+      five.\
       Proof: ten rounds each in the real zones from places all over the deck,
       its edges too: standing, walking, running, on the board and jumping on
       late; no head in a beam; and a film from the page.
@@ -251,7 +263,7 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
       off and fall 83 and 86 m; they land unharmed, but the lift didn't keep
       them. Three people who only stand on Cratefall's course-lift are pushed
       0.52 to 0.55 m aside. They stay on the deck.
-      The better walker goes online with release 44 all the same.
+      The better walker is online with release 44 all the same.
       Missing:
       - Mossgate's next cook, with a strip of deck outside the root-lift's rail
         filled, up to 0.35 m wide. The two boards started on it, and so did all
@@ -272,8 +284,21 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
       in Pine Hollow 8, Nalati, Signal Dunes and Driftwood 2 each, Village,
       Brasscap and Sky Reach 1 each; Glowfen, Mossgate and Cratefall none. 11
       end inside something. Walks of 15 s: 4 stuck. F frees every one of them.
-      Release 43's files, walks of 15 s: no zone worse than release 42, and
-      nobody stuck in the Village. The walks of 60 s weren't repeated since 40.
+      Release 44, the files online, walks of 15 s: 10 of 6,000 stuck, in Pine
+      Hollow 7, Cratefall 2 and Nalati 1, as in 43. F frees every one of them.
+      4 went through the ground, all in Sky Reach. In the Village nobody got
+      stuck, but 29 walks got nowhere for a while and were set down a little
+      further on; the limit was 26, so 44 went out with a named exception.
+      1,800 walks with the same dice on both files had 61 of those in 44 and 55
+      in 43. The walks of 60 s weren't repeated since 40.
+      One place in Driftwood where the play test stood still for 21 s, on
+      release 44's file (`8880352b`): in the camp, under the front edge of the
+      red awning, feet at (-72.0, 2.4, 100.7). Whoever walks out towards the
+      fire there stops dead with nothing in sight, and a jump doesn't help;
+      west and the back are free. By the rule above nobody is stuck: 0 of 120
+      walks from there, the slowest away after 7.6 s. But walkers were set down
+      further on 51 times. Probably the cloth hangs lower than a body is tall;
+      that isn't proven.
       Missing: none instead of these. Pine Hollow's narrow clefts need lids,
       and those need a new cook of the zone. The limits: 107 starts in closed
       places weren't walked, though somebody did stand in 10 of them on a walk
@@ -326,16 +351,35 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
       also kept them from the second tab, not only from who came later.
 - [ ] **Others look right:** boats follow the waves, riders lean, and nobody
       starts as a pale figure.\
-      Who: People. When: not today, because boats on the waves come with
-      release 45. Needs: a boat that follows the waves, seen from two tabs.\
+      Who: People. When: 26 December, 21:00, if boats on the waves are on main
+      by 11:00 and ride in release 45; if not, with release 46. Needs: a boat
+      that follows the waves, seen from two tabs.\
       Proof: pictures from two tabs.
-- [ ] **Names over heads.**\
-      Who: People. When: 25 December, 17:30. Needs: the cost of 200 names, in
-      one quiet turn at the card.\
+      On release 44's page (`8880352b`), 25 December, with three tabs on this
+      Mac, in 3 of 10 zones, Village, Cratefall and Nalati, pictures looked at.
+      Riders lean: one bend in each zone, seen from the other tab. Nobody is
+      pale: somebody who comes later sees the two others fade in with their own
+      look after 0.75 to 1.25 s, and the pale spirit in none of 13 pictures
+      over 3 s. Broken on purpose in Cratefall, both checks turned red: the
+      rider rides straight on, and the others begin as the spirit.
+      Missing: the boat on the waves.
+- [x] **Names over heads.**
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
-      Missing: two tabs, 40 m, a wall, and the cost of 200 on release 43.
+      On release 44's page (`8880352b`), 25 December, with two tabs on this
+      Mac, in 2 of 10 zones, pictures looked at. In the Village the name can be
+      read at 5 m and, in both tabs, at 40 m; it is gone at 46 m and behind a
+      house at 12.7 m, and back after one step out. The same in Cratefall, but
+      for the 46 m: there the other one stayed at 40 m on purpose, and that
+      check turned red. With everybody called the same, all three checks for a
+      name turned red. The check behind the wall was broken on purpose on
+      release 42 only.
+      The cost of 200 people with their names, at 1280 x 720, reckoned at the
+      card's full clock: 0.97 ms in the Village on a quiet Mac and 0.91 ms in
+      Glowfen on a busy one, two runs each. The names alone are too small to be
+      measured; some 20 of them show at once. Everybody drawn twice on purpose:
+      1.23 ms, and the check turned red.
 - [x] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size. `b6ac299b`, on release 40's page and files:
       11 of 11 waves seen in the other tab, the arm up in the picture, in 4 of
@@ -364,8 +408,9 @@ shader texts, so walks, climbs, holes and sizes counted there still count.
 
 ## Mac app
 
-Missing for all nine: the app isn't on main and in no release. It stands on
-branches of its own.
+The app is on main since 25 December (`7e726805`), with release 44's world. Its
+build is called `870889d0`; on main that is `3a17bc61`, file for file. For other
+people to have it, it still needs the signing key.
 
 - [ ] **An app with an icon** that starts with a double click, with the world
       inside.\
@@ -374,58 +419,97 @@ branches of its own.
       that opens the real window.\
       Proof: it starts on this Mac with the network off. For other Macs it
       needs a signing key, which only Jake can give.
-      The start with the network off is right on `97ebdc73`, without a window
+      On `870889d0`, the app on main, it isn't proven: with the network blocked
+      eight zones are right, then the app hung before Driftwood and never came
+      to the last two. The reason isn't found yet.
+      The start with the network off was right on `97ebdc73`, without a window
       and with the world of release 42: with the network blocked for the app
       alone it starts from its own world, and all ten zones are there, one
       place in each, 150 m flown, no error. The block was checked too: with it
       a try at this Mac and one outside fail, without it both succeed.
-      Missing: the double click with its real window, the same start again on
-      the app that goes to main, and for other Macs the signing key.
-- [ ] **It remembers** where you stood, as whom, the window and the settings.\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run over the five places, on the app that goes to main.\
+      Missing: the double click with its real window, all ten zones without a
+      network on the app on main, and for other Macs the signing key.
+- [x] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
-      Missing: the five places.
+      `870889d0`, with release 44's world: closed and started again at five
+      places in 5 of the 10 zones (Village, Nalati, Driftwood, Pine Hollow,
+      Brasscap), four times by quitting and once by a crash. Each time the
+      place, the view, the hero, walking or flying, the name, the mouse, the
+      music, the numbers and the window's size came back as they were. Without
+      its file the same check turns red in all nine. Not looked at: a real
+      window on the screen. All of it ran without one, so the size is what the
+      app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
       Who: Mac app. When: not today; the hour follows on 26 December, 11:00.
       Needs: a way to play the page's film path in the app.\
       Proof: the page's own film, taken in the app, next to the page's.
       Missing: the film.
-- [ ] **Other people, names and waving.**\
-      Who: Mac app. When: no hour yet; not before release 44 is online, because
-      it has to run on the app that goes to main. Needs: a clean run of the
-      meeting there, and its two breaks on purpose.\
-      Proof: the app and a tab meet.
-      Missing: the meeting.
-- [ ] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
-      credits.**\
-      Who: Mac app. When: no hour yet; not before release 44 is online, because
-      it has to run on the app that goes to main. Needs: a clean run there,
-      and its three breaks on purpose.\
-      Proof: one picture of each, and each does what it says.
-      Missing: the pictures.
-- [ ] **Music.**\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs:
-      the same run once more on the app that goes to main.\
-      Proof: every zone's piece plays, checked without sound.
-      Proven on `3867e1f2`, waits for the release. Without a window and without
-      sound: the app wrote its music into memory, 10 s in each place, and 5 s
-      of that were looked for in all 11 pieces. 11 places, all ten zones and a
-      road, once each: every place played its own piece (likeness 0.991 to
-      1.000) and was no more like the next one than the two files are by
-      themselves, plus 0.02. Broken on purpose, with the Village's and
-      Mossgate's files swapped, both places turn red, and Nalati, unchanged,
-      stays right. An earlier run on `97ebdc73` had Nalati red, because its
-      piece and Cratefall's are alike by 0.732 and the limit was a fixed 0.7:
-      the check was wrong there, not the app. Not tested: the way to the
+- [x] **Other people, names and waving.** Proof: the app and a tab meet.
+      `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
+      a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
+      once; 12 of 12 checks right, pictures looked at. Each sees the other
+      where the other says it stands. The tab sees the app wave, and the app
+      sees the tab wave: 992 to 1,336 pixels change where the raised hand is, 7
+      at rest. The name can be read close by and at 40 m, is gone at 46 m and
+      behind a wall, and comes back when one steps out from behind it. The
+      server refused nothing.
+      Broken on purpose: with nobody waving both checks of the waving turn red
+      and the other four of that run stay right; with everybody called the
+      same, all four checks that look for a name turn red.
+      Limits: not over the internet and not at the live server. In the app the
+      name was only looked at from 40 m; close by, 46 m and the wall were
+      looked at from the tab. App, page and server have to be built from the
+      same `crates/net` and `crates/physics`, or the app sees nobody. So this
+      has to run again with release 45's three before its app goes to anybody.
+- [x] **Menu, map with travel, settings, hints, hero sheet, "Fly by itself" and
+      credits.** Proof: one picture of each, and each does what it says.
+      `870889d0`, 25 December, without a window and without sound: 17 of 17
+      checks, 18 pictures looked at: the menu, PLAY, the pause with ten cards,
+      travel by card to Nalati, the map and "Go here" (0 m off), hints,
+      controls, numbers off, the mouse twice as fast, the music quieter, the
+      name, the hero sheet (Lamplighter), the credits and "Fly by itself" (210
+      m in 7 s). At the next start all of the settings were kept. No failed
+      shader, no error, no lost card. Travel was tried with one card and one
+      place on the map, in 1 of 10 zones. Broken on purpose three times on the
+      same build, and only what had to turn red did: the place measured 100 m
+      beside the click ("Go here" 100 m off), nobody presses "Fly by itself" (0
+      m in 7 s, and nothing to take over), and nothing kept between two starts
+      (all settings forgotten). Not tried: the full-screen switch, because it
+      needs a window, and with it Jake's yes to windows.
+      All 17 checks right again on the newer build `2d6d8789`, with release
+      44.1's world, 18 pictures looked at. The breaks weren't repeated there.
+- [x] **Music.** Proof: every zone's piece plays, checked without sound.
+      `870889d0`, 25 December, without a window and without sound: the app
+      wrote its music into memory, 10 s in each place, and 5 s of that were
+      looked for in all 11 pieces. 11 places, all ten zones and a road, once
+      each: every place played its own piece (likeness 0.991 to 1.000) and was
+      no more like the next one than the two files are by themselves, plus
+      0.02. No failed shader, no error, no lost card. Broken on purpose, on
+      `3867e1f2`, with the Village's and Mossgate's files swapped, both turned
+      red, and Nalati, unchanged, stayed right. Not tested: the way to the
       loudspeaker, and whether a visit was a first one.
-- [ ] **It says what went wrong** and starts again after the graphics card is
-      lost.\
-      Who: Mac app. When: 25 December, 22:00, right after release 44. Needs: a
-      clean run of both faults.\
-      Proof: both faults made on purpose.
-      Missing: the messages seen on the screen, for a damaged file and for a
-      lost card, and that "Start again" works.
+      Right again on the newer build `2d6d8789`, with release 44.1's world, in
+      3 of the 11 places: the Village, Nalati and a road. The break wasn't
+      repeated there.
+- [x] **It says what went wrong** and starts again after the graphics card is
+      lost. Proof: both faults made on purpose.
+      `7b5eca5d` on main; the build that was looked at is `2d6d8789`, with the
+      same three files. 25 December, with release 44.1's world and without a
+      window: 16 runs, all right, in 4 of 10 zones, and the pictures looked at.
+      With nothing damaged the app says nothing.
+      Files: the Village's file missing, cut in half or damaged, its tables
+      missing, the spirit's file missing, and Glowfen's file or tables missing:
+      one line names the part, in the menu and in flight, and one can fly on in
+      Nalati. The world's own file missing, cut in half or damaged: a panel
+      says so, with a report to copy.
+      Card: lost once, and once for want of memory: it goes on by itself at the
+      same spot. Lost nine times in a row: a panel says so, and "Start again"
+      brings the world back at the same spot, with a coarser picture on
+      purpose.
+      The same check on the old app, `870889d0`, turned red four times: file
+      and tables missing, for the Village and for Glowfen. The losses were made
+      up by a switch for tests; no real card was lost. "Get it anew" names no
+      address, because there is no download yet.
 - [ ] **Smooth:** 120 pictures a second without a late one for 10 minutes over
       all ten zones.\
       Who: Mac app, then Jake. When: waits for Jake: the yes to a window on
@@ -441,16 +525,21 @@ branches of its own.
 ## Zones
 
 - [ ] **Every zone matches its original.**\
-      Who: Films, then Jake. When: the ten pairs 25 December, 22:00, right
-      after release 44; then it waits for Jake. Needs: a yes to each pair.\
+      Who: Jake. When: waits for Jake: the ten pairs are ready since 25
+      December, 17:38. Needs: a yes to each pair.\
       Proof: the whole-zone check, and Jake's yes to one pair of pictures for
       each.
-      The check is right on release 43's files (`8f7d6485`), in ten of ten
+      The check is right on release 44.1's files (`8880352b`), in ten of ten
       zones: each has all its rooms and movers, the 56 named places have a
       floor, and the 168 named walks work there and back. Given Glowfen's file
       under Mossgate's name it turns red. It doesn't look at how a zone looks.
-      Missing: the ten pictures of release 44 beside their originals, which are
-      ready, and Jake's ten yeses.
+      The ten pairs show release 44 beside the original, one view in each zone,
+      with a list of what still differs. The Village and Driftwood come
+      closest, then Nalati, where things in front are missing. Signal Dunes
+      (dark houses, melted cliffs) and Glowfen (water too bright, the wide glow
+      missing) are farthest away, then Sky Reach. Mossgate's hill, where a pale
+      trunk stands for a thick brown tree, and Brasscap are doubtful.
+      Missing: Jake's ten yeses, and a cure for each zone that gets a no.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
       Who: Kinds. When: not today, because no small file exists. Needs: a
       file under 25 MB.\
@@ -459,19 +548,15 @@ branches of its own.
 
 ## The end
 
-- [ ] **No unknown error report** for 48 hours after the last release.\
-      Who: Release. When: 27 December, 21:00, if release 44 goes out tonight
-      at 21:00. Needs: 48 hours without a new kind of error.\
-      Missing: the 48 hours. Release 43 went online on 25 December at 13:58.
-      They begin anew with each release.
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
       Who: Release. When: 25 December, 22:00, on release 44's commit. Needs:
       somebody new at the end of the README, with a picture of their zone.\
       Proof: somebody new follows it once.
       Missing: somebody new, who is at it now, and the tests on the last
-      commit. For release 43 1,144 tests ran: 1,138 passed, 0 were red, and 6
-      were left out, because they need the real files or are started by hand.
+      commit. For release 44 887 tests without a graphics card passed, none was
+      red and 8 were left out. The 19 test programs that need the card passed
+      too.
 
 ## Online, but not proven
 
@@ -480,7 +565,7 @@ few places were looked at.
 
 - [ ] **Ten zones in one world of 81 × 81, at full detail.**\
       Who: Films. When: 26 December, 12:00. Needs: the flight over ten zones,
-      in line for this afternoon.\
+      in line for tonight.\
       The seven test flights went over 2 of the 10 zones, and trees and props
       fell to 60% in them. Films of four zones show sky only in Sky Reach, and
       sky between and under Sky Reach's islands doesn't count. What counts
@@ -488,13 +573,10 @@ few places were looked at.
       wall under its roads ends in a straight edge, and is open under the
       north gate. Proof: a flight over all ten zones without a hole, and
       land, trees and props at full detail in each.
-      Missing: that flight on release 43.
-- [ ] **Gliding, climbing, map, music, the spirit and eight heroes.**\
-      Who: Films. When: 25 December, 17:00. Needs: two films, 10 minutes at
-      the card.\
-      Only the music was counted: 11 pieces, tested on a stand-in page. Proof:
-      glides and climbs in all ten zones, the map and the music in each on the
-      real page, and every hero walking, jumping, climbing and gliding.
+      Missing: that flight on release 44.
+- [x] **Gliding, climbing, map, music, the spirit and eight heroes.**
+      Proof: glides and climbs in all ten zones, the map and the music in each
+      on the real page, and every hero walking, jumping, climbing and gliding.
       Without a page, on release 42's files (`eb985ad1`), in ten of ten zones,
       the Village still in its old shape:
       4,000 glides, 400 in each, and none ends stuck. 230 in Sky Reach and 4 in
@@ -504,15 +586,25 @@ few places were looked at.
       missed in Signal Dunes, 2 in Pine Hollow).
       The Village again in its new shape, on release 44's file with its walker
       (`8880352b`): 400 of 400 glides land, and 12 of 12 climbs get there.
-      Missing: two films from the page on release 43: the map and the music in
-      each zone, and every hero walking, jumping and gliding.
-- [ ] **Swimming, diving, ferries, horse, camel, boar and sailboat.**\
-      Who: Films. When: 25 December, 17:00. Needs: the film of nine divers, 5
-      minutes at the card.\
-      Each was filmed in one zone, one ferry was ridden for 79 m, and only the
-      spirit was filmed diving. Proof: swims in every zone with deep water,
-      rides on each animal and the boat from many places, every ferry for a
-      whole round, and every hero diving.
+      Map and music, on release 44.1's page and files as they are online
+      (`8880352b`), at one place in each of ten zones: by the map, "Go here"
+      leads to the middle of the clicked zone, 0 m off, and there the zone's
+      own piece plays and no other, measured without sound. From there a glide
+      in each: 6.0 to 6.3 m/s ahead, 1.8 to 1.9 m/s down. Broken on purpose,
+      both noticed: a click one zone too far east ends 562 m off, and without
+      the music's file nothing plays.
+      Every hero, on release 44's page (`8880352b`), at two places in Driftwood
+      and one in Brasscap: the spirit and all eight heroes walk (about 3 m in
+      1.6 s), jump (1.27 m), glide (8.2 m/s ahead, 2.0 m/s down), and go up and
+      down the 5.5 m ladder of Brasscap's tower (2 s each way). With the keys
+      not pressed, walking, jumping and gliding turned red for the hunter; the
+      ladder film had no such run today. All pictures looked at.
+      Not part of this proof, but seen: after a change of hero it sometimes
+      took more than 20 s until they were there, on a busy Mac (load 37 to 54).
+- [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
+      Proof: swims in every zone with deep water, rides on each animal and the
+      boat from many places, every ferry for a whole round, and every hero
+      diving.
       Without a page, on release 42's files (`eb985ad1`), which 43 keeps for
       all but the Village:
       Swims of 60 s, 400 in each of the 3 zones with water to swim in,
@@ -527,7 +619,13 @@ few places were looked at.
       (-229, -207) and 1 at (-67, 238). These places are on release 45's list.
       The Village again on release 44's file (`8880352b`): 292 rides on the
       horse, none passes a wall and none gets caught.
-      Missing: the film of every hero diving, on release 43.
+      Every hero diving, filmed on release 44's page and files (`8880352b`) at
+      one place in 1 of 10 zones, Driftwood: the spirit and all eight heroes
+      swim 4.3 to 4.5 m, dive 2.5 m and come up again to within 1 cm. All
+      pictures looked at. With the keys not pressed, the hunter's swim and dive
+      turned red. The film itself ends with one fault, which isn't about water:
+      after the change to the hunter it took more than 20 s until they were
+      there, on a busy Mac (load 37 to 46).
 - [x] **Two tabs in one world on one computer.** Proof: two tabs see each
       other in all ten zones, on foot, on a mount, in the water and on a lift.
       `586262cd`, on release 40's page and files, each tab against the other's
@@ -539,6 +637,13 @@ few places were looked at.
       and Signal Dunes: none here. Films: two-tabs-<zone>.jpg. With places
       told 2 m wrong by the server every line on foot and on a mount goes red
       (tried in Cratefall; not tried on a lift or in the water).
+
+## Last of all
+
+- [ ] **No unknown error report** for 48 hours after the last release.\
+      Who: Release. When: last of all, without an hour, because every release
+      begins the 48 hours anew. Needs: the last release, then 48 hours without a
+      new kind of error.
 
 ## Done
 

@@ -72,6 +72,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         clock.push((name.to_string(), at));
     };
     let pack_file = Pack::read(bytes)?;
+    crate::browsers::take(&pack_file)?;
     let json = &pack_file.json;
     let src = sources(&pack_file)?;
     let mut all = sets(&pack_file)?;

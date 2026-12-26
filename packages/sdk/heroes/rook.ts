@@ -207,6 +207,9 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
       if (name === 'sprint') fastest = { shots: even, seconds: seconds * ROUNDS };
     }
 
+    // The game brakes the scarf against the whole fall, but only against part of the way ahead. So it stood straight up over
+    // his head from the top of every jump to the ground, like a board. It feels a quarter of the rise and the fall.
+    const FELT = 0.25;
     // Up: the crouch and the push while the feet are still taken to be down, then the stretch, until it rises no more.
     pose.speed = 0; pose.moveZ = 0;
     const AHEAD = 4, UP = 9.4, PULL = 23, rise = UP / PULL, ups = 24, up: Shot[] = [];
@@ -214,7 +217,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     pose.jumpT = 0; pose.vy = UP;
     for (let i = 0; i <= ups; i++) {
       up.push(take());
-      for (let k = 0; k < 4; k++) { const t = (i + (k + 1) / 4) * (rise / ups); pose.vy = Math.max(0, UP - PULL * t); pose.locomotion = t < 0.08 ? 'ground' : 'air'; go(rise / ups / 4, AHEAD, pose.vy); }
+      for (let k = 0; k < 4; k++) { const t = (i + (k + 1) / 4) * (rise / ups); pose.vy = Math.max(0, UP - PULL * t); pose.locomotion = t < 0.08 ? 'ground' : 'air'; go(rise / ups / 4, AHEAD, pose.vy * FELT); }
     }
 
     // Down: from the top to a full fall, and then the arms beat the air twice, over and over.
@@ -222,7 +225,7 @@ export { cycleLength, SK } from './src/entities/humanoid/anim';`,
     pose.vy = 0;
     for (let i = 0; i < drop + falls; i++) {
       fall.push(take());
-      for (let k = 0; k < 4; k++) { pose.vy = -DOWN * Math.min(1, (i + (k + 1) / 4) / drop); go(dt / 4, AHEAD, pose.vy); }
+      for (let k = 0; k < 4; k++) { pose.vy = -DOWN * Math.min(1, (i + (k + 1) / 4) / drop); go(dt / 4, AHEAD, pose.vy * FELT); }
     }
     // The fall goes on where the jump ends, so the cloth is evened out across both.
     const both = soften([...calm(up), ...calm(fall)], hangs, SOFT, false), still = both.slice(up.length), lead = still.slice(0, drop);

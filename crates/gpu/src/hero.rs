@@ -238,12 +238,23 @@ pub fn is_spirit(hero: &Hero) -> bool {
     hero.paints.iter().any(|p| p.spirit > 0)
 }
 
-#[cfg(target_arch = "wasm32")]
+/// Halves a hero's picture: each pixel is the middle of four.
+pub const HALVE: &str = "
+@group(0) @binding(0) var whole: texture_2d<f32>;
+@group(0) @binding(1) var smoothly: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  return textureSampleLevel(whole, smoothly, at.xy * 2.0 / vec2f(textureDimensions(whole)), 0.0);
+}";
+
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub(crate) use card::{COMPUTE, FRAGMENT, Maker, VERTEX, all, corner, filled, one_by_one, whole};
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{HeroPainter, Kind, Tools};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod card {
     use super::*;
     use crate::device::Gpu;
@@ -274,16 +285,6 @@ mod card {
     const SAMPLED: u32 = 0x4;
     const DRAWN_TO: u32 = 0x10;
     const PICTURE: &str = "rgba8unorm-srgb";
-    /// Halves a picture: each pixel is the middle of four.
-    const HALVE: &str = "
-@group(0) @binding(0) var whole: texture_2d<f32>;
-@group(0) @binding(1) var smoothly: sampler;
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}
-@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  return textureSampleLevel(whole, smoothly, at.xy * 2.0 / vec2f(textureDimensions(whole)), 0.0);
-}";
 
     fn text(e: JsValue) -> String {
         message(&e)

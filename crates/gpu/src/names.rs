@@ -56,10 +56,10 @@ pub fn levels(painted: &[u8]) -> [Vec<u8>; LEVELS as usize] {
     })
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{NamesPainter, Tools};
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod card {
     use super::*;
     use crate::device::Gpu;

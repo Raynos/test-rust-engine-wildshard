@@ -1,5 +1,6 @@
 //! The options in the page's address. `web/README.md` lists them.
 
+use crate::flight::Pose;
 use crate::share::Share;
 use crate::who::Who;
 
@@ -105,6 +106,9 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
+    /// Where one starts, if not in the middle: seven numbers, as they stand in a pose behind its time. Only the app
+    /// takes it, no address of the page can.
+    pub at: Option<Pose>,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
     pub hero: Choice,
     /// Seconds in which one body turns into another.
@@ -130,6 +134,8 @@ pub struct Params {
     pub view: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
+    /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
+    pub trunks: u32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
@@ -189,6 +195,7 @@ impl Default for Params {
             loading: true,
             noclip: true,
             walk: false,
+            at: None,
             hero: Choice::Zones,
             change: crate::change::TAKES,
             crowd: 0,
@@ -200,6 +207,7 @@ impl Default for Params {
             back: 0.8,
             view: true,
             hiding: true,
+            trunks: 20,
             sun: 1,
             frame: true,
             clock: false,
@@ -329,6 +337,16 @@ impl Params {
             "menu" => _ = on()?, // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
+            #[cfg(any(test, feature = "native"))] // the page has one world and no such option
+            "at" => {
+                let mut all = value.split(',').map(|v| between(v, -1e6, 1e6));
+                let mut pose = [0.0; crate::flight::POSE];
+                for n in &mut pose[1..] {
+                    *n = all.next()??;
+                }
+                self.at = all.next().is_none().then_some(pose);
+                self.at?;
+            }
             "hero" => {
                 self.hero = match value {
                     "0" => Choice::Nobody,
@@ -351,6 +369,7 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "hiding" => self.hiding = on()?,
+            "trunks" => self.trunks = between(value, 0, 1000)?,
             "frame" => self.frame = on()?,
             "looks" => crate::looks::ALL.store(on()?, std::sync::atomic::Ordering::Relaxed),
             "sun" => self.sun = between(value, 0, 2)?,
@@ -436,6 +455,14 @@ mod tests {
     }
 
     #[test]
+    fn a_place_can_be_the_start() {
+        let at = |s: &str| Params::parse(s).unwrap().at;
+        let there = [0.0, -2.0, 3.0, 279.0, 45.5, -150.0, 0.278, -0.255];
+        assert_eq!(at("?at=-2,3,279,45.5,-150,0.278,-0.255"), Some(there));
+        assert_eq!(at(""), None);
+    }
+
+    #[test]
     fn a_shared_link_opens_the_world() {
         for link in [
             "?fbclid=abc",
@@ -484,6 +511,9 @@ mod tests {
             "?zone=",
             "?zone=a,",
             "?world=.x",
+            "?at=1,2,3",
+            "?at=1,2,3,4,5,6,7,8",
+            "?at=1,2,3,4,5,6,NaN",
         ] {
             assert!(Params::parse(bad).is_err(), "{bad}");
         }

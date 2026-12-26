@@ -19,6 +19,9 @@ pub const MISSING: u32 = u32::MAX - 1;
 /// The first placed clusters are kept for hidden first draws: one for each of the eight
 /// functions in a group.
 pub const WARM_CLUSTERS: u32 = 8;
+/// Of the second round of hiders, see `trunks.rs`: so many shaders, each with two lists of so many clusters.
+pub const HIDE_SLOTS: usize = 16;
+pub const HIDE_ROOM: usize = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -671,6 +674,9 @@ pub struct View {
     pub detail_from: Vec3,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
+    /// Trunks, rocks and houses hide things too: the least radius of one as a share of half the screen's height. None: only the
+    /// land does.
+    pub trunks: Option<f32>,
     /// To the sun of a zone that takes its shadows from the shadow picture, as its `ZoneRow` has it. None: no such picture.
     pub sun: Option<Vec3>,
     /// For test tools: draw that picture anew each time.
@@ -787,6 +793,7 @@ pub(crate) mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             hiding: true,
+            trunks: None,
             sun: None,
             sun_always: false,
             sun_edge: 4096,

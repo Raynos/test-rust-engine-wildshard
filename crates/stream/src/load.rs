@@ -1180,7 +1180,8 @@ impl Brain {
         let best = &mut most[..n];
         self.missing = [[0.0; 2]; 2];
         self.follow.waiting = [0; 2];
-        (self.stats.lost_pages, self.stats.lost_queued) = (0, 0);
+        (self.stats.lost_pages, self.stats.lost_queued, self.stats.no_room) = (0, 0, 0);
+        let mut tiles = 0;
         for i in 0..self.held.len() {
             self.miss(self.held[i]);
         }
@@ -1197,6 +1198,7 @@ impl Brain {
             let h = self.queued[i];
             self.miss(h);
             self.wait_for(h);
+            tiles += u32::from(h & TILE != 0 && !self.is_lost(h));
             let at = self.by_file(h);
             if at < best[n - 1].0 && self.asset(h).not_before <= self.now {
                 let mut i = n - 1;
@@ -1238,6 +1240,10 @@ impl Brain {
             if !shut[pool] && !self.send(h, full) {
                 shut[pool] = true;
                 self.line.pressed = true;
+                // It is the first of its kind, so nothing after it gets in either.
+                if pool == 1 && self.tiles.promised == 0 && !self.has_room(h) && self.blurs_no_more() {
+                    self.stats.no_room = tiles;
+                }
             }
         }
         for _ in 0..16 {
@@ -1251,11 +1257,15 @@ impl Brain {
         }
     }
 
+    fn has_room(&self, h: u32) -> bool {
+        let p = self.pool(h);
+        (p.slots.free() + p.slots.waiting()) as u32 + p.spare >= p.promised + u32::from(self.asset(h).n)
+    }
+
     fn send(&mut self, h: u32, ring: u32) -> bool {
         let a = *self.asset(h);
-        let (p, n) = (self.pool(h), u32::from(a.n));
-        let room = (p.slots.free() + p.slots.waiting()) as u32 + p.spare;
-        if self.ring_used + n > ring || room < p.promised + n {
+        let n = u32::from(a.n);
+        if self.ring_used + n > ring || !self.has_room(h) {
             return false;
         }
         let Some(ticket) = self.free_tickets.pop() else { return false };
