@@ -1131,6 +1131,7 @@ pub fn start() -> Result<(), JsValue> {
             ("died", died),
             ("known", known),
             ("phone", is_phone(&window).into()),
+            ("low", get(&window, "lowGraphics")),
             ("begin", begin.into()),
             ("made", made.into()),
         ],

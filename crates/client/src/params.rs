@@ -136,6 +136,8 @@ pub struct Params {
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
+    /// The low graphics, which phones get by themselves: `Params::go_low`.
+    pub low: bool,
     /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
     pub painted: u32,
     /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
@@ -219,6 +221,7 @@ impl Default for Params {
             detail: 1.0,
             back: 0.8,
             view: true,
+            low: false,
             painted: 0,
             skies: 1,
             hiding: true,
@@ -263,13 +266,38 @@ impl Params {
         if parts.any(known) { query } else { "" }
     }
 
+    /// What the low graphics are. Measured on an iPhone 13, on which the Village's own shaders alone gave 8 pictures a
+    /// second and these 30.
+    fn go_low(&mut self) {
+        self.low = true;
+        self.painted = 1;
+        self.hold = 30.0;
+    }
+
+    /// `low`: what the page's setting says. The address goes before it, also in every single thing that low graphics change.
+    pub fn on_page(query: &str, low: bool) -> Result<Params, String> {
+        let ours = Params::ours(query).trim_start_matches('?');
+        let told = ours.split('&').filter_map(|part| match part {
+            "low" | "low=1" | "low=true" => Some(true),
+            "low=0" | "low=false" => Some(false),
+            _ => None,
+        });
+        Params::read(ours, told.last().unwrap_or(low))
+    }
+
     /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a
     /// typing mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
-        let query = Params::ours(query);
+        Params::on_page(query, false)
+    }
+
+    fn read(query: &str, low: bool) -> Result<Params, String> {
         let mut p = Params::default();
+        if low {
+            p.go_low();
+        }
         let parts = || {
-            let all = query.trim_start_matches('?').split('&');
+            let all = query.split('&');
             all.filter(|s| !s.is_empty())
         };
         let any = |names: &[&str]| parts().any(|s| names.iter().any(|n| s.starts_with(n)));
@@ -387,6 +415,7 @@ impl Params {
             }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
+            "low" => _ = on()?, // `on_page` has read it before all others
             "painted" => self.painted = between(value, 0, 2)?,
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,
@@ -451,6 +480,23 @@ mod tests {
         let p = Params::parse("?mode=compile&rate=12&secs=60&live=240&cam=free&cold").unwrap();
         assert_eq!((p.mode, p.rate, p.secs), (Mode::Compile, 12.0, 60.0));
         assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));
+    }
+
+    #[test]
+    fn low_graphics_come_from_the_page_unless_the_address_says_otherwise() {
+        let of = |query: &str, low| {
+            let p = Params::on_page(query, low).unwrap();
+            (p.low, p.painted, p.hold)
+        };
+        let (full, low) = ((false, 0, 0.0), (true, 1, 30.0));
+        assert_eq!([of("", false), of("?menu=0", false), of("", true), of("?menu=0", true)], [full, full, low, low]);
+        assert_eq!([of("?low=1", false), of("?low", false), of("?low=0", true)], [low, low, full]);
+        // One thing alone, wherever it stands in the address.
+        assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 30.0); 2]);
+        assert_eq!(of("?hold=0", true), (true, 1, 0.0));
+        assert!(Params::parse("?low=2").is_err());
+        // Somebody else's options aren't ours, and take nothing away.
+        assert_eq!(of("?fbclid=low", true), low);
     }
 
     #[test]

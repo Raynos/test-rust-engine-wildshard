@@ -698,6 +698,7 @@
     if (!engine() || engine().overlay) {
       rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
     }
+    rows.push(...graphicsRow());
     if (!engine() || engine().mouseSpeed) {
       const speed = touch ? "Look speed" : "Mouse speed", now = make("output", "", `${(saved.mouse ?? 1).toFixed(1)} ×`), range = make("input");
       Object.assign(range, { type: "range", min: 0.2, max: 3, step: 0.1, value: saved.mouse ?? 1 });
@@ -714,6 +715,21 @@
     if (engine()?.callMe) rows.push(nameRow());
     if (!engine() || engine().heroes) rows.push(...heroRow());
     return [...rows, ...savedRow(), creditsRow()];
+  }
+
+  /** What the engine draws with is settled when it starts, so another choice loads the page again. `phone.js` reads it. */
+  function graphicsRow() {
+    const now = option("low") === null ? !!window.lowGraphics : !["0", "false"].includes(option("low"));
+    const pick = (low) => {
+      if (low === now) return;
+      try { localStorage.setItem("engine2.graphics", low ? "low" : "full"); } catch { return void set(help, "This browser lets the page keep nothing, so it can't be changed here."); }
+      if (option("low") === null) return location.reload();
+      const url = new URL(location.href);
+      url.searchParams.delete("low");
+      location.replace(url);
+    };
+    const help = make("p", "", "Low is for phones: plainer walls and ground, more pictures a second. Another choice loads the page again.");
+    return [choices("Graphics", now, [["Low", true], ["Full", false]], pick), help];
   }
 
   /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every

@@ -72,6 +72,10 @@ repeats what they say.
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
+| `low`           |          | 1: the low graphics, 0: the full ones; without |
+|                 |          | it the menu's setting, which is low on phones. |
+|                 |          | Low is `painted=1` and `hold=30`, and either   |
+|                 |          | of them in the address goes before it          |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |

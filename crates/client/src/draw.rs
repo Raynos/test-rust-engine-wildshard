@@ -1875,7 +1875,7 @@ async fn run(
     shared: &Shared,
     data: &JsValue,
 ) -> Result<(), String> {
-    let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    let mut params = Params::on_page(&get(data, "query").as_string().unwrap_or_default(), get(data, "low").is_truthy())?;
     params.made = get(data, "made").as_string().unwrap_or_default();
     crate::looks::try_out(&params);
     if params.real() {

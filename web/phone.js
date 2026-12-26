@@ -15,6 +15,9 @@
   // A phone's browser ends a page that takes as much memory as the full size does. Set once, so that what
   // is picked by hand afterwards stays.
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
+  // The low graphics: what is picked in the settings, or else what fits. The engine reads it when it starts.
+  window.lowGraphics = phone;
+  try { window.lowGraphics = { low: true, full: false }[localStorage.getItem("engine2.graphics")] ?? phone; } catch { /* no storage */ }
   if (!phone) return;
   // The numbers would cover the whole picture, and once they stand in it the engine doesn't take them away.
   // So it hears that they are off before its first picture.
