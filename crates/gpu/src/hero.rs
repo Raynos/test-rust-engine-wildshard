@@ -38,8 +38,20 @@ pub fn light_code() -> String {
     ]
     .concat()
 }
+/// How the vertex stage of a group of a zone's shaders begins, and as a function that others may call.
+const STAGE: [&str; 2] = [
+    "@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {",
+    "fn vs(index: u32) -> Varying {",
+];
+const HEAVE: &str = include_str!("wgsl/heave.wgsl");
+/// The step `heave`, which asks a group's own vertex stage how high it draws water. `group` is from `wgsl::group`.
+pub fn heave_code(group: &str) -> String {
+    let code = group.replacen(STAGE[0], STAGE[1], 1);
+    assert_ne!(code, group, "it has no vertex stage");
+    code + HEAVE
+}
 /// Bytes of `Found` in hero_light.wgsl, all of them 255 at first, and of `HeroLight`.
-pub const FOUND: usize = 44;
+pub const FOUND: usize = 56;
 pub const KEPT: usize = 48;
 /// `HeroLight` in hero_row.wgsl.
 #[repr(C)]
@@ -85,8 +97,12 @@ pub struct Stand {
     pub to_sun: Vec3,
     /// How much of it to draw, 0 to 1.
     pub shows: f32,
-    /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot.
+    /// On its board, which hovers over water too: water is looked for so many metres below. 0: on foot. Less than 0: it
+    /// sits in a boat, where water is looked for as far below, and has no board.
     pub board: f32,
+    /// How many metres of `feet` the waves have lifted it. Water is looked for from where it would stand without them,
+    /// or in a deep trough the still water would be out of reach, and the body would never come up again.
+    pub lifted: f32,
     pub part: Part,
     /// Somebody else, who changes into one of the crowd and back (`crowd.rs`).
     pub other: bool,
@@ -164,7 +180,12 @@ impl HeroRow {
         self.sky = [s.light[1], s.follow, s.feet_lit as u8 as f32, s.board];
         self.sun = s.to_sun.extend(s.part.shade).into();
         self.change = [s.part.from, s.part.to, s.part.colours, s.part.light];
-        self.place = [s.space, s.other as u32, 0, 0];
+        self.place = [s.space, s.other as u32, 0, s.lifted.to_bits()];
+    }
+
+    /// 1 + the draw list of the water around it, if its own shader moves that, or 0. After `stand`.
+    pub fn waves_from(&mut self, list: u32) {
+        self.place[2] = list;
     }
 
     /// One sees through what is higher than so many metres over its feet, where it hides somebody `from_camera` whom
@@ -345,6 +366,8 @@ mod card {
         came: (Function, Function),
         /// The height of the water around it, in metres of the zone's cell, some frames ago.
         water: Option<f32>,
+        /// 1 + the draw list of that water if its own shader moves it, or 0.
+        waves: u32,
         /// Somebody has said where it stands.
         stands: bool,
         part: Part,
@@ -367,6 +390,7 @@ mod card {
         falls_on: GpuBuffer,
         light_layout: GpuBindGroupLayout,
         ground_light: GpuBindGroup,
+        heave: GpuBindGroup,
     }
     impl Drop for Own {
         fn drop(&mut self) {
@@ -419,7 +443,7 @@ mod card {
                 KEPT as u64,
                 STORAGE | UNIFORM | COPY_SRC,
             )?;
-            let back = buffer(gpu, "water round the hero", 4, MAP_READ | COPY_DST)?;
+            let back = buffer(gpu, "water round the hero", 8, MAP_READ | COPY_DST)?;
             let falls = filled(
                 "hero's shadow at first",
                 bytemuck::bytes_of(&FALLS),
@@ -442,6 +466,7 @@ mod card {
             let light_layout = layout(gpu, &parts.map(|(n, _, kind)| (n, COMPUTE, kind)));
             let ground_light = bind(gpu, &light_layout, &parts.map(|(n, b, _)| (n, whole(b))));
             Ok(Self {
+                heave: crate::heaves::own(gpu, &found, &rows),
                 rows,
                 found,
                 kept,
@@ -776,6 +801,7 @@ mod card {
                 on_way,
                 came,
                 water: None,
+                waves: 0,
                 place: tied(device, &kind.layouts[0], &place),
                 looks: tied(device, &kind.layouts[1], &looks),
                 row: HeroRow::new(&kind.hero)?,
@@ -818,11 +844,12 @@ mod card {
             self.stands = at.is_some_and(|s| s.shows > 0.0);
             if at.is_none() {
                 // The next one may stand elsewhere.
-                self.water = None;
+                (self.water, self.waves) = (None, 0);
             }
             if let Some(s) = at.filter(|_| self.stands) {
                 self.part = s.part;
                 self.row.stand(&s);
+                self.row.waves_from(self.waves);
                 bones(&self.kind.hero, &mut self.row.bones);
                 self.row.shine(&self.kind.hero);
                 pools.write(&self.own.rows, 0, std::slice::from_ref(&self.row));
@@ -832,6 +859,11 @@ mod card {
         /// The height of the water it stands in, or that its board is over, in metres of the zone's cell. It is known some frames late.
         pub fn water(&self) -> Option<f32> {
             self.water
+        }
+
+        /// The draw list of the water it is in or over, if its own shader moves that.
+        pub(crate) fn waves(&self) -> Option<usize> {
+            (self.waves as usize).checked_sub(1).filter(|_| self.stands)
         }
 
         /// Somebody else found it, who stood here before.
@@ -849,8 +881,9 @@ mod card {
                 }
                 Back::Here => {
                     if let Ok(range) = self.own.back.get_mapped_range() {
-                        let high = js_sys::Float32Array::new(&range).get_index(0);
-                        self.water = Some(high).filter(|h| *h > -1e5);
+                        let told = js_sys::Float32Array::new(&range);
+                        self.water = Some(told.get_index(0)).filter(|h| *h > -1e5);
+                        self.waves = told.get_index(1) as u32;
                     }
                     self.own.back.unmap();
                     self.on_way.set(Back::Free);
@@ -898,14 +931,27 @@ mod card {
                 bytes,
             );
         }
-        /// The second: the ground under it, and what its shadow falls on.
-        pub fn find(&self, pass: &GpuComputePassEncoder, pools: &Pools) {
+        /// The second: the ground under it, and what its shadow falls on. `heave` and the world for it: how high the
+        /// water there is drawn.
+        pub fn find(
+            &self,
+            pass: &GpuComputePassEncoder,
+            pools: &Pools,
+            heave: Option<(GpuComputePipeline, &GpuBindGroup)>,
+        ) {
             if !self.stands {
                 return;
             }
             pass.set_bind_group(0, Some(&self.own.ground_light));
             pass.set_pipeline(&self.kind.find);
             pass.dispatch_workgroups_indirect_with_u32(&pools.steps.fill, 0);
+            if let Some((heave, world)) = heave {
+                pass.set_pipeline(&heave);
+                pass.set_bind_group(0, Some(world));
+                pass.set_bind_group(1, Some(&self.own.heave));
+                pass.dispatch_workgroups(1);
+                pass.set_bind_group(0, Some(&self.own.ground_light));
+            }
             pass.set_pipeline(&self.kind.keep);
             pass.dispatch_workgroups(1);
         }
@@ -926,7 +972,7 @@ mod card {
                     WATER as u32,
                     &self.own.back,
                     0,
-                    4,
+                    8,
                 );
             }
             let Ok(pass) = encoder.begin_render_pass(self.sun_pass.unchecked_ref()) else {

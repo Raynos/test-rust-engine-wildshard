@@ -28,24 +28,27 @@ or on 27 December. No check is dropped to hold the hour.
 | --- | --- | --- |
 | The Village's final file, 513989f8, with ears and flowers | cooked | there |
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
+| Pine Hollow: the texts of its water anew, so that it runs on | file changed | 09:30 |
 | Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
-| Signal Dunes: cracks in the far cliffs, if they come back | page or cook | 09:30 |
-| Glowfen: black water and the wide glow, both a yes | page, cooked | 11:00, 11:30 |
+| Glowfen: black water, mist and the wide glow, fa8cb070 | page, cooked | there |
 | Climbing walls | page | on main |
 | Rook's scarf, which stood straight up in every jump | page, his file | on main |
+| Another hero comes at once, also among others | page | on main |
+| Boats and swimmers follow the waves | page | on main |
 | The phone that never stops loading | page | on main |
 | Shaders that only some browsers take | page | on main |
 | Trunks, rocks and houses hide what stands behind them | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
 | Maybe: a page that loads slowly doesn't load itself again | page | 10:00 |
-| Maybe: finer land in Sky Reach on phones | page | 10:00 |
+| Maybe: finer land in Sky Reach on phones, models with a floor | page | 10:00 |
+| Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
 
-**In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook, boats that
-follow the waves, the sea, Brasscap and Driftwood, and heroes that come before far land.
+**In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook,
+the sea, Brasscap and Driftwood, and heroes that come before far land.
 
 **Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
 never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
@@ -65,6 +68,8 @@ tables, needs new ways, and passes every check below like a cooked one.
 | Climbs, rides and water, if a solid is another one | changed | no |
 | Every test of the final commit, in Rust and in TypeScript | all | a minute |
 | Every shader through both versions of naga and Chrome's reader | all | no |
+| Every shader text in a file is the one in the source, or on a list | all | no |
+| The page starts in software and opens itself only once | all | no |
 | Pictures beside the original and beside 44's | changed | yes |
 | Price, in clean pairs against 44: trunks and rocks hide everywhere | all | yes |
 | Zones with 44.1's file look as before, near and far | all others | yes |
@@ -79,6 +84,10 @@ tables, needs new ways, and passes every check below like a cooked one.
 app and a tab no longer see each other. So before 45's app goes to anybody, all three are built from the page's commit.
 If a cure in one of the two crates comes in after that, all three are built again. Yes when app and tab have met with
 those three: they see each other, see each other wave and read the names.
+
+**What the play test does,** besides flying, walking and climbing in the changed zones: it stands among others, in Driftwood
+for one, and chooses three heroes, one after the other. Yes when each has come within 5 s. In Driftwood it also chooses
+another hero while it swims, and sails past somebody who swims.
 
 ## 120 pictures a second in the two heaviest places
 

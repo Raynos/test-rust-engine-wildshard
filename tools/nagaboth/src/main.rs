@@ -50,7 +50,7 @@ fn main() {
     }
     files.sort();
     assert!(!files.is_empty(), "no .wshard there");
-    let (mut all, mut bad) = (0, [0, 0]);
+    let (mut all, mut heaves, mut bad) = (0, 0, [0, 0]);
     let mut look = |name: &str, what: String, code: &str, given: &[(&str, f64)]| {
         all += 1;
         for (n, (version, said)) in [("30.0.0", in30(code, given)), ("31.0.1", in31(code, given))].into_iter().enumerate() {
@@ -76,9 +76,19 @@ fn main() {
                 std::fs::write(format!("{to}/{name}-{i}-{}.wgsl", job.kind), code).unwrap();
             }
             look(name, format!("job {i} kind {}", job.kind), code, &[]);
+            // Any of them but a sky can draw water, and then the page asks it how high (`gpu::heaves`).
+            if job.kind != client::zone::SKY {
+                let heave = gpu::hero::heave_code(code);
+                if let Ok(to) = std::env::var("DUMP") {
+                    std::fs::write(format!("{to}/{name}-{i}-{}-heave.wgsl", job.kind), &heave).unwrap();
+                }
+                look(name, format!("job {i} kind {}, how high its water is", job.kind), &heave, &[]);
+                heaves += 1;
+            }
         }
         println!("{name}: {} shaders", codes.len());
     }
+    println!("{heaves} of the zones' texts are the step that asks a shader how high it draws water");
     let own = wgsl::own().len();
     println!("{all} shaders, {own} of the engine and {} of {} zones; naga 30.0.0 refuses {}, naga 31.0.1 refuses {}", all - own, files.len(), bad[0], bad[1]);
     std::process::exit((bad != [0, 0]) as i32);

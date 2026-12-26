@@ -5,7 +5,7 @@ struct HeroRow {
   low: vec4f,       // the box round the resting surface; w = how much of the body to draw
   size: vec4f,      // w = how much sun gets there
   sun: vec4f,       // the way to the sun; w = how much of its shadow it lays
-  place: vec4u,     // x = the space; y = 1 for others, who fade in a pattern
+  place: vec4u,     // x = the space; y = 1 for others, who fade in a pattern; z = 1 + the list of the water here, if it moves
   // x = how much sky gets there, unless the ground says so; y = how far what is kept follows the ground in
   // this frame, 1 at first; z = 1 if nothing solid keeps the sun from the feet; w = on a board, how many metres
   // below it water is looked for, else 0.
@@ -24,7 +24,7 @@ struct HeroRow {
 struct HeroLight {
   light: vec4f,     // baked sun and sky, then 1 for each of them that is known
   lamps: vec4u,     // as in SeenRow: two words, then the first lamp; w = whose they are
-  water: vec4f,     // x = the height of the water that they stand in; far down: none
+  water: vec4f,     // x = the height of the water that they stand in; far down: none; y = 1 + its list, if it moves
 }
 
 fn hero_oct(e: vec2f) -> vec3f {

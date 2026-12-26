@@ -15,6 +15,19 @@
   - A full server gets its line at the same place: "Too many people are here right now. You come in when there is room."
   - Done when a picture of each shows the line with a server of another version, and none shows it with the right one.
 
+- [ ] **A page that has given up for good stops downloading.** With small pools in a Chrome that draws with
+  software, the page says within 15 s "This graphics chip can't open the world yet": the pools need 1,024 texture layers, and that
+  card has 256. By then 8 requests for land and 3.0 MB had come. At second 30 it was the same, and then it went on: 258 MB by
+  second 45, 392.5 MB in 615 requests by second 60. On a phone that is somebody's data plan, for a world they can't open. Measured
+  once on `b74763d5` and once on release 44, which does the same: 392.5 MB in 611 requests. So it isn't new in 45.
+  - The likely cause, read in the code and not tried: after 30 s the loader opens the other zones although nobody can fly yet
+    (`ALONE` in `crates/client/src/fetcher.rs`), and nobody tells it that the page has given up.
+  - Once the page has given up, everything that is being downloaded breaks off, and nothing begins again until somebody presses
+    "Try again". That holds for each way of giving up: at the start, while loading and in flight.
+  - A page that loads itself again, or that opens the card again, hasn't given up.
+  - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
+    the line may still come. The same test has to be red on today's code.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
@@ -26,6 +39,67 @@
   - Work begins once 45 is online.
   - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
     same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
+
+- [ ] **Far rock keeps its beds and cracks.** A far cliff is smooth today, since far shapes only know one colour at each of
+  their points. For Signal Dunes the cure is written, on `cracks45`: far cliffs look like the original's, from both sides,
+  and nothing shows where the rock's own shader takes over, about 123 m away at 1440 rows. It isn't in 45 because of its
+  price. Three pairs each against 44, 25 December, load 21 to 28, at 2938 x 1670:
+
+  | Place | 44 | with it | more |
+  | --- | --- | --- | --- |
+  | Start | 6.51 ms, 8.23 M | 6.53 ms, 8.43 M | 0.21 M |
+  | Pool | 5.45 ms, 7.49 M | 5.98 ms, 8.36 M | 0.87 M |
+
+  - What it isn't: drawing the far shapes in a pass of their own costs 0.07 M. Reading one size of each picture, only one
+    side of it, or taking the far look out of the rock's own shader changed nothing at the pool that could be measured.
+  - Next: find out what the rest at the pool is, with more than one pair for each thing left out.
+  - Then the other zones, by what one sees most: **Brasscap** (function and mark for the mesa are written, but it isn't
+    cooked with them, and the mean tone in it is a guess), **Cratefall** (neither is written), and **the Village's rock
+    hill,** if a picture beside the trailer's shows that it lacks something.
+  - Done for a zone when its far picture is nearer to the original's than before, when a slow flight to the rock shows no
+    line, and when no place costs more than the lead allows for it. For Signal Dunes that was 0.6 M.
+- [ ] **The new light in the other zones.** Looked at with everything switched on, beside the original and 44:
+  - **Pine Hollow** gets nearer to the original, and the black pit in its floor opens up. It waits for the far trees and the
+    cut sprays, since the wood has nothing to spare.
+  - **Cratefall, Mossgate, Sky Reach and Glowfen** hardly change, so something else is missing there. In Mossgate it is a
+    large shadow on the meadow that the original has.
+- [ ] **Signal Dunes: no picture later for its shadows.** With a moving camera 11 of 3,690 pictures took over 8.33 ms in 45
+  with the shadows, 5 of 3,872 without (25 December, load 24). What is known and what is open:
+  - Flying costs more than standing because the shadow picture is drawn anew more often, one of its 11 strips at a time.
+    The room to the side is only 8 m, so all of them are due again after 8 m of way. Worked out from the rule in
+    `sun.rs`, at 120 pictures a second: a strip in 99 % of the pictures at 100 m/s, in 39 % at 40 m/s, in 5 % on foot.
+    A strip costs about 0.3 M. To try: read the shadows less far when fast, which leaves more room and so fewer strips.
+  - Whether the walk's one picture of 14.6 ms comes from the shadows: more pictures, at low load. Without them the longest
+    took 9.8 ms.
+  - Done when a moving camera has no more pictures over 8.33 ms with the shadows than without.
+- [ ] **Cratefall's great wheel is gold.** In the original it stands lit and golden over the fountain, in ours it is grey.
+- [ ] **Signal Dunes: a way out of the hollow at the foot of the rock,** at (178.7, -2.0, 31.5). 3 of 9 starts around it can't get
+  out by running and jumping, in 44's file as in 45's; only the F key frees them. Close it or give it a step at the
+  zone's next cook.
+
+## Sea
+
+- [ ] **Everybody sees the same wave at the same moment.** In 45 every tab has waves of its own, which begin when its page
+  loads. The sea gets a time of its own: the server's, with the computer's clock until the server answers.
+  - Driftwood's wave speeds are rounded so that all of them fit into 20 minutes a whole number of times, so the sea can
+    begin again without a jump. That needs Driftwood cooked anew, together with the zone's other wishes.
+  - When the server's time differs from the computer's, the sea slides over within a few seconds. It never jumps, and it
+    never visibly runs backwards.
+  - Done when two tabs have the same height at the same place and moment, also at 10 days on the server's clock and after
+    a lost connection. The box "Others look right" waits for this.
+- [ ] **Boats and swimmers ride the waves further out.** In 45 the card says only for the three nearest how high their water
+  is: up to about 29 m for boats and 15 m for swimmers.
+  - Done when every boat and swimmer up to 60 m away goes up and down with the water under it, with nobody jumping when they
+    come nearer, and at a price of at most 0.05 ms a picture.
+- [ ] **Boats and swimmers sit closer on a fast wave.** In 45 they are up to 12 cm (boat) and 15 cm (swimmer) off the water for
+  a moment: the card's word comes some pictures late, and the body follows within 0.1 s. Before 45 they didn't follow at all.
+  - Done when nobody is more than 5 cm off the drawn water in their own tab, and nobody trembles.
+- [ ] **Driftwood's sea has no straight seams.** Seen from the water, light and dark patches break off along straight and slanted
+  lines, some of them dotted, and a pale upright strip stands in the water off the camp. 44.1 has all three too.
+  - The lines: probably because `surface_sea` takes the water's lean from each flat triangle of 2 m, so the tone jumps at its
+    edges. The lean of the waves themselves would have no edges. That goes into the zone's next cook.
+  - The strip: cause not found yet. It isn't a reflection, for this sea mirrors only the sky's colour.
+  - Done when ten pictures from the water at fixed sea times show none of the three, on middle and on large pools.
 
 ## Walking
 
@@ -41,7 +115,62 @@
   (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
   `hw_scramble`, which stays as it is.
 
+## Pine Hollow's wood
+
+The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 12.8 M, 8.6 ms. All numbers here were measured on
+25 December at one place in the wood, standing still, at 2938 x 1670.
+
+- [ ] **Pine Hollow with cut sprays.** Every spray of a conifer is cut to its leaf, none is missing, and the birches are untouched.
+  The file for 46 is there: bfbe6147, 39,374,772 bytes, cooked by `ed1e1538`, with the
+  two texts of its water that run on after half an hour. What is solid is byte for byte as in 45's file.
+  - Its source is `4d336dd9` (branch `sprays-final`) and goes on main only once 45 is online: until then Pine Hollow's source
+    on main has to fit 45's file.
+  - Price in the wood: 12.33 M of the card's clocks instead of 12.86, before the far trees. The number for the wood in 46 is
+    the one with the far trees, measured in the night after 26 December.
+  - A second file, with main's texts for ground and rock (`df0d7d76`), is priced after that. If it is no dearer and looks the
+    same, it takes this one's place.
+  - Done when the pictures beside today's file are a yes, the far trees are made for this file, and both are measured together.
+- [ ] **Far trees as pictures.** 12.08 M instead of 12.78, on one page and in one world. The still pair looks the same.
+  - Done when the films from the side at 20 and 100 m/s and the views from above show nothing that jumps, and two more places in
+    the wood are measured.
+- [ ] **Both together.** Nobody adds the two up: one measurement of today, cut, and cut with far trees decides.
+
+## Cheaper by new texts alone
+
+- [ ] **Four zones read pictures only where they show, without a cook.** On main since the morning of 25 December, and not in
+  45's files, because a zone file carries the shader texts of the day it was made:
+  - Pine Hollow: ground and rock (`df0d7d76`)
+  - Cratefall: land and paving (`52ce6981`)
+  - Nalati: ground (`d6df83a6`)
+  - Sky Reach: ground (`8932961e`)
+
+  The texts can be changed in the finished file, as was done for Pine Hollow's river and waterfall in 45: geometry, solids and
+  everything else stay the same byte for byte. Done when each zone has one price pair and one picture pair, old beside new from
+  the same place, and the price is lower and the picture the same.
+  - **Brasscap only in part.** Its ground also keeps its picture far away (`ff875c9b`). That needs a mark on the material in the
+    zone file, so it waits for the zone's cook. For its mine, blocks, plants and copies new texts would be enough.
+  - **Mossgate not at all.** Its flower text (`f258bb30`) reads numbers that only a new cook writes. With the text alone the
+    flowers would be drawn wrong.
+
 ## Plants
+
+- [ ] **Far plants keep their form and their colour.** Every plant of a field has three steps, and the cook folds the
+  third to one to four triangles in the engine's painted look. That is too few, in every zone with fields.
+  - **Black shards in Pine Hollow.** On the river bank its grass, three crossed cards with a cut-out picture, ends as one flat
+    triangle, 1.1 x 0.6 m, without its picture and without its shader. Proven on 26 December: with the third step coloured in the
+    page's own program every shard takes the colour. By size of the tuft it comes in from 22 to 84 m (reckoned). It is dark because
+    the page turns its normal over on the side seen from behind, and because the painted look lacks the light that the
+    zone's shader gives back under trees. Ferns lose as much: 144 triangles become one or two.
+  - **Bare meadows.** In the Village and in Nalati a tuft keeps up to 5 % of its outline at the third step, measured over their fields.
+    Whether that makes them browner than the trailer's comes first: the same meadow at 50, 80 and 120 m with the third step
+    and with the second one in its place.
+  - **Holes.** A plant that is a small closed body, such as a cone, is folded flat and gone. No zone of ours has one, a
+    newcomer's had.
+  - The cure is in the cook. Cards stay whole cards, with their picture and the zone's shader. Loose blades become two or three
+    broad ones in their mean colour. Bodies keep half of their outline. The cook names once per zone what still loses most of it.
+  - Order: Pine Hollow, with its next cook; the Village's tall meadow; Nalati.
+  - Done when no step of a plant is black or gone, when a slow flight shows no plant change its form, when ferns and tufts
+    stand beside the original's from 20 to 85 m, and when it costs at most 0.2 M more in the wood and in the Village's meadow.
 
 - [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
   tone and which of its parts it is in one number, so from about 55 m on some would get a wrong brightness. They are two
@@ -56,6 +185,18 @@
   sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
   those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
   again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
+
+- [ ] **The Village's thin lawns show earth between the blades, as the trailer's do.** Measured on 45's pictures: brown pixels in a
+  thin lawn beside the way are 18 % of ours and 61 % of the trailer's, and farther into the same lawn 0 % and 45 %. The land's
+  picture has about one point every half metre, so earth and green mix into one olive there, and the way's edge turns soft. Written, not
+  seen in the game yet: the picture carries the grass's height, and up to 45 m the shader mixes earth and green by the trailer's own rule.
+  Its spots go over into their mean before they get as small as two pixels. Done when the shares are near the trailer's at the
+  same places, when nothing flickers more than in 45, standing and walking, and when no line shows where the mix ends. Its
+  price is measured after 45 is online.
+
+- [x] **Four places on a steep slope in the Village that 45 shut: left as they are.** At (-214, 150) the land is the same in 44 and 45, but
+  one of its triangles is 50.00° steep, exactly the limit for standing, so most likely the rounding of its points tipped it.
+  That wasn't traced in the two files. It was a foothold between steeper walls, and nobody is blocked.
 
 ## Zones that aren't in the world yet
 

@@ -13,12 +13,17 @@
   card's clocks. [? what still differs]
 - **Signal Dunes has its light and its shadows.** Things in the shade are as bright as in the original, the shadows move with
   what throws them, and the picture gets its dark edge. It costs 0.12 M more of the card's clocks at
-  the dearest place
+  the dearest place. While the camera moves, a few more pictures come late: 11 of 3,690 took the card over 8.33 ms with the
+  shadows, 5 of 3,872 without them
 - **Glowfen's water is black and its light glows far out.** Mist lies on its land, its verges and its cliffs as in the
   original. It costs at most 0.08 M more
 - **Pine Hollow draws less that nobody sees.** A tree has a coarser crown inside its full one, which its own shader hides up
   to a distance. Now such a crown isn't drawn at all as long as it is hidden. In the wood that is 14.4 M of the card's clocks
   instead of 15.1 M, about half a millisecond for each picture, and the picture is the same
+- **Pine Hollow's water runs on.** The longer the page was open, the slower the waterfall fell: worked out, it lost a third
+  of its motion after half an hour and nine tenths after two hours. The river turned to fine grain where its way changes.
+  The cure stood in the source and had never got into the zone's file. Now it is in: at second 1800 the waterfall moves as
+  much as at minute 1, and the river looks as it did then. [? holds only with file 4ab862be, whose price is still open]
 - **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
   off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
   [? the price of all ten zones against 44.1]
@@ -26,6 +31,10 @@
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
   test the arrival ends within 5 seconds of the last load. [? tried on the built page at a phone's size]
+- **Whoever chooses another hero becomes them, also among others.** With people of other kinds near, the new hero came only
+  after 12 to 24 seconds, sometimes not for over a minute. Now it takes under 2.4
+- **Boats and swimmers ride Driftwood's waves.** They used to stay at the height of the still sea while the waves went
+  through them. How far off that ends stands under the known faults
 - **Rook's scarf** no longer stands straight up over his head in every jump
 - **A zone by anybody can't trip Firefox or the Mac app any more** over the way our page switched off what a zone doesn't use.
   They refused some shaders that are right. All ten zones were fine in 44 already; this is for those to come
@@ -55,5 +64,9 @@
 
 - Those of [release 44](release-44.md) [? which of them are cured]
 - In Driftwood's camp, whoever walks out from under the red awning towards the fire still stops dead. Walking west leads out
+- In Driftwood, boats and swimmers go up and down with the waves only near by: other people's boats up to about 29 m
+  away, other swimmers up to about 15 m, and of all of them the three nearest. Further out they stay at the height of the
+  still sea, as in 44. Every tab has its own waves: each shows everybody on the waves that it draws, so two people don't
+  see the same wave at the same moment
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
 - Firefox gets no graphics card in our tests, so nobody has seen the page there
