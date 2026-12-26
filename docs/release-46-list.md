@@ -96,8 +96,10 @@
     belongs there, but the water between doesn't swallow it, as it does the land. That goes into its own shader's text.
   - Done when ten pictures from the water at fixed sea times show none of these, on middle and on large pools.
 - [ ] **Driftwood's one cook for 46.** In it: numbers that move a point stored exactly, for the dots above.
-  - Looked at before the cook, in pictures beside the original: the shadow that a cable throws on the beach, the light on the
-    floor of the Maelstrom, and the pit at (154.2, -54.2, 224.3), from which nobody gets out on foot. The pit counts first.
+  - Looked at, and nothing to change: the cable's shadow on the beach is in the original too. The pit at
+    (154.2, -54.2, 224.3) lies in a closed hollow that nobody gets into. The floor of the Maelstrom is in shadow in the
+    original as well at all six places that were reported; on a tenth of it our shadow comes from further off than the
+    original can throw one, and ours is the true one.
   - Left out: the footprints that are still drawn from 95 to 148 m, since their shader has hidden them there. And water in the
     ring behind the Maelstrom's wall: 45 of 72 people would fall into the Deep, which has no way out on foot
     ([why](next-cook.md#35-driftwood-the-sea-ends-before-the-maelstroms-wall)).
