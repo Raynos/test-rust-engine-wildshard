@@ -11,9 +11,12 @@ export interface Sample { at: number; pid: number; mb: number }
 export interface Memory { page: Sample[]; card: Sample[]; said: string[] }
 const NAMES = { page: "com.apple.WebKit.WebContent", card: "com.apple.WebKit.GPU" } as const;
 /** Of the phone's log only these lines are looked at, and nothing else of it is kept. */
-const TELLS = /(?=.*(?:WebKit|WebContent|MobileSafari))(?:.*(?:mem(?:ory)? limit|jetsam|Memory Limits|memorystatus|terminated|crash))/i;
+const TELLS = /^(?!.*Set jetsam priority)(?=.*com\.apple\.WebKit).*(?:mem(?:ory)? limit|memorystatus|jetsam|crash|killed)/i;
 
-export function watchMemory(udid: string, out: string, seconds: number) {
+/** iOS ends a process of Safari's that passed its limit. (It also ends idle ones, which is nobody's loss.) */
+const KILLS = /memorystatus: killing process \d+ \[com\.apple\.WebKit\.(WebContent|GPU)\]/;
+
+export function watchMemory(udid: string, out: string, seconds: number, onKill: (why: string) => void) {
   const kids: ChildProcess[] = [], files = {} as Record<keyof typeof NAMES, string>, said: string[] = [];
   for (const [key, name] of Object.entries(NAMES) as [keyof typeof NAMES, string][]) {
     files[key] = join(out, `memory-${key}.jsonl`);
@@ -22,7 +25,12 @@ export function watchMemory(udid: string, out: string, seconds: number) {
       "--duration", String(seconds * 1000), "--output", files[key], "--udid", udid], { stdio: "ignore" }));
   }
   const log = spawn("idevicesyslog", ["-u", udid], { stdio: ["ignore", "pipe", "ignore"] });
-  createInterface({ input: log.stdout }).on("line", (l) => { if (TELLS.test(l) && said.length < 200) said.push(l.replace(/^(\S+\s+\S+\s+\S+)\s+\S*\s/, "$1 ").slice(0, 300)); });
+  createInterface({ input: log.stdout }).on("line", (l) => {
+    if (!TELLS.test(l)) return;
+    if (said.length < 200) said.push(l.replace(/^(\S+\s+\S+\s+\S+)\s+\S*\s/, "$1 ").slice(0, 300));
+    const kill = KILLS.exec(l);
+    if (kill) onKill(`iOS killed ${kill[1] === "GPU" ? "the graphics process" : "the page"} for its memory`);
+  });
   kids.push(log);
   const read = (file: string): Sample[] => {
     let text = "";

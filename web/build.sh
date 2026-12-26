@@ -29,7 +29,7 @@ rm -rf "$out"
 mkdir -p "$out" "$dist"
 wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name client \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/client.wasm"
-wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
+wasm-opt "${WASM_OPT:--O3}" --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/client_bg.wasm" -o "$dist/client_bg.wasm"

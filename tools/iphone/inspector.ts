@@ -120,6 +120,8 @@ async function attach(address: string) {
       }
       throw new Error("the page didn't open");
     },
+    /** Somebody else knows that the page is dead: whoever waits for an answer hears it now. */
+    died: end,
     close: () => { gone ||= "closed"; line.close(); },
   };
 }

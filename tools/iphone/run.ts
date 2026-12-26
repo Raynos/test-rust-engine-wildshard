@@ -50,7 +50,9 @@ function cells(file: string): Record<string, [number, number]> {
 /** What stands before the page's first line. */
 const BEFORE = `
   try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, numbers: false })); } catch {}
-  Object.defineProperty(navigator, "webdriver", { get: () => true });`;
+  Object.defineProperty(navigator, "webdriver", { get: () => true });
+  // The page tells our collector what went wrong. A test's troubles aren't a visitor's, so they stay here.
+  { const real = window.fetch; window.fetch = (to, ...more) => String(to?.url ?? to).includes("-reports.") ? Promise.reject(new Error("a test")) : real.call(window, to, ...more); }`;
 
 /** A round of ${secs} s and more at 40 m/s, 25 m over the spot, always looking ahead. */
 function round([cx, cz]: [number, number], [x, y, z]: number[]) {
@@ -62,15 +64,14 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
   return { name: "round", poses, laps: 50, lapSeconds: lap };
 }
 
-interface Step { what: string; from: number; to: number; fps?: number; numbers?: Record<string, unknown> }
+/** `results()` of web/README.md, as far as `say` reads it. */
+interface Numbers { frames: Record<string, any>; stream: Record<string, any>; memory: Record<string, number>; pools: string; width: number; height: number; device_losses: number; gpu_errors: number }
+interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers }
 const steps: Step[] = [], notes: string[] = [];
 let opened = 0;
 
-/** The page's numbers since the last reset, as few as we need. */
-const READ = `(() => { const r = engine2.results(true), f = r.frames, s = r.stream; return {
-  fps: f.drawn / f.seconds, seconds: f.seconds, asked: f.fps, gap95: f.gap_ms.p95, gapMost: f.gap_ms.max, cpu50: f.cpu_ms.p50, cpu95: f.cpu_ms.p95, triangles: f.triangles.p50, trianglesMost: f.triangles.max,
-  width: r.width, height: r.height, picture: s.picture, detail: s.detail, pages: s.pages, waiting: s.waiting, wasm: r.memory.wasm_bytes / 1e6, pools: r.memory.pool_bytes / 1e6, targets: r.memory.target_bytes / 1e6,
-  size: r.pools, unsettled: r.view_to.unsettled, lost: r.device_losses, why: r.device_lost, errors: r.gpu_errors, error: r.error, state: r.state, fliesAt: s.brain?.flies_at_ms ?? s.flies_at_ms, warnings: r.warnings.slice(0, 5) }; })()`;
+/** The page's numbers since the last reset. Of the frames that came late only the worst five. */
+const READ = "(() => { const r = engine2.results(true); r.gaps = r.gaps.sort((a, b) => b.gap_ms - a.gap_ms).slice(0, 5); return r; })()";
 
 async function tour(page: Page, origin: string, at: Record<string, [number, number]>) {
   await page.before(BEFORE);
@@ -98,13 +99,13 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     await page.ask("engine2.reset(), 1");
     const a = await page.ask<number[]>(count);
     await step(what, () => wait(ms));
-    const b = await page.ask<number[]>(count), n = await page.ask<Record<string, unknown>>(READ);
+    const b = await page.ask<number[]>(count), n = await page.ask<Numbers>(READ, 30_000);
     Object.assign(steps.at(-1)!, { fps: (b[0]! - a[0]!) / (b[1]! - a[1]!) * 1000, numbers: n });
   };
   /** Taken by the phone itself, so the page does nothing for it. The page has to stay as it is until then. */
   const shoot = (name: string) => new Promise<void>((ok) => {
     execFile("xcrun", ["devicectl", "device", "capture", "screenshot", "--device", udid, "--destination", join(out, `${name}.png`)], { timeout: 30_000 }, (e, _, err) => {
-      if (e) notes.push(`no picture ${name}: ${(err || e.message).trim().split("\n").at(-1)}`);
+      if (e) notes.push(`no picture ${name}: ${/error:.*/i.exec(err)?.[0].slice(0, 200) ?? "no answer in 30 s"}`);
       ok();
     });
   });
@@ -151,13 +152,22 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
 const most = (rows: Sample[], from: number, to: number) => Math.round(rows.filter((r) => r.at >= from && r.at <= to).reduce((m, r) => Math.max(m, r.mb), 0));
 
 function say(memory: Memory, end: string): string {
-  const lines = [`${o.name}: ${end || "to its end"}`, `${"".padEnd(22)}${["at s", "takes", "fps", "gap95", "cpu50", "M tri", "page MB", "card MB"].map((h) => h.padStart(7)).join("")}`];
+  const heads = ["at s", "takes", "fps", "gap95", "cpu50", "M tri", " page", " card"];
+  const lines = [`${o.name}: ${end || "to its end"}`, `${"".padEnd(20)}${heads.map((h) => h.padStart(7)).join("")}   (ms; most MB in the step)`];
+  const f = (v: number | undefined, d = 1) => (typeof v === "number" ? v.toFixed(d) : "").padStart(7);
   for (const s of steps) {
-    const n = s.numbers as Record<string, number> | undefined, f = (v: number | undefined, d = 1) => (typeof v === "number" ? v.toFixed(d) : "").padStart(7);
-    lines.push(`${s.what.padEnd(22)}${f((s.from - opened) / 1000)}${f((s.to - s.from) / 1000)}${f(s.fps)}${f(n?.gap95)}${f(n?.cpu50)}${f(n && n.triangles! / 1e6, 2)}${String(most(memory.page, s.from, s.to + 500)).padStart(7)} ${String(most(memory.card, s.from, s.to + 500)).padStart(7)}`);
+    const n = s.numbers?.frames;
+    lines.push(`${s.what.padEnd(20)}${f((s.from - opened) / 1000)}${f((s.to - s.from) / 1000)}${f(s.fps)}${f(n?.gap_ms.p95)}${f(n?.cpu_ms.p50)}${f(n && n.triangles.p50 / 1e6, 2)}${f(most(memory.page, s.from, s.to + 500), 0)}${f(most(memory.card, s.from, s.to + 500), 0)}`);
   }
-  const last = steps.findLast((s) => s.numbers)?.numbers;
-  if (last) lines.push(`${last.size}; canvas ${last.width} x ${last.height}, picture ${last.picture}, detail ${last.detail}; pools ${Math.round(last.pools as number)} MB, targets ${Math.round(last.targets as number)} MB, wasm ${Math.round(last.wasm as number)} MB; losses ${last.lost}, errors ${last.errors}`);
+  const measured = steps.filter((s) => s.numbers), last = measured.at(-1)?.numbers;
+  if (last) {
+    const mb = (bytes: number | undefined) => `${Math.round((bytes ?? 0) / 1e6)} MB`;
+    lines.push(`${last.pools}; canvas ${last.width} x ${last.height}, picture ${last.stream.picture}, detail ${last.stream.detail}; losses ${last.device_losses}, errors ${last.gpu_errors}`);
+    lines.push(`the page asked for: pools ${mb(last.memory.pool_bytes)}, targets ${mb(last.memory.target_bytes)}, wasm ${mb(last.memory.wasm_bytes)}`);
+    // Where a frame's time on our own thread goes, in the slowest step.
+    const slow = measured.sort((a, b) => b.numbers!.frames.cpu_ms.p50 - a.numbers!.frames.cpu_ms.p50)[0]!;
+    lines.push(`${slow.what}, ms of a frame: ${Object.entries<any>(slow.numbers!.frames.cpu_parts_ms).map(([part, v]) => `${part} ${v.p50?.toFixed(1)}`).join(", ")}`);
+  }
   return [...lines, ...notes].join("\n");
 }
 
@@ -179,7 +189,7 @@ openSafari(udid, `${site.origin}/robots.txt`);
 const inspector = await connect(udid);
 let page = await inspector.page(site.origin);
 await page.ask("navigator.gpu?.requestAdapter(), 1").catch(() => {});
-const memory = watchMemory(udid, out, 700);
+const memory = watchMemory(udid, out, 700, (why) => page.died(why));
 for (const until = Date.now() + 15_000; Date.now() < until && !(memory.now().page.length && memory.now().card.length); ) await sleep(250);
 let end = "", failed = false;
 try {
@@ -192,7 +202,7 @@ const console_ = page.console;
 page.close();
 inspector.stop();
 const all = await memory.stop();
-if (end) notes.push(...ended(udid, began));
+if (end) notes.push(...all.said.filter((l) => /exceeded mem limit|killing_highwater/.test(l)), ...ended(udid, began));
 const text = say(all, end);
 writeFileSync(join(out, "run.json"), JSON.stringify({ name: o.name, query: o.query, end, opened, steps, notes, console: console_, memory: all }, null, 1));
 writeFileSync(join(out, "run.txt"), `${text}\n`);
