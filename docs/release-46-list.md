@@ -1,5 +1,8 @@
 # Release 46: the list
 
+> **Release 46 went ahead without this list,** on 26 December: a button to the people's page, and reports from phones
+> ([its notes](release-46.md)). What stands here comes after it.
+>
 > Written by: Claude, 25 December 2026. What comes after [release 45](release-45-list.md). The zones that don't make 45's
 > hours are listed there, under "In 46".
 
