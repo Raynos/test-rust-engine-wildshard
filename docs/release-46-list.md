@@ -33,6 +33,18 @@
   45 and is on `wip/ducking-45`. Walkers went through a rock in Cratefall with it, 36 times in 2,880 walks and never without
   it: (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). Done when nobody goes through anything in all ten zones, and one
   walks straight out from under the awning.
+- [ ] **`chimney_1` and the snow walls.** Whoever grabs `chimney_1` in Brasscap out of the air 0.6 m under its head and 0.34 m
+  aside stays there, from 2 of 487 places; S or a jump frees them. On `snow-1` and `snow-3` in Nalati 40 of 440 who hold W and a
+  sideways key go round in circles until they let go of a key. Done when the count (`crates/physics/examples/circles.rs`,
+  with `UP=1`, and with `AIR=1` too) has none of either on all 28, except `hw_scramble`, which stays as it is.
+
+## Plants
+
+- [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
+  tone and which of its parts it is in one number, so from about 55 m on some would get a wrong brightness. They are two
+  numbers now (`zones/mossgate/shaders/plants.ts`, `src/convert.ts`); not cooked or looked at yet. Done when a meadow with spikes
+  looks the same at 5, 12 and 60 m, old beside new, and its price is known: its three fields go from 97 to 293 thousand
+  triangles by the count, with everything in sight.
 
 ## Zones that aren't in the world yet
 

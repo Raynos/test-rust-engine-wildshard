@@ -322,8 +322,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const parts = new Float32Array(count * 4);
       for (let i = 0; i < count; i++) { parts.set([part.getY(i), part.getZ(i), from.attributes.aKind.getZ(i), 0], i * 4); g2.attributes.normal.setXYZ(i, 0, 1, 0); }
       // From a few metres off the room swells a spike's bells by 1.4 round their middles and fills the gaps between them. They are built that way, and the shader draws them in
-      // again near the eye: 2 added to the tone marks a bell, 4 a filler, and the fourth number is how far its middle lies above the point, for each metre of the point's height.
-      if (k === 2) for (let i = 0; i < count; i++) if (part.getX(i) > .9) { const p = g2.attributes.position, mid = kindOf.getY(i); p.setXYZ(i, p.getX(i) * 1.4, mid + (p.getY(i) - mid) * 1.4, p.getZ(i) * 1.4); parts[i * 4 + 2] += part.getX(i) > 1.5 ? 4 : 2; parts[i * 4 + 3] = (mid - p.getY(i)) / Math.max(p.getY(i), .05); }
+      // again near the eye: the fourth number is how far its middle lies above the point, for each metre of the point's height (always less than 1), and 4 more for a bell, 8 more for a filler.
+      // The cook gives a far flower the mean of its numbers. So the tone stands alone, and what is read only near the eye may be a mean of nothing.
+      if (k === 2) for (let i = 0; i < count; i++) if (part.getX(i) > .9) { const p = g2.attributes.position, mid = kindOf.getY(i); p.setXYZ(i, p.getX(i) * 1.4, mid + (p.getY(i) - mid) * 1.4, p.getZ(i) * 1.4); const lift = (mid - p.getY(i)) / Math.max(p.getY(i), .05); if (Math.abs(lift) >= 1) throw new Error(`a spike's bell ${lift} from its middle`); parts[i * 4 + 3] = lift + (part.getX(i) > 1.5 ? 8 : 4); }
       g2.setAttribute('aPart', new BufferAttribute(parts, 4));
       const what = ['daisies', 'umbels', 'spikes'][k];
       zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
