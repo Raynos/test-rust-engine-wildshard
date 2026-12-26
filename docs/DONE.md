@@ -661,21 +661,20 @@ people to have it, it still needs the signing key.
 
 ## The end
 
-- [ ] **All tests green** on this Mac on the last commit, and the README says
-      how to build a zone.\
-      Who: Release. When: 26 December, 15:00; not on 25 December, because all
-      tests run once more on release 45's last commit, from 11:00 on. Needs:
-      that run without a red test.\
-      Proof: somebody new follows it once.
-      On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
-      tests in Rust without the graphics card passed, none was red; the 19
-      programs that need the card passed too, with 50 tests. In TypeScript 538
-      passed and one was red, in Nine Dragon, which isn't in the release: it
-      had 3.53 million triangles of its own, and 3.2 are allowed. With
-      `38957923` it has 3.01 million, the limit is the same, and all 7 tests of
-      the zone pass. 12 were left out: 8 in Rust, of which three passed by
-      themselves on the real zone files, 1 at the card, and 3 in TypeScript
-      that need a real world or a saved visit.
+- [x] **All tests green** on this Mac on the last commit, and the README says
+      how to build a zone. Proof: somebody new follows it once.
+      Release 45's last commit, `2e485a4f`, 26 December, on a busy Mac; `main`
+      has no other code since. In Rust 1,157 tests passed without the graphics
+      card, 54 in the 20 programs that need it, 35 of the Mac app and 4 of two
+      tools; none was red. In TypeScript 543 passed in 13 folders, none was
+      red.
+      One part was red first: three tests about people on mounts didn't find
+      the heroes' files, which aren't in git. With `HEROES` naming their
+      folder, that part ran again and all 351 of that program passed. Nothing
+      else changed in between.
+      12 were left out, as on 25 December: 8 in Rust that need the real zone
+      files or are only for looking, of which three passed by themselves on
+      those files; 1 at the card that only takes a time; and 3 in TypeScript.
       The README is proven: on 25 December somebody new followed "Build a zone
       of your own" from top to bottom, from an empty clone of `e3086273`, with
       only the two pages it links to and without opening the source. They came
@@ -688,7 +687,6 @@ people to have it, it still needs the signing key.
       example uses and the kit doesn't give out, or where `--accept` belongs.
       The first newcomer had found no word about zones in the README and wrote
       the section from what they learned (`85fdc452`, `3e5a0e61`).
-      Missing: all tests on the last commit.
 
 ## Online, but not proven
 

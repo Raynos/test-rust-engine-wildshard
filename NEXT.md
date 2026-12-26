@@ -14,7 +14,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | Page | release 45, `2e485a4f`. **OPEN: online since when** |
 | Mac app | 0.45.0, 454 MB, not offered for download (section 2) |
 | People's server | `rust-engine-test.wildshard.io`. **OPEN: is it up** |
-| Proven | 19 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
+| Proven | 20 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [docs/release-45.md](docs/release-45.md) |
 | Next release | [docs/release-46-list.md](docs/release-46-list.md) |
 
