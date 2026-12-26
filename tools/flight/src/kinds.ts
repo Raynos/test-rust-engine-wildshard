@@ -148,7 +148,9 @@ export function judgeKinds(flown: Flown[], asked: number[], unit = "kinds"): Mar
       const bytes = of(f);
       if (!good(f) || bytes === null || !near || !taken || !f.route) { add(name(what), false, `${good(f) ? "it wasn't counted" : why(f)}${f?.came ? `; ${size(f.came)} had come by then` : ""}`); continue; }
       const { detail, twice } = taken, room = near.bytes * (1 + LIMITS.more), than = of(wide), compared = f !== wide && f.route.zones === meets, same = !compared || (good(wide) && than !== null && bytes <= than * (1 + LIMITS.more));
-      add(name(what), bytes <= room && same && !detail.zones && !twice.zones, `${size(bytes)}; the ${near.zones} different zones ${what === "download in all" ? "along the way" : "round the start"} are ${size(near.bytes)} as whole files with their .tables${detail.zones ? `; ${size(detail.bytes)} of it from ${detail.zones} zones that aren't needed, detail too` : ""}${twice.zones ? `; of ${twice.zones} zones more came than there is, up to ${size(twice.most)}` : ""}${!compared ? "" : good(wide) && than !== null ? `; ${percent(bytes / than - 1)} against ${wide.kinds} ${unit} on the same way (${MORE})` : `; nothing to compare with, as ${wide?.kinds} ${unit} failed`}`);
+      // The rule since 26 December: before one can fly nothing comes from outside the 5 x 5, not even a zone's first look.
+      const early = what === "download until you fly" ? taken.openings : { zones: 0, bytes: 0 }; // `bytes` is already without the first looks
+      add(name(what), bytes <= room && same && !early.zones && !detail.zones && !twice.zones, `${size(bytes + early.bytes)}; the ${near.zones} different zones ${what === "download in all" ? "along the way" : "round the start"} are ${size(near.bytes)} as whole files with their .tables${detail.zones ? `; ${size(detail.bytes)} of it from ${detail.zones} zones that aren't needed, detail too` : ""}${early.zones ? `; ${size(early.bytes)} of it the first looks of ${early.zones} zones that aren't needed` : ""}${what === "download until you fly" ? `; without those ${size(bytes - detail.bytes)}` : ""}${twice.zones ? `; of ${twice.zones} zones more came than there is, up to ${size(twice.most)}` : ""}${!compared ? "" : good(wide) && than !== null ? `; ${percent(bytes / than - 1)} against ${wide.kinds} ${unit} on the same way (${MORE})` : `; nothing to compare with, as ${wide?.kinds} ${unit} failed`}`);
     }
     const other = f?.whole?.openings;
     add(name("openings of other zones"), good(f) && !!other && other.most <= LIMITS.opening && other.bytes <= LIMITS.openings, !good(f) ? why(f) : !other ? "they weren't counted" : other.zones ? `${size(other.bytes)} from ${other.zones} zones (at most ${size(LIMITS.openings)}), up to ${size(other.most)} each (at most ${size(LIMITS.opening)})${f.first?.openings.zones ? `; ${size(f.first.openings.bytes)} of it before one could fly` : ""}` : "none");
@@ -253,7 +255,7 @@ export const COUNT = `(() => {
 
 /** What a page that isn't ready is waiting for, in words. */
 const WHY = `(() => { const r = engine2.results(true), c = r.compile, s = r.stream, b = s?.brain ?? {}; return [r.error, r.device_lost, "shaders " + c.ready + " ready, " + c.queued + " queued, " + c.compiling + " compiling", "waiting for " + (s?.waiting ?? "?") + " pages, " + (b.queued ?? "?") + " queued", ...(r.warnings ?? [])].filter(Boolean).join("; "); })()`;
-const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting, spare: s.brain.pages_spare, rows: s.rows_visited ?? null, seats: Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith("seats_"))) }); }, 500); })()`;
+const NOTE = `(() => { const rows = window.__drew = []; window.__drewing = setInterval(() => { const r = engine2.results(true), s = r.stream; rows.push({ detail: s.detail, copies: s.copy_detail, triangles: r.frames.triangles.p50 ?? 0, leftOut: s.left_out, waiting: s.waiting, spare: s.brain.pages_spare, rows: s.rows_visited ?? null, pool: r.memory?.pool_bytes ?? null, target: r.memory?.target_bytes ?? null, seats: Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith("seats_"))) }); }, 500); })()`;
 
 export interface KindsOptions { /** The address without a world. */ url: string; folder: string; steps: Steps; width: number; height: number; scenario: Scenario; kinds: number[]; /** Which zones. */ set: Kind;
   /** The cells of each world each way. More than one: then `kinds` has one number, and the worlds differ in size. */ cells: number[] }
@@ -327,6 +329,8 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
     }
     f.until = line.bytes();
     early = { files: line.files(), begins: line.begins() };
+    // Which files came before one could fly, and how much of each: to hold two pages against each other.
+    (f as Flown & { early?: Record<string, number> }).early = Object.fromEntries([...early.files].sort());
     f.started = true;
     await chrome.evaluate(`engine2.pose(${JSON.stringify([0, ...s.poses[0].slice(1)])})`, 120_000).catch((e: Error) => { f.failed = `didn't get to the start: ${e.message}`; });
     await sleep(STAND * 1000);
@@ -354,7 +358,7 @@ async function flyOne(o: KindsOptions, kinds: number, size: number, again: boole
   } finally {
     clearInterval(reading);
     await meter.stop();
-    writeFileSync(join(o.folder, `memory-${world}${again ? "-again" : ""}.json`), JSON.stringify(meter.samples));
+    writeFileSync(join(o.folder, `memory-${world}${again ? `-again-${Date.now()}` : ""}.json`), JSON.stringify(meter.samples));
     await steps.within("closing Chrome", 15, () => chrome.close(), true);
     line.close();
   }
@@ -366,10 +370,19 @@ export async function flyKinds(o: KindsOptions): Promise<KindsReport> {
   const flown: Flown[] = [];
   // The second time comes last, so that a Mac that grows busier on the way shows in it.
   const worlds = o.cells.length > 1 ? o.cells.map((size) => ({ kinds: o.kinds[0], size, id: size })) : o.kinds.map((kinds) => ({ kinds, size: o.cells[0], id: kinds })), unit = o.cells.length > 1 ? "cells each way" : "kinds";
-  for (const [i, w] of [...worlds, worlds[0]].entries()) {
-    const again = i === worlds.length, f = await flyOne(o, w.kinds, w.size, again).catch((e: Error): Flown => ({ ...nothing(w.id, again), failed: `the measuring broke off: ${e.message}` }));
+  // Here the first world is flown three times: second, so that a hopeless turn ends early, and last, so that a drift shows. The judge takes the second; the third is told beside it.
+  // Its second flight comes second: if the two agree in nothing, the card is given back at once.
+  for (const [i, w] of [worlds[0], worlds[0], ...worlds.slice(1), worlds[0]].entries()) {
+    const again = i === 1 || i === worlds.length + 1, f = await flyOne(o, w.kinds, w.size, again).catch((e: Error): Flown => ({ ...nothing(w.id, again), failed: `the measuring broke off: ${e.message}` }));
     flown.push(f);
+    if (f.failed) { o.steps.say(`GIVES THE CARD BACK: ${w.id}${again ? ' again' : ''}: ${f.failed}`); break; }
     o.steps.say(`${w.id} ${unit}: ${f.failed || `${mb(f.rest)} at rest, ${mb(f.flying)} in flight, ${mb(f.peak)} at most`}`);
+    if (i === worlds.length + 1) o.steps.say(`three flights over one world, the card at its highest: ${flown.filter((x) => x.kinds === f.kinds).map((x) => size(x.card)).join(", ")}`);
+    if (i === 1) {
+      const [one, two] = flown as [Flown, Flown], apart = MEASURES.map((m) => { const p = m.of(one), q = m.of(two); return { name: m.name, off: Math.max(...p.map((x, k) => (x && q[k] ? Math.abs(q[k]! / x - 1) : Infinity))) }; });
+      o.steps.say(`the same world twice: ${apart.map((x) => `${x.name} ${(100 * x.off).toFixed(1)}%`).join(", ")}`);
+      if (apart.every((x) => x.off > LIMITS.more)) { o.steps.say("GIVES THE CARD BACK: the two flights over one world agree in nothing"); break; }
+    }
   }
   const report = { url: o.url, scenario: o.scenario.name, size: `${o.width}x${o.height}`, flown, verdict: judgeKinds(flown, worlds.map((w) => w.id), unit) };
   writeFileSync(join(o.folder, "kinds.json"), JSON.stringify(report));

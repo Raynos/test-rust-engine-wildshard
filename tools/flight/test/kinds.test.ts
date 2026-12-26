@@ -238,14 +238,16 @@ test("the opening ends with the last segment of tier 8", async () => {
 });
 test("openings of other zones have a line of their own, with a limit for each and for all; their detail fails", () => {
   const part = (zones: number, each: number): Part => ({ zones, bytes: zones * each * MB, most: each * MB }), of = (o: object) => ({ twice: NONE, openings: NONE, detail: NONE, ...o });
-  const opened = all({ 1000: { came: (200 + 336) * MB, whole: of({ openings: part(80, 4.2) }), until: 71 * MB, first: of({ openings: part(5, 4.2) }) } });
+  const opened = all({ 1000: { came: (200 + 336) * MB, whole: of({ openings: part(80, 4.2) }), until: 50 * MB } });
   assert.deepEqual(failed(opened), []);
-  assert.match(opened.find((m) => m.name === "1000 kinds: openings of other zones")!.detail, /336 MB from 80 zones \(at most 400 MB\), up to 4.2 MB each \(at most 6.5 MB\); 21 MB of it before one could fly/);
+  assert.match(opened.find((m) => m.name === "1000 kinds: openings of other zones")!.detail, /336 MB from 80 zones \(at most 400 MB\), up to 4.2 MB each \(at most 6.5 MB\)/);
   assert.deepEqual(failed(all({ 1000: { came: 240 * MB, whole: of({ openings: part(5, 8) }) } })), ["1000 kinds: openings of other zones"]);
   assert.deepEqual(failed(all({ 1000: { came: 620 * MB, whole: of({ openings: part(100, 4.2) }) } })), ["1000 kinds: openings of other zones"]);
   // What comes for the zones themselves still can't hide behind them.
   assert.deepEqual(failed(all({ 1000: { came: 260 * MB, whole: of({ openings: part(5, 4) }) } })), ["1000 kinds: download in all"]);
   assert.deepEqual(failed(all({ 1000: { first: of({ detail: part(1, 1) }) } })), ["1000 kinds: download until you fly"]);
+  // Before one can fly not even a first look may come from outside the 5 x 5.
+  assert.deepEqual(failed(all({ 1000: { until: 71 * MB, first: of({ openings: part(1, 1) }) } })), ["1000 kinds: download until you fly"]);
   assert.deepEqual(failed(all({ 1000: { whole: of({ detail: part(1, 1) }) } })), ["1000 kinds: download in all"]);
   assert.deepEqual(failed(all({ 1000: { whole: of({ twice: part(1, 33) }) } })), ["1000 kinds: download in all"]);
   assert.deepEqual(failed(all({ 1000: { whole: null } })), ["1000 kinds: download in all", "1000 kinds: openings of other zones"]);

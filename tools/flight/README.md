@@ -522,6 +522,13 @@ out of the line. A program that only looks at the file jumps the line.
 refuses `--delivery 0`: then files come as fast as the Mac gives them, and a film would depend on its
 neighbour. When the first ends, the second takes over `running`, so whoever wants the card alone waits for both.
 
+## Does a new page still load the same on a first visit?
+
+    PLAYWRIGHT=/path/to/playwright-core node first.ts <old page> <new page> <world's folder> [world]
+
+The same world on two pages, up to the moment one can fly: the old one, the old one again, the new one. It names each
+file that only one of them loads, or loads more of. Chrome draws in software for it, so it needs no turn at the card.
+
 ## Does a world of more different zones cost more?
 
     node tools/zonegen/kinds.ts --kinds 9,32,100     # makes the worlds, once; 600,1000 take about 17 GB
@@ -572,7 +579,7 @@ a line of its own for every world:
   round the start, which is cell (0, 0), and round every cell that the flight passes through. A kind is needed
   if one such cell has it, and then its whole file may come, once. The usual way needs 80 cells.
 - **Openings.** Of any other zone the front, the .tables and the coarse look (segments of tier 8 and above) may
-  come, so that the land far away isn't empty. A request that begins behind them asks for detail, and fails;
+  come, so that the land far away isn't empty, but only once one can fly: before that nothing at all. A request that begins behind them asks for detail, and fails;
   so does one that isn't broken off within 2 MB of their end.
 - **Larger worlds.** `--cells 33,81 --only 32` flies the same 32 zones in 33 x 33 and in 81 x 81 cells, under the
   same rules. The world comes from `kinds.ts --kinds 32 --size 81`, and the way meets the same zones in both.
@@ -586,8 +593,8 @@ a line of its own for every world:
   never see. Give `kinds.ts --tables` the `tables` program that was built with the page.
 - **A world that isn't there, isn't ready after 120 s or breaks off fails all its lines**, with the
   reason and with what had come and was kept by then.
-- **The 9-kind world is flown twice.** A measure in which it differs from itself by over 5% can't be
-  judged, and that isn't a pass.
+- **The 9-kind world is flown three times,** first, second and last. A measure in which the first two differ by over 5%
+  can't be judged, and that isn't a pass. If they agree in nothing, the card is given back at once. The third is only told.
 - **The disk** is what the profile's folders hold for a page: its own files (OPFS), databases, the
   browser's cache and the service worker's; or `navigator.storage.estimate()` if that is more. What the
   page keeps and what the browser's cache keeps are told apart. The limit goes back to 250 MB as soon
