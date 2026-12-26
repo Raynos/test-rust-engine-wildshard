@@ -556,7 +556,7 @@ impl World {
             visited: 0,
             shared: Default::default(),
             first_shared: r.pools.sizes.spaces - 2,
-            skies: Skies::default(),
+            skies: Skies::new(p.low),
             sky_views: Default::default(),
             to_sun: None,
             sun_share: 0.0,
