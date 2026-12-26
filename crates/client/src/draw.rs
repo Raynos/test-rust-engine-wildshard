@@ -1700,6 +1700,8 @@ fn tell(scope: &DedicatedWorkerGlobalScope, name: &str, text: &str) {
     let _ = scope.post_message(&obj(&[(name, text.into())]));
 }
 
+/// The end of this page. At an "error" it ends this worker and its loaders, so nothing may say that word which the page
+/// can live with.
 fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
     // Where this page gets no answer, a new one may.
     let silent = text.contains(gpu::device::NO_ANSWER);
