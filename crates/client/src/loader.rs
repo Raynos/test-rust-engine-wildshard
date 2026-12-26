@@ -37,11 +37,12 @@ use crate::layout::{self, KindFile, Layout};
 use crate::links::{Links, Making};
 use crate::moved;
 use crate::order::Cutter;
-use crate::packed::{message_of, to_message};
+use crate::packed::to_message;
 use crate::patches;
 use crate::pause::Pause;
 use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unpacked_words};
 use crate::plan::Wrong;
+use crate::ready;
 use crate::shelf;
 use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
@@ -1414,15 +1415,15 @@ impl Loader {
         if n(4) == MAP {
             // It lies in the front, so it is always here.
             let map = zone.map(what);
-            let bytes = map.and_then(|m| {
+            let made = map.and_then(|m| {
                 let Ok(which) = ask.get(7).dyn_into::<Uint32Array>() else {
-                    return Ok(message_of(m.bytes(), |out| m.pack(out)));
+                    return Ok(ready::packed(m.bytes(), |out| m.pack(out)));
                 };
                 let which = which.to_vec();
                 let bytes = patches::bytes_of(&m, &which).ok_or("no such block of a map")?;
-                Ok(message_of(bytes, |out| patches::pack_some(&m, &which, out)))
+                Ok(ready::packed(bytes, |out| patches::pack_some(&m, &which, out)))
             });
-            return self.send(ask, bytes);
+            return self.send(ask, made);
         }
         let wait = |missing| {
             let (key, ask) = (question(ask), ask.clone());
@@ -1585,18 +1586,17 @@ impl Loader {
             self.jobs.has_open(closing.bytes());
         }
         drop(zones);
-        let facts = to_message(|out| facts.pack(out));
-        let given = Array::of1(&facts.buffer());
+        let (facts, given) = ready::facts_out(facts);
         let fields = [
             ("kind", (kind as u32).into()),
             ("name", name.as_str().into()),
-            ("facts", facts.into()),
+            ("facts", facts),
             ("codes", Array::new().into()),
         ];
         let kinds = ("kinds", Array::of1(&obj(&fields)).into());
         let _ = self
             .scope
-            .post_message_with_transfer(&obj(&[kinds]), &given);
+            .post_message_with_transfer(&obj(&[kinds]), &Array::of1(&given));
     }
 
     /// The plants couldn't be had now. Until they come nobody else gets their seat.
@@ -1708,12 +1708,11 @@ impl Loader {
         let shaders = groups.collect::<Array>().into();
         let codes: Array = opened.codes.iter().map(|c| JsValue::from_str(c)).collect();
         let lacks = opened.held.zone.lacks_plants();
-        let facts = to_message(|out| opened.facts.pack(out));
-        let given = facts.buffer().into();
+        let (facts, given) = ready::facts_out(opened.facts);
         let fields = [
             ("kind", (kind as u32).into()),
             ("name", name.as_str().into()),
-            ("facts", facts.into()),
+            ("facts", facts),
             ("codes", codes.into()),
             ("bare", lacks.into()),
         ];
@@ -1855,17 +1854,26 @@ impl Loader {
     }
 
     pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {
-        self.send(ask, bytes.map(Uint8Array::from));
+        // Solid shapes aren't for the card.
+        let is_solid = ask.get(4).as_f64() == Some(SOLID as f64);
+        let made = bytes.map(|bytes| match is_solid {
+            true => {
+                let bytes = Uint8Array::from(bytes);
+                let only = Array::of1(&bytes.buffer());
+                (bytes.into(), only)
+            }
+            false => ready::to_send(bytes),
+        });
+        self.send(ask, made);
     }
 
-    /// Gives the bytes away. The last part of an answer says that it is a map.
-    fn send(&self, ask: &Array, bytes: Result<Uint8Array, String>) {
+    /// Sends what was made, with what is given away for it. The last part of an answer says that it is a map.
+    fn send(&self, ask: &Array, made: Result<(JsValue, Array), String>) {
         self.let_go(ask);
-        match bytes {
-            Ok(bytes) => {
+        match made {
+            Ok((made, only)) => {
                 let worked = self.jobs.worked().into();
-                let answer = Array::of5(&ask.get(0), &ask.get(1), &bytes, &is_map(ask), &worked);
-                let only = Array::of1(&bytes.buffer());
+                let answer = Array::of5(&ask.get(0), &ask.get(1), &made, &is_map(ask), &worked);
                 let _ = self.scope.post_message_with_transfer(&answer, &only);
             }
             Err(e) => {
@@ -2056,7 +2064,12 @@ async fn open(
             let (scope, steps) = (scope.clone(), steps.clone());
             let mut names: Vec<_> = files.iter().map(|f| (f.name.clone(), f.size)).collect();
             names.push(("the world file".into(), world_size));
-            let tally = Tally::new(names.into_iter());
+            // The app has the world beside it.
+            let tally = if cfg!(target_arch = "wasm32") {
+                Tally::new(names.into_iter())
+            } else {
+                Tally::of_own_disk(names.into_iter())
+            };
             fetcher = Some(Fetcher::start(
                 scope,
                 steps,

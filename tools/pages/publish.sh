@@ -23,8 +23,8 @@
 # times, and knows the known faults. `loads.ts` counts how often the page loads itself. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
 # the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
-# engine, and presses "Fly early": it needs the graphics card, waits for its turn there, and
-# is left out with --no-card. `alone.ts` opens every zone alone and in the world, on the card too.
+# engine, and presses "Fly early": it needs the graphics card, and waits for its turn there.
+# `alone.ts` opens every zone alone and in the world, on the card too. Both are left out with --no-card.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
 #
@@ -167,8 +167,10 @@ comes_back() {
 on_the_card() {
   # A first visit as a person has it: the button has to come, and the world has to go on after it.
   if [ -z "$card" ]; then
-    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine (--no-card)."
-  else once early "${all[@]}" -- first_visit; fi
+    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine, and every zone alone and in the world (--no-card)."
+    return
+  fi
+  once early "${all[@]}" -- first_visit
   once alone "${all[@]}" -- every_zone
 }
 first_visit() {

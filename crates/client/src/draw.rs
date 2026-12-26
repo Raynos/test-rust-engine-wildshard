@@ -27,7 +27,7 @@ use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
-use crate::hiding::Hiding;
+use crate::hiding::{Hiding, Trunks};
 use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
@@ -36,7 +36,7 @@ use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
-use crate::share::Taken;
+use crate::share::{Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
 use crate::source::Recipe;
@@ -236,8 +236,8 @@ struct App {
     steed: &'static Steed,
     swings: f32,
     feet: Feet,
-    winds: crate::winds::Coming,
-    water: crate::winds::Coming,
+    winds: crate::winds::Coming<crate::winds::Give>,
+    water: crate::winds::Coming<crate::winds::Give>,
     carries: crate::carries::Coming,
     /// Unless `Params::hero` says nobody.
     hero: Walks,
@@ -336,6 +336,7 @@ struct App {
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
+    trunks: Trunks,
     /// Where the camera looked in the last frame.
     looked: Vec3,
     most_pipelines: u32,
@@ -956,7 +957,7 @@ impl App {
                 self.settled_at = Some(now);
                 if let Some(r) = &mut self.renderer {
                     r.pipelines.make_way();
-                    r.most_in_flight = self.params.ahead.min(self.taken.share.ahead());
+                    r.most_in_flight = most_ahead(&self.params, self.taken.share);
                 }
                 let all = [ready, ("sharp", true.into())];
                 let _ = self.scope.post_message(&obj(&all[self.flies as usize..]));
@@ -1292,9 +1293,19 @@ impl App {
         self.looked = looks;
         if turned || world.as_deref().is_some_and(|w| w.jumped) {
             self.hiding.jumped();
+            self.trunks.jumped();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.params.ms == Params::default().ms {
+            // One picture at a time while it loads says nothing.
+            self.pace.beat(r.most_in_flight == 1 || r.has_room());
         }
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if r.most_in_flight > 1 {
+            r.most_in_flight = most_ahead(&self.params, self.taken.share).min(self.pace.ahead);
         }
         // Pictures for comparing are always whole.
         let part = if self.still { 1.0 } else { self.pace.part };
@@ -1309,6 +1320,8 @@ impl App {
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
+        // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
+        let trunks = self.trunks.now(r.frame_number() + 1);
         let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,
@@ -1331,6 +1344,7 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             hiding,
+            trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
             sun_always: self.sun == 2,
@@ -1380,6 +1394,7 @@ impl App {
             let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
+            self.trunks.counted(s.frame, s.seen, s.hidden > 0);
             newest = Some(s);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
@@ -1426,6 +1441,7 @@ impl App {
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
             let (frame, row) = self.frame_of_submit[self.done_seen as usize % 64];
+            self.pace.waited(r.waited(self.done_seen) as f32);
             if !self.taken.clock {
                 self.pace.answered(frame, r.busy(self.done_seen) as f32);
             }
@@ -1506,6 +1522,7 @@ impl App {
         self.put(Now::WorldY, at.pos.y as f64);
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
+        self.put(Now::Pitch, self.camera.pitch as f64);
         self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
@@ -1556,6 +1573,8 @@ impl App {
             (Now::SolidShort, self.feet.stats().short as f64),
             (Now::WalkHeld, self.feet.counts()[0] as f64),
             (Now::WalkRescued, self.feet.counts()[1] as f64),
+            (Now::WaterHere, self.hero.water(r).map_or(-1e6, f64::from)),
+            (Now::Lifted, self.hero.lifted() as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
             (Now::Rides, self.feet.riding().is_some() as u8 as f64),
             (Now::Horse, self.feet.is_on_horse() as u8 as f64),
@@ -1823,7 +1842,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
-            let most_in_flight = a.params.ahead.min(a.taken.share.ahead());
+            let most_in_flight = most_ahead(&a.params, a.taken.share);
             if let Some(r) = &mut a.renderer {
                 r.show_counter(block);
                 r.most_in_flight = if loading { 1 } else { most_in_flight };
@@ -1852,6 +1871,7 @@ async fn run(
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone
@@ -1955,7 +1975,11 @@ async fn run(
     };
     let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
     let camera = match &world {
-        Some(w) => w.start(),
+        // A place where no zone is now would only show sky.
+        Some(w) => match params.at.as_ref().map(camera_at) {
+            Some(c) if w.places().iter().any(|p| p.cell == c.at.cell) => c,
+            _ => w.start(),
+        },
         None if params.autopilot => route(0.0),
         None => {
             let at = Vec3::new(0.0, above, CELL_METRES * 0.4);
@@ -2079,6 +2103,7 @@ async fn run(
         part: None,
         detail_from: None,
         hiding: Hiding::default(),
+        trunks: Trunks::default(),
         looked: Vec3::ZERO,
         most_pipelines: 0,
         on_frame: None,
@@ -2151,4 +2176,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// So many pictures may be under way at the card. The app hears the screen's own beat, so for it a longer line would
+/// only be one that every key waits behind.
+fn most_ahead(params: &Params, share: Share) -> u64 {
+    let most = if cfg!(target_arch = "wasm32") { 4 } else { 3 };
+    params.ahead.min(share.ahead()).min(most)
 }

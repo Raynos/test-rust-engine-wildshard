@@ -7,7 +7,7 @@ use crate::world::World;
 use touch::Carries;
 
 pub struct Coming {
-    file: crate::winds::Coming,
+    file: crate::winds::Coming<Vec<(String, Carries)>>,
     /// Those of zones that aren't open yet: what moves there isn't known before.
     waits: Vec<(String, Carries)>,
 }
@@ -15,7 +15,7 @@ pub struct Coming {
 impl Default for Coming {
     fn default() -> Self {
         Self {
-            file: crate::winds::Coming::text("carries"),
+            file: crate::winds::Coming::new("carries", Carries::read_all),
             waits: Vec::new(),
         }
     }
@@ -24,8 +24,8 @@ impl Default for Coming {
 impl Coming {
     /// Call it in each frame in which the feet need solid things. Returns what to tell the console, if anything.
     pub fn step(&mut self, p: &Params, world: &World, feet: &mut Feet) -> Option<String> {
-        if let Some(text) = self.file.come(p) {
-            match Carries::read_all(&text) {
+        if let Some(read) = self.file.come(p) {
+            match read {
                 Ok(all) => self.waits = all,
                 Err(e) => return Some(format!("nothing carries people: {e}")),
             }

@@ -12,9 +12,10 @@ struct LampRow { pos: vec3f, range: f32, color: vec3f, live: i32, dir: vec3f, pu
 @group(0) @binding(12) var ws_sky_picture: texture_2d<f32>;   // a small picture of nothing but the sky, while there is mist
 @group(0) @binding(14) var<storage, read> ws_lamps: array<LampRow>;
 @group(0) @binding(17) var ws_numbers: texture_2d_array<f32>;   // tiles of numbers, not colours: one channel, no loss
-// What a zone uses of all this, as its pipelines are made with: `wgsl::Uses`. Where it is false the card's compiler leaves
-// that code out, so a zone that has no use for it doesn't pay for it.
-override ws_has_numbers: bool = true;   // some of its textures are tiles of numbers
+// What a zone uses of all this: `wgsl::Uses` writes it in here before the module is made. Where it is false the card's
+// compiler leaves that code out, so a zone that has no use for it doesn't pay for it. No `override`: with one, naga refuses
+// some correct shaders ("ExpressionAlreadyInScope"), and Firefox and the Mac app read WGSL with naga.
+const ws_has_numbers: bool = true;   // some of its textures are tiles of numbers
 var<private> ws_lamps_here: vec3u;   // the lamps that reach this cluster, as in SeenRow
 
 struct VertexIn {

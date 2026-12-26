@@ -13,10 +13,11 @@ pub fn folder() -> PathBuf {
 pub fn bytes(name: &str) -> Vec<u8> {
     let path = folder().join(format!("{name}.wshero"));
     std::fs::read(&path).unwrap_or_else(|e| {
+        let make = if name == "moves" { "moves <folder of whole heroes>".into() } else { format!("hero {name} --room <folder>") };
         panic!(
-            "{}: {e}. The heroes aren't in git: `wshard hero {name}` makes this one, `wshard moves` makes moves, \
-             or HEROES=<folder> says where they are",
-            path.display()
+            "{name}.wshero is missing in {}, so this test says nothing about your change ({e}). The heroes aren't in git. \
+             HEROES=<the data folder of a release> has them all, and `node packages/sdk/src/cli.ts {make}` makes this one",
+            folder().display()
         )
     })
 }

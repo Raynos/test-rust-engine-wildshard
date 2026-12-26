@@ -317,6 +317,10 @@ pub enum Now {
     /// On foot: steps held for want of ground, falls out of the world, and whether it stands.
     WalkHeld,
     WalkRescued,
+    /// How high the card found the water around the hero, in metres of the cell, or less than -1e5.
+    WaterHere,
+    /// Metres that the waves lift the hero as drawn, or what the hero rides.
+    Lifted,
     Stands,
     /// On the hoverboard.
     Rides,
@@ -373,6 +377,8 @@ pub enum Now {
     OthersStep6,
     /// Metres that crates and barrels are from home, all together.
     Pushed,
+    /// How far down the eye looks, as in a pose. New ones stand at the end: error reports name the others by number.
+    Pitch,
     Count,
 }
 
@@ -921,6 +927,37 @@ pub fn results(f: &Facts) -> String {
     }
     j.close('}');
     j.text
+}
+
+/// How the camera moves, and what the keys would change: for the numbers in the corner.
+pub fn moves(now: impl Fn(Now) -> f64) -> String {
+    let way = now(Now::Way) as u32;
+    let keys = match way {
+        0 => "noclip on    N off, F walk, B hoverboard, H ride",
+        1 => "noclip off   N on, F walk, B hoverboard, H ride",
+        _ if now(Now::Horse) == 1.0 => "riding       H off, F fly, Shift faster, Space jump",
+        _ if now(Now::Rides) == 1.0 => "riding       B walk, F fly, Space jump",
+        _ => {
+            "walking      F fly, B hoverboard, H ride, Shift run, Space jump, twice and held: glide"
+        }
+    };
+    let solid = match now(Now::SolidHere) as u32 {
+        _ if now(Now::WalkRefused) == 1.0 => "no walking here: this zone has no solid shapes yet",
+        _ if now(Now::SolidWaits) > 0.0 => "waits for solid shapes",
+        0 if way != 0 => "solid shapes are loading",
+        1 if way != 0 => "this zone has no solid shapes yet",
+        _ => "",
+    };
+    let mut text = format!("moves   {keys}");
+    if !solid.is_empty() {
+        text = format!("{text}\n        {solid}");
+    }
+    let (missed, held) = (now(Now::SolidMissed), now(Now::WalkHeld));
+    if missed + held > 0.0 {
+        text =
+            format!("{text}\n        late: passed {missed:.0} solid pages, held {held:.0} steps");
+    }
+    text
 }
 
 #[cfg(test)]

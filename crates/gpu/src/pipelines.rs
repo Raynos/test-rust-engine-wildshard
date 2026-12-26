@@ -68,12 +68,6 @@ impl WorldDescriptor {
         set(&self.fragment, "module", module);
     }
 
-    /// `constants`: of a `Uses`. Without them the module's own go.
-    fn set_constants(&self, constants: &js_sys::Object) {
-        set(&self.vertex, "constants", constants);
-        set(&self.fragment, "constants", constants);
-    }
-
     pub fn new(gpu: &Gpu, layout: &GpuPipelineLayout, variant: Variant) -> Self {
         let mut target = vec![("format", JsValue::from(gpu.light_format))];
         // See-through things keep the alpha of what is behind them, which is `ZoneRow::look`.
@@ -164,8 +158,6 @@ struct Browser {
     device: web_sys::GpuDevice,
     /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
-    /// One for each `Uses::bits`.
-    constants: [js_sys::Object; Uses::ALL_BITS],
     module_descriptor: js_sys::Object,
     jobs: Vec<Job>,
     inbox: Inbox,
@@ -202,10 +194,6 @@ impl Browser {
                 .map(descriptor)
                 .chain([WorldDescriptor::sky(gpu, layout)])
                 .collect(),
-            constants: std::array::from_fn(|bits| {
-                let all = Uses::from_bits(bits as u8).constants();
-                obj(&all.map(|(name, on)| (name, JsValue::from(on as u32))))
-            }),
             module_descriptor: obj(&[]),
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
@@ -316,6 +304,19 @@ impl PipelineManager {
             self.scheduler.cancel(h);
             self.release(h.index());
         }
+    }
+
+    /// What it draws and its whole module, once it draws.
+    pub(crate) fn ready(&self, h: Handle) -> Option<(u64, &JsString)> {
+        let key = self.scheduler.key(h)?;
+        let ready = self.scheduler.state(h) == State::Ready;
+        ready.then_some((key.content, self.code[h.index()].as_ref()?))
+    }
+
+    /// Nothing waits to be made, and nothing is being made.
+    pub(crate) fn rests(&self) -> bool {
+        let c = self.scheduler.counts();
+        c.queued + c.compiling + c.warming == 0
     }
 
     pub fn state(&self, h: Handle) -> State {
@@ -439,14 +440,17 @@ impl PipelineManager {
         let code = self.code[i]
             .as_ref()
             .expect_throw("a queued group has code");
+        let uses = Uses::from_bits(key.variant >> USES);
+        let code = uses
+            .changes()
+            .fold(code.clone(), |code, (from, to)| code.replace(from, to));
         let b = &mut self.browser;
-        set(&b.module_descriptor, "code", code);
+        set(&b.module_descriptor, "code", &code);
         let module = b
             .device
             .create_shader_module(b.module_descriptor.unchecked_ref());
         let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
         d.set_module(&module);
-        d.set_constants(&b.constants[(key.variant >> USES) as usize]);
         let promise = b
             .device
             .create_render_pipeline_async(d.whole.unchecked_ref());

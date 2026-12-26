@@ -1188,6 +1188,116 @@ pub fn relink(file: &[u8]) -> Result<Vec<u8>, String> {
     take_smaller(&mut parts.groups, linked);
     parts.write(&zip).map_err(text)
 }
+/// Metres of error on the ground from which painted steps show on every screen: about where zones' own shaders end, `live_reach`.
+const PAINTED: f32 = 0.2;
+/// A finished zone file whose copies say from where on their shader shows them ([`format::batch::SHOWN`]). `hides`: a shader and
+/// which of its values says so in metres. Only a model that such a shader draws whole gets it, and of several distances the
+/// nearest. A model whose painted steps, which no shader can hide, would show nearer than others do on its smallest copy is left
+/// as it is ([`PAINTED`]). Nothing else changes: every other pack is the same to the last byte, which is checked.
+pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, String), String> {
+    let text = |e: format::Error| e.to_string();
+    let made = crate::back::back(file)?;
+    let words = aligned(&made);
+    let s = Shard::parse(&bytemuck::cast_slice(&words)[..made.len()]).map_err(text)?;
+    let from: Vec<f32> = s
+        .materials
+        .iter()
+        .map(|m| {
+            let name = s.shader_functions.get(m.shader as usize).map(|f| String::from_utf8_lossy(&f.name).trim_end_matches('\0').to_owned());
+            let which = hides.iter().find(|h| Some(&h.0) == name.as_ref());
+            which.map_or(0.0, |h| m.params[h.1 / 4][h.1 % 4])
+        })
+        .collect();
+    let pages = aligned(&s.decode_all_pages().map_err(text)?);
+    let pages: &[u8] = bytemuck::cast_slice(&pages);
+    let n = s.tables.models.len();
+    let (mut models, mut painted, mut small) = (vec![f32::INFINITY; n], vec![f32::INFINITY; n], vec![f32::INFINITY; n]);
+    let edges: Vec<u32> = s.tables.edges.iter().copied().collect();
+    let errors: Vec<f32> = s.tables.groups.iter().map(|g| g.error).collect();
+    for (i, _) in s.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == page_kind::GEOMETRY) {
+        for c in Page::parse(&pages[i * PAGE_SIZE..][..PAGE_SIZE]).map_err(text)?.clusters {
+            let g = s.tables.groups.get(c.group).ok_or("a cluster of no group")?;
+            let m = g.model as usize;
+            if c.material == format::BAKED {
+                // It shows from where the finer groups that lead to it leave.
+                let finer = &edges[g.first_edge as usize + g.parent_count as usize..][..g.child_count as usize];
+                painted[m] = painted[m].min(finer.iter().map(|f| errors[*f as usize]).fold(0.0, f32::max));
+            } else {
+                models[m] = models[m].min(from[c.material as usize]);
+            }
+        }
+    }
+    for (i, _) in s.tables.pages.iter().enumerate().filter(|(_, e)| e.kind == page_kind::INSTANCES) {
+        let (runs, list) = Page::parse_instances(&pages[i * PAGE_SIZE..][..PAGE_SIZE]).map_err(text)?;
+        for r in runs {
+            let sizes = list[r.first as usize..][..r.count as usize].iter().map(|c| c.scale.map(crate::half::decode).into_iter().fold(0.0, f32::max));
+            small[r.model as usize] = sizes.fold(small[r.model as usize], f32::min);
+        }
+    }
+    let mut left = 0;
+    let words = aligned(file);
+    let z = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).map_err(text)?;
+    let mut parts = z.parts().map_err(text)?;
+    let zip = |b: &[u8]| zstd::bulk::compress(b, 19).expect("zstd into memory");
+    if parts.write(&zip).map_err(text)? != file {
+        return Err("this packer doesn't write the file as it is, so it can't say what it changed".into());
+    }
+    let (mut runs, mut copies, mut by) = (0, 0, std::collections::BTreeMap::<u8, usize>::new());
+    for (g, p) in parts.groups.iter_mut().enumerate().filter(|(_, p)| p.record.flags & group_flags::BATCH != 0) {
+        let mut b = Batch::default();
+        b.read_line(z.group(g as u32, false, &mut format::zone::Unpacker::default()).map_err(text)?).map_err(text)?;
+        let was = b.clone();
+        for r in &mut b.runs {
+            let from = models[r.model as usize];
+            if from.is_finite() && from > 0.0 && painted[r.model as usize] * small[r.model as usize] < PAINTED {
+                left += r.count as usize;
+            } else if from.is_finite() && from > 0.0 {
+                r.flags = (from / format::batch::SHOWN).min(255.0) as u8;
+                (runs, copies) = (runs + 1, copies + r.count as usize);
+                *by.entry(r.flags).or_default() += r.count as usize;
+            }
+        }
+        if b != was {
+            let mut line = Vec::new();
+            b.write_line(&mut line).map_err(text)?;
+            p.base = pack(&line);
+        }
+    }
+    let new = parts.write(&zip).map_err(text)?;
+    // Read again: only placements may differ, and of them only this one number.
+    let words = aligned(&new);
+    let y = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..new.len()]).map_err(text)?;
+    let (a, b) = (z.parts().map_err(text)?, y.parts().map_err(text)?);
+    let same = a.look == b.look && a.tiles == b.tiles && a.solids == b.solids && a.tables == b.tables && a.more == b.more && a.fields == b.fields && a.pages == b.pages;
+    if !same || a.groups.len() != b.groups.len() {
+        return Err("something else changed too".into());
+    }
+    let mut packs = 0;
+    for (g, (p, q)) in a.groups.iter().zip(&b.groups).enumerate() {
+        if p.record != q.record || p.parents != q.parents || p.near != q.near {
+            return Err(format!("group {g} changed"));
+        }
+        if p.base == q.base {
+            continue;
+        }
+        if p.record.flags & group_flags::BATCH == 0 {
+            return Err(format!("group {g} changed, and it holds no placements"));
+        }
+        let read = |z: &format::zone::ZoneFile<'_>| -> Result<Batch, String> {
+            let mut b = Batch::default();
+            b.read_line(z.group(g as u32, false, &mut format::zone::Unpacker::default()).map_err(text)?).map_err(text)?;
+            b.runs.iter_mut().for_each(|r| r.flags = 0);
+            Ok(b)
+        };
+        if read(&z)? != read(&y)? {
+            return Err(format!("the placements of group {g} changed"));
+        }
+        packs += 1;
+    }
+    let by: Vec<_> = by.iter().map(|(s, n)| format!("{n} from {} m", f32::from(*s) * format::batch::SHOWN)).collect();
+    Ok((new, format!("{copies} copies in {runs} runs aren't drawn nearer than their shader shows them: {}. {left} small ones stay as they are, since their painted steps show near by. {packs} of {} packs of groups changed, and nothing in them but that; all else is the same to the byte.", by.join(", "), a.groups.len())))
+}
+
 /// A group in the new packing, and its near part if it has one.
 type Linked = (Pack, Option<Pack>);
 /// Every group and its near part in the new packing. Those that nothing finer leads into have their coarser ones in view.

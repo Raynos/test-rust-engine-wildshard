@@ -50,7 +50,7 @@ function capRows(land: Land): { pink: boolean; tree: number; x: number; z: numbe
 }
 /**
  * The light of the caps on a tree, as colours of its points: each side gets what shines on it from below. Many times what so small
- * lamps would give, or it wouldn't show at all; never more than MOST, so the fen stays dark.
+ * lamps would give; never more than MOST. The shader lets a trace of it through, or a crown before a bright neighbour would have no shape.
  */
 const CAPLIGHT = 0.35, MOST = 0.028;
 function litFromBelow(geometry: THREE.BufferGeometry, tree: THREE.Object3D, caps: readonly { at: THREE.Vector3; colour: THREE.Color; s: number }[], flat: boolean): THREE.BufferGeometry {

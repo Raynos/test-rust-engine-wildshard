@@ -13,6 +13,12 @@ bytemuck = { workspace = true, features = ["min_const_generics"] }
 glam = { workspace = true }
 hero = { workspace = true }
 
+stand = { workspace = true, optional = true }
+
+[features]
+# The renderer in a program of its own instead of a browser: see crates/stand.
+native = ["dep:stand"]
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
