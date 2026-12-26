@@ -1040,6 +1040,8 @@
     return [card && `${mb(card)} on the card`, n.wasmBytes && `${mb(n.wasmBytes)} in the drawing worker`, heap && `${mb(heap)} in the page's scripts`].filter(Boolean).join(", ") || "not known";
   }
 
+  /** Older browsers on Android name the phone's model in their line. Nobody needs that. */
+  const browser = navigator.userAgent.replace(/(Android [\d.]+)[^)]*/, "$1");
   /** What the browser says of itself: its line hides the real version of Android and its own. Never the phone's model. */
   let versions = "";
   navigator.userAgentData?.getHighEntropyValues?.(["platformVersion", "fullVersionList"]).then((v) => {
@@ -1073,7 +1075,7 @@
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = every().filter((s) => s.state === "on").map((s) => s.name);
-    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
+    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `browser  ${browser}`,
       ...(versions ? [`versions ${versions}`] : []), ...(chip ? [`chip     ${chip}`] : []),
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,

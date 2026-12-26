@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 
 const WEB = join(import.meta.dirname, '../../web'), TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
-const PHONE = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
+const PHONE = 'Mozilla/5.0 (Linux; Android 10; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
 /** Reports go to this server instead, and WebGL names the chip that the test wants. */
 const HEARS = `<head><script>{
   const was = fetch, to = (a) => "/report?" + String(a).split("?")[1];

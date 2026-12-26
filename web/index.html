@@ -18,7 +18,7 @@
     document.addEventListener("DOMContentLoaded", function () {
       if (window.loadingScreen || window.held || document.documentElement.className === "bare") return;
       var meta = function (name) { var m = document.querySelector("meta[name=" + name + "]"); return m ? m.content : "unknown"; };
-      var text = ["build    " + meta("build"), "engine   " + meta("engine"), "browser  " + navigator.userAgent, "window   " + innerWidth + " x " + innerHeight + " at " + devicePixelRatio,
+      var text = ["build    " + meta("build"), "engine   " + meta("engine"), "browser  " + navigator.userAgent.replace(/(Android [\d.]+)[^)]*/, "$1"), "window   " + innerWidth + " x " + innerHeight + " at " + devicePixelRatio,
         "error    the loading screen didn't start", "webgpu " + (navigator.gpu ? "yes" : "no"), "isolated " + (window.crossOriginIsolated ? "yes" : "no")].concat(said).join("\n");
       var box = document.createElement("div");
       box.setAttribute("role", "alert");
