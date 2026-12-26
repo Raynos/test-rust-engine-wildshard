@@ -1,8 +1,5 @@
 # Release 45
 
-> Draft of 25 December 2026. What stands in `[? ]` isn't measured, tried or decided yet, and the upload refuses the file
-> as long as one such gap is left.
-
 The village, Signal Dunes and Glowfen look more like their originals, Pine Hollow's water no longer slows down, and boats and
 swimmers ride the waves.
 
@@ -89,7 +86,10 @@ swimmers ride the waves.
 - Every zone as two of its neighbours see it, once in a small window: 20 views beside 44.1's, nothing missing
 - From 44.1 to 45 in Chrome and in Safari's engine, three ways each: first 44.1 and then 45, 45 while 44.1 is still open, and
   with only half of the new zones there. Every time one could fly, and no fault came up
-- [? the play test: how long, where, what was seen]
+- Played for 113 seconds on the finished page, in Chrome on the graphics card, from an empty store on a slowed line: flying and
+  walking in the Village, by the map to Signal Dunes, climbing in Cratefall, Glowfen on foot, Pine Hollow's river, and
+  a boat, swimming and changing heroes in Driftwood. All 5,146 requests were answered, none of 5,005 pictures was lost, and
+  nothing was missing in the 120 that were looked at
 - No real phone was used
 
 ## Known faults
@@ -110,6 +110,8 @@ swimmers ride the waves.
 - In Driftwood, whoever dives to the bottom at the shore by the Trench's edge can get caught under the shore. Press F to
   fly out; on a phone tap WALK, which flies too. 44.1 has it too, and 46 cures it
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
+- On a trip to Signal Dunes by the map, the picture shown until one arrives is still 44.1's, with dark palms and houses. So the
+  light jumps on arrival
 - Signal Dunes' cliffs are smooth from afar, without the beds and cracks of the original. They come in 46 at the earliest
 - Against the original, Glowfen's mushrooms don't show in the water, its wide green haze is weaker, and the zones around it
   shine as if it were day. In Pine Hollow the hole in the floor is still too black, and from afar the boughs are too dark. Both

@@ -170,6 +170,11 @@
   a wide glow, but no mirrored mushrooms, and the haze is weaker.
   - Done when the far picture has both beside the original, and no place in Glowfen costs more than 0.3 million clocks more.
 
+- [ ] **The picture on a trip to Signal Dunes shows the zone as it is.** Until one arrives, the map's trip shows a picture from 44.1:
+  dark palms and houses, jagged cliffs. Then the light jumps.
+  - Done when the pictures of all zones whose look changed are taken anew from the release's own files, and each was laid beside
+    the view on arrival.
+
 - [ ] **Far rock keeps its beds and cracks.** A far cliff is smooth today, since far shapes only know one colour at each of
   their points. For Signal Dunes the cure is written, on `cracks45`: far cliffs look like the original's, from both sides,
   and nothing shows where the rock's own shader takes over, about 123 m away at 1440 rows. It isn't in 45 because of its
