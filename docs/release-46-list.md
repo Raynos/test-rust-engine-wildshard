@@ -33,13 +33,13 @@
   45 and is on `wip/ducking-45`. Walkers went through a rock in Cratefall with it, 36 times in 2,880 walks and never without
   it: (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). Done when nobody goes through anything in all ten zones, and one
   walks straight out from under the awning.
-- [ ] **`chimney_1` and the snow walls.** Whoever grabs `chimney_1` in Brasscap out of the air 0.6 m under its head and 0.34 m
-  aside stays there, from 2 of 487 places; S or a jump frees them. On `snow-1` and `snow-3` in Nalati 40 of 440 who hold W and a
-  sideways key go round in circles until they let go of a key. Done when the count (`crates/physics/examples/circles.rs`,
-  with `UP=1`, and with `AIR=1` too) has none of either on all 28, except `hw_scramble`, which stays as it is.
-- [ ] **Signal Dunes: a hollow at the foot of a rock lets nobody out without F.** At [178.66, -2.04, 31.53], in 44's file and
-  in 45's alike: from 3 of 9 starts there, neither running nor jumping leads out within 10 seconds. A step out, or the
-  hollow closed, with a cook of the zone (a0d5a515552aafe8a). Yes when all 9 starts get out on foot, or nobody gets in.
+- [ ] **Ladders grabbed out of the air, and the snow walls.** Whoever starts on a ladder or a wall gets up on 27 of 28. Out of the
+  air, on the 26 counted so far, some hold on and get no further with W and a sideways key, until S or a jump frees them:
+  234 of 2,106 tries on Brasscap's `tower` (wedged between the roof's rim and the tower, just under the ladder's foot), 26 of
+  2,412 on `walk_1`, 12 of 2,922 on `chimney_1`, 2 of 2,514 on `walk_4`, and 6 of 2,724 on Nalati's `eyrie-3`. On `snow-1` and
+  `snow-3` about one in ten goes round in circles until they let go of a key. Done when the count
+  (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
+  `hw_scramble`, which stays as it is.
 
 ## Plants
 
