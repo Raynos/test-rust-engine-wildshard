@@ -154,6 +154,24 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
 
 ## Plants
 
+- [ ] **Far plants keep their form and their colour.** Every plant of a field has three steps, and the cook folds the
+  third to one to four triangles in the engine's painted look. That is too few, in every zone with fields.
+  - **Black shards in Pine Hollow.** On the river bank its grass, three crossed cards with a cut-out picture, ends as one flat
+    triangle, 1.1 x 0.6 m, without its picture and without its shader. Proven on 26 December: with the third step coloured in the
+    page's own program every shard takes the colour. By size of the tuft it comes in from 22 to 84 m (reckoned). It is dark because
+    the page turns its normal over on the side seen from behind, and because the painted look lacks the light that the
+    zone's shader gives back under trees. Ferns lose as much: 144 triangles become one or two.
+  - **Bare meadows.** In the Village and in Nalati a tuft keeps up to 5 % of its outline at the third step, measured over their fields.
+    Whether that makes them browner than the trailer's comes first: the same meadow at 50, 80 and 120 m with the third step
+    and with the second one in its place.
+  - **Holes.** A plant that is a small closed body, such as a cone, is folded flat and gone. No zone of ours has one, a
+    newcomer's had.
+  - The cure is in the cook. Cards stay whole cards, with their picture and the zone's shader. Loose blades become two or three
+    broad ones in their mean colour. Bodies keep half of their outline. The cook names once per zone what still loses most of it.
+  - Order: Pine Hollow, with its next cook; the Village's tall meadow; Nalati.
+  - Done when no step of a plant is black or gone, when a slow flight shows no plant change its form, when ferns and tufts
+    stand beside the original's from 20 to 85 m, and when it costs at most 0.2 M more in the wood and in the Village's meadow.
+
 - [ ] **Mossgate's flowers, before its cook.** The new cook gives a far flower the mean of its numbers. Mossgate kept a spike's
   tone and which of its parts it is in one number, so from about 55 m on some would get a wrong brightness. They are two
   numbers now (`zones/mossgate/shaders/plants.ts`, `src/convert.ts`); not cooked or looked at yet. Done when a meadow with spikes
