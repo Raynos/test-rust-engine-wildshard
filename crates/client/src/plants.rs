@@ -85,12 +85,24 @@ struct Meadow {
 /// stalk. Only the umbels have a second one with both.
 /// Who isn't named stands whole to an eighth of its reach, and so do all where the card has room only for
 /// the maps near the camera, as on phones: nobody has timed more plants there.
-const MEADOWS: [Meadow; 1] = [Meadow {
-    zone: "mossgate",
-    whole: &[45.0; 4],
-    dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
-    steps: &[0, 1, 2, 1],
-}];
+///
+/// Of a tuft of the Village's tall grass, its stalks, wheat and flax the cook's last step is a triangle or two that cover
+/// almost nothing. It came in at 35 m, so the meadow ended there in an edge that went along with whoever walked.
+const MEADOWS: [Meadow; 2] = [
+    Meadow {
+        zone: "mossgate",
+        whole: &[45.0; 4],
+        dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
+        steps: &[0, 1, 2, 1],
+    },
+    Meadow {
+        zone: "village",
+        whole: &[],
+        dark: &[],
+        // grass, seed, plume, wheat, flax
+        steps: &[2; 5],
+    },
+];
 
 /// The word that says how much light a field loses in shade. A zone's tables may have it, and then it stays.
 const DARK: usize = 0;
@@ -288,8 +300,9 @@ mod tests {
         ] {
             let mut now = was.clone();
             stand_whole(zone, false, &mut now);
-            assert_eq!(now, was, "{zone}");
             assert!(now.iter().all(|f| further(f) == 1.0), "{zone}");
+            now.iter_mut().for_each(|f| f.reserved[STEPS] = 0);
+            assert_eq!(now, was, "{zone}");
         }
         stand_whole("mossgate", true, &mut moss);
         assert!(moss.iter().all(|f| further(f) == 1.0));
@@ -311,10 +324,22 @@ mod tests {
         let mut moss = vec![three; 4];
         stand_whole("mossgate", false, &mut moss);
         assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 2, 1]);
-        for (zone, phone) in [("mossgate", true), ("village", false)] {
+        for (zone, phone) in [("mossgate", true), ("nalati", false)] {
             stand_whole(zone, phone, &mut moss);
             assert!(moss.iter().all(|f| f.reserved[STEPS] == 0), "{zone}");
         }
+    }
+
+    /// Its last step covers next to nothing, and the meadow ended at 35 m. Short grass, flowers and phones stay as they were.
+    #[test]
+    fn the_villages_tall_grass_never_gets_to_its_last_step() {
+        let three = FieldRow { steps: 3, ..meadow().0 };
+        let mut fields = vec![three; 14];
+        stand_whole("village", false, &mut fields);
+        let steps: Vec<_> = fields.iter().map(|f| f.reserved[STEPS]).collect();
+        assert_eq!(steps, [2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        stand_whole("village", true, &mut fields);
+        assert_eq!(fields, vec![three; 14]);
     }
 
     /// Far off, grass on dark ground was as bright as in the sun.
