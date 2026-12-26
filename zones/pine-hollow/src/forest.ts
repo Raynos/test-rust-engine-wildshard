@@ -1,6 +1,6 @@
 // The trees: the room's own models and places, as copies whose crowns thin on to a few big sprays far away.
 import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, MeshBasicMaterial, type InstancedMesh, type Material, type MeshStandardMaterial, type Texture } from 'three';
-import { far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
+import { castsShadow, far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { barkMaterial, birchMaterial, boughMaterial } from '../shaders/tree.ts';
 import { askedOf, tex, texPair, pending } from './cuts/gfx.ts';
 import { boughs as cut, FEW, SPRAY, spikes } from './fronds.ts';
@@ -164,6 +164,7 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
       told.left += list.length; told.after += list.length * (count(wood) + count(crown));
     }
   });
+  // As in the room, their crowns throw no shadow, and their wood does.
   // The giants, each with three crowns one inside the other: the room's near one, and two with fewer, bigger sprays that take over in turn.
   const giantBark = barkMaterial('bark old', old.map, old.nra, 165), giantLeaf = boughMaterial(boughs, 165), giantLate = boughMaterial(boughs, 165, GIANT_SHOWN), giantFar = boughMaterial(boughs, 165, FAR_SHOWN), done = new Map<BufferGeometry, Mesh[]>();
   const group = new Group(); group.name = 'giants';
@@ -179,7 +180,7 @@ export async function forest(zone: Zone, clear: (x: number, z: number, more?: nu
     if (o.isInstancedMesh) { const e = o.instanceMatrix.array; let left = 0; for (let i = 0; i < n; i++) if (!clear(e[i * 16 + 12], e[i * 16 + 14], FLARE)) e.copyWithin(left++ * 16, i * 16, i * 16 + 16); o.count = left; for (let i = 0; i < left; i++) e[i * 16 + 13] += lift(e[i * 16 + 12], e[i * 16 + 14], 7); } else if (clear(o.position.x, o.position.z, FLARE)) continue; else o.position.y += lift(o.position.x, o.position.z, 7);
     if (!crown) solid(o, { surface: 'wood' });
     if (!crown) { const { trunk, limbs } = apart(o.geometry), rest = o.clone(); o.geometry = trunk; rest.geometry = limbs; rest.name = 'giant limbs'; group.add(o, solid(far(rest, 'none', LIMBS), { surface: 'wood' })); continue; }
-    for (const part of parts) { const copy = o.clone(); copy.geometry = part.geometry; copy.material = part.material; copy.name = part.name; if (part !== parts[0]) throwsShade(copy, false); group.add(parts.indexOf(part) > 1 ? copy : far(copy, 'none', part === parts[0] ? GIANT : GIANT_MIDDLE)); }
+    for (const part of parts) { const copy = o.clone(); copy.geometry = part.geometry; copy.material = part.material; copy.name = part.name; if (part !== parts[0]) throwsShade(copy, false); castsShadow(copy, false); group.add(parts.indexOf(part) > 1 ? copy : far(copy, 'none', part === parts[0] ? GIANT : GIANT_MIDDLE)); }
   }
   zone.add(group);
   const distant = new Mesh(distantForest(stands, (x, z) => zone.heightAt(x, z), EDGE), boughMaterial(boughs, 30, FAR_SHOWN, 1)); distant.name = 'distant forest'; zone.add(sort(throwsShade(distant, false), 'tree'));

@@ -1,6 +1,6 @@
 // The giant tree in the middle: the room's own bark, roots, limbs and crown.
 import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
-import { far, leaves, solid, kind, throwsShade, type Zone } from '@engine2/sdk';
+import { castsShadow, far, leaves, solid, kind, throwsShade, type Zone } from '@engine2/sdk';
 import { boughMaterial, heartBarkMaterial } from '../shaders/tree.ts';
 import { pending, tex, texPair } from './cuts/gfx.ts';
 import { barkHoles } from './heartways.ts';
@@ -58,7 +58,8 @@ export async function heart(zone: Zone): Promise<number> {
     mass.name = part.name;
     kind(mass, 'tree');
     const late = new Mesh(leaves(flat(part), { each: 3, last: 24 }), after); late.name = part.name + ' far'; kind(late, 'tree');
-    group.add(far(mass, 'none', index < WIDE ? NEAR_WIDE : NEAR), throwsShade(late, false));
+    // As in the room, the crown throws no shadow. The wood does.
+    group.add(castsShadow(far(mass, 'none', index < WIDE ? NEAR_WIDE : NEAR), false), castsShadow(throwsShade(late, false), false));
     first = end;
   }
   if (first !== source.getAttribute('position').count) throw new Error('Heartpine has unassigned foliage');
