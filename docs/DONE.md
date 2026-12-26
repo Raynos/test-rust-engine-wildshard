@@ -190,16 +190,20 @@ have release 42's files, byte for byte. A number from an older release says so.
       Memory on the card at its highest: 4,211 and 4,900 MB with nine kinds,
       4,302 with 32. The same world twice differs by 16%, and 5% is allowed, so
       this shows nothing either way.
+      What counts as around you: before one can fly, only the 5 x 5 cells round
+      the start, and from outside nothing, not even a zone's first look. After
+      that, detail may come from everywhere if the world fits on the disk.
       Downloads: 547 MB in all, and the 32 zones along the way are 535 MB; no
-      zone came twice. But before one could fly, 32 of the 421 MB came from
-      nine zones outside the 5 x 5 cells round the start, and that's wrong.
-      Their first looks have 8 MB, so the rest is detail.
-      The page allows detail from everywhere if all files of the world fit on
-      its disk (1 GB), and these 32 do. Counted without the card: with 32 kinds
-      detail came from eight zones outside, with 100, which don't fit, from
-      none.
-      Missing: memory on a quiet Mac, and no detail from outside before one can
-      fly (release 46).
+      zone came twice. Before one could fly it was 421 MB, 388 without the
+      zones outside; the 23 zones round the start are 377. So 32 MB came from
+      nine zones outside, and that's wrong. Their first looks have 8 MB, the
+      rest is detail.
+      The page allows detail from everywhere at any time if all files of the
+      world fit on its disk (1 GB), and these 32 do. Counted without the card:
+      with 32 kinds detail came from eight zones outside, with 100, which don't
+      fit, from none, but 75 MB of first looks from 75 zones.
+      Missing: memory on a quiet Mac, and nothing from outside before one can
+      fly. Release 45 doesn't have that cure yet, release 46 is to bring it.
 - [ ] **100 kinds of zones.**\
       Who: Release. When: no hour yet; not today. Needs:
       memory that stays the same with 100 kinds.\
