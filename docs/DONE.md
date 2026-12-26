@@ -106,10 +106,17 @@ have release 42's files, byte for byte. A number from an older release says so.
       Mossgate's mill race, Brasscap's river and Pine Hollow's waterfall. They
       are checked on the recooked files. A second source of sound put in on
       purpose wasn't counted.
-      Missing: the two hours of memory, the water at those three places, and a
-      count that sees the second source of sound, in all ten zones: the run of
-      30 minutes counted no sources at all, so none of its zones is proven for
-      that.
+      Counted from outside the page now, on release 44's page (`8880352b`), 25
+      December, drawn in software: one source at the start, in three zones
+      after a change, on the map, in the menu and back, and with the tab away
+      and back, also in the middle of a change. During a change there are two,
+      for 2.15 seconds at most. The browser wouldn't hide a real tab without a
+      window, so the page was only told that it was hidden. Broken on purpose,
+      each turned the count red: a second source, a second output, a media
+      element, and the page's own stop taken out.
+      Missing: the two hours of memory, the water at those three places, and
+      that count for 30 minutes in each of the ten zones, because the run of 30
+      minutes counted no sources at all.
 
 ## Size and loading
 
