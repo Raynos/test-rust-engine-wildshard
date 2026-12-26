@@ -85,7 +85,7 @@ test("the repo's own page and engine: every way to put a name together is known,
   for (const f of readdirSync(join(repo, 'crates/client/src'))) if (f.endsWith('.rs')) found.push(...inEngine(readFileSync(join(repo, 'crates/client/src', f), 'utf8')));
   const { files, unknown } = spelled(found, known);
   assert.deepEqual(unknown, []);
-  for (const f of ['wsworld', 'kinds', 'ways', 'winds', 'water', 'carries'].map((e) => `data/world.${e}`)) assert.ok(files.has(f), f);
+  for (const f of ['wsworld', 'kinds', 'ways', 'winds', 'water', 'carries', 'trees'].map((e) => `data/world.${e}`)) assert.ok(files.has(f), f);
   for (const f of ['data/dunes.wshard', 'data/dunes.tables', 'data/rook.wshero', 'data/elk.wshero', 'data/moves.wshero', 'data/music-roads.m4a', 'menu/above-dunes.webp', 'village.js', 'credits.txt', 'map.css']) assert.ok(files.has(f), f);
 });
 

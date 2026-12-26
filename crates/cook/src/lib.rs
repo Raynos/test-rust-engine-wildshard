@@ -14,6 +14,7 @@ pub mod compare;
 pub mod cook;
 pub mod dag;
 pub mod evaluate;
+pub mod fars;
 pub mod fields;
 pub mod gaps;
 pub mod ground;

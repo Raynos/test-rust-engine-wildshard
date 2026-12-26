@@ -571,6 +571,7 @@ mod card {
             match JsFuture::from(promise).await {
                 Ok(p) => done.push(p),
                 Err(e) => {
+                    crate::refusals::tell_error(&order.name, &e);
                     let detail = compile_messages(&module).await;
                     return Err(format!("{}: {}\n{detail}", order.name, message(&e)));
                 }

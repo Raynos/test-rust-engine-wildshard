@@ -136,6 +136,16 @@ fn run(args: &[String]) -> Result<(), String> {
             print!("{}", cook::back::ends_meet(&shard)?);
             write(output, &shard)
         }
+        // Pictures of a finished zone file's trees for far away, `name.trees`: see `cook::fars`. The zone's name is the file's.
+        [cmd, input, output] if cmd == "trees" => {
+            let name = std::path::Path::new(input).file_stem().ok_or("a zone file")?.to_string_lossy();
+            let Some(made) = cook::fars::trees(&name, &read(input)?, cook::fars::LEAST, cook::fars::TILE)? else {
+                println!("{name} has no kind of tree that stands in {} places or more: it needs no {output}", cook::fars::LEAST);
+                return Ok(());
+            };
+            println!("{output}: {} bytes", made.len());
+            write(output, &made)
+        }
         [cmd, input, more @ ..] if cmd == "size" && more.len() < 2 => {
             // A pack alone is cooked first. With its finished shard beside it that isn't needed.
             let first = read(input)?;

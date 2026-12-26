@@ -65,6 +65,8 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
   'data/**.carries': (k) => [`data/${k.world}.carries`],
+  'data/**.trees': (k) => [`data/${k.world}.trees`],
+  'data/*.trees': (k) => [`data/${k.world}.trees`],
   // In `village.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
   'data/**.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],

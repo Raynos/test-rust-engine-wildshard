@@ -119,6 +119,10 @@ pub struct Params {
     pub riders: usize,
     /// The made-up crowd has names over their heads.
     pub names: bool,
+    /// `name.trees` under `/data/` in place of the world's own pictures of far trees, or 0 for none; and from how many metres on a tree is
+    /// nothing but its picture.
+    pub trees: Option<String>,
+    pub trees_at: f32,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
     /// How many times as far out all plants of a field stand. 0 is no plants.
@@ -204,6 +208,8 @@ impl Default for Params {
             crowd: 0,
             riders: 0,
             names: false,
+            trees: None,
+            trees_at: 240.0,
             aa: 4,
             plants: 1.0,
             detail: 1.0,
@@ -364,6 +370,8 @@ impl Params {
             "crowd" => self.crowd = between(value, 0, crate::others::MOST)?,
             "riders" => self.riders = between(value, 0, crate::others::MOST)?,
             "names" => self.names = on()?,
+            "trees" => self.trees = Some(value.to_string()),
+            "trees_at" => self.trees_at = between(value, 20.0, 5000.0)?,
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 4.0)?,

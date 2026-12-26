@@ -45,7 +45,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
   // The folder of a page that is online already, as `prepare.ts` left it, goes out as it is.
   const ready = existsSync(join(dist, 'isolate.js')), given = givenOut(data);
   for (const n of readdirSync(dist)) add(n, join(dist, n));
-  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${ready ? n : given(n)}`, join(data, n));
+  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|winds|water|carries|trees|ways|tables|wshero|m4a|json|bin)$/.test(n)) add(`data/${ready ? n : given(n)}`, join(data, n));
   const pages = ready ? Object.fromEntries(['index.html', 'page.html', 'isolate.js'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
   // The page's workers get an ear, and it has to know them as they are then.
   for (const [n, f] of files) if (/(worker|download)[^/]*\.js$/.test(n)) {

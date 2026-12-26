@@ -40,7 +40,7 @@ plutil -lint -s "$new/Contents/Info.plist"
 # Only what the program asks for. On the same disk a copy takes no room (-c).
 for f in "$data"/* ${MUSIC:+"$MUSIC"/*}; do
   case $f in
-    *.wsworld | *.wshard | *.kinds | *.tables | *.wshero | *.carries | *.loose | *.shade | *.water | *.ways | *.winds | *.m4a)
+    *.wsworld | *.wshard | *.kinds | *.tables | *.wshero | *.carries | *.loose | *.shade | *.trees | *.water | *.ways | *.winds | *.m4a)
       cp -c "$f" "$new/Contents/Resources/world/" 2>/dev/null || cp "$f" "$new/Contents/Resources/world/" ;;
   esac
 done

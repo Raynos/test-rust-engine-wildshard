@@ -449,6 +449,7 @@ pub fn own() -> Vec<Own> {
     put("crowd".into(), crate::crowd::code());
     put("steps of the crowd".into(), crate::crowd::steps_code());
     put("names".into(), crate::names::code());
+    put("far trees".into(), crate::far_trees::code());
     put("what hides".into(), cover_draw());
     put("trunks that hide".into(), trunks());
     put("pyramid".into(), PYRAMID.into());
@@ -661,6 +662,21 @@ mod tests {
         assert_eq!(Uses::ALL.bits() as usize + 1, Uses::ALL_BITS);
     }
 
+    /// `FarTrees::new` lets the vertices see the list and the pixels the pictures. A browser refuses a pipeline that asks for more,
+    /// and then all trees are drawn whole and nobody notices but by the price.
+    #[test]
+    fn each_step_of_a_far_tree_reads_only_what_it_may() {
+        let module = check(&crate::far_trees::code());
+        let info = module_info(&module);
+        let own = module.global_variables.iter().filter_map(|(h, v)| v.binding.filter(|b| b.group == 1).map(|b| (h, b.binding)));
+        for (h, binding) in own {
+            for (i, e) in module.entry_points.iter().enumerate().filter(|e| e.1.name.ends_with("far_tree")) {
+                let reads = !info.get_entry_point(i)[h].is_empty();
+                assert_eq!(reads, (e.stage == naga::ShaderStage::Vertex) == (binding == 0), "{} and binding {binding}", e.name);
+            }
+        }
+    }
+
     /// What wgpu does with a module for each pipeline: it leaves one entry point, works out the constants and checks what
     /// has come of it. Only that last look finds some faults: a module can be read and checked, and still be refused.
     fn pipeline(code: &str, given: &[(&str, f64)]) -> Result<(), String> {
@@ -677,7 +693,7 @@ mod tests {
     #[test]
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
-        assert_eq!(all.len(), 65, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(all.len(), 66, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

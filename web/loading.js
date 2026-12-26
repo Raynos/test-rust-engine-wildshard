@@ -787,6 +787,8 @@
       send("lost", report());
       note(`The graphics card went away: ${why}`);
     }
+    // A shader that this browser refuses. One flies on without it and sees nothing of it, so we have to hear of it.
+    if (typeof data.no_pipeline === "string") send("pipeline", `${data.no_pipeline}\n${report()}`);
     if (typeof data.silent === "string") {
       note(data.silent);
       send("silent-card", report());

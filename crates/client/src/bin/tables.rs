@@ -6,7 +6,7 @@
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
 //! `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
-//! `name.loose` goes into its winds: see `write_texts`.
+//! `name.loose` goes into its winds: see `write_texts`. So do pictures of far trees, `name.trees`: see `write_trees`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
 //! never shrinks, so what is needed for a moment is gone from a phone until the page is closed.
@@ -28,6 +28,7 @@ use client::links::{Links, WANTED};
 use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
+use gpu::far_trees;
 use format::field::Fields;
 use gpu::rows::PoolSizes;
 
@@ -305,6 +306,44 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes or checks `name.trees` for a world: the pictures of far trees of all its zones that have any. Each zone's have to be
+/// of the very file that lies beside them, for a page refuses others and then draws all of that zone's trees whole.
+fn write_trees(name: &str, only_check: bool) -> Result<(), String> {
+    let path = Path::new(name);
+    let file = std::fs::read(path).map_err(|e| e.to_string())?;
+    let to = path.with_extension("trees");
+    let mut out = Vec::new();
+    for f in layout::from_world(&file)?.0 {
+        let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
+        let Ok(own) = std::fs::read(from("trees")) else { continue };
+        let said = |e: String| format!("{}: {e}. `cook trees {n}.wshard {n}.trees` makes them", from("trees").display(), n = f.name);
+        let set = far_trees::File::read(own.clone()).map_err(said)?;
+        let zone = std::fs::read(from("wshard")).map_err(|e| said(e.to_string()))?;
+        let (_, facts, _) = Zone::open(Box::new(zone), std::fs::read(from("tables")).ok().as_deref())?;
+        match &set.zones[..] {
+            [z] if z.name == f.name => set.marks(z, &facts.models, &facts.parts).map_err(said)?,
+            _ => return Err(said("not this zone's alone".into())),
+        };
+        out.extend(own);
+    }
+    let old = std::fs::read(&to).unwrap_or_default();
+    if old == out {
+        return Ok(());
+    }
+    if only_check {
+        return Err("its pictures of far trees are missing or older than those of its zones: make them anew".into());
+    }
+    if out.is_empty() {
+        println!("{}: no zone has pictures of its trees any more", to.display());
+        return std::fs::remove_file(&to).map_err(|e| e.to_string());
+    }
+    // All kinds of a world lie in the same few pictures on the card.
+    far_trees::File::read(out.clone())?;
+    put(&to, &out)?;
+    println!("{}: {} bytes", to.display(), out.len());
+    Ok(())
+}
+
 /// Two checkouts that share a build folder can give a page and a `tables` of different code.
 fn check_page(name: &str) -> Result<(), String> {
     let page = std::fs::read(name).map_err(|e| e.to_string())?;
@@ -341,6 +380,7 @@ fn main() {
                     .iter()
                     .try_for_each(|t| write_texts(name, *t, only_check))
             })
+            .and_then(|()| write_trees(name, only_check))
         } else {
             write(name, only_check).and_then(|()| check_memory(name))
         };

@@ -136,6 +136,13 @@ pub struct Totals {
     pub late: u64,
 }
 
+impl Totals {
+    /// Every compile the browser has answered, whatever it said: a refusal is a sign of life too.
+    pub fn answered(&self) -> u64 {
+        self.finished + self.failed + self.stale
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Entry {
     key: PipelineKey,
@@ -733,6 +740,22 @@ mod tests {
         assert_eq!(s.state(b), State::Queued);
         assert!(!s.cancel(a));
         assert_eq!(s.state(b), State::Queued);
+    }
+
+    #[test]
+    fn a_refused_compile_and_one_of_a_lost_card_are_answers_too() {
+        let mut s = small(3, 3, 3);
+        for content in 1..=3 {
+            s.request(content, 0, 1.0).unwrap();
+        }
+        let [a, b, c] = [1, 2, 3].map(|frame| s.next_start(frame).unwrap().ticket);
+        s.finish(a, true);
+        assert_eq!(s.totals().answered(), 1);
+        s.finish(b, false);
+        assert_eq!(s.totals().answered(), 2);
+        s.lose_device(4, Blame::Nobody);
+        s.finish(c, true);
+        assert_eq!(s.totals().answered(), 3);
     }
 
     #[test]

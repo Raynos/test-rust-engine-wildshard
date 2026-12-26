@@ -42,11 +42,35 @@ type Drawn = Vec<(usize, f32)>;
 /// And how it stands: its width, its height, and how wide the shader is told it is.
 type Stands = Option<[f32; 3]>;
 
+/// What far trees wear.
+#[derive(Clone, Copy)]
+struct Pictures {
+    /// From here on there is only the picture, or 0 for none.
+    whole_at: f32,
+    /// How many trees the list takes.
+    room: u32,
+    /// What the model's row says: 0 for no picture, 255 for a part of a tree that another part's picture shows.
+    row: u32,
+}
+/// How much of its picture is there, in 255 parts, if the tree is on the list.
+type Wears = Option<u32>;
+
 fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
     Some(shoot_all(shots)?.into_iter().map(|s| s.0).collect())
 }
 
 fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
+    let none = Pictures {
+        whole_at: 0.0,
+        room: 0,
+        row: 0,
+    };
+    let all = shoot_with(shots, none)?;
+    assert!(all.iter().all(|s| s.2.is_none()), "a picture of nothing");
+    Some(all.into_iter().map(|s| (s.0, s.1)).collect())
+}
+
+fn shoot_with(shots: &[Shot], pictures: Pictures) -> Option<Vec<(Drawn, Stands, Wears)>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -105,7 +129,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         pages[64] = shot.far.to_bits();
         (cell.late, cell.came) = shot.room.map_or((0, 0.0), |since| (1, NOW - since));
         tables[CELLS_AT..][..16].copy_from_slice(bytemuck::cast_slice(bytemuck::bytes_of(&cell)));
-        tables[MODELS_AT + 2] = u32::from(shot.tree);
+        tables[MODELS_AT + 2] = u32::from(shot.tree) | pictures.row << 8;
         tables[MODELS_AT + 7] = shot.ball.to_bits();
         pages[64 + 5] = 0x3c00_3c00; // its size: 1, 1, 1
         pages[64 + 6] = 0x3c00;
@@ -156,6 +180,12 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         let done = store(&[0, 0, 0, 1, 0, 0, 0, 0]);
         let (chores_next, clusters_next) = (store(&[0; 136]), store(&[0; 136]));
         let placed = store(&[0; 64]);
+        // `FarTrees`: its head, 32 kinds, and two trees.
+        let mut trees = [0u32; 8 + 32 * 4 + 2 * 2];
+        trees[4] = pictures.whole_at.to_bits();
+        trees[5] = pictures.room;
+        trees[7] = 1.0f32.to_bits();
+        let trees = store(&trees);
         let own: [&[(u32, &wgpu::Buffer)]; 2] = [
             &[
                 (0, &frame),
@@ -166,6 +196,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
                 (6, &instances),
                 (7, &chores_next),
                 (8, &done),
+                (9, &trees),
             ],
             &[
                 (0, &frame),
@@ -181,7 +212,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         ];
         let back = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: 32 + 256 + COPY,
+            size: 32 + 256 + COPY + 16,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -216,6 +247,8 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         encoder.copy_buffer_to_buffer(&placed, 0, &back, 32, 256);
         encoder.copy_buffer_to_buffer(&chores_next, 0, &back, 288, 32);
         encoder.copy_buffer_to_buffer(&instances, 0, &back, 320, COPY - 32);
+        encoder.copy_buffer_to_buffer(&trees, 0, &back, 288 + COPY, 8);
+        encoder.copy_buffer_to_buffer(&trees, (8 + 32 * 4) * 4, &back, 296 + COPY, 8);
         queue.submit([encoder.finish()]);
         back.slice(..)
             .map_async(wgpu::MapMode::Read, |r| r.expect("map"));
@@ -224,6 +257,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
             .expect("poll");
         let view = back.slice(..).get_mapped_range().expect("mapped");
         let words: Vec<u32> = bytemuck::pod_collect_to_vec(&view[..]);
+        let (words, on_list) = words.split_at(words.len() - 4);
         let placed: &[PlacedRow] = bytemuck::cast_slice(&words[8..72]);
         let rows: &[InstanceRow] = bytemuck::cast_slice(&words[80..]);
         let there = words[72 + 4] > 0; // `Steps::instances`
@@ -242,13 +276,70 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
                 (p.material >> 16) as f32 / 65_535.0,
             )
         };
-        let drawn = placed[..words[3] as usize].iter().map(form).collect();
-        all.push((drawn, stands));
+        // `choose` always runs here, and without a chore from `place` it reads an empty one.
+        let chores = words[72 + 3]; // `Steps::items`
+        let placed = &placed[..if chores > 0 { words[3] as usize } else { 0 }];
+        let drawn = placed.iter().map(form).collect();
+        // The first tree is copy 1, and the picture is that of the model's row, counted from 0.
+        let wears = (on_list[1].min(pictures.room) > 0).then(|| {
+            assert_eq!((on_list[2], on_list[3] & 0xffff), (1, pictures.row - 1));
+            on_list[3] >> 16
+        });
+        all.push((drawn, stands, wears));
     }
     Some(all)
 }
 
 const ALL: [f32; PARTS] = [1.0; PARTS];
+
+/// A tree that stands still in the wood, seen from `far` metres.
+fn tree_at(far: f32) -> Shot {
+    Shot {
+        weight: 1.0,
+        far,
+        came: ALL,
+        leaves: [0.0; 2],
+        rank: 0.0,
+        tree: true,
+        ball: 8.0,
+        room: None,
+    }
+}
+
+#[test]
+fn a_tree_that_goes_far_away_is_there_or_its_whole_picture_is() {
+    let ways: Vec<Shot> = (150..300).map(|m| tree_at(m as f32 + 0.5)).collect();
+    let on = |room, row| Pictures {
+        whole_at: 240.0,
+        room,
+        row,
+    };
+    let Some(all) = shoot_with(&ways, on(2, 1)) else {
+        return eprintln!("no graphics card, so nothing was tested");
+    };
+    let mut before = 0;
+    for (shot, (drawn, _, wears)) in ways.iter().zip(&all) {
+        let (far, wears) = (shot.far, wears.unwrap_or(0));
+        assert_eq!(drawn.is_empty(), wears == 255, "{far} m: {wears} of 255");
+        assert!(wears >= before, "{far} m: the picture goes back");
+        assert!(wears - before <= 11, "{far} m: the picture jumps");
+        assert_eq!(wears > 0, far > 216.0, "{far} m");
+        assert_eq!(wears == 255, far >= 240.0, "{far} m");
+        before = wears;
+    }
+    // The other parts of a tree are drawn until the picture is whole, and never have one themselves.
+    let parts = shoot_with(&ways, on(2, 255)).unwrap();
+    for (shot, (drawn, _, wears)) in ways.iter().zip(&parts) {
+        assert_eq!(drawn.is_empty(), shot.far >= 240.0, "{} m", shot.far);
+        assert_eq!(*wears, None);
+    }
+    // Where the list is full or the model has no picture, the tree itself stays.
+    for pictures in [on(0, 1), on(2, 0)] {
+        for (drawn, _, wears) in shoot_with(&ways, pictures).unwrap() {
+            assert!(!drawn.is_empty() && wears.is_none());
+        }
+    }
+}
 
 /// Forms count from the coarsest: 1.25 is the second, a quarter of the way in.
 fn fineness(drawn: &Drawn) -> f32 {

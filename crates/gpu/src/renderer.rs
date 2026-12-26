@@ -163,6 +163,7 @@ pub struct Renderer {
     pub herds: Vec<Option<CrowdPainter>>,
     /// What all of them are called. None until somebody has a name.
     pub names: Option<NamesPainter>,
+    pub far_trees: Option<crate::far_trees::FarTrees>,
     canvas: OffscreenCanvas,
     context: GpuCanvasContext,
     engine: Engine,
@@ -348,6 +349,7 @@ impl Renderer {
             steeds: Vec::new(),
             herds: Vec::new(),
             names: None,
+            far_trees: None,
             canvas,
             context,
             engine,
@@ -862,6 +864,7 @@ impl Renderer {
             );
         }
         encoder.clear_buffer(&self.pools.lists);
+        encoder.clear_buffer_with_u32_and_u32(&self.pools.far_trees, 4, 4);
         if !sun {
             encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
         }
@@ -1162,6 +1165,7 @@ impl Renderer {
         for i in free.chain(self.order.iter().map(|&i| i as usize)) {
             let l = &self.lists[i];
             if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
+                self.draw_far_trees(&main);
                 draw_skies();
                 sky_done = true;
             }
@@ -1185,12 +1189,20 @@ impl Renderer {
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
         if !sky_done {
+            self.draw_far_trees(&main);
             draw_skies();
         }
         if let Some(names) = self.names.as_ref().filter(|_| !view.names) {
             names.draw(&main);
         }
         main.end();
+    }
+
+    /// After all that is solid, which hides most of them.
+    fn draw_far_trees(&self, main: &web_sys::GpuRenderPassEncoder) {
+        if let Some(trees) = &self.far_trees {
+            trees.draw(main);
+        }
     }
 
     fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {

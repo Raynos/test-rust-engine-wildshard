@@ -145,6 +145,12 @@ itself again after a minute without a frame, a finished shader or a picture the 
 (`crates/client/src/asleep.rs`), at most three times in ten minutes. A hidden page and a sleeping computer don't
 count. The page after that says why, and sends it as the report `reload`.
 
+**A pipeline that the browser refuses.** Without it the engine draws the old way or leaves something out, and
+nobody sees that. So a page without a release's name (a trial) stops with the pipeline's name and the browser's
+reason, and so does the Mac app with `WILDSHARD_TRIAL=1`. A page online flies on and sends one report, `pipeline`. An error of the kind "internal" only warns: it
+also comes when the card went away. `node tools/shaders/pipelines.ts <built page> <shard files>` has Chrome's
+software adapter make all pipelines that a page asks for, without the graphics card and in half a minute.
+
 **A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
 engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s
 of drawing without a report one more picture goes out all the same, up to three times in a row, and the report
@@ -209,6 +215,11 @@ without a cook. `tables` joins them to `world.carries`, and the page asks for th
 (`carries.rs`). A shape finds its mover by the length of its round and its place at time 0; if the zone file has none
 like that, the shape stays away and the console says so. Without the file one falls through whatever moves.
 `cargo run --release -p physics --example carries -- zone.wshard zone.carries` rides each for a whole round.
+
+**Far trees.** `cook trees zone.wshard zone.trees` takes pictures of a zone's trees from eight sides, 2 MB for Pine
+Hollow, and has to run after each cook of it. `tables` joins them to `world.trees`, and refuses those of another zone
+file. The page asks for that once one can fly; from 216 m on trees turn into their pictures tuft by tuft
+(`crates/gpu/src/far_trees.rs`). Without the file all trees are drawn whole. `?trees=0` is the same.
 
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
 beside `name.wsworld`: under 1 KB for each kind, with what the page has to know of it before its file is

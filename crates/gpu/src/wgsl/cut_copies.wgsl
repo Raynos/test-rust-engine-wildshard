@@ -4,6 +4,14 @@
 @group(0) @binding(6) var<storage, read_write> ws_instances: array<InstanceRow>;
 @group(0) @binding(7) var<storage, read_write> ws_chores_next: Steps;
 @group(0) @binding(8) var<storage, read> ws_spots_done: array<u32, 8>;
+// Trees that wear a picture: far_trees.wgsl. `whole_at` is 0 while there are none.
+struct FarTrees {
+  vertices: u32, trees: atomic<u32>, first: u32, from_tree: u32,
+  whole_at: f32, room: u32, above: f32, shown: f32,   // `shown`: 0 to 1 when they have just arrived
+  kinds: array<vec4f, 32>,
+  rows: array<vec2u>,
+}
+@group(0) @binding(9) var<storage, read_write> ws_far_trees: FarTrees;
 
 // About as long as a slide between two shapes takes.
 const LATE_S = 0.5;
@@ -35,7 +43,18 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
 
   // Copies with nothing to replace them shrink away one by one, in a fixed order. When their batch
   // comes or goes, each takes all of its time for that: a tenth of it would be a single picture.
-  let tree = ws_tables[model + 2u] != 0u;
+  let tree = (ws_tables[model + 2u] & 255u) != 0u;
+  // All parts of a tree stand in one place, so all of them hear the same distance.
+  let picture = ws_tables[model + 2u] >> 8u;
+  let whole_at = ws_far_trees.whole_at;
+  var wears = 0.0;
+  if (picture != 0u && whole_at > 0.0 && ws_frame.soft.w >= 0.0) {
+    let foot = ws_from_eye(carrier, pos) - ws_frame.detail.xyz;
+    let far = length(foot);
+    // The pictures were taken from the side. Who looks down at a tree by more than 20 to 30 degrees sees the tree itself.
+    wears = saturate(10.0 * far / whole_at - 9.0) * saturate((0.5 + foot.y / far) / 0.16) * ws_far_trees.shown;
+    if (wears >= 1.0 && picture == 255u) { return; }
+  }
   let test = u32(ws_frame.detail.w);   // `View::crowns`
   var grow = 1.0;
   let gone_at = ws_f32(spot.run + 3u);
@@ -86,7 +105,8 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   // A tree's coarser crown stands inside its full one, and its shader hides it up to there. It isn't even drawn while all of it is
   // nearer. Painted steps no shader can hide, so from where they begin it is drawn as ever.
   let shown = min(f32(ws_pages[spot.run + 1u] >> 24u) * 2.0, ws_frame.blend.y);   // 2: `format::batch::SHOWN`
-  if (length(at) + ball.w * big + 2.0 < shown) { return; }
+  // The one that carries the picture has to be there as soon as the picture comes in.
+  if (wears == 0.0 && length(at) + ball.w * big + 2.0 < shown) { return; }
   if (ws_hidden(at, ball.w * big + 2.0)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
 
   // Shrinking away doesn't change which detail it asks for: that goes by its full size.
@@ -97,6 +117,13 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let mine = ws_frame.counts.z + atomicAdd(&ws_chores_next.instances, 1u);
   if (mine >= arrayLength(&ws_instances)) { atomicAdd(&ws_chores_next.lost, 1u); return; }
   ws_instances[mine] = small;
+  if (wears > 0.0 && picture != 255u) {
+    let row = atomicAdd(&ws_far_trees.trees, 1u);
+    if (row < ws_far_trees.room) {
+      ws_far_trees.rows[row] = vec2u(mine, (picture - 1u) | (u32(round(wears * 255.0)) << 16u));
+      if (wears >= 1.0) { return; }
+    }
+  }
   // Parts come with the largest error first, and no part of it is nearer than this: the first few
   // are all it can want.
   var nearest = length(at - ws_frame.detail.xyz) - ball.w * big;

@@ -32,7 +32,9 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::trees::TreesOnCard;
 use crate::others::Other;
+use crate::refused::{Then, is_trial, then};
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
@@ -247,6 +249,7 @@ struct App {
     made_up: MadeUp,
     live: Live,
     over_heads: NamesOnCard,
+    trees: TreesOnCard,
     /// How many names one had, and presses of V, and when one began to wave, by `time`.
     named: i32,
     wavings: i32,
@@ -1089,7 +1092,22 @@ impl App {
             return true;
         };
         if r.gpu.lost().is_some() {
+            gpu::refusals::take(); // what it didn't make while it went away says nothing
             return false;
+        }
+        for refusal in gpu::refusals::take() {
+            match then(&refusal, is_trial(&self.params.made)) {
+                Then::Stop(why) => {
+                    self.renderer = None;
+                    fail(&self.scope, &self.shared, &why);
+                    return true;
+                }
+                Then::Report(why) => {
+                    tell(&self.scope, "warning", &why);
+                    tell(&self.scope, "no_pipeline", &why);
+                }
+                Then::Warn(why) => tell(&self.scope, "warning", &why),
+            }
         }
         // A browser may lose the card's word that a picture is finished. Nobody waits for that for ever.
         match r.look_at_card(dt) {
@@ -1249,6 +1267,9 @@ impl App {
             point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
         };
         if let Some(why) = self.over_heads.go(r, others, here, scale) {
+            tell(&self.scope, "warning", &why);
+        }
+        if let Some(why) = self.trees.go(r, &self.params, self.world.as_ref(), self.flies || self.settled_at.is_some(), dt) {
             tell(&self.scope, "warning", &why);
         }
         if let Some(w) = &mut self.world
@@ -1840,6 +1861,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.hero.new_card();
             a.company.new_card();
             a.over_heads.new_card();
+            a.trees.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
             let most_in_flight = most_ahead(&a.params, a.taken.share);
@@ -2044,6 +2066,7 @@ async fn run(
         made_up: MadeUp::default(),
         live: Live::default(),
         over_heads: NamesOnCard::default(),
+        trees: TreesOnCard::default(),
         named: 0,
         wavings: shared.load(In::Wave),
         waved: None,

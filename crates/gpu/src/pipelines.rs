@@ -342,9 +342,9 @@ impl PipelineManager {
         &self.scheduler
     }
 
-    /// How many compiles the browser has finished, with those that wait for the next frame.
+    /// How many compiles the browser has answered, with those that wait for the next frame.
     pub fn heard(&self) -> u64 {
-        self.scheduler.totals().finished + self.browser.inbox.borrow().len() as u64
+        self.scheduler.totals().answered() + self.browser.inbox.borrow().len() as u64
     }
 
     /// The oldest finished job nobody has read yet. Read them every frame: only the last
@@ -409,6 +409,8 @@ impl PipelineManager {
             Finish::Failed => {
                 let error = done.result.err().unwrap_or(JsValue::UNDEFINED);
                 self.last_error = Some(message(&error));
+                let code = self.code[i].as_ref().and_then(|c| c.as_string()).unwrap_or_default();
+                crate::refusals::tell_error(crate::refusals::group_name(&code), &error);
                 self.record(JobRecord {
                     finished: done.at,
                     ..self.records[i]
