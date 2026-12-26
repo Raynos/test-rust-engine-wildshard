@@ -3,18 +3,6 @@
 > Written by: Claude, 25 December 2026. What comes after [release 45](release-45-list.md). The zones that don't make 45's
 > hours are listed there, under "In 46".
 
-## First
-
-- [ ] **The page's memory stops growing.** At 120 pictures a second it rises by about 3 MB a minute, in 44.1 as in 45. Measured on 26
-  December in Sky Reach, ten minutes each in the same turn at the card, after a clean-up: 2.9 to 3.3 MB for 44.1, 3.1 for 45,
-  give or take 0.2 to 0.5.
-  - **First: is it the page at all?** The growth fits the number of our readings (0.4 to 0.5 MB each) at least as well as the
-    number of pictures. A run of 45 with nothing attached to the page decides. If it is only ours, this entry goes.
-  - What is known: it sits in memory of the browser's script engine, outside the script's own heap.
-  - What isn't: what it is, and whether the measuring itself is part of it. A nearly empty page with the same calls grew by
-    0.018 MB for every 1,000 pictures in software, ours by 0.39 to 0.54 at the card. On the card the empty page hasn't run yet.
-  - Done when the cause has a name and a cure, and a run of 40 minutes at 120 pictures a second rises by at most 0.1 MB a minute.
-
 ## App and page
 
 - [ ] **Whoever can't meet others reads why in the pause menu.** The people's server lets in only programs built from the
@@ -66,6 +54,16 @@
     more groups, so files may get a little larger.
   - Done when one zone, Sky Reach first, is cooked that way and both are measured: pages needed in the same views, triangles
     drawn, and the file's size.
+
+- [ ] **The page's record of its pictures gets small.** It keeps the last 131,072 today: 25 MB, full after 18 minutes at 120
+  pictures a second. Whoever asks for results (`results(true)`) copies all of it into memory that never shrinks.
+  - The record keeps one minute, 7,200 pictures or about 1.4 MB, reserved at the start. It keeps more only when a test asks
+    for it. Asking for results uses the same buffer again.
+  - How it was found, 26 December in Sky Reach at 120 pictures a second: with our measuring script, 44.1 grew by 2.9 to 3.3 MB
+    a minute and 45 by 3.1. Left alone, 45 grew by 1.5 MB in 2.6 minutes, one short run. About half of the 0.4 MB a minute of a
+    two-hour run at 9 pictures a second has no explanation yet.
+  - Done when the record takes the same memory after 1,000 and after 200,000 pictures, and when 40 minutes at 120 pictures a
+    second, with nothing attached to the page, rise by at most 0.1 MB a minute from minute 20 on.
 
 ## Light
 
