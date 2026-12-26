@@ -248,8 +248,8 @@
   - With the closed rocks, 1,440 walks at each of the two places: nobody goes through, nobody ends inside a rock (today 0
     and 25), and 93 and 36 are put back out of a hole (today 217 and 227).
   - Done when the same count on Cratefall's cooked file says so too, and one walks straight out from under the awning.
-- [ ] **Nobody hangs on a ladder or goes round and round over a wall.** Built on `ducking-46` (81667074), not on main; the whole suite is still to run there. Counted
-  on all 28 ladders and walls with `crates/physics/examples/circles.rs`, from below, from above and out of the air:
+- [ ] **Nobody hangs on a ladder or goes round and round over a wall.** Built on `ducking-46` (81667074), not on main.
+  The tests of `physics` and `format` are green there, the other crates' haven't run. Counted on all 28 ladders and walls with `crates/physics/examples/circles.rs`, from below, from above and out of the air:
   - Four of Brasscap's ladders held people who took hold out of the air, 274 tries in all: `tower`, `walk_1`, `walk_4` and
     `chimney_1`. Now none. `hw_scramble` stays as it is, on purpose.
   - On `snow-1` and `snow-3` one key held led over the top, down the next wall and up again without an end, 843 times.
