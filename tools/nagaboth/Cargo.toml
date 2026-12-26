@@ -7,6 +7,5 @@ edition = "2024"
 [dependencies]
 client = { path = "../../crates/client" }
 gpu = { path = "../../crates/gpu" }
-format = { path = "../../crates/format" }
 naga30 = { package = "naga", version = "=30.0.0", features = ["wgsl-in", "msl-out"] }
 naga31 = { package = "naga", version = "=31.0.1", features = ["wgsl-in", "msl-out"] }

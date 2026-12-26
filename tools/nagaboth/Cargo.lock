@@ -507,7 +507,6 @@ name = "nagaboth"
 version = "0.0.0"
 dependencies = [
  "client",
- "format",
  "gpu",
  "naga 30.0.0",
  "naga 31.0.1",
