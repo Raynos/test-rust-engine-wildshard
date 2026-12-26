@@ -75,7 +75,8 @@ swimmers ride the waves.
   lift and with crates, all 21 points right. Sailing past a swimmer wasn't tried
 - All 323 shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
   them, and Chrome's own reader takes all 258 texts of the zones
-- Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. [? none worse]
+- Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. No zone is worse
+  beyond chance. In Signal Dunes one walker more is held for a while in a hollow that is the same in 44, and F frees them
 - [? pictures of the changed zones beside the original and beside 44.1's, how many places in how many zones]
 - [? the changed zones in Safari's engine, and at the size of a phone, upright and on its side]
 - [? from 44.1 to 45, three ways, in Chrome and in Safari's engine]
