@@ -654,3 +654,69 @@ fn a_rock_in_the_middle_is_passed_by_the_side_key() {
         }
     }
 }
+
+/// With a key held at a slant they come over the top of one wall and at once to the head of the next. In a corner of rock that led
+/// up, down and up again without an end. They stop there now, and climb down once they have let go of the key.
+#[test]
+fn over_the_top_of_a_wall_nobody_goes_down_the_next_one_with_the_key_still_held() {
+    let marks = "wall a 3 0 3 3 8 3 -1 0 1.5\nwall b 4 0 5 4 8 5 0 1 1.5";
+    for degrees in [60.0, 70.0, 75.0] {
+        for z in [2.0, 3.0, 4.0] {
+            let t = tower(marks, vec![]);
+            let mut w = on(Vec3::new(2.2, 0.0, z));
+            // (put down with a key pressed already, their feet are in the floor itself)
+            for _ in 0..30 {
+                go(&mut w, &t, Vec3::ZERO, false);
+            }
+            for _ in 0..60 {
+                go(&mut w, &t, Vec3::X, false);
+            }
+            assert_eq!(w.climbing().unwrap().how, How::Wall);
+            for _ in 0..1800 {
+                go(&mut w, &t, slanting(1.0, degrees), false);
+                assert!(w.feet().z < 5.3, "{degrees} from {z}: {w:?}");
+            }
+            assert!((w.feet().y - 8.0).abs() < 0.05, "{degrees} from {z}: {w:?}");
+            go(&mut w, &t, Vec3::ZERO, false);
+            let mut held = 0;
+            for _ in 0..420 {
+                go(&mut w, &t, Vec3::Z, false);
+                held += usize::from(w.climbing().is_some_and(|c| c.how == How::Wall));
+            }
+            assert!(
+                held > 60 && w.feet().y < 0.05,
+                "{degrees} from {z}: {held} {w:?}"
+            );
+        }
+    }
+}
+
+/// Over the top of one wall and on up the next one right behind it, with the key held all the way: nobody waits there.
+#[test]
+fn from_the_top_of_a_wall_straight_on_up_the_next_one() {
+    for deep in [0.8, 1.2, 2.0, 3.0] {
+        for degrees in [-30.0f32, 0.0, 30.0] {
+            // (over a wide ledge a slant leads past the next wall's end)
+            if deep > 1.5 && degrees != 0.0 {
+                continue;
+            }
+            let x = 3.0 + deep;
+            let more = block(Vec3::new(x, 7.0, -5.0), Vec3::new(12.0, 14.0, 5.0));
+            let t = tower(&format!("{WALL}\nwall b {x} 8 0 {x} 14 0 -1 0 3"), more);
+            let mut w = on(Vec3::new(2.2, 0.0, 0.0));
+            for _ in 0..30 {
+                go(&mut w, &t, Vec3::ZERO, false);
+            }
+            let (mut secs, mut top) = (0.0f32, None);
+            while w.feet().y < 9.0 && secs < 20.0 {
+                go(&mut w, &t, slanting(1.0, degrees), false);
+                secs += DT;
+                if top.is_none() && w.feet().y > 7.95 {
+                    top = Some(secs);
+                }
+            }
+            let waits = secs - top.unwrap_or(0.0);
+            assert!(waits < 1.2, "{deep} m deep, {degrees} degrees: {waits:.2} s, {w:?}");
+        }
+    }
+}

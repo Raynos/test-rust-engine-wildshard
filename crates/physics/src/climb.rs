@@ -41,6 +41,11 @@ const IN_FROM_LADDER: [f32; 3] = [0.36, 0.5, 0.7];
 const ON: f32 = 0.1;
 /// Seconds after a jump off a ladder in which nobody takes hold again.
 const FREE: f32 = 0.35;
+/// Whoever came over the top of a wall is on their own feet for so many seconds, or lets go of the keys once, before they
+/// climb down a wall. Else a key held at a slant leads over the top, down the next wall and up again without an end. Up the
+/// next one they go at once. So long they also stop at the head of a wall that they would climb down, or they would fall
+/// there.
+const STANDS: f32 = 1.0;
 /// Kept free of the edge on the way round it.
 const SPARE: f32 = 0.03;
 /// Metres by which the top may be uneven.
@@ -93,6 +98,8 @@ struct Pull {
     /// The highest that they get over, from there. And whether they squeeze through.
     crest: f32,
     slim: bool,
+    /// It leads over the top of a wall.
+    wall: bool,
     /// How far they keep from the edge on the way round it.
     round: f32,
     long: f32,
@@ -115,6 +122,8 @@ pub(crate) struct Climb {
     /// Seconds of walking against a ladder, and until they may take hold of one.
     wants: f32,
     free: f32,
+    /// Since they came over the top of a wall: seconds on their own feet.
+    topped: Option<f32>,
 }
 
 /// What a step of climbing leads to.
@@ -201,8 +210,17 @@ impl Climb {
     /// Takes hold of a ladder or of a wall that is marked, if they go for one.
     pub fn takes(&mut self, touch: Here, near: &[Near], body: &Body, who: &Comes, dt: f32) {
         self.free = (self.free - dt).max(0.0);
+        if let Some(stood) = &mut self.topped {
+            *stood += if who.ground { dt } else { 0.0 };
+            if *stood >= STANDS || who.way == Vec3::ZERO {
+                self.topped = None;
+            } else if who.ground && Held::leads_down(touch, near, who) {
+                self.drop = Some(who.way);
+            }
+        }
         if self.held.is_none() && self.pull.is_none() && self.free == 0.0 {
-            self.held = Held::take(touch, near, body, who, &mut self.wants, dt);
+            let walls = self.topped.is_none() && self.drop.is_none();
+            self.held = Held::take(touch, near, body, who, walls, &mut self.wants, dt);
         }
     }
 
@@ -233,6 +251,7 @@ impl Climb {
                     Some(Pull {
                         pushes: into,
                         begins,
+                        wall: held.is_wall(),
                         ..pull
                     })
                 });
@@ -327,7 +346,10 @@ impl Climb {
         }
         if pull.since >= pull.takes {
             let (into, pushes) = (pull.into, pull.pushes);
-            *self = Self::default();
+            *self = Self {
+                topped: pull.wall.then_some(0.0),
+                ..Self::default()
+            };
             if into != pushes {
                 // They would walk back over the ladder.
                 self.drop = Some(pushes);
@@ -581,6 +603,7 @@ fn over(
             rise: most + 0.012 - feet.y,
             crest: crest + 0.012 - feet.y,
             slim: ladder == Some(true),
+            wall: false,
             round: r + SPARE,
             long: 0.0,
             into,

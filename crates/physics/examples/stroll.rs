@@ -40,7 +40,7 @@
 
 use format::solid::{DOUBLE, LAND, SLOT, Solid, SolidPage, write_tables, write_triangles};
 use glam::Vec3;
-use physics::{Ask, Body, EYES, Near, Touch, Walker, Wish};
+use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Wish};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 #[allow(dead_code)]
@@ -573,7 +573,8 @@ fn main() {
             jump = false;
             if trace {
                 let inside = touch.inside(&near, w.feet() + Vec3::Y * 0.9);
-                println!("TRACE {tries} {:.2} at {:.2} v {:.1} stands {} inside {inside} counts {:?}", picture as f32 * DT, w.feet(), w.velocity(), w.stands_on().is_some(), w.counts);
+                let deep = |tall: f32| touch.out_of(&near, &Body::capsule(0.3, tall), w.feet() + Vec3::Y * tall * 0.5);
+                println!("TRACE {tries} {:.2} at {:.2} v {:.1} stands {} inside {inside} {:.2} m tall, in it {:.2} so and {:.2} at full height, counts {:?}", picture as f32 * DT, w.feet(), w.velocity(), w.stands_on().is_some(), w.tall(), deep(w.tall()), deep(TALL), w.counts);
             }
             let last = picture + 1 == (secs() / DT) as u32;
             if picture % 6 == 0 || last {
@@ -629,12 +630,12 @@ fn main() {
                 through += 1;
                 if through <= 12 {
                     let on = if w.stands_on().is_some() { "on foot" } else if w.is_carried() { "in a wind" } else { "in the air" };
-                    println!("    through something at {:.2}, facing {:.2}, {on}, {:.1} m/s", h.point, h.normal, leg.length() / DT);
+                    println!("    try {tries}, {:.2} s: through something at {:.2}, facing {:.2}, {on}, {:.1} m/s, {:.2} m tall, from {before:.2} to {:.2}", picture as f32 * DT, h.point, h.normal, leg.length() / DT, w.tall(), w.feet());
                 }
             }
-            let person = Body::capsule(0.3, physics::TALL);
+            let person = Body::capsule(0.3, w.tall());
             let out = touch
-                .out_of(&near, &person, w.feet() + Vec3::Y * 0.9)
+                .out_of(&near, &person, w.feet() + Vec3::Y * w.tall() * 0.5)
                 .length();
             if out > 0.01 {
                 overlaps += 1;

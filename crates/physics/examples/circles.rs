@@ -3,7 +3,8 @@
 //! side of straight back, and keep on for 15 s longer than the way down takes. Whoever still holds on then is caught: in
 //! a circle if they went up again in the last 5 s, else hanging. Then they press straight back for 8 s. `BARE=1`: nothing can be climbed.
 //! `UP=1`: the same on the way up, until they are over the top. For each who is caught it tells which key frees them within
-//! 8 s. `AIR=1`: they begin everywhere in the air round the upper 6 m where somebody has room, not only on the wall.
+//! 8 s. Whoever gets over the top and stands up there on their own feet for half a second, time and again, isn't
+//! caught: they are told as `over`. `AIR=1`: they begin everywhere in the air round the upper 6 m where somebody has room, not only on the wall.
 //! Nobody begins inside something: put there, they were pushed out to where nobody gets by themselves, and hung there.
 
 #![allow(dead_code)]
@@ -25,6 +26,9 @@ const FALLS: f32 = 7.0;
 /// half a metre.
 #[allow(dead_code)]
 const DROPS: f32 = 0.7;
+
+/// So many frames on their own feet at the top, and somebody got over it.
+const OVER: i32 = 30;
 
 struct World<'a> {
     touch: Touch,
@@ -221,6 +225,36 @@ impl One {
     }
 }
 
+impl One {
+    /// Whether they get over the top time and again with that key: three times, and between two of them they climb no more
+    /// than once up the wall. Whoever climbs more than that, or gets there no more within two minutes, goes in a circle.
+    ///
+    /// The second number is the longest that they stood up there, in seconds.
+    fn gets_over(mut self, world: &mut World, m: &Mark, way: Vec3) -> (bool, f32) {
+        let most = (m.head.y - m.foot.y) * 1.25 + 2.0;
+        let (mut climbed, mut stood, mut times, mut longest) = (0.0f32, 0, 0, 0);
+        for _ in 0..7200 {
+            let y = self.w.feet().y;
+            self.go(world, m, way, false);
+            climbed += (self.w.feet().y - y).max(0.0);
+            let there = self.stands() && self.w.feet().y > m.head.y - 0.4;
+            stood = if there { stood + 1 } else { 0 };
+            longest = longest.max(stood);
+            if stood == OVER {
+                times += 1;
+                climbed = 0.0;
+            }
+            if times == 3 {
+                return (true, longest as f32 * DT);
+            }
+            if climbed > most {
+                break;
+            }
+        }
+        (false, longest as f32 * DT)
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("a .wshard");
@@ -266,6 +300,7 @@ fn main() {
         };
         let side = Vec3::new(-m.out.z, 0.0, m.out.x);
         let (mut tries, mut off, mut circles, mut hangs, mut fast) = (0, 0, 0, 0, 0);
+        let (mut overs, mut sideways) = (0, 0);
         let mut told = Vec::new();
         let air = std::env::var("AIR").is_ok();
         let long = m.head.y - m.foot.y;
@@ -324,7 +359,7 @@ fn main() {
                     e.go(world, m, way, false);
                     let y = e.w.feet().y;
                     if i % 6 == 0
-                        && i < 1800
+                        && i < 9000
                         && trace.as_deref() == Some(&format!("{part},{k},{turn}"))
                     {
                         let to = e.w.feet() - m.foot;
@@ -366,6 +401,26 @@ fn main() {
                     continue;
                 }
                 let round = rises > 0.3;
+                let again = One {
+                    w: e.w,
+                    ..One::at(world, e.w.feet())
+                };
+                let (over, stood) = if round {
+                    again.gets_over(world, m, way)
+                } else {
+                    (false, 0.0)
+                };
+                if over {
+                    overs += 1;
+                    continue;
+                }
+                // By then they may hold on to the wall next to it, which faces another way. Whoever presses along that one
+                // is asked neither up nor down.
+                let along = |c: physics::Climbing| way.dot(c.into).abs() < 0.25;
+                if !round && e.w.climbing().is_some_and(along) {
+                    sideways += 1;
+                    continue;
+                }
                 if round {
                     circles += 1
                 } else {
@@ -395,7 +450,10 @@ fn main() {
                         }
                     }
                 }
-                let freed = format!("{frees:?}, {how:?}, put at {:.2}", from);
+                let freed = format!(
+                    "{frees:?}, {how:?}, put at {:.2}, stood {stood:.2} s on the top",
+                    from
+                );
                 told.push(format!(
                         "    {} part {part} from {:.1} m up, {turn} degrees: at {at:.2}, {low:.2} to {high:.2} m; freed by {}",
                         if round { "CIRCLES" } else { "HANGS" }, from.y - m.foot.y, freed
@@ -403,7 +461,7 @@ fn main() {
             }
         }
         println!(
-            "ROUND {name}: {tries} held on, {off} came off ({fast} of them faster than 12 m/s), {circles} in a circle, {hangs} hang; {inside} places had no room"
+            "ROUND {name}: {tries} held on, {off} came off ({fast} of them faster than 12 m/s), {circles} in a circle, {hangs} hang, {overs} over the top each time, {sideways} press only sideways; {inside} places had no room"
         );
         told.iter().for_each(|t| println!("{t}"));
     }

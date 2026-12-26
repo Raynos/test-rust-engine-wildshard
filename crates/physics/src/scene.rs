@@ -403,7 +403,7 @@ impl Here<'_> {
     fn comes_out(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> Result<Vec3, Vec3> {
         let mut out = Vec3::ZERO;
         for _ in 0..8 {
-            let (deepest, correction) = self.deepest_by(near, body, at + out, straight);
+            let (deepest, correction) = self.deepest_by(near, body, at + out, at + out, straight);
             if deepest >= -0.00001 {
                 return Ok(out);
             }
@@ -414,10 +414,21 @@ impl Here<'_> {
 
     /// How far the body is in what it is deepest in, below 0, and the way out of that.
     pub(crate) fn deepest(self, near: &[Near], body: &Body, at: Vec3) -> (f32, Vec3) {
-        self.deepest_by(near, body, at, false)
+        self.deepest_by(near, body, at, at, false)
+    }
+    /// The same for a body whose side of each face is told from another place than its middle.
+    pub(crate) fn deepest_from(self, near: &[Near], body: &Body, at: Vec3, seen: Vec3) -> f32 {
+        self.deepest_by(near, body, at, seen, false).0
     }
     /// `straight`: out of a face that the body's line goes through the way is along its normal, never past its edge.
-    fn deepest_by(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> (f32, Vec3) {
+    fn deepest_by(
+        self,
+        near: &[Near],
+        body: &Body,
+        at: Vec3,
+        seen: Vec3,
+        straight: bool,
+    ) -> (f32, Vec3) {
         let mut scene = self.scene.borrow_mut();
         let capsule = body.shape();
         let ball = Ball::new(body.radius);
@@ -448,7 +459,7 @@ impl Here<'_> {
             }
             let normal = t.normal().unwrap();
             let rel = pose.translation - t.a;
-            let side = normal.dot(rel);
+            let side = normal.dot(rel + v(seen - at));
             if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees) {
                 continue;
             }
@@ -479,7 +490,7 @@ impl Here<'_> {
 
 impl Here<'_> {
     // The controller prepared this region, including the full snap distance.
-    pub(crate) fn ground(self, at: Vec3, down: f32) -> Option<crate::Hit> {
+    pub(crate) fn ground(self, body: &Body, at: Vec3, down: f32) -> Option<crate::Hit> {
         let scene = self.scene.borrow();
         let p = v(at - scene.origin);
         let mut queries = scene.queries();
@@ -488,7 +499,7 @@ impl Here<'_> {
         let (handle, h) = queries.cast_shape(
             &Pose::from_translation(p),
             -Vector::Y,
-            &crate::walker::body().shape(),
+            &body.shape(),
             query::ShapeCastOptions {
                 max_time_of_impact: down,
                 stop_at_penetration: false,
@@ -507,7 +518,7 @@ impl Here<'_> {
     /// Somebody on foot goes from `at` along `way`, and gives the part of it that is free with a
     /// skin's width to spare, and what they meet. `seen` is where the controller looked from: what
     /// was behind a surface there is left out here as well.
-    pub(crate) fn feel(self, seen: Vec3, at: Vec3, way: Vec3) -> (f32, Option<Vec3>) {
+    pub(crate) fn feel(self, body: &Body, seen: Vec3, at: Vec3, way: Vec3) -> (f32, Option<Vec3>) {
         let scene = self.scene.borrow();
         let mut queries = scene.queries();
         let p = v(seen - scene.origin);
@@ -516,7 +527,7 @@ impl Here<'_> {
         let hit = queries.cast_shape(
             &Pose::from_translation(v(at - scene.origin)),
             v(way),
-            &crate::walker::body().shape(),
+            &body.shape(),
             query::ShapeCastOptions {
                 target_distance: SKIN,
                 max_time_of_impact: 1.,
