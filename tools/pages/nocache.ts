@@ -9,11 +9,13 @@
 //   --times 3        so many visits of each page
 //   --mbit 50        the line of the served pages, for everything together; 0: as fast as this Mac
 //   --delay 100      milliseconds until an answer begins, and so much more on a new connection
+//   --queue 1.2      so many seconds of the line the server sends ahead, and every new answer waits behind that, as from
+//                    GitHub Pages on 2026-12-26. 0: all answers share the line alike, which hides what holds others up
 //   --from <address> a served page gets the zones and their tables from there, over the real line, such as
 //                    https://example.org/data/ : so a page that isn't online yet is measured against the real host
 //   --flight 30      as soon as one can fly it goes straight north for so many seconds, 100 m/s and 60 m up, and the
 //                    page says ten times a second how many pixels off the worst missing thing is, near by and in view
-//   --until fly      ends each visit as soon as one can fly
+//   --until fly      ends each visit as soon as one can fly; sharp: as soon as nothing near the start is missing
 //   --limit 900      seconds for one visit
 //   --json out.json  everything that was measured
 //   --root <folder>  whose out/flight/running says who has the graphics card
@@ -33,7 +35,7 @@ import { serve, type Site } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   times: { type: 'string', default: '3' }, mbit: { type: 'string', default: '50' }, delay: { type: 'string', default: '100' }, limit: { type: 'string', default: '900' }, until: { type: 'string', default: 'all' }, flight: { type: 'string', default: '0' },
-  json: { type: 'string' }, from: { type: 'string' }, root: { type: 'string', default: join(import.meta.dirname, '../..') },
+  json: { type: 'string' }, from: { type: 'string' }, queue: { type: 'string', default: '1.2' }, root: { type: 'string', default: join(import.meta.dirname, '../..') },
 } });
 if (!positionals.length) throw new Error('Usage: nocache.ts <address, or built page,shard files> ... [options], see the top of the file');
 
@@ -105,17 +107,20 @@ async function visit(name: string, url: string, trust: string[], site: Site | nu
       looked = Date.now();
       if (now?.fly && !flies && !v.sharp) v.clear = now.off > 2 ? null : v.clear ?? (Date.now() - began) / 1000;
       if (now?.sharp) v.sharp ??= (Date.now() - began) / 1000;
+      if (v.sharp && o.until === 'sharp') break;
       if (now?.ready) { v.all = (Date.now() - began) / 1000; break; }
       if (now?.fault || chrome.crashed) { v.why = chrome.crashed ?? now.fault; break; }
       if (Date.now() - began > (said + 1) * 30_000) console.error(`  ${name}: ${++said * 30} s, ${((now?.got ?? 0) / 1e6).toFixed(0)} of ${((now?.total ?? 0) / 1e6).toFixed(0)} MB ${now?.trouble ?? ''}`);
       await sleep(100);
     }
-    if (!v.all && !v.why && o.until !== 'fly') v.why = 'not all of it in time';
+    if (!v.all && !v.why && o.until === 'all') v.why = 'not all of it in time';
     v.whole = (through() - before) / ((Date.now() - began) / 1000) / 1e6;
     v.load = loadavg()[0]!;
     // The threads count what they read and write on disk (`ear.js`).
     if (site) { await sleep(1500); for (const h of site.heard.slice(heard)) for (const [kind, what,,, more] of h.heard) if (kind === 'disk') { const d = v.stores[what] ??= { ms: 0, bytes: 0, calls: 0 }; d.ms += more?.ms ?? 0; d.bytes += more?.bytes ?? 0; d.calls += more?.calls ?? 0; } }
     v.asks = [...asks.values()];
+    // One that was sent on has lost its range on the way.
+    if (o.from) for (const a of v.asks) a.bytes ||= a.came;
     v.mb = v.asks.reduce((n, a) => n + a.came, 0) / 1e6;
     v.world = v.asks.filter((a) => ZONE.test(a.url)).reduce((n, a) => n + a.came, 0) / 1e6;
     for (const line of chrome.console.slice(0, 5)) console.error(`  ${line.level}: ${line.text.slice(0, 200)}`);
@@ -163,6 +168,7 @@ for (const [i, p] of positionals.entries()) {
   mkdirSync(work, { recursive: true });
   const site = await serve(dist, data, work);
   site.line(Number(o.mbit) || null, Number(o.delay));
+  site.queue(Number(o.queue) * Number(o.mbit) * 125_000);
   if (o.from) site.sendOn(o.from);
   pages.push({ name, url: site.url, trust: [site.trust], site });
 }
