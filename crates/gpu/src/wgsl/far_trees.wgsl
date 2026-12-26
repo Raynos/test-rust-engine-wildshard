@@ -63,6 +63,13 @@ fn far_mix(maps: texture_2d_array<f32>, v: FarOut, dx: vec2f, dy: vec2f, second:
   return mix(textureSampleGrad(maps, far_smooth, v.uv.xz, v.ids.y, dx, dy), textureSampleGrad(maps, far_smooth, v.uv.yz, v.ids.y, dx, dy), second);
 }
 
+/// Two numbers from 0 to 1 for the tuft of leaves at a place of the picture, 24 beside and 48 above each other.
+fn far_tuft(at: vec2f, seed: f32) -> vec2f {
+  let cell = vec2u(at * vec2f(24.0, 48.0));
+  let one = ws_pcg(cell.x + cell.y * 24u + u32(fract(seed) * 65536.0) * 1152u);
+  return vec2f(ws_unit(one), ws_unit(ws_pcg(one)));
+}
+
 @fragment fn fs_far_tree(o: FarOut) -> @location(0) vec4f {
   let dx = dpdx(o.uv.xz);
   let dy = dpdy(o.uv.xz);
@@ -71,14 +78,17 @@ fn far_mix(maps: texture_2d_array<f32>, v: FarOut, dx: vec2f, dy: vec2f, second:
   let a = textureSampleGrad(far_colours, far_smooth, o.uv.xz, o.ids.y, dx, dy);
   let b = textureSampleGrad(far_colours, far_smooth, o.uv.yz, o.ids.y, dx, dy);
   let cover = mix(a.a, b.a, o.shares.x);
-  if (cover < 0.5 || (o.shares.y < 1.0 && ws_grain(o.at.xy) >= o.shares.y)) { discard; }
+  // Where only one of the two sides has leaves, they would all come at the same moment, halfway. So each tuft has a moment of
+  // its own, and it is the tree's and not the screen's: nothing crawls when the eye moves. The picture itself comes in so too.
+  let inst = ws_instances[o.ids.x];
+  let tuft = far_tuft(vec2f(fract(o.uv.x * FAR_SIDES), o.uv.z), inst.seed);
+  if (cover < 0.5 + 0.8 * (tuft.x - 0.5) * abs(a.a - b.a) || tuft.y >= o.shares.y) { discard; }
   // Of each side as much as it has there.
   let second = o.shares.x * b.a / cover;
   let root = mix(a.rgb, b.rgb, second);
   let shape = far_mix(far_shapes, o, dx, dy, second);
   // And how much of it had its light painted on already, as crowns have.
   let glow = far_mix(far_glows, o, dx, dy, second).rg;
-  let inst = ws_instances[o.ids.x];
   let n = ws_oct(shape.xy * 255.0 / 127.0 - 1.0);
   let z = ws_zones[o.ids.z];
   ws_first_live = ws_own(z).x;
