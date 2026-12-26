@@ -16,13 +16,23 @@ const TELLS = /^(?!.*Set jetsam priority)(?=.*com\.apple\.WebKit).*(?:mem(?:ory)
 /** iOS ends a process of Safari's that passed its limit. (It also ends idle ones, which is nobody's loss.) */
 const KILLS = /memorystatus: killing process \d+ \[com\.apple\.WebKit\.(WebContent|GPU)\]/;
 
+/** A spare process of Safari's never holds as much as a page that has begun. */
+const SPARE_MB = 60;
+
+/** Only what the page itself held, in order of time. Until it has begun nobody knows which process is its own. */
+export function ours(all: Sample[]): Sample[] {
+  const big = new Set(all.filter((s) => s.mb > SPARE_MB).map((s) => s.pid));
+  return all.filter((s) => !big.size || big.has(s.pid)).sort((a, b) => a.at - b.at);
+}
+
 export function watchMemory(udid: string, out: string, seconds: number, onKill: (why: string) => void) {
-  const kids: ChildProcess[] = [], files = {} as Record<keyof typeof NAMES, string>, said: string[] = [];
-  for (const [key, name] of Object.entries(NAMES) as [keyof typeof NAMES, string][]) {
-    files[key] = join(out, `memory-${key}.jsonl`);
+  const kids: ChildProcess[] = [], said: string[] = [], file = (key: string) => join(out, `memory-${key}.jsonl`);
+  // Safari starts a spare process for the next page whenever it likes. The newest is then the spare and the oldest ours,
+  // and after a reload it can be the other way round. So both are read, and `ours` says which is the page.
+  for (const [key, name, which] of [["page", NAMES.page, "last"], ["page-oldest", NAMES.page, "first"], ["card", NAMES.card, "last"]] as const) {
     kids.push(spawn("uvx", ["--python", ">=3.11", "--from", "pymobiledevice3", "pymobiledevice3", "developer", "dvt", "sysmon", "process", "monitor", "process",
-      "--filter", `name=${name}`, "--key", "name", "--key", "pid", "--key", "physFootprint", "--choose", "last", "--keep-monitoring", "--interval", "500",
-      "--duration", String(seconds * 1000), "--output", files[key], "--udid", udid], { stdio: "ignore" }));
+      "--filter", `name=${name}`, "--key", "name", "--key", "pid", "--key", "physFootprint", "--choose", which, "--keep-monitoring", "--interval", "500",
+      "--duration", String(seconds * 1000), "--output", file(key), "--udid", udid], { stdio: "ignore" }));
   }
   const log = spawn("idevicesyslog", ["-u", udid], { stdio: ["ignore", "pipe", "ignore"] });
   createInterface({ input: log.stdout }).on("line", (l) => {
@@ -43,7 +53,7 @@ export function watchMemory(udid: string, out: string, seconds: number, onKill: 
     });
   };
   return {
-    now: (): Memory => ({ page: read(files.page), card: read(files.card), said }),
+    now: (): Memory => ({ page: ours([...read(file("page")), ...read(file("page-oldest"))]), card: read(file("card")), said }),
     async stop(): Promise<Memory> {
       await Promise.all(kids.map((k) => new Promise<void>((ok) => {
         if (k.exitCode !== null || k.signalCode !== null) return ok();
