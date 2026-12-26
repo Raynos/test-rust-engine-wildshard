@@ -463,13 +463,26 @@ people to have it, it still needs the signing key.
       window on the screen. All of it ran without one, so the size is what the
       app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
-      Who: Mac app. When: 26 December, 11:00, if two repeats are enough. Needs:
-      two turns at the card, a look at the pictures, and a turn without keys
-      that has to come out wrong.\
+      Who: Mac app. When: 26 December, 18:00, with release 45; the film is
+      there, but in it choosing a hero goes wrong. Needs: the cure `fde36c77`
+      in 45's app and page, then the film once more.\
       Proof: the page's own film, taken in the app, next to the page's.
-      Missing: the film. Its ten steps are one list, and one player drives the
-      page and the app at the same time with the same keys; nothing of it has
-      been at the card yet.
+      On `870889d0`, with eight lines more that only tell the check something,
+      and release 44's page (`8880352b`) and world, 25 December: one player
+      drives page and app at the same time with the same keys, without a
+      window. All ten steps are right on both, one place each, and every pair
+      of pictures was looked at. Page and app: gliding 7.9 and 8.3 m/s, walking
+      5.0 and 5.0, jumping 1.28 m and 1.28, swimming 3.6 m/s and 3.6, diving
+      2.5 and 2.5, the board 5.5 and 5.5, horse 7.0 and 7.4, camel 6.0 and 6.2,
+      boar 7.2 and 7.6, sailboat 6.2 and 6.3, the elk 9.4 and 9.4; a ladder up
+      and down, a lift for two rounds of 4.5 m, a crate pushed 0.41 m and 0.35.
+      The spirit and all eight heroes look the same. Without keys all of it
+      turned red; for the heroes that says little, because then nobody was
+      chosen at all.
+      The fault, in the page as well: whoever stands and chooses another hero
+      while others are near can stay who they were for over a minute. The nine
+      came right only because the film flies (F) while it changes.
+      Missing: a hero chosen on foot among others, and the film on release 45.
 - [x] **Other people, names and waving.** Proof: the app and a tab meet.
       `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
       a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
@@ -640,8 +653,10 @@ few places were looked at.
       down the 5.5 m ladder of Brasscap's tower (2 s each way). With the keys
       not pressed, walking, jumping and gliding turned red for the hunter; the
       ladder film had no such run today. All pictures looked at.
-      Not part of this proof, but seen: after a change of hero it sometimes
-      took more than 20 s until they were there, on a busy Mac (load 37 to 54).
+      Not part of this proof, but wrong on release 44: whoever stands and
+      chooses another hero while others are near can stay who they were for
+      over a minute, because no body is free for the new one. Cured in
+      `fde36c77`, for release 45.
 - [x] **Swimming, diving, ferries, horse, camel, boar and sailboat.**
       Proof: swims in every zone with deep water, rides on each animal and the
       boat from many places, every ferry for a whole round, and every hero
