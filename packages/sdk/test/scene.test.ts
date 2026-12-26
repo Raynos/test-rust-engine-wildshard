@@ -193,6 +193,14 @@ test('a sun says where its shade begins: by its own light, or by hand, and else 
   for (const wrong of [{ normal: 35, along: 0 }, { normal: 0, along: -.1 }, { normal: NaN, along: 0 }]) await assert.rejects(build(by(wrong)), /shadow offset/);
 });
 
+test('a sun\'s reach comes into the pack only if the zone says one, and a wrong one is refused', async () => {
+  const by = (more: object) => (zone: Zone): void => { zone.sun({ elevation: 40, ...more }); zone.add(box('one')); };
+  const [plain, same, short] = await Promise.all([build(by({})), build(by({ reach: undefined })), build(by({ reach: 110 }))]);
+  assert.equal('reach' in plain.pack.spaces[0].sun!, false); assert.deepEqual(same.pack, plain.pack);
+  assert.equal(short.pack.spaces[0].sun!.reach, 110);
+  for (const reach of [0, 9, 2001, NaN]) await assert.rejects(build(by({ reach })), /its shadows reach/);
+});
+
 test('spaces keep their own light, and lamps, cones and openings come through', async () => {
   const open = await build((zone) => {
     const sun = new THREE.DirectionalLight('white', 2), weak = new THREE.DirectionalLight('white', 1);

@@ -358,6 +358,9 @@ It belongs to a group with the `BATCH` flag.
   `sun.offset { normal, along }` says so: `max(0.02, normal)` metres along the point's normal, then `along` metres
   towards the sun. That is what `normalBias` and `bias` of a room's shadow picture do: what stands nearer throws no
   shade there, such as a beam on its own wall. The sky's light always starts at 2 cm.
+- **Where the sun's shadows end.** With `sun.reach` in the pack, what stands further than so many metres from a point
+  towards the sun throws no shadow on it, and over the last fifth of that the shadow fades. That is what the end of a
+  room's shadow picture does. Without it every shadow reaches 2 km, and nothing changes, not a byte.
 - **`casts: false`** on copies or on a field is a three.js mesh whose `castShadow` is false: the sun shines through it, in
   the baked light too. The sky's light doesn't, since a room has none of it to compare with. This is about what one
   sees; `shade: false` is about the bake alone, for shapes that stand in for others, and leaves out both sun and sky.

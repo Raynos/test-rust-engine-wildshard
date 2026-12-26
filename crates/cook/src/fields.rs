@@ -1,16 +1,21 @@
 //! Fields of plants: grass, flowers and ferns that a zone gives as maps, not one by one.
 //! The rule for where each plant stands is `format::field`.
 
+use crate::cards;
 use crate::cluster::clusterize_leaves;
 use crate::dag::{Builder, Dag, GroupOut, Options};
+use crate::heads;
+use crate::hull;
 use crate::light::Shade;
 use crate::look::Looks;
-use crate::mesh::{Cluster, Grid, sphere_around};
+use crate::mesh::{Cluster, Grid, Mesh, sphere_around};
+use crate::outline;
 use crate::pages::pack as pack_pages;
 use crate::scene::{Baker, Placement, Set, Source};
 use crate::wspack::{Far, Field, Kind, Pack, Result};
 use format::field::{FieldRow, MAX_FIELDS, MAX_PAGES, MAX_SIDE, Sample, ShapeRow, TALL, write};
 use format::types::PageHeader;
+use format::types::cluster_flags;
 use format::{NEVER, NONE, PAGE_SIZE, Page};
 use glam::{Affine3A, DVec3, Vec3, Vec4};
 use rayon::prelude::*;
@@ -18,20 +23,26 @@ use rayon::prelude::*;
 /// Steps of detail: whole, about a third of the triangles, and a few that stand for all.
 const STEPS: usize = 3;
 const LAST_TRIANGLES: usize = 4;
+/// Of its outline a body keeps at least this at every step, from the sides and from above.
+const KEEPS: f64 = 0.5;
+/// Surfaces of cards: seen from both sides, with a picture that has holes.
+const CARD: u32 = cluster_flags::DOUBLE_SIDED | cluster_flags::MASK | cluster_flags::HAS_UV;
+/// Metres away for each metre of error at which a plant changes to a coarser step, in a window 800 pixels high.
+const CHANGES: f32 = 115.0;
 /// How far above the ground light is measured. The ground's own triangles cut its bumps.
 const LIFT: f32 = 0.15;
 
-/// The `FELD` chunk of a pack. Empty if it has no fields.
+/// The `FELD` chunk of a pack, empty if it has no fields, and what its author should know.
 pub fn fields(
     pack: &Pack,
     sources: &[Source],
     looks: &Looks,
     shade: &Shade,
     options: &Options,
-) -> Result<Vec<u8>> {
+) -> Result<(Vec<u8>, Vec<String>)> {
     let list = &pack.json.fields;
     if list.is_empty() {
-        return Ok(vec![]);
+        return Ok((vec![], vec![]));
     }
     if list.len() > MAX_FIELDS {
         return Err(format!("{} fields; at most {MAX_FIELDS} allowed", list.len()));
@@ -65,28 +76,80 @@ pub fn fields(
             meshes.push((grid, baker.shape(&[(&set, &one[..])], grid, false)?));
         }
     }
-    let Baker { surfaces, near, .. } = baker;
+    let Baker { mut surfaces, mut near, .. } = baker;
+    // Which of them are flowers: the stalk, and each head with its one colour from far away.
+    let mut flowers = Vec::new();
+    for (grid, (mesh, leaves)) in &meshes {
+        let parts = if leaves.is_empty() { heads::parts(*grid, mesh) } else { None };
+        flowers.push(parts.map(|(stalk, list)| {
+            let paint = |head: Vec<_>| (heads::Paint::of(*grid, &head, &mut near), head);
+            (stalk, list.into_iter().map(paint).collect::<Vec<_>>())
+        }));
+    }
+    surfaces.more.resize(near.len(), [0; 3]);
+    surfaces.bright.resize(near.len(), false);
 
     // Each shape at each step is a model of one group. The page writer thinks the first is
     // the zone.
     let mut dags: Vec<Dag> = Vec::new();
     let mut errors: Vec<f32> = Vec::new();
-    for (grid, (mesh, leaves)) in &meshes {
-        let build = |source_error: f32| {
+    let names = list.iter().flat_map(|f| f.meshes.iter().map(move |&m| (f, m)));
+    // By plant how little it keeps at a step, and from how many metres on.
+    let mut bare: Vec<(f64, f32, String)> = Vec::new();
+    for (((grid, (mesh, leaves)), flower), (field, number)) in meshes.iter().zip(&flowers).zip(names) {
+        let build = |mesh: &Mesh, source_error: f32| {
             let options = Options { source_error, ..options.clone() };
             let b = Builder { grid: *grid, surfaces: &surfaces, options: &options, scale: 1.0, squares: [None; 2], rim: Default::default(), ground: None, few: false, hidden: false, plant: true, small: false, hangs: false, cards: false, lamps: None };
             let mut c = b.finest(mesh);
             c.extend(clusterize_leaves(leaves.clone()));
             c
         };
-        let first = build(0.0);
+        let first = build(mesh, 0.0);
+        if let Some((stalk, heads)) = flower {
+            // Ever coarser stalks that still hold them up, and from which error on.
+            let mut stalks = vec![(build(stalk, 0.0), 0.0)];
+            let mut error = 0.002;
+            while error < 0.2 {
+                let next = build(stalk, error);
+                let had = stalks.last().map_or(0, |s| count(&s.0));
+                if (1..had).contains(&count(&next)) && heads::is_stalk(*grid, stalk, &next) {
+                    stalks.push((next, error));
+                }
+                error *= 1.5;
+            }
+            dags.push(one_group(*grid, first));
+            errors.push(0.0);
+            let mut lost = 0.0f32;
+            for most in heads::steps(heads.len()) {
+                let made: Vec<_> = heads.iter().map(|(p, h)| heads::simple(*grid, h, most, *p)).collect();
+                for ((_, f), m) in heads.iter().zip(&made) {
+                    lost = lost.max(heads::error(*grid, f, m));
+                }
+                // The whole step never waits for a stalk.
+                let thin = stalks.iter().rev().find(|s| s.1 <= lost).map_or(&stalks[0].0, |s| &s.0);
+                // Where a head is one triangle, a stalk is far thinner than a pixel, and it would cost as much as the heads.
+                let thin = if most == 1 { &[][..] } else { &thin[..] };
+                dags.push(one_group(*grid, heads::joined(thin, made.into_iter().flatten(), lost)));
+                errors.push(lost);
+            }
+            continue;
+        }
         let most = count(&first);
+        let whole = outline::triangles(&first, *grid);
+        let both = first.iter().any(|c| surfaces.list[c.surface as usize].flags & cluster_flags::DOUBLE_SIDED != 0);
+        let share = |now: &[Cluster]| outline::share(&whole, &outline::triangles(now, *grid), both);
+        // What is folded up covers nothing, and the field has a hole there. Loose blades take each other's place.
+        let body = !both && outline::is_body(&first, *grid);
+        let keeps = |now: &[Cluster]| {
+            let s = share(now);
+            !body || (s.sides >= KEEPS && s.above >= KEEPS)
+        };
         let mut less = first.clone();
         let (mut error, mut lost) = (0.002, 0.0);
         // Up to a fifth of a metre: more than that and a plant is only a smear.
         while count(&less) * 3 > most && error < 0.2 {
-            let next = build(error);
-            if (1..count(&less)).contains(&count(&next)) {
+            let next = build(mesh, error);
+            if (1..count(&less)).contains(&count(&next)) && keeps(&next) {
                 (less, lost) = (next, error);
             }
             error *= 1.5;
@@ -96,6 +159,28 @@ pub fn fields(
         few.trim(&mut last, LAST_TRIANGLES, f32::INFINITY);
         let last = last.groups.pop().map(|g| g.clusters).unwrap_or_default();
         let most = last.iter().map(|c| c.own_error).fold(lost, f32::max);
+        let (last, most) = if keeps(&last) {
+            (last, most)
+        } else {
+            // It takes `trim`'s error, though it is made another way: its real distance from the plant may be larger.
+            let painted = |s: u32| (surfaces.list[s as usize].flags & cluster_flags::HAS_UV != 0).then(|| surfaces.baked[s as usize]);
+            let skin = hull::around(mesh, *grid, KEEPS, painted).map(|m| build(&m, 0.0)).filter(|c| count(c) < count(&less));
+            skin.map_or((less.clone(), lost), |s| (s, most))
+        };
+        // Cards keep their picture and their own shader, and change where they always did. If no fewer do, the step before
+        // stays, never the painted one: that would be a black shard.
+        let masked = first.iter().all(|c| surfaces.list[c.surface as usize].flags & CARD == CARD);
+        let few_cards = if masked && leaves.is_empty() { cards::fewer(mesh, *grid, KEEPS) } else { None };
+        let (last, most) = match few_cards.map(|m| build(&m, 0.0)) {
+            Some(c) if count(&c) < count(&less) => (c, most),
+            Some(_) => (less.clone(), lost),
+            None => (last, most),
+        };
+        let little = [(&less, lost), (&last, most)].map(|(c, error)| (share(c).sides, error)).into_iter().filter(|s| s.0 < KEEPS);
+        if let Some((share, error)) = little.min_by(|a, b| a.0.total_cmp(&b.0)) {
+            let name = format!("'{}' of field '{}'", pack.json.meshes[number].name, field.name);
+            bare.push((share, error * field.size[1] * CHANGES, name));
+        }
         for (step, error) in [(first, 0.0), (less, lost), (last, most)] {
             dags.push(one_group(*grid, step));
             errors.push(error);
@@ -172,10 +257,26 @@ pub fn fields(
         Ok(same)
     });
     match same {
-        Ok(true) => Ok(bytes),
+        Ok(true) => Ok((bytes, warnings(bare, meshes.len()))),
         Ok(false) => Err("fields changed on the way through the file".into()),
         Err(e) => Err(format!("the cook made fields it can't read: {e}")),
     }
+}
+
+/// One line for all plants that lose most of their outline: how many, and the worst.
+fn warnings(mut bare: Vec<(f64, f32, String)>, all: usize) -> Vec<String> {
+    if bare.is_empty() {
+        return vec![];
+    }
+    bare.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let worst: Vec<String> = bare.iter().take(3).map(|(share, from, name)| format!("{name} keeps {:.0}% from about {from:.0} m on", share * 100.0)).collect();
+    vec![format!(
+        "{} of {all} plants of fields lose more than half of their outline far away, so the ground shows through there. {}{}. A plant of \
+         up to {LAST_TRIANGLES} triangles is never made coarser: try a few broad blades that are seen from both sides",
+        bare.len(),
+        if bare.len() > 3 { "The worst: " } else { "" },
+        worst.join(", ")
+    )]
 }
 
 fn count(clusters: &[Cluster]) -> usize {

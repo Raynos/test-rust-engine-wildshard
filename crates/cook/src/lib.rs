@@ -5,6 +5,8 @@ pub mod astc;
 pub mod back;
 pub mod browsers;
 pub mod bvh;
+pub mod calm;
+pub mod cards;
 /// Unfinished, and nothing calls it: here for its own tests alone.
 #[cfg(test)]
 #[allow(dead_code)]
@@ -17,6 +19,8 @@ pub mod evaluate;
 pub mod fields;
 pub mod gaps;
 pub mod ground;
+pub mod heads;
+pub mod hull;
 pub mod levels;
 pub mod light;
 pub mod lit;
@@ -25,6 +29,7 @@ pub mod marks;
 pub mod mesh;
 pub mod moved;
 pub mod needs;
+pub mod outline;
 pub mod pages;
 pub mod pieces;
 pub mod picture;
@@ -43,6 +48,7 @@ pub mod shader;
 pub mod sheen;
 pub mod sheet;
 pub mod simplify;
+pub mod thick;
 pub mod size;
 pub mod solid;
 pub mod stand_ins;
