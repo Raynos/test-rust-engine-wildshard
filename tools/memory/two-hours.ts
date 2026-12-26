@@ -30,7 +30,7 @@ const [page, world, dir] = process.argv.slice(2);
 if (!page || !world || !dir) throw new Error('Usage: two-hours.ts <built page> <world folder> <folder for the numbers>');
 const TRIAL = !!process.env.TRIAL, MINUTES = Number(process.env.MINUTES ?? (TRIAL ? 1.5 : 120)), CLEAN_S = TRIAL ? 45 : 600, LEAK_MB = Number(process.env.LEAK_MB ?? 0.3);
 const root = join(import.meta.dirname, '../..'), music = process.env.MUSIC ?? join(root, 'out/music'), RUNNING = process.env.RUNNING ?? join(root, 'out/flight/running');
-const SOFTWARE = !!process.env.SOFTWARE, FLAGS = `--disable-frame-rate-limit --disable-gpu-vsync${SOFTWARE ? ' --use-webgpu-adapter=swiftshader --enable-unsafe-webgpu --use-angle=swiftshader' : ''}`, W = 1280, H = 720;
+const SOFTWARE = !!process.env.SOFTWARE, FLAGS = `--disable-frame-rate-limit --disable-gpu-vsync${SOFTWARE ? ' --use-webgpu-adapter=swiftshader --enable-unsafe-webgpu --use-angle=swiftshader' : ''}`, W = SOFTWARE ? 320 : 1280, H = SOFTWARE ? 180 : 720, WAIT_MS = SOFTWARE ? 360_000 : 90_000;
 /** Zone, then what kind of page: `plain` is a player's, `leak` keeps LEAK_MB more a minute. */
 const WHAT = (process.env.PAGES ?? 'village:plain,sky-reach:plain,sky-reach:leak').split(',').map((w) => w.split(':') as [string, string]);
 /** Pictures a second for each page, tried in this order. The first the card manages is taken. */
@@ -77,7 +77,7 @@ class Page {
   /** The worker that draws gets a picture's turn only every __slow ms. */
   async #brake(): Promise<void> {
     const run = (w: string, expression: string): Promise<unknown> => this.chrome.cdp.send('Runtime.evaluate', { expression, returnByValue: true }, w, 5000).then((r) => r.result?.value, () => null);
-    for (const end = Date.now() + 90_000; ; await sleep(200)) { let draws = false; for (const w of this.chrome.workers) { await run(w, HOOK); draws ||= !!await run(w, '!!(self.__steps?.app && self.__steps.canvas)'); } if (draws) break; if (Date.now() > end) throw new Error(`${this.name}: nothing draws after 90 s`); }
+    for (const end = Date.now() + WAIT_MS; ; await sleep(200)) { let draws = false; for (const w of this.chrome.workers) { await run(w, HOOK); draws ||= !!await run(w, '!!(self.__steps?.app && self.__steps.canvas)'); } if (draws) break; if (Date.now() > end) throw new Error(`${this.name}: nothing draws after ${WAIT_MS / 1000} s`); }
     await Stepper.attach(this.chrome);
     await this.#inDrawer('self.__brake ??= (() => { self.__slow = 8.33; let last = 0; const was = self.requestAnimationFrame.bind(self); self.requestAnimationFrame = (f) => was(function g(t) { const left = self.__slow - (t - last); if (left > .3) return left > 5 ? setTimeout(() => was(g), left - 4.5) : was(g); last = Math.max(t - self.__slow, last + self.__slow); f(t); }); return 1; })()');
   }
@@ -121,7 +121,7 @@ for (const [from, like] of [[world, /./], [music, /^music-.*\.m4a$/]] as const) 
 const port = await new Promise<number>((got) => { const s = createServer().listen(0, '127.0.0.1', () => { const at = (s.address() as AddressInfo).port; s.close(() => got(at)); }); });
 const server = spawn(process.execPath, ['--no-warnings', join(root, 'tools/pages/like.ts'), String(port), page, data], { stdio: ['ignore', 'pipe', 'inherit'] }); process.on('exit', () => server.kill());
 await new Promise<void>((up, no) => { server.stdout.once('data', () => up()); server.once('exit', () => no(new Error('the server ended'))); });
-setTimeout(() => { console.log('BROKE OFF: over its time'); process.exit(1); }, (MINUTES * 60 + 420) * 1000).unref();
+setTimeout(() => { console.log('BROKE OFF: over its time'); process.exit(1); }, (MINUTES * 60 + (SOFTWARE ? 1800 : 420)) * 1000).unref();
 
 let wrong = '';
 try {
