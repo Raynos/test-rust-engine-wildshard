@@ -139,6 +139,9 @@
   - **Driftwood** looks right and costs +0.26 M at the start (9.6 to 9.9 M, 7.2 to 7.5 ms, load 39 to 81). At 40 m/s the
     middle picture goes from 12.4 to 12.9 M, and on foot 6.8 % come late instead of 2.1 %.
   - In both the walk is filmed again: the first films ran in a world folder that lacked four zones.
+  - **Nalati** is ready on a branch of its own and only came too late for 45. In 45's final files it costs +0.17 M at the start
+    (8.3 to 8.5 M, 6.2 to 6.4 ms) and +0.29 M in the west (8.7 to 9.0 M, 6.3 to 6.5 ms), three clean pairs, load 59 to
+    71. Late pictures 1.29 % with it, 1.39 % without. Its GOES entry goes in with the next page.
   - **Nalati: a tree's shadow changes in one step.** On the bridge a piece of it, 0.15 % of the picture, comes or goes about
     10 m ahead when the shadows are drawn anew, in four of five walks. Most likely the crown changes its detail there.
 - [ ] **Signal Dunes: no picture later for its shadows.** With a moving camera 11 of 3,690 pictures took over 8.33 ms in 45
