@@ -59,6 +59,10 @@ pub enum Step {
     /// `music:/some/where.f32`: ten seconds of the music as it would be heard now, both sides mixed, 32000 numbers a
     /// second. Only without a window and with `--volume`: it is rendered into memory, and nothing sounds.
     Music(PathBuf),
+    /// `fly:/some/where.json`: along a path of `tools/flight/scenarios`, by the clock. Goes on once it is flown.
+    Fly(PathBuf),
+    /// `full`: full screen or back, as the Mac's own key does it. Only with a window that is seen.
+    Full,
     /// `listen`: from now on each line of the standard input has steps. After each it prints `done`.
     Listen,
     /// `shown`: what the screen showed since the last time. Only with a window that is on it.
@@ -104,6 +108,8 @@ fn step(s: &str) -> Option<Step> {
         "tell" => Step::Tell,
         "wheel" => Step::Wheel(with.parse().ok()?),
         "music" => Step::Music(with.into()),
+        "fly" => Step::Fly(with.into()),
+        "full" => Step::Full,
         "listen" => Step::Listen,
         "shown" => Step::Shown,
         _ => return None,
@@ -114,6 +120,18 @@ fn step(s: &str) -> Option<Step> {
 const PATIENCE: Duration = Duration::from_secs(120);
 /// So often it says what a place still waits for.
 const TELLS: Duration = Duration::from_secs(10);
+
+/// What is flown: the poses, how often, and how many seconds each time takes.
+type Flown = (Vec<[f64; 8]>, f64, f64);
+fn path(file: &Path) -> Result<Flown, String> {
+    let wrong = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
+    let text = std::fs::read(file).map_err(|e| wrong(&e))?;
+    let all: serde_json::Value = serde_json::from_slice(&text).map_err(|e| wrong(&e))?;
+    let poses: Vec<[f64; 8]> =
+        serde_json::from_value(all["poses"].clone()).map_err(|e| wrong(&e))?;
+    let number = |name: &str| all[name].as_f64().ok_or(wrong(&format!("no {name}")));
+    Ok((poses, number("laps")?, number("lapSeconds")?))
+}
 
 /// If no picture comes for so long after the engine has stopped, none will.
 const NO_PICTURE: Duration = Duration::from_secs(3);
@@ -149,6 +167,8 @@ pub struct Player {
     frames: (f64, Instant),
     /// The size that the window is to have. Whoever has the window takes it.
     pub window: Option<[f64; 2]>,
+    /// It is to be in full screen, or no longer.
+    pub turns: bool,
     /// Lines that come while it runs, and whether the last one has yet to be answered.
     lines: Option<(Receiver<String>, bool)>,
     /// Where the music goes that is to be written down.
@@ -158,6 +178,8 @@ enum Waits {
     Nothing,
     Until(Instant),
     Request,
+    /// Until that is flown, at the latest at this time.
+    Flight(Instant),
     Shot(PathBuf, Receiver<Shot>),
 }
 
@@ -247,6 +269,7 @@ impl Player {
             size: None,
             frames: (0.0, now),
             window: None,
+            turns: false,
             lines: None,
             records: None,
         }
@@ -266,6 +289,12 @@ impl Player {
                 Waits::Request if heard.is_done(self.asked) => {
                     let s = self.since.elapsed().as_secs_f64();
                     println!("there after {s:.2} s");
+                }
+                Waits::Flight(_) if heard.is_done(self.asked) => {
+                    println!("flown in {:.2} s", self.since.elapsed().as_secs_f64());
+                }
+                Waits::Flight(until) if *until <= Instant::now() => {
+                    return Err("the flight doesn't end".into());
                 }
                 // The engine has stopped, and the player reads why.
                 Waits::Shot(to, _) if has_failed && self.since.elapsed() > NO_PICTURE => {
@@ -410,6 +439,14 @@ impl Player {
                     });
                     self.lines = Some((from, true));
                 }
+                Step::Full => self.turns = true,
+                Step::Fly(file) => {
+                    let (poses, laps, seconds) = path(&file)?;
+                    self.asked += 1;
+                    engine.play(self.asked, &poses, laps, seconds);
+                    let all = PATIENCE + Duration::from_secs_f64((laps * seconds).max(0.0));
+                    self.waits = Waits::Flight(Instant::now() + all);
+                }
                 Step::Shown => println!("{}", crate::screen::report()),
             }
         }
@@ -524,6 +561,7 @@ fn tell(s: &Scene, front: Option<&Front>) -> serde_json::Value {
         "hero": s.engine.hero(),
         "who": s.engine.who(),
         "hint": s.engine.hint(),
+        "full": s.is_full,
         "numbers": s.saved.numbers,
         "mouse": s.saved.mouse,
         "music": s.saved.music,

@@ -321,6 +321,7 @@ impl App {
             match ask {
                 // Full screen would show the window, and the clipboard is the player's.
                 Ask::Full(_) | Ask::Copy(_) if is_test => println!("asks for {ask:?}"),
+                Ask::Copy(_) | Ask::Capture(_) if self.asked.seen => println!("asks for {ask:?}"),
                 // A test never takes anybody's mouse.
                 Ask::Capture(on) => open.capture(on && open.window.has_focus()),
                 Ask::Full(on) if on != open.window.fullscreen().is_some() => open.turn_full(),
@@ -484,6 +485,20 @@ impl ApplicationHandler<Ring> for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.open else { return };
+        if self.asked.seen {
+            match &event {
+                // Whoever touches it changes nothing. That they did is said, since it makes a measurement worthless.
+                WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::PinchGesture { .. } => return println!("window: touched"),
+                WindowEvent::CursorMoved { .. } => return,
+                WindowEvent::Focused(on) => return println!("window: in front {on}"),
+                WindowEvent::Occluded(on) => println!("window: hidden {on}"),
+                WindowEvent::Resized(s) => println!("window: {} x {} pixels", s.width, s.height),
+                _ => {}
+            }
+        }
         match event {
             // A test's window is never seen, and has to go on all the same.
             WindowEvent::Occluded(is_hidden) => self.is_seen = !is_hidden || self.asked.hidden,
@@ -587,7 +602,7 @@ impl ApplicationHandler<Ring> for App {
         let (Some(open), DeviceEvent::MouseMotion { delta }) = (&self.open, event) else {
             return;
         };
-        if open.captured || open.dragging {
+        if (open.captured || open.dragging) && !self.asked.seen {
             let all = [self.rest[0] + delta.0, self.rest[1] + delta.1];
             let whole = all.map(f64::trunc);
             self.rest = [all[0] - whole[0], all[1] - whole[1]];
@@ -629,6 +644,10 @@ impl ApplicationHandler<Ring> for App {
             }
             if let Some([w, h]) = player.window.take() {
                 let _ = open.window.request_inner_size(LogicalSize::new(w, h));
+            }
+            // A window that nobody may see would be seen then.
+            if std::mem::take(&mut player.turns) && self.asked.seen {
+                open.turn_full();
             }
             match went {
                 Ok(false) => {

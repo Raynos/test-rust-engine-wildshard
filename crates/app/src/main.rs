@@ -5,11 +5,14 @@
 //!     [--query "world=world"] [--size 1280x800]
 //!     [--saved FILE]       where it remembers place, window and settings; `none` for nowhere
 //!     [--store FOLDER]     keep what was loaded there, as the browser's own store would
-//!     [--people PORT]      see others through the server at this port of this computer; 0 is nobody
+//!     [--people WHERE]     see others through the server at this port of this computer, or at `wss://<name>/live`; 0 is
+//!                          nobody. Without it the one that it was built for (PEOPLE_SERVER), or port 8200
 //!     [--volume 0.7]       of the music, up to 1; 0 is none
 //!     [--play "STEPS"]     no window: does these steps, draws out of sight, and ends
 //!     [--menu]             with --play: begins at the menu, and shows all that a player sees
 //!     [--scale 2]          with --play: so many pixels make a point
+//!     [--seen]             with --play: in a real window on the screen, only with the word of whoever sits there.
+//!                          It takes neither keys nor mouse, and plays no music
 //!     [--hidden]           with a window that nobody sees, for tests; also takes --play
 //!                          WILDSHARD_FOLDER names the folder for what is remembered, instead of the player's own
 //! app --update FROM        gets the files of a newer world, from a folder or an address, and ends
@@ -18,6 +21,7 @@
 //!
 //! `FOLDER` is what a page would have under `data/`: `world.wsworld` and its zones.
 
+mod far;
 mod lands;
 mod look;
 mod losses;
@@ -46,16 +50,17 @@ pub struct Asked {
     play: Option<Vec<play::Step>>,
     hidden: bool,
     ghost: bool,
+    seen: bool,
     menu: bool,
     scale: f64,
     /// Pictures in a second without a window.
     rate: u32,
-    people: Option<u16>,
+    people: Option<people::Server>,
     /// None: as it is remembered.
     volume: Option<f32>,
 }
 
-/// Where `crates/server` waits if nobody says otherwise. No other computer is ever asked.
+/// Where `crates/server` waits if nobody says otherwise. No other computer is asked unless the app was built for one.
 const PEOPLE: u16 = 8200;
 
 /// The world in the .app: this program is `Contents/MacOS/app`, and it lies in `Contents/Resources`.
@@ -70,6 +75,7 @@ fn asked() -> Result<Asked, String> {
     let (mut data, mut store, mut play) = (None, None, None);
     let (mut query, mut size, mut hidden) = ("world=world".to_string(), [1280, 800], false);
     let (mut people, mut volume, mut saved, mut ghost) = (None, None, None, false);
+    let mut seen = false;
     let (mut menu, mut scale, mut rate) = (false, 1.0, 60);
     while let Some(name) = all.next() {
         let mut value = || all.next().ok_or(format!("{name} needs a value"));
@@ -89,6 +95,7 @@ fn asked() -> Result<Asked, String> {
             "--play" => play = Some(play::steps(&value()?)?),
             "--hidden" => hidden = true,
             "--ghost" => ghost = true,
+            "--seen" => seen = true,
             "--menu" => menu = true,
             "--scale" => {
                 let v = value()?;
@@ -102,7 +109,15 @@ fn asked() -> Result<Asked, String> {
             }
             "--people" => {
                 let v = value()?;
-                people = Some(v.parse::<u16>().map_err(|_| format!("{v} is no port"))?);
+                let here = v.parse().ok().map(people::Server::Here);
+                let far = || {
+                    v.starts_with("wss://")
+                        .then(|| people::Server::Far(v.clone()))
+                };
+                people = Some(
+                    here.or_else(far)
+                        .ok_or(format!("{v} is no port and no wss://"))?,
+                );
             }
             "--volume" => {
                 let v = value()?;
@@ -120,6 +135,9 @@ fn asked() -> Result<Asked, String> {
     if !data.is_dir() {
         return Err(format!("{} is no folder", data.display()));
     }
+    if seen && (play.is_none() || hidden || ghost) {
+        return Err("--seen goes with --play alone".into());
+    }
     // Tests neither see what a player keeps, nor write over it, nor meet anybody by chance.
     let is_test = hidden || ghost || play.is_some();
     let saved = match saved {
@@ -128,7 +146,9 @@ fn asked() -> Result<Asked, String> {
         None if is_test => None,
         None => saved::folder().map(|f| f.join("saved.json")),
     };
-    let people = people.or((!is_test).then_some(PEOPLE)).filter(|p| *p != 0);
+    let usual = || people::Server::built_in().unwrap_or(people::Server::Here(PEOPLE));
+    let people = people.or_else(|| (!is_test).then(usual));
+    let people = people.filter(|p| *p != people::Server::Here(0));
     Ok(Asked {
         data,
         saved,
@@ -138,6 +158,7 @@ fn asked() -> Result<Asked, String> {
         play,
         hidden,
         ghost,
+        seen,
         menu: menu || !is_test,
         scale,
         rate,
@@ -180,11 +201,11 @@ fn main() {
         if let (Some(own), Some(beside)) = (own_world().filter(|o| *o == a.data), beside()) {
             stand::use_instead(world::newer(&own, &beside));
         }
-        if let Some(port) = a.people {
-            people::use_port(port);
+        if let Some(at) = a.people.clone() {
+            people::use_server(at);
         }
         village::use_it();
-        match (&a.play, a.hidden || a.ghost) {
+        match (&a.play, a.hidden || a.ghost || a.seen) {
             (Some(steps), false) => play::unseen(&a, steps),
             _ => window::open(a),
         }
