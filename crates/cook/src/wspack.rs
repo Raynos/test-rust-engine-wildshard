@@ -309,6 +309,9 @@ json! {
         size: [f32; 2],
         upright: f32,
         reach: f32,
+        /// Metres up to which every plant stands. Left out: an eighth of `reach`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole: Option<f32>,
         /// As for instances.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         casts: Option<bool>,
@@ -656,7 +659,10 @@ impl Pack {
                 self.bytes(t, &format!("{what}.tall"))?;
             }
             let all = [f.origin[0], f.origin[1], f.step, f.per_m2, f.size[0], f.size[1], f.upright, f.reach];
-            finite(&all, what)?;
+            finite(&all, what.clone())?;
+            if f.whole.is_some_and(|w| !(w > 0.0 && w <= f.reach * format::field::WHOLE_MOST)) {
+                return Err(format!("{what}: it stands whole to {} m, and a reach of {} m allows {} at most", f.whole.unwrap_or(0.0), f.reach, f.reach * format::field::WHOLE_MOST));
+            }
         }
         for (i, r) in j.routes.iter().enumerate() {
             self.floats(r.pts, 3, &format!("routes[{i}].pts"))?;

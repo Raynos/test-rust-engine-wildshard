@@ -109,7 +109,7 @@ fn steps_of(plant: impl Fn(&mut PackBuilder) -> usize, look: impl Fn(&mut PackBu
     let height = b.floats(&[[0.0f32]; 16]);
     let mut density = b.texels(&[[255; 4]; 4]);
     density.n = 16;
-    b.json.fields.push(Field { name: "flowers".into(), meshes: vec![mesh], material, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0, casts: None });
+    b.json.fields.push(Field { name: "flowers".into(), meshes: vec![mesh], material, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0, whole: None, casts: None });
     let made = cook(&b.finish(), &Options::default()).unwrap();
     let file = made.file;
     let s = Shard::parse(&file).unwrap();

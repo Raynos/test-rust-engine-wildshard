@@ -116,10 +116,18 @@ test('a field is stored as a map, cut to where plants grow', async () => {
   assert.match(checkPack(open)[0], /fields\[0\] meadow height has 169 entries and should have 156/);
 });
 
+test('how far a field stands whole is the author\'s word, and without it nothing is written', async () => {
+  const make = (more: object) => build((z) => { z.field('meadow', blade(), { perM2: 10, size: [1, 1], reach: 50, height: () => 0, density: () => 1, area: { centre: [0, 0], size: [20, 20] }, ...more }); });
+  assert.equal((await make({ whole: 40 })).pack.fields[0].whole, 40);
+  const without = await make({}); assert.ok(!('whole' in without.pack.fields[0])); assert.deepEqual(checkPack(without), []);
+  without.pack.fields[0].whole = 45; assert.match(checkPack(without)[0], /meadow has a setting out of range/);
+});
+
 test('every pack has a list of fields, and field mistakes are explained', async () => {
   assert.deepEqual((await build((z) => { z.add(blade()); })).pack.fields, []);
   const some = { perM2: 10, size: [1, 1] as const, reach: 50 };
   await refuses((z) => { z.field('none', blade(), { ...some, height: () => 0, density: () => 0 }); }, /none/, /nothing grows/);
   await refuses((z) => { z.field('two', [blade(), blade()], { ...some, density: () => 1 }); }, /two/, /different materials/);
+  await refuses((z) => { z.field('wide', blade(), { ...some, height: () => 0, density: () => 1, whole: 41 }); }, /wide/, /stands whole to 41 m with a reach of 50 m/);
   await refuses((z) => { z.field('early', blade(), { ...some, density: () => 1 }); }, /outside/, /before there is a ground/);
 });

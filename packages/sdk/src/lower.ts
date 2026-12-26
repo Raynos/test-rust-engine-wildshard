@@ -266,7 +266,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     }
     return {
       name: f.name, meshes: shapes, material: row.index, space: index, origin: [x0 + i0 * step, z0 + j0 * step], step, w: cw, h: ch, height: data.add(height, 1), density: data.add(density, 1),
-      ...(tint ? { tint: data.add(tint, 4) } : {}), ...(tall ? { tall: data.add(tall, 1) } : {}), perM2: o.perM2, size: [o.size[0], o.size[1]], upright: o.upright ?? 1, reach: o.reach, ...(o.casts === false ? { casts: false as const } : {}),
+      ...(tint ? { tint: data.add(tint, 4) } : {}), ...(tall ? { tall: data.add(tall, 1) } : {}), perM2: o.perM2, size: [o.size[0], o.size[1]], upright: o.upright ?? 1, reach: o.reach, ...(o.whole === undefined ? {} : { whole: o.whole }), ...(o.casts === false ? { casts: false as const } : {}),
     };
   }));
 

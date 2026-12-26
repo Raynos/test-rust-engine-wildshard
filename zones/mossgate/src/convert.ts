@@ -313,8 +313,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     for (let i = 0; i < n; i++) { const way = extra[i * 4 + 3]; blade.attributes.normal.setXYZ(i, -Math.sin(way) * .7, .714, Math.cos(way) * .7); }
     blade.setAttribute('aBlade', new BufferAttribute(extra, 4));
     const LOWEST = .15, TALL = .575, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
+    // The room has its meadow whole to 45 m ahead of the eye and gone at 54 m.
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
-      perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
+      perM2: 13.8, reach: 60, whole: 45, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
       tall: (x, z) => top(.35 * (.75 + land.grass(x, z).lush * .4)) + .5 * (((x * 12.9898 + z * 78.233) % 1 + 1) % 1 - .5), height: (x, z) => w.H.h(x, z) - 250.03,
     });
     heads.forEach((h, k) => {
@@ -328,8 +329,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       g2.setAttribute('aPart', new BufferAttribute(parts, 4));
       const what = ['daisies', 'umbels', 'spikes'][k];
       zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
-        // (the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
-        perM2: 1.43, reach: 160, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
+        perM2: 1.43, reach: 160, whole: 45, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
         tall: (x, z) => ((.82 + .54 * (((x * 41.3 + z * 17.7) % 1 + 1) % 1)) * (1 + .47 * land.flowers(x, z).big) - .82) / 1.18, height: (x, z) => w.H.h(x, z) - 250.02,
       });
     });

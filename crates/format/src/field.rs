@@ -31,6 +31,12 @@ pub const VERSION: u32 = 1;
 /// `FieldRow::flags`: the map says how tall plants are. Otherwise a hash does.
 pub const TALL: u32 = 1;
 
+/// The word of `FieldRow::reserved` that says up to how many metres every plant stands, as the bits of an f32. The page
+/// works in the words before it. 0, as in all older files: up to an eighth of `reach`.
+pub const WHOLE: usize = 3;
+/// A field can't stand whole further out than this much of its reach: from there on its last plants go.
+pub const WHOLE_MOST: f32 = 0.8;
+
 /// One field.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -427,6 +433,10 @@ fn check_row(
         || !(f.size[0] >= 0.0 && f.size[1] >= f.size[0])
     {
         return Err("a field's numbers");
+    }
+    let to = f32::from_bits(f.reserved[WHOLE]);
+    if !(0.0..=f.reach).contains(&to) {
+        return Err("how far a field stands whole");
     }
     Ok(())
 }

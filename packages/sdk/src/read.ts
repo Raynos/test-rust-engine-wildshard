@@ -62,7 +62,7 @@ const PACK: Shape = {
   spawns: list({ pos: 'vec3', facing: 'number' }),
   fields: list({
     name: 'string', meshes: list('whole'), material: 'whole', space: 'whole', origin: list('number'), step: 'number', w: 'whole', h: 'whole', height: 'ref', density: 'ref', 'tint?': 'ref', 'tall?': 'ref',
-    perM2: 'number', size: list('number'), upright: 'number', reach: 'number', 'casts?': 'boolean',
+    perM2: 'number', size: list('number'), upright: 'number', reach: 'number', 'whole?': 'number', 'casts?': 'boolean',
   }),
   rides: list({ name: 'string', kind: ['board', 'animal', 'boat', 'flyer', 'swimmer'], pos: 'vec3', facing: 'number', mover: 'whole', cruise: 'number', boost: 'number' }),
   routes: list({ name: 'string', pts: 'ref', width: 'number', from: GATES, to: GATES }),
@@ -193,7 +193,7 @@ export function checkPack(open: OpenPack): string[] {
       link(`${at} material`, f.material, p.materials); link(`${at} space`, f.space, p.spaces);
       if (f.meshes.length < 1 || f.meshes.length > 4) say(`${at} has ${f.meshes.length} shapes, and one to four fit`);
       if (f.origin.length !== 2 || f.size.length !== 2 || !(f.size[0] > 0) || f.size[1] < f.size[0]) say(`${at} has an odd origin or size`);
-      if (f.w < 2 || f.h < 2 || !(f.step > 0) || !(f.perM2 > 0) || !(f.reach > 0) || f.upright < 0 || f.upright > 1) say(`${at} has a setting out of range`);
+      if (f.w < 2 || f.h < 2 || !(f.step > 0) || !(f.perM2 > 0) || !(f.reach > 0) || f.whole !== undefined && !(f.whole > 0 && f.whole <= f.reach * 0.8001) || f.upright < 0 || f.upright > 1) say(`${at} has a setting out of range`);
       floats(`${at} height`, f.height, 1, n);
       for (const [name, ref, per] of [['density', f.density, 1], ['tint', f.tint, 4], ['tall', f.tall, 1]] as const) if (ref) { open.u8(ref, per); if (ref.n !== n) say(`${at} ${name} has ${ref.n} entries and should have ${n}`); }
     });

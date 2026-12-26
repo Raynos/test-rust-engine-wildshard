@@ -12,7 +12,7 @@ use crate::outline;
 use crate::pages::pack as pack_pages;
 use crate::scene::{Baker, Placement, Set, Source};
 use crate::wspack::{Far, Field, Kind, Pack, Result};
-use format::field::{FieldRow, MAX_FIELDS, MAX_PAGES, MAX_SIDE, Sample, ShapeRow, TALL, write};
+use format::field::{FieldRow, MAX_FIELDS, MAX_PAGES, MAX_SIDE, Sample, ShapeRow, TALL, WHOLE, write};
 use format::types::PageHeader;
 use format::types::cluster_flags;
 use format::{NEVER, NONE, PAGE_SIZE, Page};
@@ -210,6 +210,8 @@ pub fn fields(
             return Err(format!("{what}: a map of {} x {}; {MAX_SIDE} is the most", f.w, f.h));
         }
         let (map, height) = map(pack, f, shade, &what)?;
+        let mut reserved = [0; 12];
+        reserved[WHOLE] = f.whole.map_or(0, f32::to_bits);
         rows.push(FieldRow {
             material: f.material as u32,
             space: f.space as u32,
@@ -227,6 +229,7 @@ pub fn fields(
             upright: f.upright,
             size: f.size,
             height,
+            reserved,
             ..Default::default()
         });
         maps.push(map);

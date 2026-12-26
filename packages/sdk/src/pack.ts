@@ -65,7 +65,7 @@ export interface Field {
   name: string; meshes: number[]; material: number; space: number;
   origin: [number, number]; step: number; w: number; h: number;
   height: Ref; density: Ref; tint?: Ref; tall?: Ref;
-  perM2: number; size: [number, number]; upright: number; reach: number; casts?: false;
+  perM2: number; size: [number, number]; upright: number; reach: number; whole?: number; casts?: false;
 }
 export interface Ride {
   name: string; kind: 'board' | 'animal' | 'boat' | 'flyer' | 'swimmer'; pos: Vec3; facing: number; mover: number; cruise: number; boost: number;
