@@ -1,6 +1,7 @@
 //! Fields of plants: grass, flowers and ferns that a zone gives as maps, not one by one.
 //! The rule for where each plant stands is `format::field`.
 
+use crate::blades;
 use crate::cards;
 use crate::cluster::clusterize_leaves;
 use crate::dag::{Builder, Dag, GroupOut, Options};
@@ -23,6 +24,10 @@ use rayon::prelude::*;
 /// Steps of detail: whole, about a third of the triangles, and a few that stand for all.
 const STEPS: usize = 3;
 const LAST_TRIANGLES: usize = 4;
+/// Of a tuft of loose blades so many broad ones are left at the last step.
+const BROAD: usize = 3;
+/// The last step comes at least so many times as far away as the one before.
+const SOONEST: f32 = 1.25;
 /// Of its outline a body keeps at least this at every step, from the sides and from above.
 const KEEPS: f64 = 0.5;
 /// Surfaces of cards: seen from both sides, with a picture that has holes.
@@ -175,6 +180,14 @@ pub fn fields(
             Some(c) if count(&c) < count(&less) => (c, most),
             Some(_) => (less.clone(), lost),
             None => (last, most),
+        };
+        // Of loose blades folded together almost nothing is left. A few broad ones cover more, in their own look, and they are
+        // as true as the step before, so they may come as soon as that one's error is seen.
+        let (last, most) = if both && !body && leaves.is_empty() && share(&last).sides < KEEPS {
+            let few = blades::broad(mesh, *grid, BROAD).map(|(m, bend)| (build(&m, 0.0), bend.max(lost * SOONEST)));
+            few.filter(|(c, _)| count(c) < count(&less) && share(c).sides > share(&last).sides).unwrap_or((last, most))
+        } else {
+            (last, most)
         };
         let little = [(&less, lost), (&last, most)].map(|(c, error)| (share(c).sides, error)).into_iter().filter(|s| s.0 < KEEPS);
         if let Some((share, error)) = little.min_by(|a, b| a.0.total_cmp(&b.0)) {
