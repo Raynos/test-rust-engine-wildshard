@@ -107,8 +107,8 @@ machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; th
 
 ### The Mac app
 
-[docs/mac-app.md](docs/mac-app.md). `crates/app` has a Cargo workspace of its own, so the commands above don't test it: `cargo
-test --release --manifest-path crates/app/Cargo.toml`. 45's app is made from branch `wip/mac-app`, build `c681597`, two commits
+[docs/mac-app.md](docs/mac-app.md). `crates/app` has a Cargo workspace of its own, so the commands above don't test it:
+`cargo test --release --manifest-path crates/app/Cargo.toml`. 45's app is made from branch `wip/mac-app`, build `c681597`, two commits
 after `2e485a4f`. Without them the app knows no server but one on its own Mac, and its picture can freeze for good in a window,
 and then it doesn't quit either: two threads each waited for a lock that the other one held.
 
