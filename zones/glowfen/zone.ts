@@ -4,7 +4,7 @@ import { defineZone, surface } from '@engine2/sdk';
 import { caps, glows, jetty, lanterns, mangroves, materials, motes, pads, raft, shrine, water } from './parts/fen.ts';
 import { FEN, SPAWN } from './parts/land.ts';
 import { addRoads, layRoads, roadLand } from './parts/travel.ts';
-import { MOON_DIRECTION, SKY, sky } from './shaders/index.ts';
+import { floor, MOON_DIRECTION, SKY, sky } from './shaders/index.ts';
 
 export default defineZone({
   slug: 'glowfen', name: 'Glowfen', seed: 1,
@@ -27,7 +27,7 @@ export default defineZone({
   zone.glow(0.9);
   const glow = zone.live('glowfen.glow', 0.2);
 
-  zone.ground(FEN.height, { step: 500 / 256, colour: FEN.colour, material: new THREE.MeshStandardMaterial({ name: 'fen-floor', vertexColors: true, roughness: 0.95 }), surface: 'mud' });
+  zone.ground(FEN.height, { step: 500 / 256, colour: FEN.colour, material: zone.travel ? surface(floor, {}, { name: 'fen-floor' }) : new THREE.MeshStandardMaterial({ name: 'fen-floor', vertexColors: true, roughness: 0.95 }), surface: 'mud' });
   zone.part('water', water);
   zone.part('mangroves', (part) => mangroves(part, M, land));
   caps(zone, M, land);
@@ -41,9 +41,10 @@ export default defineZone({
   if (zone.travel) addRoads(zone, M);
   zone.spawn([SPAWN.x, 1, SPAWN.z]);
 
-  if (zone.travel) zone.loss('trees: a faint light from the caps at their feet and a little of the mist\'s blue lie on them, which the live zone doesn\'t have: before a bright neighbour they stood there pure black');
-  zone.loss('bloom: same strength as the live zone (0.9), but there anything over 0.55 glows and here only light brighter than white');
-  zone.loss('water: where the engine has no mirror picture (far off, or a second mirror in view) it shows plain sky, without the moon or trees');
+  if (zone.travel) zone.loss('trees: a trace of light from the caps at their feet lies on them, which the live zone doesn\'t have'); zone.loss('trees and water: the mist on them is the room\'s, but never more than 0.6 of it');
+  if (zone.travel) zone.loss('land: the room\'s mist lies on it, but only the zone\'s thinner one on the jetty, the shrine, the reeds and the pads');
+  zone.loss('bloom: the wide part of it is the engine\'s own for this zone; the narrow part begins at white, and in the live zone at 0.55');
+  zone.loss('water: it mirrors the sky without the moon, and nothing of what stands in it');
   zone.loss('fireflies and spores: near the edge of the picture a dot is drawn out a little, as a ball there is; the live zone keeps it round');
   zone.loss('lamps: each wavers with one sine, not two, at the same speed and strength');
   zone.loss('raft: it leaves on a timetable (10 s wait, 45 s each way), not when someone steps on');
