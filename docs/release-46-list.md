@@ -93,6 +93,11 @@
   - Done when somebody on each of the two pages sees the other, and when GitHub's page starts as fast as without the address,
     with inhabitants and without a panel, while the server is missing, refuses or stays silent.
 
+- [ ] **The server reads a world with the release in its names.** It looks for `world.wsworld`, `world.winds`, `world.carries` and
+  `world.water`. In a folder laid out for a release they are called `world-45.*` and so on: the server starts and answers, but
+  says "no shared crates", and nobody shares one. Until then the four files lie there under their plain names as well. Done when
+  it starts on a laid-out folder with its crates shared, and when it stops with a clear word if there is no world at all.
+
 - [ ] **On a phone the button says what it does.** It reads WALK all the time (`web/touch.js`), also for somebody who walks or
   swims and wants to fly. It reads WALK while one flies, and FLY while one walks or swims, so nobody caught somewhere has to
   guess.
