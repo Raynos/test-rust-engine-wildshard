@@ -44,19 +44,21 @@
   - Order on main: `let46` first, then `hero-ahead` (a hero who comes late) with the tests of both on top. Both touch what
     loads first in flight.
 
-- [ ] **Fine detail that is loaded everywhere in a zone.** Some groups of triangles hold parts that lie far apart, so their box is
-  200 to 900 m wide, for detail that is only meant to show from 8 to 240 m away. Whoever stands inside such a box is 0 m from
-  it, so the group stays loaded and drawn, however little detail there is room for.
-  - Counted without the card on 26 December, in 8 views in each of the ten zones on a phone: 330 to 1,930 of the 21,838 pages
-    on average, most in Sky Reach. In its hardest view it was 2,516, and with a pool 20 % smaller 2,370 of 17,470.
-  - Two thirds of these pages are Sky Reach's: 1,438 groups, 590 of them in one box of 892 m. It reaches over the border, so
-    in Glowfen, Nalati and Brasscap about 1,000 pages of Sky Reach's finest detail are loaded. The Village has 14 %, Driftwood 8 %,
-    Pine Hollow and Nalati 5 % each; Signal Dunes has none of its own.
-  - That is the most there is to win. In the zone itself part of it is really close by, and how much isn't known yet.
-  - The cure belongs in the cook: a group takes in only what lies close together, by the distance from which it shows. It gives
-    more groups, so files may get a little larger.
-  - Done when one zone, Sky Reach first, is cooked that way and both are measured: pages needed in the same views, triangles
-    drawn, and the file's size.
+- [ ] **Fine detail of things that move is loaded all along their way.** The streamer takes a moving thing for near from every
+  place on its way, wherever it is just now. Sky Reach's great animal flies a round about 600 m wide, so most of its finest
+  detail stays loaded all over the zone, and beyond its border.
+  - Counted without the card on 26 December, in 8 views in each of the ten zones on a phone: in 44 of the 80 views 828 to 904
+    pages are held for that, 4 to 5 % of all that are needed there. These are all views in Sky Reach, Glowfen, Nalati and
+    Brasscap, and some in the other six. In 23 views it is none, in 13 at most 50.
+  - That is the most there is to win: part of it is needed when the animal is close.
+  - An earlier count here said up to 2,516 pages. It took in models that stand in many places, and those are already counted by
+    the nearest one, so they aren't loaded for nothing.
+  - The cure belongs in the streamer, and no zone file changes: a moving thing counts by where it is now and where it will be
+    in the next seconds, as far ahead as the camera is reckoned, by the clock that also moves it in the picture.
+  - Done when over one full round, seen from beside the way, from under it and from far off, no more pieces come late than today,
+    also where the round begins again. Beside that stand the pages in Sky Reach and the detail in the ten hardest views,
+    before and after. It comes after the two entries on detail at rest and on giving up. If it isn't ready by the evening of
+    27 December, it goes to 47.
 
 - [ ] **The page's record of its pictures gets small.** It keeps the last 131,072 today: 25 MB, full after 18 minutes at 120
   pictures a second. Whoever asks for results (`results(true)`) copies all of it into memory that never shrinks.
