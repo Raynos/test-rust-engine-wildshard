@@ -50,10 +50,9 @@ const ENOUGH: f64 = 0.4;
 /// But so many bytes at least, also before anybody knows the line.
 const ENOUGH_LEAST: u64 = 1 << 20;
 /// While somebody waits for the first view, and then as long as anything is wanted, so many times what comes until an
-/// answer begins is under way: see `Line::fill`. That is enough for a full line. More would hold up the small pieces, and
-/// each of them leads to the next ones: with a second of the line, all that is near was here 4 to 13 s later at
-/// 50 Mbit/s and 60 ms.
-const FILLS: [f64; 2] = [1.0, 2.0];
+/// answer begins is under way: see `Line::fill`. That is just enough for a full line. More would hold up the small pieces,
+/// and each of them leads to the next ones: with twice as much their first byte took 0.15 s instead of 0.06.
+const FILLS: f64 = 1.0;
 /// Nothing has been wanted for so many seconds: then nobody waits any more. Between two lots of small pieces the streamer
 /// wants nothing for a moment, and large requests that went in it held up the next lot by half a second at 200 Mbit/s.
 const QUIET: f64 = 0.5;
@@ -1039,8 +1038,7 @@ impl Line {
     }
 
     fn fills(&self) -> u64 {
-        let times = FILLS[(self.now >= self.view_until) as usize];
-        ((self.rate * self.first_byte * times) as u64).max(LEAST)
+        ((self.rate * self.first_byte * FILLS) as u64).max(LEAST)
     }
 
     /// For the first view, or for anything else that the streamer has asked for: near things, in view or behind one.
@@ -2234,8 +2232,8 @@ mod tests {
         assert!(all[..UNSEEN].iter().all(|f| f.wanted), "they go first");
         assert!(bytes(true) < 1_000_000);
         let sum = bytes(true) + bytes(false);
-        assert!(sum >= 3_600_000, "twice what comes before an answer");
-        assert!(sum < 6_000_000, "or it would hold up the small ones");
+        assert!(sum >= 1_800_000, "what comes before an answer");
+        assert!(sum < 3_000_000, "or it would hold up the small ones");
         // On a slow line these are more than a second of it, and nothing goes beside them.
         let mut slow = alike(4_000, false);
         slow.is_like(3e5, 0.3);
@@ -2272,9 +2270,8 @@ mod tests {
         assert_eq!(kinds(&mut line(4), 1.0), (4, 1), "they leave it empty");
         assert_eq!(kinds(&mut line(0), 1.0), (0, 2), "nobody asks");
         let mut l = line(4);
-        kinds(&mut l, 1.0);
-        let at_first = l.fills();
-        assert!(kinds(&mut l, 30.0).1 > 0 && l.fills() > at_first);
+        l.sharpens(false);
+        assert!(kinds(&mut l, 30.0).1 > 0, "never for longer");
         // One can fly, and it isn't sharp yet: the small pieces fill the line, or large ones do where they don't.
         let early = |wanted: usize| {
             let mut l = line(wanted);
@@ -2513,10 +2510,7 @@ mod tests {
         let mut l = line_of(200);
         l.is_like(6.25e6, 0.1);
         l.sharpens(true);
-        assert_eq!(
-            [true, false].map(|w| l.request_bytes(w)),
-            [LEAST, 1_250_000]
-        );
+        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST, 625_000]);
         l.sharpens(false);
         assert_eq!(
             [true, false].map(|w| l.request_bytes(w)),
