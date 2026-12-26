@@ -59,7 +59,8 @@
 
 ## Zones that aren't in the world yet
 
-- [ ] **Nine Dragon has too many triangles of its own.** Its test "repeats stay copies" is red: 3,527,817, and 3,200,000 are
-  allowed. Nobody saw it, because the release's run of all tests left out the ones in TypeScript, so since when is not
-  known. Nobody works on it before it is this zone's turn. Done when the test is green, or when the number it allows is
-  another one, with the reason beside it.
+- [x] **Nine Dragon had too many triangles of its own.** Its test "repeats stay copies" was red: 3,527,817, and 3,200,000 are
+  allowed. Since `b488787f` of 22 December: it joined copies of up to 3,000 triangles instead of 1,000, to have fewer models.
+  Nobody saw it, because the release's run of all tests left out the ones in TypeScript. The 1,000 are back, and the zone has
+  3,011,947 of its own. It draws as many as before, 16,731,988, but has 2,587 groups of copies instead of 2,244. The test and
+  the number it allows are unchanged. All 7 tests of the zone and all 148 of the SDK pass.
