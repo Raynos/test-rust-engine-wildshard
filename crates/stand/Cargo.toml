@@ -14,6 +14,9 @@ image-webp = "0.2.5"
 pollster = "1.0.3"
 wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
+
 [dev-dependencies]
 # A card that only pretends, for tests on machines without one.
 wgpu = { version = "31.0.1", default-features = false, features = ["noop"] }

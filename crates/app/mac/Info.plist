@@ -27,10 +27,11 @@
 	<string>en</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
-	<!-- The textures need an Apple chip. -->
+	<!-- An Apple chip never takes the part for Intel. -->
 	<key>LSArchitecturePriority</key>
 	<array>
 		<string>arm64</string>
+		<string>x86_64</string>
 	</array>
 	<key>LSRequiresNativeExecution</key>
 	<true/>

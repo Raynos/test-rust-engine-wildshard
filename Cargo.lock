@@ -1266,6 +1266,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "image-webp",
+ "objc2-metal",
  "pollster",
  "wgpu",
 ]
