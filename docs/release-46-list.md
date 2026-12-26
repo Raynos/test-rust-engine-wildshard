@@ -344,10 +344,13 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
 - [ ] **The Village's flowers and leaves have the trailer's form.** By the recipe ours are coarser: the blue meadow's flowers have four
   wide petals that close to a square, where the trailer's have five; oaks and lindens have about a third of the trailer's leaves,
   each about three times as large. From the tall meadow we also show too many flowers: 323 white spots against the trailer's
-  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Written, not built yet: petals,
-  sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar, or only on
-  those within 30 m of a road or a path. Done when both places look like the trailer, old and new beside it, the spots are counted
-  again, and start, door and way cost at most 0.3 million triangles more, measured together with the clouds' shade.
+  115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Built, not seen in the game
+  yet: petals, sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar
+  (`wip/village-46`), or only on those within 30 m of a road or a path (`wip/village-46-leaves-by-the-way`).
+  **Not in 46 as they are:** the Village's file grows from 27 MB to 35 with all leaves, or 38 with those by the ways, and the
+  download has to shrink. They come only together with something that saves at least as much. Done when that is so, when both
+  places look like the trailer, old and new beside it, the spots are counted again, and start, door and way cost at most
+  0.3 million triangles more, measured together with the clouds' shade.
 
 - [ ] **The Village's thin lawns show earth between the blades, as the trailer's do.** Measured on 45's pictures: brown pixels in a
   thin lawn beside the way are 18 % of ours and 61 % of the trailer's, and farther into the same lawn 0 % and 45 %. The land's
