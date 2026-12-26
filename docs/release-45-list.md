@@ -10,10 +10,18 @@ isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [
 
 | Step | Hour |
 | --- | --- |
+| Every branch for main is with the release's helper | 10:30 |
+| Pine Hollow: yes or no, file and code together | 10:30 |
 | Engine and page: last change on main | 11:00 |
 | Zones: last cooked file ready | 11:30 |
 | All checks on the final files | 11:30 to 16:30 |
+| The card is for 45 alone | 11:40 to 16:15 |
+| Yes to the pairs and prices, and the notes closed | 14:45 |
+| Rehearsal of the upload, then somebody plays | 15:15, 15:45 |
 | Online | about 17:00 |
+
+**After 14:00** nothing new comes in; things are only taken out. If the code itself is at fault by then, 45 goes online later
+or on 27 December. No check is dropped to hold the hour.
 
 **In.** An hour says when it is on main with its proof, or when the cooked file is ready.
 
@@ -44,7 +52,8 @@ people back, and the release notes say so.
 
 **Pine Hollow without a new cook,** if it is ready by then: the finished file with one byte changed in 69 packs of
 placements (sum 595f7716), and the page's part for it (`038a931b`). A tree then doesn't draw its coarser crown where its own
-shader hides it anyway. The new file needs new tables and new ways, and passes every check below like a cooked one.
+shader hides it anyway. The new file keeps 44's tables, needs new ways, and passes every check below like a cooked one. File and code
+come together or not at all: with the code, the program that lays out a world refuses 44's Pine Hollow (`9b42531d`).
 
 **What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
 
@@ -52,7 +61,8 @@ shader hides it anyway. The new file needs new tables and new ways, and passes e
 | --- | --- | --- |
 | 600 walks with each of three dice, old and new in pairs | changed | no |
 | Climbs, rides and water, if a solid is another one | changed | no |
-| Every shader through both versions of naga, for Firefox | all | no |
+| Every test of the final commit, in Rust and in TypeScript | all | a minute |
+| Every shader through both versions of naga and Chrome's reader | all | no |
 | Pictures beside the original and beside 44's | changed | yes |
 | Price, in clean pairs against 44 | changed | yes |
 | From 44.1 to 45, three ways, Chrome and Safari's engine | all | yes |
