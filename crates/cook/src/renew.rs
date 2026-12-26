@@ -2144,11 +2144,11 @@ mod tests {
         let [a, b] = read(true);
         assert_eq!((a, b), ([blocks[0][1], blocks[0][3]], [blocks[1][1], blocks[1][3]]));
     }
-    /// A half float is as coarse as a whole metre from 1,024 on. Both blocks round the author's number once and alike, before
+    /// A half float is as coarse as a whole metre from 1,024 on, and what lies in the middle goes up. Both blocks round the author's number once and alike, before
     /// they are blocks, so they still agree, however different their other values are.
     #[test]
     fn large_values_are_coarse_but_the_same_in_both_blocks() {
-        for (author, kept) in [(1101.3f32, 1101.0), (1500.7, 1501.0), (3001.0, 3000.0), (-1101.3, -1101.0), (0.1, 0.099975586)] {
+        for (author, kept) in [(1101.3f32, 1101.0), (1500.7, 1501.0), (3001.0, 3002.0), (3003.0, 3004.0), (-1101.3, -1101.0), (0.1, 0.099975586)] {
             let shared = halved(author);
             assert_eq!(shared, kept);
             for others in [vec![0.003, 0.7], vec![-65504.0, 65504.0], vec![1100.0, 1102.0], vec![]] {
