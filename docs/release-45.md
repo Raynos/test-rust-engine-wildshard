@@ -79,4 +79,8 @@
   still sea, as in 44. Every tab has its own waves: each shows everybody on the waves that it draws, so two people don't
   see the same wave at the same moment
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
+- The page's memory grows while it draws: by about 3 MB a minute at 120 pictures a second, which would be roughly 190 MB in
+  an hour if it goes on like that. It isn't new in 45: ten minutes each in the same run gave 2.9 to 3.3 MB a minute for 44.1
+  and 3.1 for 45, give or take 0.2 to 0.5. It was only measured in Sky Reach, and with the measuring attached, which may
+  itself be part of it
 - Firefox gets no graphics card in our tests, so nobody has seen the page there

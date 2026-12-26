@@ -3,6 +3,16 @@
 > Written by: Claude, 25 December 2026. What comes after [release 45](release-45-list.md). The zones that don't make 45's
 > hours are listed there, under "In 46".
 
+## First
+
+- [ ] **The page's memory stops growing.** At 120 pictures a second it rises by about 3 MB a minute, in 44.1 as in 45. Measured on 26
+  December in Sky Reach, ten minutes each in the same turn at the card, after a clean-up: 2.9 to 3.3 MB for 44.1, 3.1 for 45,
+  give or take 0.2 to 0.5.
+  - What is known: it sits in memory of the browser's script engine, outside the script's own heap.
+  - What isn't: what it is, and whether the measuring itself is part of it. A nearly empty page with the same calls grew by
+    0.018 MB for every 1,000 pictures in software, ours by 0.39 to 0.54 at the card. On the card the empty page hasn't run yet.
+  - Done when the cause has a name and a cure, and a run of 40 minutes at 120 pictures a second rises by at most 0.1 MB a minute.
+
 ## App and page
 
 - [ ] **Whoever can't meet others reads why in the pause menu.** The people's server lets in only programs built from the
