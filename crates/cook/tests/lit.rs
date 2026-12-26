@@ -7,6 +7,11 @@ use ::cook::{Options, cook};
 /// Open ground, and a roof high above its middle if asked for. The ground has bumps of 20 cm, or it would be
 /// joined into a few huge faces. The sun stands a little to one side, so that no ray runs along an edge of the roof.
 fn pack(roof: bool) -> Vec<u8> {
+    pack_with(roof.then_some(5.0), None)
+}
+
+/// The same with the roof so many metres up, and a sun whose shadows reach so far.
+fn pack_with(roof: Option<f32>, reach: Option<f32>) -> Vec<u8> {
     let mut b = PackBuilder::new("lit", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
     let sheet = |half: f32, y: f32, n: u32| {
         let at = |v: u32| (v as f32 / n as f32 * 2.0 - 1.0) * half;
@@ -22,12 +27,12 @@ fn pack(roof: bool) -> Vec<u8> {
     let (pos, tris) = sheet(250.0, 0.0, 100);
     let land = b.mesh("land", &pos, &tris, &[]);
     b.place(land, 0, Kind::Static, &[IDENTITY]);
-    if roof {
-        let (pos, tris) = sheet(60.0, 5.0, 4);
+    if let Some(high) = roof {
+        let (pos, tris) = sheet(60.0, high, 4);
         let roof = b.mesh("roof", &pos, &tris, &[]);
         b.place(roof, 0, Kind::Static, &[IDENTITY]);
     }
-    b.json.spaces[0].sun = Some(Sun { dir: glam::Vec3::new(0.11, 1.0, 0.07).normalize().to_array(), color: [1.0; 3], offset: None });
+    b.json.spaces[0].sun = Some(Sun { dir: glam::Vec3::new(0.11, 1.0, 0.07).normalize().to_array(), color: [1.0; 3], offset: None, reach });
     b.finish()
 }
 
@@ -88,4 +93,21 @@ fn a_zone_says_whether_its_corners_suit_their_faces() {
         assert!(no.1[k] > 10.0, "corners in posts darken the slab: {:?}", no.1);
         assert!(yes.1[k] < no.1[k] * 0.7, "the faces are short of {:?}, and of {:?} before", yes.1, no.1);
     }
+}
+
+/// A roof 40 m up, and a sun whose shadows end after 30 m: the finished file has full sun on the ground below, as if no
+/// roof were there. A sun that says nothing of it still throws the shadow.
+#[test]
+fn a_zone_says_how_far_its_shadows_reach() {
+    let open = pack(false);
+    let missing = |reach: Option<f32>| {
+        let file = cook(&pack_with(Some(40.0), reach), &Options::default()).expect("cook").file;
+        let seen = look(&Pack::read(&open).expect("pack"), &file, 1, None).expect("judged");
+        seen.iter().map(|s| (s.truth[0] - s.given[0]) / 255.0 * s.area).sum::<f32>()
+    };
+    let (endless, short) = (missing(None), missing(Some(30.0)));
+    assert!((endless - 14_400.0).abs() < 1_500.0, "{endless} m2 of sun are missing under the roof");
+    assert_eq!(short, 0.0, "m2 of sun are missing past the end of its shadow");
+    let wrong = pack_with(None, Some(5.0));
+    assert!(Pack::read(&wrong).err().is_some_and(|e| e.to_string().contains("sun.reach")), "5 m are refused");
 }
