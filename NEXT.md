@@ -390,6 +390,14 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
 - No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
 
+### 3.13 For release 48: Brasscap's street
+
+Dark bands lie on it, on Macs too. The shader paints no road where the height in the roads' picture is 8 m or more off,
+and that height is the green of a colour picture. In blocks 3.1 % of the picture's texels are that far off with ASTC and
+3.0 % with BC7, in other places, so the bands change with the form of the blocks. Two runs with the same form are alike.
+`c3d67bd6` makes the heights an exact picture. It is on today's main as `brass-heights`, and needs Brasscap cooked
+again: together with the cook's cure for thin lines.
+
 ## 4. Open branches
 
 They are at origin as `wip/<name>`. [docs/release-46-list.md](docs/release-46-list.md) has the details of most.
