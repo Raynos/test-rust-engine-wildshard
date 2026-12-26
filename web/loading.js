@@ -14,7 +14,9 @@
   const FILES_FROM = 0.05, FILES_TO = 0.55;
   /** The picture after the files took so long on that laptop, in milliseconds. */
   const PICTURE_MS = 7000;
-  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost";
+  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab";
+  /** So often a phone writes down in flight what the next visit should know if the page is ended. */
+  const FLIGHT_MS = 10_000;
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
   /** After so long the page loads itself again, once in each tab. */
@@ -35,6 +37,7 @@
   // Chrome on an iPhone is Safari inside, and an iPad calls itself a Mac.
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (mac && navigator.maxTouchPoints > 1);
   const chrome = !ios && /Chrome\//.test(navigator.userAgent);
+  const android = /Android/.test(navigator.userAgent), phone = ios || android, apps = phone ? "apps" : "programs";
 
   const count = (n) => Math.round(n).toLocaleString("en");
   const mb = (bytes) => `${bytes < 1e8 ? (bytes / 1e6).toFixed(1) : count(bytes / 1e6)} MB`;
@@ -236,7 +239,7 @@
   let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
   /** What broke off and waits for the server: a zone, or the world file. Only its own bytes end that. */
   const broken = new Map();
-  let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, silent = false;
+  let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, flight = 0, silent = false;
   /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
   let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
   /** The speed that has held its own since `at`, within a quarter, and how often it was told. */
@@ -1037,6 +1040,27 @@
     return [card && `${mb(card)} on the card`, n.wasmBytes && `${mb(n.wasmBytes)} in the drawing worker`, heap && `${mb(heap)} in the page's scripts`].filter(Boolean).join(", ") || "not known";
   }
 
+  /** What the browser says of itself: its line hides the real version of Android and its own. Never the phone's model. */
+  let versions = "";
+  navigator.userAgentData?.getHighEntropyValues?.(["platformVersion", "fullVersionList"]).then((v) => {
+    versions = [`${v.platform} ${v.platformVersion}`, ...(v.fullVersionList ?? []).filter((b) => !/not.?a.?brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`)].join(", ");
+  }).catch(() => {});
+
+  /** The chip's name from WebGL, for when WebGPU gives no card and so no name either. */
+  let chip = "";
+  function nameChip() {
+    if (chip || /^adapter /m.test(machine)) return;
+    try {
+      const gl = document.createElement("canvas").getContext("webgl"), more = gl?.getExtension("WEBGL_debug_renderer_info");
+      chip = String((gl && gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) || "no WebGL either");
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch { chip = "WebGL doesn't say"; }
+  }
+
+  /** The drawing worker finds out more, but it may never have started. */
+  const facts = () => machine.trim() || [`secure ${isSecureContext ? "yes" : "no"}`, `isolated ${self.crossOriginIsolated ? "yes" : "no"}`, `webgpu ${navigator.gpu ? "yes" : "no"}`,
+    `memory ${navigator.deviceMemory ?? "unknown"} GB or more`, `cores ${navigator.hardwareConcurrency ?? "unknown"}`, "the drawing worker said nothing"].join("\n");
+
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
   const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks clock ms hide within bloom lose lose_at lose_why packs";
   function address() {
@@ -1050,6 +1074,7 @@
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = every().filter((s) => s.state === "on").map((s) => s.name);
     return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `browser  ${navigator.userAgent}`,
+      ...(versions ? [`versions ${versions}`] : []), ...(chip ? [`chip     ${chip}`] : []),
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
@@ -1061,19 +1086,20 @@
       ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
       "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
-      ...(machine ? [machine.trim()] : [])].join("\n");
+      facts()].join("\n");
   }
 
   // Our own collector, tools/reports. It keeps the text and nothing about who sent it.
   const REPORTS = "https://wildshard-engine2-reports.wildshard.workers.dev/";
   const sent = new Set();
   /** Sends a report once for each kind, and gives its number, or "" if it didn't get there. On this
-   *  computer nothing is sent, or our tests would fill it. `last`: the page may be gone before the answer. */
+   *  computer nothing is sent, or our tests would fill it. `last`: the page may be gone before the answer. Browsers
+   *  refuse to keep more than 64 KB of that. */
   async function send(kind, text, last = false) {
     if (sent.has(kind) || ["127.0.0.1", "localhost"].includes(location.hostname)) return "";
     sent.add(kind);
     try {
-      const answer = await fetch(`${REPORTS}?kind=${kind}`, { method: "POST", body: text.slice(0, 60_000), headers: { "content-type": "text/plain" }, keepalive: last });
+      const answer = await fetch(`${REPORTS}?kind=${kind}`, { method: "POST", body: text.slice(0, 60_000), headers: { "content-type": "text/plain" }, keepalive: last && text.length < 30_000 });
       return answer.ok ? await answer.text() : "";
     } catch { return ""; }
   }
@@ -1104,11 +1130,18 @@
     send("downloads", `build ${build}, engine ${engine}\n${[...troubles].map(([what, n]) => `${n} x ${what}`).join("\n")}`, true);
   }
 
-  /** Kept while it loads, so that the next visit knows of a tab or a browser that died. */
+  /** This tab's own mark. It lives through a load, also when the browser itself loads a page again that it had ended. */
+  let tab = "";
+  try {
+    tab = sessionStorage.getItem(TAB) || Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem(TAB, tab);
+  } catch { /* no storage */ }
+  /** Kept while it loads, and on phones in flight too, so that the next visit knows of a tab or a browser that died. */
   function remember(now) {
-    if (now - saved < 1000) return;
+    // A phone ends pages that nobody sees all the time, and nothing is wrong then.
+    if (now - saved < (gone ? FLIGHT_MS : 1000) || (phone && document.hidden)) return;
     saved = now;
-    try { localStorage.setItem(LAST, JSON.stringify({ at: Date.now(), share: shown, text: report() })); } catch { /* no storage */ }
+    try { localStorage.setItem(LAST, JSON.stringify({ at: Date.now(), tab, flew: gone, share: shown, text: report() })); } catch { /* no storage */ }
   }
   function forget() {
     try { localStorage.removeItem(LAST); } catch { /* no storage */ }
@@ -1132,10 +1165,12 @@
       return void send("again", `The page stood still at ${Math.floor(old.share * 100)} % and loaded itself again.\n${old.text}`);
     }
     try { old = JSON.parse(localStorage.getItem(LAST)); } catch { /* no storage, or not ours */ }
-    // Younger than that, and it is another tab that is still loading.
-    if (!old?.text || Date.now() - old.at < 3000) return;
-    send("died", `The page before this one stopped at ${Math.floor(old.share * 100)} % and said nothing.\n${old.text}`);
-    offer(`Last time this page stopped at ${Math.floor(old.share * 100)} %. The details help us find out why.`, "Copy details", (b) => copy(b, old.text));
+    // Younger than that, and it is another tab that still loads or flies.
+    if (!old?.text || ((!tab || old.tab !== tab) && Date.now() - old.at < (old.flew ? FLIGHT_MS : 0) + 3000)) return;
+    const where = old.flew ? "in flight" : `at ${Math.floor(old.share * 100)} %`;
+    forget();
+    send("died", `The page before this one stopped ${where} and said nothing.\n${old.text}`);
+    offer(`Last time this page stopped ${where}. The details help us find out why.`, "Copy details", (b) => copy(b, old.text));
   }
 
   /** Nothing new for a minute: loads the page again, where that may help and nobody can fly yet. */
@@ -1157,6 +1192,7 @@
     if (!rests() && silent !== (!broken.size && now - Math.max(news, alive) > SILENT_MS)) {
       silent = !silent;
       if (silent) {
+        nameChip();
         offer("Nothing new for 30 s. It may still go on. The details help us find out why.", "Copy details", (b) => copy(b, report()));
         send("silent", report());
       }
@@ -1192,6 +1228,8 @@
     forget();
     ended = clock();
     clearInterval(timer);
+    saved = -FLIGHT_MS;                      // the first moments of a flight are the likeliest to end it
+    if (phone) flight = setInterval(() => (faulty ? clearInterval(flight) : remember(clock())), 1000);
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
     if (!sharp || lacks()) inCorner();
@@ -1220,11 +1258,17 @@
   const RELOAD = "Open this page again.";
   /** What has WebGPU, as of December 2026: Safari from iOS 26 and macOS 26 on. */
   const BROWSER = ios ? "On an iPhone or iPad it needs iOS 26 or newer. Look in Settings, General, Software Update."
+    : android ? "Open this page in the newest Chrome. On most phones it also needs Android 12 or newer."
     : mac ? "Open this page in a new version of Chrome, or in Safari on macOS 26 or newer." : "Open this page in a new version of Chrome or Edge.";
-  const CLOSE = `Close other tabs and ${ios ? "apps" : "programs"} that draw a lot.`;
-  const QUIT = !chrome ? CLOSE : mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.";
+  const CLOSE = `Close other tabs and ${apps} that draw a lot.`;
+  const QUIT = !chrome ? CLOSE : android ? "Close Chrome in the list of open apps. Leaving it is not enough." : mac ? "Quit Chrome completely (Cmd+Q). Closing the window is not enough." : "Close every Chrome window. Closing this one is not enough.";
   /** A sign in what the engine says, a title, and what helps. The first that fits is taken. */
   const FAULTS = [
+    // As of December 2026 Chrome keeps WebGPU from all of these chips, for safety. So its switches are no advice either.
+    [/(no graphics card is available|has no WebGPU)[^]*Xclipse/i, "Browsers can't use this phone's graphics chip yet", ["This phone has a Samsung Xclipse chip. Chrome doesn't let any web page draw with WebGPU on it yet, and this world needs that.",
+      "You did nothing wrong, and no setting helps. It may work once Chrome allows this chip.", "Until then, open this page on a computer."]],
+    [/no graphics card is available[^]*Android/i, "This page gets no graphics card", ["The browser has WebGPU, but gives it to no page on this phone, or not just now. On most phones it needs Android 12 or newer.",
+      "Update Android and Chrome if you can. Then close Chrome in the list of open apps, and open this page again.", "If it says the same again, open this page on a computer."]],
     [/graphics process crashed|no graphics card is available/i, "This page gets no graphics card", !chrome ? ["The browser gives this page no graphics card, and doesn't say why.", CLOSE, RELOAD] : [
       "Either Chrome's graphics process crashed, or graphics acceleration is off. Chrome doesn't say which.",
       `${QUIT} Then open this page again.`,
@@ -1244,7 +1288,7 @@
     [/no room on disk for whole zone files/, "This page needs room on the disk", ["A private window doesn't give it. Open this page in a normal window.", "In a normal window: close other tabs with this page, make about 1 GB of room on the disk, and open this page again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
     [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
-    [/loader \d+ broke: not a word/, "A part of the engine stopped answering", [`The browser may have ended it, often for lack of memory. Close other tabs and ${ios ? "apps" : "programs"}.`, RELOAD, "If it happens again, copy the details and send them to us."]],
+    [/loader \d+ broke: not a word/, "A part of the engine stopped answering", [`The browser may have ended it, often for lack of memory. Close other tabs and ${apps}.`, RELOAD, "If it happens again, copy the details and send them to us."]],
     [/loader \d+ broke|\.js didn't start/, "A part of the engine didn't arrive", ["The line may have broken off just then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],
     [/can't use .*=/, "The address has a mistake", ["The page doesn't know one of the options in the address. Take it out, or correct it."]],
@@ -1276,7 +1320,9 @@
     faulty = true;
     clearInterval(timer);
     const why = (error?.name === "CompileError" ? "CompileError: " : "") + String(error?.message ?? error);
-    const [, name, help] = FAULTS.find(([sign]) => sign.test(why)) ?? [0, "The engine stopped", ["Open this page again.", "If it stops again, copy the details and send them to us."]];
+    nameChip();
+    const what = android ? `${why}\nAndroid ${chip}` : why;
+    const [, name, help] = FAULTS.find(([sign]) => sign.test(what)) ?? [0, "The engine stopped", ["Open this page again.", "If it stops again, copy the details and send them to us."]];
     const text = report(why);
     forget();
     document.getElementById("menu")?.remove();
@@ -1287,7 +1333,7 @@
     keys.append(button("Copy details", (b) => copy(b, text)));
     const told = make("p", "told", "");
     box.append(make("h1", "", name), list, keys, told, make("pre", "", text));
-    send("fault", text).then((number) => { if (number) told.textContent = `We have this report. Its number is ${number}.`; });
+    send("fault", text, true).then((number) => { if (number) told.textContent = `We have this report. Its number is ${number}.`; });
     for (const part of [root.querySelector(".top"), root.querySelector(".bar.all"), el("hint"), el("keys"), el("cols")]) part.remove();
     root.querySelector("footer").before(box);
     root.setAttribute("role", "alert");
@@ -1373,6 +1419,10 @@
   askAboutLast();
   // Whoever leaves on purpose has no question about it.
   addEventListener("pagehide", forget);
+  if (phone) document.addEventListener("visibilitychange", () => {
+    if (document.hidden) forget();
+    else saved = -FLIGHT_MS;
+  });
   timer = setInterval(paint, PAINT_MS);
   paint();
 })();

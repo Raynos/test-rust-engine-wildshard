@@ -14,14 +14,21 @@ const FEATURES: [&str; 6] = [
     "shader-f16",
     "subgroups",
 ];
-const LIMITS: [&str; 7] = [
+const LIMITS: [&str; 13] = [
     "maxBufferSize",
     "maxStorageBufferBindingSize",
     "maxStorageBuffersPerShaderStage",
+    // Chrome keeps apart what the two drawing stages may have, and on some phones it is 0.
+    "maxStorageBuffersInVertexStage",
+    "maxStorageBuffersInFragmentStage",
     "maxTextureArrayLayers",
     "maxTextureDimension2D",
     "maxComputeWorkgroupsPerDimension",
     "maxComputeInvocationsPerWorkgroup",
+    "maxComputeWorkgroupSizeX",
+    "maxComputeWorkgroupStorageSize",
+    "maxInterStageShaderVariables",
+    "maxBindingsPerBindGroup",
 ];
 
 /// Tells the page: a line for each fact, its name first.
@@ -57,6 +64,8 @@ pub(crate) fn tell(adapter: Option<&GpuAdapter>) {
         if get(&info, "isFallbackAdapter").is_truthy() {
             lines.push("software yes".into());
         }
+        let core = a.features().has("core-features-and-limits");
+        lines.push(format!("core {}", yes(core)));
         for f in FEATURES {
             lines.push(format!("{f} {}", yes(a.features().has(f))));
         }
