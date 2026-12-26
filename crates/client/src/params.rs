@@ -372,6 +372,10 @@ impl Params {
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "frame" => self.frame = on()?,
             "looks" => crate::looks::ALL.store(on()?, std::sync::atomic::Ordering::Relaxed),
+            "wide" => {
+                let n: f32 = between(value, 0.0, 4.0)?;
+                crate::looks::WIDER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            }
             "sun" => self.sun = between(value, 0, 2)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
