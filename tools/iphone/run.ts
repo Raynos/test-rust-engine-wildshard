@@ -21,6 +21,7 @@ const ROOT = resolve(import.meta.dirname, "../..");
 const { values: o } = parseArgs({ options: {
   zones: { type: "string", default: "village" }, query: { type: "string", default: "" }, name: { type: "string", default: "run" },
   out: { type: "string" }, seconds: { type: "string", default: "8" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" },
+  wait: { type: "string", default: "10" },
 } });
 const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
 const out = resolve(ROOT, o.out ?? join("out/iphone", `${new Date().toISOString().slice(5, 19).replace(/[-:]/g, "").replace("T", "-")}-${o.name}`));
@@ -79,7 +80,8 @@ const READ = "(() => { const r = engine2.results(true); r.gaps = r.gaps.sort((a,
 
 async function tour(page: Page, origin: string, at: Record<string, [number, number]>) {
   await page.before(BEFORE);
-  const url = `${origin}/?menu=0${o.query ? `&${o.query}` : ""}`;
+  // A phone has the low graphics by itself. Here the page has what it's told and nothing more.
+  const low = /(^|&)low\b/.test(o.query) ? "" : "&low=0", url = `${origin}/?menu=0${low}${o.query ? `&${o.query}` : ""}`;
   opened = Date.now();
   const step = async <T>(what: string, run: () => Promise<T>) => {
     const s: Step = { what, from: Date.now(), to: 0 };
@@ -146,7 +148,8 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     await page.ask(go);
     await sleep(500);
     if (!await step(`${zone}: go`, () => until("engine2.canFly()", 60_000))) notes.push(`${zone}: not ready to fly after 60 s`);
-    await step(`${zone}: settle`, () => until("!engine2.results(true).view_to.unsettled", 10_000));
+    // With small pools it never settles. To compare two runs let it wait long: 20 s, or 30 where a zone's sky comes late.
+    await step(`${zone}: settle`, () => until("!engine2.results(true).view_to.unsettled", Number(o.wait) * 1000));
     if (does.includes("stand")) await measure(`${zone}: stand`, secs * 1000);
     await shoot(zone);
     if (does.includes("fly")) {
