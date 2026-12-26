@@ -142,12 +142,28 @@ impl Page {
         }
     }
 
+    /// It has given up for good, and says why. The drawing worker goes, and its loaders with it: nobody pays for the download
+    /// of a world that can't be shown. Only a new page begins again.
+    fn ends(&self, why: &str) {
+        self.shared.put(Now::State, crate::draw::FAILED);
+        self.error.replace(why.into());
+        self.fail(why);
+        if let Some(worker) = self.worker.borrow().as_ref() {
+            worker.terminate();
+        }
+        // Whoever leaves the page mustn't wait for a worker that is gone.
+        self.shared.put(Now::Gone, 1.0);
+    }
+
     /// Loads the page once more, because it can't go on. Too often in a minute, and it says so.
     fn again(&self, why: &str, within_ms: f64) {
         self.again_as("The graphics card was lost", why, within_ms);
     }
 
     fn again_as(&self, what: &str, why: &str, within_ms: f64) {
+        if !self.error.borrow().is_empty() {
+            return;
+        }
         let now = js_sys::Date::now();
         let before = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
         let mut times: Vec<f64> = before
@@ -181,9 +197,7 @@ impl Page {
         if let Ok(loading) = get(&self.window, "loadingScreen").dyn_into::<Function>() {
             let _ = loading.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
         }
-        self.shared.put(Now::State, crate::draw::FAILED);
-        self.error.replace(text.clone());
-        self.fail(&text);
+        self.ends(&text);
     }
 
     /// The worker's answer to a request.
@@ -1178,7 +1192,7 @@ pub fn start() -> Result<(), JsValue> {
             marks(&p.window, "removeItem", &[START_MARK]);
         }
         if let Some(why) = text("error") {
-            p.fail(&why);
+            p.ends(&why);
         }
         if let Some(why) = text("again") {
             p.again(&why, AGAIN_MS);
@@ -1192,7 +1206,6 @@ pub fn start() -> Result<(), JsValue> {
             ("machine", &p.machine),
             ("pools", &p.pools),
             ("zones", &p.zones),
-            ("error", &p.error),
             ("lost", &p.lost),
         ] {
             if let Some(t) = text(name) {
@@ -1230,9 +1243,7 @@ pub fn start() -> Result<(), JsValue> {
         if let Some(ear) = &ear {
             let _ = ear.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
         }
-        p.fail(&text);
-        p.error.replace(text);
-        p.shared.put(Now::State, 3.0);
+        p.ends(&text);
     });
 
     watch_frames(&window, &document, &page)?;
