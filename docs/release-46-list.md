@@ -28,6 +28,14 @@
   - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
     the line may still come. The same test has to be red on today's code.
 
+- [ ] **Land comes sharp for whoever is put a few metres further and stands still.** On a phone one spot in Sky Reach stays at .13 to
+  .22 of its distance until one moves, in 45 as before. It comes from a step of 28 m within one picture, which is too short to
+  count as a jump, so it doesn't end as sharp as a jump does.
+  - Not again: the one line on branch `slide45` (`6aac45a6`). In a small pool detail turned round and round with it, for
+    somebody who only stands there.
+  - Done when no arrival turns detail round more often than today, when nothing moves any more after 30 s, also with a pool
+    20 % smaller, and when fast flight on a slow page isn't taken for a jump.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
