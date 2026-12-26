@@ -8,8 +8,8 @@ import { height } from './land.ts';
 import { standLight } from './shade.ts';
 
 export interface Tree { kind: string; x: number; z: number; size: number; turn: number; seed: number }
-/** Share of the trailer's leaves in the nearest step; each is bigger, so the crown is as full. */
-const MANY: Record<string, number> = { oak: 0.35, linden: 0.35, apple: 0.6, poplar: 0.6, bush: 0.6 };
+/** Share of the trailer's leaves in the nearest step; fewer are bigger, so the crown is as full. Oaks, lindens and poplars hang right before the eye. */
+const MANY: Record<string, number> = { oak: 1, linden: 1, apple: 0.6, poplar: 1, bush: 0.6 };
 
 /** The trailer's free number becomes how far the wind takes a point. */
 export function swing(g: BufferGeometry, far: (x: number, y: number, z: number, extra: number) => number): BufferGeometry {
