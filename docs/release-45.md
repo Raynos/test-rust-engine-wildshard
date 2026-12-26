@@ -14,6 +14,9 @@
 - **Pine Hollow draws less that nobody sees.** A tree has a coarser crown inside its full one, which its own shader hides up
   to a distance. Now such a crown isn't drawn at all as long as it is hidden. In the wood that is 14.4 M of the card's clocks
   instead of 15.1 M, about half a millisecond for each picture, and the picture is the same
+- **Trunks, rocks and houses hide what stands behind them,** in the same picture and not one later. In the wood that takes
+  off another 0.9 to 1.2 M of the card's clocks. Where it saves too little it turns itself off, and phones go without it.
+  [? the price of all ten zones against 44.1]
 - **You can climb walls** that [? which ones, how many climbs, how many go right]
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
@@ -31,7 +34,7 @@
 ## How it was checked
 
 - [? tests in Rust and in TypeScript, how many]
-- All [? 195] shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
+- All [? 196] shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
   them, and Chrome's own reader takes all [? 131] texts of the zones
 - Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. [? none worse]
 - [? pictures of the changed zones beside the original and beside 44.1's, how many places in how many zones]

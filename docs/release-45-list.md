@@ -26,16 +26,16 @@ or on 27 December. No check is dropped to hold the hour.
 
 | What | How | Hour |
 | --- | --- | --- |
-| The Village's final file | cooked | there |
-| The same with the flowers' cure, if that cook is green | cook | 10:00 |
+| The Village's final file, 513989f8, with ears and flowers | cooked | there |
 | Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
-| Signal Dunes: its light and its shadows | page | 11:00 |
-| Signal Dunes: the far cliffs | cook | 11:30 |
+| Signal Dunes: its light and its shadows, adac27dc | page, cooked | there |
+| Signal Dunes: cracks in the far cliffs, if they come back | page or cook | 09:30 |
 | Glowfen: black water and the wide glow | page, cook | 11:00, 11:30 |
 | Climbing walls | page | on main |
 | Rook's scarf, which stood straight up in every jump | page, his file | on main |
 | The phone that never stops loading | page | on main |
 | Shaders that only some browsers take | page | on main |
+| Trunks, rocks and houses hide what stands behind them | page | on main |
 | The wood's cuts that are measured by then | page | 11:00 |
 | Maybe: the cure for walkers left hanging, alone | page | 11:00 |
 | Maybe: the hero loads before far land | page | 09:30 |
@@ -65,7 +65,8 @@ tables, needs new ways, and passes every check below like a cooked one.
 | Every test of the final commit, in Rust and in TypeScript | all | a minute |
 | Every shader through both versions of naga and Chrome's reader | all | no |
 | Pictures beside the original and beside 44's | changed | yes |
-| Price, in clean pairs against 44 | changed | yes |
+| Price, in clean pairs against 44: trunks and rocks hide everywhere | all | yes |
+| Zones with 44.1's file look as before, near and far | all others | yes |
 | From 44.1 to 45, three ways, Chrome and Safari's engine | all | yes |
 | The size of a phone, both ways up | changed | yes |
 | Each changed zone drawn in Safari's engine | changed | yes |
