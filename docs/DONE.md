@@ -91,8 +91,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: the two hours of memory 26 December, 04:00, the rest
-      has no hour yet. Needs: a count that sees a second source of sound.\
+      Who: Films. When: 26 December, 06:30; not at 04:00, because counting the
+      sound for 30 minutes in each of the ten zones takes two hours, and it
+      starts only after the memory run. Needs: the memory run, the water at
+      three places, and that count.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
@@ -104,8 +106,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       Mossgate's mill race, Brasscap's river and Pine Hollow's waterfall. They
       are checked on the recooked files. A second source of sound put in on
       purpose wasn't counted.
-      Missing: the two hours of memory, the water at those three places,
-      and a count that sees the second source of sound.
+      Missing: the two hours of memory, the water at those three places, and a
+      count that sees the second source of sound, in all ten zones: the run of
+      30 minutes counted no sources at all, so none of its zones is proven for
+      that.
 
 ## Size and loading
 
