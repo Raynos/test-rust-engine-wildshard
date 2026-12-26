@@ -1869,6 +1869,7 @@ async fn run(
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone
