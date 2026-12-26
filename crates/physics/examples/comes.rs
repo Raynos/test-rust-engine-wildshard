@@ -1,6 +1,7 @@
 //! Who comes in from the road over a zone's edge: `comes zone.wshard edge.txt`, with the land's points on the edge, `x y z` a line.
 //! From each of them they walk straight in and 35 degrees to either side, for 12 s. It tells for each side of the zone how
 //! many had room to begin, how many got 15 m in, and who ended inside something, with the place.
+//! `TURNS=20,25,30`: other degrees than these three. `TELL=1`: also who stops, and where.
 
 #[allow(dead_code)]
 mod zone;
@@ -11,7 +12,6 @@ use physics::{Ask, Body, EYES, Near, TALL, Touch, Walker, Wish};
 use zone::Zone;
 
 const DT: f32 = 1.0 / 60.0;
-const CELL: f32 = format::GROUND_CELL;
 const EDGE: f32 = 250.0;
 
 fn fetch(touch: &mut Touch, near: &[Near], zone: &Zone, at: Vec3) {
@@ -38,8 +38,8 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let zone = Zone::open(&args.next().expect("a .wshard"));
     let text = std::fs::read_to_string(args.next().expect("the edge")).expect("the edge");
+    let turns: Vec<f32> = std::env::var("TURNS").map_or(vec![-35.0, 0.0, 35.0], |t| t.split(',').map(|d| d.parse().expect("degrees")).collect());
     let near = vec![Near { zone: 0, at: Vec3::ZERO }];
-    let _ = CELL;
     let mut touch = Touch::new();
     let mut sides = std::collections::BTreeMap::<&str, [u32; 5]>::new();
     for line in text.lines() {
@@ -57,7 +57,7 @@ fn main() {
         let from = p + way * 0.4 + Vec3::Y * 0.1;
         fetch(&mut touch, &near, &zone, from);
         let e = sides.entry(name).or_default();
-        for degrees in [-35.0f32, 0.0, 35.0] {
+        for &degrees in &turns {
             e[0] += 1;
             let body = Body::capsule(0.3, TALL);
             if touch.out_of(&near, &body, from + Vec3::Y * TALL * 0.5).length() > 0.15 || touch.inside(&near, from + Vec3::Y * 0.9) {
