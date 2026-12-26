@@ -4,6 +4,7 @@
 //
 // check.ts reads the texts alone. A text can be right and its pipeline still be refused, when a stage reads what its layout
 // doesn't show it. Here the engine itself puts texts, layouts and targets together, and all that it asks for is counted.
+// It takes a page and its files as they are built, and as tools/pages/prepare.ts lays them out to go online, with the release's name in theirs.
 // Each further argument is a visit of its own. At the end stand the engine's entry points that no visit asked for: those
 // were not tried. Pictures don't matter here, so the window is tiny and what the page draws is slow.
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -110,7 +111,7 @@ async function visit(more: string) {
   await send('Page.enable'); await send('Runtime.enable'); await watch();
   await send('Emulation.setDeviceMetricsOverride', { width: 160, height: 90, deviceScaleFactor: 1, mobile: false });
   trees = 0;
-  const from = Date.now(), wants = existsSync(join(data!, 'world.trees')) && !/(^|&)trees=/.test(more);
+  const from = Date.now(), wants = readdirSync(data!).some((n) => /^world(-\w+)?\.trees$/.test(n)) && !/(^|&)trees=/.test(more);
   await send('Page.navigate', { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/?menu=0&world=world&w=160&h=90${more ? `&${more}` : ''}` });
   let state = '', now: Said = { asked: 0, good: 0, refused: [], entries: [], last: 0 }, over = false;
   while (!over && Date.now() - from < SECONDS * 1000) {
