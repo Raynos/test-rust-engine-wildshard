@@ -787,11 +787,15 @@ fn whoever_rides_on_while_they_look_for_room_stays_up() {
 #[test]
 fn who_waits_for_the_ground_reads_why_while_the_server_refuses() {
     for way in [Way::Noclip, Way::Solid, Way::Walking] {
-        let [loads, refused] = [false, true].map(|r| waits_for(way as u32, r));
-        assert!(!loads.contains("slow down"), "{loads}");
-        assert!(refused.starts_with("The server has asked us to slow down"));
-        // The way out of it stays the same.
-        let end = |s: &str| s.rsplit(". ").next().unwrap().to_string();
-        assert_eq!(end(loads), end(refused));
+        for glass in [false, true] {
+            let [loads, refused] = [false, true].map(|r| waits_for(way as u32, r, glass));
+            assert!(!loads.contains("slow down"), "{loads}");
+            assert!(refused.starts_with("The server has asked us to slow down"));
+            // The way out of it stays the same, and on a phone it's a button and no key.
+            let end = |s: &str| s.rsplit(". ").next().unwrap().to_string();
+            assert_eq!(end(loads), end(refused));
+            let named = ["N flies", "F flies", "NOCLIP flies", "WALK flies"].map(|w| end(loads).starts_with(w));
+            assert_eq!(named, [1, 2, 3, 4].map(|n| way as u32 != 0 && n == way as u32 + 2 * u32::from(glass)));
+        }
     }
 }

@@ -502,13 +502,13 @@ fn say_why(window: &Window, shared: &Shared) {
 fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
     let (w, shared, line) = (window.clone(), shared.clone(), RefCell::new(None));
     let line: RefCell<Option<(&str, web_sys::Element)>> = line;
-    let told = Cell::new(false);
+    let (told, glass) = (Cell::new(false), is_phone(window));
     let look = Closure::<dyn FnMut()>::new(move || {
         if shared.get(Now::AtEnd) == 1.0 && !told.replace(true) {
             note(&w, "The world ends here.");
         }
         let (waits, way) = (shared.get(Now::SolidWaits), shared.get(Now::Way) as u32);
-        let text = (waits > 0.0).then(|| crate::feet::waits_for(way, waits == 2.0));
+        let text = (waits > 0.0).then(|| crate::feet::waits_for(way, waits == 2.0, glass));
         let comes = shared.get(Now::BoardWaits) == 1.0;
         let text = text.or(comes.then_some("The hoverboard is on its way."));
         let text = text.or(match shared.get(Now::HorseWaits) as u32 {

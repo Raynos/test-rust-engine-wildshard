@@ -464,7 +464,7 @@ impl Engine {
                 "This zone has no solid shapes yet. You can't walk here."
             }
             way if is(Now::SolidWaits) > 0 => {
-                crate::feet::waits_for(way, is(Now::SolidWaits) == 2)
+                crate::feet::waits_for(way, is(Now::SolidWaits) == 2, false)
             }
             _ if is(Now::BoardWaits) == 1 => "The hoverboard is on its way.",
             _ if is(Now::HorseWaits) == 1 => "Your ride is on its way.",
