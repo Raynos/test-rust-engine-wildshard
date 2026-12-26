@@ -67,7 +67,7 @@ swimmers ride the waves.
 ## How it was checked
 
 - [? tests in Rust and in TypeScript, how many]
-- All [? 199] shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
+- All 323 shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
   them, and Chrome's own reader takes all [? 134] texts of the zones
 - Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. [? none worse]
 - [? pictures of the changed zones beside the original and beside 44.1's, how many places in how many zones]
