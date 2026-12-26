@@ -30,7 +30,11 @@ pub const REQUESTS: [usize; 2] = [32, 4];
 /// the line brings while the next ones wait for their answer, so up to so many go, until this many seconds are under way.
 /// While anything is wanted, see `FILLS`.
 const MORE_AHEAD: usize = 16;
-const AHEAD: f64 = 2.0;
+const AHEAD: [f64; 2] = [0.5, 4.0];
+/// How long an answer takes when it waits behind no other is known for so many seconds, see `Line::looks`. An answer that
+/// took at most so many times as long says that it's still true.
+const KNOWN: f64 = 10.0;
+const AS_LONG: f64 = 1.25;
 /// So many for what is wanted while zones open that the first picture shows. All requests share the line alike, and a
 /// zone's front is only two or three of them.
 const BESIDE_FRONTS: usize = 6;
@@ -277,9 +281,12 @@ pub struct Line {
     order: Vec<(usize, usize)>,
     /// Requests under way: wanted, ahead.
     running: [usize; 2],
-    /// Bytes a second, and seconds until the first byte of an answer.
+    /// Bytes a second, and seconds until the first byte of an answer when none waits behind others, see `answered`.
     rate: f64,
     first_byte: f64,
+    /// When that was last seen, and since when nothing is under way that went ahead, while it is looked for again.
+    known_at: f64,
+    looks: Option<f64>,
     /// Bytes on disk for what is loaded ahead. 0: nothing is.
     room: u64,
     /// `GAPS`, or what a test asks for.
@@ -719,7 +726,7 @@ impl Line {
         if now < self.open_until {
             return None;
         }
-        if self.somebody_waits() && self.is_filled() {
+        if self.somebody_waits() && (self.is_filled() || self.is_looking()) {
             return None;
         }
         self.ask_ahead(now, &looked)
@@ -729,7 +736,7 @@ impl Line {
     /// whoever loads just these waits for the server more than for the line: at 50 Mbit/s and 0.1 s it stood
     /// three quarters empty for 20 s. So what comes in any case fills the rest, in large requests.
     fn fill(&mut self, now: f64, looked: &Looked) -> Option<Fetch> {
-        if now < self.open_until || self.is_filled() {
+        if now < self.open_until || self.is_filled() || self.is_looking() {
             return None;
         }
         self.ask_ahead(now, looked)
@@ -876,7 +883,7 @@ impl Line {
         let is_full = may_wait && (coming >= self.enough() || too_many);
         let enough = match self.somebody_waits() {
             true => self.fills(),
-            false => (self.rate * AHEAD) as u64,
+            false => (self.rate * (self.first_byte * AHEAD[1]).max(AHEAD[0])) as u64,
         };
         let is_short = !wanted && self.under_way(false) < enough;
         let most = if is_short { MORE_AHEAD } else { most };
@@ -1051,7 +1058,7 @@ impl Line {
     }
 
     /// How the line does: bytes a second in all, and seconds until an answer began.
-    pub fn measured(&mut self, rate: f64, first_byte: f64) {
+    pub fn measured(&mut self, rate: f64) {
         let mix = |old: f64, new: f64| {
             if old == 0.0 {
                 new
@@ -1060,7 +1067,40 @@ impl Line {
             }
         };
         self.rate = mix(self.rate, rate);
-        self.first_byte = mix(self.first_byte, first_byte);
+    }
+
+    /// An answer began, so many seconds after it was asked for. A server sends ahead into the connection, and each answer
+    /// waits behind that: from GitHub 1.2 s instead of 0.05 with much under way. That is no reason for still more, so only
+    /// the shortest one counts, or one that had nothing before it.
+    pub fn answered(&mut self, first_byte: f64, now: f64) {
+        let was_alone = self.looks.is_some_and(|since| now - first_byte >= since);
+        if self.first_byte == 0.0 || was_alone {
+            (self.first_byte, self.known_at, self.looks) = (first_byte, now, None);
+        } else if first_byte <= self.first_byte * AS_LONG {
+            (self.first_byte, self.known_at) = (self.first_byte.min(first_byte), now);
+        }
+    }
+
+    /// Nothing goes ahead for a moment, so that an answer shows how long the line is without what went ahead. With that in
+    /// the way each answer takes longer than the last one, and the line may be another one by now.
+    fn is_looking(&mut self) -> bool {
+        if self.looks.is_none() && self.first_byte > 0.0 && self.now - self.known_at > KNOWN {
+            self.looks = Some(f64::INFINITY);
+        }
+        let Some(since) = self.looks else {
+            return false;
+        };
+        if since == f64::INFINITY && self.under_way(false) == 0 {
+            self.looks = Some(self.now);
+        }
+        // Where nothing at all is under way, the next one shows it.
+        !self.coming.is_empty()
+    }
+
+    #[cfg(test)]
+    fn is_like(&mut self, rate: f64, first_byte: f64) {
+        self.measured(rate);
+        (self.first_byte, self.known_at) = (first_byte, f64::INFINITY);
     }
 
     /// Bytes a second that came lately, or 0 before anybody knows.
@@ -2074,7 +2114,7 @@ mod tests {
         let mut l = alike(400, false);
         l.set_room(0);
         l.sharpens(true);
-        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.is_like(1e8, 0.1); // so that nothing under way is ever enough
         // Every other one, and too far apart to come along.
         (0..400).step_by(8).for_each(|i| l.want(0, i, 1.0));
         l.fronts_first(true);
@@ -2142,7 +2182,7 @@ mod tests {
         let mut l = alike(4000, false);
         l.set_room(0);
         l.sharpens(true);
-        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.is_like(1e8, 0.1); // so that nothing under way is ever enough
         l.fronts_first(true);
         (0..4000).step_by(8).for_each(|i| l.want(0, i, 1.0));
         assert_eq!(std::iter::from_fn(|| l.next(0.0)).count(), BESIDE_FRONTS);
@@ -2161,7 +2201,7 @@ mod tests {
         let mut l = line_of(140);
         l.set_gap(0);
         l.sharpens(true);
-        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.is_like(1e8, 0.1); // so that nothing under way is ever enough
         l.aim([0.0; 3], 100.0);
         let ahead = l.next(0.0).unwrap();
         assert!(!ahead.wanted);
@@ -2186,7 +2226,7 @@ mod tests {
     fn small_wanted_pieces_never_leave_the_line_empty_and_large_ones_have_it_alone() {
         // 6 MB/s, sharp, and a hundred small pieces that lead to more: sixteen at once, that is 0.8 MB.
         let mut l = alike(4_000, false);
-        l.measured(6e6, 0.3);
+        l.is_like(6e6, 0.3);
         l.aim([0.0; 3], 100.0);
         (0..100).for_each(|i| l.want(0, 40 * i, 1.0));
         l.set_gap(0);
@@ -2202,7 +2242,7 @@ mod tests {
         assert!(sum < 6_000_000, "or it would hold up the small ones");
         // On a slow line these are more than a second of it, and nothing goes beside them.
         let mut slow = alike(4_000, false);
-        slow.measured(3e5, 0.3);
+        slow.is_like(3e5, 0.3);
         slow.aim([0.0; 3], 100.0);
         slow.set_gap(0);
         (0..100).for_each(|i| slow.want(0, 40 * i, -1.0));
@@ -2216,7 +2256,7 @@ mod tests {
         let line = |wanted: usize| {
             let mut l = line_of(200);
             l.sharpens(true);
-            l.measured(6e6, 0.1);
+            l.is_like(6e6, 0.1);
             l.aim([0.0; 3], 100.0);
             let first = l.next(0.0).unwrap();
             finish(&mut l, &first);
@@ -2261,7 +2301,7 @@ mod tests {
         };
         let (at_once, fills) = under_way(1.0);
         assert!(at_once < 2 * fills, "more may be wanted in a moment");
-        assert!(under_way(1.0 + 2.0 * QUIET).0 > 4 * fills);
+        assert!(under_way(1.0 + 2.0 * QUIET).0 > 2 * fills);
     }
 
     #[test]
@@ -2359,7 +2399,7 @@ mod tests {
         // Of 20 KB each, so many lie between the first piece and the next one that is wanted.
         let asked = |between: usize, rank: f32, sharpens: bool| {
             let mut l = scattered(5_000.0, |_| false);
-            l.measured(6.25e6, 0.1); // so that a request may be larger than what lies between
+            l.is_like(6.25e6, 0.1); // so that a request may be larger than what lies between
             l.sharpens(sharpens);
             l.want(0, 0, rank);
             l.want(0, between + 1, rank);
@@ -2385,6 +2425,81 @@ mod tests {
         }
     }
 
+    /// Something near is wanted all the time, and an answer takes `alone` seconds and what lies before it in the row.
+    /// How many bytes go ahead at once, every half second.
+    fn in_a_row(l: &mut Line, from: f64, seconds: f64, alone: f64) -> Vec<u64> {
+        const RATE: f64 = 8e6;
+        let (mut row, mut free, mut seen) = (Vec::<(f64, f64, Fetch)>::new(), from, Vec::new());
+        for tick in 0..(seconds * 50.0) as usize {
+            let now = from + tick as f64 / 50.0;
+            while row.first().is_some_and(|r| r.1 <= now) {
+                let (asked, end, fetch) = row.remove(0);
+                l.answered(end - asked, now);
+                finish(l, &fetch);
+            }
+            if tick % 25 == 0 {
+                l.measured(RATE);
+                l.want(
+                    0,
+                    l.files[0]
+                        .states
+                        .iter()
+                        .position(|s| *s == State::Missing)
+                        .unwrap(),
+                    1.0,
+                );
+                seen.push(l.under_way(false));
+            }
+            while let Some(f) = l.next(now) {
+                let begins = f64::max(free, now + alone);
+                free = begins + (f.bytes.end - f.bytes.start) as f64 / RATE;
+                row.push((now, begins, f));
+            }
+        }
+        row.iter().for_each(|(_, _, fetch)| finish(l, fetch));
+        seen
+    }
+
+    #[test]
+    fn a_long_row_of_answers_is_no_reason_to_ask_for_more() {
+        let mut l = alike(40_000, false);
+        l.aim([0.0; 3], 100.0);
+        in_a_row(&mut l, 100.0, 60.0, 0.05);
+        assert!(l.first_byte < 0.2, "{} s", l.first_byte);
+        assert!(l.fills() < 3_200_000);
+    }
+
+    #[test]
+    fn a_line_that_gets_longer_is_known_soon_and_a_shorter_one_at_once() {
+        let mut l = alike(40_000, false);
+        l.aim([0.0; 3], 100.0);
+        in_a_row(&mut l, 100.0, 20.0, 0.02);
+        assert!(l.first_byte < 0.1, "{} s", l.first_byte);
+        in_a_row(&mut l, 120.0, 2.0 * KNOWN, 0.15);
+        assert!(l.first_byte >= 0.15, "{} s", l.first_byte);
+        l.answered(0.02, 150.0);
+        assert_eq!(l.first_byte, 0.02);
+    }
+
+    #[test]
+    fn while_the_line_is_looked_at_it_never_stands_still() {
+        let mut l = alike(4_000, false);
+        l.aim([0.0; 3], 100.0);
+        l.answered(0.05, 0.0);
+        l.measured(8e6);
+        // The time is over, and nothing at all is under way: the first request goes, and shows it.
+        l.want(0, 5, 1.0);
+        let first = l.next(20.0).unwrap();
+        assert!(first.wanted);
+        assert_eq!(l.next(20.0), None, "nothing beside it");
+        finish(&mut l, &first);
+        let ahead = l.next(20.1).unwrap();
+        assert!(!ahead.wanted);
+        assert_eq!(l.next(20.1), None);
+        l.answered(0.3, 20.5);
+        assert!(l.next(20.5).is_some());
+    }
+
     #[test]
     fn once_the_picture_is_sharp_a_few_requests_bring_what_nobody_sees() {
         // Every one of them too far from the next.
@@ -2400,7 +2515,7 @@ mod tests {
     #[test]
     fn until_the_picture_is_sharp_requests_stay_small() {
         let mut l = line_of(200);
-        l.measured(6.25e6, 0.1);
+        l.is_like(6.25e6, 0.1);
         l.sharpens(true);
         assert_eq!(
             [true, false].map(|w| l.request_bytes(w)),
@@ -2558,16 +2673,16 @@ mod tests {
     fn requests_are_as_large_as_the_line_is_fast() {
         let mut l = line_of(200);
         assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST; 2]);
-        l.measured(6.25e6, 0.1);
+        l.is_like(6.25e6, 0.1);
         assert_eq!(
             [true, false].map(|w| l.request_bytes(w)),
             [MOST[0], 15_625_000]
         );
-        l.measured(1e9, 0.1);
+        l.is_like(1e9, 0.1);
         assert_eq!([true, false].map(|w| l.request_bytes(w)), MOST);
         // On a slow line none keeps the others waiting for long.
         let mut l = line_of(200);
-        l.measured(6e5, 0.1);
+        l.is_like(6e5, 0.1);
         assert_eq!(
             [true, false].map(|w| l.request_bytes(w)),
             [LEAST, 1_500_000]
