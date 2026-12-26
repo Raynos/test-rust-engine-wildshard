@@ -99,6 +99,7 @@ fn ws_tex(m: MaterialRow, slot: u32, uv: vec2f, ddx: vec2f, ddy: vec2f) -> vec4f
   return vec4f(0.5) + (vec4f(bench_wave(uv.x + s * 0.37), bench_wave(uv.y - s * 0.21), bench_wave(uv.x + uv.y), bench_wave(uv.x - uv.y + 0.3)) - 0.5) * fade;
 }
 var<private> bench_z: ZoneRow;
+fn ws_sea() -> vec2f { return vec2f(7.31, 1.0); }
 fn ws_screen(p: PixelIn, bend: vec2f) -> vec3f { return bench_sky(p, bend, BENCH_MIRROR); }
 fn bench_sky(p: PixelIn, bend: vec2f, mirror: bool) -> vec3f {
   let look = -p.view;

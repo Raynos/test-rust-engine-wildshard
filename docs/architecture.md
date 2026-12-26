@@ -299,6 +299,9 @@ fn far_NAME(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far          // only with
   `ws_hash3(vec3f)`, `ws_fbm2(vec2f, i32)` (all return 0 to 1), and
   `ws_tex(m, slot, uv, ddx, ddy) -> vec4f`, `ws_live(index: u32) -> f32`.
 - `ws_screen(p: PixelIn, bend: vec2f) -> vec3f`, only for materials that declare `screen`.
+- `ws_sea() -> vec2f`: the clock for the waves of a sea, the same for everybody who looks at it, and how high they stand.
+  The seconds begin anew every 1,200, so each wave has to fit into that a whole number of times: round its speed. The
+  height is 1, but for moments in which a page's clock was wrong and is set: all that the waves lift is multiplied by it.
   `"refract"` returns the solid picture behind the surface, `"mirror"` the reflected one.
   `bend` shifts the lookup, in parts of the screen height; positive y is up. Where no picture exists (far away,
   in the bake, or when one mirror is already in use) it returns the space's sky in that

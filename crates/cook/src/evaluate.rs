@@ -58,6 +58,8 @@ var<private> ws_zone: ZoneRow;
 var<private> ws_mirror: bool;
 
 fn ws_live(index: u32) -> f32 { return ws_live_values[index]; }
+var<private> ws_moment: f32;
+fn ws_sea() -> vec2f { return vec2f(ws_moment, 1.0); }
 fn ws_texel(m: MipIn, at: vec2i) -> vec4f {
   let size = vec2i(i32(m.w), i32(m.h));
   let wrapped = ((at % size) + size) % size;
@@ -119,6 +121,7 @@ fn entry(name: &str, mirror: bool) -> String {
     p.sun = s.sun;
     p.sky = s.sky;
     p.time = f32(k) * 7.31;
+    ws_moment = p.time;
     p.seed = 0.5;
     p.ddx_uv = vec2f(s.uv_size, 0.0);
     p.ddy_uv = vec2f(0.0, s.uv_size);
@@ -154,6 +157,7 @@ fn moves_entry(name: &str) -> String {
   for (var k = 0u; k < 24u; k++) {{
     let turn = f32(k) * 2.4;
     let eye = s.pos + vec3f(cos(turn), 0.4, sin(turn)) * away[k % 5u];
+    ws_moment = f32(k) * 7.31;
     let v = VertexIn(s.pos, s.nrm, s.uv, s.col, s.extra, s.origin, f32(k % 4u) * 0.31, f32(k) * 7.31, eye);
     let move_by = length(move_{name}(v, ws_rows[s.material], ws_zone));
     if (move_by < 1000.0) {{ most = max(most, move_by); }} else {{ most = 1000.0; }}

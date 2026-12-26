@@ -10,10 +10,20 @@ const SHORT = [.14, .45], LIFT = .35;
 /** The highest a wave stands on open water, for the pale crests and the dark hollows. */
 const AMP = WAVES.reduce((a, w) => a + w[3], 0) + SWELL_RIDE.reduce((a, r) => a + r[1], 0) * .5;
 
+/** The sea goes by the clock that everybody shares (`ws_sea`), which begins anew every so many seconds. So each speed is rounded until its wave fits in a whole
+ * number of times: the waves run at most .2 % faster or slower for it, the sets in which they come 1.5 %. */
+export const ROUND = 1200;
+export const rounded = (w: number): number => Math.round(w * ROUND / (2 * Math.PI)) * 2 * Math.PI / ROUND;
+/** Such a speed as text, with all the digits that 32 bits hold: over a whole round a rounded one would be millimetres off. */
+const speed = (w: number): string => rounded(w).toPrecision(9);
+/** A train's place in the ladder and the speed of its sets; then its heading, wave number and speed. */
+const train = (j: number): string => { const [x, z, k, w] = swellTab(j); return `vec2f(${n(j)}, ${speed(w * .5 * .23)}), vec4f(${[x, z, k].map(n).join(', ')}, ${speed(w)})`; };
+
 /** Extra numbers of the sea's points: how much of the long waves reach here, how open it is to the swell, and to the short waves; and the lift of the wash on a beach. */
 const MOVE = /* wgsl */ `
 /** One train of cusped waves that lean forward, wander along their crests and come in sets. */
-fn @train(j: f32, a: vec4f, q: vec2f, t: f32) -> f32 {
+fn @train(s: vec2f, a: vec4f, q: vec2f, t: f32) -> f32 {
+  let j = s.x;
   let al = dot(q, a.xy) * a.z;
   let uk = dot(q, vec2f(-a.y, a.x)) * a.z;
   let w1 = sin(al * .13 + j * 1.9);
@@ -21,13 +31,42 @@ fn @train(j: f32, a: vec4f, q: vec2f, t: f32) -> f32 {
   var c = fract(ph) - .5;
   c -= select(0.0, 1.0, c > .34);
   let r = 1.0 - 2.0 * abs(c * select(.757576, 1.470588, c > 0.0));
-  return smoothstep(-.1, .7, sin(uk * .37 - 2.0 * w1 + (al - .5 * a.w * t) * .23 + j * 1.3)) * (r * r - .3333);
+  return smoothstep(-.1, .7, sin(uk * .37 - 2.0 * w1 + al * .23 - s.y * t + j * 1.3)) * (r * r - .3333);
 }
 fn @swell(q: vec2f, k: vec4f, t: f32) -> f32 {
-  return (${WAVES.map((w, i) => `${n(w[3])} * sin(${n(waveK(i))} * dot(q, vec2f(${n(w[0])}, ${n(w[1])})) - ${n(waveW(i))} * t)`).join('\n    + ')}) * k.x
-    + (${SWELL_RIDE.map(([j, h]) => `${n(h)} * @train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t)`).join(' + ')}) * k.y
-    + (${SHORT.map((h, j) => `${n(h)} * (@train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t) + ${n(LIFT - 2 / 3)})`).join(' + ')}) * k.z + k.w;
+  return (${WAVES.map((w, i) => `${n(w[3])} * sin(${n(waveK(i))} * dot(q, vec2f(${n(w[0])}, ${n(w[1])})) - ${speed(waveW(i))} * t)`).join('\n    + ')}) * k.x
+    + (${SWELL_RIDE.map(([j, h]) => `${n(h)} * @train(${train(j)}, q, t)`).join(' + ')}) * k.y
+    + (${SHORT.map((h, j) => `${n(h)} * (@train(${train(j)}, q, t) + ${n(LIFT - 2 / 3)})`).join(' + ')}) * k.z + k.w;
 }`;
+/** How the waves of `MOVE` lean at a place: metres that they rise a metre further along x and along z. From the waves themselves and not from the sheet, whose
+ * flat triangles of 2 m would each have one lean, with an edge to the next. */
+const LEAN = /* wgsl */ `
+fn @train_lean(s: vec2f, a: vec4f, q: vec2f, t: f32) -> vec2f {
+  let j = s.x;
+  let along = a.xy * a.z;
+  let across = vec2f(-a.y, a.x) * a.z;
+  let al = dot(q, along);
+  let uk = dot(q, across);
+  let w1 = sin(al * .13 + j * 1.9);
+  let w1d = cos(al * .13 + j * 1.9) * .13 * along;
+  let b1 = uk * .35 + 1.7 * w1 + j * 2.3;
+  let b2 = uk * .83 + al * .21 + j * 5.1;
+  var c = fract((al - a.w * t + 1.6 * sin(b1) + .6 * sin(b2)) * .15915494 + .5) - .5;
+  let cd = (along + 1.6 * cos(b1) * (.35 * across + 1.7 * w1d) + .6 * cos(b2) * (.83 * across + .21 * along)) * .15915494;
+  c -= select(0.0, 1.0, c > .34);
+  let steep = select(-.757576, 1.470588, c > 0.0);
+  let r = 1.0 - 2.0 * c * steep;
+  let b3 = uk * .37 - 2.0 * w1 + al * .23 - s.y * t + j * 1.3;
+  let e = clamp((sin(b3) + .1) * 1.25, 0.0, 1.0);
+  return e * e * (3.0 - 2.0 * e) * r * -4.0 * steep * cd + 7.5 * e * (1.0 - e) * cos(b3) * (r * r - .3333) * (.37 * across - 2.0 * w1d + .23 * along);
+}
+fn @swell_lean(q: vec2f, k: vec4f, t: f32) -> vec2f {
+  return (${WAVES.map((w, i) => `vec2f(${n(w[0] * w[3] * waveK(i))}, ${n(w[1] * w[3] * waveK(i))}) * cos(${n(waveK(i))} * dot(q, vec2f(${n(w[0])}, ${n(w[1])})) - ${speed(waveW(i))} * t)`).join('\n    + ')}) * k.x
+    + (${SWELL_RIDE.map(([j, h]) => `${n(h)} * @train_lean(${train(j)}, q, t)`).join(' + ')}) * k.y
+    + (${SHORT.map((h, j) => `${n(h)} * @train_lean(${train(j)}, q, t)`).join(' + ')}) * k.z;
+}`;
+/** The sea's points go up and down with it. */
+const RIDE = `let sea = ws_sea(); return vec3f(0.0, mix(v.extra.w, @swell(v.pos.xz, v.extra, sea.x), sea.y), 0.0);`;
 const CHOP = /* wgsl */ `
 /** Wavelets: three crossing trains with peaked crests. The slope, and the height from 0 to 1. */
 fn @chop(q: vec2f, t: f32) -> vec3f {
@@ -55,8 +94,8 @@ const COL = { shore: srgb(0x9ff5e3), shallow: srgb(0x35d9c9), mid: srgb(0x1396c9
 
 export const sea = raw({
   name: 'sea', extra: ['aSea'], textures: ['noise', 'shore', 'foam'], maxOffset: 2,
-  code: MOVE + CHOP + BOWL + piece('undo') + piece('haze') + /* wgsl */ `
-fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
+  code: MOVE + LEAN + CHOP + BOWL + piece('undo') + piece('haze') + /* wgsl */ `
+fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { ${RIDE} }
 /** A sheet of wash: x metres out from its front, w how deep its lace runs, line how thick its edge is. */
 fn @sheet(x: f32, w: f32, line: f32, px: f32, lace: f32) -> f32 {
   let thr = mix(.12, .74, clamp(x / w, 0.0, 1.0));
@@ -91,8 +130,11 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let bowl = @bowl(mr);
   // the swell as the mesh stands: its height, and the lean of its faces
   let wh = select((p.pos.y + bowl.x - ${n(SEA)} - p.extra.w) / ${n(AMP)}, (nz.g - .5) * .5 + (big.r - .5) * .4, far > .5);
-  let fn_ = cross(p.ddy_pos, p.ddx_pos);
-  let lean = select(vec2f(0.0), clamp(-fn_.xz / select(-1.0, 1.0, fn_.y > 0.0) / max(abs(fn_.y), 1e-9) - mp / mr * bowl.y, vec2f(-.5), vec2f(.5)), far < .5) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+  var lean = vec2f(0.0);
+  if (p.dist < 220.0) {
+    let sea = ws_sea();
+    lean = clamp(@swell_lean(q, p.extra, sea.x) * sea.y, vec2f(-.5), vec2f(.5)) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+  }
   let vd = normalize(V.xz + vec2f(1e-5));
 
   // wavelets sized to the eye: some three metres at the bow, long dashes far off
@@ -228,7 +270,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 export const under = raw({
   name: 'under', extra: ['aSea'], textures: ['noise'], maxOffset: 2,
   code: MOVE + CHOP + piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
-fn move_under(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
+fn move_under(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { ${RIDE} }
 fn surface_under(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = p.pos.xz;
   let vy = max(abs(p.view.y), .02);

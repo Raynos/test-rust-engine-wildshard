@@ -93,6 +93,7 @@ export function cutout(pack: Pack, material: Material, picture: (index: number) 
       call: (fn, args, line): Val | undefined => {
         if (fn === 'ws_screen') return B.fill('vec3', 0);
         if (fn === 'ws_live') return B.f(0);
+        if (fn === 'ws_sea') return B.fill('vec2', 0);
         if (fn === 'Surface') return exec.construct({ name: 'Surface' }, args, line);
         if (fn !== 'ws_tex') return undefined;
         const slot = exec.n(args[1], line);
