@@ -1004,11 +1004,12 @@ so may a world: then all trees are drawn as they are.
 | 4 | `PIC3` |
 | 24 | kinds, width and height of one picture, sides (8), levels, radians above level |
 | 32 | the zone's name, then zeros |
-| 128 each | a kind: middle, half width, half height, how many models, 14 keys of 8 bytes |
+| 128 each | a kind: middle, half width, half height, how many models, its wood's colour, 0, 13 keys of 8 bytes |
 | the rest | ASTC blocks of 4 x 4: for each map, level and kind its row of 8 sides |
 
-- **Maps:** colour as roots with the cover; the normal (two), sun and sky; glow and how much has its light already.
-  The third begins one level later than the others.
+- **Maps:** the leaves' colour as roots with the cover; the normal (two), how much of it is leaves, sky; glow and sun.
+  The third begins one level later than the others. Leaves have their light painted on and wood has not, so the
+  colours of the two never mix: wood has one colour for the whole kind.
 - **A key** is a hash of a model's ball and those of its groups (`gpu::far_trees::key`), not its number, which
   another cook changes. If one key of a zone isn't there just once, that zone wears none of its pictures, and the
   page says so.

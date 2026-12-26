@@ -2,7 +2,7 @@
 // Trees far away, each a picture on one upright square that turns with the eye. `far_trees.rs` has the rows, `place` in
 // cut_copies.wgsl lists the copies, and the painted look's own module stands before this: a picture holds what the
 // painted points held, so light, shade and haze are the same.
-struct FarKind { middle: f32, wide: f32, half: f32, carrier: u32 }
+struct FarKind { middle: f32, wide: f32, half: f32, wood: u32 }
 struct FarTrees {
   vertices: u32, trees: u32, first: u32, from_tree: u32,
   // From so many metres on there is only the picture. It comes in from nine tenths of that.
@@ -89,8 +89,9 @@ fn far_tuft(at: vec2f, seed: f32) -> vec2f {
   let second = o.shares.x * b.a / cover;
   let root = mix(a.rgb, b.rgb, second);
   let shape = far_mix(far_shapes, o, dx, dy, second);
-  // And how much of it had its light painted on already, as crowns have.
   let glow = far_mix(far_glows, o, dx, dy, second).rg;
+  // Leaves have their light painted on already, wood has not and is one colour. Each gets what it needs, and then they mix.
+  let leaves = shape.z;
   let n = ws_oct(shape.xy * 255.0 / 127.0 - 1.0);
   let z = ws_zones[o.ids.z];
   ws_first_live = ws_own(z).x;
@@ -102,16 +103,19 @@ fn far_tuft(at: vec2f, seed: f32) -> vec2f {
   v.baked = vec4f(root * root * inst.tint.rgb, glow.r * glow.r * 16.0);
   if (z.light.y >= 2.0) { v.baked = ws_glow_across(v.baked); }
   v.col = vec4f(v.baked.rgb, inst.tint.a);
-  v.light = shape.zw * unpack4x8unorm(inst.space).zw;
+  v.light = vec2f(glow.g, shape.w) * unpack4x8unorm(inst.space).zw;
   v.ids = vec4u(o.ids.z, BAKED, (LOOSE | TWO_SIDED) << 24u, o.ids.x);
   var p = ws_pixel(v, true, vec2f(0.0), vec2f(0.0), move_x, move_y);
   p = ws_in_light(v, p);
   ws_ground(0.0, v.uv, p.dist, z);
   var light = vec3f(0.0);
-  if (glow.g < 1.0) { light = ws_shade(ws_baked(v.baked, v.col.a, false, vec2f(0.9, 0.0), p), p, z); }
-  if (glow.g > 0.0) {
+  if (leaves < 1.0) {
+    let wood = unpack4x8unorm(far_trees.kinds[o.ids.y].wood).rgb;
+    light = ws_shade(ws_baked(vec4f(wood * wood * inst.tint.rgb, 0.0), v.col.a, false, vec2f(0.9, 0.0), p), p, z);
+  }
+  if (leaves > 0.0) {
     let done = vec4f(v.baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), v.baked.a);
-    light = mix(light, ws_shade(ws_baked(done, v.col.a, true, vec2f(0.9, 0.0), p), p, z), glow.g);
+    light = mix(light, ws_shade(ws_baked(done, v.col.a, true, vec2f(0.9, 0.0), p), p, z), leaves);
   }
   light = ws_fog(light, p, z) * z.sun_col.w;
   var alpha = z.sky_ground.w;

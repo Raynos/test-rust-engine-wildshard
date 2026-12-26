@@ -242,15 +242,20 @@ const FINE: usize = 4;
 pub const ABOVE: f32 = 0.10;
 const LEVELS: usize = 5;
 
-/// One pixel of a picture: how much of it is tree, and the sums of what is there.
+/// One pixel of a picture: how much of it is tree, and the sums of what is there. Leaves have their light painted on already
+/// and are stored bright, wood gets its light when it is drawn. Leaf colour with light on top would be a yellow dot, so the
+/// colours of the two are never mixed.
 #[derive(Clone, Copy, Default)]
 struct Texel {
     cover: f32,
+    /// Of the leaves alone, as their glow.
     color: [f32; 3],
     glow: f32,
     nrm: Vec3,
     light: [f32; 2],
+    /// How much of it is leaves, or whatever else has its light already.
     done: f32,
+    wood: [f32; 3],
 }
 impl Texel {
     fn mean(of: &[Texel]) -> Texel {
@@ -259,6 +264,7 @@ impl Texel {
         for t in of {
             out.cover += t.cover * k;
             (0..3).for_each(|i| out.color[i] += t.color[i] * k);
+            (0..3).for_each(|i| out.wood[i] += t.wood[i] * k);
             out.glow += t.glow * k;
             out.nrm += t.nrm * k;
             out.done += t.done * k;
@@ -268,8 +274,8 @@ impl Texel {
     }
 }
 
-/// Pictures of these kinds of tree, and how large their finest ones are: r, g, b as roots with the cover, then the normal with sun
-/// and sky, then the glow and what has its light already. `far_trees::File` reads them, docs/format.md has the layout.
+/// Pictures of these kinds of tree, and how large their finest ones are: r, g, b as roots with the cover, then the normal with the share
+/// of leaves and the sky, then the glow and the sun. `far_trees::File` reads them, docs/format.md has the layout.
 /// `file` is the zone with its shapes as `back` makes them. `tile`: pixels of one picture, `TILE` but for a trial.
 pub fn bake(zone: &str, file: &[u8], kinds: &[Kind], tile: [usize; 2]) -> Result<Vec<u8>, String> {
     if kinds.is_empty() || kinds.len() > far_trees::KINDS || zone.len() > 32 {
@@ -298,21 +304,26 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind], tile: [usize; 2]) -> Result
         // Seen from a little above, its foot and its tip reach out by its width as well.
         let half = ((hi - lo) / 2.0 * ABOVE.cos() + wide * ABOVE.sin()) * 1.01;
         println!("carrier {}: {} copies, {} triangles, {:.1} m wide, {lo:.1} to {hi:.1} m high", k.carrier, k.copies, tris.len(), 2.0 * wide);
-        for v in [middle.to_bits(), wide.to_bits(), half.to_bits(), 1 + k.others.len() as u32] {
-            put(&mut out, v);
-        }
         if k.others.len() >= far_trees::MODELS {
             return Err(format!("the tree of model {} has more than {} models", k.carrier, far_trees::MODELS));
-        }
-        let all: Vec<u32> = std::iter::once(k.carrier).chain(k.others.iter().copied()).collect();
-        for i in 0..far_trees::MODELS {
-            out.extend(all.get(i).map_or(0, |&m| keys[m as usize]).to_le_bytes());
         }
         let mut row = vec![Texel::default(); tile[0] * ROUND * tile[1]];
         for view in 0..ROUND {
             for (y, line) in one(&tris, view, [middle, wide, half], tile).chunks(tile[0]).enumerate() {
                 row[(y * ROUND + view) * tile[0]..][..tile[0]].copy_from_slice(line);
             }
+        }
+        let all = Texel::mean(&row);
+        if all.done < 0.5 * all.cover {
+            return Err(format!("less than half of the tree of model {} has its light painted on: a picture can't hold its colours", k.carrier));
+        }
+        let wood = all.wood.map(|v| point_root(v / (all.cover - all.done).max(1e-6)));
+        for v in [middle.to_bits(), wide.to_bits(), half.to_bits(), 1 + k.others.len() as u32, u32::from_le_bytes([wood[0], wood[1], wood[2], 0]), 0] {
+            put(&mut out, v);
+        }
+        let all: Vec<u32> = std::iter::once(k.carrier).chain(k.others.iter().copied()).collect();
+        for i in 0..far_trees::MODELS {
+            out.extend(all.get(i).map_or(0, |&m| keys[m as usize]).to_le_bytes());
         }
         rows.push(row);
     }
@@ -340,35 +351,18 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind], tile: [usize; 2]) -> Result
                 })
                 .collect();
             // Holes next to leaves take their colours, or the filter would blend in black.
-            let mut filled = now.clone();
-            for _ in 0..4 {
-                let from = filled.clone();
-                for y in 0..h {
-                    for x in 0..w {
-                        if from[y * w + x].cover > 0.0 {
-                            continue;
-                        }
-                        let tile = w / ROUND;
-                        let near: Vec<Texel> = (-1i32..=1).flat_map(|dy| (-1i32..=1).map(move |dx| (x as i32 + dx, y as i32 + dy)))
-                            .filter(|&(nx, ny)| nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h && nx as usize / tile == x / tile)
-                            .map(|(nx, ny)| from[ny as usize * w + nx as usize])
-                            .filter(|t| t.cover > 0.0)
-                            .collect();
-                        if !near.is_empty() {
-                            filled[y * w + x] = Texel::mean(&near);
-                        }
-                    }
-                }
-            }
+            let filled = filled(now.clone(), w);
+            let leaves = self::filled(now.iter().map(|t| Texel { cover: t.done, ..*t }).collect(), w);
             let mut texels = [vec![[0f32; 4]; w * h], vec![[0f32; 4]; w * h], vec![[0f32; 4]; w * h]];
-            for (i, (t, own)) in filled.iter().zip(&now).enumerate() {
+            for (i, ((t, own), leaf)) in filled.iter().zip(&now).zip(&leaves).enumerate() {
                 let k = 1.0 / t.cover.max(1e-6);
                 let cover = (own.cover * up[i % w / (w / ROUND)]).min(1.0);
-                let [r, g, b] = t.color.map(|v| point_root(v * k) as f32);
+                let l = 1.0 / leaf.cover.max(1e-6);
+                let [r, g, b] = leaf.color.map(|v| point_root(v * l) as f32);
                 texels[0][i] = [r, g, b, cover * 255.0];
                 let [x, y] = format::point::encode_normal(t.nrm.normalize_or(Vec3::Y).to_array()).map(|v| (v as i32 + 127) as f32);
-                texels[1][i] = [x, y, (t.light[0] * k * 255.0).min(255.0), (t.light[1] * k * 255.0).min(255.0)];
-                texels[2][i] = [format::point::encode_glow(t.glow / bright(t.color).max(1e-6)) as f32, (t.done * k * 255.0).min(255.0), 0.0, 255.0];
+                texels[1][i] = [x, y, (t.done * k * 255.0).min(255.0), (t.light[1] * k * 255.0).min(255.0)];
+                texels[2][i] = [format::point::encode_glow(leaf.glow / bright(leaf.color).max(1e-6)) as f32, (t.light[0] * k * 255.0).min(255.0), 0.0, 255.0];
             }
             for (map, texels) in texels.iter().enumerate().filter(|m| level >= far_trees::MAPS[m.0] as usize) {
                 maps[map].extend(blocks(texels, w, WEIGH[map]));
@@ -377,6 +371,26 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind], tile: [usize; 2]) -> Result
     }
     out.extend(maps.concat());
     Ok(out)
+}
+/// Where nothing is, up to four pixels from what is there, it becomes like its neighbours of the same side.
+fn filled(mut all: Vec<Texel>, w: usize) -> Vec<Texel> {
+    let (h, tile) = (all.len() / w, w / ROUND);
+    for _ in 0..4 {
+        let from = all.clone();
+        for (i, to) in all.iter_mut().enumerate().filter(|t| t.1.cover == 0.0) {
+            let (x, y) = (i % w, i / w);
+            let near: Vec<Texel> = (y.max(1) - 1..(y + 2).min(h))
+                .flat_map(|ny| (x.max(1) - 1..(x + 2).min(w)).map(move |nx| (nx, ny)))
+                .filter(|n| n.0 / tile == x / tile)
+                .map(|(nx, ny)| from[ny * w + nx])
+                .filter(|t| t.cover > 0.0)
+                .collect();
+            if !near.is_empty() {
+                *to = Texel::mean(&near);
+            }
+        }
+    }
+    all
 }
 /// What a channel's error counts. Where a tree ends is a line that one sees.
 const WEIGH: [[f32; 4]; 3] = [[1.0, 1.0, 1.0, 3.0], [1.0; 4], [1.0; 4]];
@@ -563,7 +577,9 @@ fn one(tris: &[Seen], view: usize, [middle, wide, half]: [f32; 3], tile: [usize;
                 if face < 0.0 {
                     nrm = -nrm;
                 }
-                fine[i] = Texel { cover: 1.0, color: [0, 1, 2].map(|c| mix(&|l| l.color[c])), glow: mix(&|l| l.glow * bright(l.color)), done: l[0].done, nrm: nrm.normalize_or_zero(), light: [0, 1].map(|c| mix(&|l| l.light[c])) };
+                let color = [0, 1, 2].map(|c| mix(&|l| l.color[c]));
+                let (leaves, wood) = if l[0].done > 0.0 { (color, [0.0; 3]) } else { ([0.0; 3], color) };
+                fine[i] = Texel { cover: 1.0, color: leaves, wood, glow: mix(&|l| l.glow * bright(l.color)) * l[0].done, done: l[0].done, nrm: nrm.normalize_or_zero(), light: [0, 1].map(|c| mix(&|l| l.light[c])) };
             }
         }
     }

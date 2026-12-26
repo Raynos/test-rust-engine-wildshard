@@ -24,10 +24,11 @@ pub fn key(ball: [f32; 4], groups: impl Iterator<Item = ([f32; 4], f32)>) -> u64
     ball.into_iter().chain(own).flat_map(|v| v.to_bits().to_le_bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
-/// Words of a zone's part before its kinds, and of each kind: three sizes, how many models, and their keys.
+/// Words of a zone's part before its kinds, and of each kind: three sizes, how many models, the colour of its wood, a
+/// spare one, and the keys.
 pub const FIRST: usize = 14;
 pub const EACH: usize = 32;
-pub const MODELS: usize = 14;
+pub const MODELS: usize = 13;
 /// Kinds of tree in a whole world, as far_trees.wgsl has room for.
 pub const KINDS: usize = 32;
 /// The three pictures of a kind, colours, shapes and glow, and which level is the finest one that each has.
@@ -52,6 +53,8 @@ pub struct File {
     pub zones: Vec<Zone>,
     /// Of each kind the middle's height, half the width, half the height.
     pub sizes: Vec<[f32; 3]>,
+    /// The colour of its wood: roots, a byte each.
+    pub wood: Vec<u32>,
     /// For each of the three pictures and each of its levels, where in `bytes` each kind's blocks begin.
     at: [Vec<Vec<usize>>; 3],
     pub bytes: Vec<u8>,
@@ -59,7 +62,7 @@ pub struct File {
 
 impl File {
     pub fn read(bytes: Vec<u8>) -> Result<Self, String> {
-        let mut out = Self { tile: [0; 2], sides: 0, levels: 0, above: 0.0, zones: vec![], sizes: vec![], at: Default::default(), bytes: vec![] };
+        let mut out = Self { tile: [0; 2], sides: 0, levels: 0, above: 0.0, zones: vec![], sizes: vec![], wood: vec![], at: Default::default(), bytes: vec![] };
         let mut from = 0;
         while from < bytes.len() || out.zones.is_empty() {
             from += out.zone(&bytes[from..], from)?;
@@ -95,10 +98,11 @@ impl File {
         }
         let long = |i: usize| word(i) as u64 | (word(i + 1) as u64) << 32;
         self.sizes.extend((0..many).map(|k| -> [f32; 3] { std::array::from_fn(|i| number(kind(k) + i)) }));
+        self.wood.extend((0..many).map(|k| word(kind(k) + 4)));
         self.zones.push(Zone {
             name: String::from_utf8_lossy(&bytes[28..60]).trim_end_matches('\0').to_string(),
             first,
-            models: (0..many).map(|k| (0..(word(kind(k) + 3) as usize).min(MODELS)).map(|i| long(kind(k) + 4 + i * 2)).collect()).collect(),
+            models: (0..many).map(|k| (0..(word(kind(k) + 3) as usize).min(MODELS)).map(|i| long(kind(k) + 6 + i * 2)).collect()).collect(),
         });
         let mut at = 4 + kind(many) * 4;
         for (map, top) in MAPS.into_iter().enumerate() {
@@ -213,8 +217,8 @@ mod card {
             let views = [texture(0)?, texture(1)?, texture(2)?];
             // They begin with nothing of them there: `show`.
             let mut head = vec![4u32, 0, 0, 0, whole_at.to_bits(), ROOM, file.above.to_bits(), 0];
-            for s in &file.sizes {
-                head.extend([s[0].to_bits(), s[1].to_bits(), s[2].to_bits(), 0]);
+            for (s, wood) in file.sizes.iter().zip(&file.wood) {
+                head.extend([s[0].to_bits(), s[1].to_bits(), s[2].to_bits(), *wood]);
             }
             queue.write_buffer_with_f64_and_u8_slice(&list_of, 0.0, bytemuck::cast_slice(&head)).map_err(|e| message(&e))?;
             let picture = || obj(&[("viewDimension", "2d-array".into())]);
@@ -297,7 +301,7 @@ mod tests {
             let mut words = vec![0u32; EACH];
             words[0] = (n as f32 + k as f32).to_bits();
             words[3] = 1;
-            words[4] = n as u32 * 100 + k;
+            words[6] = n as u32 * 100 + k;
             words.iter().for_each(|v| out.extend(v.to_le_bytes()));
         }
         let mut next = n;
