@@ -207,6 +207,8 @@
   - All 81 are closed, no point lies past the edge, and from inside the rim looks as in the original.
   - From the four roads 330 of 519 walks come in, today 339. The west gate's leaf and pillar make a corner, as in the
     original. Straight on leads out of it.
+  - From 15 m above the rim's rocks, 400 walks with ducking: 4 end inside a rock, all begun inside one (today 7, and 3 of them
+    walked in), 6 are put back (today 15), nobody falls out of the world (today 7).
   - 1.7 m2 of rock lie less than 1 mm from another rock (today 21.9). Done when a film along the longest such line shows
     no flicker, and the zone is walked on its cooked file.
 - [ ] **Signal Dunes: a way out of the hollow at the foot of the rock,** at (178.7, -2.0, 31.5). 3 of 9 starts around it can't get
@@ -240,13 +242,13 @@
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for
-  45 and is on `ducking-45`. Walkers went through a rock in Cratefall with it, because that rock was torn open. So it goes
+  45 and is on `ducking-46` (81667074). Walkers went through a rock in Cratefall with it, because that rock was torn open. So it goes
   on main only together with Cratefall's new file (see "Cratefall's rocks at the edge").
   - 600 walks in each of the ten zones: nobody goes through anything.
   - With the closed rocks, 1,440 walks at each of the two places: nobody goes through, nobody ends inside a rock (today 0
     and 25), and 93 and 36 are put back out of a hole (today 217 and 227).
   - Done when the same count on Cratefall's cooked file says so too, and one walks straight out from under the awning.
-- [ ] **Nobody hangs on a ladder or goes round and round over a wall.** Built on `ducking-45` (3b0a051b), not on main. Counted
+- [ ] **Nobody hangs on a ladder or goes round and round over a wall.** Built on `ducking-46` (81667074), not on main; the whole suite is still to run there. Counted
   on all 28 ladders and walls with `crates/physics/examples/circles.rs`, from below, from above and out of the air:
   - Four of Brasscap's ladders held people who took hold out of the air, 274 tries in all: `tower`, `walk_1`, `walk_4` and
     `chimney_1`. Now none. `hw_scramble` stays as it is, on purpose.
@@ -401,6 +403,9 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   115, 194 yellow against 10, 111 blue against 28, and ours are larger (7 to 9 pixels against 5). Built, not seen in the game
   yet: petals, sizes and daisies per square metre as in the trailer, and two forms of the leaves, on every oak, linden and poplar
   (`wip/village-46`), or only on those within 30 m of a road or a path (`wip/village-46-leaves-by-the-way`).
+  Seen beside the original on 26 December, 44's page at two places: in the blue meadow the original's flowers have five petals round a yellow
+  middle, half as wide as ours, and go up the whole slope, where ours end after some 25 m. The big hanging leaves of the
+  daisies' place are four-cornered there too, hardly smaller. But there they stand dark in the tree's shade, and ours are lit all through.
   **Not in 46 as they are:** the Village's file grows from 27 MB to 35 with all leaves, or 38 with those by the ways, and the
   download has to shrink. They come only together with something that saves at least as much. Done when that is so, when both
   places look like the trailer, old and new beside it, the spots are counted again, and start, door and way cost at most
