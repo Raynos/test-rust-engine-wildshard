@@ -67,7 +67,7 @@ fn pack(casts: Option<bool>) -> Vec<u8> {
         density.n = 16;
         b.json.fields.push(Field {
             name: format!("field {k}"), meshes: vec![stone], material: 0, space: 0, origin: [k as f32 * 30.0, 100.0], step: 1.0, w: 4, h: 4,
-            height, density, tint: None, tall: None, per_m2: 1.0, size: [0.2, 0.4], upright: 1.0, reach: 90.0, casts: casts.filter(|_| k == 1),
+            height, density, tint: None, tall: None, per_m2: 1.0, size: [0.2, 0.4], upright: 1.0, reach: 90.0, whole: None, casts: casts.filter(|_| k == 1),
         });
     }
     b.finish()

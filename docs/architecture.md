@@ -143,7 +143,8 @@ interface Field { name: string; meshes: number[] /*1 to 4 shapes of one plant*/;
   tint?: Ref /*u8x4 linear*/; tall?: Ref /*u8, 0 to 255 between size[0] and size[1]*/;
   perM2: number; size: [number, number]; upright: number /*1 straight up, 0 along the slope*/;
   reach: number /*metres at which the last plant is gone*/;
-  casts?: false /*as for instances*/ }
+  casts?: false /*as for instances*/;
+  whole?: number /*metres up to which every plant stands; reach / 8 without it, 0.8 * reach at most*/ }
 interface Ride { name: string; kind: "board" | "animal" | "boat" | "flyer" | "swimmer";
   pos: Vec3; facing: number; mover: number /*its parked craft, or -1*/; cruise: number; boost: number }
 interface Route { name: string; pts: Ref /*f32x3, centre line*/; width: number;
@@ -203,7 +204,8 @@ the same ones:
   between them.
 - A plant exists if a hash of it is under the density at its place. Off the map there are none.
 - It thins by rank: past a distance set by `reach`, higher ranks shrink away first while the
-  rest widen to cover for them, without leaning further over. Up to `reach` / 8 everything stands.
+  rest widen to cover for them, without leaning further over. Up to `whole` everything stands, a word of the
+  zone's author for each field; without it, up to `reach` / 8.
 - The cook tints the ground under a field with the field's own average colour, by the same
   rule, so thinning never brightens or darkens the land.
 - It has three steps of detail: whole, about a third of the triangles, and up to four that

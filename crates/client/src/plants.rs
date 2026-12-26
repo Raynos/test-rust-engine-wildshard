@@ -3,7 +3,7 @@
 //! not bare, with as many plants of each as can still be standing that far away.
 
 use bytemuck::{Pod, Zeroable};
-use format::field::{FieldRow, Sample, TILE};
+use format::field::{FieldRow, Sample, TILE, WHOLE};
 use glam::Vec3;
 use gpu::rows::FieldJob;
 
@@ -67,7 +67,8 @@ pub fn tiles(f: &FieldRow, map: &[Sample]) -> Vec<Tile> {
     out
 }
 
-/// What a zone's fields need so that they look as in the room it comes from.
+/// What the fields of a file need that was cooked before a zone could say it itself (`format::field::WHOLE`). It goes
+/// once Mossgate's file has its own words.
 struct Meadow {
     zone: &'static str,
     /// How far each field stands whole, in metres and in the order of the zone's file.
@@ -105,8 +106,10 @@ const STEPS: usize = 2;
 pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
     let own = MEADOWS.iter().find(|m| m.zone == zone);
     for (i, f) in fields.iter_mut().enumerate() {
-        let whole = own.filter(|_| !near_only).and_then(|m| m.whole.get(i));
-        f.reserved[FURTHER] = whole.map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
+        // The file's own word goes first.
+        let said = Some(f32::from_bits(f.reserved[WHOLE])).filter(|&metres| metres > 0.0);
+        let whole = said.or(own.and_then(|m| m.whole.get(i)).copied()).filter(|_| !near_only);
+        f.reserved[FURTHER] = whole.map_or(0, |metres: f32| (metres * 8.0 / f.reach).to_bits());
         let steps = own.filter(|_| !near_only).and_then(|m| m.steps.get(i));
         f.reserved[STEPS] = steps.map_or(0, |&n| n);
         if let Some(&dark) = own.and_then(|m| m.dark.get(i))
@@ -302,6 +305,20 @@ mod tests {
         moss[0].reserved[DARK] = 7;
         stand_whole("mossgate", false, &mut moss);
         assert_eq!(moss[0].reserved[DARK], 7);
+    }
+
+    /// What the zone's author wrote goes for any zone, before our own table. Phones have room for the old rule only.
+    #[test]
+    fn a_field_stands_whole_as_far_as_its_file_says() {
+        for zone in ["mossgate", "a new zone"] {
+            let mut f = [FieldRow { reach: 200.0, ..meadow().0 }];
+            f[0].reserved[WHOLE] = 60f32.to_bits();
+            for (near_only, to) in [(false, 60.0), (true, 25.0), (false, 60.0)] {
+                stand_whole(zone, near_only, &mut f);
+                assert_eq!(f[0].thin_more(to - 0.1, further(&f[0])).keep, 1.0, "{zone} {near_only}");
+                assert!(f[0].thin_more(to + 0.5, further(&f[0])).keep < 1.0, "{zone} {near_only}");
+            }
+        }
     }
 
     /// A daisy's coarser steps are a stalk without petals, a bell's are petals without a stalk.

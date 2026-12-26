@@ -159,6 +159,8 @@ export interface FieldOptions {
   upright?: number;
   /** Metres at which the last plant is gone. */
   reach: number;
+  /** Metres up to which every plant stands; beyond, they thin out. An eighth of `reach` if left out, and at most eight tenths of it. More plants cost more. */
+  whole?: number;
 }
 
 export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
@@ -216,6 +218,7 @@ export class Space {
     if (list.length < 1 || list.length > 4) throw new ZoneError(who, `it has ${list.length} shapes`, 'give one to four');
     if (list.some((m) => m.material !== list[0].material)) throw new ZoneError(who, 'its shapes have different materials', 'give them all the same one');
     for (const [what, v] of [['perM2', options.perM2], ['reach', options.reach], ['size', options.size[0]], ['size', options.size[1]]] as const) if (!(v > 0)) throw new ZoneError(who, `its ${what} is ${v}`, 'give a number above zero');
+    if (options.whole !== undefined && !(options.whole > 0 && options.whole <= options.reach * 0.8)) throw new ZoneError(who, `it stands whole to ${options.whole} m with a reach of ${options.reach} m`, `give \`whole\` at most ${(options.reach * 0.8).toFixed(0)} m, or a longer \`reach\``);
     if (this.fields.some((f) => f.name === name)) throw new ZoneError(who, 'there is already one with this name', 'choose another');
     this.fields.push({ name, shapes: list, options, height: options.height ?? ((x, z) => this.heightAt(x, z)) });
   }

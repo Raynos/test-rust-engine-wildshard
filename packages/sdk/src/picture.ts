@@ -201,13 +201,13 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
   function grow(f: Field, number: number): void {
     const height = open.f32(f.height, 1), density = open.u8(f.density, 1), tint = f.tint ? open.u8(f.tint, 4) : null, tall = f.tall ? open.u8(f.tall, 1) : null, list = f.meshes.map((m) => shape(m)), m = new Float64Array(12);
     const read = (a: ArrayLike<number>, n: number, k: number, x: number, z: number): number => { const i = Math.min(f.w - 2, Math.floor(x)), j = Math.min(f.h - 2, Math.floor(z)), u = x - i, v = z - j, at = (I: number, J: number): number => a[(J * f.w + I) * n + k]; return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v; };
-    const each = Math.round(f.perM2 * 64), reach = f.reach, t0x = Math.floor(Math.max(f.origin[0], eye[0] - reach) / 8), t1x = Math.floor(Math.min(f.origin[0] + (f.w - 1) * f.step, eye[0] + reach) / 8), t0z = Math.floor(Math.max(f.origin[1], eye[2] - reach) / 8), t1z = Math.floor(Math.min(f.origin[1] + (f.h - 1) * f.step, eye[2] + reach) / 8);
+    const each = Math.round(f.perM2 * 64), reach = f.reach, whole = f.whole ?? reach / 8, t0x = Math.floor(Math.max(f.origin[0], eye[0] - reach) / 8), t1x = Math.floor(Math.min(f.origin[0] + (f.w - 1) * f.step, eye[0] + reach) / 8), t0z = Math.floor(Math.max(f.origin[1], eye[2] - reach) / 8), t1z = Math.floor(Math.min(f.origin[1] + (f.h - 1) * f.step, eye[2] + reach) / 8);
     const tile: Shape = { pos: list[0].pos, nrm: list[0].nrm, col: null, uv: null, idx: list[0].idx, mid: [0, 0, 0], radius: 7 };
     for (let tz = t0z; tz <= t1z; tz++) for (let tx = t0x; tx <= t1x; tx++) {
       const mx = tx * 8 + 4, mz = tz * 8 + 4, gx = Math.min(f.w - 1, Math.max(0, (mx - f.origin[0]) / f.step)), gz = Math.min(f.h - 1, Math.max(0, (mz - f.origin[1]) / f.step)), my = read(height, 1, 0, gx, gz);
       const near = inView(tile, [1, 0, 0, mx, 0, 1, 0, my, 0, 0, 1, mz], 0, 1.3);
       if (near < 0 || near > reach) continue;
-      const most = Math.min(1, near <= reach / 8 ? 1 : (reach / 8 / near) ** 1.5 * 1.25 + 0.02);
+      const most = Math.min(1, near <= whole ? 1 : (whole / near) ** 1.5 * 1.25 + 0.02);
       for (let i = 0; i < each; i++) {
         let hash = pcg((pack.zone.seed * 31 + number * 7919 + tx * 1973 + tz * 9277 + i * 26699) | 0);
         const roll = (): number => (hash = pcg(hash)) / 4294967296, rank = roll();
@@ -215,8 +215,8 @@ export function drawPicture(open: OpenPack, options: ViewOptions = {}): Buffer {
         const x = tx * 8 + roll() * 8, z = tz * 8 + roll() * 8, u = (x - f.origin[0]) / f.step, v = (z - f.origin[1]) / f.step;
         if (u < 0 || v < 0 || u > f.w - 1 || v > f.h - 1 || roll() * 255 >= read(density, 1, 0, u, v)) continue;
         const y = read(height, 1, 0, u, v), d = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
-        // Up to reach / 8 all stand; then fewer, and the rest wider.
-        const stay = d <= reach / 8 ? 1 : (reach / 8 / d) ** 1.5 * Math.min(1, (reach - d) / (reach * 0.2));
+        // Up to `whole` all stand; then fewer, and the rest wider.
+        const stay = d <= whole ? 1 : (whole / d) ** 1.5 * Math.min(1, (reach - d) / (reach * 0.2));
         if (rank > stay) continue;
         const shrink = Math.min(1, (stay - rank) / (0.2 * stay)), wide = Math.min(3, Math.sqrt(1 / Math.max(0.05, stay)));
         const s = list[Math.floor(roll() * list.length)], share = tall ? read(tall, 1, 0, u, v) / 255 : roll(), big = (f.size[0] + (f.size[1] - f.size[0]) * share) * shrink, turn = roll() * 6.2832, c = Math.cos(turn) * big, n = Math.sin(turn) * big;
