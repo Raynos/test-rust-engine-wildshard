@@ -114,7 +114,7 @@ interface Texture { name: string; w: number; h: number; layers: number; srgb: bo
 interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec3;
          offset?: { normal: number; along: number } /*metres off a surface, 0 to 5 each, where the test for its shade
            starts: out along the normal, at least 0.02, and on towards the sun; default 0.02 and 0*/;
-         reach?: number /*metres towards the sun in which things throw their shadow, 10 to 2000; default: all of them do*/ } | null;
+         reach?: number /*metres towards the sun in which things throw their shadow, 10 to 2000, fading over the last fifth; default: no end*/ } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
