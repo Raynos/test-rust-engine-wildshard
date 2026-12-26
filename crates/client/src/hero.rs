@@ -118,9 +118,6 @@ impl Body {
         soon: bool,
     ) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
-        if news.is_some() {
-            self.comes.over();
-        }
         match news {
             Some(News::File(file, read)) => {
                 (self.file, self.read) = (Rc::new(file), Some(*read));
@@ -136,10 +133,12 @@ impl Body {
         match self.state {
             State::Off => {
                 self.state = State::Busy;
-                self.comes.begins(now_ms() / 1000.0);
+                let over = self.comes.begins(now_ms() / 1000.0);
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
-                    let news = match fetch(&url, soon).await {
+                    let came = fetch(&url, soon).await;
+                    over.set(true);
+                    let news = match came {
                         Ok(file) => {
                             let read = move || (read(&file), file);
                             let (read, file) = ready::aside(read).await;
@@ -192,8 +191,8 @@ pub struct Walks {
     horse: Horse,
     /// Whose files the browser has.
     kept: Kept,
-    /// Whose file comes ahead, without a body, since when, and whether that is over.
-    file: Option<(Who, Coming, Rc<Cell<bool>>)>,
+    /// Whose file comes ahead, without a body.
+    file: Option<(Who, Coming)>,
 }
 /// The horse, or what else a zone has to ride. He comes under whoever calls him.
 #[derive(Default)]
@@ -347,7 +346,7 @@ impl Walks {
         velocity: Vec3,
         hero_of: impl Fn([i32; 2]) -> Option<Who>,
     ) {
-        self.file.take_if(|(_, _, over)| over.get());
+        self.file.take_if(|(_, comes)| comes.is_over());
         let now = now_ms() / 1000.0;
         for body in &self.bodies {
             if let Some(who) = body.who.filter(|_| !body.file.is_empty()) {
@@ -362,9 +361,9 @@ impl Walks {
             return;
         };
         self.kept.came(who, now);
-        let (mut comes, over) = (Coming::default(), Rc::new(Cell::new(false)));
-        comes.begins(now);
-        self.file = Some((who, comes, over.clone()));
+        let mut comes = Coming::default();
+        let over = comes.begins(now);
+        self.file = Some((who, comes));
         spawn_local(async move {
             // If it can't be had, whoever needs it says so.
             let _ = fetch(&who.url(), true).await;
@@ -375,7 +374,7 @@ impl Walks {
     /// Somebody's file comes slowly.
     pub fn waits(&self) -> bool {
         let now = now_ms() / 1000.0;
-        let ahead = self.file.iter().map(|(_, comes, _)| comes);
+        let ahead = self.file.iter().map(|(_, comes)| comes);
         let mut all = self.bodies.iter().map(|b| &b.comes).chain(ahead);
         all.any(|c| c.is_slow(now))
     }

@@ -1,6 +1,9 @@
 //! Who one is where: the spirit on every road, and in a zone the hero that it has. And how the one turns into the
 //! other: `hero.rs` does what is said here, and draws it.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use glam::Vec3;
 use gpu::hero::Part;
 
@@ -143,26 +146,28 @@ impl Kept {
     }
 }
 
-/// The file of a body that is on its way.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Coming(Option<f64>);
+/// The file of a body that is on its way: since when, and whether that is over. Only the download counts. Reading the
+/// file and drawing take long on a slow machine, and no land has to wait for them.
+#[derive(Clone, Debug, Default)]
+pub struct Coming(Option<(f64, Rc<Cell<bool>>)>);
 
 impl Coming {
     /// Seconds after which the line counts as slow. At 50 Mbit/s a file took 0.7 s beside all the land, and what the
     /// browser has kept next to nothing. So there no land ever waits.
     const SLOW: f64 = 1.0;
 
-    /// `now` is in seconds.
-    pub fn begins(&mut self, now: f64) {
-        self.0 = Some(now);
+    /// `now` is in seconds. Whoever downloads it sets what this returns as soon as it is here, or can't be had.
+    pub fn begins(&mut self, now: f64) -> Rc<Cell<bool>> {
+        let over = Rc::new(Cell::new(false));
+        self.0 = Some((now, over.clone()));
+        over
     }
-    /// It is here, or it can't be had.
-    pub fn over(&mut self) {
-        self.0 = None;
+    pub fn is_over(&self) -> bool {
+        self.0.as_ref().is_none_or(|(_, over)| over.get())
     }
     /// Does it come slowly?
     pub fn is_slow(&self, now: f64) -> bool {
-        self.0.is_some_and(|since| now - since > Self::SLOW)
+        !self.is_over() && self.0.as_ref().is_some_and(|(since, _)| now - since > Self::SLOW)
     }
 }
 
@@ -357,14 +362,16 @@ mod tests {
         let mut c = Coming::default();
         assert!(!c.is_slow(100.0), "it is here, or nobody wants it");
         // The browser has kept it, or the line is a fast one.
-        c.begins(100.0);
+        let over = c.begins(100.0);
         assert!(!c.is_slow(100.7));
-        c.over();
-        assert!(!c.is_slow(101.0));
+        over.set(true);
+        assert!(c.is_over() && !c.is_slow(101.0));
+        // It is here, and nobody has drawn a frame with it yet: that isn't the line's fault.
+        assert!(!c.is_slow(130.0));
         // A slow line, and then it comes or it can't be had.
-        c.begins(200.0);
+        let over = c.begins(200.0);
         assert!(c.is_slow(201.1) && c.is_slow(230.0));
-        c.over();
+        over.set(true);
         assert!(!c.is_slow(230.1));
     }
 
