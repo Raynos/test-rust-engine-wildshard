@@ -139,9 +139,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
       Who: Films. When: 26 December, 06:00; not on 25 December at 20:00,
-      because some 35 jobs, most of them release 45's, stand before it in the
-      line for the card, and the two-hour memory run has the night. Needs: the
-      flight, 10 minutes at the card.\
+      because some 35 jobs stood before it in the line for the card, and the
+      two-hour memory run has the night. Needs: the flight, 10 minutes at the
+      card.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
