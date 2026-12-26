@@ -42,13 +42,13 @@ or on 27 December. No check is dropped to hold the hour.
 | The cure for walkers left hanging: not needed, see the ladders | page | out |
 | A page that loads slowly doesn't load itself again | page | on main |
 | Finer land in Sky Reach on phones, models with a floor | page | on main |
-| Maybe: light and shadows for Brasscap, Driftwood and Nalati | page | 10:30 |
+| Maybe: light and shadows for Nalati | page | 10:30 |
 
 **When a zone rides:** its pair beside the original is a yes, and its price is at most 0.3 M of the card's clocks over 44's.
 Both, or it waits for 46.
 
 **In 46, unless finished on their own by the hours above:** Cratefall, Nalati, Mossgate, Pine Hollow's cook,
-the sea, Brasscap and Driftwood, and heroes that come before far land.
+the sea, Brasscap and Driftwood with their light, and heroes that come before far land.
 
 **Ducking is out, and waits for 46.** With it, walkers went through a rock in Cratefall 36 times in 2,880 walks; without it,
 never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding

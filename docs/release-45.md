@@ -78,6 +78,8 @@
   away, other swimmers up to about 15 m, and of all of them the three nearest. Further out they stay at the height of the
   still sea, as in 44. Every tab has its own waves: each shows everybody on the waves that it draws, so two people don't
   see the same wave at the same moment
+- In Driftwood, whoever dives to the bottom at the shore by the Trench's edge can get caught under the shore. Press F to
+  fly out; on a phone tap WALK, which flies too. 44.1 has it too, and 46 cures it
 - In the desert there's a hollow at the foot of a rock where you may need F to get out
 - The page keeps a record of its last pictures, which takes up to 25 MB in the first 18 minutes and then stops. 44.1 has it
   too. In 46 it gets much smaller
