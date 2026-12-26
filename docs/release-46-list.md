@@ -27,6 +27,21 @@
   - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
     same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
 
+## Sea
+
+- [ ] **Everybody sees the same wave at the same moment.** In 45 every tab has waves of its own, which begin when its page
+  loads. The sea gets a time of its own: the server's, with the computer's clock until the server answers.
+  - Driftwood's wave speeds are rounded so that all of them fit into 20 minutes a whole number of times, so the sea can
+    begin again without a jump. That needs Driftwood cooked anew, together with the zone's other wishes.
+  - When the server's time differs from the computer's, the sea slides over within a few seconds. It never jumps, and it
+    never visibly runs backwards.
+  - Done when two tabs have the same height at the same place and moment, also at 10 days on the server's clock and after
+    a lost connection. The box "Others look right" waits for this.
+- [ ] **Boats and swimmers ride the waves further out.** In 45 the card says only for the three nearest how high their water
+  is: up to about 29 m for boats and 15 m for swimmers.
+  - Done when every boat and swimmer up to 60 m away goes up and down with the water under it, with nobody jumping when they
+    come nearer, and at a price of at most 0.05 ms a picture.
+
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for

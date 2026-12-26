@@ -15,7 +15,8 @@
 // (one goes in as the pale spirit and changes after 4 s). With ONLY=lean it is `straight` (rides on without a bend). Each has to end in WRONG. The
 // first three are in the server: `git apply tools/people/two-tabs.patch` before building it, and never commit that.
 //
-// NOT VALID at the end means that the tabs never met, so the run says nothing about the page.
+// NOT VALID at the end (exit 4) means that the tabs never met, that one of them wasn't usable or loaded again, or that the time was over. Then the run
+// says nothing about the page, neither for nor against it.
 //
 // A tab's engine doesn't say where it has somebody. So this looks for it in the engine's own memory: a place is two whole numbers, the cell, and three
 // metres in it, and what follows is read by how far it is from there.
@@ -46,7 +47,7 @@ if (!SOFT && !heldByParent(TURN)) for (let said = ''; ;) { const o = takeTurn(TU
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6), say = (...a: unknown[]) => console.log(T(), ...a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)));
 const rows: string[] = []; let bad = 0;
 const is = (zone: string, what: string, good: boolean | null, more: unknown = '') => { if (good === false) bad++; const l = `${good === null ? 'none here' : good ? 'ok   ' : 'WRONG'} ${zone}: ${what} ${typeof more === 'string' ? more : JSON.stringify(more)}`; rows.push(l); say(l); };
-const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIME'); console.log(rows.join('\n')); process.exit(3); }, LIMIT * 1000).unref();
+const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIME'); console.log(rows.map((r) => `unfinished: ${r}`).join('\n')); console.log(`\nNOT VALID: over time after ${LIMIT} s, no result`); void c.close().catch(() => {}); setTimeout(() => process.exit(4), 1500); }, LIMIT * 1000).unref();
 const server = spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FAULT: fault } }); process.on('exit', () => server.kill());
 const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
 const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
@@ -76,6 +77,8 @@ const MADE = `(() => { if (!self.GPUDevice || self.__made) return; self.__made =
 const who = (s?: string) => tabs.find((t) => t.s === s || (workers.get(t.s) ?? []).includes(s!))?.name ?? '?', tabs: Tab[] = [];
 c.cdp.on('Runtime.consoleAPICalled', (p: any, s?: string) => { if (/error|warning|assert/.test(p.type)) say(`console ${who(s)}:`, p.args.map((x: any) => x.value ?? x.description ?? x.type).join(' ').slice(0, 300)); });
 let errors = 0; c.cdp.on('Runtime.exceptionThrown', (p: any, s?: string) => ++errors && say(`exception ${who(s)}:`, String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 300)));
+const loads = new Map<string, number>(); // how often each tab began with the page
+c.cdp.on('Page.frameNavigated', (p: any, s?: string) => { if (p.frame.url.startsWith('http') && !p.frame.parentId) loads.set(who(s), (loads.get(who(s)) ?? 0) + 1); });
 c.cdp.on('Page.frameNavigated', (p: any, s?: string) => say(`${who(s)} goes to`, p.frame.url.slice(0, 80))); c.cdp.on('Inspector.targetCrashed', (_: any, s?: string) => say(`${who(s)} CRASHED`)); c.cdp.on('Target.detachedFromTarget', (p: any) => say(`${who(p.sessionId)}: a worker ended`));
 
 // ---- what runs in a tab's engine: it looks into the engine's own memory for what is where somebody is ----
@@ -437,6 +440,11 @@ const a = new Tab('A'), b = new Tab('B'); let over = '';
 // A run whose tabs don't get to the server ends soon and says why, and so do the ones after it in the same turn: 20 s, or 35 s if a tab is there and nothing broke.
 const GAVE_UP = join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN ?? process.pid}.gave-up`); let there = false;
 const giveUp = async (why: string) => { console.log(`\nNOT VALID: ${why}`); writeFileSync(GAVE_UP, why); await Promise.race([c.close(), sleep(4000)]); process.exit(4); };
+/** Ends the run without a result if one of the two tabs doesn't fly, has no engine that can be looked into, or loaded again meanwhile. */
+const usable = async () => { for (const [t, which] of [[a, 'first'], [b, 'second']] as const) {
+  const flies = await Promise.race([t.ev('!!window.engine2?.canFly?.()').catch(() => false), sleep(5000).then(() => false)]), why = !flies ? 'it does not fly' : t.most <= 1 ? 'no engine to look into' : (loads.get(t.name) ?? 0) > 1 ? 'it loaded again' : '';
+  if (why) await giveUp(`${which} tab not usable (${why}), no result`);
+} };
 for (const s of [20, 35]) setTimeout(async () => {
   if (there) return; const n = (await stats().catch(() => ({ people: 0 }))).people, words = `after ${s} s ${n} of 2 tabs at the server, ${errors} errors in the page`; say(words); if (n < 2 && (s > 20 || errors || !n)) await giveUp(words);
 }, s * 1000).unref();
@@ -446,6 +454,7 @@ try {
   let met = 0; for (let i = 0; i < 40 && met < 2; i++) { met = (await stats()).people; await sleep(500); }
   say('people at the server', met); there = met > 1;
   if (met < 2) { await Promise.race([c.close(), sleep(4000)]); console.log('\nNOT VALID: the tabs did not reach the server'); process.exit(4); }
+  await usable();
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
     for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
@@ -453,6 +462,7 @@ try {
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }
 } catch (e) { over = String(e).slice(0, 300); bad++; say('BROKE OFF', over); }
+await usable();
 await Promise.race([c.close(), sleep(4000)]);
 for (const s of starts) { const j = judge(s); is(s.zone, 'nobody is pale in the first 3 s', s.start.length >= 12 && j.every((x) => !x.line.includes('P') && Math.min(x.apart[0]!, x.apart[2]!) > 20), j); }
 // ---- the film: a sheet per zone, with zone, place and time on each picture ----
