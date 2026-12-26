@@ -99,6 +99,9 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 
 A space has the same calls as the zone, from `part` to `mover`.
 
+**Ground.** Shadows on the ground are only as fine as its points, 2 m apart by default: a trunk's or a post's shadow
+can break up. `inspect --png` draws them sharper than the engine does.
+
 **Lamps.** `range` is how many metres the light reaches, `intensity` is in candela as in three.js, and `cone`
 makes a spotlight, with half angles in degrees. The lamp is only light: draw its glass yourself.
 

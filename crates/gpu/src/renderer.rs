@@ -37,6 +37,10 @@ pub const MOST_IN_FLIGHT: u64 = 4;
 const WARM_SIZE: u32 = 16;
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
+/// The same for the wide glow, which goes on where those end: `shrink` in bloom.wgsl.
+const WIDE_SIZES: usize = 3;
+/// Rows of the largest of them, on every screen: halved to the last without a rest.
+const WIDE_ROWS: u32 = 24;
 const ARGS: usize = size_of::<DrawArgs>();
 
 // GPUTextureUsage values, from the WebGPU specification.
@@ -103,6 +107,10 @@ struct SkyPicture {
 struct GlowPass {
     /// How many times its picture is half of the whole one.
     halved: u32,
+    /// Only for the wide glow.
+    wide: bool,
+    /// Its picture is as large whatever the size of the whole one.
+    fixed: Option<[u32; 2]>,
     pass: Object,
     pipeline: GpuRenderPipeline,
     bind: GpuBindGroup,
@@ -119,7 +127,7 @@ struct Engine {
     sky: GpuRenderPipeline,
     tone: GpuRenderPipeline,
     tone_layout: GpuBindGroupLayout,
-    /// First step, further steps down, steps back up. Empty when bloom is off.
+    /// First step, further steps down, steps back up, then first and last step of the wide glow. Empty when bloom is off.
     glow: Vec<GpuRenderPipeline>,
     glow_layout: GpuBindGroupLayout,
     smooth: GpuSampler,
@@ -173,6 +181,8 @@ pub struct Renderer {
     first_copy: u32,
     /// Blocks of plants in the next frame.
     jobs: u32,
+    /// The camera is where bright things have the wide glow.
+    wide: Cell<bool>,
     // Reused every frame.
     cover: Cover,
     /// Not on phones: it takes 10 MB, and nobody knows its price there.
@@ -351,6 +361,7 @@ impl Renderer {
             entries: 0,
             first_copy: 0,
             jobs: 0,
+            wide: Cell::new(false),
             cover,
             trunks,
             cull_pass,
@@ -622,6 +633,7 @@ impl Renderer {
     /// The looks whose codes the spaces have. Write both between the same two frames.
     pub fn write_looks(&self, looks: &Looks) {
         self.pools.write(&self.engine.looks, 0, &looks.rows);
+        self.wide.set(looks.wide() > 0.0);
     }
 
     /// Puts a space's table of final colours into a place, counted from 1. [`Looks`] says
@@ -1182,13 +1194,14 @@ impl Renderer {
     }
 
     fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {
-        for g in &self.targets.glow {
+        for g in self.targets.glow.iter().filter(|g| !g.wide || self.wide.get()) {
             let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
                 return;
             };
             pass.set_pipeline(&g.pipeline);
             pass.set_bind_group(0, Some(&g.bind));
-            let [w, h] = self.picture().map(|n| (n >> g.halved).max(1) as f32);
+            let halved = || self.picture().map(|n| (n >> g.halved).max(1));
+            let [w, h] = g.fixed.unwrap_or_else(halved).map(|n| n as f32);
             pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             pass.draw(3);
             pass.end();
@@ -1387,18 +1400,28 @@ impl Targets {
 
         let mut glow_textures = Vec::new();
         let mut glow = Vec::new();
-        if let [first, down, up] = &engine.glow[..] {
-            for i in 1..=GLOW_SIZES {
-                let (w, h) = ((width >> i).max(1), (height >> i).max(1));
+        if let [first, down, up, shrink, join] = &engine.glow[..] {
+            let across = (WIDE_ROWS * width / height.max(1)).clamp(4, 256).next_multiple_of(4);
+            let fixed = |i: usize| {
+                let n = i.checked_sub(GLOW_SIZES)?;
+                Some([across >> n, WIDE_ROWS >> n])
+            };
+            for i in 0..GLOW_SIZES + WIDE_SIZES {
+                let halved = [width, height].map(|n| (n >> (i + 1)).max(1));
+                let [w, h] = fixed(i).unwrap_or(halved);
                 glow_textures.push(texture(gpu, "glow", gpu.small_format, w, h, usage)?);
             }
             // Down through every size, then up again, adding to what is there.
-            let last = GLOW_SIZES * 2 - 2;
+            // The wide glow goes on from the last of the others, and joins it on the way up.
+            let all = GLOW_SIZES + WIDE_SIZES;
+            let last = all * 2 - 2;
             for step in 0..=last {
-                let going_up = step >= GLOW_SIZES;
+                let going_up = step >= all;
                 let to = if going_up { last - step } else { step };
                 let (pipeline, from) = match step {
                     0 => (first, &light),
+                    GLOW_SIZES => (shrink, &glow_textures[to - 1]),
+                    _ if going_up && to == GLOW_SIZES - 1 => (join, &glow_textures[to + 1]),
                     _ if going_up => (up, &glow_textures[to + 1]),
                     _ => (down, &glow_textures[to - 1]),
                 };
@@ -1411,6 +1434,9 @@ impl Targets {
                 timers.time(&pass, Pass::Bloom, step == 0, step == last);
                 glow.push(GlowPass {
                     halved: to as u32 + 1,
+                    fixed: fixed(to),
+                    // From the first of its sizes until it lies on the others'.
+                    wide: (GLOW_SIZES..=last - GLOW_SIZES + 1).contains(&step),
                     pass,
                     pipeline: pipeline.clone(),
                     bind: bind(
@@ -1530,13 +1556,14 @@ impl Engine {
         }));
 
         if bloom {
-            for entry in ["first", "down", "up"] {
+            for entry in ["first", "down", "up", "shrink", "join"] {
                 let target = obj(&[("format", gpu.small_format.into())]);
-                if entry == "up" {
+                if matches!(entry, "up" | "join") {
                     let add = blend_add("one", "one");
                     let add = obj(&[("color", (&add).into()), ("alpha", add.into())]);
                     set(&target, "blend", &add);
                 }
+                let vertex = if matches!(entry, "shrink" | "join") { "vs_wide" } else { "vs" };
                 let (module, layout) = (&module, layout_of(&glow_layout));
                 orders.push(Order::new(format!("glow {entry}"), move || {
                     let m = module(wgsl::BLOOM.into());
@@ -1547,7 +1574,7 @@ impl Engine {
                     ]);
                     let d = obj(&[
                         ("layout", layout.into()),
-                        ("vertex", obj(&[("module", (&m).into())]).into()),
+                        ("vertex", obj(&[("module", (&m).into()), ("entryPoint", vertex.into())]).into()),
                         ("fragment", fragment.into()),
                     ]);
                     start(&d, m)

@@ -43,7 +43,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{frame_of, light_of, light_of_all, takes_shadows};
+use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS};
@@ -1154,6 +1154,7 @@ impl World {
         (self.to_sun, self.sun_share) = (None, 0.0);
         let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
+        let mut wide = 0.0;
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1185,6 +1186,7 @@ impl World {
             looks[i] = (look, s.share);
             let frame = if self.frames { frame_of(&k.name) } else { [0.0; 2] };
             frames[i] = (frame, s.share);
+            wide += wide_of(&k.name) * s.share;
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -1195,7 +1197,8 @@ impl World {
         r.set_skies(shaders);
         self.sky_look = self.looks.sky(looks);
         let framed = self.looks.frame(frames);
-        if framed || looks[1].1 > 0.0 {
+        let widened = self.looks.set_wide(wide);
+        if framed || widened || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }
