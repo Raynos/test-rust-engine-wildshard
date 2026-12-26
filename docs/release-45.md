@@ -26,6 +26,8 @@
 - **A phone that never stopped loading comes to rest.** Where a zone's pictures found no room in a small phone's memory, the
   page went on asking for them. Now it shows them a little less sharp and says that it is done. In the 24 places of the
   test the arrival ends within 5 seconds of the last load. [? tried on the built page at a phone's size]
+- **Whoever chooses another hero becomes them, also among others.** With people of other kinds near, the new hero came only
+  after 12 to 24 seconds, sometimes not for over a minute. Now it takes under 2.4
 - **Rook's scarf** no longer stands straight up over his head in every jump
 - **A zone by anybody can't trip Firefox or the Mac app any more** over the way our page switched off what a zone doesn't use.
   They refused some shaders that are right. All ten zones were fine in 44 already; this is for those to come
