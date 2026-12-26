@@ -9,17 +9,21 @@ import { FIELDS } from '../trailer/ground.js';
 /** From the air you look down on lit tips, not in among shaded stems. How much brighter that is, measured against the film's own frames, and between which distances it comes in. */
 export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, to: 190 } as const;
 /** Under grass: `under` is how dark it is between blades close to, `tone` what blades look like that close over it, both times the ground's own colour, and `from` and `to` where the one turns into the other.
- * Measured in the preview against the blades themselves, so that nothing changes colour where they end. `earth` shows through a lawn close to, `much` of it. */
+ * Measured in the preview against the blades themselves, so that nothing changes colour where they end.*/
+/** Metres of grass at which the mask's red is full. */
+export const TALLEST = 0.26;
+/** The earth that a thin lawn leaves open, and the metres over which it closes. */
+export const THIN = { from: 14, to: 45, earth: grade([0.102, 0.067, 0.038]) as number[] } as const;
 /** Metres from the eye over which the dark between the blades goes. */
 const DEEP_TO = [8, 34] as const;
-export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, earth: grade([0.13, 0.084, 0.05]) as number[], much: 0.35, soil: grade([0.08, 0.05, 0.03]) as number[], gravel: grade([0.187, 0.136, 0.082]) as number[] } as const;
+export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: grade([0.08, 0.05, 0.03]) as number[], gravel: grade([0.187, 0.136, 0.082]) as number[] } as const;
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
 /** Where the vegetables and the corn have faded out, the land takes their colours: green rows with brown soil between them, as `gardens` in trailer/props.js plants them, and ears in the corn. What a pixel can't show goes over into its mean, and the cook paints the coarse land with that. Measured against the film's own pictures from 45 and 85 m up. */
 const BEDS = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'veg' || f.kind === 'green'), n1 = (v: number): string => v.toFixed(4);
 const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
-    let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.1, 0.3, k.r)) * smoothstep(45.0, 110.0, p.dist);
+    let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown)) * smoothstep(45.0, 110.0, p.dist);
     let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
     if (corn > 0.0) {
       let ears = mix(0.3, 1.99 * village_ground_ears(p.pos.xz, p.ddy_pos.xz, pixel) - 0.094, 1.0 - smoothstep(0.09, 0.25, pixel)); let tufts = mix(0.5, ws_noise2(p.pos.xz * vec2f(1.9, 1.5) + 7.0), 1.0 - smoothstep(0.3, 0.9, pixel));
@@ -59,12 +63,21 @@ fn surface_village_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let seen = ws_tex(m, $colour, p.uv, p.ddx_uv, p.ddy_uv); var col = seen.rgb;
   let k = ws_tex(m, $mask, p.uv, p.ddx_uv, p.ddy_uv);
   let near = 1.0 - smoothstep(20.0, 90.0, p.dist);
-  let cover = min(k.r * 2.0, 1.0); let short = cover - clamp(k.r * 2.0 - 1.0, 0.0, 1.0);     // half is a lawn, one is tall grass
+  let high = k.r * ${n1(TALLEST)};     // metres of grass, less where a way, a bed, corn or rock begins
+  var cover = smoothstep(0.02, 0.11, high); var short = cover * (1.0 - smoothstep(0.16, ${n1(TALLEST)}, high)); let grown = cover;
   if (near > 0.0) {
     let g = ws_tex(m, $grain, p.pos.xz * 0.2, p.ddx_pos.xz * 0.2, p.ddy_pos.xz * 0.2);
-    // Close to you see earth between the blades of a lawn. Farther off they close over it.
-    let earth = short * (1.0 - smoothstep(${LAWN.from.toFixed(1)}, ${LAWN.to.toFixed(1)}, p.dist));
-    if (earth > 0.0) { col = mix(col, ${vec(LAWN.earth)}, earth * smoothstep(0.35, 0.75, ws_noise2(p.pos.xz * 1.9)) * ${LAWN.much}); }
+    // The trailer's rule for a thin lawn: earth and green in spots a hand wide, more green the higher it grows. The picture has a point every half metre
+    // and shows both as one olive. Farther off our blades are too few to close over so much earth, and the picture's own colour stays.
+    let thin = grown * (1.0 - smoothstep(${THIN.from.toFixed(1)}, ${THIN.to.toFixed(1)}, p.dist));
+    if (thin > 0.0 && high < 0.28) {
+      // Spots that get smaller than two pixels would shimmer as you walk: each size goes over into its mean before that.
+      let pixel = max(length(p.ddx_pos), length(p.ddy_pos)); let small = (1.0 - smoothstep(0.25, 0.6, pixel * 7.3)) * 0.1; let large = (1.0 - smoothstep(0.25, 0.6, pixel * 1.9)) * 0.05;
+      var spots = 0.0; if (small > 0.0) { spots = (ws_noise2(p.pos.xz * 7.3) - 0.5) * small; } if (large > 0.0) { spots += (ws_noise2(p.pos.xz * 1.9) - 0.5) * large; }
+      let green = smoothstep(0.03, 0.2, high + spots);
+      let open = max(1.0 - green / max(grown, 0.05), 0.0) * smoothstep(0.0, 0.2, thin);
+      col = mix(col, ${vec(THIN.earth)}, open); cover *= 1.0 - open; short *= 1.0 - open;
+    }
     col *= mix(1.0, 0.5 + g.r, near);
     // Where the way ends lies dark soil, in ragged tongues between the blades.
     let way = k.b + (g.r - 0.5) * 0.5;
