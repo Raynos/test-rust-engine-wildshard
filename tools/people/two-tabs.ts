@@ -18,6 +18,11 @@
 // NOT VALID at the end (exit 4) means that the tabs never met, that one of them wasn't usable or loaded again, or that the time was over. Then the run
 // says nothing about the page, neither for nor against it.
 //
+// APP=<the Mac app's program>, ONLY=app|mount|crate|lift: a tab and the app instead of two tabs. APP_DATA is the app's folder if it isn't DATA.
+// `app`: they see each other, read each other's names and see each other wave. Faults: `still` (nobody waves, nobody calls a mount, nobody pushes, and
+// the app isn't put on the lift), and `same` of names.ts. APP_PEOPLE=<wss://.../live>: the server that the app goes to, for a page that is online (SITE).
+// SITE=<https://...>: a page that is online, with the server that it goes to. No server is started here then, and its own numbers aren't asked.
+//
 // A tab's engine doesn't say where it has somebody. So this looks for it in the engine's own memory: a place is two whole numbers, the cell, and three
 // metres in it, and what follows is read by how far it is from there.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -25,6 +30,7 @@ import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { names, SIGHTS } from './names.ts';
+import { changed, MacTab } from '../app/mac-tab.ts';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 type V = [number, number, number];
@@ -48,9 +54,9 @@ const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(
 const rows: string[] = []; let bad = 0;
 const is = (zone: string, what: string, good: boolean | null, more: unknown = '') => { if (good === false) bad++; const l = `${good === null ? 'none here' : good ? 'ok   ' : 'WRONG'} ${zone}: ${what} ${typeof more === 'string' ? more : JSON.stringify(more)}`; rows.push(l); say(l); };
 const LIMIT = Number(process.env.LIMIT ?? 290); setTimeout(() => { say('OVER TIME'); console.log(rows.map((r) => `unfinished: ${r}`).join('\n')); console.log(`\nNOT VALID: over time after ${LIMIT} s, no result`); void c.close().catch(() => {}); setTimeout(() => process.exit(4), 1500); }, LIMIT * 1000).unref();
-const server = spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FAULT: fault } }); process.on('exit', () => server.kill());
-const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
-const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
+const SITE = process.env.SITE, server = SITE ? null : spawn(SERVER!, ['--dir', PAGE!, '--data', DATA!, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, FAULT: fault } }); process.on('exit', () => server?.kill());
+const port = !server ? '0' : await new Promise<string>((g) => server.stdout.on('data', (d) => { const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) g(m[1]!); }));
+const stats = () => SITE ? a.now().then((n) => ({ people: 1 + n.others, refused: 0, leaps: 0 }) as any) : fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
 if (process.env.FLIGHT_TURN && existsSync(join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN}.gave-up`))) { console.log('NOT BEGUN: a run before it in this turn had no two tabs at the server'); process.exit(4); }
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
 c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
@@ -114,7 +120,7 @@ class Tab {
     for (const m of ['Page.enable', 'Runtime.enable']) await this.send(m);
     await this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }); await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await this.send('Emulation.setDeviceMetricsOverride', { ...this.size, deviceScaleFactor: 1, mobile: phone }); if (phone) await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    const began = Date.now(); await this.send('Page.navigate', { url: `http://127.0.0.1:${port}/?menu=0&overlay=0${SOFT ? '&pools=tiny&aa=1&w=160&h=90&hiding=0&live=60&hide=3' : ''}` });
+    const began = Date.now(); await this.send('Page.navigate', { url: `${SITE ?? `http://127.0.0.1:${port}`}/?menu=0&overlay=0${SOFT ? '&pools=tiny&aa=1&w=160&h=90&hiding=0&live=60&hide=3' : ''}` });
     for (let i = 0; i < (SOFT ? 2000 : 400) && !(await this.ev('!!window.engine2?.canFly?.()').catch(() => false)); i++) await sleep(150);
     say(`${this.name} can fly after ${((Date.now() - began) / 1000).toFixed(1)} s, hidden: ${await this.ev('document.hidden')}, workers ${workers.get(this.s)?.length}`);
     for (const w of workers.get(this.s) ?? []) try {
@@ -451,20 +457,90 @@ function judge(s: Start) {
   return s.boxes.map((b) => { const [h, p, n] = [s.last, s.pale, s.none].map((f) => cut(f, b)) as [Buffer, Buffer, Buffer]; const apart = [far(h, p), far(h, n), far(p, n)].map((x) => +x.toFixed(1));
     return { line: s.start.map((f) => { const x = cut(f, b), d = [far(x, h), far(x, p), far(x, n)], least = Math.min(...d); return least > .6 * Math.min(...apart) ? '?' : 'hP-'[d.indexOf(least)]; }).join(''), apart }; });
 }
-const a = new Tab('A'), b = new Tab('B'); let over = '';
+/** A tab and the Mac app in one world. */
+async function withApp(zone: string, z: Zone, t: Tab, m: MacTab) {
+  const [p, q] = z.flat, pt = mid(p, q, .3), pm = mid(p, q, .48), up = (v: V): V => [v[0], v[1] + EYES + .6, v[2]], app = m as unknown as Tab;
+  await t.pose(z.cell, up(pt), yawTo(pt, pm)); await m.pose(z.cell, up(pm), yawTo(pm, pt)); await t.lands(); await m.lands(); await sleep(2000);
+  const [nt, nm] = [await t.now(), await m.now()], there = await finds(t, app);
+  is(zone, 'the tab has the app where the app says it is', there.length > 0 && nt.others === 1, { places: there.length, others: nt.others });
+  is(zone, 'the app has somebody else here', nm.others === 1, { others: nm.others }); await t.shot(zone, 'both on foot'); await m.shot(zone, 'both on foot');
+  // The app waves: the tab's engine counts its seconds.
+  await wave(zone, app, t, EYES, 2.6, 'on foot', async () => { if (fault !== 'still') await m.key('KeyV'); });
+  // The tab waves: in the app's picture somebody moves who stood still before.
+  await t.pose(z.cell, up(pt), yawTo(pt, pm)); await t.lands(); await sleep(1500);
+  const n = await t.now(), h = n.heading, f = [-Math.sin(h), -Math.cos(h)], feet: V = [n.at[0], n.at[1] - EYES, n.at[2]], e: V = [n.at[0] + f[0]! * 2.8, n.at[1], n.at[2] + f[1]! * 2.8], yaw = yawTo(e, n.at);
+  await m.pose(n.cell, e, yaw); await sleep(1500); const [x, y, w, tall] = boxOf(e, yaw, feet, m.size) as [number, number, number, number], box = [Math.max(0, Math.round(x - w / 2)), Math.max(0, y), Math.round(w / 2), Math.round(tall * .2)]; // beside the head, where only a raised hand comes: there is no grass in the wind and nobody at rest
+  const calm: Buffer[] = []; for (let i = 0; i < 7; i++) { calm.push(await m.picture()); await sleep(250); }
+  if (fault !== 'still') await t.key('KeyV'); const during: number[] = [], films2: Buffer[] = []; for (let i = 0; i < 6; i++) { const png = await m.picture(); films2.push(png); during.push(changed(png, calm.slice(0, 5), box)); if (i === 2) await m.shot(zone, 'the tab waves'); await sleep(150); }
+  calm.slice(0, 5).concat(films2).forEach((p, i) => writeFileSync(join(dir, `hand-${i < 5 ? 'rest' : 'wave'}-${i}.png`), p)); const noise = Math.max(...calm.slice(5).map((c) => changed(c, calm.slice(0, 5), box))); is(zone, 'the tab waves, seen in the app', noise < 150 && during.filter((n) => n > 500 && n > 4 * noise).length >= 3, { pixels: during, at_rest: noise, box });
+  if (SIGHTS[zone] && !process.env.WAVES) await names(zone, z.cell, t, app, SIGHTS[zone], dir, fault === 'still' ? '' : fault, say, is);
+}
+/** Beside each other in the open, both on foot, looking at each other. */
+async function face(z: Zone, t: Tab, m: MacTab) {
+  const [p, q] = z.flat, pt = mid(p, q, .3), pm = mid(p, q, .48), up = (v: V): V => [v[0], v[1] + EYES + .6, v[2]];
+  await t.pose(z.cell, up(pt), yawTo(pt, pm)); await m.pose(z.cell, up(pm), yawTo(pm, pt)); await t.lands(); await m.lands(); await sleep(2000);
+}
+/** Each calls a mount in front of the other. */
+async function mountWithApp(zone: string, z: Zone, t: Tab, m: MacTab) {
+  const app = m as unknown as Tab, still = fault === 'still'; await face(z, t, m);
+  if (!still) await m.key('KeyH'); for (let i = 0; i < 40 && !(await m.now()).horse; i++) await sleep(250); await sleep(2500);
+  const n = await m.now(), all = await finds(t, app, EYES + .45); is(zone, 'the app gets on its mount, and the tab has it up there', n.horse === 1 && all.length > 0 && (await t.now()).others === 1, { horse: n.horse, places: all.length });
+  await t.shot(zone, 'the app on its mount'); await m.shot(zone, 'the same, for the app');
+  await wave(zone, app, t, EYES + .45, 4, 'on a mount', async () => { if (!still) await m.key('KeyV'); });
+  if (!still) await m.key('KeyH'); for (let i = 0; i < 20 && (await m.now()).horse; i++) await sleep(250); is(zone, 'the app gets off again', !still && !(await m.now()).horse);
+  // The tab's: in the app's picture there is a body that wasn't there before.
+  await face(z, t, m); const f0 = await t.now(), h = f0.heading, f = [-Math.sin(h), -Math.cos(h)], feet: V = [f0.at[0], f0.at[1] - EYES, f0.at[2]], e: V = [f0.at[0] + f[0]! * 5, f0.at[1] + .3, f0.at[2] + f[1]! * 5], yaw = yawTo(e, f0.at);
+  await m.pose(f0.cell, e, yaw); await sleep(1500); const foot = boxOf(e, yaw, feet, m.size)!, high = boxOf(e, yaw, [feet[0], feet[1] + .6, feet[2]], m.size)!, w = Math.round(foot[2]!), y = Math.max(0, Math.round(high[1]!)), box = [Math.max(0, Math.round(foot[0]!)), y, w, Math.round(foot[1]!) - 4 - y]; // over the head of whoever stands there: only a rider comes up to it, and no grass
+  const calm: Buffer[] = []; for (let i = 0; i < 7; i++) { calm.push(await m.picture()); await sleep(250); } const noise = Math.max(...calm.slice(5).map((c) => changed(c, calm.slice(0, 5), box)));
+  await m.shot(zone, 'the tab on foot'); if (!still) await t.key('KeyH'); for (let i = 0; i < 40 && !(await t.now()).horse; i++) await sleep(250); await sleep(2500);
+  const on = (await t.now()).horse, now = changed(await m.picture(), calm.slice(0, 5), box); await m.shot(zone, 'the tab on its mount');
+  is(zone, 'the tab gets on its mount, seen in the app', on === 1 && now > .15 * box[2]! * box[3]! && now > 4 * noise, { horse: on, pixels: now, at_rest: noise, box }); if (!still) await t.key('KeyH');
+}
+/** One of them pushes a crate; the other has it as far from home. In Brasscap the app pushes, elsewhere the tab does. */
+async function crateWithApp(zone: string, z: Zone, t: Tab, m: MacTab) {
+  if (!z.crate) return is(zone, 'a crate', null);
+  const home = z.crate, app = zone === 'brasscap', [who, other] = (app ? [m, t] : [t, m]) as unknown as [Tab, Tab], name = app ? 'the app' : 'the tab', from = app ? 'the tab' : 'the app', at = (d: number, far: number): V => [home[0] - Math.sin(d) * far, home[1] + EYES + .4, home[2] - Math.cos(d) * far];
+  for (const d of [.15, 1.15, .65, 1.65].map((k) => Math.PI * k)) {
+    const pw = at(d, 1.7), po = at(d + 1.3, 4.5); await who.pose(z.cell, pw, yawTo(pw, home), -.1); await other.pose(z.cell, po, yawTo(po, home), -.15); await who.walk(); await other.walk(); await sleep(1200);
+    const [w0, o0] = [(await who.now()).pushed, (await other.now()).pushed]; await other.shot(zone, 'before the push');
+    if (fault !== 'still') { await who.key('KeyW', true); await sleep(1400); await who.key('KeyW', false); } await sleep(3000);
+    const [w1, o1] = [(await who.now()).pushed, (await other.now()).pushed]; say(`crates away from home, before and after: ${name} ${w0?.toFixed(3)} ${w1?.toFixed(3)}, ${from} ${o0?.toFixed(3)} ${o1?.toFixed(3)}`);
+    if (!(w1 - w0 > .3)) { if (fault === 'still') break; continue; }
+    await other.shot(zone, 'after the push'); await who.shot(zone, 'after the push, for who pushed');
+    return is(zone, `${name} pushes a crate, and ${from} has it there`, Math.abs(w1 - o1) <= .02 && o1 - o0 > .3, { 'metres from home, who pushed': +w1.toFixed(3), 'the other': +o1.toFixed(3) });
+  }
+  is(zone, `${name} pushes a crate, and ${from} has it there`, false, 'it never moved');
+}
+/** Both on a lift that never stops: where the tab has the app, against where the app says it is, by one clock. */
+async function liftWithApp(zone: string, z: Zone, t: Tab, m: MacTab) {
+  const l = z.lift; if (!l || l.stops.length) return is(zone, 'a lift', null);
+  const app = m as unknown as Tab, y = l.at[1] + l.top + EYES + 1, pt: V = [l.at[0] + l.apart[0], y, l.at[2] + l.apart[2]], pm: V = [l.at[0] - l.apart[0], y, l.at[2] - l.apart[2]];
+  await t.pose(z.cell, pt, yawTo(pt, pm), -.1); await m.pose(z.cell, pm, yawTo(pm, pt), -.1); await t.lands(70);
+  if (fault === 'still') { const e: V = [pm[0] + 6, pm[1] + 3, pm[2]]; await m.pose(z.cell, e, yawTo(e, pt), -.3); } else await m.lands(70);
+  await sleep(700); const all = await finds(t, app, EYES, 2); if (!all.length) return is(zone, `the tab has the app on ${l.name}`, false, 'it is not there');
+  await t.look('watch', all); const said: [number, V][] = [], ways = new Set<number>(), glob = (n: { cell: number[]; at: V }): V => [n.cell[0]! * PITCH + n.at[0], n.at[1] - EYES, n.cell[1]! * PITCH + n.at[2]];
+  for (const end = Date.now() + 9000; Date.now() < end;) { const a0 = Date.now(), n = await m.now(); said.push([(a0 + Date.now()) / 2, glob(n)]); ways.add(n.way); if (said.length === 20 || said.length === 60) { await t.shot(zone, `on ${l.name}, with the app`); } await sleep(60); }
+  const rows = await t.look('got') as Row[], flat = (o: number[]): V => [o[0]! * PITCH + o[2]!, o[3]!, o[1]! * PITCH + o[4]!], far = (p: V, q: V) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  let best = { mean: 99, late: 0, n: 0 };
+  for (const [n] of all.entries()) for (let late = 0; late <= 400; late += 25) { let sum = 0, c = 0; for (const [at, p] of said) { const j = rows.findIndex((r) => r[0] >= at + late); if (j < 1 || rows[j]![0] - rows[j - 1]![0] > 150) continue; sum += far(flat(rows[j]![1][n]!), p); c++; } if (c > 20 && sum / c < best.mean) best = { mean: sum / c, late, n: c }; }
+  const span = [0, 1, 2].map((i) => Math.max(...said.map((s) => s[1][i]!)) - Math.min(...said.map((s) => s[1][i]!))), went = Math.hypot(...span), end = await t.now(); await m.shot(zone, `on ${l.name}, with the tab`); await t.shot(zone, `on ${l.name}, with the app`);
+  is(zone, `both ride ${l.name}, and the tab has the app where it says`, best.mean <= .35 && went > 1.5 && ways.size === 1 && ways.has(2) && end.way === 2, { 'metres off, mean': +best.mean.toFixed(3), 'ms later': best.late, moments: best.n, 'the app went': +went.toFixed(1), 'ways of the app': [...ways] });
+  is(zone, 'the app has the tab beside it there', (await m.now()).others === 1);
+}
+const a = new Tab('A'), b = process.env.APP ? null as unknown as Tab : new Tab('B'); let mac: MacTab | null = null, over = '';
 // A run whose tabs don't get to the server ends soon and says why, and so do the ones after it in the same turn: 20 s, or 35 s if a tab is there and nothing broke.
 const GAVE_UP = join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN ?? process.pid}.gave-up`); let there = false;
 const giveUp = async (why: string) => { console.log(`\nNOT VALID: ${why}`); writeFileSync(GAVE_UP, why); await Promise.race([c.close(), sleep(4000)]); process.exit(4); };
 /** Ends the run without a result if one of the two tabs doesn't fly, has no engine that can be looked into, or loaded again meanwhile. */
-const usable = async () => { for (const [t, which] of [[a, 'first'], [b, 'second']] as const) {
+const usable = async () => { for (const [t, which] of [[a, 'first'], [b, 'second']] as const) { if (!t) continue;
   const flies = await Promise.race([t.ev('!!window.engine2?.canFly?.()').catch(() => false), sleep(5000).then(() => false)]), why = !flies ? 'it does not fly' : t.most <= 1 ? 'no engine to look into' : (loads.get(t.name) ?? 0) > 1 ? 'it loaded again' : '';
   if (why) await giveUp(`${which} tab not usable (${why}), no result`);
 } };
 for (const s of [20, 35]) setTimeout(async () => {
-  if (there) return; const n = (await stats().catch(() => ({ people: 0 }))).people, words = `after ${s} s ${n} of 2 tabs at the server, ${errors} errors in the page`; say(words); if (n < 2 && (s > 20 || errors || !n)) await giveUp(words);
+  if (there || process.env.APP) return; const n = (await stats().catch(() => ({ people: 0 }))).people, words = `after ${s} s ${n} of 2 tabs at the server, ${errors} errors in the page`; say(words); if (n < 2 && (s > 20 || errors || !n)) await giveUp(words);
 }, s * 1000).unref();
 try {
-  await a.open(); await b.open();
+  await a.open(); if (process.env.APP) mac = await MacTab.open('the app', process.env.APP, process.env.APP_DATA ?? DATA!, process.env.APP_PEOPLE ?? port, dir, films); else await b.open();
   // Tabs that never met say nothing about what is looked at here, so such a run counts neither for nor against anything.
   let met = 0; for (let i = 0; i < 40 && met < 2; i++) { met = (await stats()).people; await sleep(500); }
   say('people at the server', met); there = met > 1;
@@ -472,12 +548,13 @@ try {
   await usable();
   for (const zone of zones) {
     const z = ZONES[zone]!; say(`---- ${zone}`);
-    for (const [what, step] of [...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
+    for (const [what, step] of [...mac ? [['app', () => withApp(zone, z, a, mac!)], ['mount', () => mountWithApp(zone, z, a, mac!)], ['crate', () => crateWithApp(zone, z, a, mac!)], ['lift', () => liftWithApp(zone, z, a, mac!)]] as const : [], ...process.env.ONLY === 'names' ? [['names', async () => SIGHTS[zone] ? names(zone, z.cell, a, b, SIGHTS[zone], dir, fault, say, is) : is(zone, 'names', null)]] as const : [], ...process.env.ONLY === 'sooner' ? [['sooner', () => sooner(zone, z, a, b)]] as const : [], ...process.env.ONLY?.split(',').includes('lean') ? [['lean', () => lean(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'crest' ? [['crest', () => crest(zone, z, a, b)]] as const : [], ...process.env.ONLY === 'landing' ? [['landing', async () => { await landing(zone, z, a, b); await landing(zone, z, b, a); }]] as const : [], ['on foot', () => onFoot(zone, z, a, b)], ['in the water', () => inWater(zone, z, a, b)], ['on a lift', () => onLift(zone, z, a, b)], ['later', async () => third(zone, z, a, b, await withCrates(zone, z, a, b))]] as const) if (!process.env.ONLY || process.env.ONLY.split(',').includes(what))
       try { await step(); } catch (e) { is(zone, what, false, `broke off: ${String(e).slice(0, 250)}`); }
     const s = await stats(); is(zone, 'the server believed every word', s.refused === 0, { refused: s.refused, leaps: s.leaps, people: s.people });
   }
 } catch (e) { over = String(e).slice(0, 300); bad++; say('BROKE OFF', over); }
 await usable();
+if (mac) { const h = await mac.app.health(); is('app', 'no shader failed, no error, no lost card', h.good, h.says); await mac.app.end(); }
 await Promise.race([c.close(), sleep(4000)]);
 for (const s of starts) { const j = judge(s); is(s.zone, 'nobody is pale in the first 3 s', s.start.length >= 12 && j.every((x) => !x.line.includes('P') && Math.min(x.apart[0]!, x.apart[2]!) > 20), j); }
 // ---- the film: a sheet per zone, with zone, place and time on each picture ----
