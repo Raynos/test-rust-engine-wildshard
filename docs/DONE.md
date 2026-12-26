@@ -116,13 +116,17 @@ have release 42's files, byte for byte. A number from an older release says so.
       memory wasn't counted by itself. So part of the rise, or all of it, may
       be what the browser would still have thrown away. What grows isn't known.
       At second 1800 the water was wrong in three zones (`81cb582c`). On
-      release 44.1's files, 25 December, one place each, pictures looked at:
-      Mossgate's mill race and Brasscap's river are right now. In Pine Hollow
-      the waterfall moves a third less by then, and the river turns to fine
-      grain where its way changes. With their cures in a new file (`4ab862be`),
-      on the same page made for release 45, both are right at second 1800: the
-      grain is gone, and by the card's pictures the waterfall moves as much as
-      at minute 1. That file isn't online yet.
+      release 44.1's files, 25 December, and on the page made for release 45,
+      26 December, pictures looked at: Mossgate's mill race and Brasscap's
+      river are right now, the river at two places on the 26th. At one of them
+      the check says that the river moves a third less by then, on both days;
+      in the picture it's another part of the pattern, with lines as wide and
+      as sharp as before. In Pine Hollow the waterfall moves a third less by
+      then, and the river turns to fine grain where its way changes. With their
+      cures in a new file (`4ab862be`), on the same page made for release 45,
+      both are right at second 1800: the grain is gone, and by the card's
+      pictures the waterfall moves as much as at minute 1. That file isn't
+      online yet.
       A second source of sound put in on purpose wasn't counted in that first
       run.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
