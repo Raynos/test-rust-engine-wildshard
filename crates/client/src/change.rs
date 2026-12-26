@@ -102,6 +102,70 @@ pub fn ahead(
     next.map(|n| n.map(|n| n.0))
 }
 
+/// Whose file should come next: of the heroes of the zones that one may soon be in the nearest that `lacks` it, from
+/// where one will be in a moment. Others in sight don't matter: a file needs no place among the bodies.
+pub fn next_file(
+    at: WorldPos,
+    velocity: Vec3,
+    hero_of: impl Fn([i32; 2]) -> Option<Who>,
+    lacks: impl Fn(Who) -> bool,
+) -> Option<Who> {
+    let next = ahead(at, velocity, hero_of, |_| false, true);
+    next.into_iter().flatten().find(|&who| lacks(who))
+}
+
+/// Whose files the browser has kept.
+#[derive(Clone, Copy, Debug)]
+pub struct Kept([f64; Self::MOST]);
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self([f64::NEG_INFINITY; Self::MOST])
+    }
+}
+
+impl Kept {
+    /// More than there are heroes.
+    const MOST: usize = 32;
+    /// The server lets the browser keep a file for ten minutes. A little before that it counts as gone.
+    const SECONDS: f64 = 540.0;
+
+    /// `now` is in seconds.
+    pub fn came(&mut self, who: Who, now: f64) {
+        if let Some(since) = self.0.get_mut(who.number()) {
+            *since = now;
+        }
+    }
+    /// Somebody for whom there is no room here counts as kept, or their file would be fetched for ever.
+    pub fn has(&self, who: Who, now: f64) -> bool {
+        let since = self.0.get(who.number());
+        since.is_none_or(|since| now - since < Self::SECONDS)
+    }
+}
+
+/// The file of a body that is on its way.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Coming(Option<f64>);
+
+impl Coming {
+    /// Seconds after which the line counts as slow. At 50 Mbit/s a file took 0.7 s beside all the land, and what the
+    /// browser has kept next to nothing. So there no land ever waits.
+    const SLOW: f64 = 1.0;
+
+    /// `now` is in seconds.
+    pub fn begins(&mut self, now: f64) {
+        self.0 = Some(now);
+    }
+    /// It is here, or it can't be had.
+    pub fn over(&mut self) {
+        self.0 = None;
+    }
+    /// Does it come slowly?
+    pub fn is_slow(&self, now: f64) -> bool {
+        self.0.is_some_and(|since| now - since > Self::SLOW)
+    }
+}
+
 /// From a body of light to a lit one, or the other way. If one turns round, it runs back on the way it came.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Change {
@@ -254,6 +318,54 @@ mod tests {
         for i in 0..100 {
             assert_eq!(p.who(at(ITS + (i as f32).sin()), false, hero_of), s);
         }
+    }
+
+    #[test]
+    fn the_file_of_the_zone_ahead_comes_first_and_then_one_more() {
+        // Two zones west of Rook's lives somebody else, and nobody between.
+        let (rook, other) = (Who::ROOK, Who::made_up(8));
+        let hero_of = |c: [i32; 2]| match c {
+            [0, 0] => Some(rook),
+            [1, 0] => None,
+            [0, 1] => Some(other),
+            _ => None,
+        };
+        let here = WorldPos {
+            cell: [1, 1],
+            pos: Vec3::new(-150.0, 0.0, -150.0),
+        };
+        let north = Vec3::new(0.0, 0.0, -50.0);
+        let next = |to: Vec3, has: &[Who]| next_file(here, to, hero_of, |w| !has.contains(&w));
+        // To the west lives the one, and to the north west the other.
+        assert_eq!(next(Vec3::new(-50.0, 0.0, 0.0), &[]), Some(other));
+        assert_eq!(next(north, &[other]), Some(rook));
+        assert_eq!(next(north, &[other, rook]), None);
+    }
+
+    #[test]
+    fn whoever_is_kept_comes_again_only_after_a_while() {
+        let mut k = Kept::default();
+        assert!(!k.has(Who::ROOK, 0.0));
+        k.came(Who::ROOK, 10.0);
+        assert!(k.has(Who::ROOK, 500.0) && !k.has(Who::ROOK, 560.0));
+        assert!(!k.has(Who::SPIRIT, 20.0));
+        assert!(Who::all().all(|w| w.number() < Kept::MOST));
+    }
+
+    #[test]
+    fn land_waits_only_for_a_file_that_comes_slowly() {
+        let mut c = Coming::default();
+        assert!(!c.is_slow(100.0), "it is here, or nobody wants it");
+        // The browser has kept it, or the line is a fast one.
+        c.begins(100.0);
+        assert!(!c.is_slow(100.7));
+        c.over();
+        assert!(!c.is_slow(101.0));
+        // A slow line, and then it comes or it can't be had.
+        c.begins(200.0);
+        assert!(c.is_slow(201.1) && c.is_slow(230.0));
+        c.over();
+        assert!(!c.is_slow(230.1));
     }
 
     #[test]

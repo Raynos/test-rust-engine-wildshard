@@ -8,7 +8,7 @@ use std::rc::Rc;
 use glam::{Quat, Vec2, Vec3};
 use gpu::device::Gpu;
 use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
-use gpu::js::{message, obj};
+use gpu::js::{message, now_ms, obj};
 use gpu::pools::Pools;
 use gpu::renderer::Renderer;
 use hero::{Climb, Follow, Hero, Holds, LENS, Look, Motion, Player};
@@ -19,7 +19,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{DedicatedWorkerGlobalScope, Response};
 
 use crate::camera::WorldPos;
-use crate::change::{Place, Worn, ahead};
+use crate::change::{Coming, Kept, Place, Worn, ahead, next_file};
 use crate::feet::Feet;
 use crate::fetcher::refusal;
 use crate::floats::floats;
@@ -104,6 +104,8 @@ pub struct Body {
     read: Option<Result<Hero, String>>,
     /// It has the `Moves` too.
     learnt: bool,
+    /// Its file, while that is on its way.
+    comes: Coming,
 }
 
 impl Body {
@@ -116,6 +118,9 @@ impl Body {
         soon: bool,
     ) -> Option<String> {
         let news = self.inbox.borrow_mut().take();
+        if news.is_some() {
+            self.comes.over();
+        }
         match news {
             Some(News::File(file, read)) => {
                 (self.file, self.read) = (Rc::new(file), Some(*read));
@@ -131,6 +136,7 @@ impl Body {
         match self.state {
             State::Off => {
                 self.state = State::Busy;
+                self.comes.begins(now_ms() / 1000.0);
                 let inbox = self.inbox.clone();
                 spawn_local(async move {
                     let news = match fetch(&url, soon).await {
@@ -184,6 +190,10 @@ pub struct Walks {
     /// Goes on from frame to frame while on foot.
     now: Option<Now>,
     horse: Horse,
+    /// Whose files the browser has.
+    kept: Kept,
+    /// Whose file comes ahead, without a body, since when, and whether that is over.
+    file: Option<(Who, Coming, Rc<Cell<bool>>)>,
 }
 /// The horse, or what else a zone has to ride. He comes under whoever calls him.
 #[derive(Default)]
@@ -299,7 +309,8 @@ impl Walks {
         // One begins after the other, but what is on its way comes in any case.
         let mut rests = true;
         for who in wants.into_iter().flatten() {
-            if self.failed(who) {
+            // Whoever's file is on its way already gets a body when that is here.
+            if self.failed(who) || self.file.as_ref().is_some_and(|f| f.0 == who) {
                 continue;
             }
             let own = seat(&self.bodies, who);
@@ -308,8 +319,7 @@ impl Walks {
             let body = &mut self.bodies[own];
             if rests || !body.rests() {
                 let card = (&r.gpu, &r.pools);
-                let soon = soon && Some(who) == wants[0];
-                let why = body.load(card, &mut r.heroes[own], who.url(), soon);
+                let why = body.load(card, &mut r.heroes[own], who.url(), true);
                 if why.is_some() {
                     self.failed |= 1 << who.number();
                     *body = Body::default();
@@ -322,7 +332,60 @@ impl Walks {
         if rests && calm && wrong.is_none() {
             wrong = self.learn(r);
         }
+        if choice == Choice::Zones {
+            self.fetch_ahead(rests && calm, at, velocity, hero_of);
+        }
         wrong
+    }
+
+    /// Has the browser fetch the file of whoever lives in the zone ahead, and then one more. There are few places for
+    /// bodies, but whoever gets one then has their file at once. One file at a time: `free` if none is on its way.
+    fn fetch_ahead(
+        &mut self,
+        free: bool,
+        at: WorldPos,
+        velocity: Vec3,
+        hero_of: impl Fn([i32; 2]) -> Option<Who>,
+    ) {
+        self.file.take_if(|(_, _, over)| over.get());
+        let now = now_ms() / 1000.0;
+        for body in &self.bodies {
+            if let Some(who) = body.who.filter(|_| !body.file.is_empty()) {
+                self.kept.came(who, now);
+            }
+        }
+        if !free || self.file.is_some() {
+            return;
+        }
+        let lacks = |who| !self.failed(who) && !self.kept.has(who, now);
+        let Some(who) = next_file(at, velocity, hero_of, lacks) else {
+            return;
+        };
+        self.kept.came(who, now);
+        let (mut comes, over) = (Coming::default(), Rc::new(Cell::new(false)));
+        comes.begins(now);
+        self.file = Some((who, comes, over.clone()));
+        spawn_local(async move {
+            // If it can't be had, whoever needs it says so.
+            let _ = fetch(&who.url(), true).await;
+            over.set(true);
+        });
+    }
+
+    /// Somebody's file comes slowly.
+    pub fn waits(&self) -> bool {
+        let now = now_ms() / 1000.0;
+        let ahead = self.file.iter().map(|(_, comes, _)| comes);
+        let mut all = self.bodies.iter().map(|b| &b.comes).chain(ahead);
+        all.any(|c| c.is_slow(now))
+    }
+
+    /// The place in `HAVE` of whoever one is to be here, whoever stands in for them meanwhile.
+    pub fn own(&self, choice: Choice) -> usize {
+        match choice {
+            Choice::Zones => self.have(Choice::Always(self.wanted)),
+            _ => self.have(choice),
+        }
     }
 
     fn learn(&mut self, r: &mut Renderer) -> Option<String> {
@@ -412,7 +475,8 @@ impl Walks {
         }
     }
 
-    /// The place in `HAVE`. Where the zones say who one is, somebody else goes on until that one comes.
+    /// The place in `HAVE`, of whoever there is. Where the zones say who one is, somebody else goes on until that one
+    /// comes. See `own`.
     pub fn have(&self, choice: Choice) -> usize {
         let ready = |b: &Body| matches!(b.state, State::Ready);
         let of = |who: Who| match seat(&self.bodies, who) {
@@ -733,7 +797,7 @@ fn read(file: &[u8]) -> Result<Hero, String> {
     Hero::read(file).map_err(|e| e.to_string())
 }
 
-/// After everything that the world still wants, unless the player waits for it. While the line is gone, or the server has
+/// `soon`: as much as land, and else after all of it, which may take minutes. While the line is gone, or the server has
 /// a fault, it asks again now and then: an error means that the file can't be had at all.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
     let mut breaks = 0;

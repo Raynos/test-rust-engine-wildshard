@@ -272,6 +272,7 @@ pub struct World {
     told_at: f64,
     told_from: Option<WorldPos>,
     told_stage: Stage,
+    told_body: bool,
     /// Since when nothing is missing in view, in milliseconds. Infinite while something is.
     whole_since: f64,
     /// The cell whose neighbours the loaders keep open, and how many bytes all of them together.
@@ -616,6 +617,7 @@ impl World {
             told_at: 0.0,
             told_from: None,
             told_stage: Stage::Opens,
+            told_body: false,
             whole_since: f64::INFINITY,
             told_near: None,
             keep_open: keep_open(r),
@@ -1055,9 +1057,9 @@ impl World {
         self.ask_solid_by(ask, feet::ticket(ask), rank);
     }
 
-    /// The same for the page's own inhabitants, so that both get their answers.
+    /// The same for the page's own inhabitants, so that both get their answers. Late, but never put off.
     pub fn ask_solid_for_village(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE, 0.0);
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE, crate::order::HURRIES);
     }
 
     fn ask_solid_by(&self, ask: touch::Ask, ticket: u32, rank: f32) {
@@ -1641,6 +1643,14 @@ impl World {
         self.move_things(r, clock);
         let known = !self.still && self.skies.shown[0].share > 0.0;
         self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+    }
+
+    /// Tells the worker that downloads whether somebody waits for the body that they turn into.
+    pub fn body_first(&mut self, waits: bool) {
+        if std::mem::replace(&mut self.told_body, waits) != waits {
+            self.loaders
+                .tell_first(&gpu::js::obj(&[("body", waits.into())]));
+        }
     }
 
     /// Tells the worker that downloads where the camera is, so that it can load ahead.

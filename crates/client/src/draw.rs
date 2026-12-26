@@ -1175,12 +1175,15 @@ impl App {
         // Behind the hero, if there is one on foot.
         let (mut here, mut fov_y) = (self.camera.at, FOV_Y);
         let mut turn = self.camera.rotation();
-        self.shared.put(Now::Hero, self.hero.have(choice) as f64);
+        self.shared.put(Now::Hero, self.hero.own(choice) as f64);
         if choice == Choice::Nobody {
             self.hero.leave(r);
         }
         if (choice != Choice::Nobody || !others.is_empty()) && lets_in {
             let (width, height) = r.size();
+            if let Some(world) = &mut self.world {
+                world.body_first(self.hero.waits());
+            }
             let world = self.world.as_ref();
             let hero_of = |cell| world.and_then(|w| w.hero_of(cell));
             let way = (self.camera.at, self.camera.velocity());

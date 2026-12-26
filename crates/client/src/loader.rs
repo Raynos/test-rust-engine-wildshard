@@ -2278,6 +2278,12 @@ pub async fn start(data: &JsValue) {
         if !said("stuck").is_undefined() {
             return loader.steps.tell("stuck", said("stuck"));
         }
+        if let Some(waits) = said("body").as_bool() {
+            if let Some(fetcher) = &fetcher {
+                fetcher.body_first(waits);
+            }
+            return;
+        }
         if let Some(fetcher) = &fetcher {
             let share = said("share").as_f64().unwrap_or(0.0) as usize;
             let open = said("open").unchecked_into::<Uint32Array>().to_vec();

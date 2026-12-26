@@ -76,6 +76,8 @@ pub mod tells {
     /// to its end. 0: go on.
     pub const PAUSED: u32 = 7;
 }
+/// Seconds that finer land waits for a hero's file, at most: if that hangs or can't be had, the world goes on.
+const FOR_BODY: f64 = 5.0;
 /// While the server has asked for a pause, the page hears that somebody is awake each time it's so many seconds.
 const AWAKE: f64 = 1.0;
 /// Seconds after which the other zones open although one can't fly yet.
@@ -229,6 +231,10 @@ pub struct Fetcher {
     answers: RefCell<Vec<[f64; 2]>>,
     /// Counts what comes, and how often in a row all requests were lost at once, and when last.
     beats: Rc<Cell<u32>>,
+    /// A hero's file is on its way, and no land has waited for it yet.
+    body_comes: Cell<bool>,
+    /// From then on, in seconds, land may wait for the next one.
+    bodies_from: Cell<f64>,
     lost: Cell<(usize, f64)>,
     /// The drawing worker has said where the camera is, so it listens.
     heard: Cell<bool>,
@@ -298,6 +304,8 @@ impl Fetcher {
             ahead: RefCell::default(),
             answers: RefCell::default(),
             beats: Rc::default(),
+            body_comes: Cell::new(false),
+            bodies_from: Cell::new(0.0),
             lost: Cell::default(),
             heard: Cell::new(false),
             beside: Cell::new(0),
@@ -825,6 +833,46 @@ impl Fetcher {
         let _ = self.worker_of(kind).post_message(&lost);
     }
 
+    /// A hero's file is on its way, or no longer. It shares the line evenly with up to 32 requests for land, and took 6
+    /// to 8 seconds at 10 Mbit/s instead of one. So meanwhile no finer detail begins. What is under way comes to its end.
+    pub fn body_first(self: &Rc<Self>, comes: bool) {
+        self.body_comes.set(comes);
+        let now = now_ms() / 1000.0;
+        match comes {
+            true => self.steps_back(now),
+            false => self.after_body(now),
+        }
+    }
+
+    /// Not before one can fly or while zones open, and not for one hero right after another: then a little later.
+    fn steps_back(self: &Rc<Self>, now: f64) {
+        let opens = || !self.begun.get() || self.openings.borrow().is_busy();
+        if !self.body_comes.get() || now < self.bodies_from.get() || opens() {
+            return;
+        }
+        // Once for each file, or one that never comes would stop the land again and again.
+        self.body_comes.set(false);
+        self.bodies_from.set(now + 2.0 * FOR_BODY);
+        self.line.borrow_mut().body_first(now + FOR_BODY);
+        let own = self.clone();
+        spawn_local(async move {
+            let _ = JsFuture::from(sleep((FOR_BODY * 1000.0) as i32)).await;
+            own.after_body(now + FOR_BODY);
+        });
+    }
+
+    /// Land goes on, if it still steps back at `now`, in seconds.
+    fn after_body(self: &Rc<Self>, now: f64) {
+        if !self.line.borrow().steps_back() {
+            return;
+        }
+        self.line.borrow_mut().body_first(0.0);
+        // The line wasn't slow meanwhile: it brought the body.
+        self.since.set(now);
+        self.came.set(0.0);
+        self.pump();
+    }
+
     /// The camera: metres from the middle of the world, and metres a second. `stage`: what has been reached there.
     /// `shown`: see `Openings::begins`.
     pub fn look_from(self: &Rc<Self>, eye: [f32; 3], speed: f32, stage: Stage, shown: &[u32]) {
@@ -876,6 +924,7 @@ impl Fetcher {
     /// Asks for as much as may be asked for now.
     fn pump(self: &Rc<Self>) {
         let now = now_ms() / 1000.0;
+        self.steps_back(now);
         let mut line = self.line.borrow_mut();
         let (eye, speed) = self.eye.get();
         let anew = |old: [f32; 3]| {
@@ -1231,6 +1280,10 @@ impl Fetcher {
 
     fn measure(&self, bytes: usize, first_byte: f64) {
         let now = now_ms() / 1000.0;
+        if self.line.borrow().steps_back() {
+            // Somebody's body has most of the line, so this would say that it is slow.
+            return;
+        }
         self.came.set(self.came.get() + bytes as f64);
         let time = now - self.since.get();
         if time >= 0.5 {

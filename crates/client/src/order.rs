@@ -77,7 +77,7 @@ const DAMAGED: u8 = 5;
 const REPEATS: [f64; 2] = [1.0, 32.0];
 /// What leaves the picture so many pixels wrong goes even before the coarse look of other zones: it is what one
 /// has to see to fly. The streamer gives such pixels as a negative rank.
-const HURRIES: f32 = -stream::follow::SLOW_PX;
+pub const HURRIES: f32 = -stream::follow::SLOW_PX;
 /// The rank of the ground and the walls round the player: before all that one sees, or whoever lands hangs in the air.
 /// After a pause that the server asked for, 292 other requests once went first. `Feet` asks for a few pages at a time.
 pub const GROUND: f32 = -1e9;
@@ -272,6 +272,8 @@ pub struct Line {
     coming: Vec<(u32, u64, bool)>,
     /// Requests under way for ground that somebody waits for, and when the first of them began.
     grounds: (Vec<u32>, f64),
+    /// Until then, in seconds, somebody waits for the body that they turn into.
+    body_until: f64,
     /// The next request would go past the limit.
     full: bool,
     /// Something that was loaded ahead isn't here any more, and is in no line.
@@ -414,6 +416,22 @@ impl Line {
     /// broken off.
     pub fn set_left(&mut self, bytes: u64) {
         self.left = bytes;
+    }
+
+    /// Until then, in seconds, somebody waits for their body, whose file the line brings too. So only that begins without
+    /// which the picture is wrong. 0: it is here.
+    pub fn body_first(&mut self, until: f64) {
+        self.body_until = until;
+    }
+
+    pub fn steps_back(&self) -> bool {
+        self.body_until > 0.0
+    }
+
+    /// Is the picture wrong without this piece? The coarse look of a zone counts too.
+    fn is_missed(&self, zone: usize, piece: usize) -> bool {
+        let f = &self.files[zone];
+        f.wanted[piece] <= HURRIES || f.pieces[piece].first
     }
 
     /// Until then, in seconds, somebody waits for the first view. What it shows gets the whole line, and
@@ -796,6 +814,10 @@ impl Line {
         let (grounds, since) = &self.grounds;
         let waits = !grounds.is_empty() && self.now - since < ALONE;
         if waits && !is_ground && !self.files[zone].stashed[piece] {
+            return false;
+        }
+        let steps_back = self.now < self.body_until && !self.is_missed(zone, piece);
+        if steps_back && !self.files[zone].stashed[piece] {
             return false;
         }
         let coming: u64 = self.coming.iter().map(|c| c.1).sum();
@@ -2021,6 +2043,53 @@ mod tests {
         finish(&mut l, &first[0]);
         assert_eq!(l.next(ALONE - 0.1), None);
         assert!(l.next(ALONE).unwrap().pieces.contains(&20));
+    }
+
+    #[test]
+    fn while_a_body_is_on_its_way_only_what_looks_wrong_begins() {
+        let mut l = alike(4000, false);
+        l.set_room(0);
+        l.sharpens(true);
+        (20..60).for_each(|i| l.want(0, i, 0.5 * HURRIES));
+        let far = l.next(0.0).unwrap();
+        l.body_first(5.0);
+        assert!(l.steps_back());
+        assert_eq!(l.next(0.1), None);
+        // Something is missing in the picture, or somebody would fall through the ground.
+        l.want(0, 130, HURRIES);
+        assert!(l.next(0.2).unwrap().pieces.contains(&130));
+        assert_eq!(l.next(0.3), None);
+        // What was under way comes to its end, and the rest begins as soon as the body is here.
+        finish(&mut l, &far);
+        l.body_first(0.0);
+        let rest: Vec<_> = std::iter::from_fn(|| l.next(0.5)).collect();
+        let asked = |i: usize| rest.iter().any(|f| f.pieces.contains(&i));
+        assert!((20..60).all(|i| asked(i) != far.pieces.contains(&i)));
+    }
+
+    /// The coarse look of a zone never waits, whoever comes: without it there is a hole.
+    #[test]
+    fn a_zones_coarse_look_goes_before_a_body() {
+        let mut l = alike(4000, false);
+        l.set_room(0);
+        l.sharpens(true);
+        l.files[0].pieces[30].first = true;
+        l.want(0, 30, 0.5 * HURRIES);
+        l.want(0, 200, 0.5 * HURRIES);
+        l.body_first(5.0);
+        assert!(l.next(0.1).unwrap().pieces.contains(&30));
+        assert_eq!(l.next(0.2), None);
+    }
+
+    #[test]
+    fn a_body_that_never_comes_holds_up_the_land_for_a_while_only() {
+        let mut l = alike(4000, false);
+        l.set_room(0);
+        l.sharpens(true);
+        (20..60).for_each(|i| l.want(0, i, 0.5 * HURRIES));
+        l.body_first(5.0);
+        assert_eq!(l.next(4.9), None);
+        assert!(l.next(5.0).is_some());
     }
 
     #[test]
