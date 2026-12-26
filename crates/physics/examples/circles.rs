@@ -359,7 +359,7 @@ fn main() {
                     e.go(world, m, way, false);
                     let y = e.w.feet().y;
                     if i % 6 == 0
-                        && i < 1800
+                        && i < 9000
                         && trace.as_deref() == Some(&format!("{part},{k},{turn}"))
                     {
                         let to = e.w.feet() - m.foot;
@@ -450,7 +450,10 @@ fn main() {
                         }
                     }
                 }
-                let freed = format!("{frees:?}, {how:?}, put at {:.2}, stood {stood:.2} s on the top", from);
+                let freed = format!(
+                    "{frees:?}, {how:?}, put at {:.2}, stood {stood:.2} s on the top",
+                    from
+                );
                 told.push(format!(
                         "    {} part {part} from {:.1} m up, {turn} degrees: at {at:.2}, {low:.2} to {high:.2} m; freed by {}",
                         if round { "CIRCLES" } else { "HANGS" }, from.y - m.foot.y, freed

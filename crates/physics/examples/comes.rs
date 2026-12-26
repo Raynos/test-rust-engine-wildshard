@@ -74,6 +74,9 @@ fn main() {
                 deepest = deepest.max((w.feet() - p).dot(match name { "east" => -Vec3::X, "west" => Vec3::X, "south" => -Vec3::Z, _ => Vec3::Z }));
             }
             e[2] += (deepest > 15.0) as u32;
+            if std::env::var("TELL").is_ok() && deepest <= 15.0 {
+                println!("    STOPS {name} from {p:.1}, {degrees} degrees, {deepest:.1} m in, at {:.1}", w.feet());
+            }
             if touch.inside(&near, w.feet() + Vec3::Y * 0.9) {
                 e[3] += 1;
                 println!("    INSIDE {name} from {p:.1}, {degrees} degrees, at {:.1}", w.feet());
