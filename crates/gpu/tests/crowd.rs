@@ -37,7 +37,12 @@ struct After {
     clusters: u32,
     /// Workgroups that `cull` would get.
     cull: u32,
+    /// The first words of the far trees' list: corners of a tree, and how many wear a picture.
+    trees: [u32; 2],
 }
+
+/// So many trees wear a picture before the step runs.
+const TREES: [u32; 2] = [6, 40];
 
 fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps) -> Option<After> {
     let instance = wgpu::Instance::default();
@@ -84,6 +89,7 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
         store(&spots.0),
         store(&chores.0),
         store(&clusters.0),
+        store(&TREES),
     ];
     let all = [(&frame, 0)].into_iter().chain(own.iter().zip(3..));
     let entries = all.map(|(b, binding)| wgpu::BindGroupEntry {
@@ -97,7 +103,7 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
     });
     let back = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: 3 * 32,
+        size: 3 * 32 + 8,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -111,6 +117,7 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
     for (i, b) in [&own[1], &own[2], &own[4]].into_iter().enumerate() {
         encoder.copy_buffer_to_buffer(b, 0, &back, i as u64 * 32, 32);
     }
+    encoder.copy_buffer_to_buffer(&own[5], 0, &back, 3 * 32, 8);
     queue.submit([encoder.finish()]);
     back.slice(..)
         .map_async(wgpu::MapMode::Read, |r| r.expect("map"));
@@ -124,6 +131,7 @@ fn crowd(seen: u32, triangles: u32, spots: Steps, chores: Steps, clusters: Steps
         again: [words[0], words[4]],
         clusters: words[16 + 3],
         cull: words[16],
+        trees: [words[24], words[25]],
     })
 }
 
@@ -142,6 +150,7 @@ fn a_frame_that_fits_is_left_alone() {
     assert_eq!((after.end, after.again), (0, [0, 0]));
     // `share` still needs the count, and nothing is culled twice.
     assert_eq!((after.clusters, after.cull), (200_000, 0));
+    assert_eq!(after.trees, TREES);
 }
 
 #[test]
@@ -168,6 +177,7 @@ fn the_furthest_go_first() {
         "all steps run again"
     );
     assert_eq!((after.clusters, after.cull), (0, 0), "from empty lists");
+    assert_eq!(after.trees, [6, 0], "no tree of the first round");
 }
 
 #[test]
