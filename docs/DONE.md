@@ -323,8 +323,9 @@ have release 42's files, byte for byte. A number from an older release says so.
 ## Rides
 
 - [ ] **The elk** in Pine Hollow.\
-      Who: Films. When: not today, because it waits for a new file of Pine
-      Hollow. Needs: that file, then the film.\
+      Who: Films. When: no hour yet, because it waits for the second of two new
+      files of Pine Hollow, and that one has none. Needs: that file, then the
+      film.\
       Proof: tests, and a film of riding it. In release 38. Played once: H
       calls it, and it carries.
       Missing: the film, and clean rides. Of 538 without a page, on the file
@@ -332,7 +333,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       are trapped, at open cliffs of the zone. Waits for a new file of Pine
       Hollow: 41, 42 and 43 all keep 40's, because the new pack, where those
       cliffs are closed, broke beams that are whole today (docs/next-cook.md,
-      36).
+      36). The next file, for release 46, only cuts the sprays on the trees and
+      changes nothing for the elk. The one after it closes the cliffs; before
+      that the clefts between them (docs/next-cook.md, 34) are looked at in
+      three places.
 - [x] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
       never flies through one. In release 38. Played once: H calls it in the
       air, it flies, and it stops at a rock.
