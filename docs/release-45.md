@@ -1,5 +1,7 @@
 # Release 45
 
+Online since 26 December 2026, 07:09.
+
 The village, Signal Dunes and Glowfen look more like their originals, Pine Hollow's water no longer slows down, and boats and
 swimmers ride the waves.
 
