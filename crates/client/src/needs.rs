@@ -2,10 +2,11 @@
 //! each kind of zone" in `docs/architecture.md`; the streamer adds them up and says who sits.
 
 use format::field::FieldRow;
+use gpu::wgsl::{Alpha, Variant};
 use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
 use crate::maps;
-use crate::zone::{Facts, Job, SKY};
+use crate::zone::{FAR, Facts, Job, SKY};
 
 const PAGE_WORDS: usize = gpu::rows::PAGE_BYTES as usize / 4;
 
@@ -60,6 +61,37 @@ pub fn of(f: &Facts, code: usize) -> Needs {
     needs[MODELS][PART_SHAPES] = n(f.parts.len());
     needs[SHADERS][0] = n(f.jobs.iter().filter(|j| rung_of(j) == SHADERS).count());
     needs
+}
+
+/// Which of the zones' own shaders are made. What has none draws as baked, in the painted look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shaders {
+    All,
+    /// Skies, which one sees most of, and what is cut out of its picture: painted, a leaf would be the whole square that
+    /// it lies on. On an iPhone 13 each shader takes 1 to 3 s in which nothing is drawn, and the Village's own ones
+    /// took more than half of every frame.
+    Few,
+    /// They were blamed for a lost card.
+    None,
+}
+
+impl Shaders {
+    pub fn of(may: bool, painted: bool) -> Shaders {
+        match (may, painted) {
+            (false, _) => Shaders::None,
+            (true, true) => Shaders::Few,
+            (true, false) => Shaders::All,
+        }
+    }
+
+    pub fn has(self, job: &Job) -> bool {
+        let cut_out = || Variant::from_bits(job.kind as u8).alpha == Alpha::Mask;
+        match self {
+            Shaders::All => true,
+            Shaders::Few => job.kind == SKY || job.kind != FAR && cut_out(),
+            Shaders::None => false,
+        }
+    }
 }
 
 /// With which seat a kind's shader is asked for. A sky is what one sees most of, and coming to a zone nobody should
@@ -140,6 +172,17 @@ mod tests {
         assert_eq!(needs[PLANTS], [0; 8], "plants only sit in the 3 x 3 cells");
         // All that have a seat for their tables can have their skies.
         assert_eq!(BUDGETS[TABLES][SKIES], SEATS[TABLES]);
+    }
+
+    #[test]
+    fn a_painted_world_keeps_its_skies_and_its_leaves() {
+        let has = |s: Shaders| {
+            // Solid, cut out, seen through, adding light, cut out and seen from both sides, a sky, a far look.
+            [0, 1, 2, 3, 5, SKY, FAR].map(|kind| s.has(&Job { kind, ..Default::default() }))
+        };
+        assert_eq!(has(Shaders::of(true, false)), [true; 7]);
+        assert_eq!(has(Shaders::of(true, true)), [false, true, false, false, true, true, false]);
+        assert_eq!(has(Shaders::of(false, true)), [false; 7], "a card that was lost over them gets none");
     }
 
     #[test]

@@ -72,6 +72,9 @@ repeats what they say.
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
+| `painted`       | 0        | 1: the painted look also close by; of zones'   |
+|                 |          | own shaders only skies and what is cut out of  |
+|                 |          | a picture, as leaves are                       |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |

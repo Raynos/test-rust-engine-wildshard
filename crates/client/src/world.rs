@@ -46,7 +46,7 @@ use crate::loaders::{LOADERS, Loaders};
 use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
 use crate::maps;
 use crate::mover::{Pose, pose};
-use crate::needs::{self, SEATS};
+use crate::needs::{self, SEATS, Shaders};
 use crate::numbers::Numbers;
 use crate::openings::BESIDE;
 use crate::order::AROUND;
@@ -171,8 +171,7 @@ struct Kind {
 }
 
 pub struct World {
-    /// Otherwise everything is drawn with its baked look.
-    pub own_shaders: bool,
+    pub own_shaders: Shaders,
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
@@ -408,7 +407,7 @@ impl World {
         p: &Params,
         r: &mut Renderer,
         l: Loading,
-        own_shaders: bool,
+        own_shaders: Shaders,
     ) -> Result<World, String> {
         let mut layout = None;
         let mut briefs = None;

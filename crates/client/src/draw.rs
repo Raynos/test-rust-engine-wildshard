@@ -32,6 +32,7 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::needs::Shaders;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
@@ -1816,7 +1817,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         let mut r = old.reopen(blame, !on_purpose, sizes, size, setup).await?;
         let filled = match &mut world {
             Some(w) => {
-                w.own_shaders = taken.own_shaders();
+                w.own_shaders = Shaders::of(taken.own_shaders(), params.painted);
                 w.refill(&mut r).await
             }
             None => fill(&mut r, &params, &groups).map(|_| ()),
@@ -1922,7 +1923,7 @@ async fn run(
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
-        let world = match World::open(&params, &mut renderer, loading, taken.own_shaders()).await {
+        let world = match World::open(&params, &mut renderer, loading, Shaders::of(taken.own_shaders(), params.painted)).await {
             Ok(w) => w,
             Err(e) => {
                 let Some(why) = renderer.gpu.lost() else {

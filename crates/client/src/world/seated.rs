@@ -983,13 +983,13 @@ impl Kind {
 
     /// Asks for those of its shaders that go with this seat. One that is refused, because it was blamed for a lost
     /// card or because the list is full, draws as baked. `first`: before all that nobody sees yet.
-    fn request(&mut self, r: &mut Renderer, own_shaders: bool, rung: usize, first: bool) {
+    fn request(&mut self, r: &mut Renderer, own: Shaders, rung: usize, first: bool) {
         let now = gpu::js::now_ms() / 1000.0 - if first { FIRST } else { 0.0 };
         let uses = Uses {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
         };
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| own_shaders && needs::rung_of(j.1.0) == rung) {
+        for (i, (job, code)) in jobs.filter(|j| own.has(j.1.0) && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, uses, code, now)
@@ -1027,10 +1027,10 @@ impl Kind {
     }
 
     /// The camera sees its sky, or should: its shader goes before all others, and one that was thrown out is made again.
-    pub(super) fn hurry_sky(&mut self, r: &mut Renderer, own_shaders: bool) {
+    pub(super) fn hurry_sky(&mut self, r: &mut Renderer, own: Shaders) {
         let state = self.sky_job().map(|h| r.pipelines.state(h));
         if matches!(state, Some(State::Queued | State::Dropped)) {
-            self.request(r, own_shaders, TABLES, true);
+            self.request(r, own, TABLES, true);
         }
     }
 

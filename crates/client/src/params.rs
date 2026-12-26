@@ -132,6 +132,8 @@ pub struct Params {
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
+    /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
+    pub painted: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
@@ -209,6 +211,7 @@ impl Default for Params {
             detail: 1.0,
             back: 0.8,
             view: true,
+            painted: false,
             hiding: true,
             trunks: 20,
             looks: false,
@@ -373,6 +376,7 @@ impl Params {
             }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
+            "painted" => self.painted = on()?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "frame" => self.frame = on()?,
