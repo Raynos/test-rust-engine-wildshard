@@ -125,6 +125,15 @@
     took 9.8 ms.
   - Done when a moving camera has no more pictures over 8.33 ms with the shadows than without.
 - [ ] **Cratefall's great wheel is gold.** In the original it stands lit and golden over the fountain, in ours it is grey.
+- [ ] **Cratefall's rocks at the edge are whole again.** 81 shared rocks and the four gates were pushed inward piece by
+  piece, up to 1.14 m apart, so rocks were torn open and gate beams hung beside their pillars. Now each rock reaching past the edge
+  is pressed together as a whole. Branch `crate-squeeze`: 8fa82434 is the one rock at (-237, 31, 248), which can go
+  alone, cab73d88 the whole rim, 288681d2 the gates.
+  - All 81 are closed, no point lies past the edge, and from inside the rim looks as in the original.
+  - From the four roads 330 of 519 walks come in, today 339. The west gate's leaf and pillar make a corner, as in the
+    original. Straight on leads out of it.
+  - 1.7 m2 of rock lie less than 1 mm from another rock (today 21.9). Done when a film along the longest such line shows
+    no flicker, and the zone is walked on its cooked file.
 - [ ] **Signal Dunes: a way out of the hollow at the foot of the rock,** at (178.7, -2.0, 31.5). 3 of 9 starts around it can't get
   out by running and jumping, in 44's file as in 45's; only the F key frees them. Close it or give it a step at the
   zone's next cook.
@@ -156,9 +165,12 @@
 ## Walking
 
 - [ ] **Ducking.** Whoever comes to something low bends down and goes on, such as under Driftwood's red awning. It was meant for
-  45 and is on `wip/ducking-45`. Walkers went through a rock in Cratefall with it, 36 times in 2,880 walks and never without
-  it: (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). Done when nobody goes through anything in all ten zones, and one
-  walks straight out from under the awning.
+  45 and is on `ducking-45`. Walkers went through a rock in Cratefall with it, because that rock was torn open. So it goes
+  on main only together with Cratefall's new file (see "Cratefall's rocks at the edge").
+  - 600 walks in each of the ten zones: nobody goes through anything.
+  - With the closed rocks, 1,440 walks at each of the two places: nobody goes through, nobody ends inside a rock (today 0
+    and 25), and 93 and 36 are put back out of a hole (today 217 and 227).
+  - Done when the same count on Cratefall's cooked file says so too, and one walks straight out from under the awning.
 - [ ] **Nobody hangs on a ladder or goes round and round over a wall.** Built on `ducking-45` (3b0a051b), not on main. Counted
   on all 28 ladders and walls with `crates/physics/examples/circles.rs`, from below, from above and out of the air:
   - Four of Brasscap's ladders held people who took hold out of the air, 274 tries in all: `tower`, `walk_1`, `walk_4` and
