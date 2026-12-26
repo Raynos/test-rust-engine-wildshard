@@ -1425,8 +1425,10 @@ the land gets coarser. So a new text alone moves shapes that have nothing to do 
 25 December: Pine Hollow with two new texts for its water. What is solid stayed the same, but
 7,876 of the 19,003 pieces of its land came out differently. Prices, pictures and proofs of the
 old file then no longer hold.
-**So:** if only texts changed, put them into the finished large file with
-`cargo run --release -p cook --example retext`, then make the small file from that as always.
+**So:** if only texts changed, put them into the finished file. `cargo run --release -p cook
+--example retext` does it for the large file, but leaves the old node counts beside the new
+texts. Pine Hollow's files for 45 and 46 were made with a tool for the small file, `retext_zone`,
+which sets the counts too. It isn't on main yet.
 **Proof it needs:** the new small file differs from the old one in those texts and nothing else.
 **What one gives up:** far away the land keeps the colour of the old text until the next cook. If
 the new text has another colour, look at the zone from 1 km before it goes out.
