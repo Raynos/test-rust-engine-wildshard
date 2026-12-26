@@ -1,6 +1,6 @@
 //! The coarser steps of plants of a field.
 
-use ::cook::wspack::{Field, IDENTITY, Kind, PackBuilder};
+use ::cook::wspack::{Alpha, Field, IDENTITY, Kind, PackBuilder, Side};
 use ::cook::{Options, cook};
 use ::cook::heads;
 use ::cook::mesh::{Grid, Vert};
@@ -78,8 +78,9 @@ struct Told {
     seen: Vec<[usize; 2]>,
     errors: Vec<f32>,
     clusters: Vec<u32>,
-    /// How much of the first step's outline each one keeps.
+    /// How much of the first step's outline each one keeps, and its material: `format::BAKED` for the painted look.
     share: Vec<Share>,
+    materials: Vec<u16>,
     warnings: Vec<String>,
     /// Changes with any byte of the steps.
     sum: u64,
@@ -129,7 +130,7 @@ fn steps_of(plant: impl Fn(&mut PackBuilder) -> usize, look: impl Fn(&mut PackBu
                 n
             })
     };
-    let shape = |row: &format::field::ShapeRow| -> (Vec<outline::Triangle>, bool) {
+    let shape = |row: &format::field::ShapeRow| -> (Vec<outline::Triangle>, Vec<u16>, bool) {
         let p = Page::parse(&bytes[row.page as usize * PAGE_SIZE..][..PAGE_SIZE]).unwrap();
         let of = || p.clusters.iter().skip(row.first_cluster.into()).take(row.clusters.into());
         let at = |c: &format::Cluster, v: u8| {
@@ -137,7 +138,7 @@ fn steps_of(plant: impl Fn(&mut PackBuilder) -> usize, look: impl Fn(&mut PackBu
             Vec3::from(c.origin).as_dvec3() + DVec3::from(q.map(f64::from)) * step
         };
         let tris = of().flat_map(|c| p.triangles[c.first_triangle as usize..][..c.triangle_count as usize].iter().map(move |t| [t[0], t[1], t[2]].map(|v| at(c, v))));
-        (tris.collect(), of().any(|c| c.flags & format::types::cluster_flags::DOUBLE_SIDED != 0))
+        (tris.collect(), of().map(|c| c.material).collect(), of().any(|c| c.flags & format::types::cluster_flags::DOUBLE_SIDED != 0))
     };
     let shapes: Vec<_> = fields.shapes.iter().map(shape).collect();
     let mut sum = 0xcbf2_9ce4_8422_2325u64;
@@ -148,7 +149,8 @@ fn steps_of(plant: impl Fn(&mut PackBuilder) -> usize, look: impl Fn(&mut PackBu
         seen: fields.shapes.iter().map(head).collect(),
         errors: fields.shapes.iter().map(|s| s.error).collect(),
         clusters: fields.shapes.iter().map(|s| s.clusters.into()).collect(),
-        share: shapes.iter().map(|s| outline::share(&shapes[0].0, &s.0, s.1)).collect(),
+        share: shapes.iter().map(|s| outline::share(&shapes[0].0, &s.0, s.2)).collect(),
+        materials: shapes.iter().flat_map(|s| s.1.first().copied()).collect(),
         warnings: made.report.text.lines().map(String::from).collect(),
         sum,
     }
@@ -288,4 +290,89 @@ fn whoever_grows_what_thins_away_reads_it_once() {
     let t = steps(|b| clump(b, 16));
     let told: Vec<_> = t.warnings.iter().filter(|w| w.contains("outline")).collect();
     assert!(told.len() == 1 && told[0].contains("'clump' of field 'flowers'"), "{:?}", t.warnings);
+}
+
+/// Three crossed cards with a picture that has holes, as grass and ferns are in Pine Hollow.
+fn crossed(b: &mut PackBuilder) -> usize {
+    let (mut pos, mut uv, mut tris) = (vec![], vec![], vec![]);
+    for c in 0..3u32 {
+        let (sin, cos) = (c as f32 / 3.0 * std::f32::consts::PI).sin_cos();
+        for (side, up) in [(-1.0f32, 0.0f32), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)] {
+            pos.push([side * 0.55 * cos, up * 0.6, side * 0.55 * sin]);
+            uv.push([side * 0.5 + 0.5, up]);
+        }
+        tris.extend([[0, 1, 2], [0, 2, 3]].map(|t: [u32; 3]| t.map(|v| c * 4 + v)));
+    }
+    let mesh = b.mesh("tuft", &pos, &tris, &vec![[0.3, 0.5, 0.2, 1.0]; pos.len()]);
+    b.json.meshes[mesh].uv = Some(b.floats(&uv));
+    mesh
+}
+
+/// The steps of a plant whose surface shows a cut-out picture from both sides.
+fn cut_out(mesh: impl Fn(&mut PackBuilder) -> usize) -> Told {
+    steps_of(mesh, |b| {
+        let blade = [[90, 120, 60, 255], [90, 120, 60, 0]];
+        let picture = b.texture("blades", 4, 4, &std::array::from_fn::<_, 16, _>(|i| blade[i % 2]));
+        let mut m = b.json.materials[0].clone();
+        (m.name, m.side, m.alpha, m.cutoff) = ("blades".into(), Side::Double, Alpha::Mask, Some(0.35));
+        m.standard.as_mut().unwrap().map = Some(picture);
+        b.json.materials.push(m);
+        1
+    })
+}
+
+/// Pine Hollow's river bank was strewn with black shards: the last step was half a card, without its picture and its shader.
+#[test]
+fn cards_stay_whole_cards_in_their_own_look() {
+    let t = cut_out(crossed);
+    let what = format!("{:?} {:?} {:?} {:?}", t.seen, t.errors, t.share, t.materials);
+    assert!(t.materials.iter().all(|&m| m == t.materials[0] && m != format::BAKED), "{what}");
+    // Two, as one alone is gone when seen from its edge.
+    assert_eq!(t.seen[2], [0, 4], "{what}");
+    assert!(t.share.iter().all(|s| s.least >= 0.5 && s.above >= 0.5), "{what}");
+    assert!(t.errors[0] < t.errors[2] && t.errors.windows(2).all(|e| e[0] <= e[1]), "{what}");
+}
+
+/// Cards of `size` as a ring stands them up, each at its own place.
+fn ring(b: &mut PackBuilder, cards: u32, rows: u32, size: f32) -> usize {
+    let (mut pos, mut col, mut uv, mut tris) = (vec![], vec![], vec![], vec![]);
+    for c in 0..cards {
+        let a = c as f32 / cards as f32 * std::f32::consts::TAU;
+        let at = pos.len() as u32;
+        for k in 0..=rows {
+            for side in [-0.5, 0.5] {
+                let up = k as f32 / rows as f32;
+                // Leans outwards and bends, or the coarser step would have as few triangles.
+                let out = 0.4 + 0.3 * size * up * up;
+                pos.push([a.cos() * out - a.sin() * side * size, size * up, a.sin() * out + a.cos() * side * size]);
+                uv.push([side + 0.5, up]);
+                col.push([0.3, 0.6, 0.2, 1.0]);
+            }
+        }
+        tris.extend((0..rows).flat_map(|k| [[0, 1, 3], [0, 3, 2]].map(|t| t.map(|i| at + 2 * k + i))));
+    }
+    let mesh = b.mesh("ring", &pos, &tris, &col);
+    b.json.meshes[mesh].uv = Some(b.floats(&uv));
+    mesh
+}
+
+/// Where the cards are no fewer than the step before, that one stays, and nothing painted comes back.
+#[test]
+fn cards_that_cannot_be_fewer_stay_as_they_are() {
+    for (cards, rows) in [(3, 1), (2, 1), (4, 1), (3, 2)] {
+        let t = cut_out(|b| ring(b, cards, rows, 0.3));
+        let what = format!("{cards} cards of {rows}: {:?} {:?} {:?}", t.seen, t.errors, t.materials);
+        assert!(t.materials.iter().all(|&m| m != format::BAKED), "{what}");
+        assert!(t.seen[2][1] > 0 && t.seen[2][1] <= t.seen[1][1] && t.errors.windows(2).all(|e| e[0] <= e[1]), "{what}");
+    }
+}
+
+/// Twenty small cards could need fifteen to keep half of the outline. Four are the most.
+#[test]
+fn a_plant_of_many_cards_keeps_four() {
+    let t = cut_out(|b| ring(b, 20, 1, 0.1));
+    let what = format!("{:?} {:?} {:?} {:?}", t.seen, t.errors, t.share, t.materials);
+    assert!(t.materials.iter().all(|&m| m != format::BAKED), "{what}");
+    assert_eq!(t.seen[2], [0, 8], "{what}");
+    assert!(t.share[2].sides < 0.5 && t.warnings.iter().any(|w| w.contains("outline")), "{what}");
 }
