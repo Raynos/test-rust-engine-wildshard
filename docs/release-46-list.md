@@ -67,6 +67,14 @@
     minutes in all would be too short: single readings scatter by more than the limit allows. A leak put in on purpose runs
     beside them and has to be found.
 
+- [ ] **Safari, page closed right after loading: how much comes again?** On 26 December, in Safari's engine, 1.2 MB of
+  `signal-dunes.wshard` came again on the next visit, once in three runs that closed the page after five seconds on foot. The
+  cause isn't shown; probably the last pieces were still being saved. The release's own check waits about ten seconds more
+  before it closes, so it can't see this.
+  - A run of its own: five times closed at once, five times after ten seconds. It names each piece that comes again and when it
+    was first sent.
+  - Done when at most 2 MB come again, and never a broken file.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
