@@ -44,6 +44,17 @@
   - Order on main: `let46` first, then `hero-ahead` (a hero who comes late) with the tests of both on top. Both touch what
     loads first in flight.
 
+- [ ] **Fine detail that is loaded everywhere in a zone.** Some groups of triangles hold parts that lie far apart, so their box is
+  200 to 900 m wide, for detail that is only meant to show from 8 to 240 m away. Whoever stands inside such a box is 0 m from
+  it, so the group stays loaded and drawn, however little detail there is room for.
+  - Counted without the card on 26 December, in 8 views in each of the ten zones on a phone: 330 to 1,930 of the 21,838 pages
+    on average, most in Sky Reach. In its hardest view it was 2,516, and with a pool 20 % smaller 2,370 of 17,470.
+  - That is the most there is to win. Part of it is really close by, and how much isn't known yet.
+  - The cure belongs in the cook: a group takes in only what lies close together, by the distance from which it shows. It gives
+    more groups, so files may get a little larger.
+  - Done when one zone, Sky Reach first, is cooked that way and both are measured: pages needed in the same views, triangles
+    drawn, and the file's size.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
