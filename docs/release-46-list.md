@@ -208,7 +208,8 @@
     face looks down, so it stops people only on their way up. The original has it too, at 176 corners.
   - Now an underside stays at least 1 m under its own ground (`terrain.ts`), and none hangs in the open. It needs the one cook.
   - Done when `cargo run --release -p physics --example dives -- ZONE.wshard ZONE.water 6000 160,165,84,58 0.6 1.5` says that
-    nobody is caught, on the new file, and the same without the last three words for the whole zone. 45's file is red.
+    nobody is caught, on the new file, and the same without the last three words for the whole zone. 45's file is red: 7 of
+    6,000. On the new pack the test hasn't been run to its end yet.
 - [ ] **No cracks where a shader moves the points.** Neighbouring blocks stored the same number a little differently, so they
   moved a shared point to two places. Now such numbers are stored as the half floats that they are.
   - Widest gaps in 45's files while a page is open for two hours: the fires of Sky Reach 1.4 m and of Signal Dunes 156 mm,
