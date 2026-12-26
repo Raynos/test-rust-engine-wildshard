@@ -1,0 +1,51 @@
+// A server doesn't open its door for a world whose zones are others: `fits.ts`.
+//   node --test tools/pages/fits.test.ts
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { zstdCompressSync } from 'node:zlib';
+import { misfits, sums } from './fits.ts';
+
+const work = mkdtempSync(join(tmpdir(), 'fits-')), page = join(import.meta.dirname, '../../web');
+after(() => rmSync(work, { recursive: true, force: true }));
+const zone = (sum: number) => { const b = Buffer.alloc(300); b.write('WSHARD2\n', 'latin1'); b.fill(sum, 224, 256); return b; };
+const world = (zones: Record<string, number>) => {
+  const names = Object.keys(zones), head = Buffer.alloc(160), rows = Buffer.alloc(80 * names.length);
+  head.write('WSWORLD1', 'latin1'); head.writeUInt32LE(160, 12); head.write('SHRD', 128, 'latin1');
+  [80, 160, names.length].forEach((n, i) => head.writeUInt32LE(n, 132 + 4 * i));
+  names.forEach((n, i) => { rows.fill(zones[n]!, i * 80, i * 80 + 32); rows.write(`${n}.wshard`, i * 80 + 40); });
+  return Buffer.concat([head, rows]);
+};
+let n = 0;
+const folder = (files: Record<string, Buffer>) => { const at = join(work, String(n++)); mkdirSync(at); for (const [name, b] of Object.entries(files)) writeFileSync(join(at, name), b); return at; };
+const OLD = world({ village: 1, glowfen: 7 }), NEW = world({ village: 2, glowfen: 7 });
+
+test('a world file is read plain and packed', () => {
+  for (const file of [NEW, zstdCompressSync(NEW)]) assert.deepEqual([...sums(file)].map(([z, s]) => [z, s[0]]), [['village', 2], ['glowfen', 7]]);
+});
+
+test('what belongs together is taken, also beside the world of the release before', () => {
+  const zones = { 'village.wshard': zone(2), 'glowfen.wshard': zone(7) };
+  assert.deepEqual(misfits(folder({ 'world.wsworld': NEW, ...zones }), '-45'), []);
+  assert.deepEqual(misfits(folder({ 'world-45.wsworld': NEW, 'world-441.wsworld': OLD, ...zones }), '-45'), []);
+  // One that isn't there, and an empty one as tests lay them out.
+  assert.deepEqual(misfits(folder({ 'world.wsworld': NEW, 'glowfen.wshard': Buffer.alloc(1000) }), '-45'), []);
+  assert.deepEqual(misfits(folder({ 'village.wshard': zone(1) }), '-45'), []);
+});
+
+test('red: a zone of another release, also when only the names of the page are old', () => {
+  const zones = { 'village.wshard': zone(2), 'glowfen.wshard': zone(7) };
+  assert.deepEqual(misfits(folder({ 'world.wsworld': OLD, ...zones }), '-45'), ['village.wshard is 02020202, and world.wsworld was made with 01010101']);
+  assert.deepEqual(misfits(folder({ 'world-45.wsworld': NEW, 'world-441.wsworld': OLD, ...zones }), '-441'), ['village.wshard is 02020202, and world-441.wsworld was made with 01010101']);
+  assert.match(misfits(folder({ 'world-45.wsworld': NEW, ...zones }), '-46')[0]!, /has only world-45.wsworld, and this page asks for names with "-46"/);
+});
+
+test('red: like.ts ends with the zone in its words, and never listens', () => {
+  const r = spawnSync(process.execPath, ['--no-warnings', join(import.meta.dirname, 'like.ts'), '0', page, folder({ 'world.wsworld': OLD, 'village.wshard': zone(2) })], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the page would refuse them:\n {2}village.wshard is 02020202/);
+  assert.doesNotMatch(r.stdout, /serves/);
+});

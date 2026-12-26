@@ -19,6 +19,7 @@ import { loadavg } from 'node:os';
 import { zstdDecompressSync } from 'node:zlib';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
+import { mustFit } from './fits.ts';
 import { lying } from './names.ts';
 
 const words = process.argv.slice(2);
@@ -62,6 +63,7 @@ function cells(sent: Buffer): Map<string, number[]> {
   return found;
 }
 
+mustFit(page, data);
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webp': 'image/webp' };
 const server = createServer((ask, answer) => {
   const path = normalize(decodeURIComponent(new URL(ask.url!, 'http://x').pathname)), file = path.startsWith('/data/') ? join(data, path.slice(6)) : join(page, path);
