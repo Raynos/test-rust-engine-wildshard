@@ -113,8 +113,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     // What the room built again and again is stored once. A copy shows the first one's shade in its creases, and its place in the paint.
     // (A way down is seen from the air as well, straight down its open shaft: it stays in one piece at every distance, and gets coarser as the yard does.)
     if (way === '1') { const mesh = own.children[0] as Mesh; if (at !== 'arena') shadeless(mesh); worlds[at].add(mesh); tell(`${at} ${name}`, h.I.length / 3, 1); continue; }
-    // Rocks that reach past the zone's edge end before it, whole and at their place (rim.ts). Shared, each copy would move in by itself, part by part.
-    if (at === 'outside' && layer === T.ROCK && s !== '1') { const n = squeezed((own.children[0] as Mesh).geometry, EDGE); if (process.env.CRATEFALL_TELL) console.log(`${n} rocks squeezed in at the edge`); }
+    // Rocks and gates that reach past the zone's edge end before it, whole and at their place (rim.ts). Shared, each copy would move in by itself, part by part.
+    if (at === 'outside' && PAST.has(layer) && s !== '1') { const n = squeezed((own.children[0] as Mesh).geometry, EDGE); if (process.env.CRATEFALL_TELL) console.log(`${n} things squeezed in at the edge`); }
     const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], ...(travel.on ? { shade: .16, error: .01 } : {}) });
     for (const mesh of [...own.children] as Mesh[]) {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
@@ -249,6 +249,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   const board = (): Object3D => { const craft = new Group(), o = room.board!; o.updateMatrixWorld(true); o.traverse((c: any) => { if (!c.isMesh) return; const m = new Mesh(dyed(c.geometry, c.material), material(things.board, { base: picture(c.material.map2.value) })); c.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.name = 'hoverboard'; craft.add(m); }); const turned = new Group(); craft.rotation.y = Math.PI; turned.add(craft); return turned; };
   return { report, land: lands, loose, dress, material, picture, board };
 }
+/** What reaches past the edge: rocks, and the four gates over the roads. Paving is left out, it goes on to the edge. */
+const PAST = new Set<number>([T.ROCK, T.FLAT, T.METAL, T.BRASS]);
 /** Only the land ends on the line itself. All else, the paving at the gates too, stops 2 cm before it: the cook holds
  *  what is on the line in place however far away, and a thing's edge there would count as the top of the land. */
 const EDGE = 249.98, side = (v: number): number => Math.min(EDGE, Math.max(-EDGE, v));
