@@ -15,6 +15,19 @@
   - A full server gets its line at the same place: "Too many people are here right now. You come in when there is room."
   - Done when a picture of each shows the line with a server of another version, and none shows it with the right one.
 
+- [ ] **A page that has given up for good stops downloading.** Written down by ae0a37090d4d4123c. With small pools in a Chrome that draws with
+  software, the page says after 15 s "This graphics chip can't open the world yet": the pools need 1,024 texture layers, and that
+  card has 256. By then 8 requests for land and 3.0 MB had come. At second 30 it was the same, and then it went on: 258 MB by
+  second 45, 392.5 MB in 615 requests by second 60. On a phone that is somebody's data plan, for a world they can't open. Measured
+  once, on `b74763d5`; release 44 gives up with the same words, but what it loads after that wasn't measured.
+  - The likely cause, read in the code and not tried: after 30 s the loader opens the other zones although nobody can fly yet
+    (`ALONE` in `crates/client/src/fetcher.rs`), and nobody tells it that the page has given up.
+  - Once the page has given up, everything that is being downloaded breaks off, and nothing begins again until somebody presses
+    "Try again". That holds for each way of giving up: at the start, while loading and in flight.
+  - A page that loads itself again, or that opens the card again, hasn't given up.
+  - Done when a test counts the bytes the server sent after the message: nothing new is asked for, and only what was already on
+    the line may still come. The same test has to be red on today's code.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
