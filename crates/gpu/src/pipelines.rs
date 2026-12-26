@@ -396,6 +396,8 @@ impl PipelineManager {
             Finish::Failed => {
                 let error = done.result.err().unwrap_or(JsValue::UNDEFINED);
                 self.last_error = Some(message(&error));
+                let code = self.code[i].as_ref().map(String::from).unwrap_or_default();
+                crate::refusals::tell_error(crate::refusals::group_name(&code), &error);
                 self.record(JobRecord {
                     finished: done.at,
                     ..self.records[i]

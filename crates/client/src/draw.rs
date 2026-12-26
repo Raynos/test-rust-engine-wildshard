@@ -34,6 +34,7 @@ use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
 use crate::trees::TreesOnCard;
 use crate::others::Other;
+use crate::refused::{Then, then};
 use crate::params::{Choice, Mode, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
@@ -1091,7 +1092,23 @@ impl App {
             return true;
         };
         if r.gpu.lost().is_some() {
+            gpu::refusals::take(); // what it didn't make while it went away says nothing
             return false;
+        }
+        for refusal in gpu::refusals::take() {
+            match then(&refusal, &self.params.made) {
+                // The Mac app has no release's name and may be anybody's: there one flies on.
+                Then::Stop(why) if cfg!(target_arch = "wasm32") => {
+                    self.renderer = None;
+                    fail(&self.scope, &self.shared, &why);
+                    return true;
+                }
+                Then::Report(why) => {
+                    tell(&self.scope, "warning", &why);
+                    tell(&self.scope, "no_pipeline", &why);
+                }
+                Then::Stop(why) | Then::Warn(why) => tell(&self.scope, "warning", &why),
+            }
         }
         // A browser may lose the card's word that a picture is finished. Nobody waits for that for ever.
         match r.look_at_card(dt) {

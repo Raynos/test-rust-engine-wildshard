@@ -18,12 +18,13 @@ use crate::wgsl::{self, Alpha};
 
 const FORMAT: &str = "depth16unorm";
 
-type Inbox = Rc<RefCell<Option<Option<GpuRenderPipeline>>>>;
+type Inbox = Rc<RefCell<Option<Result<GpuRenderPipeline, JsValue>>>>;
 
 /// What only draws depth: solid things, whatever they look like, and one for each group that cuts out holes.
 pub(crate) struct Shapes {
     made: HashMap<u64, Option<GpuRenderPipeline>>,
-    busy: Option<u64>,
+    /// Its name and its code.
+    busy: Option<(u64, JsString)>,
     inbox: Inbox,
     good: Function,
     bad: Function,
@@ -141,8 +142,8 @@ impl Shapes {
             made: HashMap::new(),
             busy: None,
             inbox,
-            good: callback(move |p| *good.borrow_mut() = Some(Some(p.unchecked_into()))),
-            bad: callback(move |_| *bad.borrow_mut() = Some(None)),
+            good: callback(move |p| *good.borrow_mut() = Some(Ok(p.unchecked_into()))),
+            bad: callback(move |e| *bad.borrow_mut() = Some(Err(e))),
             fresh: false,
             screen,
         }
@@ -155,9 +156,13 @@ impl Shapes {
     /// Takes in what is finished.
     pub fn look(&mut self) {
         let Some(done) = self.inbox.borrow_mut().take() else { return };
-        if let Some(name) = self.busy.take() {
-            self.fresh |= done.is_some();
-            self.made.insert(name, done);
+        if let Some((name, code)) = self.busy.take() {
+            if let Err(e) = &done {
+                let of = crate::refusals::group_name(&String::from(&code));
+                crate::refusals::tell_error(format!("the depth alone of {of}"), e);
+            }
+            self.fresh |= done.is_ok();
+            self.made.insert(name, done.ok());
         }
     }
 
@@ -166,7 +171,8 @@ impl Shapes {
         if self.busy.is_some() || self.made.contains_key(&name) {
             return;
         }
-        let module = gpu.device.create_shader_module(obj(&[("code", code().into())]).unchecked_ref());
+        let code = code();
+        let module = gpu.device.create_shader_module(obj(&[("code", (&code).into())]).unchecked_ref());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
         let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[
@@ -197,7 +203,7 @@ impl Shapes {
         }
         let answer: Answer = gpu.device.create_render_pipeline_async(d.unchecked_ref()).unchecked_into();
         answer.tell(&self.good, &self.bad);
-        self.busy = Some(name);
+        self.busy = Some((name, code));
     }
 }
 

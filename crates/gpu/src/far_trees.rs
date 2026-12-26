@@ -298,7 +298,7 @@ mod tests {
         [kinds, wide, 32, 8, 3, 0.1f32.to_bits()].iter().for_each(|v| out.extend(v.to_le_bytes()));
         out.extend(name.bytes().chain(std::iter::repeat(0)).take(32));
         for k in 0..kinds {
-            let mut words = vec![0u32; EACH];
+            let mut words = [0u32; EACH];
             words[0] = (n as f32 + k as f32).to_bits();
             words[3] = 1;
             words[6] = n as u32 * 100 + k;
@@ -308,7 +308,7 @@ mod tests {
         for top in MAPS {
             for level in top..3 {
                 for _ in 0..kinds {
-                    out.extend(vec![next; ((wide * 8 >> level) / 4 * ((32 >> level) / 4) * 16) as usize]);
+                    out.extend(vec![next; (((wide * 8) >> level) / 4 * ((32 >> level) / 4) * 16) as usize]);
                     next += 1;
                 }
             }

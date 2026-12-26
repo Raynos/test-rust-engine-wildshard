@@ -144,6 +144,12 @@ itself again after a minute without a frame, a finished shader or a picture the 
 (`crates/client/src/asleep.rs`), at most three times in ten minutes. A hidden page and a sleeping computer don't
 count. The page after that says why, and sends it as the report `reload`.
 
+**A pipeline that the browser refuses.** Without it the engine draws the old way or leaves something out, and
+nobody sees that. So a page without a release's name (a trial) stops with the pipeline's name and the browser's
+reason. A page online flies on and sends one report, `pipeline`. An error of the kind "internal" only warns: it
+also comes when the card went away. `node tools/shaders/pipelines.ts <built page> <shard files>` has Chrome's
+software adapter make all pipelines that a page asks for, without the graphics card and in half a minute.
+
 **A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
 engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s
 of drawing without a report one more picture goes out all the same, up to three times in a row, and the report
