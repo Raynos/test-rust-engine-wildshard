@@ -119,6 +119,17 @@
   says "no shared crates", and nobody shares one. Until then the four files lie there under their plain names as well. Done when
   it starts on a laid-out folder with its crates shared, and when it stops with a clear word if there is no world at all.
 
+- [ ] **On a slow line the loading screen says that it is the line.** Today it shows a speed such as "2 MB/s" and not whose limit that
+  is. Seen on 26 December on the page online, over a Wi-Fi with about 30 Mbit/s: it looked as if the page itself were slow.
+  - It says, for example: "Your connection: about 2 MB/s, 390 MB left, about 3 minutes. You can fly already." All numbers are what
+    the page measures itself, and the last sentence only stands there once it is true.
+  - "Your connection" is only said when the line is the limit: bytes keep coming, and what has come doesn't pile up unread. If the page or
+    the card is behind, it says that instead.
+  - The report names the same cause. Its line "questions to the loaders were open for 3 s or more while nothing was downloaded" is to be
+    explained first: at 30 Mbit/s it isn't known whether the line stood still or the page asked too little.
+  - Done when the sentence is right at 10, 30 and 200 Mbit/s and on a slow card, when the minutes are at most a third off after the
+    first ten seconds, and when it fits on a phone.
+
 - [ ] **On a phone the button says what it does.** It reads WALK all the time (`web/touch.js`), also for somebody who walks or
   swims and wants to fly. It reads WALK while one flies, and FLY while one walks or swims, so nobody caught somewhere has to
   guess.
