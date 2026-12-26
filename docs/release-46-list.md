@@ -5,6 +5,20 @@
 
 ## App and page
 
+- [ ] **A page that is open while a new release goes online keeps its whole world.** Today the four zone files that a release
+  changes are replaced under the same name. Measured on 26 December with 44.1's page and the rehearsal of 45, at Driftwood's
+  beach, once each: a page that had loaded everything stayed as it was. One that was still on its loading screen had Pine
+  Hollow refused, and its coarse far shape, a slab, still stood there after 60 s. A panel named the zones and offered
+  "Reload", and after that all was right.
+  - Every zone file, table and world file carries its own checksum, shortened, in its name, not the release. A file that didn't
+    change keeps its name, so nobody loads it again.
+  - The files of the release before stay online for one release. For 44.1 beside 45 that would have been 109 MB more, 543 MB
+    in all; the host takes 1 GB.
+  - 45's page still asks for plain names, so 45's changed files have to stay under those while 46 is online.
+  - It touches the engine's loader, the loading screen and `prepare.ts`, `names.ts`, `online.ts` and `asked.ts` in `tools/pages`.
+  - Done when 45's page, still loading while 46 goes online, shows every zone whole, nothing refused, and somebody who comes
+    back loads only files whose bytes changed.
+
 - [ ] **Whoever can't meet others reads why in the pause menu.** The people's server lets in only programs built from the
   same `crates/net` and `crates/physics` as itself. Today only a few small words under the small map say so: "update to
   see others" in the app (`crates/app/src/map.rs`), "load again to see others" on the page (`web/map.js`). Those stay.
@@ -71,6 +85,11 @@
     and in Sky Reach, with nothing attached between the readings, rise by at most 0.1 MB a minute from minute 40 to 120. Forty
     minutes in all would be too short: single readings scatter by more than the limit allows. A leak put in on purpose runs
     beside them and has to be found.
+
+- [ ] **On a phone the button says what it does.** It reads WALK all the time (`web/touch.js`), also for somebody who walks or
+  swims and wants to fly. It reads WALK while one flies, and FLY while one walks or swims, so nobody caught somewhere has to
+  guess.
+  - Done when a page test reads the right word in all three, and a picture of a phone held sideways shows that both words fit.
 
 - [ ] **Safari, page closed right after loading: how much comes again?** On 26 December, in Safari's engine, 1.2 MB of
   `signal-dunes.wshard` came again on the next visit, once in three runs that closed the page after five seconds on foot. The
