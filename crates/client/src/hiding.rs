@@ -67,8 +67,12 @@ pub struct Trunks {
     last: Option<(u64, u32)>,
 }
 
-/// While on, a single frame in so many goes without.
-const LEAVE_EVERY: u64 = 120;
+/// While on, a single frame in so many goes without: some ten seconds.
+const LEAVE_EVERY: u64 = 600;
+/// While off, a single frame in so many has them.
+const COME_EVERY: u64 = 60;
+/// They leave only where they save less than half of what brings them, or they would come and go near the limit.
+const TOO_LITTLE: u32 = WORTH / 2;
 /// Frames this near to each other show the same.
 const NEAR_BY: u64 = 4;
 
@@ -89,7 +93,7 @@ impl Trunks {
     }
 
     pub fn now(&mut self, frame: u64) -> bool {
-        let every = if self.pays { LEAVE_EVERY } else { TRY_EVERY };
+        let every = if self.pays { LEAVE_EVERY } else { COME_EVERY };
         let on = self.pays != frame.is_multiple_of(every);
         let bit = 1 << (frame % 64);
         self.was_on = self.was_on & !bit | if on { bit } else { 0 };
@@ -108,7 +112,7 @@ impl Trunks {
             && on(frame) != on(before)
         {
             let saved = if on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
-            self.pays = saved > if self.pays { WORTH * 3 / 4 } else { WORTH };
+            self.pays = saved > if self.pays { TOO_LITTLE } else { WORTH };
         }
     }
 }
@@ -133,10 +137,15 @@ mod tests {
             on
         };
         // Pine Hollow's wood, Driftwood's camp, and the wood again.
-        assert!(stand(&mut t, 1..601, 180_000, 138_600) > 590);
-        assert!(stand(&mut t, 601..1201, 19_444, 19_390) < 150);
-        assert!(stand(&mut t, 1201..1801, 19_444, 19_390) <= 20);
-        assert!(stand(&mut t, 1801..2401, 180_000, 138_600) > 560);
+        assert_eq!(stand(&mut t, 1..1201, 180_000, 138_600), 1198);
+        t.jumped();
+        assert!(stand(&mut t, 1201..2401, 19_444, 19_390) < 620);
+        assert_eq!(stand(&mut t, 2401..3601, 19_444, 19_390), 20);
+        assert!(stand(&mut t, 3601..4801, 180_000, 138_600) > 1190);
+        // Between the two limits they stay as they are.
+        assert!(stand(&mut t, 4801..6001, 100_000, 90_000) > 1190);
+        assert!(stand(&mut t, 6001..7201, 100_000, 93_000) < 620);
+        assert_eq!(stand(&mut t, 7201..8401, 100_000, 90_000), 20);
     }
 
     #[test]

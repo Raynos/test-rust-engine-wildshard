@@ -75,38 +75,42 @@ Measured on release 43's page. Its file for Pine Hollow is the same as 44's. The
 
 How boughs and trunks share their 10.98 M is worked out: trunks painted in one colour give back 0.59.
 
-**The cuts, measured in turns** of old and new page, each opened three times, every block clean:
+**The cuts, measured in turns** of old and new page, each opened two or three times. Disturbed visits don't count:
 
-| Cut, one on top of the other | M before | M after | In pairs |
+| Cut | M before | M after | In pairs |
 | --- | --- | --- | --- |
 | Holes in leaves end first | 17.05 | 15.2 | -1.8 to -2.7 |
-| Near trunks and rocks hide | 15.3 | 14.0 | -1.0 to -1.4 |
+| Hidden crowns aren't drawn | 15.15 | 14.4 | -0.7, -0.8 |
+| Trunks and rocks hide, on top of both | 14.0 | 12.9 | -0.9 to -1.2 |
+| The last two together, one page | 15.1 | 13.1 | -1.8 to -2.2 |
 
-**With what is measured the wood stands at 14.0 M. That is 9.4 ms at the quiet Mac's 1.49 GHz, and it was 10.0 to
-10.5 ms in the turns themselves, at 1.34 to 1.40 GHz. Missing to 8.3 ms: 1.1 ms, or 1.6 M.**
+**With what is measured the wood stands at 12.8 to 13.1 M: 8.6 to 8.8 ms at the quiet Mac's 1.49 GHz. Missing to
+8.3 ms, which is 12.4 M: 0.4 to 0.7 M.** The page of the last row had a fault that let far trunks take the places of
+near ones; the row above it is without that fault.
 
-The 17.93 M above and the 15.2 to 15.5 M of the later turns aren't the same condition: the first is release 43's page
+The 17.93 M above and the 15.1 to 15.5 M of the later turns aren't the same condition: the first is release 43's page
 with the measuring layer inside, nothing cut. 44's own page without the layer takes 17.05 M, and the later turns
 already had the first cut in.
 
-- **Holes** (`1d31adf9`): ready for main. Nothing changes at the camp. 1,019 single pixels on leaf edges, 0.02 %,
-  differ by at most 23 of 255.
-- **Trunks and rocks**: a trial page (`eafc68b4`), not ready for release. They go into the depth picture in the same
-  frame, by their own shader, so they sway as in the picture. 2.0 M fewer triangles; choosing costs 0.28 M more, which
-  is in the numbers. The first two trials gave +0.1 to +0.24 M, since a mistake of mine kept the bark out. A
-  full turn in a quarter of a second, on the page with more room below: 39 single pixels differ in 15 pictures, 20 in
-  the control, never more than 2 in one square of 16.
+- **Holes** (`d0c0b69a`). 1,019 single pixels on leaf edges, 0.02 %, differ by at most 23 of 255.
+- **Hidden crowns** (`d7ee80ff`, `47f92262`). A tree's coarser crowns stand inside its full one, and their shader hides
+  them up to 105, 155 or 230 m. They were drawn all the same. Now the cut leaves them out. Three pixels of the wood's
+  view differ. It needs Pine Hollow's new file; with the old one nothing changes.
+- **Trunks and rocks.** They go into the depth picture in the same frame, by their own shader, so they sway as in the
+  picture. 1.9 M fewer triangles; choosing costs 0.25 M more, which is in the numbers. Only up to 150 m, and not on
+  phones. Where they save too little they turn themselves off: at Driftwood's camp they would cost 0.15 to 0.3 M, and
+  with that it is nothing (+0.06, -0.09). A full turn in a quarter of a second: 29 single pixels differ in 15 pictures,
+  22 in the control, never more than 2 in one square of 16.
 
-**Not measured as a page, so not in the table:**
-
-- Limits, from a test that knows the finished picture: near solid things alone give back 1.5 to 1.7 M of the main pass,
-  all solid things 3.3 to 3.4, leaves as hiders 1.9 on top. A real test finds less.
-- More room for the land's own hiders, 65,536 for 8,192: 13.6 M, but in another turn and not in pairs.
-- 32 steps of order gave 0.27 M on top of the holes, without any hiding. With it: not measured.
-- Less detail on purpose gives about 0.65 M for each 5 %, worked out, and changes the look.
+**Limits, not measured as a page:** a test that knows the finished picture says that near solid things alone give back
+1.5 to 1.7 M of the main pass. A real test finds less.
 
 What was tried and gives nothing:
 
+- **Near boughs as hiders:** +0.19 to +0.28 M. They took part and hid about a hundred clusters more. Their sprays have
+  holes nearly everywhere, so hardly a square of the depth picture stays closed.
+- 32 steps of order gave 0.27 M on top of the holes, without any hiding. With it: not measured.
+- Less detail on purpose gives about 0.65 M for each 5 %, worked out, and changes the look.
 - Smaller pieces of land as hiders: +0.11 to +0.19 M.
 - Worse than nothing: the leaves' depth first costs 1.4 M more, and 128 steps of order cost more in choosing than they
   give back.

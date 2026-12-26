@@ -1325,7 +1325,8 @@ impl App {
         // Pictures for comparing have it on all the time, or never.
         let pays = self.hiding.now(r.frame_number() + 1) || self.still;
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
-        let trunks = self.trunks.now(r.frame_number() + 1) || self.still;
+        // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
+        let trunks = self.trunks.now(r.frame_number() + 1);
         let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,
@@ -1874,6 +1875,7 @@ async fn run(
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone

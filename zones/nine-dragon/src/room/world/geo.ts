@@ -443,8 +443,9 @@ export const deep = (mesh: THREE.Mesh): THREE.Mesh => far(mesh, 'none', { gone: 
 /** The houses themselves, down to their large signs. Past this a level is its silhouette, its floor and its largest signs. */
 const HOUSES = [800, 550] as const, CROWN = [1300, 1000] as const;
 const NEAR_KINDS = /^(ac|aerial|awning|balcony|barrel|bracket|cable|column|crate|door|eave|handrail|lamp|lantern|leaves|pot|rail|roof|screen|shop|stall|tank)\|?/;
-/** Triangles. Copies that hold no more than this all together are joined with what stands around them. */
-const FEW = 3000;
+/** Triangles. Copies that hold no more than this all together are joined with what stands around them. 3,000 would save 343 models, but
+ * turn 7,978 copies into 516,000 more triangles of the zone's own, and draw as many as now. */
+const FEW = 1000;
 /** Square metres. A single face below this is only drawn near by. */
 const SMALL_FACE = 4, SMALL_SIGN = 1.5, BIG_SIGN = 12;
 /** Rods, rails, pipes and small boxes. Long tubes of neon stay: they draw the city's outline. */

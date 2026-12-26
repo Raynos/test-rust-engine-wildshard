@@ -40,13 +40,22 @@ have release 42's files, byte for byte. A number from an older release says so.
       it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
       to about 6.9 ms with release 44.1.
 - [ ] **200 other players.**\
-      Who: People. When: 25 December, 21:00, if the card is free for it by
-      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
-      one quiet turn at the card.\
+      Who: People. When: 26 December, 00:30; not at 21:00, because only the
+      Village was measured on a quiet Mac. Needs: one quiet turn at the card
+      for Glowfen, from 00:10 on.\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
-      No number now: the old ones were taken while
-      the card's clock was low, so they said more about the clock.
-      Missing: a quiet measurement in both places.
+      On release 44's page (`8880352b`), 25 December, 1280 x 720, reckoned at
+      the card's full clock of 1620 MHz, nobody else at the card. The Village,
+      quiet, at 19:15: 0.98 ms, three runs with the 200 (0.96, 0.97 and 1.00,
+      the worst 0.997) and three with nobody, in turns. All our own jobs
+      rested; the load of 7 was other programs. That is under 1.0, but not by
+      much. Everybody drawn twice on purpose: 1.20 ms, and the check turned
+      red.
+      Glowfen, at 19:10, not quiet, with the load falling from 38 to 11: 0.92
+      ms, one run with the 200 and two with nobody.
+      The 200 stand around the player, half of them ride, and only a part is in
+      the picture; the zone was drawn alone, without its neighbours.
+      Missing: Glowfen on a quiet Mac.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
       zones, for the sky; the flight is in line for tonight.\
@@ -82,8 +91,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: the two hours of memory 26 December, 04:00, the rest
-      has no hour yet. Needs: a count that sees a second source of sound.\
+      Who: Films. When: 26 December, 06:30; not at 04:00, because counting the
+      sound for 30 minutes in each of the ten zones takes two hours, and it
+      starts only after the memory run. Needs: the memory run, the water at
+      three places, and that count.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
@@ -95,8 +106,17 @@ have release 42's files, byte for byte. A number from an older release says so.
       Mossgate's mill race, Brasscap's river and Pine Hollow's waterfall. They
       are checked on the recooked files. A second source of sound put in on
       purpose wasn't counted.
-      Missing: the two hours of memory, the water at those three places,
-      and a count that sees the second source of sound.
+      Counted from outside the page now, on release 44's page (`8880352b`), 25
+      December, drawn in software: one source at the start, in three zones
+      after a change, on the map, in the menu and back, and with the tab away
+      and back, also in the middle of a change. During a change there are two,
+      for 2.15 seconds at most. The browser wouldn't hide a real tab without a
+      window, so the page was only told that it was hidden. Broken on purpose,
+      each turned the count red: a second source, a second output, a media
+      element, and the page's own stop taken out.
+      Missing: the two hours of memory, the water at those three places, and
+      that count for 30 minutes in each of the ten zones, because the run of 30
+      minutes counted no sources at all.
 
 ## Size and loading
 
@@ -129,8 +149,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 25 December, 20:00; not at 17:30, because release 44
-      and 44.1 had the card. Needs: the flight, 10 minutes at the card.\
+      Who: Films. When: 26 December, 06:00; not on 25 December at 20:00,
+      because some 35 jobs stood before it in the line for the card, and the
+      two-hour memory run has the night. Needs: the flight, 10 minutes at the
+      card.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
       Missing: the flight. The 32 files are made, nobody has flown over them.
@@ -265,8 +287,8 @@ have release 42's files, byte for byte. A number from an older release says so.
         root-lift at its foot from all sides, since the 704 didn't show this.
       - The film from the page, all 11 lifts, on release 45.
 - [ ] **Nobody gets stuck.**\
-      Who: Walks. When: not today, because Pine Hollow has to be cooked anew.
-      Needs: lids over its narrow clefts.\
+      Who: Mac app, for the clefts in Pine Hollow. When: no hour yet, because
+      Pine Hollow has to be cooked anew. Needs: lids over its narrow clefts.\
       Proof: 600 random walks in each zone end free, and no open passage is
       closed.
       Release 40's files, 600 walks in each of the ten zones, among
@@ -312,8 +334,9 @@ have release 42's files, byte for byte. A number from an older release says so.
 ## Rides
 
 - [ ] **The elk** in Pine Hollow.\
-      Who: Films. When: not today, because it waits for a new file of Pine
-      Hollow. Needs: that file, then the film.\
+      Who: Films. When: no hour yet, because it waits for the second of two new
+      files of Pine Hollow, and that one has none. Needs: that file, then the
+      film.\
       Proof: tests, and a film of riding it. In release 38. Played once: H
       calls it, and it carries.
       Missing: the film, and clean rides. Of 538 without a page, on the file
@@ -321,7 +344,10 @@ have release 42's files, byte for byte. A number from an older release says so.
       are trapped, at open cliffs of the zone. Waits for a new file of Pine
       Hollow: 41, 42 and 43 all keep 40's, because the new pack, where those
       cliffs are closed, broke beams that are whole today (docs/next-cook.md,
-      36).
+      36). The next file, for release 46, only cuts the sprays on the trees and
+      changes nothing for the elk. The one after it closes the cliffs; before
+      that the clefts between them (docs/next-cook.md, 34) are looked at in
+      three places.
 - [x] **The flying ship** in Sky Reach. Proof: it lands at three islands, and
       never flies through one. In release 38. Played once: H calls it in the
       air, it flies, and it stops at a rock.
@@ -354,10 +380,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       over 3 s. Broken on purpose in Cratefall, both checks turned red: the
       rider rides straight on, and the others begin as the spirit.
       Missing: the boat on the waves.
-- [ ] **Names over heads.**\
-      Who: People. When: 25 December, 21:00, if the card is free for it by
-      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
-      the cost of 200 names.\
+- [x] **Names over heads.**
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
@@ -369,7 +392,11 @@ have release 42's files, byte for byte. A number from an older release says so.
       check turned red. With everybody called the same, all three checks for a
       name turned red. The check behind the wall was broken on purpose on
       release 42 only.
-      Missing: the cost of 200.
+      The cost of 200 people with their names, at 1280 x 720, reckoned at the
+      card's full clock: 0.97 ms in the Village on a quiet Mac and 0.91 ms in
+      Glowfen on a busy one, two runs each. The names alone are too small to be
+      measured; some 20 of them show at once. Everybody drawn twice on purpose:
+      1.23 ms, and the check turned red.
 - [x] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size. `b6ac299b`, on release 40's page and files:
       11 of 11 waves seen in the other tab, the arm up in the picture, in 4 of
@@ -409,16 +436,22 @@ people to have it, it still needs the signing key.
       that opens the real window.\
       Proof: it starts on this Mac with the network off. For other Macs it
       needs a signing key, which only Jake can give.
-      On `870889d0`, the app on main, it isn't proven: with the network blocked
-      eight zones are right, then the app hung before Driftwood and never came
-      to the last two. The reason isn't found yet.
-      The start with the network off was right on `97ebdc73`, without a window
-      and with the world of release 42: with the network blocked for the app
+      On `2d6d8789` (`7b5eca5d` on main), with the world of release 44.1, 25
+      December, 20:54, without a window: with the network blocked for the app
       alone it starts from its own world, and all ten zones are there, one
-      place in each, 150 m flown, no error. The block was checked too: with it
-      a try at this Mac and one outside fail, without it both succeed.
-      Missing: the double click with its real window, all ten zones without a
-      network on the app on main, and for other Macs the signing key.
+      place in each, 150 m flown, no error, no failed shader. The longest
+      arrival was Cratefall with 19 seconds, on a busy Mac; the others took 2
+      to 9. The block was checked too: with it a try at this Mac and one
+      outside fail, without it both succeed, and with a block that blocks
+      nothing the check turns red.
+      The test flight goes through solid things, so three of the ten pictures
+      (Pine Hollow, Mossgate, Signal Dunes) are taken from under the land. The
+      app before it, `870889d0`, came through all ten zones in the same check
+      at 21:06. At 17:05 the check had cut it off on the way to Driftwood,
+      after 30 seconds without a word; on the second run that arrival took 24,
+      and the check waits 125 now.
+      Missing: the double click with its real window, and for other Macs the
+      signing key.
 - [x] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
       `870889d0`, with release 44's world: closed and started again at five
@@ -430,10 +463,13 @@ people to have it, it still needs the signing key.
       window on the screen. All of it ran without one, so the size is what the
       app asked for.
 - [ ] **Heroes, rides, water, lifts, gliding, crates and board.**\
-      Who: Mac app. When: not today; the hour follows on 26 December, 11:00.
-      Needs: a way to play the page's film path in the app.\
+      Who: Mac app. When: 26 December, 11:00, if two repeats are enough. Needs:
+      two turns at the card, a look at the pictures, and a turn without keys
+      that has to come out wrong.\
       Proof: the page's own film, taken in the app, next to the page's.
-      Missing: the film.
+      Missing: the film. Its ten steps are one list, and one player drives the
+      page and the app at the same time with the same keys; nothing of it has
+      been at the card yet.
 - [x] **Other people, names and waving.** Proof: the app and a tab meet.
       `870889d0`, 25 December, with a tab of release 44's page (`8880352b`) and
       a people's server on this Mac: one place in 1 of 10 zones, Cratefall,
@@ -540,13 +576,28 @@ people to have it, it still needs the signing key.
 
 - [ ] **All tests green** on this Mac on the last commit, and the README says
       how to build a zone.\
-      Who: Release. When: 25 December, 22:00, on release 44's commit. Needs:
-      somebody new at the end of the README, with a picture of their zone.\
+      Who: Release. When: 26 December, 15:00; not on 25 December, because all
+      tests run once more on release 45's last commit, from 11:00 on. Needs:
+      that run without a red test, and somebody new who follows the README's
+      finished section from top to bottom.\
       Proof: somebody new follows it once.
-      Missing: somebody new, who is at it now, and the tests on the last
-      commit. For release 44 887 tests without a graphics card passed, none was
-      red and 8 were left out. The 19 test programs that need the card passed
-      too.
+      On the commit of release 45's rehearsal (`2dc91114`), 25 December: 1,145
+      tests in Rust without the graphics card passed, none was red; the 19
+      programs that need the card passed too, with 50 tests. In TypeScript 538
+      passed and one was red, in Nine Dragon, which isn't in the release: it
+      had 3.53 million triangles of its own, and 3.2 are allowed. With
+      `38957923` it has 3.01 million, the limit is the same, and all 7 tests of
+      the zone pass. 12 were left out: 8 in Rust, of which three passed by
+      themselves on the real zone files, 1 at the card, and 3 in TypeScript
+      that need a real world or a saved visit.
+      Somebody new built a zone of their own, a stone circle with trees, a pond
+      and a lamp, from an empty clone of `eb985ad1` up to three pictures from
+      the engine, looked at. But the README said nothing about zones then. They
+      found the way through two other READMEs, some guesses and the source, and
+      wrote the section "Build a zone of your own" from that (`85fdc452`,
+      `3e5a0e61`). Nobody new has followed that section yet.
+      Missing: all tests on the last commit, and somebody new who follows the
+      section once; they are at it now.
 
 ## Online, but not proven
 
