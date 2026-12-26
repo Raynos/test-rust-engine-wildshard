@@ -84,23 +84,28 @@ pub fn fields(
         if leaves.is_empty()
             && let Some((stalk, flowers)) = heads::parts(*grid, mesh)
         {
-            // The coarsest stalk that still holds them up, and from which error on.
-            let (mut less, mut lost, mut error) = (build(&stalk, 0.0), 0.0, 0.002);
+            // Ever coarser stalks that still hold them up, and from which error on.
+            let mut stalks = vec![(build(&stalk, 0.0), 0.0)];
+            let mut error = 0.002;
             while error < 0.2 {
                 let next = build(&stalk, error);
-                if (1..count(&less)).contains(&count(&next)) && heads::is_stalk(*grid, &stalk, &next) {
-                    (less, lost) = (next, error);
+                let had = stalks.last().map_or(0, |s| count(&s.0));
+                if (1..had).contains(&count(&next)) && heads::is_stalk(*grid, &stalk, &next) {
+                    stalks.push((next, error));
                 }
                 error *= 1.5;
             }
             dags.push(one_group(*grid, first));
             errors.push(0.0);
-            for few in [false, true] {
-                let made: Vec<_> = flowers.iter().map(|f| heads::simple(*grid, f, few)).collect();
+            let mut lost = 0.0f32;
+            for most in heads::steps(flowers.len()) {
+                let made: Vec<_> = flowers.iter().map(|f| heads::simple(*grid, f, most)).collect();
                 for (f, m) in flowers.iter().zip(&made) {
                     lost = lost.max(heads::error(*grid, f, m));
                 }
-                dags.push(one_group(*grid, heads::joined(&less, made.into_iter().flatten(), lost)));
+                // The whole step never waits for a stalk.
+                let thin = stalks.iter().rev().find(|s| s.1 <= lost).unwrap_or(&stalks[0]);
+                dags.push(one_group(*grid, heads::joined(&thin.0, made.into_iter().flatten(), lost)));
                 errors.push(lost);
             }
             continue;

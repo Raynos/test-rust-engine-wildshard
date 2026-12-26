@@ -7,29 +7,32 @@ use ::cook::mesh::{Grid, Vert};
 use format::{PAGE_SIZE, Page, Shard};
 use glam::{DVec3, Vec3};
 
-/// A bent stalk with a star of `petals` on it, as Nalati grows them: `wide` is from the middle to a petal's tip.
+/// Bent stalks, each with a star of `petals` on it, as Nalati grows them: `wide` is from the middle to a petal's tip.
 /// `grown`: its petals begin at the stalk's own tip, as in the Village.
-fn flower(b: &mut PackBuilder, petals: u32, wide: f32, grown: bool) -> usize {
+fn flower(b: &mut PackBuilder, heads: u32, petals: u32, wide: f32, grown: bool) -> usize {
     let (mut pos, mut col, mut tris) = (vec![], vec![], vec![]);
-    for (k, w) in [(0u32, 0.0006f32), (1, 0.0055)] {
-        let t = k as f32 / 2.0;
-        for s in [-1.0, 1.0] {
-            pos.push([0.15 * t * t, t, w * s]);
-            col.push([0.25, 0.5, 0.15, 1.0]);
+    for h in 0..heads {
+        let (from, aside) = (pos.len() as u32, h as f32 * 0.3);
+        for (k, w) in [(0u32, 0.0006f32), (1, 0.0055)] {
+            let t = k as f32 / 2.0;
+            for s in [-1.0, 1.0] {
+                pos.push([0.15 * t * t, t, aside + w * s]);
+                col.push([0.25, 0.5, 0.15, 1.0]);
+            }
         }
-    }
-    pos.push([0.15, 1.0, 0.0]);
-    col.push([0.3, 0.6, 0.2, 1.0]);
-    tris.extend([[0, 1, 2], [2, 1, 3], [2, 3, 4]]);
-    let mid = pos.len() as u32;
-    let [x, y] = if grown { [0.15, 1.0] } else { [0.13, 0.97] };
-    pos.push([x, y, 0.0]);
-    col.push([2.4, 1.1, 0.1, 1.0]);
-    for k in 0..petals * 2 {
-        let (a, r) = (k as f32 / petals as f32 * std::f32::consts::PI, if k % 2 == 1 { wide * 0.55 } else { wide });
-        pos.push([x + a.cos() * r, y - r * 0.45, a.sin() * r]);
-        col.push([2.8, 2.6, 2.5, 1.0]);
-        tris.push([mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k]);
+        pos.push([0.15, 1.0, aside]);
+        col.push([0.3, 0.6, 0.2, 1.0]);
+        tris.extend([[0, 1, 2], [2, 1, 3], [2, 3, 4]].map(|t| t.map(|v| from + v)));
+        let mid = pos.len() as u32;
+        let [x, y] = if grown { [0.15, 1.0] } else { [0.13, 0.97] };
+        pos.push([x, y, aside]);
+        col.push([2.4, 1.1, 0.1, 1.0]);
+        for k in 0..petals * 2 {
+            let (a, r) = (k as f32 / petals as f32 * std::f32::consts::PI, if k % 2 == 1 { wide * 0.55 } else { wide });
+            pos.push([x + a.cos() * r, y - r * 0.45, aside + a.sin() * r]);
+            col.push([2.8, 2.6, 2.5, 1.0]);
+            tris.push([mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k]);
+        }
     }
     b.mesh("flower", &pos, &tris, &col)
 }
@@ -126,13 +129,23 @@ fn a_flower_is_a_flower_at_every_step() {
     // Nalati's daisies and its smallest flowers.
     for (petals, wide) in [(5, 0.072), (9, 0.092), (4, 0.112), (3, 0.076)] {
         for grown in [false, true] {
-            let steps = steps(|b| flower(b, petals, wide, grown)).seen;
+            let steps = steps(|b| flower(b, 1, petals, wide, grown)).seen;
             let what = format!("{petals} petals, grown on the stalk {grown}: {steps:?}");
             assert_eq!((steps.len(), steps[0]), (3, [2 * petals as usize, 3]), "{what}");
             assert_eq!([steps[1][0], steps[2][0]], [4, 2], "{what}");
-            assert!((1..=3).contains(&steps[1][1]) && steps[1][1] == steps[2][1], "{what}");
+            assert!((1..=3).contains(&steps[2][1]) && (steps[2][1]..=3).contains(&steps[1][1]), "{what}");
         }
     }
+}
+
+/// Of a plant with several flowers none goes missing, and each is cheaper: 34 of them stand in a square metre of the Village.
+#[test]
+fn three_flowers_are_three_at_every_step() {
+    let t = steps(|b| flower(b, 3, 5, 0.072, true));
+    let seen: Vec<_> = t.seen.iter().map(|s| s[0]).collect();
+    assert_eq!(seen, [30, 6, 3], "{:?}", t.seen);
+    // The change to single triangles comes later than the first.
+    assert!(t.errors[2] > 1.5 * t.errors[1], "{:?}", t.errors);
 }
 
 /// Its colour and its surface from far away are those it had.
@@ -149,12 +162,12 @@ fn a_far_head_shows_as_much_as_the_whole_one() {
                 point(turn([a.cos() * r, 1.0 - r * droop, a.sin() * r]), [250, 240, 230, 9])
             };
             let whole: Vec<_> = (0..petals * 2).map(|k| [point(turn([0.0, 1.0, 0.0]), [255, 180, 20, 9]), tip(k + 1), tip(k)]).collect();
-            for few in [false, true] {
+            for few in [4, 2, 1] {
                 let far = heads::simple(grid, &whole, few);
                 let area = |list: &[[Vert; 3]]| list.iter().map(|t| { let [a, b, c] = t.map(|v| grid.decode(v.pos)); (b - a).cross(c - a) / 2.0 }).fold((0.0, DVec3::ZERO), |s, n| (s.0 + n.length(), s.1 + n));
                 let ((was, faced), (is, faces)) = (area(&whole), area(&far));
                 let what = format!("{petals} petals, droop {droop}, lies {lies}, few {few}: {was:.5} m2, then {is:.5}");
-                assert_eq!(far.len(), if few { 2 } else { 4 }, "{what}");
+                assert_eq!(far.len(), few, "{what}");
                 assert!((0.8..1.05).contains(&(is / was)), "{what}");
                 // It faces the same way.
                 assert!(faces.normalize().dot(faced.normalize()) > 0.95, "{what}");
@@ -177,12 +190,12 @@ const GRASS: [u64; 3] = [0xc17e_9e3c_eccc_72ba, 0x73bf_1ecd_f5d7_b29a, 0x5629_39
 /// for nothing.
 #[test]
 fn of_a_flowers_steps_one_is_drawn_at_every_distance() {
-    for (petals, wide) in [(2, 0.072), (3, 0.076), (5, 0.072), (9, 0.092)] {
-        let t = steps(|b| flower(b, petals, wide, false));
-        let what = format!("{petals} petals: {:?} {:?} {:?}", t.seen, t.errors, t.clusters);
+    for (heads, petals, wide) in [(1, 2, 0.072), (1, 3, 0.076), (1, 5, 0.072), (1, 9, 0.092), (2, 5, 0.072), (3, 9, 0.092)] {
+        let t = steps(|b| flower(b, heads, petals, wide, false));
+        let what = format!("{heads} heads of {petals} petals: {:?} {:?} {:?}", t.seen, t.errors, t.clusters);
         assert_eq!(t.errors[0], 0.0, "{what}");
         assert!(t.errors.windows(2).all(|e| e[0] <= e[1]), "{what}");
-        assert!(t.clusters.iter().all(|&n| n == 1), "{what}");
+        assert!(t.clusters[1..].iter().all(|&n| n == 1), "{what}");
         for k in 1..3 {
             assert!(t.seen[k] != t.seen[k - 1] || t.errors[k] == t.errors[k - 1], "{what}");
         }

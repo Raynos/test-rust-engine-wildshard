@@ -87,7 +87,7 @@ pub fn parts(grid: Grid, mesh: &Mesh) -> Option<(Mesh, Vec<Vec<[Vert; 3]>>)> {
     Some((Mesh::build(stalk.into_iter()), apart(grid, heads)))
 }
 
-/// Petals that touch or lie as near as they are long are one head.
+/// Petals that touch or lie as near as they are long are one head, but the blossoms along a spire are several.
 fn apart(grid: Grid, triangles: Vec<[Vert; 3]>) -> Vec<Vec<[Vert; 3]>> {
     let mut list: Vec<Vec<[Vert; 3]>> = triangles.into_iter().map(|t| vec![t]).collect();
     let touch = |a: &[[Vert; 3]], b: &[[Vert; 3]]| {
@@ -99,8 +99,8 @@ fn apart(grid: Grid, triangles: Vec<[Vert; 3]>) -> Vec<Vec<[Vert; 3]>> {
         (middle, at().map(|p| p.distance(middle)).fold(0.0, f64::max))
     };
     let near = |a: &[[Vert; 3]], b: &[[Vert; 3]]| {
-        let ((a, r), (b, s)) = (ball(a), ball(b));
-        a.distance(b) < r + s
+        let ((m, r), (n, s)) = (ball(a), ball(b));
+        m.distance(n) < r + s && is_round(grid, a.iter().chain(b).flatten())
     };
     // First what touches, then those pieces that lie together. A plant has some dozens of triangles.
     for joins in [&touch as &dyn Fn(&[[Vert; 3]], &[[Vert; 3]]) -> bool, &near] {
@@ -122,9 +122,15 @@ fn apart(grid: Grid, triangles: Vec<[Vert; 3]>) -> Vec<Vec<[Vert; 3]>> {
     list
 }
 
-/// A head as a cap of 4 triangles, or as a tent of 2. As it was if it has no more than that.
-pub fn simple(grid: Grid, head: &[[Vert; 3]], few: bool) -> Vec<[Vert; 3]> {
-    if head.len() <= if few { 2 } else { 4 } {
+/// How many triangles each head has in the first and the second coarser step. Of a plant with one head there are few in
+/// a square metre; one with several fills whole meadows.
+pub fn steps(heads: usize) -> [usize; 2] {
+    if heads == 1 { [4, 2] } else { [2, 1] }
+}
+
+/// A head as a cap of 4 triangles, a tent of 2, or a single one. As it was if it has no more than that.
+pub fn simple(grid: Grid, head: &[[Vert; 3]], most_of_it: usize) -> Vec<[Vert; 3]> {
+    if head.len() <= most_of_it {
         return head.to_vec();
     }
     let is = sight(grid, head.iter().copied());
@@ -160,11 +166,17 @@ pub fn simple(grid: Grid, head: &[[Vert; 3]], few: bool) -> Vec<[Vert; 3]> {
     let rim = mean(false).unwrap_or(0.0);
     let top = mean(true).unwrap_or(rim);
     let shape = |s: f64| {
-        let a = along * (most[0] * s).min(most[0]) + out * if few { top } else { rim };
+        if most_of_it == 1 {
+            // Of three corners a disc's surface sticks out a little.
+            let (a, b) = (along * (most[0] * s * 1.25), side * (most[1] * s * 1.25 * 0.866));
+            let t = out * rim;
+            return vec![[t + a, t - a / 2.0 + b, t - a / 2.0 - b]];
+        }
+        let a = along * (most[0] * s).min(most[0]) + out * if most_of_it == 2 { top } else { rim };
         let b = side * (most[1] * s).min(most[1]) + out * rim;
         let far = |p: DVec3| out * 2.0 * p.dot(out) - p;
         let (a, b, c, d) = (a, b, far(a), far(b));
-        if few {
+        if most_of_it == 2 {
             vec![[c, a, b], [a, c, d]]
         } else {
             let t = out * top;
@@ -198,6 +210,17 @@ pub fn simple(grid: Grid, head: &[[Vert; 3]], few: bool) -> Vec<[Vert; 3]> {
         .collect()
 }
 
+/// Whether points lie about as wide as they are long.
+fn is_round<'a>(grid: Grid, points: impl Iterator<Item = &'a Vert>) -> bool {
+    let points: Vec<DVec3> = points.map(|v| grid.decode(v.pos)).collect();
+    let middle = points.iter().sum::<DVec3>() / points.len() as f64;
+    let points: Vec<DVec3> = points.into_iter().map(|p| p - middle).collect();
+    let along = longest(&points, None);
+    let side = longest(&points, Some(along));
+    let long = |way: DVec3| points.iter().map(|p| p.dot(way).powi(2)).sum::<f64>();
+    long(side) > 0.2 * long(along)
+}
+
 /// The way in which points lie furthest apart, square to another.
 fn longest(points: &[DVec3], not: Option<DVec3>) -> DVec3 {
     let flat = |p: DVec3| not.map_or(p, |n| p - n * p.dot(n));
@@ -214,7 +237,8 @@ fn longest(points: &[DVec3], not: Option<DVec3>) -> DVec3 {
     not.map_or(DVec3::X, |n| n.any_orthonormal_vector())
 }
 
-/// Metres between a head and its simpler form, either way, times `SHOWS`.
+/// Metres between a head and its simpler form, either way, times `SHOWS`, and twice that for a single triangle: nobody may
+/// see its corners.
 pub fn error(grid: Grid, was: &[[Vert; 3]], now: &[[Vert; 3]]) -> f32 {
     let shape = |list: &[[Vert; 3]]| -> Vec<[Vec3; 3]> {
         list.iter().map(|t| t.map(|v| grid.decode(v.pos).as_vec3())).collect()
@@ -224,7 +248,7 @@ pub fn error(grid: Grid, was: &[[Vert; 3]], now: &[[Vert; 3]]) -> f32 {
         let near = |p: Vec3| b.iter().map(|t| triangle_distance2(p, t)).fold(f32::MAX, f32::min);
         a.iter().flatten().map(|p| near(*p)).fold(0.0, f32::max)
     };
-    from(&was, &now).max(from(&now, &was)).sqrt() * SHOWS
+    from(&was, &now).max(from(&now, &was)).sqrt() * if now.len() == 1 { 2.0 * SHOWS } else { SHOWS }
 }
 
 /// Stalk and heads in as few clusters as they have room in: the card pays for each.
