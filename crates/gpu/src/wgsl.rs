@@ -678,7 +678,7 @@ mod tests {
     #[test]
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
-        assert_eq!(all.len(), 65, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(all.len(), 66, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
