@@ -66,7 +66,10 @@ swimmers ride the waves.
 
 ## How it was checked
 
-- [? tests in Rust and in TypeScript, how many]
+- All tests are green on the page's own commit: 1,102 in Rust, 54 more on the graphics card and 543 in TypeScript. A second count
+  shows that every test in the source ran
+- Three people in Driftwood, on the finished page with its own server: on foot, on mounts, in the water, in a boat, on the
+  lift and with crates, all 21 points right. Sailing past a swimmer wasn't tried
 - All 323 shaders of the page and its ten zones pass naga 30.0.0 and 31.0.1, which is how Firefox and the Mac app read
   them, and Chrome's own reader takes all 258 texts of the zones
 - Walks: 1,800 in each of the ten zones, with the same dice on 44's walker and files and on 45's. [? none worse]
