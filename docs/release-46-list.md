@@ -373,6 +373,26 @@ The goal is 8.3 ms, which is 12.4 M of the card's clocks. Release 45 stands at 1
   looks the same at 5, 12 and 60 m, old beside new, and its price is known: its three fields go from 97 to 293 thousand
   triangles by the count, with everything in sight.
 
+- [ ] **The Village beside the trailer: what still differs in 45, in the order one sees it.** Measured on pictures from the same six
+  places, trailer against 45. `tools/flight/trailer.ts` on `wip/village-46` makes them, lays them side by side and says the numbers.
+  "n5" is commit `01d7982a` of that branch: built and cooked as a trial, but never seen in the game nor priced.
+  1. **The tall meadow.** The trailer's grass is long and lies in swathes, ours looks like short turf and ends in an edge at about
+     35 m. We show too many flowers. In n5: waves of wind and fuller tufts. The edge needs the cook's fuller far tufts (above).
+  2. **The grass from about 15 m on** is brighter and yellower there: light 0.138 against 0.122 right of the path, 0.165 against
+     0.147 in the meadow. Not in n5. Tune it only after the far tufts, which change it too.
+  3. **Thin lawns and the path's edge.** Earth shows between the trailer's blades, and beside its path lies dark earth: light 0.088
+     against 0.123. In n5; its own entry is below.
+  4. **Leaves** are a third as many and three times as large as there, which shows most under a tree. Next entry, not in n5.
+  5. **Wheat.** The trailer's is fine, bent and uneven, ours stands upright with thick ears, all alike. In n5 only: it bends as far
+     and differs more in height.
+  6. **Beds.** The trailer has fuller rows on dark soil. In n5: the dark soil.
+  7. **Shade close to a fence** is too dark with us, the darkest 5 % 0.0028 against 0.0071. Most likely the light that the ground
+     throws back is missing; that wasn't traced. Not in n5.
+  8. **Small things**, seen on pictures only and not in n5: birds in the sky, more hens, smoke that drifts off in a broad plume.
+
+  Done when n5 has stood beside the trailer at all six places, no line shows at 14 or 45 m, nothing flickers more than in 45,
+  standing and walking, and start, door and way cost at most 0.3 million triangles more, all that is new in the Village together.
+
 - [ ] **The Village's flowers and leaves have the trailer's form.** By the recipe ours are coarser: the blue meadow's flowers have four
   wide petals that close to a square, where the trailer's have five; oaks and lindens have about a third of the trailer's leaves,
   each about three times as large. From the tall meadow we also show too many flowers: 323 white spots against the trailer's
