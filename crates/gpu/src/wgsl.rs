@@ -155,14 +155,15 @@ pub fn far(looks: &[ZoneShader]) -> String {
         )
         .unwrap();
     }
-    assemble(None, &[], looks, Alpha::Solid, &wear)
+    assemble(None, &[], looks, Alpha::Solid, &wear, false)
 }
 
 /// Where a zone's own shader gives way to the painted look, as entry.wgsl has it, and for a look that keeps its picture.
-/// That one is nearly the same picture, so it needs no long way over, on which each pixel pays for both.
+/// That one is nearly the same picture, so it needs no long way over, on which each pixel pays for both. Clusters on
+/// that way have a text of their own (`band`); its own shader draws the others and never fades.
 const LIVE: &str = "  let live = 1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist);\n";
-const SHORTER: &str = "  let ends = select(ws_frame.blend.xy, ws_frame.blend.yy * vec2f(0.9, 1.0), (v.ids.z & 0x30000u) != 0u);
-  let live = 1.0 - smoothstep(ends.x, ends.y, p.dist);\n";
+const BAND: &str = "  let live = 1.0 - smoothstep(ws_frame.blend.y * 0.9, ws_frame.blend.y, p.dist);\n";
+const NEAR: &str = "  let live = select(1.0 - smoothstep(ws_frame.blend.x, ws_frame.blend.y, p.dist), 1.0, (v.ids.z & 0x30000u) != 0u);\n";
 
 /// A picture is read in two sizes and blended, each time. The far look reads one where that is nearly all of it, for it
 /// asks for many pictures and is worn by much of what one sees. Only in texts that wear one.
@@ -207,22 +208,30 @@ pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
 
 /// A group whose mirrors show `sky`, the sky shader of its zone.
 pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alpha) -> String {
-    assemble(sky, shaders, &[], alpha, "")
+    assemble(sky, shaders, &[], alpha, "", false)
+}
+
+/// The same group for its clusters on the way over to a look that keeps its picture: it knows both.
+pub fn band(sky: Option<&ZoneShader>, shaders: &[ZoneShader]) -> String {
+    assemble(sky, shaders, &[], Alpha::Solid, "", true)
 }
 
 /// `text`: shaders whose text goes in, though the painted look draws. `wear`: what that look does before it draws.
+/// `band`: see there.
 fn assemble(
     sky: Option<&ZoneShader>,
     shaders: &[ZoneShader],
     text: &[ZoneShader],
     alpha: Alpha,
     wear: &str,
+    band: bool,
 ) -> String {
     assert!(
         shaders.len() <= GROUP_SIZE,
         "a group holds up to {GROUP_SIZE} shaders"
     );
-    let wears = alpha == Alpha::Solid && shaders.iter().any(|s| s.far);
+    let ends = alpha == Alpha::Solid && shaders.iter().any(|s| s.far);
+    let wears = ends && band;
     let mut moves = String::new();
     let mut surfaces = String::new();
     if shaders.is_empty() {
@@ -303,7 +312,7 @@ fn assemble(
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
         .replace("//@ALPHA\n", cut)
         .replace("//@MIST\n", mist);
-    let mut entry = if wears { entry.replace(LIVE, SHORTER) } else { entry };
+    let mut entry = if ends { entry.replace(LIVE, if band { BAND } else { NEAR }) } else { entry };
     if alpha == Alpha::Mask {
         // For the shadow picture: nothing but the holes, so that leaves throw the shadows of leaves.
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
@@ -538,7 +547,7 @@ mod tests {
             line.split(['u', ';']).next().unwrap().parse().expect(name)
         };
         assert!(CULL.contains("(c.flags & (FAR_LOOK | LOOSE | SEE_THROUGH | CUT_OUT)) == FAR_LOOK"));
-        assert!(CULL.contains("cell.open >> select(8u, 18u, (c.flags & DOUBLE_SIDED) != 0u)"));
+        assert!(CULL.contains("cell.open >> select(8u, 18u, (c.flags & DOUBLE_SIDED) != 0u)) & 1023u") && CULL.contains("own_band = ((bits >> 18u) & 15u) | ((bits >> 24u) & 0xf0u);") && CULL.contains("bits &= 0x0fc3ffffu;") && CULL.contains("ws_frame.blend.y * 0.9)") && BAND.contains("ws_frame.blend.y * 0.9,"));
         let names = ["FAR_LOOK", "LOOSE", "SEE_THROUGH", "CUT_OUT", "DOUBLE_SIDED"].map(number);
         assert_eq!(names, [f::FAR_LOOK, f::LOOSE, f::BLEND | f::ADD, f::MASK, f::DOUBLE_SIDED]);
     }
@@ -589,12 +598,16 @@ mod tests {
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
             assert!(code.contains(ONE_SIZE) && !code.contains(SIZES));
         }
-        // Its own shader wears it as it ends, but not where the same bits are the level of its holes.
-        let own = group(&[shader("sand", false), far("rock", true)], Alpha::Solid);
+        // On the way over a text knows both. Its own shader alone doesn't pay for the look, and doesn't fade.
+        let both = [shader("sand", false), far("rock", true)];
+        let near = group(&both, Alpha::Solid);
+        check(&near);
+        assert!(near.contains(NEAR) && !near.contains(LIVE) && !near.contains("ws_far_now") && !near.contains("ws_wear(far_"));
+        let own = band(None, &both);
         check(&own);
         assert!(own.contains("case 1u: { ws_wear(far_rock(ws_facing(p), m, z), kept, p, z); }") && !own.contains("far_sand"));
         assert!(own.contains(ONE_SIZE) && own.contains("ws_far_now = false;") && group(&[], Alpha::Solid).contains(SIZES));
-        assert!(own.contains(SHORTER) && !own.contains(LIVE));
+        assert!(own.contains(BAND) && !own.contains(LIVE));
         assert!(!group(&one, Alpha::Mask).contains("ws_wear(far_") && group(&one, Alpha::Mask).contains(LIVE));
         assert!(!group(&[shader("sand", false)], Alpha::Solid).contains("ws_wear(far_"));
         assert!(CULL.contains(&format!("const KEEPS = {:#x}u;", crate::rows::PlacedRow::KEEPS.iter().sum::<u32>())));

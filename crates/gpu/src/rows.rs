@@ -260,6 +260,13 @@ impl PlacedRow {
     /// Only a cut-out one has its level there.
     pub const KEEPS: [u32; 2] = [1 << 16, 1 << 17];
 
+    /// Add this with `KEEPS`: the draw list for the way from its own shader to the look that stays. In two halves, around
+    /// what the page and a cluster's flags have there.
+    pub fn band(list: u32) -> u32 {
+        debug_assert!(list < 256);
+        (list & 15) << 18 | (list >> 4) << 28
+    }
+
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
         debug_assert!(function < 8 && list < 256);
         function | (moves as u32) << 3 | list << 4 | (cutoff as u32) << 16

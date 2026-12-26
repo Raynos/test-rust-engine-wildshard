@@ -99,6 +99,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   var baked = c.material == BAKED;
   var far_list = 0u;
   var own_far = 0u;   // the same for one that has its own shader, for where that ends
+  var own_band = 0u;  // and for the way over to it: its own shader and the look in one
   if (bits == FROM_TABLE) {
     let cell = ws_cell_row(material);
     lamps_at = cell.lamps;
@@ -113,7 +114,12 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     } else {
       material = cell.materials + c.material;
       bits = ws_tables[8u + material];
-      if ((bits & KEEPS) != 0u && (c.flags & (LOOSE | SEE_THROUGH | CUT_OUT)) == 0u) { own_far = far_wear; }
+      // `PlacedRow::band` put the list for the way over into bits that only what is cut out has a use for.
+      if ((bits & KEEPS) != 0u && (c.flags & (LOOSE | SEE_THROUGH | CUT_OUT)) == 0u) {
+        own_far = far_wear;
+        own_band = ((bits >> 18u) & 15u) | ((bits >> 24u) & 0xf0u);
+        bits &= 0x0fc3ffffu;
+      }
     }
   }
 
@@ -160,6 +166,14 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     // One whose look keeps its picture goes on wearing it there, as the painted shapes beside it do.
     let wears = own_far != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END;
     bits = (bits & ~0x3ff0u) | (select(ws_baked_list(c.flags), own_far, wears) << 4u);
+  }
+
+  // On the way over both looks are in each pixel. A shader that knows both costs more even where it shows one, so it
+  // draws only the clusters that reach into the way: `BAND` in wgsl.rs.
+  let far_side = length(at) + radius;
+  if (own_far != 0u && own_band != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius <= ws_frame.blend.y
+      && far_side > ws_frame.blend.y * 0.9) {
+    bits = (bits & ~0x3ff0u) | (own_band << 4u);
   }
 
   // For the picture of what the sun sees the shape is enough.

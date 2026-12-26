@@ -977,6 +977,13 @@ impl Kind {
             let list = list.copied().filter(|&l| l != NONE);
             list.filter(|_| self.at.shaders)
         };
+        let kept = self.facts.kept_jobs();
+        let bands: Vec<usize> = self.facts.jobs.iter().enumerate().filter(|(_, j)| j.kind & BAND != 0).map(|(i, _)| i).collect();
+        // 0 is the painted look's list, so it means none here.
+        let band = |l: &Look| {
+            let job = kept.iter().position(|&j| l.keeps() && j == l.job).and_then(|i| bands.get(i));
+            own(job.and_then(|&j| self.lists.get(j))).map_or(0, PlacedRow::band)
+        };
         let bits = self
             .facts
             .looks
@@ -984,7 +991,7 @@ impl Kind {
             .zip(&self.through)
             .map(|(l, sheet)| {
                 let list = own(Some(sheet)).or_else(|| own(self.lists.get(l.job as usize)));
-                l.bits | list.unwrap_or(baked[l.variant as usize & 7]) << 4
+                l.bits | band(l) | list.unwrap_or(baked[l.variant as usize & 7]) << 4
             });
         r.pools
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());

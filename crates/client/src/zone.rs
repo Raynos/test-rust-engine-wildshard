@@ -40,6 +40,8 @@ pub const FAR: u32 = 16;
 /// The same for shapes with two sides, which the cook makes of nearly all that stands far off. Not the one for both, or
 /// the insides of the others would be drawn too.
 pub const FAR_TWO_SIDED: u32 = FAR | 4;
+/// And for shapes of such a look on the way from their own shader to it. The low bits are the sides of their material.
+pub const BAND: u32 = 32;
 /// An answer starts with how many finer groups, texture blocks and coarser groups there are, and
 /// room for the most there can be; then come the pages.
 pub const MOST_KIDS: usize = 32;
@@ -111,7 +113,7 @@ pub fn check_all(body: &dyn Body) -> Result<(), String> {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Job {
-    /// `Variant::bits`, `SKY`, `FAR` or `FAR_TWO_SIDED`.
+    /// `Variant::bits`, `SKY`, `FAR`, `FAR_TWO_SIDED` or `BAND`.
     pub kind: u32,
     pub hash: [u32; 2],
 }
@@ -125,6 +127,13 @@ pub struct Look {
     pub variant: u32,
     /// `PlacedRow::bits` without the draw list.
     pub bits: u32,
+}
+
+impl Look {
+    /// Not so for one that is cut out, which has its level in the same bits.
+    pub fn keeps(&self) -> bool {
+        self.variant & 3 == 0 && self.bits & (PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1]) != 0
+    }
 }
 
 /// The small facts about a zone that stay loaded while it is near.
@@ -213,6 +222,17 @@ pub(crate) fn words<T: Pod>(bytes: &[u8]) -> Vec<T> {
 }
 
 impl Facts {
+    /// The jobs of the materials that keep their picture far away, each once. Those of kind `BAND` are in the same order.
+    pub fn kept_jobs(&self) -> Vec<u32> {
+        let mut all = Vec::new();
+        for l in self.looks.iter().filter(|l| l.keeps()) {
+            if !all.contains(&l.job) {
+                all.push(l.job);
+            }
+        }
+        all
+    }
+
     /// Takes over all that is there of plants, for a zone that was opened without its fields.
     pub fn take_plants(&mut self, from: Facts) {
         self.fields = from.fields;
@@ -884,6 +904,12 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             }
         }
         let group = of(&functions[0])?.group;
+        // On the way over a shape keeps its shader's place in the group and its sides: one text for each that is marked.
+        for own in facts.kept_jobs() {
+            let near = &plans[own as usize];
+            let band = Plan { group: near.group, kind: BAND | near.kind, functions: near.functions.clone() };
+            plans.push(band);
+        }
         plans.push(Plan { group, kind: FAR, functions: functions.clone() });
         plans.push(Plan { group, kind: FAR_TWO_SIDED, functions });
     }
@@ -938,7 +964,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
                 None => None,
             };
             let alpha = Variant::from_bits(p.kind as u8).alpha;
-            wgsl::group_under(sky.as_ref(), &shaders, alpha)
+            if p.kind & BAND != 0 { wgsl::band(sky.as_ref(), &shaders) } else { wgsl::group_under(sky.as_ref(), &shaders, alpha) }
         };
         let hash = wgsl::content_hash(&code);
         facts.jobs.push(Job {
