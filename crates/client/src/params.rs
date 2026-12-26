@@ -136,6 +136,9 @@ pub struct Params {
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
+    /// Every zone's own light and picture, whoever has looked at it, and how strong the wide glow is. For trials: `looks::try_out`.
+    pub looks: bool,
+    pub wide: f32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
@@ -208,6 +211,8 @@ impl Default for Params {
             view: true,
             hiding: true,
             trunks: 20,
+            looks: false,
+            wide: 1.0,
             sun: 1,
             frame: true,
             clock: false,
@@ -371,11 +376,8 @@ impl Params {
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "frame" => self.frame = on()?,
-            "looks" => crate::looks::ALL.store(on()?, std::sync::atomic::Ordering::Relaxed),
-            "wide" => {
-                let n: f32 = between(value, 0.0, 4.0)?;
-                crate::looks::WIDER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
-            }
+            "looks" => self.looks = on()?,
+            "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,

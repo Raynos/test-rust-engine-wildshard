@@ -1,6 +1,7 @@
 //! What each zone has of its own in light: how its shade is lit, whether it takes the sun from the shadow picture, and how
 //! dark the corners of the picture are. `world` writes them into the card's rows.
 
+use crate::params::Params;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// How a zone's original lights what is in the shade, for zones that had a look beside it. All others dim the
@@ -73,7 +74,22 @@ const GOES: [Goes; 2] = [
 ];
 
 /// `?looks=1`, for trials: everything in every zone, whoever has looked at it.
-pub static ALL: AtomicBool = AtomicBool::new(false);
+static ALL: AtomicBool = AtomicBool::new(false);
+
+/// What an address asks for of the two trials, `looks` and `wide`. Online nothing: there it is the same picture for everybody.
+fn asked(p: &Params) -> (bool, f32) {
+    if p.made.is_empty() {
+        (p.looks, p.wide)
+    } else {
+        (false, 1.0)
+    }
+}
+/// Before the first zone's rows are written.
+pub fn try_out(p: &Params) {
+    let (all, wider) = asked(p);
+    ALL.store(all, Relaxed);
+    WIDER.store(wider.to_bits(), Relaxed);
+}
 
 fn goes(zone: &str, all: bool) -> Goes {
     let none = Goes {
@@ -135,7 +151,7 @@ pub fn frame_of(zone: &str) -> [f32; 2] {
 }
 
 /// `?wide=0` leaves the wide glow out, `?wide=1.5` makes it half as strong again: the bits of the number.
-pub static WIDER: AtomicU32 = AtomicU32::new(1f32.to_bits());
+static WIDER: AtomicU32 = AtomicU32::new(1f32.to_bits());
 
 /// How strong the wide glow of a zone is, or 0.
 pub fn wide_of(zone: &str) -> f32 {
@@ -146,6 +162,14 @@ pub fn wide_of(zone: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_address_changes_the_picture_online() {
+        let mut p = Params::parse("?looks=1&wide=0").unwrap();
+        assert_eq!(asked(&p), (true, 0.0));
+        p.made = "-45".into();
+        assert_eq!(asked(&p), asked(&Params::default()));
+    }
 
     #[test]
     fn only_zones_with_a_look_get_their_own_shade() {
