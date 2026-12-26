@@ -3,7 +3,7 @@
 // SKY_REACH_GRASS=0.1 makes it quicker.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-const [out = 'pictures', cameras = 'all', room = 'pictures/room', variant = 'full'] = process.argv.slice(2);
+const [out = 'pictures', cameras = 'all', room = 'out/room', variant = 'full'] = process.argv.slice(2);
 const run = (tool: string, args: string[], keep: RegExp | null): void => {
   const r = spawnSync(tool, args, { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8', maxBuffer: 1 << 28 });
   const all = `${r.stdout}\n${r.stderr}`;

@@ -195,16 +195,16 @@ and took 3.0 seconds. The film's waking shot used 96.
 
 ## 2. What carries the look
 
-![Waking](img/village-1-waking.jpg)
+*(Waking: the picture showed an original and isn't in this repo any more.)*
 
 *Picture 1. The film at 18.4 s.*
 
-![Walk in](img/village-2-walk-in.jpg)
+*(Walk in: the picture showed an original and isn't in this repo any more.)*
 
 *Picture 2. The film at 20 s. The other worlds behind belong to that one shot
 (`hub/modules/broken/`), and are not what the grid shows.*
 
-![From the air](img/village-3-from-the-air.jpg)
+*(From the air: the picture showed an original and isn't in this repo any more.)*
 
 *Picture 3. The film at 33 s: the best reference for the flying demo.*
 
@@ -253,7 +253,7 @@ bake later, if Jake wants it. It would be a second light map of the same size.
 The target is 8.3 ms a frame. Leave room for the browser: aim for 6.5 ms of GPU
 work on the phone **(est.)**.
 
-![One sample and 48](img/village-4-one-sample-and-48.jpg)
+*(One sample and 48: the picture showed an original and isn't in this repo any more.)*
 
 *Picture 4. Left: one sub-sample. Right: 48. The big orange shape is a butterfly
 close to the lens. The left picture has hard shadows, dark house walls and
@@ -379,7 +379,7 @@ takes the place of grass on its own ground, so it shares the same budget.
 
 ### What the measurements say
 
-![Grass on and off](img/village-5-grass-on-and-off.jpg)
+*(Grass on and off: the picture showed an original and isn't in this repo any more.)*
 
 *Picture 5. Left with grass and crops, right without. Top: 60 m up. Bottom: 250
 m up.*
@@ -392,7 +392,7 @@ m up.*
 | 400 m, straight up | 1.8                  | Paint is enough     |
 | 1 km away or more  | 0.0                  | No blades are drawn |
 
-![Tree tiers](img/village-6-tree-tiers.jpg)
+*(Tree tiers: the picture showed an original and isn't in this repo any more.)*
 
 *Picture 6. The same trees with the trailer's near tier (left) and far tier
 (right).*

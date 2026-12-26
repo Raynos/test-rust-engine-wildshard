@@ -156,8 +156,7 @@
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
-  its black horizon. After the water, that is the biggest difference from the original, where all is dark out there:
-  [the original left, 44 right](research/img/night-neighbours.jpg).
+  its black horizon. After the water, that is the biggest difference from the original, where all is dark out there.
   - The idea: what lies in another zone goes, with distance, into the haze and night of the zone one stands in. Colour
     and strength come from that zone's own light, and they change slowly while one crosses.
   - One rule for every pair of zones. By day nothing changes: from a bright zone the great view stays as it is.

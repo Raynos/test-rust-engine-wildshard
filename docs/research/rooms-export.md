@@ -268,7 +268,7 @@ were exported here.
 
 ## From the air, and beside its neighbours
 
-![All eight rooms from 1,500 m](img/rooms-from-1500m.jpg)
+*(All eight rooms from 1,500 m: the picture showed an original and isn't in this repo any more.)*
 
 *Existing trailer stills, cut at the zone edge with haze thinned. Reading
 order: pine-hollow, cratefall, signal-dunes, brasscap, sky-reach, driftwood,
@@ -317,7 +317,7 @@ The bake took 40 s. Of about 21 million corners, 5 got no colour.
 
 ### Close up
 
-![Original and export, same cameras](img/sky-reach-close.jpg)
+*(Original and export, same cameras: the picture showed an original and isn't in this repo any more.)*
 
 The middle column is there to be fair: the export has shadows over the whole
 zone, but the game only draws them within 85 m. With equal shadows the average
@@ -353,7 +353,7 @@ These numbers include the wind rivers and storm wall, which the export lacks.
 The baked surface, leaves included, was filled into 2 m blocks, wrapped in a
 new skin, and simplified. Colours were carried along.
 
-![Original, full export and three far versions](img/sky-reach-far.jpg)
+*(Original, full export and three far versions: the picture showed an original and isn't in this repo any more.)*
 
 | Version | Triangles | Raw size | Shape error | Outline match at 1 km |
 |---------|----------:|---------:|------------:|----------------------:|

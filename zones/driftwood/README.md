@@ -50,8 +50,6 @@ Counted by the build itself.
   `shaders/water.ts`). It pulls nothing in yet, and boats ride level over the bowl: both need the
   engine.
 
-`pictures/beside/` has the room on the left and the zone on the right.
-
 ## The travel version
 
 - **Two boardwalks** on sandbars, red north to south and teal east to west, 13.6 m wide. They meet

@@ -5,7 +5,7 @@ light from it near the eye.** It shades land, things, decks and caves alike. It 
 and I'd reserve 16 MB for it on a laptop's card. Keep a place for it in the new file form now, build it for Driftwood
 first, and decide about the other zones once it is timed on the card.
 
-![The room, today's file, land only, heights](img/sun-shadow-camp.jpg)
+*(The room, today's file, land only, heights: the picture showed an original and isn't in this repo any more.)*
 
 Driftwood's camp and beach. The two on the right are **reckoned, not drawn by the engine**: I took the engine's own
 frame, worked out the surface colour of each pixel and lit it again with Driftwood's own light and the new sun share.

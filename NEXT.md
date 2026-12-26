@@ -13,8 +13,8 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 |---|---|
 | Page | release 45, `2e485a4f`, online since 26 December, 07:09 |
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
-| People's server | runs; its address isn't on. **OPEN: one step** |
-| Proven | 21 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
+| People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
+| Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [docs/release-45.md](docs/release-45.md) |
 | Next release | [docs/release-46-list.md](docs/release-46-list.md) |
 
@@ -67,7 +67,7 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # if Homebrew has a Rust of i
 | Try a release | `tools/pages/publish.sh dist out/world world --try` |
 | Release | the same without `--try` |
 
-Two things here are still open and marked **OPEN**: the people's server's address, and the app's late pictures.
+One thing here is still open and marked **OPEN**: the app's late pictures.
 
 **Tried on 26 December in an empty clone** of `main`, on a very busy Mac:
 
@@ -103,9 +103,8 @@ machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; th
 - A folder laid out for a release has names like `world-45.ways`. The server looks for `world.ways` and says "no shared
   crates" otherwise: put the four `world.*` files there under both names (46's list has the cure).
 - **The public one** is <https://rust-engine-test.wildshard.io>, with its line at `wss://rust-engine-test.wildshard.io/live`. It
-  hands out the page and the files itself, and lets in only that page and the Mac app. **OPEN: since 26 December
-  the server runs on that machine with 45's page, but the address leads nowhere yet. The machine's owner has to run one prepared
-  script a second time, and then the name is entered in the DNS.** Until then page and app fly as if they were alone.
+  hands out the page and the files itself, and lets in only that page and the Mac app. The address is on since
+  26 December, 12:02.
 
 ### The Mac app
 
@@ -360,17 +359,17 @@ Then, on top and each with its own tests:
 
 ### 3.9 People meet on the public page
 
-- **Why:** on GitHub's page nobody sees anybody; people only meet on the page that the server itself hands out.
-- **Missing:** the server lets GitHub's page in (one line in its start command, by whoever looks after the machine). Then
-  `PEOPLE_SERVER=wss://rust-engine-test.wildshard.io/live web/build.sh` and `publish.sh --people`.
-- **Trap:** the page has to start as fast and without a panel while the server is missing, refuses or stays silent.
+- **Decided by Jake on 26 December:** GitHub's page stays without people and gets a clear button, "Play with others", that
+  leads to <https://rust-engine-test.wildshard.io>. The server keeps letting in only its own page and the Mac app.
+- **Missing:** the button, in the menu and on the loading screen, on GitHub's page only.
+- **Trap:** each release has to go to both pages, for the server only lets in a page built from the same source.
 
 ### 3.10 A smaller world
 
-- **Why:** the goal is 240 MB for the ten zones, and 151 are too many.
-- **Missing:** the choice what may look different. About 360 MB is possible without any change of the picture.
+- **Decided by Jake on 26 December:** the size is "enough for now". No zone changes its look to get smaller. What stays open is
+  what nobody can see: about 360 MB is possible that way.
 - **First:** find out what takes the room in the four largest files: Sky Reach 70 MB, Cratefall 63, Brasscap 47, Signal Dunes 42.
-- **Trap:** every pair of pictures goes to Jake before the file goes in.
+- **Trap:** if the 240 MB come back one day, every pair of pictures goes to Jake before the file goes in.
 
 ## 4. Open branches
 
@@ -426,20 +425,21 @@ ledge beside it. Count that wall again with the example `circles` in `crates/phy
 **Drop:** `hiders-trial`. `trace46` is a trial too: entry 48 on `zones46` says what it is for. The other branches at origin are
 older copies, named after the folder they came from. Nobody has gone through them one by one, so look before you delete any.
 
-## 5. What waits for Jake
+## 5. What Jake decided, and what waits
 
-- **A yes to a window** on the M5 Max for ten minutes: the 120 FPS flight in Chrome. Later once more for the app, when its two
-  misses have a cure. Nothing else may run on the Mac.
-- **Ten minutes with a real iPhone 17 Pro.**
-- **The ten pairs of pictures,** zone beside original: a yes or no to each.
-- **The pairs of pictures for smaller zones,** once somebody has made them (3.10).
-- **The people's server:** GitHub's page let in at the server, then two people on two networks meet.
-- **Older pictures beside the originals:** may they stay public? They lie in `zones/brasscap/pictures/pairs`, in
-  `zones/sky-reach/pictures/room` and `room-and-zone`, in `pictures/beside` of Driftwood, Mossgate and Nalati, and as
-  `docs/research/img/night-neighbours.jpg`. The six `docs/research/img/village-1-waking.jpg` to `village-6-tree-tiers.jpg`, shown
-  in `docs/research/village.md`, are from the trailer's village by their names and captions. Until there is an answer they stay,
-  and the history isn't rewritten.
-- **A signing key** (Developer ID), so that the app opens on other Macs.
+Decided on 26 December, midday:
+
+- **The ten pairs of pictures,** zone beside original: all ten pass.
+- **The download's size** is enough for now (3.10). Its speed isn't (3.2).
+- **Nine Dragon** comes from its V2, not from the nine stacked levels of V1, as one file under 150 MB.
+- **The ten-minute flight at 120 FPS** in a visible Chrome window: yes, once Pine Hollow's wood is fast enough (3.4), and announced
+  before the window opens. Nothing else may run on the Mac then.
+- **A real iPhone:** not needed. So nobody may say that it was tried on one.
+- **The Mac app** is for Jake alone, so it needs no signing key.
+- **Older pictures of the original rooms and of the trailer:** taken out of the repo. The history isn't rewritten.
+- **GitHub's page** gets a button to the page with people (3.9).
+
+Nothing waits for Jake now but the yes that comes with the window.
 
 ## 6. Rules learned the hard way
 

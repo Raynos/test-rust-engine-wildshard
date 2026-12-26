@@ -38,7 +38,7 @@ it is my judgement and nothing has tested it.
 
 ## 1. The spirit
 
-![The spirit waking, running, and in the crowd](img/character-spirit.jpg)
+*(The spirit waking, running, and in the crowd: the picture showed an original and isn't in this repo any more.)*
 
 *From the finished film: about 16 s, 39 s and 82 s.*
 
@@ -128,7 +128,7 @@ already been done once and looks right on film.** That is how to fill the gaps.
 
 ## 2. The eight heroes
 
-![The eight heroes](img/character-heroes.jpg)
+*(The eight heroes: the picture showed an original and isn't in this repo any more.)*
 
 *From the running rooms. Top: Pine Hollow, Cratefall, Signal Dunes, Brasscap.
 Bottom: Sky Reach, Driftwood (under its manta, so hidden), Nalati, Mossgate.*
@@ -339,7 +339,7 @@ There are four crossings, from 35 s to 61 s. The code is `T/world/` and
 `T/hub/modules/world/` (`wipe.js`, `layers.js`, `border.js`). The history is in
 `J/2026-12-19-mmo-four-crossings.md`.
 
-![Spirit to hunter](img/character-change-pine.jpg)
+*(Spirit to hunter: the picture showed an original and isn't in this repo any more.)*
 
 *Film frames 1169, 1172, 1175, 1177, 1180, 1183, at 30 a second.*
 
@@ -362,7 +362,7 @@ frames from the change:
 That is 24 frames, or **0.8 s**. Coming from the village you are the spirit
 already, so only the second half plays: 10 frames, a third of a second.
 
-![Courier to Brasscap rider, and Nalati rider to Mossgate](img/character-change-horse.jpg)
+*(Courier to Brasscap rider, and Nalati rider to Mossgate: the picture showed an original and isn't in this repo any more.)*
 
 **Mounts use the same wipe.** Going into Brasscap, the horse's legs rise first
 and the spirit is lifted about 0.7 m into the saddle as the horse forms under it.
@@ -374,7 +374,7 @@ does not slow.
 
 ### The older version, which has the wall
 
-![The unused wall version](img/character-old-wall.jpg)
+*(The unused wall version: the picture showed an original and isn't in this repo any more.)*
 
 *From `shard-showcase/tmp/mmo-trailer/mt2/border-1.mp4`. Not in the film.*
 
@@ -439,7 +439,7 @@ fine; it ends well inside the zone.
 
 ## 5. The hoverboard
 
-![Sky Reach's hero catching the board in the film](img/character-board.jpg)
+*(Sky Reach's hero catching the board in the film: the picture showed an original and isn't in this repo any more.)*
 
 *About 51 s: falls, catches the board, rides.*
 

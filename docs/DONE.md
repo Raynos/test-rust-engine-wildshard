@@ -155,9 +155,8 @@ and holes still counts. A number from an older release says so.
 ## Size and loading
 
 - [ ] **All ten zones under 240 MB.**\
-      Who: Zones, then Jake. When: not today, because release 44 made no
-      zone smaller. Needs: 151 MB less; then it waits for Jake: the pairs of
-      pictures.\
+      Set aside: on 26 December Jake said of 392 MB "its enough for now". The
+      goal wasn't reached, so the box stays open, but nobody works on it.\
       Proof: the sum of the files online. About 360 is possible without any
       change of the picture. The rest changes the zones, so Jake sees each pair
       of pictures first.
@@ -272,10 +271,9 @@ and holes still counts. A number from an older release says so.
       6.6 pixels off, and it takes up to 1.5 s until the last one is right.
       There is no cure yet that keeps the memory as it is.
 - [ ] **A real iPhone 17 Pro** opens the page, flies and walks for 10 minutes.\
-      Who: Jake. When: waits for Jake: ten minutes with the real iPhone.
-      Needs: those ten minutes.\
+      Dropped: on 26 December Jake said it isn't needed. It was never tried, so
+      the box stays open, but nobody works on it.\
       Proof: Jake's phone, and no error report from it.
-      Missing: Jake's ten minutes.
 
 ## On foot
 
@@ -514,12 +512,11 @@ Release 45's app is build `c681597b`, on main since 26 December. On that day,
 M5 Max with macOS 26 and with no other work of ours on the card. What was seen
 then stands under each box as "in a window".
 
-- [ ] **An app with an icon** that starts with a double click, with the world
-      inside.\
-      Who: Mac app, then Jake. When: waits for Jake. Needs: the signing key,
-      then a start on another Mac.\
-      Proof: it starts on this Mac with the network off. For other Macs it
-      needs a signing key, which only Jake can give.
+- [x] **An app with an icon** that starts with a double click, with the world
+      inside (`c681597b`).\
+      Proof: it starts on this Mac with the network off. Until 26 December the
+      box also asked for other Macs. Jake then chose to have it alone, so it
+      needs no signing key.
       On `2d6d8789` (`7b5eca5d` on main), with the world of release 44.1, 25
       December, 20:54, without a window: with the network blocked for the app
       alone it starts from its own world, and all ten zones are there, one
@@ -540,7 +537,7 @@ then stands under each box as "in a window".
       0.09 s, three times of three. The network was on for that. With the
       network blocked the same build starts from its own world, one place in
       each of ten zones, but without a window.
-      So it works on this Mac. Missing: the signing key, and any other Mac.
+      So it works on this Mac. It was never tried on another one.
 - [x] **It remembers** where you stood, as whom, the window and the settings.
       Proof: closed and opened again at five places, once by a crash.
       `870889d0`, with release 44's world: closed and started again at five
@@ -687,8 +684,8 @@ then stands under each box as "in a window".
 ## Zones
 
 - [ ] **Every zone matches its original.**\
-      Who: Jake. When: waits for Jake: the ten pairs are ready since 25
-      December, 17:38. Needs: a yes to each pair.\
+      Jake said yes to all ten pairs on 26 December.
+      Needs: the whole-zone check once more, on release 45's files.\
       Proof: the whole-zone check, and Jake's yes to one pair of pictures for
       each.
       The check is right on release 44.1's files (`8880352b`), in ten of ten
@@ -701,12 +698,13 @@ then stands under each box as "in a window".
       (dark houses, melted cliffs) and Glowfen (water too bright, the wide glow
       missing) are farthest away, then Sky Reach. Mossgate's hill, where a pale
       trunk stands for a thick brown tree, and Brasscap are doubtful.
-      Missing: Jake's ten yeses, and a cure for each zone that gets a no.
+      Missing: the check on the four files that are new in 45.
 - [ ] **Nine Dragon** is light enough and online as the eleventh zone.\
-      Who: Kinds. When: not today, because no small file exists. Needs: a
-      file under 25 MB.\
-      Proof: under 25 MB, and the slowest corner stays under 7.0 ms.
-      Missing: a small enough file. The last cook had 267 MB.
+      Since 26 December it is built anew, from the city's V2. V1, the nine
+      stacked levels, had 267 MB at its last cook and goes no further.\
+      Proof: under 150 MB, as Jake set it that day (it was 25 before), and the
+      slowest corner stays under 7.0 ms.
+      Missing: the zone.
 
 ## The end
 
