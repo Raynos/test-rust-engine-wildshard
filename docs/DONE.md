@@ -94,25 +94,36 @@ have release 42's files, byte for byte. A number from an older release says so.
       places in Brasscap differed, by 500 to 862 pixels. Release 43 isn't
       filmed.
 - [ ] **Still good after 30 minutes.**\
-      Who: Films. When: 26 December, 10:30; the memory and the sound at 06:30.
-      Needs: the memory run, that count, and Pine Hollow's new file
-      (`4ab862be`) laid into release 45.\
+      Who: Films. When: no hour yet; not on the morning of 26 December, because
+      the memory didn't stop rising in two hours. Needs: the reason why the
+      page's memory grows with every picture, and a cure.\
       Proof: one page open for 30 real minutes in each of the ten zones; the
       picture at second 1800 looks as good as at minute 1, no late frames, the
       music unchanged, and memory stops rising within two hours in Village and
       Sky Reach (after the browser has tidied up). Faults put in on purpose
       turn red. `63bc7c7f`, 10 places in 10 zones: nothing builds up in the
-      picture, no late frames, the music is the same. Still open: the page's
-      memory rose from 686 to 716 MB on average, and it isn't known where that
-      stops. At second 1800 the water was wrong in three zones (`81cb582c`). On
+      picture, no late frames, the music is the same.
+      Memory, on a page made for release 45 (`8405f171`), 26 December, 00:31 to
+      02:43, load 15 to 73: it doesn't stop. Over two hours, at 9 pictures a
+      second, the page rises by 0.40 to 0.42 MB a minute after tidying up, the
+      Village measured twice and Sky Reach once; 0.1 is allowed. It rises as
+      fast in the last 40 minutes as before: in Sky Reach from 659 to 676 MB. A
+      leak put in on purpose had turned the check red in the rehearsal.
+      At 120 pictures a second, 10 minutes in Sky Reach only, it rises by 3 to
+      4 MB a minute. So it goes mostly with the pictures: about 0.4 to 0.7 MB
+      for every 1,000. The script's memory and the engine's own don't grow.
+      What does isn't known, nor whether it comes from us, the browser or the
+      measuring.
+      At second 1800 the water was wrong in three zones (`81cb582c`). On
       release 44.1's files, 25 December, one place each, pictures looked at:
       Mossgate's mill race and Brasscap's river are right now. In Pine Hollow
       the waterfall moves a third less by then, and the river turns to fine
       grain where its way changes. With their cures in a new file (`4ab862be`),
-      on a page made for release 45 (`8405f171`), both are right at second
-      1800: the grain is gone, and by the card's pictures the waterfall moves
-      as much as at minute 1. That file isn't online yet. A second source of
-      sound put in on purpose wasn't counted.
+      on the same page made for release 45, both are right at second 1800: the
+      grain is gone, and by the card's pictures the waterfall moves as much as
+      at minute 1. That file isn't online yet.
+      A second source of sound put in on purpose wasn't counted in that first
+      run.
       Counted from outside the page now, on release 44's page (`8880352b`), 25
       December, drawn in software: one source at the start, in three zones
       after a change, on the map, in the menu and back, and with the tab away
@@ -121,9 +132,9 @@ have release 42's files, byte for byte. A number from an older release says so.
       window, so the page was only told that it was hidden. Broken on purpose,
       each turned the count red: a second source, a second output, a media
       element, and the page's own stop taken out.
-      Missing: the two hours of memory, that file in release 45, and that count
-      for 30 minutes in each of the ten zones, because the run of 30 minutes
-      counted no sources at all.
+      Missing: memory that stops rising, Pine Hollow's new file in release 45,
+      and that count for 30 minutes in each of the ten zones, because the run
+      of 30 minutes counted no sources at all.
 
 ## Size and loading
 
