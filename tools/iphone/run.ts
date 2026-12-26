@@ -9,7 +9,7 @@
 // its lock, starts this file again and parks Safari afterwards. The page is silent: its volume is 0 before its first line
 // runs, and it takes this for a test tool, which gets no music at all.
 import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -108,13 +108,22 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     const b = await page.ask<number[]>(count), n = await page.ask<Numbers>(READ, 30_000);
     Object.assign(steps.at(-1)!, { fps: (b[0]! - a[0]!) / (b[1]! - a[1]!) * 1000, numbers: n });
   };
-  /** Taken by the phone itself, so the page does nothing for it. The page has to stay as it is until then. */
-  const shoot = (name: string) => new Promise<void>((ok) => {
-    execFile("xcrun", ["devicectl", "device", "capture", "screenshot", "--device", udid, "--destination", join(out, `${name}.png`)], { timeout: 30_000 }, (e, _, err) => {
-      if (e) notes.push(`no picture ${name}: ${/error:.*/i.exec(err)?.[0].slice(0, 200) ?? "no answer in 30 s"}`);
-      ok();
-    });
-  });
+  /** Taken by the phone itself, so the page does nothing for it. Apple's own tool loses its line now and then; the one
+   *  that reads the memory doesn't, but it takes longer. */
+  const shoot = async (name: string) => {
+    const file = join(out, `${name}.png`), failed_: string[] = [];
+    const tools = [["xcrun", "devicectl", "device", "capture", "screenshot", "--device", udid, "--destination", file],
+      ["uvx", "--python", ">=3.11", "--from", "pymobiledevice3", "pymobiledevice3", "developer", "dvt", "screenshot", file, "--udid", udid]];
+    for (const [tool, ...args] of [...tools, ...tools]) {
+      const why = await new Promise<string>((ok) => {
+        execFile(tool!, args, { timeout: 20_000 }, (e, _, err) => ok(e ? /error.*/i.exec(err.replaceAll(udid, ""))?.[0].slice(0, 160) || "no answer in 20 s" : existsSync(file) ? "" : "it left no file"));
+      });
+      if (!why) return;
+      failed_.push(`${tool}: ${why}`);
+      await still();
+    }
+    notes.push(`no picture ${name}: ${failed_.join("; ")}`);
+  };
   const key = (code: string) => page.ask(`for (const t of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(t, { code: "${code}", bubbles: true, cancelable: true })); 1`);
 
   await step("open", () => page.open(url));
