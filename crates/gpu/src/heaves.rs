@@ -93,7 +93,7 @@ impl Heaves {
         }
         let d = obj(&[
             ("label", "heave".into()),
-            ("code", heave_code(&String::from(code)).into()),
+            ("code", heave_code(&code.as_string().unwrap_or_default()).into()),
         ]);
         let module = self.device.create_shader_module(d.unchecked_ref());
         let step = obj(&[("module", (&module).into()), ("entryPoint", "heave".into())]);
