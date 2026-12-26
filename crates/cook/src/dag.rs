@@ -2597,7 +2597,8 @@ impl Builder<'_> {
     /// See `thick`. Also the error at which such a part is as wide as a pixel: the step begins there at the nearest.
     fn thicken(&self, members: &[&Cluster], mesh: &Mesh, locked: &[u64], step: &Step) -> Option<(crate::thick::Thick, f32)> {
         let far = step.error * self.scale;
-        let ours = self.ground.is_some() && step.baked && !step.halve && step.target.is_none();
+        // Only the zone's own shape has the squares of its border.
+        let ours = self.squares.iter().any(Option::is_some) && step.baked && !step.halve && step.target.is_none();
         if !ours || far < FAR_CARE * 0.999 || far > THICK_UNTIL * 1.001 || members.iter().any(|c| c.crown) {
             return None;
         }
