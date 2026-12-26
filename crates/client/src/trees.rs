@@ -1,4 +1,4 @@
-//! Pictures of far trees, `name.trees` beside `name.wsworld`: they come once the first view is whole, and until then the trees
+//! Pictures of far trees, `name.trees` beside `name.wsworld`: they come once somebody can fly, and until then the trees
 //! themselves are drawn at every distance. A world without that file has none. `gpu::far_trees` draws them.
 
 use crate::params::Params;
@@ -22,8 +22,9 @@ impl TreesOnCard {
         *self = Self::default();
     }
 
-    /// Before a frame is drawn. Returns what went wrong, once.
-    pub fn go(&mut self, r: &mut Renderer, params: &Params, world: Option<&World>, dt: f32) -> Option<String> {
+    /// Before a frame is drawn. `begun`: the first view is there. It doesn't wait for a world at rest, which who flies on and on
+    /// never sees. Returns what went wrong, once.
+    pub fn go(&mut self, r: &mut Renderer, params: &Params, world: Option<&World>, begun: bool, dt: f32) -> Option<String> {
         if let Some(inbox) = &self.comes {
             let news = inbox.borrow_mut().take()?;
             self.comes = None;
@@ -41,7 +42,7 @@ impl TreesOnCard {
         if let Some(why) = r.far_trees.as_ref().and_then(|t| t.refused.take()) {
             return Some(why);
         }
-        if self.asked || params.trees.as_deref() == Some("0") || world?.unsettled() > 0 {
+        if self.asked || params.trees.as_deref() == Some("0") || !begun {
             return None;
         }
         // A page of one zone alone takes that one's own list.

@@ -206,7 +206,7 @@ like that, the shape stays away and the console says so. Without the file one fa
 
 **Far trees.** `cook trees zone.wshard zone.trees` takes pictures of a zone's trees from eight sides, 2 MB for Pine
 Hollow, and has to run after each cook of it. `tables` joins them to `world.trees`, and refuses those of another zone
-file. The page asks for that once the first view is whole; from 216 m on trees turn into their pictures tuft by tuft
+file. The page asks for that once one can fly; from 216 m on trees turn into their pictures tuft by tuft
 (`crates/gpu/src/far_trees.rs`). Without the file all trees are drawn whole. `?trees=0` is the same.
 
 **Which zones open when.** Given a world file too, named last, the same program writes `name.kinds`
