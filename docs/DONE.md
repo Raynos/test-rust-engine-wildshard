@@ -177,13 +177,24 @@ have release 42's files, byte for byte. A number from an older release says so.
       once, 0.69 and 0.94 MB twice, nothing more often. At the end of the
       second one 5,771 pieces lay in the browser's cache.
 - [ ] **32 kinds of zones.**\
-      Who: Films. When: 26 December, 06:00; not on 25 December at 20:00,
-      because some 35 jobs stood before it in the line for the card, and the
-      two-hour memory run has the night. Needs: the flight, 10 minutes at the
-      card.\
+      Who: Films. When: no hour yet; not on 26 December at 06:00, because the
+      flight at 04:15 had a busy Mac and its memory can't be judged. Needs: the
+      same flight on a quiet Mac, 6 minutes at the card.\
       Proof: a world with 32 different zone files flies with the same memory on
       the card, and downloads only what is around you.
-      Missing: the flight. The 32 files are made, nobody has flown over them.
+      Flown on release 44's page (`8880352b`), 26 December, 04:15, load 64 to
+      78, at 3456 x 2234: nine kinds twice, then 32, each a first visit. All 32
+      zones came, no error of the card, nothing left out of the picture, the
+      same detail.
+      Memory on the card at its highest: 4,211 and 4,900 MB with nine kinds,
+      4,302 with 32. The same world twice differs by 16%, and 5% is allowed, so
+      this shows nothing either way.
+      Downloads: 547 MB in all, and the 32 zones along the way are 535 MB; no
+      zone came twice. But before one could fly, 32 of the 421 MB came from
+      nine zones that don't lie round the start, only along the way. The check
+      calls that wrong.
+      Missing: memory on a quiet Mac, and those nine zones not before the
+      flight.
 - [ ] **100 kinds of zones.**\
       Who: Release. When: no hour yet; not today. Needs:
       memory that stays the same with 100 kinds.\
