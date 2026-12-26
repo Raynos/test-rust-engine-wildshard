@@ -1,6 +1,6 @@
 // The sea from above and from below, the sheet of water that holds it up over the Dry Deep, and falling water (the room: seaSurface.ts,
 // world/sea.ts, water.ts, worldFx.ts). The room's waves are carried over number for number; its paint is the room's with fewer layers.
-import { DAY, DEEP, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
+import { DAY, DEEP, HAZE, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
 import { MAELSTROM as M } from '../src/room/world/layout.ts';
 import { SWELL_RIDE, WAVES, swellTab, waveK, waveW } from '../src/room/world/sea.ts';
 
@@ -484,7 +484,10 @@ fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = mix(mix(mix(p.col.rgb, mix(p.col.rgb, white_, .55), light), white_, white), white_, rise * .5);
   let sheet = mix(mix(.2, .56, falls), .3, burns);
   let a = (sheet * (1.0 - .45 * down) + light * .2 + white * .46 + rise * .3) * smoothstep(0.0, .05, p.uv.y) * smoothstep(1.0, .9, p.uv.y) * body * base * p.col.a;
-  return Surface(c * (1.0 + .4 * burns), a, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  // Seen from over the sea, the water in between swallows it as it does the land down there. From a boat right above a riser it still shows.
+  let up = p.view.y * p.dist;
+  let wet = select(0.0, p.dist * (${n(SEA)} - p.pos.y) / max(up, .001), p.pos.y < ${n(SEA)} && p.pos.y + up > ${n(SEA)});
+  return Surface(c * (1.0 + .4 * burns), a * exp(-wet * ${n(HAZE.sea.density)}), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 

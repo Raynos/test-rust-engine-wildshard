@@ -89,7 +89,8 @@
   lines, some of them dotted, and a pale upright strip stands in the water off the camp. 44.1 has all three too.
   - The lines: probably because `surface_sea` takes the water's lean from each flat triangle of 2 m, so the tone jumps at its
     edges. The lean of the waves themselves would have no edges. That goes into the zone's next cook.
-  - The strip: cause not found yet. It isn't a reflection, for this sea mirrors only the sky's colour.
+  - The strip: the Palace Riser, a column of bubbles in the Trench 125 m away, 5 m wide, that ends 5 m under the surface. It
+    belongs there, but the water between doesn't swallow it, as it does the land. That goes into its own shader's text.
   - Done when ten pictures from the water at fixed sea times show none of the three, on middle and on large pools.
 
 ## Walking
