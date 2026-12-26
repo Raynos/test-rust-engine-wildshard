@@ -5,7 +5,7 @@ import { grade } from '../trailer/grade.js';
 import { ridge } from '../trailer/ground.js';
 import { noise } from '../trailer/noise.js';
 import { height, map, mix3, smooth, STEP } from './land.ts';
-import { groundMaterial } from '../shaders/index.ts';
+import { groundMaterial, TALLEST } from '../shaders/index.ts';
 import { asChannel, landShade } from './shade.ts';
 
 /** In the film every blade shaded the next. Here none does, so what stands thick starts darker: measured against the film's own frames. */
@@ -28,7 +28,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
   const colour = paint(size, size, (u, v, px, py) => {
     const x = u * 500 - 250, z = 250 - v * 500 /* paint counts from the top, UVs from the bottom */, way0 = map('lie', 2, x, z), grass0 = map('grows', 3, x, z), soilHere = map('grows', 1, x, z), wheat = map('grows', 0, x, z), crack = map('grows', 2, x, z), flax = map('wear', 0, x, z);
     const nA = noise(x * 1.9, z * 1.9), nB = noise(x * 7.3, z * 7.3), grit = nB * 0.5 + 0.25, h = 0.9, sx = (height(x + h, z) - height(x - h, z)) / (2 * h), sz = (height(x, z + h) - height(x, z - h)) / (2 * h), ny = 1 / Math.sqrt(1 + sx * sx + sz * sz);
-    const green = meadow(x, z, map('wear', 3, x, z)).map((v) => v * DEEP.grass), beside = 1 - smooth(0.8, 2.4, way0), grown = smooth(0.02 + 0.01 * beside, 0.11 + 0.09 * beside, grass0 * 1.2 + (nB - 0.5) * 0.1 + 0.05 * (nA - 0.5)), deep = 0.5 + 0.5 * smooth(0.16, 0.26, grass0 * 1.2); // the shader opens a lawn's earth close to
+    const green = meadow(x, z, map('wear', 3, x, z)).map((v) => v * DEEP.grass), beside = 1 - smooth(0.8, 2.4, way0), grown = smooth(0.02 + 0.01 * beside, 0.11 + 0.09 * beside, grass0 * 1.2 + (nB - 0.5) * 0.1 + 0.05 * (nA - 0.5));
     let c = mix3(mix3([0.115, 0.072, 0.042], [0.21, 0.145, 0.085], grit).map((v) => v * DEEP.earth) as [number, number, number], green, grown);
     // Roads: pale packed earth, grass creeping in from the sides and down the middle.
     const way = way0 + (nA - 0.5) * 0.7 + (nB - 0.5) * 0.25, on = 1 - smooth(-0.35, 0.35, way);
@@ -48,7 +48,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     const bare = smooth(0.2, 0.42, 1 - ny + (nB - 0.5) * 0.14), lip = smooth(0.05, 0.45, crack + (nB - 0.5) * 0.12), core = smooth(0.6, 0.97, crack) * smooth(0.45, 0.9, ny);
     c = mix3(c, rock, bare);
     c = mix3(c, [rock[0] * 0.62, rock[1] * 0.62, rock[2] * 0.62], lip * 0.85);
-    mask.set([at(deep * grown * (1 - trod) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(trod * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
+    mask.set([at(Math.min(1, (grass0 * 1.2) / TALLEST) * (1 - trod) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(trod * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
     return [...grade(c).map(srgb), asChannel(landShade(x, z))];
   }, { wrap: 'clamp', name: 'land colour' });
   return { colour, mask: paint(size, size, (_u, _v, x, y) => mask.subarray((y * size + x) * 4, (y * size + x) * 4 + 4) as unknown as number[], { wrap: 'clamp', srgb: false, name: 'land mask' }) };
