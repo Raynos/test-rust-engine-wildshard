@@ -157,13 +157,17 @@
   45 and is on `wip/ducking-45`. Walkers went through a rock in Cratefall with it, 36 times in 2,880 walks and never without
   it: (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). Done when nobody goes through anything in all ten zones, and one
   walks straight out from under the awning.
-- [ ] **Ladders grabbed out of the air, and the snow walls.** Whoever starts on a ladder or a wall gets up on 27 of 28. Out of the
-  air, on the 26 counted so far, some hold on and get no further with W and a sideways key, until S or a jump frees them:
-  234 of 2,106 tries on Brasscap's `tower` (wedged between the roof's rim and the tower, just under the ladder's foot), 26 of
-  2,412 on `walk_1`, 12 of 2,922 on `chimney_1`, 2 of 2,514 on `walk_4`, and 6 of 2,724 on Nalati's `eyrie-3`. On `snow-1` and
-  `snow-3` about one in ten goes round in circles until they let go of a key. Done when the count
-  (`crates/physics/examples/circles.rs`, with `UP=1`, and with `AIR=1` too) has none of either on all 28, except
-  `hw_scramble`, which stays as it is.
+- [ ] **Nobody hangs on a ladder or goes round and round over a wall.** Built on `ducking-45` (3b0a051b), not on main. Counted
+  on all 28 ladders and walls with `crates/physics/examples/circles.rs`, from below, from above and out of the air:
+  - Four of Brasscap's ladders held people who took hold out of the air, 274 tries in all: `tower`, `walk_1`, `walk_4` and
+    `chimney_1`. Now none. `hw_scramble` stays as it is, on purpose.
+  - On `snow-1` and `snow-3` one key held led over the top, down the next wall and up again without an end, 843 times.
+    Now 0. Whoever comes over a top can't climb down a wall for a second, or until they let go of the keys once. Up a
+    second wall right behind it they go at once.
+  - Not cured: 799 tries on Nalati's six walls press only sideways at the end of a wall and get no further (`eyrie-1` 89,
+    `eyrie-2` 198, `eyrie-3` 22, `snow-1` 123, `snow-2` 245, `snow-3` 122). Any other key frees them. For 47: whoever
+    does that lets go by themselves after a second.
+  - Done when it is on main and the 28 are filmed on the page.
 
 ## Pine Hollow's wood
 
