@@ -7,7 +7,7 @@
 // Trees that wear a picture: far_trees.wgsl. `whole_at` is 0 while there are none.
 struct FarTrees {
   vertices: u32, trees: atomic<u32>, first: u32, from_tree: u32,
-  whole_at: f32, room: u32, above: f32, spare: u32,
+  whole_at: f32, room: u32, above: f32, shown: f32,   // `shown`: 0 to 1 when they have just arrived
   kinds: array<vec4f, 32>,
   rows: array<vec2u>,
 }
@@ -52,7 +52,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
     let foot = ws_from_eye(carrier, pos) - ws_frame.detail.xyz;
     let far = length(foot);
     // The pictures were taken from the side. Who looks down at a tree by more than 20 to 30 degrees sees the tree itself.
-    wears = saturate(10.0 * far / whole_at - 9.0) * saturate((0.5 + foot.y / far) / 0.16);
+    wears = saturate(10.0 * far / whole_at - 9.0) * saturate((0.5 + foot.y / far) / 0.16) * ws_far_trees.shown;
     if (wears >= 1.0 && picture == 255u) { return; }
   }
   let test = u32(ws_frame.detail.w);   // `View::crowns`
@@ -119,8 +119,10 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   ws_instances[mine] = small;
   if (wears > 0.0 && picture != 255u) {
     let row = atomicAdd(&ws_far_trees.trees, 1u);
-    if (row < ws_far_trees.room) { ws_far_trees.rows[row] = vec2u(mine, (picture - 1u) | (u32(round(wears * 255.0)) << 16u)); }
-    if (wears >= 1.0) { return; }
+    if (row < ws_far_trees.room) {
+      ws_far_trees.rows[row] = vec2u(mine, (picture - 1u) | (u32(round(wears * 255.0)) << 16u));
+      if (wears >= 1.0) { return; }
+    }
   }
   // Parts come with the largest error first, and no part of it is nearer than this: the first few
   // are all it can want.

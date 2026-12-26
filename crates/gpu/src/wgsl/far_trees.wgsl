@@ -6,7 +6,7 @@ struct FarKind { middle: f32, wide: f32, half: f32, carrier: u32 }
 struct FarTrees {
   vertices: u32, trees: u32, first: u32, from_tree: u32,
   // From so many metres on there is only the picture. It comes in from nine tenths of that.
-  whole_at: f32, room: u32, above: f32, spare: u32,
+  whole_at: f32, room: u32, above: f32, shown: f32,
   kinds: array<FarKind, 32>,
   rows: array<vec2u>,   // the instance; the kind, and above it how much of the picture is there
 }
@@ -26,6 +26,8 @@ struct FarOut {
 }
 
 @vertex fn vs_far_tree(@builtin(vertex_index) corner: u32, @builtin(instance_index) i: u32) -> FarOut {
+  // What found no room is counted as well. `place` drew those as ever.
+  if (i >= far_trees.room) { return FarOut(); }
   let row = far_trees.rows[i];
   let inst = ws_instances[row.x];
   let kind = far_trees.kinds[row.y & 0xffffu];

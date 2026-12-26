@@ -8,6 +8,7 @@ struct Again { pages: vec3u, spare: u32, fields: vec3u, spare2: u32 }   // workg
 @group(0) @binding(5) var<storage, read_write> ws_spots_next: Steps;
 @group(0) @binding(6) var<storage, read_write> ws_chores_next: Steps;
 @group(0) @binding(7) var<storage, read_write> ws_clusters_next: Steps;
+@group(0) @binding(8) var<storage, read_write> ws_far_trees: array<u32, 2>;   // of `FarTrees`, the first words
 
 // What far shapes may take when they stand in for ground that doesn't fit.
 const FAR_SHAPES = 24576u;
@@ -85,6 +86,7 @@ fn crowd(@builtin(local_invocation_index) i: u32) {
   atomicStore(&ws_spots_next.of_copies, end);
   for (var i = 0u; i < 256u; i++) { atomicStore(&ws_lists.rows[i], 0u); }
   for (var i = 0u; i < 256u * STEPS; i++) { atomicStore(&ws_lists.steps[i], 0u); }
+  ws_far_trees[1] = 0u;   // their rows name instances that get other trees now
   atomicStore(&ws_lists.seen, 0u);
   atomicStore(&ws_lists.lost, 0u);
   atomicStore(&ws_lists.hidden[0], 0u);

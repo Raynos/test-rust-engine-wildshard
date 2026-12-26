@@ -65,11 +65,12 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
   'data/**.carries': (k) => [`data/${k.world}.carries`],
+  'data/**.trees': (k) => [`data/${k.world}.trees`],
   // In `village.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
-  'data/**.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  'data/**.*': (k) => ['winds', 'water', 'carries', 'trees'].map((e) => `data/${k.world}.${e}`),
   'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/world*.wsworld': (k) => [`data/${k.world}.wsworld`],
-  'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  'data/*.*': (k) => ['winds', 'water', 'carries', 'trees'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
@@ -128,7 +129,7 @@ export async function lives(page: string, data: string, world: string): Promise<
     const bind = new Function('self', `${readFileSync(join(page, 'village.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
     const sent = readFileSync(lying(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(lying(data, `${world}.ways`));
-    const texts = ['winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
+    const texts = ['winds', 'water', 'carries', 'trees'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
     const village = new bind.Village(new Uint8Array(sent), 0, 1);
     for (const zone of zones) {
       // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.

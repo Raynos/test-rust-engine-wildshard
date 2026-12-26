@@ -389,8 +389,8 @@ impl World {
     /// The trees of the zone that the pictures were taken in learn which of their models stay away while they wear one.
     fn wear(&self, r: &Renderer, kind: usize, first: u32) {
         let k = &self.kinds[kind];
-        let Some(trees) = r.far_trees.as_ref().filter(|t| t.file.zone == k.name) else { return };
-        match trees.file.marks(&k.facts.models, &k.facts.parts) {
+        let Some((trees, zone)) = r.far_trees.as_ref().and_then(|t| Some((t, t.file.zones.iter().find(|z| z.name == k.name)?))) else { return };
+        match trees.file.marks(zone, &k.facts.models, &k.facts.parts) {
             Ok(marks) => {
                 let rows: Vec<ModelRow> = k.facts.models.iter().zip(marks).map(|(m, t)| ModelRow { tree: m.tree | t, ..*m }).collect();
                 r.pools.write_models(first, &rows);

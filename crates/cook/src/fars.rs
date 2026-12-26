@@ -233,12 +233,14 @@ fn read(file: &[u8], wanted: &[u32]) -> Result<BTreeMap<u32, Vec<Seen>>, String>
 }
 
 /// Pixels of one picture, how many go round a tree, and how many times as fine they are drawn first.
-pub const TILE: [usize; 2] = [128, 256];
+pub const TILE: [usize; 2] = [64, 128];
 pub const ROUND: usize = 8;
+/// A kind of tree that stands in fewer places than that isn't worth pictures.
+pub const LEAST: usize = 20;
 const FINE: usize = 4;
 /// From so far above the ground they are taken.
 pub const ABOVE: f32 = 0.10;
-const LEVELS: usize = 6;
+const LEVELS: usize = 5;
 
 /// One pixel of a picture: how much of it is tree, and the sums of what is there.
 #[derive(Clone, Copy, Default)]
@@ -266,15 +268,19 @@ impl Texel {
     }
 }
 
-/// `PIC2`, then the numbers of kinds, a tile's width and height, views and levels, `ABOVE`, and the zone's name in 32 bytes.
-/// For each kind `EACH` words: the middle's height, half the width, half the height, how many models, and their keys, the
-/// carrier's first. Then for each level each kind's row of tiles: r, g, b as roots and the cover; then the same way the normal, sun and sky; then the glow.
-pub fn bake(zone: &str, file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(usize, usize, Vec<u8>)>), String> {
+/// Pictures of these kinds of tree, and how large their finest ones are: r, g, b as roots with the cover, then the normal with sun
+/// and sky, then the glow and what has its light already. `far_trees::File` reads them, docs/format.md has the layout.
+/// `file` is the zone with its shapes as `back` makes them. `tile`: pixels of one picture, `TILE` but for a trial.
+pub fn bake(zone: &str, file: &[u8], kinds: &[Kind], tile: [usize; 2]) -> Result<Vec<u8>, String> {
+    if kinds.is_empty() || kinds.len() > far_trees::KINDS || zone.len() > 32 {
+        return Err(format!("{} kinds of tree in {zone}, and there can be 1 to {}", kinds.len(), far_trees::KINDS));
+    }
+    let levels = LEVELS + (tile[0] / TILE[0]).ilog2() as usize;
     let wanted: Vec<u32> = kinds.iter().flat_map(|k| k.seen.iter().copied()).collect();
     let models = read(file, &wanted)?;
-    let mut out = b"PIC2".to_vec();
+    let mut out = b"PIC3".to_vec();
     let put = |out: &mut Vec<u8>, v: u32| out.extend(v.to_le_bytes());
-    for n in [kinds.len(), TILE[0], TILE[1], ROUND, LEVELS] {
+    for n in [kinds.len(), tile[0], tile[1], ROUND, levels] {
         put(&mut out, n as u32);
     }
     put(&mut out, ABOVE.to_bits());
@@ -295,27 +301,28 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(us
         for v in [middle.to_bits(), wide.to_bits(), half.to_bits(), 1 + k.others.len() as u32] {
             put(&mut out, v);
         }
-        assert!(k.others.len() < far_trees::MODELS, "a tree of too many models");
+        if k.others.len() >= far_trees::MODELS {
+            return Err(format!("the tree of model {} has more than {} models", k.carrier, far_trees::MODELS));
+        }
         let all: Vec<u32> = std::iter::once(k.carrier).chain(k.others.iter().copied()).collect();
         for i in 0..far_trees::MODELS {
             out.extend(all.get(i).map_or(0, |&m| keys[m as usize]).to_le_bytes());
         }
-        let mut row = vec![Texel::default(); TILE[0] * ROUND * TILE[1]];
+        let mut row = vec![Texel::default(); tile[0] * ROUND * tile[1]];
         for view in 0..ROUND {
-            for (y, line) in one(&tris, view, middle, wide, half).chunks(TILE[0]).enumerate() {
-                row[(y * ROUND + view) * TILE[0]..][..TILE[0]].copy_from_slice(line);
+            for (y, line) in one(&tris, view, [middle, wide, half], tile).chunks(tile[0]).enumerate() {
+                row[(y * ROUND + view) * tile[0]..][..tile[0]].copy_from_slice(line);
             }
         }
         rows.push(row);
     }
     // Every level, each from the finest. A level's cover is raised until as much of it is over a half as there is tree.
-    let mut pictures = Vec::new();
-    let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
-    for level in 0..LEVELS {
+    let mut maps = [Vec::new(), Vec::new(), Vec::new()];
+    for level in 0..levels {
         let step = 1 << level;
-        let [w, h] = [TILE[0] * ROUND / step, TILE[1] / step];
+        let [w, h] = [tile[0] * ROUND / step, tile[1] / step];
         for row in &rows {
-            let full = TILE[0] * ROUND;
+            let full = tile[0] * ROUND;
             let mut now: Vec<Texel> = Vec::with_capacity(w * h);
             for y in 0..h {
                 for x in 0..w {
@@ -325,7 +332,7 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(us
             }
             let up: Vec<f32> = (0..ROUND)
                 .map(|v| {
-                    let tile = w / ROUND;
+                    let tile = w / ROUND; // at this level
                     let mut list: Vec<f32> = (0..h).flat_map(|y| (0..tile).map(move |x| (x, y))).map(|(x, y)| now[y * w + v * tile + x].cover).collect();
                     let there = list.iter().sum::<f32>().round() as usize;
                     list.sort_by(|a, b| b.total_cmp(a));
@@ -353,27 +360,52 @@ pub fn bake(zone: &str, file: &[u8], kinds: &[Kind]) -> Result<(Vec<u8>, Vec<(us
                     }
                 }
             }
+            let mut texels = [vec![[0f32; 4]; w * h], vec![[0f32; 4]; w * h], vec![[0f32; 4]; w * h]];
             for (i, (t, own)) in filled.iter().zip(&now).enumerate() {
                 let k = 1.0 / t.cover.max(1e-6);
                 let cover = (own.cover * up[i % w / (w / ROUND)]).min(1.0);
-                a.extend(t.color.map(|v| point_root(v * k)));
-                a.push((cover * 255.0).round() as u8);
-                let n = format::point::encode_normal(t.nrm.normalize_or(Vec3::Y).to_array()).map(|v| (v as i32 + 127) as u8);
-                b.extend(n);
-                b.extend(t.light.map(|v| (v * k * 255.0).round().min(255.0) as u8));
-                c.push(format::point::encode_glow(t.glow / bright(t.color).max(1e-6)));
-                c.push((t.done * k * 255.0).round().min(255.0) as u8);
+                let [r, g, b] = t.color.map(|v| point_root(v * k) as f32);
+                texels[0][i] = [r, g, b, cover * 255.0];
+                let [x, y] = format::point::encode_normal(t.nrm.normalize_or(Vec3::Y).to_array()).map(|v| (v as i32 + 127) as f32);
+                texels[1][i] = [x, y, (t.light[0] * k * 255.0).min(255.0), (t.light[1] * k * 255.0).min(255.0)];
+                texels[2][i] = [format::point::encode_glow(t.glow / bright(t.color).max(1e-6)) as f32, (t.done * k * 255.0).min(255.0), 0.0, 255.0];
+            }
+            for (map, texels) in texels.iter().enumerate().filter(|m| level >= far_trees::MAPS[m.0] as usize) {
+                maps[map].extend(blocks(texels, w, WEIGH[map]));
             }
         }
-        if level == 0 {
-            pictures.push((w, h * rows.len(), a.clone()));
-            pictures.push((w, h * rows.len(), b.clone()));
-        }
     }
-    out.extend(a);
-    out.extend(b);
-    out.extend(c);
-    Ok((out, pictures))
+    out.extend(maps.concat());
+    Ok(out)
+}
+/// What a channel's error counts. Where a tree ends is a line that one sees.
+const WEIGH: [[f32; 4]; 3] = [[1.0, 1.0, 1.0, 3.0], [1.0; 4], [1.0; 4]];
+
+/// The card's blocks of 4 x 4 pixels, the nearest that there are.
+fn blocks(texels: &[[f32; 4]], w: usize, weigh: [f32; 4]) -> Vec<u8> {
+    use rayon::prelude::*;
+    let maker = format::coder::astc::Careful::new();
+    let one = |i: usize| {
+        let (x, y) = (i % (w / 4) * 4, i / (w / 4) * 4);
+        maker.block(&std::array::from_fn(|channel| std::array::from_fn(|r| std::array::from_fn(|c| texels[(y + r) * w + x + c][channel]))), weigh).0
+    };
+    (0..texels.len() / 16).into_par_iter().map(one).collect::<Vec<_>>().concat()
+}
+
+/// All of it for a finished zone file: `cook trees`. None if no kind of tree stands there in `least` places or more. An error
+/// too if a picture doesn't fit its own trees.
+pub fn trees(zone: &str, file: &[u8], least: usize, tile: [usize; 2]) -> Result<Option<Vec<u8>>, String> {
+    let large = crate::back::back(file)?;
+    let z = Zone::read(&large)?;
+    let kinds = kinds(&z, least);
+    if kinds.is_empty() {
+        return Ok(None);
+    }
+    let out = bake(zone, &large, &kinds, tile)?;
+    match &fits(&z, &large, out.clone(), None)?[..] {
+        [] => Ok(Some(out)),
+        wrong => Err(format!("the pictures of kinds {wrong:?} don't fit their trees")),
+    }
 }
 
 /// What each model of a zone file is known by.
@@ -393,13 +425,13 @@ pub fn keys(file: &[u8]) -> Result<Vec<u64>, String> {
 pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) -> Result<Vec<usize>, String> {
     let mut f = far_trees::File::read(pictures)?;
     if let Some([a, b]) = swap {
-        f.models.swap(a, b);
+        f.zones[0].models.swap(a, b);
     }
     let keys = keys(file)?;
-    f.marks_of(&keys)?;
+    f.zones[0].marks_of(&keys)?;
     let gone = |m: usize| z.copies.iter().find(|c| c.model as usize == m).map_or(0.0, |c| if c.gone > 0.0 { c.gone } else { 1e9 });
     // What stands there near by: of a kind's models those that are gone first.
-    let near: Vec<Vec<usize>> = f.models.iter().map(|list| {
+    let near: Vec<Vec<usize>> = f.zones[0].models.iter().map(|list| {
         let all: Vec<usize> = list.iter().map(|k| keys.iter().position(|o| o == k).expect("found before")).collect();
         let first = all.iter().map(|&m| gone(m)).fold(f32::MAX, f32::min);
         let foot = |m: usize| z.models[m].iter().flat_map(|p| p.tris.iter().flatten()).fold(f32::MAX, |l, p| l.min(p.y));
@@ -414,8 +446,9 @@ pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) 
     let mut rows = Vec::new();
     for (k, &[middle, wide, half]) in f.sizes.iter().enumerate() {
         let mut fit = vec![1f32; near.len()];
+        let picture = opened(f.of(0, 0, k), w * round);
         for view in 0..round {
-            let there = |x: usize, y: usize| f.bytes[f.at + ((k * h + y) * w * round + view * w + x) * 4 + 3] >= 128;
+            let there = |x: usize, y: usize| picture[y * w * round + view * w + x][3] >= 128;
             for (own, list) in near.iter().enumerate() {
                 let o = outline(z, list, view as f32 / round as f32, f.above, [middle, wide, half], [w, h]);
                 let (mut both, mut any) = (0, 0);
@@ -435,6 +468,16 @@ pub fn fits(z: &Zone, file: &[u8], pictures: Vec<u8>, swap: Option<[usize; 2]>) 
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.iter().for_each(|r| println!("{}", r.2));
     Ok(rows.iter().filter_map(|r| r.1).collect())
+}
+/// What the card reads out of blocks.
+fn opened(blocks: &[u8], w: usize) -> Vec<[u8; 4]> {
+    let mut out = vec![[0; 4]; blocks.len()];
+    for (i, b) in blocks.chunks_exact(16).enumerate() {
+        let at = i / (w / 4) * 4 * w + i % (w / 4) * 4;
+        let ok = astc_decode::astc_decode_block(b.try_into().expect("16 bytes"), astc_decode::Footprint::new(4, 4), |x, y, c| out[at + y as usize * w + x as usize] = c);
+        assert!(ok, "a block that no card reads");
+    }
+    out
 }
 /// So much of a picture's outline and its trees' has to be one.
 const FITS: f32 = 0.85;
@@ -482,9 +525,9 @@ fn point_root(v: f32) -> u8 {
 }
 
 /// The tree from one side, a row of pixels after the other from the top.
-fn one(tris: &[Seen], view: usize, middle: f32, wide: f32, half: f32) -> Vec<Texel> {
+fn one(tris: &[Seen], view: usize, [middle, wide, half]: [f32; 3], tile: [usize; 2]) -> Vec<Texel> {
     let turn = view as f32 / ROUND as f32 * std::f32::consts::TAU;
-    let (w, h) = (TILE[0] * FINE, TILE[1] * FINE);
+    let (w, h) = (tile[0] * FINE, tile[1] * FINE);
     let to_eye = vec3(turn.sin() * ABOVE.cos(), ABOVE.sin(), turn.cos() * ABOVE.cos());
     let right = vec3(turn.cos(), 0.0, -turn.sin());
     let up = to_eye.cross(right);
@@ -524,9 +567,9 @@ fn one(tris: &[Seen], view: usize, middle: f32, wide: f32, half: f32) -> Vec<Tex
             }
         }
     }
-    let mut out = Vec::with_capacity(TILE[0] * TILE[1]);
-    for y in 0..TILE[1] {
-        for x in 0..TILE[0] {
+    let mut out = Vec::with_capacity(tile[0] * tile[1]);
+    for y in 0..tile[1] {
+        for x in 0..tile[0] {
             let of: Vec<Texel> = (0..FINE * FINE).map(|i| fine[(y * FINE + i / FINE) * w + x * FINE + i % FINE]).collect();
             out.push(Texel::mean(&of));
         }

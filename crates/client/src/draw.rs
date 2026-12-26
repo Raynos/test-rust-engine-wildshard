@@ -1253,7 +1253,7 @@ impl App {
         if let Some(why) = self.over_heads.go(r, others, here, scale) {
             tell(&self.scope, "warning", &why);
         }
-        if let Some(why) = self.trees.go(r, &self.params, self.world.as_ref()) {
+        if let Some(why) = self.trees.go(r, &self.params, self.world.as_ref(), dt) {
             tell(&self.scope, "warning", &why);
         }
         if let Some(w) = &mut self.world

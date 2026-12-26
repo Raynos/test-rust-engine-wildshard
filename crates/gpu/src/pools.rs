@@ -438,6 +438,7 @@ impl Pools {
                 (&steps.spots, rw),
                 (&steps.chores, rw),
                 (&steps.clusters, rw),
+                (&far_trees, rw),
             ]),
             step(&[
                 (&lists, rw),

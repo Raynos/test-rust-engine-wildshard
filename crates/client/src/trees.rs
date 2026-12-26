@@ -1,4 +1,5 @@
-//! Pictures of far trees, a trial: `?trees=<file under data>`. `gpu::far_trees` draws them.
+//! Pictures of far trees, `name.trees` beside `name.wsworld`: they come once the first view is whole, and until then the trees
+//! themselves are drawn at every distance. A world without that file has none. `gpu::far_trees` draws them.
 
 use crate::params::Params;
 use crate::world::World;
@@ -22,7 +23,7 @@ impl TreesOnCard {
     }
 
     /// Before a frame is drawn. Returns what went wrong, once.
-    pub fn go(&mut self, r: &mut Renderer, params: &Params, world: Option<&World>) -> Option<String> {
+    pub fn go(&mut self, r: &mut Renderer, params: &Params, world: Option<&World>, dt: f32) -> Option<String> {
         if let Some(inbox) = &self.comes {
             let news = inbox.borrow_mut().take()?;
             self.comes = None;
@@ -34,19 +35,36 @@ impl TreesOnCard {
                 w.wear_pictures(r);
             }
         }
+        if let Some(trees) = &mut r.far_trees {
+            trees.show(dt);
+        }
         if let Some(why) = r.far_trees.as_ref().and_then(|t| t.refused.take()) {
             return Some(why);
         }
-        let name = params.trees.as_ref().filter(|_| !self.asked)?;
+        if self.asked || params.trees.as_deref() == Some("0") || world?.unsettled() > 0 {
+            return None;
+        }
+        // A page of one zone alone takes that one's own list.
+        let name = params.world.as_ref().or(match &params.zones[..] {
+            [one] => Some(one),
+            _ => None,
+        });
+        let (url, chosen) = match &params.trees {
+            Some(name) => (format!("./data/{name}"), true),
+            None => (params.beside(name?, "trees"), false),
+        };
         self.asked = true;
-        let (url, at) = (format!("./data/{name}"), params.trees_at);
+        let at = params.trees_at;
         let needs = FarTrees::needs(&r.gpu, &r.pools);
         let inbox = Inbox::default();
         let there = inbox.clone();
         spawn_local(async move {
-            let file = crate::hero::fetch(&url, true).await.and_then(File::read);
-            let made = match file {
-                Ok(file) => FarTrees::new(needs, file, at).await,
+            let made = match crate::hero::fetch(&url, false).await {
+                Ok(file) => match File::read(file) {
+                    Ok(file) => FarTrees::new(needs, file, at).await,
+                    Err(e) => Err(e),
+                },
+                Err(_) if !chosen => return,   // this world has none
                 Err(e) => Err(e),
             };
             *there.borrow_mut() = Some(made);

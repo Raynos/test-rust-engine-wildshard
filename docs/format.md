@@ -991,3 +991,26 @@ page keeps only the pieces of kinds that are near. Kinds that first meet along a
 cells (Hilbert's) lie one after another, so that neighbours are often one range.
 
 Six kinds in 81 x 81 cells are 223,007 bytes: 203,851 of front and about 3.2 KB for each kind.
+
+## 14. Far trees: `name.trees`
+
+`cook trees ZONE.wshard ZONE.trees` takes pictures of every kind of tree that stands in 20 places or more. It is run
+again after every cook of the zone, and ends with an error if a picture's outline doesn't fit its own trees. A
+world's file is its zones' files one after the other: `cat *.trees > world.trees`. Zones without trees have none, and
+so may a world: then all trees are drawn as they are.
+
+| Bytes | Holds |
+| ---: | --- |
+| 4 | `PIC3` |
+| 24 | kinds, width and height of one picture, sides (8), levels, radians above level |
+| 32 | the zone's name, then zeros |
+| 128 each | a kind: middle, half width, half height, how many models, 14 keys of 8 bytes |
+| the rest | ASTC blocks of 4 x 4: for each map, level and kind its row of 8 sides |
+
+- **Maps:** colour as roots with the cover; the normal (two), sun and sky; glow and how much has its light already.
+  The third begins one level later than the others.
+- **A key** is a hash of a model's ball and those of its groups (`gpu::far_trees::key`), not its number, which
+  another cook changes. If one key of a zone isn't there just once, that zone wears none of its pictures, and the
+  page says so.
+- **The first model of a kind** carries the picture, the others stay away while the tree wears it.
+- At most 32 kinds in a world, all of one size.

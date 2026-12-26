@@ -119,7 +119,8 @@ pub struct Params {
     pub riders: usize,
     /// The made-up crowd has names over their heads.
     pub names: bool,
-    /// A file of pictures of far trees under `/data/`, and from how many metres on a tree is nothing but its picture.
+    /// A file of pictures of far trees under `/data/` in place of the world's own, or 0 for none; and from how many metres on a tree is
+    /// nothing but its picture.
     pub trees: Option<String>,
     pub trees_at: f32,
     /// Samples a pixel: 1, or 4 for smooth edges.
