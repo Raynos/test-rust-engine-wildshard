@@ -21,6 +21,9 @@ pub fn switches(o: &crate::Options) -> String {
     if o.color_tolerance != usual.color_tolerance {
         on.push(format!("color_tolerance {}", o.color_tolerance));
     }
+    if o.light.is_some() {
+        on.push("light of another pack".to_string());
+    }
     if on.is_empty() { "none".into() } else { on.join(", ") }
 }
 

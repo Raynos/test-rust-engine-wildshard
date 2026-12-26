@@ -36,3 +36,30 @@ fn files_cooked_with_other_switches_are_told_apart() {
     assert!(!said.contains("WARNING"), "{said}");
     assert!(said.contains("bytes") && said.contains("+0.00%"), "{said}");
 }
+
+/// The land with a roof 20 m above it that is `wide` metres across, and `moved` off its middle.
+fn roofed(wide: f32, moved: f32) -> Vec<u8> {
+    let mut b = PackBuilder::new("land", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
+    let n = 40u32;
+    let pos: Vec<[f32; 3]> = (0..=n).flat_map(|z| (0..=n).map(move |x| [x as f32 * 12.5 - 250.0, (x * 7 % 5) as f32, z as f32 * 12.5 - 250.0])).collect();
+    let tris: Vec<[u32; 3]> = (0..n * n).flat_map(|k| { let a = k / n * (n + 1) + k % n; [[a, a + n + 1, a + n + 2], [a, a + n + 2, a + 1]] }).collect();
+    let land = b.mesh("land", &pos, &tris, &[]);
+    let w = wide / 2.0;
+    let roof = b.mesh("roof", &[[-w, 20.0, -w], [w, 20.0, -w], [w, 20.0, w], [-w, 20.0, w]], &[[0, 2, 1], [0, 3, 2]], &[]);
+    b.place(land, 0, Kind::Static, &[IDENTITY]);
+    let mut at = IDENTITY;
+    at[3] = moved;
+    b.place(roof, 0, Kind::Static, &[at]);
+    b.finish()
+}
+
+/// `light=` takes the shade from another pack. Without it nothing is different, and nothing is with the pack itself.
+#[test]
+fn shade_from_another_pack_only_when_asked() {
+    let (small, big, off) = (roofed(60.0, 0.0), roofed(120.0, 0.0), roofed(60.0, 5.0));
+    let made = |pack: &[u8], light: Option<&Vec<u8>>| cook(pack, &Options { light: light.map(|l| std::sync::Arc::new(l.clone())), ..Options::default() }).map(|c| c.file).map_err(|e| e.to_string());
+    let plain = made(&small, None).expect("cook");
+    assert!(plain == made(&small, Some(&small)).expect("cook"), "its own light changed the file");
+    assert!(plain != made(&small, Some(&big)).expect("cook"), "a wider roof throws the same shade");
+    assert!(made(&small, Some(&off)).unwrap_err().contains("other places"));
+}
