@@ -31,8 +31,9 @@ const LIMITS: [&str; 13] = [
     "maxBindingsPerBindGroup",
 ];
 
-/// Tells the page: a line for each fact, its name first.
-pub(crate) fn tell(adapter: Option<&GpuAdapter>) {
+/// Tells the page: a line for each fact, its name first. With the card go how many pages it is asked for, and whether they
+/// lie in two buffers: it may still refuse them.
+pub(crate) fn tell(card: Option<(&GpuAdapter, u32, bool)>) {
     let scope = js_sys::global();
     let navigator = get(&scope, "navigator");
     let yes = |on: bool| if on { "yes" } else { "no" };
@@ -51,7 +52,8 @@ pub(crate) fn tell(adapter: Option<&GpuAdapter>) {
         format!("memory {} GB or more", number(&navigator, "deviceMemory")),
         format!("cores {}", number(&navigator, "hardwareConcurrency")),
     ];
-    if let Some(a) = adapter {
+    if let Some((a, pages, in_two)) = card {
+        lines.push(format!("pages {pages} in {}", if in_two { "2 buffers" } else { "1 buffer" }));
         let info = a.info();
         let about = [
             info.vendor(),

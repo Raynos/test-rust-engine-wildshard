@@ -357,6 +357,10 @@ impl Page {
                 ("wasmBytes", Now::WasmBytes),
                 ("sentBytes", Now::Written),
                 ("cardWait", Now::LongestWait),
+                ("listsFull", Now::ListsFull),
+                ("crowded", Now::Crowded),
+                ("crowdedFrom", Now::CrowdedFrom),
+                ("roomsShort", Now::ModelRoomsShort),
             ];
             let numbers = fields.map(|(name, n)| (name, p.shared.get(n).into()));
             let numbers = obj(&numbers);
