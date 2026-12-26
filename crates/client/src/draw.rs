@@ -69,7 +69,7 @@ const STOCK: usize = 24;
 const STILL_AT: f64 = 100.0;
 /// Frames a new window size must hold still before the screen targets are made again.
 const RESIZE_AFTER: u32 = 12;
-const LOADING: f64 = 0.0;
+pub const LOADING: f64 = 0.0;
 const RUNNING: f64 = 1.0;
 const DONE: f64 = 2.0;
 pub const FAILED: f64 = 3.0;
@@ -1573,6 +1573,8 @@ impl App {
             (Now::SolidShort, self.feet.stats().short as f64),
             (Now::WalkHeld, self.feet.counts()[0] as f64),
             (Now::WalkRescued, self.feet.counts()[1] as f64),
+            (Now::WaterHere, self.hero.water(r).map_or(-1e6, f64::from)),
+            (Now::Lifted, self.hero.lifted() as f64),
             (Now::Stands, self.feet.stands() as u8 as f64),
             (Now::Rides, self.feet.riding().is_some() as u8 as f64),
             (Now::Horse, self.feet.is_on_horse() as u8 as f64),
@@ -1869,6 +1871,7 @@ async fn run(
 ) -> Result<(), String> {
     let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
         params.swap = false; // streamed test shaders have no place in a real zone
@@ -2144,6 +2147,9 @@ async fn run(
             if now_ms() - a.beat.1 > ASLEEP_MS {
                 let n = a.shared.get(Now::Asleep);
                 a.put(Now::Asleep, n + 1.0);
+            }
+            if let Some(r) = &a.renderer {
+                a.put(Now::Signs, (r.pipelines.heard() + r.submits_done()) as f64);
             }
             return;
         }

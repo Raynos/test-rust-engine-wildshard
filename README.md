@@ -31,7 +31,7 @@ pnpm --dir zones/my-zone build       # writes out/my-zone.wspack, cooks my-zone.
 pnpm --dir zones/my-zone check
 
 # a picture without the engine: from one point, looking at another
-node packages/sdk/src/cli.ts inspect out/my-zone.wspack --png look.png \
+node packages/sdk/src/cli.ts inspect out/my-zone.wspack --png out/look.png \
   --from 48,17,72 --to 5,8,0
 
 # in the engine
@@ -40,10 +40,19 @@ web/run.sh                           # then open the address below
 ```
 
 Open `http://127.0.0.1:8200/?zone=my-zone`. Without `?zone=` the page looks for a whole
-world, which you don't have yet.
+world, which you don't have yet. If something else has port 8200, say
+`web/run.sh --port 8300` and use that number in the address.
 
 - The first build after you take out the example's tower and lift stops, because things
-  are gone. That is meant to be: build once more with `--accept`.
+  are gone. That is meant to be. Build once more with
+  `pnpm --dir zones/my-zone build --accept`.
+- `pnpm --dir zones/my-zone typecheck` finds mistakes that the build lets through.
+- `no shared crates: world.wsworld: No such file or directory` from `web/run.sh` is
+  harmless. It only says that there is no whole world, and `?zone=` needs none.
+- `no hero: ./data/spirit.wshero: status 404` in the browser's console is harmless: the
+  heroes' files aren't in this repo. F still lets you walk and jump, seen from eye height,
+  and B still rides, but you see neither your body nor the board. H calls no mount: the
+  page says that your ride can't come.
 - `pnpm install` adds your zone to `pnpm-lock.yaml`. Commit that with the zone.
 - Every call, with lamps, water, roads and shaders:
   [packages/sdk/README.md](packages/sdk/README.md). The page's options and keys:

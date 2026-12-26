@@ -243,6 +243,14 @@ impl Company {
                 far: far.map(|(library, seats, crowd)| (Moments { library, seats }, crowd)),
             })
         });
+        // Both bodies of a change stand in the same water.
+        let drawn: [Option<f32>; PLACES] =
+            std::array::from_fn(|place| near.iter().find_map(|s| s.get(place)?.water()));
+        let middle = feet.middle();
+        let sea = |o: &Other, place: usize| {
+            let up = feet.under_water(o.at.from(middle))?;
+            Some(drawn[place]? - o.at.pos.y - up)
+        };
         let mut k = 0..;
         let mut kinds = crowds.each_mut().map(|crowd| {
             let k = k.next()?;
@@ -255,6 +263,7 @@ impl Company {
             &mut herds,
             |cell| world.hero_of(cell),
             |cell| world.light_at(cell).0,
+            sea,
             dt,
             takes,
         );
@@ -309,6 +318,7 @@ impl Company {
                 to_sun,
                 shows: n.shows,
                 board: if n.rides { DIPS } else { 0.0 },
+                lifted: n.lifted,
                 part: n.part,
                 other: true,
             };
@@ -344,6 +354,7 @@ impl Company {
                 shows: m.shows,
                 // What floats is over water too, and between two waves that is below it.
                 board: if m.floats { DIPS } else { 0.0 },
+                lifted: m.lifted,
                 part: Part::ALL,
                 other: true,
             };

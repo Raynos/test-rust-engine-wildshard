@@ -43,7 +43,7 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{frame_of, light_of, light_of_all, takes_shadows};
+use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS};
@@ -62,7 +62,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -367,20 +367,6 @@ fn entry_row(e: &DrawEntry, places: u32, threes: u32, blocks: u32) -> EntryRow {
 /// By kind, how many metres its far shape is off.
 fn far_errors(layout: &Layout) -> Vec<f32> {
     layout.far.iter().map(|f| f.header.error).collect()
-}
-
-/// `bounds` is the box round the whole zone.
-fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
-    const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
-    let [a, b, c, d, e, f] = *bounds;
-    let mut row = ZoneRow {
-        box_min: [a, b, c, 0.0],
-        box_max: [d, e, f, 0.0],
-        sun_fog: s.sun_fog,
-        ..Default::default()
-    };
-    bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
-    row
 }
 
 impl World {
@@ -1168,6 +1154,7 @@ impl World {
         (self.to_sun, self.sun_share) = (None, 0.0);
         let mut light = [0.0; SKIES];
         let mut frames = [([0.0; 2], 0.0); SKIES];
+        let mut wide = 0.0;
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1199,6 +1186,7 @@ impl World {
             looks[i] = (look, s.share);
             let frame = if self.frames { frame_of(&k.name) } else { [0.0; 2] };
             frames[i] = (frame, s.share);
+            wide += wide_of(&k.name) * s.share;
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -1209,7 +1197,8 @@ impl World {
         r.set_skies(shaders);
         self.sky_look = self.looks.sky(looks);
         let framed = self.looks.frame(frames);
-        if framed || looks[1].1 > 0.0 {
+        let widened = self.looks.set_wide(wide);
+        if framed || widened || looks[1].1 > 0.0 {
             r.write_looks(&self.looks);
         }
     }

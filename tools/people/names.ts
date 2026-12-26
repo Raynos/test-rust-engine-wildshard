@@ -30,8 +30,8 @@ export const SIGHTS: Record<string, Sights> = JSON.parse(readFileSync(new URL('.
 const EYES = 1.7, OVER = 2.05, NAMES = ['Marigold Vex', 'Tobit Quill'] as const;
 /** Pixels round where the name's lower edge is: to each side, over it and under it. */
 const BOX = { side: 150, over: 42, under: 6 };
-/** So much lighter or darker counts, and from so many pixels on it is a name. At 40 m one is 20 pixels high with its edge. */
-const STEP = 40, SEEN = 60, NOTHING = 12;
+/** So much lighter or darker counts, and from so many pixels on it is a name: at 40 m one has some 500, and a windmill turning behind made 105. */
+const STEP = 40, SEEN = 250, NOTHING = 12;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const picture = async (t: Tab, keep = ''): Promise<Uint8Array> => {

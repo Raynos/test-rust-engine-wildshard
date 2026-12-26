@@ -8,9 +8,10 @@ use glam::{Quat, Vec3};
 use gpu::crowd::{Asks, CrowdKind, CrowdRow};
 use gpu::hero::{
     CORNER, DIPS, FALLS, FALLS_ON, FOUND, HeroRow, KEPT, Part, SUN_SIDE, Stand, WATER, code,
-    is_spirit, light_code,
+    heave_code, is_spirit, light_code,
 };
 use gpu::names::NameRow;
+use gpu::wgsl::{Alpha, ZoneShader, group};
 use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
 use wgpu::util::DeviceExt as _;
@@ -504,6 +505,7 @@ fn stand(yaw: f32, shows: f32) -> (Stand, Quat) {
         feet_lit: true,
         shows,
         board: 0.0,
+        lifted: 0.0,
         part: Part::ALL,
         other: false,
     };
@@ -535,6 +537,8 @@ fn the_shaders_are_valid() {
     }
 }
 
+/// The draw list that the water is on.
+const LIST: u32 = 5;
 /// A page with one square of 20 m round the middle at each of these heights, each a cluster. The baked sun grows with x from
 /// 0 to 1, and the sky is what is given. Water is a mirror.
 fn squares(levels: &[(f32, u8)], water: Option<f32>) -> (Vec<u32>, Vec<SeenRow>) {
@@ -572,7 +576,8 @@ fn squares(levels: &[(f32, u8)], water: Option<f32>) -> (Vec<u32>, Vec<SeenRow>)
         seen.push(SeenRow {
             cluster: at as u32,
             material: 65535 << 16,
-            bits: if n == levels.len() { 0x8000 } else { 0 },
+            // A mirror that its own shader moves, on a list of its own.
+            bits: if n == levels.len() { 0x8000 | 8 | LIST << 4 } else { 0 },
             lamps: [n as u32 + 1, 0],
             lamp_base: 70 + n as u32,
             ..Zeroable::zeroed()
@@ -651,11 +656,56 @@ fn light_steps(
     })
 }
 
+/// `heave` with the world and what belongs to the body.
+fn heave_step(
+    device: &wgpu::Device,
+    code: &str,
+    world: &[(u32, wgpu::Buffer)],
+    own: &[(u32, wgpu::Buffer)],
+) -> (wgpu::ComputePipeline, [wgpu::BindGroup; 2]) {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(code.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("heave"),
+        layout: None,
+        module: &module,
+        entry_point: Some("heave"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let bind = |group: u32, parts: &[(u32, wgpu::Buffer)]| {
+        let entries: Vec<_> = (parts.iter())
+            .map(|(n, b)| wgpu::BindGroupEntry {
+                binding: *n,
+                resource: b.as_entire_binding(),
+            })
+            .collect();
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(group),
+            entries: &entries,
+        })
+    };
+    let groups = [bind(0, world), bind(1, own)];
+    (pipeline, groups)
+}
+
 /// Light, lamps, and the height of the water.
 type Known = ([f32; 4], [u32; 4], f32);
 /// What is known of the light after somebody has stood at each of these, one frame after the other. The clusters come
 /// in another order each time, as on the card.
 fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> Option<Vec<Known>> {
+    ground_light_with(levels, water, stands, None)
+}
+/// The same after water has been asked for its waves: `lifts` is its shader, with the list that this is thought to be on.
+fn ground_light_with(
+    levels: &[(f32, u8)],
+    water: Option<f32>,
+    stands: &[Stand],
+    lifts: Option<(&str, u32)>,
+) -> Option<Vec<Known>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -671,15 +721,38 @@ fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> O
     let mut row = HeroRow::new(&Hero::read(POST).unwrap()).unwrap();
     let rows = buffer(bytemuck::bytes_of(&row), B::UNIFORM | B::COPY_DST);
     let kept = buffer(&[0; KEPT], B::STORAGE | B::COPY_SRC);
-    let frame = view(Quat::IDENTITY).row(8, 8);
+    let frame = View {
+        blend: (160.0, 240.0),
+        ..view(Quat::IDENTITY)
+    };
+    let frame = buffer(bytemuck::bytes_of(&frame.row(8, 8)), B::UNIFORM);
+    let found = buffer(&[255; FOUND], B::STORAGE);
+    let heave = lifts.map(|(code, _)| {
+        let shader = ZoneShader {
+            name: "water".into(),
+            wgsl: code.into(),
+            moves: true,
+        };
+        let own = [(0, found.clone()), (1, rows.clone())];
+        let world = [
+            (0, frame.clone()),
+            (1, page.clone()),
+            (2, buffer(&[255; 16], B::STORAGE)),
+            (3, seen.clone()),
+            (4, copy.clone()),
+            (5, buffer(bytemuck::cast_slice(&[morning(); 2]), B::STORAGE)),
+            (6, buffer(&[0; 192 * 2], B::STORAGE)),
+        ];
+        heave_step(&device, &heave_code(&group(&[shader], Alpha::Solid)), &world, &own)
+    });
     let parts = [
-        (0, buffer(bytemuck::bytes_of(&frame), B::UNIFORM)),
+        (0, frame),
         (1, page),
         (3, lists),
         (4, seen.clone()),
         (5, copy),
         (9, falls_on),
-        (6, buffer(&[255; FOUND], B::STORAGE)),
+        (6, found),
         (7, kept.clone()),
         (8, rows.clone()),
     ];
@@ -695,11 +768,18 @@ fn ground_light(levels: &[(f32, u8)], water: Option<f32>, stands: &[Stand]) -> O
         queue.write_buffer(&seen, 0, bytemuck::cast_slice(&order));
         order[8..].reverse();
         row.stand(stand);
+        row.waves_from(lifts.map_or(0, |l| l.1 + 1));
         queue.write_buffer(&rows, 0, bytemuck::bytes_of(&row));
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            for (pipeline, group) in &steps {
+            for (i, (pipeline, group)) in steps.iter().enumerate() {
+                if let Some((heave, groups)) = heave.as_ref().filter(|_| i == 1) {
+                    pass.set_pipeline(heave);
+                    pass.set_bind_group(0, &groups[0], &[]);
+                    pass.set_bind_group(1, &groups[1], &[]);
+                    pass.dispatch_workgroups(1, 1, 1);
+                }
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, group, &[]);
                 pass.dispatch_workgroups(1, 1, 1);
@@ -1148,4 +1228,57 @@ fn the_water_round_the_body_is_found() {
         assert!((high - 3.0 - water).abs() < 0.01, "{high} for {water}");
     }
     assert!(board(-14.3) < -1e5, "too far below");
+}
+
+/// Water that its zone's own shader lifts: by half a metre at the middle, and by 0.1 m more for each metre to the east.
+const LIFTS: &str = "fn move_water(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, 0.5 + 0.1 * v.pos.x, 0.0); }
+fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.1), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }";
+
+/// Waves of 1.4 m from top to bottom, by the clock alone.
+const ROLLS: &str = "fn move_water(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, -0.7, 0.0); }
+fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surface(vec3f(0.1), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }";
+
+#[test]
+fn whoever_the_waves_took_down_or_up_still_finds_the_water() {
+    // Somebody who swims has the still water 1.4 m over their feet, and somebody in a boat 5 cm below.
+    for (still, board, lifted) in [(1.4, 0.0, -0.7), (1.4, 0.0, 1.35), (-0.05, -DIPS, -0.7), (-0.05, -DIPS, 0.7)] {
+        let at = Stand {
+            from_camera: Vec3::new(1.0, -2.0 + lifted, 0.0),
+            feet: Vec3::new(3.0, 1.0 + lifted, -7.0),
+            board,
+            lifted,
+            ..stand(0.0, 1.0).0
+        };
+        // No ground is in reach, as over the deep sea.
+        let ask = |lifts| ground_light_with(&[], Some(still - 2.0), &[at], lifts);
+        let Some(calm) = ask(None) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        assert!((calm[0].2 - 1.0 - still).abs() < 0.01, "{still} {lifted}: {}", calm[0].2);
+        let drawn = ask(Some((ROLLS, LIST))).unwrap()[0].2;
+        assert!((drawn - 1.0 - still + 0.7).abs() < 0.01, "{still} {lifted}: {drawn}");
+    }
+}
+
+#[test]
+fn water_is_as_high_as_its_own_shader_draws_it() {
+    let at = |x: f32, board: f32| Stand {
+        from_camera: Vec3::new(x, -2.0, 0.0),
+        board,
+        ..stand(0.0, 1.0).0
+    };
+    for (x, board) in [(1.0, 0.0), (-3.0, 0.0), (4.0, DIPS)] {
+        let ask = |lifts| ground_light_with(&[(-2.0, 255)], Some(-1.2), &[at(x, board)], lifts);
+        let Some(all) = ask(Some((LIFTS, LIST))) else {
+            return eprintln!("no graphics card here: nothing checked");
+        };
+        // The feet are at 1 in the cell, 2 m below the camera.
+        let (high, drawn) = (all[0].2, 3.0 - 1.2 + 0.5 + 0.1 * x);
+        assert!((high - drawn).abs() < 0.01, "at {x}: {high}, and it is drawn at {drawn}");
+        // Until its shader is here, and where the water is on another list by now, the calm height does.
+        for other in [None, Some((LIFTS, LIST + 1))] {
+            let calm = ask(other).unwrap()[0].2;
+            assert!((calm - 1.8).abs() < 0.01, "at {x}: {calm}");
+        }
+    }
 }

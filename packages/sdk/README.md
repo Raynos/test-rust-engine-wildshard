@@ -64,11 +64,11 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | Call | What it does |
 | --- | --- |
 | `zone.part(name, (group) => ...)` | A named piece of the zone |
-| `zone.ground(height, { material, ... })` | Solid ground from `(x, z) => y` |
+| `zone.ground(height, { material, ... })` | Solid ground, see below |
 | `zone.heightAt(x, z)` | Height of that ground |
 | `zone.road(name, { points, width, ... })` | A road laid into the ground |
 | `zone.field(name, shapes, options)` | Grass and crops, grown from a map |
-| `zone.scatter(name, thing, n, place)` | Copies; return `false` to skip one |
+| `zone.scatter(name, thing, n, place, ...)` | Copies, see below |
 | `zone.sun / sky / ambient / fog` | The light and air |
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
@@ -92,12 +92,62 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.water.add({ high, bed, low? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
-| `zone.random(name)`, `zone.noise(name)` | Seeded chance |
+| `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
 | `zone.travel` | True when building the travel version |
 
 A space has the same calls as the zone, from `part` to `mover`.
+
+**Ground.** `height` is `(x, z) => y`. Of the options only `material` is a must.
+
+| Option | Without it | What it is |
+| --- | --- | --- |
+| `step` | 2 | Metres between its points |
+| `size` | 500 | Metres across; 500 fills the zone |
+| `centre` | `[0, 0]` | Its middle, x and z |
+| `colour` | none | `(x, z, y) => '#6b7a4a'`: colour by place |
+| `surface` | `'ground'` | What it is made of, as in `solid()` |
+| `name` | `'ground'` | Its name in lists |
+
+Half the `step` makes four times the triangles; `thinLand` below leaves out those that the land doesn't need. `colour`
+multiplies the material's colour, and the material needs `vertexColors: true` for it:
+
+```ts
+const moss = zone.noise('moss');
+zone.ground(height, {
+  material: new THREE.MeshStandardMaterial({ vertexColors: true }), step: 1.5,
+  colour: (x, z) => (moss.fbm(x / 20, z / 20) > 0.5 ? '#5d6b35' : '#6e5a41'),
+});
+```
+
+Shadows on the ground are only as fine as its points, 2 m apart by default: a trunk's or a post's shadow
+can break up. `inspect --png` draws them sharper than the engine does.
+
+**Chance.** The same zone, seed and name always give the same numbers.
+
+- `zone.random('trees')` has `next()`, from 0 up to but not including 1; `range(min, max)`; `int(min, max)`, which can
+  give both ends; `chance(0.3)`, true three times in ten; and `pick(list)`.
+- `zone.noise('hills')` is smooth over the land. `at(x, z)` is 0 to 1, with about one bump a metre, so divide x and z for
+  bigger ones. `fbm(x, z)` adds up four sizes. It is 0 to 1 too, never below zero, and seldom close to either end. Hills
+  60 m wide that go 5 m up and down: `(hills.fbm(x / 60, z / 60) * 2 - 1) * 5`.
+
+**Copies.** `zone.scatter` calls `place(at, i)` for each copy. Set `at.position`, `at.rotation`, `at.scale` and
+`at.tint` there, or return `false` to skip that one. A fifth argument is free to leave out:
+
+- `kind` is what the copies are, as under "Marks on objects". It tells the cook how they may get simpler far away. A
+  `'plant'` isn't solid, throws no baked shade and is gone where it is only a few pixels high. Say `'tree'` for trees.
+- `far: 'none'` lets copies of any kind go like that.
+- `solid: { shape, surface }` does what `solid()` does.
+
+```ts
+const random = zone.random('trees');
+zone.scatter('trees', tree, 1500, (at) => {
+  const x = random.range(-240, 240), z = random.range(-240, 240);
+  if (Math.hypot(x, z) < 30) return false;
+  at.position.set(x, zone.heightAt(x, z), z);
+}, { kind: 'tree' });
+```
 
 **Lamps.** `range` is how many metres the light reaches, `intensity` is in candela as in three.js, and `cone`
 makes a spotlight, with half angles in degrees. The lamp is only light: draw its glass yourself.
@@ -110,7 +160,7 @@ zone.light({ at: [0, 12, 0], range: 25, intensity: 80, cone: { to: [0, 0, 0], ou
 **Water.** `zone.water.add` is for swimming only, and draws nothing. `high` and `bed` are functions of x and z:
 how high the water stands, or `undefined` where there is none, and the ground under it. Water less than 1 m deep
 is left out, so dig the bowl into your ground first. If all of it is too shallow, `build` writes no
-`<zone>.water` and doesn't say so. The surface that one sees is a mesh of your own, see-through or with a shader:
+`<zone>.water` and doesn't say so. With `?zone=` alone people swim there too. The surface that one sees is a mesh of your own, see-through or with a shader:
 
 ```ts
 const inPond = (x: number, z: number) => Math.hypot(x - 62, z - 48) < 15;
@@ -174,6 +224,15 @@ place, but lets a border between two colours slide.
 
 **Fields** are for plants by the thousand. Give one to four small shapes about a metre tall. The
 engine grows them near the camera. `build` and `inspect` say how many there are.
+
+`reach` is where the last plant is gone, not how far the field looks full. All of them stand up to an eighth of it.
+Beyond that one in four is left at a quarter of `reach`, one in sixteen at half of it, each a little wider. With
+`reach: 140` that begins at 18 m, and one sees it from about 40 m on. So give the ground the field's colour.
+`inspect --png` draws every plant and doesn't thin them out.
+
+Give a plant flat blades that are seen from both sides (`side: THREE.DoubleSide`), not a closed body such as a cone.
+The cook folds a small body up to almost nothing for further away, and the ground shows bare from a few metres on. A
+shape of up to four triangles stays as it is at every distance.
 
 ```ts
 zone.field('grass', [tuft, tuftB], { density: (x) => (Math.abs(x) < 8 ? 0 : 1), perM2: 40, size: [0.3, 0.9], tint: (x, z) => '#7f9a3a', reach: 160 });

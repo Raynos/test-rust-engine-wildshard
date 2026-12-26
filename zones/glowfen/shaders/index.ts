@@ -26,32 +26,59 @@ fn surface_fen_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Still, dark water: more mirror towards the horizon, with a faint ripple. */
+const MIST = v3(linear('#14243a'));
+/**
+ * The room's mist, 0.02, by itself and only on what is the fen's: as the zone's own it would hide the neighbours. On trees and water never more
+ * than 0.6 of it, or they would be gone far off, which the room doesn't mind; on the land all of it.
+ */
+const mist = (name: string, most = '0.6'): string => `fn ${name}_mist(dist: f32) -> f32 { return min(1.0 - exp(-0.0004 * dist * dist), ${most}); }`;
+/**
+ * What the room does with its mirror's picture: three's Reflector lays its colour over it, #2a5f66, in the way of "overlay", and above the mirror lies
+ * a film, #03141a at 0.45, which the mist reaches. No Fresnel. That is almost black, but for what shines.
+ */
+const inWater = (name: string): string => `
+fn ${name}_in_water(seen: vec3f, dist: f32) -> vec3f {
+  let over = ${v3(linear('#2a5f66'))};
+  let laid = select(1.0 - 2.0 * (1.0 - seen) * (1.0 - over), 2.0 * seen * over, seen < vec3f(0.5));
+  return mix(laid, mix(${v3(linear('#03141a'))}, ${MIST}, ${name}_mist(dist)), 0.45);
+}`;
+
+/** Still, dark water: a mirror of the sky, with a faint ripple. */
 export const water = wgsl({
   name: 'fen_water',
-  params: { tint: '#2a5f66', cast: [0.82, 0.78, 0.86], fresnel: [0.35, 3], ripple: [3, 0.0022, 1] },
-  code: `
+  params: { ripple: [3, 0.0022, 1] },
+  code: `${mist('fen_water')}${inWater('fen_water')}
 fn surface_fen_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let ripple = $ripple;
   let w = p.pos.xz * ripple.x;
   let t = p.time * ripple.z;
   let push = vec2f(sin(w.x * 1.03 + t * 1.3) + sin(w.y * 0.77 - t * 0.9), cos(w.y * 1.23 + t * 1.1) + sin(w.x * 0.57 + w.y * 0.7 + t)) * ripple.y;
-  let seen = ws_screen(p, push) * $cast;
-  let edge = $fresnel.x + (1.0 - $fresnel.x) * pow(1.0 - clamp(p.view.y, 0.0, 1.0), $fresnel.y);
-  return Surface(mix($tint, seen, edge), 1.0, vec3f(0.0, 1.0, 0.0), 0.08, vec3f(0.0), 0.0, 1.0);
+  return Surface(fen_water_in_water(ws_screen(p, push), p.dist), 1.0, vec3f(0.0, 1.0, 0.0), 0.08, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** The travel version's land, roads and verges: matt, in their points' colours, in the room's mist. Without it a night zone is a black slab from next door. */
+export const floor = wgsl({
+  name: 'fen_floor',
+  params: { rough: 0.95 },
+  code: `${mist('fen_floor', '1.0')}
+fn surface_fen_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let mist = fen_floor_mist(p.dist);
+  return Surface(p.col.rgb * (1.0 - mist), 1.0, p.nrm, $rough, ${MIST} * mist, 0.0, 0.0);
 }`,
 });
 
 /**
- * Bark and leaves of the travel version: matt, with the light of the caps below, which `parts/fen.ts` puts into the points' colours. `dim` is
- * a fifth of the mist's colour, the same at every distance: before a bright neighbour the trees would stand there pure black.
+ * Bark and leaves of the travel version: matt, in the room's mist, with a trace of the light of the caps below, which `parts/fen.ts` puts into the
+ * points' colours.
  */
 export const tree = wgsl({
   name: 'fen_tree',
-  params: { colour: '#1f3d2a', rough: 0.85, dim: '#050b16' },
-  code: `
+  params: { colour: '#1f3d2a', rough: 0.85, below: 0.15 },
+  code: `${mist('fen_tree')}
 fn surface_fen_tree(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  return Surface($colour, 1.0, p.nrm, $rough, p.col.rgb + $dim, 0.0, 0.0);
+  let mist = fen_tree_mist(p.dist);
+  return Surface($colour * (1.0 - mist), 1.0, p.nrm, $rough, p.col.rgb * $below + ${MIST} * mist, 0.0, 0.0);
 }`,
 });
 

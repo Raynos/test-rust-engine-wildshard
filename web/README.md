@@ -14,7 +14,8 @@ You need Rust from `rust-toolchain.toml`, `wasm-bindgen` 0.2.130 and `wasm-opt`
 (`brew install binaryen`). From nothing, `web/build.sh` took about 9 minutes on 25 December 2026, with
 four compilers at the lowest priority on a busy Mac: 7 to compile and 2 for `wasm-opt`. The first `web/run.sh` also
 builds the server, over 2 minutes there. On a quiet Mac both are shorter; nobody has timed that lately. The server listens on this Mac only. `--data out` is the folder
-it serves under `/data/`.
+it serves under `/data/`. When it says `no shared crates: world.wsworld: No such file or directory`, there is no whole
+world in that folder. With `?zone=` that is harmless.
 
 One source tree, one build folder. Cargo tells what is new by the files' times and not by where they are.
 So two copies of the source that share one `CARGO_TARGET_DIR` can get each other's old parts, without an
@@ -135,9 +136,14 @@ memory never does. A shader that was blamed, or refused, draws in its baked look
 took, and what it tries next. The first line that isn't followed by another names the culprit.
 
 When Chrome's whole graphics process has died, the drawing worker may get no frames any more, and
-nothing it draws is shown. The page notices within about 2 s and loads itself again. The third time
+nothing it draws is shown. The page notices within about 5 s and loads itself again. The third time
 within a minute was the last: then it stops with a message (`Page::again` in
 `crates/client/src/page.rs`). `device_losses` starts at 0 again with each load.
+
+A slow card gives no frames either while it makes a shader. So until one can fly, the page only loads
+itself again after a minute without a frame, a finished shader or a picture the card reports
+(`crates/client/src/asleep.rs`), at most three times in ten minutes. A hidden page and a sleeping computer don't
+count. The page after that says why, and sends it as the report `reload`.
 
 **A card that says nothing.** The next picture waits until the card has reported the last one as finished. Safari's
 engine was once seen to stop for good after the first picture, most likely because that report never came. So after 3 s
@@ -194,7 +200,7 @@ server on the same computer they are the same for everybody: `docs/people.md`.
 every hero who can't do these learns them, fitted to their own bones (`crates/hero/src/learn.rs`, `moves.rs`).
 
 **Water.** `name.water` says in the same way where people swim, `wshard water <zone>`, `world.water`. It is still
-water: its height every 2 m, and how far down it goes. Without that file everybody walks on the bed
+water: its height every 2 m, and how far down it goes. A zone alone, with `?zone=`, brings its own. Without that file everybody walks on the bed
 (`crates/physics/src/water.rs`, `swim.rs`).
 
 **Lifts and ferries.** `name.carries` beside a zone holds solid shapes for what moves along a path and carries
@@ -525,11 +531,15 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, people } | null // where the eye is, as of the
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, people } | null // where the eye is, as of the
                                      // last frame, so it may be asked in every one; null while there is no world. x and z
                                      // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
                                      // to the left. clock is the time in seconds by which lifts, ferries and all else
-                                     // move. people: oneself and those in sight, see "Other people"
+                                     // move. water is how high the water around the hero is drawn, in metres
+                                     // like y, some frames late; null where there is none. lifted:
+                                     // how many metres the waves lift the hero as drawn, or the boat; y knows only still
+                                     // water and stays. people: oneself and those in
+                                     // sight, see "Other people"
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```

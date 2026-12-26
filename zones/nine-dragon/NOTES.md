@@ -27,8 +27,9 @@ Copies that hold 1,000 triangles or fewer all together are joined, for fewer mod
 ## Open, in order of worth
 
 1. **Weight.** It cooks since b538dd8. Since the numbers above, houses leave by 800 m instead of 1.25 km
-   and level 9 by 1.3 km instead of 2.5 km, and copies of up to 3,000 triangles are joined. That
-   pack (0c8727771c02ab9c) is built, but not cooked, weighed or looked at.
+   and level 9 by 1.3 km instead of 2.5 km. That is built, but not cooked, weighed or looked at.
+   Joining copies of up to 3,000 triangles was tried and taken back on 2026-12-25: 3,527,817
+   triangles of its own instead of 3,011,947, for 2,244 groups of copies instead of 2,587.
 2. **The border.** The proof finds no crack, but calls the line open up to 142 m high at far steps.
    Between the levels it is open by design, so somebody has to look at pictures.
 3. **Models:** 2,117 need a place in the city, where a zone's share is 1,600.

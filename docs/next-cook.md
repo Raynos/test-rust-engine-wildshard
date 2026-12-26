@@ -1417,3 +1417,18 @@ picture would have more than 16.8 million spots it skips that side and finds no 
 80,000 looks in Signal Dunes, 3 in the Village, none in Glowfen. A coarser look at each found no gap.
 **Cure:** the coarser look instead of none, and the cook says at its end how many looks were coarser or skipped.
 **Proof it needs:** the count for all ten zones, and which steps change.
+
+### 45. A new shader text goes into a cooked zone without a cook
+
+A cook works out the colour of every shader for the land far away, and that colour steers how
+the land gets coarser. So a new text alone moves shapes that have nothing to do with it. Seen on
+25 December: Pine Hollow with two new texts for its water. What is solid stayed the same, but
+7,876 of the 19,003 pieces of its land came out differently. Prices, pictures and proofs of the
+old file then no longer hold.
+**So:** if only texts changed, put them into the finished file. `cargo run --release -p cook
+--example retext` does it for the large file, but leaves the old node counts beside the new
+texts. Pine Hollow's files for 45 and 46 were made with a tool for the small file, `retext_zone`,
+which sets the counts too. It isn't on main yet.
+**Proof it needs:** the new small file differs from the old one in those texts and nothing else.
+**What one gives up:** far away the land keeps the colour of the old text until the next cook. If
+the new text has another colour, look at the zone from 1 km before it goes out.

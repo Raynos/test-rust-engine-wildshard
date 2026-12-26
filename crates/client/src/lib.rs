@@ -21,6 +21,7 @@ extern crate stand as wasm_bindgen_futures;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 extern crate stand as web_sys;
 
+pub mod asleep;
 pub mod board;
 pub mod brief;
 pub mod budget;
