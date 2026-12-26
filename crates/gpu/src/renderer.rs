@@ -204,6 +204,10 @@ pub struct Renderer {
     on_done: Vec<Function>,
     /// `MOST_IN_FLIGHT`, or less for a test.
     pub most_in_flight: u64,
+    /// To find out what costs what. 1: a picture is only cleared. 2: pages are chosen too, but nothing is drawn.
+    pub stop: u32,
+    /// The card's counts are read back once in so many pictures.
+    pub reads: u64,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     frame: u64,
@@ -253,6 +257,7 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
+        let (stop, reads) = (self.stop, self.reads);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
@@ -264,6 +269,7 @@ impl Renderer {
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
+        (fresh.stop, fresh.reads) = (stop, reads);
         if gently {
             fresh.reports.be_patient();
         }
@@ -374,6 +380,8 @@ impl Renderer {
             warm_pass,
             reports,
             most_in_flight: MOST_IN_FLIGHT,
+            stop: 0,
+            reads: 1,
             told: Cell::default(),
             frame: 0,
             counter: 0,
@@ -806,7 +814,7 @@ impl Renderer {
         row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
-        let sun = self.sun_due(view, &mut row, frame);
+        let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
         let sunned = sun.is_some();
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
@@ -816,26 +824,32 @@ impl Renderer {
             self.draw_sun(&encoder, &sun, &row);
         }
         let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
-        self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
-        self.ask_for_waves();
-        self.prepare_people(&encoder);
-        self.draw_sky_picture(&encoder, view, frame);
-        self.draw_world(&encoder, view, frame, &mut report);
-        self.draw_glow(&encoder);
+        if self.stop != 1 {
+            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
+        }
+        if self.stop == 0 {
+            self.ask_for_waves();
+            self.prepare_people(&encoder);
+            self.draw_sky_picture(&encoder, view, frame);
+            self.draw_world(&encoder, view, frame, &mut report);
+            self.draw_glow(&encoder);
+        }
         self.draw_tone(&encoder);
         let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
 
-        self.timers.record(
-            &encoder,
-            &self.pools.args,
-            hiding.then_some(match &self.trunks {
-                Some(t) if groups.is_some() => (&t.args, ASKED),
-                _ => (&self.cover.args, 4),
-            }),
-            frame,
-            Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
-        );
+        if frame.is_multiple_of(self.reads.max(1)) {
+            self.timers.record(
+                &encoder,
+                &self.pools.args,
+                hiding.then_some(match &self.trunks {
+                    Some(t) if groups.is_some() => (&t.args, ASKED),
+                    _ => (&self.cover.args, 4),
+                }),
+                frame,
+                Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
+            );
+        }
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
         report.submitted = now_ms();
@@ -1234,9 +1248,11 @@ impl Renderer {
         let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
             return;
         };
-        tone.set_pipeline(&self.engine.tone);
-        tone.set_bind_group(0, Some(&self.targets.tone_bind));
-        tone.draw(3);
+        if self.stop == 0 {
+            tone.set_pipeline(&self.engine.tone);
+            tone.set_bind_group(0, Some(&self.targets.tone_bind));
+            tone.draw(3);
+        }
         tone.end();
     }
 

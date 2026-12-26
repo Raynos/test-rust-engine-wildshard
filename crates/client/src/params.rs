@@ -135,6 +135,9 @@ pub struct Params {
     /// Pixels of error by which detail comes back in a second where there is room. 0: slowly, and only
     /// in flight. `Config::back_px_per_s`.
     pub back: f32,
+    /// Microseconds that the choice of pages may take of a picture, of a laptop's fast core: `Config::slice_ns`. What is
+    /// left over goes on in the next one. 0: all at once.
+    pub slice: u32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -164,6 +167,9 @@ pub struct Params {
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
     pub within: u32,
+    /// `Renderer::stop` and `Renderer::reads`.
+    pub stop: u32,
+    pub reads: u32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -225,6 +231,7 @@ impl Default for Params {
             plants: 1.0,
             detail: 1.0,
             back: 0.8,
+            slice: 0,
             view: true,
             low: false,
             painted: 0,
@@ -240,6 +247,8 @@ impl Default for Params {
             ms: 6.0,
             hide: 0,
             within: 0,
+            stop: 0,
+            reads: 1,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -451,8 +460,11 @@ impl Params {
             "sun" => self.sun = between(value, 0, 2)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
+            "slice" => self.slice = between(value, 0, 100_000)?,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
+            "stop" => self.stop = between(value, 0, 2)?,
+            "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {

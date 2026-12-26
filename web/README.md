@@ -81,6 +81,12 @@ repeats what they say.
 | `density`       | 0        | pixels drawn for one of the page's own, never  |
 |                 |          | more than the screen has; 0: all that it has.  |
 |                 |          | `scale` in the address goes before it          |
+| `slice`         | 0        | microseconds of a laptop's core that the choice|
+|                 |          | of pages may take of a picture; 0: all at once |
+| `stop`          | 0        | to find out what costs what: 1 only clears the |
+|                 |          | picture, 2 chooses pages too and draws nothing |
+| `reads`         | 1        | the card's counts are read once in so many     |
+|                 |          | pictures                                       |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |

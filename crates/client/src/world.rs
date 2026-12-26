@@ -298,6 +298,8 @@ pub struct World {
     /// `Params::back` and `Params::view`.
     back: f32,
     view: bool,
+    /// `Params::slice`.
+    slice: u32,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -540,7 +542,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), p.slice)?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -617,6 +619,7 @@ impl World {
             detail: p.detail,
             back: p.back,
             view: p.view,
+            slice: p.slice,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![[NONE; 2]; TICKETS],
@@ -724,7 +727,7 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), self.slice)?;
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -2277,9 +2280,11 @@ fn new_brain(
     shapes: u32,
     detail: f32,
     (back, view): (f32, bool),
+    slice: u32,
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
-    let config = steering::config(&sizes, shapes, detail, (back, view));
+    let mut config = steering::config(&sizes, shapes, detail, (back, view));
+    config.slice_ns = slice * 1000;
     let mut brain = Brain::new(config, source)?;
     set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {
