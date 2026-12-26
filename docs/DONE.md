@@ -280,8 +280,8 @@ have release 42's files, byte for byte. A number from an older release says so.
         root-lift at its foot from all sides, since the 704 didn't show this.
       - The film from the page, all 11 lifts, on release 45.
 - [ ] **Nobody gets stuck.**\
-      Who: Walks. When: not today, because Pine Hollow has to be cooked anew.
-      Needs: lids over its narrow clefts.\
+      Who: Mac app, for the clefts in Pine Hollow. When: no hour yet, because
+      Pine Hollow has to be cooked anew. Needs: lids over its narrow clefts.\
       Proof: 600 random walks in each zone end free, and no open passage is
       closed.
       Release 40's files, 600 walks in each of the ten zones, among
