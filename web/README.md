@@ -146,7 +146,7 @@ count. The page after that says why, and sends it as the report `reload`.
 
 **A pipeline that the browser refuses.** Without it the engine draws the old way or leaves something out, and
 nobody sees that. So a page without a release's name (a trial) stops with the pipeline's name and the browser's
-reason. A page online flies on and sends one report, `pipeline`. An error of the kind "internal" only warns: it
+reason, and so does the Mac app with `WILDSHARD_TRIAL=1`. A page online flies on and sends one report, `pipeline`. An error of the kind "internal" only warns: it
 also comes when the card went away. `node tools/shaders/pipelines.ts <built page> <shard files>` has Chrome's
 software adapter make all pipelines that a page asks for, without the graphics card and in half a minute.
 
