@@ -310,6 +310,7 @@ async function crest(zone: string, z: Zone, a: Tab, b: Tab) {
   writeFileSync(`${dir}/crest-notes.json`, JSON.stringify(notes));
   const waters = await Promise.all([a, b].map((t) => t.ev('self.__watersOn = 0; JSON.stringify(self.__waters)', t.w).then(JSON.parse))) as number[][][]; writeFileSync(`${dir}/crest-waters.json`, JSON.stringify(waters));
   onOwnSea(zone, waters, [await a.now(), await b.now()].map((n) => n.at));
+  { const s = sameWave(waters, (await a.now()).at); is(zone, 'both tabs have the same wave at the same moment', s.good, s.more); }
   is(zone, 'a boat goes up and down with the sea, in both tabs', seen !== null && sea > .1 && seen > sea * .3 && f[0]! > .7 && stays < 1000, { 'sea goes, m': sea, 'its height stays for ms, most': Math.round(stays), 'boat goes in its own tab': span(told[0]!.map((x) => x[2])), "and in the other's": seen, 'off between the tabs, most': e[0] && +e[0].most.toFixed(3), 'how alike, and ms late': f, 'the swimmer and the sea round them': [span(told[1]!.map((x) => x[2])), span(told[1]!.map((x) => x[1])), fits(told[1]!)] });
   // The lowest quarter: a bar that only 7 in 100 heights are under isn't reached again within 15 s in 30 of 100 tries on Driftwood's sea, this one
   // within 45 s in all but 1 of 1000.
@@ -355,6 +356,17 @@ function onOwnSea(zone: string, waters: number[][][], [boat, swimmer]: V[]) {
     const [mine] = of(waters[own]!, at!), [theirs] = of(waters[other]!, at!), most = Math.max(.05, (mine?.['off, most'] ?? 0) + .01);
     is(zone, `${what} stands on the sea of the other's tab as on that of the own`, !!mine && !!theirs && theirs['sea goes, m'] > .1 && theirs['off, most'] <= most && Math.abs(theirs['water over the feet, m'] - mine['water over the feet, m']) <= .05, { 'in the own': mine, "in the other's": theirs });
   }
+}
+/** Everybody sees the same wave at the same moment: how high both tabs have the water at A's boat, compared at the same time of the clock that they share as
+ *  tabs of one computer. In 99 of 100 pictures 5 cm at most. Told as well: by how many seconds the one sea would have to be shifted to fit the other best. */
+export function sameWave(waters: number[][][], at: V): { good: boolean; more: Record<string, unknown> } {
+  const of = (rows: number[][]) => { const by = new Map<number, number[][]>(); for (const o of rows) if (Math.hypot(o[2]! - at[0], o[4]! - at[2]) < 1.5 && o[6]! > -1e5 && o[7]! > 0) by.set(o[1]!, [...(by.get(o[1]!) ?? []), o]); const goes = (l: number[][]): number => Math.max(...l.map((o) => o[6]!)) - Math.min(...l.map((o) => o[6]!)); return [...by.values()].filter((l) => l.length > 200).sort((x, y) => goes(y) - goes(x))[0]?.map((o) => [o[0]!, o[6]!] as const) ?? []; };
+  const [a, b] = [of(waters[0]!), of(waters[1]!)]; if (a.length < 200 || b.length < 200) return { good: false, more: { 'too few pictures with water': [a.length, b.length] } };
+  const off = (late: number): number[] => { const l: number[] = []; let j = 0; for (const [time, high] of b) { while (j < a.length - 2 && a[j + 1]![0] < time - late) j++; const [p, q] = [a[j]!, a[j + 1]!]; if (time - late < p[0] || time - late > q[0] || q[0] - p[0] > 100) continue; l.push(Math.abs(p[1] + (q[1] - p[1]) * (time - late - p[0]) / Math.max(q[0] - p[0], 1e-3) - high)); } return l.sort((x, y) => x - y); };
+  const now = off(0), part = (l: number[], k: number): number => l[Math.floor(l.length * k)] ?? Infinity; let best = [Infinity, 0];
+  for (let late = -6000; late <= 6000; late += 50) { const l = off(late); if (l.length > 200) { const m = part(l, .5); if (m < best[0]!) best = [m, late]; } }
+  const high = b.map((x) => x[1]), sea = Math.max(...high) - Math.min(...high);
+  return { good: now.length > 200 && sea > .1 && part(now, .99) <= .05, more: { pictures: now.length, 'sea goes, m': +sea.toFixed(3), 'apart, half': +part(now, .5).toFixed(3), 'apart, 99 of 100': +part(now, .99).toFixed(3), 'fits best when shifted by s': best[1]! / 1000, 'and then half are apart': +best[0]!.toFixed(3) } };
 }
 async function onLift(zone: string, z: Zone, a: Tab, b: Tab) {
   const l = z.lift; if (!l) return is(zone, 'on a lift', null);
