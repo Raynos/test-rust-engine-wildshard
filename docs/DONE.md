@@ -40,13 +40,22 @@ have release 42's files, byte for byte. A number from an older release says so.
       it: 11.5 ms when last measured. Driftwood's camp has come down from 12.6
       to about 6.9 ms with release 44.1.
 - [ ] **200 other players.**\
-      Who: People. When: 25 December, 21:00, if the card is free for it by
-      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
-      one quiet turn at the card.\
+      Who: People. When: 26 December, 00:30; not at 21:00, because only the
+      Village was measured on a quiet Mac. Needs: one quiet turn at the card
+      for Glowfen, from 00:10 on.\
       Proof: at most 1.0 ms on the card in Glowfen and in the village, quiet.
-      No number now: the old ones were taken while
-      the card's clock was low, so they said more about the clock.
-      Missing: a quiet measurement in both places.
+      On release 44's page (`8880352b`), 25 December, 1280 x 720, reckoned at
+      the card's full clock of 1620 MHz, nobody else at the card. The Village,
+      quiet, at 19:15: 0.98 ms, three runs with the 200 (0.96, 0.97 and 1.00,
+      the worst 0.997) and three with nobody, in turns. All our own jobs
+      rested; the load of 7 was other programs. That is under 1.0, but not by
+      much. Everybody drawn twice on purpose: 1.20 ms, and the check turned
+      red.
+      Glowfen, at 19:10, not quiet, with the load falling from 38 to 11: 0.92
+      ms, one run with the 200 and two with nobody.
+      The 200 stand around the player, half of them ride, and only a part is in
+      the picture; the zone was drawn alone, without its neighbours.
+      Missing: Glowfen on a quiet Mac.
 - [ ] **No jumps between models.**\
       Who: Films. When: 26 December, 12:00. Needs: the first visits to ten
       zones, for the sky; the flight is in line for tonight.\
@@ -354,10 +363,7 @@ have release 42's files, byte for byte. A number from an older release says so.
       over 3 s. Broken on purpose in Cratefall, both checks turned red: the
       rider rides straight on, and the others begin as the spirit.
       Missing: the boat on the waves.
-- [ ] **Names over heads.**\
-      Who: People. When: 25 December, 21:00, if the card is free for it by
-      20:30; not at 17:30, because the first try ran on the wrong files. Needs:
-      the cost of 200 names.\
+- [x] **Names over heads.**
       Proof: two tabs, readable at 40 m, hidden behind a wall, and still at
       most 1.0 ms for 200 players.
       Over the inhabitants since release 38.
@@ -369,7 +375,11 @@ have release 42's files, byte for byte. A number from an older release says so.
       check turned red. With everybody called the same, all three checks for a
       name turned red. The check behind the wall was broken on purpose on
       release 42 only.
-      Missing: the cost of 200.
+      The cost of 200 people with their names, at 1280 x 720, reckoned at the
+      card's full clock: 0.97 ms in the Village on a quiet Mac and 0.91 ms in
+      Glowfen on a busy one, two runs each. The names alone are too small to be
+      measured; some 20 of them show at once. Everybody drawn twice on purpose:
+      1.23 ms, and the check turned red.
 - [x] **Waving.** Proof: two tabs, on foot and from a mount, on a computer and
       with the button at phone size. `b6ac299b`, on release 40's page and files:
       11 of 11 waves seen in the other tab, the arm up in the picture, in 4 of

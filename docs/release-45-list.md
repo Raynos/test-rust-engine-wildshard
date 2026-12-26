@@ -11,7 +11,6 @@ isn't there at its hour rides in 46, and nobody waits for anybody. Names as in [
 | Step | Hour |
 | --- | --- |
 | Every branch for main is with the release's helper | 10:30 |
-| Pine Hollow: yes or no, file and code together | 10:30 |
 | Engine and page: last change on main | 11:00 |
 | Zones: last cooked file ready | 11:30 |
 | All checks on the final files | 11:30 to 16:30 |
@@ -29,6 +28,7 @@ or on 27 December. No check is dropped to hold the hour.
 | --- | --- | --- |
 | The Village's final file | cooked | there |
 | The same with the flowers' cure, if that cook is green | cook | 10:00 |
+| Pine Hollow: hidden crowns aren't drawn | page, file changed | on main |
 | Signal Dunes: its light and its shadows | page | 11:00 |
 | Signal Dunes: the far cliffs | cook | 11:30 |
 | Glowfen: black water and the wide glow | page, cook | 11:00, 11:30 |
@@ -50,10 +50,11 @@ follow the waves, the sea, Brasscap and Driftwood.
 never. The places are (-218.6, 24.8, 237.7) and (-229.5, 32.2, 246.2). So the red awning in Driftwood goes on holding
 people back, and the release notes say so.
 
-**Pine Hollow without a new cook,** if it is ready by then: the finished file with one byte changed in 69 packs of
-placements (sum 595f7716), and the page's part for it (`038a931b`). A tree then doesn't draw its coarser crown where its own
-shader hides it anyway. The new file keeps 44's tables, needs new ways, and passes every check below like a cooked one. File and code
-come together or not at all: with the code, the program that lays out a world refuses 44's Pine Hollow (`9b42531d`).
+**Pine Hollow is in, without a new cook** (the lead, 25 December): the finished file with one byte changed in 69 packs of
+placements (sum 595f7716), the page's part for it (`d7ee80ff`) and the guard (`47f92262`): with it, the program that lays
+out a world refuses 44's Pine Hollow. A tree no longer draws its coarser crown where its own shader hides it anyway.
+Measured in the wood: 15.1 to 14.4 M clocks, 0.67 and 0.76 M less in two pairs, and the same picture. The file keeps 44's
+tables, needs new ways, and passes every check below like a cooked one.
 
 **What the final files have to pass,** between 11:30 and 16:30. No turn at the graphics card lasts longer than 5 minutes.
 
