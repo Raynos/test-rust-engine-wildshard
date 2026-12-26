@@ -16,6 +16,8 @@ import { swing } from './trees.ts';
 import { eaveShade, type Eave } from './eaves.ts';
 import { standLight, underClouds } from './shade.ts';
 
+/** Straw is paler than in the trailer's list: its colours were first fitted without the clouds' shade. Measured on four roofs and two haystacks. */
+const STRAW_LIT = 1.38, OF_STRAW = new Set(['straw', 'thatch', 'straws', 'wisps']);
 const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'wisps', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { eaves: Eave[]; turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
 export type Clear = (x: number, z: number) => boolean;
@@ -63,6 +65,7 @@ export function village(zone: Zone, clear: Clear): void {
       const geometry = m[n].geometry({ normals: n === 'straw' || n === 'thatch' ? 'smooth' : 'keep' }) as BufferGeometry;
       if (n === 'cloth' || n === 'leafy') swing(geometry, (_x, _y, _z, extra) => extra * extra); else if (n === 'straws' || n === 'wisps') swing(geometry, () => 0); else geometry.deleteAttribute('extra');
       geometry.name = `${name} ${n}`;
+      if (OF_STRAW.has(n)) { const c = geometry.getAttribute('color'); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * STRAW_LIT, c.getY(i) * STRAW_LIT, c.getZ(i) * STRAW_LIT); }
       const shaded = m.eaves.length > 0 && (n === 'wall' || n === 'wood' || n === 'glass'); if (shaded) eaveShade(geometry, m.eaves);
       const mesh = new Mesh(geometry, mats[shaded ? (n === 'wall' ? 'eavesWall' : n === 'wood' ? 'eavesWood' : 'eavesGlass') : n]); mesh.name = geometry.name;
       // What hangs from an eave is thinner than a pixel of the shadow picture, which made blots of it. The wall's shader draws its shade.
