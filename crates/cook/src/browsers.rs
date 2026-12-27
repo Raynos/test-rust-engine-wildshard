@@ -63,10 +63,11 @@ impl Refused {
     /// In the author's terms: the shader's name, and the line of its own text.
     fn told(&self, s: &ShaderModule, code: &str) -> String {
         let head = format!("shader {}: Firefox and the Mac app don't take it, or it needs too much memory: {}", s.name, self.says);
-        let begins = code.find(&wgsl::tables(&s.wgsl));
-        let line = self.at.zip(begins).and_then(|(at, begins)| {
-            let own = (at.offset as usize).checked_sub(begins).filter(|&o| o < s.wgsl.len())?;
-            let before = s.wgsl[..own].matches('\n').count();
+        // As the engine writes it, which is two letters longer for each table.
+        let own = wgsl::tables(&s.wgsl);
+        let line = self.at.zip(code.find(&own)).and_then(|(at, begins)| {
+            let at = (at.offset as usize).checked_sub(begins).filter(|&o| o < own.len())?;
+            let before = own[..at].matches('\n').count();
             Some((before + 1, s.wgsl.lines().nth(before)?.trim()))
         });
         match line {

@@ -94,6 +94,10 @@ fn a_table_of_plain_numbers_is_free_and_any_other_big_array_is_refused() {
     assert_eq!(said(zone(&[("sand", Alpha::Opaque, of("vec3f(0.1, 0.2, 0.3)"))])), Ok(()));
     let e = said(zone(&[("sand", Alpha::Opaque, of("vec3f(p.sun)"))])).unwrap_err();
     assert!(e.contains("shader sand: ") && e.contains("48 words") && e.contains("line 2 of its WGSL"), "{e}");
+    // A table before the fault moves neither the line nor the place in a text with other than plain letters.
+    let table: String = (0..9).map(|i| format!("  let few_{i} = array<u32, 2>(1u, 2u);\n")).collect();
+    let e = said(zone(&[("rope", Alpha::Opaque, format!("{HEAD}\n{table}  let c = twist(1.0);\n  // ö\n  {END}"))])).unwrap_err();
+    assert!(e.ends_with("line 11 of its WGSL: let c = twist(1.0);"), "{e}");
 }
 
 /// And the cook asks before it does anything else.
