@@ -19,8 +19,9 @@ const SIZES = [['desktop', 1496, 752, false], ['phone', 402, 654, true], ['wide'
 /** `line` holds what `web/live.js` writes; `place` and `progress` are of somebody who walks in the village. */
 const ENGINE = `export default async () => {}; export const page_main = () => {
   const line = new Int32Array(new SharedArrayBuffer(80)); line[8] = 2; line[0] = 9; line[13] = 42;
-  window.trial = { stands: 0, state: "running" };
-  window.engine2 = { line, state: () => trial.state, canFly: () => true, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, stands: () => trial.stands,
+  const comes = /[?&]kept/.test(location.search);       // then detail is still coming, and never ends
+  window.trial = { stands: 0, state: comes ? "loading" : "running" };
+  window.engine2 = { line, state: () => trial.state, canFly: () => true, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: () => comes ? new Promise(() => {}) : Promise.resolve(), stands: () => trial.stands,
     place: () => ({ x: 10, y: 2, z: 20, heading: 0, pitch: 0, cell: [0, 0], kind: "village", walking: true, eye: [10, 3, 24], people: 7 }), progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 2, frames: performance.now() * .06 | 0 }), says: () => "running\\nfps       60.0   worst  17.4 ms in 5 s", results: () => ({}) };
   document.getElementById("view").style.background = "url(./behind) center/cover";
   document.getElementById("overlay")?.remove();
@@ -79,6 +80,7 @@ for (const [size, width, height, phone] of [...SIZES, ...([['narrow', 390, 640, 
       await chrome.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, chrome.session);
       await chrome.cdp.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' }, chrome.session);
     }
+    await chrome.goto(`${address}?menu=1`);               // its storage belongs to the address
     for (const [name, does, ms] of STATES) {
       if (only && !only.includes(name)) continue;
       if (name === 'back') await chrome.evaluate(does);
@@ -96,6 +98,16 @@ for (const [size, width, height, phone] of [...SIZES, ...([['narrow', 390, 640, 
       bad += seen.wrong.length;
       rows.push({ name, size, ...seen });
       console.log(`${seen.wrong.length ? 'WRONG' : 'ok   '} ${size.padEnd(7)} ${name.padEnd(10)} "${seen.text}"  aloud: "${seen.aloud ?? ''}" ${seen.wrong.join('; ')}`);
+    }
+    // A page that loaded itself again goes on where one was as soon as one can fly there. Here the engine never says that all detail has come.
+    if (!only || only.includes('kept')) {
+      await chrome.evaluate(`sessionStorage.setItem("engine2.back", '{"kind":"village","pose":[0,0,0,10,2,20,0,0]}'); sessionStorage.setItem("menu-played", "village");`);
+      await chrome.goto(`${address}?menu=1&kept`);
+      const can = await chrome.waitFor('window.engine2?.canFly?.()', 15_000, 20).then(() => Date.now());
+      await chrome.waitFor('window.menu?.mode() === "flying"', 15_000, 20).catch(() => null);
+      const s = (Date.now() - can) / 1000, good = s < 3;
+      bad += good ? 0 : 1;
+      console.log(`${good ? 'ok   ' : 'WRONG'} ${size.padEnd(7)} kept       flies ${s.toFixed(1)} s after one can`);
     }
   } finally { await chrome.close(); }
 }
