@@ -618,7 +618,7 @@ fn fly(f: &Flight, world: &World, net: Net, cfg: Config, every: u32, args: &Args
         println!("\n    by kind: {kinds:?}");
     }
     println!("  most full (pages, tiles, nodes, entries, finer lists, texture lists, triangles): {:.2?}", p.full);
-    println!("  tiles {} ({:.0}% of 16,384); triangles in the worst view {:.2}M", p.tiles, f64::from(p.tiles) / 163.84, p.tris / 1e6);
+    println!("  tiles {} ({:.0}% of 13,312); triangles in the worst view {:.2}M", p.tiles, f64::from(p.tiles) / 133.12, p.tris / 1e6);
     println!(
         "  copied KB a frame: peak {:.0}, over 2 {:.0}, over 16 {:.0}, over 120 {:.0}; entries peak {} KB; with poses {} KB, over the limit in {} frames",
         windows[0].peak,

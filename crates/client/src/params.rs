@@ -785,8 +785,8 @@ mod tests {
         }
         // All others have what they had.
         let full = (Some(4), Some(false), Some(0));
-        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 16_384, 4), full));
-        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 13_312, 4), full));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 6_656, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 3_072, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.
