@@ -5,6 +5,7 @@
 // gameplay code uses the fast bilinear samplers on `TerrainData`.
 
 import { clamp, clamp01, lerp, smoothstep, noise2, fbm2, ridged2, catmullRom2, segClosest } from '../core/math.ts';
+import { wide } from '../../wide.ts';
 import { ZONE_HALF, WIND_DIR, ROADS, ROAD_HALF_WIDTH, RIDGES, MASSIFS, TOWN, POOL, POI, GLASS_Y, BASE_Y, SLEEPER, DUNGEON, BIOMES } from './zone.ts';
 import type { BiomeId, MassifDef } from './zone.ts';
 import { waterLevel } from './waterLevel.ts';
@@ -171,7 +172,7 @@ function roadInfluence(x: number, z: number): { w: number; h: number; d: number 
 
 /** Distance (m) from a point to the nearest road centreline. */
 export function roadDistance(x: number, z: number): number {
-  return roadInfluence(x, z).d;
+  return Math.min(roadInfluence(x, z).d, wide.distance(x, z)); // wide: the easy-to-cross version's roads
 }
 
 // ---------------------------------------------------------------------------------------------
