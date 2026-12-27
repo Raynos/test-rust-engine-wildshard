@@ -72,7 +72,7 @@ impl Seen {
         let color = Vec3::new(decode_channel(c[0]), decode_channel(c[1]), decode_channel(c[2]));
         let (rough, metal) = match s.s.materials.get(o.c.material as usize) {
             Some(m) if o.c.material != BAKED && m.kind == 0 => (m.rough, m.metal),
-            _ => (0.9, 0.0),
+            _ => (format::far::rough(format::far::finish(o.c.flags)), 0.0),
         };
         let normal = Vec3::from(decode_normal(q.normal()));
         let unlit = o.c.flags & cluster_flags::UNLIT != 0;
@@ -89,7 +89,7 @@ impl Seen {
     /// With the sun's highlight: `ws_light_from` in `shade.wgsl`.
     fn to(&self, view: Vec3, sun: Vec3) -> Vec3 {
         let ndl = self.normal.dot(sun);
-        if ndl <= 0.0 || self.sun == Vec3::ZERO {
+        if ndl <= 0.0 || self.sun == Vec3::ZERO || self.rough > 50.0 {
             return self.base;
         }
         let h = (sun + view).normalize_or(self.normal);
@@ -262,4 +262,31 @@ fn one(a: &Source<'_>, b: &Source<'_>, p: &Old<'_>, q: &Old<'_>) -> One {
     }
     let mean = sums.iter().filter(|s| s.1 * 4 > p.own().len()).map(|s| (s.0 / s.1 as f32).abs().max_element()).fold(0.0, f32::max);
     One { group: p.c.group, step: a.groups[p.c.group as usize].tier, at: p.c.center, range, mean, meets }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Also where the eye looks straight at it, so that rounding takes the products past 1: a root of less than 0 is no
+    /// number, and what a card then draws differs.
+    #[test]
+    fn matt_has_no_highlight_from_any_side() {
+        let seen = |rough, normal| Seen { base: Vec3::splat(0.1), color: Vec3::splat(0.3), normal, sun: Vec3::ONE, rough, metal: 0.0 };
+        let sun = Vec3::new(0.0, 0.29, -0.957).normalize();
+        let mut past_one = 0;
+        for i in 0..4000 {
+            let (a, t) = (i as f32 * 2.399, (i as f32 + 0.5) / 4000.0);
+            let way = Vec3::new(a.cos() * (1.0 - t * t).sqrt(), t, a.sin() * (1.0 - t * t).sqrt());
+            let n = way.normalize();
+            past_one += (n.dot(n) > 1.0) as u32;
+            for (view, sun) in [(n, sun), (n, n), (way, sun), (sun, sun)] {
+                assert_eq!(seen(100.0, n).to(view, sun), Vec3::splat(0.1));
+            }
+        }
+        assert!(past_one > 100, "{past_one}");
+        // The sheen that the mark is there for: flat ground, a low sun ahead, from 2 m over it at 60 m.
+        let dull = seen(0.9, Vec3::Y).to(Vec3::new(0.0, 0.03, 1.0).normalize(), sun);
+        assert!(dull.x > 0.2, "{dull}");
+    }
 }

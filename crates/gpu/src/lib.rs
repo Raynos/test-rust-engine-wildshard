@@ -2,10 +2,11 @@
 //!
 //! - [`scheduler`]: which zone shader group compiles next, and which ones are kept.
 //! - [`wgsl`]: the shader code round a zone's own functions.
+//! - [`layouts`]: what each pipeline gets to read and write, and a test that it is all its shader reads.
 //! - [`rows`]: the fixed-size records and pools the shaders read.
 //! - [`reports`]: which pictures the card has finished, and what to do when it says nothing.
 //!
-//! Those four have no browser in them and are tested natively. The rest talks to the browser: the
+//! Those five have no browser in them and are tested natively. The rest talks to the browser: the
 //! device, the pools, the pipeline manager, the timers and the renderer. It exists in WebAssembly, and
 //! with the feature `native`, where the crate `stand` takes the browser's place for a program of its own.
 
@@ -23,6 +24,7 @@ extern crate stand as web_sys;
 
 pub mod crowd;
 pub mod hero;
+pub mod layouts;
 pub mod names;
 pub mod reports;
 pub mod rows;

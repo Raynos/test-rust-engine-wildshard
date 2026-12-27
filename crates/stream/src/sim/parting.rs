@@ -110,6 +110,18 @@ pub fn all_weights(b: &Brain) -> HashMap<(u32, u32), (f32, bool)> {
     nodes.map(|n| ((n.cell, n.group), (if n.is(ON) { n.w } else { 0.0 }, b.sees(n.cell, &n.bx)))).collect()
 }
 
+/// How much of a batch is drawn, 0 to 1, and nothing for one that nobody has linked.
+pub fn weight(b: &Brain, cell: u32, group: u32) -> f32 {
+    let node = b.by_key.get(crate::brain::key(cell, group)).map(|n| &b.nodes[n as usize]);
+    node.filter(|n| n.is(ON)).map_or(0.0, |n| n.w)
+}
+
+/// Is any of a ball in the picture? In the metres of its zone.
+pub fn sees_ball(b: &Brain, cell: u32, at: V3, radius: f32) -> bool {
+    let eye = b.local(cell);
+    b.sizes.in_view(std::array::from_fn(|k| at[k] - eye[k]), radius)
+}
+
 /// Of the groups of copies that are drawn: how many thin out by `truth`, the costs of each file, how many of
 /// those have no mark, and how many of all that are linked came before the costs of their kind.
 pub fn unmarked(b: &Brain, truth: &[Costs]) -> [u32; 3] {

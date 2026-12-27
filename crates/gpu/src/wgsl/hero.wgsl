@@ -182,7 +182,7 @@ fn hero_body(v: Body, front: bool) -> vec4f {
   let shape = max(hero.change.w, smoothstep(hero.change.z - 0.25, hero.change.z + 0.25, v.pos.y));
   if (changes && shape > 0.0) { light = mix(light, hero_shape(v, nrm, p, z), shape); }
   // Alpha is the look of the final colours, as on everything solid.
-  return vec4f(light, z.sky_ground.w);
+  return vec4f(light, ws_look_here(v.clip.xy, z));
 }
 
 // ---- its shadow, on whatever of the zone it falls: `find` lists those triangles, and they are drawn once
@@ -248,5 +248,12 @@ struct Fallen {
   }
   // What is taken away, and not what is left: where neither sun nor sky gets to, nothing changes.
   let left = 1.0 - (sun * shade + sky * under - glow) / max(sun + sky, vec3f(1e-4));
-  return vec4f(mix(vec3f(1.0), left, hero.low.w * hero.sun.w), 1.0);
+  // On ground that the haze of the zone one stands in has turned into sky there is no shadow either.
+  var p: PixelIn;
+  let to_eye = -(v.pos + hero.rel.xyz);
+  p.pos = v.pos + hero.at.xyz;
+  p.dist = length(to_eye);
+  p.view = to_eye / max(p.dist, 1e-4);
+  ws_beyond(vec3f(0.0), p, z);
+  return vec4f(mix(vec3f(1.0), left, hero.low.w * hero.sun.w * (1.0 - ws_gone)), 1.0);
 }

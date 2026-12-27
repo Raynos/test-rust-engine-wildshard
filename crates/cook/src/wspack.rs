@@ -129,6 +129,10 @@ json! {
         /// isn't loaded isn't drawn. Only with `gone`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         loads: Option<f32>,
+        /// Of a plain shape that stands in from afar for something that leaves, at the very same places: metres nearer than which it
+        /// isn't drawn, as long as that is there. Not with `gone`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        starts: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mover: Option<usize>,
         /// False if it throws no shade, such as a ceiling of water.
@@ -255,6 +259,12 @@ json! {
         most: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sun: Option<SunFog>,
+        /// Metres over y 0 to which it stands, if that is more than the zone's things reach.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        /// The share of it that lies on what stands past the zone's border, seen from inside.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beyond: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         veil: Option<Veil>,
     }
@@ -301,6 +311,9 @@ json! {
         /// It holds people as it is, whatever is drawn there.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         always: bool,
+        /// Only whoever is on foot is held by it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not", rename = "onFoot")]
+        on_foot: bool,
     }
     Spawn { pos: V3, facing: f32, }
     Ride {
@@ -532,6 +545,18 @@ impl Pack {
             if let Some(m) = s.mover {
                 within(m, j.movers.len(), format!("{what}.mover"))?;
             }
+            if let Some(starts) = s.starts {
+                let bad = |why: &str| Err(format!("{what} ({}): {why}", j.meshes[s.mesh].name));
+                if s.far == Some(Far::None) || s.gone.is_some() {
+                    return bad("`starts` is for what stays, so not with `far: none` or `gone`");
+                }
+                if s.mover.is_some() || s.kind == Kind::Plant {
+                    return bad("`starts` isn't for plants or for what a mover carries");
+                }
+                if !(starts > 0.0 && starts <= 500.0) {
+                    return bad("`starts` has to be over 0 m and 500 m at most");
+                }
+            }
             if s.gone.is_some() || s.thin.is_some() || s.loads.is_some() {
                 let bad = |why: &str| Err(format!("{what} ({}): {why}", j.meshes[s.mesh].name));
                 let Some(gone) = s.gone else { return bad("`thin` and `loads` need `gone`") };
@@ -611,7 +636,10 @@ impl Pack {
                     return Err(format!("spaces[{i}].fog.sun needs a power over 0, and a sun"));
                 }
             }
-            for (what, v) in [("fog.most", s.fog.most), ("glow", s.glow)] {
+            if s.fog.height.is_some_and(|h| !(h.is_finite() && h > 0.0)) {
+                return Err(format!("spaces[{i}].fog.height must be over 0"));
+            }
+            for (what, v) in [("fog.most", s.fog.most), ("fog.beyond", s.fog.beyond), ("glow", s.glow)] {
                 if v.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
                     return Err(format!("spaces[{i}].{what} must be 0 to 1"));
                 }
@@ -784,7 +812,7 @@ impl PackBuilder {
                     material: None,
                 },
                 ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
-                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None, veil: None },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None, veil: None, height: None, beyond: None },
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
                 glow: None,
@@ -859,6 +887,7 @@ impl PackBuilder {
             gone: None,
             thin: None,
             loads: None,
+            starts: None,
             mover: None,
             shade: None,
             casts: None,

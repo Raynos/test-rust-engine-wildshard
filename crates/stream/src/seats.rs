@@ -481,6 +481,7 @@ impl Brain {
         if usize::from(what.rung) == MODELS {
             self.costs[what.content as usize] = costs;
             self.nearest.forget();
+            self.count_fulls();
         }
         self.seats.filled.push(what);
     }
@@ -562,6 +563,7 @@ impl Brain {
             if usize::from(s.rung) == MODELS {
                 self.costs[s.content as usize] = Costs::default();
                 self.stands[s.content as usize] = Stands::default();
+                self.count_fulls();
             }
         }
     }

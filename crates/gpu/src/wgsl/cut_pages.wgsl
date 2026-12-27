@@ -150,5 +150,6 @@ fn ws_may_show(run: Run, i: u32) -> bool {
   if (!ws_ball_in_view(at, run.reach * big + 2.0 + ROUNDED)) { return false; }
   // Less than half of one of the 255 steps is nothing in `place`, so what is nothing here is so there too.
   let rank = f32(ws_pages[r + 4u] >> 16u) / 65535.0;
-  return run.gone_at <= 0.0 || ws_left(far, run.thin_from, run.gone_at, rank, big * run.ball) > 0.0;
+  if (run.gone_at <= 0.0) { return run.thin_from <= 0.0 || ws_starts(length(at - ws_frame.detail.xyz) + ROUNDED, run.thin_from) > 0.0; }
+  return ws_left(far, run.thin_from, run.gone_at, rank, big * run.ball) > 0.0;
 }

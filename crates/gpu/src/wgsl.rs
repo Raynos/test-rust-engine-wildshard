@@ -5,6 +5,8 @@
 
 use std::fmt::Write;
 
+use crate::layouts::Painter;
+
 const WORLD: &str = include_str!("wgsl/world.wgsl");
 const SHADE: &str = include_str!("wgsl/shade.wgsl");
 const SCREEN: &str = include_str!("wgsl/screen.wgsl");
@@ -189,6 +191,12 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
 /// Only the painted look lays it: a zone's own shaders have a veil of their own. See `ZoneRow::sun_fog`.
 const VEIL: &str = "  if (z.sun_fog.w < 0.0 && (v.ids.z & NO_FOG) == 0u) { light = mix(z.sun_fog.rgb, light, exp(z.sun_fog.w * p.air)); }\n";
 
+/// Which of these shaders say that they have no highlight.
+fn matt(shaders: &[ZoneShader]) -> Vec<usize> {
+    let says = |s: &ZoneShader| shaders.iter().any(|t| format::far::matt_of(&t.wgsl, &s.name).is_some());
+    shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
+}
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -221,6 +229,7 @@ fn assemble(
     );
     let mut moves = String::new();
     let mut surfaces = String::new();
+    let matt = matt(shaders);
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
@@ -247,8 +256,9 @@ fn assemble(
         for (i, s) in shaders.iter().enumerate() {
             writeln!(
                 surfaces,
-                "      case {i}u: {{ s = surface_{}(p, m, z); }}",
-                s.name
+                "      case {i}u: {{ s = surface_{}(p, m, z);{} }}",
+                s.name,
+                if matt.contains(&i) { " s.rough = 100.0; s.metal = 0.0;" } else { "" }
             )
             .unwrap();
             if s.moves {
@@ -266,7 +276,7 @@ fn assemble(
              alpha = mix(alpha, s.alpha, keep);\n  }\n",
         );
     }
-    let [cut, mist] = ends(alpha);
+    let [cut, look, mist] = ends(alpha);
     let holes = if alpha == Alpha::Mask {
         hole(shaders)
     } else {
@@ -285,6 +295,7 @@ fn assemble(
         .replace("//@FAR\n", wear)
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
         .replace("//@ALPHA\n", cut)
+        .replace("//@LOOK\n", look)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
     if alpha == Alpha::Mask {
@@ -294,18 +305,20 @@ fn assemble(
     join(if text.is_empty() { shaders } else { text }, sky, &entry)
 }
 
-/// What a pixel does with its opacity, and what mist does to it.
-fn ends(alpha: Alpha) -> [&'static str; 2] {
+/// What a pixel does with its opacity, before the haze and after it, and what mist does to it.
+fn ends(alpha: Alpha) -> [&'static str; 3] {
     match alpha {
         Alpha::Solid | Alpha::Mask => [
+            "",
             // A solid pixel has no use for alpha, so it carries `Looks::code`.
-            "  alpha = z.sky_ground.w;\n",
+            "  alpha = ws_look_here(v.clip.xy, z);\n",
             // Two looks can't be mixed in one pixel, so each pixel has one of them.
             "      let sky = ws_sky_behind(v.clip.xy);\n      \
              light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
              if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n",
         ],
-        Alpha::Blend | Alpha::Add => ["", "      alpha *= clear;\n"],
+        Alpha::Blend => ["", "", "      alpha *= clear;\n"],
+        Alpha::Add => ["  ws_adds = true;\n", "", "      alpha *= clear;\n"],
     }
 }
 
@@ -333,6 +346,8 @@ const PICTURE_HOLE: &str =
 /// them; by the way that it faces, the underside of a fern would be black. So here an underside gets the light of its top.
 const BOTH_SIDES: &str = "  p.nrm.y = abs(p.nrm.y);\n";
 const LIT: &str = "  p = ws_in_light(v, p);\n";
+/// Where the haze is laid.
+const FOGGED: &str = "  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(";
 /// And under a tree a plant gets as much of the sky's light back as its zone's own shader gives it: `ZoneRow::light`.
 /// What glows has that in its paint already.
 const SKY_BACK: &str = "  p.sky = mix(p.sky, 1.0, select(0.0, clamp(z.light.x, 0.0, 1.0), v.baked.a <= 0.0));\n";
@@ -377,7 +392,7 @@ pub fn cut_by_picture() -> String {
 pub fn every_look() -> String {
     // `cluster_flags` MASK, and BLEND and ADD.
     let (cut_out, through) = ("((v.ids.z >> 24u) & 8u) != 0u", "((v.ids.z >> 24u) & 48u) != 0u");
-    let ([solid, thick], [_, thin]) = (ends(Alpha::Solid), ends(Alpha::Blend));
+    let ([_, solid, thick], [_, _, thin]) = (ends(Alpha::Solid), ends(Alpha::Blend));
     let code = floored();
     let once = |code: String, was: &str, is: &str| {
         debug_assert_eq!(code.matches(was).count(), 1, "{was}");
@@ -385,6 +400,8 @@ pub fn every_look() -> String {
     };
     let code = once(code, solid, &format!("  if (!({through})) {{\n  {solid}  }}\n"));
     let code = once(code, thick, &format!("      if ({through}) {{\n  {thin}      }} else {{\n{thick}      }}\n"));
+    // Light that is only added says so before the haze, as `ends` has it for a text of its own.
+    let code = once(code, FOGGED, &format!("  ws_adds = ((v.ids.z >> 24u) & {}u) != 0u;\n{FOGGED}", format::cluster_flags::ADD));
     // What is cut out has its level where a floor has the number of its picture.
     let code = once(code, "if (layer == 0u) {", &format!("if (layer == 0u || {cut_out}) {{"));
     let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}{BOTH_SIDES}  }}\n");
@@ -647,6 +664,8 @@ pub fn in_two(code: &str) -> String {
 pub struct Own {
     pub name: String,
     pub code: String,
+    /// Who runs it, and so what it gets to read.
+    pub painter: Painter,
     /// Values for the constants that the page works out from the card.
     pub given: &'static [(&'static str, f64)],
 }
@@ -656,28 +675,30 @@ pub struct Own {
 pub fn own() -> Vec<Own> {
     use crate::rows::PoolSizes;
     let mut all = Vec::new();
-    let mut put = |name, code| all.push(Own { name, code, given: &[] });
+    let mut put = |name, code, painter| all.push(Own { name, code, painter, given: &[] });
     for bits in 0..Uses::ALL_BITS as u8 {
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
-            put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)));
+            put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)), Painter::World);
         }
     }
-    put("painted look with floors".into(), floored());
-    put("painted look, cut out by its picture".into(), cut_by_picture());
-    put("painted look of everything".into(), every_look());
-    put("sky".into(), sky(None));
-    put("heroes".into(), crate::hero::code());
-    put("light of a hero".into(), crate::hero::light_code());
-    put("a hero's picture, halved".into(), crate::hero::HALVE.into());
-    put("crowd".into(), crate::crowd::code());
-    put("steps of the crowd".into(), crate::crowd::steps_code());
-    put("names".into(), crate::names::code());
-    put("what hides".into(), cover_draw());
-    put("trunks that hide".into(), trunks());
-    put("pyramid".into(), PYRAMID.into());
-    put("bloom".into(), BLOOM.into());
-    put("tone".into(), TONE.into());
-    put("tone of the first pictures".into(), first_tone());
+    put("painted look with floors".into(), floored(), Painter::Floors);
+    put("painted look, cut out by its picture".into(), cut_by_picture(), Painter::Floors);
+    put("painted look of everything".into(), every_look(), Painter::Floors);
+    put("sky".into(), sky(None), Painter::World);
+    put("sky out of a small picture".into(), small_sky(), Painter::World);
+    put("the last picture, moved".into(), WARP.into(), Painter::Warp);
+    put("heroes".into(), crate::hero::code(), Painter::Hero);
+    put("light of a hero".into(), crate::hero::light_code(), Painter::HeroLight);
+    put("a hero's picture, halved".into(), crate::hero::HALVE.into(), Painter::Halve);
+    put("crowd".into(), crate::crowd::code(), Painter::Crowd);
+    put("steps of the crowd".into(), crate::crowd::steps_code(), Painter::CrowdSteps);
+    put("names".into(), crate::names::code(), Painter::Names);
+    put("what hides".into(), cover_draw(), Painter::CoverDraw);
+    put("trunks that hide".into(), trunks(), Painter::Trunks);
+    put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
+    put("bloom".into(), BLOOM.into(), Painter::Glow);
+    put("tone".into(), TONE.into(), Painter::Tone);
+    put("tone of the first pictures".into(), first_tone(), Painter::Tone);
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
@@ -687,16 +708,16 @@ pub fn own() -> Vec<Own> {
         ("tiny", PoolSizes::TINY),
     ] {
         for (step, code) in cut_steps(&sizes) {
-            put(format!("{step}, {pools} pools"), code);
+            put(format!("{step}, {pools} pools"), code, Painter::Cut);
         }
     }
     let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
-    let own = |name: &str, code: String| Own { name: name.into(), code, given: &[] };
-    all.extend([own("cull, first pass", first), own("cull, second pass", second), own("whole pyramid", whole_pyramid())]);
-    all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
+    let own = |name: &str, code: String, painter| Own { name: name.into(), code, painter, given: &[] };
+    all.extend([own("cull, first pass", first, Painter::Cut), own("cull, second pass", second, Painter::Cut), own("whole pyramid", whole_pyramid(), Painter::Pyramid)]);
+    all.push(Own { name: "cover".into(), code: cover(), painter: Painter::Cover, given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
     let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
-    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), given: o.given });
+    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), painter: o.painter, given: o.given });
     let two: Vec<_> = two.collect();
     all.extend(two);
     all
@@ -770,6 +791,64 @@ mod tests {
         assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
     }
 
+    /// A matt shader's highlight is off near, and no other zone's own shader changes.
+    #[test]
+    fn matt_looks_say_so_and_others_keep_their_code() {
+        let marked = |name: &str, finish: u32| {
+            let mut s = shader(name, false);
+            s.wgsl += &format!("\n{}", format::far::matt_text(name, finish));
+            s
+        };
+        for alpha in [Alpha::Solid, Alpha::Mask] {
+            assert!(!group(&[shader("rock", false), shader("leaf", true)], alpha).contains("s.rough = 100.0"));
+            let code = group(&[shader("rock", false), marked("leaf", 31), marked("sand", 19)], alpha);
+            check(&code);
+            for own in ["leaf", "sand"] {
+                assert!(code.contains(&format!("s = surface_{own}(p, m, z); s.rough = 100.0; s.metal = 0.0; }}")));
+            }
+            assert!(code.contains("s = surface_rock(p, m, z); }"));
+        }
+        // Its neighbour's name begins alike.
+        assert_eq!(super::matt(&[marked("leaf", 31), shader("leaf_two", false), shader("lea", false)]), [0]);
+        // The formula's roots are of less than 0 for so rough a thing seen straight on, so it must end before them.
+        let light = &SHADE[SHADE.find("fn ws_light_from(").unwrap()..];
+        let ends = light.find("if (s.rough > 50.0) { return strength * ndl * s.color * (1.0 - s.metal) / PI; }").unwrap();
+        assert!(ends < light.find("sqrt(").unwrap());
+    }
+
+    /// The finish goes from a cluster's flags to its pixels, past all else that goes the same way: the layer of a floor and
+    /// the level of a cut-out lie in bits 16 to 23.
+    #[test]
+    fn the_finish_reaches_the_pixel_in_bits_of_its_own() {
+        use crate::rows::PlacedRow;
+        use format::far::{FINISH_AT, MATT, MATT_LEAVES};
+        let cull = include_str!("wgsl/cull.wgsl");
+        let of = format!("select((flags >> {FINISH_AT}u) & 31u, select(0u, {MATT}u, (flags & {MATT_LEAVES:#x}u) != 0u), (flags & LOOSE) != 0u)");
+        assert!(cull.contains(&of));
+        assert!(SHADE.contains(&format!("select(f32(finish) / 16.0, 100.0, finish == {MATT}u)")));
+        // In the row, and what else is there.
+        let row = |n: u32| (n & 7) << 24 | (n >> 3) << 30;
+        assert!(cull.contains("bits |= ((finish & 7u) << 24u) | ((finish >> 3u) << 30u);"));
+        // After all that writes the row anew, as a far look does: what has both keeps its number.
+        let marks = cull.find("bits |= ((finish").unwrap();
+        assert!(cull.contains("{ bits = (bits & KEEPS) | (far_list << 4u); }"));
+        assert!(cull.match_indices("bits = ").chain(cull.match_indices("bits |= ws_list_step")).all(|(at, _)| at < marks));
+        assert!(marks < cull.find("ws_seen[mine] = SeenRow(").unwrap());
+        let others = PlacedRow::bits(7, true, 255, 255) | 3 << 12 | PlacedRow::NO_FOG | PlacedRow::MIRROR | PlacedRow::STANDARD | PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1];
+        assert_eq!(others & row(MATT), 0);
+        // And in what the pixel gets of it: `ws_bits`, without the draw list.
+        assert!(ENTRY.contains("return (placed & 0xffc00fu) |") && ENTRY.contains("| ((placed & KEEPS) >> 22u)\n    | (((placed >> 24u) & 7u) << 8u) | ((placed >> 30u) << 11u);"));
+        for n in 0..=MATT {
+            let bits = others | row(n);
+            let z = bits & 0xffc00f | 16 | 32 | (bits & 0x3000_0000) >> 22 | (bits >> 24 & 7) << 8 | (bits >> 30) << 11;
+            assert_eq!([z >> 8 & 31, z & !(31 << 8)], [n, others & 0xffc00f | 0xf0]);
+        }
+        for code in [group(&[], Alpha::Solid), group(&[], Alpha::Blend), floored(), cut_by_picture(), every_look(), super::far(&[])] {
+            check(&code);
+            assert!(code.contains("ws_finish(v.ids)"));
+        }
+    }
+
     fn shader(name: &str, moves: bool) -> ZoneShader {
         let mut wgsl = format!(
             "fn surface_{name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {{
@@ -815,6 +894,21 @@ mod tests {
         [first, &code.replace(whole, half)].concat()
     }
 
+    /// Its spot lies nowhere: `p.pos` is the eye and `p.dist` a million metres. So the haze of a night zone, which goes by both,
+    /// must never be asked for there, nor the look of what that haze has turned into sky.
+    #[test]
+    fn the_sky_has_no_haze() {
+        let own = shader("dusk", false);
+        for code in [sky(None), sky(Some(&own)), small_sky()] {
+            let drawn = &code[code.find("@fragment fn fs(").unwrap()..];
+            assert!(["ws_fog(", "ws_beyond(", "ws_look_here("].iter().all(|f| !drawn.contains(f)), "{drawn}");
+        }
+        // The land asks once with the zone's fog and once without.
+        let land = group(&[], Alpha::Solid);
+        let drawn = &land[land.find("@fragment fn fs(").unwrap()..];
+        assert_eq!(["ws_fog(", "ws_beyond(", "ws_look_here("].map(|f| drawn.matches(f).count()), [1; 3]);
+    }
+
     /// Everything a corner hands on lies in the card's memory for millions of triangles, so nobody adds to it unseen.
     #[test]
     fn a_corner_hands_on_little() {
@@ -852,6 +946,11 @@ mod tests {
             assert_eq!(code.matches("ws_cut_by_picture(v.ids.y, p)").count(), 1);
         }
         assert!(!every_look().contains("var there"));
+        // In the one text for all, added light says so before the haze, and only a solid pixel gets its look after it.
+        let every = every_look();
+        let at = |what: &str| (every.matches(what).count() == 1).then(|| every.find(what).unwrap()).expect(what);
+        let (adds, haze, look) = (at("ws_adds = ((v.ids.z >> 24u) & 32u) != 0u;"), at("light = ws_fog(light, p, z);"), at("alpha = ws_look_here("));
+        assert!(adds < haze && haze < look);
         // A zone's leaf that comes softly: each of the four places is there once, whatever moves and mirrors.
         for moves in [false, true] {
             let code = group(&[shader("leaf", moves), shader("fern", false)], Alpha::Mask);
@@ -996,8 +1095,8 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 94, "a text more or less than before: is every one that the engine makes a module of in `own`?");
-        for Own { name, code, given } in all {
+        assert_eq!(one, 96, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
         // And it sees the fault that naga has with a constant and part of a vector: four looks of one zone had it.

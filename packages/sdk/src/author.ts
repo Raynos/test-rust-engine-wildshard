@@ -25,6 +25,8 @@ export interface SolidOptions {
   surface?: string;
   /** The cook makes solid what is drawn, not this shape. With `always` this very shape holds people, whatever is drawn there: for a bridge of light, or a floor of a stuff that is soft elsewhere. */
   always?: boolean;
+  /** This very shape holds whoever is on foot, and nobody else: no flyer, no glider, no boat, no camera. Only from its front: from behind it lets them in. For what stands unseen over a rail at a deadly drop. */
+  onFoot?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
 export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; undergrowth?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
@@ -35,7 +37,7 @@ const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...M
 /** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. With `false` they go through it, however whole it looks: the lower end of a sea, a curtain of water. */
 export function solid<T extends Object3D>(object: T, options: SolidOptions | false = {}): T {
   if (options === false) return mark(object, { solid: false });
-  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? false } });
+  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? options.onFoot ?? false, onFoot: options.onFoot ?? false } });
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
@@ -48,8 +50,11 @@ export const undergrowth = <T extends Object3D>(object: T): T => mark(object, { 
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
   if (leaving) {
-    const { gone, thin, loads, indoors, shares, from } = leaving, who = object.name || object.type;
-    if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
+    const { gone, thin, loads, starts, indoors, shares, from } = leaving, who = object.name || object.type;
+    if (starts !== undefined) {
+      if (how === 'none' || Object.entries(leaving).some(([k, v]) => k !== 'starts' && v !== undefined)) throw new ZoneError(who, 'it is told where it starts, and leaves too', "what starts takes the place of something else and stays: far(object, 'auto', { starts: ... })");
+      if (!(starts > 0 && starts <= 500)) throw new ZoneError(who, `starts is ${starts}`, 'give the metres at which the thing begins to thin out that it stands in for, 500 at most');
+    } else if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
     if (gone === undefined && thin !== undefined) throw new ZoneError(who, 'thin is given without gone', 'give both');
     if (gone !== undefined && !(gone > 0 && Number.isFinite(gone))) throw new ZoneError(who, `gone is ${gone}`, 'give the metres by which it is gone');
     if (thin !== undefined && !(thin >= 0 && thin <= gone! * 0.8)) throw new ZoneError(who, `thin is ${thin} with gone at ${gone}`, 'let it start to thin at 0.8 of gone or nearer, or its leaving shows');
@@ -78,6 +83,8 @@ export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T
 export interface Leaving { /** Metres by which it is gone. Without it, 80 to 500 m by its size. */ gone?: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number;
   /** Metres up to which it is loaded at full detail; `gone` if left out. Lower detail loads less far, about a third of it on small phones, and what isn't loaded isn't drawn. So give more than `gone` where it should
    *  still be drawn that far on those. It costs memory and loading, no drawing. */ loads?: number;
+  /** Not for what leaves, but for a plain shape that stands in for it from afar, at the very same places: `far(shape, 'auto', { starts: 95 })`. Nearer than so many metres it isn't drawn, and over the last 5 it grows out of its axis.
+   *  Give the metres at which the other begins to thin out, `thin`, or up to a tenth less. Where the other isn't there after all, it is drawn at any distance. */ starts?: number;
   /** Why it may go while someone could still stand at it, as in 'one room, seen only from inside'. Without this `wshard check` calls it a fault. */ indoors?: string;
   /** The engine measures from its origin. This moves the origin into the middle of its shape; the shape stays where it is. Not for what has a stand-in or a partner at the same place, such as a trunk and its crown: those have to share one. */ from?: 'own middle';
   /** What goes all at once, because its parts share one origin on purpose, as in 'the tiles of the Deep'. The check then measures all of them as one: none may go while someone is inside any other. */ shares?: string }
@@ -113,6 +120,10 @@ export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ de
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
   /** The haze never hides more than this share, 0 to 1, so far lights still show. */ most?: number;
   /** Its colour towards the sun. The higher the power, the closer round the sun: at 8 half of it is left 24 degrees away. */ sun?: { colour: ColorRepresentation; power: number };
+  /** How high the haze stands, in metres over y 0. Without it, it ends with the zone's highest thing, and whoever flies above that sees
+   *  through less of it. */ height?: number;
+  /** For a night that nothing bright shall look into: this share of the haze, 0 to 1, also lies on all that stands past the zone's border,
+   *  seen from inside. At 1, whatever is far enough off goes over into the sky behind it. */ beyond?: number;
   /**
    * Lies only over what is painted, as all solid things are in Low graphics: 1 - exp(-density x metres). For a space whose own shaders lay a
    * veil of their own, such as water: without it the sand of a sea is as dry as a beach. Not together with `sun`.

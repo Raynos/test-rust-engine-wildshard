@@ -14,9 +14,9 @@ use web_sys::{GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuComputePipeline, G
 use crate::device::Gpu;
 use crate::hero::{heave_code, whole};
 use crate::js::obj;
+use crate::layouts::Painter;
 use crate::pools::{Pools, bind, layout};
 
-const COMPUTE: u32 = 4;
 /// More kinds of moving water than one meets in a while.
 const KEPT: usize = 6;
 
@@ -43,7 +43,7 @@ pub(crate) struct Heaves {
 
 /// Of a body: what `find` came upon, and where the body is.
 fn own_layout(gpu: &Gpu) -> GpuBindGroupLayout {
-    layout(gpu, &[(0, COMPUTE, "storage"), (1, COMPUTE, "uniform")])
+    layout(gpu, &Painter::Heave.group("heave", false, 1))
 }
 pub(crate) fn own(gpu: &Gpu, found: &GpuBuffer, rows: &GpuBuffer) -> GpuBindGroup {
     bind(
@@ -55,16 +55,8 @@ pub(crate) fn own(gpu: &Gpu, found: &GpuBuffer, rows: &GpuBuffer) -> GpuBindGrou
 
 impl Heaves {
     pub fn new(gpu: &Gpu, pools: &Pools) -> Self {
-        // With `Found` that makes eight, and no card must have more. Pages in two buffers make nine.
         let parts = pools.vertex_parts();
-        let kind = |n| {
-            if n == 0 {
-                "uniform"
-            } else {
-                "read-only-storage"
-            }
-        };
-        let world = layout(gpu, &parts.iter().map(|&(n, _)| (n, COMPUTE, kind(n))).collect::<Vec<_>>());
+        let world = layout(gpu, &Painter::Heave.group("heave", pools.pages_on.is_some(), 0));
         let both = [&world, &own_layout(gpu)].map(JsValue::from);
         let d = obj(&[("bindGroupLayouts", js_sys::Array::from_iter(both).into())]);
         Heaves {
