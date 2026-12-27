@@ -14,6 +14,7 @@ import type { buildRoom } from './build-room.ts';
 import { kitPlace, type Shore } from './pictures.ts';
 import { noiseTex } from './room/render/noiseTex.ts';
 import { TILE } from './room/render/tiles.ts';
+import { beachOf } from './beach.ts';
 import { sides } from './edge.ts';
 import { apart, tiles, trunkAndCrown } from './small.ts';
 import { large, shadeEdges } from './shade-edges.ts';
@@ -228,9 +229,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (let t = 0; t < part.n; t += 3) { const rows = [0, 1, 2].map((k) => part.data.subarray((t + k) * W, (t + k + 1) * W)), y = rows.map((r) => r[1]); if (Math.max(...y) > CLOSED - OVER) for (const r of rows) clear.row(r); if (Math.max(...y) <= CLOSED - OVER || Math.min(...y) < CLOSED - 2 * OVER) for (const r of rows) low.row(r); }
     add(what, where, clear.geometry(), m, solid); add(what + LOW, where, low.geometry(), m, solid);
   };
-  /** Deals out loose triangles to the places they lie in, cut at the still water. */
-  const deal = (from: Soup, lower: boolean): Partial<Record<Where, Soup>> => {
-    from.inside(); const out: Partial<Record<Where, Soup>> = {}, W = from.width, of = (w: Where): Soup => (out[w] ??= new Soup(from.parts)), low = new Soup(from.parts);
+  /** Deals out loose triangles to the places they lie in, cut at the still water, and at the room's edge if they don't lie `beyond` it. */
+  const deal = (from: Soup, lower: boolean, beyond = false): Partial<Record<Where, Soup>> => {
+    if (!beyond) from.inside(); const out: Partial<Record<Where, Soup>> = {}, W = from.width, of = (w: Where): Soup => (out[w] ??= new Soup(from.parts)), low = new Soup(from.parts);
     if (!lower) { from.cut(1, SEA, 1, low); out.air = from; } else low.data = from.data, low.n = from.n;
     for (let t = 0; t < low.n; t += 3) { const o = t * W, d = low.data, x = (d[o] + d[o + W] + d[o + 2 * W]) / 3, y = (d[o + 1] + d[o + W + 1] + d[o + 2 * W + 1]) / 3, z = (d[o + 2] + d[o + W + 2] + d[o + 2 * W + 2]) / 3, to = of(lower && y > CEIL ? 'sea' : lower ? whereOf(x, y, z) : inTrench(x, z) && y < CEIL ? 'trench' : 'sea'); for (let k = 0; k < 3; k++) to.row(d.subarray(o + k * W, o + k * W + W)); }
     return out;
@@ -253,7 +254,11 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     add('roots', 'deep', all.inside().geometry(), make(land.roots));
   }
 
-  { const wall = new Soup(GROUND); sides((r) => wall.row(r)); add('edge of the zone', 'deep', wall.geometry(), ground.deep, true); }
+  // ---- what is ours past the room's edge: the beach the sea ends in, and the rock under it
+  const beach = beachOf(room.world.terrain);
+  { const sand = new Soup(GROUND), sea = new Soup(GROUND), deep = new Soup(GROUND); beach.sand((r) => sand.row(r)); sides(room.world.terrain, beach, (r) => sea.row(r), (r) => deep.row(r));
+    for (const [w, part] of Object.entries(deal(sand, false, true)) as [Where, Soup][]) { const o = add('ground of the beach', w, part.geometry(), ground[w], true); if (o && w === 'air') dry.push(o.geometry); }
+    add('ground at the edge of the sea', 'sea', sea.geometry(), ground.sea, true); add('edge of the zone', 'deep', deep.geometry(), ground.deep, true); }
 
   // ---- the kit's props. One that stands in several places is stored once and leaves the shapes it was built into; one that a level of water or
   // the zone's edge cuts through stays there, and so does one too small to be worth a copy of its own
@@ -263,7 +268,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     if (r.to - r.from < 48 * 3 || lo[0] < -HALF || lo[2] < -HALF || hi[0] > HALF || hi[2] > HALF || [SEA, CEIL].some((y) => lo[1] < y && hi[1] > y)) continue;
     const where = whereOf((lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2), key = `${r.name} ${r.tint ?? ''} ${lit(where)} ${lower}`; let p = props.get(key); if (!p) props.set(key, (p = { shape: g, lower, at: [] })); p.at.push({ m: r.m, from: r.from, to: r.to, of: g, where });
   }
-  let plugged = false;
+  let plugged = false; const boulders = beach.boulders(), strewn = new Set<string>();
   for (const [key, p] of props) {
     if (p.at.length < 2) continue; const w = lit(p.at[0].where), rows = rowsOf(p.at[0].of, 'built', p.lower ? 'deep' : 'air', kitHigh, p.at[0]), back = p.at[0].m.clone().invert(), W = rows.width, turn = new Matrix3().getNormalMatrix(back);
     for (let i = 0; i < rows.n; i++) { v.fromArray(rows.data, i * W).applyMatrix4(back).toArray(rows.data, i * W); v.fromArray(rows.data, i * W + 3).applyMatrix3(turn).normalize().toArray(rows.data, i * W + 3); }
@@ -272,6 +277,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
     // (one more boulder: it fills a corner between two of Mossback's cliff rocks that a walker could squeeze into)
     if (!plugged && key.startsWith('shore-boulder-b ') && w === 'air') plugged = !!by.get(p.at[0].where)!.push(new Matrix4().makeRotationY(.7).multiply(new Matrix4().makeScale(1.7, 1.7, 1.7)).setPosition(ISLES.mossback.x + 45.1, 1.9, ISLES.mossback.z + 1.6));
+    if (key.startsWith('shore-boulder-') && w === 'air') { const mine = boulders.filter((_, i) => i % 3 === 'abc'.indexOf(key[14])); if (mine.length && !strewn.has(key[14])) { strewn.add(key[14]); const l = by.get('air') ?? []; by.set('air', l); l.push(...mine); } }
     // (what is small on a big prop, such as the ironwork of a lantern, leaves by itself; a prop made of small pieces only, such as a lantern post, leaves as a whole)
     const { rest, blocks } = apart(g, BITS), loose = !rest.index!.count, bits = blocks.length && !loose ? mergeGeometries(blocks) : null;
     for (const [where, list] of by) { for (const [shape, leaves] of bits ? [[rest, false], [bits, true]] as const : [[g, loose]] as const) { const many = new InstancedMesh(shape, look, list.length); many.name = `kit/${key.split(' ')[0]}${leaves ? ' small' : ''}`; list.forEach((m, i) => many.setMatrixAt(i, m)); if (leaves || reach(shape, list) < SMALL) far(many, 'none'); spaces[where].add(many); solids.push(many); } tell(`props of the kit, ${where}`, g.index!.count / 3, list.length); }
@@ -308,6 +314,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     const where: Where = L.layer === 'upper' ? (y > SEA - .3 ? 'air' : y < CEIL && inTrench(x, z) ? 'trench' : 'sea') : L.layer === 'root' ? 'deep' : y > CEIL ? 'sea' : whereOf(x, y, z), key = `${L.type} ${L.variant} ${where}`; let b = bins.get(key);
     if (!b) bins.set(key, (b = { type: L.type, variant: L.variant, where, land: L.layer === 'upper', at: [] })); b.at.push({ m, c: L.c[i] ?? { r: 1, g: 1, b: 1 } });
   });
+  for (const s of beach.sow(room.scatter.lists.values())) { const where: Where = s.m.elements[13] > SEA - .3 ? 'air' : 'sea', key = `${s.type} ${s.variant} ${where}`; let b = bins.get(key); if (!b) bins.set(key, (b = { type: s.type, variant: s.variant, where, land: true, at: [] })); b.at.push(s); }
   /** Only some kinds throw a shadow, and of the stones on land only the big ones. */
   const byShadow = <T extends { m: Matrix4 }>(all: T[], td: { cast: boolean; sized?: number }, land: boolean): [T[], boolean][] => {
     if (!td.cast || td.sized === undefined || !land) return [[all, td.cast]];

@@ -16,7 +16,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0,
   budget: { steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay" } }, async (zone) => {
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { skyLife, rainbow }, { air }, { groundCover }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { SEA_PAST }, { skyLife, rainbow }, { air }, { groundCover }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/beach.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -31,13 +31,14 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
     s.sun({ towards: DAY.towards, colour: light(DAY.sun) }); s.ambient(light(DAY.ambSky), light(DAY.ambGround));
     s.sky({ zenith: plain(WATER.shallow), horizon: plain(HAZE.sea.colour), ground: plain(WATER.deep), shader: dome }); s.fog({ colour: plain(HAZE.sea.colour), density: HAZE.sea.density, most: HAZE.sea.most });
   });
-  const sea = wet('sea', [-250, CEIL, -250, 250, SEA, 250]);
+  // (it goes on to the beach round the room, src/beach.ts)
+  const W = 250 + SEA_PAST, sea = wet('sea', [-W, CEIL, -W, W, SEA, W]);
   const trench = wet('trench', [TRENCH.x - TRENCH.rx, -249, TRENCH.z - TRENCH.rz, TRENCH.x + TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz]);
   const deep = zone.space('dry deep', { box: [-250, -249, -250, 250, CEIL, 250], exposure: 1, glow: .27, grade: (c) => roomGrade(c, DEEP_LIFT) }, (s) => {
     s.sun({ towards: DEEP.towards, colour: light(DEEP.sun) }); s.ambient(light(DEEP.ambSky), light(DEEP.ambGround));
     s.sky({ zenith: plain(DEEP.zenith), horizon: plain(DEEP.mid), ground: plain(DEEP.fog), shader: dome }); s.fog({ colour: plain(DEEP.fog), density: HAZE.deep.density, most: HAZE.deep.most });
   });
-  zone.opening({ from: 'outside', to: 'sea', quad: [[-250, SEA, -250], [-250, SEA, 250], [250, SEA, 250], [250, SEA, -250]] });
+  zone.opening({ from: 'outside', to: 'sea', quad: [[-W, SEA, -W], [-W, SEA, W], [W, SEA, W], [W, SEA, -W]] });
   zone.opening({ from: 'sea', to: 'trench', quad: [[TRENCH.x - TRENCH.rx, CEIL, TRENCH.z - TRENCH.rz], [TRENCH.x - TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz], [TRENCH.x + TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz], [TRENCH.x + TRENCH.rx, CEIL, TRENCH.z - TRENCH.rz]] });
   zone.opening({ from: 'sea', to: 'dry deep', quad: [[-250, CEIL, -250], [-250, CEIL, 250], [250, CEIL, 250], [250, CEIL, -250]] });
 
