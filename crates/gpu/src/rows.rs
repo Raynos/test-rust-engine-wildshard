@@ -279,9 +279,9 @@ impl PlacedRow {
 pub const SHEETS: u32 = 8192;
 /// So many of them, the nearest, are drawn from far to near.
 pub const SHEETS_IN_ORDER: u32 = 2048;
-/// `Lists` in wgsl/cut.wgsl, in words.
-/// Words of the three tables of names behind the lists, with `Setup::passes`: `NAMES` in passes.wgsl.
+/// With `Setup::passes` three tables of names of so many words lie behind the lists, and then two counts: passes.wgsl.
 pub const NAME_WORDS: u32 = 131_072;
+/// `Lists` in wgsl/cut.wgsl, in words.
 pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
 /// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
 /// 32 are empty at the start of a frame. After them comes a word for each cluster in view.
@@ -485,10 +485,10 @@ impl Lacks {
 }
 
 impl Setup {
-    /// Only with one sample for each pixel: there is no one depth of four.
     pub fn two_passes(&self) -> bool {
         self.passes && self.samples > 1
     }
+    /// Only with one sample for each pixel: there is no one depth of four.
     pub fn keeps_depth(&self) -> bool {
         self.between && self.samples == 1
     }

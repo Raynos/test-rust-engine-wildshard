@@ -1024,6 +1024,7 @@ impl Renderer {
                     Some(t) if groups.is_some() => (&t.args, ASKED),
                     _ => (&self.cover.args, 4),
                 }),
+                two.then_some((&self.pools.lists, (LIST_WORDS + 3 * NAME_WORDS) * 4)),
                 frame,
                 Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
             );
@@ -1155,9 +1156,9 @@ impl Renderer {
     /// The world's first pass, what it hides, and the lists of the second: see passes.wgsl.
     fn draw_first(&mut self, encoder: &web_sys::GpuCommandEncoder, view: &View, frame: u64, apart: bool) {
         // The tables of this world and of the first pass are empty.
-        for table in [self.worlds & 1, 2] {
+        for (table, counts) in [(self.worlds & 1, 0), (2, 2)] {
             let at = (LIST_WORDS + table * NAME_WORDS) * 4;
-            encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, at, NAME_WORDS * 4);
+            encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, at, (NAME_WORDS + counts) * 4);
         }
         self.cut_part(encoder, true, false, None, Part::First);
         self.draw_world(encoder, view, frame, apart, Part::First, &mut FrameReport::default());
@@ -2127,7 +2128,7 @@ impl Engine {
         let two = gpu.setup.two_passes();
         if two {
             let (layout, _) = &pools.cut[CULL];
-            for (name, code) in ["cull, first pass", "cull, second pass"].into_iter().zip(wgsl::cull_in_two()) {
+            for (name, code) in ["cull, first pass", "cull, second pass"].into_iter().zip(wgsl::cull_in_two(&pools.sizes)) {
                 let (module, device) = (module.clone(), device.clone());
                 let d = obj(&[("bindGroupLayouts", list(&[&JsValue::from(layout), &JsValue::from(&asked)]))]);
                 let layout = device.create_pipeline_layout(d.unchecked_ref());

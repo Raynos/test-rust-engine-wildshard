@@ -468,16 +468,16 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
 }
 
 /// The step `cull` for a world drawn in two passes, see passes.wgsl: for what showed in the last world, and for all others.
-pub fn cull_in_two() -> [String; 2] {
+pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
     let key = "  let name = ws_key(placed.cluster, inst);\n";
     let first = format!("{key}  if ((c.flags & SEE_THROUGH) != 0u || !ws_has(ws_showed(), name)) {{ return; }}\n");
     let second = "  ws_put(ws_shows_now(), name);\n  if ((c.flags & SEE_THROUGH) == 0u && ws_has(DRAWN, name)) { return; }\n";
-    let whole = format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{PASSES}{CULL}").replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
+    let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
     [
         whole
             .replacen("const ASKS = true;", "const ASKS = false;", 1)
             .replacen("  //@first\n", &first, 1)
-            .replacen("  //@drawn\n", "  ws_put(DRAWN, name);\n", 1),
+            .replacen("  //@drawn\n", "  if (!ws_fits(triangles)) { return; }\n  ws_put(DRAWN, name);\n", 1),
         whole.replacen("  //@first\n", key, 1).replacen("  //@second\n", second, 1),
     ]
 }
@@ -672,7 +672,7 @@ pub fn own() -> Vec<Own> {
             put(format!("{step}, {pools} pools"), code);
         }
     }
-    let [first, second] = cull_in_two();
+    let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
     let own = |name: &str, code: String| Own { name: name.into(), code, given: &[] };
     all.extend([own("cull, first pass", first), own("cull, second pass", second), own("whole pyramid", whole_pyramid())]);
     all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
