@@ -56,9 +56,12 @@ const BED: f32 = 1.5;
 /// Water that is less deep than this is not for her.
 const LEAST: f32 = 4.2;
 /// Into the shallows she is steered no further than there: so many metres on it is shallow too, and she hardly goes on,
-/// in metres a second. Where a cliff ends the water she slides along it.
-const SHALLOW: [f32; 2] = [2.0, 4.0];
+/// in metres a second. The ground there may be so far over the water; what is higher is no beach, and she slides along it.
+const SHALLOW: [f32; 2] = [3.0, 5.0];
 const STOPS: f32 = 3.0;
+const BEACH: f32 = 3.0;
+/// How far up the ground of a beach looks, at the least.
+const STANDS: f32 = 0.5;
 /// She comes so far to the side at most.
 const COMES: f32 = 6.0;
 /// Radians that she goes up or down at most for where her rider looks.
@@ -147,13 +150,25 @@ impl Rider {
     /// Her rider steers her on into water that is too shallow for her: there they go on alone, swimming or on foot.
     pub fn is_beached(&self, touch: &Touch, near: &[Near], wish: &Wish) -> bool {
         let way = wish.way.with_y(0.0).normalize_or_zero();
-        self.mount().water == OnWater::Under
-            && way != Vec3::ZERO
-            && self.velocity.dot(way) < STOPS
-            && SHALLOW.iter().all(|far| {
-                let there = touch.waters.column(near, self.at + way * *far);
-                there.is_some_and(|[low, high]| high - low <= LEAST)
-            })
+        let steers = way != Vec3::ZERO && self.velocity.dot(way) < STOPS;
+        if self.mount().water != OnWater::Under || !steers {
+            return false;
+        }
+        let Some([_, top]) = touch.waters.column(near, self.at) else {
+            return false;
+        };
+        SHALLOW.iter().all(|far| {
+            let there = self.at + way * *far;
+            let column = touch.waters.column(near, there);
+            if column.is_some_and(|[low, high]| high - low <= LEAST) {
+                return true;
+            }
+            // A sea's own bed may be the ground in it, higher than the water itself is known to end.
+            let (from, down) = (there.with_y(top + BEACH), Vec3::NEG_Y * (BEACH + LEAST));
+            !touch.inside(near, from)
+                && (touch.sweep(near, &crate::Body::ball(0.3), from, down))
+                    .is_some_and(|hit| hit.normal.y > STANDS)
+        })
     }
 
     /// The way of a step under water, and how fast she goes up in it: `look` as in `Wish`. `goes`: metres a second.

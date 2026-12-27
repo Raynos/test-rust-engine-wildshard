@@ -169,3 +169,29 @@ fn into_the_shallows_she_lets_her_rider_go_and_along_a_cliff_she_does_not() {
     let on = to(Vec3::X, 0.0);
     go(&t, &mut r, on, 6.0, |r| assert!(!r.is_beached(&t, &HERE, &on), "{}", r.feet()));
 }
+
+/// In a real zone the water is known to end far below, and a beach is ground in it.
+#[test]
+fn a_beach_is_ground_that_comes_up_through_the_water() {
+    let steep = |rises: f32| {
+        let mut all = floor(0.0);
+        // Ground that comes up from x = 0 on.
+        let far = 60.0 / rises;
+        let [a, b] = [-90.0, 90.0].map(|z| Vec3::new(0., 0., z));
+        let [c, d] = [-90.0, 90.0].map(|z| Vec3::new(far, 60., z));
+        all.extend([[a, b, d], [a, d, c]]);
+        let mut t = land(&all, false);
+        let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+        for z in -45..=45 {
+            text += &format!("row -45 {z} 0 24*91\n");
+        }
+        t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+        let mut r = call(&t, Vec3::new(-40., 20., 0.)).unwrap();
+        let on = to(Vec3::X, 0.0);
+        let mut beached = 0;
+        go(&t, &mut r, on, 20.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+        beached
+    };
+    assert!(steep(0.4) > 60, "{}", steep(0.4));
+    assert_eq!(steep(8.0), 0, "a cliff");
+}
