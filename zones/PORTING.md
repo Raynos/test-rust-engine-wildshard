@@ -25,6 +25,19 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
 
 `convert.ts` and `shaders/` are where the work is. `zone.ts` is 70 lines.
 
+## What the zone says of itself
+
+Nothing outside the zone's folder knows it. In `zone.ts`:
+
+- `zone.hero`, `zone.mount`: who one is here, and what H calls.
+- `zone.look`, `zone.tryLook`: how its light is finished.
+- `whole`, `shapes`, `inShade` at a field: what a meadow needs so that it doesn't thin out too near.
+- `zone.underfoot`: the shaders that the ground wears, or phones paint it plainly.
+- `zone.view`, `zone.music`, `zone.inside`: for the menu.
+- `zone.mustHave('shade')`: the page isn't put together without it.
+
+Beside it: `menu/`, `map.txt`, `credits.txt` and `heroes/`. `wshard traits <zone>` writes all that is text in seconds, without a cook.
+
 ## The recipe
 
 1. **Pin the room.** Write its commit into `room.json`. Start from the entry that builds the world
