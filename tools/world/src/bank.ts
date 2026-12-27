@@ -21,7 +21,7 @@ const HALVES = 2, STRAIGHT = 0.02;
 /** The road's own end. Nothing may stand up here. */
 export const GATE = 5;
 /** What stands out from the reading beside it by more than this is a post or a pit, not the land's edge. */
-const SPIKE = 20;
+export const SPIKE = 20;
 /** At a gate the floor is short: decks and boards have undersides of their own. */
 const SHORT = 0.3;
 /** A cliff has a row for so many metres, and no more rows than this. One this tall bulges in full, a lower one less, and always out
@@ -59,8 +59,14 @@ const under = (s: number, k: number, t: number, tall: number): number => {
   return calm(s) * Math.max(0, Math.min(1, y * 8) * (BACK * y ** 1.4 + 1.2 + 0.7 * Math.abs(Math.sin(s * 0.41 + n))) + ledge);
 };
 
+/** Where the land crosses the verge between two places along a side, each with the heights of verge and land; null if it doesn't, or so near to one of them that it is that one. */
+export function crossing(a: readonly [number, number, number], b: readonly [number, number, number]): number | null {
+  const da = a[2] - a[1], db = b[2] - b[1]; if (da * db >= 0) return null;
+  const s = a[0] + (b[0] - a[0]) * da / (da - db); return s - a[0] > 2e-3 && b[0] - s > 2e-3 ? s : null;
+}
+
 export interface Sheet { pos: number[]; uv: number[]; tris: number[] }
-export interface Bank { stops: number[]; cliff: Sheet; lip: Sheet }
+export interface Bank { stops: number[]; cliff: Sheet; lip: Sheet; /** The cliff's faces that look out to the road: walls stand on these alone. */ road: number[] }
 
 /** What the bank has to know of a zone. */
 export interface Beside {
@@ -88,7 +94,7 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   const land = (along: number, inwards: number): number | null => { const [x, z] = place(held(along), Math.max(0.02, inwards)); return ground(x, z); };
 
   // The edge's points, and more where the land bends or crosses the ring.
-  const stops: { s: number; ring: number; top: number; back: number; own: boolean; body: number; neck?: number; /** It hangs free. */ free?: boolean }[] = [], stop = (s: number, ring: number, shared: number | null = null): void => {
+  const stops: { s: number; ring: number; top: number; back: number; own: boolean; body: number; neck?: number; /** It hangs free. */ free?: boolean; /** The verge crosses the land here. */ crossing?: boolean }[] = [], stop = (s: number, ring: number, shared: number | null = null): void => {
     if (shared !== null) { const c = cliff(s), b = c?.back ?? 0, neck = c?.neck ?? LEAN; stops.push({ s, ring, top: shared, back: 0, own: true, body: b > IN && Math.abs(shared - ring) > neck ? b : 0, neck }); return; } // A reading is the middle one of five, and a cliff has to end at the land's very edge.
     const c = cliff(s), own = c && land(s, 0); if (c && own === null && Math.abs(c.top - VOID) < 1e-3) { stops.push({ s, ring, top: VOID - hang(side, s), back: c.back, own: false, body: 0, free: c.back <= IN }); return; } if (c && own !== null && Math.abs(own - c.top) < SPIKE && (own - ring) * (c.top - ring) > 0) c.top = own;
     stops.push({ s, ring, ...(c && Math.abs(c.top - ring) > 1e-3 ? c : { top: ring, back: 0 }), own: false, body: 0 }); };
@@ -100,6 +106,8 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   };
   if (edge.length) stop(...edge[0]);
   for (let i = 1; i < edge.length; i++) span(edge[i - 1], edge[i], HALVES);
+  // Where the land goes from over the verge to under it between two stops, the cliff has a point right there: a sheet from the one's top to the other's foot would close neither side.
+  for (let i = stops.length - 1; i > 0; i--) { const a = stops[i - 1], b = stops[i], s = crossing([a.s, a.ring, a.top], [b.s, b.ring, b.top]); if (s !== null) { const y = a.ring + (b.ring - a.ring) * (s - a.s) / (b.s - a.s); stops.splice(i, 0, { s, ring: y, top: y, back: 0, own: false, body: 0, crossing: true }); } }
 
   /** Between a stop and the one before, the bank ends in the land's own edge, so there's no slit to close. */
   const shut = (i: number): boolean => i > 0 && stops[i - 1].own && stops[i].own && joined([stops[i - 1].s, stops[i - 1].top], [stops[i].s, stops[i].top]);
@@ -109,20 +117,21 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
     for (let s = from; s <= to + 1e-6; s += 0.3125) for (let d = 0; d <= REACH; d += 0.25) { const y = land(s, d); if (y !== null && (low === null || y < low)) low = y; }
     return low;
   };
-  const empty = (): Sheet => ({ pos: [], uv: [], tris: [] }), out: Bank = { stops: stops.map((s) => s.s), cliff: empty(), lip: empty() };
+  const empty = (): Sheet => ({ pos: [], uv: [], tris: [] }), out: Bank = { stops: stops.map((s) => s.s), cliff: empty(), lip: empty(), road: [] };
   const point = (to: Sheet, along: number, inwards: number, y: number, uv: [number, number]): number => { const [x, z] = place(along, inwards); to.uv.push(...uv); return to.pos.push(x, y, z) / 3 - 1; };
   // Which way round a face goes depends on the side: up, into the zone, or out to the road.
   const face = (to: Sheet, a: number, b: number, c: number, towards: 'up' | 'in' | 'out'): void => {
     if (a === b || b === c || c === a) return;
     const p = to.pos, u = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]), v = [0, 1, 2].map((k) => p[c * 3 + k] - p[a * 3 + k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     if (Math.hypot(...n) < 1e-6) return;
-    const facing = towards === 'up' ? n[1] : n[wide ? 0 : 2] * sign * (towards === 'in' ? -1 : 1);
+    // The step at the verge's height, where a cliff stands back, looks to neither side: it's seen from above.
+    const facing = towards === 'up' || (to === out.cliff && Math.abs(n[1]) > 0.999 * Math.hypot(...n)) ? n[1] : n[wide ? 0 : 2] * sign * (towards === 'in' ? -1 : 1);
     to.tris.push(a, ...(facing > 0 ? [b, c] : [c, b]));
   };
 
   // A cliff runs on to the next reading, past where the zone's own wall begins. There it just ends, and doesn't come down to
   // the verge through that wall.
-  const ends = (i: number): boolean => i > 0 && [[i - 1, i], [i, i - 1]].some(([a, b]) => Math.abs(stops[a].top - stops[a].ring) > UP && !stops[b].own && Math.abs(stops[b].top - stops[b].ring) < 1e-6);
+  const ends = (i: number): boolean => i > 0 && [[i - 1, i], [i, i - 1]].some(([a, b]) => Math.abs(stops[a].top - stops[a].ring) > UP && !stops[b].own && !stops[b].crossing && Math.abs(stops[b].top - stops[b].ring) < 1e-6);
 
   // Cliffs: up or down from the verge, with as many rows as they are tall, filled between columns of unlike length.
   // At a corner a cliff steps out over the verge within a hand's breadth, and in again at its top: the other side's has other rows, and would step out elsewhere.
@@ -132,7 +141,12 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
   const before = stops.findLastIndex((v) => v.free && v.s < -CLEAR), after = stops.findIndex((v) => v.free && v.s > CLEAR), gate = before >= 0 && after > before + 1 && stops[after].s - stops[before].s <= WIDE, uprights = new Map<number, number[]>();
   // A low bank that stands further in there would reach it by a shelf right on the sill. With the wall in front nobody sees behind it, so it stands at the border.
   if (gate) for (const v of stops) if (!v.own && v.back > IN && v.top < v.ring && Math.abs(v.s) < SILL) v.back = IN;
-  const fill = (a: number[], b: number[]): void => { for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) if (k + 1 >= b.length || (i + 1 < a.length && (i + 1) * (b.length - 1) <= (k + 1) * (a.length - 1))) { face(out.cliff, a[i], a[i + 1], b[k], 'out'); i++; } else { face(out.cliff, a[i], b[k + 1], b[k], 'out'); k++; } };
+  // A face looks to where it's seen from: out to the road where the land stands over the verge, and into the zone where it lies under it.
+  const fill = (a: number[], b: number[], towards: 'in' | 'out'): void => {
+    const from = out.cliff.tris.length;
+    for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) if (k + 1 >= b.length || (i + 1 < a.length && (i + 1) * (b.length - 1) <= (k + 1) * (a.length - 1))) { face(out.cliff, a[i], a[i + 1], b[k], towards); i++; } else { face(out.cliff, a[i], b[k + 1], b[k], towards); k++; }
+    if (towards === 'out') for (const i of out.cliff.tris.slice(from)) out.road.push(i);
+  };
   stops.forEach(({ s, ring, top, back, body, neck: leaning = LEAN, free }, i) => {
     const stands = (k: number): boolean => k >= 0 && k < stops.length && Math.abs(stops[k].top - stops[k].ring) > 1e-6, here = stands(i);
     if (!here && !stands(i - 1) && !stands(i + 1)) { last = null; return; }
@@ -145,28 +159,30 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
       return point(out.cliff, s, (back > IN || k === all.length - 1 ? back : k ? -IN : 0) - rough * Math.abs(0.7 * Math.sin(s * 0.9 + t * 9) + 0.5 * Math.sin(s * 0.37 - t * 17)), ring + (top - ring) * t, [s, t]);
     })] : [point(out.cliff, s, 0, ring, [s, 0])];
     // Beside the gate's island the free wall would run out to a point, right in the plane where the island is cut.
-    if (last && !ends(i) && !(gate && i > before && i <= after && (free || stops[i - 1].free))) fill(last, column);
+    if (last && !ends(i) && !(gate && i > before && i <= after && (free || stops[i - 1].free))) fill(last, column, top - ring + stops[i - 1].top - stops[i - 1].ring < 0 ? 'in' : 'out');
     if (gate && (i === before || i === after)) uprights.set(i, column);
     last = column;
   });
   if (gate) for (let i = before + 1, from = uprights.get(before)!; i <= after; i++) {
     const { s, ring } = stops[i], tall = ring - VOID + hang(side, s), to = i === after ? uprights.get(after)! : Array.from({ length: FREE_ROWS + 1 }, (_, k) => { const down = layer(s, k, tall); return point(out.cliff, s, -OUT - under(s, k, down, tall), ring - 0.02 - (tall - 0.02) * down, [s, down]); });
-    fill(from, to); from = to;
+    fill(from, to, 'in'); from = to;
   }
 
   // The verge's texture runs across the road and along it, from the middle of the road.
   const on = (along: number, inwards: number, y: number): number => point(out.lip, along, inwards, y, [-sign * (31.25 + inwards), wide ? along : -along]);
-  const rows = stops.map(({ s, top, back }, i) => {
+  interface Row { up: boolean; ring: number; turn: number; deep: number }
+  const row = (i: number, { s, top, back } = stops[i]): Row | null => {
     const low = lowest(i), own = land(s, 0);
     if (low === null || own === null) return null;
     const up = Math.abs(s) > GATE && own > top && own <= top + UP && !wall(s, (own + top) / 2), foot = Math.max(Math.min(top, low) - UNDER, top - DOWN), taken = up ? [] : [i - 1, i, i + 1].flatMap((k) => (stops[k] ? below(stops[k].s, top - 0.05, top - foot) ?? [] : [])), closed = taken.length ? Math.max(...taken) : null;
     // Where the zone's own wall takes over, or the land is too far down to hide it, there is no floor.
     const turn = on(s, back + IN, up ? own + STRAIGHT : closed === null ? foot : closed - 0.05), hides = closed === null && low - UNDER >= top - DOWN;
     return { up, ring: on(s, back, top), turn, deep: up ? on(s, back + STEEP, Math.min(foot, low - UNDER) - DEEP) : hides ? on(s, back + (Math.abs(s) <= GATE + 1 ? SHORT : REACH), Math.min(foot, low - UNDER) + UNDER - DEEP) : turn };
-  });
+  }, rows = stops.map((_, i) => row(i));
   for (let i = 1; i < rows.length; i++) {
-    const a = rows[i - 1], b = rows[i];
-    if (!a || !b || ends(i) || shut(i)) continue;
+    // Where a cliff that goes down ends beside a wall of the zone's own, that wall may begin lower than the verge: the lip goes on down to it from the verge itself.
+    const over = (k: number): Row | null => (stops[k].top < stops[k].ring ? row(k, { ...stops[k], top: stops[k].ring, back: 0 }) : rows[k]), end = ends(i), a = end ? over(i - 1) : rows[i - 1], b = end ? over(i) : rows[i];
+    if (!a || !b || (end && a === rows[i - 1] && b === rows[i]) || shut(i)) continue;
     face(out.lip, a.ring, b.ring, a.turn, a.up ? 'out' : 'in'); face(out.lip, b.ring, b.turn, a.turn, b.up ? 'out' : 'in');
     face(out.lip, a.turn, b.turn, a.deep, 'up'); face(out.lip, b.turn, b.deep, a.deep, 'up');
   }

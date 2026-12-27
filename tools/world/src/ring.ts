@@ -8,7 +8,7 @@ import { underpass } from './underpass.ts';
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { ashore, cornerOf, edgeAt, GAP, hollowed, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
-import { bankFor, GATE, IN, LEAN } from './bank.ts';
+import { bankFor, crossing, GATE, IN, LEAN, SPIKE } from './bank.ts';
 import { cutLand, Rim, type Seg } from './rim.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
 import { Curtain } from './curtain.ts';
@@ -72,6 +72,8 @@ export function cliffsOf(land: Land, side: Side): ({ top: number; back: number }
     if (!all.slice(Math.max(0, k - 1), k + 2).some((r) => r.need) || (Math.abs(s) <= GATE && Math.abs(top - foot) <= STEP)) return null;
     // Beside it the land's edge may be lower. What a level line meets above that is the land's own slope, and no wall.
     const own = [-COLUMN, 0, COLUMN].map((e) => { const edge = edgeAt(land.edges[side], Math.max(-SIDE, Math.min(SIDE, s + e))), to = top > foot ? Math.min(top, edge - UNDER_EDGE) : Math.max(top, edge + UNDER_EDGE); return (to - foot) * (top - foot) > 0 ? land.curtain.depth(side, s + e, foot, to) : null; }).filter((d) => d !== null), near = Math.min(...own.map((d) => d[0])), far = Math.max(...own.map((d) => d[1]));
+    // Under the verge one looks from the land: there a cliff further in would stand before the zone's wall, inside the land. On the line it's behind it.
+    if (top < foot) return { top, back: IN };
     // Where the land ends right on the line the cliff ends there too: a wall that far in is behind it, and in nobody's plane.
     const edge = land.rim.height(side, s, top);
     return { top, back: far > -BEHIND && !(near >= BEHIND && edge !== null && Math.abs(edge - top) <= TOP) ? Math.max(0, far) + BEHIND : IN };
@@ -216,7 +218,12 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   })) as Record<Side, Set<number>>;
   const cliffAt = (s: Side, along: number): { top: number; back: number; leans: boolean } | null => {
     const u = (along + SIDE) / COLUMN, k = Math.min(2 * SIDE / COLUMN, Math.floor(u + 1e-6)), at = stand[s][k], next = u - k > 1e-6 ? stand[s][k + 1] : at;
-    return at && next ? { top: edgeAt(land.edges[s], along), back: Math.max(at.back, next.back), leans: [at, next].every((c, i) => c.back <= IN || leans[s].has(k + (next === at ? 0 : i))) } : null;
+    if (!at || !next) return null;
+    // Between two readings the land's real edge may lie on the other side of the verge than the line from one to the other: then it counts. And each part
+    // stands as far in as the readings on its own side do: a wall of the zone's that stands over the verge says nothing about a dip under it.
+    const over = (a: number, y: number): number => y - vergeAt(land.verges[s], endsOf(land, s), a), read = edgeAt(land.edges[s], along), d = (SIDE - 0.02) * (s === 'west' || s === 'north' ? -1 : 1), a = Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, along)), real = s === 'west' || s === 'east' ? land.ground(d, a) : land.ground(a, d);
+    const other = real !== null && [read, at.top, next.top].some((y) => Math.abs(real - y) < SPIKE) && (over(along, read) < 0 ? over(along, real) > 0 : over(along, real) < -UNDER_EDGE), top = other ? real! : read, here = over(along, top), of = (next === at ? [k] : [k, k + 1]).filter((q) => over(q * COLUMN - SIDE, stand[s][q]!.top) * here >= 0);
+    return { top, back: Math.max(IN, ...of.map((q) => stand[s][q]!.back)), leans: of.every((q) => stand[s][q]!.back <= IN || leans[s].has(q)) };
   };
   // The land's own edge at a place, if the ring can end right there: the verge itself, or the top of a cliff.
   const meets = (s: Side, along: number, ring: number): { ring: number; top: number } | null => {
@@ -245,6 +252,8 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     // Where the ring ends in the land on neither side of a point, it keeps its own height there.
     const kept = edge.map(([a, , y], i) => y != null && [edge[i - 1], edge[i + 1]].some((n) => n && n[2] != null && joined(...(n[0] < a ? [[n[0], n[2]], [a, y]] : [[a, y], [n[0], n[2]]]) as [[number, number], [number, number]])));
     edge.forEach((e, i) => { if (!kept[i] && Math.abs(e[0]) < SIDE - 1e-3) { e[1] = before.get(e[0])!; e[2] = null; } });
+    // Where the land's own straight edge crosses the verge's, the two share that point as well.
+    for (let i = edge.length - 1; i > 0; i--) { const [a, b] = [edge[i - 1], edge[i]]; if (a[2] == null || b[2] == null || !joined([a[0], a[2]], [b[0], b[2]])) continue; const at = crossing([a[0], a[1], a[2]], [b[0], b[1], b[2]]); if (at !== null) { const y = a[2] + (b[2] - a[2]) * (at - a[0]) / (b[0] - a[0]); before.set(at, level(at)); edge.splice(i, 0, [at, y, y]); } }
     for (let i = 1; i < edge.length; i++) { const [a, b] = [edge[i - 1], edge[i]], seg = a[2] != null && b[2] != null ? land.rim.between(s, [a[0], a[2]], [b[0], b[2]]) : null; if (seg) { const l = wanted.get(seg) ?? new Set(); l.add(a[0]); l.add(b[0]); wanted.set(seg, l); } }
     const bank = bankFor(s, edge, {
       ground: land.ground, flat: !!worn?.pieces.length, wall: (along, y) => land.curtain.meets(s, along, y).some((m) => m.out && Math.abs(m.inwards) < 0.5), below: (along, y, most) => land.curtain.below(s, along, y, most), cliff: (along) => { const c = cliffAt(s, along); return c && { ...c, neck: c.leans && c.back > IN ? neckAt(s, along, c.back, land.rim.height(s, along, c.top) ?? c.top) ?? LEAN : LEAN }; },
@@ -265,7 +274,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       if (own) {
         if (own.colour) pack.meshes[m]!.col = data.add(Float32Array.from({ length: sheet.pos.length / 3 * 4 }, (_, k) => own.colour![k % 4]!), 4);
         if (own.extra) pack.meshes[m]!.extra = Object.entries(own.extra).map(([name, v]) => ({ name, size: v.length, data: data.add(Float32Array.from({ length: sheet.pos.length / 3 * v.length }, (_, k) => v[k % v.length]!), v.length) }));
-        const n = clad(pack, (rows) => data.add(Float32Array.from(rows), 12), own, s, sheet, SIDES.indexOf(s) * 100, room); if (n.walls) stones.push(`${s} ${n.walls}${n.gone.length ? ` (${n.gone.length} found no place beside the zone's own: at ${n.gone.map((p) => p.map((v) => v.toFixed(0)).join(' ')).join(', ')})` : ''}`);
+        const n = clad(pack, (rows) => data.add(Float32Array.from(rows), 12), own, s, { ...sheet, tris: bank.road }, SIDES.indexOf(s) * 100, room); if (n.walls) stones.push(`${s} ${n.walls}${n.gone.length ? ` (${n.gone.length} found no place beside the zone's own: at ${n.gone.map((p) => p.map((v) => v.toFixed(0)).join(' ')).join(', ')})` : ''}`);
       }
       if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
     }
