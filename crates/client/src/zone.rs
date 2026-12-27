@@ -141,13 +141,13 @@ pub struct Look {
     pub bits: u32,
 }
 
-/// `bounds` is the box round the whole zone.
+/// `bounds` is the box round the whole zone. The box of the row, which its fog fills, may be higher: `Space::fog_height`.
 pub fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
     let [a, b, c, d, e, f] = *bounds;
     let mut row = ZoneRow {
         box_min: [a, b, c, 0.0],
-        box_max: [d, e, f, 0.0],
+        box_max: [d, e.max(s.fog_height), f, 0.0],
         sun_fog: s.sun_fog,
         ..Default::default()
     };
@@ -1270,6 +1270,18 @@ mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn haze_ends_with_the_highest_thing_or_where_its_zone_says() {
+        let bounds = [-281.25, -2.0, -281.25, 281.25, 19.5, 281.25];
+        let top = |fog_height| {
+            let row = space_row(&Space { fog_height, ..Default::default() }, &bounds);
+            assert_eq!((row.box_min, row.box_max[0], row.box_max[2]), ([-281.25, -2.0, -281.25, 0.0], 281.25, 281.25));
+            row.box_max[1]
+        };
+        // Files from before have a 0 there.
+        assert_eq!([0.0, 12.0, 120.0].map(top), [19.5, 19.5, 120.0]);
+    }
     use crate::front::{cut, front_len, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;

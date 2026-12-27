@@ -87,6 +87,14 @@ test('haze has a second colour towards the sun, and only there', async () => {
   warm.pack.spaces[0].fog.sun!.power = 8; warm.pack.spaces[0].sun = null; assert.match(checkPack(warm).join('\n'), /needs a sun/);
 });
 
+test('a zone says how high its fog stands', async () => {
+  const air = (height?: number) => build((zone) => { zone.fog({ colour: '#ffffff', density: 0.02, ...(height === undefined ? {} : { height }) }); zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); });
+  const high = await air(120), plain = await air();
+  assert.equal(high.pack.spaces[0].fog.height, 120); assert.deepEqual(checkPack(high), []);
+  assert.equal('height' in plain.pack.spaces[0].fog, false, 'nothing is written unless asked');
+  high.pack.spaces[0].fog.height = 0; assert.match(checkPack(high).join('\n'), /fog 0 m high, not above 0/);
+});
+
 test('fog can stop short of hiding things, and each space has its own glow', async () => {
   const wall = (most?: number) => build((zone) => {
     zone.fog({ colour: '#ffffff', density: 1, ...(most === undefined ? {} : { most }) }); zone.sun(null); zone.glow(0.8);

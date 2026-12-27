@@ -120,7 +120,8 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
-         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/ };
+         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/;
+         height?: number /*metres over y 0 to which it stands; default: as high as the zone's things*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;
@@ -231,6 +232,8 @@ the same ones:
   With `sun` the fog's colour is `mix(color, sun.color, max(0, dot(look, sun.dir))^power)`, where
   `look` goes from the eye to the surface. How much fog there is stays the same. A zone's shaders
   don't get these four numbers: `ZoneRow` below is unchanged.
+  The zone's box ends with its highest thing. With `height` it goes up to so many metres over y 0, so that
+  whoever flies above the trees still sees through all the haze. A shader finds that in `air`.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get

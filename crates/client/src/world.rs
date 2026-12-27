@@ -1013,10 +1013,12 @@ impl World {
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
     fn mean_space(&self, side: f32) -> ZoneRow {
         let lit = self.kinds.iter().map(|k| &k.brief).filter(|b| b.spaces > 0);
-        let rows = lit.map(|b| space_row(&b.space, &b.head.bounds));
+        let rows = lit.map(|b| (space_row(&b.space, &b.head.bounds), b.head.bounds));
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
         let mut warm = 0.0;
-        for mut row in rows {
+        for (mut row, bounds) in rows {
+            // How high one zone's haze stands is its own affair.
+            row.box_max[1] = bounds[4];
             // A zone whose haze has one colour has it towards the sun too, and no say in the power.
             if row.sun_fog[3] > 0.0 {
                 warm += 1.0;
