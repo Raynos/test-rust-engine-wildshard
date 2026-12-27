@@ -395,6 +395,18 @@ impl Room {
         slot.is_refused = false;
     }
 
+    /// The server is about to stop: everybody hears that, so that their pages say so and soon ask again.
+    pub fn close(&mut self, now: u32) {
+        for i in 0..self.wires.len() {
+            if let Some(mut wire) = self.wires[i].take() {
+                wire.end(Why::RESTARTS);
+                self.slots[i].known = None;
+                self.free.push_back(i as u16);
+                self.goes(wire, now);
+            }
+        }
+    }
+
     /// The last word is said. If the line were cut now, what is still coming in would take it away again.
     fn goes(&mut self, wire: Box<dyn Wire>, now: u32) {
         if self.going.len() < GOING {

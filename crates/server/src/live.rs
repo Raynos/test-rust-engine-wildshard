@@ -7,12 +7,17 @@ use crate::yards::{self, Yards};
 use net::TICK_MS;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Where a page asks for its WebSocket. With `/stats` behind it: how the server does.
 pub const PATH: &str = "/live";
+/// Set once the program is told to end: then everybody here hears that the server starts again.
+pub static ENDS: AtomicBool = AtomicBool::new(false);
+/// So long the program then goes on, for that word to get out.
+pub const LAST_WORDS: Duration = Duration::from_millis(400);
 /// Whoever comes while so many wait at the door has to come again.
 const DOOR: usize = 256;
 
@@ -135,6 +140,9 @@ fn run(
         }
         for wire in comes.try_iter() {
             room.enter(wire, ms);
+        }
+        if ENDS.load(Ordering::Relaxed) {
+            room.close(ms);
         }
         room.go(ms);
         let took = began.elapsed().as_secs_f64();

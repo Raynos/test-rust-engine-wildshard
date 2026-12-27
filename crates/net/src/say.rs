@@ -76,9 +76,11 @@ impl Why {
     const fn of(code: u16, word: &'static str) -> Why {
         Why { code, word }
     }
-    /// `web/live.js` knows these two by their numbers.
+    /// `web/live.js` knows these by their numbers.
     pub const OTHER_RELEASE: Why = Why::of(4001, "another release: load the page again");
     pub const FULL: Why = Why::of(4002, "full: as many people are here as there is room for");
+    /// It comes back in a moment, and the page may ask again soon.
+    pub const RESTARTS: Why = Why::of(4003, "the server starts again");
     pub const NOT_OURS: Why = Why::of(1002, "no page of ours says that");
     pub const TOO_MANY: Why = Why::of(1008, "too many messages");
     pub const TOO_LARGE: Why = Why::of(1009, "a message is too large");
@@ -113,6 +115,8 @@ pub struct Answer {
     pub sent: f64,
 }
 impl Answer {
+    /// `web/live.js` reads it, for how long a way there and back takes: this, `time`, and then `sent`.
+    pub const KIND: u8 = ANSWER;
     pub const BYTES: usize = 13;
     pub fn write(self) -> [u8; Answer::BYTES] {
         let mut b = [ANSWER; Answer::BYTES];

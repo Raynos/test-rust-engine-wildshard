@@ -17,7 +17,7 @@ use crate::camera::keys;
 use crate::params::Asked;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
-use crate::asleep::{LOOK_MS, Next, Seen, Watch};
+use crate::asleep::{Cure, Flight, LOOK_MS, Next, Pictures, Seen, Watch};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
 use crate::who::Called;
@@ -28,7 +28,12 @@ const WAITS_MS: i32 = 100;
 const DARK_MS: i32 = 50;
 /// A card that isn't open again after so many looks won't be: 30 s. Then only a new page helps.
 const REOPEN_LOOKS: u32 = 120;
+/// So long after an error in the drawing worker it is looked whether it has drawn so many pictures more.
+const AFTER_ERROR_MS: i32 = 1000;
+const GOES_ON: f64 = 3.0;
 const OVERLAY_MS: i32 = 250;
+/// Where `web/live.js` writes the milliseconds to the server and back, or -1.
+const LATENCY: u32 = 13;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
 /// The same where the page itself says when it goes, and nothing has to stand still for it.
@@ -51,6 +56,13 @@ struct Page {
     error: RefCell<String>,
     lost: RefCell<String>,
     hidden: Cell<u32>,
+    /// How often it came back into view, and whether the drawing worker is known not to answer any more.
+    returns: Cell<u32>,
+    is_dead: Cell<bool>,
+    /// The pictures there were when the card was last opened anew, until more have come.
+    remade: Cell<Option<f64>>,
+    /// How often the worker said that the graphics card gave no answer after a return, and a new device neither.
+    silent: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
     worker: RefCell<Option<Worker>>,
@@ -60,6 +72,14 @@ struct Page {
     next_id: Cell<u32>,
     /// Requests made before the worker could take them.
     early: RefCell<Option<Vec<JsValue>>>,
+    /// Of the numbers in the corner only the first line: pictures a second, the longest, and the way to the server and back.
+    is_short: Cell<bool>,
+    /// So many frames there were when the page was last seen again. What lies before tells nothing of how it runs.
+    seen_from: Cell<usize>,
+    /// How the line to the others stands: `web/live.js` says what is where.
+    line: RefCell<Option<js_sys::Int32Array>>,
+    /// Seconds in flight without a picture, whatever the drawing worker says.
+    stands: Cell<f64>,
     /// Whether the numbers show in the corner.
     numbers: Cell<bool>,
 }
@@ -137,11 +157,22 @@ impl Page {
         self.early.borrow().is_none() && matches!(self.shared.get(Now::State) as u32, 0..=2)
     }
 
-    fn send_panel(&self, panel: &Panel, text: &str) {
+    /// The player is in the world, whether or not all of it is there: the state says "loading" until then. Without a menu the engine
+    /// lets one in by itself.
+    fn is_in_world(&self) -> bool {
+        let menu = get(&self.window, "menu");
+        let mode = get(&menu, "mode").dyn_into::<Function>();
+        match mode.ok().and_then(|f| f.call0(&menu).ok()).and_then(|m| m.as_string()).as_deref() {
+            None | Some("gone") => self.shared.get(Now::FliesAt) > 0.0 || self.shared.get(Now::State) != crate::draw::LOADING,
+            Some(mode) => ["flying", "touring", "map", "paused", "measuring"].contains(&mode),
+        }
+    }
+
+    fn send_panel(&self, panel: &Panel, text: &[(String, &str)], is_short: bool) {
         let window = self.window.inner_width().ok().and_then(|w| w.as_f64());
         let width = self.shared.get(Now::Width);
         let scale = panel.scale(width, window.unwrap_or(width));
-        let (Ok(picture), Some(worker)) = (panel.picture(text, scale), &*self.worker.borrow())
+        let (Ok(picture), Some(worker)) = (panel.picture(text, scale, is_short),&*self.worker.borrow())
         else {
             return;
         };
@@ -171,11 +202,8 @@ impl Page {
     }
 
     fn again_as(&self, what: &str, why: &str, within_ms: f64) {
-        if !self.once_more(AGAIN_MARK, MANY_AGAIN, what, why, within_ms, false) {
-            self.gives_up(&format!(
-                "{what}: {why}. Please close other programs and tabs, \
-                 and load the page again."
-            ));
+        if !self.loads_again(what, why, "error", AGAIN_MARK, MANY_AGAIN, within_ms) {
+            self.stops(what, why);
         }
     }
 
@@ -183,9 +211,17 @@ impl Page {
     /// `fresh.html` the next page gets a new process.
     fn no_card(&self, why: &str) {
         let what = "After a sleep this page got no graphics card any more";
-        if !self.once_more(NO_CARD_MARK, MANY_NO_CARD, what, why, NO_CARD_MS, true) {
+        if !self.loads_again(what, why, "slept", SLEPT_MARK, MANY_STILL, STILL_MS) {
             self.gives_up(why);
         }
+    }
+
+    /// The whole screen says why it can't go on.
+    fn stops(&self, what: &str, why: &str) {
+        self.gives_up(&format!(
+            "{what}: {why}. Please close other programs and tabs, \
+             and load the page again."
+        ));
     }
 
     fn gives_up(&self, text: &str) {
@@ -197,8 +233,32 @@ impl Page {
         self.fail(text);
     }
 
-    /// Loads the page anew, unless that was done `most` times within so long. `fresh`: by `fresh.html`, where that is possible.
-    fn once_more(&self, mark: &str, most: usize, what: &str, why: &str, within_ms: f64, fresh: bool) -> bool {
+    /// The same for a picture that stands still. After the second time in five minutes the player decides: one line with a button, over
+    /// the picture as it is. `how` is for `web/states.js`: "slept" or "stood".
+    fn again_for_pictures(&self, how: &str, why: &str) {
+        let mark = if how == "slept" { SLEPT_MARK } else { AGAIN_MARK };
+        if self.loads_again("The picture stood still", why, how, mark, MANY_STILL, STILL_MS) {
+            return;
+        }
+        if !self.is_in_world() {
+            self.stops("This page came to a standstill", why);
+        } else {
+            web_sys::console::warn_1(&format!("The picture stands still, and it was loaded again {MANY_STILL} times already: {why}").into());
+            self.warnings.borrow_mut().push(why.into());
+            self.tell_states("gaveUp", "");
+        }
+    }
+
+    fn tell_states(&self, name: &str, what: &str) {
+        let states = get(&self.window, "states");
+        if let Ok(tell) = get(&states, name).dyn_into::<Function>() {
+            let _ = tell.call1(&states, &what.into());
+        }
+    }
+
+    /// Loads the page again, unless that was so `many` times within so many milliseconds. Says whether it does. `how`: what
+    /// `web/states.js` says about it. After a sleep it goes by `fresh.html`, for a new process of the browser's.
+    fn loads_again(&self, what: &str, why: &str, how: &str, mark: &str, many: usize, within_ms: f64) -> bool {
         let now = js_sys::Date::now();
         let before = store(&self.window, "sessionStorage", "getItem", &[mark]);
         let mut times: Vec<f64> = before
@@ -206,9 +266,9 @@ impl Page {
             .unwrap_or_default()
             .split(' ')
             .filter_map(|t| t.parse().ok())
-            .filter(|t| now - t < within_ms)
+            .filter(|t| now - t < AGAIN_SLOW_MS)
             .collect();
-        if times.len() < most {
+        if times.iter().filter(|t| now - **t < within_ms).count() < many {
             times.push(now);
             let times: Vec<String> = times.iter().map(f64::to_string).collect();
             let with = [mark, &times.join(" ")];
@@ -221,9 +281,20 @@ impl Page {
                 if let Ok(tell) = get(&loading, "reloads").dyn_into::<Function>() {
                     let _ = tell.call1(&loading, &format!("{what}: {why}").into());
                 }
-                match fresh {
-                    true => wasm_bindgen_futures::spawn_local(goes_fresh(self.window.clone())),
-                    false => drop(self.window.location().reload()),
+                // The next page goes on where this one was, and says why.
+                self.tell_states("stood", how);
+                // The word has to be on the screen before the page goes.
+                // It never waits for a word of the worker: one that hangs in a call to the graphics card hears no goodbye. That one is ended
+                // first, so that its memory comes back. The new load has a timer of its own, set before that.
+                let (window, dead) = (self.window.clone(), self.is_dead.get().then(|| self.worker.take()).flatten());
+                let wait = SAYS_MS + if dead.is_some() { TAKE_BACK_MS } else { 0 };
+                let fresh = how == "slept";
+                later(&self.window, wait, move || match fresh {
+                    true => wasm_bindgen_futures::spawn_local(goes_fresh(window.clone())),
+                    false => drop(window.location().reload()),
+                });
+                if let Some(worker) = dead {
+                    later(&self.window, SAYS_MS, move || worker.terminate());
                 }
                 return true;
             }
@@ -351,6 +422,7 @@ impl Page {
             ("y", now(Now::WorldY).into()),
             ("z", z.into()),
             ("heading", now(Now::Heading).into()),
+            ("pitch", now(Now::Pitch).into()),
             ("cell", Array::of2(&cx.into(), &cz.into()).into()),
             ("kind", kind.map_or(JsValue::NULL, JsValue::from)),
             ("walking", (now(Now::Way) == 2.0).into()),
@@ -454,6 +526,33 @@ impl Page {
         Some(ear)
     }
 
+    /// Milliseconds to the server and back, while there is a line that answers.
+    fn latency(&self) -> Option<i32> {
+        let line = self.line.borrow();
+        let ms = line.as_ref()?.get_index(LATENCY);
+        (ms >= 0).then_some(ms)
+    }
+
+    /// Pictures a second over the last 2 s and the longest wait for one in 5 s, as the long table has them, but only since the page is
+    /// seen again. None: nothing was drawn since.
+    fn pace(&self) -> Option<(f64, f64)> {
+        let all = self.shared.get(Now::Frames) as usize;
+        let (_, rows) = self.frames(all.saturating_sub(600).max(self.seen_from.get()), all);
+        let recent = &rows[rows.len().saturating_sub(121)..];
+        let gap = |w: &[FrameRow]| w[1][frame::RAF] - w[0][frame::RAF];
+        let gaps = report::spread(recent.windows(2).map(gap));
+        let worst = report::spread(rows.windows(2).map(gap)).max;
+        (gaps.n > 0 && gaps.mean > 0.0).then(|| (1000.0 / gaps.mean, worst))
+    }
+
+    /// The one line, each part with its colour.
+    fn short_text(&self) -> Vec<(String, &'static str)> {
+        let (pace, latency) = (self.pace(), self.latency());
+        let fps = pace.map_or("-- fps".into(), |(fps, worst)| format!("{fps:.0} fps   longest {worst:.0} ms"));
+        let line = latency.map_or("line --".into(), |ms| format!("line {ms} ms"));
+        vec![(fps, report::pace_colour(pace)), (line, report::line_colour(latency))]
+    }
+
     fn overlay_text(&self) -> String {
         let now = |n| self.shared.get(n);
         let state = STATES[(now(Now::State) as usize).min(4)];
@@ -481,6 +580,8 @@ impl Page {
             "free"
         };
         let (moves, zones) = (self.moves(), self.zones());
+        let line = self.latency();
+        let line = line.map_or("no answer from a server".into(), |ms| format!("{ms} ms to the server and back"));
         // Only the test scene knows how many there are in all.
         let of = match now(Now::SceneTriangles) {
             0.0 => String::new(),
@@ -498,6 +599,7 @@ impl Page {
              memory  {:6.0} MB pools  {:.0} screen  {:.0} wasm\n\
              camera  {camera}  {:.0} m up  {:.0} m/s\n\
              zone    {zones}\n\
+             line    {line}\n\
              {moves}",
             now(Now::Width),
             now(Now::Height),
@@ -883,23 +985,33 @@ impl Panel {
         (width / window.max(1.0)).min(half).clamp(0.25, self.ratio)
     }
 
-    fn picture(&self, text: &str, scale: f64) -> Result<ImageBitmap, JsValue> {
+    /// `text`: each part with its colour. In the short form they stand side by side, else below each other.
+    fn picture(&self, text: &[(String, &str)], scale: f64, is_short: bool) -> Result<ImageBitmap, JsValue> {
         let c = &self.context;
         let [w, h] = Self::SIZE;
         c.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)?;
         c.clear_rect(0.0, 0.0, w * self.ratio, h * self.ratio);
         c.set_transform(scale, 0.0, 0.0, scale, 0.0, 0.0)?;
-        c.set_fill_style_str("#000a");
-        c.fill_rect(
-            0.0,
-            0.0,
-            w,
-            h.min(10.0 + text.lines().count() as f64 * 17.0),
-        );
-        c.set_fill_style_str("#fff");
         c.set_font("12px ui-monospace, Menlo, monospace");
-        for (i, line) in text.lines().enumerate() {
-            c.fill_text(line, 10.0, 21.0 + i as f64 * 17.0)?;
+        let (wide, lines) = match is_short {
+            true => {
+                let wide = |(t, _): &(String, &str)| c.measure_text(t).map_or(0.0, |m| m.width() + 20.0);
+                (text.iter().map(wide).sum::<f64>().min(w), 1)
+            }
+            false => (w, text.iter().flat_map(|(t, _)| t.lines()).count()),
+        };
+        c.set_fill_style_str("#000a");
+        c.fill_rect(0.0, 0.0, wide, h.min(10.0 + lines as f64 * 17.0));
+        let mut at = [10.0, 21.0];
+        for (part, colour) in text {
+            c.set_fill_style_str(colour);
+            for line in part.lines() {
+                c.fill_text(line, at[0], at[1])?;
+                match is_short {
+                    true => at[0] += c.measure_text(line)?.width() + 20.0,
+                    false => at[1] += 17.0,
+                }
+            }
         }
         self.canvas.transfer_to_image_bitmap()
     }
@@ -942,6 +1054,10 @@ fn publish(page: &Rc<Page>) {
     let overlay = Closure::<dyn FnMut(bool)>::new(move |on: bool| p.numbers.set(on));
     set(&api, "overlay", overlay.as_ref());
     overlay.forget();
+    let p = page.clone();
+    let short = Closure::<dyn FnMut(bool)>::new(move |on: bool| p.is_short.set(on));
+    set(&api, "short", short.as_ref());
+    short.forget();
     let p = page.clone();
     let says = Closure::<dyn FnMut() -> String>::new(move || p.overlay_text());
     set(&api, "says", says.as_ref());
@@ -1130,6 +1246,14 @@ fn publish(page: &Rc<Page>) {
     set(&api, "state", state.as_ref());
     state.forget();
     let p = page.clone();
+    let stands = Closure::<dyn FnMut() -> f64>::new(move || p.stands.get());
+    set(&api, "stands", stands.as_ref());
+    let p = page.clone();
+    let reopens = Closure::<dyn FnMut() -> bool>::new(move || p.remade.get().is_some());
+    set(&api, "reopens", reopens.as_ref());
+    reopens.forget();
+    stands.forget();
+    let p = page.clone();
     let reset = Closure::<dyn FnMut()>::new(move || {
         p.shared.put(Now::State, 0.0);
         p.shared.add(In::Reset, 1);
@@ -1151,10 +1275,12 @@ const KNOWN_MARK: &str = "engine2.pools";
 const AGAIN_MARK: &str = "engine2.again";
 const MANY_AGAIN: usize = 3;
 const AGAIN_MS: f64 = 60_000.0;
-/// The same after a sleep that took the card away.
-const NO_CARD_MARK: &str = "engine2.no-card";
-const MANY_NO_CARD: usize = 2;
-const NO_CARD_MS: f64 = 300_000.0;
+/// Its own count for all that a phone's sleep breaks, whoever finds it.
+const SLEPT_MARK: &str = "engine2.slept";
+/// The same for a picture that stands still.
+const MANY_STILL: usize = 2;
+const STILL_MS: f64 = 300_000.0;
+const SAYS_MS: i32 = 50;
 /// The same for a page that waited 30 s for its card each time.
 const AGAIN_SLOW_MS: f64 = 600_000.0;
 
@@ -1200,6 +1326,10 @@ pub fn start() -> Result<(), JsValue> {
         zones: RefCell::default(),
         lost: RefCell::default(),
         hidden: Cell::new(document.hidden() as u32),
+        returns: Cell::new(0),
+        is_dead: Cell::new(false),
+        silent: Cell::new(0),
+        remade: Cell::new(None),
         window: window.clone(),
         gpu_errors: RefCell::default(),
         warnings: RefCell::default(),
@@ -1207,6 +1337,10 @@ pub fn start() -> Result<(), JsValue> {
         open: RefCell::default(),
         next_id: Cell::new(0),
         early: RefCell::new(Some(Vec::new())),
+        is_short: Cell::new(false),
+        seen_from: Cell::new(0),
+        line: RefCell::default(),
+        stands: Cell::new(0.0),
         // The menu switches them on when one flies.
         numbers: Cell::new(get(&window, "menuWorld").is_undefined()),
     });
@@ -1221,6 +1355,8 @@ pub fn start() -> Result<(), JsValue> {
     let (p, d) = (page.clone(), document.clone());
     listen(&document, "visibilitychange", move |_: web_sys::Event| {
         p.hidden.set(p.hidden.get() + d.hidden() as u32);
+        p.returns.set(p.returns.get() + !d.hidden() as u32);
+        p.seen_from.set(p.shared.get(Now::Frames) as usize + 1);
     });
     if is_phone(&window) {
         rests_unseen(&window, &document, &page);
@@ -1255,6 +1391,7 @@ pub fn start() -> Result<(), JsValue> {
         "draw",
         &[
             ("canvas", (&off).into()),
+            ("hears", (Now::Heard as u32).into()),
             ("shared", shared.to_js()),
             ("query", query.as_str().into()),
             ("steps", steps.unwrap_or_default()),
@@ -1275,6 +1412,12 @@ pub fn start() -> Result<(), JsValue> {
         if let Some(id) = get(&e.data(), "id").as_f64() {
             return p.answered(id as u32, &e.data());
         }
+        // How the line to the others stands, in memory that its own worker writes: `web/states.js` reads it even when nobody draws.
+        let line = get(&e.data(), "line");
+        if line.is_object() {
+            p.line.replace(line.clone().dyn_into().ok());
+            return set(&get(&p.window, "engine2"), "line", &line);
+        }
         if let Some(loading) = &loading {
             let _ = loading.call1(&JsValue::NULL, &e.data());
         }
@@ -1286,6 +1429,8 @@ pub fn start() -> Result<(), JsValue> {
                 errors.push(t);
             }
         }
+        // Not `silent`: that comes for a single late report too, from a card that is well.
+        p.silent.set(p.silent.get() + text("card_silent").is_some() as u32);
         if let Some(t) = ["warning", "silent", "nobody"].into_iter().find_map(text) {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
@@ -1346,6 +1491,9 @@ pub fn start() -> Result<(), JsValue> {
     let (gone, p) = (worker.clone(), page.clone());
     listen(&window, "pagehide", move |_: web_sys::Event| {
         marks(&p.window, "removeItem", &[START_MARK]);
+        if p.is_dead.get() {
+            return gone.terminate();
+        }
         let _ = gone.post_message(&obj(&[("leave", true.into())]));
         let until = now_ms() + LEAVE_MS;
         while p.shared.get(Now::Gone) == 0.0 && now_ms() < until {}
@@ -1362,6 +1510,18 @@ pub fn start() -> Result<(), JsValue> {
         let text = get(&e, "message")
             .as_string()
             .unwrap_or("the drawing worker failed".into());
+        // In flight one may lose a moment, but not the place. Often nothing more comes after an error, sometimes it goes on as if nothing were.
+        if p.flying() && p.is_in_world() {
+            let (p, drawn) = (p.clone(), p.shared.get(Now::Sent));
+            web_sys::console::warn_1(&text.as_str().into());
+            return later(&p.window.clone(), AFTER_ERROR_MS, move || {
+                if p.shared.get(Now::Sent) < drawn + GOES_ON {
+                    p.again_as("The engine stopped", &text, AGAIN_MS);
+                } else {
+                    p.warnings.borrow_mut().push(text);
+                }
+            });
+        }
         if let Some(ear) = &ear {
             let _ = ear.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
         }
@@ -1390,22 +1550,23 @@ pub fn start() -> Result<(), JsValue> {
                 overlay.set_hidden(true);
                 if tell_off.get() > 0 && page.flying() {
                     tell_off.set(tell_off.get() - 1);
-                    page.send_panel(&panel, ""); // now without an edge, so it goes
+                    page.send_panel(&panel, &[], false); // now without an edge, so it goes
                 }
                 return;
             }
             tell_off.set(TELL_OFF);
-            let text = page.overlay_text();
+            let is_short = page.is_short.get() && page.flying();
+            let text = if is_short { page.short_text() } else { vec![(page.overlay_text(), "#fff")] };
             if page.flying() {
                 if panel.hid.replace(true) {
-                    page.send_panel(&panel, &text);
+                    page.send_panel(&panel, &text, is_short);
                 } else {
                     overlay.set_hidden(true);
                 }
             } else {
                 panel.hid.set(false);
                 overlay.set_hidden(false);
-                overlay.set_text_content(Some(&text));
+                overlay.set_text_content(Some(&text[0].0));
             }
         });
         window.set_interval_with_callback_and_timeout_and_arguments_0(
@@ -1448,6 +1609,8 @@ fn rests_unseen(window: &Window, document: &Document, page: &Rc<Page>) {
 fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result<(), JsValue> {
     let (d, p) = (document.clone(), page.clone());
     let watch = RefCell::new(Watch::default());
+    // The worker's answers and the browser's frames when the last picture came: with them a report says which of the two still went on.
+    let (pictures, began) = (RefCell::new(Pictures::default()), Cell::new([0.0; 2]));
     let opens = Cell::new(0);
     let ask: JsValue = obj(&[("awake", true.into())]).into();
     let look = Closure::<dyn FnMut()>::new(move || {
@@ -1466,7 +1629,59 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
             hidden: d.hidden(),
         };
         // A worker that is only busy doesn't answer. One that does and has no frames is lost.
-        match watch.borrow_mut().look(seen) {
+        let to_worker = |message: &JsValue| {
+            if let Some(w) = &*p.worker.borrow() {
+                let _ = w.post_message(message);
+            }
+        };
+        let drawn = p.shared.get(Now::Sent);
+        let before = if state == crate::draw::RESTARTING { Some(drawn) } else { p.remade.get() };
+        p.remade.set(before.filter(|before| drawn < before + GOES_ON));
+        let remakes = p.remade.get().is_some();
+        let mut pictures = pictures.borrow_mut();
+        let cure = pictures.look(Flight {
+            at: seen.at,
+            drawn: p.shared.get(Now::Sent),
+            signs: seen.signs,
+            heard: p.shared.get(Now::Heard),
+            returns: p.returns.get(),
+            // Each only grows, or begins anew with a new card.
+            life: [Now::Beat, Now::Signs, Now::Written, Now::Asleep].map(|n| p.shared.get(n)).iter().sum(),
+            busy: p.shared.get(Now::Making) >= 0.0,
+            flew: p.shared.get(Now::FliesAt) > 0.0,
+            silent: p.silent.get(),
+            remakes,
+            runs: p.worker.borrow().is_some() && state != crate::draw::FAILED,
+            flies: p.flying() && p.is_in_world(),
+            hidden: seen.hidden,
+        });
+        p.stands.set(pictures.stands());
+        if pictures.asks() {
+            to_worker(&ask);
+        }
+        match cure {
+            Cure::Nothing => {}
+            Cure::Ask => to_worker(&obj(&[("draw", true.into())]).into()),
+            Cure::Anew => {
+                let (answers, beats) = (p.shared.get(Now::Heard) - began.get()[0], seen.beat - began.get()[1]);
+                let why = format!("no picture for {:.0} s in flight, {answers} answers and {beats} frames meanwhile", pictures.stands());
+                p.is_dead.set(answers == 0.0);
+                return p.again_for_pictures("stood", &why);
+            }
+            Cure::Wake => {
+                p.is_dead.set(true);
+                // How often that hits a phone that was only busy, the reports have to tell.
+                let making = p.shared.get(Now::Making);
+                let when = if p.shared.get(Now::FliesAt) == 0.0 { "first load" } else if state == crate::draw::LOADING { "loading in flight" } else { "all is here" };
+                let why = format!("the drawing worker didn't wake up after a return; {when}, shader group {making}, {:.0} s after the page began", now_ms() / 1000.0);
+                return p.again_for_pictures("slept", &why);
+            }
+        }
+        if pictures.stands() == 0.0 {
+            began.set([p.shared.get(Now::Heard), seen.beat]);
+        }
+        let next = watch.borrow_mut().look(seen);
+        match next {
             Next::Nothing => {}
             Next::Ask => {
                 if let Some(w) = &*p.worker.borrow() {

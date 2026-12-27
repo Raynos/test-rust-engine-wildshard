@@ -408,6 +408,8 @@ struct App {
     on_frame: Option<Closure<dyn FnMut(f64)>>,
     /// Frames from the browser so far, and when the last one came.
     beat: (f64, f64),
+    /// The browser's number of the frame that it was asked for last.
+    asked_frame: Cell<i32>,
 }
 
 /// A scenario being flown for a test tool.
@@ -2471,6 +2473,7 @@ async fn run(
         most_pipelines: 0,
         on_frame: None,
         beat: (0.0, 0.0),
+        asked_frame: Cell::default(),
         params,
     }));
 
@@ -2527,6 +2530,15 @@ async fn run(
         if get(&e.data(), "woke").is_truthy() {
             return asked.borrow().renderer.iter().for_each(|r| r.gpu.woke());
         }
+        if get(&e.data(), "draw").is_truthy() {
+            // Pictures don't come, says the page: perhaps the browser has forgotten that it was asked for a frame.
+            // Its clock may have gone back while a phone slept, and then no picture would ever be due.
+            asked.borrow_mut().drawn_raf = 0.0;
+            let on_frame = asked.borrow().on_frame.as_ref().map(|f| f.as_ref().unchecked_ref::<js_sys::Function>().clone());
+            let drawn = on_frame.map(|f| f.call1(&JsValue::NULL, &now_ms().into()));
+            // What went wrong in there has to reach the page as any other error.
+            return if let Some(Err(e)) = drawn { wasm_bindgen::throw_val(e) };
+        }
         if get(&e.data(), "awake").is_truthy() {
             let a = asked.borrow();
             if now_ms() - a.beat.1 > ASLEEP_MS {
@@ -2565,11 +2577,12 @@ impl App {
         }
     }
 
+    /// Only one at a time is open, or every picture would be drawn twice.
     fn ask_for_frame(&self) {
         if let Some(f) = &self.on_frame {
-            let _ = self
-                .scope
-                .request_animation_frame(f.as_ref().unchecked_ref());
+            let _ = self.scope.cancel_animation_frame(self.asked_frame.get());
+            let asked = self.scope.request_animation_frame(f.as_ref().unchecked_ref());
+            self.asked_frame.set(asked.unwrap_or_default());
         }
     }
 }
