@@ -20,11 +20,11 @@ beforeEach(() => {
   put('data/village.wshard', 'a village'); put('data/a name with spaces.wshero', 'horse'); put('browsers.sums', 'Chrome 1');
 });
 /** Runs a check that passes or fails, as publish.sh does, and says whether it was really run. */
-const check = (world = 'world', does = 'true', name = 'early') => {
+const check = (world = 'world', does = 'true', name = 'early', before = 'true') => {
   const ran = join(at, 'ran'); rmSync(ran, { force: true });
   const r = spawnSync('/bin/bash', ['-c', `set -euo pipefail; . "${import.meta.dirname}/passed.sh"; cd "${at}"; passed=$PWD/out/passed.txt
     things commit page index data "$1" . || { echo "no sums"; exit 9; }
-    it() { echo ran > ran; ${does}; }
+    it() { echo ran > ran; ${does}; }; ${before}
     once ${name} page.sums data.sums tools.sums browsers.sums -- it`, 'check', world], { encoding: 'utf8' });
   return { ran: existsSync(ran), code: r.status, said: r.stdout + r.stderr };
 };
@@ -65,6 +65,14 @@ test('what failed runs again, and its end is passed on', () => {
   for (const does of ['return 3', 'exit 3', 'false']) { const r = check('world', does); assert.ok(r.ran && r.code !== 0, does); }
   assert.equal(existsSync(join(at, 'out/passed.txt')), false);
   assert.equal(check().ran, true);
+});
+
+// `once` had a `was` of its own, and the checks saw that one, empty, in place of the folder of the page online now.
+test('a check sees the variables of publish.sh and none of those of `once`', () => {
+  for (const name of ['was', 'name', 'mark', 'file', 'files']) {
+    const r = check('world', `[ "\${${name}:-}" = outside ]`, 'early', `${name}=outside; rm -rf out`);
+    assert.deepEqual([r.ran, r.code], [true, 0], `${name}: ${r.said}`);
+  }
 });
 
 test('a sum over nothing never counts', () => {
