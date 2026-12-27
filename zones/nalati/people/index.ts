@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { person, readWebp, writeWebp, type Actor, type Bone, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type Pixels, type Step } from '@engine2/sdk/life';
+import { onePicture, spread, type Worn } from './picture.ts';
 import { fewer, filled, Frame, hidden, joined, laid, PARTS, pieces, Sheet, sunk, type Part, type Shot } from './body.ts';
 import { imports, Valley, type Room, type Someone } from './folk.ts';
 import { talkOf } from './words.ts';
@@ -14,20 +15,20 @@ const MANY: readonly Record<Part, number>[] = [{ cloth: 2800, skin: 1900, hair: 
 /** How much of its own size each picture keeps, against one another. The whole is made as large as it fits. */
 const WANT: Record<Part, number> = { cloth: 0.85, skin: 0.42, hair: 0.25, eye: 0.45 };
 const RATE = 30;
-/** How wide and high the one picture is. Changed only to put two sizes beside each other. */
-export const picture = { size: 2048 };
+/** How the one picture is made: small, with what each part keeps of its own size, or 2048 wide with everything alike. Changed only to put the two beside each other. */
+export const picture = { small: true, keep: { face: 0.5, head: 0.09, hands: 0.2, mouth: 0.4, trim: 0.75, pattern: 0.36, plain: 0.16, hair: 0.11, eye: 0.25, slopes: 0.35 } };
 /** It is five there. The midday meal and the evening's are at the same seats, so an afternoon between them goes round. */
 const NOON = 12.5, MEAL = 17.6, NOW = 15.2;
 
 interface Folk { who: Someone; frame: Frame; form: number; skeleton: number; tall: number }
 
 async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
-  const sheet = new Sheet(), forms: Form[] = [], moves: Move[] = [], looks: Look[] = [], actors: Actor[] = [], skeletons: Bone[][] = [], left: string[] = [], unsure: string[] = [], pics: ReturnType<typeof pieces> = [];
+  const sheet = new Sheet(), forms: Form[] = [], moves: Move[] = [], looks: Look[] = [], actors: Actor[] = [], skeletons: Bone[][] = [], left: string[] = [], unsure: string[] = [], pics: ReturnType<typeof pieces> = [], worn: Worn[] = [];
   const valley = await Valley.open(room, folder), HOUR: number = room.HOUR_S, WALK: number = room.WALK;
 
   const bodyOf = async (who: Someone): Promise<Folk> => {
     const { glb, extras } = who.file, frame = new Frame(who.person.body.mesh, glb), parts = new Map<Part, Uint32Array>(PARTS.map((p) => [p, sheet.add(glb, p, frame.here)])), levels: Uint32Array[] = [];
-    for (const p of PARTS) pics.push(...pieces(sheet, parts.get(p)!, p, pictureOf(who, p), p === 'skin' ? slopesOf(who) : undefined));
+    for (const p of PARTS) { const from = pictureOf(who, p), more = p === 'skin' ? slopesOf(who) : undefined; if (picture.small) worn.push({ part: p, index: parts.get(p)!, from: p === 'hair' ? spread(from) : from, ...(more ? { more } : {}) }); else pics.push(...pieces(sheet, parts.get(p)!, p, from, more)); }
     const body = joined(parts.get('cloth')!, parts.get('skin')!, parts.get('eye')!), skin = new Set(parts.get('skin')!), deep = sunk(sheet, [parts.get('cloth')!, parts.get('skin')!], hidden(sheet, body), frame.middles(sheet, body), (v) => skin.has(v) && /^(head|jaw|corner|brow|lid|eye)/i.test(frame.name(sheet.bones[v * 4]!))), under = new Map(parts).set('cloth', deep[0]!).set('skin', deep[1]!), now = new Map(parts);
     for (const [i, many] of MANY.entries()) { for (const p of PARTS) now.set(p, await fewer(sheet, i === 0 ? (p === 'skin' ? under : parts).get(p)! : i === 1 ? under.get(p)! : now.get(p)!, many[p], { stare: p === 'skin' ? [3, 2.4, 1.8, 1][i]! : p === 'cloth' ? [1.4, 1.6, 1.4, 1][i]! : 1, round: p === 'cloth', picture: p === 'skin' ? [4, 4, 3, 1][i]! : p === 'cloth' ? 1.5 : 0.6, far: i > 1 || p === 'hair' })); levels.push(joined(...PARTS.map((p) => now.get(p)!))); }
     const { eye, open } = extras.face; looks.push([eye, open]);
@@ -77,14 +78,15 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     }));
   }
 
-  const whole = laid(sheet, pics, picture.size, WANT), { slopes, scale } = whole, webp = new Uint8Array(writeWebp(whole.picture, 86).bytes);
+  const packed = picture.small ? onePicture(sheet, worn, forms.flatMap((f) => f.levels), picture.keep) : null, whole = packed ?? laid(sheet, pics, 2048, WANT), { slopes } = whole, webp = new Uint8Array(writeWebp(whole.picture, 86).bytes);
   for (const l of left) console.log(`  left out: ${l}`); for (const u of unsure) console.log(`  look at: ${u}`);
   const talkers = actors.filter((a) => a.says?.length);
   console.log(`  ${actors.length} people, ${talkers.length} to talk to, ${talkers.reduce((k, a) => k + a.says!.length, 0)} pages; without a word: ${actors.filter((a) => !a.says?.length).map((a) => a.name).join(', ') || 'nobody'}`);
   console.log(`  ${moves.length} movements, ${moves.reduce((k, m) => k + m.moments.length, 0)} moments of ${Math.max(...skeletons.map((s) => s.length))} bones; triangles by level, least to most: ${[0, 1, 2, 3].map((k) => { const c = forms.map((f) => f.levels[k]!.length / 3).sort((x, y) => x - y); return `${c[0]}-${c.at(-1)}`; }).join(', ')}`);
-  console.log(`  the picture is ${picture.size} wide, ${(webp.length / 1e6).toFixed(2)} MB; of that game's own sizes it keeps ${PARTS.map((p) => `${p} ${(WANT[p] * scale).toFixed(2)}`).join(', ')}`);
+  const scale = 'scale' in whole ? whole.scale : 0; for (const l of packed?.said ?? []) console.log(`  ${l}`);
+  console.log(`  the picture is ${whole.picture.width} wide, ${(webp.length / 1e6).toFixed(2)} MB; of that game's own sizes it keeps ${packed ? Object.entries(picture.keep).map(([n, v]) => `${n} ${v}`).join(', ') : PARTS.map((p) => `${p} ${(WANT[p] * scale).toFixed(2)}`).join(', ')}`);
   return {
-    zone: 'nalati', skeletons, corners: sheet.done(), forms, looks, moves, actors, picture: webp, shading: `// Where the slopes of the skin lie under its colours, in parts of the picture.\nconst SLOPES = ${slopes.toFixed(6)};\n${readFileSync(new URL('look.wgsl', import.meta.url), 'utf8')}`,
+    zone: 'nalati', skeletons, corners: sheet.done(), forms, looks, moves, actors, picture: webp, shading: `// Where the slopes of the skin lie under its colours, in parts of the picture, and how much less high they are.\nconst SLOPES = ${slopes.toFixed(6)};\nconst SLOPES_HIGH = ${(packed ? picture.keep.slopes : 1).toFixed(3)};\n${readFileSync(new URL('look.wgsl', import.meta.url), 'utf8')}`,
     // As `menus.ts` there has it: pale words on the dark foot of the picture, under a thread of gold.
     box: {
       font: "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif", wide: '620 0.94', foot: '0.03', pad: '14 18 14', round: '10', box: '#08080ee0 #08080ef2', shade: '0.4', edge: '1 solid #e9c876', side: '0 solid #e9c876',

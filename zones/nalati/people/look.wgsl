@@ -49,7 +49,7 @@ fn body_look(b: BodyIn) -> BodyOut {
   let q0 = -dpdx(b.to_eye * b.dist);
   let q1 = -dpdy(b.to_eye * b.dist);
   let base = body_picture(b, b.uv, WHOLE, vec2f(1.0));
-  let slope = body_picture(b, b.uv + vec2f(0.0, SLOPES), WHOLE, vec2f(1.0));
+  let slope = body_picture(b, b.uv * vec2f(1.0, SLOPES_HIGH) + vec2f(0.0, SLOPES), WHOLE, vec2f(1.0, SLOPES_HIGH));
   var N = normalize(b.nrm);
   let V = b.to_eye;
   let albedo = base.rgb;

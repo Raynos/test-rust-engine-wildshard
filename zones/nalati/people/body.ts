@@ -110,7 +110,7 @@ export function filled(p: Pixels): Pixels {
 }
 
 /** Pieces of a body's picture, each with its corners, that are laid somewhere else together. */
-interface Piece { box: [number, number, number, number]; corners: number[]; from: Pixels; more?: Pixels; part: Part }
+export interface Piece { box: [number, number, number, number]; corners: number[]; from: Pixels; more?: Pixels; part: Part }
 /** Which corners hang together in the picture, and the boxes round them. Boxes that lie over each other are one. */
 export function pieces(sheet: Sheet, index: Uint32Array, part: Part, from: Pixels, more?: Pixels): Piece[] {
   const up = new Map<number, number>(), root = (v: number): number => { while (up.get(v)! !== v) { up.set(v, up.get(up.get(v)!)!); v = up.get(v)!; } return v; };
