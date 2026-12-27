@@ -104,10 +104,10 @@ export function plants(zone: Zone): void {
   // Golden stems with seeds strung along them, as the film has them. One long head on each looked like straw that somebody had thrown there.
   const SEEDS = shown(0.5, 0.37, 0.1), PALE = shown(0.6, 0.47, 0.17), strung = (t: Tuft, at: (t: number) => C, from: number, n: number, radius: number): void => { for (let i = 0; i < n; i++) { const a = from + (1 - from) * (i / n); t.head(at(a), at(a + 0.55 * (1 - from) / n), radius, SEEDS, PALE, 0.8); } };
   add('seed', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn: k * 1.7, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); strung(t, at, 0.66, 4, 0.0055); return t.mesh(`seed ${k}`, stalk); }), {
-    perM2: 5, reach: 90, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
+    perM2: 16, reach: 110, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
   });
   add('plume', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.45 + 0.08 * k, turn: k * 2.1, width: 0.003, parts: 4, foot: GREEN, tip: STRAW }); strung(t, at, 0.6, 5, 0.007); return t.mesh(`plume ${k}`, stalk); }), {
-    perM2: 5, reach: 80, density: (x, z) => smooth(0.5, 0.66, tall(x, z)) * smooth(0.5, 0.66, noise(x * 0.31 + 31, z * 0.31 + 31)), ...span(0.7, 1.4, (x, z) => tall(x, z) * 1.3 + 0.1),
+    perM2: 17, reach: 80, density: (x, z) => smooth(0.5, 0.66, tall(x, z)) * smooth(0.5, 0.66, noise(x * 0.31 + 31, z * 0.31 + 31)), ...span(0.7, 1.4, (x, z) => tall(x, z) * 1.3 + 0.1),
   });
 
   add('wheat', four.map((k) => {

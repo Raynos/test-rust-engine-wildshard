@@ -16,6 +16,8 @@ export const TALLEST = 0.26;
 export const THIN = { from: 14, to: 45, earth: grade([0.102, 0.067, 0.038]) as number[] } as const;
 /** Metres from the eye over which the dark between the blades goes. */
 const DEEP_TO = [8, 34] as const;
+/** What grass has to be brighter by, close to you and further off, since no gloss lies on it. */
+export const BRIGHT = { near: [1.6, 1.55, 2.2], far: [1.3, 1.25, 1.8], from: 20, to: 45 } as const;
 export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: grade([0.08, 0.05, 0.03]) as number[], gravel: grade([0.187, 0.136, 0.082]) as number[] } as const;
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
@@ -257,16 +259,16 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.nrm = normalize(mix(own, vec3f(0.0, 1.0, 0.0), $lift));
 ${combed}  // The sun and the sky through a leaf: greener and warmer than off it.
   let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  ${turned ? '' : 'let left = p.col.a; '}var col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
+  ${turned ? '' : 'let left = p.col.a; '}var col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE})${turned ? ` * mix(${vec(BRIGHT.near)}, ${vec(BRIGHT.far)}, smoothstep(${BRIGHT.from.toFixed(1)}, ${BRIGHT.to.toFixed(1)}, p.dist))` : ''};
 ${near}${combed ? '  col = mix(col, col * vec3f(1.35, 1.25, 1.05) + vec3f(0.007), smoothstep(0.45, 1.2, gust) * high * 0.7);\n' : ''}  let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
   s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
 ${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}  s.color = col; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
-${turned ? '' : `  // The trailer's leaves have no gloss, and the engine's paled the rim of each crown. So a matt leaf gives back what the engine is going to add: ws_light_from at rough = 1.
+  // In the trailer's pictures neither leaves nor grass have a white gloss, and the engine's laid a pale veil over crowns and meadow. So what is matt gives back what the engine is going to add: ws_light_from at rough = 1.
   if ($rough >= 1.0) {
     let ndl = max(dot(s.nrm, z.sun_dir.xyz), 0.0); let half = normalize(z.sun_dir.xyz + p.view); let gloss = 0.04 + 0.96 * pow(1.0 - max(dot(p.view, half), 0.0), 5.0);
     s.glow -= z.sun_col.rgb * p.sun * (ndl * gloss * 0.5 / (ndl + max(dot(s.nrm, p.view), 1e-3))) * 0.3183;
   }
-`}  return s;
+  return s;
 }`;
 /** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
 const plant = wgsl({
@@ -290,7 +292,7 @@ export const plantMaterial = (name: string, o: { through: number; lift?: number;
 export const WIDEN = { by: 0.0042, from: 4, to: 20 } as const;
 /** A blade of grass: `blade` is how freely a point moves, and which side of the blade it is on, times how wide the blade is there. */
 const blade = wgsl({
-  name: 'village_blade', params: { through: 0.8, lift: 0.62, rough: 0.85, sway: 1, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
+  name: 'village_blade', params: { through: 0.8, lift: 0.62, rough: 1, sway: 1, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_blade')}${tufts('village_blade')}
 fn move_village_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // It bends by so many of its own heights. Counted in metres, short grass would lie flat. A steady wind leans all blades one way.
@@ -312,7 +314,7 @@ export const bladeMaterial = (name: string, air: readonly [number, number, numbe
  * Nearer it is narrower by as much as it is nearer, so on the screen it stays as wide. That is the trailer's own rule, `fat` in hub/modules/grass, at two and a half times its least width. */
 export const SWELL = { perM2: 8, reach: 400, half: 0.18, full: 140, least: 0.05 } as const;
 const swell = wgsl({
-  name: 'village_swell', params: { through: 0.8, lift: 0.62, rough: 0.85, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
+  name: 'village_swell', params: { through: 0.8, lift: 0.62, rough: 1, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_swell')}${tufts('village_swell')}
 fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let tall = max(v.pos.y - v.origin.y, 0.0); let g = village_swell_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
