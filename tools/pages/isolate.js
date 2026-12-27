@@ -33,6 +33,9 @@ const KEPT = "page-files", DATA = /^data\/(world(-\d+)?\.(wsworld|kinds)|[\w-]+\
 const SMALL = /^data\/[\w-]+\.(winds|water|carries|ways|wshero)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
 const place = (name, hash) => new URL(`kept/${hash}/${name}`, self.registration.scope).href, LIST = ["list", "last"], PAGE = ["page", "last"];
+/** The one page without the headers for shared memory, for a phone that changes its graphics. The menu goes there only if the
+ *  answer has this mark: a service worker from before would give it the whole page under that name. */
+const FRESH = "fresh.html", MARK = "x-fresh";
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
 /** Hashes by name, of the page that was opened last. */
 let goesWith = null;
@@ -124,6 +127,16 @@ async function own(name, request, taken, stop) {
   return { answer: ours(r), stored: file.stored };
 }
 
+/** That page. The menu asks for it first, so it's here when the browser goes there. If it isn't all the same, the browser goes on
+ *  to the page itself. */
+async function fresh(request) {
+  const goes = request.mode === "navigate", { scope } = self.registration;
+  const r = await get(new URL(FRESH, scope).href, goes ? "force-cache" : "no-cache").catch(() => null);
+  if (goes && !r?.ok) return Response.redirect(new URL(`./${new URL(request.url).search}`, scope).href);
+  if (!r?.ok) return new Response(null, { status: 404 });
+  return new Response(r.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", [MARK]: "1" } });
+}
+
 /** By address, without what stands behind a question mark: what was asked for and nobody has taken yet. */
 const begun = new Map(), bare = (url) => url.replace(/\?.*/, "");
 let waiting = 0;
@@ -205,6 +218,7 @@ const get = (url, cache, signal) => fetch(url, { cache: cache === "only-if-cache
 
 self.addEventListener("fetch", (e) => {
   const { request } = e, page = request.mode === "navigate", scope = self.registration.scope;
+  if (bare(request.url) === new URL(FRESH, scope).href) return e.respondWith(fresh(request));
   const url = page ? new URL("page.html", scope).href : request.url;
   // `no-store` is how the menu looks at the start of a file that somebody else needs whole.
   const plain = request.method === "GET" && !request.headers.has("range") && (page || request.cache !== "no-store");

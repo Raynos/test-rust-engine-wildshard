@@ -34,7 +34,11 @@ with any graphics, one worker loads there, and it goes ahead as little as in Low
 the picture's size, the zones' own shaders, the sun's shadow and all plants. The land's shapes are Low's.
 
 When the menu changes the graphics on a phone, the old page first stops its workers and gives the card's memory back
-(`engine2.leave`), and only then the new one loads.
+(`engine2.leave`), and only then the new one loads. An iPhone 13 kept 320 to 410 MB of the old page all the same, since
+Safari goes on in the same process. So iPhones and iPads go by `fresh.html`, the only file without the two headers for
+shared memory: between such a page and one with them Safari takes a new process, and the old one goes as a whole. High
+then peaked at 962 MB there, and at 1,296 to 1,409 before (measured with a trial of the same way). Without that file, or
+with a service worker that doesn't know it, the page loads again as before.
 
 Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
 is left out, and the phone sends a report.
