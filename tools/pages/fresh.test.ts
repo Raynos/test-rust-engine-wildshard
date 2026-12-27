@@ -94,11 +94,38 @@ test('the page between only goes to the page beside it', () => {
   const html = readFileSync(join(WEB, FRESH), 'utf8'), script = [.../<script>([^]*?)<\/script>/g[Symbol.matchAll](html)];
   assert.equal(script.length, 1);
   const lines = script[0]![1]!.split('\n').filter((l) => l && !l.startsWith('//'));
-  assert.deepEqual(lines, ['location.replace("./" + location.search + location.hash);']);
+  assert.deepEqual(lines, [
+    'let gone = false;',
+    'const go = () => { if (!gone) location.replace("./" + location.search + location.hash); gone = true; };',
+    'setTimeout(go, 300);',
+    'addEventListener("DOMContentLoaded", async () => {',
+    '  await document.querySelector("#loading img").decode().catch(() => {});',
+    '  requestAnimationFrame(() => requestAnimationFrame(go));',
+    '});',
+  ]);
   for (const more of ['', '?https://elsewhere.example/', '?//elsewhere.example', '?x=1#//elsewhere.example', '#javascript:alert(1)']) {
     const from = new URL(`https://here.example/engine/${FRESH}${more}`), to = new URL(`./${from.search}${from.hash}`, from);
     assert.equal(to.origin + to.pathname, 'https://here.example/engine/', more);
   }
+});
+
+test('it is dark before anything of it is read, and goes on although its picture never comes', async () => {
+  const html = readFileSync(join(WEB, FRESH), 'utf8');
+  assert.ok(html.indexOf('<meta name="color-scheme" content="dark">') < html.indexOf('<script>'), 'dark before the script');
+  // A server that never answers for the pictures.
+  const server = createServer((ask, answer) => {
+    const path = new URL(ask.url!, 'http://x').pathname;
+    if (/\.webp$/.test(path)) return;
+    answer.writeHead(200, { 'content-type': 'text/html' }).end(path === `/${FRESH}` ? html : '<title>next</title>');
+  });
+  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, chrome = await Chrome.start({ headed: false, width: 390, height: 844, flags: ['--disable-gpu'] });
+  try {
+    await chrome.goto(`${url}${FRESH}${QUERY}`).catch(() => {});
+    const from = Date.now();
+    while (await chrome.evaluate('document.title').catch(() => '') !== 'next') { assert.ok(Date.now() - from < 5000, 'it goes on'); await sleep(50); }
+    assert.equal(await chrome.evaluate('location.href'), url + QUERY);
+  } finally { await chrome.close(); server.closeAllConnections(); server.close(); }
 });
 
 test('it looks like the loading picture', () => {
