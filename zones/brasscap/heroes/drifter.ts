@@ -1,17 +1,17 @@
 // The drifter of Brasscap in her long coat, posed by that game's own animator.
 //
-//   node packages/sdk/src/cli.ts hero drifter --room <that game's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/brasscap/heroes/drifter.ts --room <that game's folder> --also <Sky Reach's folder, for the board>
 //
 // The shapes of her head and hands come from Meta's Momentum Human Rig (Apache 2.0), as public/people/NOTICE.txt there says.
 import { join } from 'node:path';
 import type { Bone, BufferAttribute, Camera, Group, Mesh, SkinnedMesh } from 'three';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { fromAfar } from '../src/hero-far.ts';
-import { poseHero, skin as posed, type HeroLevel } from '../src/hero.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
-import { clamp, layFlat, mix, noise, root, smooth, Tile, type Sort, type Spot } from './drifter-paint.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { poseHero, skin as posed, type HeroLevel } from '@engine2/sdk/hero';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot, Watched } from '@engine2/sdk/hero-kit';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '@engine2/sdk/hero-kit';
+import { clamp, layFlat, mix, noise, root, smooth, Tile, type Sort, type Spot } from '@engine2/sdk/hero-cloth';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
 
 type Three = readonly [number, number, number];
 interface Info { eyes: [Three, Three]; radius: number; rest: Record<string, number>; lids: number[][][]; pieces: Record<string, { points: number }>; look: { iris: Three; ring: Three; hairRoot: Three; hairTip: Three } }

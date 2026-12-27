@@ -3,8 +3,8 @@
 // That game has no clip of it. It works its stance out from a few angles, and those are here, on Rook's bones.
 import type { BufferAttribute, Group, Mesh } from 'three';
 import { Color, Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import type { HeroBone, HeroPaint, HeroSurface, Joint, Shot } from '../src/hero-kit.ts';
-import { blank } from '../src/hero-kit.ts';
+import type { HeroBone, HeroPaint, HeroSurface, Joint, Shot } from './hero-kit.ts';
+import { blank } from './hero-kit.ts';
 
 interface Boot { x: number; z: number; yaw: number }
 export interface BoardRoom { makeBoard(): Group; RIDING_STANCE: readonly Boot[]; DECK_TOP: number; KIND: { glow: number; metal: number } }

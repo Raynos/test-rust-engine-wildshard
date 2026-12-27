@@ -1,16 +1,16 @@
 // The hunter of Pine Hollow, posed by that game's own animator, in its own cloak.
 //
-//   node packages/sdk/src/cli.ts hero hunter --room <that game's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/pine-hollow/heroes/hunter.ts --room <that game's folder> --also <Sky Reach's folder, for the board>
 import type { Bone, BufferGeometry, Group, Mesh, SkinnedMesh } from 'three';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { fromAfar } from '../src/hero-far.ts';
-import type { HeroLevel } from '../src/hero.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import type { HeroLevel } from '@engine2/sdk/hero';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot, Watched } from '@engine2/sdk/hero-kit';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '@engine2/sdk/hero-kit';
 import { behind, COUNT, fit, hang } from './hunter-cloak.ts';
 import { FINISH, layOut, type Raw } from './hunter-paint.ts';
 import { layersOf, pokes, rifle, tuck } from './hunter-tuck.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
 
 type Bones = Record<string, Bone>;
 interface Animator { phase: number; feet: { down: boolean }[]; shift: number; shiftT: number; glance: number; glanceT: number; blinkT: number; landed(impact: number): void }

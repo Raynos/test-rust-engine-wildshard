@@ -2,7 +2,7 @@
 // run, and trousers through the jerkin. This tucks in what is under there anyway, and looks for
 // such places.
 import { Quaternion, Vector3 } from 'three';
-import { poseHero, skin, type HeroBone, type HeroClip, type HeroSurface } from '../src/hero.ts';
+import { poseHero, skin, type HeroBone, type HeroClip, type HeroSurface } from '@engine2/sdk/hero';
 
 /** The layers, told apart by their dyes. `Raw` of hunter-paint.ts has the colours and kinds. */
 export type Layer = 'mantle' | 'cloak' | 'sleeve' | 'shirt' | 'jerkin' | 'trousers' | 'boots' | 'rifle' | 'strap' | 'trim' | 'other';

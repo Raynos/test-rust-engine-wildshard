@@ -1,14 +1,14 @@
 // Rook from Cratefall, posed by that game's own animator.
 //
-//   node packages/sdk/src/cli.ts hero rook --room <that game's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/cratefall/heroes/rook.ts --room <that game's folder> --also <Sky Reach's folder, for the board>
 import { join } from 'node:path';
 import type { BufferAttribute, Group, Mesh, SkinnedMesh } from 'three';
 import { Bone, Color, Matrix4, Object3D, Vector3 } from 'three';
-import type { HeroLevel } from '../src/hero.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { fromAfar } from '../src/hero-far.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidyBehind, writeWebp } from '../src/hero-kit.ts';
+import type { HeroLevel } from '@engine2/sdk/hero';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '@engine2/sdk/hero-kit';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidyBehind, writeWebp } from '@engine2/sdk/hero-kit';
 
 interface Motion { time: number; locomotion: 'ground' | 'air'; speed: number; moveZ: number; vy: number; landT: number; jumpT: number; [more: string]: unknown }
 interface Gait { phase: number; out: { footPos: Vector3[] }; lastLoco: string }

@@ -2,8 +2,7 @@
 // parts can't get that light by leaving corners out: it falls apart. So a new surface is laid round it, a cloth that
 // closes every gap, and takes its bones and colours from what is under it.
 import { Matrix4, Triangle, Vector3 } from 'three';
-// @ts-expect-error three.js ships this one without types.
-import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
+import { MeshoptSimplifier } from './meshopt.ts';
 import type { HeroBone, HeroPaint, HeroSurface } from './hero.ts';
 import { skin } from './hero.ts';
 import { blank } from './hero-kit.ts';

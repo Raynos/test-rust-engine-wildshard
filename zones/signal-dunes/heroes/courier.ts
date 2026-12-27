@@ -1,17 +1,17 @@
 // The courier of Signal Dunes, posed by that game's own animator and dressed by its own cloth.
 //
-//   node packages/sdk/src/cli.ts hero courier --room <that game's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/signal-dunes/heroes/courier.ts --room <that game's folder> --also <Sky Reach's folder, for the board>
 //
 // She has no model file: the game sews her from code when it starts, in the clothes that a new player wears. Her weapons
 // stay behind. What the game's shader paints is baked into a picture by courier-look.ts.
 import type { BufferAttribute, BufferGeometry, DataTexture, Group, Mesh, Scene, SkinnedMesh, Vector4 } from 'three';
 import { type Bone, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import { fromAfar } from '../src/hero-far.ts';
-import { MOST_PAINTS, poseHero, skin, type HeroLevel } from '../src/hero.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, soften, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Joint, type Shot, type Watched } from '../src/hero-kit.ts';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { MOST_PAINTS, poseHero, skin, type HeroLevel } from '@engine2/sdk/hero';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, soften, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Joint, type Shot, type Watched } from '@engine2/sdk/hero-kit';
 import { grids, lay, painters, type Piece, type Tube } from './courier-look.ts';
 import { seen } from './courier-seen.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
 
 interface Drive { speed: number; mode: string; modeT: number; vy: number; land: number; sprint: number; support?: Vector3; floorOffset?: number }
 interface Animator { phase: number; time: number; idleSeed: number; idleScale: number; footL: Vector3; footR: Vector3; pitchL: number; pitchR: number; update(dt: number, d: Drive): void; solveLeg(side: 0 | 1, to: Vector3, pitch: number, bank: number): void }

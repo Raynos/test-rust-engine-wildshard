@@ -15,13 +15,14 @@ and `ship.ts`.
 ## 1. Making one
 
 ```text
-node packages/sdk/src/cli.ts hero rook --room <the game's folder> --also <Sky Reach's folder> \
+node packages/sdk/src/cli.ts hero zones/cratefall/heroes/rook.ts --room <the game's folder> --also <Sky Reach's folder> \
   [--out file] [--png file]
 ```
 
-The recipe `packages/sdk/heroes/rook.ts` says what to take, `spirit.ts` puts another body on the same
-bones (it also wants `--from <folder>`, see there), and `rook-board.ts` takes the hoverboard out
-of a second game, with `--also`. The games' folders are only read. Their own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
+Each zone has the recipe of its hero in its own folder, `zones/cratefall/heroes/rook.ts` for one, which says what to take.
+What they all use is in the SDK: `@engine2/sdk/hero-kit` records, and `hero-board` takes the hoverboard out of a second
+game, with `--also`. The spirit is the SDK's own: `packages/sdk/heroes/spirit.ts` puts another body on a zone's hero, with
+`--like` and that recipe (it also wants `--from <folder>`, see there). The games' folders are only read. Their own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
 
 `--png` draws the hero on the processor, standing and in every movement. It needs Google's
 WebP tools (`brew install webp`), as the making does.

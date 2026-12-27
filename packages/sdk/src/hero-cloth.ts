@@ -1,7 +1,7 @@
 // The drifter's picture. Brasscap has none of her clothes: its shader mixes them from a colour a corner, a weave and
 // how worn the place is. This lays every piece flat, runs the same recipe over it, and keeps what comes out.
 import { Vector3 } from 'three';
-import type { Pixels } from '../src/png.ts';
+import type { Pixels } from './png.ts';
 
 /** What is laid flat. Triangles of another `sort` never share a piece. */
 export interface Cloth {

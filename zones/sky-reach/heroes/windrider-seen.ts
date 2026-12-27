@@ -1,6 +1,6 @@
 // Which parts of a body anybody ever sees. The windrider wears trousers under their boots, a head under their hair and
 // some 1,700 pieces in all, and half of that never comes to light. It is looked at from all round, in many poses.
-import type { HeroSurface } from '../src/hero.ts';
+import type { HeroSurface } from '@engine2/sdk/hero';
 
 /** Metres that one point of a look covers, and by which a corner may lie behind what is in front of it. */
 const POINT = 0.002, BEHIND = 0.0015;

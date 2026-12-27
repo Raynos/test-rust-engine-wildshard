@@ -1,17 +1,17 @@
 // The castaway from Driftwood, posed by that game's own clips, with its springs for hair, scarf, rope and pack.
 //
-//   node packages/sdk/src/cli.ts hero castaway --room <that game's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/driftwood/heroes/castaway.ts --room <that game's folder> --also <Sky Reach's folder, for the board>
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Bone, BufferAttribute, Color, Group, SkinnedMesh } from 'three';
 import { Quaternion, Vector3 } from 'three';
-import type { HeroLevel } from '../src/hero.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { fromAfar } from '../src/hero-far.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
+import type { HeroLevel } from '@engine2/sdk/hero';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot, Watched } from '@engine2/sdk/hero-kit';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, soften, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '@engine2/sdk/hero-kit';
 import { paint, PICTURE, WHITE, type Face } from './castaway-paint.ts';
 import { Tails } from './castaway-scarf.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
 
 type Four = [number, number, number, number];
 interface GamePose { q: Float32Array; p: Float32Array }

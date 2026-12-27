@@ -2,7 +2,7 @@
 // it and drags a dry brush over it (`hide: 5` in its render/toon.ts). Here every triangle gets a place in a picture,
 // and what the shader would show there at rest is painted in.
 import { Triangle, Vector3 } from 'three';
-import type { Pixels } from '../src/png.ts';
+import type { Pixels } from '@engine2/sdk/png';
 
 export interface Skin {
   index: Uint32Array;

@@ -4,8 +4,8 @@
 // The face gets a square of its own, seen straight from the front, because the game draws it by place on the head.
 // All locks of hair share one strip of the game's picture, so each lock that shines gets a copy of the strip.
 import { Vector3 } from 'three';
-import type { HeroSurface } from '../src/hero-kit.ts';
-import type { Pixels } from '../src/png.ts';
+import type { HeroSurface } from '@engine2/sdk/hero-kit';
+import type { Pixels } from '@engine2/sdk/png';
 
 type Two = readonly [number, number];
 type Three = [number, number, number];
