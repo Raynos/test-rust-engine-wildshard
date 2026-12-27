@@ -168,6 +168,8 @@ pub struct Params {
     pub view: bool,
     /// The low graphics, which phones get by themselves: `Params::go_low`.
     pub low: bool,
+    /// It runs on a phone or a tablet: `on_machine`. High graphics there are drawn finer, but take no more memory.
+    pub phone: bool,
     /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
     pub painted: u32,
     /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
@@ -281,6 +283,7 @@ impl Default for Params {
             worn: 0,
             view: true,
             low: false,
+            phone: false,
             painted: 0,
             skies: 1,
             floors: false,
@@ -323,8 +326,9 @@ impl Params {
             true => (tiles / 2).max(tiles.min(3_072)),
             false => tiles,
         };
-        // An iPhone 13 has 60 pictures a second with so many, and its page stays under 900 MB.
-        let pages = if self.low && has_few(sizes) { sizes.pages.min(8_192) } else { sizes.pages };
+        // An iPhone 13 has 60 pictures a second with so many in low graphics, and its page stays under 900 MB. In high ones it was
+        // ended for its memory with 12,288.
+        let pages = if (self.low || self.phone) && has_few(sizes) { sizes.pages.min(8_192) } else { sizes.pages };
         gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), tiles, ..sizes }
     }
 
@@ -333,6 +337,16 @@ impl Params {
     pub fn swift_on(&self, share: Share) -> f32 {
         let less = self.low && has_few(share.sizes());
         self.swift.unwrap_or(if less { 0.5 } else { 1.0 })
+    }
+
+    /// What goes by the machine and not by the graphics that are picked, except where the address has said it. `browser`: what
+    /// it calls itself.
+    pub fn on_machine(&mut self, browser: &str, phone: bool) {
+        self.phone = phone;
+        let less = self.low || phone;
+        self.makers.get_or_insert(makers_of(browser, phone));
+        self.loaders.get_or_insert(loaders_of(browser, less));
+        self.gently.get_or_insert(loads_gently(browser, less));
     }
 
     /// Real zones, and not the made-up test world.
@@ -598,22 +612,30 @@ fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
 }
 
 /// How many workers load in the browser that calls itself `name`. What takes a hot iPhone 13 its pictures in flight is the
-/// loading, so with low graphics one does it there. The browser's name decides, because they start before the card is known.
-pub fn loaders_of(name: &str, low: bool) -> u32 {
-    if low && is_safaris(name) { 1 } else { 4 }
+/// loading, so one does it there. Each has a memory of its own too, which never shrinks. The browser's name decides, because they
+/// start before the card is known. `less`: low graphics, or a phone with any.
+pub fn loaders_of(name: &str, less: bool) -> u32 {
+    if less && is_safaris(name) { 1 } else { 4 }
 }
 
-/// Whether little is loaded ahead at once in the browser that calls itself `name`: with low graphics on an iPhone, for the same
+/// Whether little is loaded ahead at once in the browser that calls itself `name`: on an iPhone, for the same
 /// reason. How much a full line takes from a hot one's pictures nobody has measured yet.
-pub fn loads_gently(name: &str, low: bool) -> bool {
-    low && is_safaris(name)
+pub fn loads_gently(name: &str, less: bool) -> bool {
+    less && is_safaris(name)
+}
+
+/// Whether the browser that calls itself `name` runs on a phone or a tablet. An iPad says that it's a Mac, but no Mac has a
+/// touch screen.
+pub fn is_phone(name: &str, touch_points: i32) -> bool {
+    let named = |n: &str| name.contains(n);
+    ["iPhone", "iPad", "Android"].into_iter().any(named) || named("Macintosh") && touch_points > 1
 }
 
 /// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
 /// while its card makes one: an iPhone 13 flew 57 s after a first visit began, and with a helper after 9. Every browser on
 /// an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
-/// `phone`: the page has found a phone or a tablet. An iPad calls itself a Mac, so its name alone doesn't say it. A Mac
-/// gets no helper: nobody has shown that it gains, and in the one visit that was tried all was sharp far later with it.
+/// `phone`: see `is_phone`. A Mac gets no helper: nobody has shown that it gains, and in the one visit that was tried all
+/// was sharp far later with it.
 pub fn makers_of(name: &str, phone: bool) -> u32 {
     (phone && is_safaris(name)) as u32
 }
@@ -698,16 +720,56 @@ mod tests {
         ];
         assert!(safari.iter().all(|name| makers_of(name, true) == 1 && loaders_of(name, true) == 1 && loaders_of(name, false) == 4));
         assert!(safari.iter().all(|name| loads_gently(name, true) && !loads_gently(name, false)));
-        assert_eq!(makers_of(&safari[3], false), 0, "a Mac: no fingers touch it");
+        let of = |name: &str, touch_points| makers_of(name, is_phone(name, touch_points));
+        assert!(safari[..3].iter().all(|name| of(name, 5) == 1));
+        assert_eq!([of(&safari[3], 5), of(&safari[3], 0)], [1, 0], "an iPad, and a Mac");
         let others = [
             format!("{mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36".into(),
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) Gecko/20100101 Firefox/148.0".into(),
         ];
         // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
-        assert!(others.iter().all(|name| makers_of(name, true) + makers_of(name, false) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
+        assert!(others.iter().all(|name| makers_of(name, true) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
+    }
+
+    #[test]
+    fn a_phone_takes_no_more_memory_with_high_graphics() {
+        use crate::share::{Machine, Taken};
+        const KIT: &str = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+        let iphone = format!("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) {KIT} Version/27.2 Mobile/15E148 Safari/604.1");
+        let mac = format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) {KIT} Version/27.2 Safari/605.1.15");
+        let android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36";
+        // As the page starts: `phone.js` says what is picked, and the machine the rest.
+        let of = |browser: &str, touch_points, apple, low, picked: &str| {
+            let phone = is_phone(browser, touch_points);
+            let mut p = Params::on_page("", low, picked).unwrap();
+            p.on_machine(browser, phone);
+            let machine = Machine { memory: None, phone, card: Some(gpu::rows::Card { apple }) };
+            let share = Taken::begin(machine, false, None, None).0.share;
+            let sizes = p.sizes(share);
+            let samples = p.aa.min(share.samples());
+            ((share.name(), sizes.pages, sizes.tiles, samples), (p.loaders, p.gently, p.makers))
+        };
+        let (high, custom) = ("density=2", "density=2&sun=0&bloom=0&aa=4");
+        let gentle = (Some(1), Some(true), Some(1));
+        for (browser, touch_points) in [(&iphone, 5), (&mac, 5)] {
+            assert_eq!(of(browser, touch_points, true, false, high), (("iphone", 8_192, 6_144, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, false, custom), (("iphone", 8_192, 6_144, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 3_072, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 3_072, 1), gentle));
+        }
+        // All others have what they had.
+        let full = (Some(4), Some(false), Some(0));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 16_384, 4), full));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
+        assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 3_072, 1), full));
+        // The address goes before it.
+        let mut p = Params::parse("?pages=12288&loaders=4&gently=0&makers=0").unwrap();
+        p.on_machine(&iphone, true);
+        assert_eq!((p.sizes(Share::named("iphone").unwrap()).pages, p.loaders, p.gently, p.makers), (12_288, Some(4), Some(false), Some(0)));
     }
 
     #[test]

@@ -27,6 +27,15 @@ when it is lost twice, or when the last visit died while loading.
 With the low graphics `iphone` has **8,192 pages** and 3,072 tiles, about 278 MB in all (reckoned). An iPhone 13
 flies at 60 pictures a second with so many, and its page stays under 900 MB. `phone` keeps its 16,384 pages.
 
+**High on an iPhone takes the same pages.** With 12,288 of them and four loaders, an iPhone 13 ended the page for its
+memory while High was starting: the last reading was 1,416 MB. So on a phone or a tablet `iphone` has 8,192 pages
+with any graphics, one worker loads there, and it goes ahead as little as in Low (`Params::on_machine`). High has
+6,144 tiles, since its shaders read twice as many pictures: about 328 MB in all (reckoned). What it draws finer is
+the picture's size, the zones' own shaders, the sun's shadow and all plants. The land's shapes are Low's.
+
+When the menu changes the graphics on a phone, the old page first stops its workers and gives the card's memory back
+(`engine2.leave`), and only then the new one loads.
+
 Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
 is left out, and the phone sends a report.
 
