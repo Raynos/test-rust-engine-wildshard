@@ -3,7 +3,7 @@
 //
 //   node tools/pages/states.ts <folder for the pictures> [web folder]
 //
-// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one. BEHIND=<picture of the engine> stands behind, else the menu's of the village.
+// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one. Only when asked: narrow (390 points) and small (320). BEHIND=<picture of the engine> stands behind, else the menu's of the village.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -68,7 +68,7 @@ const LOOK = `(() => { const wrong = [], box = document.getElementById("states")
 
 let bad = 0;
 const rows: Record<string, unknown>[] = [];
-for (const [size, width, height, phone] of [...SIZES, ...(process.env.SIZE === 'narrow' ? [['narrow', 390, 640, true] as const] : [])]) {
+for (const [size, width, height, phone] of [...SIZES, ...([['narrow', 390, 640, true], ['small', 320, 480, true]] as const).filter(([name]) => name === process.env.SIZE)]) {
   if (process.env.SIZE && process.env.SIZE !== size) continue;
   const chrome = await Chrome.start({ headed: false, width, height, flags: ['--disable-gpu', ...(phone ? ['--force-device-scale-factor=2'] : [])] });
   try {
