@@ -347,6 +347,7 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
     return f.mesh(head[0], 'seed stalk', 'aPart');
   };
   zone.field('seed stalks', stalk(), {
-    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.42, 1.2], step: 1, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
+    // (a map each 2 m: with 1 m four zones at one corner need more room for such maps than the card has)
+    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.42, 1.2], step: 2, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
   });
 }
