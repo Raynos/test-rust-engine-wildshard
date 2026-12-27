@@ -1,4 +1,4 @@
-//! The haze's colour towards the sun, from the pack into the finished file.
+//! The haze's colour towards the sun and its height, from the pack into the finished file.
 
 use ::cook::wspack::{IDENTITY, Kind, PackBuilder, Sun, SunFog, Veil};
 use ::cook::{Options, cook};
@@ -9,6 +9,15 @@ fn zone(sun: Option<Sun>, warm: Option<SunFog>) -> Vec<u8> {
 }
 
 fn veiled(sun: Option<Sun>, warm: Option<SunFog>, veil: Option<Veil>) -> Vec<u8> {
+    on_land(|space| {
+        space.sun = sun.clone();
+        space.fog.sun = warm.clone();
+        space.fog.veil = veil.clone();
+    })
+}
+
+/// A pack with uneven land, whose space says this.
+fn on_land(says: impl Fn(&mut ::cook::wspack::Space)) -> Vec<u8> {
     let mut b = PackBuilder::new("haze", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
     let n = 12u32;
     let (mut pos, mut tris) = (Vec::new(), Vec::new());
@@ -22,9 +31,7 @@ fn veiled(sun: Option<Sun>, warm: Option<SunFog>, veil: Option<Veil>) -> Vec<u8>
     }
     let land = b.mesh("land", &pos, &tris, &vec![[0.3, 0.5, 0.2, 1.0]; pos.len()]);
     b.place(land, 0, Kind::Static, &[IDENTITY]);
-    b.json.spaces[0].sun = sun;
-    b.json.spaces[0].fog.sun = warm;
-    b.json.spaces[0].fog.veil = veil;
+    says(&mut b.json.spaces[0]);
     b.finish()
 }
 
@@ -70,4 +77,20 @@ fn it_needs_a_power_and_a_sun() {
         let why = refused(sun, power).to_string();
         assert!(why.contains("fog.sun") || why.contains("null"), "{why}");
     }
+}
+
+#[test]
+fn how_high_and_how_far_it_reaches_gets_into_the_file() {
+    let with = |height: Option<f32>, beyond: Option<f32>| {
+        let pack = on_land(|space| (space.fog.height, space.fog.beyond) = (height, beyond));
+        let file = cook(&pack, &Options::default()).map_err(|e| e.to_string())?.file;
+        Ok::<_, String>(bytemuck::bytes_of(&Shard::parse(&file).unwrap().spaces[0]).to_vec())
+    };
+    let (high, plain) = (with(Some(120.0), Some(0.75)).unwrap(), with(None, None).unwrap());
+    assert_eq!(high[196..204], *bytemuck::bytes_of(&[120f32, 0.75]));
+    // Where nobody asks for it the file holds the zeros it always held.
+    assert_eq!(plain[196..], [0; 60]);
+    assert_eq!((&high[..196], &high[204..]), (&plain[..196], &plain[204..]));
+    assert!(with(Some(0.0), None).unwrap_err().contains("fog.height"));
+    assert!(with(None, Some(1.5)).unwrap_err().contains("fog.beyond"));
 }

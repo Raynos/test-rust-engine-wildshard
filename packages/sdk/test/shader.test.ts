@@ -39,6 +39,15 @@ test('a look that keeps its picture far away reaches the pack, and needs its fun
   await assert.rejects(build((z) => { for (const [i, look] of ['red', 'tan', 'grey'].entries()) z.add(box(look, surface(cliff, { ...maps, beds: paint(2, 2, () => [i, 0, 0]) }, { far: { look, turns: { beds: 1 } } }))); }), /3 looks that keep/);
 });
 
+test('a matt shader says so in its own text, and costs no step more', async () => {
+  const code = body('sand'), plain = wgsl({ name: 'sand', code }), matt = wgsl({ name: 'sand', code, matt: true });
+  assert.equal(plain.module.wgsl, code);
+  assert.ok(matt.module.wgsl.startsWith(code) && matt.module.wgsl.endsWith('\nconst ws_matt_sand = 31u;'));
+  assert.ok(wgsl({ name: 'sand', code, matt: { far: 1.2 } }).module.wgsl.endsWith('\nconst ws_matt_sand = 19u;'));
+  assert.equal(matt.module.nodes, plain.module.nodes);
+  await refuses(() => { wgsl({ name: 'sand', code, matt: { far: 2 } }); }, /shader 'sand'/, /matt\.far is 2/);
+});
+
 test('extra point data reaches the pack, and data for each copy is refused with the way out', async () => {
   const flow = wgsl({ name: 'flow', extra: ['dir', 'wet'], maxOffset: 0.5, code: `${body('flow')} fn move_flow(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, sin(v.time) * 0.5, 0.0); }` });
   assert.equal(flow.module.animated, true);
@@ -59,6 +68,7 @@ test('shaders that break the rules are stopped by name', async () => {
   await refuses(make({ code: `${body('bad')} fn helper() {}` }), /bad/, /helper could clash/);
   await refuses(make({ code: body('bad', 'let x = $speed;') }), /bad/, /\$speed is neither/);
   await refuses(make({ maxOffset: 1 }), /bad/, /moves no points/);
+  await refuses(make({ code: `const ws_matt_other = 31u; ${body('bad')}` }), /bad/, /names with ws_ belong to the engine/);
   await refuses(make({ code: body('bad', `let a = 1.0${' + 1.0'.repeat(1601)};`) }), /bad/, /steps, and the most is 1600/);
   await refuses(make({ textures: Array.from({ length: 17 }, (_, i) => `t${i}`) }), /bad/, /17 textures, and the most is 16/);
   await refuses(make({ params: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`v${i}`, [0, 0, 0, 0]])) }), /bad/, /36 numbers/);

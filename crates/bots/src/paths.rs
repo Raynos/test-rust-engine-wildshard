@@ -10,7 +10,7 @@ use touch::{Body, Near, TALL, Touch};
 /// Metres between two places next to each other.
 const STEP: f32 = 1.0;
 /// A little wider than people, so that whoever goes there doesn't scrape along everything.
-const BODY: Body = Body::capsule(0.33, TALL);
+const BODY: Body = Body::capsule(0.33, TALL).on_foot();
 /// Metres that a step may go up, as the walker's own, and down.
 const UP: f32 = 0.47;
 pub const DOWN: f32 = 0.6;

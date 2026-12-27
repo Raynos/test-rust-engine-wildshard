@@ -1,7 +1,7 @@
 //! Small zones made by hand.
 #![allow(dead_code, reason = "each test file uses some of it")]
 
-use format::solid::{DOUBLE, LAND, SLOT, Solid, SolidPage, SolidShape};
+use format::solid::{DOUBLE, LAND, ON_FOOT, SLOT, Solid, SolidPage, SolidShape};
 use format::solid::{write_tables, write_triangles};
 use glam::Vec3;
 use physics::{Ask, Body, Near, Touch};
@@ -112,6 +112,16 @@ pub fn zone(pages: &[(SolidPage, Vec<u8>)], shapes: &[SolidShape], needs: &[u32]
 
 pub fn land(list: &[Tri], double: bool) -> Touch {
     land_of(list, if double { DOUBLE | 2 } else { 2 })
+}
+/// `rails` hold only whoever is on foot.
+pub fn railed(list: &[Tri], rails: &[Tri]) -> Touch {
+    let page = || page(LAND, 0);
+    let rail = raw_of(LAND, rails, ON_FOOT | 2);
+    zone(
+        &[(page(), raw(LAND, list, false)), (page(), rail)],
+        &[],
+        &[],
+    )
 }
 /// All of it is a road.
 pub fn road(list: &[Tri]) -> Touch {

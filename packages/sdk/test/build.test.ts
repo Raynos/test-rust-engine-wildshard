@@ -108,6 +108,12 @@ test('a solid shape can hold people whatever is drawn there', async () => {
   assert.deepEqual(checkPack(open), []);
 });
 
+test('a rail that holds only whoever is on foot is a solid of its own, and says so', async () => {
+  const open = await build((zone) => { const rail = box('rail'); rail.visible = false; zone.add(solid(rail, { onFoot: true }), solid(box('wall'))); });
+  assert.deepEqual(open.pack.colliders.map((c) => [open.pack.meshes[c.mesh].name.includes('rail'), c.always, c.onFoot]).sort(), [[false, undefined, undefined], [true, true, true]]);
+  assert.deepEqual(checkPack(open), []);
+});
+
 test('the reader catches fields and numbers the contract does not allow', async () => {
   const open = await build((zone) => zone.add(box('b')));
   const spoilt = (change: (p: typeof open.pack) => void): string => { const pack = structuredClone(open.pack); change(pack); return checkPack({ ...open, pack }).join('\n'); };

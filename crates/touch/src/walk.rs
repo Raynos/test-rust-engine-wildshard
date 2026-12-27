@@ -1,6 +1,6 @@
 //! Goes through the boxes of a page to the triangles a moving thing may meet.
 
-use format::solid::{COPY_LEAF, DOUBLE, LEAF, SolidShape, SolidView};
+use format::solid::{COPY_LEAF, DOUBLE, LEAF, ON_FOOT, SolidShape, SolidView};
 use glam::{Mat3, Vec3};
 
 /// A triangle where it stands: its corners, whether it is solid from both sides, its kind.
@@ -66,10 +66,10 @@ fn tree(
 
 fn tri(v: &SolidView, k: usize) -> Option<Tri> {
     let t = v.tris[k];
-    if t[0] == t[1] {
+    let kind = v.kinds[k];
+    if t[0] == t[1] || kind & ON_FOOT != 0 {
         return None;
     }
-    let kind = v.kinds[k];
     Some((
         t.map(|p| Vec3::from(v.at(v.points[p as usize]))),
         kind & DOUBLE != 0,

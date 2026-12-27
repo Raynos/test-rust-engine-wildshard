@@ -49,6 +49,8 @@ pub struct FrameRow {
     pub mist: [[u32; 4]; 16],
     pub sun: [[f32; 4]; 4],
     pub strips: [[f32; 4]; STRIPS],
+    pub beyond: [[f32; 4]; SKIES],
+    pub copies: [f32; 4],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -604,8 +606,8 @@ impl PoolSizes {
         pages: 49_152,
         // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
         tiles: 13_312,
-        // 4 MiB. a town's roads have 121.
-        numbers: 256,
+        // 7 MiB. Any two zones have to fit side by side, and `tables check` counts them.
+        numbers: 448,
         placed: 393_216,
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
@@ -645,6 +647,7 @@ impl PoolSizes {
     pub const SMALL: PoolSizes = PoolSizes {
         pages: 24_000,
         tiles: 8_192,
+        numbers: 256,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
@@ -739,6 +742,9 @@ pub struct SkyView {
     pub from: [f32; 2],
     /// All of them together make 1. The first is never 0, and after a 0 comes nothing.
     pub share: f32,
+    /// The haze of its zone, as it lies on what stands past the border: its share, density, metres where it starts, and
+    /// metres over y 0 to which it stands. The share is 0 for nearly every zone.
+    pub beyond: [f32; 4],
 }
 
 /// What waits in front of the sky until it has its right shape.
@@ -800,6 +806,9 @@ pub struct View {
     /// The share of their distances to which copies stand that nothing coarser replaces: 1, or less where not all of them
     /// find room. See thin.rs of the client.
     pub copies_to: f32,
+    /// Metres up to which every thing in view is wholly there that a plain shape stands in for from afar: nearer than that, and
+    /// than its author says, such a shape isn't drawn. 0 draws them all. `stream::Brain::whole_to`.
+    pub whole_to: f32,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
     /// Where `Setup::passes` allows it, and only with `hiding`: draw this world in two passes. The picture is the same.
@@ -866,7 +875,7 @@ impl View {
             ],
             blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
             right: Vec4::from(axis(Vec3::X, aspect / f)).with_w(1.0 / self.copies_to).into(),
-            up: axis(Vec3::Y, 1.0 / f),
+            up: Vec4::from(axis(Vec3::Y, 1.0 / f)).with_w(self.is_beyond() as u32 as f32).into(),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
             cut: [
@@ -892,7 +901,14 @@ impl View {
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
             sun: [[0.0; 4]; 4],
             strips: [[0.0; 4]; STRIPS],
+            beyond: self.skies.map(|s| s.beyond),
+            copies: [self.whole_to, 0.0, 0.0, 0.0],
         }
+    }
+
+    /// Does the haze of a zone in view lie on what stands past its border?
+    pub fn is_beyond(&self) -> bool {
+        self.skies.iter().any(|s| s.beyond[0] > 0.0)
     }
 
     /// For `wgsl/warp.wgsl`: takes (x, y, 1, depth) of a pixel in the picture `old` was drawn for to x, y and w in this one.
@@ -939,6 +955,7 @@ pub(crate) mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             copies_to: 1.0,
+            whole_to: 0.0,
             hiding: true,
             two_passes: false,
             trunks: None,
@@ -966,6 +983,26 @@ pub(crate) mod tests {
                 assert!((a - b).abs() < 1e-4, "{a} is not {b} at {ahead} m");
             }
         }
+    }
+
+    /// Without a card: what the shader gets, and that it asks for it before anything else. tests/beyond.rs and tests/haze.rs
+    /// show the pixels, where there is a card.
+    #[test]
+    fn a_view_without_haze_past_a_border_gets_the_numbers_it_always_got() {
+        let plain = view().row(1920, 1080);
+        assert_eq!((plain.up[3].to_bits(), plain.beyond.map(|b| b.map(f32::to_bits))), (0, [[0; 4]; SKIES]));
+        let mut dark = view();
+        dark.skies[1].beyond = [0.5, 0.02, 0.0, 120.0];
+        let mut row = dark.row(1920, 1080);
+        assert_eq!((row.up[3], row.beyond[1]), (1.0, [0.5, 0.02, 0.0, 120.0]));
+        // Nothing else in the row knows of it.
+        (row.up[3], row.beyond) = (0.0, plain.beyond);
+        assert_eq!(bytemuck::bytes_of(&row), bytemuck::bytes_of(&plain));
+        let shade = include_str!("wgsl/shade.wgsl");
+        assert!(shade.contains("fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {\n  if (ws_frame.up.w == 0.0) { return color; }\n"));
+        // The haze itself is the same sum as before it had a name.
+        assert!(shade.contains("  return max(exp(-depth * depth - low), least);\n"));
+        assert!(shade.contains("  return ws_beyond(mix(ws_fog_color(p.view, z), color, ws_left(depth, low, z.amb_up.w)), p, z);\n"));
     }
 
     #[test]
