@@ -30,6 +30,15 @@ fn ws_reach(error: f32, big: f32) -> f32 {
   // keeps one step's change from starting before the last one's has ended.
   return max(soft_reach, min(full, WHOLE_WITHIN * pow(max(full, 1e-3) / WHOLE_WITHIN, NEAR_POWER)));
 }
+// How much is left of a copy that nothing replaces, `far` metres away: they shrink away one by one, in a fixed order. Each does
+// so on a part of the way, so that a wood thins out tree by tree. The part is an eleventh for small things, and up to all of it
+// for a giant, `size` metres round: at 40 m/s and 30 pictures a second, seen from the side, none changes by more than 8 of 1,504
+// rows at once. `far` goes to its foot, so from above, close to a giant's tip, it can be 15.
+fn ws_left(far: f32, thin_from: f32, gone_at: f32, rank: f32, size: f32) -> f32 {
+  let share = (gone_at - far) / max(gone_at - thin_from, 1e-3);
+  let steep = clamp((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * size), 1.0, 11.0);
+  return clamp(share * steep - rank * (steep - 1.0), 0.0, 1.0);
+}
 // How many workgroups the next step needs, and how many items it has.
 struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32>, wanted: array<atomic<u32>, 128> }
 

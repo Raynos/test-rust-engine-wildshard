@@ -74,26 +74,81 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let mover = bitcast<i32>(ws_pages[page + 7u]);
   // What goes round throws no shadow, as in the cook: the shadow picture stays for seconds, and would hold it still.
   if (mover >= 0 && ws_frame.soft.w < 0.0) { return; }
-  if (mover < 0) {
+  let stands = mover < 0;
+  let cells = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
+  let corner = vec3f(cells.x, 0.0, cells.y);
+  var ball = vec4f(ws_f32(page + 10u), ws_f32(page + 11u), ws_f32(page + 12u), ws_f32(page + 13u));
+  if (stands) {
     // Most pages are beside or behind the eye, and would fill the list of copies.
-    let away = vec2f(cell.cell - ws_frame.cam_cell.xy) * CELL;
-    let ball = vec4f(ws_f32(page + 10u), ws_f32(page + 11u), ws_f32(page + 12u), ws_f32(page + 13u));
-    let at = ball.xyz + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
-    if (!ws_shows(at, ball.w + 2.0)) { return; }   // a shader may move a point 2 m
+    ball = vec4f(ball.xyz + corner - ws_frame.cam_pos.xyz, ball.w);
+    if (!ws_shows(ball.xyz, ball.w + 2.0)) { return; }   // a shader may move a point 2 m
   }
-  let carrier = select(cell.instance, cell.movers + bitcast<u32>(mover), mover >= 0);
+  let page_far = length(ball.xyz - ws_frame.detail.xyz) - ball.w;
+  let carrier = select(cell.instance, cell.movers + bitcast<u32>(mover), !stands);
   for (var r = 0u; r < counts; r++) {
     let run = records + r * 4u;
-    let first = ws_pages[run] >> 16u;
     let count = ws_pages[run + 1u] & 0xffffu;
-    atomicAdd(&ws_spots_next.wanted[rank + 1u], count);
-    let at = atomicAdd(&ws_spots_next.items, count);
-    let end = min(at + count, arrayLength(&ws_spots));
-    if (at + count > end) { atomicAdd(&ws_spots_next.lost, min(at + count - end, count)); }
-    if (end <= at) { continue; }
-    atomicMax(&ws_spots_next.x, (end - 1u) / THREADS + 1u);
-    for (var i = at; i < end; i++) {
-      ws_spots[i] = Spot(copies + (first + i - at) * 8u, run, carrier, row | (morph << 16u));
+    // Where a mover is isn't known in this step, so all that it carries goes on the list.
+    var some = Run(copies + (ws_pages[run] >> 16u) * 8u, corner, 0.0, 0.0, 0.0, 0.0);
+    if (stands) {
+      let model = MODELS_AT + (cell.models + (ws_pages[run] & 0xffffu)) * 8u;
+      let own = bitcast<vec4f>(vec4u(ws_tables[model + 4u], ws_tables[model + 5u], ws_tables[model + 6u], ws_tables[model + 7u]));
+      let off = length(own.xyz);
+      some.reach = off + own.w;
+      some.ball = own.w;
+      // With `View::crowns` trees don't go by their distance.
+      if (ws_tables[model + 2u] == 0u || (u32(ws_frame.detail.w) & 127u) == 0u) {
+        some.thin_from = ws_f32(run + 2u);
+        some.gone_at = ws_f32(run + 3u);
+      }
+      if (some.gone_at > 0.0) {
+        // Its batch has only just come, or is all but gone: less than half of one of the 255 steps that a copy grows in.
+        if (morph <= 128u) { continue; }
+        // The page's ball is round all of its copies' balls, and so round their feet too if those lie in them.
+        if (off <= own.w && page_far > some.gone_at + ROUNDED) { continue; }
+      }
     }
+    var listed = 0u;
+    for (var past = 0u; past < count; past += 32u) {
+      let many = min(count - past, 32u);
+      var bits = 0xffffffffu >> (32u - many);
+      if (stands) {
+        bits = 0u;
+        for (var i = 0u; i < many; i++) { bits |= select(0u, 1u, ws_may_show(some, past + i)) << i; }
+      }
+      let found = countOneBits(bits);
+      if (found == 0u) { continue; }
+      listed += found;
+      let at = atomicAdd(&ws_spots_next.items, found);
+      let end = min(at + found, arrayLength(&ws_spots));
+      if (at + found > end) { atomicAdd(&ws_spots_next.lost, min(at + found - end, found)); }
+      for (var i = at; i < end; i++) {
+        ws_spots[i] = Spot(some.records + (past + firstTrailingBit(bits)) * 8u, run, carrier, row | (morph << 16u));
+        bits &= bits - 1u;
+      }
+      if (end > at) { atomicMax(&ws_spots_next.x, (end - 1u) / THREADS + 1u); }
+    }
+    if (listed > 0u) { atomicAdd(&ws_spots_next.wanted[rank + 1u], listed); }
   }
+}
+
+// Copies of one model that stand still. `reach`: of a copy of size 1, from its foot to the far end of its ball.
+struct Run { records: u32, corner: vec3f, thin_from: f32, gone_at: f32, reach: f32, ball: f32 }
+// Metres that a distance may come out different in the next step.
+const ROUNDED = 0.01;
+
+// `place` asks the same once more, and more than this. Here it only has to keep the list short, and must never leave out what
+// `place` would draw: where the two may round differently, this one lets it pass.
+fn ws_may_show(run: Run, i: u32) -> bool {
+  let r = run.records + i * 8u;
+  let at = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u)) + run.corner - ws_frame.cam_pos.xyz;
+  let far = length(at - ws_frame.detail.xyz) - ROUNDED;
+  if (run.gone_at > 0.0 && far >= run.gone_at) { return false; }
+  let w6 = ws_pages[r + 6u];
+  let size = vec3f(unpack2x16float(ws_pages[r + 5u]), unpack2x16float(w6).x);
+  let big = max(size.x, max(size.y, size.z));
+  if (!ws_ball_in_view(at, run.reach * big + 2.0 + ROUNDED)) { return false; }
+  // Less than half of one of the 255 steps is nothing in `place`, so what is nothing here is so there too.
+  let rank = f32(ws_pages[r + 4u] >> 16u) / 65535.0;
+  return run.gone_at <= 0.0 || ws_left(far, run.thin_from, run.gone_at, rank, big * run.ball) > 0.0;
 }
