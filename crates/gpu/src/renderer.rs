@@ -944,7 +944,7 @@ impl Renderer {
             }
         }
         self.draw_tone(&encoder, &self.targets.tone_bind);
-        self.last = Some(*view).filter(|_| self.stop == 0);
+        self.last = (self.stop == 0).then_some(*view);
         let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
 

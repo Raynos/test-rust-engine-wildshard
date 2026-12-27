@@ -728,7 +728,7 @@ mod native {
                         }
                     }
                     let s = &t.brain.stats;
-                    let ([won, view, ..], _) = if frames as u32 % 30 == 0 { check::held_for(&t.brain) } else { ([0; 5], [0; 6]) };
+                    let ([won, view, ..], _) = if (frames as u32).is_multiple_of(30) { check::held_for(&t.brain) } else { ([0; 5], [0; 6]) };
                     for (sum, n) in sums.iter_mut().zip([f64::from(s.pages_needed), f64::from(s.pages_spare), f64::from(won + view) * 30.0, f64::from(s.rough) * 100.0, f64::from(s.margin), f64::from(s.quality)]) {
                         *sum += n;
                     }

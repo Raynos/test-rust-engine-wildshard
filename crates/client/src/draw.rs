@@ -1440,6 +1440,7 @@ impl App {
         if let Some(w) = &mut self.world {
             w.update_rest(r, &mut self.parts);
         }
+        let world = self.world.as_ref();
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
         let errors = r.gpu.errors.borrow().count;

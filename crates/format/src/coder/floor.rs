@@ -60,7 +60,7 @@ pub fn read(file: &[u8]) -> Option<Floor<'_>> {
         return None;
     }
     let (rows, blocks) = rest.split_at_checked(rows * size_of::<Row>())?;
-    let rows: Vec<Row> = rows.chunks_exact(size_of::<Row>()).map(bytemuck::pod_read_unaligned).collect();
+    let rows: Vec<Row> = rows.as_chunks::<{ size_of::<Row>() }>().0.iter().map(|r| bytemuck::pod_read_unaligned(r)).collect();
     let is_whole = blocks.len() == mips().map(|m| m.1).sum::<usize>();
     let is_good = |r: &Row| bytemuck::cast_ref::<Row, [f32; 12]>(r)[1..].iter().all(|v| v.is_finite());
     (is_whole && rows.iter().all(is_good)).then_some(Floor { rows, blocks })

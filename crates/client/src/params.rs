@@ -360,12 +360,12 @@ impl Params {
     /// both, also in every single thing that low graphics change.
     pub fn on_page(query: &str, low: bool, picked: &str) -> Result<Params, String> {
         let ours = Params::ours(query).trim_start_matches('?');
-        let told = ours.split('&').filter_map(|part| match part {
+        let mut told = ours.split('&').filter_map(|part| match part {
             "low" | "low=1" | "low=true" => Some(true),
             "low=0" | "low=false" => Some(false),
             _ => None,
         });
-        Params::read(ours, told.last().unwrap_or(low), picked)
+        Params::read(ours, told.next_back().unwrap_or(low), picked)
     }
 
     /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a

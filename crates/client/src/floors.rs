@@ -48,6 +48,9 @@ pub struct Came {
     pub left: Option<u32>,
 }
 
+/// A file of floors, or why it didn't come.
+type Answer = Result<Vec<u8>, String>;
+
 #[derive(Default)]
 pub struct Floors {
     on: bool,
@@ -56,7 +59,7 @@ pub struct Floors {
     layers: [Option<u32>; LAYERS],
     /// The one that is on its way.
     asked: Option<u32>,
-    got: Rc<RefCell<Option<Result<Vec<u8>, String>>>>,
+    got: Rc<RefCell<Option<Answer>>>,
     /// Those that have none.
     without: Vec<u32>,
 }

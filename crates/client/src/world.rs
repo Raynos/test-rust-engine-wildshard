@@ -186,6 +186,8 @@ struct Step {
     at: WorldPos,
     eye: WorldPos,
     now: f64,
+    /// Of all that has a path.
+    clock: f64,
     dt: f32,
     vel: glam::Vec3,
     jump: bool,
@@ -1526,7 +1528,7 @@ impl World {
             self.load_grade(r);
         }
         (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
-        let step = Step { at, eye, now, dt, vel, jump };
+        let step = Step { at, eye, now, clock, dt, vel, jump };
         if !early {
             self.stream(r, step, parts);
         }
@@ -1572,7 +1574,7 @@ impl World {
 
     /// Chooses what is drawn and what is loaded, and copies what came to the graphics card.
     fn stream(&mut self, r: &mut Renderer, step: Step, parts: &mut Parts) {
-        let Step { at, eye, now, dt, vel, jump } = step;
+        let Step { at, eye, now, clock, dt, vel, jump } = step;
         // Pictures under way still need the pages of before. Early or not, this counts at most all but one of them as done.
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
         let began = now_ms();
