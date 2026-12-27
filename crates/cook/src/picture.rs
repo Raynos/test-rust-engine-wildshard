@@ -18,7 +18,7 @@ pub struct Texels {
     /// cook's own layout can tell the two apart.
     pub used: Vec<bool>,
     /// The fourth channel may be how opaque a texel is, so 255 in it is as much an edge as 0. It may as well be
-    /// something else: Cratefall's ground has the grass in it. So the colour under it always counts.
+    /// something else: some ground has the grass in it. So the colour under it always counts.
     pub opacity: bool,
     /// Numbers in one channel: the tile holds them as they are.
     pub exact: bool,

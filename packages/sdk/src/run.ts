@@ -1,7 +1,7 @@
 // Runs a zone's code and writes its pack. The CLI and the tests both come through here.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Zone, type ZoneDefinition } from './author.ts';
 import { isFingerprint } from './fingerprint.ts';
@@ -17,6 +17,7 @@ export interface RunOptions { variant?: Variant; /** Shaders that aren't ported 
 /** Builds a zone that is already loaded. */
 export async function runZone(zone: ZoneDefinition, options: RunOptions = {}): Promise<Lowering> {
   const { identity } = zone, author = new Zone(identity.slug, identity.seed ?? 1, options.variant ?? 'full'), restore = installGuards(), unwatch = watchFiles();
+  author.traits.called = identity.name ?? '';
   try {
     await zone.build(author);
     author.losses.push(...checkMissed(author.absent));
@@ -36,8 +37,11 @@ export function findZone(name: string): { folder: string; file: string } {
     const file = existsSync(guess) && statSync(guess).isDirectory() ? join(guess, 'zone.ts') : guess;
     if (existsSync(file) && statSync(file).isFile()) return { folder: dirname(file), file };
   }
-  throw new Error(`There is no zone at ${name}.\n  Fix: give a folder that holds a zone.ts, such as zones/glowfen, or make one with \`wshard new <slug>\``);
+  throw new Error(`There is no zone at ${name}.\n  Fix: give a folder that holds a zone.ts, such as mill, or make one with \`wshard new <slug>\``);
 }
+
+/** What a zone calls itself, which needn't be its folder's name: the files in out/ are called so. */
+export const slugOf = (file: string): string => /\bslug:\s*['"`]([a-z][a-z0-9-]*)['"`]/.exec(readFileSync(file, 'utf8'))?.[1] ?? basename(dirname(file));
 
 /** The top of the workspace; packs go in its out/ folder. */
 export function repoRoot(from: string): string {
@@ -47,9 +51,11 @@ export function repoRoot(from: string): string {
   }
 }
 
+/** What lies with a zone for the page alone. The pack has none of it, so it is the same without. */
+const PAGE = ['menu', 'map.txt', 'credits.txt'];
 /** A hash of the zone's own files, for zones that don't name a commit. */
 function sourceHash(folder: string): string {
-  const hash = createHash('sha256'), skip = new Set(['node_modules', 'out', 'test', 'tmp']);
+  const hash = createHash('sha256'), skip = new Set(['node_modules', 'out', 'test', 'tmp', ...PAGE]);
   const walk = (at: string): void => {
     for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (skip.has(entry.name) || entry.name.startsWith('.') || isFingerprint(entry.name)) continue;

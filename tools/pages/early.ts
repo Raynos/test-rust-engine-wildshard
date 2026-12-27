@@ -19,7 +19,8 @@
 //   --stand-in           a stand-in for the engine and the world, without a card: tries this check, not the page.
 //                        <built page> is web/ then, and there are no shard files
 //
-// One visit in each engine: Chrome on a computer, and Safari's engine in the size of an iPhone. Each has a new
+// One visit in each engine: Chrome on a computer, and Safari's engine in the size of an iPhone. There, in low graphics, no
+// second button comes: PLAY itself is ready with the first view, and is pressed in its place. Each has a new
 // profile and an address of its own, since Safari's engine keeps files by address beside the profile. The page is
 // served as GitHub Pages does it (`line.ts`), or is the one that is online. When something is red the page's own words
 // stand below it, and a picture is in out/early.
@@ -34,7 +35,7 @@ import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve, type Site } from './line.ts';
-import { madeOf } from './names.ts';
+import { asked, madeOf } from './names.ts';
 import { askerOf, pausesIn, silentIn, wholeOnes } from './pauses.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -95,8 +96,13 @@ export const page_main = () => {
   window.engine2 = { state: () => "loading", canFly: () => !!flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {},
     progress: () => ({ frames, cell: [0, 0], at: [0, 2, 0], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
   const early = () => ${broken !== 'button'} && performance.now() - began > 3000;
-  screen.progress = () => ({ ...progress(), ready: here, share: 0.3, got: 2e8, total: 7e8, left: 20, early: early() });
-  screen.begin = () => { if (early()) { flies = performance.now(); document.getElementById("loading")?.remove(); void load(); } return !!flies; };
+  const leave = () => { if (flies) return; flies = performance.now(); document.getElementById("loading")?.remove(); void load(); };
+  screen.progress = () => {
+    const now = progress(), enough = here || (now.light && early());
+    if (enough) leave();
+    return { ...now, ready: here, enough, share: 0.3, got: 2e8, total: 7e8, left: 20, early: early() };
+  };
+  screen.begin = () => { if (early()) leave(); return !!flies; };
   const draw = () => {
     requestAnimationFrame(draw);
     if (${broken === 'pictures'} && flies && performance.now() - flies > 2000) return;
@@ -114,7 +120,7 @@ function pageToTry(): [page: string, data: string] {
   cpSync(built!, page, { recursive: true });
   if (standIn) {
     mkdirSync(data);
-    writeFileSync(join(data, `world${madeOf(built!)}.wsworld`), world());
+    writeFileSync(join(data, asked(madeOf(built!), 'world.wsworld')), world());
     writeFileSync(join(data, 'village.wshard'), Buffer.alloc(1000));
     writeFileSync(join(page, 'client.js'), STAND_IN(o.break ?? ''));
     writeFileSync(join(page, 'client_bg.wasm'), '');
@@ -139,16 +145,16 @@ function pageToTry(): [page: string, data: string] {
 const LOOK = `(() => {
   const seen = (e) => !!e && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const text = (e) => (seen(e) ? e.innerText.replace(/\\s+/g, " ").trim() : "");
-  const of = (pick) => text(document.querySelector(pick)), button = document.querySelector("#menu .early"), ask = (f) => { try { return f() ?? null; } catch (e) { return String(e); } };
-  const how = ask(() => window.loadingScreen?.progress?.()) ?? {};
+  const of = (pick) => text(document.querySelector(pick)), ask = (f) => { try { return f() ?? null; } catch (e) { return String(e); } };
+  const how = ask(() => window.loadingScreen?.progress?.()) ?? {}, light = !!how.light, button = document.querySelector(light ? "#menu .play" : "#menu .early");
   return {
-    button: seen(button) && !button.disabled, ready: how.ready ?? ask(() => window.engine2?.canFly?.()) === true, share: how.share ?? 0,
+    light, button: seen(button) && !button.disabled && (!light || "flies" in document.getElementById("menu").dataset), ready: how.ready ?? ask(() => window.engine2?.canFly?.()) === true, share: how.share ?? 0,
     frames: ask(() => window.engine2?.progress?.()?.frames) ?? 0, mode: document.getElementById("menu")?.dataset.mode ?? "no menu", state: ask(() => window.engine2?.state?.()) ?? "no engine",
     corner: of("#sharpening"), fault: of("#loading .fault"), menu: of("#menu .come"), waits: of("#menu .early"), alert: [...document.querySelectorAll("[role=alert], [role=status], #menu-note, #paused")].map(text).filter(Boolean).join(" | "),
     isolated: self.crossOriginIsolated, all: document.body?.innerText.replace(/\\s+/g, " ").trim().slice(0, 500) ?? "",
   };
 })()`;
-interface Look { button: boolean; ready: boolean; share: number; frames: number; mode: string; state: string; corner: string; fault: string; menu: string; waits: string; alert: string; isolated: boolean; all: string }
+interface Look { light: boolean; button: boolean; ready: boolean; share: number; frames: number; mode: string; state: string; corner: string; fault: string; menu: string; waits: string; alert: string; isolated: boolean; all: string }
 
 async function visit(name: 'chrome' | 'safari', engine: string, site: Site | null): Promise<boolean> {
   const phone = name === 'safari', profile = mkdtempSync(join(work, 'profile-')), said: string[] = [];
@@ -198,7 +204,7 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
       if (here?.ready) return await red(`all was here after ${since()} s, before "Fly early" could be pressed. That says nothing about the button: --mbit has to be less`);
     }
     if (!here?.button) return await red(`"Fly early" never came in ${limit} s`);
-    const came = since(), button = p.locator('#menu .early');
+    const came = since(), button = p.locator(here.light ? '#menu .play' : '#menu .early');
     if (o.break === 'pictures' && !standIn) await p.evaluate(`new BroadcastChannel("early.ts").postMessage("end")`);
     const pressed: string = await button[phone ? 'tap' : 'click']({ timeout: 5000 }).then(() => '', (e: Error) => e.message.replace(/\s+/g, ' ').slice(0, 300));
     if (pressed) return await red(`"Fly early" came after ${came} s, but can't be pressed: ${pressed}`);

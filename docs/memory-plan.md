@@ -58,8 +58,12 @@ next. Until then the marks for this row are open: 56 bytes alone would bring it 
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
 | Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
 
-The triangle list and the plants' maps come first: together about 95 MB, and no picture should change. Before that, one weighing
-says whether room nobody has written into counts on a Mac at all. On the iPhone it doesn't.
+The triangle list and the plants' maps come first: together about 95 MB, and no picture should change.
+
+**Every fixed size that shrinks pays in full, on the Mac as on the iPhone.** As soon as a buffer is bound once, all of it counts,
+also the room that nobody has written into. Measured on 27 December in the graphics process of an empty Chrome, with one buffer of
+419 MB and one run a case: 97 MB while it was never bound, 515 after one word was read, 521 with all of it written. One case is
+not explained yet: 851 MB after only the first MB was written.
 
 ### 3. The page itself: 640 to 350
 

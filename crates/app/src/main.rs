@@ -37,7 +37,7 @@ mod screen;
 mod talk;
 mod temp;
 mod ui;
-mod village;
+mod folk;
 mod window;
 mod world;
 
@@ -208,7 +208,7 @@ fn main() {
         if let Some(at) = a.people.clone() {
             people::use_server(at);
         }
-        village::use_it();
+        folk::use_it();
         match (&a.play, a.hidden || a.ghost || a.seen) {
             (Some(steps), false) => play::unseen(&a, steps),
             _ => window::open(a),

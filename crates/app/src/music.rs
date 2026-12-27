@@ -17,6 +17,8 @@ use objc2_avf_audio::{
 };
 use objc2_foundation::{NSString, NSURL};
 
+use crate::lands::{loop_in, loop_of_roads};
+
 /// At the start, as in the page.
 pub const VOLUME: f32 = 0.7;
 /// Seconds before and after each loop in its file.
@@ -48,22 +50,13 @@ fn by_hand() -> Option<Retained<AVAudioFormat>> {
     }
 }
 
-/// Seconds of each loop. `tools/music/render.ts` writes them into the page's script, and only there.
-fn loops() -> HashMap<&'static str, f64> {
-    let script = include_str!("../../../web/music.js");
-    let list = script
-        .split_once("const LOOPS = {")
-        .and_then(|s| s.1.split_once('}'));
-    let line = |l: &'static str| {
-        let (name, seconds) = l.trim().trim_end_matches(',').split_once(": ")?;
-        Some((name.trim_matches('\''), seconds.parse().ok()?))
-    };
-    list.map_or("", |l| l.0).lines().filter_map(line).collect()
+/// Seconds of a piece's loop. The zones say it, and the world of the roads.
+fn seconds_of(piece: &str) -> Option<f64> {
+    if piece == ROADS { loop_of_roads() } else { Some(loop_in(piece)?.1) }
 }
 
 /// Which piece belongs to where the player is.
 struct Follow {
-    loops: HashMap<&'static str, f64>,
     steps: VecDeque<(Instant, [f64; 2])>,
     is_fast: bool,
     next: Option<(&'static str, Instant)>,
@@ -82,7 +75,7 @@ impl Follow {
         let was = plays.or(self.next.map(|n| n.0));
         let edge = if was == Some(&at.kind) { GOES } else { COMES };
         let is_inside = at.at[0].abs().max(at.at[1].abs()) < edge;
-        let known = self.loops.get_key_value(&at.kind[..]);
+        let known = loop_in(&at.kind);
         let piece = known
             .filter(|_| is_inside && !self.is_fast)
             .map_or(ROADS, |k| k.0);
@@ -161,7 +154,6 @@ impl Music {
             volume,
             loud: (0.0, Instant::now()),
             follow: Follow {
-                loops: loops(),
                 steps: VecDeque::new(),
                 is_fast: false,
                 next: None,
@@ -273,7 +265,9 @@ impl Music {
         let (to, from) = channel();
         let name = format!("music-{next}.m4a");
         let file = stand::path_of(&name).unwrap_or(self.folder.join(&name));
-        let seconds = self.follow.loops[next];
+        let Some(seconds) = seconds_of(next) else {
+            return;
+        };
         std::thread::spawn(move || to.send(unpacked(&file, seconds)));
         self.comes = Some((next, from));
     }
@@ -354,6 +348,7 @@ impl Music {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lands::with_music;
     use objc2_foundation::NSError;
 
     fn follow() -> Follow {
@@ -368,10 +363,12 @@ mod tests {
     }
 
     #[test]
-    fn the_script_of_the_page_says_how_long_each_loop_is() {
-        let all = loops();
-        assert!(all.len() >= 11 && all.contains_key(ROADS), "{all:?}");
-        assert!(all.values().all(|s| (60.0..240.0).contains(s)), "{all:?}");
+    fn the_zones_say_how_long_each_loop_is() {
+        for piece in ["village", "sky-reach", ROADS] {
+            let secs = seconds_of(piece).unwrap();
+            assert!((60.0..240.0).contains(&secs), "{piece} {secs}");
+        }
+        assert_eq!(seconds_of("nobody knows it"), None);
     }
 
     #[test]
@@ -446,8 +443,7 @@ mod tests {
         };
         m.engine = Some(engine.clone());
         let mut now = Instant::now();
-        let mut names: Vec<_> = loops().into_keys().collect();
-        names.sort_unstable();
+        let names = [ROADS].into_iter().chain(with_music());
         for name in names {
             let at = match name {
                 ROADS => place("village", 300.0, 0.0),
@@ -493,7 +489,7 @@ mod tests {
             eprintln!("skipped: MUSIC doesn't say where the files are");
             return;
         }
-        let seconds = loops()[ROADS];
+        let seconds = seconds_of(ROADS).unwrap();
         let piece = unpacked(&file, seconds).expect("it opens");
         let mut m = Music::new(Path::new(&folder), 1.0);
         // SAFETY: plain calls; the pointers are to buffers that live here, read within their length.

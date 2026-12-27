@@ -4,7 +4,7 @@
 //
 //   node packages/sdk/src/cli.ts hero horse --room <Nalati's folder>
 //
-// The game made its body and its bones itself, in Blender. Nothing here comes from anybody else.
+// The game made its body and its bones itself, in Blender. Its steps are fitted from "Horse" by Quaternius (CC0): https://poly.pizza/m/qvTrSG9pZF
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Object3D, SkinnedMesh } from 'three';
@@ -13,7 +13,7 @@ import { fromAfar } from '../src/hero-far.ts';
 import { blank, clipOf, joinSurfaces, offBy, readWebp, Recorder, tallOf, tidy, usedPaints, writeWebp, beyond, type Hero, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Shot, type Watched } from '../src/hero-kit.ts';
 import type { HeroLevel } from '../src/hero.ts';
 import type { Pixels } from '../src/png.ts';
-import { clamp, mix, root, smooth } from './drifter-paint.ts';
+import { clamp, mix, root, smooth } from '../src/hero-cloth.ts';
 
 interface Glb { bones: { name: string; parent: number }[]; position: Float32Array; normal: Float32Array; color: Float32Array; joints: Uint8Array; weights: Float32Array; uv?: Float32Array; index: Uint32Array; marks: { seat: number[]; pommel: number[]; stirrup: number[]; parts: { body: number; tack: number; reins: number } } }
 interface Foot { down: boolean }

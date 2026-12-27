@@ -17,6 +17,14 @@ test('winds and lost ground become lines of text, and a zone without them says n
   ]);
 });
 
+test('a zone names its own mounts and where they come', () => {
+  const zone = new Zone('shore', 1, 'full');
+  zone.mount('boat', { where: ['water', 'land'] }); zone.mount('manta', { where: ['under'] });
+  assert.deepEqual(zone.winds.text()?.trimEnd().split('\n'), ['winds 1', 'mount boat 1 1 0 0', 'mount manta 0 0 1 0']);
+  assert.throws(() => zone.mount('manta', { where: ['air'] }), /already one with this name/);
+  assert.throws(() => zone.mount('elk', { where: [] }), /comes nowhere/);
+});
+
 test('ladders and walls go into the same file', () => {
   const { winds } = new Zone('high', 1, 'full');
   winds.ladder('to the loft', { foot: [1, 0, 2], head: [1, 4, 2], out: [0, 2] });
@@ -24,6 +32,13 @@ test('ladders and walls go into the same file', () => {
   assert.deepEqual(winds.text()?.trimEnd().split('\n'), ['winds 1', 'ladder to-the-loft 1 0 2 1 4 2 0 1 0.45', 'wall quarry 5 0 0 6 9 0 -1 0 3']);
   assert.throws(() => winds.ladder('flat', { foot: [0, 0, 0], head: [0, 0, 0], out: [1, 0] }), /height is/);
   assert.throws(() => winds.ladder('no way', { foot: [0, 0, 0], head: [0, 3, 0], out: [0, 0] }), /way out is 0/);
+});
+
+test('doors say where they are, where they lead, and whether that is in or out', () => {
+  const { winds } = new Zone('halls', 1, 'full');
+  winds.door('the hall', { at: [1, 0, 2], reach: 3, to: [1, -60, 9], facing: Math.PI }); winds.door('the hall back', { at: [1, -60, 8], reach: 2.5, to: [1, 0, 5], facing: 0, out: true });
+  assert.deepEqual(winds.text()?.trimEnd().split('\n'), ['winds 1', 'door the-hall 1 0 2 3 1 -60 9 3.14 0', 'door the-hall-back 1 -60 8 2.5 1 0 5 0 1']);
+  assert.throws(() => winds.door('far', { at: [0, 0, 0], reach: 0, to: [0, 0, 0], facing: 0 }), /reach is 0/);
 });
 
 test('a wind that cannot blow is refused with a way out', () => {

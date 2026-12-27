@@ -1,0 +1,27 @@
+Cratefall's ground, walls, roofs, cloth and timber show scans from Poly Haven,
+https://polyhaven.com, which their makers gave to everybody (CC0 1.0). We made
+them smaller and fitted them to this game. Thank you.
+  Rob Tuytel: White Sandstone Blocks 02, Sandstone Cracks, White Plaster 02,
+    Roof Slates 03, Rough Wood, Brown Mud Dry, Damaged Concrete Floor 01 and
+    the rock Coastal Cliff 02
+  Rico Cilliers: Boulder 01
+  Rico Cilliers and Rob Tuytel: Grass Medium 01
+  Dimitrios Savva and Rico Cilliers: Weathered Brown Planks
+  colormass and Rico Cilliers: Rough Linen
+  eye-candy.xyz: Stony Dirt Path
+
+The far hills follow surveys of the Wasatch Range and the Capitan Reef: heights
+from the USGS 3D Elevation Program and photographs from the USDA's NAIP, both in
+the public domain. Map services and data available from U.S. Geological Survey,
+National Geospatial Program.
+
+Rook's head, teeth, irises and skin come from MakeHuman,
+https://github.com/makehumancommunity, whose team and contributors gave them to
+everybody (CC0 1.0). Teeth and irises are by Data Collection AB, Joel Palmius
+and Jonas Hauquier. We fitted them to our own figure. His hair, clothes and
+movements were made for this game. Thank you.
+
+Thirteen surfaces, such as cobbles, brick, bark and crates, were painted for
+this game with the image tool of OpenAI's Codex. The clouds, the leaves, the
+straw, one banner and the hoverboard were made by our own scripts.
+The music was made for this game in code, and uses no recorded sound.

@@ -79,7 +79,11 @@ json! {
         source: String,
         bounds: [f32; 6],
         ground: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<Budget>,
     }
+    /// What the zone asks for its shaders, when the usual isn't enough, and what for.
+    Budget { groups: usize, steps: u32, why: String, }
     Mesh {
         name: String,
         pos: Ref,
@@ -107,6 +111,12 @@ json! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tint: Option<Ref>,
         kind: Kind,
+        /// Long thin strands that hang, with beads on them: `strands()` in the SDK.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strands: Option<bool>,
+        /// Small plants of a crowd that aren't of the kind `plant`: `undergrowth()` in the SDK.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undergrowth: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         far: Option<Far>,
         /// With `far: none`: metres at which the last copy is gone.
@@ -124,6 +134,9 @@ json! {
         /// picture of what the sun sees. It still takes sky from what stands around it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         casts: Option<bool>,
+        /// False if people go through it. Without it the cook decides.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solid: Option<bool>,
     }
     Material {
         name: String,
@@ -717,6 +730,7 @@ impl PackBuilder {
                 source: "test".into(),
                 bounds,
                 ground: 0.0,
+                budget: None,
             },
             meshes: vec![],
             materials: vec![Material {
@@ -821,12 +835,15 @@ impl PackBuilder {
             xf,
             tint: None,
             kind,
+            strands: None,
+            undergrowth: None,
             far: None,
             gone: None,
             thin: None,
             mover: None,
             shade: None,
             casts: None,
+            solid: None,
         });
         self.json.instances.len() - 1
     }

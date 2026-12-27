@@ -386,7 +386,7 @@ pub enum Now {
     /// `heard::STEPS` ever took.
     Bots,
     BotAhead,
-    /// As which figures those of them within 60 m are drawn: a bit for each `Who::number`.
+    /// As which figures those of them within 60 m are drawn: a bit for each `Who::number`, and the last for all from 31 on.
     BotFigures,
     OthersMsMost,
     OthersStep,

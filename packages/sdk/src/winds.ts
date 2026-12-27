@@ -37,10 +37,26 @@ export interface ClimbOptions {
   width?: number;
 }
 
+/** A door that only moves somebody: E in front of it, a moment of darkness, and they stand somewhere else. */
+export interface DoorOptions {
+  /** Where one stands to use it, on the floor, and from how many metres. */
+  at: Point; reach: number;
+  /** Where one stands afterwards, on the floor, and which way one looks then, in radians: 0 looks to -z, and it grows to the left. */
+  to: Point; facing: number;
+  /** It leads out again: the hint says "Leave" and not "Enter". */
+  out?: boolean;
+}
+
 /** A shaft through rock, from its middle at the bottom up to `top`. */
 export interface DarkOptions { at: Point; top: number; radius: number }
 
-/** What a zone says of its air, and of what can be climbed: both go into the same file. `zone.winds` is one. */
+/** The mounts that the engine knows, by the names of their files in `packages/sdk/heroes/`. */
+export type MountName = 'horse' | 'camel' | 'boar' | 'elk' | 'boat' | 'ship' | 'manta';
+const PLACES = ['land', 'water', 'under', 'air'] as const;
+/** Where a mount comes to whoever calls it: on land, on top of water, under it, high in the air. */
+export type MountPlace = typeof PLACES[number];
+
+/** What a zone says of its air, of what can be climbed, and of its mounts: all go into the same file. `zone.winds` is one. */
 export class Winds {
   private readonly lines: string[] = [];
   private readonly names = new Set<string>();
@@ -85,6 +101,11 @@ export class Winds {
     const at = triple(o.at); this.above('dark', name, { radius: o.radius, height: o.top - at[1] });
     this.add('dark', name, [...at, o.top, o.radius]);
   }
+  /** A door that only moves somebody. It works one way: a way back is a second one. */
+  door(name: string, o: DoorOptions): void {
+    this.above('door', name, { reach: o.reach });
+    this.add('door', name, [...triple(o.at), o.reach, ...triple(o.to), o.facing, o.out ? 1 : 0]);
+  }
   /** A straight ladder. */
   ladder(name: string, o: ClimbOptions): void { this.climb('ladder', name, o); }
   /** A wall that can be climbed. Low ones and ledges need no mark: whoever pushes against an edge below 2.2 m gets up on it anywhere. */
@@ -93,6 +114,11 @@ export class Winds {
     const foot = triple(o.foot), head = triple(o.head), long = Math.hypot(...o.out), width = o.width ?? .9;
     this.above(what, name, { height: head[1] - foot[1] - .5, width, 'way out': long });
     this.add(what, name, [...foot, ...head, o.out[0] / long, o.out[1] / long, width / 2]);
+  }
+  /** See `Zone.mount`. */
+  mount(name: MountName, where: readonly MountPlace[]): void {
+    if (!where.length) throw new ZoneError(`mount '${name}'`, 'it comes nowhere', `say where: ${PLACES.join(', ')}`);
+    this.add('mount', name, PLACES.map((p) => +where.includes(p)));
   }
   /** The text of `name.winds`, or nothing if there is nothing to say. */
   text(): string | undefined { return this.lines.length ? `winds 1\n${this.lines.join('\n')}\n` : undefined; }

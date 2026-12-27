@@ -6,7 +6,8 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
-import { Winds } from './winds.ts';
+import { Traits, type HeroOptions, type LookOptions, type Needed } from './traits.ts';
+import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
@@ -26,17 +27,23 @@ export interface SolidOptions {
   always?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; undergrowth?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
 
-/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. */
-export function solid<T extends Object3D>(object: T, options: SolidOptions = {}): T {
+/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. With `false` they go through it, however whole it looks: the lower end of a sea, a curtain of water. */
+export function solid<T extends Object3D>(object: T, options: SolidOptions | false = {}): T {
+  if (options === false) return mark(object, { solid: false });
   return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? false } });
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
+/** Long thin strands that hang, with leaves or beads on them. Where many stand and get simpler far away, the beads go and the strands stay whole. Only for a `kind` of 'plant'. */
+export const strands = <T extends Object3D>(object: T): T => mark(object, { strands: true });
+/** Small plants that stand one by one in a crowd: 500 copies or more, 2 m tall at most. They cover one another, so from 62 m on they get simpler, as those of a field do.
+ *  What is of `kind` 'plant' gets that anyway. This is for the others, and changes nothing else about them. */
+export const undergrowth = <T extends Object3D>(object: T): T => mark(object, { undergrowth: true });
 /** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. 'keep' excludes a copy from thinning by size.
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
@@ -148,9 +155,23 @@ export interface FieldOptions {
   upright?: number;
   /** Metres at which the last plant is gone. */
   reach: number;
+  // The rest is written into `name.traits`, so a zone needn't be cooked again for it.
+  /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
+   *  phones, it is always that. */
+  whole?: number;
+  /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
+  shapes?: number;
+  /** What the painted look of the plant, all that is known of it far off, loses of its light where no sun comes, 0 to 1: `sunny` for red, green and blue on what looks at the sun,
+   *  and `turned` for the part of that which is lost on what looks away from it. Left out, a far plant is as bright in shade as in the sun. */
+  inShade?: { sunny: readonly [number, number, number]; turned: number };
 }
 
 export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
+/** A place that the author gives. Refused here, where the zone's own line is still known: the pack would only say that somewhere there is one. */
+const place = (who: string, p: Point): Vec3 => {
+  const all = triple(p); if (!all.every(Number.isFinite)) throw new ZoneError(who, `[${all.join(', ')}] is not three ordinary numbers`, 'look at what is worked out in the line below: often something divided by 0, or a name that has no value');
+  return all;
+};
 export const share = (who: string, name: string, v: number): number => {
   if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `${name} is ${v}`, 'give a number from 0 to 1');
   return v;
@@ -282,7 +303,7 @@ export class Space {
   sun(options: SunOptions | null): void {
     if (!options) { this.sunOptions = null; return; }
     const { azimuth = 180, elevation = 45, colour = '#ffffff', intensity = 1 } = options, a = (azimuth * Math.PI) / 180, e = (elevation * Math.PI) / 180;
-    const d = options.towards ? new Vector3(...triple(options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+    const d = options.towards ? new Vector3(...place(`${this.name} sun`, options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     if (!(d.length() > 0)) throw new ZoneError(`${this.name} sun`, 'its direction has no length', 'point it somewhere');
     d.normalize();
     this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)), ...sunOffset(`${this.name} sun`, options.offset) };
@@ -314,12 +335,12 @@ export class Space {
 
   /** A lamp. A PointLight or SpotLight added to the scene works as well. */
   light(options: LightOptions): PointLight | SpotLight {
-    const { at, colour = '#ffffff', intensity = 1, range, cone } = options, position = new Vector3(...triple(at));
+    const { at, colour = '#ffffff', intensity = 1, range, cone } = options, position = new Vector3(...place(`the lamp at [${triple(at).join(', ')}]`, at));
     let lamp: PointLight | SpotLight;
     if (cone) {
       const outer = (cone.outer * Math.PI) / 180;
       const spot = new SpotLight(colour, intensity, range, outer, 1 - (cone.inner ?? cone.outer * 0.8) / cone.outer, 2);
-      spot.target.position.set(...triple(cone.to));
+      spot.target.position.set(...place('a lamp\'s cone', cone.to));
       this.scene.add(spot.target);
       lamp = spot;
     } else lamp = new PointLight(colour, intensity, range, 2);
@@ -359,6 +380,8 @@ export class Zone extends Space {
   readonly looseRules: LooseRule[] = [];
   /** Water that somebody can swim in. `wshard water` writes it into a file of its own, without a cook. */
   readonly water = new Water();
+  /** What the zone says of itself beside its shapes. `wshard traits` writes it into a file of its own, without a cook. */
+  readonly traits = new Traits();
   readonly losses: string[] = [];
   swaps: Swap[] = [];
   constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }
@@ -384,16 +407,37 @@ export class Zone extends Space {
     this.lives.push(live);
     return live;
   }
-  spawn(at: Point, facing = 0): void { this.spawns.push({ pos: triple(at), facing }); }
+  spawn(at: Point, facing = 0): void { this.spawns.push({ pos: place('zone.spawn', at), facing }); }
   /** Something to ride, waiting for anyone. */
   ride(name: string, options: RideOptions): void {
+    const at = place(`the ride '${name}'`, options.at);
     if (options.craft) {
-      options.craft.position.set(...triple(options.at));
+      options.craft.position.set(...at);
       options.craft.rotation.set(0, options.facing ?? 0, 0);
       this.mover(name, options.craft, { kind: 'craft' });
     }
     this.rides.push({ name, options });
   }
+  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
+  mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
+  /** Who lives in the zone: one is them here, unless one chose somebody else. Their body is the file `name.wshero` beside the zone's. Without a hero one stays the spirit.
+   *  `wshard traits` writes it, without a cook. */
+  hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
+  /** A good view of the zone: the menu begins there, and its picture is taken there. Metres in the zone, then radians: 0 looks north, and further goes left; up is positive. */
+  view(at: Point, yaw: number, pitch: number): void { this.traits.view(place('zone.view', at), yaw, pitch); }
+  /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
+  music(seconds: number): void { this.traits.music(seconds); }
+  /** The shaders that the ground wears, by name. The low graphics paint everything plainly but these, and make one picture of these floors: one stands
+   *  on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
+  underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
+  /** How one says that somebody is there: "in the village". Without it, "in" and the zone's name. */
+  inside(words: string): void { this.traits.inside(words); }
+  /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
+  look(options: LookOptions): void { this.traits.look(options, false); }
+  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */
+  tryLook(options: LookOptions): void { this.traits.look(options, true); }
+  /** What this zone's files must hold. Without it a zone would go online too bright or too costly, and nothing would say so: `tables` and `prepare.ts` stop then. */
+  mustHave(...what: Needed[]): void { this.traits.mustHave(...what); }
   /** As in any space; with `from` and `to` it is a route between gates as well. */
   override road(name: string, options: RoadOptions): Road {
     const road = super.road(name, options), { from, to, width } = options;
@@ -424,9 +468,13 @@ export interface ZoneIdentity {
   source?: string;
   /** Height of the main ground; the road is at 0. */
   ground?: number;
+  /** Room for more shaders: up to 12 groups (8 without this), and up to 1,600 steps for a shader and for a group (1,200). `why` stands in the cook's report. */
+  budget?: { groups?: number; steps?: number; why: string };
 }
 export interface ZoneDefinition { identity: ZoneIdentity; build: (zone: Zone) => void | Promise<void> }
 export function defineZone(identity: ZoneIdentity, build: ZoneDefinition['build']): ZoneDefinition {
   if (!/^[a-z][a-z0-9-]*$/.test(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'its slug is not usable as a file name', 'use small letters, digits and dashes, starting with a letter');
+  const b = identity.budget, between = (v: number | undefined, low: number, high: number): boolean => v === undefined || (Number.isInteger(v) && v >= low && v <= high);
+  if (b && !(between(b.groups, 8, 12) && between(b.steps, 1200, 1600) && b.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `its budget is ${JSON.stringify(b)}`, "give groups from 8 to 12, steps from 1200 to 1600, and why: what it needs them for");
   return { identity, build };
 }

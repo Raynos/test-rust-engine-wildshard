@@ -809,7 +809,7 @@ fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lands::made_up;
+    use crate::lands::tests::made_up;
 
     fn screen() -> Rect {
         Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))

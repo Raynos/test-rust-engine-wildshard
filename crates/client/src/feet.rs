@@ -8,8 +8,8 @@ use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    ADRIFT, Ask, Body, Carries, Climbing, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On, OnWater,
-    Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
+    ADRIFT, Ask, AtHome, Body, Carries, Climbing, Door, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On,
+    OnWater, Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -74,7 +74,7 @@ pub enum Known {
 /// A request's ticket: the highest bit, the kind of zone, and a page + 1, or 0 for tables.
 pub const TICKET: u32 = 1 << 31;
 /// In a ticket: the page's own inhabitants have asked, and not the player's feet.
-pub const VILLAGE: u32 = 1 << 30;
+pub const FOLK: u32 = 1 << 30;
 
 /// What the player reads while they wait for solid shapes, by `Way`. `refused`: the server has asked for a pause, and
 /// that can take minutes. `glass`: a phone has no keys, but the buttons of `web/touch.js`, and those have names.
@@ -115,7 +115,7 @@ pub fn ticket(ask: Ask) -> u32 {
     TICKET | zone << 16 | page
 }
 pub fn ask_of(ticket: u32) -> Ask {
-    let zone = (ticket & !(TICKET | VILLAGE)) >> 16;
+    let zone = (ticket & !(TICKET | FOLK)) >> 16;
     match ticket & 0xffff {
         0 => Ask::Tables { zone },
         page => Ask::Page {
@@ -148,6 +148,14 @@ const DEEP: [f32; 2] = [1.25, 2.55];
 /// Who is so many metres over water, on a board or in the air, is on it. And over the ground, no higher than so many.
 const OVER_WATER: f32 = 3.0;
 const HIGH: f32 = 12.0;
+/// Seconds under water after which what goes over land and water lets its rider swim. Coming down hard it only dips in.
+const DIPS: f32 = 0.25;
+/// And seconds after which what swims under water lets its rider go, who steers it on into the shallows.
+const BEACHES: f32 = 0.5;
+/// And nobody waits longer than so many seconds to know whether they are in water.
+const NO_LONGER: f32 = 6.0;
+/// Seconds of holding down at the sea's lower end before a mount under water lets its rider through.
+const THROUGH: f32 = 0.7;
 /// So near to a ship that they have left, in metres, its helm is theirs again. From further off it is called.
 const HELM: f32 = 6.0;
 /// Others' ships are solid this near.
@@ -245,8 +253,17 @@ pub struct Feet {
     looks: f32,
     /// The time last set.
     clock: f64,
+    /// The mounts that are at home in a kind of zone.
+    own: Vec<(u32, Vec<AtHome>)>,
     /// What was called finds no water or no room here any more.
     strands: bool,
+    /// Seconds that they have held down where their mount lets them through the sea's lower end.
+    sinks: f32,
+    /// What has no place under water has been there for so many seconds.
+    dips: f32,
+    beaches: f32,
+    /// It isn't known yet where water is, for so many seconds. None: it is, or nobody has said.
+    dry_for: Option<f32>,
     /// They look for a place to get off, and how that stands after the last step.
     search: Option<GetsOff>,
     leaves: Option<(Leaves, &'static Mount)>,
@@ -315,6 +332,30 @@ impl Feet {
             self.cell = Some(eyes.cell);
             self.count = 0;
         }
+    }
+
+    /// The doors of the zone they walk in, and its middle.
+    pub fn doors(&self) -> Option<(&[Door], WorldPos)> {
+        let (w, cell) = (self.walker.as_ref()?, self.cell?);
+        let near = &self.near[..self.count];
+        let (doors, middle) = self.touch.as_ref()?.doors(near, w.feet())?;
+        Some((doors, WorldPos::new(cell, middle)))
+    }
+    /// Whoever walks stands with their eyes there from now on, and falls back to nowhere they were before. Not for
+    /// somebody on a ride. False: nobody walks.
+    pub fn put_at(&mut self, eyes: WorldPos) -> bool {
+        let Some(w) = &mut self.walker else {
+            return false;
+        };
+        let counts = w.counts;
+        *w = Walker::new(eyes.pos, Vec3::ZERO);
+        w.counts = counts;
+        self.left_at = Some(eyes);
+        self.ahead = None;
+        if self.cell != Some(eyes.cell) {
+            (self.cell, self.count) = (Some(eyes.cell), 0);
+        }
+        true
     }
 
     /// On foot: onto the hoverboard or the horse, or off it.
@@ -415,6 +456,10 @@ impl Feet {
         self.touch.get_or_insert_with(|| Box::new(Touch::new()));
         self.look_round(places, at);
     }
+    /// Whether it is known where water is. Until then whoever is in the air waits there: they might be in it.
+    pub fn knows_water(&mut self, is_known: bool) {
+        self.dry_for = (!is_known).then(|| self.dry_for.unwrap_or(0.0));
+    }
     /// Whether a mount can come here: what floats needs water near, and what flies needs room. `yaw` as in `walk`.
     pub fn can_have(&self, mount: &'static Mount, yaw: f32) -> bool {
         let near = &self.near[..self.count];
@@ -472,9 +517,17 @@ impl Feet {
 
     /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
+        self.own.retain(|o| o.0 != zone);
+        self.own.push((zone, winds.mounts().to_vec()));
         if let Some(touch) = &mut self.touch {
             touch.put_winds(zone, winds);
         }
+    }
+
+    /// The mounts of a kind of zone's own, known once its winds have come.
+    pub fn own_mounts(&self, zone: u32) -> &[AtHome] {
+        let own = self.own.iter().find(|o| o.0 == zone);
+        own.map_or(&[], |o| &o.1)
     }
 
     /// The same for things that can be pushed over.
@@ -944,6 +997,12 @@ impl Feet {
         };
         (self.goes, self.water, self.looks) = (wish.way, water, yaw);
         self.took = false;
+        let falls = self.rider.is_none() && w.stands_on().is_none();
+        if let Some(t) = self.dry_for.as_mut().filter(|t| falls && **t < NO_LONGER) {
+            *t += dt;
+            (self.holds, self.left_at) = (true, Some(at));
+            return at;
+        }
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
         let begun = self.search.take();
@@ -1008,6 +1067,9 @@ impl Feet {
                 // There is only one of them.
                 self.ship = self.ship.filter(|_| self.strands);
             }
+        } else if comes.is_some() && touch.under_water(near, w.feet()).is_some_and(|d| d > DEEP[1]) {
+            // What goes over land and water has no place under it.
+            self.strands = true;
         } else if let Some(mount) = comes {
             let mut feet = w.feet();
             let middle = WorldPos::new(self.cell.unwrap_or(at.cell), Vec3::ZERO);
@@ -1051,6 +1113,23 @@ impl Feet {
         } else {
             touch.keep_ships(|n| n != OWN_SHIP);
         }
+        let through = self.rider.and_then(|r| r.lets_through(touch, near, &wish));
+        self.sinks = if through.is_some() { self.sinks + dt } else { 0.0 };
+        if let (Some(r), Some((eyes, velocity)), true) = (self.rider, through, self.sinks > THROUGH) {
+            let counts = w.counts;
+            *w = Walker::new(eyes, velocity).with_home(r.home()).glides_alone();
+            w.counts = counts;
+            // H is let go of for them: `strands` until the page has seen it.
+            (self.rider, self.strands, self.sinks) = (None, true, 0.0);
+        }
+        // A wind can carry somebody up into a sea from below.
+        let deep = (self.rider).filter(|r| !r.mount().needs_room()).is_some_and(|r| {
+            touch.under_water(near, r.feet()).is_some_and(|d| d > DEEP[1])
+        });
+        self.dips = if deep { self.dips + dt } else { 0.0 };
+        let beached = self.rider.is_some_and(|r| r.is_beached(touch, near, &wish));
+        self.beaches = if beached { self.beaches + dt } else { 0.0 };
+        self.strands |= self.dips > DIPS || self.beaches > BEACHES;
         self.ended = false;
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;

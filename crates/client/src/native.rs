@@ -15,10 +15,10 @@ pub use net::Why;
 
 use crate::camera::keys;
 use crate::flight::Pose;
-use crate::params::Choice;
+use crate::params::Asked;
 use crate::report::{FrameRow, Now};
 use crate::shared::{In, Shared};
-use crate::who::Who;
+use crate::who::{Called, Who};
 
 /// Which code made the tables that this engine takes. Another number, and a world doesn't fit it.
 pub const FITS: &str = concat!(env!("TABLES_MADE_BY"), "-", env!("KINDS_MADE_BY"));
@@ -427,12 +427,13 @@ impl Engine {
         Some(name.as_str().into())
     }
 
-    /// Whom one is on foot: `auto`, or a name of `who::Who`. False if nobody is called that.
+    /// Whom one is on foot: `auto`, or a hero's name. False if nobody can be called that. Whom the world doesn't have,
+    /// or hasn't told of yet, is the zone's own until it has.
     pub fn be(&self, who: &str) -> bool {
         let choice = match who {
-            "0" => Some(Choice::Nobody),
-            "auto" => Some(Choice::Zones),
-            name => Who::named(name).map(Choice::Always),
+            "0" => Some(Asked::Nobody),
+            "auto" => Some(Asked::Zones),
+            name => Called::of(name).map(Asked::Always),
         };
         if let Some(c) = choice {
             self.shared.store(In::Hero, c.number() as i32);
@@ -442,25 +443,29 @@ impl Engine {
 
     /// Whom one is on foot, as `be` takes it.
     pub fn who(&self) -> &'static str {
-        match Choice::numbered(self.shared.load(In::Hero) as usize) {
-            Some(Choice::Nobody) => "0",
-            Some(Choice::Always(who)) => who.name(),
-            Some(Choice::Zones) | None => "auto",
+        match Asked::numbered(self.shared.load(In::Hero) as usize) {
+            Some(Asked::Nobody) => "0",
+            Some(Asked::Always(called)) => called.who().map_or("auto", Who::name),
+            Some(Asked::Zones) | None => "auto",
         }
     }
 
     /// Shows the next one on foot, and says who that is: whoever lives in the zone, nobody, and each hero.
     pub fn next_hero(&self) -> &'static str {
-        let now = self.shared.load(In::Hero) as usize;
-        let next = Choice::numbered(now.max(2) + 1).unwrap_or(Choice::Nobody);
-        // From nobody it goes back to the zone's own.
-        let next = if now == 1 { Choice::Zones } else { next };
-        self.shared.store(In::Hero, next.number() as i32);
-        match next {
-            Choice::Nobody => "Nobody",
-            Choice::Zones => "The hero of each zone",
-            Choice::Always(who) => who.name(),
-        }
+        let next = match Asked::numbered(self.shared.load(In::Hero) as usize) {
+            // From nobody it goes back to the zone's own.
+            Some(Asked::Nobody) => Err("The hero of each zone"),
+            Some(Asked::Always(c)) => Ok(c.who().map_or(0, |who| who.number() + 1)),
+            Some(Asked::Zones) | None => Ok(0),
+        };
+        let next = next.and_then(|n| Who::nth(n).ok_or("Nobody"));
+        let wish = match next {
+            Ok(who) => Called::of(who.name()).map_or(Asked::Zones, Asked::Always),
+            Err("Nobody") => Asked::Nobody,
+            Err(_) => Asked::Zones,
+        };
+        self.shared.store(In::Hero, wish.number() as i32);
+        next.map_or_else(|words| words, Who::name)
     }
 
     /// What the player waits for, or why a key did nothing. The page has the same words: see `say_waits` and

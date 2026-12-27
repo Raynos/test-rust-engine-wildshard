@@ -9,19 +9,23 @@ is code, and the game reads no JSON.
 A mount is the same kind of file. Five bones without a skin say where its rider goes: `seat`, `stirrup left`,
 `stirrup right`, `rein left` and `rein right`. The player puts any hero there by the joints that all of them share,
 so a new mount needs nothing in the heroes' files, and the other way round. There are
-`packages/sdk/heroes/horse.ts`, `camel.ts`, `boar.ts`, `elk.ts`, and the two that are steered from a deck, `boat.ts`
+`packages/sdk/heroes/horse.ts`, `camel.ts`, `boar.ts`, `elk.ts`, `manta.ts`, and the two that are steered from a deck, `boat.ts`
 and `ship.ts`.
 
 ## 1. Making one
 
+The recipes named here lie in the engine's own repository. A recipe takes a body out of a browser game, so without such a
+game's folder there is none to make; a zone doesn't need one.
+
 ```text
-node packages/sdk/src/cli.ts hero rook --room <the game's folder> --also <Sky Reach's folder> \
+node packages/sdk/src/cli.ts hero zones/cratefall/heroes/rook.ts --room <the game's folder> --also <Sky Reach's folder> \
   [--out file] [--png file]
 ```
 
-The recipe `packages/sdk/heroes/rook.ts` says what to take, `spirit.ts` puts another body on the same
-bones (it also wants `--from <folder>`, see there), and `rook-board.ts` takes the hoverboard out
-of a second game, with `--also`. The games' folders are only read. Their own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
+Each zone has the recipe of its hero in its own folder, `zones/cratefall/heroes/rook.ts` for one, which says what to take.
+What they all use is in the SDK: `@engine2/sdk/hero-kit` records, and `hero-board` takes the hoverboard out of a second
+game, with `--also`. The spirit is the SDK's own: `packages/sdk/heroes/spirit.ts` puts another body on a zone's hero, with
+`--like` and that recipe (it also wants `--from <folder>`, see there). The games' folders are only read. Their own code runs in Node, with its own animator, at fixed steps, and the bones are written down.
 
 `--png` draws the hero on the processor, standing and in every movement. It needs Google's
 WebP tools (`brew install webp`), as the making does.

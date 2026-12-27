@@ -24,29 +24,43 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 pub struct Hello {
     pub version: u8,
     pub release: u32,
+    /// `heroes::print` of the world's list. 0: whoever says this knows of none.
+    pub heroes: u32,
 }
 impl Hello {
-    /// What everybody says who was built together with this.
+    /// What everybody says who was built together with this and has no list of heroes.
     pub const OURS: Hello = Hello {
         version: VERSION,
         release: RELEASE,
+        heroes: 0,
     };
-    pub const BYTES: usize = 6;
+    pub const BYTES: usize = 10;
+    pub fn with(heroes: u32) -> Hello {
+        Hello { heroes, ..Hello::OURS }
+    }
+    /// Whether two of them understand each other. Who knows of no list takes the other's.
+    pub fn fits(self, other: Hello) -> bool {
+        let known = self.heroes == 0 || other.heroes == 0 || self.heroes == other.heroes;
+        known && (self.version, self.release) == (other.version, other.release)
+    }
     pub fn write(self) -> [u8; Hello::BYTES] {
         let [a, b, c, d] = self.release.to_le_bytes();
-        [HELLO, self.version, a, b, c, d]
+        let [e, f, g, h] = self.heroes.to_le_bytes();
+        [HELLO, self.version, a, b, c, d, e, f, g, h]
     }
     pub fn read(b: &[u8]) -> Option<Hello> {
         match *b {
+            [HELLO, version, a, b, c, d, e, f, g, h] => {
+                let release = u32::from_le_bytes([a, b, c, d]);
+                let heroes = u32::from_le_bytes([e, f, g, h]);
+                Some(Hello { version, release, heroes })
+            }
+            // Until version 6 it said nothing of the heroes, and until version 5 only its version.
             [HELLO, version, a, b, c, d] => {
                 let release = u32::from_le_bytes([a, b, c, d]);
-                Some(Hello { version, release })
+                Some(Hello { version, release, heroes: 0 })
             }
-            // Until version 5 there was no more to say.
-            [HELLO, version] => Some(Hello {
-                version,
-                release: 0,
-            }),
+            [HELLO, version] => Some(Hello { version, release: 0, heroes: 0 }),
             _ => None,
         }
     }
@@ -286,12 +300,19 @@ mod tests {
         let other = Hello {
             version: 9,
             release: 0x8765_4321,
+            heroes: 0xfedc_ba98,
         };
         for hello in [other, Hello::OURS] {
             assert_eq!(Hello::read(&hello.write()), Some(hello));
         }
         let old = Hello::read(&other.write()[..2]).unwrap();
         assert_eq!((old.version, old.release), (9, 0));
+        // Pages of release 50 and before are understood, so that they can be told to load again.
+        let old = Hello::read(&other.write()[..6]).unwrap();
+        assert_eq!((old.version, old.release, old.heroes), (9, 0x8765_4321, 0));
+        assert!(!old.fits(Hello::OURS));
+        let [a, b] = [1, 2].map(Hello::with);
+        assert!(a.fits(a) && a.fits(Hello::OURS) && Hello::OURS.fits(b) && !a.fits(b));
         let w = Welcome {
             version: 1,
             id: Id::new(700, 5),

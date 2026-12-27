@@ -1,0 +1,3 @@
+Signal Dunes was made for this game. Its land, its towns and the pictures on
+them come out of code, and so do the courier and the camel.
+The music was made in code, and uses no recorded sound.

@@ -11,7 +11,7 @@ export interface Canvas { width: number; height: number; getContext(kind: '2d'):
 export function canvas(width: number, height: number): Canvas {
   let load: { createCanvas(w: number, h: number): Canvas };
   try { load = createRequire(join(zoneFolder(), 'zone.ts'))('@napi-rs/canvas'); } catch {
-    throw new ZoneError('canvas()', '@napi-rs/canvas is not installed in this zone', "run `pnpm add @napi-rs/canvas` in the zone's folder, or use paint(), which needs nothing");
+    throw new ZoneError('canvas()', '@napi-rs/canvas is not installed in this zone', "run `npm install @napi-rs/canvas` (or `pnpm add`) in the zone's folder, or use paint(), which needs nothing");
   }
   return load.createCanvas(width, height);
 }

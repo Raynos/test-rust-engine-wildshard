@@ -49,6 +49,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
     zone.add(mistWalls(mist)); if (outside) zone.add(mistFloor(mist));
   }
   solids(room.solids, world);
+  zone.mount('ship', { where: ['land', 'air'] });
   winds(zone.winds, room);
   if (zone.travel) caps(world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
@@ -57,6 +58,10 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.sky({ zenith: '#5a7fc8', horizon: '#f0b48c', ground: '#c08a9c', shader: surface(sky) });
   zone.ambient(light(.244, .263, .456), light(.296, .161, .239));
   zone.grade((light) => tone.srgb(tone.aces(roomGrade(light))));
+  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.view([-20, 45, 150], 0.278, -0.255); zone.music(91.4285625);
+  zone.underfoot('ground');
+  zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
   // The room's own air, fitted. Travel has 0.6 of it, so the far gate shows from the near one.
   const thick = zone.travel ? 1 : 1 / .6;
   zone.fog({ colour: new Color(.476, .335, .53), density: .000145 * thick, low: { density: .000842 * thick, height: 325 }, most: .913 });

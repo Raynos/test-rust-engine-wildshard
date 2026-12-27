@@ -4,6 +4,7 @@
 // card, with a stand-in for the engine. Whether Safari really takes a new process only an iPhone can say.
 //   node --test tools/pages/fresh.test.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -28,6 +29,7 @@ const work = mkdtempSync(join(tmpdir(), 'fresh-')), dist = join(work, 'dist'), d
 after(() => rmSync(work, { recursive: true, force: true }));
 mkdirSync(data);
 cpSync(WEB, dist, { recursive: true });
+execFileSync(join(WEB, 'zones.sh'), [dist, join(WEB, '../zones/village')]);
 writeFileSync(join(dist, 'client.js'), ENGINE);
 // These tests pick High, also when iPhones aren't offered it.
 writeFileSync(join(dist, 'phone.js'), readFileSync(join(WEB, 'phone.js'), 'utf8').replace(/HIGH_ON_IPHONES = \w+/, 'HIGH_ON_IPHONES = true'));

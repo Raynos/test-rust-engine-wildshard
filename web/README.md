@@ -23,12 +23,12 @@ error: a page then runs code that is in neither. Give every clone and every `git
 own. `web/build.sh` warns when the last build in the folder came from somewhere else. A quick check: a zone's
 `.tables` hold a fingerprint of the code, and `tools/pages/prepare.ts` stops when the page's is another one.
 
-An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
-zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it.
-Online the world's files and the tables have the release in their names, such as
-`world-43.wsworld` and `village-43.tables`, so that the page of the release before goes on finding
-its own. `tools/pages/names.ts` has the number and says how long old names stay; the page reads the
-ending from `<meta name="made">`, which only a page that goes online has.
+An address without options opens the one world, `data/world.wsworld`. `?zone=<name>` draws single
+zones; see below. For that, `out/<name>.wshard` is enough, as `wshard build <name>` writes it.
+Online the names of the world's files and of the tables say what is in them, such as `world-520917355.wsworld`. A file whose
+very bytes were online before keeps the name that it had, such as `<zone>-50.floor`. So nobody loads anything again
+that didn't change, and the page of the release before goes on finding its own. `tools/pages/names.ts` gives the names and
+says how long old ones stay; a page that goes online has the list in `<meta name="made">`.
 With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
@@ -58,7 +58,7 @@ repeats what they say.
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `hero`          | `auto`   | Whom one sees from behind on foot: a name from |
-|                 |          | `crates/client/src/who.rs`, as `spirit`, or 0  |
+|                 |          | the head of `world.traits`: `spirit`, or 0     |
 |                 |          | for one's own eyes. With `auto` the spirit,    |
 |                 |          | and in a zone its hero. At most three are on   |
 |                 |          | the card: the spirit, and the nearest two.     |
@@ -183,12 +183,12 @@ repeats what they say.
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |
 | `lose_why`      | none     | As if by itself: `memory` or `unknown`         |
-| `zone`          | none     | Shard files from `/data/`: `glowfen,village`   |
+| `zone`          | none     | Shard files from `/data/`: `one,another`       |
 | `copies`        | 1        | Those zones fill this many cells each way      |
 | `world`         | none     | A world file from `/data/`, without `.wsworld` |
 
 `?world=all` is a world for looking at: 9 x 9 zones of every kind that loads, none beside its
-own kind, with the village in the middle. Its files are `out/all-*.wshard` and `out/all.wsworld`.
+own kind, with the one where people meet in the middle. Its files are `out/all-*.wshard` and `out/all.wsworld`.
 The overlay's `zone` line names the zone and cell the camera is in, and the one in the middle of
 the picture, so that anybody can say where something is wrong.
 
@@ -356,11 +356,15 @@ nothing is loaded for it.
   the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
   come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
   then nothing is left to wait for but the first picture.
+- **On a phone in low graphics** there is no second button. Nobody there waits for 380 MB: PLAY and the benchmark are
+  ready when Fly early would be, the loading screen leaves by itself then, and what is said beside PLAY is about the
+  first view only. The rest comes in flight, with a line in the corner (`light` and `enough` in `loading.js`).
+- **A time** is only said while something comes: after 5 s without anything new there is none, or it would grow.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
   new zone gets its card by itself; its picture and its good spot are made by hand:
-  `web/menu/<zone>.webp` for the card, `<zone>-wide.webp` behind the menu, and a line in `SPOTS`.
+  `menu/card.webp` and `menu/wide.webp` in the zone's folder, and `zone.view(...)` in its `zone.ts`.
   Without them the card shows only the name, and the camera looks over the zone from its south.
 - **At most 12 cards,** however many kinds the world has: the nearest ones, and the arrow keys move on
   through the others. In the pause the nearest are those round the camera.
@@ -472,7 +476,7 @@ server gives the file again, `{step: "back", value: address, zone}` takes the zo
 missing from the start, the world opens without it: its far shape stands there. That takes `name.kinds`.
 
 **What was wrong with downloads** goes into one report in each visit, when the page is left: how often, by the file's
-name and the kind of trouble, such as `2 x village.wshard: the server said 503`. Nothing in it is about who or where.
+name and the kind of trouble, such as `2 x <zone>.wshard: the server said 503`. Nothing in it is about who or where.
 
 **A loader that stands still** leaves its work to another one, which says `{step: "left", value: "a job"}` or `"a
 slot"`. If it died, a new one takes its place and says `{step: "replaced", value: why}`: all but the first can be
@@ -493,6 +497,12 @@ open, and the browser removes no open file. So the button leaves a mark in `sess
 loads the page again. With that mark (`window.held`) nothing starts: no worker, no engine, no download. The menu
 removes the folders `shelf` and `zones`, and PLAY loads the page once more, as always. If another tab has the world
 open, it stays, and the menu says so.
+
+**A store that the browser has emptied.** Each visit writes down how much of which world is kept, in `localStorage`
+(`loading-kept`) and in the tab's `history.state`: Safari empties both `localStorage` and the store at once. If less than a
+quarter of that is there the next time, the page sends one report, `emptied`, and says in all others how often it happened. In
+a new tab after such a clearing nobody knows. Once the first zone is whole the page asks the browser to keep the store
+(`navigator.storage.persist()`), but not Firefox, which would ask the player.
 
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
@@ -561,8 +571,8 @@ stands still meanwhile. Its pictures: `tools/map/README.md`.
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
 
 **H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
-again: in Nalati, Brasscap and Cratefall the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
-(`crates/client/src/steeds.rs`). Where a zone has none for the place, nothing comes, the page says "No mount here.", and
+again: a horse, a camel, a boar or an elk (`crates/client/src/steeds.rs`). Each zone says itself which are its own and where they come, with
+`zone.mount('elk', { where: ['land'] })` in its TypeScript. Where a zone has none for the place, nothing comes, the page says "No mount here.", and
 one goes on as before; so it is on the roads between the zones. All four have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
 16.5, the elk 7.3 and 9.5. On a phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre
@@ -571,13 +581,21 @@ high, once, the elk two and the boar more, go into water up to the belly and no 
 MB), are fetched at the first H that needs them. Without one the page says so, and one stays on foot. Any hero sits on
 them: `crates/hero/src/sit.rs`.
 
-In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
-her helm; further inland, and under water, nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
+Where a zone has the boat, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
+her helm; further inland nothing comes. She only goes on the still water of the zone's `.water`, and is drawn on the
 waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach and
 rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
 
-In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
+Under water, from 2.6 m deep on, H brings Skimmer, the manta (`data/manta.wshero`, 48 KB). She comes under whoever
+calls, or up to 6 m beside them where it is narrow, and needs water at least 3.6 m deep. She does 15 m/s, 24 with Shift, goes
+where one looks, up and down too, and with Space and Q. She never leaves the water: along its top, its bed and rock
+she slides. H again gets off, and one swims at that depth. Her numbers are in `crates/physics/src/manta.rs`.
+
+**B** brings no hoverboard under water: the page says "No mount here.", too. Whoever goes on foot in the air or in
+water before the file with the water is here waits where they are, 6 s at most, and nobody falls.
+
+Where a zone has the ship, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
 also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
 looks, and with Space and Q. Rock stops her, her sail and her fans, so she fits through no low bridge, the wind
 tunnels let her in nowhere, and she never leaves her zone. H again lets go of the helm: she comes to rest and hovers
@@ -628,7 +646,6 @@ overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
                                      // Only there on a page from this computer
-heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
 hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
@@ -671,7 +688,7 @@ Whoever flies looks on, and nobody sees them.
   clock counts. Waves, wind and clouds always go by the page's own.
 - **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
   zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
-- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `village.js` (from
+- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `folk.js` (from
   `web/life/` and `crates/life`) is a worker that plays the server for them, by the same messages. It comes
   once nothing else is on its way, and opens no connection. They walk on the real ground near the player and
   glide along known ways further off, come and go only where the player doesn't see it, and have a small house

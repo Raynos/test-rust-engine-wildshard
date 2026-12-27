@@ -28,7 +28,7 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         back_px_per_s: back,
         view_first: view,
         // Without it mountains stay cones after a turn. But in a phone's pool what comes back during a turn takes the room
-        // of something else: models in Sky Reach lost 15 % of their distance. So there it waits until the camera rests, and
+        // of something else: models among floating islands lost 15 % of their distance. So there it waits until the camera rests, and
         // takes only what is free. The middle pool fills to 85 % like the large one, and has that room.
         fill_gaps: if sizes.pages > PoolSizes::SMALL.pages { Fill::InTurns } else { Fill::AtRest },
         // Nine tenths of the card's own lists. When they are full all the same, they leave out the
@@ -46,6 +46,12 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         budgets: BUDGETS,
         ..usual
     }
+}
+
+/// Detail for so many rows of pixels, of a picture that has `height` of them. More than the largest canvas the zones are
+/// planned for, or than the pools hold (`most`: `PoolSizes::rows`), get no more detail.
+pub fn rows(height: f32, most: f32) -> f32 {
+    height.min(Config::laptop().rows).min(most)
 }
 
 #[cfg(test)]

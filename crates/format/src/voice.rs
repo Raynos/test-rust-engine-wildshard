@@ -7,7 +7,7 @@
 use crate::hash16;
 use crate::life::{Part, container, list, named, run, sound};
 use crate::read::{Error, Known, Result, Root};
-use crate::types::records;
+use crate::types::{ChunkEntry, records};
 use bytemuck::{Pod, Zeroable};
 use std::ops::Range;
 
@@ -49,6 +49,17 @@ fn hash_of(packets: &[u8]) -> u32 {
     u32::from_le_bytes([a, b, c, d])
 }
 
+/// The root, and where all that is said lies.
+fn open(file: &[u8]) -> Result<(Root<'_>, &ChunkEntry)> {
+    // Files of one day had everybody's first lines in a chunk of their own.
+    let root = Root::open(file, MAGIC, MAJOR, KNOWN).map_err(|e| match e {
+        Error::UnknownChunk(tag) if tag == *b"FRNT" => Error::Bad("it has an older form: make it again with `wshard voice`"),
+        e => e,
+    })?;
+    let said = root.find(tag::SAID, 0).ok_or(Error::Bad("nothing is said in it"))?;
+    Ok((root, said))
+}
+
 /// The head of the file: which lines there are, and where.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Voices {
@@ -62,15 +73,13 @@ pub struct Voices {
 impl Voices {
     /// How much of the file has to be here for [`Voices::read`], from the bytes of its root.
     pub fn head(root: &[u8]) -> Result<u64> {
-        let root = Root::open(root, MAGIC, MAJOR, KNOWN)?;
-        Ok(root.find(tag::SAID, 0).ok_or(Error::Bad("nothing is said in it"))?.offset.get())
+        Ok(open(root)?.1.offset.get())
     }
     /// From the file, or its beginning as far as [`Voices::head`].
     pub fn read(file: &[u8]) -> Result<Self> {
-        let root = Root::open(file, MAGIC, MAJOR, KNOWN)?;
+        let (root, said) = open(file)?;
         let lines: Vec<Line> = list(&root, tag::LINE, file)?;
         let lengths: Vec<u16> = list(&root, tag::PLEN, file)?;
-        let said = root.find(tag::SAID, 0).ok_or(Error::Bad("nothing is said in it"))?;
         sound(lines.is_sorted_by(|a, b| a.name < b.name), "a line's name")?;
         for l in &lines {
             let own = &lengths[run(l.first_packet, l.packets, lengths.len(), "a line's packets")?];
@@ -179,6 +188,19 @@ mod tests {
             assert!(v.check(n, &own[1..]).is_err() && v.check(n, b"something else").is_err());
         }
         assert!(v.find("nothing").is_none());
+    }
+    #[test]
+    fn an_older_form_says_so() {
+        let line = bytemuck::bytes_of(&Line::zeroed()).to_vec();
+        let part = |tag, bytes: Vec<u8>, count| Part { tag, count, packed: false, bytes };
+        let of = |tag| {
+            let known: &Known = &[(tag::LINE, size_of::<Line>()), (tag, 1)];
+            container(MAGIC, MAJOR, known, &[part(tag::LINE, line.clone(), 1), part(tag, vec![1], 1)]).unwrap()
+        };
+        let file = of(*b"FRNT");
+        for e in [Voices::head(&file).unwrap_err(), Voices::read(&file).unwrap_err()] {
+            assert!(e.to_string().contains("older form"), "{e}");
+        }
     }
     #[test]
     fn a_broken_head_is_refused() {

@@ -35,8 +35,9 @@ built=$2 machine=$3 folder=$4 data=$5
 [ -x "$built/server" ] && [ -f "$built/commit" ] || stop "$built has no server. Build it with --build $built."
 commit=$(cat "$built/commit")
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || stop "$built/commit has no commit in it."
-# Without one of these there are no crates that everybody shares, or they lie beside their lifts and in no water.
-files=(world.wsworld world.winds world.carries world.water)
+# Without one of the first there are no crates that everybody shares, or they lie beside their lifts and in no water. Without
+# the last it lets in pages with another list of heroes, and they see each other as somebody else.
+files=(world.wsworld world.winds world.carries world.water world.traits)
 for file in "${files[@]}"; do [ -s "$data/$file" ] || stop "$data has no $file."; done
 # Of the zones it reads only those in which something lies loose.
 for zone in $(awk '$1 == "zone" { z = $2 } $1 == "loose" { print z }' "$data/world.winds" | sort -u); do

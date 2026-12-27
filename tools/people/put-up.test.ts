@@ -37,7 +37,7 @@ const built = join(work, 'built'), shards = join(work, 'shards');
 put(join(built, 'server'), '#!/bin/sh\necho a server\n');
 chmodSync(join(built, 'server'), 0o755);
 put(join(built, 'commit'), `${COMMIT}\n`);
-for (const name of ['wsworld', 'carries', 'water']) put(join(shards, `world.${name}`), `the ${name}\n`);
+for (const name of ['wsworld', 'carries', 'water', 'traits']) put(join(shards, `world.${name}`), `the ${name}\n`);
 put(join(shards, 'world.winds'), 'zone sky-reach\nwinds 1\nzone brasscap\nwinds 1\nloose 1\nbox crate 1\nzone driftwood\nloose 1\n');
 for (const zone of ['brasscap', 'driftwood', 'sky-reach']) put(join(shards, `${zone}.wshard`), `crates of ${zone}\n`);
 
@@ -89,7 +89,7 @@ for (const fence of [{}, { NO_FENCE: '1' }]) test(`the files come into one new f
   const came = join(m.target, COMMIT);
   assert.deepEqual(readdirSync(came).sort(), ['data', 'server', 'sums']);
   // With the winds, without which there are no shared crates, and without the zone where nothing lies loose.
-  assert.deepEqual(readdirSync(join(came, 'data')).sort(), ['brasscap.wshard', 'driftwood.wshard', 'world.carries', 'world.water', 'world.winds', 'world.wsworld']);
+  assert.deepEqual(readdirSync(join(came, 'data')).sort(), ['brasscap.wshard', 'driftwood.wshard', 'world.carries', 'world.traits', 'world.water', 'world.winds', 'world.wsworld']);
   assert.equal(readFileSync(join(came, 'data/world.winds'), 'utf8'), readFileSync(join(shards, 'world.winds'), 'utf8'));
   assert.equal(lstatSync(join(came, 'server')).mode & 0o777, 0o755);
   assert.equal(lstatSync(join(came, 'data/world.winds')).mode & 0o777, 0o644);
@@ -162,7 +162,7 @@ test('what is wrong on this side stops it before anything is sent', () => {
   no(/needs no root/, { to: 'root@nobody.invalid' });
   no(/no ssh name/, { to: '-oProxyCommand=x' });
   for (const target of ['/people', 'people/releases', '/srv/../etc/x', `/srv/x'; true '`, '/srv/people/']) no(/whole path/, { target });
-  for (const name of ['world.winds', 'world.carries', 'world.water', 'world.wsworld', 'driftwood.wshard']) {
+  for (const name of ['world.winds', 'world.carries', 'world.water', 'world.traits', 'world.wsworld', 'driftwood.wshard']) {
     const less = join(work, 'less');
     cpSync(shards, less, { recursive: true });
     rmSync(join(less, name));

@@ -41,11 +41,11 @@ wasm-opt "${WASM_OPT:--Oz}" --enable-simd --enable-bulk-memory --enable-bulk-mem
   --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
   --enable-reference-types --enable-multivalue \
   "$out/life_bg.wasm" -o "$dist/life_bg.wasm"
-cat "$out/life.js" web/life/village.js > "$dist/village.js"
+cat "$out/life.js" web/life/folk.js > "$dist/folk.js"
 cp web/*.js web/*.css web/*.webp web/*.txt web/fresh.html "$out/client.js" "$dist/"
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
-mkdir -p "$dist/menu"
-cp web/menu/*.webp "$dist/menu/"
+# A zone from another repository: MORE_ZONES="/path/to/mill /path/to/pier".
+web/zones.sh "$dist" zones/*/ ${MORE_ZONES:-}
 # The page names its build: its own commit, and the engine's, with a + if the code isn't quite that commit's.
 # `publish.sh` puts in the page's commit once more, and never touches the engine's. A copy without git gets
 # the commit in COMMIT.

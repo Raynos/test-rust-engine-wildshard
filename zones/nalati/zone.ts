@@ -28,6 +28,11 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.exposure(DAY.exposure);
   zone.halo(plain(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
+  // As the room has it: a plain light of sky and ground that nothing dims, and the dark corners of its last step, fitted to its own
+  // formula. Not decided yet: only with ?looks=1.
+  zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
+  zone.underfoot('ground');
+  zone.hero('rider'); zone.tryLook({ shade: 'undimmed', frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
   const land = zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
   // The way into the barrow goes through the land behind its door: four squares are left out there, under the porch.
@@ -37,6 +42,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   const cave = (s: { group: number }): boolean => s.group === 16, barrow = zone.spaces.find((s) => s.name === 'barrow')!;
   (room.barrow as any).goldHandle.setEnabled(false);   // the door itself is solid, and moves
   solids(zone, room.physics.solids.filter((s) => !cave(s))); solids(barrow, room.physics.solids.filter(cave));
+  zone.mount('horse', { where: ['land'] });
   zone.loss('people, horse herds, beasts, archery targets, the grates in the barrow and other things the game puts in the valley');
   zone.loss('night and weather: it is always five on a clear afternoon, so torches, lanterns and hearths outside are unlit');
   zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');

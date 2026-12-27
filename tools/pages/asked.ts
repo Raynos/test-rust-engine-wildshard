@@ -10,9 +10,9 @@
 // once more out of the built engine itself. Where a name is put together, `NAMES` says which ones there can be. A new
 // way to put one together is an error until it stands there. What may be missing stands in `MAY_LACK`, with the reason.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
-import { lying, named } from './names.ts';
+import { lying, plain as named } from './names.ts';
 
 /** No files, or files that this release may do without, and why. */
 export const MAY_LACK: Record<string, string> = {
@@ -20,13 +20,15 @@ export const MAY_LACK: Record<string, string> = {
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
 };
 
-const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|ways|folk|loose|shade|winds|water|carries';
+const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|map|ways|folk|loose|shade|winds|water|carries';
 const without = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '');
 
 /** What a script, a style sheet or index.html names, with `*` for each part that is only known when it runs. */
 export function inPage(text: string): string[] {
-  const hole = String.raw`\$\{(?:[^{}"'\x60]|"[^"]*"|'[^']*')*\}`, found: string[] = [], bare = without(text);
+  const hole = String.raw`\$\{(?:[^{}"'\x60]|"[^"]*"|'[^']*')*\}`, found: string[] = [];
+  // `./data/${fileOf(file, "traits")}` in `menu.js`: under the name that it has online.
+  const bare = without(text).replace(/\$\{fileOf\(\w+, "(\w+)"\)\}/g, '${a}${b}.$1');
   for (const m of bare.matchAll(new RegExp(`(["'\`])((?:\\.?/)?(?:[\\w./-]|${hole})+\\.(?:${ENDS}|${hole}))(?:\\?[^"'\`]*)?\\1`, 'g'))) found.push(m[2]!.replace(new RegExp(hole, 'g'), '*'));
   for (const m of bare.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) if (!/^(data:|#|https?:)/.test(m[1]!)) found.push(m[1]!);
   return found.map(plain).filter((n) => !/^_bg\.wasm$/.test(n));
@@ -36,9 +38,9 @@ export function inPage(text: string): string[] {
 export function inEngine(text: string): string[] {
   const bare = without(text.split(/^#\[cfg\(test\)\]\s*\nmod /m)[0]!), found: string[] = [];
   for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
-  // `p.beside(name, "wsworld")` in `params.rs`, then `url.replace(".wsworld", ".kinds")`: beside the world's file.
-  for (const m of bare.matchAll(/\.beside\(\w+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
-  for (const m of bare.matchAll(/replace\("\.wsworld", "(\.\w+)"\)/g)) found.push(`data/**${m[1]}`);
+  // `p.beside(name, "wsworld")`, `beside(&made, name, "tables")` and, beside the world's file, `with(url, &made, "kinds")`: all in `params.rs`.
+  for (const m of bare.matchAll(/\bbeside\((?:&?[\w.]+, )?[\w:]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
+  for (const m of bare.matchAll(/\bwith\(\w+, &[\w.]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
   // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
   for (const m of bare.matchAll(/(?:Coming::text|Coming::new|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);
   return found.map(plain);
@@ -56,20 +58,26 @@ export function zonesIn(sent: Buffer): string[] {
   throw new Error('this world file has no zones');
 }
 
-export interface Known { world: string; zones: string[]; heroes: string[]; music: string[]; /** Those where somebody lives, and those where they speak. */ folk?: string[]; voices?: string[] }
+export interface Known { world: string; home: string; zones: string[]; heroes: string[]; music: string[]; /** Those where somebody lives, and those where they speak. */ folk?: string[]; voices?: string[] }
 /** Which names there can be where one is put together. The second star of two is what `names.ts` puts there online. */
 const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/**.kinds': (k) => [`data/${k.world}.kinds`],
+  'data/**.traits': (k) => [`data/${k.world}.traits`],
+  // `menu.js` asks for a single zone's only where the address names one, never online.
+  'data/*.traits': (k) => [`data/${k.world}.traits`],
+  'data/**.map': (k) => [`data/${k.world}.map`],
+  'data/*.map': (k) => [`data/${k.world}.map`],
   'data/*.ways': (k) => [`data/${k.world}.ways`],
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
   'data/**.carries': (k) => [`data/${k.world}.carries`],
-  // In `village.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
+  // In `params.rs`: the three before this one.
   'data/**.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/world*.wsworld': (k) => [`data/${k.world}.wsworld`],
-  'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  // In `folk.js`, for a page that doesn't tell each file's name.
+  'data/*.*': (k) => ['wsworld', 'ways', 'traits', 'winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/**.folk': (k) => (k.folk?.length ? [`data/${k.world}.folk`] : []),
@@ -79,10 +87,10 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
   'menu/above-*.webp': (k) => k.zones.map((z) => `menu/above-${z}.webp`),
-  // The first zone's wide picture is loading.webp.
-  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === 'village' ? [] : [`menu/${z}-wide.webp`])]),
+  // The wide picture of the zone where one begins is loading.webp.
+  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === k.home ? [] : [`menu/${z}-wide.webp`])]),
   // `live.rs` starts one of these two.
-  '*.js': () => ['live.js', 'village.js'],
+  '*.js': () => ['live.js', 'folk.js'],
 };
 
 /** Every file name that `found` stands for, and those ways to put one together that nobody has told this check. */
@@ -96,6 +104,14 @@ export function spelled(found: Iterable<string>, known: Known): { files: Set<str
   return { files, unknown };
 }
 
+/** The pieces of music that a world's traits name, and the seconds of each loop. */
+export const pieces = (traits: string): [string, number][] => traits.split(/^zone /m).flatMap((part, i): [string, number][] => {
+  const m = i ? /^music ([\d.]+)$/m.exec(part) : /^music (roads) ([\d.]+)$/m.exec(part);
+  return m ? [i ? [part.split('\n')[0]!.trim(), Number(m[1])] : [m[1]!, Number(m[2])]] : [];
+});
+
+/** The names in a built engine. Its texts lie there without anything between them, so `horse.wshero` may stand right before `camel`: our own endings end by themselves. */
+export const inBytes = (text: string): string[] => [...text.matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:ws(?:hero|hard|world)|(?:${ENDS})(?![\\w])))`, 'g'))].map((m) => m[1]!);
 const all = (folder: string, end: RegExp): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((n) => end.test(n)).map((n) => join(folder, n));
 /** What is wrong, and how many files were asked for. `crates` is the source that the engine was built from. */
 export function check(page: string, data: string, world: string, crates: string): { wrong: string[]; files: number } {
@@ -103,21 +119,28 @@ export function check(page: string, data: string, world: string, crates: string)
   const add = (names: string[], where: string) => { for (const n of names) if (!found.has(n)) found.set(n, where); };
   for (const f of all(page, /\.(js|css|html)$/)) add(inPage(readFileSync(f, 'utf8')), f.slice(page.length + 1));
   for (const c of ['client', 'life', 'bots']) for (const f of all(join(crates, c, 'src'), /\.rs$/)) if (!/(^|[/_])tests?\.rs$/.test(f)) add(inEngine(readFileSync(f, 'utf8')), f.slice(crates.length + 1));
-  for (const f of all(page, /\.wasm$/)) add([...readFileSync(f).toString('latin1').matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:${ENDS}))(?![\\w])`, 'g'))].map((m) => m[1]!), f.slice(page.length + 1));
+  for (const f of all(page, /\.wasm$/)) add(inBytes(readFileSync(f).toString('latin1')), f.slice(page.length + 1));
 
-  const heroes = [...readFileSync(join(crates, 'client/src/who.rs'), 'utf8').matchAll(/^\s*hero\("([\w-]+)"/gm)].map((m) => m[1]!);
-  const script = existsSync(join(page, 'music.js')) ? readFileSync(join(page, 'music.js'), 'utf8') : '';
-  const music = [...(/const LOOPS = \{([\s\S]*?)\};/.exec(script)?.[1] ?? '').matchAll(/["']?([a-z-]+)["']?: [\d.]+/g)].map((m) => m[1]!);
+  // The head of the world's traits has all whom one can be, the spirit too: crates/net/src/heroes.rs.
+  const told = lying(data, `${world}.traits`), head = existsSync(told) ? readFileSync(told, 'utf8').split(/^zone /m)[0]! : '';
+  const heroes = [...head.matchAll(/^hero ([\w-]+)$/gm)].map((m) => m[1]!);
+  const script = existsSync(join(page, 'music.js')), home = /^home ([\w-]+)$/m.exec(head)?.[1] ?? '';
+  // Each zone says how long its loop is, and the world of the roads.
+  const music = pieces(existsSync(told) ? readFileSync(told, 'utf8') : '').map(([name]) => name);
   const zones = zonesIn(readFileSync(lying(data, `${world}.wsworld`)));
   // Nothing is asked for where a list is empty, so an empty one would pass.
-  for (const [what, list] of Object.entries({ heroes, zones, ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
+  for (const [what, list] of Object.entries({ heroes, zones, home: home ? [home] : [], ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
 
   // In a folder that goes online only today's own names count: one of the release before is another file.
-  const online = existsSync(join(page, 'page.html')), where = (n: string) => join(data, online ? named(n) : n);
+  const online = existsSync(join(page, 'page.html')), where = (n: string): string => {
+    // The page itself may say a file's whole name, as in its list of files. That has to be today's.
+    const there = online ? lying(data, named(n)) : join(data, n);
+    return n === named(n) || basename(there) === n ? there : join(data, `${n}-not-of-today`);
+  };
   // Without the world's list the page asks for nobody, and that is no fault.
   const list = where(`${world}.folk`), lines = existsSync(list) ? readFileSync(list, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone]) => zone) : [];
   const folk = lines.map(([zone]) => zone!), voices = lines.filter((l) => l.slice(1).includes('voice')).map(([zone]) => zone!);
-  const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music, folk, voices });
+  const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music, folk, voices });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
     if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;
@@ -132,24 +155,24 @@ export function check(page: string, data: string, world: string, crates: string)
 export async function lives(page: string, data: string, world: string): Promise<string[]> {
   const read = (path: string) => new Uint8Array(readFileSync(path)), wrong: string[] = [];
   try {
-    const bind = new Function('self', `${readFileSync(join(page, 'village.js'), 'utf8')}\n;return wasm_bindgen;`)({});
+    const bind = new Function('self', `${readFileSync(join(page, 'folk.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
     const sent = readFileSync(lying(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(lying(data, `${world}.ways`));
-    const texts = ['winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
-    const village = new bind.Village(new Uint8Array(sent), 0, 1);
+    const [traits, ...texts] = ['traits', 'winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
+    const folk = new bind.Folk(new Uint8Array(sent), traits, 0, 1);
     for (const zone of zones) {
       // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
       const none = new Uint8Array(), root = read(join(data, `${zone}.wshard`)).subarray(224, 240);
-      if (village.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${village.notes().join(', ') || `${world}.ways has none for it`}`);
+      if (folk.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${folk.notes().join(', ') || `${world}.ways has none for it`}`);
     }
-    village.should_be(20);
+    folk.should_be(20);
     // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.
     for (let n = 1; n <= 600; n++) {
-      village.go(n * 50, new Int32Array([0, 0]), new Float32Array([20, 3, 30, 0, 0, -1]));
-      for (let want; (want = village.wants()); ) village.bring(want[0], want[1], undefined);
-      while (village.tell());
+      folk.go(n * 50, new Int32Array([0, 0]), new Float32Array([20, 3, 30, 0, 0, -1]));
+      for (let want; (want = folk.wants()); ) folk.bring(want[0], want[1], undefined);
+      while (folk.tell());
     }
-    if (!(village.people() > 0)) wrong.push(`nobody is alive half a minute after the start`);
+    if (!(folk.people() > 0)) wrong.push(`nobody is alive half a minute after the start`);
   } catch (e) {
     wrong.push(`the inhabitants' program ends, so nobody would live in the world: ${e}`);
   }

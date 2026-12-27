@@ -783,12 +783,14 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
     web_sys::Url::new_with_base(url, &base).map_or(url.into(), |u| u.href())
 }
 
-/// The `.tables` of a zone, on their way beside its front.
+/// The `.tables` of a zone, on their way beside its front, or a small file of the world.
 #[derive(Default)]
 struct Tables {
     bytes: Vec<u8>,
     /// Nobody can do without them.
     must_come: bool,
+    /// The browser isn't to give what it has: our store keeps the file, or its name doesn't say what is in it.
+    anew: bool,
 }
 
 impl Sink for Tables {
@@ -802,7 +804,7 @@ impl Sink for Tables {
         self.bytes.add(bytes)
     }
     fn is_kept_elsewhere(&self) -> bool {
-        true
+        self.anew
     }
     fn is_aside(&self) -> bool {
         true
@@ -827,30 +829,67 @@ fn near_in(data: &JsValue) -> Option<(u64, Vec<u32>)> {
 
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
 fn ask_for_tables(loader: &Loader, steps: &Steps, name: &str, must_come: bool) -> Promise {
-    let made = &loader.made;
-    let url = format!("./data/{name}{made}.tables");
-    ask_for_help(&loader.scope, steps, url, must_come)
+    let url = crate::params::beside(&loader.made, name, "tables");
+    let tables = Tables {
+        must_come,
+        anew: true,
+        ..Tables::default()
+    };
+    ask_beside(&loader.scope, steps, url, tables)
 }
 
-/// The same for any file that one can do without.
-fn ask_for_help(
+/// The same for a small file of the world. Our store has no place for it: the browser and the service worker keep it. That
+/// is only safe online, where a name never has other bytes than before. In a working folder it does.
+fn ask_for_help(loader: &Loader, steps: &Steps, url: String, must_come: bool) -> Promise {
+    let file = Tables {
+        must_come,
+        anew: loader.made.is_empty(),
+        ..Tables::default()
+    };
+    ask_beside(&loader.scope, steps, url, file)
+}
+
+fn ask_beside(
     scope: &DedicatedWorkerGlobalScope,
     steps: &Steps,
     url: String,
-    must_come: bool,
+    mut file: Tables,
 ) -> Promise {
     let (scope, steps) = (scope.clone(), steps.clone());
     future_to_promise(async move {
-        let mut file = Tables {
-            must_come,
-            ..Tables::default()
-        };
         match fetch(&scope, &url, &steps, &mut file).await {
             Ok(_) => Ok(Uint8Array::from(&file.bytes[..]).into()),
             Err(e) if e.ends_with(&format!("{STATUS}404")) => Ok(JsValue::NULL),
             Err(e) => Err(e.into()),
         }
     })
+}
+
+/// What zones say of themselves, as `Told::read` takes it. Each text comes with the name of its zone, or without if
+/// it has those of a whole world.
+async fn traits_of(said: Vec<(Option<String>, Promise)>) -> String {
+    let mut all = String::new();
+    for (zone, asked) in said {
+        let text = match tables(asked).await {
+            Ok(Some(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+            // Loud, because everything still works, only that no zone looks like itself.
+            other => {
+                let why = other.err().unwrap_or_else(|| "it is missing".into());
+                let (whose, by) = match &zone {
+                    Some(name) => (&name[..], "`wshard traits`"),
+                    None => ("the world", "the program `tables`"),
+                };
+                let text = format!("no light of its own for {whose}: its .traits: {why}. It is made by {by}.");
+                web_sys::console::error_1(&text.into());
+                continue;
+            }
+        };
+        if let Some(name) = zone {
+            all += &format!("zone {name}\n");
+        }
+        all += &text;
+    }
+    all
 }
 
 async fn tables(asked: Promise) -> Result<Option<Vec<u8>>, String> {
@@ -2000,11 +2039,15 @@ async fn open(
     let mut near = None;
     let mut briefs = None;
     let mut has_list = false;
+    // The traits on their way: the world's, or of single zones, with their names.
+    let mut said: Vec<(Option<String>, Promise)> = Vec::new();
     let world = get(data, "world").as_string();
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
-            let list = ask_for_help(scope, &steps, url.replace(".wsworld", ".kinds"), false);
+            let list = ask_for_help(loader, &steps, crate::params::with(url, &loader.made, "kinds"), false);
+            // What each zone says of itself. The first picture needs it.
+            said.push((None, ask_for_help(loader, &steps, crate::params::with(url, &loader.made, "traits"), true)));
             let mut file = InParts::default();
             fetch(scope, url, &steps, &mut file).await?;
             let (size, world_size) = (file.size, file.size as u64);
@@ -2028,7 +2071,7 @@ async fn open(
                 let text = format!(
                     "SLOW START: {} is missing, or was made by another build or for other zones. All {} zones \
                      open at the start. Make it anew with this build's program `tables`.",
-                    url.replace(".wsworld", ".kinds"),
+                    crate::params::with(url, &loader.made, "kinds"),
                     files.len()
                 );
                 web_sys::console::error_1(&text.into());
@@ -2111,6 +2154,16 @@ async fn open(
                 size: 0,
             };
             let files: Vec<_> = names.map(file).collect();
+            // Online only the world has a file of them.
+            let made = &loader.made;
+            for f in files.iter().filter(|_| share == 0 && made.is_empty()) {
+                let url = format!("./data/{}.traits", f.name);
+                said.push((Some(f.name.clone()), ask_for_help(loader, &steps, url, true)));
+            }
+            if share == 0 && !made.is_empty() {
+                let url = crate::params::beside(made, crate::params::WORLD, "traits");
+                said.push((None, ask_for_help(loader, &steps, url, true)));
+            }
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
             let layout = layout::shuffled(side, files.len() as u32);
             now = (0..files.len() as u32).collect();
@@ -2146,6 +2199,10 @@ async fn open(
             }
         }
     }
+    let traits = match share {
+        0 => traits_of(said).await.into(),
+        _ => JsValue::NULL,
+    };
     steps.at("ready");
     // Empty from all but the first worker.
     let layout = to_message(|out| layout.iter().for_each(|l| l.pack(out)));
@@ -2156,6 +2213,7 @@ async fn open(
         ("layout", layout.into()),
         ("briefs", briefs.into()),
         ("names", names.into()),
+        ("traits", traits),
     ]);
     Ok((answer.into(), given, fetcher))
 }
@@ -2163,8 +2221,8 @@ async fn open(
 /// `share` of `shares` says which of the zones are this worker's. `line` is its way to the first
 /// worker; the first one has the other ends of all of them, in `lines`.
 ///
-/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout, briefs}` or
-/// `{error}`; the layout is empty from all but the first worker. `kinds` is the one at the start if
+/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout, briefs, traits}` or
+/// `{error}`; the layout is empty from all but the first worker, and the traits come only from that one. `kinds` is the one at the start if
 /// there are `briefs`, the bytes of `name.kinds`, and else all. The others come one by one as `{kinds}`,
 /// those near the player first. After that each message
 /// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes, is_map, ms]`,

@@ -196,32 +196,12 @@ pub fn panel(p: &Painter, r: Rect, alpha: f32) {
     frame(p, r, 1.0, line());
 }
 
-/// The page's pictures: in the program, so that one of them is there with the first picture.
-macro_rules! pictures {
-    ($($name:literal)*) => {
-        fn file(name: &str) -> Option<&'static [u8]> {
-            Some(match name {
-                // The village's wide one is the loading screen's.
-                "village-wide" => include_bytes!("../../../web/loading.webp"),
-                $($name => include_bytes!(concat!("../../../web/menu/", $name, ".webp")),)*
-                _ => return None,
-            })
-        }
-        #[cfg(test)]
-        const ALL: &[&str] = &["village-wide", $($name),*];
-    };
-}
-pictures! {
-    "brasscap" "brasscap-wide" "above-brasscap"
-    "cratefall" "cratefall-wide" "above-cratefall"
-    "driftwood" "driftwood-wide" "above-driftwood"
-    "glowfen" "glowfen-wide" "above-glowfen"
-    "mossgate" "mossgate-wide" "above-mossgate"
-    "nalati" "nalati-wide" "above-nalati"
-    "pine-hollow" "pine-hollow-wide" "above-pine-hollow"
-    "signal-dunes" "signal-dunes-wide" "above-signal-dunes"
-    "sky-reach" "sky-reach-wide" "above-sky-reach"
-    "village" "above-village"
+// The page's pictures: in the program, so that one of them is there with the first picture. `build.rs` takes them out of
+// the zones' folders, `ALL` by their names in the page.
+include!(concat!(env!("OUT_DIR"), "/pictures.rs"));
+fn file(name: &str) -> Option<&'static [u8]> {
+    let there = ALL.iter().find(|p| p.0 == name)?;
+    Some(there.1)
 }
 
 /// A picture that lies on the card: the largest first, then its halves, so that a small one doesn't flicker.
@@ -408,8 +388,9 @@ mod tests {
 
     #[test]
     fn every_picture_can_be_read() {
-        for name in ALL {
-            let ([w, h], rgba) = unpacked(file(name).unwrap()).expect(name);
+        assert!(ALL.len() >= 30, "the zones' folders have lost their pictures");
+        for (name, bytes) in ALL {
+            let ([w, h], rgba) = unpacked(bytes).expect(name);
             assert_eq!(rgba.len(), w * h * 4, "{name}");
             if name.starts_with("above-") {
                 assert_eq!([w, h], [512, 512], "{name}");

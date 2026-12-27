@@ -188,7 +188,7 @@ pub fn ship_shape() -> &'static [Tri] {
     SHAPE.get_or_init(shape)
 }
 
-/// The Kestrel of Sky Reach, by the numbers of its game (`windskiff.ts`), without masts and sail: a hull with a deck,
+/// The Kestrel, by the numbers of its game (`windskiff.ts`), without masts and sail: a hull with a deck,
 /// and the two fans. It counts from the same point as its picture, +Z is the bow.
 fn shape() -> Vec<Tri> {
     let mut all: Vec<Tri> = Vec::new();

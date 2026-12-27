@@ -302,8 +302,9 @@ impl Actors {
             .sort_unstable_by(|&a, &b| off(a).total_cmp(&off(b)));
     }
 
-    /// Everybody who can be seen comes into the picture. `space` is the light of their cell.
-    pub fn show(&mut self, life: &Life, l: &Watch, space: u32, scene: &mut Scene) {
+    /// Everybody who can be seen comes into the picture. `space`: which light there is where somebody stands, in metres of
+    /// their cell.
+    pub fn show(&mut self, life: &Life, l: &Watch, space: impl Fn(Vec3) -> u32, scene: &mut Scene) {
         scene.clear();
         let cone = l.sight.cone();
         let half = (l.sight.fov_y / 2.0).tan();
@@ -345,7 +346,7 @@ impl Actors {
                 feet: one.now.at,
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
-                space,
+                space: space(one.now.at),
                 own: own_part(i),
                 talks: one.talks,
                 mouth: 0.0,
@@ -540,7 +541,7 @@ mod tests {
                 self.actors.follow(&self.life, 1.0 / 60.0, here);
                 self.actors.step(&self.life, CELL, &l, &mut self.reach, here);
                 self.reach.choose(0);
-                self.actors.show(&self.life, &l, 0, &mut self.scene);
+                self.actors.show(&self.life, &l, |_| 0, &mut self.scene);
             }
         }
     }
@@ -667,6 +668,38 @@ mod tests {
         // Who has nothing to say isn't asked.
         s.actors.speak(&s.life, 2);
         assert_eq!(s.actors.talk(), None);
+    }
+    #[test]
+    fn a_door_in_reach_is_shut_while_somebody_talks_and_for_the_press_that_ends_it() {
+        let door = touch::Door {
+            at: Vec3::new(0.0, 0.0, -1.0),
+            reach: 4.0,
+            to: Vec3::new(90.0, 0.0, 0.0),
+            facing: 0.0,
+            out: false,
+        };
+        let doors = crate::doors::Doors::new(false);
+        let mut s = Stage::new();
+        s.actors.speak(&s.life, 0);
+        // A frame as `draw.rs` has it: all offer, one gets the press, and then the talk hears it.
+        let mut frame = |presses: i32, had: i32| {
+            s.reach.begin(WorldPos::new(CELL, EYE), Vec3::NEG_Z, true);
+            let talks = s.actors.talk().is_some();
+            doors.offer(&[door], WorldPos::new(CELL, Vec3::ZERO), talks, &mut s.reach);
+            let word = s.reach.word();
+            let chosen = s.reach.choose(presses);
+            if presses != had && talks {
+                s.press(None);
+            }
+            (word.as_deref() == Some("E Enter"), chosen, s.actors.talk().map(|t| t.line))
+        };
+        assert_eq!(frame(0, 0), (false, None, Some(0)));
+        // E for the next line, and E that ends it.
+        assert_eq!(frame(1, 0), (false, None, Some(1)));
+        assert_eq!(frame(2, 1), (false, None, None));
+        // The door is there again, and only another press opens it.
+        assert_eq!(frame(2, 2), (true, None, None));
+        assert_eq!(frame(3, 2), (true, Some(What::Enter(0)), None));
     }
     #[test]
     fn walking_away_ends_it() {

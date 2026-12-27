@@ -514,8 +514,8 @@ pub fn cook_world(layout: &Layout, files: &[Vec<u8>]) -> Result<CookedWorld, Str
         .par_iter()
         .zip(&layout.shards)
         .map(|(f, name)| {
-            let short = std::path::Path::new(name).file_stem().map(|s| s.to_string_lossy());
-            zone(&short.unwrap_or_default(), f).map_err(|e| format!("{name}: {e}"))
+            let short = std::path::Path::new(name).file_name().map(|s| s.to_string_lossy());
+            zone(format::world::zone_name(&short.unwrap_or_default()), f).map_err(|e| format!("{name}: {e}"))
         })
         .collect::<Result<_, _>>()?;
     let (list, how) = cells(layout, zones.len())?;

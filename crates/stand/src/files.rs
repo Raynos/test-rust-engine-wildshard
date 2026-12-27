@@ -269,6 +269,10 @@ impl Url {
     pub fn href(&self) -> String {
         self.0.clone()
     }
+    /// The app starts its threads itself and refuses none, so nobody gets as far as this.
+    pub fn create_object_url_with_blob(_: &Blob) -> Result<String, JsValue> {
+        Err("the app has no address for bytes in memory".into())
+    }
 }
 
 // The store.
@@ -482,6 +486,17 @@ impl Blob {
         }
         Ok(JsValue::host(Heap(all)).into())
     }
+    pub fn new_with_str_sequence_and_options(
+        parts: &JsValue,
+        _: &BlobPropertyBag,
+    ) -> Result<Blob, JsValue> {
+        let texts = parts
+            .unchecked_ref::<Array>()
+            .iter()
+            .filter_map(|p| p.as_string());
+        let all: String = texts.collect();
+        Ok(JsValue::host(Heap(all.into_bytes())).into())
+    }
     pub fn size(&self) -> f64 {
         self.bytes().len() as f64
     }
@@ -490,6 +505,15 @@ impl Blob {
         let part = &self.bytes()[(from as usize).min(to)..to];
         Ok(JsValue::host(Heap(part.to_vec())).into())
     }
+}
+/// What kind of bytes they are. Only a browser wants to know.
+pub struct BlobPropertyBag;
+impl BlobPropertyBag {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> BlobPropertyBag {
+        BlobPropertyBag
+    }
+    pub fn set_type(&self, _: &str) {}
 }
 pub struct FileReaderSync;
 impl FileReaderSync {

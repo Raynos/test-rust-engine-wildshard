@@ -25,6 +25,19 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
 
 `convert.ts` and `shaders/` are where the work is. `zone.ts` is 70 lines.
 
+## What the zone says of itself
+
+Nothing outside the zone's folder knows it. In `zone.ts`:
+
+- `zone.hero`, `zone.mount`: who one is here, and what H calls.
+- `zone.look`, `zone.tryLook`: how its light is finished.
+- `whole`, `shapes`, `inShade` at a field: what a meadow needs so that it doesn't thin out too near.
+- `zone.underfoot`: the shaders that the ground wears, or phones paint it plainly.
+- `zone.view`, `zone.music`, `zone.inside`: for the menu.
+- `zone.mustHave('shade')`: the page isn't put together without it.
+
+Beside it: `menu/`, `map.txt`, `credits.txt` and `heroes/`. `wshard traits <zone>` writes all that is text in seconds, without a cook.
+
 ## The recipe
 
 1. **Pin the room.** Write its commit into `room.json`. Start from the entry that builds the world
@@ -54,6 +67,9 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
    behind geometry changes, and the travel version changes everything.
 10. **Check:** `wshard check`, `compare-room` with `SKY_REACH_SLIM=0`, `record-motion check`, and all
     12 pictures by eye, at full size.
+
+**A new version of the room is a new hero, too.** Its recipe is in the zone's `heroes/`, and takes the body out of the room. Run
+`wshard hero` on it, and show the old and the new one as a pair before the new file goes out.
 
 ## How long it took
 
@@ -182,7 +198,9 @@ showed. What the room does, and what we had missed:
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
   everything if your shader makes its own mist and stops using distance beyond 240 m.
 - A shader may move a point 2 m. Anything bigger has to be a mover or a gentler movement.
-- 600 steps is the limit for one shader (1,200 for one ground shader). Count as you write.
+- 1,200 steps is the limit for one shader and for one group of shaders, and a zone has 8 groups. Count as
+  you write. If the room's look needs more, the zone asks for it in `defineZone`, with the reason:
+  `budget: { groups: 10, steps: 1200, why: '…' }`, at most 12 groups and 1,600 steps.
 - Decoding a leaf picture turns see-through pixels black, and then every leaf seen small has a black
   rim. Fill them with the colour of the leaves beside them (`bled` in Nalati's `src/maps.ts`). This one
   step made the broadleaf trees match.
