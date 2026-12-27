@@ -1404,7 +1404,7 @@ impl Renderer {
     /// Is it time for another shadow picture? Then this is the record it is drawn with. The eye's own gets told
     /// where the picture lies.
     fn sun_due(&mut self, view: &View, row: &mut FrameRow, frame: u64) -> Option<FrameRow> {
-        let to_sun = view.sun.filter(|_| self.entries > 0);
+        let to_sun = view.sun.filter(|_| self.entries > 0 && !self.gpu.setup.sunless);
         if let Some(old) = self.sun.take_if(|s| to_sun.is_none() || s.edge != view.sun_edge) {
             self.timers.forget(&[Pass::Sun]);
             self.pools.show_sun(&self.gpu, None);
@@ -2063,8 +2063,8 @@ impl Engine {
             device.create_pipeline_layout(d.unchecked_ref())
         };
         let module = {
-            let (device, in_two) = (device.clone(), gpu.in_two);
-            move |code: JsString| crate::device::world_module(&device, in_two, code.into())
+            let (device, texts) = (device.clone(), gpu.texts());
+            move |code: JsString| crate::device::world_module(&device, texts, code.into())
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 

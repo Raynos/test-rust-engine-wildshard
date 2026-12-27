@@ -726,6 +726,22 @@ pub fn own() -> Vec<Own> {
     all
 }
 
+/// The lines of `ws_sun` in entry.wgsl where it begins to read the shadow picture and where it ends, each with what stands there
+/// for a page that never draws one: `Setup::sunless`. All between becomes a comment. The lines have no mark of their own, so
+/// what a zone's cook has made stays as it is.
+pub const SUN_READ: [(&str, &str); 2] = [
+    (
+        "  if (to_sun.w == 0.0 || (u32(look) & 1u) == 0u || distance(own_sun, to_sun.xyz) > 1e-4) { return baked; }\n",
+        "  return baked;   /*\n",
+    ),
+    ("  return mix(sun / 16.0, baked, part);\n", "  */\n"),
+];
+
+/// The same text without a shadow picture. The page does it with its own strings.
+pub fn without_sun(code: &str) -> String {
+    SUN_READ.iter().fold(code.to_string(), |code, (from, to)| code.replacen(from, to, 1))
+}
+
 /// What stands in front of a module with half floats, and the line of entry.wgsl that they change.
 pub const HALVES: [&str; 3] = ["enable f16;\n", "alias Half4 = vec4f;", "alias Half4 = vec4<f16>;"];
 
@@ -759,6 +775,35 @@ mod tests {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
         module
+    }
+
+    /// Whatever a phone draws the world with does without the shadow picture, a zone's own shaders too.
+    #[test]
+    fn a_phone_reads_no_shadow_picture() {
+        let zone = [shader("sea", true), shader("wood", false)];
+        let alphas = [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add];
+        let zones = alphas.iter().map(|&a| (format!("a zone's group, {a:?}"), group(&zone, a)));
+        let more = [("a zone's sky".to_string(), sky(Some(&zone[1])))];
+        let mut had = 0;
+        for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
+            let less = without_sun(&code);
+            assert_eq!(code.contains("(ws_sun_picture, "), less != code, "{name}");
+            if less == code {
+                continue;
+            }
+            had += 1;
+            assert_eq!(SUN_READ.map(|(from, _)| code.matches(from).count()), [1, 1], "{name}");
+            let module = check(&less);
+            let info = module_info(&module);
+            for (h, v) in module.global_variables.iter() {
+                let is_suns = v.name.as_ref().is_some_and(|n| n.starts_with("ws_sun_"));
+                let used = (0..module.entry_points.len()).any(|i| !info.get_entry_point(i)[h].is_empty());
+                assert!(!is_suns || !used, "{name} still reads {:?}", v.name);
+            }
+        }
+        assert!(had > 12, "{had}");
+        // What a leaf gets of the sun stands before it, and stays.
+        assert!(without_sun(&group(&[], Alpha::Solid)).split("/*").next().unwrap().contains("if (ws_in_crown) { baked = min("));
     }
 
     /// A look that keeps its picture, and the painted look without one, which must not pay for it.

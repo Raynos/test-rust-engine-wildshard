@@ -464,6 +464,9 @@ pub struct Setup {
     pub fresh: u32,
     /// A phone's page has just come back from a sleep. Then a refused device is asked for again too, not only a missing card.
     pub slept: bool,
+    /// There is never a shadow picture, so no shader has the code that reads it: `wgsl::without_sun`. On phones: each kind of
+    /// picture that a text can read costs Safari time when it makes the shader, whether it is ever read or not.
+    pub sunless: bool,
 }
 
 /// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].

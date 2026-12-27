@@ -83,9 +83,9 @@ impl Trunks {
             &args,
         ];
         let (layout, group) = world_group(gpu, pools, &Painter::Trunks.group("", pools.pages_on.is_some(), 0), &parts);
-        let (device, in_two) = (gpu.device.clone(), gpu.in_two);
+        let (device, texts) = (gpu.device.clone(), gpu.texts());
         let make = move || {
-            let module = crate::device::world_module(&device, in_two, wgsl::trunks().into());
+            let module = crate::device::world_module(&device, texts, wgsl::trunks().into());
             let layout = device.create_pipeline_layout(obj(&[("bindGroupLayouts", list(&[&layout]))]).unchecked_ref());
             let step = obj(&[("module", (&module).into())]);
             let d = obj(&[("layout", layout.into()), ("compute", step.into())]);

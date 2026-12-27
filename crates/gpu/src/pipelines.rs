@@ -164,7 +164,7 @@ struct Browser {
     device: web_sys::GpuDevice,
     /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
-    in_two: bool,
+    texts: crate::device::Texts,
     halves: bool,
     jobs: Vec<Job>,
     inbox: Inbox,
@@ -201,7 +201,7 @@ impl Browser {
                 .map(descriptor)
                 .chain([WorldDescriptor::sky(gpu, layout)])
                 .collect(),
-            in_two: gpu.in_two,
+            texts: gpu.texts(),
             halves: gpu.has_f16,
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
@@ -493,7 +493,7 @@ impl PipelineManager {
             false => code,
         };
         let b = &mut self.browser;
-        let module = crate::device::world_module(&b.device, b.in_two, with_halves(b.halves, code).into());
+        let module = crate::device::world_module(&b.device, b.texts, with_halves(b.halves, code).into());
         let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
         d.set_module(&module);
         let promise = b

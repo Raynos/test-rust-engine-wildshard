@@ -499,7 +499,7 @@ mod card {
         /// The format of the light that is drawn to, and samples of a pixel.
         pub light: &'static str,
         pub samples: u32,
-        in_two: bool,
+        texts: crate::device::Texts,
         made: crate::device::Made,
     }
     impl Maker {
@@ -508,7 +508,7 @@ mod card {
                 device: gpu.device.clone(),
                 light: gpu.light_format,
                 samples: gpu.setup.samples,
-                in_two: gpu.in_two,
+                texts: gpu.texts(),
                 made: gpu.made.clone(),
             }
         }
@@ -557,7 +557,7 @@ mod card {
             tied(&self.device, layout, parts)
         }
         pub fn module(&self, code: &str) -> GpuShaderModule {
-            crate::device::world_module(&self.device, self.in_two, code.into())
+            crate::device::world_module(&self.device, self.texts, code.into())
         }
         pub fn start(&self, d: &Object, m: GpuShaderModule) -> (Promise, GpuShaderModule) {
             let p = self.device.create_render_pipeline_async(d.unchecked_ref());
