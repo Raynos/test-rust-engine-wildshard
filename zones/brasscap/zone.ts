@@ -25,7 +25,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   const { picture, wall, tall } = beyond(zone, T);
   zone.sky({ zenith: plain(SKY.zenith), horizon: plain(SKY.horizon), ground: plain(SKY.fog), shader: surface(sky, { cloud: T.cloud, beyond: picture, wall, tall }) });
   // Dusty mauve away from the sun and warm towards it: fitted to the room's own haze within the country, to 0.03.
-  zone.fog({ colour: plain([.48, .29, .31]), sun: { colour: plain([.66, .38, .29]), power: 2 }, density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
+  zone.fog({ colour: plain([.48, .29, .31]), sun: { colour: plain([.66, .38, .29]), power: 2 }, density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most, beyond: 1 });
   zone.exposure(SKY.exposure);
   zone.glow(.22);
   zone.loose(/^world\/ms_tincrate$/, { shape: 'box', kg: 30 });
