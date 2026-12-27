@@ -137,7 +137,9 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     root.updateWorldMatrix(true, true); const back = root.matrixWorld.clone().invert();
     const set = (i: number, v: Matrix4): void => { const e = v.elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = e[c * 4 + r]!; };
     for (let i = 0; i < 28; i++) set(i, m.copy(back).multiply(h.rig.bones[i === HAT ? HEAD : i].matrixWorld).multiply(h.rig.skeleton.boneInverses[i === HAT ? HEAD : i]));
-    set(TOOL, tool ? m.copy(back).multiply(tool.tool.matrixWorld) : m.identity()); set(EXTRA, tool ? m.copy(back).multiply(tool.extra.matrixWorld) : m.identity()); set(ROOT, m.identity());
+    // Whoever doesn't work has put it away: it is a speck in the hand, and what stood beside them one on the ground.
+    const away = new Matrix4().makeScale(1e-3, 1e-3, 1e-3);
+    set(TOOL, tool ? m.copy(back).multiply(tool.tool.matrixWorld) : m.copy(back).multiply(h.rig.bones[10].matrixWorld).multiply(away)); set(EXTRA, tool ? m.copy(back).multiply(tool.extra.matrixWorld) : away); set(ROOT, m.identity());
     return out;
   };
   /** Between two moments: every bone turns about its own joint, and the joint stays where its parent has it. */
@@ -175,26 +177,50 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     moves.push({ name: key, seconds, loops, speed: o.speed ?? 0, moments: shots }); known.set(key, moves.length - 1);
     return moves.length - 1;
   };
+  /** A way straight ahead: the animator counts the steps by the ground that goes by, and by how large the body is. */
+  const ahead = (speed: number, angle: number) => (t: number): Going => ({ x: Math.sin(angle) * speed * t, z: Math.cos(angle) * speed * t, yaw: 0, speed, slant: angle });
   const strideOf = (d: Doer, speed: number, angle = 0): number => {
     // The time of one whole stride at this pace, by the animator's own count.
-    const { anim } = d; anim.stopAll(); anim.setJob(null); anim.speed = speed; anim.moveAngle = angle; for (let i = 0; i < 120; i++) anim.update(1 / 60);
-    let gone = 0, last = anim.phase; for (let i = 0; i < 240; i++) { anim.update(1 / 60); gone += (((anim.phase - last) % 1) + 1) % 1; last = anim.phase; }
+    const { anim } = d, way = ahead(speed, angle); anim.stopAll(); anim.setJob(null); let gone = 0;
+    for (let i = 0; i < 360; i++) { const was = anim.phase; go(d, way(i / 60)); anim.update(1 / 60); if (i >= 120) gone += since(was, anim.phase); }
     return 4 / Math.max(gone, 1e-3);
   };
-  const walk = (key: string, d: Doer, speed: number, carry?: string, angle = 0): number => known.get(key) ?? record(key, d, strideOf(d, speed, angle), true, () => { if (carry) d.anim.play(carry); }, { speed, angle, settle: 2, soft: 0.12 });
+  /** `tall`: whoever is smaller takes more steps for the same way. */
+  const walk = (name: string, d: Doer, speed: number, tall: number, carry?: string, angle = 0): number => {
+    const key = tall === 1 ? name : `${name} at ${tall.toFixed(2)}`, had = d.h.root.scale.clone(); d.h.root.scale.setScalar(tall);
+    const move = known.get(key) ?? record(key, d, strideOf(d, speed, angle), true, () => { if (carry) d.anim.play(carry); }, { speed, angle, settle: 2, soft: 0.12, goes: ahead(speed, angle) });
+    d.h.root.scale.copy(had); return move;
+  };
 
+  /**
+   * How far the hips are turned against the chest, at each of `n` moments of a round. There they follow the feet up to 0.9, and
+   * from 2.0 on they count from behind: they turn right round from one picture to the next, and the hands with them. Here
+   * that takes 0.2 seconds, the short way.
+   */
+  const turned = (n: number, dt: number, slant: (i: number) => number): number[] => {
+    const out = new Array<number>(n).fill(0), most = (1.8 / 0.2) * dt; let now = 0;
+    for (let i = 0; i < 3 * n; i++) { const a = slant(i % n) - Math.round(slant(i % n) / (2 * Math.PI)) * 2 * Math.PI, to = Math.min(0.9, Math.max(-0.9, Math.abs(a) > 2 ? a - Math.sign(a) * Math.PI : a)); now += Math.min(most, Math.max(-most, to - now)); out[i % n] = now; }
+    return out;
+  };
   /**
    * The dance as the room moves it: each pair goes round the middle while the two turn round each other, so the pace of the
    * feet and their way change all the time, and come again after `seconds`. The room counts a dancer's steps by the way they
    * really go, and that isn't a whole number: here the clock of the steps goes a little faster or slower, so that it is. How
    * long a step is follows from it, and a foot that is down stays where it is.
    */
-  const dance = (key: string, d: Doer, seconds: number, goes: (t: number) => Going): number => {
-    const { anim } = d, n = Math.round(seconds * 60); let gone = 0;
-    anim.stopAll(); anim.setJob(null); anim.play('dance');
-    for (let i = -n; i < n; i++) { const was = anim.phase; go(d, goes((i * seconds) / n)); anim.update(seconds / n); if (i >= 0) gone += since(was, anim.phase); }
-    const steps = Math.max(1, Math.round(gone)) / gone; if (Math.abs(steps - 1) > 0.08) left.push(`${key}: it takes ${steps.toFixed(2)} times as many steps as in the room`);
-    return record(key, d, seconds, true, () => { anim.play('dance'); }, { speed: 0.9, settle: seconds * 2, soft: 0.12, goes, steps });
+  const dance = (key: string, d: Doer, seconds: number, tall: number, where: (t: number) => Going): number => {
+    // As finely as `record` goes through it.
+    const { anim } = d, many = Math.round(seconds * 16), n = many * Math.max(1, Math.round((seconds / many) * 60)), had = d.h.root.scale.clone(), hips = turned(n, seconds / n, (i) => where((i * seconds) / n).slant);
+    const goes = (t: number): Going => ({ ...where(t), slant: hips[((Math.round((t / seconds) * n) % n) + n) % n]! });
+    d.h.root.scale.setScalar(tall); let steps = 1;
+    // Where the clock stands still, since they hardly move, depends on the steps before: so it is counted again.
+    for (let again = 0; again < 5; again++) {
+      anim.stopAll(); anim.setJob(null); anim.play('dance'); let gone = 0;
+      for (let i = -2 * n; i < n; i++) { const was = anim.phase; go(d, goes((i * seconds) / n)); anim.update(seconds / n); anim.phase = (anim.phase + since(was, anim.phase) * (steps - 1) + 1) % 1; if (i >= 0) gone += since(was, anim.phase); }
+      steps *= Math.max(1, Math.round(gone)) / gone;
+    }
+    if (Math.abs(steps - 1) > 0.08) left.push(`${key}: it takes ${steps.toFixed(2)} times as many steps as in the room`);
+    const move = record(key, d, seconds, true, () => { anim.play('dance'); }, { speed: 0.9, settle: seconds * 2, soft: 0.12, goes, steps }); d.h.root.scale.copy(had); return move;
   };
 
   /** Where each bone turns in the resting body, and what it hangs on. */
@@ -234,7 +260,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
 
     if (!skeleton.length) skeleton.push(...joints(d));
     // Movements first: the tools are there only once they work.
-    const idle = record(`${n.id} idle`, d, 6, true, () => {}), talks = record(`${n.id} talk`, d, 4, true, () => anim.play('talk', { exclusive: false })), walks = walk(`${n.id} walk`, d, WALK);
+    const idle = record(`${n.id} idle`, d, 6, true, () => {}), talks = record(`${n.id} talk`, d, 4, true, () => anim.play('talk', { exclusive: false })), walks = walk(`${n.id} walk`, d, WALK, look?.height ?? 1);
     const tools: { mesh: Mesh; at: Matrix4; bone: number }[] = [];
     let works = idle;
     if (job) {
@@ -293,7 +319,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     if (dyes.length !== DYES) throw new Error('The wardrobe has other dyes than the file');
     const figure = figures.push({ shape, tall: look.height ?? 1, dyes }) - 1, skirt = foe.parts.skirt ? 'skirt' : 'trousers';
     if (!standard.has(skirt)) { const anim = new room.HumanAnim(foe); anim.seed = 3; anim.loose = 1; anim.walk = 'regular'; standard.set(skirt, { h: foe, anim }); }
-    return { figure, d: standard.get(skirt)!, skirt };
+    return { figure, d: standard.get(skirt)!, skirt, tall: look.height ?? 1 };
   };
   const bought = (name?: string): any => name && room.ROSTER.find((r: any) => r.name === name);
   const shared = (skirt: string, d: Doer, act: string | undefined): number => (act ? record(`${skirt} ${act}`, d, Math.max(2, Math.min(6, room.clipDuration(act) || 3)), true, () => d.anim.play(act, act === 'wave' ? { exclusive: false } : {})) : record(`${skirt} idle`, d, 6, true, () => {}));
@@ -308,12 +334,12 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
       const foe = new room.Foe(gang, 'town', look, seed, room.dressed(gang.info, look, seed, {})); foe.root.scale.setScalar(1); foe.root.updateWorldMatrix(true, true);
       const hand = foe.rig.bones[10], at = hand.matrixWorld.clone().multiply(foe.sockets.handR.matrix).premultiply(new Matrix4()); held.push(inHands('fiddle'), { ...inHands('bow'), key: 'bow', bone: 10, at });
     }
-    const { figure, d, skirt } = wearing(look, seed, { vary: !p.child && !who }, held);
+    const { figure, d, skirt, tall } = wearing(look, seed, { vary: !p.child && !who }, held);
     const y = p.y ?? room.PLACE_Y[p.place ?? 'street'], idle = shared(skirt, d, undefined), talks = shared(skirt, d, 'talk'), name = p.who ?? room.ownTalk(p.id, STAGE)?.name ?? '';
     const said = room.ownTalk(p.id, STAGE)?.text ?? (p.who && room.homeTalk(p.who)?.text), lines = said ? [voiced(said)] : [], stops: Stop[] = [];
     const none = (why: string): void => { left.push(`${name || p.id} (${p.place ?? 'street'}): ${why}`); };
     if (p.way) {
-      const pace = p.pace ?? 1.3, full = p.load === 'board' ? 'shoulder' : 'carry', way = p.way as { x: number; z: number }[], go = walk(`${skirt} walk ${pace}`, d, pace), loaded = p.load ? walk(`${skirt} ${full} ${pace}`, d, pace, full) : go;
+      const pace = p.pace ?? 1.3, full = p.load === 'board' ? 'shoulder' : 'carry', way = p.way as { x: number; z: number }[], go = walk(`${skirt} walk ${pace}`, d, pace, tall), loaded = p.load ? walk(`${skirt} ${full} ${pace}`, d, pace, tall, full) : go;
       let high = floor(way[0]!.x, y, way[0]!.z, p.y ? 1.6 : 3, 6); if (high === undefined) { none('nothing to walk on'); continue; }
       const path = p.round ? [...way, way[0]!] : [...way, ...way.slice(0, -1).reverse()]; let bad = false;
       for (let k = 1; k < path.length && !bad; k++) { const back = !p.round && k >= way.length, steps = along(path[k - 1]!, path[k]!, high!, back && p.load !== 'trunk' ? go : loaded, pace); if (!steps) { bad = true; break; } stops.push(...steps); high = ends(steps, path[k]!) ?? steps.at(-1)!.y; if (!p.round && (k === way.length - 1 || k === path.length - 1)) stops.push(stop(path[k]!.x, high!, path[k]!.z, steps.at(-1)!.yaw, 2.2, idle)); }
@@ -322,7 +348,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
       // Twice round the middle they turn 9.05 times round each other there. Here it is 9 times, half a hundredth slower, so that the end meets the beginning.
       // Everything is written down for four times round: their steps fit into two sevenths of that much better than into one.
       const { round, turn } = room.DANCE, T = 4 * 2 * Math.PI / round, n = 480, spins = 18 * 2 * Math.PI / T, { pair, side, wide } = p.dance, close = room.standAt({ ...p, dance: { ...p.dance, wide: 0 } }, 0), near = Math.hypot(close.x - p.at.x, close.z - p.at.z);
-      const move = dance(`${skirt} dance ${pair} ${side}`, d, T / 7, (t) => {
+      const move = dance(`${skirt} dance ${pair} ${side}`, d, T / 7, tall, (t) => {
         const a = t * round + pair * 2 * Math.PI, b = t * spins + side * Math.PI + pair, x = wide * round * Math.cos(a) + near * spins * Math.cos(b), z = -wide * round * Math.sin(a) - near * spins * Math.sin(b);
         return { x: wide * Math.sin(a) + near * Math.sin(b), z: wide * Math.cos(a) + near * Math.cos(b), yaw: b + Math.PI, speed: Math.hypot(x, z), slant: Math.atan2(x, z) - b - Math.PI };
       });
@@ -343,14 +369,14 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   }
 
   // ---- those who came home and have no place of their own go from door to door, a few of them at a time
-  const styled = (skirt: string, d: Doer, look: string, pace: number): number => { const style = GAITS[look] ?? 'regular'; d.anim.walk = style; const move = walk(`${skirt} walk ${style} ${pace.toFixed(2)}`, d, pace); d.anim.walk = 'regular'; return move; };
+  const styled = (skirt: string, d: Doer, look: string, pace: number, tall: number): number => { const style = GAITS[look] ?? 'regular'; d.anim.walk = style; const move = walk(`${skirt} walk ${style} ${pace.toFixed(2)}`, d, pace, tall); d.anim.walk = 'regular'; return move; };
   /** Numbers that are the same in every build. */
   const dice = (seed: number) => (): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const doors = (room.DOORS as any[]).filter((d) => room.doorOpens(d, STAGE)), homes = room.WALK_HOME as string[];
   for (const [i, name] of homes.entries()) {
-    const kind = room.TOWNSFOLK_LOOKS[i % room.TOWNSFOLK_LOOKS.length] as string, who = bought(name), { figure, d, skirt } = wearing(room.clothes(who), who.lamp ?? 401 + i * 23, { vary: false });
+    const kind = room.TOWNSFOLK_LOOKS[i % room.TOWNSFOLK_LOOKS.length] as string, who = bought(name), { figure, d, skirt, tall } = wearing(room.clothes(who), who.lamp ?? 401 + i * 23, { vary: false });
     // Three paces for all of them, so that they share their steps.
-    const pace = WALK * [0.88, 1, 1.12][i % 3]!, move = styled(skirt, d, kind, pace), idle = shared(skirt, d, undefined), rand = dice(77 + i * 131), stops: Stop[] = []; let at = i % doors.length, bad = false;
+    const pace = WALK * [0.88, 1, 1.12][i % 3]!, move = styled(skirt, d, kind, pace, tall), idle = shared(skirt, d, undefined), rand = dice(77 + i * 131), stops: Stop[] = []; let at = i % doors.length, bad = false;
     const first = at, inside = (from: any, high: number, seconds: number): Stop => stop(from.x, high, from.z, from.yaw, seconds, idle, 2);
     for (let k = 0; k < 5 && !bad; k++) {
       const to = k === 4 ? first : room.pickDoor(doors, at, rand); if (to === at) break;
@@ -378,7 +404,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   };
   for (const [i, def] of (room.DRIFTERS as any[]).entries()) {
     if (def.ride) { left.push(`${def.name} (rides): there are no horses yet`); continue; }
-    const { figure, d, skirt } = wearing(room.lookFor(def.look), 701 + i * 41, { vary: true }), move = styled(skirt, d, def.look, def.speed), idle = shared(skirt, d, undefined), road = room.lineFor(def, room.ROADS) as { x: number; z: number }[];
+    const { figure, d, skirt, tall } = wearing(room.lookFor(def.look), 701 + i * 41, { vary: true }), move = styled(skirt, d, def.look, def.speed, tall), idle = shared(skirt, d, undefined), road = room.lineFor(def, room.ROADS) as { x: number; z: number }[];
     // That game's land goes on past our zone's edge. They turn round where ours ends.
     const line = inZone(road); if (line.length < 2) { left.push(`${def.name} (on the road): the road is outside the zone`); continue; }
     if (line !== road) left.push(`${def.name} is here, but turns round at the zone's edge`);
