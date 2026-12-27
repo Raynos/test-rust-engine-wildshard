@@ -1,7 +1,6 @@
 // The village's own shaders: WGSL for the engine, and a twin in JS for each so the SDK's preview picture looks alike.
 import { Color, type Texture } from 'three';
 import { clouds, surface, wgsl, type SurfaceMaterial, type Vec3 } from '@engine2/sdk';
-import { grade, gradeLight } from '../trailer/grade.js';
 import { CHANNEL } from '../parts/shade.ts';
 import { ACROSS } from './sun.ts';
 import { FIELDS } from '../trailer/ground.js';
@@ -13,12 +12,12 @@ export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, 
 /** Metres of grass at which the mask's red is full. */
 export const TALLEST = 0.26;
 /** The earth that a thin lawn leaves open, and the metres over which it closes. */
-export const THIN = { from: 14, to: 45, earth: grade([0.102, 0.067, 0.038]) as number[] } as const;
+export const THIN = { from: 14, to: 45, earth: [0.102, 0.067, 0.038] } as const;
 /** Metres from the eye over which the dark between the blades goes. */
 const DEEP_TO = [8, 34] as const;
 /** What grass has to be brighter by, close to you and further off, since no gloss lies on it. */
 export const BRIGHT = { near: [1.6, 1.55, 2.2], far: [1.3, 1.25, 1.8], from: 20, to: 45 } as const;
-export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: grade([0.08, 0.05, 0.03]) as number[], gravel: grade([0.187, 0.136, 0.082]) as number[] } as const;
+export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: [0.08, 0.05, 0.03], gravel: [0.187, 0.136, 0.082] } as const;
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
@@ -26,7 +25,7 @@ const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dis
 const BEDS = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'veg' || f.kind === 'green'), n1 = (v: number): string => v.toFixed(4);
 const FLAX = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'flax');
 /** A blue field from afar: two fifths petals, the rest stalks and leaves. */
-const BLUE = grade([0.13, 0.19, 0.35]) as number[];
+const BLUE = [0.13, 0.19, 0.35];
 const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
     let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown)) * smoothstep(45.0, 110.0, p.dist);
     let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
@@ -367,7 +366,7 @@ fn surface_village_bird(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var s: Surface; s.color = $colour; s.alpha = 1.0; s.nrm = vec3f(0.0, 1.0, 0.0); s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0); return s;
 }`,
 });
-export const birdMaterial = (): SurfaceMaterial => surface(bird, { colour: new Color(...(gradeLight([0.06, 0.055, 0.06]) as [number, number, number])) }, { name: 'bird', side: 'double' });
+export const birdMaterial = (): SurfaceMaterial => surface(bird, { colour: new Color(0.06, 0.055, 0.06) }, { name: 'bird', side: 'double' });
 /** Butterflies flutter about one spot each, in the film's three colours. */
 const fly = wgsl({
   name: 'village_fly', maxOffset: 2,
@@ -385,7 +384,7 @@ fn surface_village_fly(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 export const flyMaterial = (): SurfaceMaterial => surface(fly, {}, { name: 'butterfly', side: 'double' });
 
-export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]) };
+export const SKY = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76], below: [0.6, 0.72, 0.88] };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;
 /** The film's own sky by day (hub/core/sky.js): its air in a direction, the light on its clouds, and the same heaps at the same moment. They are turned to the right and seen from 400 m further down, which raises them, so that from the footpath the big one stands free between Pine Hollow's trees and Cratefall's butte, and the next one over the islands. */
 const FILM = { zenith: [0.075, 0.205, 0.56], horizon: [0.5, 0.7, 0.95], warm: [1.28, 1.14, 0.9], glow: [1.5, 1.2, 0.76] } as const, TO_SUN = [0.5856, 0.6691, 0.4575] as const;
@@ -393,7 +392,7 @@ const air = ([x, y, z]: Vec3): Vec3 => {
   y = Math.max(y, 0) * 0.6 + 0.035; const l = Math.hypot(x, y, z), flat = Math.hypot(x, z) * Math.hypot(TO_SUN[0], TO_SUN[2]) + 1e-6, warm = (((x * TO_SUN[0] + z * TO_SUN[2]) / flat) * 0.5 + 0.5) ** 6, up = 1 - (1 - y / l) ** 2.6, near = Math.max(0, (x * TO_SUN[0] + y * TO_SUN[1] + z * TO_SUN[2]) / l), g = near ** 9 * 0.22 + near ** 90 * 0.5 + near ** 1400 * 2.2;
   return [0, 1, 2].map((k) => { const low = FILM.horizon[k]! + (FILM.warm[k]! - FILM.horizon[k]!) * warm; return low + (FILM.zenith[k]! - low) * up + FILM.glow[k]! * g; }) as unknown as Vec3;
 };
-export const heaped = clouds({ sun: { azimuth: 128, elevation: 42 }, lit: [1.75, 1.62, 1.42], shade: [0.4, 0.5, 0.68], air, grade: (c) => gradeLight(c) as unknown as Vec3, eye: [-74, -400, 88], shift: [-277.2, -97], turn: 17 });
+export const heaped = clouds({ sun: { azimuth: 128, elevation: 42 }, lit: [1.75, 1.62, 1.42], shade: [0.4, 0.5, 0.68], air, eye: [-74, -400, 88], shift: [-277.2, -97], turn: 17 });
 /** Pale and warm low towards the sun, deep overhead, with the film's heaped clouds standing over the horizon. */
 export const sky = wgsl({
   name: 'village_sky', textures: ['clouds'],

@@ -1,7 +1,6 @@
 // Everything that grows by the million. Shapes are about a metre tall and the field scales them to the height at each place.
 import { BufferAttribute, BufferGeometry, Mesh } from 'three';
 import type { FieldOptions, SurfaceMaterial, Zone } from '@engine2/sdk';
-import { grade } from '../trailer/grade.js';
 import { noise } from '../trailer/noise.js';
 import { rng } from '../trailer/rng.js';
 import { AIR, bladeMaterial, plantMaterial, SWELL, swellMaterial } from '../shaders/index.ts';
@@ -10,8 +9,7 @@ import { height, map, smooth } from './land.ts';
 import { grassLight } from './shade.ts';
 
 type C = readonly [number, number, number];
-const shown = (r: number, g: number, b: number): C => grade([r, g, b]) as unknown as C;
-const GREEN = shown(0.06, 0.1, 0.021), STRAW = shown(0.5, 0.36, 0.13), EAR = shown(0.62, 0.43, 0.15), mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
+const GREEN: C = [0.06, 0.1, 0.021], STRAW: C = [0.5, 0.36, 0.13], EAR: C = [0.62, 0.43, 0.15], mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
 
 /** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
 class Tuft {
@@ -102,7 +100,7 @@ export function plants(zone: Zone): void {
   });
 
   // Golden stems with seeds strung along them, as the film has them. One long head on each looked like straw that somebody had thrown there.
-  const SEEDS = shown(0.5, 0.37, 0.1), PALE = shown(0.6, 0.47, 0.17), strung = (t: Tuft, at: (t: number) => C, from: number, n: number, radius: number): void => { for (let i = 0; i < n; i++) { const a = from + (1 - from) * (i / n); t.head(at(a), at(a + 0.55 * (1 - from) / n), radius, SEEDS, PALE, 0.8); } };
+  const SEEDS: C = [0.5, 0.37, 0.1], PALE: C = [0.6, 0.47, 0.17], strung = (t: Tuft, at: (t: number) => C, from: number, n: number, radius: number): void => { for (let i = 0; i < n; i++) { const a = from + (1 - from) * (i / n); t.head(at(a), at(a + 0.55 * (1 - from) / n), radius, SEEDS, PALE, 0.8); } };
   add('seed', four.map((k) => { const t = new Tuft(), at = t.stem(0, 0, { tall: 1, lean: 0.35 + 0.1 * k, turn: k * 1.7, width: 0.003, parts: 3, foot: GREEN, tip: STRAW }); strung(t, at, 0.66, 4, 0.0055); return t.mesh(`seed ${k}`, stalk); }), {
     perM2: 16, reach: 110, density: (x, z) => { const q = tall(x, z); return smooth(0.3, 0.62, q) * Math.max(smooth(0.25, 0.6, noise(x * 0.23 + 7, z * 0.23 + 7)), smooth(0.62, 0.72, q)); }, ...span(0.4, 1.3, (x, z) => tall(x, z) * 1.25 + 0.12),
   });
@@ -113,9 +111,9 @@ export function plants(zone: Zone): void {
   add('wheat', four.map((k) => {
     const t = new Tuft();
     for (let i = 0; i < 5; i++) {
-      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = DEEP.corn * r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.6, 1.24), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by(shown(0.3, 0.24, 0.08), tone), tip: by(STRAW, tone) }), top = at(1);
-      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.0125, by(EAR, tone), by(shown(0.8, 0.6, 0.26), tone), 0.9);
-      if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by(shown(0.6, 0.46, 0.18), tone), 0.3);
+      const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = DEEP.corn * r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.6, 1.24), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by([0.3, 0.24, 0.08], tone), tip: by(STRAW, tone) }), top = at(1);
+      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.0125, by(EAR, tone), by([0.8, 0.6, 0.26], tone), 0.9);
+      if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by([0.6, 0.46, 0.18], tone), 0.3);
     }
     return t.mesh(`wheat ${k}`, corn);
   }), { perM2: 34, reach: 220, density: (x, z) => smooth(0.35, 0.75, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
@@ -131,13 +129,13 @@ export function plants(zone: Zone): void {
     return t.mesh(`${name} ${k}`, stalk);
   });
   // The trailer's own: five petals of 14 mm on a plant about 57 cm tall, 110 heads to a square metre. Three of them stand together, or it would be three times as many plants.
-  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, shown(0.16, 0.24, 0.7), shown(0.34, 0.45, 0.95), shown(0.6, 0.6, 0.3)), { perM2: 36.7, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
+  add('flax', flower('flax', 3, 0.0246, 0.0105, 5, [0.16, 0.24, 0.7], [0.34, 0.45, 0.95], [0.6, 0.6, 0.3]), { perM2: 36.7, reach: 170, density: (x, z) => smooth(0.4, 0.8, map('wear', 0, x, z)), ...span(0.5, 0.64, (x, z) => 0.5 + 0.14 * noise(x * 0.6, z * 0.6)) });
   // The trailer's petals, their length and how far they rise, are metres, and here a plant's own size: over the mean height that each kind stands at, 0.38, 0.3, 0.38 and 0.32 m.
   const wild: [string, number, number, C, C, C, number, number, number, (x: number, z: number) => number][] = [
-    ['poppy', 1.6, 0.36, shown(0.75, 0.06, 0.02), shown(0.95, 0.16, 0.05), shown(0.03, 0.02, 0.03), 5, 0.0686, 0.053, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
-    ['daisy', 5, 0.24, shown(0.82, 0.82, 0.78), shown(0.95, 0.95, 0.92), shown(0.75, 0.45, 0.04), 11, 0.0594, 0.0132, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
-    ['blue', 2.2, 0.36, shown(0.1, 0.16, 0.62), shown(0.22, 0.32, 0.9), shown(0.16, 0.1, 0.4), 8, 0.0424, 0.0212, (x, z) => smooth(0.55, 0.72, noise(x * 0.12 + 51, z * 0.12 + 51))],
-    ['butter', 5, 0.28, shown(0.85, 0.55, 0.02), shown(0.98, 0.78, 0.08), shown(0.6, 0.36, 0.02), 5, 0.0381, 0.0222, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
+    ['poppy', 1.6, 0.36, [0.75, 0.06, 0.02], [0.95, 0.16, 0.05], [0.03, 0.02, 0.03], 5, 0.0686, 0.053, (x, z) => smooth(0.56, 0.72, noise(x * 0.11 + 21, z * 0.11 + 21))],
+    ['daisy', 5, 0.24, [0.82, 0.82, 0.78], [0.95, 0.95, 0.92], [0.75, 0.45, 0.04], 11, 0.0594, 0.0132, (x, z) => smooth(0.5, 0.7, noise(x * 0.13 + 5, z * 0.13 + 5))],
+    ['blue', 2.2, 0.36, [0.1, 0.16, 0.62], [0.22, 0.32, 0.9], [0.16, 0.1, 0.4], 8, 0.0424, 0.0212, (x, z) => smooth(0.55, 0.72, noise(x * 0.12 + 51, z * 0.12 + 51))],
+    ['butter', 5, 0.28, [0.85, 0.55, 0.02], [0.98, 0.78, 0.08], [0.6, 0.36, 0.02], 5, 0.0381, 0.0222, (x, z) => smooth(0.5, 0.68, noise(x * 0.1 + 83, z * 0.1 + 83))],
   ];
   for (const [name, perM2, low, col, tip, eye, petals, size, up, patch] of wild) add(name, flower(name, 1, size, up, petals, col, tip, eye), {
     perM2, reach: 300, step: 2, ...span(low, 0.85, (x, z) => Math.max(low, tall(x, z) * 0.92)),
@@ -175,7 +173,7 @@ export function plants(zone: Zone): void {
   const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4 });
   add('far wheat', four.map((k) => {
     const t = new Tuft(); t.foot = 0.4;
-    for (let i = 0; i < 4; i++) { const a = ears() * 6.28, d = 0.45 * Math.sqrt(ears()), tone = CORN_AFAR * ears.range(0.78, 1.22); t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: ears.range(0.75, 1.2), lean: ears.range(0.06, 0.2), turn: ears() * 6.28, width: SWELL.half * 0.45 * ears.range(0.85, 1.15), parts: 1, foot: by(shown(0.42, 0.31, 0.11), tone), tip: by(EAR, tone) }); }
+    for (let i = 0; i < 4; i++) { const a = ears() * 6.28, d = 0.45 * Math.sqrt(ears()), tone = CORN_AFAR * ears.range(0.78, 1.22); t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: ears.range(0.75, 1.2), lean: ears.range(0.06, 0.2), turn: ears() * 6.28, width: SWELL.half * 0.45 * ears.range(0.85, 1.15), parts: 1, foot: by([0.42, 0.31, 0.11], tone), tip: by(EAR, tone) }); }
     return t.mesh(`far wheat ${k}`, straws, 'broad');
   }), { perM2: SWELL.perM2, reach: SWELL.reach, step: 2, casts: false, density: (x, z) => smooth(0.45, 0.8, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
 }

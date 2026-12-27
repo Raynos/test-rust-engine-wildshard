@@ -2,6 +2,7 @@
 // The grassy middle of the trailer, without its people, its broken rim, its floating rocks and the mist below it.
 import { Color } from 'three';
 import { defineZone, surface } from '@engine2/sdk';
+import { EXPOSURE, develop } from './trailer/develop.js';
 import { PLACES } from './trailer/ground.js';
 import { boards } from './parts/board.ts';
 import { ground } from './parts/ground.ts';
@@ -25,7 +26,9 @@ export default defineZone({
   zone.sky({ zenith: colour(SKY.zenith), horizon: colour(SKY.horizon), ground: colour(SKY.below), shader: surface(sky, { clouds: heaped.paint() }) });
   zone.fog({ colour: colour([0.52, 0.68, 0.88]), density: 0.00023, start: 60, low: { density: 0.00022, height: 60 } });
   zone.halo(colour([0.9, 0.85, 0.6]));
-  zone.exposure(1);
+  // The trailer's own film curve, in place of the engine's.
+  zone.exposure(EXPOSURE);
+  zone.grade((light) => develop(light) as [number, number, number]);
 
   ground(zone);
   trees(zone);

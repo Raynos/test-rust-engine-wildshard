@@ -1,7 +1,6 @@
 // The ground: its colour from afar is painted once into a picture; close to, the shader adds grit, pebbles and light in the cracks.
 import type { Texture } from 'three';
 import { paint, type Zone } from '@engine2/sdk';
-import { grade } from '../trailer/grade.js';
 import { ridge } from '../trailer/ground.js';
 import { noise } from '../trailer/noise.js';
 import { height, map, mix3, smooth, STEP } from './land.ts';
@@ -10,8 +9,8 @@ import { asChannel, landShade } from './shade.ts';
 
 /** In the film every blade shaded the next. Here none does, so what stands thick starts darker: measured against the film's own frames. */
 export const DEEP = { grass: 0.62, corn: 0.64, soil: 0.7, earth: 0.7 } as const;
-/** The meadow's colour, as the engine should have it. */
-export const meadowShown = (x: number, z: number, dry: number, even = false): number[] => grade(meadow(x, z, dry, even).map((v) => v * DEEP.grass));
+/** The meadow's colour, as dark as it starts here. */
+export const meadowShown = (x: number, z: number, dry: number, even = false): number[] => meadow(x, z, dry, even).map((v) => v * DEEP.grass);
 /** The meadow's colour: patches of young green, blue-green, gold and straw. `even` leaves out what changes from one metre to the next. */
 function meadow(x: number, z: number, dry: number, even = false): [number, number, number] {
   const a = noise(x * 0.043 + 3, z * 0.043 + 3), b = noise(x * 0.17 + 11, z * 0.17 + 11), c = noise(x * 0.71, z * 0.71);
@@ -49,7 +48,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     c = mix3(c, rock, bare);
     c = mix3(c, [rock[0] * 0.62, rock[1] * 0.62, rock[2] * 0.62], lip * 0.85);
     mask.set([at(Math.min(1, (grass0 * 1.2) / TALLEST) * (1 - trod) * (1 - soilHere) * (1 - wheat) * (1 - bare)), at(core + 0.035 * lip * (1 - core)), at(trod * (1 - bare)), at((wheat + 0.5 * soilHere * (1 - wheat)) * (1 - bare))], (py * size + px) * 4);
-    return [...grade(c).map(srgb), asChannel(landShade(x, z))];
+    return [...c.map(srgb), asChannel(landShade(x, z))];
   }, { wrap: 'clamp', name: 'land colour' });
   return { colour, mask: paint(size, size, (_u, _v, x, y) => mask.subarray((y * size + x) * 4, (y * size + x) * 4 + 4) as unknown as number[], { wrap: 'clamp', srgb: false, name: 'land mask' }) };
 }
