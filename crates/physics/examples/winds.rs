@@ -217,8 +217,28 @@ fn main() {
     let mut bad = 0;
     println!("{:32} {:16} {:>5} {:>5}  {:>22}  {:>5}  on", "wind", "how", "s", "off", "comes to rest at", "from");
     let only = std::env::var("ONE").ok();
+    // SIDES=8: into its mouth on foot from so many sides, 5 m away, and nothing else.
+    let sides: u32 = std::env::var("SIDES").map_or(0, |n| n.parse().expect("a number"));
     for w in winds.iter().filter(|w| only.as_ref().is_none_or(|o| w.name.starts_with(o))) {
         let mouth = w.line[0];
+        for k in 0..sides {
+            let (z, x) = (k as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+            let Some(start) = world.ground(mouth + Vec3::new(x, 0.0, z) * 5.0) else { continue };
+            let mut who = Who::Foot(Walker::new(start + Vec3::Y * EYES, Vec3::ZERO));
+            let (mut nearest, mut t) = (f32::MAX, 0.0f32);
+            while t < 12.0 && !who.carried() {
+                let to = (mouth - who.at()).with_y(0.0);
+                nearest = nearest.min(to.length());
+                let jump = to.length() < 2.0 && (t * 60.0) as u32 % 60 == 0;
+                world.step(&mut who, Wish { way: to.clamp_length_max(1.0), jump, ..Default::default() });
+                t += DT;
+            }
+            let how = if who.carried() { "caught" } else { "NOT CAUGHT" };
+            println!("{:32} from {start:6.1} {how} after {t:4.1} s, at {:6.1}, the nearest {nearest:.1} m", w.name, who.at());
+        }
+        if sides > 0 {
+            continue;
+        }
         let ground = world.ground(mouth);
         for how in ["foot, in the air", "foot, walks in", "board, by a run"] {
             let runs = how != "foot, in the air" || w.what != "stream";
@@ -256,7 +276,7 @@ fn main() {
                     still
                 } else {
                     // Into one that begins straight upwards one jumps.
-                    let near = (who.at() - mouth).with_y(0.0).length() < 1.0;
+                    let near = (who.at() - mouth).with_y(0.0).length() < 1.5;
                     Wish { way, jump: near && (t * 60.0) as u32 % 60 == 0, ..still }
                 };
                 world.step(&mut who, wish);
