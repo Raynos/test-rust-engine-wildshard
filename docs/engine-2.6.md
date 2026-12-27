@@ -89,9 +89,12 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 1. **Release 49:** online today.
 2. **Release 50:** the hidden trees, less memory when a zone opens, a fresh process on iPhones at each load, sharp skies in time,
    High on iPhones if the phone agrees. Each part rides only with its proof.
-3. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
-4. **The city goes online** when size, speed and pictures hold.
-5. **Real devices:** the iPhone without its cable, an Android phone.
+3. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
+   tighter places) is measured on all ten, Sky Reach, Cratefall and Brasscap first. What changes no picture goes in. For the rest
+   Jake sees pairs and decides. He set this aside on 26 December and asked for it again on the 27th.
+4. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
+5. **The city goes online** when size, speed and pictures hold.
+6. **Real devices:** the iPhone without its cable, an Android phone.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
@@ -110,8 +113,7 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
 6. **More kinds of zones:** 32, then 100, with the same memory as ten.
 7. **Phones:** fine land in Sky Reach at a phone's size, and ten minutes on a real iPhone 17 Pro.
 8. **Others:** two people in two homes, and flying players one can see.
-9. **Size:** the ten zones under 240 MB. Jake said on 26 December that today's size is enough for now, so this comes last.
-10. **The end:** no unknown error report for 48 hours after the last release.
+9. **The end:** no unknown error report for 48 hours after the last release.
 
 ## Rules that hold for all of it
 
