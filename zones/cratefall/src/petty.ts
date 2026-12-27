@@ -1,8 +1,10 @@
 // What can't be made out from afar. Nearly half of the yard's triangles are in loose pieces under a metre and a half or thinner than a post:
-// bolts, straps, rails, slats. They are kept apart from what they sit on, so that they can be gone by 500 m.
+// bolts, straps, short rails, slats. They are kept apart from what they sit on, so that they can be gone by 500 m.
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 
 const SMALL = 1.5, THIN = .25;
+/** But what is this long stays, however thin: rails, cables and the struts of cranes draw a line against the sky. */
+const LONG = 3;
 /** What glows is seen from afar and stays. But the room gives nearly everything it built a breath of glow, .02 to .25 of its own colour, so that nothing in shade is black. By day that
  *  is less than the sky's light in shade, and no reason to stay. Below 0 stand lit windows. */
 const FAINT = .3;
@@ -32,7 +34,7 @@ export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry |
   for (const [r, q] of pieces) {
     // How thick it is: its skin over its length is the way round it, or the width of a sheet that faces one way.
     const long = q.hi.distanceTo(q.lo), round = q.area / Math.max(long, 1e-3), thick = q.faces.length() > q.area * .5 ? round : round / Math.PI;
-    if (!q.glows && (long < SMALL || thick < THIN)) { a.addVectors(q.lo, q.hi).multiplyScalar(.5 / BLOCK).floor(); block.set(r, many ? '' : `${a.x} ${a.y} ${a.z}`); a.addVectors(q.lo, q.hi).multiplyScalar(.5 / WIDE.block).floor(); wide.set(r, `wide ${a.x} ${a.z}`); }
+    if (!q.glows && (long < SMALL || (thick < THIN && long < LONG))) { a.addVectors(q.lo, q.hi).multiplyScalar(.5 / BLOCK).floor(); block.set(r, many ? '' : `${a.x} ${a.y} ${a.z}`); a.addVectors(q.lo, q.hi).multiplyScalar(.5 / WIDE.block).floor(); wide.set(r, `wide ${a.x} ${a.z}`); }
   }
   const size = new Map<string, number>(), least = many ? (block.size === pieces.size ? 0 : WORTH.copies / many) : WORTH.block;     // (a thing that is all small is a model of its own already: it goes whole)
   for (let t = 0; t < I.length; t += 3) { const k = block.get(root(I[t])); if (k !== undefined) size.set(k, (size.get(k) ?? 0) + 1); }
