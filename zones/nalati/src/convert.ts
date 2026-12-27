@@ -24,10 +24,10 @@ type Settings = Record<string, any>;
 const LEAVES: Record<string, { gone: number; thin: number }> = {
   ...Object.fromEntries(['fern', 'herb', 'reeds', 'ledge grass', 'fallen blocks'].map((name) => [name, { thin: 250, gone: 500 }])),
 };
-/** A full crown and its trunk leave between these distances. The room's own far tree, crossed cards cut along their picture, stands inside them from the start. The shader hides it only
- *  as near as the engine runs a zone's shaders on every screen (27 m at least detail): further off it draws painted points, and what hides there shows.
- *  The cook closes its cards to a shape of four triangles, a spruce's by 2 km and a broad tree's by 4, so it never has to leave. */
-const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 24;
+/** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
+ *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
+ *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
+const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { const at = TO[tree.split('-')[0]]; return { shown: at, thin: at, gone: at * 1.35 }; };
 /** A full cliff leaves, and how many points the plain one has that stays. */
 const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
@@ -88,8 +88,8 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);
     if (b) kind(b, 'tree');
     if (!m || !b) return;
-    far(m, 'none', FULL); far(b, 'none', FULL);
-    const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown: FAR_SHOWN })), at, tint);
+    const { shown, ...go } = whole(name); far(m, 'none', go); far(b, 'none', go);
+    const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown })), at, tint);
     if (rest) throwsShade(kind(rest, 'tree'), false);
   });
   // ---- reeds and lying rocks ----
@@ -110,13 +110,13 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   }
   // ---- cliffs, scree, fallen blocks, the crag, and grass on the ledges ----
   // Half of every wall is inside the hill, a different half each time: copies buried alike share a mesh without that part.
-  const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
+  const all = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
   // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
   const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
   for (const s of w.cliffs.sets) for (const rim of [false, true]) {
     const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
-    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
+    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, all ? 0 : rim ? 4 : 8, height)) {
       const full = copies('cliffs', g, rim ? both : stone, at);
       if (full && wall) kind(full, 'rock');
       if (!full) continue;
