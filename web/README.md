@@ -356,6 +356,10 @@ nothing is loaded for it.
   the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
   come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
   then nothing is left to wait for but the first picture.
+- **On a phone in low graphics** there is no second button. Nobody there waits for 380 MB: PLAY and the benchmark are
+  ready when Fly early would be, the loading screen leaves by itself then, and what is said beside PLAY is about the
+  first view only. The rest comes in flight, with a line in the corner (`light` and `enough` in `loading.js`).
+- **A time** is only said while something comes: after 5 s without anything new there is none, or it would grow.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
