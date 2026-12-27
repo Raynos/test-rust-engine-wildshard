@@ -17,6 +17,8 @@
 // own files wait here behind one pause for all, and the page hears of it. So do the four small files of the world that
 // inhabitants and feet need, and the heroes. The engine sees to the world's other files itself.
 const BEGIN = []; // `online.ts` puts the addresses here
+/** The start picture of an upright phone. The page says that it is one: a service worker can't see the screen. */
+const TALL = "", WIDE = "loading.webp";
 /** What stands there while the server refuses the page and none is kept: `wait.html`. */
 const WAIT = "";
 /** Bytes that wait here for somebody to take them. Beyond that the browser holds the line back. */
@@ -109,12 +111,28 @@ async function arrived(name) {
   }
 }
 
+/** Files that somebody has asked for and that haven't begun to come. */
+const asking = new Map();
 /** One of the page's own files: what has begun already, or what is kept here, or from the network. */
 async function own(name, request, taken, stop) {
   const hash = (await (goesWith ??= lastList()))?.[name];
-  // Two may ask for the same picture, and the second one waits until the first one has it. Only the engine asks
-  // for the world, and again only when it has given up the first answer.
-  if (hash && !taken && !DATA.test(name)) await arrived(name);
+  // Only the engine asks for the world, and again only when it has given up the first answer.
+  if (!hash || DATA.test(name)) return ownNow(name, hash, request, taken, stop);
+  // Two may ask for the same picture, and the second one waits until the first one has it.
+  for (let other; !taken && (other = asking.get(name));) if (await Promise.race([other, sleep(QUIET).then(() => "late")])) break;
+  let begins;
+  const mine = new Promise((go) => { begins = go; });
+  asking.set(name, mine);
+  try {
+    if (!taken) await arrived(name);
+    return await ownNow(name, hash, request, taken, stop);
+  } finally {
+    if (asking.get(name) === mine) asking.delete(name);
+    begins();
+  }
+}
+
+async function ownNow(name, hash, request, taken, stop) {
   const kept = hash && !taken && await caches.open(KEPT).then((c) => c.match(place(name, hash))).catch(() => null);
   if (kept) return { answer: ours(kept) };
   // What the browser itself remembers may be from the last release: with `no-cache` it asks if that still holds.
@@ -199,17 +217,29 @@ function begin(url) {
   return all;
 }
 
-let all = Promise.resolve();
+let all = Promise.resolve(), stands = false;
 self.addEventListener("install", (e) => {
   // The one before is still giving a page its files. Firefox ends it at once when the next one takes over: a file
   // on its way then ends too early, without an error, or comes from the browser's cache and the last release.
   if (self.registration.active) e.waitUntil(sleep(AFTER).then(() => self.skipWaiting()));
   else self.skipWaiting();
   // Only on the very first visit: later the page finds its world on disk, and asks for what is new itself.
-  if (!self.registration.active) all = Promise.all(BEGIN.map((name) => begin(new URL(name, self.registration.scope).href)));
+  if (!self.registration.active) all = Promise.all(BEGIN.map((name) => begin(new URL(stands && bare(name) === WIDE ? TALL : name, self.registration.scope).href)));
 });
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener("message", (e) => { if (e.data === "begin") e.waitUntil(all); });
+self.addEventListener("message", (e) => {
+  if (e.data === "begin tall" && TALL) {
+    // The page may say so before the download begins, or just after: then nobody will take the wide one.
+    stands = true;
+    const address = (name) => new URL(name, self.registration.scope).href, wide = begun.get(address(WIDE));
+    if (wide) {
+      begun.delete(address(WIDE));
+      wide.stop();
+      all = Promise.all([all, begin(address(TALL))]);
+    }
+  }
+  if (e.data === "begin" || e.data === "begin tall") e.waitUntil(all);
+});
 
 /** Asked anew by address. When a page is loaded again, Safari asks for the worker's script with a condition of
  *  its own ("only if it changed"), and the answer to that, 304 without a body, can't be passed on: the worker

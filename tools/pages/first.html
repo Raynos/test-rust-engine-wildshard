@@ -55,7 +55,7 @@
     const worker = there.installing ?? there.waiting ?? there.active;
     if (!worker) return here("its service worker didn't start");
     // Keeps the worker alive while it downloads, also while no page is there.
-    if (there.installing) worker.postMessage("begin");
+    if (there.installing) worker.postMessage(matchMedia("(max-aspect-ratio: 62/100)").matches ? "begin tall" : "begin");
     const look = () => {
       if (worker.state === "activated") { mark.set(); location.reload(); }
       else if (worker.state === "redundant") here("its service worker didn't start");

@@ -48,13 +48,14 @@ function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]
 
 /** The files that stand online in place of the built index.html, by name. */
 export function online(dist: string, data: string): Record<string, string> {
-  const html = readFileSync(join(dist, 'index.html'), 'utf8'), js = read('isolate.js'), none = 'const BEGIN = [];', empty = 'const WAIT = "";';
+  const html = readFileSync(join(dist, 'index.html'), 'utf8'), js = read('isolate.js'), none = 'const BEGIN = [];', empty = 'const WAIT = "";', upright = 'const TALL = ""', tall = 'loading-tall.webp';
   // A page inside a script, so nothing in it may end that script.
   const wait = `const WAIT = ${JSON.stringify(read('wait.html')).replaceAll('</', '<\\/').replaceAll('<!--', '<\\!--')};`, opens = read('first.html');
   once(js, empty, 'isolate.js');
   once(opens, empty, 'first.html');
   once(html, START, 'index.html');
   once(js, none, 'isolate.js');
+  once(js, upright, 'isolate.js');
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
   if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
@@ -75,6 +76,6 @@ export function online(dist: string, data: string): Record<string, string> {
     'index.html': opens.replace(empty, () => wait),
     // Without shared memory the engine can't run, and the loading screen says so.
     'page.html': html.replace(/"\.\/([\w/-]+\.\w+)"/g, (_, name) => `"./${address(name)}"`).replace(CHARSET, () => heads + files + list).replace(START, `${START}\n  if (!crossOriginIsolated) await new Promise(() => {});`),
-    'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`).replace(empty, () => wait),
+    'isolate.js': js.replace(none, `const BEGIN = ${JSON.stringify(first)};`).replace(upright, `const TALL = ${JSON.stringify(own[tall] ? address(tall) : '')}`).replace(empty, () => wait),
   };
 }
