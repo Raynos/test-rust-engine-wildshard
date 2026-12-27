@@ -72,6 +72,7 @@ fn main() {
                     turn: Quat::from_rotation_y(yaw) * Quat::from_rotation_x(n[4]),
                     aspect: 16.0 / 9.0,
                     water: None,
+                    within: None,
                     fast: 0.0,
                 };
                 let start = std::time::Instant::now();

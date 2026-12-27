@@ -45,11 +45,21 @@ use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
 use crate::source::Recipe;
-use crate::steeds::Steed;
+use crate::steeds::{Spot, Steed};
 use crate::waiting::Call;
 use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
+
+/// Somebody who has called a mount.
+#[derive(Clone, Copy)]
+struct Calls {
+    since: f64,
+    /// They were on foot, or on the board.
+    walked: bool,
+    /// Where they were then, once that is known.
+    spot: Option<Spot>,
+}
 
 /// What the keys N, F, Space, B and H count.
 const PRESSES: [In; 5] = [In::Noclip, In::Walk, In::Jump, In::Board, In::Horse];
@@ -59,6 +69,13 @@ const EDGE: f32 = 0.97;
 const COMES_ROUND: f32 = 1.1;
 /// For so many milliseconds the page says that there is no room to get off.
 const NO_ROOM: f64 = 3000.0;
+/// And that nothing to ride comes here.
+const NO_MOUNT: f64 = 3000.0;
+/// Whoever calls a mount waits so many milliseconds at most until it is known whether it can come: on foot, where all is
+/// here, and out of the air.
+const CALLS: [f64; 2] = [600.0, 4000.0];
+/// After so many they read that it is on its way.
+const SAYS: f64 = 300.0;
 /// Seconds that one waves after a press.
 const WAVES_S: f32 = 2.4;
 pub const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
@@ -249,6 +266,10 @@ struct App {
     leaves_for: Option<(bool, bool)>,
     /// When somebody last wanted to get off and had no room.
     no_room_at: f64,
+    /// H was pressed, and it isn't known yet what comes.
+    calls: Option<Calls>,
+    /// Nothing came: when.
+    no_mount_at: f64,
     steed: &'static Steed,
     swings: f32,
     feet: Feet,
@@ -652,24 +673,24 @@ impl App {
         // Whoever already looks for a place to get off isn't asked twice.
         let looks = self.walking && self.leaves_for.is_some();
         let (b, h) = (b && !looks, h && !looks);
+        if n || f || b {
+            self.calls = None;
+        }
         if b {
             // Out of the air, too: it is under the feet when they land.
             self.boards = !(self.walking && self.boards);
             (self.walking, self.horses) = (true, false);
         }
-        if h {
-            self.horses = !(self.walking && self.horses);
-            if self.horses {
-                let world = self.world.as_ref();
-                let who = world.and_then(|w| w.hero_of(self.camera.at.cell));
-                let ahead = self.camera.yaw + std::f32::consts::PI;
-                self.steed = Steed::of(who, |s| self.feet.can_have(s.mount, ahead));
-                let (at, told) = (self.camera.at, self.steed.told_as());
-                let waiting = self.world.as_mut().and_then(|w| w.take_mount(at, told));
-                self.feet.gets_on_at(waiting);
-            }
-            (self.walking, self.boards) = (true, false);
+        if h && self.walking && self.horses {
+            self.horses = false;
+        } else if h {
+            self.calls = Some(Calls {
+                since: raf,
+                walked: self.walking,
+                spot: None,
+            });
         }
+        self.call(raf);
         let way = match (self.walking, self.noclip) {
             (true, _) => Way::Walking,
             (false, true) => Way::Noclip,
@@ -690,6 +711,8 @@ impl App {
             _ if fails => 2,
             _ if comes => 1,
             _ if self.walking && raf - self.no_room_at < NO_ROOM => 3,
+            _ if self.calls.is_some_and(|c| raf - c.since > SAYS) => 1,
+            _ if raf - self.no_mount_at < NO_MOUNT => 4,
             _ => 0,
         };
         self.put(Now::HorseWaits, f64::from(waits_for));
@@ -704,6 +727,58 @@ impl App {
             self.choose(raf);
         } else if self.walking {
             self.refused_at = f64::NEG_INFINITY; // what was said about it isn't so any more
+        }
+    }
+
+    /// Somebody called a mount. The zone's own comes that fits where they are, or nothing: then they go on as they were.
+    fn call(&mut self, raf: f64) {
+        let (Some(mut c), Some(w)) = (self.calls, &mut self.world) else {
+            self.calls = None;
+            return;
+        };
+        let at = self.camera.at;
+        // The road between the zones belongs to none.
+        let is_road = at.pos.x.abs().max(at.pos.z.abs()) > crate::change::EDGE;
+        let who = w.hero_of(at.cell).filter(|_| !is_road);
+        let waited = raf - c.since;
+        let late = waited > CALLS[usize::from(!c.walked)];
+        let mut comes = None;
+        let mut waits = false;
+        if Steed::has(who) {
+            if c.spot.is_none() {
+                self.feet.look(w.places(), at);
+                let told = self.water.step(&self.params, || w.names(), &mut self.feet);
+                if let Some(e) = told {
+                    web_sys::console::warn_1(&e.into());
+                }
+                if self.water.is_over() {
+                    c.spot = self.feet.spot(at);
+                    // On foot what is under them comes first of all.
+                    self.walking |= c.spot.is_none();
+                }
+                if waited > CALLS[1] {
+                    c.spot = c.spot.or(Some(Spot::Land));
+                }
+            }
+            let fits = |spot| Steed::of(who, spot, |_| true).is_some();
+            if c.spot.is_none_or(fits) {
+                let ahead = self.camera.yaw + std::f32::consts::PI;
+                let can = |s: &Steed| self.feet.can_have(s.mount, ahead);
+                let spot = c.spot.filter(|_| self.walking);
+                comes = spot.and_then(|spot| Steed::of(who, spot, can));
+                waits = comes.is_none() && (c.spot.is_none() || !late);
+                // Out of the air one comes down to it.
+                self.walking |= c.spot.is_some();
+            }
+        }
+        self.calls = waits.then_some(c);
+        if let Some(steed) = comes {
+            self.steed = steed;
+            let waiting = w.take_mount(at, steed.told_as());
+            self.feet.gets_on_at(waiting);
+            (self.horses, self.boards) = (true, false);
+        } else if !waits {
+            (self.walking, self.no_mount_at) = (c.walked, raf);
         }
     }
 
@@ -1656,6 +1731,15 @@ impl App {
         self.put(Now::WorldZ, world(1, at.pos.z));
         self.put(Now::Heading, self.camera.yaw as f64);
         self.put(Now::Pitch, self.camera.pitch as f64);
+        let eye = self.saw.map_or(at, |s| s.eye).from(at);
+        self.put(Now::EyeX, eye.x as f64);
+        self.put(Now::EyeY, eye.y as f64);
+        self.put(Now::EyeZ, eye.z as f64);
+        let swims = self.feet.swims().map_or(0, |under| 1 + u32::from(under));
+        self.put(Now::Swims, swims.into());
+        let mount = self.feet.mounted();
+        let mount = mount.map_or(0, |m| Steed::on(m).map_or(1, |s| s.told));
+        self.put(Now::Mount, mount.into());
         self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
@@ -2182,7 +2266,9 @@ async fn run(
         horses: false,
         leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
-        steed: Steed::of(None, |_| true),
+        calls: None,
+        no_mount_at: f64::NEG_INFINITY,
+        steed: Steed::first(),
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::winds(),
