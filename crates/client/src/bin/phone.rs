@@ -558,7 +558,7 @@ mod native {
                     let (mut held, mut least, mut most, mut px, mut wrong) = (0u64, u32::MAX, 0, 0.0f32, 0);
                     let (mut land, mut models, mut restless, mut behind) = ([1.0f32, 0.0], [1.0f32, 0.0], 0, 0.0);
                     let frames = (f64::from(seconds) / FRAME) as u32;
-                    let (mut came, mut late) = ([0u32; 2], 0.0);
+                    let (mut came, mut late, mut off) = ([0u32; 2], 0.0, 0.0);
                     for k in 0..frames {
                         // Round and round over the zone.
                         let a = k as f32 * FRAME as f32 * fast / 150.0;
@@ -576,7 +576,7 @@ mod native {
                         late += f64::from(t.brain.stats.rough) / f64::from(frames);
                         let s = t.brain.stats;
                         let (many, by) = t.riders_off();
-                        (px, wrong) = (px.max(by), wrong + u32::from(many > 0));
+                        (px, wrong, off) = (px.max(by), wrong + u32::from(many > 0), off + by / frames as f32);
                         held += u64::from(s.pages_needed);
                         (least, most) = (least.min(s.pages_needed), most.max(s.pages_needed));
                         for (x, now) in [(&mut land, s.quality), (&mut models, s.models)] {
@@ -585,7 +585,7 @@ mod native {
                         behind += s.behind / frames as f32;
                         restless += u32::from(s.queued + s.in_flight + s.easing > 0);
                     }
-                    println!("RIDES {name} {place}: land {:.2} mean {:.2}, models {:.2} mean {:.2}; pages {least} to {most}, mean {}; movers wrong by {px:.1} px at most, in {wrong} of {frames} frames; busy in {restless}; {behind:.2} halvings coarser behind; {:.1} MB a second copied, of it tiles {:.1}; {:.2} % of the picture late",
+                    println!("RIDES {name} {place}: land {:.2} mean {:.2}, models {:.2} mean {:.2}; pages {least} to {most}, mean {}; movers wrong by {px:.1} px at most, {off:.2} on average, in {wrong} of {frames} frames; busy in {restless}; {behind:.2} halvings coarser behind; {:.1} MB a second copied, of it tiles {:.1}; {:.2} % of the picture late",
                         land[0], land[1], models[0], models[1], held / u64::from(frames.max(1)),
                         f64::from(came[0] + came[1]) * f64::from(gpu::rows::PAGE_BYTES) / 1.0e6 / f64::from(seconds),
                         f64::from(came[1]) * f64::from(gpu::rows::PAGE_BYTES) / 1.0e6 / f64::from(seconds), late * 100.0);
