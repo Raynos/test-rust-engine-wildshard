@@ -89,8 +89,8 @@ the air is believed. That ends when it has the solid shapes and walks everybody 
 
 - **The same release.** The first word of a page has a number for the code that it shares with the server: all of
   `crates/net` and `crates/physics`, worked out by `crates/net/build.rs`. A page with another one hears
-  "another release: load the page again" (4001) and stays out; the small map says "load again to see others". It
-  asks again after 5 minutes. If all 1,024 places are taken it hears so (4002), and asks again after a minute.
+  "another release: load the page again" (4001) and stays out. If all 1,024 places are
+  taken it hears so (4002). What the player reads then, and when the page asks again: [network.md](network.md).
 - **Not too much.** A page says about 22 messages a second. Whoever says more than 40 a second for long, or more
   than 200 at once, is cut off (1008), and whoever says more than 512 bytes at once (1009). 10 s of silence end a
   line too.
@@ -112,7 +112,8 @@ the machine may do other work beside it:
   for nobody but on localhost. `tools/pages/publish.sh` only takes such a page with `--people`.
 - **With every release** the server is built anew, from the very commit that the page is built from, and laid beside the
   page with its sum: `tools/people/put-up.sh --build <folder>`. If the code of `crates/net` or `crates/physics` has
-  changed, as from release 40 to 41, the server of the last release turns the new page away.
+  changed, as from release 40 to 41, the server of the last release turns the new page away. If they haven't, it may stay:
+  `node tools/people/release.ts <the release before>` says which, and [network.md](network.md) what follows.
 - **Its files** come from `tools/people/put-up.sh`: `--build` makes the server for Linux, and `--send` puts it into
   one new folder there, named by the commit, with the zone files that it reads.
   - It doesn't come as root, starts and stops nothing, and changes nothing outside that folder. It takes no old

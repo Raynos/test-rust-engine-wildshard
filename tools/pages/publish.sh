@@ -67,7 +67,7 @@ plain() { sed -E 's/<meta name="(build|engine)" content="[^"]*">//' "$1" > "$2";
 plain "$web/index.html" "$work/index-commit" && mv "$work/index-commit" "$web/index.html"
 plain "$work/page/index.html" "$work/index-page"
 wrong=
-for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.txt "$web"/*.html "$web"/menu/*.webp; do
+for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.txt "$web"/*.png "$web"/*.webmanifest "$web"/*.html "$web"/menu/*.webp; do
   name=${file#"$web/"} there=$work/page/${file#"$web/"}
   [ "$name" != index.html ] || there=$work/index-page
   cmp -s "$file" "$there" || wrong="$wrong $name"

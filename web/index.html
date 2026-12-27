@@ -9,6 +9,13 @@
 <meta name="build" content="@build@">
 <meta name="engine" content="@engine@">
 <link rel="icon" href="data:,">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="apple-touch-icon" href="./app-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wildshard">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d1a26">
 <script>
   // Safari goes on in the same process when a page loads again, and 80 to 90 MB of each page before stay in it: measured on an
   // iPhone 13, which ends the page at 1,536. So on iPhones and iPads each tab counts, and each time that it loads again it
@@ -108,8 +115,12 @@
 <link rel="stylesheet" href="./menu.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  /* A phone neither zooms, nor marks words, nor pulls the page down to load it again. */
-  body { touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  /* A phone neither zooms, nor marks words, nor pulls the page down to load it again. `touch.js` has the way out for a picture that is
+     zoomed all the same. It is said to every element: what scrolls by itself doesn't take it from the body, and there Safari zoomed,
+     whatever the page answered to the gesture. So `manipulation`, which lets two fingers through, is for no button either. */
+  * { touch-action: pan-x pan-y; }
+  input[type=range] { touch-action: pan-y; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #view { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
   #overlay {
     position: fixed; left: 8px; top: 8px; margin: 0; padding: 8px 10px;
@@ -295,7 +306,7 @@
     position: fixed; right: 12px; bottom: 10px; padding: 5px 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
     color: #e8f4fa; background: #0009; pointer-events: none;
   }
-  /* On a phone the thumbs are at the lower edge, and MENU and WAVE are at the top on the left, up to 146 px. */
+  /* On a phone the thumbs are at the lower edge. */
   @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
     #sharpening { top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); bottom: auto; max-width: calc(100vw - 168px); box-sizing: border-box; font-size: 11px; }
   }
@@ -363,6 +374,7 @@
 <script src="./loading.js" defer></script>
 <script src="./benchmark.js" defer></script>
 <script src="./touch.js" defer></script>
+<script src="./states.js" defer></script>
 <script>
   // What nobody waits for: these come at the first press, or without one after another once the picture is sharp, or
   // half a minute after PLAY could be pressed. Without one of them, or with a fault in it, the page is whole all the same.

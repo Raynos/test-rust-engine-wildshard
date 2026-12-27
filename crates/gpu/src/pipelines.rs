@@ -232,6 +232,10 @@ pub struct PipelineManager {
     last_error: Option<String>,
     /// Nobody flies yet, so a frame may be late.
     hurries: bool,
+    /// None is started: the first picture does without, and each would stand in its way.
+    held: bool,
+    /// The painted look does without them, so none is made while the helper is gone: see [`PipelineManager::is_alone`].
+    spares: bool,
 }
 
 impl PipelineManager {
@@ -247,6 +251,8 @@ impl PipelineManager {
             log: VecDeque::with_capacity(JOB_LOG),
             last_error: None,
             hurries: true,
+            held: false,
+            spares: false,
         }
     }
 
@@ -308,6 +314,24 @@ impl PipelineManager {
         let now = self.scheduler.limits().outstanding;
         self.scheduler.set_outstanding(now.min(most));
         self.hurries = false;
+        self.says_flies();
+    }
+
+    /// For `makers.js`: whether pictures want to be drawn between two shaders that this card has to make itself.
+    pub(crate) fn says_flies(&self) {
+        crate::js::set(&self.browser.device, "flies", &(!self.hurries).into());
+    }
+
+    /// Starts none until this is said again with `false`. What is under way goes on.
+    pub fn hold(&mut self, on: bool) {
+        self.held = on;
+        self.spares |= on;
+    }
+
+    /// The card that draws would make the next one itself, and all pictures would wait for that: 1 to 5 s on an iPhone. `makers.js`
+    /// says so until a second helper has failed too.
+    fn is_alone(&self) -> bool {
+        self.spares && self.scheduler.counts().queued > 0 && get(&self.browser.device, "alone").is_truthy()
     }
 
     pub fn cancel(&mut self, h: Handle) {
@@ -431,6 +455,9 @@ impl PipelineManager {
 
     /// Starts one compile if any is due, or all that may run at once while nobody flies yet.
     pub(crate) fn start(&mut self, frame: u64) -> bool {
+        if self.held || self.is_alone() {
+            return false;
+        }
         let any = self.start_one(frame);
         while any && self.hurries && self.start_one(frame) {}
         any

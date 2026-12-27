@@ -12,7 +12,7 @@ const wrong: string[] = [], text = (name: string): string => (existsSync(join(pa
 const map = text('map.js'), known = [...map.matchAll(/^ {4}"([\w-]+)": \{ colour:/gm)].map((m) => m[1]!);
 if (!text('map.css').includes('#minimap')) wrong.push('map.css has no small map');
 if (!text('menu.js').includes('goTo')) wrong.push('menu.js takes nobody to a place');
-if (!text('touch.js').includes('data-map')) wrong.push('touch.js has no MAP button');
+if (!text('touch.js').includes('minimap')) wrong.push("touch.js doesn't open the map");
 if (!known.length) wrong.push('map.js knows no zone: node tools/map/pictures.ts');
 for (const zone of zones) if (!known.includes(zone)) wrong.push(`map.js doesn't know ${zone}`);
 let bytes = 0;

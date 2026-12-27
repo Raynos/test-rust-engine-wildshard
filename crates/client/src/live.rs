@@ -10,7 +10,7 @@
 use glam::Vec3;
 use gpu::js::{CLOCK_START, callback, get, now_ms, obj, set};
 use js_sys::{Atomics, Float32Array, Float64Array, Int32Array, SharedArrayBuffer, Uint8Array};
-use net::{Ask, Called, Hello, Mine, Name, News, Things};
+use net::{Answer, Ask, Called, Hello, Mine, Name, News, Things};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -38,7 +38,13 @@ const THERE: u32 = 5;
 const NOBODY: u32 = 6;
 /// Why the server doesn't let this page in: 1 for another release, 2 if it is full.
 const WHY: u32 = 7;
-const COUNTERS: u32 = 16;
+/// How the line stands: 1 calls, 2 is there, 3 waits for the next try, 4 there is no server. This and what follows is for the player's
+/// eyes, and `web/states.js` reads it: `web/live.js` says what is where.
+const STATE: u32 = 8;
+const NO_SERVER: i32 = 4;
+/// The worker counts here for as long as it lives.
+const BEAT: u32 = 16;
+const COUNTERS: u32 = 20;
 /// Messages that are kept, each in a place of this many bytes. A second's worth is 20.
 const PLACES: u32 = 32;
 const PLACE: u32 = 8192;
@@ -68,6 +74,11 @@ const LOOKS: f32 = 2.0;
 const WITHOUT: f32 = 10.0;
 /// A server that has said nothing for so many milliseconds is gone.
 const GONE: f64 = 10_000.0;
+/// The line's worker is dead when it hasn't counted for so many seconds of flight. A new one comes then, and if it dies at once again and
+/// again, each later than the last.
+const DEAD: f32 = 10.0;
+/// No picture counts for more seconds than that: after a pause of all of them nobody has died.
+const PICTURE: f32 = 0.25;
 /// In `Other::id`: this page's own.
 const OWN: u32 = 1 << 29;
 
@@ -173,10 +184,20 @@ pub struct Live {
     /// Whose crates counted last: a real server's, or the page's own.
     decided: Option<bool>,
     watch: Watch,
+    /// How far the line's worker had counted, for how many seconds it hasn't since, and how often it was replaced.
+    pulse: (i32, f32),
+    deaths: usize,
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
     js_sys::global().unchecked_into()
+}
+
+/// The line to the others. The page gets its counters, to tell the player how it stands.
+fn call_server(now: f64, refused: bool) -> Option<Side> {
+    let (line, _) = Line::open("live", &[], refused).ok()?;
+    let _ = scope().post_message(&obj(&[("line", (&line.counters).into())]));
+    Some(Side::new(line, now))
 }
 
 /// The inhabitants have ended, or never came. The world goes on without them, but not without a word.
@@ -194,7 +215,7 @@ fn nobody(why: &str) {
 fn anyway(script: &str) -> Result<String, JsValue> {
     let page = get(&get(&js_sys::global(), "location"), "href");
     let own = web_sys::Url::new_with_base(script, &page.as_string().unwrap_or_default())?.href();
-    let text = format!("const address = {own:?};\n{}", include_str!("anyway.js"));
+    let text = format!("const address = {own:?};\n{}", gpu::js::ANYWAY);
     let how = web_sys::BlobPropertyBag::new();
     how.set_type("text/javascript");
     let parts = js_sys::Array::of1(&text.into());
@@ -260,6 +281,7 @@ impl Line {
             ("place", PLACE.into()),
             ("says", SAYS.into()),
             ("ask", Ask::KIND.into()),
+            ("answer", Answer { time: 0, sent: 0.0 }.write()[0].into()),
             ("server", SERVER.into()),
             ("tick", net::TICK_MS.into()),
             ("hello", Uint8Array::from(&Hello::with(crate::who::print()).write()[..]).into()),
@@ -482,11 +504,11 @@ impl Live {
     /// player is let in.
     pub fn go(&mut self, now: f64, me: &Me, decks: Decks, around: &Around) -> &[Other] {
         self.watch.begin();
-        self.server.get_or_insert_with(|| {
+        if self.server.is_none() {
             let is_here = may_ask(&scope().location().hostname());
-            let line = is_here.then(|| Line::open("live", &[], false).ok()).flatten();
-            line.map(|l| Side::new(l.0, now))
-        });
+            self.server = Some(is_here.then(|| call_server(now, false)).flatten());
+        }
+        self.look_after_line(now, around.dt);
         self.page.resize(PLACE as usize, 0);
         self.watch.was(heard::OPENS);
         let server = self.server.as_ref().and_then(Option::as_ref);
@@ -514,6 +536,29 @@ impl Live {
             self.watch.was(heard::PLACES);
         }
         &self.others
+    }
+
+    /// The worker of the line may die, or the browser refuse it. Without a word nobody would see anybody again until the next visit.
+    fn look_after_line(&mut self, now: f64, dt: f32) {
+        let Some(Some(s)) = &self.server else { return };
+        let beat = s.line.count(BEAT);
+        // Where there is no server, or another release, it has ended by itself.
+        if beat != self.pulse.0 || s.line.count(STATE) == NO_SERVER {
+            self.pulse = (beat, 0.0);
+            return;
+        }
+        self.pulse.1 += dt.min(PICTURE);
+        let broke = s.line.count(THERE) < 0;
+        let rests = after_break(self.deaths, js_sys::Math::random()) as f32;
+        if self.pulse.1 < rests + if broke { 0.0 } else { DEAD } {
+            return;
+        }
+        s.line._worker.terminate();
+        // One that never counted may have been refused. Then it comes the other way.
+        let refused = broke && beat == 0 && self.deaths.is_multiple_of(2);
+        self.deaths += 1;
+        self.pulse = (0, 0.0);
+        self.server = Some(call_server(now, refused));
     }
 
     /// Whether the page has inhabitants of its own, and how many.

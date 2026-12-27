@@ -4,15 +4,23 @@ use crate::door::Pass;
 use crate::room::{Room, Stats};
 use crate::wire::{WebSocket, Wire};
 use crate::yards::{self, Yards};
-use net::TICK_MS;
+use net::{TICK_MS, Why};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Where a page asks for its WebSocket. With `/stats` behind it: how the server does.
 pub const PATH: &str = "/live";
+/// It comes back in a moment, and the page may ask again soon: `web/live.js` knows the number. It stands here and not in `net`, or the
+/// print of that code would be another one, and the pages of the release before would be shut out for a word that only the server says.
+pub const RESTARTS: Why = Why { code: 4003, word: "the server starts again" };
+/// Set once the program is told to end: then everybody here hears that the server starts again.
+pub static ENDS: AtomicBool = AtomicBool::new(false);
+/// So long the program then goes on, for that word to get out.
+pub const LAST_WORDS: Duration = Duration::from_millis(400);
 /// Whoever comes while so many wait at the door has to come again.
 const DOOR: usize = 256;
 
@@ -135,6 +143,9 @@ fn run(
         }
         for wire in comes.try_iter() {
             room.enter(wire, ms);
+        }
+        if ENDS.load(Ordering::Relaxed) {
+            room.close(ms);
         }
         room.go(ms);
         let took = began.elapsed().as_secs_f64();

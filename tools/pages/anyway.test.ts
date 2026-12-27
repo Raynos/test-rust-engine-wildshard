@@ -1,6 +1,6 @@
 // The inhabitants' worker where the page has shared memory and no service worker any more. Safari deletes that of a page that
 // nobody has touched, some 5 s after its first start (measured on an iPhone, 27 December). GitHub's server sends no headers, so the
-// browser refuses the script as a worker, and nobody lived in the world. Then `crates/client/src/anyway.js` runs the same script out
+// browser refuses the script as a worker, and nobody lived in the world. Then `crates/gpu/src/anyway.js` runs the same script out
 // of a blob. In Chrome without a window; the real `village.js`, with a stand-in for its engine.
 // `WEBKIT=<its program> PLAYWRIGHT=... node --test tools/pages/anyway.test.ts` runs it in Safari's engine.
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { isolation } from './headers.ts';
 
-const root = join(import.meta.dirname, '../..'), ANYWAY = readFileSync(join(root, 'crates/client/src/anyway.js'), 'utf8');
+const root = join(import.meta.dirname, '../..'), ANYWAY = readFileSync(join(root, 'crates/gpu/src/anyway.js'), 'utf8');
 /** As `build.sh` makes it: the glue code in front, where `let` stands for the engine. */
 const VILLAGE = `let wasm_bindgen = Object.assign(async ({ module_or_path }) => { if (module_or_path.byteLength !== 4) throw new Error("not its engine"); }, { Village: class {
   only_boards() {} hear() {} should_be() {} go() {} tell() {} wants() {} open() { return 0; } people() { return 20; } } });\n${readFileSync(join(root, 'web/life/village.js'), 'utf8')}`;

@@ -24,6 +24,9 @@
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
   /** After so long the page loads itself again, once in each tab. */
+  /** A phone wakes up with all lost that was under way. What still gets something this long after that wasn't lost, and what is asked
+   *  for again without anything coming for so long never will: then only a new start helps. */
+  const LOST_MS = 2000, WAKES_MS = 8000, WOKE = "loading-woke";
   const STUCK_MS = 60_000, AGAIN = "loading-again", RELOADED = "loading-reloaded", NEWER = "loading-newer";
 
   if (document.documentElement.className === "bare") {
@@ -91,6 +94,8 @@
    *  but nothing has come by it. */
   const heard = new Map();
   let alive = 0;
+  /** When the phone woke up last, how often it did, and what the drawing worker did about its shaders. */
+  let wokeAt = null, wakes = 0, helper = "", restarted = "", ownLooks = 0;
   const at = (text) => {
     alive = clock();
     heard.set(String(text).split(":")[0], [alive, text]);
@@ -829,6 +834,18 @@
     if (!gone && !faulty && !rests() && !document.hidden && (waits || (news && asked))) goOn();
   };
   document.addEventListener("visibilitychange", () => lineBack(true));
+  // Awake again, from `phone.js`. A download that lives goes on by itself, and one that was lost says nothing at all.
+  addEventListener("woke", ({ detail }) => {
+    if (faulty) return;
+    wakes++;
+    note(`Awake again after ${took(detail * 1000)}`);
+    const from = wokeAt = clock(), had = reads.at(-1)?.[0], missing = rest?.missing;
+    setTimeout(() => {
+      if (faulty || slower || wokeAt !== from || document.hidden || reads.at(-1)?.[0] !== had || rest?.missing !== missing) return;
+      channel.port1.postMessage("again");
+      waits = false;
+    }, LOST_MS);
+  });
   document.addEventListener("visibilitychange", () => tellTroubles());
   for (const name of ["online", "pageshow"]) addEventListener(name, () => lineBack(true));
   const asking = setInterval(() => (gone || faulty ? clearInterval(asking) : lineBack(false)), AGAIN_MS);
@@ -860,7 +877,7 @@
     piece: (v) => PIECES[v.what]?.(v),
   };
   /** Engine shaders without which there is no picture, and that aren't there yet. */
-  let ownLeft = 0;
+  let ownLeft = 0, ownAll = 0;
   /** Adds memory to the pool of this name, and says how much there is by now. */
   function grow(name, bytes) {
     const old = pools.find((pool) => pool[1] === name);
@@ -882,7 +899,7 @@
     pipeline({ name, n, of, ms }) {
       p.own.at(n / of).amount(n, of);
       // Where a helper makes them, number 0 comes first, and then the world comes in beside them.
-      ownLeft = of - n;
+      [ownLeft, ownAll] = [of - n, of];
       if (!n) return;
       if (ms > slowest[0]) slowest = [ms, name];
       note(`Engine shader ${n} of ${of}, ${name}: ${count(ms)} ms`);
@@ -900,6 +917,8 @@
   function hear(data) {
     if (typeof data.error === "string") return hear.fail(data.error);
     if (typeof data.machine === "string") machine = data.machine;
+    if (typeof data.helper === "string") return void (helper = data.helper);
+    if (typeof data.own_left === "number") return void (ownLooks = data.own_left);
     if (typeof data.sharp === "boolean") sharp = data.sharp;
     if (typeof data.takes === "string") {
       takes = data.takes.replace(/^pools /, "");
@@ -1026,6 +1045,24 @@
     else steady.is = now - steady.at > 4000;
   }
 
+  /** Something of the world came in the last few seconds: without that nothing is said about a speed or a time. */
+  const comes = (now) => grows(now) || !real;
+  /** Nothing is downloaded any more, and shaders are made that this browser doesn't know yet: on a phone 1 to 5 s for each, once. */
+  function prepares(now) {
+    if (restarted && performance.now() < 8000) return restarted;
+    if (grows(now) && !(near && near.done >= near.total)) return "";
+    const [n, of] = ownLeft && ownAll ? [ownAll - ownLeft, ownAll] : numbers?.compiling && shaderNames.length ? [jobsSeen, shaderNames.length] : [0, 0];
+    return n < of ? `Preparing the graphics, ${count(n)} of ${count(of)}. Only the first time.` : "";
+  }
+
+  /** When something last came of its own: bytes, a shader, or shapes on the card. What is only said about it doesn't count. */
+  let sign = "", cameAt = 0;
+  function came(now) {
+    const is = [got(), near?.done, rest?.missing, jobsSeen, ownLeft, numbers?.pages, numbers?.tiles].join();
+    if (is !== sign) [sign, cameAt] = [is, now];
+    return cameAt;
+  }
+
   /** Something of what is counted has come in the last few seconds. Without that a time would only grow. */
   let had = -1, grewAt = 0;
   function grows(now) {
@@ -1035,7 +1072,7 @@
 
   /** Milliseconds left, or nothing while there is too little to judge by. */
   function left(now) {
-    const comes = grows(now);
+    const comes = grows(now);                // asked for in any case: it remembers when that was
     if (!real || (!total() && !(rest && !reading()))) return null;
     if (!comes && (rest?.missing || reading())) return null;
     if (rest?.missing) return steady.is && restRate ? rest.missing / restRate * 1000 : null;
@@ -1070,7 +1107,7 @@
     const zone = reading(), fast = zone ? speed() : 0, arriving = zones.filter((z) => z.state === "on" && (z.rest || !z.unpacks));
     // The same speed stands in the box: that of all zones that load now.
     const sum = rest?.missing ? restRate : arriving.reduce((all, z) => all + (z.cached ? 0 : z.speed(now)), 0) || (arriving.length ? fast : 0);
-    if (zones.length) set(el("speed"), much?.stopped && rest?.missing ? "paused" : !zone && !rest?.missing && rest?.total !== 0 ? "all here" : !arriving.length ? "–" : rate(sum || (now - arriving.at(-1).from < 1000 ? topRate : 0)));
+    if (zones.length) set(el("speed"), much?.stopped && rest?.missing ? "paused" : !zone && !rest?.missing && rest?.total !== 0 ? "all here" : !arriving.length || !comes(now) ? "–" : rate(sum || (now - arriving.at(-1).from < 1000 ? topRate : 0)));
     if (sum) topRate = sum;
     const wait = left(now);
     if (wait === null) {
@@ -1089,7 +1126,7 @@
     set(heads.start.fact, span(first));
     set(heads.picture.fact, span(last));
     const loads = counted();
-    if (zones.length) set(heads.zones.fact, loads ? `${loads}${sum && !loads.includes("unpacking") ? `, ${rate(sum)}` : ""}` : `${needed().filter((z) => z.state === "done").length} of ${needed().length} kinds`);
+    if (zones.length) set(heads.zones.fact, loads ? `${loads}${sum && comes(now) && !loads.includes("unpacking") ? `, ${rate(sum)}` : ""}` : `${needed().filter((z) => z.state === "done").length} of ${needed().length} kinds`);
     paintNumbers(n);
     for (let i = 0; i < LINES; i++) {
       const [at, text] = log[i] ?? [0, ""], [time, what] = lines.children[i].children;
@@ -1100,9 +1137,10 @@
     const busy = every().filter((s) => s.state === "on" && !(s instanceof Zone)).map((s) => s.name);
     const names = zones.filter((z) => z.state === "on").map((z) => z.name).join(", ");
     const doing = loads ? (busy.length ? `${busy.join(", ")}, ${loads}` : `${loads}: ${names}`) : busy.length ? `${busy.length === 1 ? "Now" : `${busy.length} at once`}: ${busy.join(", ")}` : "";
-    set(el("now"), trouble ?? (much?.stopped ? "Downloading is paused." : back ? "The graphics card went away. The engine opens it again." : doing));
+    set(el("now"), trouble ?? (much?.stopped ? "Downloading is paused." : back ? "The graphics card went away. The engine opens it again." : (prepares(now) || doing)));
     offers(now, n);
     remember(now);
+    wakesUp(now);
     stuck(now);
   }
 
@@ -1246,6 +1284,26 @@
     hid = sized = false;
   }
 
+  /** How long the page was hidden: a browser gives such a page no pictures, so nothing goes on there. */
+  let hiddenAt = document.hidden ? clock() : null, hiddenMs = 0, hides = Number(document.hidden);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden === (hiddenAt !== null)) return;
+    if (document.hidden) [hiddenAt, hides] = [clock(), hides + 1];
+    else [hiddenAt, hiddenMs] = [null, hiddenMs + clock() - hiddenAt];
+  });
+  function seenSaid() {
+    const now = hiddenAt === null ? 0 : clock() - hiddenAt;
+    return `seen     ${hides ? `${hiddenAt === null ? "in view now" : `hidden now, for ${took(now)}`}, hidden ${hides === 1 ? "once" : `${hides} times`}, ${took(hiddenMs + now)} in all` : "in view all the time"}${wakes ? `, woke up ${wakes === 1 ? "once" : `${wakes} times`}` : ""}, screen kept on: ${window.keepAwake?.says ?? "not asked for"}`;
+  }
+
+  /** The drawing worker's passes. The steps are those of `report::pass`, and the last one says where it hangs. */
+  const PASS = ["between two", "in the shaders", "in the moves", "with the others", "in the world", "drawing", "in what comes after drawing"];
+  function passSaid() {
+    const n = hear.counts?.() ?? numbers;
+    if (n?.beats === undefined) return [];
+    return [`passes   ${n.beats ? `${count(n.passes)} done, of ${count(n.beats)} frames that the browser gave, now ${PASS[n.pass] ?? n.pass}` : "none begun: the browser gave the drawing worker no frame"}`];
+  }
+
   /** Everything that helps to find out what went wrong, as text. */
   function report(error) {
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
@@ -1255,7 +1313,7 @@
       ...(versions ? [`versions ${versions}`] : []), ...(chip ? [`chip     ${chip}`] : []),
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
-      `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
+      `quiet    ${took(clock() - news)} since anything new`, seenSaid(), ...(helper ? [`helper   ${helper}`] : []), ...(near ? [`near     ${mb(near.done)} of ${mb(near.total)} of the first view`] : []), ...passSaid(), ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
       `memory   ${memory()}`, storeSaid(), ...(emptied ? [`         ${emptied}`] : []), ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
@@ -1327,6 +1385,12 @@
   }
   function askAboutLast() {
     let old = null;
+    if (window.name.includes(WOKE)) {
+      note(restarted = "Your phone was asleep. Starting again.");
+      try { old = JSON.parse(sessionStorage.getItem(WOKE)); } catch { /* no storage */ }
+      if (old?.text) send("woke", `The page loaded itself again at ${Math.floor(old.share * 100)} %, as nothing came any more after the phone had slept.\n${old.text}`);
+      return;
+    }
     try {
       old = JSON.parse(sessionStorage.getItem(RELOADED));
       sessionStorage.removeItem(RELOADED);
@@ -1352,12 +1416,41 @@
     offer(`Last time this page stopped ${where}. The details help us find out why.`, "Copy details", (b) => copy(b, old.text));
   }
 
+  /** For how long there was no new `sign`. Only time counts in which the page was seen and awake, so not that of a locked phone. */
+  const quiet = () => {
+    let ms = 0, newest = 0, ticked = 0;
+    return (now, sign) => {
+      ms = sign === newest ? ms + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
+      [newest, ticked] = [sign, now];
+      return ms;
+    };
+  };
+  const noNews = quiet(), noSign = quiet();
+  /** Nothing has come since the phone woke up, though all of it was asked for again. The files that are here stay, and so does what the
+   *  system made of the shaders, so a new start is quick. Once in a visit: the mark is in the tab's name as well, for a browser that
+   *  keeps nothing. */
+  function wakesUp(now) {
+    const last = came(now);
+    if (wokeAt === null || document.hidden) return;
+    if (last > wokeAt + 20_000) return void (wokeAt = null);          // it goes well
+    if (now - Math.max(wokeAt, last) < WAKES_MS || rests() || broken.size || stands() || window.menu?.sheet?.() || navigator.onLine === false) return;
+    wokeAt = null;
+    let was = window.name.includes(WOKE);
+    try { was ||= !!sessionStorage.getItem(WOKE); } catch { /* no storage */ }
+    if (was) return;
+    window.name += WOKE;
+    try { sessionStorage.setItem(WOKE, JSON.stringify({ share: shown, text: report() })); } catch { /* no storage: nobody tells of it */ }
+    location.reload();
+  }
+  /** The visit goes well again, so the next time it may start anew once more. */
+  function awake() {
+    window.name = window.name.replaceAll(WOKE, "");
+    try { sessionStorage.removeItem(WOKE); } catch { /* no storage */ }
+  }
+
   /** Nothing new for a minute: loads the page again, where that may help and nobody can fly yet. */
-  let still = 0, newest = 0, ticked = 0;
   function stuck(now) {
-    // Only time counts in which the page was seen and awake, so not that of a locked phone.
-    still = news === newest ? still + (document.hidden ? 0 : Math.min(now - ticked, 1000)) : 0;
-    [newest, ticked] = [news, now];
+    const still = noNews(now, news);
     if (still < STUCK_MS || rests() || broken.size || (offered && stands()) || navigator.onLine === false) return;
     try {
       if (sessionStorage.getItem(AGAIN)) return;
@@ -1368,7 +1461,8 @@
 
   function offers(now, n) {
     // While the download is broken off, that is said, with a button: no second word takes its place or wipes it.
-    if (!rests() && silent !== (!broken.size && now - Math.max(news, alive) > SILENT_MS)) {
+    const mute = noSign(now, Math.max(news, alive)) > SILENT_MS;
+    if (!rests() && silent !== (!broken.size && mute)) {
       silent = !silent;
       if (silent) {
         nameChip();
@@ -1405,6 +1499,8 @@
   function leave() {
     if (gone || faulty) return;
     gone = true;
+    window.keepAwake?.("loading", false);
+    awake();
     forget();
     ended = clock();
     clearInterval(timer);
@@ -1575,7 +1671,7 @@
   hear.progress = () => {
     whole ||= gone && !lacks();
     const wait = whole ? 0 : left(clock());
-    return { light, enough: whole || (light && gone), share: whole ? 1 : light && !gone ? (near?.total ? near.done / near.total : 0) : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { light, enough: whole || (light && gone), share: whole ? 1 : light && !gone ? (near?.total ? near.done / near.total : 0) : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", prepares: !gone ? prepares(clock()) : ownLooks ? "Preparing the look" : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
@@ -1621,6 +1717,7 @@
     requestAnimationFrame(step);
   });
   askAboutLast();
+  if (phone) window.keepAwake?.("loading", true);
   // Whoever leaves on purpose has no question about it.
   addEventListener("pagehide", forget);
   if (phone) document.addEventListener("visibilitychange", () => {

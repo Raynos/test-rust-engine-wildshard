@@ -5,6 +5,7 @@
 //! slowly misses what was old by then, and nobody waits for them.
 
 use crate::check::{Check, Verdict};
+use crate::live::RESTARTS;
 use crate::wire::{Gone, Wire};
 use crate::yards::{CELLS, Knows, Walks, Yards};
 use net::say::Writer;
@@ -393,6 +394,18 @@ impl Room {
         (slot.walked, slot.knows, slot.begun) = (None, [None; CELLS], 0);
         (slot.is_bot, slot.name, slot.names, slot.is_new_name) = (false, None, 0, false);
         slot.is_refused = false;
+    }
+
+    /// The server is about to stop: everybody hears that, so that their pages say so and soon ask again.
+    pub fn close(&mut self, now: u32) {
+        for i in 0..self.wires.len() {
+            if let Some(mut wire) = self.wires[i].take() {
+                wire.end(RESTARTS);
+                self.slots[i].known = None;
+                self.free.push_back(i as u16);
+                self.goes(wire, now);
+            }
+        }
     }
 
     /// The last word is said. If the line were cut now, what is still coming in would take it away again.
