@@ -24,16 +24,18 @@ let bleached: Texture | null = null;
 const done = new Map<Material, Material | SurfaceMaterial>();
 /** Every mesh under `root` that is still in the room's materials. Wait for `pending` first, or the pictures are empty. */
 export function convert(meshes: Mesh[]): void {
+  const missing = new Map<string, string>();
   for (const mesh of meshes) {
     const m = mesh.material as MeshStandardMaterial;
-    if (!done.has(m)) done.set(m, to(m));
+    if (!done.has(m)) { const ours = to(m); if (!ours) { const a = askedOf(m); missing.set(`${a?.key || m.name || m.customProgramCacheKey?.().slice(0, 40) || m.type}${m.map ? ` with '${m.map.name}'` : ''}`, mesh.name || mesh.parent?.name || '?'); continue; } done.set(m, ours); }
     mesh.material = done.get(m) as Material;
     const g = mesh.geometry as BufferGeometry;
     if (askedOf(m)?.nra && !g.getAttribute('aLampLit')) g.setAttribute('aLampLit', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 3), 3));
     mesh.userData = {};
   }
+  if (missing.size) throw new Error(`no material of ours stands yet for these of the room's; add them to src/convert.ts: ${[...missing].map(([k, on]) => `${k} (on ${on})`).join(', ')}`);
 }
-function to(m: MeshStandardMaterial): Material | SurfaceMaterial {
+function to(m: MeshStandardMaterial): Material | SurfaceMaterial | null {
   const asked = askedOf(m), key = asked?.key ?? '';
   if (key.startsWith('rock') && asked?.fragmentColor) {
     const said = /^rock(?:[a-z]*)([\d.]+?)(0\.\d+)$/i.exec(key); if (!said) throw new Error(`can't read the granite's settings from '${key}'`);
@@ -46,7 +48,7 @@ function to(m: MeshStandardMaterial): Material | SurfaceMaterial {
   // The camps' few pale benches: the town's planks are the same picture, bleached, so this one would be stored whole for them alone.
   if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: m.map!.name === 'wood_pale_a' ? halved(halved(m.map!)) : m.map!, nra: m.normalMap!, tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
   if (key === 'kitmoonwater2') return moonwellMaterial();
-  // A plain colour, lit or shining, needs no shader of ours, and neither do the kit's rope, cloth and signs.
-  if ((!m.map || /^kit(rope|cloth|sign)/.test(key)) && !asked?.fragmentPars && !asked?.fragmentColor && !asked?.fragmentEnd && !Object.hasOwn(m, 'onBeforeCompile')) return m;
-  throw new Error(`no material of ours stands for the room's '${key || m.name || m.type}' yet; add it to src/convert.ts`);
+  // A plain colour, lit or shining, needs no shader of ours, and neither do a painted page and the kit's rope, cloth and signs.
+  if ((!m.map || !asked || /^kit(rope|cloth|sign)/.test(key)) && !asked?.fragmentPars && !asked?.fragmentColor && !asked?.fragmentEnd && !Object.hasOwn(m, 'onBeforeCompile')) return m;
+  return null;
 }

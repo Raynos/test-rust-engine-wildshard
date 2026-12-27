@@ -1,7 +1,7 @@
 // The room's built places on the forest floor: lodge, dock, camps, cabin, lookout, sawmill, watermill, bridges, falls, and the ways in: Brakkenhold Gate
 // and the Maw down to the mines, and the door between the giant tree's roots. All of them as they stand once the room's story has been told
 // (cuts/finished.ts): the wheel turns, the footbridge below the mill is up, timber waits at the gate.
-import { BufferAttribute, BufferGeometry, Euler, Group, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector3, type InstancedMesh, type Material, type SkinnedMesh } from 'three';
+import { BufferAttribute, BufferGeometry, Euler, Group, Matrix4, type MeshStandardMaterial, Mesh, PlaneGeometry, Quaternion, Vector3, type InstancedMesh, type Material, type SkinnedMesh } from 'three';
 import { far, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { coatMaterial } from '../shaders/coat.ts';
 import { chipMaterial, dropMaterial, runoffMaterial, SMOKE, smokeMaterial, washMaterial } from '../shaders/sites.ts';
@@ -63,7 +63,7 @@ export async function sites(zone: Zone): Promise<{ triangles: number; pieces: nu
   // The root on the pond's north shore has healed, and the warden's sketch of the tracks hangs in the lodge.
   const pond = locPos('pond_n')!, spot = { x: pond.x + 1.4, y: 0, z: pond.z + 3.6 }; spot.y = groundHeight(spot.x, spot.z);
   const root = prop('quiet-root', spot, ROOT_TURN); root.position.set(spot.x, spot.y, spot.z); root.rotation.y = ROOT_TURN;
-  const pin = ANCHORS['sketch:warden'], drawn = new Group(); drawn.add(trackSketch(pin));
+  const pin = ANCHORS['sketch:warden'], drawn = new Group(); drawn.add(trackSketch(pin)); ((drawn.children[0] as Mesh).material as MeshStandardMaterial).map!.name = 'track sketch';
   await Promise.all(pending);
 
   const wheel = spinners.find((s) => s.id === 'mill_wheel')!.group as Group, holder = wheel.parent!; holder.updateMatrixWorld(true);
@@ -137,7 +137,7 @@ function owls(zone: Zone, pose: (t: number, dt: number, feet: Vector3, ...more: 
   for (const b of birds.slice(0, 2)) { const one = new Mesh(cast(b).applyMatrix4(b.matrixWorld), coat); one.name = 'young owl'; zone.add(far(one, 'none', { gone: 90 })); }
   const flying = birds[2], body = new Mesh(cast(flying), coat), round = (Math.PI * 2) / 0.53, at: P3[] = [], turns: [number, number, number, number][] = [], q = new Quaternion(), s = new Vector3(), p = new Vector3();
   for (let i = 0; i <= 48; i++) { set((round * i) / 48); flying.matrixWorld.decompose(p, q, s); if (turns.length && q.dot(new Quaternion(...turns.at(-1)!)) < 0) q.set(-q.x, -q.y, -q.z, -q.w); at.push(p.toArray() as P3); turns.push(q.toArray() as [number, number, number, number]); }
-  body.geometry.scale(s.x, s.y, s.z); body.name = 'young owl on the wing'; const craft = new Group(); craft.add(far(body, 'none', { gone: 160 }));
+  body.geometry.scale(s.x, s.y, s.z); body.name = 'young owl on the wing'; const craft = new Group(); craft.add(far(body, 'none'));
   zone.mover('owl over Dawnward', craft, { seconds: round, keys: at.map((position, i) => ({ at: i / 48, position, rotation: new Quaternion(...turns[i]) })) });
 }
 

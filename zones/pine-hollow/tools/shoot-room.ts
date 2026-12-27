@@ -22,7 +22,9 @@ try {
   if (!await chrome.waitFor('!!(window.__ph && window.__ph.director)', 240_000)) throw new Error('the room did not start: ' + JSON.stringify(chrome.console.slice(0, 5)));
   await chrome.evaluate(`(() => { const s = document.createElement('style'); s.textContent = 'body *{visibility:hidden!important} #game{visibility:visible!important}'; document.head.append(s); })()`);
   // Its weather adds mist as it likes: hold the haze at the forest's own, or at none for the pictures that say `clear`.
-  await chrome.evaluate(`(() => { const f = __ph.gfx.fog; Object.defineProperty(f, 'far', { get: () => (window.__clear ? 0 : 0.0047), set() {} }); Object.defineProperty(f, 'near', { get: () => (window.__clear ? 0 : 1.15), set() {} }); })()`);
+  await chrome.evaluate(`(() => { const f = __ph.gfx.fog; Object.defineProperty(f, 'far', { get: () => (window.__clear ? 0 : 0.00435), set() {} }); Object.defineProperty(f, 'near', { get: () => (window.__clear ? 0 : 1.15), set() {} }); })()`);
+  // Its story is told, as in the zone, and its weather stands still: damp ground, a little cloud, no rain.
+  await chrome.evaluate(`(() => { const p = __ph, q = p.game.quests; q.isDone = () => true; q.isStepReached = () => true; p.game.home.ridden.add('whisper_lift'); for (const [k, v] of Object.entries({ rain: 0, cloud: 0.18, soil: 0.55, needles: 0 })) Object.defineProperty(p.wx, k, { get: () => v, set() {} }); })()`);
   for (const [name, c] of Object.entries(cameras)) {
     if (only !== 'all' && !only.split(',').includes(name)) continue;
     const d = c.at.map((v, i) => v - c.eye[i]), yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
