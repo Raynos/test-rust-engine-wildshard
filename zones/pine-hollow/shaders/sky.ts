@@ -40,6 +40,7 @@ export const grade = (saturation: number) => (light: readonly number[]): readonl
     const x = (Math.min(4.026069, Math.max(-12.47393, Math.log2(Math.max(c, 1e-10)))) + 12.47393) / 16.5, x2 = x * x, x4 = x2 * x2;
     return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
   });
-  const l = tone.luma(v);
-  return tone.saturation(by(BACK, v.map((c) => l + 1.3 * (Math.pow(Math.max(c, 0), 1.34) - l))).map((c) => Math.min(1, Math.max(0, c))), saturation);
+  // (the grey is taken after the power: before the room's 72b23b9 it was the other way round, with 1.3)
+  const punch = v.map((c) => Math.pow(Math.max(c, 0), 1.34)), l = tone.luma(punch);
+  return tone.saturation(by(BACK, punch.map((c) => l + 1.23 * (c - l))).map((c) => Math.min(1, Math.max(0, c))), saturation);
 };
