@@ -62,8 +62,8 @@ struct Refused {
 impl Refused {
     /// In the author's terms: the shader's name, and the line of its own text.
     fn told(&self, s: &ShaderModule, code: &str) -> String {
-        let head = format!("shader {}: Firefox and the Mac app don't take it: {}", s.name, self.says);
-        let begins = code.find(&s.wgsl);
+        let head = format!("shader {}: Firefox and the Mac app don't take it, or it needs too much memory: {}", s.name, self.says);
+        let begins = code.find(&wgsl::tables(&s.wgsl));
         let line = self.at.zip(begins).and_then(|(at, begins)| {
             let own = (at.offset as usize).checked_sub(begins).filter(|&o| o < s.wgsl.len())?;
             let before = s.wgsl[..own].matches('\n').count();
@@ -97,6 +97,31 @@ fn pipelines(code: &str) -> std::result::Result<(), Refused> {
     let info = Validator::new(ValidationFlags::all(), Capabilities::all())
         .validate(&module)
         .map_err(|e| Refused { says: whole(e.as_inner()), at: narrowest(&e, code) })?;
+    /// Whether it is made of nothing but numbers that stand in the text.
+    fn fixed(all: &naga::Arena<naga::Expression>, h: naga::Handle<naga::Expression>) -> bool {
+        match &all[h] {
+            naga::Expression::Literal(_) | naga::Expression::Constant(_) | naga::Expression::ZeroValue(_) => true,
+            naga::Expression::Splat { value, .. } => fixed(all, *value),
+            naga::Expression::Compose { components, .. } => components.iter().all(|&c| fixed(all, c)),
+            _ => false,
+        }
+    }
+    // An array of its own that is not a table of plain numbers: see `wgsl::OWN_WORDS`.
+    let words = |t: naga::Handle<naga::Type>| match &module.types[t].inner {
+        inner @ naga::TypeInner::Array { .. } => inner.size(module.to_ctx()) / 4,
+        _ => 0,
+    };
+    for f in module.functions.iter().map(|(_, f)| f).chain(module.entry_points.iter().map(|e| &e.function)) {
+        let held = f.local_variables.iter().map(|(h, v)| (words(v.ty), f.local_variables.get_span(h)));
+        let made = f.expressions.iter().filter_map(|(h, e)| match e {
+            naga::Expression::Compose { ty, .. } if !fixed(&f.expressions, h) => Some((words(*ty), f.expressions.get_span(h))),
+            _ => None,
+        });
+        if let Some((n, at)) = held.chain(made).find(|a| a.0 > wgsl::OWN_WORDS) {
+            let says = format!("an array of {n} words lies in every pixel's own memory, and {} are allowed. As a table of plain numbers it costs nothing", wgsl::OWN_WORDS);
+            return Err(Refused { says, at: Some(at.location(code)) });
+        }
+    }
     for e in &module.entry_points {
         let (m, i) = process_overrides(&module, &info, Some((e.stage, e.name.as_str())), &Default::default())
             .map_err(|e| match e {

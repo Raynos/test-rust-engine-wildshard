@@ -84,6 +84,18 @@ fn what_only_a_pipeline_shows_is_found_as_well() {
     assert_eq!(said(zone(&[("sand", Alpha::Opaque, same)])), Ok(()));
 }
 
+/// See `gpu::wgsl::OWN_WORDS`.
+#[test]
+fn a_table_of_plain_numbers_is_free_and_any_other_big_array_is_refused() {
+    let of = |one: &str| {
+        let all = [one; 12].join(", ");
+        format!("{HEAD}\n  let hues = array<vec3f, 12>({all});\n  let c = hues[u32(p.dist) % 12u];\n  {END}")
+    };
+    assert_eq!(said(zone(&[("sand", Alpha::Opaque, of("vec3f(0.1, 0.2, 0.3)"))])), Ok(()));
+    let e = said(zone(&[("sand", Alpha::Opaque, of("vec3f(p.sun)"))])).unwrap_err();
+    assert!(e.contains("shader sand: ") && e.contains("48 words") && e.contains("line 2 of its WGSL"), "{e}");
+}
+
 /// And the cook asks before it does anything else.
 #[test]
 fn the_cook_stops_at_such_a_shader() {

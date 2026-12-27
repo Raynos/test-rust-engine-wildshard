@@ -402,6 +402,37 @@ fn far_sky(sky: Option<&ZoneShader>) -> String {
     far
 }
 
+/// How many words an array may have that a shader keeps for itself. The card's driver sets room aside for the largest one in
+/// all shaders, times all the pixels it can work on at once: a table of 224 words cost 150 MB. docs/memory.md.
+pub const OWN_WORDS: u32 = 32;
+
+/// A shader's text with each table of plain numbers as a `const` instead of a `let`. The numbers are the same, but a `const`
+/// lies in the shader itself, and a `let` in every pixel's own memory.
+pub fn tables(code: &str) -> String {
+    let mut out = String::with_capacity(code.len() + 64);
+    let mut rest = code;
+    while let Some(at) = rest.find("let ") {
+        let (before, from) = rest.split_at(at);
+        let value = from.split(';').next().and_then(|line| line.split_once('='));
+        let word = !before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let table = word && value.is_some_and(|(_, v)| v.trim_start().starts_with("array<") && plain(v));
+        out.push_str(before);
+        out.push_str(if table { "const " } else { "let " });
+        rest = &from["let ".len()..];
+    }
+    out + rest
+}
+
+/// Whether nothing stands in it but numbers, and arrays and vectors of them.
+fn plain(value: &str) -> bool {
+    let kind = |w: &str| {
+        let vector = w.strip_prefix("vec").is_some_and(|v| v.len() <= 2 && v.starts_with(['2', '3', '4']));
+        vector || matches!(w, "array" | "f32" | "u32" | "i32")
+    };
+    let mut words = value.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'));
+    words.all(|w| w.is_empty() || w.starts_with(|c: char| c.is_ascii_digit() || c == '.') || kind(w))
+}
+
 fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String {
     let zone: usize = shaders.iter().map(|s| s.wgsl.len() + 1).sum();
     let ours = WORLD.len() + HELPERS.len() + SHADE.len() + SCREEN.len() + entry.len();
@@ -411,12 +442,12 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out.push_str(SHADE);
     if uses_screen(shaders) {
         out.push_str(SCREEN);
-        out.push_str(sky.map_or("", |s| &s.wgsl));
+        out.push_str(&sky.map_or(String::new(), |s| tables(&s.wgsl)));
         out.push('\n');
         out.push_str(&far_sky(sky));
     }
     for s in shaders {
-        out.push_str(&s.wgsl);
+        out.push_str(&tables(&s.wgsl));
         out.push('\n');
     }
     out.push_str(entry);
@@ -567,6 +598,20 @@ mod tests {
             let size = |m: &naga::StructMember| module.types[m.ty].inner.size(module.to_ctx());
             assert_eq!(members.iter().map(size).sum::<u32>(), bytes);
         }
+    }
+
+    #[test]
+    fn a_table_lies_in_the_shader() {
+        let as_is = "let q = array<f32, 2>(p.dist, 1.0); let a = 1.0; let s = array<vec2f, 2>(vec2f(a), vec2f(0.0)); outlet = array<u32, 1>(1u);";
+        assert_eq!(tables(as_is), as_is);
+        let table = "{ let t = array<vec3f, 2>(vec3f(-.5, 1e-3, 2.0),\n vec3f(0.1)); let n: array<u32, 2> = array<u32, 2>(1u, 0x2u); }";
+        assert_eq!(tables(table), table.replace("let ", "const "));
+        assert_eq!(tables(&tables(table)), tables(table));
+        let mut s = shader("rock", false);
+        s.wgsl = s.wgsl.replacen("{\n", "{\n  let hues = array<vec3f, 3>(vec3f(1.0), vec3f(0.5), vec3f(.1, .2, .3)); let hue = hues[u32(p.dist) % 3u];\n", 1);
+        let code = group(&[s], Alpha::Solid);
+        assert!(code.contains("const hues = array"));
+        check(&code);
     }
 
     #[test]

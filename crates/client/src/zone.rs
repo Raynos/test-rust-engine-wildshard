@@ -1374,6 +1374,7 @@ mod tests {
             naga::valid::Validator::new(Default::default(), naga::valid::Capabilities::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("job {}: {}", job.kind, e.emit_to_string(code)));
+            assert!(wgsl::tables(code) == *code, "job {}: a table that isn't a `const`", job.kind);
         }
         let bench = &mut Bench::default();
         let groups = zone.shard.tables.groups.len() as u32;
