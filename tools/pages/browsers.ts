@@ -207,7 +207,7 @@ async function fly(v: Visit) {
       document.removeEventListener('mousemove', turn);
       return { ahead: pushes.some((w) => w[1]! > 0.2) && !pushes.at(-1)![1], turned };
     });
-    v.say('two thumbs', [...(heard.ahead ? [] : ['pushing the left one ahead doesn't fly there, or never stops']), ...(heard.turned > 0 ? [] : ["the right one doesn't turn the camera"])]);
+    v.say('two thumbs', [...(heard.ahead ? [] : ["pushing the left one ahead doesn't fly there, or never stops"]), ...(heard.turned > 0 ? [] : ["the right one doesn't turn the camera"])]);
     await p.locator('#touch button[aria-label=Menu]').tap();
   } else await p.keyboard.press('Escape');
   v.say('back to the menu', (await v.until(`${MODE} === 'paused'`, 3000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
