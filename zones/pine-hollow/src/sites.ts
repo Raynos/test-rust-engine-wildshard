@@ -150,5 +150,5 @@ async function wash(zone: Zone): Promise<void> {
   g.setAttribute('color', new BufferAttribute(more, 4)); g.setAttribute('aLoose', new BufferAttribute(loose_, 1)); g.setIndex(kept);
   const stone = texPair('rock_mossy'), wood = texPair('wood_rough'); await Promise.all(pending);
   const all = split([new Mesh(g, washMaterial(stone.map, wood.map) as unknown as Material)], { cell: 12, fine: [{ wide: 0.13, gone: 70 }, { wide: Infinity, gone: 160 }], name: 'pond wash' });
-  zone.add(...all);
+  zone.add(...all.map((m) => solid(m, { shape: 'none' })));   // (as in the room: one walks through it, on the shore's own ground)
 }
