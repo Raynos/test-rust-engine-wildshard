@@ -4,7 +4,7 @@ import type { FieldOptions, SurfaceMaterial, Zone } from '@engine2/sdk';
 import { grade } from '../trailer/grade.js';
 import { noise } from '../trailer/noise.js';
 import { rng } from '../trailer/rng.js';
-import { AIR, bladeMaterial, plantMaterial } from '../shaders/index.ts';
+import { AIR, bladeMaterial, plantMaterial, SWELL, swellMaterial } from '../shaders/index.ts';
 import { DEEP, meadowShown } from './ground.ts';
 import { height, map, smooth } from './land.ts';
 import { grassLight } from './shade.ts';
@@ -48,9 +48,16 @@ class Tuft {
     const a = v(0, 0, 0, col), l = v(length * 0.55, width, up * 0.65, col), r = v(length * 0.55, -width, up * 0.65, col), e = v(length, 0, up, tip);
     this.i.push(a, l, r, l, e, r);
   }
-  mesh(name: string, material: SurfaceMaterial, blade = false): Mesh {
+  /** What the far blades' shader needs of each point: how freely it moves, half the blade's width here with its side, and how far it is from the plant's middle. */
+  broad(): number[] {
+    return this.s.flatMap((s, i) => {
+      const side = Math.sign(this.e[i]!), other = i - side, d = (a: number, b: number): number => Math.hypot(this.p[a * 3]! - this.p[b * 3]!, this.p[a * 3 + 2]! - this.p[b * 3 + 2]!);     // left and right follow each other
+      return [s, side ? side * d(i, other) / 2 : 0, Math.hypot(this.p[i * 3]!, this.p[i * 3 + 2]!)];
+    });
+  }
+  mesh(name: string, material: SurfaceMaterial, blade: boolean | 'broad' = false): Mesh {
     const g = new BufferGeometry(), f = (a: number[], k: number): BufferAttribute => new BufferAttribute(new Float32Array(a), k);
-    g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('color', f(this.c, 3)); if (blade) g.setAttribute('blade', f(this.s.flatMap((s, i) => [s, this.e[i]]), 2)); else g.setAttribute('swing', f(this.s, 1)); g.setIndex(this.i); g.name = name;
+    g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('color', f(this.c, 3)); if (blade === 'broad') g.setAttribute('broad', f(this.broad(), 3)); else if (blade) g.setAttribute('blade', f(this.s.flatMap((s, i) => [s, this.e[i]]), 2)); else g.setAttribute('swing', f(this.s, 1)); g.setIndex(this.i); g.name = name;
     const m = new Mesh(g, material); m.name = name; return m;
   }
 }
@@ -149,4 +156,16 @@ export function plants(zone: Zone): void {
   const thicketLook = { perM2: 55, reach: 48, tint: meadowTint(true), ...span(0.08, 0.95, steps(64, tall)) };
   add('thicket', thicket, { ...thicketLook, step: 2, density: steps(16, (x, z) => outside(x, z) * (1 - lawn(x, z))) });
   add('thicket by the path', thicket, { ...thicketLook, area: PATH, density: steps(16, (x, z) => sward(x, z) * (1 - lawn(x, z))) });
+  // The swells of the far meadow. From 60 m on the cook leaves a tuft of `grass` one or two slivers, and the land shows through as a flat green. The trailer has a broad
+  // blade there. These are broad from the start, one triangle each, which the cook can't make less of, and the shader keeps each as wide as the trailer's thinnest:
+  // so many pixels, whatever the distance. At your feet they are thin blades among the others, so that no ring shows where they begin.
+  const swell = rng('swell') as typeof r, grown2 = edged(1), broad = swellMaterial(AIR.grass);
+  add('swell', four.map((k) => {
+    const t = new Tuft(); t.foot = 0.3;
+    for (let i = 0; i < 4; i++) blade(t, i === 0 && k === 0 ? 4 : i, 0, swell, { spread: 0.45, tall: [0.55, 1.25], width: [SWELL.half * 0.85, SWELL.half * 1.15], parts: 1, bright: 1.1, lean: [0.2, 1], vary: true });     // one blade in sixteen is straw
+    return t.mesh(`swell ${k}`, broad, 'broad');
+  }), {
+    perM2: SWELL.perM2, reach: SWELL.reach, step: 2, casts: false, tint: meadowTint(true), density: steps(16, (x, z) => grown2(x, z) * smooth(0.11, 0.22, tall(x, z))),
+    ...span(0.08, 0.95, steps(64, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); })),
+  });
 }

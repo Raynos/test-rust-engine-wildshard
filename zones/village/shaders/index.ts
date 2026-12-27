@@ -296,6 +296,25 @@ fn move_village_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 });
 export const bladeMaterial = (name: string, air: readonly [number, number, number]): SurfaceMaterial => surface(blade, { air: new Color(...air) }, { name, side: 'double' });
 
+/** The far meadow's blades: how many plants of four on a square metre, how far they go, and half a blade's width in its own heights. `full`: the metres from the eye at which it has that width.
+ * Nearer it is narrower by as much as it is nearer, so on the screen it stays as wide. That is the trailer's own rule, `fat` in hub/modules/grass, at two and a half times its least width. */
+export const SWELL = { perM2: 8, reach: 400, half: 0.18, full: 140, least: 0.05 } as const;
+const swell = wgsl({
+  name: 'village_swell', params: { through: 0.8, lift: 0.62, rough: 0.85, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
+  code: /* wgsl */ `${gust('village_swell')}${tufts('village_swell')}
+fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let tall = max(v.pos.y - v.origin.y, 0.0); let g = village_swell_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
+  let tuft = village_swell_tuft(v.origin.xz);
+  var bend = (vec2f(0.9, -0.42) * (0.12 + g) * $sway + tuft.xy * 0.6) * sqrt(max(v.extra.x, 0.0)); ${FLAT}
+  // How large this plant stands, from a point's place in it. Then the two corners at the root go towards each other.
+  let large = distance(v.pos.xz, v.origin.xz) / max(v.extra.z, 0.02);
+  let h = normalize(v.nrm.xz + vec2f(1e-5, 0.0)); let side = h * (sign(v.extra.y) * 0.4856) + vec2f(-h.y, h.x) * 0.8742;
+  let less = clamp(distance(v.eye, v.pos) / ${SWELL.full.toFixed(1)}, ${SWELL.least}, 1.0) - 1.0; let wide = side * (v.extra.y * large * less);
+  return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall + vec3f(wide.x, (tuft.z - 1.0) * tall, wide.y), vec3f(-0.75), vec3f(0.75));
+}${leafy('village_swell', true, deep('1.0'), COMBED.replaceAll('village_blade', 'village_swell'))}`,
+});
+export const swellMaterial = (air: readonly [number, number, number]): SurfaceMaterial => surface(swell, { air: new Color(...air) }, { name: 'swell', side: 'double' });
+
 /** Smoke: an upright ribbon that turns to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 at the top. `puff`: half the width here in metres, and a number of its own. */
 const smoke = wgsl({
   name: 'village_smoke', params: { thick: 0.85 }, extra: ['puff'], maxOffset: 2,
