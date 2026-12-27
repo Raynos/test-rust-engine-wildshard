@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { mustFit } from './fits.ts';
+import { isolation } from './headers.ts';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webp': 'image/webp' };
 
@@ -11,7 +12,7 @@ export async function plain(page: string, data: string): Promise<{ url: string; 
   mustFit(page, data);
   const server = createServer((ask, answer) => {
     const path = normalize(decodeURIComponent(new URL(ask.url!, 'http://x').pathname)), file = path.startsWith('/data/') ? join(data, path.slice(6)) : join(page, path);
-    const head = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Accept-Ranges': 'bytes', 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' };
+    const head = { ...isolation(path), 'Accept-Ranges': 'bytes', 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' };
     if (!existsSync(file) || statSync(file).isDirectory()) return void answer.writeHead(404, head).end();
     const { size } = statSync(file), part = /^bytes=(\d+)-(\d*)$/.exec(ask.headers.range ?? '');
     const [start, end] = part ? [+part[1]!, Math.min(part[2] ? +part[2] : size - 1, size - 1)] : [0, size - 1];

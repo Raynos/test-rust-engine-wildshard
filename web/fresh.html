@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wildshard Engine 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// Between the old page and the new one when an iPhone changes its graphics: `menu.js`. Safari goes on in the same process when a
+// page loads again, and up to 410 MB of the old one stay in it. This page is the only one without the two headers for shared
+// memory, and between such a page and one with them Safari takes a new process, so the old one goes as a whole.
+// It goes on at once and waits for nothing below. It only ever goes to the page beside it: what stands behind the question mark
+// goes along, and is no address.
+location.replace("./" + location.search + location.hash);
+</script>
+<link rel="icon" href="data:,">
+<style>
+  /* The loading picture meanwhile, as in index.html: `fresh.test.ts` compares them. */
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  #loading {
+    --cyan: #8fe3ff; --line: rgba(143, 227, 255, .3); --faint: rgba(143, 227, 255, .12);
+    --text: #e6f2f8; --dim: rgba(196, 220, 232, .72); --amber: #ffcd73;
+    --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --wide: Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif;
+    position: fixed; inset: 0; z-index: 10; overflow: hidden auto; -webkit-user-select: none; user-select: none; background: #0d1a26;
+    font: 11px/1.55 var(--mono); color: var(--text); font-variant-numeric: tabular-nums;
+  }
+  #loading .back { position: fixed; inset: 0; overflow: hidden; background: #0d1a26; will-change: transform; }
+  #loading .art {
+    position: absolute; left: 50%; top: 0; width: max(100%, 155vh); margin-left: calc(max(100%, 155vh) / -2); min-height: 100%; object-fit: cover;
+  }
+  @media (max-aspect-ratio: 62/100) { #loading .art { width: 75.56vh; margin-left: -32.29vh; } }
+  #loading .shade {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse 760px 260px at 0 0, rgba(3, 8, 15, .62), rgba(3, 8, 15, 0)),
+      linear-gradient(180deg, rgba(3, 8, 15, 0) 34%, rgba(4, 8, 14, .8) 60%, rgba(4, 8, 14, .96) 100%);
+  }
+  #loading .page { position: relative; will-change: transform; box-sizing: border-box; min-height: 100%; padding: 30px 36px 16px; display: flex; flex-direction: column; gap: 12px; }
+  #loading .mark { font: 700 54px/1 var(--wide); letter-spacing: .08em; }
+  #loading .mark b { color: var(--cyan); }
+  #loading .world { margin-top: 8px; font: 700 20px/1.2 var(--wide); letter-spacing: .14em; text-transform: uppercase; }
+  @media (max-height: 1000px) and (min-width: 761px) {
+    #loading .shade {
+      background: radial-gradient(ellipse 760px 260px at 0 0, rgba(3, 8, 15, .62), rgba(3, 8, 15, 0)),
+        linear-gradient(180deg, rgba(3, 8, 15, .1) 8%, rgba(4, 8, 14, .74) 32%, rgba(4, 8, 14, .86) 55%, rgba(4, 8, 14, .96) 100%);
+    }
+  }
+  @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px) {
+    #loading .page { padding: max(18px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(26px, calc(env(safe-area-inset-bottom) + 6px)) max(14px, env(safe-area-inset-left)); }
+    #loading .mark { font-size: 32px; }
+    #loading .world { font-size: 16px; }
+    #loading .shade { background: linear-gradient(180deg, rgba(3, 8, 15, .5), rgba(3, 8, 15, 0) 22%, rgba(4, 8, 14, .82) 44%, rgba(4, 8, 14, .97) 100%); }
+  }
+  @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+    #loading .page { padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(26px, calc(env(safe-area-inset-bottom) + 6px)) max(16px, env(safe-area-inset-left)); gap: 9px; }
+    #loading .mark { font-size: 30px; }
+    #loading .world { margin: 0; font-size: 15px; white-space: nowrap; }
+    #loading .shade { background: linear-gradient(180deg, rgba(3, 8, 15, .5), rgba(3, 8, 15, .1) 24%, rgba(4, 8, 14, .8) 56%, rgba(4, 8, 14, .96) 100%); }
+  }
+</style>
+</head>
+<body>
+<div id="loading">
+  <div class="back"><picture><source media="(max-aspect-ratio: 62/100)" srcset="./loading-tall.webp"><img class="art" src="./loading.webp" alt="" decoding="sync"></picture><div class="shade"></div></div>
+  <div class="page"><header><div class="mark">WILD<b>SHARD</b></div><div class="world">Opening the world</div></header></div>
+</div>
+</body>
+</html>
