@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -25,6 +25,28 @@ test('no zone gets its travel version back', () => {
     if (STILL.includes(z)) assert.notDeepEqual(found, [], `${z} has no travel version any more: take it off the list in this test`);
     else assert.deepEqual(found, [], `${z} has something of a travel version`);
   }
+});
+
+// `tools/whole` compares each cooked file with it, and that check comes at the very end of a release.
+test('every zone in the world has the print of its last good build', () => {
+  for (const z of Object.keys(list)) {
+    const has = (name: string): boolean => existsSync(join(ZONES, z, name)); if (!has('whole.txt')) continue;
+    assert.ok(has('fingerprint.json') || (STILL.includes(z) && has('fingerprint.travel.json')), `zones/${z}/fingerprint.json isn't there: wshard build zones/${z} --no-cook writes it, and it is committed with the zone`);
+  }
+});
+
+// The walks in it need the cooked file; its names don't, and they say whether the list still is of this zone.
+test('whole.txt names the spaces and movers of each zone as its last good build had them', () => {
+  const plain = (name: string): string => name.replace(/\d+/g, '#'), behind: string[] = [];
+  for (const z of Object.keys(list)) {
+    const at = join(ZONES, z, 'fingerprint.json'), told = join(ZONES, z, 'whole.txt'); if (!existsSync(at) || !existsSync(told)) continue;
+    const print = JSON.parse(readFileSync(at, 'utf8')) as Record<'light' | 'movers', Record<string, number[]>>, lines = readFileSync(told, 'utf8').split('\n');
+    const count = (what: string): Map<string, number> => { const m = new Map<string, number>(); for (const l of lines) if (l.startsWith(`${what} `)) { const n = plain(l.slice(what.length + 1).trim()); m.set(n, (m.get(n) ?? 0) + 1); } return m; };
+    const spaces = count('space'), movers = count('mover');
+    for (const [what, has, is] of [['space', spaces, Object.fromEntries(Object.keys(print.light).map((n) => [plain(n), 1]))], ['mover', movers, Object.fromEntries(Object.entries(print.movers).map(([n, r]) => [n, r[0]!]))]] as const)
+      for (const n of new Set([...has.keys(), ...Object.keys(is)])) if ((has.get(n) ?? 0) !== (is[n] ?? 0)) behind.push(`${z}: ${what} '${n}', ${has.get(n) ?? 0} in whole.txt, ${is[n] ?? 0} in the build`);
+  }
+  assert.deepEqual(behind, [], 'node tools/whole/names.ts out/<zone>.wspack writes the names anew; walks and places are looked over by hand');
 });
 
 test('the guard sees one changed line, one lost file and one road', () => {
