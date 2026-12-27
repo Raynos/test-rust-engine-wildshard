@@ -3,7 +3,7 @@
 A green valley of meadow, river and cliffs under snowy ranges. Ported from the clean room at the
 commit in `source.json`; the room's code is in `src/room`.
 
-- **Build**: `node packages/sdk/src/cli.ts build nalati --no-cook`, and `--variant travel` for the travel version.
+- **Build**: `node packages/sdk/src/cli.ts build nalati --no-cook`. There is one version, and it is the room.
 - **Water**: a sheet of the ground's own 2 m squares (`water` in `src/convert.ts`). At the zone's edge it turns down to its
   bed, 2 cm inside the 250 m line. Only the land lies on that line, or land and water come apart there from afar.
 - **The far ranges** are painted into one strip for the sky (`ranges` in `src/maps.ts`). Each texel at the ridge says how much of
@@ -14,12 +14,9 @@ commit in `source.json`; the room's code is in `src/room`.
   the chasm's bridge (`src/room/world/barrow.ts`), where the room asks for a jump. It has its own space with its own lamps.
 - **Rocks and cliff walls** carry the mark `rock`, so that the cook hands them over to the zone's far shape earlier.
 
-## How it stands (2026-12-22)
+## Far away
 
-The newest travel pack is `out/nalati.travel.wspack`, sha256 `f7ecf39d4efdece4…`, without its road ring.
-Cooked with fd38067 it is 54.5 MB.
-
-**What happens far away** (travel version only; `src/convert.ts`, `src/far-cards.ts` and `src/plain-rock.ts`):
+**What happens far away** (`src/convert.ts`, `src/far-cards.ts` and `src/plain-rock.ts`):
 
 | Thing | Full one gone by | Then |
 | --- | ---: | --- |
