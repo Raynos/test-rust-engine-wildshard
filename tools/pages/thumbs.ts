@@ -128,7 +128,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     const photo = (name: string) => p.screenshot({ path: join(out, `${engine}-${width}x${height}-${name.replace(/\W+/g, '-')}.png`) });
     const put = (is: object) => p.evaluate(`Object.assign(window.is, ${JSON.stringify({ ...NOTHING, ...is })})`), button = (word: string) => p.locator(`#touch button:visible`, { hasText: new RegExp(`^${word.replace(' ', '\\s*')}$`) });
     /** The word stands on a button that takes a press: a new one is deaf for a moment. */
-    const press = async (word: string) => { await sleep(450); await button(word).tap({ timeout: 5000 }); await sleep(350); };
+    const press = async (word: string) => { await button(word).waitFor({ timeout: 5000 }); await sleep(450); await button(word).tap({ timeout: 5000 }); await sleep(350); };
     await p.goto(base);
     await until(`document.querySelectorAll('#menu .card').length === 10 && document.getElementById('menu').hasAttribute('data-flies')`);
     same('the menu may be zoomed', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset]`), ['manipulation', false]);
