@@ -1393,7 +1393,6 @@ mod tests {
             }],
             lamp_movers: vec![-1, 4],
             mounts: vec![[1, 3]],
-            grounds: vec![4],
             never_painted: vec![0, 7],
             record: vec![9; 4096],
             ..Default::default()
