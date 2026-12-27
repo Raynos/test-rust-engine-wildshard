@@ -129,7 +129,7 @@ fn half(v: f32) -> u16 {
     );
     (match exp {
         ..-10 => sign,
-        ..=0 => sign | ((((man | 0x80_0000) >> (1 - exp)) + 0x1000) >> 13),
+        -10..=0 => sign | ((((man | 0x80_0000) >> (1 - exp)) + 0x1000) >> 13),
         1..31 => sign | (((exp as u32) << 10) + ((man + 0x1000) >> 13)).min(0x7bff),
         _ => sign | 0x7bff,
     }) as u16

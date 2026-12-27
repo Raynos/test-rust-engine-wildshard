@@ -38,7 +38,7 @@ fn pages<'a>(life: &'a Life, of: &Talk) -> &'a [Page] {
     &life.pages[of.first_page as usize..][..of.pages as usize]
 }
 /// A page of a talk, counted from its first.
-pub fn page<'a>(life: &'a Life, talk: u32, page: u32) -> &'a Page {
+pub fn page(life: &Life, talk: u32, page: u32) -> &Page {
     &pages(life, &life.talks[talk as usize])[page as usize]
 }
 /// The page that a talk begins with. None: they have nothing to say just now.

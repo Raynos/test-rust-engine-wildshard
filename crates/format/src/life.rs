@@ -424,7 +424,8 @@ impl Life {
         }
         let conditions = self.conditions.len();
         for p in &self.pages {
-            (word(p.says)?, word(p.sound)?);
+            word(p.says)?;
+            word(p.sound)?;
             run(p.first_condition, p.conditions, conditions, "a condition")?;
             sound(p.does == NONE || (p.does as usize) < self.moves.len(), "a page")?;
         }
@@ -435,7 +436,9 @@ impl Life {
         let known = |c: &Condition| c.is <= is::MORE && c.value.is_finite();
         sound(self.conditions.iter().all(known), "a condition")?;
         for a in &self.actors {
-            (word(a.id)?, word(a.name)?, word(a.role)?);
+            for w in [a.id, a.name, a.role] {
+                word(w)?;
+            }
             let legs = &self.legs[run(a.first_leg, a.legs, self.legs.len(), "a plan")?];
             let form = self.forms.get(a.form as usize).ok_or(Error::Bad("an actor's form"))?;
             sound((a.look as usize) < self.looks.len(), "an actor's look")?;
