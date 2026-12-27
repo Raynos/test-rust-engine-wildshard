@@ -151,6 +151,10 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
 1. Everything is committed. Page, tables, app and server come from that one commit.
 2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. Then raise `MADE` in
    `tools/pages/names.ts`, if a single byte of the world's files changed.
+   After a change in `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file, and the page
+   tests alone don't see when the two disagree. In 50 one test was red for it.
+   Before the page is built, run `tools/app/builds.sh`: the Mac app has to compile from the same commit. 50 went online without its
+   app, because that was only tried when the page was frozen. `publish.sh` stops at it too.
 3. Write `docs/release-NN.md`. Its numbers have to be measured on the final files.
 4. `web/build.sh`, make the tables with that build, then `publish.sh ... --try`. It runs all checks in three browsers and
    uploads nothing. It wants turns at the graphics card.
@@ -424,7 +428,7 @@ since the file stores half floats, which skip some from there on.
 - **One report "stuck" from each visit in High on an iPhone.** Questions to the loader stay open for 3 s and more. Nothing of it was seen
   in the picture, and nobody knows yet why
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
-- **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
+- **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so `tools/app/builds.sh` does, and `publish.sh` runs it
 
 ## 4. Open branches
 
