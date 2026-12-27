@@ -19,11 +19,21 @@ fn @grazed(n: vec3f, sn: vec3f) -> vec3f {
   let lone = (1.0 - smoothstep(-.08, .14, a)) * smoothstep(.02, .24, b) + smoothstep(-.14, .08, a) * (1.0 - smoothstep(-.24, -.02, b));
   return normalize(mix(n, sn, max(1.0 - smoothstep(.1, .42, abs(b)), lone)));
 }`;
+/** Far away only the colours at the points are known, some twenty metres apart. What is finer comes from the picture of the strata, at the heights where the room lays them, and makes no face brighter or darker as a whole. */
+const FAR = /* wgsl */ `
+fn far_@(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let w = p.pos + 250.0;
+  let v = (w.y - sin(w.x * .042 + w.z * .024) * 1.9 - sin(w.z * .055 - w.x * .028) * 1.15) / 512.0;
+  let here = ws_tex(m, $strata, vec2f(.5, v), vec2f(0.0, p.ddx_pos.y / 512.0), vec2f(0.0, p.ddy_pos.y / 512.0)).rgb;
+  let round = ws_tex(m, $strata, vec2f(.5, v), vec2f(0.0, .04), vec2f(0.0, .04)).rgb;
+  let sun = 3.2 * max(dot(p.nrm, ${SUN}), 0.0);
+  return Far(vec3f(0.0), mix(vec3f(1.0), clamp(here / max(round, vec3f(.01)), vec3f(.4), vec3f(2.0)), 1.0 - smoothstep(.5, .9, p.nrm.y)), sun / (sun + .9));
+}`;
 /** The point colour is the light of the lamps and what the rock throws back, and how open the point stands. `uv.x` is what it is made of: 0 rock, 1 packed earth, 2 the railway's bore, 3 a mine, 4 the Mother Lode, 5 the river's bed. */
 export const EXTRA = ['aTone', 'aWest', 'aSky', 'aShade'];
 export const lands = Object.fromEntries(Object.entries(ROCK).map(([name, { textures, code }]) => [name, shader({
   name, textures, extra: EXTRA,
-  code: HEAD + code + /* wgsl */ `
+  code: HEAD + code + (name === 'wall' || name === 'slope' ? FAR.replace('far_@', `far_${name}`) : '') + /* wgsl */ `
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let wp = p.pos + 250.0;
   let sn = normalize(p.nrm);
