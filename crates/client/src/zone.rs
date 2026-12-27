@@ -960,6 +960,11 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         if m.screen == 2 {
             bits |= PlacedRow::MIRROR;
         }
+        for (of_file, of_row) in material_flags::KEEPS.iter().zip(PlacedRow::KEEPS) {
+            if m.flags & of_file != 0 && m.shader != NONE {
+                bits |= of_row;
+            }
+        }
         facts.materials.push(row);
         facts.looks.push(Look { job, variant, bits });
     }

@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 
 const [dist, out, only = 'all'] = process.argv.slice(2);
-const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number }>;
+const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number }>;
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => {
   try { const p = join(dist, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')), body = readFileSync(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); r.end(body); } catch { r.writeHead(404); r.end(); }

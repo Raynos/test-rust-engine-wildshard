@@ -458,6 +458,8 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
+  hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
   puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
   its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its

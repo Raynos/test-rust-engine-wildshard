@@ -1,0 +1,124 @@
+// The ring's cliffs in a zone's own rock: its material on the face, and its own stones and ledges laid on it, as the zone lays them on its own faces.
+//
+// A side of the ring has nothing but a smooth sheet. The zone has pieces of wall, each some metres across, that it stands on its own steep ground; the
+// same pieces stand here, plumb, their backs in the sheet. They are copies of what the pack has already, so they cost places and no shapes.
+import type { Pack } from '../../../packages/sdk/src/pack.ts';
+import type { OpenPack } from '../../../packages/sdk/src/read.ts';
+import { SIDE } from '../../../zones/roads/bend.ts';
+import type { Side } from './solid.ts';
+
+/** What a zone wears on the ring. Its names are those of its meshes and materials, without the folders before them. */
+export interface Clad {
+  /** The material of the bare face, and the points' colour it is given there. */
+  rock: string; colour?: [number, number, number, number];
+  /** Its pieces of wall, x along the face, y up it, z out of it, and what stands in for them from afar. `kinds`: so many different ones. */
+  wall?: { near: string; far?: string; kinds: number };
+  /** What grows on their tops. */
+  tuft?: string;
+}
+export const CLAD: Record<string, Clad> = {
+  nalati: { rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2 }, tuft: 'ledge grass' },
+};
+
+const last = (name: string): string => name.slice(name.lastIndexOf('/') + 1);
+/** A number of 0 to 1 that hangs on the place alone. */
+const dice = (a: number, b: number, c: number): number => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483629); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
+export interface Piece { near: number; far: number | null; /** Of the wall, at scale 1. */ low: number[]; high: number[]; /** Places on its ledges, where the rock faces up. */ ledges: [number, number, number][] }
+/** The fullest piece of each kind: the zone cuts away what each group of copies has in the hill, and here a whole one is needed. */
+export function piecesOf(open: OpenPack, { near, far, kinds }: NonNullable<Clad['wall']>): Piece[] {
+  const { pack } = open, named = (n: string): number[] => pack.instances.flatMap((g, i) => (last(pack.meshes[g.mesh]!.name) === n ? [i] : []));
+  const fars = far ? named(far) : [], same = (a: number, b: number): boolean => { const p = pack.instances[a]!.xf, q = pack.instances[b]!.xf; if (p.n !== q.n) return false; const u = open.f32(p, 12), v = open.f32(q, 12); return u.every((x, k) => Math.abs(x - v[k]!) < 1e-4); };
+  const all = named(near).map((i) => {
+    const m = pack.meshes[pack.instances[i]!.mesh]!, p = open.f32(m.pos, 3), t = open.u32(m.idx), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]; let front = 0; const ledges: [number, number, number][] = [];
+    for (let k = 0; k < p.length; k++) { low[k % 3] = Math.min(low[k % 3]!, p[k]!); high[k % 3] = Math.max(high[k % 3]!, p[k]!); }
+    for (let k = 0; k < t.length; k += 3) { const [a, b, c] = [t[k]! * 3, t[k + 1]! * 3, t[k + 2]! * 3]; front += Math.max(0, ((p[b]! - p[a]!) * (p[c + 1]! - p[a + 1]!) - (p[c]! - p[a]!) * (p[b + 1]! - p[a + 1]!)) / 2);
+      const u = [0, 1, 2].map((q) => p[b + q]! - p[a + q]!), v = [0, 1, 2].map((q) => p[c + q]! - p[a + q]!), n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!], l = Math.hypot(...n), at = [0, 1, 2].map((q) => (p[a + q]! + p[b + q]! + p[c + q]!) / 3) as [number, number, number];
+      if (l > 0.02 && n[1]! / l > 0.85 && at[2] > -1.2) ledges.push(at); }
+    return { near: i, low, high, front, ledges };
+  }).sort((a, b) => b.front - a.front || a.near - b.near);
+  const out: Piece[] = [];
+  // Two kinds differ in how far they reach to a side or up; pieces of one kind only in what was cut away.
+  for (const a of all) { if (out.length === kinds) break; if (out.some((o) => Math.abs(o.high[0]! - a.high[0]!) < 0.4 && Math.abs(o.high[1]! - a.high[1]!) < 0.4)) continue; out.push({ near: a.near, far: fars.find((f) => same(a.near, f)) ?? null, low: a.low, high: a.high, ledges: a.ledges }); }
+  if (!out.length) throw new Error(`The zone has no ${near} to clad its ring's cliffs with`);
+  return out;
+}
+
+export interface Sheet { pos: readonly number[]; tris: readonly number[] }
+/** How far out towards the road the face of a sheet stands at a place along it and a height, from the middle of the zone. Null where there is none. */
+export function faceOf(side: Side, { pos, tris }: Sheet): (along: number, y: number) => number | null {
+  const c = side === 'west' || side === 'east' ? 0 : 2, sign = side === 'east' || side === 'south' ? 1 : -1, grid = new Map<number, number[]>(), BOX = 4;
+  for (let t = 0; t < tris.length; t += 3) {
+    const at = [0, 1, 2].map((k) => tris[t + k]! * 3), s = at.map((i) => pos[i + 2 - c]!), low = Math.floor(Math.min(...s) / BOX), high = Math.floor(Math.max(...s) / BOX);
+    for (let b = low; b <= high; b++) { const l = grid.get(b); if (l) l.push(t); else grid.set(b, [t]); }
+  }
+  return (along, y) => {
+    let out: number | null = null;
+    for (const t of grid.get(Math.floor(along / BOX)) ?? []) {
+      const [i, j, k] = [tris[t]! * 3, tris[t + 1]! * 3, tris[t + 2]! * 3], a = 2 - c, x0 = pos[i + a]!, y0 = pos[i + 1]!, x1 = pos[j + a]! - x0, y1 = pos[j + 1]! - y0, x2 = pos[k + a]! - x0, y2 = pos[k + 1]! - y0, det = x1 * y2 - x2 * y1; if (Math.abs(det) < 1e-9) continue;
+      const u = ((along - x0) * y2 - x2 * (y - y0)) / det, v = (x1 * (y - y0) - (along - x0) * y1) / det; if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+      const d = sign * (pos[i + c]! * (1 - u - v) + pos[j + c]! * u + pos[k + c]! * v); if (out === null || d > out) out = d;
+    }
+    return out;
+  };
+}
+
+/** A wall every so many metres over the face, at scale 1; so far its middle stands out of the sheet; and so far up a wall's middle is from its foot. */
+const GAP = 5, OUT = 1.3, HALFWAY = 4, TUFTS = 2;
+/** Under this a cliff is a bank, and stays bare. */
+export const LOW = 5;
+export interface Laid { piece: number; /** Row by row. */ xf: number[] }
+
+/** Where the walls stand on one side: the zone's own rule. In an order that isn't the grid's, each a good step from all that stand. */
+export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed: number): { walls: Laid[]; /** Row by row. */ tufts: number[] } {
+  const face = faceOf(side, sheet), wide = side === 'west' || side === 'east', sign = side === 'east' || side === 'south' ? 1 : -1, walls: Laid[] = [], tufts: number[] = [], STEP = 1.25, stood = new Map<number, [number, number, number][]>(), key = (i: number, j: number): number => i * 4096 + j;
+  let bottom = Infinity, top = -Infinity; for (let i = 1; i < sheet.pos.length; i += 3) { bottom = Math.min(bottom, sheet.pos[i]!); top = Math.max(top, sheet.pos[i]!); }
+  const spots: [number, number, number, number, number][] = [], ends = new Map<number, [number, number] | null>();
+  /** The foot and the brink of the face at a place. */
+  const span = (i: number): [number, number] | null => { let e = ends.get(i); if (e !== undefined) return e; e = null; const s = i * STEP; for (let y = bottom + 0.1; y < top; y += 0.5) if (Math.abs(s) < SIDE && face(s, y) !== null) e = e ? [e[0], y] : [y, y]; ends.set(i, e); return e; };
+  for (let i = Math.ceil(-SIDE / STEP); i * STEP <= SIDE; i++) { const e = span(i); if (!e || e[1] - e[0] < LOW) continue; for (let j = Math.ceil(e[0] / STEP); j * STEP < e[1]; j++) spots.push([i, j, dice(i, j, seed), i * STEP, j * STEP]); }
+  spots.sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]);
+  for (const [i, j, , along, y] of spots) {
+    const s = 1 + dice(i, j, seed + 1) * 0.35, gap = GAP * s, bi = Math.floor(along / 8) + 64, bj = Math.floor(y / 8) + 512; let near = false;
+    for (let a = -1; a <= 1 && !near; a++) for (let b = -1; b <= 1 && !near; b++) near = (stood.get(key(bi + a, bj + b)) ?? []).some((p) => Math.hypot(p[0] - along, p[1] - y) < Math.min(gap, p[2]));
+    if (near) continue;
+    const kind = Math.floor(dice(i, j, seed + 2) * pieces.length), piece = pieces[kind]!, reach = (k: number): [number, number] | null => span(Math.round((along + k) / STEP));
+    // No wall ends in the air: the face goes on under both its ends. And none stands over the brink.
+    const ways = [piece.low[0]! * s * 0.85, 0, piece.high[0]! * s * 0.85].map(reach); if (ways.some((e) => !e || y - e[0] < -1 || e[1] - e[0] < LOW * 0.6)) continue;
+    const brink = Math.min(...ways.map((e) => e![1])) + 0.4, d = face(along, y); if (d === null) continue;
+    let foot = y - HALFWAY * s; foot = Math.min(foot, brink - piece.high[1]! * s); if (foot + piece.high[1]! * s < ways[1]![0] + 1.5) continue;
+    const deep = s * (0.85 + dice(i, j, seed + 3) * 0.3), lean = 0.05, out = d + OUT * s, turn = (dice(i, j, seed + 4) - 0.5) * 0.12;
+    // x along the face, so that x, y and out make a right hand; a little askew, as the beds of the land are, and back at the top.
+    const ax = wide ? [0, 0, -sign] : [sign, 0, 0], az = wide ? [sign, 0, 0] : [0, 0, sign], c = Math.cos(turn), q = Math.sin(turn);
+    const X = [ax[0]! * c, q, ax[2]! * c], Z = [az[0]! * Math.cos(lean), Math.sin(lean), az[2]! * Math.cos(lean)], Y = [Z[1]! * X[2]! - Z[2]! * X[1]!, Z[2]! * X[0]! - Z[0]! * X[2]!, Z[0]! * X[1]! - Z[1]! * X[0]!];
+    const o = wide ? [sign * out, foot, along] : [along, foot, sign * out];
+    const xf = [X[0]! * s, Y[0]! * s, Z[0]! * deep, o[0]!, X[1]! * s, Y[1]! * s, Z[1]! * deep, o[1]!, X[2]! * s, Y[2]! * s, Z[2]! * deep, o[2]!]; walls.push({ piece: kind, xf });
+    for (let k = 0; k < TUFTS && piece.ledges.length; k++) {
+      const [x, h, z] = piece.ledges[Math.floor(dice(i, j, seed + 5 + k) * piece.ledges.length)]!, p = [0, 4, 8].map((r) => xf[r]! * x + xf[r + 1]! * h + xf[r + 2]! * z + xf[r + 3]!), yaw = dice(i, j, seed + 15 + k) * Math.PI * 2, size = 0.8 + dice(i, j, seed + 25 + k) * 0.7;
+      tufts.push(Math.cos(yaw) * size, 0, Math.sin(yaw) * size, p[0]!, 0, size, 0, p[1]! - 0.03, -Math.sin(yaw) * size, 0, Math.cos(yaw) * size, p[2]!);
+    }
+    const l = stood.get(key(bi, bj)); if (l) l.push([along, y, gap]); else stood.set(key(bi, bj), [[along, y, gap]]);
+  }
+  return { walls, tufts };
+}
+
+export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; pieces: Piece[]; tuft: number | null }
+/** What the zone's own pack has of its rule, or nothing where there is no rule for it. */
+export function wornBy(open: OpenPack, rule = CLAD[open.pack.zone.slug]): Worn | null {
+  if (!rule) return null;
+  const { materials, instances, meshes } = open.pack, rock = materials.findIndex((m) => last(m.name) === rule.rock), tuft = rule.tuft ? instances.findIndex((g) => last(meshes[g.mesh]!.name) === rule.tuft) : -1;
+  if (rock < 0) throw new Error(`The zone has no material ${rule.rock} for its ring's cliffs`);
+  if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
+  return { rock, colour: rule.colour, pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft };
+}
+/** The zone's stones on one side's cliff, into its pack. Gives back how many. */
+export function clad(pack: Pack, xfs: (rows: number[]) => Pack['instances'][number]['xf'], worn: Worn, side: Side, sheet: Sheet, seed: number): number {
+  const { walls, tufts } = wallsOn(side, sheet, worn.pieces, seed); if (!walls.length) return 0;
+  worn.pieces.forEach((p, k) => {
+    const rows = walls.filter((w) => w.piece === k).flatMap((w) => w.xf); if (!rows.length) return;
+    // (its far form stands at the very same places: by that the cook knows the pair)
+    for (const from of [p.near, ...(p.far === null ? [] : [p.far])]) { const { tint: _, ...g } = pack.instances[from]!; pack.instances.push({ ...g, space: 0, xf: xfs(rows) }); }
+  });
+  if (worn.tuft !== null && tufts.length) { const { tint: _, ...g } = pack.instances[worn.tuft]!; pack.instances.push({ ...g, space: 0, xf: xfs(tufts) }); }
+  return walls.length;
+}

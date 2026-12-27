@@ -181,6 +181,8 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
       kept = mix(kept, ws_kept(ws_pages[c.page_points + (ws_pages[at + 1u] >> 22u) * 5u + 4u] >> 16u), 1.0 - f32(weight) / 65535.0);
     }
     o.extra.y = kept.x; o.extra.z = kept.y;
+  } else if (c.material != BAKED) {   // it still has its own material, and that says it for all its points
+    o.extra.y = f32((placed.bits >> 28u) & 1u); o.extra.z = f32((placed.bits >> 29u) & 1u);
   }
 ";
 
@@ -220,8 +222,20 @@ fn assemble(
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
     } else {
+        // What keeps its picture far away has it in the blend as well, or it would lose it there and get it back.
+        let mut wear = String::new();
+        for (i, s) in shaders.iter().enumerate() {
+            let far = format!("far_{}(", s.name);
+            if alpha == Alpha::Solid && shaders.iter().any(|t| t.wgsl.contains(&format!("fn {far}"))) {
+                writeln!(wear, "      case {i}u: {{ ws_wear({far}p, ws_materials[v.ids.y], z), 1.0, p, z); }}").unwrap();
+            }
+        }
+        surfaces.push_str("  if (keep < 1.0) {\n");
+        if !wear.is_empty() {
+            write!(surfaces, "    if ((v.ids.z & 0xc0u) != 0u) {{ switch (v.ids.z & 7u) {{\n{wear}      default: {{}}\n    }} }}\n").unwrap();
+        }
         surfaces.push_str(
-            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
+            "    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
              light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
              if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
              switch (v.ids.z & 7u) {\n",
@@ -742,6 +756,12 @@ mod tests {
             assert!(!code.contains("//@"));
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
         }
+        // The zone's own group has it as well, for the blend, and only for those that have a far function.
+        let own = group(&[far("rock", true), shader("leaf", false)], Alpha::Solid);
+        check(&own);
+        assert_eq!(own.matches("ws_wear(far_").count(), 1);
+        assert!(own.contains("case 0u: { ws_wear(far_rock(") && own.find("ws_wear(far_rock(") < own.find("let baked = ws_baked("));
+        assert!(!group(&[shader("leaf", false)], Alpha::Solid).contains("ws_wear(far_"));
         let plain = group(&[], Alpha::Solid);
         assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
     }
