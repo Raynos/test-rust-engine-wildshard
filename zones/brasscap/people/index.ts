@@ -4,9 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Group, Mesh, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { DYES, KIND, sheetOf, type Corners, type Figure, type Folk, type Ground, type Line, type Move, type Person, type Shape, type Stop } from '../src/folk.ts';
-import { readWebp, writeWebp } from '../src/hero-kit.ts';
-import type { Pixels } from '../src/png.ts';
+import { person, readWebp, writeWebp, type Bone, type Corners, type Ground, type Leg, type Life, type LifeRecipe, type Move, type Page, type Pixels, type Place, type Step } from '@engine2/sdk/life';
 
 const STAGE = 4, REST_GRIP = 0.28, WORK_GRIP = 0.72, FPS = 8, WALK = 1.45;
 /** How each of the street's looks walks there: `WALKS` in townlife.ts. */
@@ -18,7 +16,7 @@ export const HERE = { x: -250, y: -250, z: -250 } as const;
 /** The skeleton's own bones, and three for what somebody holds: two that work moves, and one that stands still. */
 const BONES = 31, TOOL = 28, EXTRA = 29, ROOT = 30, HAT = 27, HEAD = 4;
 
-export const imports = `
+const imports = `
 export { Folk } from './src/chars/folk/folk';
 export { unpack } from './src/chars/folk/file';
 export { Gang, Foe } from './src/chars/folk/foe';
@@ -32,7 +30,7 @@ export { npcSpot, npcPlace, GONE } from './src/game/rpg/logic';
 export { roundFor, DOORS, streetPath, doorOpens, pickDoor, TOWNSFOLK_LOOKS, TOWNSFOLK_OUT, DRIFTERS, lineFor } from './src/game/rpg/townlife-logic';
 export { ROADS } from './src/world/roads';
 export { lookFor } from './src/chars/looks';
-export { partsAt, standAt, wayLength, PLACE_Y } from './src/game/data/town-people';
+export { DANCE, PARTS, partsAt, standAt, wayLength, PLACE_Y } from './src/game/data/town-people';
 export { trades, tempo } from './src/chars/handWork';
 export { occupation } from './src/chars/townWork';
 export { clothes } from './src/story/passengers';
@@ -47,13 +45,34 @@ export { Texture, MeshBasicMaterial } from 'three';`;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Room = any;
 
+// ---- how that game has them, before they become the engine's five things at the end of this file
+
+/** How a corner is coloured: `look.wgsl` reads it. Bit 0 says that it has a place in the picture. */
+const KIND = { cloth: 0, skin: 1, eye: 3, hair: 5 } as const, DYES = 7;
+/** Triangles by the numbers of all corners, the finest first. */
+interface Shape { levels: Uint32Array[] }
+/** Left, top, width and height, as parts of the picture. */
+type Tile = readonly [number, number, number, number];
+interface Figure {
+  shape: number; tall: number; dyes: number[][];
+  skin?: Tile;
+  /** Middles of both eyes, and their size. */
+  eyes?: { at: readonly (readonly number[])[]; radius: number; iris: readonly number[]; ring: readonly number[] };
+  hair?: { root: readonly number[]; tip: readonly number[] };
+}
+/** `walks`: 1 on the way to the next one, 2 behind a door, where nobody sees them. */
+interface Stop { x: number; y: number; z: number; yaw: number; seconds: number; move: number; walks: number }
+/** Something that somebody says, and the name of its recording. Empty: nobody has spoken it. */
+interface Line { says: string; sound: string }
+interface Person { id: string; name: string; role: string; figure: number; stops: Stop[]; ahead: number; talks: number; lines: Line[] }
+
 class Sheet {
   position: number[] = []; normal: number[] = []; uv: number[] = []; bones: number[] = []; weights: number[] = [];
   colour: number[] = []; stuff: number[] = []; kind: number[] = []; dye: number[] = []; weave: number[] = [];
   get length(): number { return this.kind.length; }
   done(): Corners {
     const f = (a: number[]): Float32Array => Float32Array.from(a), u = (a: number[]): Uint8Array => Uint8Array.from(a);
-    return { position: f(this.position), normal: f(this.normal), uv: f(this.uv), bones: u(this.bones), weights: f(this.weights), colour: f(this.colour), stuff: f(this.stuff), kind: u(this.kind), dye: u(this.dye), weave: u(this.weave) };
+    return { position: f(this.position), normal: f(this.normal), uv: f(this.uv), bones: u(this.bones), weights: f(this.weights), colour: f(this.colour), stuff: f(this.stuff), kind: Uint16Array.from(this.kind, (k, i) => k | this.dye[i]! << 3 | this.weave[i]! << 6) };
   }
 }
 
@@ -100,7 +119,7 @@ function things(of: Object3D, root: Object3D): { mesh: Mesh; at: Matrix4 }[] {
   return out;
 }
 
-export async function make(room: Room, folder: string, ground: Ground): Promise<Folk> {
+async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   // Every line has a number there, and its recording is named by it. One without a number has no recording.
   const spoken = [...room.SMALL_TALK, ...room.HOME_TALK, ...room.GROWN_TALK] as string[][], voiced = (says: string): Line => {
     const sound = spoken.filter((s) => s[3] === says).map((s) => s[0]!.replace('.', '_')).find((n) => room.VOICED[n]?.text === says) ?? '';
@@ -108,7 +127,7 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
   };
   const file = (n: string): ArrayBuffer => { const b = readFileSync(join(folder, 'public/people', n)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
   const sheet = new Sheet(), shapes: Shape[] = [], figures: Figure[] = [], moves: Move[] = [], people: Person[] = [], skins: Pixels[] = [], left: string[] = [];
-  const paint = new room.MeshBasicMaterial();
+  const paint = new room.MeshBasicMaterial(), skeleton: Bone[] = [];
 
   // ---- movements: every bone at each moment, as the game's own animator puts it
   const known = new Map<string, number>();
@@ -158,6 +177,12 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
   };
   const walk = (key: string, d: Doer, speed: number, carry?: string, angle = 0): number => known.get(key) ?? record(key, d, strideOf(d, speed, angle), true, () => { if (carry) d.anim.play(carry); }, { speed, angle, settle: 2, soft: 0.12 });
 
+  /** Where each bone turns in the resting body, and what it hangs on. */
+  const joints = ({ h }: Doer): Bone[] => {
+    const bones = h.rig.bones as Object3D[], { boneInverses } = h.rig.skeleton, at = (i: number): number[] => new Vector3().setFromMatrixPosition(boneInverses[i].clone().invert()).toArray();
+    return Array.from({ length: BONES }, (_, i): Bone => { if (i >= 28) return { joint: [0, 0, 0] }; if (i === HAT) return { joint: at(HEAD), parent: HEAD }; const up = bones.indexOf(bones[i]!.parent!); return { joint: at(i), ...(up >= 0 ? { parent: up } : {}), ...(i === HEAD ? { name: 'head' } : {}) }; });
+  };
+
   // ---- places: on whatever is solid there in the zone
   const floor = (x: number, y: number, z: number, up = 1.6, drop = 4): number | undefined => ground.under(x + HERE.x, z + HERE.z, y + HERE.y + up, up + drop);
   const stop = (x: number, y: number, z: number, yaw: number, seconds: number, move: number, walks = 0): Stop => ({ x: x + HERE.x, y, z: z + HERE.z, yaw, seconds, move, walks });
@@ -187,6 +212,7 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     const job = room.trades[n.id], round = room.roundFor(n.id, spot), grip = job ? WORK_GRIP : REST_GRIP;
     for (const s of h.softs.mid) s.set({ ...info.rest, gripL: grip, gripR: grip }, [0, 0], 0);
 
+    if (!skeleton.length) skeleton.push(...joints(d));
     // Movements first: the tools are there only once they work.
     const idle = record(`${n.id} idle`, d, 6, true, () => {}), talks = record(`${n.id} talk`, d, 4, true, () => anim.play('talk', { exclusive: false })), walks = walk(`${n.id} walk`, d, WALK);
     const tools: { mesh: Mesh; at: Matrix4; bone: number }[] = [];
@@ -219,7 +245,7 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     }
     if (from !== round[0]) stops.push(...along(from, round[0], high, walks, WALK)!);
     if (short) left.push(`${n.name}: ${short} of ${round.length} places of the round can't be walked to in this build of the zone`);
-    people.push({ id: n.id, name: n.name, role: n.role ?? n.title ?? '', figure, stops, ahead: index * 7.3, talks, waits: idle, lines: (room.idleOf(n, () => true) as string[]).filter((l) => !NOT_HERE.some((no) => l.startsWith(no))).map(voiced), child: false });
+    people.push({ id: n.id, name: n.name, role: n.role ?? n.title ?? '', figure, stops, ahead: index * 7.3, talks, lines: (room.idleOf(n, () => true) as string[]).filter((l) => !NOT_HERE.some((no) => l.startsWith(no))).map(voiced) });
   }
 
   // ---- the street: everybody dressed from one wardrobe
@@ -255,7 +281,7 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
 
   for (const [i, p] of (room.partsAt(STAGE) as any[]).entries()) {
     const who = bought(p.who), plain = who ? room.clothes(who) : room.lookFor(p.look), wears = who || p.wears === undefined ? {} : plain.female ? { coatCol: p.wears } : { shirt: p.wears };
-    const small = p.child ? { height: p.child, bulk: 0.92, beard: false, moustache: false, hat: 'none' } : {}, look = { ...plain, ...wears, ...small }, seed = who?.lamp ?? 401 + (12 + i) * 23;
+    const small = p.child ? { height: p.child, bulk: 0.92, beard: false, moustache: false, hat: 'none' } : {}, look = { ...plain, ...wears, ...small, lean: true }, seed = who?.lamp ?? 1201 + room.PARTS.indexOf(p) * 37;
     const held = p.load ? [inHands(p.load)] : [];
     if (p.act === 'fiddle') {
       // The bow is in the right hand: from there to the resting body.
@@ -273,16 +299,20 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
       for (let k = 1; k < path.length && !bad; k++) { const back = !p.round && k >= way.length, steps = along(path[k - 1]!, path[k]!, high!, back && p.load !== 'trunk' ? go : loaded, pace); if (!steps) { bad = true; break; } stops.push(...steps); high = ends(steps, path[k]!) ?? steps.at(-1)!.y; if (!p.round && (k === way.length - 1 || k === path.length - 1)) stops.push(stop(path[k]!.x, high!, path[k]!.z, steps.at(-1)!.yaw, 2.2, idle)); }
       if (bad) { none('the way leaves the ground in this build of the zone'); continue; }
     } else if (p.dance) {
-      // Round each other and round the middle: so many steps that both come out even.
-      const T = 2 * Math.PI / 0.42, n = 120, move = walk(`${skirt} dance`, d, 1.2, 'dance', Math.PI / 2);
-      for (let k = 0; k < n; k++) { const s = room.standAt(p, k * T / n), h = floor(s.x, y, s.z, 3, 6); if (h === undefined) { stops.length = 0; break; } stops.push(stop(s.x, h, s.z, s.yaw, T / n, move, 1)); }
+      // Twice round the middle they turn 9.05 times round each other there. Here it is 9 times, half a hundredth slower, so that the end meets the beginning.
+      const { round, turn } = room.DANCE, T = 2 * 2 * Math.PI / round, n = 240, move = walk(`${skirt} dance`, d, 1.2, 'dance', Math.PI / 2);
+      for (let k = 0; k < n; k++) {
+        const t = k * T / n, s = room.standAt(p, t), a = t * round + p.dance.pair * 2 * Math.PI, back = 9 * 2 * Math.PI * k / n - turn * t, [c, sn] = [Math.cos(back), Math.sin(back)];
+        const mid = { x: p.at.x + p.dance.wide * Math.sin(a), z: p.at.z + p.dance.wide * Math.cos(a) }, dx = s.x - mid.x, dz = s.z - mid.z, x = mid.x + c * dx + sn * dz, z = mid.z - sn * dx + c * dz, h = floor(x, y, z, 3, 6);
+        if (h === undefined) { stops.length = 0; break; } stops.push(stop(x, h, z, s.yaw + back, T / n, move, 1));
+      }
       if (!stops.length) { none('nothing to dance on'); continue; }
     } else {
       const h = floor(p.at.x, y, p.at.z, p.y ? 1.6 : 3, 6); if (h === undefined) { none('nothing to stand on in this build of the zone'); continue; }
       stops.push(stop(p.at.x, h + (p.up ?? 0), p.at.z, p.yaw ?? 0, 60, shared(skirt, d, p.act)));
     }
     const round = stops.reduce((s, o) => s + o.seconds, 0);
-    people.push({ id: p.id, name, role: '', figure, stops, ahead: p.way || p.dance ? (p.phase ?? 0) * round : i * 1.7, talks, waits: p.act ? shared(skirt, d, p.act) : idle, lines, child: !!p.child });
+    people.push({ id: p.id, name, role: '', figure, stops, ahead: p.way || p.dance ? (p.phase ?? 0) * round : i * 1.7, talks, lines });
   }
 
   // ---- those who came home and have no place of their own go from door to door, a few of them at a time
@@ -305,7 +335,7 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
       stops.push(inside(doors[at], begins, gone * Math.max(0.15, homes.length / room.TOWNSFOLK_OUT - 1) + 4 + 8 * rand()), stop(path[0]!.x, begins, path[0]!.z, doors[at].yaw, 0.6, idle), ...out, stop(path.at(-1)!.x, high, path.at(-1)!.z, out.at(-1)?.yaw ?? 0, 0.5, idle)); at = to;
     }
     if (bad || !stops.length) { left.push(`${name} (door to door): the way leaves the ground in this build of the zone`); continue; }
-    people.push({ id: `home-${i + 1}`, name, role: '', figure, stops, ahead: rand() * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), waits: idle, lines: [voiced(room.homeTalk(name).text)], child: false });
+    people.push({ id: `home-${i + 1}`, name, role: '', figure, stops, ahead: rand() * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), lines: [voiced(room.homeTalk(name).text)] });
   }
 
   // ---- and those on the roads outside the town
@@ -328,17 +358,59 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     const path = [...line, ...line.slice(0, -1).reverse()], stops: Stop[] = []; let high = floor(path[0]!.x, 0, path[0]!.z, 40 - HERE.y, 80 - HERE.y), bad = high === undefined; if (bad) left.push(`${def.name} (on the road): nothing to walk on where the road begins`);
     for (let k = 1; k < path.length && !bad; k++) { const steps = along(path[k - 1]!, path[k]!, high!, move, def.speed); if (!steps) { bad = true; left.push(`${def.name} (on the road): the way leaves the ground at ${path[k - 1]!.x.toFixed(0)}, ${path[k - 1]!.z.toFixed(0)} in this build of the zone`); break; } stops.push(...steps); high = ends(steps, path[k]!) ?? steps.at(-1)!.y; }
     if (bad) continue;
-    people.push({ id: def.id, name: def.name, role: def.role, figure, stops, ahead: def.phase * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), waits: idle, lines: (def.idle as string[]).map(voiced), child: false });
+    people.push({ id: def.id, name: def.name, role: def.role, figure, stops, ahead: def.phase * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), lines: (def.idle as string[]).map(voiced) });
   }
-  const laid = sheetOf(readWebp(join(folder, 'public/people/locks.webp'), [1024, 512]), skins), drawn = figures.map((f) => (f.skin ? { ...f, skin: laid.skins[f.skin[0]]! } : f));
-  const mute = people.filter((p) => !p.lines.length);
-  console.log(`  ${people.length} people, ${figures.length} figures, ${shapes.length} shapes, ${sheet.length} corners, ${moves.length} movements with ${moves.reduce((k, m) => k + m.moments.length, 0)} moments`);
+  const lines = people.flatMap((p) => p.lines), mute = people.filter((p) => !p.lines.length);
   for (const l of left) console.log(`  left out: ${l}`);
-  const lines = people.flatMap((p) => p.lines); console.log(`  ${lines.length} lines, ${lines.filter((l) => l.sound).length} of them spoken; without a voice: ${lines.filter((l) => !l.sound).map((l) => l.says).join(' | ')}`);
+  console.log(`  ${lines.length} lines, ${lines.filter((l) => l.sound).length} of them spoken; without a voice: ${lines.filter((l) => !l.sound).map((l) => l.says).join(' | ')}`);
   console.log(`  without a line of their own: ${mute.map((p) => p.name || p.id).join(', ')}`);
-  return { zone: 'brasscap', bones: BONES, corners: sheet.done(), shapes, figures: drawn, moves, people, sheet: new Uint8Array(writeWebp(laid.sheet, 88).bytes), locks: laid.locks, theme: {
-    // As `talk.css`, `signs.css` and `panels.css` there have it for a wide screen, in the words of `web/talk.js`.
-    font: 'Georgia, serif', wide: '880 0.81', foot: '0.05', pad: '20 24 14', round: '4', box: '#43251b #170e0b', shade: '0.6', edge: '3 double #b88949', side: '1 solid #edc574',
-    plate: '#6f241b', plate_edge: '#edc574', name: '17 #ffe3a3', role: '15 #ffe5b6', text: '19 1.6 24 #fff2d7', more: '#ffe4a6', key: '#24150f #b88b4c #ffedbc', types: '22 90 200',
-  } };
+  const laid = sheetOf(readWebp(join(folder, 'public/people/locks.webp'), [1024, 512]), skins);
+  return asLife({ skeleton, corners: sheet.done(), shapes, figures: figures.map((f) => (f.skin ? { ...f, skin: laid.skins[f.skin[0]]! } : f)), moves, people, picture: new Uint8Array(writeWebp(laid.sheet, 88).bytes), locks: laid.locks });
 }
+
+/** Lays pictures into one: the locks of hair, twice as wide as high, and squares beside and below them. */
+function sheetOf(locks: Pixels, skins: Pixels[]): { sheet: Pixels; locks: Tile; skins: Tile[] } {
+  const [W, H] = [2048, 1024], sheet = { data: new Uint8Array(W * H * 4), width: W, height: H }, side = 256, spots: [number, number][] = [];
+  for (let y = 0; y < H; y += side) for (let x = y < 512 ? 1024 : 0; x < W; x += side) spots.push([x, y]);
+  if (skins.length > spots.length) throw new Error(`${skins.length} pictures of skin, and there is room for ${spots.length}`);
+  const lay = (p: Pixels, x: number, y: number): Tile => { for (let j = 0; j < p.height; j++) sheet.data.set(p.data.subarray(j * p.width * 4, (j + 1) * p.width * 4), ((y + j) * W + x) * 4); return [x / W, y / H, p.width / W, p.height / H]; };
+  return { sheet, locks: lay(locks, 0, 0), skins: skins.map((p, i) => lay(p, ...spots[i]!)) };
+}
+
+// ---- the same as bodies, movements, places and talks
+
+export interface Had { skeleton: Bone[]; corners: Corners; shapes: Shape[]; figures: Figure[]; moves: Move[]; people: Person[]; picture: Uint8Array; locks: Tile }
+/** One stop after another, those of a way in one. */
+function plan(stops: Stop[]): Leg[] {
+  const place = ({ x, y, z, yaw }: Stop): Place => ({ x, y, z, yaw }), out: Leg[] = [];
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i]!;
+    if (s.walks !== 1) { out.push({ at: place(s), seconds: s.seconds, does: s.move, hidden: s.walks === 2 }); continue; }
+    const way: Step[] = [{ ...place(s), seconds: s.seconds }];
+    while (stops[i + 1]?.walks === 1 && stops[i + 1]!.move === s.move) { const n = stops[++i]!; way.push({ ...place(n), seconds: n.seconds }); }
+    way.push({ ...place(stops[(i + 1) % stops.length]!), seconds: 0 }); out.push({ way, does: s.move });
+  }
+  return out;
+}
+export function asLife(h: Had): Life {
+  return {
+    zone: 'brasscap', skeletons: [h.skeleton], corners: h.corners, moves: h.moves, picture: h.picture,
+    shading: readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'),
+    // Those with a body of their own have a near one and a far one, those from the wardrobe four.
+    forms: h.shapes.map(({ levels }) => ({ levels: levels.length === 3 ? [levels[0]!, levels[0]!, levels[2]!] : levels, until: levels.length === 3 ? [14, 14, 14] as const : [4.5, 9, 17] as const, tall: 1.75, round: 1.6, shade: [70, 110] as const })),
+    // As `look.wgsl` reads them: the dyes, or the hair at its roots and tips, the iris and the ring round it; both eyes; the skin and the locks in the picture.
+    looks: h.figures.map((f) => [
+      [f.eyes?.radius ?? 0],
+      ...Array.from({ length: DYES }, (_, k) => (f.hair && f.eyes ? [f.hair.root, f.hair.tip, f.eyes.iris, f.eyes.ring][k] : f.dyes[k]) ?? [1, 1, 1]),
+      f.eyes?.at[0] ?? [], f.eyes?.at[1] ?? [], f.skin ?? [], h.locks,
+    ]),
+    actors: h.people.map((p) => person({ id: p.id, name: p.name, role: p.role, form: h.figures[p.figure]!.shape, look: p.figure, size: h.figures[p.figure]!.tall, plan: plan(p.stops), ahead: p.ahead, talks: p.talks, says: p.lines.map((l): Page => ({ says: l.says, sound: l.sound })) })),
+    // As `talk.css`, `signs.css` and `panels.css` there have it for a wide screen, in the words of `web/talk.js`.
+    box: {
+      font: 'Georgia, serif', wide: '880 0.81', foot: '0.05', pad: '20 24 14', round: '4', box: '#43251b #170e0b', shade: '0.6', edge: '3 double #b88949', side: '1 solid #edc574',
+      plate: '#6f241b', plate_edge: '#edc574', name: '17 #ffe3a3', role: '15 #ffe5b6', text: '19 1.6 24 #fff2d7', more: '#ffe4a6', key: '#24150f #b88b4c #ffedbc', types: '22 90 200',
+    },
+  };
+}
+
+export default { imports, make } satisfies LifeRecipe;

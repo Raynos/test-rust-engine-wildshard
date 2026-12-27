@@ -8,6 +8,8 @@
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
 //! `cook back <zone file> <out.wshard>` writes the shard that a loader makes from the new form; `cook check-back` compares
 //! it with the one the zone came from, and `cook check-made` runs the crack proof on it.
+//! `cook life <in.lifein> <out.wslife>` writes what lives in a zone, from the chunks that `wshard life` makes, and refuses
+//! what a page couldn't draw.
 //! `cook repack <in.wshard> <out.wshard>` packs a finished file's pages as this cook would,
 //! without cooking it again; with `alone` behind it, each page and tile by itself.
 
@@ -49,6 +51,11 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             println!("{}", proof?);
             fits.map(|_| ())
+        }
+        [cmd, input, output] if cmd == "life" => {
+            let (file, said) = cook::life::life(&read(input)?)?;
+            println!("{said}");
+            write(output, &file)
         }
         [cmd, path] if cmd == "border" => {
             println!("{}", cook::prove::Prover::new(&read(path)?)?.run(0, 1)?);

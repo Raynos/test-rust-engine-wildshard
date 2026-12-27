@@ -1,8 +1,10 @@
-// Packs the bodies and movements of a `.wsfolk` for the way to the browser. `crates/folk/src/pack.rs` reads it: whoever
+// Packs the bodies and movements of a `.wslife` for the way to the browser. `crates/format/src/life/body.rs` reads it: whoever
 // changes one changes both, and the version. Each number is guessed from what the reader knows by then, and only how
 // far off the guess was is written, a byte plane at a time, so that zstd finds little else than zeros.
 import { constants, zstdCompressSync } from 'node:zlib';
-import type { Corners, Move, Shape } from './folk.ts';
+import type { Corners, Move } from './life.ts';
+
+type Shape = { readonly levels: Uint32Array[] };
 
 export const zip = (b: Uint8Array): Uint8Array => zstdCompressSync(b, { params: { [constants.ZSTD_c_compressionLevel]: 19, [constants.ZSTD_c_contentSizeFlag]: 1 } });
 /** Metres of one step of a place, of a bone's shift, and one step of a bone's turn. */
@@ -28,7 +30,7 @@ class Plane {
 const PLANES = ['counts', 'corner', 'place', 'x', 'y', 'z', 'bone', 'weight', 'uvs', 'normal', 'red', 'green', 'blue', 'shade', 'stuff', 'kind', 'runs', 'turn', 'shift'] as const;
 type Planes = Record<(typeof PLANES)[number], Plane>;
 
-export interface Packed { bytes: Uint8Array; low: number[]; /** Which of the lists each of them is. */ lists: Map<Uint32Array, number>; said: string }
+export interface Packed { bytes: Uint8Array; /** Bytes of it before zstd. */ long: number; /** Which of the lists each of them is. */ lists: Map<Uint32Array, number>; said: string }
 
 /** Normals on eight faces, as the shader reads them, in steps of 1/127. */
 export function octa(x: number, y: number, z: number): [number, number] {
@@ -66,9 +68,9 @@ function families(shapes: Shape[], levels: number, many: number): { lists: Uint3
   return { lists, as, was, family };
 }
 
-export function pack(all: Corners, shapes: Shape[], levels: number, moves: Move[], bones: number): Packed {
-  const { lists, as, was, family } = families(shapes, levels, all.kind.length), take = <T extends Float32Array | Uint8Array>(a: T, w: number): T => { const o = new (a.constructor as new (n: number) => T)(was.length * w); was.forEach((v, i) => o.set(a.subarray(v * w, (v + 1) * w), i * w)); return o; };
-  const c: Corners = { position: take(all.position, 3), normal: take(all.normal, 3), uv: take(all.uv, 2), bones: take(all.bones, 4), weights: take(all.weights, 4), colour: take(all.colour, 4), stuff: take(all.stuff, 3), kind: take(all.kind, 1), dye: take(all.dye, 1), weave: take(all.weave, 1) };
+export function pack(all: Corners, shapes: Shape[], levels: number, moves: (Move & { bones: number })[]): Packed {
+  const { lists, as, was, family } = families(shapes, levels, all.kind.length), take = <T extends Float32Array | Uint8Array | Uint16Array>(a: T, w: number): T => { const o = new (a.constructor as new (n: number) => T)(was.length * w); was.forEach((v, i) => o.set(a.subarray(v * w, (v + 1) * w), i * w)); return o; };
+  const c: Corners = { position: take(all.position, 3), normal: take(all.normal, 3), uv: take(all.uv, 2), bones: take(all.bones, 4), weights: take(all.weights, 4), colour: take(all.colour, 4), stuff: take(all.stuff, 3), kind: take(all.kind, 1) };
   const p = Object.fromEntries(PLANES.map((n) => [n, new Plane()])) as Planes, N = c.kind.length;
 
   // ---- corners that are the same to the eye are one
@@ -76,14 +78,13 @@ export function pack(all: Corners, shapes: Shape[], levels: number, moves: Move[
   const at = new Int32Array(N * 3), uv = new Int32Array(N * 2), normal = new Int32Array(N * 2), colour = new Int32Array(N * 4), stuff = new Int32Array(N * 3), weights = new Int32Array(N * 4), bone = new Int32Array(N * 4), kind = new Int32Array(N);
   for (let i = 0; i < N; i++) {
     for (let k = 0; k < 3; k++) { const v = Math.round((c.position[i * 3 + k]! - low[k]!) / STEP); if (v > 65535) throw new Error('A body is larger than its places can say'); at[i * 3 + k] = v; stuff[i * 3 + k] = Math.round(Math.min(1, Math.max(0, c.stuff[i * 3 + k]!)) * 255); }
-    // Cloth takes nothing from the picture.
-    if (c.kind[i]) for (let k = 0; k < 2; k++) uv[i * 2 + k] = Math.round(c.uv[i * 2 + k]! / UV);
+    if (c.kind[i]! & 1) for (let k = 0; k < 2; k++) uv[i * 2 + k] = Math.round(c.uv[i * 2 + k]! / UV);
     [normal[i * 2], normal[i * 2 + 1]] = octa(c.normal[i * 3]!, c.normal[i * 3 + 1]!, c.normal[i * 3 + 2]!);
     for (let k = 0; k < 4; k++) colour[i * 4 + k] = Math.round(Math.min(1, Math.max(0, c.colour[i * 4 + k]!)) * 255);
     const all = [0, 1, 2, 3].map((k) => [Math.round(c.weights[i * 4 + k]! * 255), c.bones[i * 4 + k]!] as [number, number]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
     all[0]![0] += 255 - all.reduce((s, w) => s + w[0], 0);
     all.forEach(([w, b], k) => { weights[i * 4 + k] = w; bone[i * 4 + k] = w ? b : 0; });
-    kind[i] = c.kind[i]! | c.dye[i]! << 2 | c.weave[i]! << 5;
+    if (c.kind[i]! > 0x7fff) throw new Error('A corner\'s kind has 15 bits'); kind[i] = c.kind[i]!;
   }
   const same = new Map<string, number>(), places = new Map<string, number>(), first: number[] = [], one = new Int32Array(N), placeOf = new Int32Array(N);
   const few = (a: Int32Array, i: number, w: number): string => { let s = ''; for (let k = 0; k < w; k++) s += String.fromCharCode(a[i * w + k]! & 0xffff); return s; };
@@ -133,7 +134,7 @@ export function pack(all: Corners, shapes: Shape[], levels: number, moves: Move[
       }
       const by = (to: Plane, a: Int32Array, w: number, i: number): void => to.put(a[v * w + i]! - (near === undefined ? 0 : a[near * w + i]!));
       p.kind.put(near !== undefined && kind[near] === kind[v] ? 0 : kind[v]! + 1);
-      if (kind[v]! & 3) { by(p.uvs, uv, 2, 0); by(p.uvs, uv, 2, 1); }
+      if (kind[v]! & 1) { by(p.uvs, uv, 2, 0); by(p.uvs, uv, 2, 1); }
       [p.red, p.green, p.blue, p.shade].forEach((to, i) => by(to, colour, 4, i)); for (let i = 0; i < 3; i++) by(p.stuff, stuff, 3, i);
       seen.push(v); was.push(v);
     });
@@ -154,9 +155,10 @@ export function pack(all: Corners, shapes: Shape[], levels: number, moves: Move[
 
   // ---- movements: a turn and a shift for each bone, each against the moment before
   let off = 0;
-  for (const m of moves) {
-    const were = [new Int32Array(bones * 7), new Int32Array(bones * 7)];
+  for (const { bones, ...m } of moves) {
+    const were: Int32Array[] = [new Int32Array(bones * 7), new Int32Array(bones * 7)];
     m.moments.forEach((s, n) => {
+      if (s.length !== bones * 12) throw new Error(`${m.name}: a moment has ${s.length} numbers for ${bones} bones`);
       const now = new Int32Array(bones * 7);
       for (let b = 0; b < bones; b++) {
         const o = b * 12, r = [0, 1, 2].map((i) => [s[o + i * 4]!, s[o + i * 4 + 1]!, s[o + i * 4 + 2]!]), size = Math.cbrt(r[0]![0]! * (r[1]![1]! * r[2]![2]! - r[1]![2]! * r[2]![1]!) - r[0]![1]! * (r[1]![0]! * r[2]![2]! - r[1]![2]! * r[2]![0]!) + r[0]![2]! * (r[1]![0]! * r[2]![1]! - r[1]![1]! * r[2]![0]!));
@@ -174,9 +176,9 @@ export function pack(all: Corners, shapes: Shape[], levels: number, moves: Move[
 
   [ordered.length, seen.length, seats, lists.length, moves.reduce((k, m) => k + m.moments.length, 0)].forEach((v) => p.counts.put(v));
   const raw = PLANES.map((n) => p[n].bytes());
-  const whole = new Uint8Array(raw.reduce((k, b) => k + b.length, 0)); let to = 0; for (const b of raw) { whole.set(b, to); to += b.length; }
+  const whole = new Uint8Array(raw.reduce((k, b) => k + b.length, 12)); let to = 12; low.forEach((v, k) => new DataView(whole.buffer).setFloat32(k * 4, v, true)); for (const b of raw) { whole.set(b, to); to += b.length; }
   const said = `${N} corners are ${seen.length}, on ${seats} places; ${lists.reduce((k, l) => k + l.length / 3, 0)} triangles in lists are ${ordered.length}, in ${runs.reduce((k, r) => k + r.length, 0)} runs; a bone is off by ${off.toFixed(5)} at most\n    ${PLANES.map((n, i) => `${n} ${(zip(raw[i]!).length / 1000).toFixed(0)}`).join(', ')} kB`;
-  return { bytes: zip(whole), low, lists: order, said };
+  return { bytes: zip(whole), long: whole.length, lists: order, said };
 }
 
 /** Three rows of four from a turn with its size, and a shift: what the reader does. */

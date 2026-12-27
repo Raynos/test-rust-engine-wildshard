@@ -11,6 +11,7 @@ import { carriesOf, type CarryList } from './carries.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import type { HeroRecipe } from './hero-kit.ts';
+import type { LifeRecipe } from './life-kit.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
@@ -31,12 +32,15 @@ wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
 wshard hero <name> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md)
+wshard life <zone> --room <folder>   the people, animals and talks of a zone out of its game, by the zone's own people/index.ts:
+                        out/<slug>.wslife (docs/life-format.md)
 wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
                --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
+life           --out <file>  --from <the zone's pack, out/<slug>.wspack>  --tools <folder whose node_modules the game uses>
 hero           --out <file>  --png <file>  --also <folder of a second game>  --from <folder that the recipe asks for>
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
 compare        --within .1        metres a surface may be off (places: .2)
@@ -54,7 +58,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, tools: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -89,7 +93,7 @@ async function build(): Promise<number> {
   print(`Losses (${pack.losses.length})`, pack.losses);
   const refused = shaders(out);
   if (refused) { console.error(refused); return 1; }
-  return flags['no-cook'] ? 0 : cook(root, out);
+  return flags['no-cook'] ? 0 : cook(root, out, out.replace(/\.wspack$/, '.wshard'));
 }
 
 /** What Chrome's own compiler refuses of the pack's shaders. naga, which the cook uses, lets some of it through, and a browser then draws nothing there. */
@@ -138,10 +142,10 @@ function hidden(root: string, pack: string): string[] {
 }
 
 /** The Rust cook, once it is built. Set WSHARD_COOK to choose one. */
-function cook(root: string, pack: string): number {
+function cook(root: string, ...given: string[]): number {
   const tool = [process.env.WSHARD_COOK, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'cook'))].find((p) => p && existsSync(p));
   if (!tool) { console.log('  not cooked: there is no cook at target-cook/release/cook yet'); return 0; }
-  const run = spawnSync(tool, [pack, pack.replace(/\.wspack$/, '.wshard')], { stdio: 'inherit' });
+  const run = spawnSync(tool, given, { stdio: 'inherit' });
   if (run.status !== 0) console.error(`The cook failed (${run.error?.message ?? `exit ${run.status}`}): ${tool}`);
   return run.status ?? 1;
 }
@@ -266,6 +270,19 @@ async function hero(): Promise<number> {
   return 0;
 }
 
+/** Whatever lives in the zone. What it stands on is the ground of the zone's last build. */
+async function life(): Promise<number> {
+  const { folder } = findZone(target), file = join(folder, 'people', 'index.ts'), root = repoRoot(folder), start = now();
+  if (!existsSync(file)) throw new Error(`Nobody lives in ${basename(folder)}.\n  Fix: write ${file}, as docs/life-format.md says`);
+  if (!flags.room) throw new Error('They come out of a game.\n  Fix: add --room and the folder of the game');
+  const pack = resolve(flags.from ?? join(root, 'out', `${basename(folder)}.wspack`)); if (!existsSync(pack)) throw new Error(`They need ground to stand on, and there is no ${pack}.\n  Fix: build the zone first, or name its pack with --from`);
+  const [{ openRoom }, { groundOf }, { writeLife }] = await Promise.all([import('./hero-room.ts'), import('./ground.ts'), import('./life.ts')]), recipe = ((await import(file)) as { default: LifeRecipe }).default;
+  const made = await recipe.make(await openRoom(flags.room, recipe.imports, flags.tools && resolve(flags.tools)), resolve(flags.room), groundOf(readPack(pack))), chunks = writeLife(made, (s) => console.log(`  ${s}`)), out = resolve(flags.out ?? join(root, 'out', `${made.zone}.wslife`));
+  mkdirSync(dirname(out), { recursive: true });
+  const between = join(mkdtempSync(join(tmpdir(), 'wslife-')), 'chunks'); writeFileSync(between, chunks);
+  try { return cook(root, 'life', between, out); } finally { rmSync(dirname(between), { recursive: true }); console.log(`  in ${((now() - start) / 1000).toFixed(1)} s`); }
+}
+
 /** The movements that heroes teach each other, out of a folder of finished heroes. */
 async function moves(): Promise<number> {
   const folder = resolve(target), { file, heroes } = (await import('./hero-moves.ts')).movesOf(folder), out = resolve(flags.out ?? join(folder, 'moves.wshero'));
@@ -276,7 +293,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, life, moves, carries, winds: only('winds'), water: only('water'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

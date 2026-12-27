@@ -1,7 +1,18 @@
-//! Unpacks bodies and movements as `packages/sdk/src/folk-pack.ts` packed them: each number was guessed from what is
+//! Unpacks bodies and movements as `packages/sdk/src/life-pack.ts` packed them: each number was guessed from what is
 //! known by then, and the file says only how far off that was. Whoever changes one changes both.
 
-use crate::file::{CORNER, Error, List, Result};
+use super::MOST_BONES;
+use crate::read::{Error, Result};
+
+/// Bytes of a corner.
+pub const CORNER: usize = 32;
+/// Triangles of a level: the corner that they count from, the first index and how many indexes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct List {
+    pub base: u32,
+    pub first: u32,
+    pub many: u32,
+}
 
 /// Metres of one step of a place.
 const STEP: f32 = 1.0 / 4096.0;
@@ -15,14 +26,18 @@ const BACK: usize = 12;
 /// More than any zone has, and little enough for a phone.
 const MOST: usize = 1 << 25;
 
-/// What only the card wants.
+/// Bodies and movements.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Body {
+    /// The lowest corner of the box that all corners lie in: it is `BOX` wide.
+    pub low: [f32; 3],
+    /// So many bones each moment has room for: as many as the largest skeleton.
+    pub bones: u32,
     /// `CORNER` bytes each.
     pub corners: Vec<u8>,
     /// Three for a triangle, counted from its list's `base`.
     pub indexes: Vec<u16>,
-    /// Three rows of four for each bone, moment after moment.
+    /// Three rows of four for each bone, moment after moment. Bones that a skeleton hasn't got are zeros.
     pub moments: Vec<f32>,
     pub lists: Vec<List>,
 }
@@ -39,13 +54,13 @@ impl<'a> Plane<'a> {
     // come to an end.
     #[inline(never)]
     fn cut(from: &mut &'a [u8]) -> Result<Self> {
-        let (head, rest) = from.split_at_checked(8).ok_or(Error::CutShort)?;
+        let (head, rest) = from.split_at_checked(8).ok_or(Error::Short("bodies"))?;
         let word = |k: usize| u32::from_le_bytes(std::array::from_fn(|i| head[k + i])) as usize;
         let (many, wide) = (word(0), word(4));
         if many > MOST || !matches!(wide, 1 | 2 | 4) {
-            return Err(Error::Wrong("a plane"));
+            return Err(Error::Bad("a plane"));
         }
-        let (bytes, rest) = rest.split_at_checked(many * wide).ok_or(Error::CutShort)?;
+        let (bytes, rest) = rest.split_at_checked(many * wide).ok_or(Error::Short("bodies"))?;
         *from = rest;
         Ok(Self {
             bytes,
@@ -56,7 +71,7 @@ impl<'a> Plane<'a> {
     }
     fn next(&mut self) -> Result<i32> {
         if self.at >= self.many {
-            return Err(Error::Wrong("a plane ends early"));
+            return Err(Error::Bad("a plane ends early"));
         }
         let byte = |k: usize| u32::from(self.bytes[k * self.many + self.at]);
         let v = match self.wide {
@@ -69,7 +84,7 @@ impl<'a> Plane<'a> {
     }
     fn count(&mut self) -> Result<usize> {
         let n = usize::try_from(self.next()?).ok().filter(|&n| n <= MOST);
-        n.ok_or(Error::Wrong("a count"))
+        n.ok_or(Error::Bad("a count"))
     }
 }
 
@@ -121,7 +136,7 @@ fn half(v: f32) -> u16 {
 }
 
 fn byte(v: i32) -> Result<u8> {
-    u8::try_from(v).map_err(|_| Error::Wrong("a corner"))
+    u8::try_from(v).map_err(|_| Error::Bad("a corner"))
 }
 
 /// Three rows of four from a turn with its size and a shift.
@@ -156,15 +171,32 @@ fn beyond(places: &[Place], last: &[[u32; 3]; BACK], n: usize, edge: [u32; 2]) -
         let l = last[(n - i) % BACK];
         if l.contains(&a) && l.contains(&b) {
             let across = l.into_iter().find(|&o| o != a && o != b);
-            let d = at(across.ok_or(Error::Wrong("a triangle"))?);
+            let d = at(across.ok_or(Error::Bad("a triangle"))?);
             return Ok(std::array::from_fn(|i| pa[i] + pb[i] - d[i]));
         }
     }
     Ok(std::array::from_fn(|i| (pa[i] + pb[i]) >> 1))
 }
 
-/// `moves`: how many moments each movement has.
-pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
+impl Body {
+    /// `moves`: how many moments each movement has, and how many bones.
+    pub fn unpack(raw: &[u8], moves: &[(u32, u32)]) -> Result<Self> {
+        let (head, planes) = raw.split_at_checked(12).ok_or(Error::Short("bodies"))?;
+        let low = std::array::from_fn(|k| {
+            f32::from_le_bytes(std::array::from_fn(|i| head[k * 4 + i]))
+        });
+        if !low.iter().all(|v: &f32| v.is_finite()) {
+            return Err(Error::Bad("where bodies lie"));
+        }
+        let most = moves.iter().map(|m| m.1).max().unwrap_or(1);
+        if !(1..=MOST_BONES).contains(&most) {
+            return Err(Error::Bad("a skeleton"));
+        }
+        Ok(Self { low, bones: most, ..unpack(planes, most as usize, moves)? })
+    }
+}
+
+fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)]) -> Result<Body> {
     let from = &mut raw;
     let mut next = || Plane::cut(from);
     let (mut counts, mut corner, mut place) = (next()?, next()?, next()?);
@@ -180,8 +212,8 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
         counts.count()?,
         counts.count()?,
     ];
-    if moves.iter().map(|&n| n as usize).sum::<usize>() != moments {
-        return Err(Error::Wrong("its moments"));
+    if moves.iter().map(|m| m.0 as usize).sum::<usize>() != moments {
+        return Err(Error::Bad("its moments"));
     }
 
     // Triangles, and with each corner that is new what it is like.
@@ -195,7 +227,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
             let back = corner.count()?;
             if back > 0 {
                 let own = likes.len().checked_sub(back);
-                t[k] = own.ok_or(Error::Wrong("a triangle's corner"))? as u32;
+                t[k] = own.ok_or(Error::Bad("a triangle's corner"))? as u32;
                 continue;
             }
             t[k] = likes.len() as u32;
@@ -208,7 +240,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
             let back = place.count()?;
             if back > 0 {
                 let own = places.len().checked_sub(back);
-                new.place = own.ok_or(Error::Wrong("a corner's place"))? as u32;
+                new.place = own.ok_or(Error::Bad("a corner's place"))? as u32;
             } else {
                 new.place = places.len() as u32;
                 let mut own = near.map(|n| places[n.place as usize]).unwrap_or_default();
@@ -219,7 +251,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
                 for (v, off) in own.at.iter_mut().zip(&mut axes) {
                     *v += off.next()?;
                     if !(0..=65535).contains(v) {
-                        return Err(Error::Wrong("a place"));
+                        return Err(Error::Bad("a place"));
                     }
                 }
                 own.bones[0] += bone.next()?;
@@ -229,7 +261,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
                 }
                 own.weights[0] = 255 - own.weights[1..].iter().sum::<i32>();
                 if own.bones.iter().any(|b| !(0..bones as i32).contains(b)) {
-                    return Err(Error::Wrong("a corner's bone"));
+                    return Err(Error::Bad("a corner's bone"));
                 }
                 places.push(own);
             }
@@ -237,7 +269,8 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
                 0 if near.is_some() => {}
                 own => new.kind = own - 1,
             }
-            if new.kind & 3 != 0 {
+            // Whatever has a place in the picture.
+            if new.kind & 1 != 0 {
                 for v in &mut new.uv {
                     *v = v.wrapping_add(uvs.next()?);
                 }
@@ -256,7 +289,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
         all.push(t);
     }
     if likes.len() != corners || places.len() != seats {
-        return Err(Error::Wrong("its corners"));
+        return Err(Error::Bad("its corners"));
     }
 
     // Normals are guessed as the mean of the faces round a corner.
@@ -283,7 +316,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
         let out = &mut body.corners;
         let mut short = |v: u16| out.extend(v.to_le_bytes());
         own.at.iter().for_each(|&v| short(v as u16));
-        short(u16::try_from(like.kind).map_err(|_| Error::Wrong("a corner's kind"))?);
+        short(u16::try_from(like.kind).map_err(|_| Error::Bad("a corner's kind"))?);
         for guess in octa(*sum) {
             let v = (guess + normal.next()? + 128).rem_euclid(256) - 128;
             short((v.clamp(-127, 127) * 258) as i16 as u16);
@@ -309,14 +342,14 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
             let part = usize::try_from(from)
                 .ok()
                 .and_then(|from| all.get(from..end as usize));
-            own.extend(part.ok_or(Error::Wrong("a list"))?.as_flattened());
+            own.extend(part.ok_or(Error::Bad("a list"))?.as_flattened());
         }
         if first + own.len() > MOST {
-            return Err(Error::Wrong("its lists"));
+            return Err(Error::Bad("its lists"));
         }
         let base = own.iter().copied().min().unwrap_or(0);
         for v in &own {
-            let v = u16::try_from(v - base).map_err(|_| Error::Wrong("a list is too wide"))?;
+            let v = u16::try_from(v - base).map_err(|_| Error::Bad("a list is too wide"))?;
             body.indexes.push(v);
         }
         body.lists.push(List {
@@ -328,8 +361,9 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
 
     // Movements: each moment goes on as the two before it did.
     body.moments.reserve((moments * bones * 12).min(MOST));
-    for &many in moves {
-        let mut were = [vec![0i32; bones * 7], vec![0i32; bones * 7]];
+    for &(many, own) in moves {
+        let own = own as usize;
+        let mut were = [vec![0i32; own * 7], vec![0i32; own * 7]];
         for n in 0..many {
             let [one, two] = &mut were;
             for (i, (w, v)) in one.iter().zip(two.iter_mut()).enumerate() {
@@ -345,6 +379,7 @@ pub fn unpack(mut raw: &[u8], bones: usize, moves: &[u32]) -> Result<Body> {
             for b in were[0].as_chunks::<7>().0 {
                 body.moments.extend(unturned(b));
             }
+            body.moments.resize(body.moments.len() + (bones - own) * 12, 0.0);
         }
     }
     Ok(body)
@@ -374,7 +409,7 @@ mod tests {
     }
     #[test]
     fn nonsense_is_refused() {
-        assert_eq!(unpack(&[], 4, &[]), Err(Error::CutShort));
+        assert_eq!(unpack(&[], 4, &[]), Err(Error::Short("bodies")));
         assert!(unpack(&[255; 400], 4, &[]).is_err());
     }
 }

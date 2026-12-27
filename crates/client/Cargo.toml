@@ -23,7 +23,7 @@ workspace = true
 
 [dependencies]
 bytemuck = { workspace = true }
-folk = { workspace = true }
+actors = { workspace = true }
 format = { workspace = true }
 glam = { workspace = true }
 gpu = { workspace = true }

@@ -1,0 +1,282 @@
+//! Where an actor is, and which moments their body is made of, by the world's clock alone.
+
+use format::life::{Leg, Life, Move, WayPoint, leg_flags, move_flags};
+use glam::Vec3;
+use std::f32::consts::{PI, TAU};
+
+/// One finished moment of all bones, and how much of it there is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moment {
+    pub which: u32,
+    pub weight: f32,
+}
+/// A movement, and the seconds since it began. None: they are at a moment of their own in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Does {
+    pub which: u32,
+    pub since: Option<f32>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Now {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub does: Does,
+    /// What they did before, and how much of that is still there.
+    pub did: Option<(Does, f32)>,
+    pub on_way: bool,
+    pub hidden: bool,
+}
+impl Now {
+    pub const NOWHERE: Self = Self {
+        at: Vec3::ZERO,
+        yaw: 0.0,
+        does: Does { which: 0, since: None },
+        did: None,
+        on_way: false,
+        hidden: true,
+    };
+}
+
+/// The same angle, at most half a turn from none.
+pub fn short(angle: f32) -> f32 {
+    (angle + PI).rem_euclid(TAU) - PI
+}
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A straight piece of a leg, or the spot that all of it is at.
+struct Piece {
+    from: Vec3,
+    to: Vec3,
+    yaw: f32,
+    seconds: f32,
+    /// Seconds since it began.
+    since: f32,
+    /// Where they looked on the piece before, if that is of the same leg.
+    before: Option<f32>,
+}
+
+/// The way's points in the order in which this leg goes through them.
+struct Points<'a> {
+    all: &'a [WayPoint],
+    back: bool,
+}
+impl Points<'_> {
+    fn get(&self, i: usize) -> (Vec3, f32) {
+        let i = if self.back { self.all.len() - 1 - i } else { i };
+        let p = self.all[i];
+        (p.at.into(), if self.back { 1.0 - p.part } else { p.part })
+    }
+    fn yaw(&self, piece: usize) -> f32 {
+        if self.back {
+            self.all[self.all.len() - 2 - piece].yaw + PI
+        } else {
+            self.all[piece].yaw
+        }
+    }
+    /// The piece that so much of the way lies on.
+    fn piece_at(&self, part: f32) -> usize {
+        let last = self.all.len() - 2;
+        let n = if self.back {
+            let from_end = self.all.partition_point(|p| p.part < 1.0 - part);
+            self.all.len().saturating_sub(from_end + 1)
+        } else {
+            self.all.partition_point(|p| p.part <= part).saturating_sub(1)
+        };
+        n.min(last)
+    }
+}
+
+fn piece(life: &Life, leg: &Leg, since: f32) -> Piece {
+    if leg.on_way == 0 {
+        let spot = life.spots[leg.place as usize];
+        let at = spot.at.into();
+        return Piece { from: at, to: at, yaw: spot.yaw, seconds: leg.seconds, since, before: None };
+    }
+    let points = Points { all: life.points_of(leg.place), back: leg.flags & leg_flags::BACK != 0 };
+    let k = points.piece_at(since / leg.seconds);
+    let ((from, begins), (to, ends)) = (points.get(k), points.get(k + 1));
+    Piece {
+        from,
+        to,
+        yaw: points.yaw(k),
+        seconds: (ends - begins) * leg.seconds,
+        since: since - begins * leg.seconds,
+        before: k.checked_sub(1).map(|k| points.yaw(k)),
+    }
+}
+
+/// When every actor gets to each of their legs.
+#[derive(Clone, Debug)]
+pub struct Rounds {
+    /// By leg: seconds from the round's beginning at which it is over.
+    ends: Vec<f32>,
+}
+impl Rounds {
+    pub fn new(life: &Life) -> Self {
+        let mut ends = vec![0.0; life.legs.len()];
+        for a in &life.actors {
+            let mut sum = 0.0;
+            for i in a.first_leg..a.first_leg + a.legs {
+                sum += life.legs[i as usize].seconds;
+                ends[i as usize] = sum;
+            }
+        }
+        Self { ends }
+    }
+    /// An actor at that time of the world, in seconds.
+    pub fn at(&self, life: &Life, actor: usize, time: f64) -> Now {
+        let a = &life.actors[actor];
+        let legs = life.legs_of(a);
+        let ends = &self.ends[a.first_leg as usize..][..legs.len()];
+        let whole = ends[legs.len() - 1];
+        let into = (time + a.ahead as f64).rem_euclid(whole as f64) as f32;
+        let k = ends.partition_point(|&e| e <= into).min(legs.len() - 1);
+        let (leg, last) = (&legs[k], &legs[(k + legs.len() - 1) % legs.len()]);
+        let since = (into - (ends[k] - leg.seconds)).clamp(0.0, leg.seconds);
+        let does = |leg: &Leg, since: f32| Does {
+            which: leg.does,
+            since: (leg.flags & leg_flags::TOGETHER != 0).then_some(since),
+        };
+        let p = piece(life, leg, since);
+        let turns = life.manners[a.manner as usize].turns;
+        let part = |of: f32, seconds: f32| smooth(of / turns.min(seconds).max(1e-3));
+        let before = p.before.unwrap_or_else(|| piece(life, last, last.seconds).yaw);
+        let turned = part(p.since, p.seconds);
+        let over = part(since, leg.seconds);
+        let other = last.does != leg.does || (last.flags | leg.flags) & leg_flags::TOGETHER != 0;
+        let did = legs.len() > 1 && other && over < 1.0;
+        Now {
+            at: p.from.lerp(p.to, (p.since / p.seconds).clamp(0.0, 1.0)),
+            yaw: before + short(p.yaw - before) * turned,
+            does: does(leg, since),
+            did: did.then(|| (does(last, last.seconds + since), 1.0 - over)),
+            on_way: leg.on_way != 0,
+            hidden: leg.flags & leg_flags::HIDDEN != 0,
+        }
+    }
+}
+
+/// Adds the two moments of a movement that a time lies between. `first`: which of all moments is its first.
+pub fn mix(of: &Move, first: u32, time: f64, weight: f32, out: &mut Vec<Moment>) {
+    if weight <= 0.0 {
+        return;
+    }
+    let loops = of.flags & move_flags::LOOPS != 0;
+    let part = if loops {
+        time.rem_euclid(of.seconds as f64) as f32 / of.seconds
+    } else {
+        (time as f32 / of.seconds).clamp(0.0, 1.0)
+    };
+    let last = if loops { of.moments } else { of.moments - 1 };
+    let at = part * last as f32;
+    let one = (at as u32).min(of.moments - 1);
+    let two = if loops { (one + 1) % of.moments } else { (one + 1).min(of.moments - 1) };
+    let share = at - one as f32;
+    out.push(Moment { which: first + one, weight: weight * (1.0 - share) });
+    if share > 0.0 {
+        out.push(Moment { which: first + two, weight: weight * share });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use format::life::{Actor, Manner, Spot, Way};
+
+    fn act(moments: u32, loops: bool) -> Move {
+        Move { moments, flags: loops.into(), seconds: 2.0, ..Default::default() }
+    }
+    /// Two spots with a way of three pieces between them, which goes round a corner.
+    fn town(legs: Vec<Leg>) -> Life {
+        let spot = |x, yaw| Spot { at: [x, 0.0, 0.0], yaw, seats: 1, ..Default::default() };
+        let point = |x, z, yaw, part| WayPoint { at: [x, 0.0, z], yaw, part };
+        Life {
+            manners: vec![Manner { turns: 0.45, ..Default::default() }],
+            moves: vec![act(4, true), act(4, true)],
+            firsts: vec![0, 4],
+            spots: vec![spot(0.0, 0.3), spot(6.0, -0.3)],
+            ways: vec![Way { points: 4, ..Default::default() }],
+            points: vec![
+                point(0.0, 0.0, 0.0, 0.0),
+                point(0.0, 2.0, PI / 2.0, 0.2),
+                point(6.0, 2.0, PI, 0.8),
+                point(6.0, 0.0, 9.0, 1.0),
+            ],
+            actors: vec![Actor { legs: legs.len() as u32, ..Default::default() }],
+            legs,
+            ..Default::default()
+        }
+    }
+    fn leg(place: u32, on_way: u32, seconds: f32, flags: u32) -> Leg {
+        Leg { place, on_way, does: on_way, seconds, flags, ..Default::default() }
+    }
+    fn there_and_back() -> Life {
+        town(vec![
+            leg(0, 0, 10.0, 0),
+            leg(0, 1, 10.0, 0),
+            leg(1, 0, 10.0, 0),
+            leg(0, 1, 10.0, leg_flags::BACK),
+        ])
+    }
+
+    #[test]
+    fn a_round_comes_back_to_where_it_began() {
+        let f = there_and_back();
+        let r = Rounds::new(&f);
+        let at = |t: f64| r.at(&f, 0, t);
+        assert_eq!(at(5.0).at, Vec3::ZERO);
+        assert!(at(15.0).at.distance(Vec3::new(3.0, 0.0, 2.0)) < 1e-4);
+        assert_eq!(at(25.0).at.x, 6.0);
+        assert!(at(35.0).at.distance(Vec3::new(3.0, 0.0, 2.0)) < 1e-4);
+        // Back they look the other way.
+        assert!((short(at(35.0).yaw - at(15.0).yaw).abs() - PI).abs() < 1e-4);
+        // The world may be months old, or not begun.
+        for time in [5.0, 12.0, 37.9] {
+            let old = at(time + 40.0 * 400_000.0);
+            assert!(old.at.distance(at(time).at) < 1e-3);
+            assert!(at(time - 40.0).at.distance(at(time).at) < 1e-3);
+        }
+    }
+    #[test]
+    fn nobody_jumps_or_spins_round() {
+        for f in [there_and_back(), town(vec![leg(0, 0, 3.0, 0)])] {
+            let r = Rounds::new(&f);
+            let mut last = r.at(&f, 0, 0.0);
+            for i in 1..20_000 {
+                let now = r.at(&f, 0, i as f64 / 200.0);
+                assert!(now.at.distance(last.at) < 0.01, "at {i}");
+                assert!(short(now.yaw - last.yaw).abs() < 0.06, "at {i}");
+                last = now;
+            }
+        }
+    }
+    #[test]
+    fn whoever_begins_together_is_at_the_same_moment() {
+        let mut f = town(vec![leg(0, 0, 4.0, leg_flags::TOGETHER), leg(1, 0, 6.0, leg_flags::TOGETHER)]);
+        f.legs[1].does = 1;
+        let r = Rounds::new(&f);
+        assert_eq!(r.at(&f, 0, 3.0).does, Does { which: 0, since: Some(3.0) });
+        let now = r.at(&f, 0, 4.1);
+        assert!((now.does.since.unwrap() - 0.1).abs() < 1e-4);
+        assert!((now.did.unwrap().0.since.unwrap() - 4.1).abs() < 1e-4);
+    }
+    #[test]
+    fn moments_are_a_whole_body_and_a_loop_has_no_end() {
+        let sum = |m: &[Moment]| m.iter().map(|m| m.weight).sum::<f32>();
+        for t in 0..100 {
+            let mut out = Vec::new();
+            mix(&act(4, true), 4, t as f64 * 0.07, 1.0, &mut out);
+            assert!((sum(&out) - 1.0).abs() < 1e-5);
+            assert!(out.iter().all(|m| (4..8).contains(&m.which)));
+        }
+        let mut out = Vec::new();
+        mix(&act(4, true), 4, 1.75, 1.0, &mut out);
+        assert_eq!((out[0].which, out[1].which), (7, 4));
+        out.clear();
+        mix(&act(4, false), 0, 9.0, 1.0, &mut out);
+        assert_eq!(out, [Moment { which: 3, weight: 1.0 }]);
+    }
+}

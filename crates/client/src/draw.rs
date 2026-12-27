@@ -36,9 +36,9 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::actors::Watch;
+use crate::cast::Cast;
 use crate::reach::{Reach, What};
-use crate::town::Watch;
-use crate::townsfolk::Townsfolk;
 use crate::needs::Shaders;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
@@ -255,7 +255,9 @@ struct App {
     steed: &'static Steed,
     /// What E does here.
     reach: Reach,
-    townsfolk: Townsfolk,
+    cast: Cast,
+    /// What the page was told that E does here.
+    offered: Option<String>,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming<crate::winds::Give>,
@@ -1328,7 +1330,7 @@ impl App {
                 dt,
             };
             let calm = w.unsettled() == 0;
-            if let Some(why) = self.townsfolk.go(r, &self.params, w, looks, calm, &mut self.reach) {
+            if let Some(why) = self.cast.go(r, &self.params, w, looks, calm, &mut self.reach) {
                 tell(&self.scope, "warning", &why);
             }
         }
@@ -1338,14 +1340,18 @@ impl App {
             Some(What::Talk(n)) => Some(n as usize),
             _ => None,
         };
-        self.townsfolk.hear(with, uses, hushes);
-        if let Some((name, text)) = self.townsfolk.says() {
+        self.cast.hear(with, uses, hushes);
+        if let Some((name, text)) = self.cast.says() {
             tell(&self.scope, name, &text);
         }
-        let shown = r.folk.as_ref().map_or([0; 2], |f| [f.many(), f.triangles()]);
-        self.shared.put(Now::Folk, shown[0].into());
-        self.shared.put(Now::FolkTriangles, shown[1].into());
-        self.shared.put(Now::Offers, self.reach.number().into());
+        let shown = r.bodies.as_ref().map_or([0; 2], |f| [f.many(), f.triangles()]);
+        let offers = self.reach.word();
+        if offers != self.offered {
+            tell(&self.scope, "offer", offers.as_deref().unwrap_or_default());
+            self.offered = offers;
+        }
+        self.shared.put(Now::Bodies, shown[0].into());
+        self.shared.put(Now::BodyTriangles, shown[1].into());
         let [_, high] = r.picture().map(|n| n as f32);
         // The picture may have fewer pixels than the screen.
         let less = high / self.shared.load(In::Height).max(1) as f32;
@@ -2017,7 +2023,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.feet.forget();
             a.hero.new_card();
             a.company.new_card();
-            a.townsfolk.new_card();
+            a.cast.new_card();
             a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
@@ -2225,8 +2231,9 @@ async fn run(
         leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
         steed: Steed::of(None, |_| true),
-        reach: Reach::new(shared.load(In::Use), phone),
-        townsfolk: Townsfolk::new(params.folk, [In::Use, In::Hush].map(|k| shared.load(k))),
+        reach: Reach::new(shared.load(In::Use)),
+        cast: Cast::new(params.folk, phone, [In::Use, In::Hush].map(|k| shared.load(k))),
+        offered: None,
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::winds(),

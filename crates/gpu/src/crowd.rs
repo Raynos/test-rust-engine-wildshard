@@ -98,7 +98,7 @@ impl CrowdRow {
             moments,
         }
     }
-    /// One of `folk.rs`, who has no board: so tall, and with that look.
+    /// One of `bodies.rs`, who has no board: so tall, and with that look.
     pub(crate) fn looks_like(mut self, tall: f32, look: f32) -> Self {
         self.board = [tall, look, 0.0, DEEP];
         self

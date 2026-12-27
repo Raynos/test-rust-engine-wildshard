@@ -523,7 +523,7 @@ fn the_shaders_are_valid() {
         (gpu::crowd::code(), "CrowdRow", size_of::<CrowdRow>()),
         (gpu::crowd::code(), "CrowdKind", size_of::<CrowdKind>()),
         (gpu::crowd::steps_code(), "CrowdAsks", size_of::<Asks>()),
-        (gpu::folk::code(), "FolkLook", gpu::folk::LOOK),
+        (gpu::bodies::code(gpu::bodies::PLAIN), "BodyNumbers", size_of::<format::life::Look>()),
         (gpu::names::code(), "NameRow", size_of::<NameRow>()),
     ] {
         let module = naga::front::wgsl::parse_str(&code)

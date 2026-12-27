@@ -53,6 +53,8 @@ struct Page {
     hidden: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
+    /// What E does where one stands. Empty: nothing.
+    offers: RefCell<String>,
     worker: RefCell<Option<Worker>>,
     /// Promises we gave out: a number, the scenario's name, and how to settle it. Number 0
     /// is `ready`.
@@ -341,7 +343,7 @@ impl Page {
             ("lifted", now(Now::Lifted).into()),
             (
                 "offers",
-                crate::reach::What::word(now(Now::Offers) as u32).into(),
+                Some(self.offers.borrow().as_str()).filter(|w| !w.is_empty()).into(),
             ),
             ("people", (now(Now::Others) + 1.0).into()),
         ])
@@ -1139,6 +1141,7 @@ pub fn start() -> Result<(), JsValue> {
         window: window.clone(),
         gpu_errors: RefCell::default(),
         warnings: RefCell::default(),
+        offers: RefCell::default(),
         worker: RefCell::default(),
         open: RefCell::default(),
         next_id: Cell::new(0),
@@ -1223,6 +1226,9 @@ pub fn start() -> Result<(), JsValue> {
         // `ready` with `sharp: false` is for the player: scripts wait until all is there.
         if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) {
             p.answered(0, &JsValue::UNDEFINED);
+        }
+        if let Some(word) = text("offer") {
+            p.offers.replace(word);
         }
         for name in ["talk_look", "talk"] {
             let talking = get(&p.window, "talking");

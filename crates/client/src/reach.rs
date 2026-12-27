@@ -14,36 +14,17 @@ pub enum What {
     Leave(u32),
 }
 impl What {
-    /// As `Now::Offers` has it. 0 is nothing.
-    pub fn number(self) -> u32 {
+    /// Which goes first where two are as near.
+    fn rank(self) -> u32 {
         match self {
-            Self::Talk(_) => 1,
-            Self::Enter(_) => 2,
-            Self::Leave(_) => 3,
+            Self::Talk(_) => 0,
+            Self::Enter(_) => 1,
+            Self::Leave(_) => 2,
         }
-    }
-    /// What the button on a phone says.
-    pub fn word(number: u32) -> Option<&'static str> {
-        match number {
-            1 => Some("Talk"),
-            2 => Some("Enter"),
-            3 => Some("Leave"),
-            _ => None,
-        }
-    }
-    /// What stands over it. A phone has a button, and no E.
-    fn hint(self, phone: bool) -> Option<Name> {
-        let word = Self::word(self.number())?;
-        Name::of(&if phone {
-            word.into()
-        } else {
-            format!("E {word}")
-        })
     }
 }
 
-/// Metres on the ground from which one can talk to somebody, and those up or down from which anything can be reached.
-pub const TALKS: f32 = 2.6;
+/// Metres up or down from which anything can be reached.
 const HIGH: f32 = 2.2;
 /// So near nobody has to look at it.
 const CLOSE: f32 = 0.7;
@@ -55,6 +36,7 @@ const SAME: f32 = 0.3;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Offer {
     what: What,
+    word: Name,
     hint: WorldPos,
     off: f32,
 }
@@ -67,20 +49,16 @@ pub struct Reach {
     /// What had the hint in the last frame.
     had: Option<What>,
     presses: i32,
-    /// By `What::number`.
-    hints: [Option<Name>; 4],
 }
 
 impl Reach {
     /// `presses`: how often E was pressed before.
-    pub fn new(presses: i32, phone: bool) -> Self {
-        let all = [What::Talk(0), What::Enter(0), What::Leave(0)];
-        let [talk, enter, leave] = all.map(|w| w.hint(phone));
-        Self {
-            presses,
-            hints: [None, talk, enter, leave],
-            ..Self::default()
-        }
+    pub fn new(presses: i32) -> Self {
+        Self { presses, ..Self::default() }
+    }
+    /// What stands over something that can be done. A phone has a button, and no E.
+    pub fn hint_of(word: &str, phone: bool) -> Option<Name> {
+        Name::of(&if phone { word.into() } else { format!("E {word}") })
     }
 
     /// A new frame. `looks` is where one looks. `can`: one is on one's own feet.
@@ -90,8 +68,8 @@ impl Reach {
     }
 
     /// There is something, there, at the height of the eyes, for whoever is within `reach` metres on the ground.
-    /// `hint` is where the hint stands.
-    pub fn offer(&mut self, what: What, reach: f32, at: WorldPos, hint: WorldPos) {
+    /// `word` stands at `hint`: see `hint_of`.
+    pub fn offer(&mut self, what: What, word: Name, reach: f32, at: WorldPos, hint: WorldPos) {
         let Some((eyes, ahead)) = self.from else {
             return;
         };
@@ -108,7 +86,7 @@ impl Reach {
             off
         };
         let is_better = self.best.is_none_or(|b| {
-            let ranks = (what.number(), b.what.number());
+            let ranks = (what.rank(), b.what.rank());
             if ranks.0 != ranks.1 && (off - b.off).abs() <= SAME {
                 ranks.0 < ranks.1
             } else {
@@ -116,7 +94,7 @@ impl Reach {
             }
         });
         if is_better {
-            self.best = Some(Offer { what, hint, off });
+            self.best = Some(Offer { what, word, hint, off });
         }
     }
 
@@ -126,14 +104,13 @@ impl Reach {
         self.had = self.best.map(|b| b.what);
         self.had.filter(|_| is_new)
     }
-    /// As `Now::Offers` has it.
-    pub fn number(&self) -> u32 {
-        self.had.map_or(0, What::number)
+    /// What E does here, for a phone's button.
+    pub fn word(&self) -> Option<String> {
+        self.best.map(|b| b.word.as_str().to_owned())
     }
     /// What stands where, for `names.rs`.
     pub fn hint(&self) -> Option<(WorldPos, Name)> {
-        let best = self.best?;
-        Some((best.hint, self.hints[best.what.number() as usize]?))
+        self.best.map(|b| (b.hint, b.word))
     }
 }
 
@@ -143,6 +120,15 @@ mod tests {
 
     const TALK: What = What::Talk(7);
     const ENTER: What = What::Enter(2);
+    const REACH: f32 = 2.6;
+    fn word(what: What) -> Name {
+        let word = match what {
+            What::Talk(_) => "Talk",
+            What::Enter(_) => "Enter",
+            What::Leave(_) => "Leave",
+        };
+        Reach::hint_of(word, false).unwrap()
+    }
 
     fn at(x: f32, z: f32) -> WorldPos {
         WorldPos::new([3, 4], Vec3::new(x, 1.7, z))
@@ -151,12 +137,12 @@ mod tests {
     fn press(things: &[(What, WorldPos)], had: Option<What>) -> Option<What> {
         let mut r = Reach {
             had,
-            ..Reach::new(0, false)
+            ..Reach::new(0)
         };
         r.begin(at(0.0, 0.0), Vec3::new(0.0, -0.4, -1.0), true);
         things
             .iter()
-            .for_each(|(what, p)| r.offer(*what, TALKS, *p, *p));
+            .for_each(|(what, p)| r.offer(*what, word(*what), REACH, *p, *p));
         r.choose(1)
     }
 
@@ -188,10 +174,10 @@ mod tests {
     }
     #[test]
     fn a_press_counts_once_and_only_on_foot() {
-        let mut r = Reach::new(0, false);
+        let mut r = Reach::new(0);
         let mut frame = |can, presses| {
             r.begin(at(0.0, 0.0), Vec3::NEG_Z, can);
-            r.offer(TALK, TALKS, at(0.0, -1.0), at(0.0, -1.0));
+            r.offer(TALK, word(TALK), REACH, at(0.0, -1.0), at(0.0, -1.0));
             (r.choose(presses), r.hint().map(|h| h.1))
         };
         let hint = Name::of("E Talk");
@@ -204,17 +190,16 @@ mod tests {
     #[test]
     fn a_large_door_is_reached_from_farther() {
         for (reach, there) in [(4.5, false), (7.0, true)] {
-            let mut r = Reach::new(0, false);
+            let mut r = Reach::new(0);
             r.begin(at(0.0, 0.0), Vec3::NEG_Z, true);
-            r.offer(What::Leave(0), reach, at(0.0, -6.0), at(0.0, -6.0));
+            r.offer(What::Leave(0), word(What::Leave(0)), reach, at(0.0, -6.0), at(0.0, -6.0));
             assert_eq!(r.choose(1).is_some(), there);
             assert_eq!(r.hint().map(|h| h.1), Name::of("E Leave").filter(|_| there));
         }
     }
     #[test]
     fn a_phone_has_the_word_alone() {
-        assert_eq!(ENTER.hint(true), Name::of("Enter"));
-        assert_eq!(What::word(TALK.number()), Some("Talk"));
-        assert_eq!(What::word(0), None);
+        assert_eq!(Reach::hint_of("Enter", true), Name::of("Enter"));
+        assert_eq!(Reach::hint_of("Enter", false), Name::of("E Enter"));
     }
 }

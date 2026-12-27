@@ -1,27 +1,27 @@
-//! Draws the people who live in a zone. Everybody has a shape of their own, but all hang on one skeleton and are drawn
-//! with one pipeline out of the same few buffers. What adds up their bones, looks for the light of the ground and
-//! draws the spots under their feet is the crowd's: `crowd.rs`.
+//! Draws whatever lives in a zone. Every one may have a shape of its own, but all are drawn with one pipeline out of the
+//! same few buffers, and the zone's own text says what colour they are. What adds up their bones, looks for the light of
+//! the ground and draws the shade under them is the crowd's: `crowd.rs`.
 //!
-//! One zone's people are here at a time, and no file may be larger than `MOST`, so the memory doesn't grow with the world.
+//! One zone's life is here at a time, and no file may be larger than `MOST`, so the memory doesn't grow with the world.
 
 use crate::crowd::{CrowdKind, CrowdRow, Share};
-use folk::{Folk, Moment};
+use actors::Moment;
+use format::life::{BOX, Body, LEVELS, Life, List, Shown};
 use glam::Vec3;
 
 /// Bodies in the picture at the most.
 pub const ROWS: usize = 96;
-/// Bytes of a file of people at the most, packed as it comes.
+/// Bytes of a `.wslife` at the most, packed as it comes.
 pub const MOST: usize = 8 << 20;
-/// Bytes that say how somebody looks: `FolkLook` in folk.wgsl.
-pub const LOOK: usize = folk::LOOK * 4;
 /// Everybody is in the list once, and twice while they go from one level into the next.
 const ORDERS: usize = ROWS * 3;
 
 /// Somebody in the picture, as `CrowdRow` has it.
 #[derive(Clone, Copy, Debug)]
 pub struct Stands<'a> {
-    pub figure: usize,
-    pub tall: f32,
+    pub look: u32,
+    /// So large against the form.
+    pub size: f32,
     /// In metres of the zone's cell, and from the camera.
     pub feet: Vec3,
     pub from_camera: Vec3,
@@ -33,7 +33,7 @@ pub struct Stands<'a> {
 /// One level of one body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Draw {
-    pub figure: u32,
+    pub form: u32,
     pub level: u32,
 }
 
@@ -94,7 +94,7 @@ impl Scene {
             board: None,
             moments: &moments[..many],
         });
-        self.rows.push(row.looks_like(s.tall, s.figure as f32));
+        self.rows.push(row.looks_like(s.size, s.look as f32));
         Some(self.rows.len() as u32 - 1)
     }
     /// Draws that body so fine. `light` is where the light of its ground is kept.
@@ -104,7 +104,7 @@ impl Scene {
             self.draws.push(draw);
         }
     }
-    /// And the spot under its feet, so dark.
+    /// And the shade under it, so dark.
     pub fn spot(&mut self, row: u32, light: u32, dark: f32) {
         if self.spots.len() < ROWS {
             self.spots.push(
@@ -127,41 +127,41 @@ impl Scene {
 }
 
 /// What all of them have in common, as the crowd's shaders want it.
-pub fn kind(folk: &Folk) -> CrowdKind {
-    CrowdKind::plain(folk.low, folk.size, folk.bones)
+pub fn kind(body: &Body) -> CrowdKind {
+    CrowdKind::plain(body.low.into(), Vec3::splat(BOX), body.bones as usize)
 }
 /// What was read of a file. It takes longer than a picture may, so nobody does it between two.
 pub struct Read {
-    folk: Folk,
-    body: folk::Body,
-    /// A WebP.
-    picture: Vec<u8>,
+    pub life: Life,
+    pub shown: Shown,
 }
 impl Read {
-    pub fn new(file: Vec<u8>) -> Result<Self, String> {
+    pub fn new(file: &[u8]) -> Result<Self, String> {
         if file.len() > MOST {
-            return Err(format!("{} bytes of people are too many", file.len()));
+            return Err(format!("{} bytes of life are too many", file.len()));
         }
-        let (folk, body, picture) = Folk::read(&file).map_err(|e| e.to_string())?;
-        let picture = file[picture].to_vec();
-        Ok(Self {
-            folk,
-            body,
-            picture,
-        })
+        let (life, shown) = Life::read(file).map_err(|e| e.to_string())?;
+        Ok(Self { life, shown })
+    }
+    /// The triangles of each form's levels.
+    #[cfg(any(target_arch = "wasm32", feature = "native"))]
+    fn lists(&self) -> Vec<[List; LEVELS]> {
+        let list = |l: u32| self.shown.body.lists[l as usize];
+        self.life.forms.iter().map(|f| f.levels.map(list)).collect()
     }
 }
-/// What draws them.
-pub fn code() -> String {
-    [
-        crate::crowd::code().as_str(),
-        include_str!("wgsl/folk.wgsl"),
-    ]
-    .concat()
+/// The plainest look there is: each corner's own colour.
+pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
+  return BodyOut(b.colour.rgb, 0.0, 1.0, 1.0, vec3f(0.0), true);
+}
+";
+/// What draws them, with the zone's own `body_look`.
+pub fn code(shading: &str) -> String {
+    [crate::crowd::code().as_str(), include_str!("wgsl/bodies.wgsl"), shading].concat()
 }
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
-pub use card::{FolkPainter, Parts};
+pub use card::{BodyPainter, Parts};
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod card {
@@ -174,6 +174,7 @@ mod card {
     };
     use crate::js::{list, message, obj, set};
     use crate::pipelines::{blend_add, depth_state};
+    use format::life::Look;
     use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
     use js_sys::Object;
     use std::rc::Rc;
@@ -185,7 +186,7 @@ mod card {
 
     const VERTEX_BUFFER: u32 = 0x20;
     const INDEX_BUFFER: u32 = 0x10;
-    /// The numbers of a corner: `FolkCorner` in folk.wgsl.
+    /// The numbers of a corner: `BodyCorner` in bodies.wgsl.
     const CORNER: [(&str, u32); 7] = [
         ("uint16x4", 0),
         ("snorm16x2", 8),
@@ -196,9 +197,10 @@ mod card {
         ("unorm8x4", 28),
     ];
 
-    /// All the people of one zone on the card.
-    pub struct FolkPainter {
-        pub folk: Rc<Folk>,
+    /// All that lives in one zone, on the card.
+    pub struct BodyPainter {
+        pub life: Rc<Life>,
+        lists: Vec<[List; LEVELS]>,
         pub scene: Scene,
         order: Vec<u32>,
         own: [GpuBuffer; OWN],
@@ -219,7 +221,7 @@ mod card {
     const ASKS_AT: usize = 5;
     const MOMENTS_AT: usize = 6;
     /// The browser would keep them until it tidies up, and that may take minutes.
-    impl Drop for FolkPainter {
+    impl Drop for BodyPainter {
         fn drop(&mut self) {
             self.own.iter().for_each(GpuBuffer::destroy);
             self.sheet.destroy();
@@ -230,11 +232,12 @@ mod card {
     pub struct Parts {
         make: Maker,
         queue: GpuQueue,
-        folk: Rc<Folk>,
+        life: Rc<Life>,
+        lists: Vec<[List; LEVELS]>,
+        shown: Shown,
         world: [GpuBuffer; 8],
         pages_on: Option<GpuBuffer>,
         own: [GpuBuffer; OWN],
-        read: Read,
         /// Which of `Parts::large` is being filled, and how many bytes of it are there.
         fills: [usize; 2],
     }
@@ -242,7 +245,9 @@ mod card {
     const AT_ONCE: usize = 1 << 20;
     impl Parts {
         pub fn new(gpu: &Gpu, pools: &Pools, read: Read) -> Result<Self, String> {
-            let Read { folk, body, .. } = &read;
+            let lists = read.lists();
+            let Read { life, shown } = read;
+            let body = &shown.body;
             let empty = |name, bytes: usize, usage| {
                 buffer(
                     gpu,
@@ -253,51 +258,52 @@ mod card {
             };
             let full = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
             let own = [
-                empty("corners of people", body.corners.len(), VERTEX_BUFFER)?,
+                empty("corners of bodies", body.corners.len(), VERTEX_BUFFER)?,
                 empty(
-                    "indexes of people",
+                    "indexes of bodies",
                     size_of_val(&body.indexes[..]),
                     INDEX_BUFFER,
                 )?,
-                full("kind of people", bytemuck::bytes_of(&kind(folk)), UNIFORM)?,
-                empty("people", ROWS * size_of::<CrowdRow>(), STORAGE)?,
-                empty("order of people", (ORDERS + ROWS) * 4, STORAGE)?,
+                full("kind of bodies", bytemuck::bytes_of(&kind(body)), UNIFORM)?,
+                empty("bodies", ROWS * size_of::<CrowdRow>(), STORAGE)?,
+                empty("order of bodies", (ORDERS + ROWS) * 4, STORAGE)?,
                 empty(
-                    "whose light, of people",
+                    "whose light, of bodies",
                     size_of::<crate::crowd::Asks>(),
                     UNIFORM,
                 )?,
-                empty("moments of people", size_of_val(&body.moments[..]), STORAGE)?,
-                empty("bones of people", ROWS * (folk.bones * 3 + 2) * 16, STORAGE)?,
-                empty("light of people", KEPT, STORAGE)?,
-                full("ground under people", &[255; FOUND], STORAGE)?,
+                empty("moments of bodies", size_of_val(&body.moments[..]), STORAGE)?,
+                empty("bones of bodies", ROWS * (body.bones as usize * 3 + 2) * 16, STORAGE)?,
+                empty("light of bodies", KEPT, STORAGE)?,
+                full("ground under bodies", &[255; FOUND], STORAGE)?,
                 full(
-                    "looks of people",
-                    bytemuck::cast_slice(&folk.looks),
+                    "looks of bodies",
+                    bytemuck::cast_slice::<Look, u8>(&life.looks),
                     STORAGE,
                 )?,
             ];
             Ok(Self {
                 make: Maker::new(gpu),
                 queue: gpu.queue.clone(),
-                folk: Rc::new(folk.clone()),
+                life: Rc::new(life),
+                lists,
                 world: pools.for_a_crowd(),
                 pages_on: pools.pages_on.clone(),
                 own,
-                read,
+                shown,
                 fills: [0, 0],
             })
         }
         /// What comes in pieces: the number of the buffer, and what belongs in it.
         fn large(&self) -> [(usize, &[u8]); 3] {
-            let body = &self.read.body;
+            let body = &self.shown.body;
             [
                 (0, &body.corners[..]),
                 (1, bytemuck::cast_slice(&body.indexes)),
                 (MOMENTS_AT, bytemuck::cast_slice(&body.moments)),
             ]
         }
-        /// Brings the next piece to the card. True once all is there: then it is time for `FolkPainter::new`.
+        /// Brings the next piece to the card. True once all is there: then it is time for `BodyPainter::new`.
         pub fn fill(&mut self, pools: &Pools) -> bool {
             let [n, at] = self.fills;
             let Some((to, all)) = self.large().get(n).copied() else {
@@ -322,22 +328,23 @@ mod card {
         }
     }
 
-    impl FolkPainter {
+    impl BodyPainter {
         /// Decodes the picture and compiles. It takes some frames, and holds none of them up.
         pub async fn new(parts: Parts) -> Result<Self, String> {
             let Parts {
                 make: t,
                 queue,
-                folk,
+                life,
+                lists,
                 world,
                 pages_on,
                 own,
-                read,
+                shown,
                 ..
             } = parts;
             // What is on the card by now needn't be here too.
-            let sheet = read.picture;
-            drop(read.body);
+            let Shown { body, code, picture: sheet } = shown;
+            drop(body);
             let [
                 frame,
                 pages,
@@ -447,14 +454,14 @@ mod card {
                 })
                 .collect();
             let corner = obj(&[
-                ("arrayStride", (folk::CORNER as u32).into()),
+                ("arrayStride", (format::life::CORNER as u32).into()),
                 ("attributes", all(&parts)),
             ]);
-            let code = code();
+            let code = super::code(&code);
             let order =
                 |name: &'static str, own, [vertex, entry]: [&str; 2], depth, target: Object| {
                     let v = obj(&[("entryPoint", vertex.into())]);
-                    if vertex == "vs_folk" {
+                    if vertex == "vs_body" {
                         set(&v, "buffers", &list(&[&corner]));
                     }
                     let f = obj(&[("entryPoint", entry.into()), ("targets", list(&[&target]))]);
@@ -494,9 +501,9 @@ mod card {
                 step("crowd_find", &light_group.0),
                 step("crowd_keep", &light_group.0),
                 order(
-                    "people",
+                    "bodies",
                     &place.0,
-                    ["vs_folk", "fs_folk"],
+                    ["vs_body", "fs_body"],
                     depth_state(true, "greater").into(),
                     solid,
                 ),
@@ -535,7 +542,8 @@ mod card {
             let view: JsValue = sheet.create_view().map_err(|e| message(&e))?.into();
             let seen = t.bind(&looks_layout, &[view, smooth]);
             Ok(Self {
-                folk,
+                life,
+                lists,
                 scene: Scene::default(),
                 order: Vec::with_capacity(ORDERS + ROWS),
                 sheet,
@@ -605,7 +613,7 @@ mod card {
             main.set_vertex_buffer(0, Some(&self.own[0]));
             main.set_index_buffer(&self.own[1], GpuIndexFormat::Uint16);
             for (i, d) in (0u32..).zip(self.scene.draws()) {
-                let l = self.folk.figures[d.figure as usize].levels[d.level as usize];
+                let l = self.lists[d.form as usize][d.level as usize];
                 main.draw_indexed_with_instance_count_and_first_index_and_base_vertex_and_first_instance(
                     l.many, 1, l.first, l.base as i32, i,
                 );
@@ -619,7 +627,7 @@ mod card {
         }
         /// Triangles that the next picture draws of them.
         pub fn triangles(&self) -> u32 {
-            let one = |d: &Draw| self.folk.figures[d.figure as usize].levels[d.level as usize].many;
+            let one = |d: &Draw| self.lists[d.form as usize][d.level as usize].many;
             self.scene.draws().iter().map(one).sum::<u32>() / 3
         }
     }
@@ -633,8 +641,8 @@ mod tests {
     fn no_more_than_there_is_room_for() {
         let mut scene = Scene::default();
         let one = Stands {
-            figure: 3,
-            tall: 0.7,
+            look: 3,
+            size: 0.7,
             feet: Vec3::ZERO,
             from_camera: Vec3::X,
             yaw: 0.0,
@@ -652,7 +660,7 @@ mod tests {
                     row.unwrap_or(0),
                     0,
                     Draw {
-                        figure: 3,
+                        form: 3,
                         level: 0,
                     },
                     Share::ALL,

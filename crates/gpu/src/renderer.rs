@@ -204,7 +204,7 @@ pub struct Renderer {
     pub others: [Vec<HeroPainter>; SEATS],
     pub crowds: [Option<CrowdPainter>; SEATS],
     /// The people who live in the zone that one is in.
-    pub folk: Option<crate::folk::FolkPainter>,
+    pub bodies: Option<crate::bodies::BodyPainter>,
     /// What the nearest few ride: by kind, and for each of them in the order of `others`. Empty until somebody does.
     pub steeds: Vec<Vec<HeroPainter>>,
     /// And what all others ride, by kind.
@@ -448,7 +448,7 @@ impl Renderer {
             ridden: false,
             others: Default::default(),
             crowds: Default::default(),
-            folk: None,
+            bodies: None,
             steeds: Vec::new(),
             herds: Vec::new(),
             names: None,
@@ -874,10 +874,10 @@ impl Renderer {
         };
         let crowds = || self.crowds.iter().chain(&self.herds).flatten();
         near().for_each(|n| n.begin(encoder));
-        let folk = self.folk.as_ref().filter(|f| !f.scene.is_empty());
+        let bodies = self.bodies.as_ref().filter(|f| !f.scene.is_empty());
         if near().any(HeroPainter::is_there)
             || crowds().any(CrowdPainter::is_there)
-            || folk.is_some()
+            || bodies.is_some()
         {
             let pass = encoder.begin_compute_pass();
             // One's own mount goes by who sits on it. Everybody else is asked for their water: `HeroPainter::water`.
@@ -889,7 +889,7 @@ impl Renderer {
                 n.find(&pass, &self.pools, self.heave_of(n));
             });
             crowds().for_each(|c| c.prepare(&pass, &self.pools));
-            folk.into_iter().for_each(|f| f.prepare(&pass, &self.pools));
+            bodies.into_iter().for_each(|f| f.prepare(&pass, &self.pools));
             pass.end();
         }
         people().for_each(|p| p.lay(encoder, &self.pools, []));
@@ -1489,7 +1489,7 @@ impl Renderer {
     fn draw_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
         self.near_people().for_each(|n| n.draw(pass, &self.pools));
         self.far_people().for_each(|c| c.draw(pass, &self.pools));
-        self.folk.iter().for_each(|f| f.draw(pass, &self.pools));
+        self.bodies.iter().for_each(|f| f.draw(pass, &self.pools));
     }
 
     /// What of them one sees through: after the sky, or that would be missing behind it.
