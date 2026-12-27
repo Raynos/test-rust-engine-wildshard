@@ -90,6 +90,25 @@ which the compiler leaves out:
 
 What no pixel reads takes no room already, and `centroid` costs nothing (1,864 MB with it, 1,866 without).
 
+### What the thin corners brought
+
+Graphics process in MB, 3456 x 2234, the picture's scale held, three pairs of pages in turns, on 26 December with other
+work on the card. Each page took the places in this order, so the last two also hold what the wood left behind. "Less"
+is the middle of the three differences, then the smallest and the largest:
+
+| Place          | Before         | Thin           | Less |        Range |
+|----------------|----------------|----------------|-----:|-------------:|
+| Start          | 3702 3704 3756 | 3346 3530 3368 |  356 |   174 to 388 |
+| Brasscap, far  | 3703 3700 3128 | 3304 3558 3326 |  142 |  -198 to 399 |
+| Camp           | 3657 3652 3595 | 3352 3590 3384 |  211 |    62 to 305 |
+| Wood           | 5649 6066 5523 | 4551 4620 4648 | 1098 |  875 to 1446 |
+| Sky Reach, far | 5792 6198 5667 | 4559 4615 4653 | 1233 | 1014 to 1583 |
+| Cratefall, far | 5707 6115 5588 | 4560 4620 4655 | 1147 |  933 to 1495 |
+
+The card is no slower: in the wood, the Village and Brasscap the main step took 0.26, 0.08 and 0.09 M clocks less, the
+middle of three turns each. In pictures of all ten zones about 0.01 % of the dots differ at most, except on Mossgate's
+wood: its fine grain hangs on the last digits of the normal, which is a half float now, so there 0.7 to 1 % differ.
+
 ## Where it has to go
 
 | When              | All, at most | Our buffers, at most |
@@ -114,11 +133,9 @@ Each is a commit of its own, weighed old against new in turns, and none may make
    says no if the new one is heavier by more than chance. In six runs of one page the graphics process without the
    corners and the finished pictures lay within 18 MB, the page itself within 33, but the corners within 384. So the
    corners are judged by bytes times triangles, not weighed. *Done when* a page made heavier on purpose is refused.
-3. **Thin corners.** `Varying` in `entry.wgsl` hands 144 bytes from the vertex to the pixel step. First what can be had
-   again in the pixel: the numbers of space, material, instance and lamps from one row number, the way to the eye from
-   the place. Then what most shaders never read. Last, if it is still worth it, two numbers only and all else fetched
-   in the pixel. An early try with 48 to 50 bytes (branch `wip/corner35`) took 113 to 868 MB less in five of six places
-   and 227 more in one. *Done when* the drop is there in at least five of six places in three pairs each.
+3. **Thin corners.** Done on 26 December. A corner hands on 80 bytes instead of 144, or 112 where the card has no
+   half floats: `Packed` in `entry.wgsl`. Material, instance and lamps come from one row number, the place from the way
+   to the eye. The numbers are under "What the thin corners brought".
 4. **The page itself,** largest lot of step 1 first. Whatever is only needed while loading goes back afterwards.
 5. **Our buffers under 1.0 GB:** the shape pages by a third, the triangle list from what is really drawn, tables cut to
    what the fullest place needs plus a quarter. Far things may get coarser here, so pictures decide.
