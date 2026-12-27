@@ -28,6 +28,13 @@ export function program(name: Program, root: string, home = HOME, system = SYSTE
   return { why: `this kit has none for ${system}, only for ${readdirSync(ready).filter((s) => existsSync(join(ready, s, name)) || existsSync(join(ready, s, `${name}.exe`))).sort().join(', ')}` };
 }
 
+/** The engine's page, ready built: `WSHARD_PAGE`, what `web/build.sh` made here, or the kit's own. */
+export function pageFolder(root: string, home = HOME): { path: string; why?: undefined } | { path?: undefined; why: string } {
+  const said = process.env.WSHARD_PAGE, found = [said, join(root, 'dist'), join(home, 'page')].find((p) => p && existsSync(join(p, 'index.html')));
+  if (said && found !== said) throw new Error(`WSHARD_PAGE says ${said}, and no page is there.\n  Fix: give the folder that holds its index.html, or leave WSHARD_PAGE out`);
+  return found ? { path: found } : { why: home === HOME && !isPacked ? 'build it with web/build.sh' : 'this kit was packed without it' };
+}
+
 /** Some ways to unpack a package lose the mark that a file may be run. */
 function runnable(path: string): void {
   try { accessSync(path, constants.X_OK); } catch { chmodSync(path, 0o755); }

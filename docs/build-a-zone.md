@@ -33,10 +33,15 @@ What is built goes into `out/`.
 ## Look
 
 ```sh
-npx wshard inspect out/mill.wspack --png mill.png --from 30,12,60 --to 0,8,0
+npx wshard look mill
 ```
 
-This draws without the engine: a shader of your own shows a stand-in colour.
+This prints an address. Open it in Chrome: your zone as players will see it, on your computer only. After another build load
+the page again; Ctrl+C ends it. A quick picture without the engine, where a shader of your own shows a stand-in colour:
+
+```sh
+npx wshard inspect out/mill.wspack --png mill.png --from 30,12,60 --to 0,8,0
+```
 
 ## Check
 
@@ -50,7 +55,13 @@ npx wshard map mill
 
 ## Hand in
 
-Two pictures are yours to make: `mill/menu/card.webp`, its card in the menu, and `mill/menu/wide.webp`, behind the menu.
+The menu shows your zone from `zone.view`, a place and a direction that you choose. This takes both pictures from there,
+`mill/menu/card.webp` and `mill/menu/wide.webp`. Look at them.
+
+```sh
+npx wshard look mill --pictures
+```
+
 In `mill/credits.txt` name everything that you didn't make, with its maker, source and licence. Music
 (`mill/music-mill.m4a`, with `zone.music(seconds)`) always needs a line there. A person reads whether every work is named.
 
