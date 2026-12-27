@@ -14,9 +14,10 @@ const server = createServer((q, r) => {
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => server.once('listening', ok));
 mkdirSync(out, { recursive: true });
-const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--use-angle=metal', '--hide-scrollbars'] });
+const [W, H] = (process.env.SIZE ?? '1280x720').split('x').map(Number) as [number, number];
+const chrome = await Chrome.start({ headed: false, width: W, height: H, flags: ['--use-angle=metal', '--hide-scrollbars'] });
 try {
-  await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await chrome.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/?fresh&tier=desktop&q=3&res=1`);
   if (!await chrome.waitFor('!!(window.__ready && window.__G && __G.camera)', 300_000)) throw new Error('the room did not start: ' + JSON.stringify(chrome.console.slice(0, 5)));
   await sleep(4000);
