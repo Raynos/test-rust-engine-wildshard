@@ -43,7 +43,11 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
   const maps = { noise: plain(noise), beds: plain(sandstone()), weaving: weaving(), spray: dateAtlas() };
   const fires: [number, number, number][] = []; room.scene.traverse((o) => { for (const p of o.userData.hearths ?? []) if (!fires.some((q) => Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 0.65)) fires.push([p.x, p.y, p.z]); });
-  const survey = land(room.terrain.heights, GRID_N, 500, 0.05), sand = new Mesh(survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }, fires));
+  // A drift of sand under the foot of Kestrel mesa, where our road's edge climbs to the rock at the east border: without it that edge lies on the sand there, and
+  // the two flicker. The rock hangs over it by less than knee height. Its shade comes from the room's picture of the land, so it doesn't show as a hump.
+  const heights = Float32Array.from(room.terrain.heights), grain = 500 / (GRID_N - 1);
+  for (let j = 0; j < GRID_N; j++) for (let i = GRID_N - 8; i < GRID_N; i++) { const q = ((250 - i * grain + 250) / 3) ** 2 + ((j * grain - 250 - 27.35) / 1.95) ** 2; if (q < 1) heights[j * GRID_N + i] += 0.6 * (1 - q) ** 1.6; }
+  const survey = land(heights, GRID_N, 500, 0.05), sand = new Mesh(survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }, fires));
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
   const told = convert(room, maps, (m) => zone.add(m), cuts);
