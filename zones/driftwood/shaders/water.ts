@@ -59,8 +59,11 @@ export const sea = raw({
 fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
 /** A sheet of wash: x metres out from its front, w how deep its lace runs, line how thick its edge is. */
 fn @sheet(x: f32, w: f32, line: f32, px: f32, lace: f32) -> f32 {
-  let thr = mix(.12, .74, clamp(x / w, 0.0, 1.0));
-  return smoothstep(-px, px, x) * max(1.0 - smoothstep(line, line + .03 + px, x), (1.0 - smoothstep(w - .12, w, x)) * smoothstep(thr - .04, thr + .04, lace) * .95);
+  // (holes open behind the edge until threads are left, and the threads go as one, by their own thinning)
+  let k = clamp(x / w, 0.0, 1.0);
+  let thr = mix(.3, .8, sqrt(k));
+  let e = .05 + px * .35;
+  return smoothstep(-px, px, x) * max(1.0 - smoothstep(line, line + .03 + px, x), (1.0 - smoothstep(.6, 1.0, k)) * smoothstep(thr - e, thr + e, lace) * .95);
 }
 fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = p.pos.xz;
@@ -91,8 +94,12 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let bowl = @bowl(mr);
   // the swell as the mesh stands: its height, and the lean of its faces
   let wh = select((p.pos.y + bowl.x - ${n(SEA)} - p.extra.w) / ${n(AMP)}, (nz.g - .5) * .5 + (big.r - .5) * .4, far > .5);
-  let fn_ = cross(p.ddy_pos, p.ddx_pos);
-  let lean = select(vec2f(0.0), clamp(-fn_.xz / select(-1.0, 1.0, fn_.y > 0.0) / max(abs(fn_.y), 1e-9) - mp / mr * bowl.y, vec2f(-.5), vec2f(.5)), far < .5) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+  // (their lean is worked out where it is seen: by the mesh's own triangles near water was blue polygons)
+  var lean = vec2f(0.0);
+  if (p.dist < 220.0) {
+    let h0 = @swell(q, p.extra, t);
+    lean = clamp(vec2f(@swell(q + vec2f(.12, 0.0), p.extra, t) - h0, @swell(q + vec2f(0.0, .12), p.extra, t) - h0) / .12, vec2f(-.5), vec2f(.5)) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+  }
   let vd = normalize(V.xz + vec2f(1e-5));
 
   // wavelets sized to the eye: some three metres at the bow, long dashes far off
@@ -106,17 +113,17 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d1 = smoothstep(.02, .6, depth);
   let d2 = smoothstep(1.6, 8.0, depth);
   let d3 = smoothstep(7.0, 14.0, depth);
-  let shallow = mix(${COL.shallow}, vec3f(.03, .6, .72), .55);
+  let shallow = mix(${COL.shallow}, vec3f(.02, .5, .6), .72);
   let deepC = mix(${COL.deep}, vec3f(.006, .125, .55), .7);
-  var c = mix(mix(${COL.shore}, shallow, .6), shallow, d1) * (1.0 + .5 * smoothstep(.03, .5, depth) * (1.0 - smoothstep(.9, 4.6, depth)));
+  var c = mix(mix(${COL.shore}, shallow, .82), shallow, d1) * (1.0 + .14 * smoothstep(.03, .5, depth) * (1.0 - smoothstep(.9, 4.6, depth)));
   c = mix(mix(c, ${COL.mid}, d2), deepC, d3);
 
-  // the Maelstrom's bowl: deep blue at the rim, lit turquoise at the throat, and seven ridges wound inward with the current
+  // the Maelstrom's bowl: dark teal at the rim, lit green at the throat, and seven ridges wound inward with the current
   let maelK = 1.0 - smoothstep(${n(M.rWall)}, ${n(M.rOuter * 1.2)}, mr);
   let armK = 1.0 - smoothstep(${n(M.rWall)}, 128.0, mr);
   var mael = 0.0;
   if (armK > 0.0) {
-    c = mix(c, mix(vec3f(.01, .14, .5), vec3f(.06, .66, .78), maelK * maelK * maelK * maelK), smoothstep(0.0, .3, maelK));
+    c = mix(c, mix(vec3f(.004, .15, .2), vec3f(.05, .7, .58), maelK * maelK * maelK * maelK), smoothstep(0.0, .3, maelK));
     let fp = length(abs(gx) + abs(gy));
     let lzg = 1.0 - ws_tex(m, $foam, q * min(sA, 1.0) * .16 + (nz.rg - .5) * .08, gx * min(sA, 1.0) * .16, gy * min(sA, 1.0) * .16).a;
     let lr = log(mr);
@@ -126,8 +133,8 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let be = clamp(fp * .03, .006, .1);
     c = mix(c, c * vec3f(.5, .62, .86), (1.0 - smoothstep(-.52 - be, -.52 + be, bank)) * .75);
     c = mix(c, c * vec3f(.72, .82, .95), (1.0 - smoothstep(-.4, -.08, bank)) * .6);
-    c = mix(c, vec3f(.07, .62, .8), smoothstep(.1, .5, bank) * .5);
-    c = mix(c, vec3f(.2, .84, .88), smoothstep(.58 - be, .58 + be, bank) * .55);
+    c = mix(c, vec3f(.02, .5, .36), smoothstep(.1, .5, bank) * .5);
+    c = mix(c, vec3f(.12, .8, .52), smoothstep(.58 - be, .58 + be, bank) * .55);
     let sp = (7.0 * th - 14.0 * lr + t * .9 + (nz.r - .5) * .9 + (big.g - .5) * 2.4) * .15915494;
     let nr = floor(sp + .5);
     let cr = sp - nr;
@@ -140,7 +147,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let teeth = ws_tex(m, $noise, vec2f(turn * 3.0 + hs, lr * 4.6), tg, tg.yx).r * .62 + ws_tex(m, $noise, vec2f(turn * 8.0, lr * 13.0 + hs), tg * 2.8, tg.yx * 2.8).g * .5;
     mael = @ridge(cr - ((lzg - .4) * .07 + max(teeth - .6, 0.0) * .16) * g, fp * 2.49 / mr, g, teeth);
     // spray flung inward off the fronts, and threads of foam along the turn between them
-    let torn_ = lzg + (nz.b - .5) * .24 + (ch.z - .4) * .5;
+    let torn_ = lzg + (nz.b - .5) * .16;
     mael = max(mael, smoothstep(.84, .9, torn_ + (teeth - .5) * .3) * smoothstep(0.0, .012, cr) * (1.0 - smoothstep(.03, .085, cr)) * min(g * 2.0, 1.0) * .92);
     c = mix(c, c * vec3f(.34, .48, .8), smoothstep(0.0, .04, cr) * (1.0 - smoothstep(.1, .36, cr)) * .9 * min(g * 1.4, 1.0));
     c = mix(c, vec3f(.16, .8, .84), (1.0 - smoothstep(0.0, .5, -cr)) * step(cr, 0.0) * .66 * min(g * 1.4, 1.0));
@@ -155,14 +162,14 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
   // the surface in flat shapes: crests and faces that look away light, hollows and faces that look here dark
   let low = 1.0 - smoothstep(7.0, 24.0, p.pos.y + V.y * p.dist - ${n(SEA)});
-  let tone = (wh * 1.1 + dot(lean, vd) * 2.6 - dot(lean, sun.xz) * 1.2) * mix(1.0, 1.4, low) + (dot(ch.xy, vd) - dot(ch.xy, sun.xz) * .45 + (nz.g - .5) * .06) * .55;
-  let te = clamp(.02 + p.dist * .0006, .02, .2);
+  let tone = (wh * 1.1 + dot(lean, vd) * 2.6 - dot(lean, sun.xz) * 1.2) + (dot(ch.xy, vd) - dot(ch.xy, sun.xz) * .45 + (nz.g - .5) * .06) * .55;
+  let te = clamp(.03 + p.dist * .0006, .03, .2);
   let hi = smoothstep(.15 - te, .15 + te, tone);
   let hi2 = smoothstep(.38 - te, .38 + te, tone);
   let lo = 1.0 - smoothstep(-.17 - te, -.17 + te, tone);
   let lo2 = 1.0 - smoothstep(-.36 - te, -.36 + te, tone);
   let much = (.3 + .7 * smoothstep(.6, 5.0, depth)) * mix(1.0, .6, smoothstep(60.0, 400.0, p.dist));
-  c *= mix(vec3f(1.0), mix(vec3f(.55, .7, .92), vec3f(.4, .55, .86), low), (lo * mix(.6, .74, low) + lo2 * mix(.3, .62, low)) * much);
+  c *= mix(vec3f(1.0), mix(vec3f(.55, .7, .92), vec3f(.4, .55, .86), low), (lo * mix(.6, .5, low) + lo2 * mix(.3, .34, low)) * much);
   c = mix(c, mix(shallow, mix(deepC, ${COL.mid}, .62) * 1.18, d2), (hi * mix(.2, .3, low) + hi2 * mix(.2, .32, low)) * much);
   c *= (.9 + .14 * smoothstep(-.35, .35, wh)) * ${v3(mix3([1, 1, 1], DAY.sun, .4))};
   c += smoothstep(.62, .8, wind.x) * smoothstep(.45, .65, big.g) * .06 * smoothstep(6.0, 20.0, depth);
@@ -179,13 +186,13 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // the net of light on the bed, seen through clear water
   let bed = q - V.xz / max(V.y, .3) * depth * .7 + ch.xy * .2 + (nz.rg - .5) * 1.1;
   let fine = 1.0 - smoothstep(35.0, 80.0, p.dist);
-  let ns = mix(.043, .14, step(.5, fine));
+  let ns = mix(.043, .11, step(.5, fine));
   let nt = ws_tex(m, $foam, bed * ns, gx * ns, gy * ns);
-  c += vec3f(.92, 1.0, .9) * ((1.0 - smoothstep(.02, .1, select(nt.b, nt.r, fine > .5))) * .34 * smoothstep(.1, .6, depth) * (1.0 - smoothstep(3.5, 8.0, depth)));
+  c += vec3f(.92, 1.0, .9) * ((1.0 - select(smoothstep(.03, .11, nt.b), smoothstep(.012, .055, nt.r), fine > .5)) * mix(.3, .38, step(.5, fine)) * smoothstep(.1, .6, depth) * (1.0 - smoothstep(3.5, 8.0, depth)));
 
-  // foam, each with its cause. Its lace is a net of threads round holes, torn by the wavelets
+  // foam, each with its cause. Its lace is a net of threads round holes, thinned here and there by a slow field
   let zA = min(sA, 1.0) * .16;
-  let lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .24 + (ch.z - .4) * .5;
+  let lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .16;
   // whitecaps: where a crest stands tall inside a gust
   let gust = wh * .9 + (big.r - .5) * 1.3 + (big.b - .5) * .9 + (nz.r - .5) * .2;
   let cap = smoothstep(.33, .55, gust) * smoothstep(2.0, 9.0, depth) * smoothstep(.12, .3, wh + ch.z * .2) * (1.0 - .4 * smoothstep(40.0, 150.0, p.dist));
@@ -198,7 +205,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let f2 = f1 + 1.0 + .45 * reach + .5 * sin(tau - 1.3);
   let f3 = f2 + 1.3 + .7 * sin(tau * .83 - 2.6);
   let near = (1.0 - smoothstep(6.0, 9.5, out)) * step(run, 3.4);
-  foam = max(foam, near * max(max(@sheet(out - f1, .72, max(.11, px * 3.0), px, lace), @sheet(out - f2, .6, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85));
+  foam = max(foam, near * max(max(@sheet(out - f1, 1.25, max(.11, px * 3.0), px, lace), @sheet(out - f2, .8, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85));
   // a collar of foam on what stands in the sea, deepest where the swell strikes it, and lace in its lee
   let cd = sh.b * 12.0;
   let hit = smoothstep(.04, .5, 1.0 - sh.a * 2.0);
@@ -214,7 +221,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // clear over the shoals, the bed showing through; closing with depth, for good from 300 m on, where the bed under deep water is left out; wet sand above the wash
   let wet = (1.0 - smoothstep(f1 - .06 - px, f1, out)) * (1.0 - smoothstep(.2, .5, fall)) * (1.0 - foam);
   c = mix(c, vec3f(.2, .17, .16), wet);
-  var a = mix(.12 + .2 * smoothstep(.03, .8, depth) + .54 * smoothstep(.9, 4.6, depth), .97 + .03 * far, d3);
+  var a = mix(.1 + .52 * smoothstep(.02, 1.0, depth) + .28 * smoothstep(.9, 4.6, depth), .97 + .03 * far, d3);
   a = max(mix(max(a, fres * .8), .42 * smoothstep(-.14, -.06, run), wet), foam) * smoothstep(-.13, -.08, run);
   // far away nothing shows through any more: the bed is left out there, and the water wears its colour
   let shut = smoothstep(220.0, 370.0, p.dist) * step(-.08, run);
@@ -401,11 +408,13 @@ fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let way = p.extra.y;
   let falls = step(way, 0.0);
   let burns = step(1.5, way);
+  // an eye in a fall sees through what is next to it, or the spray round it would be one white frame
+  let clear = mix(1.0, smoothstep(4.0, 17.0, p.dist), falls);
   let white_ = mix(vec3f(.92, 1.0, 1.0), vec3f(1.0, .745, .254), burns);
   let face = abs(dot(normalize(p.nrm.xz + vec2f(1e-4)), normalize(p.view.xz + vec2f(1e-4))));
   if (p.uv.y > 1.5) {
     let f = @foot(p, m, face);
-    return Surface(mix(p.col.rgb, white_, f.y), f.x * .95, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+    return Surface(mix(p.col.rgb, white_, f.y), f.x * .95 * clear, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
   }
   let down = select(p.uv.y, 1.0 - p.uv.y, way < 0.0);
   let k = select(select(2.0, 3.0, falls > .5), 1.0, burns > .5);
@@ -445,7 +454,7 @@ fn surface_column(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let base = 1.0 - falls * smoothstep(.965, 1.0, down);
   let c = mix(mix(mix(p.col.rgb, mix(p.col.rgb, white_, .55), light), white_, white), white_, rise * .5);
   let sheet = mix(mix(.2, .56, falls), .3, burns);
-  let a = (sheet * (1.0 - .45 * down) + light * .2 + white * .46 + rise * .3) * smoothstep(0.0, .05, p.uv.y) * smoothstep(1.0, .9, p.uv.y) * body * base * p.col.a;
+  let a = (sheet * (1.0 - .45 * down) + light * .2 + white * .46 + rise * .3) * smoothstep(0.0, .05, p.uv.y) * smoothstep(1.0, .9, p.uv.y) * body * base * p.col.a * (.12 + .88 * clear);
   return Surface(c * (1.0 + .4 * burns), a, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
