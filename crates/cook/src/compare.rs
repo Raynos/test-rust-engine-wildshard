@@ -1,7 +1,7 @@
 //! Two finished files side by side: how large they are and what they cost the page.
 //!
 //! Such numbers say something about a change only if all else was the same. Two files from different cooks, or cooked
-//! with different switches, differ for that reason alone. So that is said first, and loudly.
+//! with different switches, differ for that reason alone. The first is said before the numbers, and for the second there are none.
 
 use crate::wspack::Result;
 use format::{NEVER, NONE, PAGE_SIZE, Page, Shard, page_kind};
@@ -27,7 +27,25 @@ pub fn switches(o: &crate::Options) -> String {
     if on.is_empty() { "none".into() } else { on.join(", ") }
 }
 
-/// Whether a file was cooked with `rounded`, seen from its places: no file says so. None if too little of it could tell.
+/// The bits of the header's `cook_changed` behind the first: that a file tells its switches at all, and each of them.
+const TOLD: u32 = 2;
+const NAMES: [&str; 4] = ["rounded", "light of another pack", "borders held", "another source_error or color_tolerance"];
+
+/// A cook's switches as its file has them.
+pub fn bits(o: &crate::Options) -> u32 {
+    let usual = crate::Options::default();
+    let other = (o.source_error, o.color_tolerance) != (usual.source_error, usual.color_tolerance);
+    let on = [o.rounded, o.light.is_some(), !o.open.is_empty(), other];
+    on.into_iter().enumerate().fold(TOLD, |all, (i, on)| all | u32::from(on) << (i + 2))
+}
+
+/// The same in words. None: the file is from before they said so.
+pub fn told(bits: u32) -> Option<String> {
+    let on: Vec<&str> = (0..NAMES.len()).filter(|i| bits >> (i + 2) & 1 == 1).map(|i| NAMES[i]).collect();
+    (bits & TOLD != 0).then(|| if on.is_empty() { "none".into() } else { on.join(", ") })
+}
+
+/// Whether a file was cooked with `rounded`, seen from its places, for files that don't say so. None if too little of it could tell.
 ///
 /// Rounded coarse shapes lie on a coarse grid, but for places that finer ones share. Without it one place in 64 does, or fewer.
 pub fn rounded(file: &[u8]) -> Result<Option<bool>> {
@@ -61,6 +79,8 @@ pub fn rounded(file: &[u8]) -> Result<Option<bool>> {
 
 struct Seen {
     by: String,
+    /// `told`
+    switches: Option<String>,
     rounded: Option<bool>,
     /// Bytes, pages, groups, then clusters and triangles of a full grid of such zones, from 400 m up and from the ground.
     sums: [f64; 7],
@@ -73,21 +93,35 @@ fn seen(file: &[u8]) -> Result<Seen> {
     let [c, d] = costs.grid(2.0, 0.8);
     let (pages, groups) = (shard.root.header.page_count, shard.tables.groups.len());
     let sums = [file.len() as f64, f64::from(pages), groups as f64, f64::from(a), f64::from(b), f64::from(c), f64::from(d)];
-    Ok(Seen { by: crate::cooked_by(file)?, rounded: rounded(file)?, sums })
+    let switches = told(shard.root.header.cook_changed);
+    Ok(Seen { by: crate::cooked_by(file)?, switches, rounded: rounded(file)?, sums })
 }
 
-/// The table, with what makes the two files unlike above it.
-pub fn compare(old: &[u8], new: &[u8]) -> Result<String> {
+/// The switches of two files, to hold against each other. Only if both tell them can that be all; of older ones the places show one.
+fn held(told: [&Option<String>; 2], rounded: [Option<bool>; 2]) -> [String; 2] {
+    if let [Some(x), Some(y)] = told {
+        return [x.clone(), y.clone()];
+    }
+    rounded.map(|r| match r {
+        Some(true) => "with `rounded`".into(),
+        Some(false) => "without `rounded`".into(),
+        None => "too small to tell whether with `rounded`".into(),
+    })
+}
+
+/// The table, below what makes the two files unlike. Refuses files that were cooked with other switches, but `anyway`.
+pub fn compare(old: &[u8], new: &[u8], anyway: bool) -> Result<String> {
     let [a, b] = [seen(old)?, seen(new)?];
     let mut out = String::new();
-    let how = |r: Option<bool>| match r {
-        Some(true) => "with `rounded`",
-        Some(false) => "without `rounded`",
-        None => "too small to tell whether with `rounded`",
-    };
-    if a.rounded != b.rounded {
-        let _ = writeln!(out, "WARNING: NOT COOKED WITH THE SAME SWITCHES. The old file: {}. The new one: {}.", how(a.rounded), how(b.rounded));
-        let _ = writeln!(out, "WARNING: the numbers below say nothing about any other change.");
+    let [x, y] = held([&a.switches, &b.switches], [a.rounded, b.rounded]);
+    if x != y {
+        let unlike = format!("NOT COOKED WITH THE SAME SWITCHES. The old file: {x}. The new one: {y}.");
+        if !anyway {
+            return Err(format!("{unlike} Their numbers would say nothing about any other change. Cook one again, or say `anyway`."));
+        }
+        let _ = writeln!(out, "WARNING: {unlike}\nWARNING: the numbers below say nothing about any other change.");
+    } else if a.switches.is_none() || b.switches.is_none() {
+        let _ = writeln!(out, "WARNING: a file here is from before they told their switches. By its places both are {x}; nobody knows of the others.");
     }
     if a.by != b.by {
         let _ = writeln!(out, "WARNING: not the same cook. The old file: {}. The new one: {}.", a.by, b.by);
@@ -99,4 +133,22 @@ pub fn compare(old: &[u8], new: &[u8]) -> Result<String> {
         let _ = writeln!(out, "  {name:<24}{x:>12.places$}{y:>12.places$}{more:>+9.2}%");
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_files_are_known_by_their_places() {
+        assert_eq!((told(0), told(1)), (None, None), "from before they said so");
+        let own = |o: crate::Options| told(bits(&o) | 1);
+        assert_eq!(own(crate::Options::default()).as_deref(), Some("none"));
+        let round = own(crate::Options { rounded: true, ..Default::default() });
+        assert_eq!(round.as_deref(), Some("rounded"));
+        let [x, y] = held([&None, &round], [Some(false), Some(true)]);
+        assert!(x == "without `rounded`" && y == "with `rounded`");
+        let light = own(crate::Options { rounded: true, light: Some(Default::default()), ..Default::default() });
+        assert_eq!(held([&round, &light], [Some(true); 2]), ["rounded", "rounded, light of another pack"]);
+    }
 }

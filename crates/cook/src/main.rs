@@ -3,7 +3,8 @@
 //! that proof alone: every step by itself, and where the zone's edges are open. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
 //! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
-//! `cook compare <old.wshard> <new.wshard>` sets their sizes and costs side by side, and warns if they weren't cooked alike.
+//! `cook compare <old.wshard> <new.wshard>` sets their sizes and costs side by side. It refuses files that were cooked with other
+//! switches, unless one adds `anyway`.
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
 //! `cook back <zone file> <out.wshard>` writes the shard that a loader makes from the new form; `cook check-back` compares
 //! it with the one the zone came from, and `cook check-made` runs the crack proof on it.
@@ -53,8 +54,8 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", cook::prove::Prover::new(&read(path)?)?.run(0, 1)?);
             Ok(())
         }
-        [cmd, old, new] if cmd == "compare" => {
-            print!("{}", cook::compare::compare(&read(old)?, &read(new)?)?);
+        [cmd, old, new, more @ ..] if cmd == "compare" && more.iter().all(|m| m == "anyway") => {
+            print!("{}", cook::compare::compare(&read(old)?, &read(new)?, !more.is_empty())?);
             Ok(())
         }
         // Every step of every model, or of one, as plain numbers: see `cook::levels`.
@@ -187,7 +188,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] | cook check <file.wshard> | cook border <file.wshard> \
-                  | cook compare <old.wshard> <new.wshard> \
+                  | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
                   | cook back <in.wshard, new form> <out.wshard> [the old shard] [--frozen] | cook check-back <old shard> <in.wshard, new form> <what back wrote> | cook check-screen <old shard> <what back wrote> \

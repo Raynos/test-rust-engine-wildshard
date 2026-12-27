@@ -18,7 +18,9 @@ colour, Y up. "Hash" is BLAKE3; a 16-byte hash is its first half.
 ```
 
 The header also names the commit of the cook that wrote the file, and says if that cook had
-other changes; `cook check` prints it. 0 means a file from before this was added.
+other changes; `cook check` prints it. 0 means a file from before this was added. The bits behind that
+say which switches the cook had, such as `rounded`: `bits` in `crates/cook/src/compare.rs`. `cook compare`
+refuses two files cooked with different ones.
 
 `root_hash` covers the root, with the hash field itself zero. Each chunk entry holds the
 hash of its chunk, and each segment entry the hash of its segment. So one hash of 32

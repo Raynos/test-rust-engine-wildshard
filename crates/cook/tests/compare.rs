@@ -30,9 +30,14 @@ fn files_cooked_with_other_switches_are_told_apart() {
     assert!(round.report.text.contains("switches of this cook: rounded"), "{}", round.report.text);
     assert_eq!([&plain, &round].map(|c| rounded(&c.file).expect("read")), [Some(false), Some(true)]);
 
-    let said = compare(&plain.file, &round.file).expect("compared");
-    assert!(said.starts_with("WARNING: NOT COOKED WITH THE SAME SWITCHES. The old file: without `rounded`. The new one: with `rounded`."), "{said}");
-    let said = compare(&round.file, &round.file).expect("compared");
+    let by = ::cook::cooked_by(&round.file).expect("read");
+    assert!(by.ends_with(", switches: rounded") || by.contains("unknown cook"), "{by}");
+
+    let said = compare(&plain.file, &round.file, false).unwrap_err();
+    assert!(said.starts_with("NOT COOKED WITH THE SAME SWITCHES. The old file: none. The new one: rounded."), "{said}");
+    let said = compare(&plain.file, &round.file, true).expect("compared");
+    assert!(said.starts_with("WARNING: NOT COOKED WITH THE SAME SWITCHES.") && said.contains("+0"), "{said}");
+    let said = compare(&round.file, &round.file, false).expect("compared");
     assert!(!said.contains("WARNING"), "{said}");
     assert!(said.contains("bytes") && said.contains("+0.00%"), "{said}");
 }
@@ -58,8 +63,10 @@ fn roofed(wide: f32, moved: f32) -> Vec<u8> {
 fn shade_from_another_pack_only_when_asked() {
     let (small, big, off) = (roofed(60.0, 0.0), roofed(120.0, 0.0), roofed(60.0, 5.0));
     let made = |pack: &[u8], light: Option<&Vec<u8>>| cook(pack, &Options { light: light.map(|l| std::sync::Arc::new(l.clone())), ..Options::default() }).map(|c| c.file).map_err(|e| e.to_string());
+    // The header alone, 256 bytes, says that the switch was on.
+    let rest = |file: Vec<u8>| file[256..].to_vec();
     let plain = made(&small, None).expect("cook");
-    assert!(plain == made(&small, Some(&small)).expect("cook"), "its own light changed the file");
-    assert!(plain != made(&small, Some(&big)).expect("cook"), "a wider roof throws the same shade");
+    assert!(rest(plain.clone()) == rest(made(&small, Some(&small)).expect("cook")), "its own light changed the file");
+    assert!(rest(plain) != rest(made(&small, Some(&big)).expect("cook")), "a wider roof throws the same shade");
     assert!(made(&small, Some(&off)).unwrap_err().contains("other places"));
 }

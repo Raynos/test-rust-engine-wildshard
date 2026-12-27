@@ -53,8 +53,11 @@ pub fn cooked_by(file: &[u8]) -> Result<String> {
     let h = format::Shard::parse(file).map_err(|e| e.to_string())?.root.header;
     Ok(match (h.cook_commit, h.cook_changed) {
         (0, _) => "cooked by an unknown cook, from before files said so".into(),
-        (c, 0) => format!("cooked by {c:08x}"),
-        (c, _) => format!("cooked by {c:08x} with changes that weren't committed"),
+        (c, bits) => {
+            let changed = if bits & 1 == 1 { " with changes that weren't committed" } else { "" };
+            let switches = crate::compare::told(bits).map_or(String::new(), |s| format!(", switches: {s}"));
+            format!("cooked by {c:08x}{changed}{switches}")
+        }
     })
 }
 
@@ -406,7 +409,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let used = |v: Vec3, a: &[f32]| if empty { [a[0], a[1], a[2]] } else { v.to_array() };
     shard.header = Header {
         cook_commit: BUILT.0,
-        cook_changed: BUILT.1,
+        cook_changed: BUILT.1 | crate::compare::bits(options),
         flags: records::header_flags(&pack_file),
         zone_id: format::hash16(json.zone.slug.as_bytes()),
         bounds_min: used(min, &author[..3]),
