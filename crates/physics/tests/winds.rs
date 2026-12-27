@@ -232,6 +232,21 @@ fn a_wall_in_a_stream_stops_nobody() {
     assert!(w.stands_on().is_some() && w.feet().x > 60.0, "{w:?}");
 }
 
+/// Up over what is in the way would be back, on a way that goes down.
+#[test]
+fn a_floor_in_a_stream_that_goes_down_stops_nobody() {
+    let mut list = made::floor(0.0);
+    for y in [20.0, 32.0] {
+        list.extend(made::block(Vec3::new(-15., y, -15.), Vec3::new(15., y + 3.0, 15.)));
+    }
+    let mut t = made::land(&list, false);
+    let down = "winds 1\nstream shaft 2 20 3 0 0 0 0 60 0 0 1 0\n";
+    t.put_winds(HERE[0].zone, Winds::read(down).expect("a way down"));
+    let mut w = on(Vec3::new(0.3, 50.0, 0.0));
+    go(&t, &mut w, Wish::default(), 8.0);
+    assert!(w.feet().y < 2.0 && w.stands_on().is_some(), "{w:?}");
+}
+
 #[test]
 fn one_text_holds_the_winds_of_many_zones() {
     let all = Winds::read_all(&format!("zone one\n{WINDS}zone two-b\nwinds 1\ndeep here -5\n"));
@@ -261,4 +276,13 @@ fn a_list_with_a_fault_says_so_and_unknown_words_are_left_out() {
     for odd in ["stream a 5 20 8 0 0 0 1 2 3 4 5", "lift a 0 0 0 x 2 3", "blast a 0 0 0 1 1 1 5 0", "deep a NaN"] {
         assert!(Winds::read(&format!("winds 1\n{odd}\n")).is_err(), "{odd}");
     }
+}
+
+/// A zone's file may say more than this page knows, and each of two pages reads what the other's zones wrote.
+#[test]
+fn a_word_of_a_later_version_spoils_nothing() {
+    let text = "winds 1\nmount horse 1 0 0 0\nsomething-new hall 1 2 3 1.5 4 5 6 0.5 1\nlift up 0 0 0 9 2 8\n";
+    let all = Winds::read(text).expect("the other lines");
+    assert_eq!((all.mounts().len(), all.counts()), (1, [0, 1, 0]));
+    assert!(Winds::read("winds 1\nmount horse 1 0\n").is_err());
 }

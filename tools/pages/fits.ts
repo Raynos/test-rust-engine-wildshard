@@ -8,11 +8,10 @@
 import { existsSync, openSync, closeSync, readFileSync, readSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
-import { MADE, madeOf } from './names.ts';
+import { asked, list, madeOf, plain } from './names.ts';
 
 /** The 32 bytes from here on in a zone's file are the sum that the world file knows it by. */
 const ROOT = 224;
-const RELEASE = /-\d{2,3}\.wsworld$/;
 
 /** Each zone that a world file names, with its sum. */
 export function sums(sent: Buffer): Map<string, Buffer> {
@@ -32,12 +31,12 @@ function own(path: string): Buffer | null {
   try { return readSync(file, head, 0, head.length, 0) === head.length && head.toString('latin1', 0, 6) === 'WSHARD' ? head.subarray(ROOT) : null; } finally { closeSync(file); }
 }
 
-/** What a page would refuse. `made` is the ending of the names it asks for. A zone that isn't there is another matter. */
-export function misfits(data: string, made = MADE): string[] {
-  const all = readdirSync(data).filter((n) => n.endsWith('.wsworld')), today = made ? all.filter((n) => n.endsWith(`${made}.wsworld`)) : [];
-  // A working folder's names carry no release, and a server gives them today's.
-  const worlds = today.length ? today : all.filter((n) => !RELEASE.test(n)), wrong: string[] = [];
-  if (all.length && !worlds.length) return [`${data} has only ${all.join(', ')}, and this page asks for names with "${made}"`];
+/** What a page would refuse. `made` is what it says of its names, `madeOf`. A zone that isn't there is another matter. */
+export function misfits(data: string, made = ''): string[] {
+  const all = readdirSync(data).filter((n) => n.endsWith('.wsworld')), says = made || list(data), today = all.filter((n) => n !== plain(n) && n === asked(says, plain(n)));
+  // A working folder has plain names, and a server gives them today's.
+  const worlds = today.length ? today : all.filter((n) => n === plain(n)), wrong: string[] = [];
+  if (all.length && !worlds.length) return [`${data} has only ${all.join(', ')}, and this page asks for ${asked(says, 'world.wsworld')}`];
   for (const world of worlds) for (const [zone, sum] of sums(readFileSync(join(data, world)))) {
     const path = join(data, `${zone}.wshard`), is = existsSync(path) ? own(path) : null;
     if (is && !is.equals(sum)) wrong.push(`${zone}.wshard is ${is.toString('hex', 0, 4)}, and ${world} was made with ${sum.toString('hex', 0, 4)}`);
@@ -58,30 +57,30 @@ export function inCode(n: bigint): Buffer {
 /** Whether a page takes the list of all kinds of zone that lies there: what is wrong, or nothing. One that it doesn't take it leaves
  *  aside without a word, and opens some zones later: weighed or timed so, it is another page. */
 export function strangeKinds(page: string, data: string, world = 'world'): string {
-  const mine = join(data, `${world}${madeOf(page) || MADE}.kinds`), list = existsSync(mine) ? mine : join(data, `${world}.kinds`);
-  if (!existsSync(list)) return `${list} isn't there`;
-  const fits = readFileSync(join(page, 'client_bg.wasm')).includes(inCode(readFileSync(list).readBigUInt64LE(8)));
-  return fits ? '' : `${list} was made by other code than the page in ${page}`;
+  const mine = join(data, asked(madeOf(page) || list(data), `${world}.kinds`)), kinds = existsSync(mine) ? mine : join(data, `${world}.kinds`);
+  if (!existsSync(kinds)) return `${kinds} isn't there`;
+  const fits = readFileSync(join(page, 'client_bg.wasm')).includes(inCode(readFileSync(kinds).readBigUInt64LE(8)));
+  return fits ? '' : `${kinds} was made by other code than the page in ${page}`;
 }
 
 /** The zones of a world whose tables aren't there. A page works those out itself, and until then it's another page to weigh or time. */
 export function withoutTables(page: string, data: string): string[] {
-  const all = readdirSync(data), made = madeOf(page) || MADE, own = (n: string) => existsSync(join(data, `${n}${made}.tables`)) || existsSync(join(data, `${n}.tables`));
-  const mine = all.filter((n) => n.endsWith(`${made}.wsworld`)), worlds = mine.length ? mine : all.filter((n) => n.endsWith('.wsworld') && !RELEASE.test(n));
+  const all = readdirSync(data), made = madeOf(page) || list(data), own = (n: string) => existsSync(join(data, asked(made, `${n}.tables`))) || existsSync(join(data, `${n}.tables`));
+  const of = all.filter((n) => n.endsWith('.wsworld')), mine = of.filter((n) => n !== plain(n) && n === asked(made, plain(n))), worlds = mine.length ? mine : of.filter((n) => n === plain(n));
   const zones = new Set(worlds.flatMap((w) => [...sums(readFileSync(join(data, w)))].map(([zone]) => zone)));
   return [...zones].filter((n) => existsSync(join(data, `${n}.wshard`)) && !own(n)).map((n) => `${n} has no tables for the page in ${page}`);
 }
 
 /** For a server, before it opens. */
 export function mustFit(page: string, data: string): void {
-  const wrong = misfits(data, madeOf(page) || MADE);
+  const wrong = misfits(data, madeOf(page));
   if (wrong.length) throw new Error(`the world and its zones don't belong together, and the page would refuse them:\n  ${wrong.join('\n  ')}`);
 }
 
 if (import.meta.main) {
   const [data, page] = process.argv.slice(2);
   if (!data) throw new Error('Usage: fits.ts <shard files> [built page]');
-  const wrong = misfits(data, (page && madeOf(page)) || MADE);
+  const wrong = misfits(data, page && madeOf(page));
   for (const w of wrong) console.log(`WRONG ${w}`);
   console.log(wrong.length ? `${wrong.length} wrong` : 'all right: every zone here is the one that the world was made with');
   process.exitCode = wrong.length ? 1 : 0;

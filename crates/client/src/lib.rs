@@ -90,6 +90,7 @@ pub mod steps;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
 pub mod tally;
+pub mod traits;
 pub mod under;
 pub mod ups;
 pub mod waiting;

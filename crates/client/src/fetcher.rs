@@ -20,6 +20,7 @@ use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
 use crate::pause::{self, Pause};
+use crate::shelf::Id;
 use crate::stash::Stash;
 use crate::steps::{Steps, Watch, let_go, part_in, sleep};
 use crate::tally::{Limit, Tally, Why};
@@ -96,8 +97,12 @@ const SILENT_MS: i32 = 15_000;
 const ALL_SILENT_MS: [i32; 2] = [5_000, 10_000];
 /// Seconds. The quickest answer in that time says how far away the server is.
 const LATELY: f64 = 10.0;
-/// Between two times that the list of what is on disk is written down, in milliseconds.
-const SAVE_MS: i32 = 3_000;
+/// Between two times that the list of what is on disk is written down, in milliseconds: so much is lost when somebody loads
+/// the page again. And every so often the disk is told to hold it for good, which takes longer.
+const SAVE_MS: i32 = 500;
+const FOR_GOOD: u32 = 6;
+/// Bytes of pieces that wait in memory for a free block.
+const HOMELESS: usize = 8 << 20;
 /// Numbers for a piece on its way between workers.
 const PIECE: usize = 8;
 
@@ -202,6 +207,13 @@ pub struct Fetcher {
     openings: RefCell<Openings>,
     /// The zones round the start are open. Before that only their coarse looks are loaded ahead.
     begun: Cell<bool>,
+    /// What came while no block was free. Whoever waited for it has it, and it goes to the disk as soon as one is.
+    homeless: RefCell<Vec<(Id, Vec<u8>)>>,
+    /// How often the list was written down, and when that was, in milliseconds.
+    saves: Cell<u32>,
+    saved: Cell<f64>,
+    /// The page was told of zones that wait for long.
+    is_late: Cell<bool>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
@@ -284,6 +296,10 @@ impl Fetcher {
             workers: workers.into_iter().map(RefCell::new).collect(),
             files,
             begun: Cell::new(false),
+            homeless: RefCell::default(),
+            saves: Cell::new(0),
+            saved: Cell::new(now_ms()),
+            is_late: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
             sharp_until: Cell::new(None),
@@ -309,6 +325,7 @@ impl Fetcher {
         for (w, port) in fetcher.workers.iter().enumerate() {
             fetcher.listen(w, &port.borrow());
         }
+        fetcher.make_room(&mut fetcher.line.borrow_mut());
         let f = fetcher.clone();
         fetcher.steps.when_more(move || {
             f.tally.borrow_mut().keep_going();
@@ -402,9 +419,25 @@ impl Fetcher {
         for (block, _) in resting.extract_if(.., |r| r.1 == 0) {
             keeper.rested(block);
         }
+        let mut homeless = self.homeless.borrow_mut();
+        homeless.retain(|(id, bytes)| keeper.find(*id).is_none() && keeper.put(*id, bytes).is_none());
+        keeper.flush();
+    }
+
+    /// Also while so much comes that no timer has its turn.
+    fn write_down(&self) {
+        let now = now_ms();
+        if now - self.saved.get() >= SAVE_MS as f64 {
+            self.saved.set(now);
+            self.keeper.borrow_mut().write_down();
+        }
     }
 
     fn save(self: &Rc<Self>) {
+        self.saves.set(self.saves.get() + 1);
+        if !self.saves.get().is_multiple_of(FOR_GOOD) {
+            return self.write_down();
+        }
         self.keeper.borrow_mut().save();
         // What had to go or came damaged after it was loaded ahead, though nobody has moved.
         let lacks = self.line.borrow_mut().lacks();
@@ -425,6 +458,19 @@ impl Fetcher {
             self.open_ahead();
         }
         self.open_far();
+        self.tell_late();
+    }
+
+    /// Tells the page which zones have waited for long to be open, and for what, for its report.
+    fn tell_late(&self) {
+        let late = self.openings.borrow_mut().late(now_ms() / 1000.0);
+        if late.is_empty() && !self.is_late.get() {
+            return;
+        }
+        self.is_late.set(!late.is_empty());
+        let numbers = late.iter().flat_map(|&(kind, what, s)| [kind as f64, what as u8 as f64, s]);
+        let numbers: Vec<f64> = numbers.collect();
+        self.steps.tell("late", Float64Array::from(&numbers[..]).into());
     }
 
     fn hear(self: &Rc<Self>, w: usize, said: &Array) {
@@ -751,7 +797,15 @@ impl Fetcher {
         let mut keeper = self.keeper.borrow_mut();
         let mut places = vec![None; came.len()];
         for ((piece, bytes, _), place) in came.iter().zip(&mut places) {
-            *place = keeper.put((kind as u32, *piece), bytes);
+            let id = (kind as u32, *piece);
+            *place = keeper.put(id, bytes);
+            if place.is_none() && keeper.takes_more() {
+                let mut homeless = self.homeless.borrow_mut();
+                let waiting: usize = homeless.iter().map(|h| h.1.len()).sum();
+                if waiting + bytes.len() <= HOMELESS {
+                    homeless.push((id, bytes.clone()));
+                }
+            }
         }
         if !keeper.flush() {
             places.fill(None);
@@ -775,15 +829,15 @@ impl Fetcher {
     fn make_room(&self, line: &mut Line) {
         let now = now_ms() / 1000.0;
         let mut keeper = self.keeper.borrow_mut();
-        // Before the first zones are known, nobody can say what is worth keeping.
-        while self.begun.get() {
+        loop {
             // A front has many parts, and what it is worth goes by all pieces of its zone.
             let fronts: Vec<OnceCell<f32>> = vec![OnceCell::new(); self.places.len()];
             let worth = |id: (u32, u32)| match id.1 < FRONT {
                 true => line.worth(id.0 as usize, id.1 as usize, now),
                 false => *fronts[id.0 as usize].get_or_init(|| line.worth_open(id.0 as usize, now)),
             };
-            let Some(leaving) = keeper.make_room(worth) else {
+            // Before the first zones are known, nobody can say what is worth keeping.
+            let Some(leaving) = keeper.make_room(self.begun.get().then_some(worth)) else {
                 break;
             };
             for &(z, i) in leaving.gone.iter().filter(|id| id.1 < FRONT) {
@@ -1156,6 +1210,7 @@ impl Fetcher {
             parcel.send(&self.worker_of(kind), tells::CAME, kind);
         }
         self.make_room(&mut line);
+        self.write_down();
     }
 
     /// What came over the line goes into the second store too.

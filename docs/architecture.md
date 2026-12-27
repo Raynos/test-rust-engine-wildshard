@@ -41,7 +41,19 @@ No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
   `crates/gpu` includes it, with no copy. A name or signature changes only after both agree.
 - `stream` decides; `gpu` obeys. `stream` never touches WebGPU.
 - The SDK never imports the engine. The engine never imports three.js.
-- Nothing in `crates/` names a zone.
+- Nothing in `crates/` names a zone. What is so in one zone alone is said in its `zone.ts`, and comes in a small file beside the
+  `.wshard`: who lives there, its light, what its meadows need, what its ground wears, where the menu shows it, how long its music
+  is (`name.traits`), what it is from above (`name.map`), and its winds, water, lifts and mounts. So a zone
+  needn't be cooked or loaded again when such a word changes. `tables` joins them into `world.traits` and the like.
+  Its pictures and whom it thanks lie in its folder, `menu/` and `credits.txt`, and `web/zones.sh` lays them out for the page. A zone
+  may lie in a repository of its own: `node tools/sdk/pack.ts` packs the SDK for that (`packages/sdk/README.md`).
+  `crates/format/tests/no_zone_names.rs` finds every name that is still there; its list only gets shorter.
+- What a thing is, the zone says (`zone.underfoot`, `strands`, `undergrowth`, `solid`) and nobody guesses it by English words; `wshard check`
+  only warns when a name sounds as if something was forgotten. One place still guesses, `crates/cook/src/solid.rs`: where the zone says
+  nothing, a material's name tells what holds nobody up and what it is made of.
+- **The world has the list of heroes,** at the head of `world.traits`, and a hero's number in a message is the place in it. The head
+  is `tools/world/world.head`, which lies beside `world.wsworld` as `world.head` when `tables` runs. New ones go behind. Page, engine,
+  `world.traits` and the people's server go out together: `tools/pages/together.ts` looks.
 - Use `pnpm`, Node 24.18 or later, TypeScript run directly by Node, and three.js 0.187.
 - Rust: `export PATH=/opt/homebrew/opt/rustup/bin:$PATH`. Set
   `CARGO_TARGET_DIR=target-<your lane>` so builds don't block each other.
@@ -100,11 +112,13 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
                                                 // starts to thin out (0.8 of gone at most)
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
+  solid?: false;                                // people go through it; without it the cook decides
   mover?: number }                              // moves with this mover; xf is relative to it
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
   cutoff?: number;
   screen?: "refract" | "mirror";           // reads the picture behind it, or a flat mirror
   fog?: false;                             // the shader does its own fog, so the engine adds none
+  painted?: false;                         // wears its shader in Low graphics too, where solid things are painted
   takesShade?: false;                      // gets the whole sun, whatever stands before it
   standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
   surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }
@@ -121,6 +135,7 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
          sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/;
+         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/;
          height?: number /*metres over y 0 to which it stands; default: as high as the zone's things*/;
          beyond?: number /*the share of it that lies on what stands past the border, seen from inside; default 0*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
@@ -178,6 +193,10 @@ doesn't, and bit 15 of each of its clusters' flags (`NO_SHADOW`) tells the page 
 picture of what the sun sees. Without the mark a thing throws a shadow. `throwsShade(object, false)` is
 about the bake alone, for stand-ins.
 
+**Not solid.** What people go through though it looks whole, such as the lower end of a sea, is marked
+with `solid(object, false)`. The cook still leaves out what has water, river, waterfall or foam in its
+material's name, and warns of it; that ends once every zone has the mark.
+
 ### Loose leaves
 
 Simplifying a crown by sliding points makes far trees go thin. So a mesh may say it is loose
@@ -233,6 +252,10 @@ the same ones:
   With `sun` the fog's colour is `mix(color, sun.color, max(0, dot(look, sun.dir))^power)`, where
   `look` goes from the eye to the surface. How much fog there is stays the same. A zone's shaders
   don't get these four numbers: `ZoneRow` below is unchanged.
+  A `veil` stands in the same four numbers, its colour and minus its density, so a space has one or the
+  other. It lies over what is painted (Low graphics, `painted`), `1 - exp(-density * air)`, before the fog,
+  and it is for water: under it a zone's own shaders tint by depth, and what is painted has lost that. It
+  costs nothing in a space without one, and no byte in the file.
   The zone's box ends with its highest thing. With `height` it goes up to so many metres over y 0, so that
   whoever flies above the trees still sees through all the haze. A shader finds that in `air`.
 - **`beyond`** lets a zone's fog also lie on what isn't its own, for whoever is inside. Of a pixel of anything else

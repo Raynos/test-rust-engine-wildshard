@@ -1,6 +1,6 @@
 //! What a picture loses in a zone's file, and what it weighs with one channel stored as numbers, without cooking anything:
 //!   cargo run --release -p cook --example numbers -- <zone.wspack> <texture> <channel 0-3> <what 255 stands for, in metres> [roads]
-//! With `roads` a texel counts only where the first channel is over 40 of 255: 142,244 of Brasscap's.
+//! With `roads` a texel counts only where the first channel is over 40 of 255: a town has 142,244 of them.
 
 use cook::picture::{Made, Texels, pack_all};
 use cook::texture::{Pictures, cooked, sources, textures_of};

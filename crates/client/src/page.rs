@@ -14,13 +14,13 @@ use web_sys::{
 };
 
 use crate::camera::keys;
-use crate::params::Choice;
+use crate::params::Asked;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
 use crate::asleep::{LOOK_MS, Next, Seen, Watch};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
-use crate::who::Who;
+use crate::who::Called;
 
 /// How often it is looked whether the player still waits for solid shapes.
 const WAITS_MS: i32 = 100;
@@ -924,13 +924,11 @@ fn publish(page: &Rc<Page>) {
     }
     let p = page.clone();
     let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
-        let who = match (on.as_bool(), on.as_string().as_deref()) {
-            (_, Some("none")) => Some(Choice::Nobody),
-            (_, Some("auto")) => Some(Choice::Zones),
-            // As menus of older pages saved it.
-            (Some(rook), _) => Some(Choice::Always(if rook { Who::ROOK } else { Who::SPIRIT })),
-            (_, Some(name)) => Who::named(name).map(Choice::Always),
-            _ => None,
+        let who = match on.as_string().as_deref() {
+            Some("none") => Some(Asked::Nobody),
+            Some("auto") => Some(Asked::Zones),
+            Some(name) => Called::of(name).map(Asked::Always),
+            None => None,
         };
         if let Some(who) = who {
             p.shared.store(In::Hero, who.number() as i32);
@@ -939,7 +937,6 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "hero", hero.as_ref());
     hero.forget();
-    set(&api, "heroes", &Who::list().into());
     let p = page.clone();
     let push = Closure::<dyn FnMut(f64, f64)>::new(move |right: f64, ahead: f64| {
         for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead)] {

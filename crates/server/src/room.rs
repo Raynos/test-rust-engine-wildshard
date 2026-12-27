@@ -159,6 +159,9 @@ pub struct Room {
     walks: Vec<(u16, Walks)>,
     /// Who knows it is a bot, and may be called one.
     pub bot_key: Option<[u8; 16]>,
+    /// `net::heroes::print` of the world's list: a page with another one would show somebody else. 0: not known, and
+    /// then any is right.
+    pub heroes: u32,
     /// Whoever was refused, and since when.
     going: Vec<(Box<dyn Wire>, u32)>,
 }
@@ -221,6 +224,7 @@ impl Slot {
         said: &[u8],
         now: u32,
         bot_key: Option<[u8; 16]>,
+        heroes: u32,
         stats: &mut Stats,
     ) -> bool {
         let quiet = now.wrapping_sub(self.spoke);
@@ -228,8 +232,8 @@ impl Slot {
             let Some(hello) = Hello::read(said) else {
                 return false;
             };
-            // It wouldn't understand half of what is said here.
-            if hello != Hello::OURS {
+            // It wouldn't understand half of what is said here, or would show others as whom they aren't.
+            if !hello.fits(Hello::with(heroes)) {
                 wire.end(Why::OTHER_RELEASE);
                 self.is_refused = true;
                 return false;
@@ -362,6 +366,7 @@ impl Room {
             yards: None,
             walks: Vec::with_capacity(people),
             bot_key: None,
+            heroes: 0,
             going: Vec::new(),
         }
     }
@@ -447,6 +452,7 @@ impl Room {
                             &said[..len],
                             now,
                             self.bot_key,
+                            self.heroes,
                             &mut self.stats,
                         )
                     }
@@ -1074,6 +1080,23 @@ mod tests {
         let waiting = a.end.0.lock().unwrap().to_page.len();
         assert!((15..25).contains(&waiting), "{waiting}");
         assert!(b.states > 190, "{}", b.states);
+    }
+
+    #[test]
+    fn whoever_has_another_list_of_heroes_loads_the_page_again() {
+        let mut room = Room::new();
+        room.heroes = 7;
+        let said = [vec![0, 7], Hello::OURS.write()[..6].to_vec(), Hello::with(8).write().to_vec(), Hello::with(7).write().to_vec()];
+        let mut pages = said.map(|hello| {
+            let page = Page::enter(&mut room, 0);
+            page.end.0.lock().unwrap().to_room[0] = hello;
+            page
+        });
+        room.go(50);
+        pages.iter_mut().for_each(|p| p.hear(50, [0, 0]));
+        let words = pages.map(|p| p.end.0.lock().unwrap().last_word);
+        // The second is as a page of before says it, only that its other number fits here by chance.
+        assert_eq!(words, [Some(Why::OTHER_RELEASE), None, Some(Why::OTHER_RELEASE), None]);
     }
 
     #[test]

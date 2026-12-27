@@ -4,16 +4,16 @@ space sea
 space trench
 space dry deep
 mover the Grinning Gull
-mover sailboat north
-mover manta north
-mover sailboat south
-mover manta south
-mover sailboat east
-mover manta east
-mover sailboat west
-mover manta west
-mover sailboat middle
-mover manta middle
+mover manta Driftwood Isle
+mover sailboat Driftwood Isle
+mover manta Emberpeak
+mover sailboat Emberpeak
+mover manta Mossback
+mover sailboat Mossback
+mover manta Port Barnacle
+mover sailboat Port Barnacle
+mover manta Stiltwick
+mover sailboat Stiltwick
 place The Deep, bonefields | 57,-213.8,51 | dry deep
 place The Deep, forge | 126,-205.26,24 | dry deep
 place The Deep, throne | 63,-197.91,-36 | dry deep

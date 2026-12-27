@@ -1,5 +1,5 @@
 //! Swimming: on top of the water where it is too deep to stand, and under it for who dives. The numbers are
-//! Driftwood's.
+//! those of a game about divers.
 
 use crate::walker::{STEP, Wish};
 use glam::Vec3;
@@ -129,6 +129,14 @@ impl Swim {
                 level.with_y(velocity.y + (up - velocity.y) * part(LIFTS))
             }
         })
+    }
+
+    /// How somebody swims whom something carries, `deep` metres under the top.
+    pub fn carried(deep: Option<f32>) -> Swim {
+        match deep {
+            Some(d) if d > FLOATS + UNDER => Swim::Under { rises: false },
+            _ => Swim::No,
+        }
     }
 
     /// None out of the water, else whether it is under it.

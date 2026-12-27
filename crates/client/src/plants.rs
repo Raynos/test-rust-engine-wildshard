@@ -68,30 +68,37 @@ pub fn tiles(f: &FieldRow, map: &[Sample]) -> Vec<Tile> {
     out
 }
 
-/// What a zone's fields need so that they look as in the room it comes from.
-struct Meadow {
-    zone: &'static str,
-    /// How far each field stands whole, in metres and in the order of the zone's file.
-    whole: &'static [f32],
-    /// How much light the painted look of each loses in shade, as `ModelRow::dark` has it. Far plants know
-    /// only that look, and without a number they stand on dark ground as bright as in the sun.
-    dark: &'static [u32],
-    /// How many of each field's steps, finest first, still show the whole plant; 0 for all of them.
-    steps: &'static [u32],
+/// What a field needs to look as in the room it comes from. The zone says it at the field, `zone.field` in its
+/// TypeScript, and it comes with the zone's traits. Without it a field stands whole to an eighth of its reach.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Needs {
+    /// How far it stands whole, in metres. Not where the card has room only for the maps near the camera, as on
+    /// phones: nobody has timed more plants there.
+    pub whole: Option<f32>,
+    /// How many of its steps, finest first, still show the whole plant; 0 for all of them. The coarser ones may have lost
+    /// a flower's petals, or its stalk.
+    pub shapes: u32,
+    /// How much light its painted look loses in shade, as `ModelRow::dark` has it, or 0. Far plants know only that look,
+    /// and without a number they stand on dark ground as bright as in the sun.
+    pub dark: u32,
 }
 
-/// Mossgate's room has its meadow whole to 45 m ahead of the eye and gone at 54 m; here the grass is
-/// gone at 60 m. Its light comes from the zone's own shaders, run with sun and without.
-/// Of its flowers' coarser steps the cook left the daisies a stalk without petals and the bells petals without a
-/// stalk. Only the umbels have a second one with both.
-/// Who isn't named stands whole to an eighth of its reach, and so do all where the card has room only for
-/// the maps near the camera, as on phones: nobody has timed more plants there.
-const MEADOWS: [Meadow; 1] = [Meadow {
-    zone: "mossgate",
-    whole: &[45.0; 4],
-    dark: &[0xed9a_d4e3, 0xff84_a0ae, 0xff84_a0ae, 0xff84_a0ae],
-    steps: &[0, 1, 2, 1],
-}];
+impl Needs {
+    /// Words and their numbers, two and two. A word of a later version is left out.
+    pub fn read(words: &[&str]) -> Option<Needs> {
+        let mut own = Needs::default();
+        let (pairs, []) = words.as_chunks::<2>() else { return None };
+        for [what, n] in pairs {
+            match *what {
+                "whole" => own.whole = Some(n.parse().ok().filter(|m: &f32| m.is_finite() && *m > 0.0)?),
+                "shapes" => own.shapes = n.parse().ok()?,
+                "dark" => own.dark = u32::from_str_radix(n, 16).ok()?,
+                _ => {}
+            }
+        }
+        Some(own)
+    }
+}
 
 /// The word that says how much light a field loses in shade. A zone's tables may have it, and then it stays.
 const DARK: usize = 0;
@@ -102,18 +109,15 @@ const FURTHER: usize = 1;
 /// The word that says how many steps of a field's plants may be drawn, 0 for all. Read by `wgsl/grow.wgsl` too.
 const STEPS: usize = 2;
 
-/// Tells a zone's fields how far they stand whole, and how dark they are in shade.
-pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
-    let own = MEADOWS.iter().find(|m| m.zone == zone);
-    for (i, f) in fields.iter_mut().enumerate() {
-        let whole = own.filter(|_| !near_only).and_then(|m| m.whole.get(i));
-        f.reserved[FURTHER] = whole.map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
-        let steps = own.filter(|_| !near_only).and_then(|m| m.steps.get(i));
-        f.reserved[STEPS] = steps.map_or(0, |&n| n);
-        if let Some(&dark) = own.and_then(|m| m.dark.get(i))
-            && f.reserved[DARK] == 0
-        {
-            f.reserved[DARK] = dark;
+/// Tells a zone's fields how far they stand whole, and how dark they are in shade. `needs`: by their seeds.
+pub fn stand_whole(needs: &[(u32, Needs)], near_only: bool, fields: &mut [FieldRow]) {
+    for f in fields {
+        let own = needs.iter().find(|n| n.0 == f.seed).map_or(Needs::default(), |n| n.1);
+        let far = if near_only { Needs::default() } else { own };
+        f.reserved[FURTHER] = far.whole.map_or(0, |metres| (metres * 8.0 / f.reach).to_bits());
+        f.reserved[STEPS] = far.shapes;
+        if f.reserved[DARK] == 0 {
+            f.reserved[DARK] = own.dark;
         }
     }
 }
@@ -280,39 +284,37 @@ mod tests {
         assert_eq!(t[25].density, 1.0);
     }
 
+    /// A meadow of grass and three kinds of flowers, with what a zone says of each.
+    const NEEDS: [(u32, Needs); 4] = [
+        (2026, Needs { whole: Some(45.0), shapes: 0, dark: 0xed9a_d4e3 }),
+        (2027, Needs { whole: Some(45.0), shapes: 1, dark: 0xff84_a0ae }),
+        (2028, Needs { whole: Some(45.0), shapes: 2, dark: 0xff84_a0ae }),
+        (2029, Needs { whole: Some(45.0), shapes: 1, dark: 0xff84_a0ae }),
+    ];
+    fn rows(reaches: &[f32]) -> Vec<FieldRow> {
+        let row = |(i, &reach)| FieldRow { reach, seed: 2026 + i as u32, steps: 3, ..meadow().0 };
+        reaches.iter().enumerate().map(row).collect()
+    }
+
     #[test]
-    fn only_the_named_zones_stand_whole_further_out() {
-        let rows = |reaches: &[f32]| -> Vec<FieldRow> {
-            let row = |&reach| FieldRow {
-                reach,
-                ..meadow().0
-            };
-            reaches.iter().map(row).collect()
-        };
+    fn a_field_stands_whole_as_far_as_it_says() {
         let mut moss = rows(&[60.0, 160.0, 160.0, 160.0]);
         let phone = moss.clone();
-        stand_whole("mossgate", false, &mut moss);
+        stand_whole(&NEEDS, false, &mut moss);
         for f in &moss {
             assert_eq!(f.thin_more(44.9, further(f)).keep, 1.0);
             assert!(f.thin_more(45.5, further(f)).keep < 1.0);
             assert_eq!(f.thin_more(f.reach, further(f)).keep, 0.0);
         }
+        assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 2, 1]);
+        // Who says nothing stays as the file has it.
         let was = rows(&[160.0, 90.0, 80.0, 220.0, 170.0, 130.0, 130.0, 130.0, 130.0]);
-        for zone in [
-            "village",
-            "nalati",
-            "cratefall",
-            "pine-hollow",
-            "a new zone",
-            "",
-        ] {
-            let mut now = was.clone();
-            stand_whole(zone, false, &mut now);
-            assert_eq!(now, was, "{zone}");
-            assert!(now.iter().all(|f| further(f) == 1.0), "{zone}");
-        }
-        stand_whole("mossgate", true, &mut moss);
-        assert!(moss.iter().all(|f| further(f) == 1.0));
+        let mut now = was.clone();
+        stand_whole(&[], false, &mut now);
+        assert_eq!(now, was);
+        assert!(now.iter().all(|f| further(f) == 1.0));
+        stand_whole(&NEEDS, true, &mut moss);
+        assert!(moss.iter().all(|f| further(f) == 1.0 && f.reserved[STEPS] == 0));
         for (f, was) in moss.iter_mut().zip(&phone) {
             assert_ne!(f.reserved[DARK], 0, "bright in shade");
             f.reserved[DARK] = 0;
@@ -320,28 +322,26 @@ mod tests {
         }
         // Phones draw the steps they always did; what the zone's tables say goes first.
         moss[0].reserved[DARK] = 7;
-        stand_whole("mossgate", false, &mut moss);
+        stand_whole(&NEEDS, false, &mut moss);
         assert_eq!(moss[0].reserved[DARK], 7);
     }
 
-    /// A daisy's coarser steps are a stalk without petals, a bell's are petals without a stalk.
+    /// What a field needs goes with the field, wherever it stands in the list.
     #[test]
-    fn no_flower_of_mossgate_loses_its_petals_or_its_stalk() {
-        let three = FieldRow { steps: 3, ..meadow().0 };
-        let mut moss = vec![three; 4];
-        stand_whole("mossgate", false, &mut moss);
-        assert_eq!(moss.iter().map(|f| f.reserved[STEPS]).collect::<Vec<_>>(), [0, 1, 2, 1]);
-        for (zone, phone) in [("mossgate", true), ("village", false)] {
-            stand_whole(zone, phone, &mut moss);
-            assert!(moss.iter().all(|f| f.reserved[STEPS] == 0), "{zone}");
-        }
+    fn the_order_of_the_fields_changes_nothing() {
+        let (mut one, mut other) = (rows(&[60.0, 160.0, 90.0, 80.0]), rows(&[60.0, 160.0, 90.0, 80.0]));
+        other.reverse();
+        stand_whole(&NEEDS, false, &mut one);
+        stand_whole(&NEEDS, false, &mut other);
+        other.reverse();
+        assert_eq!(one, other);
     }
 
     /// Far off, grass on dark ground was as bright as in the sun.
     #[test]
     fn far_grass_in_shade_is_a_third_as_bright_as_in_the_sun_at_most() {
-        let mut moss = vec![meadow().0];
-        stand_whole("mossgate", false, &mut moss);
+        let mut moss = rows(&[60.0]);
+        stand_whole(&NEEDS, false, &mut moss);
         let [red, green, blue, away] = moss[0].reserved[DARK].to_le_bytes().map(|b| b as f32 / 255.0);
         // As `ws_dark` does it, for a face that looks away from the sun: that one loses least.
         for (lost, name) in [(red, "red"), (green, "green"), (blue, "blue")] {
@@ -363,10 +363,11 @@ mod tests {
 
     /// The hill at one's feet as much as the slope across the valley.
     #[test]
-    fn mossgates_grass_is_thick_from_the_eye_to_45_metres() {
+    fn grass_that_stands_whole_to_45_metres_is_thick_from_the_eye_to_there() {
         let mut f = [FieldRow {
             reach: 60.0,
             per_m2: 13.8,
+            seed: 2026,
             ..meadow().0
         }];
         // Judged at a tree 37 m away, as in a trial picture, the far slope was thick and the hill
@@ -375,7 +376,7 @@ mod tests {
         assert_eq!(f[0].thin(0.0).keep, 1.0);
         let before = thins_at(&f[0], 0.0).unwrap();
         assert!((7..10).contains(&before), "{before}");
-        stand_whole("mossgate", false, &mut f);
+        stand_whole(&NEEDS, false, &mut f);
         let now = thins_at(&f[0], 0.0).unwrap();
         assert!((45..50).contains(&now), "{now}");
     }

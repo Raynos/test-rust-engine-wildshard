@@ -101,7 +101,7 @@ const SLOPE: f64 = 0.6;
 const EDGE: f64 = 0.45;
 /// This much must be left of the thickness of a strip that is thicker than half a pixel, whichever way it stands. The nine
 /// sides miss one that is turned by 20 degrees: from there its face hides that its edge is gone, and from its edge one sees
-/// nothing but dots, as of Mossgate's glowing threads.
+/// nothing but dots, as of glowing threads.
 const STRIP: f64 = 0.67;
 /// Sides from which less than this share of the most is seen don't count: a board may become a sheet.
 /// Near by only if what goes is lower than half a pixel, too.

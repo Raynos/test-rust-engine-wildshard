@@ -1,4 +1,6 @@
-export { castsShadow, defineZone, far, kind, pulse, solid, Space, takesShade, throwsShade, Zone } from './author.ts';
+export { around, aroundWgsl } from './around.ts';
+export type { Around, AroundOptions, Sight } from './around.ts';
+export { castsShadow, defineZone, far, kind, pulse, solid, Space, strands, takesShade, throwsShade, undergrowth, Zone } from './author.ts';
 export type {
   FieldOptions, FogOptions, GroundOptions, Leaving, LightOptions, OpeningOptions, Placement, Pulse, RideOptions, RouteOptions, ScatterOptions, SkyOptions, SolidOptions, SpaceOptions, SunOptions, Swap,
   ZoneDefinition, ZoneIdentity,
@@ -29,7 +31,8 @@ export type { ParamSlot, ParamValue, Shader, SurfaceOptions, WgslOptions } from 
 export { exact, image, paint, pixels } from './texture.ts';
 export type { TextureOptions } from './texture.ts';
 export type { LooseOptions } from './loose.ts';
+export type { HeroOptions, LookOptions, Traits } from './traits.ts';
 export type { Water, WaterOptions } from './water.ts';
-export type { BlastOptions, ClimbOptions, LiftOptions, LostOptions, StreamOptions, Winds } from './winds.ts';
+export type { BlastOptions, ClimbOptions, LiftOptions, LostOptions, MountName, MountPlace, StreamOptions, Winds } from './winds.ts';
 export { thinLand } from './thin-land.ts';
 export type { ThinLand } from './thin-land.ts';

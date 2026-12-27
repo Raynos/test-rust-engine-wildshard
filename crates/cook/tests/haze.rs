@@ -1,10 +1,14 @@
 //! The haze's colour towards the sun and its height, from the pack into the finished file.
 
-use ::cook::wspack::{IDENTITY, Kind, PackBuilder, Sun, SunFog};
+use ::cook::wspack::{IDENTITY, Kind, PackBuilder, Sun, SunFog, Veil};
 use ::cook::{Options, cook};
 use format::Shard;
 
 fn zone(sun: Option<Sun>, warm: Option<SunFog>) -> Vec<u8> {
+    veiled(sun, warm, None)
+}
+
+fn veiled(sun: Option<Sun>, warm: Option<SunFog>, veil: Option<Veil>) -> Vec<u8> {
     let mut b = PackBuilder::new("haze", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
     let n = 12u32;
     let (mut pos, mut tris) = (Vec::new(), Vec::new());
@@ -20,6 +24,7 @@ fn zone(sun: Option<Sun>, warm: Option<SunFog>) -> Vec<u8> {
     b.place(land, 0, Kind::Static, &[IDENTITY]);
     b.json.spaces[0].sun = sun;
     b.json.spaces[0].fog.sun = warm;
+    b.json.spaces[0].fog.veil = veil;
     b.finish()
 }
 
@@ -41,6 +46,18 @@ fn the_colour_towards_the_sun_gets_into_the_file() {
     // Nothing else changes, and where nobody asks for it the file holds the zeros it always held.
     assert_eq!(without[180..], [0; 76]);
     assert_eq!(with[..180], without[..180]);
+}
+
+#[test]
+fn a_veil_sits_in_the_same_place_with_a_minus() {
+    let veil = |density| Some(Veil { color: [0.1, 0.4, 0.5], density });
+    let file = cook(&veiled(None, None, veil(0.03)), &Options::default()).unwrap().file;
+    assert_eq!(Shard::parse(&file).unwrap().spaces[0].sun_fog, [0.1, 0.4, 0.5, -0.03]);
+    let both = veiled(sun(), Some(SunFog { color: [1.0; 3], power: 8.0 }), veil(0.03));
+    for pack in [veiled(None, None, veil(0.0)), veiled(None, None, veil(-1.0)), both] {
+        let why = cook(&pack, &Options::default()).err().unwrap().to_string();
+        assert!(why.contains("fog.veil"), "{why}");
+    }
 }
 
 #[test]

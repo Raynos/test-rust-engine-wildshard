@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve } from './line.ts';
-import { madeOf, named } from './names.ts';
+import { asked, givenOut, madeOf } from './names.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { turn: { type: 'string' }, mbit: { type: 'string', default: '50' }, seconds: { type: 'string', default: '5' } } });
 const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
@@ -25,7 +25,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(
 mkdirSync(out, { recursive: true });
 /** Seconds after the line is back within which all has to be there, and what the feet ask for: the inhabitants begin
  *  20 s after the player, and ask for the same files themselves. */
-const SOON = 45, FEET = 9, SMALL = ['winds', 'water', 'carries', 'ways'].map((e) => `data/${named(`world.${e}`, madeOf(page))}`);
+const SOON = 45, FEET = 9, SMALL = ['winds', 'water', 'carries', 'ways'].map((e) => `data/${madeOf(page) ? asked(madeOf(page), `world.${e}`) : givenOut(data)(`world.${e}`)}`);
 
 async function visit(name: string, engine: string): Promise<string[]> {
   const wrong: string[] = [], site = await serve(page!, data!, work);

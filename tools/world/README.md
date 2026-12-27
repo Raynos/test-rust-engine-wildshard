@@ -108,6 +108,13 @@ target-cook/release/cook world out/v2/roads/world-5.json out/v2/roads/world-5.ws
   a road can enter on all four sides are turned, and never the trailer's nine.
 - The same options give the same file, byte for byte.
 
+## Rooms
+
+`rooms.json` holds, for each zone, its clean room's commit and a sum over the room's files in the zone, and a
+test compares them. A merge can put a zone back to an older state without a conflict; this makes it red. The
+same test fails if a zone gets a travel version or roads of its own again. After taking a zone from a newer
+room: `node tools/world/src/rooms.ts --write <zone>`.
+
 ## Tests
 
 `node --test 'tools/world/test/*.test.ts'`. The tool needs no packages of its own.

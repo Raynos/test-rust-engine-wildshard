@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { darkOf, lacksShade, needsShade, SHADED } from './shade.ts';
+import { darkOf, lacksShade, shaded } from './shade.ts';
 
 /** Tables as `Links::to_bytes` writes them, with nothing in them but the head and the shade numbers. */
 function tables(dark: number[], parts = 9): Buffer {
@@ -15,7 +15,7 @@ function tables(dark: number[], parts = 9): Buffer {
 }
 
 test('a zone that needs shade numbers goes online only with them', () => {
-  for (const zone of [...SHADED, `81-four-${SHADED[0]}`]) {
+  for (const zone of ['wood', 'four-woods']) {
     assert.equal(lacksShade(zone, tables([0, 0x80ff20, 0])), '');
     assert.match(lacksShade(zone, tables([])), /holds no shade numbers: make .*\.shade/);
     assert.match(lacksShade(zone, tables([0, 0, 0])), /nothing loses light/);
@@ -23,8 +23,8 @@ test('a zone that needs shade numbers goes online only with them', () => {
   }
 });
 test('the others may do without', () => {
-  assert.deepEqual(['glowfen', 'pine-hollow-old', 'driftwoods'].map(needsShade), [false, false, false]);
-  assert.equal(lacksShade('glowfen', tables([])) + lacksShade('glowfen', null), '');
+  const traits = 'world 1\nhero spirit\nzone wood\ntraits 1\nmust hides shade\nzone shade\ntraits 1\ncalled must shade\nzone town\ntraits 1\nmust hides\nzone isle\ntraits 1\nmust shade\n';
+  assert.deepEqual(shaded(traits), ['wood', 'isle']);
 });
 test('tables of another form are no yes', () => {
   assert.deepEqual(darkOf(tables([5, 6])), [5, 6]);
@@ -34,7 +34,9 @@ test('tables of another form are no yes', () => {
 });
 const data = process.env.DATA;
 test('the tables of a real world', { skip: !data }, () => {
-  for (const zone of SHADED) {
+  const all = shaded(readFileSync(join(data!, 'world.traits'), 'utf8'));
+  assert.ok(all.length, 'no zone says that it must have shade numbers');
+  for (const zone of all) {
     const file = join(data!, `${zone}.tables`);
     assert.equal(lacksShade(zone, existsSync(file) ? readFileSync(file) : null), '');
   }

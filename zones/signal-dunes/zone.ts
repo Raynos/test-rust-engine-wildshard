@@ -37,10 +37,15 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG), shader: surface(sky, { cloud: clouds }) });
   zone.fog({ colour: light(HORIZON.map((v, i) => v * 0.5 + FOG[i] * 0.5)), density: MOOD.fogDensity * 0.3, low: { density: MOOD.fogDensity * 0.9, height: 46 }, most: 0.86 });
   zone.exposure(MOOD.exposure); zone.glow(0.09); zone.grade(grade);
+  // The room lights with a plain light of sky and ground that nothing dims. The corners are those of its last step, fitted to its own formula.
+  zone.view([-32, -4, 50], -0.484, -0.116); zone.music(118.153875);
+  zone.underfoot('dunes_ground');
+  zone.hero('courier'); zone.look({ shade: 'undimmed', sunShadows: true, evenGlow: true, frame: { dark: 0.246, from: 0 } });
 
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
   const maps = { noise: plain(noise), beds: plain(sandstone()), weaving: weaving(), spray: dateAtlas() };
-  const survey = land(room.terrain.heights, GRID_N, 500, 0.05), sand = new Mesh(survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }));
+  const fires: [number, number, number][] = []; room.scene.traverse((o) => { for (const p of o.userData.hearths ?? []) if (!fires.some((q) => Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 0.65)) fires.push([p.x, p.y, p.z]); });
+  const survey = land(room.terrain.heights, GRID_N, 500, 0.05), sand = new Mesh(survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }, fires));
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
   const told = convert(room, maps, (m) => zone.add(m), cuts);
@@ -50,8 +55,9 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   zone.spawn([PLAYER_START.x, height(PLAYER_START.x, PLAYER_START.z) + 0.1, PLAYER_START.z], PLAYER_START.yaw);
   // One by the start, one beside the room's road near each other border, and one north of the town. [name, x, z, facing, seed]
   camels(zone, noise, height, [['south', PLAYER_START.x + 3.5, PLAYER_START.z - 4, PLAYER_START.yaw, 1], ['north', 0.5, -230, Math.PI, 3], ['east', 229, 2.5, Math.PI / 2, 2], ['west', -230, -2, -Math.PI / 2, 5], ['crossing', -8, -46, -2.2, 7]]);
-  const fires: [number, number, number][] = []; room.scene.traverse((o) => { for (const p of o.userData.hearths ?? []) if (!fires.some((q) => Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 0.65)) fires.push([p.x, p.y, p.z]); });
-  for (const [x, y, z] of fires) zone.light({ at: [x, y + 0.6, z], colour: '#ff8a3c', intensity: 26, range: 11 });
+  // The room's own fall (render/firelight.ts) is 2.61 x 0.92 / (r2 + 0.46) from 54 cm up, softened to nothing between 2.1 and 6.8 m, on faces turned half away too.
+  // A lamp here falls as 1 / r2 and has no such softness, so it hangs higher. Fitted on logs, stones, sand and boards from 0.1 to 7 m: off by 0.1 of the room's at most on the sand.
+  for (const [x, y, z] of fires) zone.light({ at: [x, y + 0.86, z], colour: new Color(1, 0.32, 0.08), intensity: 6.2, range: 10.75 });
   const flame = flames(), hot = fireMaterial(noise);
   {
     const under = zone.space('undercroft'), dark = new Color(0.014, 0.019, 0.024); under.ambient(dark, dark, 1); under.sky({ zenith: dark, horizon: dark, ground: dark }); under.exposure(MOOD.exposure); under.glow(0.09); under.grade(grade);
@@ -59,6 +65,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
     deep.fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `brazier ${i + 1}`; m.position.set(x, y, z); m.scale.setScalar(0.75); under.add(far(castsShadow(m, false), 'none', { gone: 85, thin: 60 })); });
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(far(m, 'none', { gone: 85, thin: 60 })); });
   kites(zone, height);
+  zone.mount('camel', { where: ['land'] });
   console.log(`${fires.length} fires`);
   for (const lost of [
     'far mountains and dunes beyond the square as solid land: two faint ranks are painted in the sky',

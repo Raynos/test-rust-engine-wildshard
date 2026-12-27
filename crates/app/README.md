@@ -20,7 +20,7 @@ port of this computer, which pages may use at the same time.
 | N            | through walls, or not                        |
 | F            | walk, or fly again                           |
 | Space        | jump; twice and held: glide                  |
-| B, H         | hoverboard; a mount, or a boat by the water  |
+| B, H         | hoverboard; the zone's own mount             |
 | C            | who one is on foot: next                     |
 | P            | fly by itself                                |
 | + and -      | music louder, quieter                        |

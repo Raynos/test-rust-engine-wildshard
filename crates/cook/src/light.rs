@@ -1,4 +1,4 @@
-//! How much sun and sky reach a point, by casting rays on the processor. Every space has
+//! How much of sun and sky gets to a point, by casting rays on the processor. Every space has
 //! its own sun, and only what stands in a space shades it. Movers cast nothing, since they won't stay where they are.
 
 use crate::bvh::Bvh;
@@ -73,8 +73,8 @@ struct Node {
 }
 
 pub const SKY_RAYS: usize = 48;
-const SKY_REACH: f32 = 250.0;
-const SUN_REACH: f32 = 2_000.0;
+const SKY_AT_MOST: f32 = 250.0;
+const SUN_AT_MOST: f32 = 2_000.0;
 /// Metres off a face where rays start, so that it doesn't shade itself.
 const LIFT: f32 = 0.02;
 
@@ -105,7 +105,7 @@ impl Shade {
 
     /// `sun`: whether the light comes from there, which some things let through.
     fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, sun: bool, but: Option<&Instead>) -> bool {
-        let far = if sun { SUN_REACH } else { SKY_REACH };
+        let far = if sun { SUN_AT_MOST } else { SKY_AT_MOST };
         let Some(s) = self.spaces.get(space) else { return false };
         let inv = dir.recip();
         let mut stack = [0u32; 64];

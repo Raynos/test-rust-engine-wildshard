@@ -99,6 +99,13 @@ test('a zone says how high its fog stands', async () => {
   await refuses((zone) => { zone.fog({ colour: '#000000', density: 1, beyond: -1 }); }, /./, /fog beyond is -1/);
 });
 
+test('a veil lies over what is painted, and not beside a colour towards the sun', async () => {
+  const wet = await build((zone) => { zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); zone.fog({ colour: '#fff', density: .01, veil: { colour: '#0f0', density: .03 } }); });
+  assert.deepEqual(wet.pack.spaces[0].fog.veil, { color: [0, 1, 0], density: .03 }); assert.deepEqual(checkPack(wet), []);
+  wet.pack.spaces[0].fog.veil!.density = 0; assert.match(checkPack(wet).join('\n'), /needs a density over 0/);
+  wet.pack.spaces[0].fog.veil!.density = .03; wet.pack.spaces[0].fog.sun = { color: [1, 0, 0], power: 8 }; assert.match(checkPack(wet).join('\n'), /without a colour towards the sun/);
+});
+
 test('fog can stop short of hiding things, and each space has its own glow', async () => {
   const wall = (most?: number) => build((zone) => {
     zone.fog({ colour: '#ffffff', density: 1, ...(most === undefined ? {} : { most }) }); zone.sun(null); zone.glow(0.8);

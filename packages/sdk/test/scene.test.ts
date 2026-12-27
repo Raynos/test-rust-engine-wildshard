@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { castsShadow, far, kind, Random, solid, takesShade, throwsShade, type Zone } from '../src/index.ts';
+import { castsShadow, far, kind, Random, solid, strands, takesShade, throwsShade, undergrowth, type Zone } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -174,6 +174,27 @@ test('only what is marked so throws no shadow: groups hand it on, a part may say
   assert.equal(pack.materials.length, 1);
   assert.deepEqual(pack.instances.map((i) => [i.xf.n, i.casts ?? 'left out', i.shade ?? 'left out']).sort(), [[2, 'left out', 'left out'], [2, false, 'left out']].sort());
   assert.deepEqual(pack.fields.map((f) => [f.name, 'casts' in f ? f.casts : 'left out']), [['grass', false], ['reeds', 'left out']]);
+});
+
+test('strands say so, and only plants can be strands', async () => {
+  const vine = (is: 'plant' | 'rock'): THREE.Mesh => kind(strands(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())), is);
+  const { pack } = await build((zone) => { zone.add(vine('plant')); });
+  assert.deepEqual(pack.instances.map((i) => [i.kind, i.strands]), [['plant', true]]);
+  await assert.rejects(build((zone) => { zone.add(vine('rock')); }), /marked with strands\(\) and is a rock/);
+});
+
+test('undergrowth is said in the pack, and only where it was marked', async () => {
+  const at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); m.position.x = x; return m; };
+  const { pack } = await build((zone) => { zone.add(undergrowth(at(0))); zone.add(at(3)); });
+  assert.deepEqual(pack.instances.map((i) => [i.kind, i.undergrowth ?? 'left out']).sort(), [['static', 'left out'], ['static', true]].sort());
+});
+
+test('what people go through says so: groups hand it on, and a part may say otherwise', async () => {
+  const shape = new THREE.BoxGeometry(), look = new THREE.MeshStandardMaterial(), at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(shape, look); m.position.x = x; return m; };
+  const falls = solid(new THREE.Group(), false); falls.add(at(3), at(6), solid(at(9)));
+  const { pack } = await build((zone) => { zone.add(at(0)); zone.add(falls); });
+  assert.deepEqual(pack.instances.map((i) => [i.xf.n, i.solid ?? 'left out']).sort(), [[1, 'left out'], [1, 'left out'], [2, false]].sort());
+  assert.equal(pack.colliders.length, 1);
 });
 
 test('only what is marked so takes no shade: groups hand it on, a part may say otherwise, and it is not read from three.js', async () => {

@@ -128,3 +128,28 @@ fn surface_sway(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
     assert_eq!([carpet, curtain, roof, sail].map(|m| of(m).len()), [2, 0, 0, 2]);
     assert!(of(carpet).iter().all(|t| t.0.iter().all(|p| p.x <= 8.0)), "beside the floor the moss holds nobody");
 }
+
+/// A sheet looks whole, and people go through it if its author says so. The word water does the same, with a warning.
+#[test]
+fn what_its_author_calls_soft_lets_people_through() {
+    let mut b = PackBuilder::new("sheets", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
+    let wet = Material { name: "pond water".into(), ..b.json.materials[0].clone() };
+    b.json.materials.push(wet);
+    let place = |b: &mut PackBuilder, name: &str, x: f32, material: usize| {
+        let pos = [[x, 5.0, 0.0], [x, 5.0, 8.0], [x + 8.0, 5.0, 8.0], [x + 8.0, 5.0, 0.0]];
+        let mesh = b.mesh(name, &pos, &[[0, 1, 2], [0, 2, 3]], &[[1.0; 4]; 4]);
+        b.place(mesh, material, Kind::Static, &[IDENTITY])
+    };
+    place(&mut b, "floor", 0.0, 0);
+    let sheet = place(&mut b, "sheet", 20.0, 0);
+    place(&mut b, "pond", 40.0, 1);
+    b.json.instances[sheet].solid = Some(false);
+    let bytes = b.finish();
+    let pack = Pack::read(&bytes).expect("a pack");
+    let (src, sets) = (scene::sources(&pack).expect("sources"), scene::sets(&pack).expect("sets"));
+    let all = solid::drawn(&pack, &src, &sets, None).expect("drawn");
+    assert!(all.iter().all(|t| t.0.iter().all(|p| p.x < 10.0)) && !all.is_empty());
+    let notes = solid::solid(&pack, &src, &sets, None).expect("solid").notes.join("\n");
+    assert!(notes.contains("not solid, as its author says: 1"), "{notes}");
+    assert!(notes.contains("WARNING: not solid, only since its name says water"), "{notes}");
+}
