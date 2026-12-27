@@ -45,8 +45,20 @@ The chip keeps every corner of every triangle that is in view until the picture 
    few materials need stands only in their shaders. Each step with pairs, above all at edges and far from the middle.
 3. **Fewer triangles.** What stands hidden behind trees isn't drawn at all. That is the stronger lever, and it counts for 120 FPS too.
 
-The 2,000 MB are reckoned, and too high perhaps: the old test drew triangles that share no corners. The wood is measured directly
-next. Until then the marks for this row are open: 56 bytes alone would bring it to about 1,400. Fewer than 56 is the aim, and not measured yet.
+The 2,000 MB are measured: the release gates weighed the wood 14 times between releases 47 and 50, and the middle is 1,912 MB for 7.4
+million triangles, the least 1,201 and the most 2,232. At the start it is about 850 MB for 2.8 million. Reckoned from that, 52 bytes
+for trees and 48 for the painted look take 550 to 760 MB off the wood, and 940 to 1,230 stay. So handing on less doesn't reach mark 1
+(650) alone.
+
+**Two leads, unproven.** Neither would change a picture. Nobody writes a cure before it is known which it is.
+
+- **Our triangles seem to share almost no corners.** By the weighings a triangle weighs like 2.7 corners, where a closed smooth shape
+  needs less than one. The draw has an index list, so sharing is possible. The cause may be hard edges and own normals, colours or
+  picture coordinates that split a corner, the order in which triangles reach the card, or other memory that this row holds because it
+  is what is left over. It is counted by zone and by kind of thing first.
+- **The driver may keep the corners of several pictures.** We let four be on their way at once, the test page had one. That would
+  explain why the same page weighs 1,200 MB in one run and 2,000 in another. One, two and four are weighed by turns, each time with
+  late frames, FPS and the delay from input to picture: fewer on their way must not cost smoothness.
 
 ### 2. Our fixed buffers: 1,325 to 1,005
 
