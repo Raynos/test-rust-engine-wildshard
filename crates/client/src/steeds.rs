@@ -24,8 +24,8 @@ pub enum Spot {
 
 #[derive(Debug, PartialEq)]
 pub struct Steed {
-    /// The zone's file.
-    zone: &'static str,
+    /// The files of the zones that have one.
+    zones: &'static [&'static str],
     /// Where it comes to somebody.
     spots: &'static [Spot],
     pub mount: &'static Mount,
@@ -51,7 +51,8 @@ pub const LIKE_A_HORSE: f32 = 3.6;
 
 static STEEDS: [Steed; 6] = [
     Steed {
-        zone: "nalati",
+        // The bay of Brasscap and the loaner of Cratefall are horses too, and look like this one for now.
+        zones: &["nalati", "brasscap", "cratefall"],
         spots: &[Spot::Land],
         mount: &HORSE,
         told: 2,
@@ -63,7 +64,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zone: "signal-dunes",
+        zones: &["signal-dunes"],
         spots: &[Spot::Land],
         mount: &CAMEL,
         told: 3,
@@ -75,7 +76,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zone: "driftwood",
+        zones: &["driftwood"],
         // To the shore, too, if there is water near.
         spots: &[Spot::Water, Spot::Land],
         mount: &BOAT,
@@ -89,7 +90,7 @@ static STEEDS: [Steed; 6] = [
         clears: 1.0,
     },
     Steed {
-        zone: "mossgate",
+        zones: &["mossgate"],
         spots: &[Spot::Land],
         mount: &BOAR,
         told: 4,
@@ -101,7 +102,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zone: "pine-hollow",
+        zones: &["pine-hollow"],
         spots: &[Spot::Land],
         mount: &ELK,
         told: 5,
@@ -114,7 +115,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zone: "sky-reach",
+        zones: &["sky-reach"],
         spots: &[Spot::Land, Spot::Air],
         mount: &SHIP,
         told: 7,
@@ -157,15 +158,22 @@ impl Steed {
     pub fn first() -> &'static Steed {
         &STEEDS[0]
     }
+    fn lives_with(&self, who: Who) -> bool {
+        self.zones.iter().any(|z| Who::of_zone(z) == Some(who))
+    }
     /// Whether the zone has any of its own.
     pub fn has(who: Option<Who>) -> bool {
-        who.is_some_and(|w| STEEDS.iter().any(|s| Who::of_zone(s.zone) == Some(w)))
+        who.is_some_and(|w| STEEDS.iter().any(|s| s.lives_with(w)))
     }
     /// By who lives in the zone, and where one is in it. `can` says whether it can come there. None: this zone has none
     /// for that place.
-    pub fn of(who: Option<Who>, spot: Spot, can: impl Fn(&Steed) -> bool) -> Option<&'static Steed> {
+    pub fn of(
+        who: Option<Who>,
+        spot: Spot,
+        can: impl Fn(&Steed) -> bool,
+    ) -> Option<&'static Steed> {
         let who = who?;
-        let own = |s: &&Steed| Who::of_zone(s.zone) == Some(who) && s.spots.contains(&spot);
+        let own = |s: &&Steed| s.lives_with(who) && s.spots.contains(&spot);
         STEEDS.iter().filter(own).find(|s| can(s))
     }
     /// How it is turned, but for the way it looks. `sail`: as in `Motion::trim`. `nods`: radians that the waves turn a
@@ -221,8 +229,8 @@ mod tests {
             ("sky-reach", [Some(&SHIP), None, None, Some(&SHIP)]),
             ("driftwood", [Some(&BOAT), Some(&BOAT), None, None]),
             ("village", [None; 4]),
-            ("brasscap", [None; 4]),
-            ("cratefall", [None; 4]),
+            ("brasscap", [Some(&HORSE), None, None, None]),
+            ("cratefall", [Some(&HORSE), None, None, None]),
             ("glowfen", [None; 4]),
         ];
         for (zone, has) in table {
@@ -239,8 +247,12 @@ mod tests {
             assert_eq!(Steed::of(None, spot, |_| true), None);
         }
         for s in &STEEDS {
-            assert!(Who::of_zone(s.zone).is_some(), "{}", s.zone);
-            assert!((2..16).contains(&s.told), "{}", s.zone);
+            assert!(
+                s.zones.iter().all(|z| Who::of_zone(z).is_some()),
+                "{:?}",
+                s.zones
+            );
+            assert!((2..16).contains(&s.told), "{:?}", s.zones);
             assert_eq!(Steed::told(s.told), Some(s), "two have this number");
             assert_eq!(Steed::on(s.mount), Some(s));
         }
