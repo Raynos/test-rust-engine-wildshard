@@ -12,7 +12,7 @@ export const CEIL = -80;
 /** A quarter past the room's morning: a clear day, the sun some forty degrees up. */
 export const DAY_PHASE = .2;
 
-const lin = (hex: number, k = 1): number[] => [16, 8, 0].map((s) => { const c = ((hex >> s) & 255) / 255; return (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4) * k; });
+export const lin = (hex: number, k = 1): number[] => [16, 8, 0].map((s) => { const c = ((hex >> s) & 255) / 255; return (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4) * k; });
 const mix3 = (a: number[], b: number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);
 const unit = (v: number[]): number[] => { const l = Math.hypot(...v); return v.map((x) => x / l); };
 const a = (DAY_PHASE / .78) * Math.PI;

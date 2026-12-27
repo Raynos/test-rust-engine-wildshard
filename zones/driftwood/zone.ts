@@ -14,7 +14,8 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
-export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
+export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0,
+  budget: { steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay" } }, async (zone) => {
   const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
