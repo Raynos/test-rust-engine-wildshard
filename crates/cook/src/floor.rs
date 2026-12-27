@@ -211,7 +211,7 @@ impl<'a> Meadow<'a> {
 const LEAVES_SEEN: f32 = 4.0;
 
 /// The `root_hash` of a zone file, if it has the pack's `floors` under the same numbers: the page goes by those.
-fn sum_of(pack: &Pack, floors: &[usize], zone: &[u8]) -> Result<[u8; 32]> {
+pub(crate) fn sum_of(pack: &Pack, floors: &[usize], zone: &[u8]) -> Result<[u8; 32]> {
     let zone = ZoneFile::read(zone).map_err(|e| format!("not a zone file as pages load it: {e}"))?;
     let there = zone.things().map_err(|e| e.to_string())?.materials;
     let ours = &pack.json.materials;

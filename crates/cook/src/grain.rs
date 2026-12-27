@@ -13,10 +13,7 @@ use crate::wspack::{Alpha, Pack, Result};
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
 
-/// Texels each way.
-pub const SIDE: usize = 128;
-/// Metres each way.
-pub const METRES: f32 = 3.2;
+pub use format::coder::grain::{METRES, SIDE};
 /// What is asked beyond each edge, to blend it with the other one.
 const SEAM: usize = SIDE / 4;
 /// Looks for each texel, each way.
@@ -107,6 +104,43 @@ fn finer(seen: &[Look], side: usize) -> Vec<f32> {
 fn mean(of: impl Iterator<Item = f32>) -> f32 {
     let (n, sum) = of.fold((0, 0.0), |(n, s), v| (n + 1, s + v));
     sum / n.max(1) as f32
+}
+
+/// Stronger than this it isn't grain: shapes as large as the tile, and one sees it come again and again.
+const COARSEST: f32 = 0.25;
+/// Weaker than this nobody sees it.
+const FAINTEST: f32 = 0.008;
+/// The largest grounds of a zone get one.
+const EACH: usize = 2;
+
+/// `world.grain` for these zones: the pack of each, the file that was cooked from it, and its `.traits`.
+pub fn grain(zones: &[(Vec<u8>, Vec<u8>, String)]) -> Result<Vec<u8>> {
+    use format::coder::grain::{EVEN, MOST, Row, write};
+    let (mut rows, mut all) = (Vec::new(), Vec::new());
+    for (pack, zone, traits) in zones {
+        let pack = Pack::read(pack)?;
+        let shader = |m: usize| pack.json.materials[m].surface.as_ref().map(|s| s.shader);
+        let mut tiles = tiles(&pack, &crate::floor::underfoot(traits))?;
+        tiles.retain(|t| (FAINTEST..COARSEST).contains(&t.strength));
+        tiles.sort_by(|a, b| b.area.total_cmp(&a.area));
+        let of = crate::floor::sum_of(&pack, &tiles.iter().map(|t| t.material).collect::<Vec<_>>(), zone)?;
+        // Roads through a wood wear the wood's shader with other numbers: from close by they are the same.
+        let mut own: Vec<(Option<usize>, u32)> = Vec::new();
+        for t in &tiles {
+            let known = own.iter().find(|o| o.0 == shader(t.material)).map(|o| o.1);
+            let Some(tile) = known.or_else(|| (own.len() < EACH).then_some(all.len() as u32)) else { continue };
+            if known.is_none() {
+                own.push((shader(t.material), tile));
+                all.push(t.grain.iter().map(|g| (g * EVEN).round().clamp(0.0, 255.0) as u8).collect());
+            }
+            eprintln!("cook: {:13} {:40} {:7.0} m2, strength {:.3}, tile {tile}", pack.json.zone.slug, t.name, t.area, t.strength);
+            rows.push(Row { of, material: t.material as u32, tile });
+        }
+    }
+    if all.len() > MOST {
+        return Err(format!("{} tiles, and the card has room for {MOST}", all.len()));
+    }
+    Ok(write(&rows, &all))
 }
 
 /// One tile for each ground material that has room for it. `underfoot`: see [`crate::floor::underfoot`].

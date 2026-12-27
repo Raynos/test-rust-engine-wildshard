@@ -162,6 +162,8 @@ const SUN_PICTURE: u32 = 15;
 const NUMBERS: u32 = 17;
 /// `ws_floors` in `wgsl/floor.wgsl`, with `Setup::floors`.
 const FLOORS: u32 = 19;
+/// `ws_grains` and `ws_again` in there.
+const GRAINS: [u32; 2] = [20, 21];
 
 /// The world's bind group with these pictures of the sky and of shadows.
 fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], pictures: &[JsValue; 2]) -> GpuBindGroup {
@@ -378,7 +380,9 @@ impl Pools {
                 (16, f, "nearer"),
                 (NUMBERS, f, "tiles"),
         ];
-        kinds.extend(floors.as_ref().map(|_| (FLOORS, f, "tiles")));
+        if floors.is_some() {
+            kinds.extend([(FLOORS, f, "tiles"), (GRAINS[0], f, "tiles"), (GRAINS[1], f, "sampler")]);
+        }
         kinds.extend(pages_on.iter().map(|_| (PAGES_ON, v, ro)));
         let world_layout = layout(gpu, &kinds);
         let d = obj(&[
@@ -406,7 +410,9 @@ impl Pools {
                 (16, nearer.into()),
                 (NUMBERS, no_numbers),
         ];
-        world_parts.extend(floors.as_ref().map(|f| (FLOORS, f.view.clone())));
+        if let Some(f) = &floors {
+            world_parts.extend([(FLOORS, f.view.clone()), (GRAINS[0], f.grain_view.clone()), (GRAINS[1], f.again.clone())]);
+        }
         world_parts.extend(pages_on.iter().map(|b| (PAGES_ON, whole(b))));
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
         let empty_views = [empty_picture, none];
@@ -604,6 +610,14 @@ impl Pools {
         if let Some(f) = &self.floors {
             self.count(blocks.len());
             f.write(&self.queue, layer, blocks);
+        }
+    }
+
+    /// One tile of `format::coder::grain::Grain`. Does nothing without `Setup::floors`.
+    pub fn write_grain(&self, tile: u32, texels: &[u8]) {
+        if let Some(f) = &self.floors {
+            self.count(texels.len());
+            f.write_grain(&self.queue, tile, texels);
         }
     }
 

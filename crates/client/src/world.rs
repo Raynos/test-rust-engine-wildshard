@@ -1876,7 +1876,11 @@ impl World {
             }
         }
         let about = |k: u32| (self.kinds[k as usize].name.clone(), self.kinds[k as usize].brief.hash);
-        let Some(came) = self.floors.step(&kinds, about) else { return };
+        let came = self.floors.step(&kinds, about);
+        if let Some(grain) = self.floors.take_grain().and_then(format::coder::grain::read) {
+            (0..).zip(grain.tiles).for_each(|(n, tile)| r.pools.write_grain(n, tile));
+        }
+        let Some(came) = came else { return };
         if let Some(left) = came.left {
             self.kinds[left as usize].wear(r, None, self.tables.baked());
         }
