@@ -56,11 +56,22 @@ pub fn within((width, height): (u32, u32), pixels: f64) -> (u32, u32) {
 /// A beat of the screen comes this many milliseconds early or late.
 const JITTER: f64 = 3.0;
 
+/// Further than this from the engine's own clock, in milliseconds, a frame's time is wrong.
+const ASTRAY: f64 = 250.0;
+
+/// When this frame is, by the browser, or by our own clock if the browser's has gone astray, as it may after a phone slept. Ours
+/// never goes back. Whatever counts by a frame's time would stand still until that is as late as before: the pictures, and also
+/// the seconds after which a card that says nothing counts as lost.
+pub fn frame_time(raf: f64, now: f64) -> f64 {
+    if (raf - now).abs() > ASTRAY { now } else { raf }
+}
+
 /// Does this beat of the screen get a picture? `last`: when the last picture was drawn, both in milliseconds. `most`: so
 /// many a second are enough, 0 for all there can be. A phone that draws 45 one second and 25 the next looks worse than
 /// one that always draws 30, and it gets hot. A beat without room for a picture doesn't count, so the next one is due.
+/// A clock that was put back, as after a phone slept, would leave out every picture until it is as late again: then too.
 pub fn is_due(now: f64, last: f64, most: f64) -> bool {
-    most <= 0.0 || now - last > 1000.0 / most - JITTER
+    most <= 0.0 || now < last || now - last > 1000.0 / most - JITTER
 }
 
 /// Steers by the time that frames take on the card. Many are judged together, by the quickest:
@@ -304,6 +315,48 @@ mod tests {
             late += (now > seconds - 10.0) as u32;
         }
         (pace.part, late as f32 / 10.0)
+    }
+
+    /// Beats at 60 Hz for two seconds, while the browser's frame time jumps by `jump` after the first. Gives the pictures of the
+    /// second after it, and the seconds that the engine counted in it, as it does in `App::frame`.
+    fn after_a_jump(jump: impl Fn(f64) -> f64, most: f64) -> (u32, f64) {
+        let (mut drawn, mut pictures, mut seconds) = (90_000.0, 0, 0.0);
+        for beat in 0..120 {
+            let now = 90_000.0 + beat as f64 * 1000.0 / 60.0;
+            let raf = frame_time(if beat < 60 { now } else { jump(now) }, now);
+            if !is_due(raf, drawn, most) {
+                continue;
+            }
+            if beat >= 60 {
+                pictures += 1;
+                seconds += ((raf - drawn) / 1000.0).clamp(0.0, 0.1);
+            }
+            drawn = raf;
+        }
+        (pictures, seconds)
+    }
+
+    #[test]
+    fn a_frame_clock_that_was_put_back_leaves_out_no_picture_and_no_time() {
+        for most in [60.0, 0.0] {
+            for back in [100.0, 1000.0, 60_000.0] {
+                let (pictures, seconds) = after_a_jump(|now| now - back, most);
+                assert!(pictures >= 58 && (0.9..1.1).contains(&seconds), "{back} ms at {most}: {pictures}, {seconds} s");
+            }
+            let (pictures, seconds) = after_a_jump(|_| 0.0, most);
+            assert!(pictures >= 58 && (0.9..1.1).contains(&seconds), "to 0 at {most}: {pictures}, {seconds} s");
+        }
+        assert_eq!((frame_time(1000.0, 1009.0), frame_time(10.0, 5000.0)), (1000.0, 5000.0));
+    }
+
+    /// As it was staged with release 50: one frame said that it was 12 s later, all others were right, and Low stood still for 12 s.
+    #[test]
+    fn one_frame_with_a_time_far_ahead_holds_up_none_after_it() {
+        for most in [60.0, 0.0] {
+            let once = std::cell::Cell::new(true);
+            let (pictures, seconds) = after_a_jump(|now| if once.replace(false) { now + 12_000.0 } else { now }, most);
+            assert!(pictures >= 58 && (0.9..1.1).contains(&seconds), "at {most}: {pictures}, {seconds} s");
+        }
     }
 
     #[test]

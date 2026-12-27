@@ -456,6 +456,8 @@ pub struct Setup {
     pub lacks: Lacks,
     /// For tests: as if the card had never seen a shader of ours, another time for each number but 0. See `fresh.js`.
     pub fresh: u32,
+    /// A phone's page has just come back from a sleep. Then a refused device is asked for again too, not only a missing card.
+    pub slept: bool,
 }
 
 /// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].
