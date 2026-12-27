@@ -17,6 +17,10 @@
 //! long as the choice of pages does on a processor so many times slower, and 10 ms more, but never less than `--fps` says.
 //! With `--trace` it prints a hash of everything chosen: two programs that print the same one chose the same.
 //!
+//! `--rounds [N] [--fps N] [--slice US] [--zones A,B]` flies the round of tools/iphone/run.ts N times at each kind's start, a circle
+//! of 90 m at 40 m/s, looking ahead. For each round it prints how many pages were copied, how many of those had been thrown out
+//! before, and what the pool held on the way: needed, spare, and what of it was in view.
+//!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
@@ -542,6 +546,48 @@ mod native {
         Ok(())
     }
 
+    /// `--rounds`: see above.
+    fn rounds(t: &mut Try, kinds: &[usize], many: u32) -> Result<(), String> {
+        println!("ROUND zone | copied pages, tiles | of them again | needed, mean | spare, mean | in view, mean | limit | not fine %");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            let (r, speed) = (90.0f32, 40.0f32);
+            let [x, y, z] = [h.spawn[0], h.spawn[1] + 26.7, h.spawn[2]];
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m: [x, y, z] }, dir(0.0, -0.15), 30.0, true);
+            let (mut seen, mut names) = (std::collections::HashSet::new(), std::collections::HashMap::new());
+            for round in 1..=many {
+                let (from, lap) = (t.now, std::f64::consts::TAU * f64::from(r / speed));
+                let (mut copied, mut again, mut sums, mut frames) = ([0u32; 2], 0, [0.0f64; 4], 0.0);
+                while t.now - from < lap {
+                    let a = ((t.now - from) / lap * std::f64::consts::TAU) as f32;
+                    let m = [x + r * (a.cos() - 1.0), y, z - r * a.sin()];
+                    t.vel = [-a.sin() * speed, 0.0, -a.cos() * speed];
+                    t.frame(WorldPos { cell, m }, dir(a, -0.15), false);
+                    for q in t.brain.asks() {
+                        names.insert(q.ticket, (q.content, q.what, q.near, q.first_page));
+                    }
+                    for c in t.brain.copies() {
+                        copied[usize::from(c.tiles)] += 1;
+                        if let (false, Some(&n)) = (c.tiles, names.get(&c.ticket)) {
+                            again += u32::from(!seen.insert((n, c.part)));
+                        }
+                    }
+                    let s = &t.brain.stats;
+                    let ([won, view, ..], _) = if frames as u32 % 30 == 0 { check::held_for(&t.brain) } else { ([0; 5], [0; 6]) };
+                    for (sum, n) in sums.iter_mut().zip([f64::from(s.pages_needed), f64::from(s.pages_spare), f64::from(won + view) * 30.0, f64::from(s.rough) * 100.0]) {
+                        *sum += n;
+                    }
+                    frames += 1.0;
+                }
+                let [needed, spare, view, rough] = sums.map(|s| s / frames);
+                println!("ROUND {:13} {round} | {:5} {:5} | {again:5} | {needed:5.0} | {spare:5.0} | {view:5.0} | {} | {rough:.1}", t.world.names[kind], copied[0], copied[1], t.brain.cfg.page_limit);
+            }
+        }
+        Ok(())
+    }
+
     pub fn run() -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let folder = args.first().ok_or("phone <folder> [--pages N] …")?;
@@ -589,6 +635,14 @@ mod native {
             let slow = text("--slow").map(|_| num("--slow", 1.0)).transpose()?;
             t.slow = slow;
             return pace(&mut t, &kinds, num("--fps", 60.0)?, slow, args.iter().any(|a| a == "--trace"));
+        }
+        if args.iter().any(|a| a == "--rounds") {
+            let only = text("--zones");
+            let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
+            let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+            t.brain.cfg.slice_ns = num("--slice", 0.0)? as u32 * 1000;
+            t.step = 1.0 / num("--fps", 45.0)?;
+            return rounds(&mut t, &kinds, num("--rounds", 3.0)? as u32);
         }
         println!(
             "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",
