@@ -58,7 +58,7 @@
     b.addEventListener("click", () => run(b));
     return b;
   };
-  /** `all-pine-hollow` is Pine Hollow. */
+  /** `all-old-mill` is Old Mill. */
   const title = (file) => file.replace(/^all-/, "").replace(/\.travel$/, "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
   // The first visit to the online page loads it twice, for shared memory. It counts as one start.

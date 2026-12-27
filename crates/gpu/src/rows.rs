@@ -117,7 +117,7 @@ pub struct InstanceRow {
 }
 
 impl InstanceRow {
-    /// The first space of its zone, with how much sun and sky reach it.
+    /// The first space of its zone, with how much of sun and sky gets to it.
     pub fn space(first: u32, light: [u8; 2]) -> u32 {
         debug_assert!(first < 1 << 16);
         first | (light[0] as u32) << 16 | (light[1] as u32) << 24

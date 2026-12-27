@@ -1,4 +1,4 @@
-//! How much sun and sky reach a point, by casting rays on the processor. Every space has
+//! How much of sun and sky gets to a point, by casting rays on the processor. Every space has
 //! its own sun, and only what stands in a space shades it. Movers cast nothing, since they won't stay where they are.
 
 use crate::bvh::Bvh;

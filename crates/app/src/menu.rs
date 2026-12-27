@@ -133,7 +133,7 @@ const MENU_KEY: (&[&str], &str) = (&["Esc"], "this menu");
 /// The Mac's own.
 const FULL_KEY: (&[&str], &str) = (&["Ctrl", "Cmd", "F"], "full screen, or a window again");
 
-const CREDITS: &str = include_str!("../../../web/credits.txt");
+const CREDITS: &str = include_str!(concat!(env!("OUT_DIR"), "/credits.txt"));
 const OWN_CREDITS: &str = "\n\nThis app is also made of parts by others. Their licences lie in it: \
                            Contents/Resources/licences.txt.\n";
 

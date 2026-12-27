@@ -82,6 +82,9 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.ride(name, { kind, at, craft })` | Something to ride |
 | `zone.route(name, { from, to, ... })` | A road's centre line |
 | `zone.hero(name, { called })` | Whom one is here on foot |
+| `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
+| `zone.music(seconds)` | How long the loop of its piece is |
+| `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
 | `zone.look({ shade, frame, ... })` | How its light and picture are finished |
 | `zone.tryLook({ ... })` | The same, only shown with `?looks=1` |
 | `zone.winds.stream(name, { along, ... })` | Air that carries along a line |
@@ -612,3 +615,16 @@ the roads and some places picked by hand had all looked right.
   listed as losses.
 - `zone.scatter` lost the marks of its parts (`far`, `kind`, `solid`, `throwsShade`) until 30a2199. A
   zone that marks parts of a scattered thing gives a different pack since then: build it again.
+
+## What the page takes from a zone's folder
+
+Beside `zone.ts` a zone may have pictures and texts of its own. Without them the menu shows its name, and the map a
+plain square.
+
+| file | what for |
+| --- | --- |
+| `menu/card.webp` | its card in the menu |
+| `menu/wide.webp` | behind the menu |
+| `menu/above.webp` | the map, from `tools/map/pictures.ts` |
+| `map.txt` | roads and heights for the map, from the same tool |
+| `credits.txt` | whom the zone thanks, for the page's credits |

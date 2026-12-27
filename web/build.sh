@@ -44,7 +44,7 @@ wasm-opt "${WASM_OPT:--Oz}" --enable-simd --enable-bulk-memory --enable-bulk-mem
 cat "$out/life.js" web/life/folk.js > "$dist/folk.js"
 cp web/*.js web/*.css web/*.webp web/*.txt web/fresh.html "$out/client.js" "$dist/"
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
-web/pictures.sh zones "$dist/menu"
+web/zones.sh zones "$dist"
 # The page names its build: its own commit, and the engine's, with a + if the code isn't quite that commit's.
 # `publish.sh` puts in the page's commit once more, and never touches the engine's. A copy without git gets
 # the commit in COMMIT.

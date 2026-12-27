@@ -58,7 +58,7 @@ cp -R "$dist" "$work/page"
 
 # Is the page made of these page files? Only the name of the build may differ.
 web=$work/commit/web
-"$web/pictures.sh" "$work/commit/zones" "$web/menu"
+"$web/zones.sh" "$work/commit/zones" "$web"
 python3 "$web/one-worker.py" "$work/page/client.js" "$web/worker.js" "$work/worker.js"
 mv "$work/worker.js" "$web/worker.js"
 plain() { sed -E 's/<meta name="(build|engine)" content="[^"]*">//' "$1" > "$2"; }
