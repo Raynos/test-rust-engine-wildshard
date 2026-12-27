@@ -158,12 +158,14 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   };
   interface Going { x: number; z: number; yaw: number; speed: number; slant: number }
   const go = ({ h, anim }: Doer, g: Going): void => { h.root.position.set(g.x, 0, g.z); h.root.rotation.y = g.yaw; anim.speed = g.speed; anim.moveAngle = g.slant; };
+  /** How far the clock of the steps went from one moment to the next. */
+  const since = (was: number, now: number): number => (((now - was) % 1) + 1) % 1;
   /** One round of something, once it has settled in. Where its end doesn't meet its beginning, the last part goes over into it. */
-  const record = (key: string, d: Doer, seconds: number, loops: boolean, begin: () => void, o: { speed?: number; settle?: number; soft?: number; angle?: number; tool?: boolean; /** Where they are and how they go, `t` seconds in: their pace changes. */ goes?: (t: number) => Going } = {}): number => {
+  const record = (key: string, d: Doer, seconds: number, loops: boolean, begin: () => void, o: { speed?: number; settle?: number; soft?: number; angle?: number; tool?: boolean; /** Where they are and how they go, `t` seconds in: their pace changes. */ goes?: (t: number) => Going; /** Times as many steps as the animator takes by itself. */ steps?: number } = {}): number => {
     const had = known.get(key); if (had !== undefined) return had;
     const { anim } = d, many = Math.max(2, Math.round(seconds * (o.speed ? 16 : FPS))), dt = seconds / many, sub = Math.max(1, Math.round(dt * 60)), shots: Float32Array[] = [];
     anim.stopAll(); anim.setJob(null); anim.speed = o.speed ?? 0; anim.moveAngle = o.angle ?? 0; begin();
-    const settle = o.settle ?? 1.5, step = dt / sub, goes = (t: number): void => { if (o.goes) go(d, o.goes(t)); anim.update(o.goes ? step : 1 / 60); };
+    const settle = o.settle ?? 1.5, step = dt / sub, goes = (t: number): void => { if (o.goes) go(d, o.goes(t)); const was = anim.phase; anim.update(o.goes ? step : 1 / 60); if (o.steps) anim.phase = (anim.phase + since(was, anim.phase) * (o.steps - 1) + 1) % 1; };
     if (o.goes) for (let i = Math.ceil(settle / step); i > 0; i--) goes(-i * step); else for (let t = 0; t < settle; t += 1 / 60) goes(t);
     const soft = loops ? Math.round((o.soft ?? 0.5) / dt) : 0;
     for (let i = 0; i < many + soft; i++) { shots.push(moment(d, o.tool ? anim.work : undefined)); for (let k = 0; k < sub; k++) if (o.goes) goes((i * sub + k) * step); else anim.update(step); }
@@ -183,19 +185,16 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
 
   /**
    * The dance as the room moves it: each pair goes round the middle while the two turn round each other, so the pace of the
-   * feet and their way change all the time, and come again after `seconds`. Their steps fit into that a whole number of
-   * times, with a pace that is a little off for it.
+   * feet and their way change all the time, and come again after `seconds`. The room counts a dancer's steps by the way they
+   * really go, and that isn't a whole number: here the clock of the steps goes a little faster or slower, so that it is. How
+   * long a step is follows from it, and a foot that is down stays where it is.
    */
   const dance = (key: string, d: Doer, seconds: number, goes: (t: number) => Going): number => {
-    const { anim } = d, steps = (f: number): number => {
-      anim.stopAll(); anim.setJob(null); anim.play('dance'); let gone = 0, last = 0; const n = Math.round(seconds * 60);
-      for (let i = -n; i < n; i++) { const g = goes((i * seconds) / n); go(d, { ...g, speed: g.speed * f }); anim.update(seconds / n); if (i >= 0) gone += (((anim.phase - last) % 1) + 1) % 1; last = anim.phase; }
-      return gone;
-    };
-    const whole = Math.max(1, Math.round(steps(1))); let [low, high] = [0.5, 2];
-    for (let i = 0; i < 12; i++) { const f = (low + high) / 2; if (steps(f) < whole) low = f; else high = f; }
-    const f = (low + high) / 2; if (Math.abs(f - 1) > 0.2) left.push(`${key}: its pace is ${f.toFixed(2)} times the room's`);
-    return record(key, d, seconds, true, () => { anim.play('dance'); }, { speed: 0.9, settle: seconds * 2, soft: 0.12, goes: (t) => { const g = goes(t); return { ...g, speed: g.speed * f }; } });
+    const { anim } = d, n = Math.round(seconds * 60); let gone = 0;
+    anim.stopAll(); anim.setJob(null); anim.play('dance');
+    for (let i = -n; i < n; i++) { const was = anim.phase; go(d, goes((i * seconds) / n)); anim.update(seconds / n); if (i >= 0) gone += since(was, anim.phase); }
+    const steps = Math.max(1, Math.round(gone)) / gone; if (Math.abs(steps - 1) > 0.08) left.push(`${key}: it takes ${steps.toFixed(2)} times as many steps as in the room`);
+    return record(key, d, seconds, true, () => { anim.play('dance'); }, { speed: 0.9, settle: seconds * 2, soft: 0.12, goes, steps });
   };
 
   /** Where each bone turns in the resting body, and what it hangs on. */
@@ -321,13 +320,14 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
       if (bad) { none('the way leaves the ground in this build of the zone'); continue; }
     } else if (p.dance) {
       // Twice round the middle they turn 9.05 times round each other there. Here it is 9 times, half a hundredth slower, so that the end meets the beginning.
-      const { round, turn } = room.DANCE, T = 2 * 2 * Math.PI / round, n = 240, spins = 9 * 2 * Math.PI / T, { pair, side, wide } = p.dance, close = room.standAt({ ...p, dance: { ...p.dance, wide: 0 } }, 0), near = Math.hypot(close.x - p.at.x, close.z - p.at.z);
+      // Everything is written down for four times round: their steps fit into two sevenths of that much better than into one.
+      const { round, turn } = room.DANCE, T = 4 * 2 * Math.PI / round, n = 480, spins = 18 * 2 * Math.PI / T, { pair, side, wide } = p.dance, close = room.standAt({ ...p, dance: { ...p.dance, wide: 0 } }, 0), near = Math.hypot(close.x - p.at.x, close.z - p.at.z);
       const move = dance(`${skirt} dance ${pair} ${side}`, d, T / 7, (t) => {
         const a = t * round + pair * 2 * Math.PI, b = t * spins + side * Math.PI + pair, x = wide * round * Math.cos(a) + near * spins * Math.cos(b), z = -wide * round * Math.sin(a) - near * spins * Math.sin(b);
         return { x: wide * Math.sin(a) + near * Math.sin(b), z: wide * Math.cos(a) + near * Math.cos(b), yaw: b + Math.PI, speed: Math.hypot(x, z), slant: Math.atan2(x, z) - b - Math.PI };
       });
       for (let k = 0; k < n; k++) {
-        const t = k * T / n, s = room.standAt(p, t), a = t * round + p.dance.pair * 2 * Math.PI, back = 9 * 2 * Math.PI * k / n - turn * t, [c, sn] = [Math.cos(back), Math.sin(back)];
+        const t = k * T / n, s = room.standAt(p, t), a = t * round + p.dance.pair * 2 * Math.PI, back = 18 * 2 * Math.PI * k / n - turn * t, [c, sn] = [Math.cos(back), Math.sin(back)];
         const mid = { x: p.at.x + p.dance.wide * Math.sin(a), z: p.at.z + p.dance.wide * Math.cos(a) }, dx = s.x - mid.x, dz = s.z - mid.z, x = mid.x + c * dx + sn * dz, z = mid.z - sn * dx + c * dz, h = floor(x, y, z, 3, 6);
         if (h === undefined) { stops.length = 0; break; } stops.push({ ...stop(x, h, z, s.yaw + back, T / n, move, 1), together: true });
       }
