@@ -33,9 +33,9 @@ const numberOf = (made: string) => Number(made.slice(1, 3)) + Number(made.slice(
 const follows = (number: number, before: number) => number === Math.floor(before) + 1 || number === Math.round(before * 10 + 1) / 10;
 
 /** The world's own files, then what goes with a zone. */
-const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.tables$/;
+const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.(tables|floor)$/;
 /** A name as it is online. One that is already stays, and so does any other file. */
-export const named = (name: string, made = MADE) => (made && name.includes(`${made}.`) ? name : name.replace(WORLD, `$1${made}.$2`).replace(TABLES, `$1${made}.tables`));
+export const named = (name: string, made = MADE) => (made && name.includes(`${made}.`) ? name : name.replace(WORLD, `$1${made}.$2`).replace(TABLES, `$1${made}.$2`));
 /** Whether a folder goes online: its files have today's names, and those of the release before may lie beside them. */
 const goesOnline = (data: string) => files(data).some((n) => release(n) === MADE);
 /** Where today's file lies. In a folder that goes online it is never the one of the release before, even if today's is missing. */
@@ -69,11 +69,11 @@ export function note(data: string, number: number, page: string, made = MADE): B
   return { release: number, page, made, files: of(own), zones: of(readdirSync(data).filter((n) => n.endsWith('.wshard')).sort()) };
 }
 
-/** Which of the old files have to go up with these zones. Its page takes tables only for the zone they were made for, so
- *  those of a zone that is another one now help nobody. If the names are still today's, nothing is old. */
+/** Which of the old files have to go up with these zones. Its page takes tables and floors only for the zone they were made
+ *  for, so those of a zone that is another one now help nobody. If the names are still today's, nothing is old. */
 export function stay(data: string, before = BEFORE, made = MADE): string[] {
   if (before.made === made) return [];
-  const same = (n: string) => { const zone = n.slice(0, -`${before.made}.tables`.length) + '.wshard', now = join(data, zone); return existsSync(now) && sum(now) === before.zones[zone]; };
+  const same = (n: string) => { const zone = n.slice(0, n.lastIndexOf(`${before.made}.`)) + '.wshard', now = join(data, zone); return existsSync(now) && sum(now) === before.zones[zone]; };
   return Object.keys(before.files).filter((n) => !TABLES.test(n) || same(n));
 }
 
