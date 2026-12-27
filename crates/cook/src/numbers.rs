@@ -1,6 +1,6 @@
 //! Which pictures a zone's shaders read as numbers. Blocks round a picture by a few steps of 255, more so once `renew` has
 //! packed it. In a colour nobody sees that. Where a shader takes a texel times 512 for a height, one step is 2 m, and
-//! what it decides by it goes wrong: Brasscap's street had dark bands from that. Such a picture has to be marked with
+//! what it decides by it goes wrong: a street had dark bands from that. Such a picture has to be marked with
 //! `exact()`, and whoever forgot it hears of it here.
 //!
 //! Every texel is followed through the shader, with how far the result moves while the texel goes from 0 to 1. That is

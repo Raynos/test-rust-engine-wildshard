@@ -123,9 +123,11 @@ pub struct Set {
     pub full_sun: bool,
     /// The wood of a tree: it stands wherever loose leaves stand, and is hidden among them.
     pub hidden: bool,
+    /// Its author calls it undergrowth: `Instances::undergrowth`.
+    pub low: bool,
     /// A small plant of a crowd, see `mark_small`.
     pub small: bool,
-    /// A hanging plant of a crowd that is too tall to be a small one, see `mark_small`.
+    /// Strands, `Instances::strands`, of a crowd that is too tall to be a small one, see `mark_small`.
     pub hangs: bool,
     /// A bush of loose cards, see `mark_cards`.
     pub cards: bool,
@@ -136,7 +138,7 @@ pub struct Set {
 pub const THIN_FROM: f32 = 0.35;
 
 /// Whatever stands in the same places as a crown of loose leaves is a tree's wood. A thing that stands only once doesn't
-/// count: a whole village may be one mesh at zero, and its leaves another.
+/// count: a whole town may be one mesh at zero, and its leaves another.
 pub fn mark_wood(sets: &mut [Set], leaves: impl Fn(&Set) -> bool) {
     let places = |s: &Set| s.list.iter().map(|p| p.to.translation.to_array().map(f32::to_bits)).collect::<Vec<_>>();
     let crowns: FxHashSet<[u32; 3]> = sets.iter().filter(|s| leaves(s) && s.list.len() > 1).flat_map(places).collect();
@@ -149,24 +151,24 @@ pub fn mark_wood(sets: &mut [Set], leaves: impl Fn(&Set) -> bool) {
 const CROWD: usize = 500;
 /// How tall a small plant is at most, in metres, the mean of its copies.
 const SMALL: f32 = 2.0;
-/// Names by which one knows a plant that its author didn't call one.
-const PLANTS: [&str; 4] = ["grass", "fern", "herb", "reed"];
 
-/// Small plants that stand one by one in a crowd: what its author calls a plant, or has the name of one, `CROWD` times
+/// Small plants that stand one by one in a crowd: what its author calls a plant or undergrowth, `CROWD` times
 /// or more in all its shapes together, and `SMALL` tall at most. They cover one another like those of a field, and get its rule from 62 m on.
-/// Nalati's shrubs aren't among them: there are fewer, and each is seen alone.
-/// Nor are Driftwood's hanging vines, `hangVine`: 7,500 of them, but 3 to 7 m long. They only lose the beads on their strands.
+/// Shrubs aren't among them: there are fewer, and each is seen alone.
+/// Nor are strands, as their author calls them: thousands of them, but metres long. They only lose their beads.
 pub fn mark_small(sets: &mut [Set], src: &[Source], pack: &Pack) {
     let mut crowds: FxHashMap<&str, usize> = FxHashMap::default();
     for s in sets.iter().filter(|s| s.mover.is_none()) {
         *crowds.entry(&pack.json.meshes[s.mesh].name).or_default() += s.list.len();
     }
-    for s in sets.iter_mut().filter(|s| s.mover.is_none() && crowds[pack.json.meshes[s.mesh].name.as_str()] >= CROWD) {
-        let name = pack.json.meshes[s.mesh].name.to_lowercase();
+    for s in sets.iter_mut() {
+        if s.mover.is_some() || crowds[pack.json.meshes[s.mesh].name.as_str()] < CROWD {
+            s.hangs = false;
+            continue;
+        }
         let tall = s.list.iter().map(|p| p.to.matrix3.y_axis.length()).sum::<f32>() / s.list.len() as f32;
-        let plant = s.kind == Kind::Plant || PLANTS.iter().any(|n| name.contains(n));
-        s.small = plant && (src[s.mesh].max.y - src[s.mesh].min.y) * tall <= SMALL;
-        s.hangs = !s.small && s.kind == Kind::Plant && name.contains("hangvine");
+        s.small = (s.kind == Kind::Plant || s.low) && (src[s.mesh].max.y - src[s.mesh].min.y) * tall <= SMALL;
+        s.hangs &= !s.small;
     }
 }
 
@@ -210,7 +212,9 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let soft = i.solid == Some(false);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
-        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts, soft);
+        let hangs = i.strands == Some(true) && i.kind == Kind::Plant;
+        let low = i.undergrowth == Some(true);
+        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts, soft);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -227,7 +231,8 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 full_sun,
                 hidden: false,
                 small: false,
-                hangs: false,
+                hangs,
+                low,
                 cards: false,
                 list: vec![],
             });
@@ -1160,4 +1165,44 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
     }
     let offset = |s: &crate::wspack::Space| s.sun.as_ref()?.offset.as_ref().map(|o| [o.normal, o.along]);
     Shade::new(trees, &casters, pack.json.spaces.iter().map(|s| offset(s).unwrap_or_default()).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wspack::PackBuilder;
+
+    /// A crowd of so many plants, 5 m or 1 m tall: is it small, and does it hang?
+    fn crowd(name: &str, many: usize, tall: f32, strands: bool) -> [bool; 2] {
+        planted(name, many, tall, Kind::Plant, |i| i.strands = strands.then_some(true))
+    }
+
+    fn planted(name: &str, many: usize, tall: f32, kind: Kind, mark: impl Fn(&mut crate::wspack::Instances)) -> [bool; 2] {
+        let mut b = PackBuilder::new("made-up", [-50., -1., -50., 50., 9., 50.]);
+        let mesh = b.mesh(name, &[[0., 0., 0.], [0.1, 0., 0.], [0., tall, 0.]], &[[0, 1, 2]], &[[1.; 4]; 3]);
+        let one = |i: usize| [1., 0., 0., i as f32 * 0.1, 0., 1., 0., 0., 0., 0., 1., 0.];
+        let row = b.place(mesh, 0, kind, &(0..many).map(one).collect::<Vec<_>>());
+        mark(&mut b.json.instances[row]);
+        let file = b.finish();
+        let pack = Pack::read(&file).unwrap();
+        let mut sets = sets(&pack).unwrap();
+        mark_small(&mut sets, &sources(&pack).unwrap(), &pack);
+        [sets[0].small, sets[0].hangs]
+    }
+
+    #[test]
+    fn strands_are_what_their_author_calls_so_and_not_what_sounds_like_it() {
+        assert_eq!(crowd("curtain", CROWD, 5., true), [false, true]);
+        assert_eq!(crowd("hangVine", CROWD, 5., false), [false, false]);
+        assert_eq!(crowd("curtain", CROWD, 1., true), [true, false], "a small plant goes by the rule for those");
+        assert_eq!(crowd("curtain", CROWD - 1, 5., true), [false, false], "a few are no crowd");
+    }
+
+    #[test]
+    fn undergrowth_is_what_its_author_calls_so_and_not_what_sounds_like_it() {
+        let low = |name, many, tall, marked: bool| planted(name, many, tall, Kind::Static, |i| i.undergrowth = marked.then_some(true))[0];
+        assert!(low("clover", CROWD, 1., true));
+        assert!(!low("grass-roof", CROWD, 1., false), "the name says nothing");
+        assert!(!low("clover", CROWD - 1, 1., true) && !low("clover", CROWD, 5., true), "a few, or tall ones");
+    }
 }

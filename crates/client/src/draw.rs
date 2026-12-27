@@ -838,7 +838,7 @@ impl App {
         };
         let live = &self.live;
         w.solid_answers(|ticket, bytes| {
-            if ticket & crate::feet::VILLAGE != 0 {
+            if ticket & crate::feet::FOLK != 0 {
                 return live.solid(crate::feet::ask_of(ticket), bytes);
             }
             let len = bytes.as_ref().map(|b| b.byte_length() as usize);

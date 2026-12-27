@@ -29,7 +29,7 @@ function ofWorld(): string[] {
   const found: string[] = [];
   for (const folder of ['web', 'web/life']) for (const f of readdirSync(join(repo, folder))) if (/\.(js|css|html)$/.test(f)) found.push(...inPage(readFileSync(join(repo, folder, f), 'utf8')));
   for (const c of ['client', 'life']) for (const f of readdirSync(join(repo, 'crates', c, 'src'))) if (f.endsWith('.rs')) found.push(...inEngine(readFileSync(join(repo, 'crates', c, 'src', f), 'utf8')));
-  return [...spelled(found, { world: 'world', zones: ['dunes', 'village'], heroes: ['rook'], music: ['roads'] }).files].filter((n) => n.startsWith('data/')).sort();
+  return [...spelled(found, { world: 'world', home: 'village', zones: ['dunes', 'village'], heroes: ['rook'], music: ['roads'] }).files].filter((n) => n.startsWith('data/')).sort();
 }
 
 /** The page and its world as they go online: every file by its name there. */

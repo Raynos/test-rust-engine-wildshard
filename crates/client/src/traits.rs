@@ -15,6 +15,10 @@ pub struct Traits {
     pub looks: Looks,
     /// What its fields of plants need, each by `FieldRow::seed`.
     pub fields: Vec<(u32, Needs)>,
+    /// The shaders that its ground wears, by name: `Facts::stand_on`.
+    pub underfoot: Vec<String>,
+    /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
+    pub must: Vec<String>,
 }
 
 /// The hero of a zone: their file is `name.wshero`.
@@ -43,6 +47,8 @@ impl Traits {
     /// - `shadows 1`, `even 1`: `Look::shadows` and `Look::even`
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `shapes count`, `dark hexadecimal`: see `Needs`
+    /// - `underfoot shader shader`: see `underfoot`
+    /// - `must shade hides`: see `must`
     /// - `trial ...`: one of these that shows only with `?looks=1`
     pub fn read(text: &str) -> Result<Traits, String> {
         let mut lines = text.lines();
@@ -60,6 +66,14 @@ impl Traits {
             match (*what, rest) {
                 ("called", rest) => {
                     all.called = rest.join(" ");
+                    continue;
+                }
+                ("underfoot", names) => {
+                    all.underfoot.extend(names.iter().map(|w| w.to_string()));
+                    continue;
+                }
+                ("must", what) => {
+                    all.must.extend(what.iter().map(|w| w.to_string()));
                     continue;
                 }
                 ("field", [seed, _, needs @ ..]) => {
@@ -139,6 +153,15 @@ mod tests {
     }
 
     #[test]
+    fn a_zone_says_what_its_ground_wears() {
+        let said = Traits::read("traits 1\nunderfoot mill_ground bog\n").unwrap();
+        assert_eq!(said.underfoot, ["mill_ground", "bog"]);
+        // What the page alone reads spoils nothing here.
+        let more = "traits 1\nview 1 2 3 0.5 -0.1\nmusic 120\ninside in the mill\n";
+        assert_eq!(Traits::read(more), Ok(Traits::default()));
+    }
+
+    #[test]
     fn a_word_of_a_later_version_spoils_nothing_and_an_odd_number_does() {
         let said = "traits 1\nsinging loud 7\n\ntrial dancing\nback 0.5\n";
         assert_eq!(Traits::read(said).unwrap().looks.own.back, 0.5);
@@ -163,5 +186,28 @@ mod tests {
         assert_eq!(Told::read(""), Ok(Told::default()));
         assert!(Told::read("traits 1\n").is_err());
         assert!(Told::read("zone a\ntraits 1\nback x\n").unwrap_err().starts_with("a: "));
+    }
+
+    /// A zone is what its files say. What it is called and where it stands in the list changes nothing for it, nor for anybody else.
+    #[test]
+    fn another_name_or_another_order_changes_nothing() {
+        let own = [
+            "traits 1\ncalled One\nhero elf Elf\nshade 2\nshadows 1\nframe 0.2 0.1\nmust shade\n",
+            "traits 1\ncalled Two\nhero cook Cook\nback 0.75\nfield 7 moss whole 45 shapes 1 dark ff84a0ae\n",
+            "traits 1\ntrial shade 1\nwide 1.4\n",
+        ];
+        let world = |list: &[(&str, usize)]| {
+            let zones = list.iter().map(|(name, i)| format!("zone {name}\n{}", own[*i]));
+            Told::read(&format!("world 1\nhero spirit\nhero elf\nhero cook\n{}", zones.collect::<String>())).unwrap()
+        };
+        let was = world(&[("wood", 0), ("isle", 1), ("town", 2)]);
+        // Names that begin or end as another's, and words the engine used to look for.
+        let is = world(&[("four-wood", 2), ("village", 0), ("wood.new", 1)]);
+        assert_eq!(was.heroes, is.heroes);
+        for (i, name, new) in [(0, "wood", "village"), (1, "isle", "wood.new"), (2, "town", "four-wood")] {
+            let of = |told: &Told, name: &str| told.zones.iter().find(|z| z.0 == name).unwrap().1.clone();
+            assert_eq!(of(&was, name), of(&is, new));
+            assert_eq!(of(&was, name), Traits::read(own[i]).unwrap());
+        }
     }
 }

@@ -12,6 +12,7 @@ publish = false
 all = "deny"
 
 [dependencies]
+format = { path = "../format" }
 client = { path = "../client", features = ["native"] }
 stand = { path = "../stand" }
 server = { path = "../server" }

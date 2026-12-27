@@ -17,7 +17,7 @@ use crate::zone::{
 /// single page or tile have no neighbours, and aren't kept.
 const KEPT_SEGMENTS: usize = 16;
 /// Bytes of a zone file's opened groups that stay for the next page. Four loaders that take neighbours
-/// together made a turn of 1,776 pages in Nalati no faster with 8 MB each (2026-12-23).
+/// together made a turn of 1,776 pages in a wide valley no faster with 8 MB each (2026-12-23).
 const OPEN_GROUPS: usize = 4 << 20;
 /// Set in the number of a segment of texture tiles.
 pub const OF_TILES: u32 = 1 << 31;

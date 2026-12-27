@@ -4,7 +4,7 @@
 //!
 //! Only a page from this computer asks for it, and only from a server that says it can, or a page that was built
 //! for a server (`people::SERVER`). Anywhere else, and without such a server, the page has inhabitants of its own:
-//! `web/life/village.js` plays the server for them, in the same way and without any network. As soon as a real
+//! `web/life/folk.js` plays the server for them, in the same way and without any network. As soon as a real
 //! server answers they go, one after the other and where the player doesn't see it.
 
 use glam::Vec3;
@@ -131,7 +131,7 @@ struct Home {
 }
 
 #[derive(Default)]
-enum Village {
+enum Folk {
     /// Since when it could have come.
     #[default]
     Waits,
@@ -164,7 +164,7 @@ pub struct Around<'a> {
 pub struct Live {
     /// None inside: this page doesn't ask.
     server: Option<Option<Side>>,
-    village: Village,
+    folk: Folk,
     /// So many times in a row their worker didn't start.
     broke: usize,
     page: Vec<u8>,
@@ -239,7 +239,7 @@ impl Line {
         };
         // An error there is no reason to stop the engine: unheard, it would reach the page. Nobody comes from there.
         let counters = line.counters.clone();
-        let tells = script == "village" && refused;
+        let tells = script == "folk" && refused;
         let heard = callback(move |e| {
             if tells {
                 let why = get(&e, "message").as_string();
@@ -365,7 +365,7 @@ impl Home {
             ("phone", a.is_phone.into()),
             ("seed", (began as u64 as u32).into()),
         ];
-        let (line, eyes) = Line::open("village", &more, refused)?;
+        let (line, eyes) = Line::open("folk", &more, refused)?;
         let asks = Rc::<RefCell<VecDeque<[u32; 2]>>>::default();
         let to = asks.clone();
         let hears = callback(move |e| {
@@ -430,7 +430,7 @@ impl Home {
                 None => touch::Ask::Tables { zone: kind },
                 Some(page) => touch::Ask::Page { zone: kind, page },
             };
-            a.world.ask_solid_for_village(ask);
+            a.world.ask_solid_for_folk(ask);
         }
     }
 
@@ -466,8 +466,8 @@ impl Live {
     }
 
     fn sides(&mut self) -> impl Iterator<Item = &mut Side> {
-        let home = match &mut self.village {
-            Village::Here(h) => Some(&mut h.side),
+        let home = match &mut self.folk {
+            Folk::Here(h) => Some(&mut h.side),
             _ => None,
         };
         self.server.iter_mut().flatten().chain(home)
@@ -502,7 +502,7 @@ impl Live {
             self.others.extend(s.people.others(now, decks));
             self.watch.was(heard::PLACES);
         }
-        if let Village::Here(h) = &mut self.village {
+        if let Folk::Here(h) = &mut self.folk {
             h.side.go(now, me, page, name, &self.watch);
             let own = |o: &Other| Other {
                 id: o.id | OWN,
@@ -518,21 +518,21 @@ impl Live {
 
     /// Whether the page has inhabitants of its own, and how many.
     fn inhabit(&mut self, now: f64, a: &Around, answers: bool, none: bool) {
-        match &mut self.village {
-            Village::Waits if none && a.name.is_some() => self.village = Village::Since(now),
-            Village::Rests(at) if now > *at => self.village = Village::Waits,
-            Village::Since(_) if answers => self.village = Village::Waits,
-            Village::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
-                self.village = match Home::open(now, a, self.broke % 2 == 1) {
-                    Ok(h) => Village::Here(Box::new(h)),
+        match &mut self.folk {
+            Folk::Waits if none && a.name.is_some() => self.folk = Folk::Since(now),
+            Folk::Rests(at) if now > *at => self.folk = Folk::Waits,
+            Folk::Since(_) if answers => self.folk = Folk::Waits,
+            Folk::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
+                self.folk = match Home::open(now, a, self.broke % 2 == 1) {
+                    Ok(h) => Folk::Here(Box::new(h)),
                     Err(_) => {
                         nobody("no worker for them");
-                        Village::Failed
+                        Folk::Failed
                     }
                 };
                 self.watch.was(heard::OPENS);
             }
-            Village::Here(h) => {
+            Folk::Here(h) => {
                 h.yields(a.dt);
                 let wanted = if answers { 0 } else { h.people };
                 let counters = &h.side.line.counters;
@@ -541,18 +541,18 @@ impl Live {
                 h.lived |= there > 0;
                 if there < 0 || answers && there == 0 {
                     let _ = Atomics::store(counters, STOP, 1);
-                    self.village = if there == -1 && !h.lived {
+                    self.folk = if there == -1 && !h.lived {
                         // The first time it may only be that the browser refused it, so the other way is tried at once.
                         let wait = match self.broke {
                             0 => 0.0,
                             n => after_break(n - 1, js_sys::Math::random()),
                         };
                         self.broke += 1;
-                        Village::Rests(now + wait * 1000.0)
+                        Folk::Rests(now + wait * 1000.0)
                     } else if there < 0 {
-                        Village::Failed
+                        Folk::Failed
                     } else {
-                        Village::Waits
+                        Folk::Waits
                     };
                     return;
                 }
@@ -563,9 +563,9 @@ impl Live {
         }
     }
 
-    /// A solid shape that the inhabitants have asked for: `World::ask_solid_for_village`.
+    /// A solid shape that the inhabitants have asked for: `World::ask_solid_for_folk`.
     pub fn solid(&self, ask: touch::Ask, bytes: Option<Uint8Array>) {
-        let Village::Here(h) = &self.village else {
+        let Folk::Here(h) = &self.folk else {
             return;
         };
         let (kind, what) = match ask {
@@ -584,8 +584,8 @@ impl Live {
     }
 
     fn known<R>(&self, f: impl Fn(&People) -> Option<R>) -> Option<R> {
-        let home = match &self.village {
-            Village::Here(h) => Some(&h.side),
+        let home = match &self.folk {
+            Folk::Here(h) => Some(&h.side),
             _ => None,
         };
         let server = self.server.iter().flatten();
@@ -600,8 +600,8 @@ impl Live {
 
     /// See `People::yards`: a real server's as soon as it has said something about them, and never both.
     pub fn yards(&self, now: f64) -> Option<(f64, &[net::Yard])> {
-        let home = match &self.village {
-            Village::Here(h) => h.side.people.yards(now),
+        let home = match &self.folk {
+            Folk::Here(h) => h.side.people.yards(now),
             _ => None,
         };
         let server = self.server.iter().flatten();

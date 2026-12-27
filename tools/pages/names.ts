@@ -30,7 +30,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } fr
 import { join } from 'node:path';
 
 /** The world's own files, then what goes with a zone. In the middle what a name has online: a release's number, or digits of the file's sum. */
-const WORLD = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(wsworld|kinds|traits|winds|water|carries|ways)$/, TABLES = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(tables|floor)$/;
+const WORLD = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(wsworld|kinds|traits|map|winds|water|carries|ways)$/, TABLES = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(tables|floor)$/;
 const parts = (name: string) => WORLD.exec(name) ?? TABLES.exec(name);
 /** `world.kinds` for `world-520917355.kinds`, and any other name as it is. */
 export function plain(name: string): string {
@@ -145,7 +145,7 @@ export function wrongNames(data: string, number?: number, before = BEFORE): stri
     else if (n !== right) wrong.push(`${n} has to be ${right}: ${right in before.files ? 'these bytes are online under that name, and nobody should load them again' : 'a name says what is in the file'}`);
   }
   // Every world file that the release before had, today's page asks for too.
-  for (const n of new Set(['world.wsworld', 'world.kinds', 'world.traits', ...Object.keys(before.files).filter((n) => WORLD.test(n)).map(plain)])) if (!own.has(n)) wrong.push(`${n} has no name of today, and this release's page asks for it`);
+  for (const n of new Set(['world.wsworld', 'world.kinds', 'world.traits', 'world.map', ...Object.keys(before.files).filter((n) => WORLD.test(n)).map(plain)])) if (!own.has(n)) wrong.push(`${n} has no name of today, and this release's page asks for it`);
   for (const n of old) {
     if (!existsSync(join(data, n))) wrong.push(`${n} is missing, which release ${before.release}'s page asks for`);
     else if (sum(join(data, n)) !== before.files[n]) wrong.push(`${n} isn't the one that was online with release ${before.release}`);

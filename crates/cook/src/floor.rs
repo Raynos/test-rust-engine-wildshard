@@ -1,10 +1,10 @@
 //! One picture of a zone's floors, seen from above, for cards that can't draw the ground with the zone's own shader:
-//! `name.floor` beside the zone's file, `cook floor <pack> <zone file> <out>`. Only the low graphics load it.
+//! `name.floor` beside the zone's file, `cook floor <pack> <zone file> <out>`, with the zone's `.traits` beside its file. Only the low graphics load it.
 //!
-//! In the painted look a ground knows only the colours at its points, which are up to metres apart: Pine Hollow lost the
-//! rings in its wood. Its own shader costs an iPhone 13 three quarters of its pictures. This one costs a single read.
+//! In the painted look a ground knows only the colours at its points, which are up to metres apart: a floor of cut wood
+//! lost its rings. Its own shader costs an iPhone 13 three quarters of its pictures. This one costs a single read.
 //!
-//! Materials that lie over each other get a part of the picture each: Pine Hollow's crown is a floor of its own, 220 m
+//! Materials that lie over each other get a part of the picture each: a giant tree's crown is a floor of its own, 220 m
 //! over the forest's. Where one lies over itself, the part holds from a height up. Whatever it can't say for sure it
 //! leaves out, and there the points keep their colours.
 //!
@@ -24,7 +24,7 @@ use rayon::prelude::*;
 const PARTS: [([usize; 2], usize); 3] = [([0, 0], 1024), ([1024, 0], 512), ([1024, 512], 512)];
 /// Texels round each part, so that no mip mixes two of them.
 const RIM: usize = 1 << (MIPS - 1);
-/// Looks for each texel, each way. The rings in Pine Hollow's wood are thinner than a texel, and two gave them teeth.
+/// Looks for each texel, each way. The rings of cut wood are thinner than a texel, and two gave them teeth.
 const FINE: usize = 4;
 /// So many looks at once, for each takes some hundred bytes on its way.
 const AT_ONCE: usize = 1 << 21;
@@ -42,9 +42,10 @@ const ACROSS: usize = 1125;
 /// A material joins another's part if they lie over each other on less than this share of it.
 const APART: f32 = 0.02;
 
-/// Does the ground wear a shader with this name? Only authors know: the client has the same list in `is_ground`.
-fn is_ground(name: &str) -> bool {
-    name.split('_').any(|w| matches!(w, "ground" | "land" | "floor" | "bed" | "heartwood"))
+/// The shaders that a zone's ground wears, by name, out of its `.traits`: `zone.underfoot` in its TypeScript.
+pub fn underfoot(traits: &str) -> Vec<&str> {
+    let lines = traits.lines().filter_map(|l| l.strip_prefix("underfoot "));
+    lines.flat_map(str::split_whitespace).collect()
 }
 
 /// What is highest in a column, and what comes next below it.
@@ -121,12 +122,12 @@ struct Part {
 }
 
 /// Which materials share a part, the largest floors first.
-fn parts(pack: &Pack, src: &[Source], sets: &[Set]) -> Vec<Part> {
+fn parts(pack: &Pack, src: &[Source], sets: &[Set], underfoot: &[&str]) -> Vec<Part> {
     let plan = Plan { from: Vec2::splat(-COARSE * ACROSS as f32 / 2.0), step: Vec2::splat(COARSE), size: [ACROSS; 2] };
     let json = &pack.json;
     let wears = |m: &usize| {
         let m = &json.materials[*m];
-        m.alpha == Alpha::Opaque && m.surface.as_ref().is_some_and(|s| is_ground(&json.shaders[s.shader].name))
+        m.alpha == Alpha::Opaque && m.surface.as_ref().is_some_and(|s| underfoot.contains(&&json.shaders[s.shader].name[..]))
     };
     let mut floors: Vec<(usize, Vec<Hit>, usize)> = (0..json.materials.len())
         .into_par_iter()
@@ -225,14 +226,14 @@ fn sum_of(pack: &Pack, floors: &[usize], zone: &[u8]) -> Result<[u8; 32]> {
 }
 
 /// What a zone's floors look like, or None if it has none. `zone`: the file that was cooked from it, as pages load it.
-pub fn floor(pack: &[u8], zone: &[u8]) -> Result<Option<Vec<u8>>> {
+pub fn floor(pack: &[u8], zone: &[u8], underfoot: &[&str]) -> Result<Option<Vec<u8>>> {
     // For a trial 1 is enough, and takes seconds.
     let fine = std::env::var("FLOOR_LOOKS").ok().and_then(|n| n.parse().ok()).unwrap_or(FINE);
     let pack = &Pack::read(pack)?;
     let pictures = Pictures::new(pack)?;
     let looks = Looks::new(pack, &pictures)?;
     let (src, sets) = (sources(pack)?, sets(pack)?);
-    let parts = parts(pack, &src, &sets);
+    let parts = parts(pack, &src, &sets, underfoot);
     if parts.is_empty() {
         return Ok(None);
     }

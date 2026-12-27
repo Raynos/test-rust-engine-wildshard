@@ -1,12 +1,9 @@
 // Do a zone's tables say how much light its models lose in shade? `tables` takes that from `name.shade` and says nothing
 // if the file isn't there. The zone would go online too bright then, and nobody would notice: so `prepare.ts` asks here.
 
-/** The zones that need a shade file, by the names of their files. It is made anew after every cook, before the tables:
+/** The zones whose `zone.ts` says `zone.mustHave('shade')`, by the world's traits. The file is made anew after every cook, before the tables:
  *  see docs/next-cook.md. */
-export const SHADED = ['pine-hollow', 'driftwood'] as const;
-
-/** `all-pine-hollow` and `81-four-pine-hollow` are `pine-hollow` in other worlds. */
-export const needsShade = (zone: string) => SHADED.some((name) => zone === name || zone.endsWith(`-${name}`));
+export const shaded = (traits: string): string[] => traits.split(/^zone /m).slice(1).filter((z) => /^must (.* )?shade\b/m.test(z)).map((z) => z.split('\n')[0]!.trim());
 
 /** Before the first part: the kind of file, the code that made it, and the zone's hash. */
 const HEAD = 8 + 8 + 32;
@@ -28,9 +25,8 @@ export function darkOf(tables: Buffer): number[] {
   return Array.from({ length: dark.length / 4 }, (_, i) => dark.readUInt32LE(4 * i));
 }
 
-/** Why a zone can't go online with these tables, or nothing. `tables`: null if it has none. */
+/** Why a zone that must have shade numbers can't go online with these tables, or nothing. `tables`: null if it has none. */
 export function lacksShade(zone: string, tables: Buffer | null): string {
-  if (!needsShade(zone)) return '';
   const how = `make ${zone}.shade and then its tables, or the zone is too bright in the shade`;
   if (!tables) return `${zone} has no tables, and they have to hold its shade numbers: ${how}`;
   const dark = darkOf(tables);

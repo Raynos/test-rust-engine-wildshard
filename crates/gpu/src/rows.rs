@@ -118,7 +118,7 @@ pub struct InstanceRow {
 }
 
 impl InstanceRow {
-    /// The first space of its zone, with how much sun and sky reach it.
+    /// The first space of its zone, with how much of sun and sky gets to it.
     pub fn space(first: u32, light: [u8; 2]) -> u32 {
         debug_assert!(first < 1 << 16);
         first | (light[0] as u32) << 16 | (light[1] as u32) << 24
@@ -604,7 +604,7 @@ impl PoolSizes {
         pages: 49_152,
         // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
         tiles: 13_312,
-        // 4 MiB. Brasscap's roads have 121.
+        // 4 MiB. a town's roads have 121.
         numbers: 256,
         placed: 393_216,
         seen: 393_216,

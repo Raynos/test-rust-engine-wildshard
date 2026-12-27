@@ -1,5 +1,5 @@
 //! Swimming: on top of the water where it is too deep to stand, and under it for who dives. The numbers are
-//! Driftwood's.
+//! those of a game about divers.
 
 use crate::walker::{STEP, Wish};
 use glam::Vec3;

@@ -27,6 +27,8 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.grade((c) => roomGrade(c));
   // As the room has it: a plain light of sky and ground that nothing dims, and the dark corners of its last step, fitted to its own
   // formula. Not decided yet: only with ?looks=1.
+  zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
+  zone.underfoot('ground');
   zone.hero('rider'); zone.tryLook({ shade: 'undimmed', frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
   const land = zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });

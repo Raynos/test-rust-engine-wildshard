@@ -75,7 +75,7 @@ pub(crate) enum Todo {
     /// Over the edge of the cell, through the gate on that side.
     Cross([i32; 2], Pace),
     Wait(f32, Option<Vec3>),
-    /// With the others in the village.
+    /// With the others where people meet.
     Rest(f32),
     /// As near to there as one gets, and it is no matter how near that is.
     View(Goal, Pace, usize),
@@ -118,7 +118,7 @@ pub struct Tally {
     /// How often it did each `Thing`, and couldn't.
     pub did: [u32; 6],
     pub failed: [u32; 6],
-    /// Rests in the village.
+    /// Rests where people meet.
     pub rested: u32,
     pub waved: u32,
     pub stuck: u32,
@@ -133,7 +133,7 @@ pub struct Tally {
     /// The longest time in one place while it wanted to get on, and for which it waited for a way.
     pub longest: f32,
     pub waited: f32,
-    /// The longest time in one place, whatever for, but for rests in the village.
+    /// The longest time in one place, whatever for, but for rests where people meet.
     pub stood: f32,
 }
 
@@ -356,7 +356,7 @@ impl Bot {
         self.waves.is_some()
     }
 
-    /// Whether it is among the others in the village just now.
+    /// Whether it is among the others where people meet just now.
     pub fn rests(&self) -> bool {
         matches!(self.script.front(), Some(Todo::Rest(_)))
     }

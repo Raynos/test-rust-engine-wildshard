@@ -67,7 +67,7 @@ export function online(dist: string, data: string): Record<string, string> {
   const world = lying(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
   // Each address in the page names the file's content too: Safari takes what it has in memory without asking anybody,
   // for ten minutes, and that may be of the last release.
-  const own = filesOf(dist), there = (names: string[]) => names.filter((n) => existsSync(lying(data, n))), ofWorld = zones ? there(['world.wsworld', 'world.kinds', 'world.traits']) : [];
+  const own = filesOf(dist), there = (names: string[]) => names.filter((n) => existsSync(lying(data, n))), ofWorld = zones ? there(['world.wsworld', 'world.kinds', 'world.traits', 'world.map']) : [];
   // What lies beside the zones' files, which the engine keeps itself: without this it came again with every visit.
   const beside = zones ? there([...['winds', 'water', 'carries', 'ways'].map((e) => `world.${e}`), ...zones.names.map((n) => `${n}.floor`)]) : [];
   // Heroes and music are kept too, but nobody asks for one ahead of time.

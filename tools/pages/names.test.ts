@@ -21,7 +21,7 @@ const folder = (files: Record<string, string>) => {
 };
 const sum = (text: string) => createHash('sha256').update(text).digest('hex'), as = (name: string, text: string) => name.replace('.', `-${digits(sum(text))}.`);
 /** Release 42 as it was online, with a number in its names, and what 43 has: other air and another Village, and all else as it was. */
-const PLAIN42 = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.traits': 't', 'world.ways': 'p', 'village.tables': 'tv42', 'glowfen.tables': 'tg', 'glowfen.floor': 'fg' };
+const PLAIN42 = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.traits': 't', 'world.map': 'm', 'world.ways': 'p', 'village.tables': 'tv42', 'glowfen.tables': 'tg', 'glowfen.floor': 'fg' };
 const PLAIN43 = { ...PLAIN42, 'world.wsworld': 'w43', 'world.kinds': 'k43', 'village.tables': 'tv43' };
 const ZONES42 = { 'village.wshard': 'v42', 'glowfen.wshard': 'g' }, ZONES43 = { 'village.wshard': 'v43', 'glowfen.wshard': 'g' };
 const OLD = { ...Object.fromEntries(Object.entries(PLAIN42).map(([n, text]) => [n.replace('.', '-42.'), text])), ...ZONES42 };
@@ -52,7 +52,7 @@ test('whoever comes back loads only what has other bytes', () => {
 
 test('the old files stay, but the tables of a zone that is another one now', () => {
   const data = laid();
-  assert.deepEqual(readdirSync(data).filter((f) => /-42\./.test(f)).sort(), ['glowfen-42.floor', 'glowfen-42.tables', 'world-42.kinds', 'world-42.traits', 'world-42.ways', 'world-42.wsworld']);
+  assert.deepEqual(readdirSync(data).filter((f) => /-42\./.test(f)).sort(), ['glowfen-42.floor', 'glowfen-42.tables', 'world-42.kinds', 'world-42.map', 'world-42.traits', 'world-42.ways', 'world-42.wsworld']);
   assert.equal(readFileSync(join(data, 'world-42.wsworld'), 'utf8'), 'w42');
   assert.equal(readFileSync(lying(data, 'world.wsworld'), 'utf8'), 'w43');
 });
@@ -206,7 +206,7 @@ test('a page says which names it goes with, and they are in its list', () => {
 test('the service worker keeps the world under every name', () => {
   const line = /DATA = (\/.*?\/), OWN/.exec(readFileSync(join(import.meta.dirname, 'isolate.js'), 'utf8'))![1]!;
   const kept = new RegExp(line.slice(1, -1));
-  for (const f of ['world.wsworld', 'world.kinds', 'world.traits']) for (const n of [f, f.replace('.', '-50.'), as(f, 'any')]) assert.match(`data/${n}`, kept);
+  for (const f of ['world.wsworld', 'world.kinds', 'world.traits', 'world.map']) for (const n of [f, f.replace('.', '-50.'), as(f, 'any')]) assert.match(`data/${n}`, kept);
   assert.doesNotMatch('data/worlds.kinds', kept);
 });
 

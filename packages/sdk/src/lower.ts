@@ -23,8 +23,8 @@ const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: [], group: null };
 
 /** Where the walk is: matrices are relative to `mover`, or to the zone when that is -1. */
-interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; casts: boolean; takes: boolean; solid: Marks['solid']; hidden: boolean }
-interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; casts: boolean; soft: boolean; surface: string | null; always: boolean; xf: number[]; tint: number[] | null }
+interface Place { path: string; matrix: Matrix4; space: number; mover: number; kind: Kind; strands: boolean; undergrowth: boolean; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; casts: boolean; takes: boolean; solid: Marks['solid']; hidden: boolean }
+interface GroupOfCopies { mesh: number; material: number; space: number; mover: number; kind: Kind; strands: boolean; undergrowth: boolean; far: Far | undefined; leaving: Leaving | undefined; shade: boolean; casts: boolean; soft: boolean; surface: string | null; always: boolean; xf: number[]; tint: number[] | null }
 interface Bounds { min: Vector3; max: Vector3 }
 
 export interface Lowering { pack: Pack; data: PackData; notes: string[]; /** What goes into `name.winds`, if anything does. */ winds?: string; /** Into `name.water`. */ water?: string; /** Into `name.traits`. */ traits?: string; /** And into `name.loose`. */ loose?: string }
@@ -121,9 +121,10 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         const mesh = meshFor(own?.geometry ?? geometry, { ...row.need, mirror: size < 0, group: number }, who, material.name);
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
         if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.leaving?.shares, place.shade, place.casts, soft, surface, always, Boolean(tinted)].join();
+        if (place.strands && place.kind !== 'plant') throw new ZoneError(who, `it is marked with strands() and is a ${place.kind}`, "mark it with kind(object, 'plant') too");
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.strands, place.undergrowth, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.leaving?.shares, place.shade, place.casts, soft, surface, always, Boolean(tinted)].join();
         let group = groups.get(key);
-        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, far: place.far, leaving: place.leaving, shade: place.shade, casts: place.casts, soft, surface, always, xf: [], tint: tinted ? [] : null });
+        if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, strands: place.strands, undergrowth: place.undergrowth, far: place.far, leaving: place.leaving, shade: place.shade, casts: place.casts, soft, surface, always, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
         group.xf.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]);
         if (group.tint) {
@@ -155,7 +156,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (object.matrixAutoUpdate) object.updateMatrix();
     const place: Place = {
       path, matrix: new Matrix4().multiplyMatrices(parent.matrix, object.matrix), space: parent.space, mover: parent.mover,
-      kind: marks.kind ?? parent.kind, far: marks.far ?? parent.far, leaving: marks.far ? marks.leaving : parent.leaving, shade: marks.shade ?? parent.shade, casts: marks.casts ?? parent.casts, takes: marks.takes ?? parent.takes, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
+      kind: marks.kind ?? parent.kind, strands: marks.strands ?? parent.strands, undergrowth: marks.undergrowth ?? parent.undergrowth, far: marks.far ?? parent.far, leaving: marks.far ? marks.leaving : parent.leaving, shade: marks.shade ?? parent.shade, casts: marks.casts ?? parent.casts, takes: marks.takes ?? parent.takes, solid: marks.solid ?? parent.solid, hidden: parent.hidden || !object.visible,
     };
     if (marks.motion) {
       const moving = compileMotion(object, marks.motion, parent.matrix, path), inner = new Vector3();
@@ -215,7 +216,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     visitScene(space, index);
   });
   function visitScene(space: Space, index: number): void {
-    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', far: undefined, leaving: undefined, shade: true, casts: true, takes: true, solid: undefined, hidden: false };
+    const { scene } = space, base: Place = { path: index === 0 ? '' : space.name, matrix: new Matrix4(), space: index, mover: -1, kind: 'static', strands: false, undergrowth: false, far: undefined, leaving: undefined, shade: true, casts: true, takes: true, solid: undefined, hidden: false };
     if (scene.environment) lose(space.name, 'scene.environment is left out; add its light with ambient()');
     if (scene.background && !(scene.background as Color).isColor) lose(space.name, 'a picture as scene.background is left out; use sky()');
     if (scene.overrideMaterial) lose(space.name, 'scene.overrideMaterial is left out');
@@ -227,7 +228,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface, ...(g.always ? { always: true as const } : {}) });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
-      kind: g.kind, ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.casts ? {} : { casts: false as const }), ...(g.soft ? { solid: false as const } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
+      kind: g.kind, ...(g.strands ? { strands: true as const } : {}), ...(g.undergrowth ? { undergrowth: true as const } : {}), ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.casts ? {} : { casts: false as const }), ...(g.soft ? { solid: false as const } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
     };
   });
 
@@ -367,6 +368,9 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const crowns = cards.filter((r) => r.crown);
     if (crowns.length) notes.push(`${crowns.length} shapes of loose cards get fewer, larger cards far away, as leaves() does: ${[...new Set(crowns.map((r) => r.mesh))].slice(0, 6).join(', ')}`);
   }
+  // A variant may leave out what another has, so a name that isn't there is no error.
+  const known = new Set(pack.shaders.map((s) => s.name)), gone = [...zone.traits.under].filter((n) => !known.has(n));
+  if (gone.length) notes.push(`zone.underfoot() names ${gone.join(', ')}, and nothing here wears such a shader`);
   return { pack, data, notes, winds: zone.winds.text(), water: zone.water.text(), traits: zone.traits.text(zone.seed, zone.spaces.flatMap((s) => s.fields)), loose: looseText(zone.looseRules, pack, (ref, per) => data.f32(ref, per)) };
 }
 

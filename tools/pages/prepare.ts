@@ -13,7 +13,7 @@ import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
 import { inCode } from './fits.ts';
 import { TODAY, called, lay, today, wrongNames } from './names.ts';
 import { LATE, online } from './online.ts';
-import { lacksShade } from './shade.ts';
+import { lacksShade, shaded } from './shade.ts';
 import { lacksTraits } from './together.ts';
 
 const [dist, data, world, out, old] = process.argv.slice(2);
@@ -42,6 +42,20 @@ for (const name of readdirSync(data)) {
 const wasm = readFileSync(join(dist, 'client_bg.wasm'));
 // An engine from before the names would ask for the old ones, and get the world of the release before.
 if (!wasm.includes('meta[name=made]')) throw new Error('this engine knows nothing of the names in names.ts: build it anew');
+// What each zone says of its own light and picture: `wshard traits` writes a zone's, and `tables` puts them together. Without it every zone has the
+// light that all have, and nothing on the screen says why.
+const traits = `${world}.traits`;
+if (!existsSync(join(data, traits))) throw new Error(`no ${traits}: no zone would have its own light. \`wshard traits\` writes each zone's, and then this build's program tables makes it`);
+{
+  const wrong = lacksTraits(readFileSync(join(data, traits), 'utf8'), names.filter((n) => n.endsWith('.wshard')).map((n) => n.replace('.wshard', '')), names.filter((n) => n.endsWith('.wshero')).map((n) => n.replace('.wshero', '')));
+  if (wrong.length) throw new Error(`${traits}:\n${wrong.join('\n')}`);
+}
+names.push(traits);
+// What the map shows before its pictures come. Without it all zones have one colour there, and no roads.
+const map = `${world}.map`;
+if (!existsSync(join(data, map))) throw new Error(`no ${map}: the map would have no roads. \`wshard traits\` writes each zone's, and then this build's program tables makes it`);
+names.push(map);
+const dim = shaded(readFileSync(join(data, traits), 'utf8'));
 /** The first half of a zone file's `root_hash`, by which its ways know it. */
 function rootOf(zone: string): Buffer {
   const to = Buffer.alloc(16), file = openSync(zone, 'r');
@@ -51,7 +65,7 @@ function rootOf(zone: string): Buffer {
 }
 for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   const name = zone.replace('.wshard', '.tables');
-  const bright = lacksShade(zone.replace('.wshard', ''), existsSync(join(data, name)) ? readFileSync(join(data, name)) : null);
+  const own = zone.replace('.wshard', ''), bright = dim.includes(own) ? lacksShade(own, existsSync(join(data, name)) ? readFileSync(join(data, name)) : null) : '';
   if (bright) throw new Error(bright);
   if (!existsSync(join(data, name))) { console.log(`no ${name}: the page has to work it out itself`); continue; }
   const tables = readFileSync(join(data, name)), hash = tables.subarray(16, 48);
@@ -74,15 +88,6 @@ const kinds = readFileSync(join(data, list));
 if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
 for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
 names.push(list);
-// What each zone says of its own light and picture: `wshard traits` writes a zone's, and `tables` puts them together. Without it every zone has the
-// light that all have, and nothing on the screen says why.
-const traits = `${world}.traits`;
-if (!existsSync(join(data, traits))) throw new Error(`no ${traits}: no zone would have its own light. \`wshard traits\` writes each zone's, and then this build's program tables makes it`);
-{
-  const wrong = lacksTraits(readFileSync(join(data, traits), 'utf8'), names.filter((n) => n.endsWith('.wshard')).map((n) => n.replace('.wshard', '')), names.filter((n) => n.endsWith('.wshero')).map((n) => n.replace('.wshero', '')));
-  if (wrong.length) throw new Error(`${traits}:\n${wrong.join('\n')}`);
-}
-names.push(traits);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
 // and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.

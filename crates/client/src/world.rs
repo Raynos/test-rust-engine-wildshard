@@ -1144,8 +1144,8 @@ impl World {
     }
 
     /// The same for the page's own inhabitants, so that both get their answers.
-    pub fn ask_solid_for_village(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE, 0.0);
+    pub fn ask_solid_for_folk(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::FOLK, 0.0);
     }
 
     fn ask_solid_by(&self, ask: touch::Ask, ticket: u32, rank: f32) {
@@ -2440,7 +2440,8 @@ impl Kind {
 
     /// Its file is open now.
     fn open(&mut self, o: Opened) {
-        let facts = o.facts;
+        let mut facts = o.facts;
+        facts.stand_on(&self.traits.underfoot);
         let bare = |n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.clouds = facts.clouds();

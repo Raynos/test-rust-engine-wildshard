@@ -74,6 +74,7 @@ dependencies = [
  "bytemuck",
  "client",
  "egui",
+ "format",
  "glam 0.34.4",
  "image-webp",
  "libc",

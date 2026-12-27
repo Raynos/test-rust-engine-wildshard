@@ -29,6 +29,9 @@ export interface HeroOptions { /** What the menu calls them. Left out, their nam
 const SHADES = { undimmed: 1, sky: 2 } as const;
 
 /** What a zone says of itself. `zone.traits` is one. */
+/** `shade`: how much light each model and field loses in shade, `name.shade`. `hides`: copies that say up to where their shader hides them. */
+export type Needed = 'shade' | 'hides';
+const NEEDED: readonly Needed[] = ['shade', 'hides'];
 export class Traits {
   private readonly looks = new Map<string, string[]>();
   private lives: string | undefined;
@@ -42,6 +45,44 @@ export class Traits {
     if (name === 'spirit') throw new ZoneError(who, 'the spirit is on the roads and in every zone without a hero', 'leave the line out');
     if (!called.trim() || /[\n\t]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
     this.lives = `hero ${name} ${called.trim()}`;
+  }
+  private readonly said = new Map<string, string>();
+  private once(who: string, what: string, words: string): void {
+    if (this.said.has(what)) throw new ZoneError(who, 'it was said twice', 'say it once');
+    this.said.set(what, `${what} ${words}`);
+  }
+  /** See `Zone.view`. */
+  view(at: readonly number[], yaw: number, pitch: number): void {
+    const all = [...at, yaw, pitch];
+    if (all.length !== 5 || !all.every(Number.isFinite)) throw new ZoneError('zone.view()', `it is ${all.join(' ')}`, 'give a place and two ordinary numbers');
+    this.once('zone.view()', 'view', all.join(' '));
+  }
+  /** See `Zone.music`. */
+  music(seconds: number): void {
+    if (!(seconds > 0 && seconds < 3600)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, 'give the seconds of its loop');
+    this.once('zone.music()', 'music', String(seconds));
+  }
+  /** See `Zone.inside`. */
+  inside(words: string): void {
+    if (!words.trim() || /[\n\t]/.test(words)) throw new ZoneError('zone.inside()', `it is '${words}'`, 'give one line of text');
+    this.once('zone.inside()', 'inside', words.trim());
+  }
+  /** The names of the shaders that the ground wears. */
+  readonly under = new Set<string>();
+  /** See `Zone.underfoot`. */
+  underfoot(...shaders: string[]): void {
+    for (const s of shaders) {
+      if (!/^[a-z][a-z0-9_]*$/.test(s)) throw new ZoneError('zone.underfoot()', `it says '${s}'`, "give the names of shaders, as in wgsl({ name: 'mill_ground' })");
+      this.under.add(s);
+    }
+  }
+  private readonly must = new Set<Needed>();
+  /** See `Zone.mustHave`. */
+  mustHave(...what: Needed[]): void {
+    for (const w of what) {
+      if (!NEEDED.includes(w)) throw new ZoneError('zone.mustHave()', `it says '${w}'`, `choose from ${NEEDED.join(', ')}`);
+      this.must.add(w);
+    }
   }
   /** See `Zone.look` and `Zone.tryLook`. */
   look(options: LookOptions, isTrial: boolean): void {
@@ -91,5 +132,5 @@ export class Traits {
     });
   }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...[...this.looks.values()].flat(), ...this.fields(seed, fields), ''].join('\n'); }
+  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.said.values(), ...(this.under.size ? [`underfoot ${[...this.under].sort().join(' ')}`] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
 }

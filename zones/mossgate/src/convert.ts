@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import { BROOK } from '../shaders/common.ts';
 import { poolOf } from './pools.ts';
@@ -109,7 +109,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       // A willow's or a coppice's crown is mostly gaps: what hides in it is too small to stand for it, so those few keep their own.
       const skin = crown.index!.count / 3 > 800 ? crownSkin(crown) : null;
       if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(skin, 'tree'), false).name = `${name} from afar`; }
-    } } else plant(shape, thins ? 'plant' : undefined);
+    } } else { const all = plant(shape, thins ? 'plant' : undefined); if (name === 'orchard-grass') undergrowth(all); }
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
   if (feet.children.length) world.add(feet);

@@ -48,9 +48,11 @@ export function repoRoot(from: string): string {
   }
 }
 
+/** What lies with a zone for the page alone. The pack has none of it, so it is the same without. */
+const PAGE = ['menu', 'map.txt', 'credits.txt'];
 /** A hash of the zone's own files, for zones that don't name a commit. */
 function sourceHash(folder: string): string {
-  const hash = createHash('sha256'), skip = new Set(['node_modules', 'out', 'test', 'tmp']);
+  const hash = createHash('sha256'), skip = new Set(['node_modules', 'out', 'test', 'tmp', ...PAGE]);
   const walk = (at: string): void => {
     for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (skip.has(entry.name) || entry.name.startsWith('.') || isFingerprint(entry.name)) continue;

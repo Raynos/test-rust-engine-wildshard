@@ -8,6 +8,7 @@
   "bin": { "wshard": "./src/cli.ts" },
   "exports": {
     ".": "./src/index.ts",
+    "./limits": "./src/limits.ts",
     "./hero": "./src/hero.ts",
     "./hero-board": "./src/hero-board.ts",
     "./hero-cloth": "./src/hero-cloth.ts",

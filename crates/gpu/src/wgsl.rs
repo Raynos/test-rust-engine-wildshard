@@ -329,7 +329,7 @@ fn ws_cut_by_picture(material: u32, p: PixelIn) -> f32 {
 const PICTURE_HOLE: &str =
     "  if (ws_cut_by_picture(v.ids.y, p) < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
 
-/// Leaves and fronds are thin, and light comes through them. Pine Hollow's own shaders light its plants as the ground under
+/// Leaves and fronds are thin, and light comes through them. A wood's own shaders light its plants as the ground under
 /// them; by the way that it faces, the underside of a fern would be black. So here an underside gets the light of its top.
 const BOTH_SIDES: &str = "  p.nrm.y = abs(p.nrm.y);\n";
 const LIT: &str = "  p = ws_in_light(v, p);\n";
@@ -1000,7 +1000,7 @@ mod tests {
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
-        // And it sees the fault that naga has with a constant and part of a vector: four looks of Signal Dunes had it.
+        // And it sees the fault that naga has with a constant and part of a vector: four looks of one zone had it.
         let fault = "@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let w = vec2f(0.94, 0.342);
   return vec4f(vec2f(w.y, w.x) * p.xy, select(0.0, 1.0, on), 1.0);

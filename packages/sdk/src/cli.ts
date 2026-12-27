@@ -85,6 +85,7 @@ async function build(): Promise<number> {
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
   const { hash } = writePack(out, pack, data); for (const what of ['winds', 'water', 'traits', 'loose'] as const) save(what, built[what], out);
+  saveMap(folder, out);
   await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
@@ -100,20 +101,24 @@ async function build(): Promise<number> {
 /** What Chrome's own compiler refuses of the pack's shaders. naga, which the cook uses, lets some of it through, and a browser then draws nothing there. */
 function shaders(pack: string): string | undefined {
   if (process.env.WSHARD_SHADERS === 'off') { console.log('  NOT CHECKED: whether Chrome takes the shaders (WSHARD_SHADERS=off)'); return undefined; }
-  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../../../tools/shaders/check.ts', import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL(`../../../tools/shaders/check${SELF}`, import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (run.status === 0) { console.log(`  shaders: ${run.stdout.trim().replace(/^.*?: /, '')}`); return undefined; }
   return run.stdout.includes('Chrome refuses') ? `The pack is no good, a browser would draw nothing with these shaders:\n${run.stdout.trimEnd()}`
     : `Whether Chrome takes the shaders couldn't be checked: ${run.error?.message ?? run.stderr.trim()}\nSet CHROME to its path, or WSHARD_SHADERS=off to build without this check.`;
 }
 
+/** The ending of this program's own files: packed for others it is JavaScript. */
+const SELF = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
 /** The small text files beside the pack, or away with an old one if the zone has nothing to say there any more. */
-const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', traits: 'things that the zone says of itself', loose: 'things that can be pushed over' } as const;
+const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', traits: 'things that the zone says of itself', loose: 'things that can be pushed over', map: 'lines of how it looks from above' } as const;
 type Beside = keyof typeof besides;
 function save(what: Beside, text: string | undefined, pack: string): void {
   const to = `${pack.replace(/\.wspack$/, '')}.${what}`;
   if (!text) { rmSync(to, { force: true }); return; }
   writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose|traits) \S+$|box |drum |open )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
 }
+/** How the zone looks from above, for the map: `tools/map/pictures.ts` writes `map.txt` in the zone's folder. */
+const saveMap = (folder: string, pack: string): void => { const from = join(folder, 'map.txt'); save('map', existsSync(from) ? readFileSync(from, 'utf8') : undefined, pack); };
 /** Beside the pack, or away with an old one if nothing carries people there. */
 async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {
   const to = pack.replace(/\.wspack$/, '') + '.carries', from = [join(folder, 'src', 'carries.ts'), join(folder, 'carries.ts')].find((f) => existsSync(f));
@@ -123,13 +128,15 @@ async function saveCarries(open: OpenPack, folder: string, pack: string): Promis
 }
 async function carries(): Promise<number> {
   const open = readPack(resolve(target));
-  await saveCarries(open, join(fileURLToPath(new URL('../../../zones', import.meta.url)), open.pack.zone.slug), resolve(flags.out ?? target));
+  // The zone of that name, or the one whose folder this is.
+  const { slug } = open.pack.zone, here = existsSync('zone.ts') && basename(process.cwd()) === slug ? '.' : slug;
+  await saveCarries(open, findZone(here).folder, resolve(flags.out ?? target));
   return 0;
 }
-const only = (what: Beside) => async (): Promise<number> => {
+const only = (what: Exclude<Beside, 'map'>) => async (): Promise<number> => {
   const { folder, file } = findZone(target), built = await buildZone(file, { rough: flags.rough });
   const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}.${what}`)); mkdirSync(dirname(out), { recursive: true });
-  save(what, built[what], out.replace(/\.(winds|water|traits|loose)$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
+  save(what, built[what], out.replace(/\.(winds|water|traits|loose)$/, '.wspack')); if (what === 'traits') saveMap(folder, out.replace(/\.traits$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
   return 0;
 };
 
@@ -162,6 +169,7 @@ function check(): number {
       if (name === 'a') console.log(run.stdout.trimEnd());
       return createHash('sha256').update(readFileSync(out)).digest('hex');
     });
+    soundsLikeGround(join(dir, 'a.wspack'));
     if (hashes[0] === hashes[1]) console.log(`Same bytes twice: ${hashes[0].slice(0, 16)}`);
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
@@ -170,6 +178,18 @@ function check(): number {
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;
+}
+
+/** Names only make a guess, so this is no fault: the zone alone decides what its ground wears and which plants are strands. */
+function soundsLikeGround(pack: string): void {
+  const { pack: p } = readPack(pack), said = readFileSync(pack.replace(/\.wspack$/, '.traits'), 'utf8').match(/^underfoot (.*)$/m)?.[1]?.split(' ') ?? [];
+  const like = p.shaders.map((s) => s.name).filter((n) => !said.includes(n) && n.split('_').some((w) => ['ground', 'land', 'floor', 'bed', 'terrain'].includes(w)));
+  if (like.length) print('WARNING: these shaders sound like ground, and the zone doesn\'t say so. On phones what wears them is painted plainly', like.map((n) => `zone.underfoot('${n}')`));
+  const hang = new Set(p.instances.filter((g) => g.kind === 'plant' && !g.strands).map((g) => p.meshes[g.mesh].name).filter((n) => /vine|liana|strand/i.test(n)));
+  if (hang.size) print('WARNING: these sound like hanging strands, which may vanish from afar', [...hang].map((n) => `mark '${n}' with strands()`));
+  const many = new Map<string, number>(); for (const g of p.instances) if (g.mover === undefined && g.kind !== 'plant' && !g.undergrowth) many.set(p.meshes[g.mesh].name, (many.get(p.meshes[g.mesh].name) ?? 0) + g.xf.n);
+  const low = [...many].filter(([n, all]) => all >= 500 && /grass|fern|herb|reed/i.test(n));
+  if (low.length) print('WARNING: these sound like small plants in a crowd, and stay as dear as anything else from afar', low.map(([n]) => `if '${n}' is one, mark it with undergrowth()`));
 }
 
 function difference(a: OpenPack, b: OpenPack): string {
@@ -243,11 +263,12 @@ function places(): number {
 
 function create(): number {
   if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
-  const root = repoRoot(process.cwd()), folder = join(root, 'zones', target), template = fileURLToPath(new URL('../template/', import.meta.url));
+  // In this repository it goes to the others. Anywhere else a zone is a folder of its own, right here.
+  const root = repoRoot(process.cwd()), isOurs = existsSync(join(root, 'zones')) && existsSync(join(root, 'packages', 'sdk')), folder = isOurs ? join(root, 'zones', target) : resolve(target), template = fileURLToPath(new URL('../template/', import.meta.url));
   if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
   mkdirSync(folder, { recursive: true });
-  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
-  console.log(`Made ${folder}\nNext: pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build`);
+  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)).replace('workspace:*', isOurs ? 'workspace:*' : '*'));
+  console.log(`Made ${folder}\nNext: ${isOurs ? `pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build` : `npx wshard build ${target}`}`);
   return 0;
 }
 

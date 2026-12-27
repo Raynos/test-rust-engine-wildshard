@@ -23,10 +23,10 @@ error: a page then runs code that is in neither. Give every clone and every `git
 own. `web/build.sh` warns when the last build in the folder came from somewhere else. A quick check: a zone's
 `.tables` hold a fingerprint of the code, and `tools/pages/prepare.ts` stops when the page's is another one.
 
-An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
-zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it.
+An address without options opens the one world, `data/world.wsworld`. `?zone=<name>` draws single
+zones; see below. For that, `out/<name>.wshard` is enough, as `wshard build <name>` writes it.
 Online the names of the world's files and of the tables say what is in them, such as `world-520917355.wsworld`. A file whose
-very bytes were online before keeps the name that it had, such as `village-50.floor`. So nobody loads anything again
+very bytes were online before keeps the name that it had, such as `<zone>-50.floor`. So nobody loads anything again
 that didn't change, and the page of the release before goes on finding its own. `tools/pages/names.ts` gives the names and
 says how long old ones stay; a page that goes online has the list in `<meta name="made">`.
 With `?mode=scene` and no zone or world the page draws a made-up test world of
@@ -185,12 +185,12 @@ repeats what they say.
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |
 | `lose_why`      | none     | As if by itself: `memory` or `unknown`         |
-| `zone`          | none     | Shard files from `/data/`: `glowfen,village`   |
+| `zone`          | none     | Shard files from `/data/`: `one,another`       |
 | `copies`        | 1        | Those zones fill this many cells each way      |
 | `world`         | none     | A world file from `/data/`, without `.wsworld` |
 
 `?world=all` is a world for looking at: 9 x 9 zones of every kind that loads, none beside its
-own kind, with the village in the middle. Its files are `out/all-*.wshard` and `out/all.wsworld`.
+own kind, with the one where people meet in the middle. Its files are `out/all-*.wshard` and `out/all.wsworld`.
 The overlay's `zone` line names the zone and cell the camera is in, and the one in the middle of
 the picture, so that anybody can say where something is wrong.
 
@@ -366,7 +366,7 @@ nothing is loaded for it.
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
   new zone gets its card by itself; its picture and its good spot are made by hand:
-  `web/menu/<zone>.webp` for the card, `<zone>-wide.webp` behind the menu, and a line in `SPOTS`.
+  `menu/card.webp` and `menu/wide.webp` in the zone's folder, and `zone.view(...)` in its `zone.ts`.
   Without them the card shows only the name, and the camera looks over the zone from its south.
 - **At most 12 cards,** however many kinds the world has: the nearest ones, and the arrow keys move on
   through the others. In the pause the nearest are those round the camera.
@@ -475,7 +475,7 @@ server gives the file again, `{step: "back", value: address, zone}` takes the zo
 missing from the start, the world opens without it: its far shape stands there. That takes `name.kinds`.
 
 **What was wrong with downloads** goes into one report in each visit, when the page is left: how often, by the file's
-name and the kind of trouble, such as `2 x village.wshard: the server said 503`. Nothing in it is about who or where.
+name and the kind of trouble, such as `2 x <zone>.wshard: the server said 503`. Nothing in it is about who or where.
 
 **A loader that stands still** leaves its work to another one, which says `{step: "left", value: "a job"}` or `"a
 slot"`. If it died, a new one takes its place and says `{step: "replaced", value: why}`: all but the first can be
@@ -570,8 +570,7 @@ stands still meanwhile. Its pictures: `tools/map/README.md`.
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
 
 **H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
-again: in Nalati, Brasscap and Cratefall the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
-(`crates/client/src/steeds.rs`). Each zone says itself which are its own and where they come, with
+again: a horse, a camel, a boar or an elk (`crates/client/src/steeds.rs`). Each zone says itself which are its own and where they come, with
 `zone.mount('elk', { where: ['land'] })` in its TypeScript. Where a zone has none for the place, nothing comes, the page says "No mount here.", and
 one goes on as before; so it is on the roads between the zones. All four have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
@@ -581,8 +580,8 @@ high, once, the elk two and the boar more, go into water up to the belly and no 
 MB), are fetched at the first H that needs them. Without one the page says so, and one stays on foot. Any hero sits on
 them: `crates/hero/src/sit.rs`.
 
-In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
-her helm; further inland nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
+Where a zone has the boat, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
+her helm; further inland nothing comes. She only goes on the still water of the zone's `.water`, and is drawn on the
 waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach and
 rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
@@ -595,7 +594,7 @@ she slides. H again gets off, and one swims at that depth. Her numbers are in `c
 **B** brings no hoverboard under water: the page says "No mount here.", too. Whoever goes on foot in the air or in
 water before the file with the water is here waits where they are, 6 s at most, and nobody falls.
 
-In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
+Where a zone has the ship, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
 also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
 looks, and with Space and Q. Rock stops her, her sail and her fans, so she fits through no low bridge, the wind
 tunnels let her in nowhere, and she never leaves her zone. H again lets go of the helm: she comes to rest and hovers
@@ -688,7 +687,7 @@ Whoever flies looks on, and nobody sees them.
   clock counts. Waves, wind and clouds always go by the page's own.
 - **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
   zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
-- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `village.js` (from
+- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `folk.js` (from
   `web/life/` and `crates/life`) is a worker that plays the server for them, by the same messages. It comes
   once nothing else is on its way, and opens no connection. They walk on the real ground near the player and
   glide along known ways further off, come and go only where the player doesn't see it, and have a small house

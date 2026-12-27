@@ -12,7 +12,7 @@ use touch::Ask;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-pub struct Village {
+pub struct Folk {
     life: Life,
     names: Vec<String>,
     said: Vec<u8>,
@@ -37,19 +37,19 @@ fn wrong(what: &str) -> JsError {
 }
 
 #[wasm_bindgen]
-impl Village {
+impl Folk {
     /// `traits`: the world's. `world`: the world file, plain or packed as it goes online. `began`: milliseconds since 1970 at the time 0 of all that follows. `seed`: any number.
     #[wasm_bindgen(constructor)]
-    pub fn new(world: Vec<u8>, traits: &str, began: f64, seed: u32) -> Result<Village, JsError> {
+    pub fn new(world: Vec<u8>, traits: &str, began: f64, seed: u32) -> Result<Folk, JsError> {
         let (names, cells) = server::yards::plan(&world)
             .map_err(|e| wrong(&format!("the world file: {e}")))?;
         let names: Vec<String> = names
             .iter()
-            .map(|n| n.trim_end_matches(".wshard").to_string())
+            .map(|n| format::world::zone_name(n).to_string())
             .collect();
         let mut life = Life::new(&names, cells, began, seed);
         life.meet(traits);
-        Ok(Village {
+        Ok(Folk {
             life,
             names,
             said: vec![0; ROOM],

@@ -42,9 +42,15 @@ No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
 - `stream` decides; `gpu` obeys. `stream` never touches WebGPU.
 - The SDK never imports the engine. The engine never imports three.js.
 - Nothing in `crates/` names a zone. What is so in one zone alone is said in its `zone.ts`, and comes in a small file beside the
-  `.wshard`: who lives there, its light, what its meadows need (`name.traits`), and its winds, water, lifts and mounts. So a zone
+  `.wshard`: who lives there, its light, what its meadows need, what its ground wears, where the menu shows it, how long its music
+  is (`name.traits`), what it is from above (`name.map`), and its winds, water, lifts and mounts. So a zone
   needn't be cooked or loaded again when such a word changes. `tables` joins them into `world.traits` and the like.
+  Its pictures and whom it thanks lie in its folder, `menu/` and `credits.txt`, and `web/zones.sh` lays them out for the page. A zone
+  may lie in a repository of its own: `node tools/sdk/pack.ts` packs the SDK for that (`packages/sdk/README.md`).
   `crates/format/tests/no_zone_names.rs` finds every name that is still there; its list only gets shorter.
+- What a thing is, the zone says (`zone.underfoot`, `strands`, `undergrowth`, `solid`) and nobody guesses it by English words; `wshard check`
+  only warns when a name sounds as if something was forgotten. One place still guesses, `crates/cook/src/solid.rs`: where the zone says
+  nothing, a material's name tells what holds nobody up and what it is made of.
 - **The world has the list of heroes,** at the head of `world.traits`, and a hero's number in a message is the place in it. The head
   is `tools/world/world.head`, which lies beside `world.wsworld` as `world.head` when `tables` runs. New ones go behind. Page, engine,
   `world.traits` and the people's server go out together: `tools/pages/together.ts` looks.

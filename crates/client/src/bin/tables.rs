@@ -27,6 +27,7 @@ use client::layout;
 use client::links::{Links, WANTED};
 use client::needs::ENGINE_TEXT;
 use client::pieces::{PACKS, Pieces};
+use client::plants::Needs;
 use client::pushed;
 use client::traits::{Told, Traits};
 use client::zone::{Body, Zone, check_all};
@@ -225,12 +226,23 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
 /// What a zone's text of that kind has wrong.
 type Fault = fn(&str) -> Option<String>;
 /// Texts that a world has in one file, those of all its zones.
-const TEXTS: [(&str, Fault); 4] = [
+const TEXTS: [(&str, Fault); 5] = [
     ("traits", |t| Traits::read(t).err()),
     ("winds", |t| touch::Winds::read(t).err()),
     ("water", |t| touch::Water::read(t).err()),
     ("carries", |t| touch::Carries::read(t).err()),
+    ("map", |t| fault_of_map(t)),
 ];
+
+/// What a zone is from above, as `tools/map/pictures.ts` writes it. Only the page's map and the app's read it.
+fn fault_of_map(text: &str) -> Option<String> {
+    if text.lines().next() != Some("map 1") {
+        return Some("it doesn't begin with `map 1`".into());
+    }
+    let lacks = |what: &&str| !text.lines().any(|l| l.split_once(' ').is_some_and(|(w, _)| w == *what));
+    let what = ["colour", "wide", "roads", "low", "step", "tops", "stands"].into_iter().find(lacks)?;
+    Some(format!("it says nothing of its {what}"))
+}
 
 /// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
 /// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
@@ -273,10 +285,13 @@ fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
         return Err(odd(format!("{} heroes, and {} are the most", all.len(), net::heroes::MOST_HEROES)));
     }
     let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
-    Ok(format!("world 1\n{home}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
+    // What only the page's scripts read, as how long the music of the roads is.
+    let rest = |l: &&str| !["world", "home", "hero", "zone"].contains(&l.split(' ').next().unwrap_or_default());
+    let rest: String = said.lines().skip(1).filter(rest).filter(|l| !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
+    Ok(format!("world 1\n{home}{rest}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
 }
 
-/// Writes or checks `name.traits`, `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
+/// Writes or checks `name.traits`, `name.winds`, `name.water`, `name.carries` or `name.map` for a world: those of all its zones that have any, each with its
 /// name before it. The winds have the loose things too.
 fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
@@ -369,13 +384,10 @@ fn put(to: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&half, to).map_err(|e| e.to_string())
 }
 
-/// Zones whose trees hide a coarser crown inside the full one, by the names of their files.
-const HIDES: [&str; 1] = ["pine-hollow"];
-
-/// Their file has to say up to where: see `format::batch::SHOWN`. Without it every picture comes out right and costs about a third
+/// A zone whose trees hide a coarser crown inside the full one says so, `zone.mustHave('hides')`. Its file has to say up to where: see `format::batch::SHOWN`. Without it every picture comes out right and costs about a third
 /// more leaves, so nobody would notice that a new cook lost it.
-fn says_what_it_hides(zone: &str, file: &[u8]) -> Result<(), String> {
-    if !HIDES.iter().any(|n| zone == *n || zone.ends_with(&format!("-{n}"))) {
+fn says_what_it_hides(zone: &str, must: &[String], file: &[u8]) -> Result<(), String> {
+    if !must.iter().any(|m| m == "hides") {
         return Ok(());
     }
     let mut words = vec![0u128; file.len().div_ceil(16)];
@@ -393,11 +405,17 @@ fn says_what_it_hides(zone: &str, file: &[u8]) -> Result<(), String> {
     }
 }
 
+/// `name.traits` beside a zone's file, if it is there.
+fn traits_of(path: &Path) -> Result<Traits, String> {
+    match std::fs::read_to_string(path.with_extension("traits")) {
+        Ok(text) => Traits::read(&text).map_err(|e| format!("its .traits: {e}")),
+        Err(_) => Ok(Traits::default()),
+    }
+}
+
 /// What `name.traits` says of fields goes by their seeds. If the zone's file has no such field, the two were made of different
 /// sources, and a meadow would thin out too near without a word.
-fn says_of_its_own_fields(path: &Path, shard: &Shard) -> Result<(), String> {
-    let Ok(text) = std::fs::read_to_string(path.with_extension("traits")) else { return Ok(()) };
-    let said = Traits::read(&text).map_err(|e| format!("its .traits: {e}"))?.fields;
+fn says_of_its_own_fields(said: &[(u32, Needs)], shard: &Shard) -> Result<(), String> {
     let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
     let fields = Fields::parse(shard.fields, materials, spaces).map_err(|e| e.to_string())?;
     match said.iter().find(|s| !fields.rows.iter().any(|f| f.seed == s.0)) {
@@ -412,13 +430,17 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     // Both kinds of files: see `front.rs`.
     let mut start = Start::read(&file)?;
     check_all(&file)?;
-    says_what_it_hides(&path.file_stem().unwrap_or_default().to_string_lossy(), &file)?;
+    let own = traits_of(path)?;
+    says_what_it_hides(&path.display().to_string(), &own.must, &file)?;
     let to = path.with_extension("tables");
     let old = std::fs::read(&to).unwrap_or_default();
     let began = Instant::now();
-    says_of_its_own_fields(path, &start.shard()?)?;
+    says_of_its_own_fields(&own.fields, &start.shard()?)?;
     let mut links = Links::of(&mut start, &file)?;
     links.dark = dark_of(&path.with_extension("shade"), &file, &start.shard()?)?;
+    if own.must.iter().any(|m| m == "shade") && !links.dark.iter().any(|d| *d != 0) {
+        return Err("nothing in it loses light in shade, and its zone.ts says that something must: make its .shade file first".into());
+    }
     let out = links.to_bytes(&start.hash);
     if old == out {
         println!("{}: still right", to.display());

@@ -9,7 +9,7 @@ use crate::walker::{STEP, Wish};
 use glam::{Quat, Vec3};
 use std::f32::consts::TAU;
 
-/// The windskiff of Sky Reach, with its game's own numbers.
+/// The windskiff, with its game's own numbers.
 pub static SHIP: Mount = Mount {
     // With the fans open, and without.
     fastest: 27.3,
