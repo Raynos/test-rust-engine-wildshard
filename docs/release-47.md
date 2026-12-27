@@ -1,6 +1,6 @@
 # Release 47
 
-Built and checked on 26 December 2026, not yet online.
+Online since 26 December 2026, 21:25.
 
 The page, the server and the Mac app say `26f33ddd`. No such commit is on GitHub: `62eb0a0a` has the same files. We only changed one
 message in between. Whoever gets a report with `26f33ddd` in it looks there.
