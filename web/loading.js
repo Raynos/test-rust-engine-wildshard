@@ -425,6 +425,12 @@
   };
   /** The files come in parts, and the loader says how much of each it needs before the start. */
   let inParts = false;
+  /** What a zone that isn't open waits for, as `openings.rs` counts it. */
+  const LATE = ["was being opened", "waited until one can fly", "waited for a loader"];
+  /** Those that wait right now, and how long each did at the most, in seconds. */
+  let lateNow = [];
+  const lateMost = new Map();
+  const lateSaid = () => [...lateMost].map(([text, s]) => `late     ${text} for ${took(s * 1000)}${lateNow.includes(text) ? " and still does" : ""}`);
   /** The zone loader, on a port of its own: the drawing worker may be busy. */
   const line = new Phase("The line");
   const LOADER = {
@@ -455,6 +461,16 @@
       rest = { missing: all - here, total: all };
       goesAt(line.amount(zones.reduce((sum, z) => sum + (z.cached ? 0 : z.n), 0)).speed(clock()));
       if (enough()) leave();
+    },
+    /** Zones that have waited 10 s or more to be open: three numbers each, its place in the list, for what and for how many
+     *  seconds. Empty once there are none. Only for the report, and no news. */
+    late(all) {
+      lateNow = [];
+      for (let i = 0; i < all.length; i += 3) {
+        const text = `${zones[all[i]]?.name ?? `zone ${all[i]}`} ${LATE[all[i + 1]]}`;
+        lateNow.push(text);
+        lateMost.set(text, Math.max(lateMost.get(text) ?? 0, all[i + 2]));
+      }
     },
     /** What has to be here before one can fly early, in bytes: every zone in simple form, and what is seen
      *  from the start sharp enough. */
@@ -1239,6 +1255,7 @@
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
+      ...lateSaid(),
       ...(reopened.times ? [`reopened ${reopened.times} zones, in ${took(reopened.ms)} altogether`] : []),
       ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`] : []),
       ...(error ? [`error    ${plain(error)}`] : []),

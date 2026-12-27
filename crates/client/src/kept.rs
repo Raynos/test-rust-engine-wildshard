@@ -291,11 +291,15 @@ impl Keeper {
     }
 
     /// Empties a block if there are too few empty ones. What stays of it has moved on then.
-    pub fn make_room(&mut self, worth: impl Fn(Id) -> f32) -> Option<Leaving> {
+    /// Without `worth` only one that holds much of zones that this world doesn't have.
+    pub fn make_room(&mut self, worth: Option<impl Fn(Id) -> f32>) -> Option<Leaving> {
         if !self.shelf.is_short() || !self.flush() {
             return None;
         }
-        let leaving = self.shelf.leave(worth)?;
+        let leaving = match worth {
+            Some(worth) => self.shelf.leave(worth),
+            None => self.shelf.leave_old(),
+        }?;
         let mut bytes = Vec::new();
         for m in &leaving.moves {
             bytes.resize(m.len as usize, 0);
@@ -311,8 +315,9 @@ impl Keeper {
         self.shelf.rested(block);
     }
 
-    /// Writes down what is there, for the next visit.
-    pub fn save(&mut self) {
+    /// Writes down what is there, for the next visit. It finds that also if this page ends right afterwards. Only a
+    /// computer that goes out needs `save`.
+    pub fn write_down(&mut self) {
         if !self.flush() {
             return;
         }
@@ -322,7 +327,18 @@ impl Keeper {
         for (start, head, end, list) in self.shelf.unsaved() {
             self.full |= !disk.write(end, &list) || !disk.write(start, &head);
         }
-        disk.flush();
+    }
+
+    pub fn save(&mut self) {
+        self.write_down();
+        if let Ground::Disk(disk, _) = &self.ground {
+            disk.flush();
+        }
+    }
+
+    /// There is a disk, and it takes more as soon as a block is free.
+    pub fn takes_more(&self) -> bool {
+        !self.full && self.is_on_disk()
     }
 }
 
