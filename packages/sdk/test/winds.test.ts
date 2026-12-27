@@ -26,6 +26,13 @@ test('ladders and walls go into the same file', () => {
   assert.throws(() => winds.ladder('no way', { foot: [0, 0, 0], head: [0, 3, 0], out: [0, 0] }), /way out is 0/);
 });
 
+test('doors say where they are, where they lead, and whether that is in or out', () => {
+  const { winds } = new Zone('halls', 1);
+  winds.door('the hall', { at: [1, 0, 2], reach: 3, to: [1, -60, 9], facing: Math.PI }); winds.door('the hall back', { at: [1, -60, 8], reach: 2.5, to: [1, 0, 5], facing: 0, out: true });
+  assert.deepEqual(winds.text()?.trimEnd().split('\n'), ['winds 1', 'door the-hall 1 0 2 3 1 -60 9 3.14 0', 'door the-hall-back 1 -60 8 2.5 1 0 5 0 1']);
+  assert.throws(() => winds.door('far', { at: [0, 0, 0], reach: 0, to: [0, 0, 0], facing: 0 }), /reach is 0/);
+});
+
 test('a wind that cannot blow is refused with a way out', () => {
   const { winds } = new Zone('airy', 1), good = { along: [[0, 0, 0], [9, 0, 0]] as const, radius: 5, speed: 20 };
   winds.stream('a', good);

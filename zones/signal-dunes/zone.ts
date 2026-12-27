@@ -24,7 +24,7 @@ import { ROCK_PALETTES } from './src/room/world/rocks.ts';
 import { PLAYER_START } from './src/room/world/zone.ts';
 import { solidShapes } from './src/room/core/physics.ts';
 import { camels } from './src/camels.ts';
-import { holed, undercroft } from './src/undercroft.ts';
+import { doors, undercroft } from './src/undercroft.ts';
 
 /** Linear light, not a screen colour. */
 const light = (c: readonly number[], k = 1): Color => new Color(c[0] * k, c[1] * k, c[2] * k);
@@ -40,7 +40,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
 
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
   const maps = { noise: plain(noise), beds: plain(sandstone()), weaving: weaving(), spray: dateAtlas() };
-  const survey = land(room.terrain.heights, GRID_N, 500, 0.05), sand = new Mesh(holed(survey), groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }));
+  const survey = land(room.terrain.heights, GRID_N, 500, 0.05), sand = new Mesh(survey, groundMaterial({ shape: plain(t.normal), kinds: plain(t.splatA), stones: plain(t.splatB), noise, comb: plain(sandCombs()), minerals: plain(sandMinerals()), halite: plain(saltPlates()) }));
   sand.name = 'sand'; zone.add(solid(sand, { surface: 'sand' }));
   const cuts: Record<Side, Cut[]> = { west: [], east: [], north: [], south: [] }; cutAt(sand.geometry, new Matrix4(), cuts, true);
   const told = convert(room, maps, (m) => zone.add(m), cuts);
@@ -55,7 +55,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   const flame = flames(), hot = fireMaterial(noise);
   {
     const under = zone.space('undercroft'), dark = new Color(0.014, 0.019, 0.024); under.ambient(dark, dark, 1); under.sky({ zenith: dark, horizon: dark, ground: dark }); under.exposure(MOOD.exposure); under.glow(0.09); under.grade(grade);
-    const deep = undercroft(zone, under, noise, rockMaterial('well', { ...palette('tan'), facet: 0.22 }, maps, false), height); told['the Undercroft'] = { meshes: 6, triangles: deep.triangles };
+    const deep = undercroft(under, noise); doors(zone.winds, height); told['the Undercroft'] = { meshes: 6, triangles: deep.triangles };
     deep.fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `brazier ${i + 1}`; m.position.set(x, y, z); m.scale.setScalar(0.75); under.add(far(castsShadow(m, false), 'none', { gone: 85, thin: 60 })); });
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(far(m, 'none', { gone: 85, thin: 60 })); });
   kites(zone, height);

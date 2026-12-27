@@ -101,7 +101,7 @@ export const ARENA = { x: 80, y: -180, z: -140, r: 62 };
  * Plumb Heights' west cliff. Its mouth is cut into that cliff (the face of the ridge at x 120) and reached by
  * a two-pitch climb from the foot at (133, 88): a scramble face to the first bench, a ladder to the second.
  */
-/** engine2: in the ground under the Plumb Heights, where stairs lead to, not at y 150: src/ways.ts */
+/** engine2: in the ground under the Plumb Heights, not at y 150, where one would see it from outside: src/doors.ts */
 export const WORKINGS = { x: 128, y: -64, z: 0 };
 export const WORKINGS_MOUTH = { x: 123.4, y: 21, z: 90, foot: { x: 134, z: 88 }, bench: 13.5 };
 /**

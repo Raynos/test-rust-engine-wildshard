@@ -117,6 +117,21 @@ pub struct Winds {
     dark: Vec<(Vec3, f32, f32)>,
     /// What can be climbed hand over hand. It isn't air, but it comes in the same file.
     faces: Vec<Face>,
+    /// Doors that only move somebody. Whoever draws the hints asks for them; nobody is carried by one.
+    pub doors: Vec<Door>,
+}
+
+/// A door that moves whoever uses it. It works one way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Door {
+    /// Where one stands to use it, on the floor, and from how many metres.
+    pub at: Vec3,
+    pub reach: f32,
+    /// Where one stands afterwards, and the way one looks then: 0 is -z, and it grows to the left.
+    pub to: Vec3,
+    pub facing: f32,
+    /// It leads out again.
+    pub out: bool,
 }
 
 impl Winds {
@@ -133,6 +148,8 @@ impl Winds {
     /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
     /// - `ladder name x y z x y z nx nz half`: its foot and its head, the way out of it, half its width
     /// - `wall name ...`, the same: a wall that can be climbed, along it too
+    /// - `door name x y z reach x y z facing out`: where one stands to use it and from how far, where one stands
+    ///   afterwards, the way one looks then (0 is -z, and it grows to the left), and 1 if it leads out again
     pub fn read(text: &str) -> Result<Winds, String> {
         let mut lines = text.lines();
         if lines.next().map(str::trim) != Some("winds 1") {
@@ -175,8 +192,15 @@ impl Winds {
                 ("ladder" | "wall", 9) => {
                     all.faces.push(Face::read(&n, what == "wall").ok_or_else(odd)?);
                 }
+                ("door", 9) if n[3] > 0.0 => all.doors.push(Door {
+                    at: at(0),
+                    reach: n[3],
+                    to: at(4),
+                    facing: n[7],
+                    out: n[8] != 0.0,
+                }),
                 ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark", _)
-                | ("ladder" | "wall", _) => return Err(odd()),
+                | ("ladder" | "wall" | "door", _) => return Err(odd()),
                 _ => {}
             }
         }

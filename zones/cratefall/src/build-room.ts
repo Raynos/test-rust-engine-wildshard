@@ -21,11 +21,9 @@ import { loadFieldstone } from './room/world/fieldstone.ts';
 import { FLORA_KEEPOUT, scatterFlora } from './room/world/flora.ts';
 import { loadPieces } from './room/world/pieces.ts';
 import { Terrain } from './room/world/terrain.ts';
-import { VAULT } from './room/world/layout.ts';
 import { buildRoads } from './room/world/roads.ts';
 import { buildTown } from './room/world/town.ts';
 import * as east from './room/world/east.ts';
-import * as ways from './ways.ts';
 import * as vault from './room/world/vault.ts';
 import * as workings from './room/world/workings.ts';
 import * as locks from './room/world/locks.ts';
@@ -55,8 +53,8 @@ const west: [string, Part][] = [['climb', climb], ['grapple-hooks', hooks], ['gr
 /** What startSystems starts, in its order. */
 const starts: [string, Part][] = [...world.filter(([n]) => !['outposts', 'strata', 'encounters'].includes(n)), ['outposts', outposts], ...west];
 
-/** How far a visitor has come: the lock is worked and the doors to the last halls stand open. The room sets both places out by these. */
-const FAR_IN: Record<string, number> = { dl_stage: 2, dl_bilge: 3, hw_stage: 2, hw_benches: 15 };
+/** How far a visitor has come: the ways into the halls are open, the lock is worked and the doors to the last halls stand open. The room sets both places out by these. */
+const FAR_IN: Record<string, number> = { dl_in: 1, dl_stage: 2, dl_bilge: 3, hw_in: 1, hw_stage: 2, hw_benches: 15, vault_open: 1, gauntlet_clear: 1 };
 
 /** (The Crown's crane follows a visitor about with its load. Nobody is here, so it waits at the wall, clear of the hall's name.) */
 
@@ -102,10 +100,7 @@ export async function buildRoom() {
     east.buildEast(game); chunks.flush();
     for (const [name, p] of [...world, ...west]) { run(`build ${name}`, () => p.build?.(game)); chunks.flush(); }
     for (const k of [[92, -11, 13], [46, 152, 11], [206, 174, 13], [166, 14, 24], [205, -126, 24], [56, -160, 17], [-148, 25, 10], [-104, -156, 7], [22, -38, 5]] as [number, number, number][]) FLORA_KEEPOUT.push(k);
-    scatterFlora(chunks, terrain); chunks.flush(); const ours = chunks.parts.length; run('build the ways down', () => ways.build(game)); chunks.flush();
-    (chunks as any).parts = chunks.parts.filter((p: any, i: number) => i >= ours || p.name || !p.st || !ways.inWay(p.st.P[p.st.I[p.from] * 3], p.st.P[p.st.I[p.from] * 3 + 2]) || p.size > 5);     // (nothing of the yard's stands over a shaft)
-    // The bake lights the vault from one floor, the lowest thing laid there. The shafts down to the arena go far below it, and its lamps would hang 30 m high.
-    (chunks as any).floorY[1] = VAULT.y;
+    scatterFlora(chunks, terrain); chunks.flush();
     chunks.build(physics); parts.scene.add(chunks.group);
     await placeEscarpments(game);
     run('start east', () => { parts.east = new east.East(game); });
