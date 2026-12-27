@@ -2,6 +2,9 @@
 
 Built and checked on 26 December 2026, not yet online.
 
+The page, the server and the Mac app say `26f33ddd`. No such commit is on GitHub: `62eb0a0a` has the same files. We only changed one
+message in between. Whoever gets a report with `26f33ddd` in it looks there.
+
 The world opens on Windows PCs and on Macs with an Intel chip, which were refused until now. After a jump the land is sharp
 again within seconds. It takes less graphics memory. The ten zones, all heroes and the music are [45's](release-45.md).
 
