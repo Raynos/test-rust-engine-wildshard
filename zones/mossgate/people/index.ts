@@ -111,13 +111,16 @@ function bodyOf(sheet: Sheet, s: Soup, size: number): { levels: Uint32Array[]; t
 // ---- movements, as the game's own poses put every bone
 
 /** What one does with body and hands for a while. `t`: seconds since it began. */
+/** Metres of way for one radian of the stride. That game has 0.6 and a little more, so its people glide 0.8 m with each step. Here it is what the
+ * swing of its legs covers at that pace, a little less since the joints follow late: the same legs, only quicker, and the feet stay where they stand. */
+const strideOf = (pace: number, size: number): number => 2 * 0.6 * size * Math.sin(0.42 + Math.min(1, pace / 6.5) * 0.62) / Math.PI * 0.92;
 interface Way { mode?: string; speed?: number; look?: (t: number) => number; talks?: boolean; does?: (t: number) => string; stand?: boolean; armed?: string; stride?: number }
 class Mover {
   readonly rig: any; readonly anim: any; readonly room: Room; readonly wren: boolean;
   constructor(room: Room, rig: any, seed: number, wren: boolean) { this.room = room; this.rig = rig; this.anim = room.newAnim(seed); this.wren = wren; }
   frame(dt: number, t: number, w: Way): void {
     const { rig, anim: a, room } = this, B = room.B, clip = w.does?.(t) ?? '';
-    a.time += dt; a.mode = clip.startsWith(':') ? clip.slice(1) : w.mode ?? 'none'; a.speaking = !!w.talks; a.speed = w.speed ?? 0; if (w.speed) a.phase += w.speed / (w.stride ?? 0.6) * dt;
+    a.time += dt; a.mode = clip.startsWith(':') ? clip.slice(1) : w.mode ?? 'none'; a.speaking = !!w.talks; a.speed = w.speed ?? 0; if (w.speed) a.phase += w.speed / w.stride! * dt;
     if (clip && !clip.startsWith(':')) { if (a.action !== clip) { a.action = clip; a.actionT = 0; } a.actionT = Math.min(1, a.actionT + dt / 1.2); } else { a.action = ''; a.actionT = 0; }
     const rate = room.poseHuman(rig, a), look = w.look?.(t) ?? 0;
     // folk.ts: the weight goes slowly from foot to foot, and the head turns to what is looked at.
@@ -207,7 +210,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     const L = 2 * Math.PI / 0.45, rest = 1.9 + 5 + 4.5 * (1 - (chatty[id] ?? 0)), turns = Math.max(1, Math.round(L / rest)), gesture = (t: number): string => { const u = ((t / L * turns + 0.5) % 1) * L / turns; return u < 2 ? ':talk' : ''; };
     const idle = (): number => move('stands', L, { stand: true, does: gesture }), talks = seated ? move('talks', 7.4, { mode: 'sit', talks: true }, 15) : move('talks', 4 / 0.54, { mode: 'talk', talks: true, stand: true }, 15);
     const work = (): number => (seated ? move('sits', L, { mode: 'sit' }) : p.work === 'hammer' ? move('hammers', 4 / 1.3, { mode: 'hammer', stand: true }, 15) : p.work === 'sweep' ? move('sweeps', 2 * Math.PI / 2.2 * 2, { mode: 'sweep', stand: true }) : idle());
-    const walk = (carry: boolean): number => move(carry ? 'carries' : 'walks', 2 * Math.PI * 0.6 / PACE, { speed: PACE, mode: carry ? 'carry' : 'none' }, 14);
+    const walk = (carry: boolean): number => move(carry ? 'carries' : 'walks', 2 * Math.PI * strideOf(PACE, size) / PACE, { speed: PACE, stride: strideOf(PACE, size), mode: carry ? 'carry' : 'none' }, 28);
     const plan: Leg[] = [], round = room.ROUNDS[id];
     if (!round) plan.push({ at: post, seconds: 60, does: work(), ...(seated ? { stays: true } : {}) });
     else {
@@ -262,7 +265,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
       for (const n of g.route(from, to)) pts.push([g.nodes[n].x, g.nodes[n].z]); return new room.Path([...pts, ...(b.exit?.via ?? []), [b.x, b.z]]);
     };
     const lasts = stops.filter(({ k }) => k > first.k && end(k) + home(k).len / def.pace < LONG + first.d.from - 5).reverse(); if (!lasts.length) { left.push(`${def.name}: finds no way back in ${LONG} s`); continue; }
-    const { form, skeleton } = body(rig, size), move = mover(rig, i * 1.7 + 0.3, skeleton, def.id), stride = 0.52 + Math.min(1, def.pace / 9) * 0.62, walks = move('walks', 2 * Math.PI * stride / def.pace, { speed: def.pace, stride }, 14);
+    const { form, skeleton } = body(rig, size), move = mover(rig, i * 1.7 + 0.3, skeleton, def.id), stride = strideOf(def.pace, size), walks = move('walks', 2 * Math.PI * stride / def.pace, { speed: def.pace, stride }, 28);
     const stands = (): number => move('stands', 2 * Math.PI / 0.43, {}), sits = (): number => move('sits', 2 * Math.PI / 0.43, { mode: 'sit' });
     // As late as they can turn back over firm ground, without meeting anybody in the very place where both stop.
     let taken: { plan: Leg[]; ahead: number; at: (t: number) => Place | undefined } | undefined, bad = '';
