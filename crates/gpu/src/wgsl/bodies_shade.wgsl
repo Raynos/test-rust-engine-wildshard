@@ -75,7 +75,7 @@ fn living_covers(k: u32, at: vec2f, soft: f32) -> f32 {
     let z = ws_zones[living_who(k) >> 16u];
     let level = dot(living_suns.to[k].xyz, n);
     let sun = z.sun_col.rgb * max(level, 0.0) * light.x;
-    let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * light.y;
+    let sky = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * select(light.y, 1.0, z.light.x == 1.0);
     let gone = (1.0 - smoothstep(0.5 * HERO_LONG, HERO_LONG, s.z)) * smoothstep(0.0, 0.1, level) * (1.0 - smoothstep(0.85, 1.0, side));
     // The farther behind the body, the softer.
     let soft = (1.2 + max(s.z - 1.0, 0.0) * 0.9) * SUN_TEXEL / (2.0 * SUN_WIDE * living_suns.to[k].w);

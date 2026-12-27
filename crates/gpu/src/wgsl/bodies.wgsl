@@ -100,6 +100,8 @@ fn body_picture(b: BodyIn, uv: vec2f, tile: vec4f, wide: vec2f) -> vec4f {
   let z = ws_zones[hero.place.x];
   let nrm = normalize(v.nrm) * select(-1.0, 1.0, front);
   var p = hero_pixel(v.pos, nrm, v.clip.xy, hero_gets().x);
+  // Nothing dims the light of sky and ground here, as in entry.wgsl: by the cook's share they would stand there black.
+  if (z.light.x == 1.0) { p.sky = 1.0; }
   let c = body_look(BodyIn(v.rest, v.uv, dpdx(v.uv), dpdy(v.uv), v.colour, v.stuff, v.kind & 0xffffu, front, nrm, p.view, p.dist, z.sun_dir.xyz, p.sun, p.sky, p.time, v.does.x, v.does.y, v.does.z));
   if (!c.there || crowd_leaves_out(v.clip.xy)) { discard; }
   ws_first_live = ws_own(z).x;
