@@ -35,7 +35,7 @@ and gives an ordinary form. Colours are numbers of the look, so ten coats in ten
 | clothes: coats, shirts, skirts, trousers, boots, hats | 12 | 0.36 MB |
 | hair and beards | 6 | 0.18 MB |
 | a dog, with its own skeleton | 1 | 0.03 MB |
-| movements: 4 walks, stand, sit, talk, wave, work; 3 of the dog | 12 | 0.03 MB |
+| 4 walks, stand, sit, talk, wave, work; 3 of the dog | 12 | 0.03 MB |
 | picture of faces and hair | 1 | 0.26 MB |
 | **together** | | **about 1.0 MB** |
 
