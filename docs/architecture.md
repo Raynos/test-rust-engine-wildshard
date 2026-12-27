@@ -120,7 +120,8 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
-         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/ };
+         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/;
+         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;

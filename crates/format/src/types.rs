@@ -392,7 +392,8 @@ records! {
         sky_material: u32,
         /// Its table of final colours in GRAD, counted from 1. 0 for the engine's own curve.
         grade: u32,
-        /// What the fog's colour turns to towards the sun, and how fast: the power. 0 for one colour all round.
+        /// What the fog's colour turns to towards the sun, and how fast: the power. 0 for one colour all round. Under 0:
+        /// a veil over what is painted, its colour and minus its density.
         sun_fog: [f32; 4],
         reserved: [f32; 15],
     }

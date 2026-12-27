@@ -1022,6 +1022,7 @@ impl World {
                 warm += 1.0;
             } else {
                 row.sun_fog[..3].copy_from_slice(&row.fog[..3]);
+                row.sun_fog[3] = 0.0; // a veil is for one space alone
             }
             for (to, from) in sum.iter_mut().zip(bytemuck::cast_slice::<_, f32>(&[row])) {
                 *to += from / self.kinds.len() as f32;

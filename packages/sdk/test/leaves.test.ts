@@ -87,6 +87,13 @@ test('haze has a second colour towards the sun, and only there', async () => {
   warm.pack.spaces[0].fog.sun!.power = 8; warm.pack.spaces[0].sun = null; assert.match(checkPack(warm).join('\n'), /needs a sun/);
 });
 
+test('a veil lies over what is painted, and not beside a colour towards the sun', async () => {
+  const wet = await build((zone) => { zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); zone.fog({ colour: '#fff', density: .01, veil: { colour: '#0f0', density: .03 } }); });
+  assert.deepEqual(wet.pack.spaces[0].fog.veil, { color: [0, 1, 0], density: .03 }); assert.deepEqual(checkPack(wet), []);
+  wet.pack.spaces[0].fog.veil!.density = 0; assert.match(checkPack(wet).join('\n'), /needs a density over 0/);
+  wet.pack.spaces[0].fog.veil!.density = .03; wet.pack.spaces[0].fog.sun = { color: [1, 0, 0], power: 8 }; assert.match(checkPack(wet).join('\n'), /without a colour towards the sun/);
+});
+
 test('fog can stop short of hiding things, and each space has its own glow', async () => {
   const wall = (most?: number) => build((zone) => {
     zone.fog({ colour: '#ffffff', density: 1, ...(most === undefined ? {} : { most }) }); zone.sun(null); zone.glow(0.8);

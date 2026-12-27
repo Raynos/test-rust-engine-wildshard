@@ -184,6 +184,9 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
   }
 ";
 
+/// Only the painted look lays it: a zone's own shaders have a veil of their own. See `ZoneRow::sun_fog`.
+const VEIL: &str = "  if (z.sun_fog.w < 0.0 && (v.ids.z & NO_FOG) == 0u) { light = mix(z.sun_fog.rgb, light, exp(z.sun_fog.w * p.air)); }\n";
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -219,6 +222,7 @@ fn assemble(
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
+        surfaces.push_str(VEIL);
     } else {
         surfaces.push_str(
             "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
@@ -1039,6 +1043,17 @@ mod tests {
     /// A page can hold both clusters in the painted look and others. The near page has zeros for the
     /// painted ones, so their opacity has to come from the copy they belong to. When it came from the
     /// near page, a sea seen from 1 km had holes.
+    /// So no zone's shader is compiled anew for it.
+    #[test]
+    fn only_the_painted_look_lays_a_veil() {
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let count = |s: &[ZoneShader]| group(s, alpha).matches(VEIL).count();
+            assert_eq!((count(&[]), count(&[shader("water", false)])), (1, 0));
+        }
+        assert_eq!(floored().matches(VEIL).count(), 1);
+        assert!(SHADE.contains("if (z.sun_fog.w <= 0.0 ||"), "a veil is no colour towards the sun");
+    }
+
     #[test]
     fn painted_clusters_keep_their_own_opacity() {
         assert_eq!(format::NearPoint::default().color, [0; 4]);
