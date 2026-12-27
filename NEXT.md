@@ -409,6 +409,10 @@ since the file stores half floats, which skip some from there on.
   Signal Dunes in another tone (4.39 %); nine other pictures, of 48 and 49, lack them. The Mac was busy. Nobody has looked for the cause
 - **Three single places in Pine Hollow hold whoever gets there,** in 48 as in 49: one gets on and not off by walking or jumping, and
   mostly the game puts one back by itself. 110.61, 100.46, 18.58; -26.84, 223.85, 3.06; -11.21, -63.60, -145.29. F isn't tried
+- **A change of graphics on iPhones without stopping the engine first.** Today the old page stops its engine before it goes, and Safari
+  once ended it meanwhile. Straight to `fresh.html` it took 10 to 15 s from the click to the picture on an iPhone 13 when somebody changed
+  early, so it isn't in. What it wants: the loaders stop at the click, `fresh.html` may be kept for a minute, and the shaders' helper
+  ends itself first. Branch `noleave49`
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
 - **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
 
