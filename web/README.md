@@ -691,7 +691,9 @@ Escape. In flight the stick's rim is a third of the most that height allows, and
 
 On `<html>` stand `data-thumbs`, once fingers steer, and `data-playing`, while the menu is away. Then the browser's own doings with
 fingers are off: `touch-action`, marking and Safari's callout by CSS, and `touchstart`, `gesturestart` and others are refused, but
-for the page's own buttons, links and fields. In the menu one may zoom. A swipe back stays in the world by an entry in the history,
+for the page's own buttons, links and fields. Two fingers zoom nowhere, not in the menu either: Safari takes a zoom back by the
+fingers only. A picture that is zoomed all the same gets `data-zoomed` on `<html>`, which lets two fingers through everywhere until
+it is at 1 again, and a line that says so. A swipe back stays in the world by an entry in the history,
 and `window.keepAwake`, where there is one, keeps the screen on. `--say` and `--wide` are the place for messages, `#hud-say`.
 
 `node tools/pages/thumbs.ts` looks at all of it in seven sizes, in Chromium and in Safari's engine, with a stand-in for the engine.

@@ -123,7 +123,7 @@ let from = Date.now(), pages = loads;
 await change('new', 'old');
 const refused = await until(15_000, async () => (await now()).people === -1);
 is('the old page is told to load again', refused !== null, refused === null ? JSON.stringify(await now()) : `after ${refused.toFixed(1)} s`);
-if (await hasStates()) is('in one line: the server is the newer one, and no other page is there yet', (await until(10_000, async () => /^Server is updating/.test(await states()))) !== null, await states());
+if (await hasStates()) is('in one line: the server is the newer one, and no other page is there yet', (await until(10_000, async () => /^server is updating/i.test(await states()))) !== null, await states());
 await shot('2-old-page-new-server');
 await sleep(40_000);
 let l = since(from);
@@ -143,10 +143,11 @@ is('loaded before the new page is there, it is told once more, and flies', again
 await change('new');
 from = Date.now(); pages = loads;
 if (await hasStates()) {
-  const offered = await until(150_000, async () => /^New version/.test(await states()));
+  const offered = await until(150_000, async () => /^new version/i.test(await states()));
   is('it says by itself that a new version is there, and doesn\'t load it', offered !== null && loads === pages, `${await states()}, after ${offered} s, loaded ${loads - pages} times`);
   await shot('3-a-new-version');
-  await plays(() => c.evaluate(`document.querySelector('#states button[data-what=load]').click()`));
+  // The page that is pressed can still fly until the new one begins: so first the load, then the rest.
+  await plays(async () => { await c.evaluate(`document.querySelector('#states button[data-what=load]').click()`); await until(20_000, async () => loads > pages); });
   is('its button loads once', loads - pages === 1, `${loads - pages} times`);
 } else await plays(() => c.goto(url));
 const came = await until(20_000, isIn);
@@ -155,6 +156,8 @@ await sleep(5000);
 const me = await now(), second = await heroOnTheLine();
 is('as the same hero', me.saved === HERO && me.hero !== 'failed' && first === Number(NUMBER) && second === Number(NUMBER), `saved ${me.saved}, ${me.hero}; number ${first} at the old server, ${second} at the new one, ${NUMBER} is right`);
 await shot('3-new-page-new-server');
+
+if (process.env.PART === '1') await ends();        // two minutes instead of four, where the line at the card is long
 
 // ---- between: the new page and the old server
 from = Date.now(); pages = loads;
@@ -188,7 +191,11 @@ async function heroOnTheLine(): Promise<number | null> {
 }
 async function moves() { const a = (await c.evaluate<number>('engine2.place()?.clock ?? 0')), n = await c.evaluate<number>('new Promise((r) => { let k = 0; const t = performance.now(), go = () => { k++; performance.now() - t < 1000 ? requestAnimationFrame(go) : r(k); }; go(); })'); return n > 5 && (await c.evaluate<number>('engine2.place()?.clock ?? 0')) !== a; }
 
-console.log(`\n${rows.join('\n')}\n${bad ? `${bad} WRONG` : 'ALL RIGHT'}`);
-const faults = c.console.filter((x) => x.level !== 'warning'); if (faults.length) console.log(`errors in the console: ${faults.length}\n${[...new Set(faults.map((x) => x.text.slice(0, 200)))].join('\n')}`);
-await c.close();
-process.exit(bad ? 1 : 0);
+/** The whole list once more, and the end. */
+async function ends(): Promise<never> {
+  console.log(`\n${rows.join('\n')}\n${bad ? `${bad} WRONG` : 'ALL RIGHT'}`);
+  const faults = c.console.filter((x) => x.level !== 'warning'); if (faults.length) console.log(`errors in the console: ${faults.length}\n${[...new Set(faults.map((x) => x.text.slice(0, 200)))].join('\n')}`);
+  await c.close();
+  process.exit(bad ? 1 : 0);
+}
+await ends();

@@ -18,6 +18,9 @@ const KEPT_ERRORS: usize = 8;
 /// How long to wait before each try for a card, in milliseconds. After its graphics process died
 /// the browser needs a moment to start another.
 const PAUSES: [i32; 5] = [0, 500, 1_000, 2_000, 4_000];
+/// An iPhone's graphics process may die as the page comes back. A worker that had a card then never gets another: asked for up to 60 s,
+/// each time it was refused within 1 ms, while a new page had one after 2 to 5 ms. So two refusals as quick as that are enough.
+const AT_ONCE_MS: f64 = 50.0;
 
 /// What helps when the browser gives us no card, although it knows WebGPU.
 pub const NO_CARD: &str = "no graphics card is available. Either the browser's graphics process \
@@ -258,9 +261,15 @@ impl Gpu {
         }
         let gpu: web_sys::Gpu = gpu.unchecked_into();
         let mut found = Err(NO_CARD.into());
+        let mut at_once = 0;
         for (n, pause) in PAUSES.into_iter().enumerate() {
             sleep(pause).await;
+            let asked = now_ms();
             found = Self::try_open(&gpu, sizes, &errors, alpha, setup).await;
+            at_once += (now_ms() - asked < AT_ONCE_MS && matches!(&found, Err(e) if e == NO_CARD)) as u32;
+            if setup.slept && at_once == 2 {
+                break;
+            }
             if let Ok(gpu) = &mut found {
                 gpu.tries = n as u32 + 1;
             }

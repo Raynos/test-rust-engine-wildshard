@@ -131,11 +131,32 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     const press = async (word: string) => { await button(word).waitFor({ timeout: 5000 }); await sleep(450); await button(word).tap({ timeout: 5000 }); await sleep(350); };
     await p.goto(base);
     await until(`document.querySelectorAll('#menu .card').length === 10 && document.getElementById('menu').hasAttribute('data-flies')`);
-    same('the menu may be zoomed', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset]`), ['manipulation', false]);
+    same('two fingers may only scroll the menu', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset]`), ['pan-x pan-y', false]);
+    const cdp = engine === 'chromium' ? await context.newCDPSession(p) : null, touch = (type: string, ...points: number[][]) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const scale = () => p.evaluate('visualViewport.scale');
+    /** Two fingers, so far from the middle of what is seen, and then so far. */
+    const pinch = async (from: number, to: number) => {
+      const at = (d: number) => [[width / 2 - d, height / 2], [width / 2 + d, height / 2]];
+      await touch('touchStart', ...at(from));
+      for (let i = 1; i <= 12; i++) { await touch('touchMove', ...at(from + (to - from) * i / 12)); await sleep(16); }
+      await touch('touchEnd');
+      await sleep(500);
+    };
+    if (cdp) {
+      await pinch(30, 120);
+      same('two fingers apart in the menu', await scale(), 1);
+    }
     await p.locator('#menu .play').tap();
     await mode('flying');
     if (!await until(`document.getElementById('minimap')?.checkVisibility()`)) say('the small map', ['it never came']);
+    same("the zone's name first, in the line under the map", await until(`/^[A-Z ]+$/.test(document.getElementById('fps').dataset.says ?? '')`, 3000), true);
     await sleep(4200);                         // the zone's name goes, and the pictures a second stand there
+
+    // Outside the ring the small map's picture is empty: on an iPhone two corners of the zone's name stayed there.
+    same('nothing below the round map', await p.evaluate(() => {
+      const face = document.querySelector('#minimap canvas') as HTMLCanvasElement, dots = face.width / face.getBoundingClientRect().width, from = Math.ceil((document.getElementById('minimap')!.clientWidth + 10 + 10) * dots);
+      return face.getContext('2d')!.getImageData(0, from, face.width, face.height - from).data.some((v) => v > 0);
+    }), false);
 
     // Each state: its buttons and no others, where they should be.
     for (const [name, is, words, picture] of STATES) {
@@ -225,8 +246,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     const spots = [[width * 0.5, height * 0.45], [width * 0.2, height * 0.8], [width - 60, height - 60], [width - 70, 60]] as const;
     for (const [x, y] of spots.slice(0, 3)) { for (let i = 0; i < 2; i++) { await p.touchscreen.tap(x, y); await sleep(60); } await sleep(400); }
     same('two taps', await p.evaluate(calm), quiet);
-    if (engine === 'chromium') {
-      const cdp = await context.newCDPSession(p), touch = (type: string, ...points: number[][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    if (cdp) {
       for (const [x, y] of spots.slice(0, 3)) { await touch('touchStart', [x, y]); await sleep(900); await touch('touchEnd'); }
       same('a long press', await p.evaluate(calm), quiet);
       // The left thumb runs, and the right one jumps meanwhile: real fingers, and both let go at once.
@@ -270,18 +290,18 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     same('without words no message', await p.evaluate(`document.getElementById('hud-say').checkVisibility()`), false);
     // The engine's own lines and the download's, the longest there are, all at once.
     const LINES: Record<string, string> = { waits: 'The solid shapes ahead are still loading. Noclip in the menu flies on.', note: 'No mount here.', sharpening: 'engine-test.example.org has asked us to slow down. 112 MB to go, and it goes on by itself.' };
-    await p.evaluate(`document.getElementById('hud-say').textContent = 'The server is being started anew. You go on from here in about 20 s'; for (const [id, text] of Object.entries(${JSON.stringify(LINES)})) { const e = document.createElement('div'); e.id = id; e.textContent = text; document.body.append(e); }`);
+    await p.evaluate(`document.getElementById('hud-say').textContent = 'The server is being started anew. You go on from here in about 20 s'; for (const [id, text] of Object.entries(${JSON.stringify(LINES)})) { const e = document.createElement('div'); e.id = id; e.className = 'stands-in'; e.textContent = text; document.body.append(e); }`);
     await put({ walking: true, way: 2 });
     await sleep(500);
     say('all lines at once', (await p.evaluate(look)).wrong);
     await photo('all lines');
     // The same with the connection's message in its place, as the page of the network makes it.
-    await p.evaluate(`(() => { const e = document.createElement('div'); e.id = 'states'; e.dataset.shown = ''; e.textContent = 'Connection lost. Next try in 5\u00a0s. The world stays as it is'; e.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:var(--say,14px);max-width:var(--wide);width:max-content;box-sizing:border-box;padding:6px 12px;font:13px/1.35 monospace;background:#000c;color:#fff;z-index:24'; document.body.append(e); document.documentElement.style.setProperty('--states', Math.ceil(e.getBoundingClientRect().height) + 'px'); })()`);
+    await p.evaluate(`(() => { const e = document.createElement('div'); e.id = 'states'; e.className = 'stands-in'; e.dataset.shown = ''; e.textContent = 'Connection lost. Next try in 5\u00a0s. The world stays as it is'; e.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:var(--say,14px);max-width:var(--wide);width:max-content;box-sizing:border-box;padding:6px 12px;font:13px/1.35 monospace;background:#000c;color:#fff;z-index:24'; document.body.append(e); document.documentElement.style.setProperty('--states', Math.ceil(e.getBoundingClientRect().height) + 'px'); })()`);
     await sleep(200);
     const under = await p.evaluate(look);
     say("with the connection's message", [...under.wrong, ...(await p.evaluate(`document.getElementById('hud-say').checkVisibility()`) ? ['two messages at once'] : [])]);
-    await p.evaluate(`document.getElementById('states').remove(); document.documentElement.style.removeProperty('--states');`);
-    await p.evaluate(`for (const id of ${JSON.stringify(Object.keys(LINES))}) document.getElementById(id).remove(); document.getElementById('hud-say').textContent = '';`);
+    await p.evaluate(`document.querySelector('#states.stands-in').remove(); document.documentElement.style.removeProperty('--states');`);
+    await p.evaluate(`for (const e of document.querySelectorAll('.stands-in')) e.remove(); document.getElementById('hud-say').textContent = '';`);
 
     // The line under the map, alone and with what the network says.
     const says = async (states: string) => { await p.evaluate(`void (window.states = ${states})`); await sleep(700); return p.evaluate(`document.getElementById('fps').dataset.says`); };
@@ -303,6 +323,32 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await photo('all numbers');
     await p.locator('#fps').tap();
     same('and gone again', await until(`!document.getElementById('numbers').checkVisibility()`, 3000), true);
+
+    // A picture that is zoomed all the same: two fingers get one out, everywhere, and once it is at 1 all is shut again. In Safari's engine
+    // nothing can zoom here, so there it is only told so. That the fingers bring it back to exactly 1 there, an iPhone has shown.
+    const passes = () => p.evaluate(() => ['html', 'body', '#view', '#touch', '#touch .main', '#touch .menu', '#minimap'].map((s) => {
+      const e = document.querySelector(s)!, start = new Event('gesturestart', { bubbles: true, cancelable: true });
+      e.dispatchEvent(start);
+      return [getComputedStyle(e).touchAction === 'pinch-zoom', !start.defaultPrevented].join();
+    }).filter((v, i, all) => all.indexOf(v) === i));
+    const line = () => p.evaluate(() => { const e = document.getElementById('zoomed')!, r = e.getBoundingClientRect(), v = visualViewport!; return (e as any).checkVisibility() && r.left >= v.offsetLeft && r.right <= v.offsetLeft + v.width && r.top >= v.offsetTop && r.bottom <= v.offsetTop + v.height; });
+    same('two fingers may not zoom', [await passes(), await line()], [['false,false'], false]);
+    if (cdp) await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+    else await p.evaluate(`Object.defineProperty(visualViewport, 'scale', { value: 2, configurable: true }), visualViewport.dispatchEvent(new Event('resize'))`);
+    await sleep(500);
+    same('zoomed, they may', [await scale(), await passes(), await line()], [2, ['true,true'], true]);
+    await photo('zoomed');
+    if (cdp) await pinch(170 * width / 402, 20);
+    else await p.evaluate(`delete visualViewport.scale, visualViewport.dispatchEvent(new Event('resize'))`);
+    await sleep(500);
+    same('back at 1 they may not', [await scale(), await passes(), await line()], [1, ['false,false'], false]);
+    if (cdp) {
+      await pinch(30, 120);
+      same('and two fingers apart change nothing', await scale(), 1);
+    }
+    await put({ walking: true, way: 2 });
+    await sleep(400);
+    same('the stick stands still after it', await p.evaluate('pushes.at(-1).map(Math.abs)'), [0, 0, 0]);
 
     // The round map opens the large one, and everything comes back.
     await put({ way: 1 });
@@ -335,7 +381,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       return wrong;
     });
     say('the menu', menu);
-    same('in the menu one may zoom, and the lamp is off', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset, lamp, [...document.querySelectorAll('.moves .item')].filter((b) => b.checkVisibility()).map((b) => b.textContent).join()]`), ['manipulation', false, 'touch false', 'Board,Noclip']);
+    same('in the menu one scrolls, and the lamp is off', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset, lamp, [...document.querySelectorAll('.moves .item')].filter((b) => b.checkVisibility()).map((b) => b.textContent).join()]`), ['pan-x pan-y', false, 'touch false', 'Board,Noclip']);
     await p.locator('#menu .item', { hasText: 'Settings' }).tap();
     await sleep(300);
     await photo('settings');

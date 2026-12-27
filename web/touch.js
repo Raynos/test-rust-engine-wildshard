@@ -35,6 +35,10 @@
     html[data-playing], html[data-playing] body { touch-action: none; }
     html[data-playing] * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
     html[data-playing] img { -webkit-user-drag: none; }
+    html[data-zoomed], html[data-zoomed] * { touch-action: manipulation !important; }
+    html[data-zoomed][data-playing], html[data-zoomed][data-playing] * { touch-action: pinch-zoom !important; }
+    #zoomed { position: fixed; z-index: 40; padding: 8px 14px; border-radius: 4px; background: rgba(6, 14, 22, .88); color: #e6f2f8; font: 14px/1.3 ui-monospace, Menlo, monospace; white-space: nowrap; pointer-events: none; }
+    html:not([data-zoomed]) #zoomed { display: none; }
     #touch {
       --right: max(18px, env(safe-area-inset-right, 0px)); --left: max(18px, env(safe-area-inset-left, 0px)); --low: max(22px, calc(env(safe-area-inset-bottom, 0px) + 8px));
       position: fixed; inset: 0; z-index: 10; touch-action: none; color: #f2fbff; font: 700 15px/1 Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif; letter-spacing: .06em;
@@ -286,35 +290,55 @@
 
   // ---- what the browser would do ------------------------------------------------------------------
 
+  const glass = matchMedia("(pointer: coarse)").matches;
+  let touched = glass;
+
   /** What a finger may still do there: buttons of the page itself, links and fields. */
   const ITS_OWN = "#panels, #map button, #menu, #menu-report, #loading, a[href], input, select, textarea";
-  const zoomed = () => (visualViewport?.scale ?? 1) > 1.02;
+  const zoomed = () => (visualViewport?.scale ?? 1) > 1.005;
+  /** Since the first finger came down: whether there were ever two, and whether they may zoom. That they may only where the picture is
+   *  zoomed already, and then until all are up: Safari goes back to exactly 1 by the fingers and by nothing else, no viewport line does it. */
+  let two = false, out = false;
+  addEventListener("touchstart", (e) => {
+    if (e.touches?.length === e.changedTouches?.length) two = out = false;
+    two ||= e.touches?.length > 1;
+    out ||= zoomed();
+  }, { capture: true, passive: true });
+  for (const name of ["touchend", "touchcancel"]) addEventListener(name, (e) => { if (!e.touches?.length) out = false; }, { passive: true });
   const refuse = (e) => {
-    // Whoever came in with a picture they had zoomed in the menu must be able to get out of it.
-    if (e.touches?.length > 1 && zoomed()) return;
+    if (e.touches?.length > 1 && out) return;
     if (e.cancelable && !e.target.closest?.(ITS_OWN)) e.preventDefault();
   };
+  /** Two fingers apart, in the menu as in the game. These come from Safari only, also when `touch-action` says no. */
+  const pinches = (e) => { if (touched && !out && !zoomed()) e.preventDefault(); };
+  for (const name of ["gesturestart", "gesturechange"]) addEventListener(name, pinches, { capture: true, passive: false });
+  /** While it is zoomed, `touch-action` lets two fingers through everywhere, and a line says what to do, in the middle of what is seen. */
+  const wayOut = make("div", "", "Pinch to zoom out");
+  wayOut.id = "zoomed";
+  wayOut.setAttribute("role", "status");
+  function seesZoom() {
+    const on = touched && zoomed(), v = visualViewport;
+    if (on !== "zoomed" in page.dataset) page.toggleAttribute("data-zoomed", on);
+    if (on) Object.assign(wayOut.style, { left: `${v.offsetLeft + v.width / 2}px`, top: `${v.offsetTop + v.height * 0.3}px`, transform: `translate(-50%, -50%) scale(${1 / v.scale})` });
+  }
+  for (const name of ["resize", "scroll"]) window.visualViewport?.addEventListener(name, seesZoom);
   // Safari shows its magnifying glass and zooms at two taps unless the touch itself is refused; the pointer events above come all the
   // same. A refused touch gives no click, so the small map and the line under it hear of it here.
   const tapped = (e) => {
     refuse(e);
+    if (two) return;
     const its = e.target.closest?.("#minimap, #fps"), [touch] = e.changedTouches;
     if (its?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) its.click();
   };
-  const GUARDS = [["touchstart", refuse], ["touchmove", refuse], ["touchend", tapped], ["gesturestart", refuse], ["gesturechange", refuse], ["dblclick", refuse], ["contextmenu", refuse], ["selectstart", refuse], ["dragstart", refuse]];
-  /** Only while somebody plays: they would make the menu slow to scroll, and there one may zoom. */
+  const GUARDS = [["touchstart", refuse], ["touchmove", refuse], ["touchend", tapped], ["dblclick", refuse], ["contextmenu", refuse], ["selectstart", refuse], ["dragstart", refuse]];
+  /** Only while somebody plays: they would make the menu slow to scroll. */
   function guard(on) {
     if (on === "playing" in page.dataset) return;
     page.toggleAttribute("data-playing", on);
     for (const [name, what] of GUARDS) window[on ? "addEventListener" : "removeEventListener"](name, what, { capture: true, passive: false });
     if (!on) return;
     getSelection()?.removeAllRanges();
-    if (!zoomed()) return;
-    // The menu may be zoomed, the game not.
-    if (visualViewport.resetScale) return void visualViewport.resetScale();
-    const meta = document.querySelector("meta[name=viewport]"), was = meta.content;
-    meta.content = `${was}, minimum-scale=1, maximum-scale=1`;
-    setTimeout(() => { meta.content = was; }, 300);
+    if (zoomed()) visualViewport.resetScale?.();
   }
 
   /** A swipe from the left edge, or Android's back, stays in the world while somebody plays: it lands on an entry of this same page, and
@@ -335,8 +359,6 @@
 
   // ---- when it shows ----------------------------------------------------------------------------
 
-  const glass = matchMedia("(pointer: coarse)").matches;
-  let touched = glass;
   function letGo() {
     looker = null;
     for (const end of free) end();
@@ -347,6 +369,7 @@
     const menu = document.getElementById("menu"), loading = document.getElementById("loading"), mode = menu ? menu.dataset.mode : loading ? "title" : "flying";
     const plays = touched && ["flying", "touring", "measuring", "map", "arriving"].includes(mode), hide = !(touched && mode === "flying");
     page.toggleAttribute("data-thumbs", touched);
+    seesZoom();
     guard(plays);
     window.keepAwake?.("touch", plays);                    // in a long flight nobody touches the screen
     if (plays) holdBack();
@@ -366,7 +389,7 @@
   const say = make("div", "");
   say.id = "hud-say";
   say.setAttribute("role", "status");
-  document.body.append(layer, say);
+  document.body.append(layer, say, wayOut);
   home();
   new MutationObserver(appear).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-mode", "hidden"] });
   appear();

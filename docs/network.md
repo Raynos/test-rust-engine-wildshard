@@ -232,7 +232,7 @@ is under way. A sign of life begins the wait anew: a frame, finished work of the
 worker may live for a moment and hang only then, so that holds for the first 10 s after a return.
 
 A card that is opened anew is a cure already under way. After a return the worker tries that first, if the card says
-nothing for 3 s. If it gets no new one, or the new one doesn't answer within 5 s either, it says so
+nothing for 3 s. If it gets no new one (two refusals at once are enough, or five in 7.5 s), or the new one doesn't answer within 5 s either, it says so
 (`no_card`), and the page loads again: the worker decides that by itself. The page steps in only where the
 worker doesn't. One without a sign has 20 s then, and a card that is open and has drawn nothing has 30 s.
 Until it has drawn again nobody is told of a standstill. All these loads go by one count, and those after a
