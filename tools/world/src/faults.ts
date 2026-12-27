@@ -113,48 +113,96 @@ function through({ pack, f32, u32 }: OpenPack, ring: number, side: Side, looks: 
 }
 
 /** Triangles near the border, by cells of 2 m. */
-interface Tri { p: number[]; n: number[]; both: boolean; mesh: number }
+interface Tri { p: number[]; n: number[]; both: boolean; name: string }
 const CELL = 2, LOW = SIDE - 4;
+/** A shape at one place, in triangles, as far as it is near the border. `xf`: row by row, or null for one that lies as it is. */
+function* trianglesOf(name: string, p: ArrayLike<number>, idx: ArrayLike<number>, xf: ArrayLike<number> | null, both: boolean): Generator<Tri> {
+  const w = new Float64Array(p.length);
+  if (!xf) w.set(p); else for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[r * 4] * p[i] + xf[r * 4 + 1] * p[i + 1] + xf[r * 4 + 2] * p[i + 2] + xf[r * 4 + 3];
+  for (let t = 0; t < idx.length; t += 3) {
+    const v = [0, 1, 2].flatMap((e) => [w[idx[t + e] * 3], w[idx[t + e] * 3 + 1], w[idx[t + e] * 3 + 2]]);
+    if (Math.max(Math.abs(v[0]), Math.abs(v[3]), Math.abs(v[6]), Math.abs(v[2]), Math.abs(v[5]), Math.abs(v[8])) < LOW) continue;
+    const u = [3, 4, 5].map((e) => v[e] - v[e - 3]), q = [6, 7, 8].map((e) => v[e] - v[e - 6]), n = [u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]], l = Math.hypot(...n);
+    if (l > 1e-8) yield { p: v, n: n.map((e) => e / l), both, name };
+  }
+}
 function* triangles({ pack, f32, u32 }: OpenPack, from: number, to: number): Generator<Tri> {
   for (let gi = from; gi < to; gi++) {
     const g = pack.instances[gi]; if (g.mover !== undefined || leafy(pack, g)) continue;
-    const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double';
-    for (let k = 0; k < xf.length; k += 12) {
-      for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];
-      for (let t = 0; t < idx.length; t += 3) {
-        const v = [0, 1, 2].flatMap((e) => [w[idx[t + e] * 3], w[idx[t + e] * 3 + 1], w[idx[t + e] * 3 + 2]]);
-        if (Math.max(Math.abs(v[0]), Math.abs(v[3]), Math.abs(v[6]), Math.abs(v[2]), Math.abs(v[5]), Math.abs(v[8])) < LOW) continue;
-        const u = [3, 4, 5].map((e) => v[e] - v[e - 3]), q = [6, 7, 8].map((e) => v[e] - v[e - 6]), n = [u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]], l = Math.hypot(...n);
-        if (l > 1e-8) yield { p: v, n: n.map((e) => e / l), both, mesh: g.mesh };
-      }
-    }
+    const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12);
+    for (let k = 0; k < xf.length; k += 12) yield* trianglesOf(m.name, p, idx, xf.subarray(k, k + 12), pack.materials[g.material].side === 'double');
   }
 }
-export function overlaps(open: OpenPack, ring: number): Overlap[] {
-  const patches = new Map<string, number>(), cells = new Map<string, Tri[]>(), found = new Map<string, Overlap>(), names = open.pack.meshes, step = 0.5;
-  for (const t of triangles(open, 0, ring)) {
-    const [lo, hi] = [0, 1, 2].reduce<[number[], number[]]>(([a, b], e) => [[...a, Math.floor((Math.min(t.p[e], t.p[e + 3], t.p[e + 6]) - APART) / CELL)], [...b, Math.floor((Math.max(t.p[e], t.p[e + 3], t.p[e + 6]) + APART) / CELL)]], [[], []]);
-    for (let x = lo[0]; x <= hi[0]; x++) for (let z = lo[2]; z <= hi[2]; z++) { if (Math.max(Math.abs(x + 0.5), Math.abs(z + 0.5)) * CELL < LOW - CELL) continue; for (let y = lo[1]; y <= hi[1]; y++) { const key = `${x},${y},${z}`, list = cells.get(key); if (list) list.push(t); else cells.set(key, [t]); } }
+interface Lies { zone: string; area: number; at: [number, number, number]; apart: number }
+/** The zone's own surfaces near the border, to be asked what lies too close to one of them. */
+class Own {
+  private readonly cells = new Map<string, Tri[]>();
+  constructor(open: OpenPack, to: number) {
+    for (const t of triangles(open, 0, to)) {
+      const [lo, hi] = [0, 1, 2].reduce<[number[], number[]]>(([a, b], e) => [[...a, Math.floor((Math.min(t.p[e], t.p[e + 3], t.p[e + 6]) - APART) / CELL)], [...b, Math.floor((Math.max(t.p[e], t.p[e + 3], t.p[e + 6]) + APART) / CELL)]], [[], []]);
+      for (let x = lo[0]; x <= hi[0]; x++) for (let z = lo[2]; z <= hi[2]; z++) { if (Math.max(Math.abs(x + 0.5), Math.abs(z + 0.5)) * CELL < LOW - CELL) continue; for (let y = lo[1]; y <= hi[1]; y++) { const key = `${x},${y},${z}`, list = this.cells.get(key); if (list) list.push(t); else this.cells.set(key, [t]); } }
+    }
   }
-  for (const t of triangles(open, ring, open.pack.instances.length)) {
-    const side = (a: number, b: number): number => Math.hypot(t.p[b] - t.p[a], t.p[b + 1] - t.p[a + 1], t.p[b + 2] - t.p[a + 2]), long = Math.max(side(0, 3), side(3, 6), side(6, 0)), n = Math.max(1, Math.min(24, Math.ceil(long / step)));
+  /** Each part of a triangle that lies too close to one that faces the same way. */
+  *near(t: Tri): Generator<Lies> {
+    const step = 0.5, side = (a: number, b: number): number => Math.hypot(t.p[b] - t.p[a], t.p[b + 1] - t.p[a + 1], t.p[b + 2] - t.p[a + 2]), long = Math.max(side(0, 3), side(3, 6), side(6, 0)), n = Math.max(1, Math.min(24, Math.ceil(long / step)));
     const u = [3, 4, 5].map((e) => t.p[e] - t.p[e - 3]), q = [6, 7, 8].map((e) => t.p[e] - t.p[e - 6]), area = Math.hypot(u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]) / 2 / (n * n);
     // The middles of n x n equal parts.
     for (let i = 0; i < n; i++) for (let k = 0; k < n - i; k++) for (const up of k < n - i - 1 ? [1, 2] : [1]) {
       const a = (i + up / 3) / n, b = (k + up / 3) / n, at = [0, 1, 2].map((e) => t.p[e] + a * u[e] + b * q[e]) as [number, number, number];
-      for (const o of cells.get(at.map((e) => Math.floor(e / CELL)).join()) ?? []) {
+      for (const o of this.cells.get(at.map((e) => Math.floor(e / CELL)).join()) ?? []) {
         const dot = t.n[0] * o.n[0] + t.n[1] * o.n[1] + t.n[2] * o.n[2];
         if (Math.abs(dot) < SAME || (dot < 0 && !t.both && !o.both)) continue;
         const r = [0, 1, 2].map((e) => at[e] - o.p[e]), apart = Math.abs(r[0] * o.n[0] + r[1] * o.n[1] + r[2] * o.n[2]); if (apart >= APART) continue;
         const inside = [0, 3, 6].every((e) => { const f = (e + 3) % 9, g = [0, 1, 2].map((c) => o.p[f + c] - o.p[e + c]), h = [0, 1, 2].map((c) => at[c] - o.p[e + c]); return (g[1] * h[2] - g[2] * h[1]) * o.n[0] + (g[2] * h[0] - g[0] * h[2]) * o.n[1] + (g[0] * h[1] - g[1] * h[0]) * o.n[2] >= 0; });
         if (!inside) continue;
-        const key = `${names[t.mesh].name}|${names[o.mesh].name}`, f = found.get(key), cube = `${key}|${at.map((e) => Math.floor(e / 4)).join()}`, patch = (patches.get(cube) ?? 0) + area; patches.set(cube, patch);
-        if (f) { f.area += area; f.apart = Math.min(f.apart, apart); if (patch > f.patch) { f.patch = patch; f.at = at; } } else found.set(key, { ring: names[t.mesh].name, zone: names[o.mesh].name, area, patch, at, apart });
-        break;
+        yield { zone: o.name, area, at, apart }; break;
       }
     }
   }
+}
+const cubeOf = (ring: string, l: Lies): string => `${ring}|${l.zone}|${l.at.map((e) => Math.floor(e / 4)).join()}`;
+export function overlaps(open: OpenPack, ring: number): Overlap[] {
+  const patches = new Map<string, number>(), found = new Map<string, Overlap>(), own = new Own(open, ring);
+  for (const t of triangles(open, ring, open.pack.instances.length)) for (const l of own.near(t)) {
+    const key = `${t.name}|${l.zone}`, f = found.get(key), cube = cubeOf(t.name, l), patch = (patches.get(cube) ?? 0) + l.area; patches.set(cube, patch);
+    if (f) { f.area += l.area; f.apart = Math.min(f.apart, l.apart); if (patch > f.patch) { f.patch = patch; f.at = l.at; } } else found.set(key, { ring: t.name, zone: l.zone, area: l.area, patch, at: l.at, apart: l.apart });
+  }
   return [...found.values()].sort((a, b) => b.area - a.area);
+}
+
+export interface Shape { name: string; pos: ArrayLike<number>; idx: ArrayLike<number>; both: boolean }
+/** Lays the ring's stones on a zone so that `overlaps` finds nothing: what has been laid counts, and one more is taken only if all of it together stays allowed. */
+export class Room {
+  private readonly patches = new Map<string, number>(); private own: Own | null = null;
+  private readonly open: OpenPack; private readonly ground: (x: number, z: number) => number | null;
+  constructor(open: OpenPack, ground: (x: number, z: number) => number | null = () => null) { this.open = open; this.ground = ground; }
+  /** How far these shapes would stand up over the zone's land, inside its square, in metres. */
+  over(shapes: readonly Shape[], xf: ArrayLike<number>): number {
+    let most = 0;
+    for (const { pos: p } of shapes) for (let i = 0; i < p.length; i += 3) {
+      const [x, y, z] = [0, 4, 8].map((r) => xf[r] * p[i] + xf[r + 1] * p[i + 1] + xf[r + 2] * p[i + 2] + xf[r + 3]); if (Math.max(Math.abs(x), Math.abs(z)) > SIDE - .3) continue;
+      const h = this.ground(x, z); if (h !== null && y - h > most) most = y - h;
+    }
+    return most;
+  }
+  private lies(shapes: readonly Shape[], xf: ArrayLike<number> | null): { cube: string; l: Lies }[] {
+    this.own ??= new Own(this.open, this.open.pack.instances.length);
+    const out: { cube: string; l: Lies }[] = []; for (const s of shapes) for (const t of trianglesOf(s.name, s.pos, s.idx, xf, s.both)) for (const l of this.own.near(t)) out.push({ cube: cubeOf(s.name, l), l });
+    return out;
+  }
+  /** Whether these shapes may stand here, with a tenth to spare. If so, they do from now on. */
+  takes(shapes: readonly Shape[], xf: ArrayLike<number> | null): boolean {
+    const more = new Map<string, number>(); for (const { cube, l } of this.lies(shapes, xf)) more.set(cube, (more.get(cube) ?? 0) + l.area);
+    if ([...more].some(([k, area]) => area + (this.patches.get(k) ?? 0) > LEEWAY * .9)) return false;
+    for (const [k, area] of more) this.patches.set(k, (this.patches.get(k) ?? 0) + area);
+    return true;
+  }
+  /** Where a sheet lies too close to the zone over more than is allowed. */
+  tight(shape: Shape): [number, number, number][] {
+    const all = this.lies([shape], null), sum = new Map<string, number>(); for (const { cube, l } of all) sum.set(cube, (sum.get(cube) ?? 0) + l.area);
+    return all.filter(({ cube }) => sum.get(cube)! > LEEWAY * .9).map(({ l }) => l.at);
+  }
 }
 
 const say = (v: number): string => v.toFixed(1);

@@ -2,7 +2,8 @@
 //
 // zones/roads/bend.ts makes a verge, a corner and a cliff from the edge of one square alone, and the middle of every road
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
-import { clad, wornBy } from './clad.ts';
+import { aside, clad, wornBy } from './clad.ts';
+import { Room } from './faults.ts';
 import { underpass } from './underpass.ts';
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
@@ -194,7 +195,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   // Of the cliff piece only the rock's look is used: every bank makes its own shape.
   const rocks = pieces.cliff.pack, rock = cliffs.length ? lay(pieces.cliff, [])[rocks.instances[0].material] : -1;
   const add = (name: string, points: number[], uvs: number[], tris: number[], nrm: Float32Array): number => pack.meshes.push({ name, pos: data.add(Float32Array.from(points), 3), idx: data.add(Uint32Array.from(tris), 1), nrm: data.add(nrm, 3), uv: data.add(Float32Array.from(uvs), 2) }) - 1;
-  const worn = cliffs.length ? wornBy(zone) : null, stones: string[] = [];
+  const worn = cliffs.length ? wornBy(zone) : null, room = new Room(zone, land.ground), stones: string[] = [];
   const rims = {} as Record<Side, [number, number, (number | null)?][]>, wanted = new Map<Seg, Set<number>>();
   // How tall the leaning part has to be, to stay under land that falls away behind its edge.
   const neckAt = (s: Side, along: number, back: number, top: number): number | null => {
@@ -265,13 +266,15 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     }
     for (const [name, sheet, material] of [['cliff', bank.cliff, rock], ['lip', bank.lip, looks[verge.material]]] as const) {
       if (!sheet.tris.length) continue;
+      if (name === 'cliff' && worn?.pieces.length) { const by = aside(`${name}, ${s}`, sheet, room, c, sign); if (by) notes.push(`Its cliff on the ${s} steps aside at ${by} points, where a wall of the zone's stands in its plane.`); }
       for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]);
       // The lip is lit like the ground beside it.
       const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, name === 'lip' ? Float32Array.from(sheet.pos, (_, i) => (i % 3 === 1 ? 1 : 0)) : normals(Float32Array.from(sheet.pos), sheet.tris));
       const own = name === 'cliff' ? worn : null, i = pack.instances.push({ mesh: m, material: own ? own.rock : material, space: 0, xf: data.add(whole, 12), ...(own ? {} : { tint: data.add(Float32Array.of(...colours[s], 1), 4) }), kind: verge.kind }) - 1;
       if (own) {
         if (own.colour) pack.meshes[m]!.col = data.add(Float32Array.from({ length: sheet.pos.length / 3 * 4 }, (_, k) => own.colour![k % 4]!), 4);
-        const n = clad(pack, (rows) => data.add(Float32Array.from(rows), 12), own, s, { ...sheet, tris: bank.road }, SIDES.indexOf(s) * 100); if (n) stones.push(`${s} ${n}`);
+        if (own.extra) pack.meshes[m]!.extra = Object.entries(own.extra).map(([name, v]) => ({ name, size: v.length as 1 | 2 | 3 | 4, data: data.add(Float32Array.from({ length: sheet.pos.length / 3 * v.length }, (_, k) => v[k % v.length]!), v.length) }));
+        const n = clad(pack, (rows) => data.add(Float32Array.from(rows), 12), own, s, { ...sheet, tris: bank.road }, SIDES.indexOf(s) * 100, room); if (n.walls) stones.push(`${s} ${n.walls}${n.gone.length ? ` (${n.gone.length} found no place beside the zone's own: at ${n.gone.map((p) => p.map((v) => v.toFixed(0)).join(' ')).join(', ')})` : ''}`);
       }
       if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
     }
