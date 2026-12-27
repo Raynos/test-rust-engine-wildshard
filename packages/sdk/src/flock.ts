@@ -20,6 +20,8 @@ export interface FlockOptions {
   size?: readonly [least: number, most: number];
   /** The whole round slides so many metres to and fro in the time that one takes, so that it is never quite a circle. */
   strays?: number;
+  /** What they keep to if it isn't level, such as hills or a sagging ceiling: metres above the height of `at`, by x and z. They lean with it. */
+  height?: (x: number, z: number) => number;
 }
 
 /** Puts a flock into the zone or one of its spaces. `random` is one of the zone's own, such as zone.random('fish'), so that it is the same in every build. */
@@ -30,13 +32,25 @@ export function flock(space: Space, name: string, random: Random, o: FlockOption
   if (across >= o.radius || along >= o.radius * Math.PI) throw new ZoneError(who, `it is wider than its round of ${o.radius} m`, 'make its spread smaller or its radius larger');
   const all = new InstancedMesh(o.shape.geometry, o.shape.material, o.count), way = Math.sign(o.speed), start = random.next() * Math.PI * 2;
   // Two tries added up: most are near its middle, and it frays towards its ends.
+  const middle = 'isVector3' in o.at ? o.at : new Vector3(...o.at), up1 = new Vector3(0, 1, 0), { height } = o;
   const about = (far: number): number => (random.next() + random.next() - 1) * far;
   for (let i = 0; i < o.count; i++) {
-    const angle = start + about(along) / o.radius, r = o.radius + about(across), s = least + random.next() * (most - least);
-    all.setMatrixAt(i, new Matrix4().compose(new Vector3(Math.sin(angle) * r, about(up), Math.cos(angle) * r), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), angle - way * Math.PI / 2), new Vector3(s, s, s)));
+    // (with a height they lie round the flock's own middle, and else round that of their round)
+    const angle = (height ? 0 : start) + about(along) / o.radius, r = o.radius + about(across), s = least + random.next() * (most - least);
+    all.setMatrixAt(i, new Matrix4().compose(new Vector3(Math.sin(angle) * r, about(up), Math.cos(angle) * r - (height ? o.radius : 0)), new Quaternion().setFromAxisAngle(up1, angle - way * Math.PI / 2), new Vector3(s, s, s)));
   }
   all.name = name;
-  const object = new Group(); object.name = name; object.add(all); object.position.copy('isVector3' in o.at ? o.at : new Vector3(...o.at));
+  const object = new Group(); object.name = name; object.add(all); object.position.copy(middle);
+  const seconds = Math.PI * 2 * o.radius / Math.abs(o.speed);
+  if (height) {
+    const lean = new Quaternion(), wide = 4;
+    space.mover(name, object, { seconds, samples: 256, pose: (t, it) => {
+      const angle = start + way * t * Math.PI * 2, off = (o.strays ?? 0) * Math.sin(t * Math.PI * 2), x = middle.x + Math.sin(angle) * o.radius + Math.sin(start) * off, z = middle.z + Math.cos(angle) * o.radius + Math.cos(start) * off;
+      const up2 = new Vector3(height(x - wide, z) - height(x + wide, z), 2 * wide, height(x, z - wide) - height(x, z + wide)).normalize();
+      it.position.set(x, middle.y + height(x, z), z); it.quaternion.setFromAxisAngle(up1, angle).premultiply(lean.setFromUnitVectors(up1, up2));
+    } });
+    return;
+  }
   const strays = o.strays ? { wave: { axis: [Math.sin(start), 0, Math.cos(start)] as const, metres: o.strays, times: 1 } } : {};
-  space.mover(name, object, { seconds: Math.PI * 2 * o.radius / Math.abs(o.speed), spin: { axis: [0, 1, 0], turns: way }, ...strays });
+  space.mover(name, object, { seconds, spin: { axis: [0, 1, 0], turns: way }, ...strays });
 }
