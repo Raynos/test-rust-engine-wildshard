@@ -3,7 +3,7 @@
 //
 //   node tools/pages/states.ts <folder for the pictures> [web folder]
 //
-// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one.
+// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one. BEHIND=<picture of the engine> stands behind, else the menu's of the village.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -22,19 +22,21 @@ const ENGINE = `export default async () => {}; export const page_main = () => {
   window.trial = { stands: 0, state: "running" };
   window.engine2 = { line, state: () => trial.state, canFly: () => true, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, stands: () => trial.stands,
     place: () => ({ x: 10, y: 2, z: 20, heading: 0, pitch: 0, cell: [0, 0], kind: "village", walking: true, eye: [10, 3, 24], people: 7 }), progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 2, frames: performance.now() * .06 | 0 }), says: () => "running\\nfps       60.0   worst  17.4 ms in 5 s", results: () => ({}) };
-  document.getElementById("view").style.background = "url(./menu/village.webp) center/cover";
+  document.getElementById("view").style.background = "url(./behind) center/cover";
   document.getElementById("overlay")?.remove();
   document.getElementById("loading")?.remove();
   setTimeout(() => window.loadingScreen?.({ ready: "yes" }), 0);
 };`;
+/** Time runs four times as fast until so many milliseconds are gained. If it jumped, the page would think that it had slept, and say nothing for 5 s. */
+const hurry = (ms: number) => `const real = Date.now, from = real(); Date.now = () => { const t = real(); return t + Math.min(${ms}, (t - from) * 3); }; await new Promise((r) => setTimeout(r, ${ms / 3 + 100}));`;
 /** Name, what the page is told, and how long until it is said. */
 const down = (cause: number, more = '') => `const l = engine2.line, now = Date.now(); l[8] = 1; l[12] = ${cause}; l[13] = -1; l[11] = now - 20000 | 0; ${more}`;
-const waits = (s: number, all: number) => `l[8] = 3; l[10] = now + ${all * 1000} | 0; await new Promise((r) => setTimeout(r, 400)); l[10] = l[10]; l[9] = 4; const jump = Date.now; Date.now = () => jump() + ${(all - s) * 1000};`;
+const waits = (s: number, all: number) => `l[8] = 3; l[10] = now + ${all * 1000} | 0; await new Promise((r) => setTimeout(r, 400)); l[9] = 4; ${hurry((all - s) * 1000)}`;
 const STATES: [string, string, number][] = [
-  ['down', down(2), 1600], ['next-try', down(2, waits(9, 16)), 900], ['still-gone', down(2, 'l[11] = now - 130000 | 0; const jump = Date.now; await new Promise((r) => setTimeout(r, 400)); Date.now = () => jump() + 125000;'), 900],
+  ['down', down(2), 1600], ['next-try', down(2, waits(9, 16)), 900], ['still-gone', down(2, 'l[11] = now - 130000 | 0; const jump = Date.now; await new Promise((r) => setTimeout(r, 400)); const tell = dispatchEvent; window.dispatchEvent = (e) => e.type === "woke" || tell.call(window, e); Date.now = () => jump() + 125000;'), 900],
   ['offline', `Object.defineProperty(navigator, "onLine", { get: () => false }); ${down(2)}`, 1600], ['restarts', down(3), 1600], ['never', down(2, 'l[0] = 0;'), 1600],
-  ['again', `${down(2)} await new Promise((r) => setTimeout(r, 1500)); l[8] = 2; l[12] = 0;`, 600], ['release', down(2, 'l[7] = 1;'), 600],
-  ['updates', `${down(2, 'l[7] = 1;')} sessionStorage.setItem("engine2.newest", document.getElementById("version").textContent);`, 600], ['full', down(2, `l[7] = 2; ${waits(24, 30)}`), 900],
+  ['again', `${down(2)} await new Promise((r) => setTimeout(r, 1500)); l[8] = 2; l[12] = 0;`, 600], ['release', `window.fetch = async () => new Response('<meta name="build" content="a newer one">'); ${down(2, 'l[7] = 1;')}`, 900],
+  ['updates', `${down(2, 'l[7] = 1;')} `, 900], ['full', down(2, `l[7] = 2; ${waits(24, 30)}`), 900],
   ['away', down(4, waits(24, 30)), 900], ['slow', 'engine2.line[13] = 480;', 5800], ['unstable', 'engine2.line[14] = 420;', 5800],
   ['stands', 'trial.stands = 8;', 600], ['card', 'trial.state = "restarting";', 1800], ['wakes', 'states.stood("slept");', 200], ['stuck', 'trial.stands = 8; states.gaveUp();', 600], ['back', 'sessionStorage.setItem("engine2.stood", `slept ${Date.now()}`);', 0],
 ];
@@ -46,6 +48,7 @@ const server = createServer((ask, answer) => {
   if (file === '/client.js') return void answer.end(ENGINE);
   if (file === '/worker.js') return void answer.end('postMessage({ here: true });');
   if (file === '/client_bg.wasm') return void answer.end();
+  if (file === '/behind') return void answer.end(readFileSync(process.env.BEHIND ?? join(web, 'menu/village.webp')));
   try { answer.end(readFileSync(join(web, file))); } catch { answer.writeHead(404).end(); }
 });
 await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
