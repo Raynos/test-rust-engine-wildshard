@@ -121,12 +121,18 @@ git ls-tree -r HEAD -- zones crates tools/whole Cargo.toml Cargo.lock rust-toolc
 all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
 
 # The page that is online now, for who comes back to it, and to weigh it beside the new one.
-mkdir "$work/was" "$work/was/site"
-ln -s "$work/data" "$work/was/data"
+mkdir "$work/was" "$work/was/site" "$work/was/data"
+ln -s "$work/data"/* "$work/was/data/"
 was=
 if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
   tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
   was=$work/was/site
+  # With the zones it was made for. It refuses others, and without the two beside the start it would look lighter than it is.
+  for name in $(names zones "$work/data"); do
+    rm -f "$work/was/data/$name"
+    if [ -n "$old" ] && [ -e "$old/$name" ]; then ln -s "$old/$name" "$work/was/data/$name"
+    else gh release download $tag --pattern "$name" --dir "$work/was/data" || { echo "Not uploaded: $name, as it is online now, doesn't come from there, so the page that is online can't be compared."; exit 1; }; fi
+  done
 elif gh release view $tag >/dev/null 2>&1; then
   echo "Not uploaded: the page that is online now doesn't come from there, so nothing can be compared with it."
   exit 1
@@ -212,7 +218,7 @@ every_zone() {
   }
 }
 no_heavier() {
-  REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" ${heavier:+--heavier "$heavier"} || {
+  REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" ${heavier:+--heavier "$heavier"} || {
     echo "Not uploaded: the page got heavier, or couldn't be weighed. Which of the two stands above."
     exit 1
   }

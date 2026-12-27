@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { BEFORE, MADE, givenOut, lay, lying, madeOf, named, note, stay, wrongNames } from './names.ts';
+import { BEFORE, MADE, givenOut, lay, lying, madeOf, named, note, stay, wrongNames, otherZones } from './names.ts';
 import { online } from './online.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'names-'));
@@ -50,6 +50,12 @@ test('red: an old file that is missing, changed, of no use, or stays too long', 
   writeFileSync(join(more, 'village.tables'), 'tv42');
   assert.deepEqual(wrong(more), ['village.tables has an old name and helps nobody']);
   assert.match(wrong(laid(), 44).join(), /lists release 42, and this is 44/);
+});
+
+test('the page online is compared with its own zones: those that are another file now are named', () => {
+  const online = note(folder(NEW), 43, 'def', '-43'), zone = Object.keys(online.zones)[0]!;
+  assert.deepEqual(otherZones(folder(NEW), online), []);
+  assert.deepEqual(otherZones(folder({ ...NEW, [zone]: 'one byte' }), online), [zone]);
 });
 
 test('a name stays only for the very same bytes', () => {

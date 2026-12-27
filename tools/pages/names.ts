@@ -20,6 +20,7 @@
 //      all are the same may it stay, and then there are no old names. The check compares them.
 //
 //   node tools/pages/names.ts check <data that goes online> <its release>      ends with 1 if an old name isn't right
+//   node tools/pages/names.ts zones <data>      the zones that are another file now than with the release before, one in each line
 //   node tools/pages/names.ts list                                             the old names that may have to stay, one in each line
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -89,6 +90,10 @@ export function lay(old: string | undefined, data: string, before = BEFORE, made
   return names;
 }
 
+/** The zones that are another file now than with the release before. Its page takes only its own ones. */
+export const otherZones = (data: string, before = BEFORE): string[] =>
+  Object.keys(before.zones).filter((n) => !existsSync(join(data, n)) || sum(join(data, n)) !== before.zones[n]);
+
 /** What is wrong with the names in a folder that goes online. `number` is its release, if somebody knows it. */
 export function wrongNames(data: string, number?: number, before = BEFORE, made = MADE): string[] {
   const wrong: string[] = [], old = stay(data, before, made);
@@ -111,6 +116,7 @@ export function wrongNames(data: string, number?: number, before = BEFORE, made 
 if (import.meta.main) {
   const [what, data, number, page, made] = process.argv.slice(2);
   if (what === 'list') { if (BEFORE.made !== MADE) for (const n of Object.keys(BEFORE.files)) console.log(n); }
+  else if (what === 'zones' && data) { for (const n of otherZones(data)) console.log(n); }
   else if (what === 'note' && data && Number(number) && page) {
     const list = note(data, Number(number), page, made);
     writeFileSync(LIST, JSON.stringify(list, null, 1) + '\n');
@@ -120,5 +126,5 @@ if (import.meta.main) {
     for (const w of wrong) console.log(`WRONG ${w}`);
     if (!wrong.length) console.log(`the names are right: today's end in "${MADE}"; of release ${BEFORE.release} ${old.length} files stay${old.length ? `: ${old.join(' ')}` : ''}`);
     process.exitCode = wrong.length ? 1 : 0;
-  } else throw new Error('Usage: names.ts note <data online now> <release> <page> [ending], names.ts check <data> [release], or names.ts list');
+  } else throw new Error('Usage: names.ts note <data online now> <release> <page> [ending], names.ts check <data> [release], names.ts zones <data>, or names.ts list');
 }
