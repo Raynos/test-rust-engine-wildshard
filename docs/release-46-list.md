@@ -165,6 +165,13 @@
 - [ ] **`publish.sh` runs `tables check`** with the program of the page's own commit, from 48 on. In 47 the fault above turned up while
   the release was being tested, not before.
 
+- [ ] **The wood gets back what the driver keeps there.** Since the thin corners in 47 the driver holds 70 blocks of 8 MB in Pine Hollow's
+  wood, 56 before: 117 MB more, in three pairs of three, and 127 MB with all of 47. Our own buffers are the same, and so is the number of
+  pipelines, 129. The old page gives blocks back there, the new one doesn't, and the reason isn't known.
+  - First to try: the colour tables as `const`. With them the page stood at 53 blocks after all 129 pipelines had drawn, in one run
+    with a triangle each. The wood itself hasn't been weighed with them yet.
+  - Done when `weight.ts`, standing in the wood, finds the part outside the corners no heavier than in 46, in two pairs.
+
 - [ ] **The tool for standing pictures waits until the detail stands still.** Today it takes its picture as soon as nothing is left to load.
   The detail of land and models may still change then: in 47's test, Sky Reach differed from itself by up to 4.6 %.
   - It waits until both have stood still for 2 s.

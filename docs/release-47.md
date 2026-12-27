@@ -44,14 +44,21 @@ again within seconds. It takes less graphics memory. The ten zones, all heroes a
 - Tests on the page's own commit: 1,169 in Rust, 55 more on the graphics card, and 84 files of them in TypeScript. None failed
 - Walks: 600 in each of the ten zones, with the same dice, by the walker before and by this one. The counts of holes, falls and
   walkers held are the same in all ten
-- Ten zones seen from far, beside release 46 with clock and wind held: nine differ by at most 0.0064 % of the dots, and Mossgate by 0.89 %, where the grain of the wood sparkles differently
-- The same from near with middle pools, and in Pine Hollow's wood: eight zones are the same but for 0.004 % of the dots, the
+- Ten zones, each from near and from far, and Pine Hollow's wood, beside release 46 with clock and wind held: nine zones differ by at
+  most 0.0064 % of the dots, the wood by 0.0024 %, and Mossgate by 0.99 %, where the grain of the wood sparkles differently
+- The near ones and the wood once more with middle pools: eight zones are the same but for 0.004 % of the dots, the
   wood but for 0.016 %. In Mossgate 0.99 % of the dots differ, all in how the wood's grain
   sparkles. Sky Reach first differed by 2.3 %, because our picture came before the detail stood still. Six visits in
   turns showed it: after 24 seconds 46 and 47 are as alike as 46 is to itself
 - All ten zones and the wood drawn with BC7 on the Mac's card, and looked at: nothing missing, no wrong colour
 - Played for 302 seconds in Chrome on the graphics card, on foot and in flight over the borders, map and settings opened. No
   error, no warning, no file missing
+- Whoever comes back from 46, in Chrome and in Safari's engine: no zone, no table and no hero comes again
+- "Play with others" was seen and pressed at a computer's and at a phone's size, in Chrome and in Safari's engine
+- Two browsers on the new server, on one Mac, see each other with their names, and each sees the other walk. So do a page of 46 and one
+  of 47 together: whoever still has 46 open doesn't lose the others
+- **Memory in Pine Hollow's wood: red.** Beside 46, in turns, the whole is 0.9 to 1.9 GB less. But the part outside the corners is 127 MB more,
+  2,323 MB and not 2,195, and at most 40 may be chance. We publish anyway, because the whole counts. See the faults
 - The Mac app: both halves are in it and make the same list of the world's files; its 40 tests pass
 
 ## Known faults
@@ -59,6 +66,9 @@ again within seconds. It takes less graphics memory. The ten zones, all heroes a
 - Those of [release 46](release-46.md). Land that stays too coarse in Sky Reach after a stop in full flight is still among them: whether
   the quicker return helps there wasn't tried
 - No Windows PC, no Intel Mac and no real phone has drawn this release
+- **For us: in some places the graphics card's driver keeps more room for the shaders.** In Pine Hollow's wood it is 70 blocks of 8 MB, and 56 with
+  46. At the start it is 70 and not 72. It comes with the thin corners alone, in three pairs of three. The most is no higher than
+  before, but 47 gives none back in the wood. Why it doesn't, we don't know
 - **For us: `world.kinds` is 10 to 39 KB too low for each zone.** It says how much main memory a zone keeps, with the text of its shaders,
   and the thinner corners make that text longer. All ten zones keep 20.58 MB, the file says 20.34, the budget is 33.55, so no zone
   is turned away for it. The cause: `KINDS_BY` in `crates/client/build.rs` doesn't name the engine's shader files, so the fingerprint
