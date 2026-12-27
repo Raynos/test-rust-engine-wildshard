@@ -23,6 +23,16 @@ const LISTS: usize = 2 * LEVELS + 1;
 const ORDERS: usize = ROWS * 4;
 /// Metres below the feet in which the ground is looked for.
 const DEEP: f32 = 9.0;
+/// What drawing them reads of the world: the binding, the stages (1 for corners, 2 for pixels) and what it is, as
+/// `Pools` wants it. All of the world would be more buffers than a card allows.
+pub const OF_WORLD: [(u32, u32, &str); 6] = [
+    (0, 3, "uniform"),
+    (5, 3, "read-only-storage"),
+    (7, 2, "read-only-storage"),
+    (10, 2, "sampler"),
+    (12, 2, "picture"),
+    (14, 2, "read-only-storage"),
+];
 
 /// What works out the bones and the light: `crowd_bones`, `crowd_find` and `crowd_keep`.
 pub fn steps_code() -> String {
@@ -325,8 +335,8 @@ mod card {
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use web_sys::{
-        GpuBindGroup, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline, GpuIndexFormat,
-        GpuRenderPassEncoder, GpuRenderPipeline,
+        GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline,
+        GpuIndexFormat, GpuRenderPassEncoder, GpuRenderPipeline,
     };
 
     /// All bodies of one kind on the card.
@@ -344,8 +354,8 @@ mod card {
         lights: Rc<Lights>,
         /// Of nobody else: they go with it.
         own: [GpuBuffer; 3],
-        /// The world, all of one kind, and their picture, as drawing wants them. And for the steps before.
-        groups: [GpuBindGroup; 3],
+        /// All of one kind, and their picture, as drawing wants them after the world. And for the steps before.
+        groups: [GpuBindGroup; 2],
         scene: GpuBindGroup,
         steps: [GpuBindGroup; 2],
         /// `crowd_bones`, `crowd_find` and `crowd_keep`.
@@ -378,7 +388,8 @@ mod card {
     pub struct Parts {
         make: Maker,
         kind: Rc<Kind>,
-        world: [GpuBuffer; 8],
+        world: [GpuBuffer; 5],
+        drawn_in: GpuBindGroupLayout,
         pages_on: Option<GpuBuffer>,
         lights: Rc<Lights>,
         own: [GpuBuffer; 7],
@@ -422,6 +433,7 @@ mod card {
                 make: Maker::new(gpu),
                 kind,
                 world: pools.for_a_crowd(),
+                drawn_in: pools.crowd_layout.clone(),
                 pages_on: pools.pages_on.clone(),
                 lights,
                 own,
@@ -442,10 +454,8 @@ mod card {
                         seen_lists,
                         seen,
                         instances,
-                        zones,
-                        live,
-                        lamps,
                     ],
+                drawn_in,
                 pages_on,
                 lights,
                 own: [what, rows, moments, bones, found, asks, orders],
@@ -476,13 +486,6 @@ mod card {
                 let d = obj(&[("layout", (&layout).into()), ("entries", all(&entries))]);
                 Ok::<_, String>((layout, t.device.create_bind_group(d.unchecked_ref())))
             };
-            // Only what a body reads of the world: all of it would be more buffers than a card allows.
-            let world = group(&[
-                (0, both, plain(), &frame),
-                (5, both, reads(), &zones),
-                (7, FRAGMENT, reads(), &live),
-                (14, FRAGMENT, reads(), &lamps),
-            ])?;
             let place = group(&[
                 (0, both, plain(), &what),
                 (1, both, reads(), &rows),
@@ -518,7 +521,7 @@ mod card {
             let looks = t.bind(&looks_layout, &kind.seen);
 
             let (code, corner) = (code(), corner());
-            let draws = [&world.0, &place.0, &looks_layout];
+            let draws = [&drawn_in, &place.0, &looks_layout];
             let order = |name: &'static str, [vertex, entry]: [&str; 2], depth, target: Object| {
                 let v = obj(&[("entryPoint", vertex.into())]);
                 if vertex != "vs_crowd_spot" {
@@ -608,7 +611,7 @@ mod card {
                 asks,
                 lights,
                 own: [what, bones, found],
-                groups: [world.1, place.1, looks],
+                groups: [place.1, looks],
                 scene: scene.1,
                 steps: [bones_group.1, light_group.1],
                 works,
@@ -718,7 +721,9 @@ mod card {
         }
         /// Sets its groups and buffers, and then the world's again.
         fn with(&self, main: &GpuRenderPassEncoder, pools: &Pools, draw: impl FnOnce()) {
-            for (n, group) in (0..).zip(&self.groups) {
+            // Not kept here: the picture of the sky in it comes and goes.
+            main.set_bind_group(0, Some(&pools.crowd_world));
+            for (n, group) in (1..).zip(&self.groups) {
                 main.set_bind_group(n, Some(group));
             }
             main.set_vertex_buffer(0, Some(&self.kind.corners));

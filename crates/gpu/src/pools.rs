@@ -76,6 +76,9 @@ pub struct Pools {
     pub(crate) world: GpuBindGroup,
     /// The same without a picture of the sky, to draw that picture with.
     pub(crate) world_plain: GpuBindGroup,
+    /// What a crowd reads of `world`, made anew whenever the picture of the sky comes or goes.
+    pub(crate) crowd_layout: GpuBindGroupLayout,
+    pub(crate) crowd_world: GpuBindGroup,
     /// What is in it, but for the pictures of the sky and of shadows.
     world_parts: Vec<(u32, JsValue)>,
     /// Those two, as `world` has them now, and what stands there for none.
@@ -171,6 +174,12 @@ fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)
     parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
     bind(gpu, layout, &parts)
 }
+/// What a crowd is drawn with, `crowd::OF_WORLD`, with this picture of the sky.
+fn crowd_with(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], sky: &JsValue) -> GpuBindGroup {
+    let all = parts.iter().cloned().chain([(SKY_PICTURE, sky.clone())]);
+    let parts: Vec<_> = all.filter(|p| crate::crowd::OF_WORLD.iter().any(|w| w.0 == p.0)).collect();
+    bind(gpu, layout, &parts)
+}
 /// A pool for tiles of numbers, and how shaders see it.
 fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String> {
     let [w, h, layers] = size.map(JsValue::from);
@@ -204,20 +213,9 @@ impl Pools {
         all.into_iter().chain(self.pages_on.as_ref().map(|b| (PAGES_ON, b))).collect()
     }
 
-    /// The buffers that `crowd.rs` reads: the frame, the pages, what is seen, the copies, and for its light the
-    /// spaces, the live values and the lamps.
-    pub(crate) fn for_a_crowd(&self) -> [GpuBuffer; 8] {
-        [
-            &self.frame,
-            &self.pages,
-            &self.lists,
-            &self.seen,
-            &self.instances,
-            &self.zones,
-            &self.live,
-            &self.lamps,
-        ]
-        .map(Clone::clone)
+    /// The buffers that the steps in `crowd.rs` read: the frame, the pages, what is seen and the copies.
+    pub(crate) fn for_a_crowd(&self) -> [GpuBuffer; 5] {
+        [&self.frame, &self.pages, &self.lists, &self.seen, &self.instances].map(Clone::clone)
     }
 
     pub async fn new(gpu: &Gpu, sizes: PoolSizes) -> Result<Pools, String> {
@@ -417,6 +415,8 @@ impl Pools {
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
+        let crowd_layout = layout(gpu, &crate::crowd::OF_WORLD);
+        let crowd_world = crowd_with(gpu, &crowd_layout, &world_parts, &empty_views[0]);
         // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
         // and the pages. The buffer that says how much work a step has may only be read by it.
         let rw = "storage";
@@ -548,6 +548,8 @@ impl Pools {
             world_layout,
             world: world_plain.clone(),
             world_plain,
+            crowd_layout,
+            crowd_world,
             world_parts,
             seen_now: empty_views.clone(),
             empty_views,
@@ -577,6 +579,7 @@ impl Pools {
     fn show(&mut self, gpu: &Gpu, which: usize, view: Option<JsValue>) {
         self.seen_now[which] = view.unwrap_or_else(|| self.empty_views[which].clone());
         self.world = with_pictures(gpu, &self.world_layout, &self.world_parts, &self.seen_now);
+        self.crowd_world = crowd_with(gpu, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
     }
 
     /// Changes whenever other pages are drawn.
