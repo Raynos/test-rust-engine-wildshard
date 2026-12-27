@@ -873,7 +873,7 @@ impl View {
         let axis = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]) * old.near;
         [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
             let c = to_clip * v.extend(0.0);
-            [c.x, c.y, c.w, 0.0]
+            [c.x, c.y, 0.0, c.w]
         })
     }
 }
@@ -927,7 +927,7 @@ pub(crate) mod tests {
             let before = shown(&old, Vec3::ZERO);
             let after = shown(&now, Vec3::new(0.4, 0.1, -0.6));
             let to = moves * Vec4::new(before.x / before.w, before.y / before.w, 1.0, before.z / before.w);
-            for (a, b) in [(to.x / to.z, after.x / after.w), (to.y / to.z, after.y / after.w)] {
+            for (a, b) in [(to.x / to.w, after.x / after.w), (to.y / to.w, after.y / after.w)] {
                 assert!((a - b).abs() < 1e-4, "{a} is not {b} at {ahead} m");
             }
         }
