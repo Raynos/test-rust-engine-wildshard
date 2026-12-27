@@ -9,6 +9,7 @@ fn ws_word(table: u32, key: u32) -> u32 { return table + (key >> 15u); }
 fn ws_bit(key: u32) -> u32 { return 1u << ((key >> 10u) & 31u); }
 fn ws_has(table: u32, key: u32) -> bool { return (atomicLoad(&ws_lists.names[ws_word(table, key)]) & ws_bit(key)) != 0u; }
 fn ws_put(table: u32, key: u32) { atomicOr(&ws_lists.names[ws_word(table, key)], ws_bit(key)); }
+// `mist_from.w` says which table is this world's. world.wgsl doesn't, since another word there has every browser compile all shaders anew.
 fn ws_showed() -> u32 { return u32(1 - ws_frame.mist_from.w) * NAMES; }
 // Whether the first pass has room for this cluster. If not, it stays without a name there and the second one draws it.
 fn ws_fits(triangles: u32) -> bool {
