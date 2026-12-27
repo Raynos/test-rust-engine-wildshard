@@ -1,5 +1,5 @@
 // Is everything where the clean room has it? Compares every shape of the running room with this zone's own run of the same builders:
-// its points, their middle and their bounds to a centimetre, and the height of the sand every 5 m.
+// its points, their middle and their bounds to a centimetre, and the height of the sand every 5 m. The full version only.
 //   node tools/same-places.ts <built room folder>      (built as tools/shoot-room.ts says)
 import '../src/cuts/browser.ts';
 import { createServer } from 'node:http';

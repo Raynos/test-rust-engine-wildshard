@@ -10,6 +10,7 @@ import { Area, DUST, M, S, boulder, curve, tubeGeo } from '../world/dressing/kit
 import { socketBrow } from '../world/dressing/fossil.ts';
 import { PAL } from '../world/dressing/furniture.ts';
 import { GATES, SHADES, postSpacing, registerTrestles } from '../world/trestles.ts';
+import { wide } from '../../wide.ts';
 import { stageDeck } from '../world/dressing/redStandard.ts';
 
 export const TONGUE = { x: -64, z: 203 };
@@ -208,6 +209,6 @@ export function buildHuntSites(parent: Object3D) {
   pillars(glass);
   glass.finish(parent);
   const hold = new Area('hunts:gate', 715, DUST.red);
-  for (const p of [...SHADES, ...GATES]) shade(hold, p);
+  for (const p of [...SHADES, ...(wide.on ? [] : GATES)]) shade(hold, p); // the raiders' two stages would stand in a 12 m road
   hold.finish(parent);
 }
