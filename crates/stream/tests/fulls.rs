@@ -2,7 +2,7 @@
 //! at every place, in every picture: in flight, after a jump, on a small screen, and when the client has no room for the trees.
 
 use stream::costs::{Clump, Costs, Curves, GroupCost, STEPS};
-use stream::fulls::RISES;
+use stream::fulls::rises;
 use stream::layout::{Rng, mix};
 use stream::meta::Placement;
 use stream::pos::{V3, WorldPos, len, sub};
@@ -17,6 +17,8 @@ const LEAVES: [f32; 2] = [95.0, 128.0];
 /// The step of a made-up zone whose groups place them: on a large screen they are whole up to about 120 m.
 const TIER: usize = 3;
 const SPREAD: f32 = 24.0;
+/// Seconds in which `rises` brings the number from nothing to 95 m, after the last group has slid in: 2 ln(1 + 95 / 20) = 3.5.
+const SETTLES: f32 = 3.55;
 
 struct Tree {
     group: u32,
@@ -63,9 +65,11 @@ struct Seen {
     /// Trees in view with neither, in all pictures together, and those nearer than 95 m that weren't whole.
     neither: u32,
     lacking: u32,
-    /// Pictures in which no stand-in was drawn before its time, of how many.
-    clean: u32,
-    pictures: u32,
+    /// Pictures with such a tree, and those in which some stand-in was drawn before its time though for `SETTLES` no tree had been
+    /// missing, of how many that had to be without.
+    hurt: u32,
+    late: u32,
+    settled: u32,
     /// The largest part by which a stand-in shrank from one picture to the next, of what is allowed.
     shrinks: f32,
 }
@@ -91,10 +95,12 @@ fn fly(cfg: Config) -> Seen {
     for (content, costs) in (0..).zip(costs) {
         rig.brain.set_costs(content, costs);
     }
+    let slide = cfg.ease_s.max(cfg.late_most_s[0]).max(cfg.late_most_s[1]);
     let mut at = WorldPos::new(-1, -2, [40.0, 12.0, 60.0]);
     let mut seen = Seen::default();
     let mut before: Vec<Vec<f32>> = vec![Vec::new(); (side * side) as usize];
-    for n in 0..1_500 {
+    let (mut calm, mut was) = (0.0, 0.0);
+    for n in 0..1_800 {
         // It stands, flies, turns round in flight, and jumps.
         let speed = if (240..840).contains(&n) { 70.0 } else { 0.0 };
         let jump = n == 0 || n == 1_000;
@@ -108,8 +114,7 @@ fn fly(cfg: Config) -> Seen {
         // For a while the client has no room for the models of some zones.
         let there = |cell: u32, _: u32| !(cell % 4 == 1 && (400..470).contains(&n));
         let whole_to = rig.brain.whole_to(there, false);
-        seen.pictures += 1;
-        seen.clean += u32::from(whole_to >= LEAVES[0]);
+        let lacking = seen.lacking;
         for (cell, p) in (0..).zip(&world.places) {
             let eye = at.rel(&p.origin);
             let old = std::mem::take(&mut before[cell as usize]);
@@ -122,7 +127,7 @@ fn fly(cfg: Config) -> Seen {
                 let plain = stands_in(far, whole_to);
                 now.push(plain);
                 if let Some(old) = old.get(i).filter(|_| !jump) {
-                    seen.shrinks = seen.shrinks.max((old - plain) / ((RISES + speed) * dt / 5.0));
+                    seen.shrinks = seen.shrinks.max((old - plain) / ((rises(was) + speed) * dt / 5.0));
                 }
                 if !sees_ball(&rig.brain, cell, [t.foot[0], t.foot[1] + 6.0, t.foot[2]], 8.0) {
                     continue;
@@ -133,6 +138,14 @@ fn fly(cfg: Config) -> Seen {
                 seen.neither += u32::from(full.max(plain) < 0.999);
             }
             before[cell as usize] = now;
+        }
+        was = whole_to;
+        let hurt = seen.lacking > lacking;
+        seen.hurt += u32::from(hurt);
+        calm = if hurt || jump { 0.0 } else { calm + dt };
+        if calm > slide + SETTLES {
+            seen.settled += 1;
+            seen.late += u32::from(whole_to < LEAVES[0]);
         }
     }
     seen
@@ -145,14 +158,17 @@ fn screens() -> [(&'static str, Config); 2] {
 
 #[test]
 fn a_tree_or_its_stand_in_is_there_in_every_picture() {
-    for (screen, cfg) in screens() {
+    let [large, small] = screens().map(|(screen, cfg)| {
         let seen = fly(cfg);
         println!("{screen}: {seen:?}");
         assert_eq!(seen.neither, 0, "{screen}: {seen:?}");
-        assert!(seen.lacking > 1_000, "{screen}: too few trees were missing to test anything, {seen:?}");
+        assert!(seen.hurt > 0, "{screen}: no tree was missing, so nothing was tested, {seen:?}");
         assert!(seen.shrinks <= 1.02, "{screen}: a stand-in went too fast, {seen:?}");
-    }
-    assert!(fly(Config::laptop()).clean > 300, "on a large screen the trees are there most of the time");
+        assert!(seen.settled > 0 && seen.late == 0, "{screen}: stand-ins stay though the trees are there, {seen:?}");
+        seen
+    });
+    // There the trees end nearer by, so some are missing in flight as well.
+    assert!(small.hurt > large.hurt, "{small:?}");
 }
 
 /// The same test finds the gaps if the streamer takes it that every tree is there.
@@ -160,6 +176,7 @@ fn a_tree_or_its_stand_in_is_there_in_every_picture() {
 fn without_a_look_at_what_is_loaded_there_are_gaps() {
     for (screen, cfg) in screens() {
         let seen = fly(Config { sabotage: Sabotage::TrustFulls, ..cfg });
-        assert!(seen.neither > 1_000, "{screen}: {seen:?}");
+        // Every tree that isn't whole, but for those at the very edge, where the stand-in is just coming.
+        assert!(seen.neither > 0 && seen.neither * 2 > seen.lacking, "{screen}: {seen:?}");
     }
 }

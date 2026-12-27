@@ -17,8 +17,12 @@ use crate::brain::{Brain, ON, Sabotage, key};
 use crate::costs::{Clump, Costs};
 use crate::pos::V3;
 
-/// Metres that the number grows by in a second, at most, so that a shape goes in half a second. It falls at once.
-pub const RISES: f32 = 10.0;
+/// Metres a second that the number grows by at most, when it stands at so many metres. It falls at once. A shape shrinks over 5 m, so
+/// close by it takes half a second to go. Further off it looks smaller and may go faster: from nothing to 95 m in 3.5 s. At
+/// 10 m a second all the way it was 9.5 s after each jump, and up to then the plain shapes stood inside their trees.
+pub fn rises(whole_to: f32) -> f32 {
+    10.0 + 0.5 * whole_to
+}
 /// Nothing is missing. Further than any stand-in may start: 500 m, says the cook.
 pub const ALL: f32 = 1_000.0;
 /// A tree may begin to thin out so much further off than its stand-in starts: the cook allows a tenth, and this is for rounding.
@@ -72,7 +76,7 @@ impl Brain {
     /// that are compared, in which the time stands still.
     pub fn whole_to(&mut self, there: impl Fn(u32, u32) -> bool, at_once: bool) -> f32 {
         let to = if self.cfg.sabotage == Sabotage::TrustFulls { ALL } else { self.nearest_lack(there) };
-        let slowly = if at_once || self.jump { ALL } else { self.whole_to + RISES * self.dt };
+        let slowly = if at_once || self.jump { ALL } else { self.whole_to + rises(self.whole_to) * self.dt };
         self.whole_to = to.min(slowly);
         self.whole_to
     }
