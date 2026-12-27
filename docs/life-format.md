@@ -65,7 +65,8 @@ whose conditions hold are shown.
 - **Conditions** compare a fact with a number. The engine knows `hour` and `times`, how often one
   spoke to them. What it doesn't know is 0. A fourth number compares what is left after so many:
   `['times', '=', 1, 3]` is said at the second, fifth and eighth time.
-- **Answers** are in the file and in `crates/actors`. The box doesn't show them yet.
+- **Bodies that share corners stand together in `forms`.** One list of triangles reaches over 65,536 corners at most, and
+  those of the bodies between them count too. If the file is refused with "a list is too wide", put families side by side.
 
 ## 3. The zone's shading
 
@@ -80,7 +81,8 @@ the eye and to the sun, and how much of sun and sky gets there. Then the clock i
 one of their own, how much they talk, and how loud their voice is, which is 0 for now. `BodyOut` is a colour, how metallic
 and rough it is, how many times the zone's sky light it takes, light on top, whether anything is
 there, and how much of the usual gloss it has (three.js' `specularIntensity`). `body_number(i)` gives one of the look's twelve, `body_picture(b, uv, tile, wide)` a part of
-the file's picture. Lamps, sun, fog and shade come from the engine.
+the file's picture. Lamps, sun, fog and shade come from the engine. If a `BodyOut` made of nothing but plain numbers is
+refused for "abstract types", write one of them as `0.0f`.
 
 ## 4. The file
 
