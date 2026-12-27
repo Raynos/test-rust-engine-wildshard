@@ -491,6 +491,12 @@ loads the page again. With that mark (`window.held`) nothing starts: no worker, 
 removes the folders `shelf` and `zones`, and PLAY loads the page once more, as always. If another tab has the world
 open, it stays, and the menu says so.
 
+**A store that the browser has emptied.** Each visit writes down how much of which world is kept, in `localStorage`
+(`loading-kept`) and in the tab's `history.state`: Safari empties both `localStorage` and the store at once. If less than a
+quarter of that is there the next time, the page sends one report, `emptied`, and says in all others how often it happened. In
+a new tab after such a clearing nobody knows. Once the first zone is whole the page asks the browser to keep the store
+(`navigator.storage.persist()`), but not Firefox, which would ask the player.
+
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
 then the download goes on at full speed, and a line in the corner says how much is still to come. On

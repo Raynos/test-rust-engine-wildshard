@@ -923,6 +923,7 @@
     if (why) console.warn(`The saved world can't be removed: ${why.message}`);
     set(comeText, why ? "Another tab has the saved world open" : "The saved world is removed");
     refused = !!why;
+    if (!why) window.loadingScreen?.removed?.();
     set(playFact, startFact());
     play.disabled = false;
     if (!sheet) play.focus({ preventScroll: true });
