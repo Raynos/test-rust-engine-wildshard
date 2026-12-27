@@ -10,20 +10,21 @@ import { rng } from '../world/noise.ts';
 import { U } from './toon.ts';
 import { cloudField } from './cloudField.ts';
 import { CLOUD_CELLS } from './cloudCells.ts';
+import { pageTier } from './tier.ts';
 
 export interface CloudUniforms { [k: string]: THREE.IUniform }
 
 /** the dome's radius: inside the far plane, beyond the far isles, nearer than the planet */
 const DOME = 5200;
 
-/** the painted cumulus (public/tex/cumulus.png) as a uniform: nothing is drawn until it arrives */
+/** the painted cumulus (public/tex/cumulus.webp) as a uniform: nothing is drawn until it arrives */
 function cumulusTex(): THREE.IUniform<THREE.Texture> {
   const blank = new THREE.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1, THREE.RGBAFormat);
   blank.needsUpdate = true;
   const u: THREE.IUniform<THREE.Texture> = { value: blank };
   if (typeof document === 'undefined') return u;
   const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  new THREE.TextureLoader().load(`${base}tex/cumulus.png`, (t) => {
+  new THREE.TextureLoader().load(`${base}tex/cumulus.webp`, (t) => {
     // fields, not colour: R and G the surface's turn, B the distance to the outline
     t.colorSpace = THREE.NoColorSpace;
     t.flipY = false;
@@ -170,7 +171,7 @@ export function buildCumulus(uniforms: CloudUniforms, haze: string, _fine?: bool
 export function buildStreaks(uniforms: CloudUniforms): THREE.Mesh {
   const r = rng(909);
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  const R = 5200, SEG = 28;
+  const R = 5200, SEG = pageTier().name === 'phone' ? 14 : 28; // (13k triangles in every frame, for hairs a point wide)
   const ribbon = (az0: number, el0: number, len: number, width: number, bend: number, curl: number, dir: number) => {
     // a path in the dome's own angles: u along the bearing, v up
     let u = 0, v = 0, head = (r() - 0.5) * 0.5;

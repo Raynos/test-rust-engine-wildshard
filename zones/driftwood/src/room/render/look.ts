@@ -57,6 +57,9 @@ export const LAMP_READ = lk(/* glsl */ `
   #ifndef TOON_LIFT
   // a value drop between pools (critic r4 F2): what no lamp reaches in the Deep keeps the sea's blue a step down
   tCol *= mix(0.62, 1.0, lampLit);
+  #else
+  // a figure in the Deep's coloured pools is lit by a quarter of their colour only: under the full of it skin and hair of one hue ran together
+  tLamp = mix(tLamp, vec3(dot(tLamp, vec3(0.35, 0.45, 0.2))), 0.78 * step(vWPos.y, CEIL_Y - 0.5));
   #endif
   // on the Deep's blue stone a warm lamp would turn grey: there (and only on what is blue) a pool keeps more of its own hue
   float tBlue = clamp((diffuseColor.b - max(diffuseColor.r, diffuseColor.g)) * 5.0, 0.0, 1.0) * step(vWPos.y, CEIL_Y - 0.5);
@@ -65,6 +68,30 @@ export const LAMP_READ = lk(/* glsl */ `
 /** §4.10: an emitter is a lamp, not neon: its own light is bounded at a peak of 3 (a lantern reads about 3 : 2 : 1) */
 export const GLOW_BOUND = lk(/* glsl */ `
   tGlow *= min(1.0, 3.0 / max(max(tGlow.r, max(tGlow.g, tGlow.b)), 1e-3));`);
+
+/** What gives light, drawn: everything but a figure (its eyes and lamps are small and its own), (a hearth's mouth, a door of light, the glass of a lantern): the lit part of every
+ *  channel of such a colour is 1, so from a stride away it was a blank white box. Within a stone's throw it is painted in its
+ *  own hue instead, three tones with clean edges, rising slowly: rich where it turns from the eye, hot at the heart. */
+export const GLOW_PAINT = lk(/* glsl */ `
+  #ifndef TOON_LIFT
+  float gK = max(tEm.r, max(tEm.g, tEm.b));
+  if (gK > 0.3) { // (a pale stone painted a shade over white is not a lamp)
+    float gNear = smoothstep(0.3, 0.45, gK) * (1.0 - smoothstep(26.0, 60.0, length(cameraPosition - vWPos)));
+    // (a deep blue gives off no light a lens can show: it is lifted to sky and lilac)
+    vec3 gHue = pow(tEm / gK, vec3(0.8)); gHue = max(gHue, gHue.b * vec3(0.4, 0.47, 1.0));
+    // (by the three planes of the world, softly between them: by the face's own line a curved cap came out in stripes)
+    vec3 gB = pow(abs(tNw), vec3(4.0)); gB /= gB.x + gB.y + gB.z;
+    vec2 gUp = vec2(0.0, -uTime * 0.03), gX = vWPos.zy * vec2(0.17, 0.105) + gUp, gZ = vWPos.xy * vec2(0.17, 0.105) + gUp + 0.31, gY = vWPos.xz * 0.15 + uTime * 0.006;
+    vec2 gN = texture2D(uNoiseTex, gX).rg * gB.x + texture2D(uNoiseTex, gY).rg * gB.y + texture2D(uNoiseTex, gZ).rg * gB.z;
+    float gV = gN.r + 0.35 * (gN.g - 0.5) - 0.34 * smoothstep(0.35, 0.95, 1.0 - abs(dot(tNw, tV)));
+    float gA = fwidth(gV) + 0.012;
+    vec3 gC = mix(gHue * mix(vec3(0.62), vec3(1.0), gHue) * 0.95, gHue * 1.25 + 0.05, smoothstep(0.4 - gA, 0.4 + gA, gV));
+    gC = mix(gC, mix(gHue, vec3(1.0), 0.5) * 1.5, smoothstep(0.56 - gA, 0.56 + gA, gV));
+    gC *= min(1.15, 0.72 + 0.35 * gK);
+    tCol *= 1.0 - gNear;
+    tGlow = mix(tGlow, gC, gNear);
+  }
+  #endif`);
 
 // ---- §3.2 one haze, read by every solid, the sea, the clouds and the far isles. The first strides
 // stay clear (the cel look keeps its colour to the middle distance), the air thins with height
@@ -103,7 +130,12 @@ export const windGlsl = (wind: number, tread: boolean, duck: boolean): string =>
           float dl = length(dh);
           vec3 dp = ip + vec3(0.0, 0.5 * sc, 0.0) - cameraPosition;
           float da = dot(dp, dh / dl);
-          transformed *= (da > 0.0 && da < dl - 0.5) ? smoothstep(0.35 + 0.45 * sc, 0.8 + 0.7 * sc, length(dp - dh / dl * da)) : 1.0;` : ''}
+          transformed *= (da > 0.0 && da < dl - 0.5) ? smoothstep(0.35 + 0.45 * sc, 0.8 + 0.7 * sc, length(dp - dh / dl * da)) : 1.0;
+          // and one the lens has come up against folds away, whichever side of the hero it stands: a leaf never fills the frame
+          transformed *= smoothstep(1.0 + 0.7 * sc, 1.8 + 1.4 * sc, length(ip + iy * clamp(dot(cameraPosition - ip, iy) / (sc * sc), 0.0, 1.5) - cameraPosition));
+          // nor does grass that hangs from a brow hang across the hero standing under it
+          float ov = ip.y - uTread[0].w;
+          transformed *= 1.0 - smoothstep(0.5, 0.9, ov) * (1.0 - smoothstep(3.2, 4.0, ov)) * (1.0 - smoothstep(0.7 + 0.5 * sc, 1.2 + 0.9 * sc, length(ip.xz - uTread[0].xy)));` : ''}
           float h = max(transformed.y, 0.0) * sc;
           float ph = ip.x * 0.13 + ip.z * 0.17;
           float gust = sin(uTime * 1.3 + ph) * 0.6 + sin(uTime * 2.9 + ph * 1.7) * 0.4;
@@ -134,7 +166,7 @@ export const HAZE_PICK = lk(/* glsl */ `float hf = (cameraPosition.y < CEIL_Y ||
   /* glsl */ `float hf = 1.0 - exp(-airDist * uFogDensity);`);
 /** the Deep's air: teal where the eye looks across and up at the sea standing round it, violet below the eye */
 export const DEEP_AIR = lk(/* glsl */ `
-  if (cameraPosition.y < CEIL_Y) fogC = mix(uFogColor * vec3(0.8, 0.42, 1.12), uFogColor, smoothstep(-45.0, 12.0, wpos.y - cameraPosition.y));`);
+  if (cameraPosition.y < CEIL_Y) fogC = mix(uFogColor * vec3(0.88, 0.58, 1.08), uFogColor, smoothstep(-45.0, 12.0, wpos.y - cameraPosition.y));`);
 /** the net of light on the Deep's floor is drawn, like the sea bed's (CAUSTIC_NET) */
 export const DEEP_NET = lk(/* glsl */ `
     // the banded net is gone from the floor: DEEP_CAUSTIC lays the baked one in its place
@@ -156,15 +188,16 @@ vec2 lightNet(vec2 p, float t) {
  *  others. Only on what faces up (gone past about 35 degrees of slope), not in cast shade (so a pillar's
  *  shadow is a shape on the floor, a step darker), and it gives way where lamps flood the ground. No draw. */
 const netAt = (id: string, k0 = 0.75, k1 = 1.25): string => { const q = PLACES.find((v) => v.id === id)!; return `smoothstep(${(q.r * k0).toFixed(1)}, ${(q.r * k1).toFixed(1)}, length(vWPos.xz - vec2(${q.x.toFixed(1)}, ${q.z.toFixed(1)})))`; };
-/** how much of the net a place takes (critic r6 F3; the targets): all of it on the Throne's arena, where the
- *  boss is fought under the open vault; none on the Shell Dunes, whose pale sand is read by its wind ridges
- *  (lane T2's tiles), nor on Lanternroot's hill, which is lit by its lanterns; a faint sparkle at Glasswater;
- *  a little over half elsewhere */
-const NET_PLACE = `float cPl = 0.6;
-    cPl = mix(0.36, cPl, ${netAt('falls')});
+/** how much of the net a place takes: half of it on the Throne's arena, where the boss is fought under the open vault;
+ *  none on the Shell Dunes, whose pale sand is read by its wind ridges (lane T2's tiles), on Lanternroot's hill, which
+ *  is lit by its lanterns, nor at the Forge, lit from below; a sparkle elsewhere. (V3: in each place's own warm light
+ *  the whole net read as webs laid on the ground) */
+const NET_PLACE = `float cPl = 0.26;
+    cPl = mix(0.3, cPl, ${netAt('falls')});
+    cPl = mix(0.0, cPl, ${netAt('forge')});
     cPl = mix(0.0, cPl, ${netAt('dunes')});
     cPl = mix(0.0, cPl, ${netAt('lanternroot', 1.0, 1.5)});
-    cPl = mix(1.0, cPl, ${netAt('throne')});`;
+    cPl = mix(0.5, cPl, ${netAt('throne')});`;
 export const DEEP_CAUSTIC = lk(/* glsl */ `
   #ifndef TOON_NO_WATER
   if (deepAir > 0.5 && tNw.y > 0.72) {
@@ -197,7 +230,7 @@ export const DEEP_CAUSTIC = lk(/* glsl */ `
     float cT = mod(vTile, 128.0);
     cK *= (cT > 7.5 && cT < 10.5) || (cT > 11.5 && cT < 15.5) ? 0.0 : 1.0;
     #endif
-    tCol += (diffuseColor.rgb * 0.6 + 0.4) * vec3(0.52, 0.95, 1.0) * cK;
+    tCol += (diffuseColor.rgb * 0.6 + 0.4) * mix(vec3(0.52, 0.95, 1.0), uSunColor * 1.25, 0.65) * cK;
     tCol *= 1.0 - 0.22 * (1.0 - cSh) * cUp;
   }
   #endif`);
@@ -242,9 +275,9 @@ export const SEA_NET = lk(/* glsl */ `
       float sA = smoothstep(0.14, 0.42, sn.x), sB = smoothstep(0.16, 0.46, sn.y);
       tC = sA * 0.65 + sB * 0.5 + sA * sB * 0.7 + smoothstep(0.5, 0.9, sn.x) * 0.5 + (sn.x + sn.y) * 0.3;
     }`);
-/** the cave fill on walls: teal from the side the sea's light comes, violet from the other */
+/** the cave fill on walls: the place's air from the side the sea's light comes, the light off its ground from the other */
 export const DEEP_SIDE = lk(/* glsl */ `float tSd = 0.5 + 0.5 * dot(tNw.xz / max(length(tNw.xz), 1e-3), vec2(0.8, 0.6));
-    tAmb += tSide * mix(vec3(0.3, 0.16, 0.5), vec3(0.1, 0.4, 0.48), smoothstep(0.25, 0.75, tSd)) * (0.75 + 0.5 * caustic(vWPos.xz * 0.11 + vWPos.y * 0.21, uTime * 0.5)) * (1.0 - uNight * 0.45);`,
+    tAmb += tSide * mix(uAmbGround * 0.9, mix(uFogColor, uAmbSky, 0.5) * 0.8, smoothstep(0.25, 0.75, tSd)) * (0.75 + 0.5 * caustic(vWPos.xz * 0.11 + vWPos.y * 0.21, uTime * 0.5)) * (1.0 - uNight * 0.45);`,
   /* glsl */ `tAmb += tSide * vec3(0.17, 0.32, 0.46) * (0.75 + 0.5 * caustic(vWPos.xz * 0.11 + vWPos.y * 0.21, uTime * 0.5)) * (1.0 - uNight * 0.45);`);
 
 /** §2.6c: figures in the dark take a warm fill that grows as the sky dims (uCharLift, set by sky.ts), a little

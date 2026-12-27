@@ -7,7 +7,7 @@
  * a broad plaster wall carries its shading across it instead of only at its corners. No new draw: the
  * site's one material samples the one array.
  */
-import { fetch } from '../../../cuts/files.ts';
+import { fetchPacked } from '../fetchPacked.ts';
 import * as THREE from 'three';
 import { KIT_BAKE } from './bakeLook.ts';
 
@@ -26,9 +26,7 @@ let layers = 0;
 
 /** Read one set's atlas (cells stacked, cell 0 at the bottom); returns the layer of its cell 0. */
 export async function addAtlas(url: string, cells: number): Promise<number> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const bmp = await createImageBitmap(new Blob([await fetchPacked(url)], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const size = bmp.width;
   const cv = document.createElement('canvas');
   cv.width = bmp.width; cv.height = bmp.height;

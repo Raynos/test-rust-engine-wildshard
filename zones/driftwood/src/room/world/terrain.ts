@@ -4,8 +4,7 @@
 //  - lower: the Dry Deep floor, the full footprint.
 // Pure math (no three.js, no DOM): shared by rendering, physics, AI and tests.
 
-import { isNew, shape, travel } from '../../travel.ts';
-import { CEIL, CELL, CHART, DEEP_BOTTOM, EXTENT, GRID_N, ISLE_LIST, moveOf, MAELSTROM, PADS, THRONE, TRAILS, TRENCH } from './layout.ts';
+import { CEIL, CELL, CHART, DEEP_BOTTOM, EXTENT, GRID_N, ISLE_LIST, moveOf, MAELSTROM, PADS, THRONE, THRONE_RAMPS, TRAILS, TRENCH } from './layout.ts';
 import type { ISLES, IsleId, TrailDef } from './layout.ts';
 import { clamp, fbm, hash2, lerp, ridged, saturate, smax, smin, smoothstep, vnoise } from './noise.ts';
 
@@ -214,10 +213,16 @@ function shoals(x: number, z: number): IsleSample {
   let h: number;
   if (w.m <= 0) h = -5 + shore(-w.m, 10, 9);
   else {
-    h = -5 + Math.min(w.m * 0.12, 0.8);
-    const tops: [number, number, number, number][] = [[-68, -48, 11, 6.8], [-84, -40, 8, 5.2], [-56, -62, 9, 5.6], [-50, -40, 7, 4.2], [-78, -62, 7, 3.8]];
-    for (const t of tops) h = Math.max(h, -5 + bump(x, z, t[0], t[1], t[2], t[3]));
-    h += 0.5 * Math.max(0, ridged(x / 6, z / 6, 2, 13) - 0.5);
+    // a plain of sand the tide covers and bares, cut by two runnels that keep some water at the lowest
+    const plain = -2.35 + 0.55 * vnoise(x / 8, z / 8, 13) + 0.12 * vnoise(x / 2.5, z / 2.5, 14);
+    const r1 = Math.abs(x + 84 + 0.42 * (z + 48) + 5 * Math.sin(z / 7)), r2 = Math.abs(z + 63 - 0.3 * (x + 68) + 4 * Math.sin(x / 6));
+    const runnel = 2.1 * Math.max(1 - smoothstep(1.2, 4, r1), 1 - smoothstep(1.2, 4, r2));
+    h = lerp(-5, plain - runnel, smoothstep(0.5, 6.5, w.m));
+    // what stands out of it at high water: the Hand's islet and three banks [x, z, radius, height over the plain]
+    for (const [bx, bz, br, bh] of [[-71, -50, 17, 5.6], [-56, -62.5, 10, 4.4], [-50, -41, 9, 3.6], [-86, -62, 9, 4.1]]) h = lerp(h, bh - 2.6, smoothstep(0, 0.62, 1 - Math.hypot(x - bx, z - bz) / br));
+    // and the Gull Table, a flat-topped rock
+    const table = 5.6 + 0.8 * vnoise(x / 3, z / 3, 18) - Math.hypot(x + 88, z + 38);
+    if (table > 0) h = lerp(h, 4.6, smoothstep(0, 2.2, table));
   }
   return { h, mm: footM(w.m, 10, 14), rootK: 0.7 };
 }
@@ -240,6 +245,9 @@ function port(x: number, z: number): IsleSample {
     const point = bump(x, z, 42, -204, 20, 15) * (0.7 + 0.5 * ridged(x / 9, z / 9, 2, 3));
     h = beachLand(m, 0.01) + smoothstep(2, 9, m) * (terr + point) + 0.25 * vnoise(x / 6, z / 6, 7);
   }
+  // the Careenage: a small harbour dredged into the west beach, and its channel out to deep water
+  const cut = Math.max(8.5 - Math.hypot(x + 31, z + 183.5), 5.5 - capsuleDist(x, z, -31, -183.5, -46, -177), 6.5 - capsuleDist(x, z, -46, -177, -62, -169));
+  if (cut > 0) h = Math.min(h, lerp(h, -7, smoothstep(0, 3.6, cut)));
   return { h, mm: footM(m, 16, 15), rootK: 1.2 };
 }
 
@@ -284,6 +292,9 @@ function ember(x: number, z: number): IsleSample {
     hc += bump(x, z, I.x + 2, I.z - 14, 6, 9);
     hc = spiral(hc, slope, th, 14, 132, 59, Math.PI * 0.95, 3.2);
     h = Math.max(beachLand(w.m) * smoothstep(30, 4, hc), hc + beachLand(Math.min(w.m, 10)) * 0.5);
+    // the caldera's lip stands all the way round Cindermaw's floor (the pad in layout.ts): nobody is thrown off the mountain
+    const lip = Math.abs(Math.hypot(x - I.x - 1, z - I.z) - 15.6);
+    if (lip < 3) h = Math.max(h, 226 - lip * lip * 2.2);
   }
   return { h, mm: footM(w.m, 16, 16), rootK: 1.5 };
 }
@@ -347,11 +358,19 @@ function islet(id: IsleId, seed: number, peak: number, rough: number, shelfW = 1
   };
 }
 
+/** Last Light, with a way up from its south beach to the bell (its sides stand at 55 degrees all round). */
+const lastlightRock = islet('lastlight', 131, 6, 0.3);
+function lastlight(x: number, z: number): IsleSample {
+  const s = lastlightRock(x, z), a = z - CHART.lastlight.z, k = 1 - smoothstep(1.6, 4, Math.abs(x - CHART.lastlight.x + 2));
+  if (k > 0 && a > 0 && a < 14) s.h = lerp(s.h, 6.9 - 0.69 * Math.max(0, a - 2), k * smoothstep(0, 2, a) * (1 - smoothstep(11, 14, a)));
+  return s;
+}
+
 const ISLE_FNS: ((x: number, z: number) => IsleSample)[] = [
   driftwood, sands, wreck, stiltwick, lighthouse, shoals, port, skull, ember, atoll, mossback,
   islet('stormwatch', 111, 9, 0.5),
   islet('teeth', 121, 15, 0.85),
-  islet('lastlight', 131, 6, 0.3),
+  lastlight,
   islet('hermit', 141, 4.5, 0.25, 16, 10),
   islet('turtle', 151, 4.5, 0.2),
   islet('twinpalms', 161, 1.4, 0.1, 14, 8),
@@ -431,8 +450,11 @@ export function lowerRaw(x: number, z: number): number {
   {
     const d = Math.hypot(x - THRONE.x, z - THRONE.z);
     if (d < 95) {
-      const steps = Math.floor(Math.max(0, d - THRONE.rArena) / 6) * 3.5;
-      const bowl = THRONE.floorY + Math.min(steps, 21);
+      const out = Math.max(0, d - THRONE.rArena) / 6;
+      // (a ring's step is 3.5 m and a jump is 2.8: four ramps, 6 m wide, go up through them, or the bowl is a pit)
+      let cut = 0;
+      for (const a of THRONE_RAMPS) if (x * Math.sin(a) + z * Math.cos(a) > 0) cut = Math.max(cut, 1 - smoothstep(3, 6, Math.abs(x * Math.cos(a) - z * Math.sin(a))));
+      const bowl = THRONE.floorY + Math.min(lerp(Math.floor(out), out, cut) * 3.5, 21);
       h = lerp(bowl, h, smoothstep(72, 95, d));
     }
   }
@@ -441,7 +463,11 @@ export function lowerRaw(x: number, z: number): number {
   // Stormglass Quarry terraces
   {
     const d = Math.hypot(x - 200, z + 205);
-    if (d < 60) h = lerp(-226 + Math.floor(d / 9) * 5, h, smoothstep(40, 60, d));
+    if (d < 60) {
+      // (5 m a terrace is more than a jump: on the south side the carters' ramp, 6 m wide, cuts up through them to the land outside)
+      const cut = z > -205 ? 1 - smoothstep(3, 6, Math.abs(x - 200)) : 0;
+      h = lerp(lerp(-226 + Math.floor(d / 9) * 5, -226 + Math.max(0, d - 4.5) * (5 / 9), cut), h, smoothstep(40, 60, d));
+    }
   }
   // Glasswater pools
   h -= bump(x, z, -150, -20, 22, 7) + bump(x, z, -168, -44, 14, 5) + bump(x, z, -128, -2, 12, 4);
@@ -557,13 +583,6 @@ export class Terrain {
       }
     }
     for (const t of TRAILS) this.cutTrail(t);
-    // (the travel version's sandbars and the beach round the zone: new sand is the Stepping Sands', and its root is ragged)
-    if (travel.on) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i, x = this.origin + i * CELL, z = this.origin + j * CELL, was = this.upper[k], h = shape(x, z, was);
-      if (h === was) continue; this.upper[k] = h; if (h <= CEIL) continue;
-      if (was <= CEIL) this.root[k] = Math.min(CEIL, Math.max(CEIL - 12 * ridged(x / 14, z / 14, 3, 777), this.lower[k] + 12));
-      if (isNew(h, was)) this.isle[k] = ISLE_LIST.findIndex((o) => o.id === 'sands');
-    }
   }
 
   /** The line of a trail with every y filled in (a missing y is the land's own height there). */

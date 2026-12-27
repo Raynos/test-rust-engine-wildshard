@@ -5,6 +5,7 @@ import { pixels } from '@engine2/sdk';
 import { SEA } from '../shaders/common.ts';
 import type { buildRoom } from './build-room.ts';
 import { roomFile } from './cuts/files.ts';
+import { cliffDrawing } from './room/render/cliffDraw.ts';
 import { causticTex } from './room/render/causticTex.ts';
 import { bakeGroundShadeData } from './room/render/groundShade.ts';
 import { KIT_ATLAS_MAT } from './room/render/kit/atlas.ts';
@@ -12,6 +13,7 @@ import { leafTex } from './room/render/leafCards.ts';
 import { noiseTex } from './room/render/noiseTex.ts';
 import { SEA_CONTACT, bakeSeaContact, seaTex } from './room/render/seaSurface.ts';
 import { SPAN, type TileName } from '../shaders/land.ts';
+import { DRAWN } from '../shaders/stone.ts';
 
 type Room = Awaited<ReturnType<typeof buildRoom>>;
 interface Picture { data: Uint8Array; width: number; height: number; depth?: number }
@@ -83,6 +85,7 @@ export async function pictures(room: Room): Promise<{ T: Record<string, Texture>
   for (let l = 0; l < layers; l++) for (let j = 0; j < S; j++) sheet.set(kit.data.subarray((l * S + j) * S * 4, (l * S + j + 1) * S * 4), ((Math.floor(l / KIT_WIDE) * S + j) * S * KIT_WIDE + (l % KIT_WIDE) * S) * 4);
   T.kit = table(sheet, S * KIT_WIDE, S * high, 'kit');
   for (const name of Object.keys(SPAN) as TileName[]) { const t = await tile(name); T[name] = SOFT.has(name) ? half(t) : t; }
+  { const N = 256, all = cliffDrawing(N); DRAWN.forEach((name, k) => { T[name] = table(all.slice(k * N * N * 4, (k + 1) * N * N * 4), N, N, name, 'repeat'); }); }
   const edge = shore(room); T.shore = edge.picture;
   return { T, shore: edge, kitHigh: high };
 }
