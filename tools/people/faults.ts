@@ -96,7 +96,7 @@ try {
       const s = await until(async () => !(await chrome.evaluate<boolean>('!!window.before')), time < 3 ? 15_000 : 9_000);
       if (time === 3) {
         await photo('stuck');
-        is('the third time in five minutes: no new load, but a line with a button', s === null && said(/stands still.*didn.t help.*load again/i), seen.join(' | '));
+        is('the third time in five minutes: no new load, but a line with a button', s === null && said(/game froze.*didn.t help.*reload/i), seen.join(' | '));
         await chrome.evaluate('sessionStorage.removeItem("engine2.again"); sessionStorage.removeItem("engine2.still"); document.querySelector("#states button").click(); 1');
         await sleep(3000);
       } else is(`never woke after a return (${time}): loaded again after 5 s in view`, s !== null && s > 4.5 && s < 7, `${s} s`);
@@ -117,7 +117,7 @@ try {
     await start();
     const s = await until(async () => await people() === 1, 40_000);
     is('the server starts again: back by itself within 6 s', s !== null && s < 6, `${s} s; said: ${seen.join(' | ')}`);
-    is('and it says so', said(/server restarts/i));
+    is('and it says so', said(/server restarting/i));
     await until(async () => false, 1500);
     is('and that it is back', said(/reconnected/i), seen.at(-1));
   }
@@ -156,7 +156,7 @@ try {
     await chrome.evaluate('(() => { const l = engine2.line; Atomics.store(l, 7, 1); Atomics.store(l, 8, 3); return 1; })()');
     await until(async () => false, 1000);
     await photo('release');
-    is('another release: it says so, with a button', said(/new version.*load again/i), seen.join(' | '));
+    is('another release: it says so, with a button', said(/new version.*reload/i), seen.join(' | '));
     await until(async () => false, 1500);
   }
   for (const [how, most] of [['dumb', 26], ['noframes', 26], ['nopictures', 26], ['throws', 5]] as const) {
@@ -171,7 +171,7 @@ try {
     await chrome.evaluate(`new BroadcastChannel("faults.ts").postMessage("${how}"); 1`);
     let shot = false;
     const again = await until(async () => {
-      if (!shot && /stands still/i.test(seen.at(-1) ?? '')) { shot = true; await photo(how); }
+      if (!shot && /game froze/i.test(seen.at(-1) ?? '')) { shot = true; await photo(how); }
       return !(await chrome.evaluate<boolean>('!!window.before'));
     }, 40_000);
     // The browser may forget a frame for good: then being asked is enough, and nothing is loaded.
@@ -179,7 +179,7 @@ try {
     await sleep(500);
     const goes = again === null && await drawn().catch(() => 0) > n;
     is(`${how}: healed within ${most} s`, goes || again !== null && again < most, `${goes ? 'without a new load' : `loaded again after ${again} s`}; said: ${seen.join(' | ')}`);
-    if (how !== 'throws' && !goes) is(`${how}: it says so first`, said(/stands still/i));
+    if (how !== 'throws' && !goes) is(`${how}: it says so first`, said(/game froze/i));
     if (again === null) { if (!goes) break; continue; }
     const back = await until(FLIES, 60_000), at = await place();
     const off = at ? Math.hypot(at.x + at.cell[0]! * 562.5 - was.x - was.cell[0]! * 562.5, at.y - was.y, at.z + at.cell[1]! * 562.5 - was.z - was.cell[1]! * 562.5) : Infinity;

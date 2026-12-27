@@ -30,7 +30,7 @@
 
   /** What to say now, or null. `see`: what the page sees, times in ms. `was`: `memory()`, which this keeps. */
   function judge(see, was) {
-    const say = (id, tone, title, text = "", more = {}) => ({ id, tone, title, text, aloud: /\d\u00a0s$/.test(text) ? `${title}. It is tried again by itself.` : undefined, ...more });
+    const say = (id, tone, title, text = "", more = {}) => ({ id, tone, title, text, aloud: /\d\u00a0s$/.test(text) ? `${title}. Trying again soon.` : undefined, ...more });
     const next = pick();
     if (next?.id !== was.shown?.id) was.from = see.now;
     was.shown = next;
@@ -42,16 +42,16 @@
       if (see.hidden) return null;
       // From the moment it loads itself again until one is back, on both pages.
       if (see.loads === "slept") return say("wakes", "info", "One moment", `Your ${see.isPhone ? "phone" : "browser"} put the game to sleep`, { spins: true });
-      if (see.loads) return say("wakes", "info", "One moment", "The picture had stopped", { spins: true });
+      if (see.loads) return say("wakes", "info", "One moment", "The game froze", { spins: true });
       if (!see.flies) return null;
       was.card = see.card ? was.card ?? see.now : null;
       if (see.stands >= STANDS_S) {
-        if (see.gaveUp) return say("stuck", "bad", "Picture stands still", "Loading again didn't help", { keys: ["load"] });
+        if (see.gaveUp) return say("stuck", "bad", "Game froze", "Reloading didn't help", { keys: ["load"] });
         // Beyond that the card is still at work, and gets longer.
         const left = LOADS_S - see.stands;
-        return say("stands", "bad", "Picture stands still", left > 0 ? `Loading again in ${inSeconds(left * 1000)}` : "The graphics card is busy", { keys: ["load"], aloud: "The picture stands still. The page soon loads again by itself, and you go on where you are." });
+        return say("stands", "bad", "Game froze", left > 0 ? `Reloading in ${inSeconds(left * 1000)}` : "The graphics card is busy", { keys: ["load"], aloud: "The game froze. The page soon reloads by itself, and you go on where you are." });
       }
-      if (was.card !== null && see.now - was.card >= CARD_MS) return say("card", "warn", "Graphics card lost", "The picture comes back", { spins: true });
+      if (was.card !== null && see.now - was.card >= CARD_MS) return say("card", "warn", "Graphics restarting", "One moment", { spins: true });
       if (see.now < see.back + BACK_MS) return say("back", "good", "You're back");
       return line() ?? weak();
     }
@@ -70,7 +70,7 @@
         if (see.isNewest === undefined) return null;
         // The page is new already: then it is the server that comes later.
         if (see.isNewest) return say("updates", "info", "Server is updating", "Others are back soon", { small: SAID_MS });
-        return was.later ? null : say("release", "warn", "New version", "Load again to see others", { keys: ["load", "later"] });
+        return was.later ? null : say("release", "warn", "New version", "Reload to see others", { keys: ["load", "later"] });
       }
       if (quiet) return null;
       const wait = l.next - see.now, counts = l.state === 3 && wait >= 0 && l.wait >= COUNTS_MS, then = counts ? `Next try in ${inSeconds(wait)}` : null;
@@ -78,9 +78,9 @@
       if (see.now - l.since < (l.came ? SHOW_MS : NEVER_MS)) return null;
       const down = { isDown: true, spins: true, small: SMALL_MS, canTry: !see.offline };
       if (see.offline) return say("offline", "warn", "You're offline", KEEP, { ...down, spins: false });
-      if (l.cause === SENT_AWAY) return say("away", "warn", "Server sent you away", then ?? "Trying again", down);
-      if (l.cause === RESTARTS) return say("restarts", "info", "Server restarts", then ?? "Back in a moment", down);
-      if (!l.came) return say("never", "warn", "Others out of reach", then ?? "Trying again", { ...down, small: SAID_MS });
+      if (l.cause === SENT_AWAY) return say("away", "warn", "Server refused connection", then ?? "Trying again", down);
+      if (l.cause === RESTARTS) return say("restarts", "info", "Server restarting", then ?? "Back in a moment", down);
+      if (!l.came) return say("never", "warn", "Can't reach other players", then ?? "Trying again", { ...down, small: SAID_MS });
       return say("down", "warn", "Connection lost", then ?? KEEP, { ...down, keys: counts ? ["now"] : [] });
     }
     function weak() {
@@ -167,7 +167,7 @@
     location.reload();
   }
   const KEYS = {
-    load: { name: "Load again", code: "KeyR", key: "R", go: () => void loadAgain() },
+    load: { name: "Reload", code: "KeyR", key: "R", go: () => void loadAgain() },
     later: { name: "Later", code: "KeyX", key: "X", go: () => { was.later = true; look(); } },
     now: { name: "Try now", code: "KeyT", key: "T", go: () => { call(); was.from = Math.max(was.from, Date.now() - SMALL_MS + SAID_MS); look(); } },
   };
