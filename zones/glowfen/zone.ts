@@ -18,9 +18,9 @@ export default defineZone({
   zone.ambient('#4a6fa8', '#0b1a14', 0.55);
   // The room also lights things with a picture of its sky, at 0.35. These are what a matt face gets of it, looking up and down: a sum over the whole sky.
   zone.ambient(new THREE.Color(0.0044, 0.008, 0.0232), new THREE.Color(0.0034, 0.0069, 0.0166), 1);
-  // The room's mist. It fills this zone's box, which ends with its highest tree, and lies on nothing of its neighbours: an eye far above the
-  // trees sees the lights through less of it than in the room. Land and water have all of it, in their shaders.
-  zone.fog({ colour: MIST.colour, density: MIST.density });
+  // The room's mist, 120 m high, so that an eye far above the trees looks through as much of it as in the room. In the room there is nothing past
+  // the border: here the neighbours sink into the same mist, and into the night sky behind it. Land and water have the mist in their shaders.
+  zone.fog({ colour: MIST.colour, density: MIST.density, height: 120, beyond: 1 });
   zone.halo('#1b2a4a');
   zone.exposure(1.15);
   zone.glow(0.9);
