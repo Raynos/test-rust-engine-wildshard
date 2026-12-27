@@ -8,7 +8,7 @@ import '../src/cuts/browser.ts';
 import { person, writeWebp, type Actor, type Bone, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Move, type Page } from '@engine2/sdk/life';
 import { all, carried, fewer, Frame as Rig, joined, Sheet, type Shot } from './body.ts';
 import { build, imports, watch, type Room, type Someone } from './town.ts';
-import { bitsOf, floorAt, RATE, round, secondsOf, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
+import { bitsOf, floorAt, RATE, round, secondsOf, together, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
 import { talkOf } from './words.ts';
 
 /** The browser that a room is given: with canvases, unlike the engine's own. */
@@ -111,9 +111,9 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     if (p.id === 'dima') left.push('nobody, but Dima is half a round ahead of Bayu: in that game the two stand in one spot');
   }
   for (const p of caravans) {
-    const v = room.makeHumanKind(p.def.kind, p.def.seed), bits = bitsOf(p.frames), r = round(bits, 5); if (!r) { left.push(`${p.name}: no round`); continue; }
+    const v = room.makeHumanKind(p.def.kind, p.def.seed), { bits: r, late } = together(p.frames, p.def.begins, p.def.lasts);
     const b = await bodyOf(v, r.map(middle)), plan = planOf(b, p.id, p.name, r); if (!plan) continue;
-    const words = talkOf(room, p, left); actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, talks: record(b, `${p.id} talks`, { ...middle(r[0]!), action: 'talk', task: '', gesture: '', speed: 0 }, { most: 9 }), says: words?.map(({ gesture: _, ...page }) => page), manner: { reach: 2.6, notices: 5, leaves: 5 } }));
+    const words = talkOf(room, p, left); actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead: ((-late / RATE) % secondsOf(plan) + secondsOf(plan)) % secondsOf(plan), talks: record(b, `${p.id} talks`, { ...middle(r[0]!), action: 'talk', task: '', gesture: '', speed: 0 }, { most: 9 }), says: words?.map(({ gesture: _, ...page }) => page), manner: { reach: 2.6, notices: 5, leaves: 5 } }));
   }
   left.push('the Bounty Board: a thing with a shop\'s notices, no person', 'Bram, Suni, Luma, Enn, Salek and Nadi: they come only with their quests', "Imra's string: it goes only after a quest", 'the camels of both strings: not yet');
   for (const l of left) console.log(`  left out: ${l}`);
@@ -151,10 +151,13 @@ function caravanFolk(room: Room): Someone[] {
     if (c.def.requires) continue;
     const folk = c.members.filter((m: any) => m.kind !== 'camel').map((m: any): Someone & { m: any } => ({ id: `${c.id}-${m.kind}-${m.index}`, name: m.kind === 'guard' ? 'Guard' : 'Drover', title: c.name, kind: 'caravan', def: { kind: m.kind, seed: m.seed, id: c.id, index: m.index }, frames: [], m }));
     // Ten steps a second are enough for them, and three pictures of each.
+    const rests: { i: number; s: number }[] = []; let was = c.resting;
     for (let t = 0; c.travelled < c.loop.len * 2.4 && t < 9000; t += 3 / RATE) {
-      const was = folk.map((f: any) => ({ x: f.m.x, y: f.m.y, z: f.m.z, yaw: f.m.yaw })); room.G.time.now = t; c.update(3 / RATE);
-      folk.forEach((f: any, i: number) => { const { x, y, z } = was[i], { m } = f, speed = m.speed < 0.1 ? 0 : m.speed; for (const w of [1 / 3, 2 / 3, 1]) f.frames.push({ x: x + (m.x - x) * w, y: y + (m.y - y) * w, z: z + (m.z - z) * w, yaw: m.yaw, pose: { action: c.resting && !speed && m.index % 2 === 0 ? 'sit' : 'idle', task: '', gesture: '', speed, aimYaw: 0, aimPitch: 0, progress: 0, taskTime: 0, actionT: 1 } }); });
+      const before = folk.map((f: any) => ({ x: f.m.x, y: f.m.y, z: f.m.z, yaw: f.m.yaw })); room.G.time.now = t; c.update(3 / RATE); if (c.resting && !was) rests.push({ i: folk[0]!.frames.length, s: c.s }); was = c.resting;
+      folk.forEach((f: any, i: number) => { const { x, y, z } = before[i], { m } = f, speed = m.speed < 0.1 ? 0 : m.speed; for (const w of [1 / 3, 2 / 3, 1]) f.frames.push({ x: x + (m.x - x) * w, y: y + (m.y - y) * w, z: z + (m.z - z) * w, yaw: m.yaw, pose: { action: c.resting && !speed && m.index % 2 === 0 ? 'sit' : 'idle', task: '', gesture: '', speed, aimYaw: 0, aimPitch: 0, progress: 0, taskTime: 0, actionT: 1 } }); });
     }
+    // All of a string go round in the same time, from one rest at a place to the next one there.
+    const a = rests[1]!, b = rests.slice(2).find((r) => Math.abs(r.s - a.s) < 1); if (!b) throw new Error(`${c.name} never comes back`); for (const f of folk) Object.assign(f.def, { begins: a.i, lasts: b.i - a.i });
     for (const f of folk) eased(f.frames);
     out.push(...folk.map(({ m: _, ...f }: any) => f));
   }

@@ -17,6 +17,14 @@ export function bitsOf(frames: readonly Frame[]): Bit[] {
   const long = out.filter((b, i) => b.frames.length > RATE * 0.5 || i === 0);
   return long.reduce<Bit[]>((all, b) => { const last = all.at(-1); if (last?.key === b.key) last.frames.push(...b.frames); else all.push(b); return all; }, []);
 }
+/** One round of somebody who goes with others: from frame `a` on, so many frames. Nothing is dropped, so that all of them take just as long. `late`: how many frames later than `a` their own round begins. */
+export function together(frames: readonly Frame[], a: number, many: number): { bits: Bit[]; late: number } {
+  const at = (i: number): Frame => frames[a + (((i % many) + many) % many)]!, cut = (from: number): Bit[] => { const out: Bit[] = []; for (let i = 0; i < many; i++) { const f = at(from + i), g = goes(f), last = out.at(-1); if (last && last.goes === g) last.frames.push(f); else out.push({ goes: g, key: '', frames: [f] }); } return out; };
+  const all = cut(0), short = (b: Bit): boolean => b.frames.length <= RATE * 0.5;
+  const bits = all.reduce<Bit[]>((out, b) => { const last = out.at(-1); if (last && (short(b) || last.goes === b.goes)) last.frames.push(...b.frames); else out.push({ ...b, frames: [...b.frames] }); return out; }, []);
+  let late = 0; if (bits[0]!.goes) { const first = bits.shift()!, end = bits.at(-1)!; late = first.frames.length; if (end.goes) end.frames.push(...first.frames); else bits.push(first); } else if (!bits.at(-1)!.goes && bits.length > 1) { const end = bits.pop()!; late = -end.frames.length; bits[0]!.frames.unshift(...end.frames); }
+  for (const b of bits) b.key = keyOf(b.frames[b.frames.length >> 1]!); return { bits, late };
+}
 /** The first stretch after `from` that is done once more just the same. Nothing, if nobody moves. */
 export function round(bits: readonly Bit[], from: number): Bit[] | undefined {
   const last = (b: Bit): Frame => b.frames.at(-1)!, alike = (a: Bit, b: Bit): boolean => a.key === b.key && Math.hypot(last(a).x - last(b).x, last(a).z - last(b).z) < 1;
@@ -34,15 +42,15 @@ export function floorAt(ground: Ground, x: number, y: number, z: number): number
 
 /** A way with no more steps than it needs: nowhere further off than some centimetres, and never a tenth of a second. */
 export function wayOf(ground: Ground, frames: readonly Frame[], end: { x: number; z: number }, longest = 5): Step[] | undefined {
-  const all = [...frames, { ...frames.at(-1)!, x: end.x, z: end.z }].filter((_, i, a) => i % 3 === 0 || i === a.length - 1).map((f) => ({ ...f, y: floorAt(ground, f.x, f.y, f.z) }));
+  const all = [...frames, { ...frames.at(-1)!, x: end.x, z: end.z }].map((f, i) => ({ ...f, t: i / RATE })).filter((_, i, a) => i % 3 === 0 || i === a.length - 1).map((f) => ({ ...f, y: floorAt(ground, f.x, f.y, f.z) }));
   if (all.some((f) => f.y === undefined)) return undefined;
-  const out: number[] = [0], dt = 3 / RATE;
+  const out: number[] = [0];
   const fits = (a: number, b: number): boolean => {
     const [A, B] = [all[a]!, all[b]!]; if (Math.hypot(A.x - B.x, A.z - B.z) > longest) return false;
     for (let i = a + 1; i < b; i++) { const t = (i - a) / (b - a), p = all[i]!; if (Math.hypot(A.x + (B.x - A.x) * t - p.x, A.z + (B.z - A.z) * t - p.z) > 0.07 || Math.abs(A.y! + (B.y! - A.y!) * t - p.y!) > 0.035) return false; }
     return true;
   };
   while (out.at(-1)! < all.length - 1) { const a = out.at(-1)!; let b = a + 1; while (b + 1 < all.length && fits(a, b + 1)) b++; out.push(b); }
-  return out.map((i, k) => { const p = all[i]!, n = all[out[k + 1] ?? i]!, far = Math.hypot(n.x - p.x, n.z - p.z), yaw = far > 0.02 ? Math.atan2(n.x - p.x, n.z - p.z) : turned(p.yaw); return { x: p.x, y: p.y!, z: p.z, yaw, seconds: Math.max(0.02, ((out[k + 1] ?? i) - i) * dt) }; });
+  return out.map((i, k) => { const p = all[i]!, n = all[out[k + 1] ?? i]!, far = Math.hypot(n.x - p.x, n.z - p.z), yaw = far > 0.02 ? Math.atan2(n.x - p.x, n.z - p.z) : turned(p.yaw); return { x: p.x, y: p.y!, z: p.z, yaw, seconds: Math.max(0.02, n.t - p.t) }; });
 }
 export const secondsOf = (plan: readonly Leg[]): number => plan.reduce((n, l) => n + ('way' in l ? l.way.slice(0, -1).reduce((k, s) => k + s.seconds, 0) : l.seconds), 0);
