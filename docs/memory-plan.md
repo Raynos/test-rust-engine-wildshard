@@ -62,12 +62,18 @@ weight doesn't follow the bytes in a straight line, see below. Handing on less d
 against 845. Even if no corner were shared it would be 1,120 and 460. The likely cause, not proven: the driver's store grows in large
 steps and is seldom given back.
 
-- In the wood it grew by exactly 979 MB in two runs, one with one picture ahead and one with four.
+- After a jump into the wood it grows within 0.6 to 7 s, in two or three steps of any size from 140 to 2,500 MB, seen in 13 pages. The triangles
+  climb in the same time, and by the engine's own simulation they never overshoot.
 - On 27 December nine pages went from the wood to Cratefall. Three gave back 1,000 to 2,050 MB, in one or two steps of 930 to
   1,220 MB. The other six kept it all.
-- One page of 26 December gave 302 MB back within a quarter of a second, while standing still in the wood.
+- At rest in the wood one page gave back 302 MB for good, and another 718 MB, of which 715 came again within a second.
 
-So the next question is what makes the store take such a step, and what makes the driver give it back.
+**Three more causes looked at by reading and calculating.** The other passes that draw shapes (hiding, trunks, shadows) need about 130 to 145 MB
+in the wood, and passes share one store. The size of the triangle list doesn't set it, as the list is the same everywhere and
+the weight isn't. What Chrome's own check of the draws hands on to the driver isn't looked up yet.
+
+**The next run** asks whether the arrival makes the store so large: once by jumping into the wood as always, once by looking at the sky there until
+all is loaded and then turning to the same view. If the second stays near 1,200 MB, the arrival is what has to change.
 
 ### 2. Our fixed buffers: 1,325 to 1,005
 
