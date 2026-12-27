@@ -262,3 +262,12 @@ fn a_list_with_a_fault_says_so_and_unknown_words_are_left_out() {
         assert!(Winds::read(&format!("winds 1\n{odd}\n")).is_err(), "{odd}");
     }
 }
+
+/// A zone's file may say more than this page knows, and each of two pages reads what the other's zones wrote.
+#[test]
+fn a_word_of_a_later_version_spoils_nothing() {
+    let text = "winds 1\nmount horse 1 0 0 0\nsomething-new hall 1 2 3 1.5 4 5 6 0.5 1\nlift up 0 0 0 9 2 8\n";
+    let all = Winds::read(text).expect("the other lines");
+    assert_eq!((all.mounts().len(), all.counts()), (1, [0, 1, 0]));
+    assert!(Winds::read("winds 1\nmount horse 1 0\n").is_err());
+}
