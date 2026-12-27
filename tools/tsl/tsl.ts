@@ -65,9 +65,11 @@ export const sin = (a: any): N => fun('sin', a), cos = (a: any): N => fun('cos',
 export const atan = (a: any, b?: any): N => (b === undefined ? fun('atan', a) : fun('atan2', a, b));
 export const negate = (a: any): N => mul(a, -1), oneMinus = (a: any): N => sub(1, a), reflect = (a: any, b: any): N => fun('reflect', a, b), normalize = (a: any): N => fun('normalize', a), cross = (a: any, b: any): N => fun('cross', a, b);
 export const dot = (a: any, b: any): N => one('dot', a, b), length = (a: any): N => one('length', a);
-export const select = (c: any, a: any, b: any): N => { const x = as(a), y = as(b); return node(wide([x, y]), 'select', [as(c), x, y]); };
+export const select = (c: any, a: any, b: any): N => { const x = as(a), y = as(b); return node(wide([x, y]), 'select', [yes(c), x, y]); };
+/** A condition: a truth value that was kept in a variable is a number there, 1 or 0. */
+const yes = (v: any): N => { const n = as(v); return n.size === 0 ? n : node(0, 'cmp', [n, as(.5)], '>'); };
 const cmp = (op: string) => (a: any, b: any): N => node(0, 'cmp', [as(a), as(b)], op);
-const both = (a: any, b: any): N => node(0, 'and', [as(a), as(b)]), either = (a: any, b: any): N => node(0, 'or', [as(a), as(b)]);
+const both = (a: any, b: any): N => node(0, 'and', [yes(a), yes(b)]), either = (a: any, b: any): N => node(0, 'or', [yes(a), yes(b)]);
 const vec = (n: number) => (...v: any[]): N => {
   if (v.length === 1 && isN(v[0]) && v[0].size === n) return v[0]; const a = (v.length ? v : [0]).map(as);
   if (a.length === 1 && a[0].size === 1) return node(n, 'make', Array.from({ length: n }, () => a[0]));
@@ -88,7 +90,7 @@ for (const letters of ['xyzw', 'rgba']) for (let len = 1; len <= 4; len++) for (
 const own: Record<string, (...a: any[]) => any> = {
   add, sub, mul, div, min, max, clamp, pow, abs, floor, fract, sqrt, sin, cos, exp, log, sign, negate, oneMinus, normalize, dot, length, cross, reflect, tanh,
   mix: (t, a, b) => mix(a, b, t), step: (v, a) => step(a, v), smoothstep: (v, a, b) => smoothstep(a, b, v),
-  lessThan: cmp('<'), greaterThan: cmp('>'), lessThanEqual: cmp('<='), greaterThanEqual: cmp('>='), equal: cmp('=='), and: both, or: either, not: (a) => node(0, 'not', [as(a)]),
+  lessThan: cmp('<'), greaterThan: cmp('>'), lessThanEqual: cmp('<='), greaterThanEqual: cmp('>='), equal: cmp('=='), and: both, or: either, not: (a) => node(0, 'not', [yes(a)]),
   toFloat: float, toConst: (a) => a, setInterpolation: (a) => a, setGroup: (a) => a, onRenderUpdate: (a) => a, onObjectUpdate: (a) => a,
   toVar: (a, _name) => (run ? run.keep(as(a)) : a), assign: (a, b) => run!.assign(a, as(b)),
   addAssign: (a, b) => run!.assign(a, add(a, b)), subAssign: (a, b) => run!.assign(a, sub(a, b)), mulAssign: (a, b) => run!.assign(a, mul(a, b)), divAssign: (a, b) => run!.assign(a, div(a, b)),
@@ -114,7 +116,7 @@ export const property = (type: string, name: string): N => { const n = new N(Num
 export const Fn = (f: (a: any) => any) => (...a: any[]): any => (run ? called(f, a) : late(() => called(f, a)));
 const late = (f: () => N): N => { const n = new N(4, 'late', [], { make: f }); n.mut = true; return n; };
 const called = (f: (a: any) => any, a: any[]): any => f(a.length === 1 && !isN(a[0]) && typeof a[0] === 'object' && !Array.isArray(a[0]) ? a[0] : a);
-export function If(c: any, then: () => void): any { return run!.branch(as(c), then); }
+export function If(c: any, then: () => void): any { return run!.branch(yes(c), then); }
 
 // ---------------------------------------------------------------- what a number can be
 const hull = (v: number[]): Range => { const w = v.map((x) => (Number.isNaN(x) ? 0 : x)); return [Math.min(...w), Math.max(...w)]; };
@@ -213,7 +215,7 @@ export class Writer {
   readonly used = new Set<string>(); private turns = new Map<string, number>(); private told = new Map<string, { name: string; home: Block }>();
   private name(): string { return `v${this.count++}`; }
   private put(line: Line): string { this.here.lines.push(line); return line.name; }
-  keep(n: N): N { const v = new N(Math.max(n.size, 1), 'var', [], { name: this.name(), home: this.here, ranges: range(n), slope: slopeOf(n) }); v.mut = true; const text = this.now(n.size === 0 ? select(n, 1, 0) : n); this.put({ kind: 'var', name: v.what.name, text, size: v.size }); return v; }
+  keep(n: N): N { const v = new N(Math.max(n.size, 1), 'var', [], { name: this.name(), home: this.here, ranges: range(n), slope: slopeOf(n) }); v.mut = true; const text = this.now(n.size === 0 ? select(n, 1, 0) : n); this.put({ kind: 'var', name: v.what.name, text, size: v.size }); this.made.push(v); return v; }
   assign(to: N, from: N): void {
     let part = ''; if (to.op === 'swz') { if (to.what.length > 1) throw new Error('tsl: only one part at a time can be set'); part = `.${'xyzw'[to.what[0]]}`; to = to.args[0]; }
     if (to.op !== 'var') throw new Error(`tsl: '${to.op}' can't be set`); const w = to.what;
@@ -225,12 +227,20 @@ export class Writer {
   }
   branch(c: N, then: () => void): any {
     const r = range(c)[0], rest = { ElseIf: () => rest, Else: () => rest };
-    if (r[0] === 1) { then(); return rest; } if (r[1] === 0) return { ElseIf: (d: any, f: () => void) => this.branch(as(d), f), Else: (f: () => void) => { f(); } };
+    if (r[0] === 1) { then(); return rest; } if (r[1] === 0) return { ElseIf: (d: any, f: () => void) => this.branch(yes(d), f), Else: (f: () => void) => { f(); } };
     const line: Line = { kind: 'if', name: '', text: this.text(c), size: 0, then: { lines: [], up: this.here } }; this.here.lines.push(line); const home = this.here; this.within(line.then!, then);
     const last = (f: () => any): any => { line.other = { lines: [], up: home }; let out: any; this.within(line.other, () => { out = f(); }); return out; };
-    return { ElseIf: (d: any, f: () => void) => { let next: any; const other = last(() => (next = this.branch(as(d), f))); void other; return { ElseIf: (e: any, g: () => void) => { this.within(line.other!, () => (next = next.ElseIf(e, g))); return next; }, Else: (g: () => void) => this.within(line.other!, () => next.Else(g)) }; }, Else: (f: () => void) => { last(f); } };
+    return { ElseIf: (d: any, f: () => void) => { let next: any; const other = last(() => (next = this.branch(yes(d), f))); void other; return { ElseIf: (e: any, g: () => void) => { this.within(line.other!, () => (next = next.ElseIf(e, g))); return next; }, Else: (g: () => void) => this.within(line.other!, () => next.Else(g)) }; }, Else: (f: () => void) => { last(f); } };
   }
-  private within(b: Block, f: () => void): void { const was = this.here; this.here = b; try { f(); } finally { this.here = was; } }
+  private within(b: Block, f: () => void): void {
+    const was = this.here, made = this.made; this.here = b; this.made = []; try { f(); } finally { for (const v of this.made) v.what.ranges = v.what.ranges.map((r: Range) => hull([...r, 0])); epoch++; this.here = was; this.made = made; }
+  }
+  private made: N[] = [];
+  /** A variable made in a branch and read outside it: as in three.js it then belongs to the whole function, and is 0 where the branch wasn't taken. */
+  private lift(n: N): void {
+    const w = n.what, line = (w.home as Block).lines.find((l) => l.kind === 'var' && l.name === w.name)!; line.kind = 'set'; line.text = `|${line.text}`; w.home = this.root;
+    this.root.lines.unshift({ kind: 'var', name: w.name, text: this.fixed(Array.from({ length: n.size }, () => 0)), size: n.size });
+  }
 
   /** As `text`, for something that gets a name of its own on this very line. */
   private now(n: N): string { const had = this.here.lines.length, text = this.text(n), last = this.here.lines.at(-1); if (this.here.lines.length === had || last!.name !== text) return text; this.here.lines.pop(); for (const m of [this.done, this.told] as Map<any, { name: string }>[]) for (const [k, v] of m) if (v.name === text) m.delete(k); return last!.text; }
@@ -240,7 +250,7 @@ export class Writer {
     if (n.op === 'late') return this.text(n.what.make());
     if (n.op === 'in' && !n.ranges?.every((x) => x[0] === x[1])) return n.what; const r = range(n);
     if (n.size === 0) { if (r[0][0] === r[0][1]) return String(r[0][0] === 1); } else if (flatOf(r)) return this.fixed(r.map((x) => x[0]));
-    if (n.op === 'var') { return n.what.name; }
+    if (n.op === 'var') { if (n.what.home && !inside(this.here, n.what.home)) this.lift(n); return n.what.name; }
     const easy = this.easier(n); if (easy) return this.text(easy);
     const k = this.done.get(n); if (k && inside(this.here, k.home) && (!n.mut || this.still(n, k.at))) return k.name;
     const text = this.write(n); if (n.op === 'swz') return text;
