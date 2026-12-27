@@ -51,6 +51,7 @@ fn ws_look(at: vec2i, here: f32) -> u32 {
   return ws_nearest_look(here);
 }
 
+//@LATER
 // A picture smaller than the screen, scaled up at `at` in its pixels: Catmull-Rom, without the four
 // corners, which hardly count. Light is squeezed below 1 first, or one bright pixel would outweigh
 // all others, and nothing gets brighter or darker than the four pixels around it.
@@ -84,6 +85,7 @@ fn ws_scaled(at: vec2f) -> vec3f {
   return low / max(1.0 - max(low.r, max(low.g, low.b)), 1e-4);
 }
 
+//@FIRST
 fn ws_low(at: vec2i) -> vec3f {
   let c = textureLoad(ws_light, clamp(at, vec2i(0), vec2i(ws_looks[PICTURE].xy) - 1), 0).rgb;
   return c / (1.0 + max(c.r, max(c.g, c.b)));
@@ -139,14 +141,17 @@ fn ws_edged(at: vec2i) -> vec3f {
 }
 
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+//@LATER
   if ((ws_test.x & 1u) != 0u) {
     let block = vec2u(at.xy) / max(ws_test.z, 1u);
     if (block.y == 0u && block.x < 16u) { return vec4f(vec3f(f32((ws_test.y >> block.x) & 1u)), 1.0); }
   }
+//@FIRST
   let smaller = ws_looks[PICTURE].z < 1.0;
   let p = select(at.xy, at.xy * ws_looks[PICTURE].zw, smaller);
   let seen = textureLoad(ws_light, min(vec2u(p), vec2u(ws_looks[PICTURE].xy) - 1u), 0);
   var light = seen.rgb;
+//@LATER
   if ((ws_test.x & 2u) != 0u && light.r > 50000.0 && light.b > 50000.0 && light.g < 10000.0) {
     return vec4f(1.0, 0.0, 1.0, 1.0);
   }
@@ -155,7 +160,9 @@ fn ws_edged(at: vec2i) -> vec3f {
     return vec4f(0.0, 1.0, 1.0, 1.0);
   }
   if ((ws_test.x & 4u) != 0u) { return vec4f(light, 1.0); }
-  if (smaller) { light = ws_scaled(p); } else if ((ws_test.x & 16u) != 0u) { light = ws_edged(vec2i(at.xy)); }
+  if (smaller) { light = ws_scaled(p); } else
+//@FIRST
+  if ((ws_test.x & 16u) != 0u && !smaller) { light = ws_edged(vec2i(at.xy)); }
   let uv = p / vec2f(textureDimensions(ws_light));
   let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
   let look = ws_look(vec2i(p), seen.a);
@@ -173,10 +180,12 @@ fn ws_edged(at: vec2i) -> vec3f {
   let out = at.xy / vec2f(textureDimensions(ws_light)) * 2.0 - 1.0;
   srgb *= 1.0 - dark.x * smoothstep(min(dark.y, 0.99), 1.0, dot(out * out, vec2f(0.55, 0.45)));
   let dither = (fract(52.9829189 * fract(dot(at.xy, vec2f(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+//@LATER
   let spot = vec2u(at.xy) - vec2u(ws_test.w);   // wraps to something huge above and left of it
   if (ws_test.w != 0u && all(spot < textureDimensions(ws_panel))) {
     let text = textureLoad(ws_panel, spot, 0);
     return vec4f(text.rgb + srgb * (1.0 - text.a), 1.0);
   }
+//@FIRST
   return vec4f(srgb + dither, 1.0);
 }

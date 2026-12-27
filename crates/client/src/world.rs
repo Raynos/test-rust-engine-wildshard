@@ -1411,7 +1411,9 @@ impl World {
         self.fit_here = self.fit_here
             || self.frames_here > 3
                 && (good || self.idle_for > NO_MORE[0])
-                && self.has_near_shaders(r)
+                // Where nearly all is painted, and shaders are made beside the pictures, nothing is missing until then: the
+                // sky is a plain one, and leaves are painted too.
+                && (r.makes_aside() && self.own_shaders != Shaders::All || self.has_near_shaders(r))
             || self.frames_here > 3 && self.waited_enough();
         self.brain.flies(self.fit_here);
         self.fit_here
@@ -1446,11 +1448,6 @@ impl World {
             .flat_map(|r| self.tables.sits(r))
             .filter(|&&k| self.kind_away(k) <= metres);
         self.tables.calm() && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done))
-    }
-
-    /// The zone that the camera is in has all of its own shaders.
-    pub fn has_own_here(&self, r: &Renderer) -> bool {
-        !self.tables.sits(SHADERS).is_empty() && self.has_shaders_within(r, 0.0)
     }
 
     /// In how many metres the camera would be in a zone of this kind.

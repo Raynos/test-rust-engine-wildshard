@@ -965,8 +965,7 @@ impl App {
         };
         self.put(Now::CanFly, fit as u8 as f64);
         if let Some(r) = &mut self.renderer {
-            let has_own = self.world.as_ref().is_none_or(|w| w.has_own_here(r));
-            if r.can_draw() && (fit || has_own) {
+            if r.can_draw() && (fit || self.world.is_none()) {
                 r.make_rest();
             }
             if let Some(why) = r.wrong() {

@@ -164,6 +164,8 @@ struct Engine {
     moves: GpuBuffer,
     /// Lays the small picture of the sky behind everything, with `Setup::sky_smaller`.
     small_sky: Option<Later>,
+    /// Stands in for `tone` until that is there: `wgsl::first_tone`.
+    first_tone: Option<Later>,
     tone: Later,
     tone_layout: GpuBindGroupLayout,
     /// First step, further steps down, steps back up, then first and last step of the wide glow. Empty when bloom is off.
@@ -285,6 +287,11 @@ impl Renderer {
             PipelineManager::new(gpu, layout, limits)
         })
         .await
+    }
+
+    /// Shaders are made while pictures are drawn, and by a helper, so that no picture waits: `Setup::makers`.
+    pub fn makes_aside(&self) -> bool {
+        self.making.is_aside()
     }
 
     /// Are the shaders there without which there is no picture? If not, `draw` sends nothing but what was written.
@@ -1403,7 +1410,8 @@ impl Renderer {
             return;
         };
         if self.stop == 0 && self.skip & part::TONE == 0 {
-            if let Some(pipeline) = self.engine.tone.get() {
+            let first = || self.engine.first_tone.as_ref()?.get();
+            if let Some(pipeline) = self.engine.tone.get().or_else(first) {
                 tone.set_pipeline(pipeline);
                 tone.set_bind_group(0, Some(bind));
                 tone.draw(3);
@@ -1773,9 +1781,10 @@ impl Engine {
         }
         let early = orders.len() - cut;
 
-        for bits in 0..8 {
-            let (module, start) = (module.clone(), start.clone());
-            let variant = Variant::from_bits(bits);
+        // Of what isn't solid a pixel may be seen through in any case, so there one text is as fast as another.
+        let single = (0..8).map(Variant::from_bits).filter(|v| !has_early || v.alpha == Alpha::Solid);
+        for variant in single.clone() {
+            let (module, start, bits) = (module.clone(), start.clone(), variant.bits());
             let low = gpu.setup.floors;
             let (d, has_f16) = (WorldDescriptor::new(gpu, &pipeline_layout, variant), gpu.has_f16);
             let when = if has_early { When::Rest } else { When::First };
@@ -1827,7 +1836,7 @@ impl Engine {
                 })));
             }
         }
-        let over = |code: &'static str, layout: &GpuBindGroupLayout, format: &str| {
+        let over = |code: String, layout: &GpuBindGroupLayout, format: &str| {
             let (module, start) = (module.clone(), start.clone());
             let (layout, format) = (JsValue::from(layout_of(layout)), format.to_string());
             move || {
@@ -1835,7 +1844,11 @@ impl Engine {
                 start(&simple(&m, &layout, &format), m)
             }
         };
-        orders.push((When::First, Order::new("final colours", over(wgsl::TONE, &tone_layout, &gpu.canvas_format))));
+        let when = if making.is_aside() { When::Rest } else { When::First };
+        orders.push((when, Order::new("final colours", over(wgsl::TONE.into(), &tone_layout, &gpu.canvas_format))));
+        if making.is_aside() {
+            orders.push((When::First, Order::new("first colours", over(wgsl::first_tone(), &tone_layout, &gpu.canvas_format))));
+        }
         let is_small = gpu.setup.sky_smaller > 1;
         if is_small {
             orders.push((When::First, Order::new("small sky", sky(wgsl::small_sky))));
@@ -1843,7 +1856,7 @@ impl Engine {
 
         let between = gpu.setup.keeps_depth();
         if between {
-            orders.push((When::Rest, Order::new("moved picture", over(wgsl::WARP, &warp_layout, gpu.light_format))));
+            orders.push((When::Rest, Order::new("moved picture", over(wgsl::WARP.into(), &warp_layout, gpu.light_format))));
         }
 
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
@@ -1853,9 +1866,12 @@ impl Engine {
         let early = steps.split_off(cut);
         let warp = done.pop_if(|_| between);
         let small_sky = done.pop_if(|_| is_small);
+        let first_tone = done.pop_if(|_| making.is_aside());
         let tone = done.pop().expect_throw("tone");
-        let glow = done.split_off(9);
+        let glow = done.split_off(single.clone().count() + 1);
         let sky = done.pop().expect_throw("sky");
+        let mut baked = vec![Later::default(); 8];
+        single.zip(done).for_each(|(v, p)| baked[v.bits() as usize] = p);
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -1874,7 +1890,7 @@ impl Engine {
             pipeline_layout,
             asked,
             cut: steps,
-            baked: done,
+            baked,
             early,
             cuts: gpu.setup.floors,
             sky,
@@ -1882,6 +1898,7 @@ impl Engine {
             warp_layout,
             moves: buffer(gpu, "moves", 64, UNIFORM | COPY_DST)?,
             small_sky,
+            first_tone,
             tone,
             tone_layout,
             glow,

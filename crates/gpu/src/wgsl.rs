@@ -39,6 +39,20 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/tone.wgsl")
 );
+/// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
+/// Until the whole one is there. In such a picture both give the same colours.
+pub fn first_tone() -> String {
+    let (mut out, mut is_out) = (String::with_capacity(TONE.len()), false);
+    for line in TONE.split_inclusive('\n') {
+        match line.trim() {
+            "//@LATER" => is_out = true,
+            "//@FIRST" => is_out = false,
+            _ if is_out => {}
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
 pub const WARP: &str = include_str!("wgsl/warp.wgsl");
 pub const BLOOM: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
@@ -557,6 +571,7 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into());
     put("bloom".into(), BLOOM.into());
     put("tone".into(), TONE.into());
+    put("tone of the first pictures".into(), first_tone());
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
@@ -738,6 +753,8 @@ mod tests {
             check(&code);
         }
         check(TONE);
+        check(&first_tone());
+        assert!(!first_tone().contains("ws_scaled") && first_tone().contains("ws_edged"));
         check(BLOOM);
     }
 
@@ -840,7 +857,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 90, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 91, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
