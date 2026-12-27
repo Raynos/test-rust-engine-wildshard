@@ -14,13 +14,13 @@ const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multi
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { sameHour, clock }, { convert }, { meadow, ranges }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/hour.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
+  const [{ buildRoom }, { sameHour, clock }, { convert }, { meadow, country }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/hour.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
   const room = await buildRoom(), maps = meadow(), T = maps.textures, world = new Group();
   world.name = 'world';
   sameHour();
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.up), light(DAY.down));
-  zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ranges: ranges() }) });
+  zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ...country() }) });
   // The room's air gathers slowly near the eye and thins with height: this is the same amount, split the engine's way.
   zone.fog({ colour: plain(AIR), density: .00078, low: { density: .00051, height: 80 }, most: .96 });
   zone.exposure(DAY.exposure);
