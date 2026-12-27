@@ -79,8 +79,8 @@ export function crews(room: Room, feet: Walker, left: string[]): { people: Other
 
 /** The fires that burn where the hunters of the outposts sleep (`settleFires` in the room's game/life/places.ts, run while its builders build). The mill has none: there it is the open place that the room picks. */
 const FIRES: Record<string, readonly [number, number]> = { lodge: [-52.03, 125.94], cabin: [59.92, 84.59], camp1: [74, 198], sawmill: [-185.94, 43.32], mill: [137.61, 20] };
-/** Whether no stone lies on a way, however small: every 5 cm the ground is as high as before, or nearly. */
-const even = (feet: Walker, a: P3, way: readonly P3[]): boolean => { let y = a[1]; return [a, ...way].every((p, i, all) => { const q = all[i + 1]; if (!q) return true; const n = Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 0.05); for (let k = 1; k <= n; k++) { const h = feet.land(p[0] + (q[0] - p[0]) * k / n, p[2] + (q[2] - p[2]) * k / n, y + 1, 2); if (h === undefined || Math.abs(h - y) > 0.12) return false; y = h; } return true; }); };
+/** Whether no stone lies on a way, however small, and no rope hangs over it: every 5 cm the ground is as high as before, or nearly, and nothing touches them. */
+const even = (feet: Walker, a: P3, way: readonly P3[]): boolean => { let y = a[1]; return [a, ...way].every((p, i, all) => { const q = all[i + 1]; if (!q) return true; const n = Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 0.05); for (let k = 1; k <= n; k++) { const h = feet.land(p[0] + (q[0] - p[0]) * k / n, p[2] + (q[2] - p[2]) * k / n, y + 1, 2); if (h === undefined || Math.abs(h - y) > 0.12 || feet.touch(p[0] + (q[0] - p[0]) * k / n, p[2] + (q[2] - p[2]) * k / n, h)) return false; y = h; } return true; }); };
 /** Metres from a fire at which they sit, and seconds that they stay before they move round it. */
 const ROUND = [2.4, 2.1, 2.8, 3.2], STAYS = 38;
 /** The hunters, between two hunts: the lodge's on its benches and at its board, the others by their own fire. `taken`: where somebody else stands. */
