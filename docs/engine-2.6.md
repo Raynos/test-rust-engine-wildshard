@@ -106,6 +106,10 @@ memory goal grew on 27 December.
    names its own mounts, and the manta carries people in Driftwood. Light, heroes and Mossgate's meadow come from the zones' files. A file
    is only loaded again if it changed. Coming from 50, about 8 MB of ground pictures still load twice, once: 50's service worker never
    kept them. Only Glowfen is a new zone.
+   **Then a small release, 51.1, for phones only:** what is needed first is made first and the rest behind it, new touch controls, the FPS
+   line, the map that moves, and words for each fault of the network. It also cures the still picture after a break. Measured on
+   an iPhone 13 with release 50: in 2 of 32 returns iOS never woke the worker that draws, with no error at all. So the game stops
+   drawing the moment the page is hidden, and if no picture comes within 5 s of a return, the page loads again at the same spot.
 4. **Release 52, the original zones:** the travel versions of 22 December are deleted, every zone is its clean room again, at the room's
    newest commit (Cratefall at V3 until its V4 is done). Each one is laid beside its room first, same eyes, at 3456 x 2234 and at
    1920 x 1080. That held Cratefall and Signal Dunes back from 51: far rock turns smooth, water is murky or pale, the mountains behind
@@ -113,6 +117,7 @@ memory goal grew on 27 December.
    Beyond each room, 274 to 281 m from its middle, runs the world's own ring road. No road of ours leads into a room.
    With it: Driftwood's real water on phones, the dive into the Deep, and the cure for iPhones: Safari deletes what a site has stored
    when nobody touches the page in its first seconds. From 52 on, the second visit after a release loads nothing of the world again.
+   A loader that iOS doesn't wake gets a successor, which opens the store anew. Today it only counts as dead after 30 s, with a button.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
    Brasscap first. Its 103 people take 3.3 MB, a made-up zone got people without new Rust. Open: their price, pictures, voices on a phone.
 6. **No zone in the engine.** Two reviews of 27 December gave the engine 6 of 10: it streams real zone files, but mounts, heroes, some
