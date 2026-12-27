@@ -105,7 +105,7 @@ fn it_stays_in_the_water_with_whoever_dives() {
             let shot = s.go(Vec3::ZERO, false);
             assert!(shot.eye.distance(before) < 0.12, "it jumps: {before} {shot:?}");
             before = shot.eye;
-            let inside = shot.eye.y > water[0] + 0.39 && shot.eye.y < water[1] - 0.99;
+            let inside = shot.eye.y > water[0] + 0.39 && shot.eye.y < water[1] - 2.09;
             assert!(i < 60 || inside, "{shot:?}");
         }
         s.within = None;
