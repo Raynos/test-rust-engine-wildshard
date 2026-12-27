@@ -1,6 +1,6 @@
 {
   "room": "../../../signal-dunes-clean-room",
-  "commit": "6ffdc00",
+  "commit": "bc7f998",
   "src": "src",
   "entries": [
     "core/g.ts",

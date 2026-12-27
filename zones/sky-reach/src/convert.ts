@@ -1,6 +1,5 @@
 // Turns the room's three.js scene into one the engine can carry: the room's GLSL materials become
 // this zone's shaders, and each mesh keeps only the point data its shader reads.
-import { travel } from './travel.ts';
 import {
   BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PointLight, Vector3,
   type DataTexture, type Object3D, type ShaderMaterial, type SkinnedMesh, type Texture,
@@ -63,7 +62,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     if (!parts) split.set(mesh.geometry, (parts = partsOf(mesh.geometry, sail, (mesh.material as ShaderMaterial).uniforms.uSwayScale.value)));
     for (const p of parts) {
       const look = material(family[p.shader], double, p.settings);
-      if (!travel.on || mesh.name !== 'roots') { place(mesh, p.geometry, look, p.shader); continue; }
+      if (mesh.name !== 'roots') { place(mesh, p.geometry, look, p.shader); continue; }
       // A hanging root keeps its one thick stem from afar. Its thinner arms and leaves draw back into the cliff before 500 m.
       let two = stems.get(p.geometry);
       if (!two) { const { trunk, rest } = p.shader === 'foliage' ? { trunk: null, rest: p.geometry } : biggest(p.geometry); stems.set(p.geometry, (two = { trunk: trunk && simplified(trunk, .04, Object.keys(trunk.attributes).filter((k) => k !== 'position' && k !== 'normal')), rest })); }
@@ -75,8 +74,8 @@ export function convert(root: Object3D, zone: Zone): Report {
   const terrain = (mesh: Mesh): void => {
     const g = mesh.geometry, u = (mesh.material as ShaderMaterial).uniforms, n = g.attributes.position.count, out = trimmed(g);
     // Ledges and turf hang on a whole island. The room draws them within 205 m; here they leave at 500 m, into the rock.
-    const slabs = travel.on ? g.userData.slabs as number : 0, all = out.index!.array as Uint32Array, less = (from: number, to: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), .1, .3, .1), 1);
-    if (travel.on) out.setIndex(less(slabs, all.length));
+    const slabs = g.userData.slabs as number, all = out.index!.array as Uint32Array, less = (from: number, to: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), .1, .1), 1);
+    out.setIndex(less(slabs, all.length));
     const colour = f32(n * 3), uv = f32(n * 2), c = g.attributes.color, look = landLook(u);
     for (let i = 0; i < n; i++) { colour.set(look(g, i), i * 3); uv.set([Math.min(c.getX(i), .999) + (c.getY(i) > .5 ? 2 : 0), c.getW(i)], i * 2); }
     out.setAttribute('color', new BufferAttribute(colour, 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aMat', g.attributes.aMat);
@@ -106,30 +105,16 @@ export function convert(root: Object3D, zone: Zone): Report {
   const grass = (mesh: Mesh): void => {
     const g = mesh.geometry as any, at = g.attributes.aPos.array, info = g.attributes.aInfo.array, n = g.instanceCount as number, u = (mesh.material as ShaderMaterial).uniforms;
     const one = u.uGrass.value as Vector3, two = u.uGrass2.value as Vector3, m = new Matrix4(), c = new Color();
-    if (travel.on) {
-      const tufts: Tuft[] = [];
-      for (let i = 0; i < n; i++) {
-        const k = smooth(.38, .78, info[i * 4 + 1] + (noise2(at[i * 4] * .23, at[i * 4 + 2] * .23) - .5) * .35), [r, gr, b] = [one.x + (two.x - one.x) * k, one.y + (two.y - one.y) * k, one.z + (two.z - one.z) * k], l = r * .3 + gr * .6 + b * .1;
-        tufts.push({ x: at[i * 4], y: at[i * 4 + 1], z: at[i * 4 + 2], size: at[i * 4 + 3], turn: info[i * 4], nx: info[i * 4 + 2], nz: info[i * 4 + 3], colour: [r + (l * 1.38 - r) * .34, gr + (l * 1.06 - gr) * .34, b + (l * .62 - b) * .34] });
-      }
-      let moving = false; for (let o: Object3D | null = mesh; o; o = o.parent) moving ||= !!o.userData.moves;
-      const made = moving ? [far(kind(new Mesh(looseBlades(tufts), turf), 'tree'), 'none')] : clumps(tufts).map(([shape, matrices, colours]) => { const many = new InstancedMesh(shape, turf, matrices.length); matrices.forEach((x, i) => { many.setMatrixAt(i, x); many.setColorAt(i, c.setRGB(...colours[i])); }); return kind(far(many, 'none', LAWN), 'tree'); });     // (a 'plant' can't say where it leaves, and what is 'static' is solid)
-      // The room's grass throws no shade (its `grass.ts` never gets the shadow's layer), and a 'tree' here would.
-      for (const o of made) { o.name = 'grass'; throwsShade(o, false); o.matrixAutoUpdate = false; o.matrix.copy(mesh.matrix); mesh.parent!.add(o); }
-      report.tufts += n; count('grass', moving ? 7 * n : 21 * n); return;
-    }
-    const copies = new InstancedMesh(tuft, turf, n);
+    const tufts: Tuft[] = [];
     for (let i = 0; i < n; i++) {
-      const [x, y, z, s] = [at[i * 4], at[i * 4 + 1], at[i * 4 + 2], at[i * 4 + 3]], turn = info[i * 4], nx = info[i * 4 + 2], nz = info[i * 4 + 3], co = Math.cos(turn) * s, si = Math.sin(turn) * s;
-      // Turned, sized, then sheared to stand on the slope, which also gives it the slope's normal.
-      m.set(co, 0, si, x, -nx * co + nz * si, s, -nx * si - nz * co, y, -si, 0, co, z, 0, 0, 0, 1);
-      copies.setMatrixAt(i, m);
-      const k = smooth(.38, .78, info[i * 4 + 1] + (noise2(x * .23, z * .23) - .5) * .35), r = one.x + (two.x - one.x) * k, gr = one.y + (two.y - one.y) * k, b = one.z + (two.z - one.z) * k, l = r * .3 + gr * .6 + b * .1;
-      copies.setColorAt(i, c.setRGB(r + (l * 1.38 - r) * .34, gr + (l * 1.06 - gr) * .34, b + (l * .62 - b) * .34));
+      const k = smooth(.38, .78, info[i * 4 + 1] + (noise2(at[i * 4] * .23, at[i * 4 + 2] * .23) - .5) * .35), [r, gr, b] = [one.x + (two.x - one.x) * k, one.y + (two.y - one.y) * k, one.z + (two.z - one.z) * k], l = r * .3 + gr * .6 + b * .1;
+      tufts.push({ x: at[i * 4], y: at[i * 4 + 1], z: at[i * 4 + 2], size: at[i * 4 + 3], turn: info[i * 4], nx: info[i * 4 + 2], nz: info[i * 4 + 3], colour: [r + (l * 1.38 - r) * .34, gr + (l * 1.06 - gr) * .34, b + (l * .62 - b) * .34] });
     }
-    copies.name = 'grass'; copies.matrixAutoUpdate = false; copies.matrix.copy(mesh.matrix);
-    mesh.parent!.add(kind(copies, 'plant'));
-    report.tufts += n; count('grass', 21 * n);
+    let moving = false; for (let o: Object3D | null = mesh; o; o = o.parent) moving ||= !!o.userData.moves;
+    const made = moving ? [far(kind(new Mesh(looseBlades(tufts), turf), 'tree'), 'none')] : clumps(tufts).map(([shape, matrices, colours]) => { const many = new InstancedMesh(shape, turf, matrices.length); matrices.forEach((x, i) => { many.setMatrixAt(i, x); many.setColorAt(i, c.setRGB(...colours[i])); }); return kind(far(many, 'none', LAWN), 'tree'); });     // (a 'plant' can't say where it leaves, and what is 'static' is solid)
+    // The room's grass throws no shade (its `grass.ts` never gets the shadow's layer), and a 'tree' here would.
+    for (const o of made) { o.name = 'grass'; throwsShade(o, false); o.matrixAutoUpdate = false; o.matrix.copy(mesh.matrix); mesh.parent!.add(o); }
+    report.tufts += n; count('grass', moving ? 7 * n : 21 * n);
   };
 
   // ---- thin and glowing things ----
@@ -142,8 +127,7 @@ export function convert(root: Object3D, zone: Zone): Report {
       uv.set([info[i * 4], info[i * 4 + 1]], i * 2); run.set([info[i * 4 + 2], u.uLen.value], i * 2);
     }
     out.setAttribute('position', new BufferAttribute(pos, 3)); out.setAttribute('normal', new BufferAttribute(new Float32Array(side), 3)); out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aRun', new BufferAttribute(run, 2)); out.setIndex(g.index);
-    const look = material(air.wind, true, { colour: u.uColor.value.toArray().map((v: number) => v * (travel.on ? .5 : 1)), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false });
-    if (!travel.on) { place(mesh, out, look, 'wind'); return; }
+    const look = material(air.wind, true, { colour: u.uColor.value.toArray(), speed: u.uSpeed.value, spire: u.uSpire.value }, { alpha: 'add', fog: false });
     // From 500 m two lines of each sixteen still show where the wind goes, with a bend every 16 m. The rest leave there.
     const lines: number[] = [0]; for (let i = 2; i < n; i += 2) if (info[i * 4] < info[i * 4 - 4]) lines.push(i);
     const strip = (keep: (line: number) => boolean, step: number): Geo => {
@@ -162,17 +146,17 @@ export function convert(root: Object3D, zone: Zone): Report {
     out.setAttribute('color', new BufferAttribute(c, 3)); out.setAttribute('uv', new BufferAttribute(t, 2)); out.setAttribute('aGlow', new BufferAttribute(e, 3));
     return out;
   };
-  const light = (): SurfaceMaterial => material(air.glow, true, { fades: travel.on ? 1 : 0 }, { alpha: 'add', fog: false });
+  const light = (): SurfaceMaterial => material(air.glow, true, { fades: 1 }, { alpha: 'add', fog: false });
   /** Its shader has faded it out by 240 m; `gone` counts from its middle, so what is wide goes later. */
   const soft = (mesh: Mesh, gone: number, middle = false): Mesh => {
     let moves = false; mesh.traverseAncestors((o) => { moves ||= o.userData.moves === true; });     // the engine decides when those leave
-    return !travel.on ? mesh : moves ? far(mesh, 'none') : far(mesh, 'none', { gone, thin: gone * .8, ...(middle ? { from: 'own middle' as const } : {}) });     // `middle`: its points are in the room's coordinates
+    return moves ? far(mesh, 'none') : far(mesh, 'none', { gone, thin: gone * .8, ...(middle ? { from: 'own middle' as const } : {}) });     // `middle`: its points are in the room's coordinates
   };
-  const orb = new IcosahedronGeometry(1, travel.on ? 1 : 2);
+  const orb = new IcosahedronGeometry(1, 1);
   { const n = orb.attributes.position.count; orb.setAttribute('normal', orb.attributes.position.clone()); orb.setIndex([...Array(n).keys()]); orb.setAttribute('aGlow', new BufferAttribute(f32(n * 3), 3));
     orb.setAttribute('color', new BufferAttribute(f32(n * 3).fill(BRIGHT), 3)); }     // some shine above 1, and a copy's tint can't
   const halos = (mesh: Mesh): void => {
-    const c = mesh.geometry.attributes.aCenter.array, k = mesh.geometry.attributes.aColor.array, n = c.length / 12, copies = new InstancedMesh(orb, material(air.glow, false, { fades: travel.on ? 1 : 0 }, { alpha: 'add', fog: false }), n), m = new Matrix4(), tint = new Color();
+    const c = mesh.geometry.attributes.aCenter.array, k = mesh.geometry.attributes.aColor.array, n = c.length / 12, copies = new InstancedMesh(orb, material(air.glow, false, { fades: 1 }, { alpha: 'add', fog: false }), n), m = new Matrix4(), tint = new Color();
     for (let i = 0; i < n; i++) {
       const s = k[i * 16 + 3];
       copies.setMatrixAt(i, m.makeScale(s, s, s).setPosition(c[i * 12], c[i * 12 + 1], c[i * 12 + 2]));
@@ -191,7 +175,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     const g = mesh.geometry, out = trimmed(g);
     out.setAttribute('uv', g.attributes.uv);
     const shell = place(mesh, out, material(air.storm, true, { layer: (mesh.material as ShaderMaterial).uniforms.uLayer.value }, { alpha: 'blend', fog: false }), 'storm');
-    if (!travel.on || !shell.visible) return;
+    if (!shell.visible) return;
     // From 240 m on the baked look has the clearness of the copy alone: here none, or the storm would be a purple drum.
     const group = zone.scatter('storm', shell, 1, (spot) => { spot.alpha = 0; }), clear = group.children[0];
     group.removeFromParent(); shell.parent!.add(clear); shell.removeFromParent();
@@ -396,7 +380,7 @@ function flameShape(g: Geo): Geo {
   const out = new BufferGeometry();
   out.setAttribute('position', new BufferAttribute(pos, 3)); out.setIndex(g.index); out.computeVertexNormals();
   out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aFlame', new BufferAttribute(extra, 4));
-  return travel.on ? simplified(out, .008, ['uv', 'aFlame']) : out;
+  return simplified(out, .008, ['uv', 'aFlame']);
 }
 
 /** The room lights only the four lamps nearest the player. The engine can hold them all. */

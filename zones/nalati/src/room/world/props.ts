@@ -10,11 +10,10 @@
 // builds still run, into a builder that is thrown away, so the colliders, the smoke and the run of random numbers
 // everything after them draws from stay as they were. Without the kit's file the old builds stand.
 
-import { either, travel } from '../../travel.ts';
 import * as THREE from 'three';
 import type { Engine } from '../../cuts/types.ts';
 import { MeshBuilder, col, paintMaterial } from '../gfx/materials.ts';
-import { CORRAL, DUNGEON_MOUND, FOLD, GREAT_MOUND, MOUNDS, STORM_TABLE, getPoi, getRoad } from './layout.ts';
+import { CORRAL, DUNGEON_MOUND, FOLD, GREAT_MOUND, MOUNDS, STORM_TABLE, getPoi } from './layout.ts';
 import type { Zone } from './layout.ts';
 import { hash2, smoothstep } from '../core/math.ts';
 import { roughSlab, stoneMottle } from './rough-stone.ts';
@@ -350,7 +349,6 @@ export class Props {
     }
     this.campPlace();
     this.bridge();
-    if (travel.on) this.k.aside(() => this.lowDeck());
     this.area = 'kings';
     this.kings();
     this.area = 'landmarks';
@@ -361,10 +359,7 @@ export class Props {
     this.area = 'herders';
     this.herderFires();
     this.area = 'redcamp';
-    // travel: the red camp stands 10 m back from the Kings Road
-    this.back = either(0, -10); this.k.b.push().translate(0, 0, this.back);
     this.redCamp();
-    this.k.b.pop(); this.back = 0;
 
     // in chunks of PROP_CHUNK m, each culled on its own: one mesh of all of them was 65k triangles 307 m across,
     // drawn at every view (the load lane)
@@ -425,10 +420,8 @@ export class Props {
     engine.castShadow(this.barrowDoor);
   }
 
-  /** How far north of its own numbers what is being built stands. */
-  private back = 0;
   private y(x: number, z: number): number {
-    return this.zone.heightAt(x, z + this.back);
+    return this.zone.heightAt(x, z);
   }
   private cylCol(x: number, y: number, z: number, r: number, h: number): void {
     this.colliders.push({ kind: 'cyl', x, y: y + h / 2, z, r, hy: h / 2, hx: 0, hz: 0, yaw: 0 });
@@ -1020,49 +1013,17 @@ export class Props {
     }
   }
 
-  /** Travel: a low plank deck where the stream runs under the west road, at the road's own height. */
-  private lowDeck(): void {
-    const k = this.k, road = getRoad('west'), [from, to] = road.bridges[0], half = 7.2;
-    const line = road.pts.slice(from - 1, to + 3).map((p, i) => ({ x: p.x, y: road.y[from - 1 + i] + 0.07, z: p.z }));
-    const verts: number[] = [], tris: number[] = [], sides: number[][] = [];
-    line.forEach((p, i) => {
-      const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
-      sides.push([nx, nz]);
-      for (const s of [-1, 1]) verts.push(p.x + nx * half * s, p.y, p.z + nz * half * s);
-      if (i) { const o = i * 2 - 2; tris.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
-    });
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1], b = line[i], L = Math.hypot(b.x - a.x, b.z - a.z), yaw = Math.atan2(b.x - a.x, b.z - a.z), n = Math.round(L / 0.42), slope = Math.atan((b.y - a.y) / L);
-      for (let j = 0; j < n; j++) {
-        const t = (j + 0.5) / n;
-        k.box(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - 0.045, a.z + (b.z - a.z) * t, half * 2 + (k.rnd() - 0.5) * 0.3, 0.09, L / n - 0.025, k.tone(WOOD_L, 0.16), yaw, -slope);
-      }
-      for (const s of [-1, 1]) {
-        const [px, pz] = sides[i - 1], [qx, qz] = sides[i];
-        // a kerb log along each edge, and the beam the planks lie on
-        k.beam(a.x + px * s * (half - 0.15), a.y + 0.13, a.z + pz * s * (half - 0.15), b.x + qx * s * (half - 0.15), b.y + 0.13, b.z + qz * s * (half - 0.15), 0.14, k.tone(WOOD, 0.1), 7);
-        for (const w of [half - 0.35, half / 3]) k.beam(a.x + px * s * w, a.y - 0.23, a.z + pz * s * w, b.x + qx * s * w, b.y - 0.23, b.z + qz * s * w, 0.15, col(WOOD_D), 6);
-        // a short post at each joint, down into the bed
-        const bed = this.y(a.x + px * s * (half - 0.35), a.z + pz * s * (half - 0.35));
-        if (i > 1 && bed < a.y - 0.3) k.cyl(a.x + px * s * (half - 0.35), bed - 0.4, a.z + pz * s * (half - 0.35), 0.16, 0.18, a.y - bed + 0.1, k.tone(WOOD_D, 0.1), 8);
-      }
-    }
-    this.colliders.push({ kind: 'mesh', x: 0, y: 0, z: 0, r: 0, hx: 0, hy: 0, hz: 0, yaw: 0, verts: new Float32Array(verts), tris: new Uint32Array(tris) });
-  }
-
   /** The Künes bridge: a cambered timber trestle strung with flags. */
   private bridge(): void {
     const k = this.k;
-    // travel: from bank to bank at the road's own height, over both channels
-    const road = getRoad('south'), [from, to] = travel.on ? [road.bridges[0][0] - 1, road.bridges[0][1] + 1] : [0, 0];
-    const ax = either(2.4, road.pts[from].x);
-    const az = either(201.5, road.pts[from].z);
-    const bx = either(-1.6, road.pts[to].x);
-    const bz = either(164.5, road.pts[to].z);
-    const y0 = either(this.y(ax, az), road.y[from]) + 0.12;
-    const y1 = either(this.y(bx, bz), road.y[to]) + 0.12;
-    const half = either(2.3, 7.2);   // travel
-    const camber = either(1.5, 1.2);
+    const ax = 2.4;
+    const az = 201.5;
+    const bx = -1.6;
+    const bz = 164.5;
+    const y0 = this.y(ax, az) + 0.12;
+    const y1 = this.y(bx, bz) + 0.12;
+    const half = 2.3;
+    const camber = 1.5;
     const deck: Deck = { ax, az, bx, bz, half, y0, y1, camber };
     this.decks.push(deck);
     const L = Math.hypot(bx - ax, bz - az);
@@ -1127,7 +1088,7 @@ export class Props {
       }
       k.b.pop();
     };
-    const seg = either(12, 24);
+    const seg = 12;
     for (let s = -1; s <= 1; s += 2) {
       for (let i = 0; i < seg; i++) {
         const t0 = i / seg;
@@ -1204,7 +1165,7 @@ export class Props {
       }
       if (i < cs) {
         const a = i * 2;
-        tris.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], i * 6);   // facing up: only that side holds anybody
+        tris.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], i * 6);   // engine2: facing up, for only that side holds anybody
         const tm = (i + 0.5) / cs;
         for (const sd of [-1, 1]) this.boxCol(ax + ux * L * tm + nx * half * sd, at(tm) + 0.55, az + uz * L * tm + nz * half * sd, 0.09, 0.7, L / cs / 2 + 0.05, yaw);
       }
@@ -1600,14 +1561,13 @@ export class Props {
     const k = this.k;
     // ---- crossroads cairn with a signpost
     const c = getPoi('crossroads');
-    const aside = either(5.5, 16), post = either(5, 12.5);   // travel
-    this.cairn(c.x + aside, c.z + aside, 1.7, 1.5, 4);
-    const sy = this.y(c.x - post, c.z + post);
-    k.cyl(c.x - post, sy - 0.3, c.z + post, 0.07, 0.09, 3.2, col(WOOD_D), 6);
+    this.cairn(c.x + 5.5, c.z + 5.5, 1.7, 1.5, 4);
+    const sy = this.y(c.x - 5, c.z + 5);
+    k.cyl(c.x - 5, sy - 0.3, c.z + 5, 0.07, 0.09, 3.2, col(WOOD_D), 6);
     for (const [yaw, h] of [[0, 2.5], [Math.PI / 2, 2.15], [Math.PI, 1.8], [-Math.PI / 2, 1.45]] as const) {
-      k.box(c.x - post + Math.sin(yaw) * 0.6, sy + h, c.z + post + Math.cos(yaw) * 0.6, 0.06, 0.24, 1.2, k.tone(WOOD_L, 0.1), yaw);
+      k.box(c.x - 5 + Math.sin(yaw) * 0.6, sy + h, c.z + 5 + Math.cos(yaw) * 0.6, 0.06, 0.24, 1.2, k.tone(WOOD_L, 0.1), yaw);
     }
-    this.cylCol(c.x - post, sy, c.z + post, 0.12, 2.6);
+    this.cylCol(c.x - 5, sy, c.z + 5, 0.12, 2.6);
 
     // ---- shrine of the pass and the cairn of the nine tails
     const ps = getPoi('pass_shrine');
@@ -1967,15 +1927,14 @@ export class Props {
 
     // ---- race posts: a start gate at each course
     for (const id of ['race_valley', 'race_dragon', 'race_sky']) {
-      // travel: one start gate spans the wide road, one stands on the climb's first bend
-      const p = { ...getPoi(id), ...either({}, id === 'race_valley' ? { x: -5 } : id === 'race_dragon' ? { x: 47, z: -125 } : {}) }, wide = id === 'race_valley' ? either(4.2, 8.6) : 4.2;
+      const p = getPoi(id);
       const yaw = id === 'race_valley' ? 0 : id === 'race_dragon' ? 0.9 : 2.2;
       const c2 = Math.cos(yaw);
       const s2 = Math.sin(yaw);
       const pts: Array<[number, number, number]> = [];
       for (const s of [-1, 1]) {
-        const x = p.x + c2 * wide * s;
-        const z = p.z - s2 * wide * s;
+        const x = p.x + c2 * 4.2 * s;
+        const z = p.z - s2 * 4.2 * s;
         const y = this.y(x, z);
         k.cyl(x, y - 0.4, z, 0.09, 0.12, 5.6, col(WOOD_D), 7);
         k.cyl(x, y + 2.2, z, 0.125, 0.125, 0.14, col(RED), 7);
@@ -2010,8 +1969,8 @@ export class Props {
       const gz = p.z + inward[1] * 6;
       const pts: Array<[number, number, number]> = [];
       for (const s of [-1, 1]) {
-        const x = gx + (ax ? 0 : s * either(5, 9.6));
-        const z = gz + (ax ? s * either(5, 9.6) : 0);
+        const x = gx + (ax ? 0 : s * 5);
+        const z = gz + (ax ? s * 5 : 0);
         const y = this.y(x, z);
         k.cyl(x, y - 0.5, z, 0.16, 0.22, 7.2, col(WOOD_D), 8);
         for (let i = 0; i < 3; i++) k.cyl(x, y + 1.6 + i * 1.5, z, 0.2, 0.2, 0.16, col([RED, OCHRE, BLUE][i]), 8);
@@ -2027,8 +1986,8 @@ export class Props {
         }
       }
       this.flagLine(pts[0][0], pts[0][1], pts[0][2], pts[1][0], pts[1][1], pts[1][2], 1.2, 16);
-      const wx = gx + (ax ? inward[0] * 3 : either(6.6, 11.6));
-      const wz = gz + (ax ? either(6.6, 11.6) : inward[1] * 3);
+      const wx = gx + (ax ? inward[0] * 3 : 6.6);
+      const wz = gz + (ax ? 6.6 : inward[1] * 3);
       k.monolith(wx, this.y(wx, wz), wz, 0.7, 1.7, 0.4, col(STONE_L), ax ? 0 : Math.PI / 2, 0.05);
     }
   }
@@ -2054,7 +2013,7 @@ export class Props {
     });
     // its leaf is a hurdle like the rest, lifted off and stood open against the inside of the west wing
     {
-      const w = wings[0], leaf = Math.min(gate.width, 3);
+      const w = wings[0];
       const L = Math.hypot(w.bx - w.ax, w.bz - w.az);
       const ux = (w.bx - w.ax) / L;
       const uz = (w.bz - w.az) / L;
@@ -2062,8 +2021,8 @@ export class Props {
       const s = (gate.x - w.ax) * -uz + (gate.z - w.az) * ux > 0 ? 1 : -1;
       const ox = -uz * s * 0.16;
       const oz = ux * s * 0.16;
-      this.hurdles(w.ax + ux * 0.25 + ox, w.az + uz * 0.25 + oz, w.ax + ux * (0.25 + leaf * 0.5) + ox, w.az + uz * (0.25 + leaf * 0.5) + oz, false);
-      this.hurdles(w.ax + ux * (0.25 + leaf * 0.5) + ox, w.az + uz * (0.25 + leaf * 0.5) + oz, w.ax + ux * (0.25 + leaf) + ox, w.az + uz * (0.25 + leaf) + oz, false);
+      this.hurdles(w.ax + ux * 0.25 + ox, w.az + uz * 0.25 + oz, w.ax + ux * (0.25 + gate.width * 0.5) + ox, w.az + uz * (0.25 + gate.width * 0.5) + oz, false);
+      this.hurdles(w.ax + ux * (0.25 + gate.width * 0.5) + ox, w.az + uz * (0.25 + gate.width * 0.5) + oz, w.ax + ux * (0.25 + gate.width) + ox, w.az + uz * (0.25 + gate.width) + oz, false);
     }
     for (const w of wings) this.hurdles(w.ax, w.az, w.bx, w.bz);
     // the pen: a ring of hurdles, open on the side that looks to the road

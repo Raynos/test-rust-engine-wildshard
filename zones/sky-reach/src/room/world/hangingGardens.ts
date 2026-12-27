@@ -97,7 +97,7 @@ function rootCluster(b:MeshBuilder,isl:Island,a:Anchor,r:Rng,size:number,length:
   near();
 }
 
-/** travel: roots come in three lengths, two shapes of each, for each colour of leaf. They hang on the cliff as the grown ones do. */
+/** engine2: roots come in three lengths, two shapes of each, for each colour of leaf. They hang on the cliff as the grown ones do. */
 function stampedRoots(b:MeshBuilder,isl:Island,a:Anchor,size:number,length:number,hue:number,flower:number){
   const ratio=length/size,long=ratio<15?12:ratio<24?19:30,n=pickAt(a.point.x,a.point.z,2);
   // its own axes: along the cliff, up, and out

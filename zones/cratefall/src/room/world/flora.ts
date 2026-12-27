@@ -1,5 +1,4 @@
 import { stock } from '../../stock.ts';
-import { travel } from '../../travel.ts';
 import * as THREE from 'three';
 import { STORIES } from './stories.ts';
 import { Rng, fbm, smooth, vnoise } from '../core/util.ts';
@@ -294,7 +293,7 @@ export function scatterFlora(chunks: Chunks, terrain: Terrain) {
       g.at(px, h - 0.15, pz, yaw, () => stock(g, r, 2, 8, sc * .9, (q, s) => boulders(g, q, s, col)));
     } else if (roll < pTree + pBush + pRock + pFlower) {
       const g = chunks.leaf(px, pz);
-      g.at(px, h - 0.02, pz, yaw, () => (kind < 0.45 ? stock(g, r, 8, 5, 1, (q) => sparkbloom(g, q, travel.on ? undefined : terrain)) : stock(g, r, kind < .75 ? 9 : 10, 5, 1, (q) => daisies(g, q, kind < 0.75 ? 0xf3ead4 : 0xeac56c, travel.on ? undefined : terrain))));
+      g.at(px, h - 0.02, pz, yaw, () => (kind < 0.45 ? stock(g, r, 8, 5, 1, (q) => sparkbloom(g, q, undefined)) : stock(g, r, kind < .75 ? 9 : 10, 5, 1, (q) => daisies(g, q, kind < 0.75 ? 0xf3ead4 : 0xeac56c, undefined))));
     }
   }
   void rectMask;

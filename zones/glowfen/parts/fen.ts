@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { far, kind, pulse, solid, surface, type LiveValue, type Zone } from '@engine2/sdk';
 import { drift, rise, tree as treeShader, water as waterShader } from '../shaders/index.ts';
-import { channelX, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
+import { channelX, fenHeight, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
 
 export function materials() {
   return {
@@ -39,13 +39,13 @@ const flicker = <T extends THREE.PointLight>(lamp: T, rate: number, amount: numb
   return pulse(lamp, { period: (2 * Math.PI) / (rate * 2.1), min: (1 - amount) / (1 + amount) });
 };
 
-/** The caps at the trees' feet: which tree, where, how large, and whether they are clear of the roads. */
-function capRows(land: Land): { pink: boolean; tree: number; x: number; z: number; s: number; lift: number; clear: boolean }[] {
+/** The caps at the trees' feet: which tree, where, and how large. */
+function capRows(): { pink: boolean; tree: number; x: number; z: number; s: number; lift: number }[] {
   const rand = stream(19), spots = mangroveSpots();
   return Array.from({ length: 420 }, (_, i) => {
     const tree = Math.floor(rand() * spots.length), [sx, sz] = spots[tree]!, a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
     const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r;
-    return { pink: i % 3 === 0, tree, x, z, s, lift: rand() * 0.7, clear: land.toRoad(sx, sz) >= 13 && land.toRoad(x, z) >= 10 };
+    return { pink: i % 3 === 0, tree, x, z, s, lift: rand() * 0.7 };
   });
 }
 /**
@@ -71,7 +71,7 @@ function litFromBelow(geometry: THREE.BufferGeometry, tree: THREE.Object3D, caps
 
 /** Mangroves: arched stilt roots, a leaning trunk, a dark canopy. Every tree is its own shape, as in the live zone. */
 export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
-  const rand = stream(13), rows = land.travel ? capRows(land) : [];
+  const rand = stream(13), rows = capRows();
   kind(part, 'tree');
   mangroveSpots().forEach(([x, z, s], n) => {
     const top = new THREE.Vector3(lerp(-0.6, 0.6, rand()), 3.2, lerp(-0.6, 0.6, rand())), bark: THREE.BufferGeometry[] = [], leaf: THREE.BufferGeometry[] = [];
@@ -88,14 +88,13 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
       const b = new THREE.IcosahedronGeometry(1.6 + rand() * 1.2, 1).scale(1, 0.6, 1);
       leaf.push(b.translate(top.x + lerp(-2.6, 2.6, rand()), 5 + rand() * 1.6, top.z + lerp(-2.6, 2.6, rand())));
     }
-    if (land.toRoad(x, z) < 13) return;
     const tree = new THREE.Group();
     tree.name = `mangrove-${n + 1}`;
     tree.position.set(x, land.height(x, z) - 0.1, z);
     tree.scale.setScalar(s);
-    const mine = rows.filter((c) => c.tree === n && c.clear).map((c) => ({ at: new THREE.Vector3(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z), colour: new THREE.Color(c.pink ? '#ff4fd8' : '#3ff2e0'), s: c.s }));
-    const lit = (g: THREE.BufferGeometry, flat: boolean): THREE.BufferGeometry => (land.travel ? litFromBelow(g, tree, mine, flat) : g);
-    const trunkMesh = new THREE.Mesh(lit(joined(bark), false), land.travel ? M.litBark : M.bark), crown = new THREE.Mesh(lit(joined(leaf), true), land.travel ? M.litLeaf : M.leaf);
+    const mine = rows.filter((c) => c.tree === n).map((c) => ({ at: new THREE.Vector3(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z), colour: new THREE.Color(c.pink ? '#ff4fd8' : '#3ff2e0'), s: c.s }));
+    const lit = (g: THREE.BufferGeometry, flat: boolean): THREE.BufferGeometry => litFromBelow(g, tree, mine, flat);
+    const trunkMesh = new THREE.Mesh(lit(joined(bark), false), M.litBark), crown = new THREE.Mesh(lit(joined(leaf), true), M.litLeaf);
     trunkMesh.name = 'bark'; crown.name = 'crown';
     tree.add(trunkMesh, crown);
     const post = hiddenSolid(new THREE.CylinderGeometry(1.2 * s, 1.2 * s, 3, 8), M.bark, 'wood');
@@ -107,7 +106,7 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
 
 /** Glowing caps at the mangrove feet, two thirds cyan and one third pink. */
 export function caps(zone: Zone, M: Materials, land: Land): void {
-  const shape = new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), rows = capRows(land);
+  const shape = new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), rows = capRows();
   for (const [name, pink, material] of [['caps-cyan', false, M.capCyan], ['caps-pink', true, M.capPink]] as const) {
     const mine = rows.filter((c) => c.pink === pink);
     zone.scatter(name, new THREE.Mesh(shape, material), mine.length, (at, i) => {
@@ -123,7 +122,6 @@ export function caps(zone: Zone, M: Materials, land: Land): void {
 export function glows(part: THREE.Group, land: Land): void {
   const spots = mangroveSpots().filter(([x, z]) => Math.hypot(x - SPAWN.x, z - SPAWN.z) < 90).slice(0, 8);
   spots.forEach(([x, z], i) => {
-    if (land.toRoad(x, z) < 13) return;
     const lamp = new THREE.PointLight(i % 3 ? '#3ff2e0' : '#ff4fd8', 6, 14, 2);
     lamp.name = `glow-${i + 1}`;
     lamp.position.set(x + 1.5, 0.8, z + 1);
@@ -153,7 +151,6 @@ export function pads(zone: Zone, M: Materials, land: Land): void {
   const stalk = new THREE.ConeGeometry(0.06, 1, 3, 1, true).translate(0, 0.5, 0);
   zone.scatter('reeds', new THREE.Mesh(stalk, M.reed), reed.length, (at, i) => {
     const r = reed[i];
-    if (land.toRoad(r.x, r.z) < 9) return false;
     at.position.set(r.x, Math.max(WATER_LEVEL, land.height(r.x, r.z)) - 0.05, r.z);
     at.rotation.set(0, r.turn, r.lean, 'YZX'); at.scale.set(1, r.h, 1);
   }, { kind: 'plant' });
@@ -261,4 +258,17 @@ export function water(part: THREE.Group): void {
   sheet.name = 'water';
   sheet.position.y = WATER_LEVEL;
   part.add(sheet);
+}
+
+/** A hoverboard. It looks to -z. */
+function hoverboard(M: Materials): THREE.Group {
+  const g = new THREE.Group(), plank = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 1.9), M.plank), glow = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 1.6).translate(0, -0.07, 0), M.capCyan);
+  plank.name = 'board'; glow.name = 'glow';
+  g.add(plank, glow);
+  return g;
+}
+/** Boards to ride: on the spawn bank, by the shrine, and on the dry rim near each border. Each looks into the zone. */
+export function boards(zone: Zone, M: Materials): void {
+  const at = [['north', 4, -226, Math.PI], ['south', 4, 226, 0], ['east', 226, 4, Math.PI / 2], ['west', -226, 4, -Math.PI / 2], ['middle', 3.5, 74, 0], ['shrine', 5, -64, Math.PI]] as const;
+  for (const [name, x, z, facing] of at) zone.ride(`board-${name}`, { kind: 'board', at: [x, Math.max(WATER_LEVEL, fenHeight(x, z)) + 0.45, z], facing, craft: hoverboard(M) });
 }

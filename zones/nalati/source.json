@@ -1,6 +1,6 @@
 {
  "room": "../nalati-clean-room",
- "commit": "89023ac047ec8ad57e13f3105d1fb967665d7277",
+ "commit": "7948f130afa747b6925230abb3aa6eefc7186f02",
  "files": [
   "core/math.ts",
   "core/packed.ts",

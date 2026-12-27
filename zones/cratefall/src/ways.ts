@@ -1,6 +1,6 @@
-// The travel version's ways down. In the room a door moves you into the vault, the Locks, the Workings and the arena; here stairs go round an open
+// The ways down. In the room a door moves you into the vault, the Locks, the Workings and the arena; here stairs go round an open
 // shaft and tunnels lead on from it, so that you can walk in, or fall or fly down the middle. Built of the room's own stone, iron and lamps.
-import { OPEN, travel } from './travel.ts';
+import { OPEN } from './halls.ts';
 import { wallLamp } from './room/world/vault.ts';
 import { pixelText } from './room/world/props.ts';
 import { addPool } from './room/gfx/lighting.ts';
@@ -31,18 +31,18 @@ const IRON = 0x544f43, BRONZE = 0x9c8053, N = { col: 'none' } as const;
 
 /** Whether a place in the open is where a shaft comes up: the land there is cut away, and nothing grows. A turned shaft's square is taken wide enough for the land's 2 m squares. */
 export function mouth(x: number, z: number, more = 0): boolean {
-  return travel.on && SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const c = Math.cos(s.yaw ?? 0), n = Math.sin(s.yaw ?? 0), dx = x - s.x, dz = z - s.z; return Math.max(Math.abs(dx * c - dz * n), Math.abs(dx * n + dz * c)) <= (s.yaw ? 7 : 8) + more; });
+  return SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const c = Math.cos(s.yaw ?? 0), n = Math.sin(s.yaw ?? 0), dx = x - s.x, dz = z - s.z; return Math.max(Math.abs(dx * c - dz * n), Math.abs(dx * n + dz * c)) <= (s.yaw ? 7 : 8) + more; });
 }
 /** Whether what stands at a place, `pad` across, would touch a shaft's collar or the way to its gate. For the yard's dressing, which leaves out whole things. */
 export function onStairs(x: number, z: number, pad = 0): boolean {
-  return travel.on && SHAFTS.some((s) => {
+  return SHAFTS.some((s) => {
     if (!OPEN.includes(s.place) || s.clear === 0) return false; const t = (s.yaw ?? 0) - s.enter * Math.PI / 2, c = Math.cos(t), n = Math.sin(t), dx = x - s.x, dz = z - s.z, u = dx * c - dz * n, v = dx * n + dz * c, C = s.collar ?? 8.6;
     return Math.max(Math.abs(u), Math.abs(v)) < C + pad || Math.abs(u + (s.half ?? 6) - W / 2) < 2.2 + pad && v < 0 && v > -C - 3.5 - pad;
   });
 }
 /** Whether a thing of the yard's would stand over a shaft, or in front of its gate. (The arena's stairs lie in the Titan's yard, whose own gate stands before them: nothing is cleared there.) */
 export function inWay(x: number, z: number): boolean {
-  return travel.on && SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const t = (s.yaw ?? 0) - s.enter * Math.PI / 2, c = Math.cos(t), n = Math.sin(t), dx = x - s.x, dz = z - s.z, u = dx * c - dz * n, v = dx * n + dz * c, R = (s.half ?? 6) + .6; return Math.max(Math.abs(u), Math.abs(v)) < R || Math.abs(u + R - .6 - W / 2) < 2.2 && v < -R && v > -R - (s.clear ?? 5.5); });
+  return SHAFTS.some((s) => { if (!OPEN.includes(s.place)) return false; const t = (s.yaw ?? 0) - s.enter * Math.PI / 2, c = Math.cos(t), n = Math.sin(t), dx = x - s.x, dz = z - s.z, u = dx * c - dz * n, v = dx * n + dz * c, R = (s.half ?? 6) + .6; return Math.max(Math.abs(u), Math.abs(v)) < R || Math.abs(u + R - .6 - W / 2) < 2.2 && v < -R && v > -R - (s.clear ?? 5.5); });
 }
 /** Whether a triangle of the land goes: all of it in a straight shaft's square, or any of it in a turned one's. */
 export function cut(...points: readonly (readonly [number, number])[]): boolean {
@@ -170,7 +170,6 @@ function doorway(game: any, place: Inside, x: number, y: number, z: number, w: n
 }
 
 export function build(game: any): void {
-  if (!travel.on) return;
   for (const s of SHAFTS) if (OPEN.includes(s.place)) shaft(game, s);
   if (OPEN.includes('locks')) { tunnel(game, 'locks', [[98, -57.6, 102], [98, -57.6, 94.5], [64, -57.6, 94.5], [64, -57.6, 98.2]]); doorway(game, 'locks', 64, -57.6, 98, 3.2, 2.7); }
   if (OPEN.includes('workings')) { const y = WORKINGS.y; tunnel(game, 'workings', [[148, y, 100], [148, y, 106], [WORKINGS.x, y, 106], [WORKINGS.x, y, 101.2]]);

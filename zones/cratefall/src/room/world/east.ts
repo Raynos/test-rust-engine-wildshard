@@ -1,4 +1,3 @@
-import { either } from '../../travel.ts';
 import * as THREE from 'three';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, damp, rand } from '../core/util.ts';
@@ -13,7 +12,7 @@ import { addGlow } from '../gfx/lighting.ts';
 import type { Glow } from '../gfx/lighting.ts';
 import { T } from '../gfx/textures.ts';
 import type { Mob } from '../../cuts/types.ts';
-import { noLift } from '../../travel.ts';
+import { noLift } from '../../halls.ts';
 import { BANDS, BAND_GATES, GAUNTLET, PAL, TITAN_GATE, VAULT_PORTAL } from './layout.ts';
 import type { BandGate } from './layout.ts';
 import { TransferLift } from './transferlift.ts';
@@ -34,7 +33,7 @@ function gateDir(g: BandGate): [number, number] {
 }
 export const TITAN_YARD = { x: TITAN_GATE.x, z: TITAN_GATE.z, side: 16, yaw: Math.atan2(26, -22) };
 export const BEACONS = [
-  { x: either(-11, -30), z: -138, name: 'North Road Beacon' }, { x: either(-11, -27), z: 146, name: 'South Road Beacon' },
+  { x: -11, z: -138, name: 'North Road Beacon' }, { x: -11, z: 146, name: 'South Road Beacon' },
   { x: -136, z: 150, name: 'Lakeshore Beacon' }, { x: 176, z: -62, name: 'Slagworks Beacon' },
 ];
 
@@ -70,7 +69,7 @@ export function buildEast(game: Game) {
       g.push().translate(-4.75, h - 2.6, iz); pixelIcon(g, 'skull', 0.16, { color: PAL.amber, emit: 1.8 }); g.pop();
       g.push().translate(4.75, h - 2.6, iz); pixelIcon(g, 'skull', 0.16, { color: PAL.amber, emit: 1.8 }); g.pop();
       g.pop();
-      if (noLift('arena')) return;            // (the travel version's stairs go down here: src/ways.ts)
+      if (noLift('arena')) return;            // (the zone's stairs go down here: src/ways.ts)
       // floor + portal dais at the back
       g.box(s, 0.3, s, { at: [0, 0.05, 0], color: 0xa99d88, layer: T.PAVER, uvScale: 0.3 });
       g.cyl(4.6, 5, 0.5, 20, { at: [0, 0.35, -s / 2 + 5], color: 0xa99c83, layer: T.FREESTONE, col: true });

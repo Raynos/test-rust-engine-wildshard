@@ -746,7 +746,7 @@ function fill(c: Ctx, b: number) {
     if (!q || ridgeAt(q.x, q.z) > 0.4 || q.x < B.x0 + 3) continue;
     // (on ground kept for the works: built all the same, so the dice fall as they did, and thrown away)
     const off = c.onKept(q.x, q.z, Math.min((v.hx ? Math.max(v.hx, v.hz!) : v.r) * 0.7, 3.2)), nl = c.info.lamps.length, nm = masts.length;
-    const open = !off && c.onOpening(q.x, q.z, Math.min((v.hx ? Math.max(v.hx, v.hz!) : v.r) * 0.7, 3.2));     // (the travel version's stairs come up here)
+    const open = !off && c.onOpening(q.x, q.z, Math.min((v.hx ? Math.max(v.hx, v.hz!) : v.r) * 0.7, 3.2));     // (the zone's stairs come up here)
     if (off) c.mute++;
     if (open) c.opening++;
     v.f(c, q.x, q.z, q.yaw, r, b); n++;
