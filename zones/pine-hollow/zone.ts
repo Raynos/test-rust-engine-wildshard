@@ -14,7 +14,6 @@ import { forest } from './src/forest.ts';
 import { dress } from './src/ground.ts';
 import { heart } from './src/heart.ts';
 import { hollow } from './src/hollow.ts';
-import { countLamps } from './src/lamps.ts';
 import { mines } from './src/mines.ts';
 import { sites } from './src/sites.ts';
 import { town } from './src/town.ts';
@@ -75,7 +74,6 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   console.log(`forest: ${told.left} of ${told.trees} trees; ${(told.before / 1e6).toFixed(1)} million triangles in the room, ${(told.after / 1e6).toFixed(1)} million here; the giant tree ${giant.toLocaleString('en')}`);
   console.log(`places: ${built.triangles.toLocaleString('en')} triangles in ${built.pieces} pieces, ${built.lamps} lamps`);
   console.log(`town: ${elves.triangles.toLocaleString('en')} triangles in ${elves.pieces} pieces, ${elves.lamps} lamps, ${elves.solids} solid shapes`);
-  console.log(countLamps(1)); // the torch at the shore
   console.log(`mines: ${dwarves.rock.toLocaleString('en')} triangles of rock and ${dwarves.props.toLocaleString('en')} of what stands in them, in ${dwarves.pieces} pieces`);
   console.log(`hollow: ${wood.triangles.toLocaleString('en')} triangles in ${wood.pieces} pieces`);
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge; nothing grows on ${Math.round(bare.spots / 4)} m2 that are built on or open`);
