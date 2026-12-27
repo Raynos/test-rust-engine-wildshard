@@ -5,7 +5,7 @@ import { Matrix4, Quaternion, Vector3, type Bone as Joint, type BufferGeometry, 
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 
 /** What a corner is of: bits 1 and up of its kind. `look.wgsl` reads it. */
-export const KIND = { body: 0, prop: 2 } as const;
+export const KIND = { body: 0, prop: 2, beast: 4 } as const;
 /** That game looks to -z and the engine to +z: half a turn round the way up. */
 const TURN = [-1, 1, -1] as const;
 /** Colours are kept as the eye sees them, so that 256 steps are enough. */
@@ -33,6 +33,12 @@ export class Sheet {
   body(g: BufferGeometry, eyes: readonly number[]): number {
     const from = this.length, get = (n: string) => g.getAttribute(n), P = get('position'), N = get('normal'), C = get('color'), F = get('aFin'), I = get('skinIndex'), W = get('skinWeight'), p = new Vector3(), n = new Vector3();
     for (let i = 0; i < P.count; i++) this.#corner(open(p.fromBufferAttribute(P, i), [0, 1, 2, 3].reduce((s, k) => s + (eyes.includes(I.getComponent(i, k)) ? W.getComponent(i, k) : 0), 0)), n.fromBufferAttribute(N, i), [0, 1, 2, 3].map((k) => I.getComponent(i, k)), [0, 1, 2, 3].map((k) => W.getComponent(i, k)), [seen(C.getX(i)), seen(C.getY(i)), seen(C.getZ(i)), 1], [F.getX(i) / 8, 0, 0], KIND.body);
+    return from;
+  }
+  /** A camel with its load. Its surfaces are numbered there: coat, leather, wool, brass, a wet eye, a rug, a roll. A rug has a place on the loom besides, and a lamp glows by what its colour lacks. */
+  beast(g: BufferGeometry): number {
+    const from = this.length, get = (n: string) => g.getAttribute(n), P = get('position'), N = get('normal'), C = get('color'), I = get('skinIndex'), W = get('skinWeight'), S = get('finish'), T = get('weft'), L = get('aGlow'), p = new Vector3(), n = new Vector3();
+    for (let i = 0; i < P.count; i++) this.#corner(p.fromBufferAttribute(P, i), n.fromBufferAttribute(N, i), [0, 1, 2, 3].map((k) => I.getComponent(i, k)), [0, 1, 2, 3].map((k) => W.getComponent(i, k)), [seen(C.getX(i)), seen(C.getY(i)), seen(C.getZ(i)), 1 - Math.min(1, L.getX(i))], [S.getX(i) / 8, T.getX(i), T.getY(i)], KIND.beast);
     return from;
   }
   /** A thing that hangs on one bone. What has no surface of its own is dull, smooth or steel. `at`: from its own place to that of the resting body, or to the bone that is its own. */
@@ -71,7 +77,7 @@ export class Frame {
   readonly #parents: number[]; readonly #inverse: Matrix4[];
   constructor(mesh: SkinnedMesh, root: Object3D) {
     this.mesh = mesh; this.root = root; const bones = mesh.skeleton.bones;
-    this.#parents = bones.map((b) => bones.indexOf(b.parent as Joint)); this.#inverse = mesh.skeleton.boneInverses; this.many = bones.length + 2; this.lids = ['lidL', 'lidR'].map((n) => bones.findIndex((b) => b.name === n));
+    this.#parents = bones.map((b) => bones.indexOf(b.parent as Joint)); this.#inverse = mesh.skeleton.boneInverses; this.many = bones.length + 2; this.lids = ['lidL', 'lidR'].map((n) => bones.findIndex((b) => b.name === n)).filter((i) => i >= 0);
   }
   /** From a bone's place to that of the resting body. */
   rest(bone: number): Matrix4 { return this.#inverse[bone]!.clone().invert(); }

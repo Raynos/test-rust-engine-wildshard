@@ -9,6 +9,7 @@ import { person, writeWebp, type Actor, type Bone, type Form, type Ground, type 
 import { all, carried, fewer, Frame as Rig, joined, Sheet, type Shot } from './body.ts';
 import { build, imports, watch, type Room, type Someone } from './town.ts';
 import { bitsOf, floorAt, RATE, round, secondsOf, together, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
+import { camels, Herd } from './camel.ts';
 import { talkOf } from './words.ts';
 
 /** The browser that a room is given: with canvases, unlike the engine's own. */
@@ -28,7 +29,7 @@ class Body {
 
 async function make(room: Room, _folder: string, ground: Ground): Promise<Life> {
   await build(room, page); const { G, THREE } = room;
-  const sheet = new Sheet(), forms: Form[] = [], moves: Move[] = [], left: string[] = [], actors: Actor[] = [], had = new Map<string, number>(); let skeleton: Bone[] | undefined;
+  const sheet = new Sheet(), forms: Form[] = [], moves: Move[] = [], left: string[] = [], actors: Actor[] = [], had = new Map<string, number>(); const skeletons: Bone[][] = [];
   const { people } = watch(room, 1500, RATE), caravans = caravanFolk(room);
 
   /** Which bone something is moved to while they work, if any. */
@@ -41,7 +42,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
   };
   const bodyOf = async (v: any, jobs: Pose[]): Promise<Body> => {
     room.G.scene.add(v.root); v.update(0); const rig = new Rig(v.body.mesh, v.root), loose = inHand(v, jobs), held: Object3D[] = [];
-    skeleton ??= rig.joints(room.BONE_NAMES);
+    if (!skeletons.length) skeletons.push(rig.joints(room.BONE_NAMES));
     const g = v.body.mesh.geometry, from = sheet.body(g, ['lidL', 'lidR', 'irisL', 'irisR'].map((n) => room.BONE_NAMES.indexOf(n))), street = all(g, from, g.userData.street), parts: Uint32Array[] = [];
     v.root.updateWorldMatrix(true, true);
     for (const o of carried(v.body.mesh) as Mesh[]) {
@@ -86,10 +87,10 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     return { n: record(b, `${who} ${pose.gesture || pose.task || pose.action}${pose.action === 'sit' ? ' sitting' : ''}`, pose, once ? { once: bit.frames } : {}), once };
   };
   const styleOf = (b: Body): string => `${b.v.idle ?? ''}`;
-  const planOf = (b: Body, who: string, name: string, bits: Bit[]): Leg[] | undefined => {
+  const planOf = (name: string, bits: Bit[], doing: (bit: Bit) => { n: number; once: boolean }): Leg[] | undefined => {
     const plan: Leg[] = [];
     for (const [i, bit] of bits.entries()) {
-      const { n, once } = does(b, who, bit), f = bit.frames.at(-1)!;
+      const { n, once } = doing(bit), f = bit.frames.at(-1)!;
       if (bit.goes) { const next = bits[(i + 1) % bits.length]!.frames.at(-1)!, way = wayOf(ground, bit.frames, next); if (!way) { left.push(`${name}: the way leaves the ground of this build of the zone`); return undefined; } plan.push({ way, does: n }); continue; }
       const y = floorAt(ground, f.x, f.y, f.z); if (y === undefined) { left.push(`${name}: nothing to stand on at ${f.x.toFixed(1)}, ${f.z.toFixed(1)}`); return undefined; }
       plan.push({ at: { x: f.x, y, z: f.z, yaw: turned(f.yaw) }, seconds: bit.frames.length / RATE, does: n, ...(once ? { together: true } : {}), ...(bit.key.startsWith('sit') ? { stays: true } : {}) });
@@ -102,7 +103,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     const bits = bitsOf(p.frames), r = round(bits, 60);
     if (!r && new Set(bits.map((b) => b.key)).size > 4) { left.push(`${p.name}: no round of theirs comes back to where it began`); continue; }
     const day = r ?? [bits.at(-1)!], jobs = day.map(middle), v = p.kind === 'resident' ? room.makeNpc(p.id) : room.makeHumanKind(p.def.kind, p.def.seed, { ...p.def.wardrobe, color: p.def.color });
-    const b = await bodyOf(v, jobs), plan = planOf(b, p.id, p.name, day); if (!plan) continue;
+    const b = await bodyOf(v, jobs), plan = planOf(p.name, day, (bit) => does(b, p.id, bit)); if (!plan) continue;
     const words = talkOf(room, p, left), talk = (gesture: string): number => record(b, `${p.id} ${gesture ? `says, ${gesture}` : 'talks'}`, { ...jobs[0]!, action: 'talk', task: '', gesture, speed: 0, aimPitch: 0, progress: 0 }, { most: 9 });
     const says = words?.map(({ gesture, ...page }): Page => ({ ...page, ...(gesture ? { does: talk(gesture) } : {}) }));
     // Bayu and Dima carry together in that game, both in the same spot. Here one of them is half the round ahead.
@@ -110,22 +111,26 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead, talks: words ? talk('') : plan[0]!.does, says, manner: words ? { reach: 2.8, notices: 5, leaves: 5 } : { notices: 0 } }));
     if (p.id === 'dima') left.push('nobody, but Dima is half a round ahead of Bayu: in that game the two stand in one spot');
   }
+  const herd = new Herd(room, sheet, forms, moves, skeletons);
   for (const p of caravans) {
-    const v = room.makeHumanKind(p.def.kind, p.def.seed), { bits: r, late } = together(p.frames, p.def.begins, p.def.lasts);
-    const b = await bodyOf(v, r.map(middle)), plan = planOf(b, p.id, p.name, r); if (!plan) continue;
-    const words = talkOf(room, p, left); actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead: ((-late / RATE) % secondsOf(plan) + secondsOf(plan)) % secondsOf(plan), talks: record(b, `${p.id} talks`, { ...middle(r[0]!), action: 'talk', task: '', gesture: '', speed: 0 }, { most: 9 }), says: words?.map(({ gesture: _, ...page }) => page), manner: { reach: 2.6, notices: 5, leaves: 5 } }));
+    const { bits: r, late } = together(p.frames, p.def.begins, p.def.lasts), from = (plan: Leg[]): number => ((-late / RATE) % secondsOf(plan) + secondsOf(plan)) % secondsOf(plan);
+    if (p.def.kind === 'camel') {
+      if (!camels.there) continue; const c = await herd.one(p.def.seed), plan = planOf(`${p.title}, a camel`, r, (bit) => ({ n: bit.goes ? c.walk : c.stand, once: false })); if (plan) actors.push(person({ id: p.id, form: c.form, look: 0, size: c.size, plan, ahead: from(plan), talks: c.stand })); continue;
+    }
+    const v = room.makeHumanKind(p.def.kind, p.def.seed), b = await bodyOf(v, r.map(middle)), plan = planOf(p.name, r, (bit) => does(b, p.id, bit)); if (!plan) continue;
+    const words = talkOf(room, p, left); actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead: from(plan), talks: record(b, `${p.id} talks`, { ...middle(r[0]!), action: 'talk', task: '', gesture: '', speed: 0 }, { most: 9 }), says: words?.map(({ gesture: _, ...page }) => page), manner: { reach: 2.6, notices: 5, leaves: 5 } }));
   }
-  left.push('the Bounty Board: a thing with a shop\'s notices, no person', 'Bram, Suni, Luma, Enn, Salek and Nadi: they come only with their quests', "Imra's string: it goes only after a quest", 'the camels of both strings: not yet');
+  left.push('the Bounty Board: a thing with a shop\'s notices, no person', 'Bram, Suni, Luma, Enn, Salek and Nadi: they come only with their quests', "Imra's string: it goes only after a quest", ...(camels.there ? [] : ['the camels of both strings: not yet']));
   for (const l of left) console.log(`  left out: ${l}`);
   const talkers = actors.filter((a) => a.says?.length);
-  console.log(`  ${actors.length} people, ${talkers.length} to talk to, ${talkers.reduce((n, a) => n + a.says!.length, 0)} pages; without a word: ${actors.filter((a) => !a.says?.length).map((a) => a.name).join(', ')}`);
+  console.log(`  ${actors.filter((a) => a.name).length} people, ${actors.filter((a) => !a.name).length} camels, ${talkers.length} to talk to, ${talkers.reduce((n, a) => n + a.says!.length, 0)} pages; without a word: ${actors.filter((a) => a.name && !a.says?.length).map((a) => a.name).join(', ')}`);
   console.log(`  ${moves.length} movements, ${moves.reduce((n, m) => n + m.moments.length, 0)} moments; triangles by level, least to most: ${[0, 1, 2, 3].map((k) => { const n = forms.map((f) => f.levels[k]!.length / 3).sort((x, y) => x - y); return `${n[0]}-${n.at(-1)}`; }).join(', ')}`);
   void THREE; void G;
 
   const mood = room.MOODS.golden, v3 = (v: number[], by = 1): string => `vec3f(${v.slice(0, 3).map((n) => (n * by).toFixed(5)).join(', ')})`;
   const light = `const SUN = ${v3(mood.sun, mood.sunIntensity)};\nconst AMB_SKY = ${v3(mood.ambSky)};\nconst AMB_GROUND = ${v3(mood.ambGround)};\nconst HORIZON = ${v3(mood.horizon)};\nconst ZENITH = ${v3(mood.zenith)};\n`;
   return {
-    zone: 'signal-dunes', skeletons: [skeleton!], corners: sheet.done(), forms, looks: [[]], moves, actors, shading: light + readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), picture: pictureOf(room),
+    zone: 'signal-dunes', skeletons, corners: sheet.done(), forms, looks: [[]], moves, actors, shading: light + readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), picture: pictureOf(room),
     // As `signal.css` there has it: paper, with a dark band for the name.
     box: {
       font: "'Cormorant Garamond', 'Iowan Old Style', Georgia, serif", wide: '748 0.95', foot: '0.02', pad: '12 16 13', round: '0', box: '#f4e8d1 #f4e8d1', shade: '0.5', edge: '1 solid #b38e5c', side: '1 solid #b38e5c',
@@ -149,7 +154,7 @@ function caravanFolk(room: Room): Someone[] {
   const out: Someone[] = [], strings = new room.Caravans(); void strings;
   for (const c of strings.list ?? strings.caravans ?? []) {
     if (c.def.requires) continue;
-    const folk = c.members.filter((m: any) => m.kind !== 'camel').map((m: any): Someone & { m: any } => ({ id: `${c.id}-${m.kind}-${m.index}`, name: m.kind === 'guard' ? 'Guard' : 'Drover', title: c.name, kind: 'caravan', def: { kind: m.kind, seed: m.seed, id: c.id, index: m.index }, frames: [], m }));
+    const folk = c.members.map((m: any): Someone & { m: any } => ({ id: `${c.id}-${m.kind}-${m.index}`, name: m.kind === 'camel' ? '' : m.kind === 'guard' ? 'Guard' : 'Drover', title: c.name, kind: 'caravan', def: { kind: m.kind, seed: m.seed, id: c.id, index: m.index }, frames: [], m }));
     // Ten steps a second are enough for them, and three pictures of each.
     const rests: { i: number; s: number }[] = []; let was = c.resting;
     for (let t = 0; c.travelled < c.loop.len * 2.4 && t < 9000; t += 3 / RATE) {
