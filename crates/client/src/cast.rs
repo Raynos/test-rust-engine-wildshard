@@ -60,8 +60,8 @@ pub struct Cast {
     /// Whose life is here, and where they were last seen.
     here: Option<Here>,
     cell: [i32; 2],
-    /// Presses of E and Esc.
-    presses: [i32; 2],
+    /// Presses of E and Esc, and the answers: `In::Answer`.
+    presses: [i32; 3],
     /// What the page was last told, and that it doesn't know the look of this zone's talks yet.
     told: Option<Talk>,
     new_look: bool,
@@ -79,7 +79,7 @@ pub(crate) fn later<T: 'static>(job: impl Future<Output = Result<T, String>> + '
 }
 
 impl Cast {
-    pub fn new(on: bool, phone: bool, presses: [i32; 2]) -> Self {
+    pub fn new(on: bool, phone: bool, presses: [i32; 3]) -> Self {
         let read = |text: &str| {
             Ok(text.lines().filter_map(Listed::read).collect())
         };
@@ -223,14 +223,15 @@ impl Cast {
     }
 
     /// What was pressed. `with`: E, at that one.
-    pub fn hear(&mut self, with: Option<usize>, uses: i32, hushes: i32) {
-        let new = [uses != self.presses[0], hushes != self.presses[1]];
-        self.presses = [uses, hushes];
+    pub fn hear(&mut self, with: Option<usize>, presses: [i32; 3]) {
+        let new: [bool; 3] = std::array::from_fn(|n| presses[n] != self.presses[n]);
+        self.presses = presses;
         let Some(Here { life, actors, .. }) = &mut self.here else {
             return;
         };
         match with {
             _ if new[1] => actors.stop(),
+            _ if new[2] => actors.reply(life, presses[2] as u32 & 15),
             _ if new[0] && actors.talk().is_some() => actors.go_on(life),
             Some(with) => actors.speak(life, with),
             None => {}
@@ -250,7 +251,11 @@ impl Cast {
             Some(What::Talk(n)) if talk.is_none() => actors.first(life, n as usize),
             _ => None,
         };
-        for t in [talk, talk.and_then(|t| actors.next(life, t)), could].into_iter().flatten() {
+        // After a question comes what follows any of its answers.
+        let answers = (0..).map_while(|n| talk.and_then(|t| actors.answer(life, t, n)));
+        let ways = [None].into_iter().chain(answers.map(Some));
+        let after = ways.filter_map(|a| talk.and_then(|t| actors.next(life, t, a)));
+        for t in talk.into_iter().chain(after).chain(could) {
             let page = ::actors::talk::page(life, life.actors[t.with].talk, t.page);
             if let Some(line) = voices.line(life.word(page.sound)) {
                 return Some(line);
@@ -278,11 +283,22 @@ impl Cast {
         let text = talk.map_or(String::new(), |t| {
             let a = &life.actors[t.with];
             let line = t.line + 1;
-            // The page only asks whether it is the last.
-            let many = line + u32::from(actors.next(life, t).is_some());
             let page = ::actors::talk::page(life, a.talk, t.page);
+            let (mut answers, mut asks) = (String::new(), 0);
+            for n in (0..).map_while(|n| actors.answer(life, t, n)) {
+                let own = &life.answers[(page.first_answer + n) as usize];
+                answers += &format!("{n} {}\n", life.word(own.says));
+                asks += 1;
+            }
+            // The page only asks whether it is the last.
+            let many = line + u32::from(asks > 0 || actors.next(life, t, None).is_some());
             let (says, sound) = (life.word(page.says), life.word(page.sound));
-            format!("{}\n{}\n{line} {many} {sound}\n{says}", life.word(a.name), life.word(a.role))
+            let (name, role) = match life.word(page.by) {
+                "" => (life.word(a.name), life.word(a.role)),
+                by => (by, ""),
+            };
+            // How many answers there are, and then each in a line of its own, before what is said.
+            format!("{name}\n{role}\n{line} {many} {sound} {asks}\n{answers}{says}")
         });
         Some(("talk", text))
     }

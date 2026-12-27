@@ -98,9 +98,11 @@ impl CrowdRow {
             moments,
         }
     }
-    /// One of `bodies.rs`, who has no board: so tall, and with that look.
-    pub(crate) fn looks_like(mut self, tall: f32, look: f32) -> Self {
-        self.board = [tall, look, 0.0, DEEP];
+    /// One of `bodies.rs`, who has no board: so tall, with that look, and with three numbers from 0 to 1 for its shading.
+    pub(crate) fn looks_like(mut self, tall: f32, look: f32, small: [f32; 3]) -> Self {
+        // A whole number below 2^24, which an f32 holds as it is.
+        let bits = small.map(|v| (v.clamp(0.0, 1.0) * 255.0).round());
+        self.board = [tall, look, bits[0] + bits[1] * 256.0 + bits[2] * 65536.0, DEEP];
         self
     }
     /// The light under it is looked for. `first`: nothing is known there yet.

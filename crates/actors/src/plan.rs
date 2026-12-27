@@ -25,6 +25,8 @@ pub struct Now {
     pub did: Option<(Does, f32)>,
     pub on_way: bool,
     pub hidden: bool,
+    /// They turn only to whoever speaks to them.
+    pub stays: bool,
 }
 impl Now {
     pub const NOWHERE: Self = Self {
@@ -34,6 +36,7 @@ impl Now {
         did: None,
         on_way: false,
         hidden: true,
+        stays: false,
     };
 }
 
@@ -155,6 +158,7 @@ impl Rounds {
             did: did.then(|| (does(last, last.seconds + since), 1.0 - over)),
             on_way: leg.on_way != 0,
             hidden: leg.flags & leg_flags::HIDDEN != 0,
+            stays: leg.flags & leg_flags::STAYS != 0,
         }
     }
 }

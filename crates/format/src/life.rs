@@ -80,6 +80,8 @@ pub mod leg_flags {
     pub const BACK: u32 = 2;
     /// The movement begins with the leg. Otherwise everybody is at a moment of their own.
     pub const TOGETHER: u32 = 4;
+    /// They turn only to whoever speaks to them, not to everybody who comes near: they sit, say, and get up for a talk.
+    pub const STAYS: u32 = 8;
 }
 pub mod move_flags {
     pub const LOOPS: u32 = 1;
@@ -226,7 +228,8 @@ records! {
         answers: u32,
         first_condition: u32,
         conditions: u32,
-        reserved: [u32; 2],
+        /// Who says it, if it isn't the one whom the talk is with.
+        by: Word,
     }
     Answer = 24 {
         says: Word,
@@ -241,7 +244,8 @@ records! {
         fact: u32,
         is: u32,
         value: f32,
-        reserved: u32,
+        /// Not the fact itself is compared, but what is left of it after so many. 0: the fact itself.
+        of: u32,
     }
 }
 
@@ -426,6 +430,7 @@ impl Life {
         for p in &self.pages {
             word(p.says)?;
             word(p.sound)?;
+            word(p.by)?;
             run(p.first_condition, p.conditions, conditions, "a condition")?;
             sound(p.does == NONE || (p.does as usize) < self.moves.len(), "a page")?;
         }
@@ -433,7 +438,8 @@ impl Life {
             word(a.says)?;
             run(a.first_condition, a.conditions, conditions, "a condition")?;
         }
-        let known = |c: &Condition| c.is <= is::MORE && c.value.is_finite();
+        let can = |c: &Condition| c.of == 0 || (0.0..c.of as f32).contains(&c.value);
+        let known = |c: &Condition| c.is <= is::MORE && c.value.is_finite() && can(c);
         sound(self.conditions.iter().all(known), "a condition")?;
         for a in &self.actors {
             for w in [a.id, a.name, a.role] {

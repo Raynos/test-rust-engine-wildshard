@@ -132,17 +132,34 @@ impl Actors {
             self.times[with] += 1;
         }
     }
-    /// The page after this one. None: it was the last.
-    pub fn next(&self, life: &Life, t: Talk) -> Option<Talk> {
-        // They count as spoken to only for the next talk.
-        let mut facts = self.facts(t.with);
-        facts.times -= 1.0;
-        let page = talk::after(life, life.actors[t.with].talk, t.page, None, &facts)?;
+    /// What this talk goes by: they count as spoken to only for the next one.
+    fn known(&self, t: Talk) -> Facts {
+        let facts = self.facts(t.with);
+        Facts { times: facts.times - 1.0, ..facts }
+    }
+    /// The nth of the answers that one can give now, counted among all of the page's.
+    pub fn answer(&self, life: &Life, t: Talk, nth: usize) -> Option<u32> {
+        let page = talk::page(life, life.actors[t.with].talk, t.page);
+        talk::answers(life, page, &self.known(t)).nth(nth)
+    }
+    /// The page after this one, or after that answer. None: it was the last.
+    pub fn next(&self, life: &Life, t: Talk, answer: Option<u32>) -> Option<Talk> {
+        let page = talk::after(life, life.actors[t.with].talk, t.page, answer, &self.known(t))?;
         Some(Talk { page, line: t.line + 1, ..t })
     }
-    /// The next page, or it is over.
+    /// The next page, or it is over. A question waits for one of its answers.
     pub fn go_on(&mut self, life: &Life) {
-        self.talk = self.talk.and_then(|t| self.next(life, t));
+        self.talk = self.talk.and_then(|t| match self.answer(life, t, 0) {
+            Some(_) => Some(t),
+            None => self.next(life, t, None),
+        });
+    }
+    /// One gives that answer, if it is one of those that can be given.
+    pub fn reply(&mut self, life: &Life, answer: u32) {
+        let Some(t) = self.talk else { return };
+        if (0..).map_while(|n| self.answer(life, t, n)).any(|n| n == answer) {
+            self.talk = self.next(life, t, Some(answer));
+        }
     }
     pub fn stop(&mut self) {
         self.talk = None;
@@ -175,9 +192,9 @@ impl Actors {
             if spoken_to && far > manner.leaves {
                 self.talk = None;
             }
-            let stands = !one.now.on_way && far < manner.notices;
+            let turns = !one.now.on_way && !one.now.stays && far < manner.notices;
             let wanted = match to_player {
-                Some(to) if spoken_to || stands => short(to.x.atan2(to.z) - one.now.yaw),
+                Some(to) if spoken_to || turns => short(to.x.atan2(to.z) - one.now.yaw),
                 _ => 0.0,
             };
             one.turned = short(one.turned + short(wanted - one.turned) * part);
@@ -243,6 +260,9 @@ impl Actors {
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
                 space,
+                own: own_part(i),
+                talks: one.talks,
+                mouth: 0.0,
                 moments: &self.moments,
             });
             let Some(row) = row else { break };
@@ -275,10 +295,14 @@ impl Actors {
     }
 }
 
+/// From 0 to 1, another one for everybody.
+fn own_part(i: usize) -> f32 {
+    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
+    (mixed >> 16) as f32 / 65536.0
+}
 /// Not everybody begins with the same foot, or breathes at the same time.
 fn own_time(i: usize) -> f64 {
-    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
-    (mixed >> 16) as f64 / 65536.0 * 40.0
+    own_part(i) as f64 * 40.0
 }
 
 /// The level for somebody so far away, with so many nearer than them.
@@ -435,6 +459,21 @@ mod tests {
         assert_eq!(s.actors.talk().unwrap().line, 1);
         s.actors.go_on(&s.life);
         assert_eq!(s.actors.talk(), None);
+        // A question waits: neither E nor an answer that isn't there gets one past it.
+        s.life.answers = vec![
+            format::life::Answer { next: 1, ..Default::default() },
+            format::life::Answer { next: format::NONE, ..Default::default() },
+        ];
+        s.life.pages[0].answers = 2;
+        s.actors.speak(&s.life, 0);
+        s.actors.go_on(&s.life);
+        s.actors.reply(&s.life, 2);
+        assert_eq!(s.actors.talk().unwrap().page, 0);
+        s.actors.reply(&s.life, 0);
+        assert_eq!(s.actors.talk().unwrap().page, 1);
+        s.actors.speak(&s.life, 0);
+        s.actors.reply(&s.life, 1);
+        assert_eq!(s.actors.talk(), None);
         // Who has nothing to say isn't asked.
         s.actors.speak(&s.life, 2);
         assert_eq!(s.actors.talk(), None);
@@ -516,5 +555,12 @@ mod tests {
         );
         s.frames(240, Vec3::new(9.0, 1.6, -2.0));
         assert!(s.actors.all[0].turned.abs() < 0.05);
+        // Whoever sits stays as they sit until somebody speaks to them.
+        s.life.legs[0].flags = format::life::leg_flags::STAYS;
+        s.frames(240, Vec3::new(2.0, 1.6, -2.0));
+        assert!(s.actors.all[0].turned.abs() < 0.05);
+        s.actors.speak(&s.life, 0);
+        s.frames(240, Vec3::new(2.0, 1.6, -2.0));
+        assert!((s.actors.all[0].turned - std::f32::consts::FRAC_PI_2).abs() < 0.05);
     }
 }

@@ -47,15 +47,21 @@ person({
 | Move | Finished moments of all bones, some a second |
 | Plan | Legs one after another, each at a spot or on a way |
 | Manner | The word on the key, and how somebody takes notice of a player |
-| Page | One thing that is said, its recording, answers and conditions |
+| Page | One thing that is said, who says it, its recording, answers, conditions |
+
+A page with answers waits for one of them: the number keys, a click or a tap give it, and E does nothing there. Only answers
+whose conditions hold are shown.
 
 - **The world's clock moves everybody.** The plan goes round and round, so nobody has to send where
   anyone is. Only whom one talks to waits, on that page alone, and then hurries after the clock.
 - **What goes round must end where it began.** `writeLife` refuses a plan whose next leg begins
   elsewhere, a step three times as fast as the rest, and a movement whose last moment is far from
   its first. It names the actor and the movement. Behind a door, with `hidden`, anything goes.
+- **Whoever sits** has `stays` on that leg: they don't turn round on their seat to everybody who comes
+  near, only to whoever speaks to them.
 - **Conditions** compare a fact with a number. The engine knows `hour` and `times`, how often one
-  spoke to them. What it doesn't know is 0.
+  spoke to them. What it doesn't know is 0. A fourth number compares what is left after so many:
+  `['times', '=', 1, 3]` is said at the second, fifth and eighth time.
 - **Answers** are in the file and in `crates/actors`. The box doesn't show them yet.
 
 ## 3. The zone's shading
@@ -67,7 +73,8 @@ fn body_look(b: BodyIn) -> BodyOut
 ```
 
 `BodyIn` has the corner's own numbers, its place in the resting body, which way it looks, the way to
-the eye and to the sun, and how much of sun and sky gets there. `BodyOut` is a colour, how metallic
+the eye and to the sun, and how much of sun and sky gets there. Then the clock in seconds, and three numbers from 0 to 1:
+one of their own, how much they talk, and how loud their voice is, which is 0 for now. `BodyOut` is a colour, how metallic
 and rough it is, how many times the zone's sky light it takes, light on top, and whether anything is
 there. `body_number(i)` gives one of the look's twelve, `body_picture(b, uv, tile, wide)` a part of
 the file's picture. Lamps, sun, fog and shade come from the engine.
@@ -92,9 +99,9 @@ table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED`
 | `ACTR` | 80 | Form, look, size, plan, manner and talk of one |
 | `MANN` | 48 | A manner |
 | `TALK` | 16 | A talk: its pages |
-| `PAGE` | 48 | What is said, its recording, what comes next |
+| `PAGE` | 48 | What is said, its recording, what comes next, who else says it |
 | `ANSW` | 24 | An answer, and the page it leads to |
-| `COND` | 16 | A fact, a comparison, a number |
+| `COND` | 16 | A fact, a comparison, a number, after how many it goes round |
 | `WORD` | | All words, UTF-8 |
 | `THEM` | | The look of the talk box, name and value in each line |
 | `WGSL` | | The shading |

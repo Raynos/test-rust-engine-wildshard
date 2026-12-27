@@ -141,21 +141,31 @@ struct Line {
     role: String,
     text: String,
     is_last: bool,
+    /// What one can say to it, each with the number by which the engine knows it.
+    answers: Vec<(u32, String)>,
 }
 impl Line {
-    /// Name, role, "line of lines" and the text, each in a line of its own.
+    /// Name, role, "line lines recording answers", the answers and the text, each in a line of its own.
     fn read(said: &str) -> Option<Self> {
         let mut parts = said.splitn(4, '\n');
         let (name, role) = (parts.next()?.into(), parts.next()?.into());
-        // Behind them stands what the recording is called.
         let mut at = parts.next()?.split(' ');
         let (now, many) = (at.next()?, at.next()?);
-        let text = parts.next()?.into();
+        let asks: usize = at.nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
+        let mut text = parts.next()?;
+        let mut answers = Vec::new();
+        for _ in 0..asks {
+            let (own, rest) = text.split_once('\n')?;
+            let (n, says) = own.split_once(' ')?;
+            answers.push((n.parse().ok()?, says.into()));
+            text = rest;
+        }
         Some(Self {
             name,
             role,
-            text,
+            text: text.into(),
             is_last: now == many,
+            answers,
         })
     }
 }
@@ -196,6 +206,17 @@ impl Talk {
     }
     pub fn is_open(&self) -> bool {
         self.line.is_some()
+    }
+    /// It is a question, and waits for one of its answers.
+    pub fn asks(&self) -> bool {
+        self.line.as_ref().is_some_and(|l| !l.answers.is_empty())
+    }
+    /// The engine's key for the nth answer: `Digit1` is the first.
+    pub fn answer(&self, code: &str) -> Option<String> {
+        let digit = code.strip_prefix("Digit").or(code.strip_prefix("Numpad"))?;
+        let nth = digit.parse::<usize>().ok()?.checked_sub(1)?;
+        let (n, _) = self.line.as_ref()?.answers.get(nth)?;
+        Some(format!("Answer{n}"))
     }
     /// How many letters are there by now. None: nobody speaks.
     pub fn shown(&self, now: Instant) -> Option<usize> {
@@ -242,7 +263,13 @@ impl Talk {
         let whole = laid(&line.text, ink);
         let row = size * 1.42;
         let rows = whole.rows.len().max(2) as f32;
-        let high = l.pad[0] + rows * row + 8.0 + 32.0 + l.pad[2];
+        // The answers stand one under another, and in place of the word at the foot.
+        const ANSWER: f32 = 34.0;
+        let below = match line.answers.len() {
+            0 => 32.0,
+            n => n as f32 * ANSWER,
+        };
+        let high = l.pad[0] + rows * row + 8.0 + below + l.pad[2];
         let foot = screen.bottom() - l.foot * screen.height();
         let left = screen.center().x - wide / 2.0;
         let r = Rect::from_min_max(pos2(left, foot - high), pos2(left + wide, foot));
@@ -328,6 +355,22 @@ impl Talk {
             from += many + usize::from(one.ends_with_newline);
         }
 
+        if !line.answers.is_empty() {
+            let is_whole = shown >= line.text.chars().count();
+            let top = r.bottom() - l.pad[2] - below;
+            for (n, (_, says)) in line.answers.iter().enumerate().filter(|_| is_whole) {
+                let at = pos2(r.left() + l.pad[1], top + n as f32 * ANSWER);
+                let key = Rect::from_min_size(at + vec2(0.0, 5.0), vec2(25.0, 24.0));
+                p.rect_filled(key, 4.0, l.key[0]);
+                p.rect_stroke(key, 4.0, Stroke::new(1.0, l.key[1]), StrokeKind::Inside);
+                let t = Type(Face::Wide, 14.0, 0.0);
+                let number = (n + 1).to_string();
+                look::text(p, key.center(), Align2::CENTER_CENTER, &number, t, l.key[2]);
+                let at = pos2(key.right() + 10.0, key.center().y);
+                look::text(p, at, Align2::LEFT_CENTER, says, Type(face, 16.0, 0.0), ink);
+            }
+            return;
+        }
         let word = &l.words[usize::from(line.is_last)];
         let middle = r.bottom() - l.pad[2] - 14.0;
         let arrow = pos2(r.right() - l.pad[1] - 8.0, middle);
@@ -391,6 +434,15 @@ mod tests {
         assert!(t.hurry(now));
         assert_eq!(t.shown(now), Some(15));
         assert!(!t.hurry(now));
+        t.follow(
+            "types\t20 90 200",
+            "Ada\nSheriff\n2 3  2\n0 Yes, I do.\n3 No.\nDo you?\nWell?",
+            now,
+        );
+        assert_eq!(t.line.as_ref().unwrap().text, "Do you?\nWell?");
+        assert!(t.asks() && t.hurry(now));
+        assert_eq!(t.answer("Digit2").as_deref(), Some("Answer3"));
+        assert_eq!((t.answer("Digit3"), t.answer("KeyE")), (None, None));
         t.follow("types\t20 90 200", "", now);
         assert!(!t.is_open() && !t.hurry(now));
     }
