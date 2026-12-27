@@ -157,35 +157,7 @@ Tiles are another matter. The wood needs 9,850 of them now, by `full.tiles` time
 Nine Dragon about 12,700. 8,192 tiles would allow 6,963. When they run short only the textures get less sharp, so that is
 a choice for step 5: 134 MB against textures that stay sharp to about 80 % of the distance.
 
-## Where it has to go
+## Where it has to go, and the steps
 
-| When              | All, at most | Our buffers, at most |
-|-------------------|-------------:|---------------------:|
-| Every release     | not above the last | not above the last |
-| After steps 1 to 3 | 3.5 GB      | 1.4 GB               |
-| After step 5      | 2.5 GB       | 1.0 GB               |
-| The goal          | 1.5 GB       | under 1.0 GB         |
-
-1.5 GB is the goal of 22 December. With no corners at all the start would still weigh about 3.2 GB, so step 3 alone does
-not reach it: the driver's blocks and our own 1.6 GB have to shrink too.
-
-## The steps
-
-Each is a commit of its own, weighed old against new in turns, and none may make a picture worse or slower: at most
-0.3 M more clocks of the card in any of the usual places, and pairs of pictures from the same spot.
-
-1. **Split what nobody has split:** the page's 1.3 GB by thread (Rust's memory, JavaScript, buffers under way, physics)
-   and the 996 MB of graphics memory (shader programs, shadows, targets, uploads, Chrome's own). `flight.ts weigh` is
-   the tool. *Done when* less than 200 MB of each is without a name.
-2. **An alarm.** The release check weighs the page now online and the new one in turns (`tools/pages/weight.ts`), and
-   says no if the new one is heavier by more than chance. In six runs of one page the graphics process without the
-   corners and the finished pictures lay within 18 MB, the page itself within 33, but the corners within 384. So the
-   corners are judged by bytes times triangles, not weighed. *Done when* a page made heavier on purpose is refused.
-3. **Thin corners.** Done on 26 December. A corner hands on 80 bytes instead of 144, or 112 where the card has no
-   half floats: `Packed` in `entry.wgsl`. Material, instance and lamps come from one row number, the place from the way
-   to the eye. The numbers are under "What the thin corners brought".
-4. **The page itself,** largest lot of step 1 first. Whatever is only needed while loading goes back afterwards.
-5. **Our buffers under 1.0 GB:** the shape pages by a third, the triangle list from what is really drawn, tables cut to
-   what the fullest place needs plus a quarter. Far things may get coarser here, so pictures decide.
-
-Phones have a size of their own, about 350 MB of buffers, because an iPhone 13 kills the page at 1,611 MB.
+That is [the memory plan](memory-plan.md) since 27 December. This file keeps what was measured. Of the first five steps of
+26 December, the split, the alarm and the thin corners are done; the page and the buffers are pieces 2 and 3 of the new plan.
