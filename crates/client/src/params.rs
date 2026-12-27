@@ -185,6 +185,8 @@ pub struct Params {
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
+    /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
+    pub passes: u32,
     /// Every zone's own light and picture, whoever has looked at it, and how strong the wide glow is. For trials: `looks::try_out`.
     pub looks: bool,
     pub wide: f32,
@@ -296,6 +298,7 @@ impl Default for Params {
             floors: false,
             hiding: true,
             trunks: 20,
+            passes: 0,
             looks: false,
             wide: 1.0,
             sun: 1,
@@ -566,6 +569,7 @@ impl Params {
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
+            "passes" => self.passes = between(value, 0, 2)?,
             "frame" => self.frame = on()?,
             "looks" => self.looks = on()?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,

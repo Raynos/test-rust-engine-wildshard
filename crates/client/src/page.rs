@@ -988,6 +988,8 @@ fn publish(page: &Rc<Page>) {
                 ("between", get(&mode, "between")),
                 ("repeat", get(&mode, "repeat")),
                 ("skip", get(&mode, "skip")),
+                ("keepNames", get(&mode, "keepNames")),
+                ("passes", get(&mode, "passes")),
                 ("writes", get(&mode, "writes")),
             ],
         )
