@@ -142,6 +142,9 @@ memory goal grew on 27 December.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
+**Since the evening of 27 December all of this has a plan of its own: [Engine 2.7](engine-2.7.md),** with the friendly people (step 5), the
+zones by others (the rest of step 6) and what the zones still lack beside their rooms. The nine objectives above stay here.
+
 Jake, 27 December: first this plan to its end, then everything else that was asked for and isn't there yet. The strict list with
 every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the open ones, in the order they come:
 
