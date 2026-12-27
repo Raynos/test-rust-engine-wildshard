@@ -64,7 +64,7 @@ fn body_picture(b: BodyIn, uv: vec2f, tile: vec4f, wide: vec2f) -> vec4f {
   return textureSampleGrad(hero_picture, hero_smooth, tile.xy + clamp(fract(uv), texel, 1.0 - texel) * tile.zw, b.du * size, b.dv * size);
 }
 
-@vertex fn vs_body(v: BodyCorner, @builtin(instance_index) i: u32) -> BodySeen {
+@vertex fn vs_living(v: BodyCorner, @builtin(instance_index) i: u32) -> BodySeen {
   let who = crowd_order[i];
   crowd_is(who);
   let row = who & 511u;
@@ -83,7 +83,7 @@ fn body_picture(b: BodyIn, uv: vec2f, tile: vec4f, wide: vec2f) -> vec4f {
   o.kind = v.place.w | (u32(crowd_rows[row].board.y) << 16u);
   return o;
 }
-@fragment fn fs_body(v: BodySeen, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+@fragment fn fs_living(v: BodySeen, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   crowd_is_lit(v.who);
   body_whose = v.kind >> 16u;
   let z = ws_zones[hero.place.x];

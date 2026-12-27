@@ -6,7 +6,7 @@
 
 use crate::crowd::{CrowdKind, CrowdRow, Share};
 use actors::Moment;
-use format::life::{BOX, Body, LEVELS, Life, List, Shown};
+use format::life::{BOX, Body, Life, Shown};
 use glam::Vec3;
 
 /// Bodies in the picture at the most.
@@ -145,7 +145,7 @@ impl Read {
     }
     /// The triangles of each form's levels.
     #[cfg(any(target_arch = "wasm32", feature = "native"))]
-    fn lists(&self) -> Vec<[List; LEVELS]> {
+    fn lists(&self) -> Vec<[format::life::List; format::life::LEVELS]> {
         let list = |l: u32| self.shown.body.lists[l as usize];
         self.life.forms.iter().map(|f| f.levels.map(list)).collect()
     }
@@ -174,7 +174,7 @@ mod card {
     };
     use crate::js::{list, message, obj, set};
     use crate::pipelines::{blend_add, depth_state};
-    use format::life::Look;
+    use format::life::{LEVELS, List, Look};
     use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
     use js_sys::Object;
     use std::rc::Rc;
@@ -461,7 +461,7 @@ mod card {
             let order =
                 |name: &'static str, own, [vertex, entry]: [&str; 2], depth, target: Object| {
                     let v = obj(&[("entryPoint", vertex.into())]);
-                    if vertex == "vs_body" {
+                    if vertex == "vs_living" {
                         set(&v, "buffers", &list(&[&corner]));
                     }
                     let f = obj(&[("entryPoint", entry.into()), ("targets", list(&[&target]))]);
@@ -503,7 +503,7 @@ mod card {
                 order(
                     "bodies",
                     &place.0,
-                    ["vs_body", "fs_body"],
+                    ["vs_living", "fs_living"],
                     depth_state(true, "greater").into(),
                     solid,
                 ),

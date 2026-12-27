@@ -174,6 +174,7 @@ pub struct Asks {
     lights: [u32; ASKED],
 }
 impl Asks {
+    #[cfg(any(target_arch = "wasm32", feature = "native"))]
     pub(crate) fn is_empty(&self) -> bool {
         self.many[0] == 0
     }
