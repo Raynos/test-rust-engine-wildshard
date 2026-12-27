@@ -97,7 +97,8 @@ export function groundCover(deep: Space, solids: readonly Object3D[], land: (x: 
   };
   const seen = new Map<number, readonly [number, number, number]>(), once = (x: number, z: number): readonly [number, number, number] => { const key = Math.round((x + 512) * 16) * 16384 + Math.round((z + 512) * 16); let v = seen.get(key); if (!v) seen.set(key, (v = thick(x, z))); return v; };
   ([['sea grass', grass(), .1, [.95, 1.7]], ['pebbles and shells', stones(), 0, [.8, 1.55]], ['lit sprouts', sprouts(), .06, [.8, 1.55]]] as const).forEach(([name, shape, sway, size], k) => {
-    const one = new Mesh(rowsOf(shape, 'plant', 'deep', kitHigh).geometry(), make(PLANT.deep, { sway, rim: .25 }, { side: 'double' })); one.name = name;
+    // (the room stretches each plant to 0.85 to 1.35 of its height; a field scales evenly, so all take the middle)
+    const one = new Mesh(rowsOf(shape.scale(1, 1.1, 1), 'plant', 'deep', kitHigh).geometry(), make(PLANT.deep, { sway, rim: .25 }, { side: 'double' })); one.name = name;
     deep.field(name, one, {
       perM2: PER_M2, reach: REACH, size, step: STEP, casts: false, height: (x, z) => land(x, z) - .03, density: (x, z) => once(x, z)[k], upright: k ? .3 : 1,
       tint: (x, z) => { const hues = at(x, z).hues[k], i = Math.floor(x / STEP), j = Math.floor(z / STEP), hue = hues[Math.floor(hash2(i, j, 8 + k) * hues.length) % hues.length], light = .88 + hash2(i, j, 9) * .24; return [16, 8, 0].map((s) => { const c = ((hue >> s) & 255) / 255; return Math.min(1, (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4) * light); }); },
