@@ -11,6 +11,7 @@ import { test } from 'node:test';
 test('a stranger makes and builds a zone in a folder of their own', { skip: !process.env.SDK_PACK && 'SDK_PACK=1 runs it' }, () => {
   const at = mkdtempSync(join(tmpdir(), 'stranger-')), run = (tool: string, ...args: string[]): string => execFileSync(tool, args, { cwd: at, encoding: 'utf8', env: { ...process.env, WSHARD_SHADERS: 'off' } });
   try {
+    run('git', 'init', '-q', '.'); // packs go into the repository's out/
     const file = run(process.execPath, join(import.meta.dirname, 'pack.ts'), at).trim();
     writeFileSync(join(at, 'package.json'), '{ "private": true, "type": "module" }');
     run('npm', 'install', '--silent', '--no-audit', '--no-fund', file, 'three@0.187.0');
