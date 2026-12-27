@@ -65,13 +65,13 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     return at;
   };
   /** The mesh for a geometry, or -1 when it has no triangles. */
-  const meshFor = (geometry: BufferGeometry, need: Need, who: string): number => {
+  const meshFor = (geometry: BufferGeometry, need: Need, who: string, material: string): number => {
     let byNeed = meshCache.get(geometry);
     if (!byNeed) meshCache.set(geometry, byNeed = new Map());
     const key = needKey(need);
     let at = byNeed.get(key);
     if (at === undefined) {
-      const raw = extract(geometry, need, who);
+      const raw = extract(geometry, need, who, material);
       at = raw ? addRaw(raw, geometry.name || who, need.group === null ? leavesOf(geometry) : undefined) : -1;
       byNeed.set(key, at);
     }
@@ -118,7 +118,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         // A copy scaled to nothing is the usual three.js way to hide it.
         if (Math.abs(size) < 1e-12) { flattened++; continue; }
         if (size < 0) matrix = matrix.clone().multiply(MIRROR);
-        const mesh = meshFor(own?.geometry ?? geometry, { ...row.need, mirror: size < 0, group: number }, who);
+        const mesh = meshFor(own?.geometry ?? geometry, { ...row.need, mirror: size < 0, group: number }, who, material.name);
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
         if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
         const key = [mesh, row.index, place.space, place.mover, place.kind, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.indoors, place.leaving?.shares, place.shade, place.casts, surface, always, Boolean(tinted)].join();
@@ -240,7 +240,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const row = table.add(material, who), shapes = f.shapes.map((m) => {
       m.updateMatrix();
       if (!(m.matrix.determinant() > 0)) throw new ZoneError(who, `its shape ${m.name} is mirrored or flat`, 'give it a positive scale');
-      const mesh = meshFor(m.geometry.clone().applyMatrix4(m.matrix), { ...row.need, mirror: false, group: null }, `${who} ${m.name}`);
+      const mesh = meshFor(m.geometry.clone().applyMatrix4(m.matrix), { ...row.need, mirror: false, group: null }, `${who} ${m.name}`, material.name);
       if (mesh < 0) throw new ZoneError(who, 'one of its shapes has no triangles', 'give it a shape');
       return mesh;
     });

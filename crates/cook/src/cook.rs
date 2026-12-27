@@ -437,6 +437,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     report.warn(crate::tables::over_share(&file)?);
     report.warn(crown_notes);
     report.warn(crate::numbers::told(&pack_file));
+    report.warn(crate::numbers::too_large(&pack_file)?);
     report.warn(seen);
     report.warn(
         early

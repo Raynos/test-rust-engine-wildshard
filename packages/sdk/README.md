@@ -335,7 +335,8 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 ```
 
 - `$name` becomes the place of that setting or texture. Colours arrive linear.
-- `extra` names geometry attributes, four numbers in all. They reach the shader as `p.extra`.
+- `extra` names geometry attributes, four numbers in all. They reach the shader as `p.extra`. The file holds whole
+  numbers up to 2,048 in each: a zone that packs more into one value isn't built.
 - `move_<name>` moves points; set `maxOffset`, at most 2 m.
 - Water and glass say `screen: 'mirror'` or `'refract'` in the last argument of `surface()`, and
   read that picture with `ws_screen(p, bend)`.

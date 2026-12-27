@@ -1,6 +1,6 @@
 //! Whoever reads a picture as numbers and forgot to mark it hears of it. Colours, normals and masks are left in peace.
 
-use cook::numbers::told;
+use cook::numbers::{told, too_large};
 use cook::wspack::{
     Alpha, IDENTITY, Kind, Material, Pack, PackBuilder, ShaderModule, SurfaceUse, Wrap,
 };
@@ -21,13 +21,13 @@ fn says(helpers: &str, body: &str, exact: bool) -> Vec<String> {
         &[[0.5, 0.5, 0.5, 1.0]; 4],
     );
     let textures = vec![
-        b.texture("roads", 8, 8, &[[9; 4]; 64]),
-        b.texture("grain", 8, 8, &[[9; 4]; 64]),
+        b.texture("roads", 8, 8, &[[9, 9, 9, 255]; 64]),
+        b.texture("grain", 8, 8, &[[9, 9, 9, 255]; 64]),
     ];
     for (i, wrap) in [(0, Wrap::Clamp), (1, Wrap::Repeat)] {
         b.json.textures[textures[i]].wrap = wrap;
     }
-    b.json.textures[textures[0]].exact = exact;
+    (b.json.textures[textures[0]].exact, b.json.textures[textures[0]].srgb) = (exact, false);
     b.json.shaders.push(ShaderModule {
         name: "land".into(),
         wgsl: format!(
@@ -127,5 +127,26 @@ fn colours_normals_and_masks_are_no_numbers() {
         "let wet = rd.g * 8.0; if (wet > 0.0) { c *= 1.0 - wet * 0.1; }",
     ] {
         assert_eq!(says("", body, false), Vec::<String>::new(), "{body}");
+    }
+}
+
+/// A square whose four points have these values.
+fn lost(values: [f32; 4]) -> Vec<String> {
+    let mut b = PackBuilder::new("corners", [-50.0, 0.0, -50.0, 50.0, 10.0, 50.0]);
+    let square = [[-50.0, 0.0, -50.0], [50.0, 0.0, -50.0], [50.0, 0.0, 50.0], [-50.0, 0.0, 50.0]];
+    let mesh = b.mesh("glass", &square, &[[0, 2, 1], [0, 3, 2]], &[]);
+    b.extra(mesh, "aPacked", &values);
+    b.place(mesh, 0, Kind::Static, &[IDENTITY]);
+    too_large(&Pack::read(&b.finish()).expect("pack")).expect("read")
+}
+
+#[test]
+fn whole_numbers_that_a_half_float_cannot_hold() {
+    let said = lost([3.0, 2048.0, 2049.0, 65535.0]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("zone 'corners'") && said[0].contains("'aPacked'[0]") && said[0].contains("2 of 4 points"), "{}", said[0]);
+    // All that fit, some large ones too, and lengths, where a little off is nothing.
+    for fine in [[0.0, 7.0, 1023.0, 2048.0], [0.0, 2050.0, 4096.0, 65504.0], [0.5, 2049.0, 3001.0, 7.0]] {
+        assert_eq!(lost(fine), Vec::<String>::new(), "{fine:?}");
     }
 }

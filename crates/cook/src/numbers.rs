@@ -7,13 +7,14 @@
 //! 512 there, and 0.4 for a noise that shifts an edge a little. Where the shader then decides, it is compared with how wide
 //! the edge is: `smoothstep(1.0, 3.0, x)` is 2 wide, `step` and `<` have no width.
 
-use crate::wspack::{Pack, ShaderModule, Wrap};
+use crate::wspack::{Pack, Result, ShaderModule, Wrap};
+use format::zone::half;
 use gpu::wgsl::{self, ZoneShader};
 use naga::{
     BinaryOperator as Bin, Block, Expression as E, Function, Handle, Literal, MathFunction as M,
     Module, ScalarKind, Statement as S, TypeInner,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A picture of numbers is made this much larger at least: its steps are metres, turns or places in a list. Colours, normals
 /// and masks stay below, however sharp the edge is that a shader cuts out of them.
@@ -689,4 +690,42 @@ pub fn told(pack: &Pack) -> Vec<String> {
         ))
     };
     by.into_iter().filter_map(line).collect()
+}
+
+/// A line for each value of the points that is a whole number everywhere and doesn't fit the file, by material and name. It
+/// holds them as 16-bit floats, which take every whole number up to 2,048, and above that only each second, fourth and so on.
+pub fn too_large(pack: &Pack) -> Result<Vec<String>> {
+    let j = &pack.json;
+    let mut worn: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); j.meshes.len()];
+    j.instances.iter().for_each(|i| drop(worn[i.mesh].insert(i.material)));
+    j.fields.iter().for_each(|f| f.meshes.iter().for_each(|m| drop(worn[*m].insert(f.material))));
+    // How many of how many points, and one of them: what it is and what becomes of it.
+    let mut by: BTreeMap<(usize, &str, usize), (usize, usize, [f32; 2])> = BTreeMap::new();
+    for (m, worn) in j.meshes.iter().zip(&worn) {
+        let own = m.extra.iter().flatten().map(|e| (e.name.as_str(), e.size as usize, e.data));
+        for (name, size, data) in own.chain(m.col.map(|c| ("color", 4, c))) {
+            let list = pack.floats(data, size, name)?;
+            for k in 0..size {
+                let values = || list.iter().skip(k).step_by(size).copied();
+                if values().any(|v| v.fract() != 0.0) {
+                    continue;
+                }
+                let kept = |v: f32| half::decode(half::encode(v));
+                let (n, all) = (values().filter(|v| kept(*v) != *v).count(), values().len());
+                let Some(v) = values().find(|v| kept(*v) != *v) else { continue };
+                for &material in worn {
+                    let has = by.entry((material, name, k)).or_insert((0, 0, [v, kept(v)]));
+                    (has.0, has.1) = (has.0 + n, has.1 + all);
+                }
+            }
+        }
+    }
+    let line = |((material, name, k), (n, all, [v, kept])): ((usize, &str, usize), (usize, usize, [f32; 2]))| {
+        format!(
+            "zone '{}', material '{}': '{name}'[{k}] is a whole number everywhere, and {n} of {all} points lose theirs, {v} becomes \
+             {kept}: the file holds whole numbers up to 2,048. Pack less into one value",
+            j.zone.slug, j.materials[material].name
+        )
+    };
+    Ok(by.into_iter().map(line).collect())
 }

@@ -73,8 +73,21 @@ function normals(pos: Float32Array, idx: Uint32Array): Float32Array {
   return out;
 }
 
+/** The file keeps a point's values as 16-bit floats. Those hold every whole number up to 2,048, and above it only each second, fourth and so on. Lengths may be a little off; several numbers packed into one may not. */
+function wholes(name: string, size: number, data: Float32Array, who: string, material: string): void {
+  for (let k = 0; k < size; k++) {
+    let lost: number | undefined, whole = true;
+    for (let i = k; whole && i < data.length; i += size) {
+      const v = Math.abs(data[i]);
+      whole = Number.isInteger(v);
+      if (v > 2048 && (v > 65504 || v % 2 ** (Math.floor(Math.log2(v)) - 10))) lost ??= data[i];
+    }
+    if (whole && lost !== undefined) throw new ZoneError(who, `its data '${name}'${size > 1 ? ` (number ${k + 1} of ${size})` : ''} under the material '${material}' holds whole numbers up to more than 2,048, and the file can't keep ${lost}`, 'pack less into one value, or split it over two');
+  }
+}
+
 /** Reads one shape. Returns null when it has nothing to draw. */
-export function extract(geometry: BufferGeometry, need: Need, who: string): RawMesh | null {
+export function extract(geometry: BufferGeometry, need: Need, who: string, material = ''): RawMesh | null {
   const position = geometry.getAttribute('position') as Attribute | undefined;
   if (!position || position.count === 0) return null;
   let idx = triangles(geometry, need, who);
@@ -96,6 +109,9 @@ export function extract(geometry: BufferGeometry, need: Need, who: string): RawM
     const size = a.itemSize as 1 | 2 | 3 | 4;
     return { name, size, data: floats(a, size) };
   });
+
+  for (const e of extra) wholes(e.name, e.size, e.data, who, material);
+  if (col) wholes('color', 4, col, who, material);
 
   // Keep only the points in use. Flat shading needs every corner to have its own.
   let order: Uint32Array | null = null;
