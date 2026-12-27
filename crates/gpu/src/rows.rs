@@ -268,6 +268,9 @@ impl PlacedRow {
     /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
     /// how metallic.
     pub const STANDARD: u32 = 1 << 27;
+    /// Add one of these for a material of the first or the second look that keeps its picture far away:
+    /// `format::types::material_flags::KEEPS`.
+    pub const KEEPS: [u32; 2] = [1 << 28, 1 << 29];
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
         debug_assert!(function < 8 && list < 256);

@@ -9,7 +9,7 @@ import { G, type Physics } from './src/cuts/solids.ts';
 import type { TrunkCollider } from './src/room/world/flora.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
-import { endAtBorder, layDownSills } from './src/edge.ts';
+import { endBehindWalls } from './src/edge.ts';
 import * as air from './shaders/air.ts';
 import { mistFloor, mistWalls } from './src/mist.ts';
 import { gatherMoving, gatherSmall } from './src/leave.ts';
@@ -35,7 +35,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.add(world);
   rides(zone, room.zone);
   const report = convert(zone.scene, zone);
-  const ended = endAtBorder(world); layDownSills(world); const small = gatherSmall(world), moving = gatherMoving(world); if (process.env.SKY_REACH_TELL) console.log('cut at the border', ended, 'small things that leave', small, 'and on what moves', moving);
+  const ended = endBehindWalls(world), small = gatherSmall(world), moving = gatherMoving(world); if (process.env.SKY_REACH_TELL) console.log('behind the walls of the passages', ended, 'small things that leave', small, 'and on what moves', moving);
   // A trial, off: seen from outside, the walls of mist have straight edges against the clouds. Until a shape can keep
   // its shader at every distance, and so show only what it should from there, they stay out. SKY_REACH_MIST=walls or outside shows them.
   if (process.env.SKY_REACH_MIST) {

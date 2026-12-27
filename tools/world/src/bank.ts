@@ -72,13 +72,15 @@ export interface Beside {
   wall: (along: number, y: number) => boolean;
   /** Where the zone's own wall takes over below a place on its border, if it has one that faces the zone. */
   below: (along: number, y: number, most: number) => number | null;
+  /** Its cliffs are flat, for stones will stand on them. */
+  flat?: boolean;
 }
 
 /**
  * `edge` is the ring's own edge: places along the side and their heights, in order. The third number is the height of a point
  * that the land has there as well, on its own edge; `joined` says whether the land runs straight from one of those to the next.
  */
-export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
+export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below, flat }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
   const wide = side === 'west' || side === 'east', sign = side === 'west' || side === 'north' ? -1 : 1, held = (v: number): number => Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, v));
   // A side stops just short of the corner, or its end would lie on the other side's line. What stands out over the verge goes on past the
   // corner by as much, to where the other side's cliff stands: there the two share their last upright, or a slit would stay open between them.
@@ -139,7 +141,7 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
     // It leans out at the top where the land's own edge is on the line, and ends in that edge's point.
     const neck = top - Math.sign(top - ring) * leaning, column = here && body ? [point(out.cliff, s, 0, ring, [s, 0]), ...Array.from({ length: rows }, (_, k) => point(out.cliff, s, body, ring + (neck - ring) * k / (rows - 1), [s, k / rows])), point(out.cliff, s, 0, top, [s, 1])] : here ? [...(back > IN ? [point(out.cliff, s, 0, ring, [s, 0])] : []), ...steps(s, rows, tall).map((t, k, all) => {
       if (free) { const at = all.length === FREE_ROWS + 1 ? k : 0, down = at === k ? layer(s, k, tall) : t; return point(out.cliff, s, (k === 0 ? 0 : Math.abs(s) > SIDE - 1e-3 && k < all.length - 1 ? -IN : back) - under(s, at, down, tall), ring + (top - ring) * down, [s, down]); }
-      const rough = back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
+      const rough = flat || back > IN ? 0 : Math.sin(Math.PI * t) * Math.min(1, (SIDE - Math.abs(s)) / 5) * Math.min(1, tall / BULGE);
       return point(out.cliff, s, (back > IN || k === all.length - 1 ? back : k ? -IN : 0) - rough * Math.abs(0.7 * Math.sin(s * 0.9 + t * 9) + 0.5 * Math.sin(s * 0.37 - t * 17)), ring + (top - ring) * t, [s, t]);
     })] : [point(out.cliff, s, 0, ring, [s, 0])];
     // Beside the gate's island the free wall would run out to a point, right in the plane where the island is cut.

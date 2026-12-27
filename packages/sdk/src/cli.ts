@@ -12,6 +12,7 @@ import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import type { HeroRecipe } from './hero-kit.ts';
 import { writePack, type Vec3 } from './pack.ts';
+import { standInFaults, standIns } from './standins.ts';
 import { checkPack, closeSheets, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
 import { drawPicture } from './picture.ts';
@@ -76,6 +77,8 @@ async function build(): Promise<number> {
   const { pack, data, notes } = built, root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${pack.zone.slug}.wspack`));
   const faults = checkPack(reopen(built));
   if (faults.length) { print('The SDK made a pack that breaks the contract. This is a fault in the SDK:', faults); return 1; }
+  const show = standInFaults(standIns(reopen(built)));
+  if (show.length) { print('What stands in for a thing from afar is drawn near by too, and has to hide inside it:', show); return 1; }
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
@@ -160,7 +163,7 @@ function check(): number {
     if (hashes[0] === hashes[1]) console.log(`Same bytes twice: ${hashes[0].slice(0, 16)}`);
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
-    faults.push(...checkPack(open), ...tooNearFaults(tooNear(open)), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
+    faults.push(...checkPack(open), ...tooNearFaults(tooNear(open)), ...standInFaults(standIns(open)), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
     if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
