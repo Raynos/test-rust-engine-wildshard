@@ -35,8 +35,8 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 
 ## In the world
 
-- Loaded again by whoever comes back: Pine Hollow, OPEN MB with the tables of all ten zones, the list of kinds and the ways, and the
-  page itself
+- Loaded again by whoever comes back: 42.6 MB of the world and the page itself. Pine Hollow is 38.6 MB of it, the tables of all ten
+  zones are 3.3 MB, and the world file, the list of kinds and the ways 0.7 MB
 - New are ten pictures of floors, 2.1 MB each. Only the low graphics load them, once one can fly, and only for the four nearest zones.
   Each knows the zone file it was made for, and the page refuses another's
 - The files' names end in `-49`. 48's names stay online for this one release, so a page of 48 that is still open goes on
