@@ -15,7 +15,7 @@ import type { SurfaceMaterial } from './shader.ts';
 import { pixels, readTexture } from './texture.ts';
 
 /** What a ray met, for `air`. */
-export interface Sight { /** Where it is, in the zone's metres. */ at: Vector3; /** Which way it is seen, away from the eye. */ way: Vector3; /** Metres from the eye. */ far: number; normal: Vector3; /** The share of the sun there, 0 to 1. */ sun: number; mesh: Mesh }
+export interface Sight { /** Where it is, in the zone's metres. */ at: Vector3; /** Which way it is seen, away from the eye. */ way: Vector3; /** Metres from the eye. */ far: number; normal: Vector3; /** The share of the sun there, 0 to 1. */ sun: number; mesh: Mesh; /** It is ground, seen from below through where the land before it is left out. */ under?: boolean }
 export interface AroundOptions {
   name: string;
   /** The middle of the wall, and the height its picture is seen from. */
@@ -60,7 +60,7 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
   const picture = (t: Texture): Mips => { let m = read.get(t); if (!m) { const r = readTexture(t, who, () => {}); read.set(t, (m = new Mips(r.rgba, r.w, r.h, r.srgb, r.wrap === 'repeat'))); } return m; };
   const lookOf = (m: Material): Look => { let k = looks.get(m); if (!k) { try { k = lookFrom(m, picture, rows); } catch (e) { throw new ZoneError(who, `the material '${m.name}' can't be run here: ${(e as Error).message}`, 'leave out what wears it, or give that a simpler one for this picture'); } looks.set(m, k); } return k; };
 
-  const W = o.width, H = o.height, tileX = 2 * Math.PI * o.radius / W, tileY = (o.high - o.low) / H, light = new Float64Array(W * H * 3), cover = new Float64Array(W * H), far = new Float64Array(W * H), ground = new Uint8Array(W * H), bits = o.outline ? new Uint8Array(W * smooth * H * smooth) : null;
+  const W = o.width, H = o.height, tileX = 2 * Math.PI * o.radius / W, tileY = (o.high - o.low) / H, light = new Float64Array(W * H * 3), cover = new Float64Array(W * H), far = new Float64Array(W * H), ground = new Uint8Array(W * H), below = new Uint8Array(W * H), bits = o.outline ? new Uint8Array(W * smooth * H * smooth) : null;
   const d = new Vector3(), right = new Vector3(), up = new Vector3(), sum: Vec3 = [0, 0, 0], got: Vec3 = [0, 0, 0]; let met: Sight | null = null;
   const aim = (x: number, y: number, to: Vector3): number => { const a = x / W * 2 * Math.PI; to.set(Math.cos(a) * o.radius, o.low + y * tileY - cy, Math.sin(a) * o.radius); const far = to.length(); to.divideScalar(far); return far; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -73,7 +73,7 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
       part += a; if (bits && a >= .5) bits[(y * smooth + j) * W * smooth + x * smooth + i] = 1;
       if (wants) { painted += a; for (let k = 0; k < 3; k++) sum[k] += got[k]; }
     }
-    const at = y * W + x; cover[at] = part / (smooth * smooth); if (o.land && painted > 0 && met) { const m = met as Sight; far[at] = m.far; ground[at] = o.land(m.mesh) ? 1 : 0; } if (painted > 0) for (let k = 0; k < 3; k++) light[at * 3 + k] = sum[k] / painted;
+    const at = y * W + x; cover[at] = part / (smooth * smooth); if (o.land && painted > 0 && met) { const m = met as Sight; far[at] = m.far; ground[at] = o.land(m.mesh) ? 1 : 0; below[at] = ground[at] && m.under ? 1 : 0; } if (painted > 0) for (let k = 0; k < 3; k++) light[at * 3 + k] = sum[k] / painted;
   }
 
   // Seen from over the ground, each thing further down in a picture is nearer. What lies further off there is seen from under the land's edge.
@@ -86,12 +86,8 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
       let last = 0, begins = -1;
       for (let y = H - 1; y >= 0; y--) {
         const i = y * W + x, solid = cover[i]! >= .5;
-        if (ground[i] && solid && (!last || far[i]! <= last * 1.03)) {
-          // A sliver, less than four pixels high with something further off right under it, is the rim of a sheet seen from below.
-          let n = 1; while (n < 4 && y - n >= 0 && ground[i - n * W] && cover[i - n * W]! >= .5 && far[i - n * W]! <= far[i - (n - 1) * W]! * 1.03) n++;
-          const next = i - n * W, sliver = n < 4 && y - n >= 0 && cover[next]! >= .5 && far[next]! > far[i]! * 1.03;
-          if (!sliver) { last = far[i]!; edge[x] = y; from[x] = last; if (begins < 0) begins = y; if (cover[i]! >= .99) continue; }
-          else if (!last) continue;
+        if (ground[i] && solid && (!last || below[i] || far[i]! <= last * 1.03)) {
+          last = last ? Math.min(last, far[i]!) : far[i]!; edge[x] = y; from[x] = last; if (begins < 0) begins = y; if (cover[i]! >= .99) continue;
         }
         if (last && edge[x] !== y) hidden[i] = 1;
       }
@@ -135,9 +131,10 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
   function at(t: Thing, tri: number, u: number, w: number, way: Vector3, far: number): Sight | null {
     const { raw } = t, id = [raw.idx[tri * 3], raw.idx[tri * 3 + 1], raw.idx[tri * 3 + 2]], s = [1 - u - w, u, w], corner = id.map((i) => new Vector3().fromArray(raw.pos, i * 3).applyMatrix4(t.at));
     const e1 = corner[1].clone().sub(corner[0]), e2 = corner[2].clone().sub(corner[0]), face = e1.clone().cross(e2); if (t.mirrored) face.negate(); const size = face.length(); if (!(size > 0)) return null; face.divideScalar(size);
-    const front = face.dot(way) <= 0, double = t.material.side === DoubleSide || (t.material as SurfaceMaterial).look?.side === 'double'; if (!front && !double) return null;
+    const front = face.dot(way) <= 0, double = t.material.side === DoubleSide || (t.material as SurfaceMaterial).look?.side === 'double'; // Where the land in front is left out, a ray comes in under the edge of what goes on: ground is there all the same, painted as from above.
+    const under = !front && !!o.land?.(t.mesh); if (!front && !double && !under) return null;
     const mean = (list: Float32Array, n: number, c: number): number => list[id[0] * n + c] * s[0] + list[id[1] * n + c] * s[1] + list[id[2] * n + c] * s[2];
-    const n = new Vector3(mean(raw.nrm, 3, 0), mean(raw.nrm, 3, 1), mean(raw.nrm, 3, 2)).applyMatrix3(t.turn).normalize(); if (!front) n.negate();
+    const n = new Vector3(mean(raw.nrm, 3, 0), mean(raw.nrm, 3, 1), mean(raw.nrm, 3, 2)).applyMatrix3(t.turn).normalize(); if (!front && !under) n.negate();
     const p = eye.clone().addScaledVector(way, far), put = (key: string, v: ArrayLike<number>): void => { for (let k = 0; k < INPUTS[key][1]; k++) l[INPUTS[key][0] + k] = v[k] ?? 0; };
     put('pos', p.toArray()); put('nrm', n.toArray()); put('view', [-way.x, -way.y, -way.z]); put('dist', [far]); put('air', [far]); put('front', [front ? 1 : 0]); put('origin', [t.at.elements[12], t.at.elements[13], t.at.elements[14]]); put('eye', eye.toArray());
     put('uv', raw.uv ? [mean(raw.uv, 2, 0), mean(raw.uv, 2, 1)] : []); put('col', [0, 1, 2, 3].map((k) => (raw.col ? mean(raw.col, 4, k) : 1) * (t.tint?.[k] ?? 1)));
@@ -148,7 +145,7 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
       const step = side.clone().sub(way).multiplyScalar(far), on = step.addScaledVector(way, -plane.dot(step) / flat); put(dp, on.toArray());
       if (raw.uv) { const f1 = on.clone().cross(e2).dot(face) / size * (t.mirrored ? -1 : 1), f2 = e1.clone().cross(on).dot(face) / size * (t.mirrored ? -1 : 1), run = (c: number): number => f1 * (raw.uv![id[1] * 2 + c] - raw.uv![id[0] * 2 + c]) + f2 * (raw.uv![id[2] * 2 + c] - raw.uv![id[0] * 2 + c]); put(du, [run(0), run(1)]); }
     }
-    return { at: p, way: way.clone(), far, normal: n, sun: 1, mesh: t.mesh };
+    return { at: p, way: way.clone(), far, normal: n, sun: 1, mesh: t.mesh, under };
   }
 
   const shows = cover.reduce((s, v) => s + v, 0) / cover.length; if (!(shows > 0)) throw new ZoneError(who, 'nothing stands there', 'check its middle, its heights and what is left out');

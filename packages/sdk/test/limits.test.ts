@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, warnings, type HandedIn } from '../src/limits.ts';
+import { LAMPS, FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, warnings, type HandedIn } from '../src/limits.ts';
 import type { OpenPack } from '../src/read.ts';
 
 /** Only what `limits` looks at. */
@@ -73,6 +73,14 @@ test('meadows: how many, how fine, how dense, and all of their maps together', (
   assert.match(of(...Array(12).fill(field()))[0]!, /384, and 352 is the most, so 32 too many/);
   assert.match(of(...Array(33).fill(field({ w: 2, h: 2 })))[0]!, /^Fields of plants: 33/);
   assert.match(limits(parcel(), zone({ textures: [{ name: 'bark', w: 9000, h: 10 }] }))[0]!, /"bark" is 9000 x 10/);
+});
+
+test('a zone has no more lamps than the picture looks at', () => {
+  assert.deepEqual(limits(parcel(), zone({ lights: Array(LAMPS).fill({}) })), []);
+  assert.match(limits(parcel(), zone({ lights: Array(299).fill({}) }))[0]!, /^The zone has 299 lamps, and only the first 255 shine: 44 too many\. Join lamps/);
+  const shader = readFileSync(join(import.meta.dirname, '../../../crates/gpu/src/wgsl/cull.wgsl'), 'utf8');
+  assert.equal(LAMPS, Number(/min\(lamps, (\d+)u\)/.exec(shader)?.[1]), 'cull.wgsl looks at as many');
+  assert.ok(LAMPS <= TABLES.lamps, 'and nine such zones fit side by side');
 });
 
 test('the numbers are the engine\'s own', () => {
