@@ -272,14 +272,16 @@ fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let clip = ws_frame.view_proj * vec4f(look * p.dist, 1.0);
   let at = (vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5) * ws_frame.screen.xy;
   let sky = ws_sky_behind(at).rgb;
-  let shown = sky * min(clear, brightest / max(max(sky.r, max(sky.g, sky.b)), 1e-6));
+  // Bent and not cut off, or the edge of what is held back would stand round the moon as a disc.
+  let over = clear * max(sky.r, max(sky.g, sky.b)) / max(brightest, 1e-6);
+  let shown = sky * clear / sqrt(sqrt(1.0 + min(over * over * over * over, 1e30)));
   // Whoever calls this multiplies by the exposure of its own zone afterwards. Haze and sky have theirs already.
   return color * (1.0 - ws_gone) + (hazy + shown) / max(z.sun_col.w, 1e-6);
 }
 // The code of a solid pixel's look, for its alpha, after `ws_fog` or `ws_beyond`. Two looks can't be mixed in one pixel, so
-// each has one of them.
+// each has one of them. What is all but gone has the sky's throughout: single pixels of the other shine out of a night.
 fn ws_look_here(at: vec2f, z: ZoneRow) -> f32 {
-  return select(z.sky_ground.w, ws_frame.blend.z, ws_gone > ws_grain(at));
+  return select(z.sky_ground.w, ws_frame.blend.z, ws_gone > min(ws_grain(at), 0.97));
 }
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
