@@ -359,12 +359,15 @@
     reach = !reach || calm || Math.abs(wanted - reach) < 1 ? wanted : reach + (wanted - reach) * 0.1;
     const tile = ground.width / 3, c = (ROOM + radius) * dots, scale = radius * dots / reach * CELL / tile;
     pen.clearRect(0, 0, face.width, face.height);
-    soil.setTransform(new DOMMatrix().translateSelf(c, c).rotateSelf(at.heading * 180 / Math.PI).scaleSelf(scale)
-      .translateSelf(-(at.x / CELL - middle[0] + 1.5) * tile, -(at.z / CELL - middle[1] + 1.5) * tile));
+    // The brush is moved, not the pattern: Safari takes a pattern's own transform only the first time it is painted with,
+    // so on an iPhone the ground stood still under the turning N until one came into another zone (2026-12-27).
+    const [x, z] = [at.x / CELL - middle[0] + 1.5, at.z / CELL - middle[1] + 1.5].map((v) => v * tile);
+    pen.setTransform(new DOMMatrix().translateSelf(c, c).rotateSelf(at.heading * 180 / Math.PI).scaleSelf(scale).translateSelf(-x, -z));
     pen.fillStyle = soil;
     pen.beginPath();
-    pen.arc(c, c, radius * dots, 0, 7);
+    pen.arc(x, z, radius * dots / scale, 0, 7);
     pen.fill();
+    pen.resetTransform();
     pen.drawImage(frame, 0, 0);
     pen.drawImage(north, c + Math.sin(at.heading) * radius * dots - north.width / 2, c - Math.cos(at.heading) * radius * dots - north.width / 2);
   }
