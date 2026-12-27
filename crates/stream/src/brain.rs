@@ -57,6 +57,8 @@ pub enum Sabotage {
     LoadForGoal,
     /// What was let go behind the camera seems to need less than it does, so more of it seems to fit.
     MissingLooksCheap,
+    /// Take it that everything that has a stand-in is there.
+    TrustFulls,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -770,6 +772,9 @@ pub struct Brain {
     pub(crate) reads: Vec<Vec<u8>>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
+    /// The placed zones that have things with such a stand-in, and [`Brain::whole_to`]: see `fulls.rs`.
+    pub(crate) fulls_in: Vec<u32>,
+    pub(crate) whole_to: f32,
     pub(crate) stands: Vec<Stands>,
     pub(crate) nearest: Nearest,
     /// [`FrameInput::clock`], and its whole seconds.
@@ -1100,6 +1105,8 @@ impl Brain {
             near_changes: Vec::with_capacity(16_384),
             near_refused: 0,
             drops: Vec::with_capacity(TICKETS * 2),
+            fulls_in: Vec::with_capacity(places.len()),
+            whole_to: 0.0,
             places,
             closed: vec![0; zones.len()],
             zones,
@@ -1220,6 +1227,7 @@ impl Brain {
     pub fn set_costs(&mut self, content: u32, costs: Costs) {
         self.costs[content as usize] = costs;
         self.nearest.forget();
+        self.count_fulls();
     }
 
     /// Before each frame: where the camera looks. Only what [`Brain::drawn`] says is judged by it.

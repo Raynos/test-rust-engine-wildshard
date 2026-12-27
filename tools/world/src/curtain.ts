@@ -12,7 +12,11 @@ const CELL = 4;
 
 /** A surface that a level line through the border meets: how far in from the border, which way it can be seen from, and whose it is. */
 export interface Met { inwards: number; out: boolean; in: boolean; mesh: string; ring: boolean }
-interface Face { v: number[]; out: boolean; in: boolean; mesh: string; ring: boolean }
+/** `level`: a face that is edge-on for whoever looks straight in, such as the step on top of a cliff. 1 if it looks up, -1 if down, 0 for all others. */
+interface Face { v: number[]; out: boolean; in: boolean; mesh: string; ring: boolean; level: number }
+
+/** What a surface covers of an upright line at the border. `at`: how far in it stands at its lower and its upper end. A level one has one height, and its two ends stand so that `in` means the same as for all others: it looks up if the first is further in. */
+export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean }
 
 /** What a surface covers of an upright line at the border. `at`: how far in it stands at its lower and its upper end. */
 export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean }
@@ -30,9 +34,10 @@ export class Curtain {
           const at = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3], sign = w[at[0] + axis] < 0 ? -1 : 1, d = at.map((i) => SIDE - sign * w[i + axis]);
           if (Math.min(...d) > INSIDE || Math.max(...d) < -OUTSIDE) continue;
           const o = 2 - axis, v = at.flatMap((i, e) => [w[i + o], w[i + 1], d[e]]), shown = (v[3] - v[0]) * (v[7] - v[1]) - (v[6] - v[0]) * (v[4] - v[1]);
-          if (Math.abs(shown) < 1e-7) continue;
+          // Nothing of it is seen straight in, but from above one looks onto it: `column` has it, `meets` hasn't.
+          const edge = Math.abs(shown) < 1e-7, [a, b, c] = at, up = edge ? (w[b + 2] - w[a + 2]) * (w[c] - w[a]) - (w[b] - w[a]) * (w[c + 2] - w[a + 2]) : 0; if (edge && Math.abs(up) < 1e-7) continue;
           // Seen along x the other two axes run z, y; seen along z they run x, y. So the same turn faces the other way.
-          const out = (shown < 0) === (axis === 0) === (sign > 0), face: Face = { v, out: out || both, in: !out || both, mesh: m.name, ring: gi >= ring };
+          const out = !edge && (shown < 0) === (axis === 0) === (sign > 0), face: Face = { v, out: out || both, in: !out || both, mesh: m.name, ring: gi >= ring, level: Math.sign(up) };
           for (let s = Math.floor(Math.min(v[0], v[3], v[6]) / CELL); s <= Math.floor(Math.max(v[0], v[3], v[6]) / CELL); s++) { const key = `${sign < 0 ? low : high} ${s}`, list = this.#faces.get(key); if (list) list.push(face); else this.#faces.set(key, [face]); }
         }
       }
@@ -42,6 +47,7 @@ export class Curtain {
   meets(side: Side, along: number, y: number): Met[] {
     const s = Math.max(0.03 - SIDE, Math.min(SIDE - 0.03, along)), found: Met[] = [];
     for (const f of this.#faces.get(`${side} ${Math.floor(s / CELL)}`) ?? []) {
+      if (f.level) continue;
       const { v } = f, d = (v[3] - v[0]) * (v[7] - v[1]) - (v[6] - v[0]) * (v[4] - v[1]), a = ((s - v[0]) * (v[7] - v[1]) - (v[6] - v[0]) * (y - v[1])) / d, b = ((v[3] - v[0]) * (y - v[1]) - (s - v[0]) * (v[4] - v[1])) / d;
       if (a < -1e-5 || b < -1e-5 || a + b > 1 + 1e-5) continue;
       const inwards = v[2] + a * (v[5] - v[2]) + b * (v[8] - v[2]);
@@ -52,9 +58,9 @@ export class Curtain {
   /** The upright line at a place along a side, cut by every surface: from which height to which each covers it, how far in it stands there, and which way it can be seen from. */
   column(side: Side, along: number): Stretch[] {
     const s = Math.max(0.03 - SIDE, Math.min(SIDE - 0.03, along)), out: Stretch[] = [];
-    for (const { v, ...f } of this.#faces.get(`${side} ${Math.floor(s / CELL)}`) ?? []) {
+    for (const { v, level, ...f } of this.#faces.get(`${side} ${Math.floor(s / CELL)}`) ?? []) {
       const cut: [number, number][] = []; for (const [a, b] of [[0, 3], [3, 6], [6, 0]] as const) if ((v[a] <= s) !== (v[b] <= s)) { const t = (s - v[a]) / (v[b] - v[a]); cut.push([v[a + 1] + (v[b + 1] - v[a + 1]) * t, v[a + 2] + (v[b + 2] - v[a + 2]) * t]); }
-      if (cut.length === 2) { cut.sort((p, q) => p[0] - q[0]); out.push({ low: cut[0][0], high: cut[1][0], at: [cut[0][1], cut[1][1]], out: f.out, in: f.in, ring: f.ring }); }
+      if (cut.length === 2) { cut.sort((p, q) => (level ? level * (q[1] - p[1]) : p[0] - q[0])); out.push({ low: cut[0][0], high: level ? cut[0][0] : cut[1][0], at: [cut[0][1], cut[1][1]], out: f.out, in: f.in, ring: f.ring }); }
     }
     return out;
   }

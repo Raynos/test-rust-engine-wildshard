@@ -1,6 +1,12 @@
 
 // The floors of the zones near by, seen from above, a layer for each zone: format::floor. Only the low graphics have them.
 @group(0) @binding(19) var ws_floors: texture_2d_array<f32>;
+// How grounds look from close by, a small tile for each, and what begins again at a tile's edge: format::grain.
+@group(0) @binding(20) var ws_grains: texture_2d_array<f32>;
+@group(0) @binding(21) var ws_again: sampler;
+// Metres of a tile, and where the grain is finer than a pixel of a phone.
+const GRAIN_METRES = 3.2;
+const GRAIN_ENDS = vec2f(25.0, 50.0);
 // In metres. Further away the points are no further apart than pixels.
 const FLOOR_ENDS = vec2f(160.0, 220.0);
 
@@ -20,5 +26,11 @@ fn ws_floor(v: Varying, p: PixelIn, unlit: bool) -> vec4f {
   let strong = saturate((seen.a - 0.25) / 0.75);
   var glow = select(more.y * strong * strong, more.z, unlit);
   if (ws_glows) { glow *= ws_bright(seen.rgb); }
-  return mix(v.baked, vec4f(seen.rgb, glow), share);
+  var color = seen.rgb;
+  if (more.w >= 1.0 && p.dist < GRAIN_ENDS.y) {
+    let by = 1.0 / GRAIN_METRES;
+    let grain = textureSampleGrad(ws_grains, ws_again, p.pos.xz * by, u32(more.w) - 1u, p.ddx_pos.xz * by, p.ddy_pos.xz * by).r;
+    color *= mix(1.0, grain * (255.0 / 128.0), 1.0 - smoothstep(GRAIN_ENDS.x, GRAIN_ENDS.y, p.dist));
+  }
+  return mix(v.baked, vec4f(color, glow), share);
 }

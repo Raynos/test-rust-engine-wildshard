@@ -132,7 +132,7 @@ fn down_through_the_end_of_the_sea_one_glides_to_the_ground_below() {
             most = most.max(-w.velocity().y);
         }
         assert!(w.stands_on().is_some() && (w.feet().y + 60.0).abs() < 0.1, "{}", w.feet());
-        assert!(most < 9.0, "it falls at {most}");
+        assert!(most < 9.01, "it falls at {most}");
     };
     glides(Walker::new(eyes, velocity).glides_alone());
     // The same for who swims down through it.

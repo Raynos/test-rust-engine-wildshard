@@ -25,7 +25,9 @@ const PICTURE_ROW: u32 = PICTURE_TILES.next_multiple_of(4);
 const PICTURE_WORDS: u32 = PICTURE_ROW + 4;
 /// Draw lists for zones' own shaders: for solid things, and for see-through materials. Of those nearly
 /// each has its own.
-const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0], 160];
+const OWN_LISTS: [u32; 2] = [BUDGETS[SHADERS][0] + FAR_LISTS, 141];
+/// So many of the first sort are for looks from afar, one for each zone that sits. They come last, behind what is near.
+const FAR_LISTS: u32 = SEATS[TABLES];
 /// The first of the lists for see-through materials. The baked ones stand before all own ones of their sort.
 const FIRST_THROUGH: u32 = 8 + OWN_LISTS[0];
 /// Blocks of field maps that go to the card in one frame: 2 MB.
@@ -55,6 +57,8 @@ pub(super) struct Tables {
     blocks: Vec<u32>,
     /// Draw lists that nobody has: solid ones, and see-through ones.
     lists: [Vec<u32>; 2],
+    /// The same for looks from afar.
+    far: Vec<u32>,
     /// The draw list of each baked look, by `Variant::bits`.
     baked: [u32; 8],
     /// Plants whose maps are on their way to the card.
@@ -240,7 +244,11 @@ impl Tables {
                 [needs::MODEL_ROWS, needs::PART_SHAPES].map(|n| rows(BUDGETS[MODELS][n])),
             ),
             blocks: (0..blocks).rev().collect(),
-            lists: [0, 1].map(|i| (next[i]..next[i] + OWN_LISTS[i]).rev().collect()),
+            lists: [
+                (next[0]..next[0] + OWN_LISTS[0] - FAR_LISTS).rev().collect(),
+                (next[1]..next[1] + OWN_LISTS[1]).rev().collect(),
+            ],
+            far: (next[0] + OWN_LISTS[0] - FAR_LISTS..next[0] + OWN_LISTS[0]).rev().collect(),
             baked,
             filling: maps::Waits::new(2 * SEATS[PLANTS] as usize),
             bare: Vec::new(),
@@ -487,6 +495,9 @@ impl World {
         });
         k.write_materials(pools);
         k.request(r, self.own_shaders, TABLES, away);
+        if !k.far_with_near {
+            k.show_far(r, &mut self.tables.far);
+        }
         k.light();
         k.write_bits(r, &self.tables.baked);
         self.tables.change(s.content, true);
@@ -665,7 +676,7 @@ impl World {
         let k = &mut self.kinds[n];
         let through = |kind: u32| !solid(Variant::from_bits(kind as u8)) as usize;
         let mut count = [0; 2];
-        let own = k.facts.jobs.iter().filter(|j| j.kind != SKY);
+        let own = k.facts.jobs.iter().filter(|j| needs::rung_of(j) == SHADERS);
         own.for_each(|j| count[through(j.kind)] += 1);
         let lists = &mut self.tables.lists;
         if (0..2).any(|i| lists[i].len() < count[i]) {
@@ -687,7 +698,7 @@ impl World {
             r.set_list(k.through[i], list);
         }
         for (i, job) in k.facts.jobs.iter().enumerate() {
-            if job.kind == SKY || each && through(job.kind) == 1 {
+            if needs::rung_of(job) != SHADERS || each && through(job.kind) == 1 {
                 continue;
             }
             let variant = Variant::from_bits(job.kind as u8);
@@ -700,10 +711,11 @@ impl World {
             r.set_list(k.lists[i], list);
         }
         k.at.shaders = true;
-        k.write_bits(r, &self.tables.baked);
-        if !k.facts.keeps.is_empty() {
+        if k.far_with_near {
+            k.show_far(r, &mut self.tables.far);
             self.tables.change(n as u32, false);
         }
+        k.write_bits(r, &self.tables.baked);
         Some(())
     }
 
@@ -752,6 +764,9 @@ impl World {
             }
             TABLES => {
                 k.at.tables = None;
+                if !k.far_with_near {
+                    k.hide_far(r, &mut self.tables.far);
+                }
                 k.light();
                 self.tables.kinds.leave(s.seat, s.turn);
                 self.forget_shaders(r, n, TABLES);
@@ -780,11 +795,13 @@ impl World {
             }
             _ => {
                 k.at.shaders = false;
-                k.write_bits(r, &self.tables.baked);
-                if !k.facts.keeps.is_empty() {
+                if k.far_with_near {
+                    k.hide_far(r, &mut self.tables.far);
                     self.tables.change(n as u32, false);
                 }
-                for (list, job) in k.lists.iter_mut().zip(&k.facts.jobs) {
+                k.write_bits(r, &self.tables.baked);
+                let own = k.lists.iter_mut().zip(&k.facts.jobs);
+                for (list, job) in own.filter(|(_, job)| needs::rung_of(job) == SHADERS) {
                     let list = std::mem::replace(list, NONE);
                     if list == NONE {
                         continue;
@@ -821,7 +838,7 @@ impl World {
     /// that are made go too: `Params::own`.
     fn forget_shaders(&mut self, r: &mut Renderer, n: usize, rung: usize) {
         for i in 0..self.kinds[n].jobs.len() {
-            if needs::rung_of(&self.kinds[n].facts.jobs[i]) != rung {
+            if self.kinds[n].rung_of(i) != rung {
                 continue;
             }
             let h = std::mem::replace(&mut self.kinds[n].jobs[i], Handle::NONE);
@@ -959,9 +976,37 @@ impl Kind {
 
     /// The draw list of its looks that keep their picture far away, or 0, which is the painted look's.
     fn far_list(&self) -> u32 {
-        let job = self.facts.jobs.iter().position(|j| j.kind == FAR);
-        let list = job.and_then(|j| self.lists.get(j)).copied().filter(|&l| l != NONE);
-        list.filter(|_| self.at.shaders && self.at.tables.is_some()).unwrap_or(0)
+        let list = self.far_job().and_then(|j| self.lists.get(j)).copied().filter(|&l| l != NONE);
+        list.filter(|_| self.at.tables.is_some()).unwrap_or(0)
+    }
+
+    /// Gives its look from afar a draw list, if it has one. Without a shader it is the painted look there too.
+    fn show_far(&mut self, r: &mut Renderer, lists: &mut Vec<u32>) {
+        if let Some(i) = self.far_job().filter(|&i| self.jobs[i] != Handle::NONE)
+            && let Some(list) = lists.pop()
+        {
+            self.lists[i] = list;
+            r.set_list(list, DrawList { group: Some(self.jobs[i]), variant: Variant::SOLID, idle: false });
+        }
+    }
+
+    fn hide_far(&mut self, r: &mut Renderer, lists: &mut Vec<u32>) {
+        let Some(i) = self.far_job() else { return };
+        let list = std::mem::replace(&mut self.lists[i], NONE);
+        if list != NONE {
+            r.set_list(list, DrawList { group: None, variant: Variant::SOLID, idle: true });
+            lists.push(list);
+        }
+    }
+
+    /// With which seat this one of its shaders comes.
+    fn rung_of(&self, job: usize) -> usize {
+        let job = &self.facts.jobs[job];
+        if self.far_with_near && job.kind == FAR { SHADERS } else { needs::rung_of(job) }
+    }
+
+    fn far_job(&self) -> Option<usize> {
+        self.facts.jobs.iter().position(|j| j.kind == FAR)
     }
 
     /// Puts on this picture of its floors, or takes it off.
@@ -1068,9 +1113,9 @@ impl Kind {
         };
         self.own = own;
         let shares = |job| r.shares_cuts && self.is_cut_by_picture(job);
-        let made: Vec<_> = (0..self.jobs.len()).map(|i| own.has(&self.facts, i) && !shares(i)).collect();
+        let made: Vec<_> = (0..self.jobs.len()).map(|i| self.rung_of(i) == rung && own.has(&self.facts, i) && !shares(i)).collect();
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| made[j.0] && needs::rung_of(j.1.0) == rung) {
+        for (i, (job, code)) in jobs.filter(|j| made[j.0]) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, uses, code, now)
@@ -1116,9 +1161,9 @@ impl Kind {
 
     /// Those of its shaders that still wait for their turn get it by how far the camera is now.
     pub(super) fn hurry(&self, r: &mut Renderer, away: f32) {
-        for (job, &h) in self.facts.jobs.iter().zip(&self.jobs) {
+        for (i, &h) in self.jobs.iter().enumerate() {
             if h != Handle::NONE && r.pipelines.state(h) == State::Queued {
-                r.pipelines.set_deadline(h, wanted_at(away, needs::rung_of(job)));
+                r.pipelines.set_deadline(h, wanted_at(away, self.rung_of(i)));
             }
         }
     }

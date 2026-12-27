@@ -39,6 +39,14 @@ fn ws_left(far: f32, thin_from: f32, gone_at: f32, rank: f32, size: f32) -> f32 
   let steep = clamp((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * size), 1.0, 11.0);
   return clamp(share * steep - rank * (steep - 1.0), 0.0, 1.0);
 }
+// How much there is of a plain shape that stands in for a fuller thing from afar, `far` metres away. Nearer than `starts` it isn't
+// drawn, and in the last 5 m before that it grows. So it is whole where the thing begins to thin out: both go by the same share of
+// their distances. And it is whole from where on such a thing may be missing: `stream::fulls`.
+const STARTS_IN = 5.0;
+fn ws_starts(far: f32, starts: f32) -> f32 {
+  let at = min(starts / ws_frame.right.w, ws_frame.copies.x);
+  return clamp((far - at) / STARTS_IN + 1.0, 0.0, 1.0);
+}
 // How many workgroups the next step needs, and how many items it has.
 struct Steps { x: atomic<u32>, y: u32, z: u32, items: atomic<u32>, instances: atomic<u32>, lost: atomic<u32>, of_copies: atomic<u32>, hidden: atomic<u32>, wanted: array<atomic<u32>, 128> }
 

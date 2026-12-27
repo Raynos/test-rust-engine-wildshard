@@ -134,8 +134,15 @@ const SPOT = 0.62;
   let high = max(row.at.y - light.water.x, 0.0) * light.water.w;
   let part = f32((v.who >> 24u) & 127u) / 127.0;
   // Nothing where the ground isn't known, and less the higher one is.
-  let k = part * light.water.w * exp(-high * 1.1) * (1.0 - smoothstep(0.75, 1.0, r)) * exp(-length(row.rel.xyz) / 160.0);
+  var k = part * light.water.w * exp(-high * 1.1) * (1.0 - smoothstep(0.75, 1.0, r)) * exp(-length(row.rel.xyz) / 160.0);
   let z = ws_zones[row.place.x];
+  // Nor on ground that the haze of the zone one stands in has turned into sky. Asked at the feet, for all of it.
+  var p: PixelIn;
+  p.pos = row.at.xyz;
+  p.dist = length(row.rel.xyz);
+  p.view = -row.rel.xyz / max(p.dist, 1e-4);
+  ws_beyond(vec3f(0.0), p, z);
+  k *= 1.0 - ws_gone;
   let dark = 0.55 * exp(-r * r * 2.6);
   if (crowd_kind.heart.w == 0.0) { return vec4f(vec3f(1.0 - dark * k), 1.0); }
   // A spirit darkens less, and warms the ground at night.

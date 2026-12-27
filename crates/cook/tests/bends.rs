@@ -36,7 +36,7 @@ fn surface_paint(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Sur
     let tris = [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]];
     let both = b.mesh("both", &[deck, cloth].concat(), &tris, &[still, sways].concat());
     b.place(both, 1, Kind::Static, &[IDENTITY]);
-    b.json.colliders.push(Collider { mesh: both, instances: None, surface: "wood".into(), mover: None, always: false });
+    b.json.colliders.push(Collider { mesh: both, instances: None, surface: "wood".into(), mover: None, always: false, on_foot: false });
     let at = |x: f32, z: f32| [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 20.0, 0.0, 0.0, 1.0, z];
     let mut alone = |name: &str, edge: [f32; 3], places: &[[f32; 12]]| {
         let (pos, col) = board(0.0, edge);
@@ -55,7 +55,7 @@ fn surface_paint(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Sur
         let (pos, col) = board(x, [0.0; 3]);
         let mesh = b.mesh(name, &pos, &tris[..2], &col);
         b.place(mesh, 2, Kind::Static, &[IDENTITY]);
-        b.json.colliders.push(Collider { mesh, instances: None, surface: "wood".into(), mover: None, always });
+        b.json.colliders.push(Collider { mesh, instances: None, surface: "wood".into(), mover: None, always, on_foot: false });
     }
     let bytes = b.finish();
 
@@ -109,7 +109,7 @@ fn surface_sway(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { return Surf
     let (one, two) = ([[0, 1, 2], [0, 2, 3]], [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]);
     // Moss on the author's floor and on over open air beside it, with a curtain hanging down to the floor.
     let floor = b.mesh("floor", &board(0.0, 5.0), &one, &black[..4]);
-    b.json.colliders.push(Collider { mesh: floor, instances: None, surface: "wood".into(), mover: None, always: false });
+    b.json.colliders.push(Collider { mesh: floor, instances: None, surface: "wood".into(), mover: None, always: false, on_foot: false });
     let carpet = b.mesh("carpet", &[board(0.0, 5.1), board(8.0, 5.1)].concat(), &two, &black);
     let curtain = b.mesh("curtain", &wall(4.0), &one, &black[..4]);
     let roof = b.mesh("roof", &board(0.0, 12.0), &one, &black[..4]);

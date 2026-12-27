@@ -69,6 +69,17 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 and up, which is all a cell more than 500 m away needs; part 1 has the rest. Numbering
 runs on from part 0 into part 1. A far cell keeps only the root and part 0.
 
+**How rough the painted look is** stands in bits 9 to 13 of `Cluster::flags`: 0 for 0.9, as it always was, 31 for no highlight
+at all, else so many 16ths. So these bits mean different things on solid clusters and on loose leaves: those have their points
+per leaf in bits 8 to 13, and bit 14 for the finish, matt or not. Clusters that differ in it never merge. It comes from the
+shader's text, `const ws_matt_NAME = 31u;`. In the page it goes on in bits 24 to 26, 30 and 31 of `SeenRow::bits`, the last
+that were free there. The names stand in `crates/format/src/far.rs` and not with `cluster_flags`, since `types.rs` counts for
+the fingerprint of all tables: `MADE_BY` in `crates/client/build.rs`.
+
+**The fog's height and reach** lie in the first two of `Space.reserved`: metres over y 0 to which it stands, and the
+share of it, 0 to 1, that also lies on what stands past the zone's border, seen from inside. 0 is as it was before either
+existed: it ends with the zone's highest thing, and with its border.
+
 ## 2. The detail tree
 
 - A **cluster** is up to 64 points and 96 triangles of one material and one space.
@@ -333,6 +344,8 @@ It belongs to a group with the `BATCH` flag.
   `source` is the batch. They are the model's coarsest form, so the change can't be seen.
 - A batch with `FADES` has no merged form. Placement `rank` / 65535 thins it out: all are
   there up to `thin_from`, none at `gone_at`.
+- `thin_from` with a `gone_at` of 0 (`batch::starts`): these copies stand in from afar for something that thins out. Nearer than
+  that they aren't drawn, as long as the thing itself is wholly there. An older page draws them at every distance.
 - `InstanceRun::flags`, times 2 m (`batch::SHOWN`): nearer than that the model's own shader hides all of it (a tree's coarser crown
   inside its full one), so a copy that lies wholly nearer isn't drawn at all. 0, as in every older file: always drawn.
   A model whose painted steps can show nearer than zones' own shaders end must have 0, since no shader hides those.
@@ -552,7 +565,8 @@ A page unpacks to at most 16 KiB, with the boxes that `Solid::unpack` adds:
 0     32   PageHead         kind, points, count, boxes, origin, step
 .     6n   3 x u16          points, `origin + step * u16`          land and shapes
 .     6n   3 x u16          triangles, front counter-clockwise     land and shapes
-.     1n   u8               kind of surface; bit 7: from both sides
+.     1n   u8               kind of surface; bit 7: from both sides; bit 6: holds only
+.                           whoever is on foot, from its front, and never pushes
 .     52n  Copy             3 rows of 4 f32, and a shape's number  copies
 .     12n  Box16            not in the file: made by `Solid::unpack`
 ```

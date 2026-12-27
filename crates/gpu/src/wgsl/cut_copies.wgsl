@@ -38,12 +38,19 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let test = u32(ws_frame.detail.w);   // `View::crowns`
   var grow = 1.0;
   let gone_at = ws_f32(spot.run + 3u);
+  let thin_from = ws_f32(spot.run + 2u);
   if (gone_at > 0.0) {
-    let thin_from = ws_f32(spot.run + 2u);
     let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz) * ws_frame.right.w;
     grow = min(ws_left(far, thin_from, gone_at, rank, big * ball.w), batch);
     if (tree && (test & 127u) != 0u) { grow = f32((test & 127u) - 1u) / 100.0; }
     grow = round(grow * 255.0) / 255.0;
+    if (grow <= 0.0) { return; }
+  }
+  // Nothing thins it out, and still it has a distance: it stands in for something, `format::batch::starts`. With `View::crowns` trees
+  // don't go by their distance, so neither does this.
+  let stands_in = gone_at <= 0.0 && thin_from > 0.0;
+  if (stands_in && (test & 127u) == 0u) {
+    grow = round(ws_starts(length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz), thin_from) * 255.0) / 255.0;
     if (grow <= 0.0) { return; }
   }
   // Their zone had no room for them until just now. They grow in, or all would stand there at once.
@@ -70,9 +77,11 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   inst.cell = ws_with_dark(carrier.cell, ws_tables[model + 3u], f32((w6 >> 16u) & 255u) / 255.0);
   // What a tree grows by is its width: it comes out of its trunk, so whatever it stands inside hides
   // it until it reaches through, and no leaf is ever without its branch. All else grows from its foot.
-  let high = select(grow, 1.0, tree);
+  // So does a shape that stands in for a tree: lower, it would show under the crown that hides it.
+  let slim = tree || stands_in;
+  let high = select(grow, 1.0, slim);
   // 16 bits of it, always the same ones, so that `ws_copy_wide` has room.
-  inst.seed = select(0.0, round((1.0 - grow) * 255.0), tree) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
+  inst.seed = select(0.0, round((1.0 - grow) * 255.0), slim) + floor(65536.0 * ws_unit(ws_pcg(ws_pages[(r & ~(PAGE_WORDS - 1u)) + 1u] * 1024u + (r & (PAGE_WORDS - 1u)) / 8u))) / 65536.0;
 
   let at = ws_from_eye(inst, ball.xyz);
   if (!ws_ball_in_view(at, ball.w * big + 2.0)) { return; }   // a shader may move a point 2 m

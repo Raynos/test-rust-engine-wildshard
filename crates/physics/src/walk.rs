@@ -3,7 +3,7 @@
 use format::solid::{COPY_LEAF, DOUBLE, LEAF, SolidShape, SolidView};
 use glam::{Mat3, Vec3};
 
-/// A triangle where it stands: its corners, whether it is solid from both sides, its kind.
+/// A triangle where it stands: its corners, whether it is solid from both sides, its kind, which may have `ON_FOOT` in it.
 pub type Tri = ([Vec3; 3], bool, u8);
 
 /// A line with some width, up to part `most` of it.

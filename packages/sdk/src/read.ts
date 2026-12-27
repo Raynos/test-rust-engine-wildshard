@@ -47,10 +47,10 @@ const PACK: Shape = {
   }),
   textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean' }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
-  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
+  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'loads?': 'number', 'starts?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
-    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' }, 'veil?': { color: 'vec3', density: 'number' } }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
+    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' }, 'veil?': { color: 'vec3', density: 'number' }, 'height?': 'number', 'beyond?': 'number' }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
   }),
   openings: list({ from: 'whole', to: 'whole', quad: list('vec3') }),
   movers: list({
@@ -59,7 +59,7 @@ const PACK: Shape = {
   }),
   lights: list({ space: 'whole', pos: 'vec3', color: 'vec3', range: 'number', 'cone?': { dir: 'vec3', inner: 'number', outer: 'number' }, 'pulse?': { period: 'number', min: 'number' }, 'mover?': 'whole', 'live?': 'whole' }),
   live: list({ name: 'string', value: 'number' }),
-  colliders: list({ mesh: 'whole', 'instances?': 'whole', 'mover?': 'whole', surface: 'string', 'always?': 'boolean' }),
+  colliders: list({ mesh: 'whole', 'instances?': 'whole', 'mover?': 'whole', surface: 'string', 'always?': 'boolean', 'onFoot?': 'boolean' }),
   spawns: list({ pos: 'vec3', facing: 'number' }),
   fields: list({
     name: 'string', meshes: list('whole'), material: 'whole', space: 'whole', origin: list('number'), step: 'number', w: 'whole', h: 'whole', height: 'ref', density: 'ref', 'tint?': 'ref', 'tall?': 'ref',
@@ -184,8 +184,9 @@ export function checkPack(open: OpenPack): string[] {
       link(`spaces[${i}] sky material`, s.sky.material, p.materials);
       const above = s.sky.material === undefined ? undefined : p.materials[s.sky.material];
       if (above && (!above.surface || above.alpha !== 'opaque' || above.screen)) say(`spaces[${i}] ${s.name} has a sky material that is not an opaque surface shader`);
-      for (const [what, v] of [['fog.most', s.fog.most], ['glow', s.glow]] as const) if (v !== undefined && !(v >= 0 && v <= 1)) say(`spaces[${i}] ${s.name} has ${what} ${v}, not 0 to 1`);
+      for (const [what, v] of [['fog.most', s.fog.most], ['fog.beyond', s.fog.beyond], ['glow', s.glow]] as const) if (v !== undefined && !(v >= 0 && v <= 1)) say(`spaces[${i}] ${s.name} has ${what} ${v}, not 0 to 1`);
       if (!(s.exposure > 0) || s.fog.density < 0 || (s.fog.low && !(s.fog.low.density >= 0 && s.fog.low.height > 0))) say(`spaces[${i}] ${s.name} has a wrong exposure or fog`);
+      if (s.fog.height !== undefined && !(s.fog.height > 0)) say(`spaces[${i}] ${s.name} has fog ${s.fog.height} m high, not above 0`);
       if (s.fog.veil && !(s.fog.veil.density > 0 && !s.fog.sun)) say(`spaces[${i}] ${s.name} has a veil that needs ${s.fog.sun ? 'fog without a colour towards the sun' : 'a density over 0'}`);
       if (s.fog.sun && !(s.fog.sun.power > 0 && s.sun)) say(`spaces[${i}] ${s.name} has fog towards the sun that needs ${s.sun ? 'a power over 0' : 'a sun'}`);
     });

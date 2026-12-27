@@ -668,7 +668,7 @@ impl Writer<'_> {
             material: s.material,
             group: numbers[i.index],
             source: if cl.source == NONE { NONE } else { numbers[cl.source as usize] },
-            flags: s.flags | leaf_slide(cl, &i.group.targets[c], i.group.error) | keeps(&s, cl, &i.group.targets[c]),
+            flags: finish(s.flags) | leaf_slide(cl, &i.group.targets[c], i.group.error) | keeps(&s, cl, &i.group.targets[c]),
         }
     }
 }
@@ -712,6 +712,12 @@ impl<'a> Frames<'a> {
     }
 }
 
+/// A surface's flags as a file has them: loose leaves only say whether they are matt. `Scene::shape` takes no other number.
+fn finish(flags: u32) -> u32 {
+    use format::far::{FINISH, MATT_LEAVES};
+    if flags & FINISH != 0 && flags & cluster_flags::LOOSE != 0 { flags & !FINISH | MATT_LEAVES } else { flags }
+}
+
 /// `FAR_LOOK`, if any point says so, here or where it ends.
 fn keeps(s: &crate::mesh::Surface, c: &Cluster, targets: &[Vert]) -> u32 {
     let bare = s.material == BAKED && s.flags & (cluster_flags::HAS_UV | cluster_flags::LOOSE) == 0;
@@ -723,7 +729,9 @@ fn keeps(s: &crate::mesh::Surface, c: &Cluster, targets: &[Vert]) -> u32 {
 fn leaf_slide(c: &Cluster, targets: &[Vert], error: f32) -> u32 {
     let Some(first) = c.leaves.first() else { return 0 };
     let n = usize::from(first.verts);
-    if !(3..128).contains(&n) || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
+    // Bit 14 says matt: `format::far::MATT_LEAVES`. `Scene::plan` takes no card of more than 14 triangles.
+    assert!(n < 64, "loose leaves of {n} points each; a page reads up to 63");
+    if n < 3 || c.source_error * 2.0 > error || c.leaves.iter().any(|l| l.verts != first.verts) {
         return 0;
     }
     let pos = |v: &Vert| DVec3::from_array(v.pos.map(f64::from));

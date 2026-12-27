@@ -209,15 +209,89 @@ fn ws_sky_behind(at: vec2f) -> vec4f {
 }
 // Evenly spread over neighbouring pixels, 0 to 1.
 fn ws_grain(at: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(at), vec2f(0.06711056, 0.00583715)))); }
+// How much of this pixel `ws_beyond` has turned into haze or sky.
+var<private> ws_gone: f32 = 0.0;
+// Light that is added to what is behind it. There the sky is already, so this only gets less.
+var<private> ws_adds: bool = false;
+// Metres of full haze up to a height: whole in the lower half, and from there it thins to nothing at `top`, or whoever
+// rises out of it would see all the land beyond come at once.
+fn ws_haze_below(y: f32, top: f32) -> f32 {
+  let up = clamp(y - top * 0.5, 0.0, top * 0.5);
+  return min(y, top * 0.5) + up - up * up / top;
+}
+// How much of a thing still shows through a zone's haze. `depth` is of the fog that is the same everywhere, `low` of that in
+// the valleys, and `least` always stays. A zone's own things and what stands past its border are both counted by this.
+fn ws_left(depth: f32, low: f32, least: f32) -> f32 {
+  return max(exp(-depth * depth - low), least);
+}
+// A zone may say that its haze also lies on what stands past its border: `zone.fog({ beyond })`. It is as thick there as the
+// line of sight is long inside the zone's square; on the border that is none. Like the zone's own far things, such a pixel goes
+// over into the haze's colour, and only what is all but gone into the sky behind.
+fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  if (ws_frame.up.w == 0.0) { return color; }
+  let look = -p.view;
+  // The middle of the zone that this belongs to, in the camera's cell. What is the night zone's own has its haze already.
+  let home = ws_frame.cam_pos.xz + look.xz * p.dist - p.pos.xz;
+  let way = select(look.xz, vec2f(1e-6), abs(look.xz) < vec2f(1e-6));
+  var gone = 0.0;
+  var hazy = vec3f(0.0);   // the light of the haze, after exposure
+  var clear = 0.0;         // how much of the sky shows,
+  var brightest = 0.0;     // and how bright that may be
+  for (var i = 0u; i < 4u; i++) {
+    let haze = ws_frame.beyond[i];
+    let middle = ws_frame.skies[i].zw;
+    if (haze.x <= 0.0 || all(abs(home - middle) < vec2f(10.0))) { continue; }
+    let eye = ws_frame.cam_pos.xz - middle;
+    let a = (-CELL * 0.5 - eye) / way;
+    let b = (CELL * 0.5 - eye) / way;
+    let from_there = max(max(min(a.x, b.x), min(a.y, b.y)), 0.0);
+    let to_there = min(min(max(a.x, b.x), max(a.y, b.y)), p.dist);
+    if (to_there <= from_there) { continue; }
+    let y0 = ws_frame.cam_pos.y + look.y * from_there;
+    let y1 = ws_frame.cam_pos.y + look.y * to_there;
+    let level = abs(y1 - y0) < 0.05;
+    let thick = select((ws_haze_below(y1, haze.w) - ws_haze_below(y0, haze.w)) / select(y1 - y0, 1.0, level),
+                       clamp(2.0 - 2.0 * y0 / haze.w, 0.0, 1.0), level);
+    let depth = haze.y * max(0.0, (to_there - from_there) * thick - haze.z);
+    let night = ws_zones[u32(ws_frame.skies[i].x)];
+    let low = ws_low_fog(y0, y1, to_there - from_there, night.sky_zenith.w, night.sky_horizon.w);
+    let left = ws_left(depth, low, night.amb_up.w);
+    let part = haze.x * (1.0 - left);
+    let sky = 1.0 - smoothstep(0.002, 0.015, left);
+    let tint = ws_fog_color(p.view, night) * night.sun_col.w;
+    gone += part;
+    hazy += part * (1.0 - sky) * tint;
+    clear += part * sky;
+    // The disc of a sun or moon is many times as bright as white: a hundredth of it would shine through whatever stands in front.
+    brightest += part * sky * max(tint.r, max(tint.g, tint.b)) * max(2.0, 0.002 / max(left, 1e-6));
+  }
+  if (gone <= 0.0) { return color; }
+  ws_gone = min(gone, 1.0);
+  if (ws_adds) { return color * (1.0 - ws_gone); }
+  // By its place and not by `p.px`: people are also drawn into a picture of another size.
+  let clip = ws_frame.view_proj * vec4f(look * p.dist, 1.0);
+  let at = (vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5) * ws_frame.screen.xy;
+  let sky = ws_sky_behind(at).rgb;
+  let shown = sky * min(clear, brightest / max(max(sky.r, max(sky.g, sky.b)), 1e-6));
+  // Whoever calls this multiplies by the exposure of its own zone afterwards. Haze and sky have theirs already.
+  return color * (1.0 - ws_gone) + (hazy + shown) / max(z.sun_col.w, 1e-6);
+}
+// The code of a solid pixel's look, for its alpha, after `ws_fog` or `ws_beyond`. Two looks can't be mixed in one pixel, so
+// each has one of them.
+fn ws_look_here(at: vec2f, z: ZoneRow) -> f32 {
+  return select(z.sky_ground.w, ws_frame.blend.z, ws_gone > ws_grain(at));
+}
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
   let low = ws_low_fog(p.pos.y + p.view.y * p.air, p.pos.y, p.air, z.sky_zenith.w, z.sky_horizon.w);
-  return mix(ws_fog_color(p.view, z), color, max(exp(-depth * depth - low), z.amb_up.w));
+  return ws_beyond(mix(ws_fog_color(p.view, z), color, ws_left(depth, low, z.amb_up.w)), p, z);
 }
 // three.js light: diffuse is albedo / PI, highlights are GGX. `strength` arrives from `to`.
 fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {
   let ndl = dot(s.nrm, to);
   if (ndl <= 0.0) { return vec3f(0.0); }
+  // Matt, says `format::far::rough`: no highlight at all. The formula below has one up to 1, and no root to take above.
+  if (s.rough > 50.0) { return strength * ndl * s.color * (1.0 - s.metal) / PI; }
   let h = normalize(to + view);
   let ndv = max(dot(s.nrm, view), 1e-3);
   let ndh = max(dot(s.nrm, h), 0.0);
@@ -289,6 +363,9 @@ fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) ->
 }
 // A standard material keeps these two in its row; everything else gets a plain matt finish.
 fn ws_finish(ids: vec4u) -> vec2f {
+  // Its shader may have said so: `format::far::rough`.
+  let finish = (ids.z >> 8u) & 31u;
+  if (finish != 0u) { return vec2f(select(f32(finish) / 16.0, 100.0, finish == 31u), 0.0); }
   if ((ids.z & 16u) == 0u) { return vec2f(0.9, 0.0); }
   return vec2f(ws_materials[ids.y].p[0].w, ws_materials[ids.y].p[1].w);
 }

@@ -121,6 +121,8 @@ pub struct Costs {
     pub groups: Vec<GroupCost>,
     pub clumps: Vec<Clump>,
     pub curves: Curves,
+    /// What stand-ins with a distance stand for: [`Costs::mark`]. Not in the words.
+    pub full: Vec<crate::fulls::Full>,
 }
 
 pub(crate) type Rows = [[f32; 4]; 3];
@@ -293,6 +295,7 @@ impl Making {
             g.model = u8::from(model > 0);
             g.fill = triangles.checked_div(clusters).unwrap_or(0) as u8;
         }
+        out.mark();
         out
     }
 }
@@ -358,8 +361,11 @@ impl Costs {
         let (c, rest) = rest.split_at_checked(*curves as usize)?;
         let (d, rest) = rest.split_at_checked(*rises as usize * size_of::<Rise>() / 4)?;
         let curves = Curves { first: c.to_vec(), rises: bytemuck::cast_slice(d).to_vec() };
-        let out = Self { groups: bytemuck::cast_slice(a).to_vec(), clumps: bytemuck::cast_slice(b).to_vec(), curves };
-        rest.is_empty().then_some(out).filter(Self::holds)
+        let out = Self { groups: bytemuck::cast_slice(a).to_vec(), clumps: bytemuck::cast_slice(b).to_vec(), curves, full: Vec::new() };
+        rest.is_empty().then_some(out).filter(Self::holds).map(|mut c| {
+            c.mark();
+            c
+        })
     }
 
     /// Does everything point at something that is there?
@@ -424,6 +430,7 @@ mod tests {
             groups: vec![GroupCost { first_clump: 0, clumps: 1, model: 0, fill: 90 }, GroupCost { model: 1, ..GroupCost::default() }],
             clumps: vec![Clump { count: 4.0, curve: 0, ..Clump::default() }],
             curves: Curves::of(&[[[1.0, 2.0]; STEPS]]),
+            ..Costs::default()
         };
         assert_eq!(Costs::from_words(&c.to_words()).as_ref(), Some(&c));
         assert!(!c.is_model(0) && c.is_model(1) && !c.is_model(9));

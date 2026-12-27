@@ -23,8 +23,9 @@ use crate::gently::{LOT, Later, Making, Order, When};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
+use crate::layouts::{self, Painter};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
-use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
+use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer, layout};
 use crate::reports::{KEPT, Reports, Silence};
 use crate::rows::*;
 use crate::scheduler::{Blame, Handle, Limits, State};
@@ -1089,8 +1090,9 @@ impl Renderer {
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
         let is_mist = view.mist.is_some();
-        let there = self.make_sky_picture(is_mist || self.engine.small_sky.is_some());
+        let there = self.make_sky_picture(is_mist || view.is_beyond() || self.engine.small_sky.is_some());
         row.mist_from[2] = (is_mist && there) as i32;
+        row.up[3] *= there as u32 as f32;
         let scaled = [
             w,
             h,
@@ -1954,7 +1956,7 @@ impl Engine {
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 
-        let asked = cover::asked(gpu);
+        let asked = layout(gpu, &layouts::asked());
 
         let start = {
             let device = device.clone();
@@ -1974,41 +1976,7 @@ impl Engine {
                 ),
             ])
         };
-        let screen_layout = |parts: &[&str]| {
-            let entries: Vec<Object> = parts
-                .iter()
-                .enumerate()
-                .map(|(i, kind)| {
-                    let (binding, stage) = (i as u32, 2); // the fragment stage
-                    let part = obj(&[("binding", binding.into()), ("visibility", stage.into())]);
-                    if *kind == "volume" {
-                        let volume = obj(&[("viewDimension", "3d".into())]);
-                        set(&part, "texture", &volume);
-                    } else {
-                        set(&part, kind, &Object::new());
-                    }
-                    part
-                })
-                .collect();
-            let entries: Vec<&JsValue> = entries.iter().map(|e| e.as_ref()).collect();
-            device
-                .create_bind_group_layout(obj(&[("entries", list(&entries))]).unchecked_ref())
-                .map_err(|e| message(&e))
-        };
-        let glow_layout = screen_layout(&["texture", "sampler", "buffer"])?;
-        let tone_layout = screen_layout(&[
-            "texture", "texture", "sampler", "buffer", "texture", "volume", "buffer",
-        ])?;
-        let warp_layout = {
-            let part = |binding: u32, kind: &str, what: Object| {
-                obj(&[("binding", binding.into()), ("visibility", 2.into()), (kind, what.into())])
-            };
-            let depth = obj(&[("sampleType", "depth".into())]);
-            let parts = [part(0, "texture", Object::new()), part(1, "texture", depth), part(2, "buffer", Object::new())];
-            let parts: Vec<&JsValue> = parts.iter().map(|p| p.as_ref()).collect();
-            let d = obj(&[("entries", list(&parts))]);
-            device.create_bind_group_layout(d.unchecked_ref()).map_err(|e| message(&e))?
-        };
+        let [glow_layout, tone_layout, warp_layout] = [Painter::Glow, Painter::Tone, Painter::Warp].map(|p| layout(gpu, &p.group("", false, 0)));
         let mut orders = Vec::new();
         let steps = wgsl::cut_steps(&pools.sizes);
         let steps = steps.into_iter().zip(&pools.cut).zip(wgsl::ASKS);

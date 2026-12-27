@@ -60,6 +60,11 @@ next. Until then the marks for this row are open: 56 bytes alone would bring it 
 
 The triangle list and the plants' maps come first: together about 95 MB, and no picture should change.
 
+**One goes up, by decision (27 December):** the pool for tables of numbers has 448 places on computers in place of 256, 7.3 MB in place
+of 4.2. It isn't in the table above, since it is made only when a zone brings such a table. Brasscap's roads have about 240 tiles and
+Pine Hollow's paths, trunks and halls about 187, so the two together didn't fit, and one of them got a coarser table without a
+word. `tables check` counts them now. Phones keep 256.
+
 **Every fixed size that shrinks pays in full, on the Mac as on the iPhone.** As soon as a buffer is bound once, all of it counts,
 also the room that nobody has written into. Measured on 27 December in the graphics process of an empty Chrome, with one buffer of
 419 MB and one run a case: 97 MB while it was never bound, 515 after one word was read, 521 with all of it written. One case is
