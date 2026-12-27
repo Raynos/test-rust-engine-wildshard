@@ -218,6 +218,16 @@ impl Painter {
         }
     }
 
+    /// Does it use this entry point of its text? Some texts have others' in them: a crowd's has all of a single body's, and
+    /// that of `heave` a whole group of the world.
+    pub fn runs(self, entry: &str) -> bool {
+        match self {
+            Painter::Crowd => entry.contains("_crowd"),
+            Painter::Heave => entry == "heave",
+            _ => true,
+        }
+    }
+
     /// The layout of one of its groups.
     pub fn group(self, entry: &str, in_two: bool, group: usize) -> Layout {
         self.groups(entry, in_two).swap_remove(group)
@@ -294,15 +304,15 @@ mod tests {
         }
     }
 
-    /// Whatever an entry point reads that these groups don't give it, in words. `only`: of the entry points of that name.
-    fn lacks(name: &str, code: &str, only: Option<&str>, groups: impl Fn(&str) -> Vec<Layout>) -> Vec<String> {
+    /// Whatever an entry point that this painter runs reads and these groups don't give it, in words.
+    fn lacks(name: &str, code: &str, painter: Painter, groups: impl Fn(&str) -> Vec<Layout>) -> Vec<String> {
         let module = naga::front::wgsl::parse_str(code).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(code)));
         let (flags, all) = (naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
         let info = naga::valid::Validator::new(flags, all).validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         let mut out = Vec::new();
         let mut seen = 0;
         for (i, entry) in module.entry_points.iter().enumerate() {
-            if only.is_some_and(|o| o != entry.name) {
+            if !painter.runs(&entry.name) {
                 continue;
             }
             seen += 1;
@@ -377,8 +387,7 @@ mod tests {
     fn every_pipeline_gets_all_that_its_shader_reads() {
         let mut missing = Vec::new();
         for (name, code, painter, in_two) in everything() {
-            let only = (painter == Painter::Heave).then_some("heave");
-            missing.extend(lacks(&name, &code, only, |entry| painter.groups(entry, in_two)));
+            missing.extend(lacks(&name, &code, painter, |entry| painter.groups(entry, in_two)));
         }
         assert!(missing.is_empty(), "{}", missing.join("\n"));
     }
@@ -391,7 +400,7 @@ mod tests {
             groups[0].parts.retain(|p| ![10, 12].contains(&p.0));
             groups
         };
-        let mut said = lacks("crowd", &crate::crowd::code(), None, less);
+        let mut said = lacks("crowd", &crate::crowd::code(), Painter::Crowd, less);
         said.sort();
         assert_eq!(
             said,
@@ -413,9 +422,9 @@ mod tests {
             }
         };
         let code = crate::crowd::code();
-        assert_eq!(lacks("crowd", &code, None, turned(VERTEX, Kind::Picture)).len(), 3);
-        assert_eq!(lacks("crowd", &code, None, turned(FRAGMENT, Kind::Tiles)).len(), 3);
-        assert_eq!(lacks("crowd", &code, None, turned(FRAGMENT, Kind::Picture)).len(), 0);
+        assert_eq!(lacks("crowd", &code, Painter::Crowd, turned(VERTEX, Kind::Picture)).len(), 3);
+        assert_eq!(lacks("crowd", &code, Painter::Crowd, turned(FRAGMENT, Kind::Tiles)).len(), 3);
+        assert_eq!(lacks("crowd", &code, Painter::Crowd, turned(FRAGMENT, Kind::Picture)).len(), 0);
     }
 
     /// Nobody makes a layout past this list, and nobody is a painter whose shaders the test above doesn't ask about.
