@@ -1,5 +1,5 @@
 // The ground and the water.
-import { DAY, UP, hex, num, shader, v3 } from './common.ts';
+import { DAY, GRAZING, UP, hex, num, shader, v3 } from './common.ts';
 
 /** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. `marks`: roots of real trunks, flowering meadow. */
 export const ground = shader({
@@ -150,7 +150,7 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c = mix(c, c * mix(vec3f(.33, .43, .7), vec3f(1.025, .982, .8), key), .9 * open);
   let sunny = .9 * open * smoothstep(.64, .91, n.y) * key;
   let litter = smoothstep(.08, .75, lay.b + (wash - .5) * .09);
-  let gap = (1.0 - lay.a) * key * .6;
+  let gap = (1.0 - lay.a) * key * ${num(GRAZING)};
   let swath = smoothstep(.35, .63, wash + .16 * (n2 - .5));
   c += turf * vec3f(.59, .37, .075) * (sunny * (1.0 - litter * (1.0 - gap)) * (.23 + .77 * swath));
   c *= 1.0 + vec3f(.16, .095, -.06) * (litter * gap * sunny * (.25 + .75 * swath));

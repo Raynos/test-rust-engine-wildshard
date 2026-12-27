@@ -14,7 +14,7 @@ const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
   const [{ buildRoom }, { convert }, { landMaps }, { heavens }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
-  const room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
+  const { sameHour } = await import('./src/hour.ts'), room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
   // The room's gates stand at 250 m, the zone's at 0.
   const world = new Group(); world.name = 'world'; world.position.y = -UP;
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -30,6 +30,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.
   const m = H.n - 1, all = top.geometry.index!.array; top.geometry.setIndex([...all].filter((_v, i) => !(H.hole[Math.floor(i / 6)] & (i % 6 < 3 ? HOLE_A : HOLE_B)))); if (all.length !== m * m * 6) throw new Error('the land has another grid than the room');
   zone.add(world);
+  sameHour();
   const { report, boar, dress } = convert(room, zone, land, earth, world);
   solids();
   const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
@@ -37,7 +38,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
   zone.loss('under the hills: fires that go in and out, the glowworms wheeling round the flame, and the water\'s glints');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
-  zone.loss('night, rain and the sleeping grey land: it is always half past eight on a clear morning with every fire lit');
+  zone.loss('night, rain and the sleeping grey land: it is always half past seven on a clear morning, the hour at which the room begins, with every fire lit');
   zone.loss('the pen lines round things, glow round bright ones, and the dark frame of the picture');
   zone.loss('the hills and woods beyond the square as solid land: the far ones are painted in the sky');
   zone.loss('the banks and the village mirrored in the ponds');

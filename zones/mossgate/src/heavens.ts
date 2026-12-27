@@ -1,4 +1,4 @@
-// One picture of all that stands beyond the zone at half past eight: the blue, the room's cloud banks and its far ranges.
+// One picture of all that stands beyond the zone at half past seven: the blue, the room's cloud banks and its far ranges.
 // The arithmetic is the room's (render/sky.ts, render/cloud-bank.ts and the far country in world/terrainMesh.ts).
 import { pixels } from '@engine2/sdk';
 import type { Texture } from 'three';

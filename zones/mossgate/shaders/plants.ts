@@ -1,5 +1,5 @@
 // Everything that grows: grass and flowers, crowns, bushes, turf roofs.
-import { DAY, UP, hex, num, shader, v3 } from './common.ts';
+import { DAY, GRAZING, UP, hex, num, shader, v3 } from './common.ts';
 
 /** Trees: bark and leaf in one mesh. aSway: how loose; over .26 it is leaf. `oak`: painted with leaf sprays; `pasture`: an oak that stands in the open. */
 export const tree = shader({
@@ -130,7 +130,7 @@ fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let key = smoothstep(.085, .27, dot(n, z.sun_dir.xyz) + (wash - .5) * .11) * smoothstep(.25, .83, p.sun);
   c *= mix(vec3f(.397, .487, .73), vec3f(1.02, .984, .82), key);
   let litter = smoothstep(.08, .75, lay.b + (wash - .5) * .09);
-  let gap = (1.0 - lay.a) * key * .6;
+  let gap = (1.0 - lay.a) * key * ${num(GRAZING)};
   c = @under(c, litter * (1.0 - gap) * mix(.15, 1.0, key));
   c *= 1.0 + vec3f(.18, .115, -.065) * (litter * gap * facet * smoothstep(.12, .82, t));
   return @end(c, 1.0, n, p, z);

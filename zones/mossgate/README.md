@@ -9,7 +9,7 @@ node_modules/.bin/wshard check .
 ```
 
 Heights: the room runs from 0 to 500 m with its gates at 250. The zone takes 250 off, so the
-gates are at 0. The time is always half past eight on a clear morning.
+gates are at 0. The time is always half past seven on a clear morning, the hour at which the room begins (`src/hour.ts`).
 
 ## How it stands (2026-12-27)
 
