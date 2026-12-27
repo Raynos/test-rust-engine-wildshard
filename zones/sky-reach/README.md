@@ -9,7 +9,8 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 ## What makes it light from afar
 
 - `src/leave.ts`: loose pieces under 1.6 m are gathered into blocks that are gone by 500 m, on the flying whale and the other
-  movers too. The roots' thin arms go with them.
+  movers too. The roots' thin arms go with them. So do ropes, rails and strands thinner than 12 cm, however long: half a pixel at 500 m.
+  Of what stands many times over, the small pieces end there as well, and the big ones stay.
 - All grass is gone by 400 m, the lawn on the whale's back by 500 m.
 - The islands' ledges and turf leave by 500 m; the room itself stops drawing them at 205 m.
 - `src/lawn.ts`: four tufts of grass make one copy. The lawn on the flying whale's back is one shape of loose blades, because
