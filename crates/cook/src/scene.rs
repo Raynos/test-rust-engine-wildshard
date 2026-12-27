@@ -387,6 +387,7 @@ impl<'a> Baker<'a> {
         if self.looks.is_unlit(material) {
             flags |= UNLIT;
         }
+        flags |= self.looks.finish(material) << format::far::FINISH_AT;
         if !set.casts {
             flags |= NO_SHADOW;
         }
@@ -405,6 +406,11 @@ impl<'a> Baker<'a> {
         for (set, list) in parts {
             let src = &self.sources[set.mesh];
             let plan = self.plan(set.mesh);
+            let leaves = plan.is_some() || self.pack.json.materials[set.material].alpha == Alpha::Mask;
+            if leaves && !matches!(self.looks.finish(set.material), 0 | format::far::MATT) {
+                let m = &self.pack.json.materials[set.material];
+                return Err(format!("materials[{}] ({}): loose leaves and what is cut out are matt or not; their shader's `matt` can't say how rough they are far away", set.material, m.name));
+            }
             let uses_uv = !src.uv.is_empty() && self.looks.needs_uv(set.material);
             let surface = self.surface(set, src.flat, uses_uv, plan.is_some());
             for p in *list {

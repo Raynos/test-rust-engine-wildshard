@@ -69,6 +69,13 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 and up, which is all a cell more than 500 m away needs; part 1 has the rest. Numbering
 runs on from part 0 into part 1. A far cell keeps only the root and part 0.
 
+**How rough the painted look is** stands in bits 9 to 13 of `Cluster::flags`: 0 for 0.9, as it always was, 31 for no highlight
+at all, else so many 16ths. So these bits mean different things on solid clusters and on loose leaves: those have their points
+per leaf in bits 8 to 13, and bit 14 for the finish, matt or not. Clusters that differ in it never merge. It comes from the
+shader's text, `const ws_matt_NAME = 31u;`. In the page it goes on in bits 24 to 26, 30 and 31 of `SeenRow::bits`, the last
+that were free there. The names stand in `crates/format/src/far.rs` and not with `cluster_flags`, since `types.rs` counts for
+the fingerprint of all tables: `MADE_BY` in `crates/client/build.rs`.
+
 **The fog's height and reach** lie in the first two of `Space.reserved`: metres over y 0 to which it stands, and the
 share of it, 0 to 1, that also lies on what stands past the zone's border, seen from inside. 0 is as it was before either
 existed: it ends with the zone's highest thing, and with its border.

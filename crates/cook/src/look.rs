@@ -86,6 +86,11 @@ impl<'a> Looks<'a> {
     pub fn is_unlit(&self, material: usize) -> bool {
         self.unlit[material]
     }
+    /// How its shader wants the painted look finished: `format::far::FINISH`. 0 if it says nothing.
+    pub fn finish(&self, material: usize) -> u32 {
+        let shader = self.pack.json.materials[material].surface.as_ref().map(|s| &self.pack.json.shaders[s.shader]);
+        shader.and_then(|s| format::far::matt_of(&s.wgsl, &s.name)).unwrap_or(0)
+    }
     /// Looks of many spots, each with its material.
     pub fn many(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
         Ok(self.with_near(list, |_| false)?.0)

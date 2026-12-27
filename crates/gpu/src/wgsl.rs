@@ -189,6 +189,12 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
 /// Only the painted look lays it: a zone's own shaders have a veil of their own. See `ZoneRow::sun_fog`.
 const VEIL: &str = "  if (z.sun_fog.w < 0.0 && (v.ids.z & NO_FOG) == 0u) { light = mix(z.sun_fog.rgb, light, exp(z.sun_fog.w * p.air)); }\n";
 
+/// Which of these shaders say that they have no highlight.
+fn matt(shaders: &[ZoneShader]) -> Vec<usize> {
+    let says = |s: &ZoneShader| shaders.iter().any(|t| format::far::matt_of(&t.wgsl, &s.name).is_some());
+    shaders.iter().enumerate().filter(|(_, s)| says(s)).map(|(i, _)| i).collect()
+}
+
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
@@ -221,6 +227,7 @@ fn assemble(
     );
     let mut moves = String::new();
     let mut surfaces = String::new();
+    let matt = matt(shaders);
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
@@ -247,8 +254,9 @@ fn assemble(
         for (i, s) in shaders.iter().enumerate() {
             writeln!(
                 surfaces,
-                "      case {i}u: {{ s = surface_{}(p, m, z); }}",
-                s.name
+                "      case {i}u: {{ s = surface_{}(p, m, z);{} }}",
+                s.name,
+                if matt.contains(&i) { " s.rough = 100.0; s.metal = 0.0;" } else { "" }
             )
             .unwrap();
             if s.moves {
@@ -771,6 +779,64 @@ mod tests {
         assert!(!group(&[shader("leaf", false)], Alpha::Solid).contains("ws_wear(far_"));
         let plain = group(&[], Alpha::Solid);
         assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
+    }
+
+    /// A matt shader's highlight is off near, and no other zone's own shader changes.
+    #[test]
+    fn matt_looks_say_so_and_others_keep_their_code() {
+        let marked = |name: &str, finish: u32| {
+            let mut s = shader(name, false);
+            s.wgsl += &format!("\n{}", format::far::matt_text(name, finish));
+            s
+        };
+        for alpha in [Alpha::Solid, Alpha::Mask] {
+            assert!(!group(&[shader("rock", false), shader("leaf", true)], alpha).contains("s.rough = 100.0"));
+            let code = group(&[shader("rock", false), marked("leaf", 31), marked("sand", 19)], alpha);
+            check(&code);
+            for own in ["leaf", "sand"] {
+                assert!(code.contains(&format!("s = surface_{own}(p, m, z); s.rough = 100.0; s.metal = 0.0; }}")));
+            }
+            assert!(code.contains("s = surface_rock(p, m, z); }"));
+        }
+        // Its neighbour's name begins alike.
+        assert_eq!(super::matt(&[marked("leaf", 31), shader("leaf_two", false), shader("lea", false)]), [0]);
+        // The formula's roots are of less than 0 for so rough a thing seen straight on, so it must end before them.
+        let light = &SHADE[SHADE.find("fn ws_light_from(").unwrap()..];
+        let ends = light.find("if (s.rough > 50.0) { return strength * ndl * s.color * (1.0 - s.metal) / PI; }").unwrap();
+        assert!(ends < light.find("sqrt(").unwrap());
+    }
+
+    /// The finish goes from a cluster's flags to its pixels, past all else that goes the same way: the layer of a floor and
+    /// the level of a cut-out lie in bits 16 to 23.
+    #[test]
+    fn the_finish_reaches_the_pixel_in_bits_of_its_own() {
+        use crate::rows::PlacedRow;
+        use format::far::{FINISH_AT, MATT, MATT_LEAVES};
+        let cull = include_str!("wgsl/cull.wgsl");
+        let of = format!("select((flags >> {FINISH_AT}u) & 31u, select(0u, {MATT}u, (flags & {MATT_LEAVES:#x}u) != 0u), (flags & LOOSE) != 0u)");
+        assert!(cull.contains(&of));
+        assert!(SHADE.contains(&format!("select(f32(finish) / 16.0, 100.0, finish == {MATT}u)")));
+        // In the row, and what else is there.
+        let row = |n: u32| (n & 7) << 24 | (n >> 3) << 30;
+        assert!(cull.contains("bits |= ((finish & 7u) << 24u) | ((finish >> 3u) << 30u);"));
+        // After all that writes the row anew, as a far look does: what has both keeps its number.
+        let marks = cull.find("bits |= ((finish").unwrap();
+        assert!(cull.contains("{ bits = (bits & KEEPS) | (far_list << 4u); }"));
+        assert!(cull.match_indices("bits = ").chain(cull.match_indices("bits |= ws_list_step")).all(|(at, _)| at < marks));
+        assert!(marks < cull.find("ws_seen[mine] = SeenRow(").unwrap());
+        let others = PlacedRow::bits(7, true, 255, 255) | 3 << 12 | PlacedRow::NO_FOG | PlacedRow::MIRROR | PlacedRow::STANDARD | PlacedRow::KEEPS[0] | PlacedRow::KEEPS[1];
+        assert_eq!(others & row(MATT), 0);
+        // And in what the pixel gets of it: `ws_bits`, without the draw list.
+        assert!(ENTRY.contains("return (placed & 0xffc00fu) |") && ENTRY.contains("| ((placed & KEEPS) >> 22u)\n    | (((placed >> 24u) & 7u) << 8u) | ((placed >> 30u) << 11u);"));
+        for n in 0..=MATT {
+            let bits = others | row(n);
+            let z = bits & 0xffc00f | 16 | 32 | (bits & 0x3000_0000) >> 22 | (bits >> 24 & 7) << 8 | (bits >> 30) << 11;
+            assert_eq!([z >> 8 & 31, z & !(31 << 8)], [n, others & 0xffc00f | 0xf0]);
+        }
+        for code in [group(&[], Alpha::Solid), group(&[], Alpha::Blend), floored(), cut_by_picture(), every_look(), super::far(&[])] {
+            check(&code);
+            assert!(code.contains("ws_finish(v.ids)"));
+        }
     }
 
     fn shader(name: &str, moves: bool) -> ZoneShader {

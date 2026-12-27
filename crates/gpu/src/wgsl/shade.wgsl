@@ -290,6 +290,8 @@ fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
 fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {
   let ndl = dot(s.nrm, to);
   if (ndl <= 0.0) { return vec3f(0.0); }
+  // Matt, says `format::far::rough`: no highlight at all. The formula below has one up to 1, and no root to take above.
+  if (s.rough > 50.0) { return strength * ndl * s.color * (1.0 - s.metal) / PI; }
   let h = normalize(to + view);
   let ndv = max(dot(s.nrm, view), 1e-3);
   let ndh = max(dot(s.nrm, h), 0.0);
@@ -361,6 +363,9 @@ fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) ->
 }
 // A standard material keeps these two in its row; everything else gets a plain matt finish.
 fn ws_finish(ids: vec4u) -> vec2f {
+  // Its shader may have said so: `format::far::rough`.
+  let finish = (ids.z >> 8u) & 31u;
+  if (finish != 0u) { return vec2f(select(f32(finish) / 16.0, 100.0, finish == 31u), 0.0); }
   if ((ids.z & 16u) == 0u) { return vec2f(0.9, 0.0); }
   return vec2f(ws_materials[ids.y].p[0].w, ws_materials[ids.y].p[1].w);
 }

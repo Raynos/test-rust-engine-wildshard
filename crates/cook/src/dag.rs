@@ -365,7 +365,8 @@ impl Surfaces {
     fn joined(&self, surface: u32, join: u8) -> u32 {
         let alike = self.alike[surface as usize];
         let s = self.list[alike as usize];
-        let unlit = |s: &Surface| s.flags & format::types::cluster_flags::UNLIT;
+        // Finished light isn't lit again, and another finish shines otherwise: neither can stand for the rest.
+        let unlit = |s: &Surface| s.flags & (format::types::cluster_flags::UNLIT | format::far::FINISH);
         let same = |o: &Surface| {
             o.material == format::BAKED
                 && (join > 2 || o.space == s.space && unlit(o) == unlit(&s))
