@@ -15,7 +15,7 @@ import type { SurfaceMaterial } from './shader.ts';
 import { pixels, readTexture } from './texture.ts';
 
 /** What a ray met, for `air`. */
-export interface Sight { /** Where it is, in the zone's metres. */ at: Vector3; /** Which way it is seen, away from the eye. */ way: Vector3; /** Metres from the eye. */ far: number; normal: Vector3; /** The share of the sun there, 0 to 1. */ sun: number; mesh: Mesh }
+export interface Sight { /** Where it is, in the zone's metres. */ at: Vector3; /** Which way it is seen, away from the eye. */ way: Vector3; /** Metres from the eye. */ far: number; normal: Vector3; /** The share of the sun there, 0 to 1. */ sun: number; mesh: Mesh; /** It is ground, seen from below through where the land before it is left out. */ under?: boolean }
 export interface AroundOptions {
   name: string;
   /** The middle of the wall, and the height its picture is seen from. */
@@ -33,7 +33,7 @@ export interface AroundOptions {
   /** What to leave out, such as the water itself. */
   leave?: (mesh: Mesh) => boolean;
   /** Only what stands at such places is seen, such as past the zone's edge. */
-  where?: (at: Vector3) => boolean;
+  where?: (at: Vector3, mesh: Mesh) => boolean;
   /** The air between the eye and what is seen. The space's own haze if left out; false for none. */
   air?: false | ((colour: Vec3, sight: Sight) => Vec3);
   /** Keeps a skyline sharp however large the picture is drawn: alpha then holds how far off the outline is. Things thinner than a pixel are lost by it. */
@@ -60,20 +60,20 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
   const picture = (t: Texture): Mips => { let m = read.get(t); if (!m) { const r = readTexture(t, who, () => {}); read.set(t, (m = new Mips(r.rgba, r.w, r.h, r.srgb, r.wrap === 'repeat'))); } return m; };
   const lookOf = (m: Material): Look => { let k = looks.get(m); if (!k) { try { k = lookFrom(m, picture, rows); } catch (e) { throw new ZoneError(who, `the material '${m.name}' can't be run here: ${(e as Error).message}`, 'leave out what wears it, or give that a simpler one for this picture'); } looks.set(m, k); } return k; };
 
-  const W = o.width, H = o.height, tileX = 2 * Math.PI * o.radius / W, tileY = (o.high - o.low) / H, light = new Float64Array(W * H * 3), cover = new Float64Array(W * H), far = new Float64Array(W * H), ground = new Uint8Array(W * H), bits = o.outline ? new Uint8Array(W * smooth * H * smooth) : null;
-  const d = new Vector3(), right = new Vector3(), up = new Vector3(), sum: Vec3 = [0, 0, 0], got: Vec3 = [0, 0, 0]; let met: Sight | null = null;
+  const W = o.width, H = o.height, tileX = 2 * Math.PI * o.radius / W, tileY = (o.high - o.low) / H, light = new Float64Array(W * H * 3), cover = new Float64Array(W * H), far = new Float64Array(W * H), ground = new Uint8Array(W * H), below = new Uint8Array(W * H), sunk = new Uint8Array(W * H), bits = o.outline ? new Uint8Array(W * smooth * H * smooth) : null;
+  const d = new Vector3(), right = new Vector3(), up = new Vector3(), sum: Vec3 = [0, 0, 0], got: Vec3 = [0, 0, 0]; let met: Sight | null = null, lost = false;
   const aim = (x: number, y: number, to: Vector3): number => { const a = x / W * 2 * Math.PI; to.set(Math.cos(a) * o.radius, o.low + y * tileY - cy, Math.sin(a) * o.radius); const far = to.length(); to.divideScalar(far); return far; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let part = 0, painted = 0; sum.fill(0);
+    let part = 0, painted = 0, under = 0; sum.fill(0);
     for (let j = 0; j < smooth; j++) for (let i = 0; i < smooth; i++) {
       aim(x + (i + .5) / smooth, y + (j + .5) / smooth, d); aim(x + (i + 1.5) / smooth, y + (j + .5) / smooth, right); aim(x + (i + .5) / smooth, y + (j + 1.5) / smooth, up);
       // Every ray says whether something is there. Its colour is asked for along one diagonal, which is enough and much quicker.
       const wants = i === j || painted === 0, a = ray(d, wants);
-      if (a <= 0) continue;
+      if (lost) under++; if (a <= 0) continue;
       part += a; if (bits && a >= .5) bits[(y * smooth + j) * W * smooth + x * smooth + i] = 1;
       if (wants) { painted += a; for (let k = 0; k < 3; k++) sum[k] += got[k]; }
     }
-    const at = y * W + x; cover[at] = part / (smooth * smooth); if (o.land && painted > 0 && met) { const m = met as Sight; far[at] = m.far; ground[at] = o.land(m.mesh) ? 1 : 0; } if (painted > 0) for (let k = 0; k < 3; k++) light[at * 3 + k] = sum[k] / painted;
+    const at = y * W + x; cover[at] = part / (smooth * smooth); if (under * 2 >= smooth * smooth) sunk[at] = 1; if (o.land && painted > 0 && met) { const m = met as Sight; far[at] = m.far; ground[at] = o.land(m.mesh) ? 1 : 0; below[at] = ground[at] && m.under ? 1 : 0; } if (painted > 0) for (let k = 0; k < 3; k++) light[at * 3 + k] = sum[k] / painted;
   }
 
   // Seen from over the ground, each thing further down in a picture is nearer. What lies further off there is seen from under the land's edge.
@@ -83,15 +83,12 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
   function apron(): void {
     const hidden = new Uint8Array(W * H), edge = new Int32Array(W).fill(-1), from = new Float64Array(W), base = Float64Array.from(light);
     for (let x = 0; x < W; x++) {
-      let last = 0, begins = -1;
+      let last = 0, begins = -1, gone = false;
       for (let y = H - 1; y >= 0; y--) {
         const i = y * W + x, solid = cover[i]! >= .5;
-        if (ground[i] && solid && (!last || far[i]! <= last * 1.03)) {
-          // A sliver, less than four pixels high with something further off right under it, is the rim of a sheet seen from below.
-          let n = 1; while (n < 4 && y - n >= 0 && ground[i - n * W] && cover[i - n * W]! >= .5 && far[i - n * W]! <= far[i - (n - 1) * W]! * 1.03) n++;
-          const next = i - n * W, sliver = n < 4 && y - n >= 0 && cover[next]! >= .5 && far[next]! > far[i]! * 1.03;
-          if (!sliver) { last = far[i]!; edge[x] = y; from[x] = last; if (begins < 0) begins = y; if (cover[i]! >= .99) continue; }
-          else if (!last) continue;
+        if (sunk[i] || gone) { hidden[i] = 1; gone = true; if (begins < 0) begins = y + 1; continue; }   // (what lies lower is under ground too)
+        if (ground[i] && solid && (!last || below[i] || far[i]! <= last * 1.03)) {
+          last = last ? Math.min(last, far[i]!) : far[i]!; edge[x] = y; from[x] = last; if (begins < 0) begins = y; if (cover[i]! >= .99) continue;
         }
         if (last && edge[x] !== y) hidden[i] = 1;
       }
@@ -100,21 +97,24 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
     const run = new Int32Array(W);
     for (let y = H - 2; y >= 0; y--) for (let x = 0; x < W; x++) {
       const i = y * W + x; if (!hidden[i]) { run[x] = 0; if (cover[i]! < 1 && cover[i]! > 0 && y < edge[x]!) cover[i] = 1; continue; }
-      const wide = Math.min(16, ++run[x]!), up = i + W; let r = 0, g = 0, c = 0, n = 0;
+      const wide = Math.min(64, ++run[x]! + 6), up = i + W; let r = 0, g = 0, c = 0, n = 0;
       for (let k = -wide; k <= wide; k++) { const q = (y + 1) * W + (x + k + W) % W; if (k && !(hidden[q] || (ground[q] && cover[q]! >= .5 && far[q]! < from[x]! * 1.5))) continue; r += base[q * 3]!; g += base[q * 3 + 1]!; c += base[q * 3 + 2]!; n++; }
       if (!n) { r = base[up * 3]!; g = base[up * 3 + 1]!; c = base[up * 3 + 2]!; n = 1; }
       // What stands before it, such as a pillar, stays.
-      const own = far[i]! > 0 && !ground[i] && far[i]! <= from[x]! * 1.03 ? cover[i]! : 0; [r / n, g / n, c / n].forEach((v, k) => { base[i * 3 + k] = v; light[i * 3 + k] = light[i * 3 + k]! * own + v * (1 - own); }); cover[i] = 1;
+      const own = !sunk[i] && far[i]! > 0 && !ground[i] && far[i]! <= from[x]! * 1.03 ? cover[i]! : 0; [r / n, g / n, c / n].forEach((v, k) => { base[i * 3 + k] = v; light[i * 3 + k] = light[i * 3 + k]! * own + v * (1 - own); }); cover[i] = 1;
     }
   }
 
   /** Follows a ray to the first thing that doesn't let it through; what it saw, times how much, is in `got`. */
   function ray(way: Vector3, wants: boolean): number {
-    let from = near, clear = 1; got.fill(0);
+    // `deep`: how many times it has gone into land that is left out, and not come out. While it is under ground it sees nothing.
+    let from = near, clear = 1, deep = 0; got.fill(0); lost = false;
     for (let go = 0; go < 24 && clear > .02; go++) {
       const p = eye.clone().addScaledVector(way, from), hit = shades.first(p, way, reach - from); if (!hit) break;
       const far = from + hit.far, t = all[hit.caster], sight = at(t, hit.triangle, hit.u, hit.w, way, far); from = far + Math.max(1e-3, far * 1e-5);
-      if (!sight || (o.where && !o.where(sight.at))) continue;
+      if (!sight) continue;
+      if (o.where && !o.where(sight.at, sight.mesh)) { if (o.land?.(sight.mesh)) deep = Math.max(0, deep + (sight.under ? -1 : 1)); continue; }
+      if (deep && !sight.under) { lost = true; return 0; } deep = 0;
       const alpha = (t.material as SurfaceMaterial).look?.alpha ?? (t.material.transparent ? 'blend' : t.material.alphaTest > 0 ? 'mask' : 'opaque'); if (alpha === 'add') continue;
       if (!wants && alpha === 'opaque') return 1;
       if (wants || alpha !== 'opaque') {
@@ -128,16 +128,17 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
       if (wants) { let c = finish(rows, seen, way, sight.sun, l[INPUTS.sky[0]]); if (o.air) c = o.air(c, sight); else if (o.air !== false) c = haze(space, c, eye, sight); for (let k = 0; k < 3; k++) got[k] += Math.max(0, c[k]) * a * clear; }
       if (wants && a >= .5) met = sight; clear *= 1 - a;
     }
-    return 1 - clear;
+    lost = deep > 0; return 1 - clear;
   }
 
   /** Fills in what a shader is told of a point, or says null for a back that isn't drawn. */
   function at(t: Thing, tri: number, u: number, w: number, way: Vector3, far: number): Sight | null {
     const { raw } = t, id = [raw.idx[tri * 3], raw.idx[tri * 3 + 1], raw.idx[tri * 3 + 2]], s = [1 - u - w, u, w], corner = id.map((i) => new Vector3().fromArray(raw.pos, i * 3).applyMatrix4(t.at));
     const e1 = corner[1].clone().sub(corner[0]), e2 = corner[2].clone().sub(corner[0]), face = e1.clone().cross(e2); if (t.mirrored) face.negate(); const size = face.length(); if (!(size > 0)) return null; face.divideScalar(size);
-    const front = face.dot(way) <= 0, double = t.material.side === DoubleSide || (t.material as SurfaceMaterial).look?.side === 'double'; if (!front && !double) return null;
+    const front = face.dot(way) <= 0, double = t.material.side === DoubleSide || (t.material as SurfaceMaterial).look?.side === 'double'; // Where the land in front is left out, a ray comes in under the edge of what goes on: ground is there all the same, painted as from above.
+    const under = !front && !!o.land?.(t.mesh); if (!front && !double && !under) return null;
     const mean = (list: Float32Array, n: number, c: number): number => list[id[0] * n + c] * s[0] + list[id[1] * n + c] * s[1] + list[id[2] * n + c] * s[2];
-    const n = new Vector3(mean(raw.nrm, 3, 0), mean(raw.nrm, 3, 1), mean(raw.nrm, 3, 2)).applyMatrix3(t.turn).normalize(); if (!front) n.negate();
+    const n = new Vector3(mean(raw.nrm, 3, 0), mean(raw.nrm, 3, 1), mean(raw.nrm, 3, 2)).applyMatrix3(t.turn).normalize(); if (!front && !under) n.negate();
     const p = eye.clone().addScaledVector(way, far), put = (key: string, v: ArrayLike<number>): void => { for (let k = 0; k < INPUTS[key][1]; k++) l[INPUTS[key][0] + k] = v[k] ?? 0; };
     put('pos', p.toArray()); put('nrm', n.toArray()); put('view', [-way.x, -way.y, -way.z]); put('dist', [far]); put('air', [far]); put('front', [front ? 1 : 0]); put('origin', [t.at.elements[12], t.at.elements[13], t.at.elements[14]]); put('eye', eye.toArray());
     put('uv', raw.uv ? [mean(raw.uv, 2, 0), mean(raw.uv, 2, 1)] : []); put('col', [0, 1, 2, 3].map((k) => (raw.col ? mean(raw.col, 4, k) : 1) * (t.tint?.[k] ?? 1)));
@@ -148,7 +149,7 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
       const step = side.clone().sub(way).multiplyScalar(far), on = step.addScaledVector(way, -plane.dot(step) / flat); put(dp, on.toArray());
       if (raw.uv) { const f1 = on.clone().cross(e2).dot(face) / size * (t.mirrored ? -1 : 1), f2 = e1.clone().cross(on).dot(face) / size * (t.mirrored ? -1 : 1), run = (c: number): number => f1 * (raw.uv![id[1] * 2 + c] - raw.uv![id[0] * 2 + c]) + f2 * (raw.uv![id[2] * 2 + c] - raw.uv![id[0] * 2 + c]); put(du, [run(0), run(1)]); }
     }
-    return { at: p, way: way.clone(), far, normal: n, sun: 1, mesh: t.mesh };
+    return { at: p, way: way.clone(), far, normal: n, sun: 1, mesh: t.mesh, under };
   }
 
   const shows = cover.reduce((s, v) => s + v, 0) / cover.length; if (!(shows > 0)) throw new ZoneError(who, 'nothing stands there', 'check its middle, its heights and what is left out');
