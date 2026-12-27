@@ -1,6 +1,6 @@
 # Release 51.1
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 17:34.
 
 A small release for phones: only the page and its engine are new. World, zones, heroes and music are those of [release 51](release-51.md),
 byte for byte, so nobody loads any of them again.
