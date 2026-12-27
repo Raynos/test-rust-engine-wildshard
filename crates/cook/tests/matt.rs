@@ -3,12 +3,16 @@
 
 use ::cook::wspack::{Field, IDENTITY, Kind, Leaves, Material, PackBuilder, ShaderModule, Side, SurfaceUse};
 use ::cook::{Options, cook, levels};
-use format::far::{MATT, finish, matt_text};
+use format::far::{MATT, MATT_LEAVES, finish, matt_text};
 use format::{BAKED, PAGE_SIZE, Page, Shard, cluster_flags::LOOSE};
 
 /// Hills in two strips along x, crowns of loose cards over them, and a field. Of the two shaders the first is finished as
 /// `land` says, on the left, or as `leaves` says, on crowns and field. 0 for no word about it.
 fn zone(land: u32, leaves: u32) -> Result<Vec<u8>, String> {
+    cooked(land, leaves, true)
+}
+
+fn cooked(land: u32, leaves: u32, rounded: bool) -> Result<Vec<u8>, String> {
     let mut b = PackBuilder::new("matt", [-250.0, -40.0, -250.0, 250.0, 90.0, 250.0]);
     let base = b.json.materials[0].clone();
     for (i, name) in ["dull", "shiny", "leaf"].into_iter().enumerate() {
@@ -47,7 +51,7 @@ fn zone(land: u32, leaves: u32) -> Result<Vec<u8>, String> {
     let mut density = b.texels(&[[255; 4]; 4]);
     density.n = 16;
     b.json.fields.push(Field { name: "grass".into(), meshes: vec![blade], material: 3, space: 0, origin: [0.0; 2], step: 1.0, w: 4, h: 4, height, density, tint: None, tall: None, per_m2: 12.0, size: [0.25, 1.3], upright: 0.0, reach: 110.0, casts: None });
-    cook(&b.finish(), &Options { rounded: true, ..Default::default() }).map(|c| c.file).map_err(|e| e.to_string())
+    cook(&b.finish(), &Options { rounded, ..Default::default() }).map(|c| c.file).map_err(|e| e.to_string())
 }
 
 /// The flags of all clusters in these pages.
@@ -63,13 +67,11 @@ fn flags_in(pages: &[u8]) -> Vec<(u16, u32)> {
 fn every_cluster_says_how_its_shader_is_finished() {
     let file = zone(19, MATT).expect("cook");
     let (steps, _) = levels::read(&file).unwrap();
-    let [mut dull, mut shiny, mut leaves, mut far_leaves] = [0; 4];
+    let [mut dull, mut shiny, mut leaves] = [0; 3];
     for l in &steps {
         if l.flags & LOOSE != 0 {
             assert_eq!(finish(l.flags), MATT, "leaves up to {} m", l.to);
-            assert!([0, 4].contains(&(l.flags >> 8 & 63)), "the mark is no part of the points per leaf");
             leaves += 1;
-            far_leaves += (l.flags >> 8 & 63 == 4) as u32;
         } else if l.model == 0 {
             let x = l.tris.iter().flatten().map(|p| p.x);
             let (lo, hi) = x.fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x), h.max(x)));
@@ -83,8 +85,8 @@ fn every_cluster_says_how_its_shader_is_finished() {
             if is_dull { dull += 1 } else { shiny += 1 }
         }
     }
-    println!("{dull} dull clusters, {shiny} others, {leaves} of leaves, {far_leaves} that slide");
-    assert!(dull > 20 && shiny > 20 && leaves > 5 && far_leaves > 0);
+    println!("{dull} dull clusters, {shiny} others, {leaves} of leaves");
+    assert!(dull > 20 && shiny > 20 && leaves > 5);
     let s = Shard::parse(&file).unwrap();
     let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
     let field = flags_in(&format::field::Fields::parse(s.fields, materials, spaces).unwrap().unpack_pages(materials, spaces).unwrap());
@@ -97,6 +99,25 @@ fn every_cluster_says_how_its_shader_is_finished() {
     ::cook::back::same_pages(&file, &made).expect("the same pages");
     let count = |l: &[(u16, u32)]| l.iter().map(|c| finish(c.1)).sum::<u32>();
     assert_eq!(count(&flags_in(&Shard::parse(&made).unwrap().decode_all_pages().unwrap())), count(&all));
+}
+
+/// Leaves that turn into the next step one by one say how many points each has, and how much it grows. The mark is one bit
+/// beside that. Cooked with fine places: in rounded ones no leaf grows evenly enough for it.
+#[test]
+fn leaves_slide_with_the_mark_as_without() {
+    let of = |leaves: u32| {
+        let (steps, _) = levels::read(&cooked(0, leaves, false).expect("cook")).unwrap();
+        let mut flags: Vec<u32> = steps.iter().map(|l| l.flags).filter(|f| f & LOOSE != 0).collect();
+        flags.sort_unstable();
+        flags
+    };
+    let (bare, matt) = (of(0), of(MATT));
+    let slide = bare.iter().filter(|&f| f >> 8 & 63 == 4 && f >> 16 > 4096).count();
+    println!("{slide} of {} clusters slide", bare.len());
+    assert!(slide > 5 && slide < bare.len());
+    let mut marked: Vec<u32> = bare.iter().map(|f| f | MATT_LEAVES).collect();
+    marked.sort_unstable();
+    assert_eq!(matt, marked);
 }
 
 #[test]
