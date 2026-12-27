@@ -170,7 +170,7 @@
   },
   "plants": {},
   "materials": {
-    "abyss": [1002],
+    "abyss_water": [1002],
     "bed": [67985],
     "built_air": [841870],
     "built_deep": [1889665],

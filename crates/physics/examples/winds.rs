@@ -1,6 +1,8 @@
 //! Sends somebody through every wind of a zone, on foot and on the board, and says where they come out:
 //! `cargo run --release -p physics --example winds -- zone.wshard zone.winds [places]`
 //!
+//! With `WATER=zone.water` there is water, too, and whoever swims has come to rest.
+//!
 //! `places` has a line for each island: its name, x, y, z and radius. Each stream is entered at its mouth and by a run
 //! and a jump from the ground nearest to that. Nobody touches the keys on the way. It fails if somebody comes to rest
 //! further than an island's radius from where the wind ends, or on ground without a way on.
@@ -13,9 +15,13 @@
 //! on, and none may be put back. With `jumps file`, somebody jumps along chains of stones, one in a line: a name and x y z radius
 //! for each stone, the islands at its ends as well.
 
+#[allow(dead_code)]
+mod zone;
+
 use format::solid::{SLOT, Solid};
 use glam::Vec3;
-use physics::{Ask, Body, EYES, Near, Rider, Touch, Walker, Winds, Wish};
+use physics::{Ask, Body, EYES, Near, Rider, Touch, Walker, Water, Winds, Wish};
+use zone::Zone;
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -49,6 +55,9 @@ impl Who {
             Who::Board(r) => r.rides(),
         }
     }
+    fn swims(&self) -> bool {
+        matches!(self, Who::Foot(w) if w.swims().is_some())
+    }
     fn put_back(&self) -> u32 {
         match self {
             Who::Foot(w) => w.counts.rescued + w.counts.freed,
@@ -68,7 +77,7 @@ struct World<'a> {
     near: Vec<Near>,
     solid: Solid<'a>,
     tables: &'a [u8],
-    pages: &'a [u8],
+    pages: &'a [Vec<u8>],
     page: Box<[u32; SLOT]>,
 }
 impl World<'_> {
@@ -83,8 +92,7 @@ impl World<'_> {
                 match *a {
                     Ask::Tables { zone } => self.touch.put_tables(zone, self.tables),
                     Ask::Page { zone, page: p } => {
-                        let e = &self.solid.pages[p as usize];
-                        let stored = &self.pages[e.offset as usize..][..e.stored as usize];
+                        let stored = &self.pages[p as usize];
                         self.solid.unpack(p as usize, stored, &mut self.page).expect("a page");
                         self.touch.put_page(zone, p, Some(&self.page[..]));
                     }
@@ -141,20 +149,20 @@ fn here(places: &[Place], at: Vec3) -> String {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let bytes = std::fs::read(&args[0]).expect("a .wshard");
-    let mut words = vec![0u128; bytes.len().div_ceil(16)];
-    bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
-    let shard = format::Shard::parse(&bytemuck::cast_slice::<u128, u8>(&words)[..bytes.len()]);
-    let shard = shard.expect("a shard");
+    let file = Zone::open(&args[0]);
     let text = std::fs::read_to_string(&args[1]).expect("its winds");
     let mut touch = Touch::new();
     touch.put_winds(0, Winds::read(&text).expect("winds"));
+    if let Ok(path) = std::env::var("WATER") {
+        let text = std::fs::read_to_string(path).expect("its water");
+        touch.put_water(0, Water::read(&text).expect("water"));
+    }
     let mut world = World {
         touch,
         near: vec![Near { zone: 0, at: Vec3::ZERO }],
-        solid: Solid::parse(shard.solid, shard.solid_pages.len() as u64).expect("its shapes"),
-        tables: shard.solid,
-        pages: shard.solid_pages,
+        solid: file.solid(),
+        tables: file.tables(),
+        pages: &file.pages,
         page: Box::new([0; SLOT]),
     };
     let places: Vec<Place> = (args.get(2).map(|p| std::fs::read_to_string(p).expect("places")))
@@ -247,7 +255,9 @@ fn main() {
                 let wish = if caught.is_some() || !runs || t < 0.5 {
                     still
                 } else {
-                    Wish { way, ..still }
+                    // Into one that begins straight upwards one jumps.
+                    let near = (who.at() - mouth).with_y(0.0).length() < 1.0;
+                    Wish { way, jump: near && (t * 60.0) as u32 % 60 == 0, ..still }
                 };
                 world.step(&mut who, wish);
                 t += DT;
@@ -271,7 +281,7 @@ fn main() {
                         off = off.max(line.reduce(f32::min).unwrap_or(0.0));
                     }
                 }
-                rest = if caught.is_some() && who.stands() && who.velocity().length() < 0.5 { rest + DT } else { 0.0 };
+                rest = if caught.is_some() && (who.stands() || who.swims()) && !who.carried() && who.velocity().length() < 0.5 { rest + DT } else { 0.0 };
                 if caught.is_none() && t > 12.0 {
                     break;
                 }
