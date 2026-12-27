@@ -1416,6 +1416,23 @@ impl Brain {
         None
     }
 
+    /// For tools: every group of pages that is needed, once: metres to the nearest place that needs it, metres of error that
+    /// it takes away, its pages, and whether any of those places is in view.
+    pub fn spread(&self) -> Vec<(f32, f32, u32, bool)> {
+        let mut all: std::collections::HashMap<u32, (f32, f32, u32, bool)> = std::collections::HashMap::new();
+        for id in self.supers..self.nodes.len() as u32 {
+            let n = self.nodes[id as usize];
+            if !n.is(USED) || n.is(FIXED) || n.pages == 0 {
+                continue;
+            }
+            let away = box_dist(self.local(n.cell), &n.bx);
+            let one = all.entry(n.asset).or_insert((away, n.reach / self.reach, u32::from(n.pages), false));
+            one.0 = one.0.min(away);
+            one.3 |= !n.is(UNSEEN);
+        }
+        all.into_values().collect()
+    }
+
     fn begin(&mut self, i: &FrameInput) {
         let step = self.last_cam.map_or([0.0; 3], |l| i.cam.rel(&l));
         self.moved = len(step);

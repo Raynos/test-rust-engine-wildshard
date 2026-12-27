@@ -108,6 +108,16 @@ struct Targets {
     cover: cover::Screen,
     /// While there is mist: a picture of nothing but the sky.
     sky: Option<SkyPicture>,
+    /// With `Setup::between`.
+    warp: Option<Warp>,
+}
+
+/// For `Renderer::draw_between`: the last picture, seen from somewhere else.
+struct Warp {
+    light: GpuTexture,
+    pass: Object,
+    bind: GpuBindGroup,
+    tone_bind: GpuBindGroup,
 }
 
 /// So many times narrower and lower than the light picture. The sky has no fine lines, and what shows is mist.
@@ -140,6 +150,10 @@ struct Engine {
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<GpuRenderPipeline>,
     sky: GpuRenderPipeline,
+    warp: Option<GpuRenderPipeline>,
+    warp_layout: GpuBindGroupLayout,
+    /// `Drawn::moves`.
+    moves: GpuBuffer,
     /// Lays the small picture of the sky behind everything, with `Setup::sky_smaller`.
     small_sky: Option<GpuRenderPipeline>,
     tone: GpuRenderPipeline,
@@ -223,6 +237,11 @@ pub struct Renderer {
     pub stop: u32,
     /// The same for single parts of a picture, each a bit of [`part`]: they are left out.
     pub skip: u32,
+    /// So many times a picture's pages are chosen and drawn, in one go. An iPhone's card lowers its clock when it has pauses, so
+    /// only without any does the time of a picture tell what is in it.
+    pub repeat: u32,
+    /// The view of the last picture that was drawn: `draw_between`.
+    last: Option<View>,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
     /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
@@ -401,6 +420,8 @@ impl Renderer {
             most_in_flight: MOST_IN_FLIGHT,
             stop: 0,
             skip: 0,
+            repeat: 1,
+            last: None,
             reads: 1,
             edges: false,
             told: Cell::default(),
@@ -450,6 +471,9 @@ impl Renderer {
         self.drop_sky_picture();
         let old = std::mem::replace(&mut self.targets, fresh);
         old.light.destroy();
+        if let Some(warp) = old.warp {
+            warp.light.destroy();
+        }
         old.cover.destroy();
         old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
@@ -848,6 +872,11 @@ impl Renderer {
             self.draw_sun(&encoder, &sun, &row);
         }
         let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
+        for _ in 1..self.repeat {
+            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
+            self.draw_sky_picture(&encoder, view, frame);
+            self.draw_world(&encoder, view, frame, &mut FrameReport::default());
+        }
         if self.stop != 1 {
             self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
         }
@@ -862,7 +891,8 @@ impl Renderer {
                 self.draw_glow(&encoder);
             }
         }
-        self.draw_tone(&encoder);
+        self.draw_tone(&encoder, &self.targets.tone_bind);
+        self.last = Some(*view).filter(|_| self.stop == 0);
         let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
 
@@ -878,6 +908,13 @@ impl Renderer {
                 Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
             );
         }
+        self.send(&encoder, &mut report);
+        self.timers.submitted();
+        report.work.started = self.pipelines.start(frame);
+        report
+    }
+
+    fn send(&mut self, encoder: &web_sys::GpuCommandEncoder, report: &mut FrameReport) {
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
         report.submitted = now_ms();
@@ -885,10 +922,43 @@ impl Renderer {
         report.submit = submit;
         let done = self.frame_queue.work_done();
         done.tell(&self.on_done[place], &self.on_done[place]);
-        self.timers.submitted();
         report.drawn = true;
-        report.work.started = self.pipelines.start(frame);
-        report
+    }
+
+    /// Is the last picture there, and the camera still so near to where it was that it can be moved?
+    pub fn may_move(&self, cell: [i32; 2], pos: glam::Vec3, turn: glam::Quat) -> bool {
+        self.engine.warp.is_some()
+            && self.part >= 1.0
+            && self.last.is_some_and(|old| {
+                let away = [0, 1].map(|k| (cell[k] - old.cell[k]) as f32 * CELL_METRES);
+                let step = glam::Vec3::new(away[0], 0.0, away[1]) + pos - old.pos;
+                step.length() < 6.0 && (turn * glam::Vec3::NEG_Z).dot(old.rotation * glam::Vec3::NEG_Z) > 0.97
+            })
+    }
+
+    /// In place of a new picture the last one again, moved to where the camera is now. Whatever moves by itself stands still
+    /// in it. `None` if there is none that fits: then it takes a new one.
+    pub fn draw_between(&mut self, view: &View) -> Option<FrameReport> {
+        let (warp, last) = (self.engine.warp.clone()?, self.last?);
+        let to = &self.targets;
+        let moved = to.warp.as_ref()?;
+        if !self.has_room() || self.part < 1.0 || last.fov_y != view.fov_y {
+            return None;
+        }
+        self.frame += 1;
+        let work = self.pipelines.update(self.frame, self.reports.done());
+        let mut report = FrameReport { work, in_flight: self.in_flight(), ..Default::default() };
+        self.pools.write(&self.engine.moves, 0, &[view.moves_from(&last, to.width, to.height)]);
+        let encoder = self.gpu.device.create_command_encoder();
+        let pass = encoder.begin_render_pass(moved.pass.unchecked_ref()).ok()?;
+        pass.set_pipeline(&warp);
+        pass.set_bind_group(0, Some(&moved.bind));
+        pass.draw(3);
+        pass.end();
+        self.draw_tone(&encoder, &moved.tone_bind);
+        self.send(&encoder, &mut report);
+        report.work.started = self.pipelines.start(self.frame);
+        Some(report)
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
@@ -1270,7 +1340,7 @@ impl Renderer {
         }
     }
 
-    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder) {
+    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder, bind: &GpuBindGroup) {
         let Ok(screen) = self.context.get_current_texture() else {
             return;
         };
@@ -1283,7 +1353,7 @@ impl Renderer {
         };
         if self.stop == 0 && self.skip & part::TONE == 0 {
             tone.set_pipeline(&self.engine.tone);
-            tone.set_bind_group(0, Some(&self.targets.tone_bind));
+            tone.set_bind_group(0, Some(bind));
             tone.draw(3);
         }
         tone.end();
@@ -1362,7 +1432,10 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
         usage |= TRANSIENT_ATTACHMENT;
     }
     let passing = |label, format| sampled_texture(gpu, label, format, size, usage, setup.samples);
-    let far = passing("depth", "depth32float")?;
+    let far = match setup.keeps_depth() {
+        true => sampled_texture(gpu, "depth", "depth32float", size, RENDER_ATTACHMENT | TEXTURE_BINDING, 1)?,
+        false => passing("depth", "depth32float")?,
+    };
     let mut kept = Vec::new();
     let target = obj(&[("loadOp", "clear".into())]);
     if setup.samples > 1 {
@@ -1378,7 +1451,7 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
     let depth = obj(&[
         ("view", view(&far)?),
         ("depthLoadOp", "clear".into()),
-        ("depthStoreOp", "discard".into()),
+        ("depthStoreOp", if setup.keeps_depth() { "store" } else { "discard" }.into()),
         ("depthClearValue", 0.into()),
     ]);
     kept.push(far);
@@ -1510,6 +1583,24 @@ impl Targets {
                 });
             }
         }
+        let warp = match passing.last() {
+            Some(depth) if gpu.setup.keeps_depth() => {
+                let moved = texture(gpu, "moved", gpu.light_format, width, height, usage)?;
+                let target = obj(&[
+                    ("view", view(&moved)?),
+                    ("loadOp", "clear".into()),
+                    ("storeOp", "store".into()),
+                ]);
+                let parts = [view(&light)?, view(depth)?, obj(&[("buffer", (&engine.moves).into())]).into()];
+                Some(Warp {
+                    pass: obj(&[("colorAttachments", list(&[&target]))]),
+                    bind: bind(&engine.warp_layout, &parts),
+                    tone_bind: tone_bind(gpu, engine, &moved, glow_textures.first())?,
+                    light: moved,
+                })
+            }
+            _ => None,
+        };
         let tone_bind = tone_bind(gpu, engine, &light, glow_textures.first())?;
         Ok(Targets {
             width,
@@ -1522,6 +1613,7 @@ impl Targets {
             glow_textures,
             cover: cover.screen(gpu, &engine.asked, width, height)?,
             sky: None,
+            warp,
         })
     }
 }
@@ -1580,6 +1672,16 @@ impl Engine {
         let tone_layout = screen_layout(&[
             "texture", "texture", "sampler", "buffer", "texture", "volume", "buffer",
         ])?;
+        let warp_layout = {
+            let part = |binding: u32, kind: &str, what: Object| {
+                obj(&[("binding", binding.into()), ("visibility", 2.into()), (kind, what.into())])
+            };
+            let depth = obj(&[("sampleType", "depth".into())]);
+            let parts = [part(0, "texture", Object::new()), part(1, "texture", depth), part(2, "buffer", Object::new())];
+            let parts: Vec<&JsValue> = parts.iter().map(|p| p.as_ref()).collect();
+            let d = obj(&[("entries", list(&parts))]);
+            device.create_bind_group_layout(d.unchecked_ref()).map_err(|e| message(&e))?
+        };
         let mut orders = Vec::new();
         let steps = wgsl::cut_steps(&pools.sizes);
         let steps = steps.into_iter().zip(&pools.cut).zip(wgsl::ASKS);
@@ -1662,6 +1764,15 @@ impl Engine {
             }));
         }
 
+        let between = gpu.setup.keeps_depth();
+        if between {
+            orders.push(Order::new("moved picture", || {
+                let m = module(wgsl::WARP.into());
+                let d = simple(&m, &layout_of(&warp_layout), gpu.light_format);
+                start(&d, m)
+            }));
+        }
+
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
         let all = orders.len() + Cover::PIPELINES + trunks;
         let mut steps = compile(orders, 0, all).await?;
@@ -1669,6 +1780,7 @@ impl Engine {
         let steps = steps.into_iter().map(|p| p.unchecked_into()).collect();
         let mut done: Vec<GpuRenderPipeline> =
             done.into_iter().map(|p| p.unchecked_into()).collect();
+        let warp = done.pop_if(|_| between);
         let small_sky = done.pop_if(|_| is_small);
         let tone = done.pop().expect_throw("tone");
         let glow = done.split_off(9);
@@ -1693,6 +1805,9 @@ impl Engine {
             cut: steps,
             baked: done,
             sky,
+            warp,
+            warp_layout,
+            moves: buffer(gpu, "moves", 64, UNIFORM | COPY_DST)?,
             small_sky,
             tone,
             tone_layout,

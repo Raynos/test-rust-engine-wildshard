@@ -212,6 +212,7 @@ impl Taken {
             transient: self.without < 1,
             warm_draws: self.without < 2,
             sky_smaller: 1,
+            between: false,
             floors: false,
         }
     }

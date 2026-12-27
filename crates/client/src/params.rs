@@ -146,6 +146,8 @@ pub struct Params {
     /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
     /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
     pub early: bool,
+    /// Of so many pictures one is drawn, and the others are that one, moved to where the camera is then: `Renderer::draw_between`.
+    pub between: u32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -247,6 +249,7 @@ impl Default for Params {
             slice: 0,
             lead: 1.0,
             early: false,
+            between: 0,
             view: true,
             low: false,
             painted: 0,
@@ -489,6 +492,7 @@ impl Params {
             "slice" => self.slice = between(value, 0, 100_000)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
             "early" => self.early = on()?,
+            "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
             "stop" => self.stop = between(value, 0, 2)?,

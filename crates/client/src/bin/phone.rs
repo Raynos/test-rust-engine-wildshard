@@ -25,6 +25,8 @@
 //! second: 100 m/s, straight on and up to 25 m. It prints how much of the picture wasn't as fine as it should be in the 5 s after
 //! that, and how far off, and how many pages were copied while walking and while flying.
 //!
+//! `--spread [--zones A,B]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
+//!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
@@ -558,6 +560,28 @@ mod native {
         Ok(())
     }
 
+    /// `--spread`: see above.
+    fn spread(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
+        const AWAY: [f32; 9] = [4.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, f32::INFINITY];
+        const ERROR: [f32; 8] = [0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.64, f32::INFINITY];
+        println!("SPREAD zone | pages needed, of them in view | by metres away: 4 16 32 64 128 256 512 1024 more | by metres of error: .005 .01 .02 .04 .08 .16 .64 more");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 26.7, h.spawn[2]] }, dir(0.0, -0.15), 30.0, true);
+            let (mut away, mut error, mut sums) = ([0u32; 9], [0u32; 8], [0u32; 2]);
+            for (m, e, pages, seen) in t.brain.spread() {
+                away[AWAY.iter().position(|&a| m < a).unwrap_or(8)] += pages;
+                error[ERROR.iter().position(|&a| e < a).unwrap_or(7)] += pages;
+                sums = [sums[0] + pages, sums[1] + if seen { pages } else { 0 }];
+            }
+            let list = |all: &[u32]| all.iter().map(|n| format!("{n:5}")).collect::<Vec<_>>().join("");
+            println!("SPREAD {:13} | {:5} {:5} |{} |{}", t.world.names[kind], sums[0], sums[1], list(&away), list(&error));
+        }
+        Ok(())
+    }
+
     /// `--starts`: see above.
     fn starts(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
         println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | quality");
@@ -689,12 +713,15 @@ mod native {
             t.slow = slow;
             return pace(&mut t, &kinds, num("--fps", 60.0)?, slow, args.iter().any(|a| a == "--trace"));
         }
-        if args.iter().any(|a| a == "--rounds" || a == "--starts") {
+        if args.iter().any(|a| a == "--rounds" || a == "--starts" || a == "--spread") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
             let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
             t.brain.cfg.slice_ns = num("--slice", 0.0)? as u32 * 1000;
             t.step = 1.0 / num("--fps", 45.0)?;
+            if args.iter().any(|a| a == "--spread") {
+                return spread(&mut t, &kinds);
+            }
             if args.iter().any(|a| a == "--starts") {
                 return starts(&mut t, &kinds);
             }

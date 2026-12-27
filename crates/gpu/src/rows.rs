@@ -432,8 +432,17 @@ pub struct Setup {
     pub warm_draws: bool,
     /// So many times smaller each way the sky is drawn, and then laid behind everything. 1: straight into the picture.
     pub sky_smaller: u32,
+    /// Keeps the depth of a picture, so that it can be shown once more from where the camera is then: `Renderer::draw_between`.
+    pub between: bool,
     /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
+}
+
+impl Setup {
+    /// Only with one sample for each pixel: there is no one depth of four.
+    pub fn keeps_depth(&self) -> bool {
+        self.between && self.samples == 1
+    }
 }
 
 /// Zones whose floors may be on the card at once.
@@ -826,6 +835,19 @@ impl View {
             strips: [[0.0; 4]; STRIPS],
         }
     }
+
+    /// For `wgsl/warp.wgsl`: takes (x, y, 1, depth) of a pixel in the picture `old` was drawn for to x, y and w in this one.
+    pub fn moves_from(&self, old: &View, width: u32, height: u32) -> [[f32; 4]; 4] {
+        let (now, old_row) = (self.row(width, height), old.row(width, height));
+        let to_clip = Mat4::from_cols_array_2d(&now.view_proj);
+        let cells = [0, 1].map(|k| (self.cell[k] - old.cell[k]) as f32 * CELL_METRES);
+        let step = Vec3::new(cells[0], 0.0, cells[1]) + self.pos - old.pos;
+        let axis = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]) * old.near;
+        [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
+            let c = to_clip * v.extend(0.0);
+            [c.x, c.y, c.w, 0.0]
+        })
+    }
 }
 
 #[cfg(test)]
@@ -861,6 +883,25 @@ pub(crate) mod tests {
             sun_always: false,
             sun_edge: 4096,
             high: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_moved_picture_puts_a_place_where_a_new_one_would() {
+        let old = view();
+        let rotation = Quat::from_rotation_y(0.72) * Quat::from_rotation_x(-0.29);
+        let now = View { cell: [3, -1], pos: old.pos + Vec3::new(0.4, 0.1, -0.6 - CELL_METRES), rotation, ..old };
+        let moves = Mat4::from_cols_array_2d(&now.moves_from(&old, 390, 699));
+        // From the eye of `old`: what is near, what is far, and the sky, which is nowhere.
+        for (ahead, w) in [(3.0, 1.0), (800.0, 1.0), (1.0, 0.0)] {
+            let place = old.rotation * Vec3::new(0.2, -0.3, -1.0) * ahead;
+            let shown = |view: &View, from: Vec3| Mat4::from_cols_array_2d(&view.row(390, 699).view_proj) * (place - from * w).extend(w);
+            let before = shown(&old, Vec3::ZERO);
+            let after = shown(&now, Vec3::new(0.4, 0.1, -0.6));
+            let to = moves * Vec4::new(before.x / before.w, before.y / before.w, 1.0, before.z / before.w);
+            for (a, b) in [(to.x / to.z, after.x / after.w), (to.y / to.z, after.y / after.w)] {
+                assert!((a - b).abs() < 1e-4, "{a} is not {b} at {ahead} m");
+            }
         }
     }
 

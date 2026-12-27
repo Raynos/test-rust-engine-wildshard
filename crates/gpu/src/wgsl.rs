@@ -39,6 +39,7 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/tone.wgsl")
 );
+pub const WARP: &str = include_str!("wgsl/warp.wgsl");
 pub const BLOOM: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/bloom.wgsl")

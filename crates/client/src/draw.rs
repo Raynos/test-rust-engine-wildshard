@@ -338,6 +338,9 @@ struct App {
     part: Option<f32>,
     /// So many calls more in each picture that write to the card: `Pools::write_for_nothing`.
     writes: u32,
+    /// `Params::between`, or what a test says, and so many pictures ago the world was drawn.
+    between: u32,
+    whole_ago: u32,
     /// `Params::early`, or what a test says.
     early: bool,
     /// Judge detail from here and not from the camera.
@@ -427,6 +430,7 @@ impl App {
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
+            self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
             self.early = n("early").map_or(self.params.early, |e| e != 0.0);
             self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
             if let Some(w) = &mut self.world {
@@ -435,6 +439,7 @@ impl App {
             }
             if let Some(r) = &mut self.renderer {
                 r.skip = n("skip").map_or(0, |bits| bits as u32);
+                r.repeat = n("repeat").map_or(1, |n| n.clamp(1.0, 16.0) as u32);
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
             self.modes.push(id);
@@ -1265,6 +1270,8 @@ impl App {
         if let Some(why) = self.over_heads.go(r, others, here, scale) {
             tell(&self.scope, "warning", &why);
         }
+        // The last picture once more, from here? Then the world stands still for it, and nothing is chosen or copied.
+        let moves = self.whole_ago + 1 < self.between && !self.still && r.has_room() && r.may_move(here.cell, here.pos, turn);
         if let Some(w) = &mut self.world
             && r.has_room()
         {
@@ -1282,7 +1289,9 @@ impl App {
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.shown_time, self.clock];
-            w.update(r, [here, eye], times, &mut self.parts, self.early);
+            if !moves {
+                w.update(r, [here, eye], times, &mut self.parts, self.early);
+            }
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -1371,7 +1380,7 @@ impl App {
             ),
             blades: self.params.blades,
         };
-        if let Some(w) = &mut world {
+        if let Some(w) = world.as_mut().filter(|_| !moves) {
             let (width, height) = r.size();
             let planes = view.row(width, height).planes;
             let px = height as f32 * 0.5 / (view.fov_y * 0.5).tan();
@@ -1380,7 +1389,9 @@ impl App {
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
         r.pools.write_for_nothing(&r.gpu, self.writes);
-        let report = r.draw(&view, self.sent + 1);
+        let moved = if moves { r.draw_between(&view) } else { None };
+        self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
+        let report = moved.unwrap_or_else(|| r.draw(&view, self.sent + 1));
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
         if report.drawn {
@@ -1829,7 +1840,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1937,7 +1948,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
@@ -2133,6 +2144,8 @@ async fn run(
         lose_near: false,
         part: None,
         writes: 0,
+        between: params.between,
+        whole_ago: 0,
         early: params.early,
         detail_from: None,
         hiding: Hiding::default(),

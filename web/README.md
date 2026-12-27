@@ -92,6 +92,9 @@ repeats what they say.
 | `early`         | 0        | 1: a picture is sent first, and pages for the  |
 |                 |          | next are chosen while the card draws it. For   |
 |                 |          | Safari, whose worker waits for the card        |
+| `between`       | 0        | 2: draws the world for every second picture    |
+|                 |          | only, and shows that one once more, moved to   |
+|                 |          | where the camera is then. A trial, for `aa=1`  |
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
 |                 |          | what it measured                               |
 | `stop`          | 0        | to find out what costs what: 1 only clears the |
@@ -571,6 +574,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `lead: 0.25` and `early: 1` are the address's for as long as the mode holds. `skip` leaves out single parts of
 // a picture: 1 everybody with bones, 2 the sky's own picture, 4 what the zones' own shaders draw,
 // 8 what is painted, 16 the sky, 32 the glow, 64 the last step, 128 the depth picture for hiding.
+// `between: 0` or `2` is the address's, if that has it too. `repeat: 4` chooses and draws four times for one picture, so
+// that the card has no pause and its time says what the work is.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
