@@ -250,6 +250,26 @@
   const ROOM = 10, NAME = 36;
   /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
   let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null, people = 1;
+  /** On a phone there is one small line under it: how many pictures a second. A new zone's name, or what the server says of others,
+   *  takes its place for a moment. */
+  const NEWS_MS = 3500, COUNTS_MS = 500, thumbs = () => "thumbs" in document.documentElement.dataset;
+  let line = "", news = { text: "", until: 0 }, zone = null, met = 1, counted = { at: 0, frames: 0, own: 0, text: "" }, wants = true;
+  function lineNow(now, at) {
+    const kind = kindAt(...at.cell);
+    if (kind !== zone) [zone, news] = [kind, { text: kind ? nameOf(kind).toUpperCase() : "", until: now + NEWS_MS }];
+    if (at.people !== met) {
+      const word = { "-1": "LOAD AGAIN TO SEE OTHERS", "-2": "TOO MANY PEOPLE" }[at.people] ?? (met <= 1 && at.people > 1 ? `${at.people} PEOPLE HERE` : "");
+      met = at.people;
+      if (word) news = { text: word, until: now + NEWS_MS * (at.people < 0 ? 2 : 1) };
+    }
+    counted.own++;
+    if (now - counted.at >= COUNTS_MS) {
+      const frames = window.engine2?.progress?.().frames ?? counted.own, fps = Math.round((frames - counted.frames) * 1000 / (now - counted.at));
+      const fits = counted.at && now - counted.at < COUNTS_MS * 3 && fps >= 0;
+      counted = { at: now, frames, own: counted.own, text: fits ? `${fps} FPS` : counted.text };
+    }
+    return now < news.until ? news.text : wants ? counted.text : "";
+  }
 
   /** What lies over the ground and doesn't turn: ring, arrow and name. And the N, by itself. */
   function paintFrame() {
@@ -263,8 +283,8 @@
       g.stroke();
     }
     arrow(g, c, c, 0, 10 * dots);
-    if (kind) {
-      const text = nameOf(kind).toUpperCase(), size = (narrow ? 12 : 14) * dots, high = (narrow ? 18 : 21) * dots, top = (ROOM * 1.8 + radius * 2) * dots;
+    if (thumbs() ? line : kind) {
+      const text = thumbs() ? line : nameOf(kind).toUpperCase(), size = (narrow ? 12 : 14) * dots, high = (narrow ? 18 : 21) * dots, top = (ROOM * 1.8 + radius * 2) * dots;
       g.font = `700 ${size}px ${WIDE}`;
       if ("letterSpacing" in g) g.letterSpacing = `${(narrow ? 0.05 : 0.1) * size}px`;
       g.textAlign = "center";
@@ -276,7 +296,7 @@
       g.fillText(text, c, top + high * 0.54, frame.width - 8 * dots);
       // The server's word that this page can't come in: another release, or it is full.
       const word = { "-1": "load again to see others", "-2": "too many people" }[people];
-      if (people > 1 || word) {
+      if (!thumbs() && (people > 1 || word)) {
         const who = word ?? `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
         g.font = `600 ${(narrow ? 11 : 12.5) * dots}px ${WIDE}`;
         if ("letterSpacing" in g) g.letterSpacing = "0px";
@@ -326,10 +346,15 @@
     soil = pen.createPattern(ground, "no-repeat");
     paintFrame();
   }
-  function follow() {
+  function follow(now) {
     ticking = requestAnimationFrame(follow);
     const at = world() && here();
-    if (at) paintSmall(at);
+    if (!at) return;
+    if (thumbs()) {
+      const next = lineNow(now, at);
+      if (next !== line) { line = next; paintFrame(); }
+    }
+    paintSmall(at);
   }
   function paintSmall(at) {
     if (people !== at.people) { people = at.people; paintFrame(); }
@@ -363,8 +388,10 @@
     small.hidden = !on;
     cancelAnimationFrame(ticking);
     if (!on) return;
+    try { wants = JSON.parse(localStorage.getItem("engine2-settings"))?.fps ?? true; } catch { /* no storage */ }
+    counted.at = 0;
     fit();
-    follow();
+    ticking = requestAnimationFrame(follow);
   }
 
   // ---- the big map ---------------------------------------------------------------------------
@@ -721,12 +748,13 @@
       if (!root.hidden) measure();
       if (!small.hidden) fit();
     });
+    // A finger, or the mouse again: the size and the line below are others.
+    new MutationObserver(() => { if (!small.hidden) fit(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-thumbs"] });
     new MutationObserver(look).observe(menuBox, { attributes: true, attributeFilter: ["data-mode"] });
     // The list of zones may come later than this script.
     void (async () => {
       for (const since = performance.now(); !world() && performance.now() - since < NEVER_COMES;) await sleep(500);
       if (!world()) return;
-      document.body.dataset.map = "";                        // for the button in touch.js
       look();
       if (small.hidden) rehearse();
       void whenQuiet();

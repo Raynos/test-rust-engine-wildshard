@@ -17,7 +17,7 @@ import { mustFit } from './fits.ts';
 import { givenOut } from './names.ts';
 import { online, renamed } from './online.ts';
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json' };
 const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'], TICK_MS = 4, PART = 64 << 10;
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean; /** The part that was asked for, `0-0` for the first byte. Empty: the whole file. */ range: string }

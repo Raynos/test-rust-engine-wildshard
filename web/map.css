@@ -13,9 +13,13 @@
 /* map.js gives it its size. Nothing here may clip, blur or shade what lies over the engine's picture. */
 #minimap canvas { position: absolute; contain: strict; pointer-events: none; }
 
-/* On a phone the download's little line stands up there too: under the map, or beside it. */
-@media (max-width: 760px) and (max-aspect-ratio: 1/1) { html:has(#minimap:not([hidden])) #sharpening { top: calc(env(safe-area-inset-top, 0px) + 172px); } }
-@media (max-height: 500px) and (min-aspect-ratio: 1/1) { html:has(#minimap:not([hidden])) #sharpening { right: calc(env(safe-area-inset-right, 0px) + 288px); max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 368px); } }
+/* With two thumbs, `touch.js`: smaller, in the corner, with one line under it. */
+html[data-thumbs] { --round: 108px; }
+html[data-thumbs] #minimap { top: max(14px, calc(env(safe-area-inset-top, 0px) + 6px)); right: max(16px, env(safe-area-inset-right, 0px)); width: var(--round); height: calc(var(--round) + 28px); }
+@media (min-width: 761px) and (min-height: 501px) { html[data-thumbs] { --round: 140px; } }
+@media (max-height: 500px), (max-width: 340px) { html[data-thumbs] { --round: 92px; } }
+/* The download's little line stands between the menu's button and the map. */
+html[data-thumbs][data-playing] #sharpening { box-sizing: border-box; top: max(16px, calc(env(safe-area-inset-top, 0px) + 8px)); bottom: auto; left: calc(max(14px, env(safe-area-inset-left, 0px)) + 60px); right: calc(max(16px, env(safe-area-inset-right, 0px)) + var(--round) + 14px); max-width: none; width: fit-content; margin: 0 auto; font-size: 11px; text-align: center; }
 
 /* The big one. */
 #map { position: fixed; inset: 0; z-index: 22; overflow: hidden; background: #08121c; outline: none; }
@@ -38,9 +42,8 @@
 #map .go { display: block; width: 100%; height: 50px; margin-top: 13px; color: var(--navy); background: linear-gradient(180deg, #c8f2ff, #9be6ff); font: 700 22px/50px var(--wide); letter-spacing: .12em; text-transform: uppercase; }
 #map .go:hover, #map .go:focus-visible { filter: brightness(1.07); }
 
-/* A phone: `touch.js` has its buttons at the lower right, and MENU and MAP at the upper left. */
+/* A phone. */
 @media (max-width: 760px) and (max-aspect-ratio: 1/1), (max-width: 760px) and (min-height: 501px), (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  #minimap { top: calc(env(safe-area-inset-top, 0px) + 16px); right: calc(env(safe-area-inset-right, 0px) + 16px); width: 116px; height: 146px; }
   #map header { left: var(--left); right: var(--right); top: var(--top); }
   #map header > b { font-size: 26px; }
   #map .tools { right: var(--right); bottom: calc(var(--bottom) + 168px); }
@@ -48,8 +51,6 @@
   #map .card b { font-size: 24px; }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 1/1) {
-  /* Beside both rows of buttons, which reach almost to the top here: RIDE ends 144 px from the edge. */
-  #minimap { right: calc(env(safe-area-inset-right, 0px) + 172px); top: 12px; width: 104px; height: 134px; }
   #map .tools { bottom: var(--bottom); }
   #map .card { right: auto; width: 300px; }
   #map .go { height: 46px; line-height: 46px; margin-top: 9px; }

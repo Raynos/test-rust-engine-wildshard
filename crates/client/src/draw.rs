@@ -819,6 +819,24 @@ impl App {
         }
     }
 
+    /// What H would bring, for the button on a phone: as `Now::Steed`.
+    fn offered(&self) -> f64 {
+        let Some(w) = &self.world else { return -1.0 };
+        let at = self.camera.at;
+        let is_road = at.pos.x.abs().max(at.pos.z.abs()) > crate::change::EDGE;
+        let Some(zone) = w.kind_at(at.cell).filter(|_| !is_road) else {
+            return 0.0;
+        };
+        let own = self.feet.own_mounts(zone);
+        if own.is_empty() {
+            return if self.winds.is_over() { 0.0 } else { -1.0 };
+        }
+        let spot = self.feet.spot(at).unwrap_or(Spot::Land);
+        let ahead = self.camera.yaw + std::f32::consts::PI;
+        let can = |s: &Steed| self.feet.can_have(s.mount, ahead);
+        Steed::of(own, spot, can).map_or(0.0, |s| s.told.into())
+    }
+
     /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
     fn choice(&self) -> Choice {
         let said = Asked::numbered(self.shared.load(In::Hero) as usize);
@@ -1801,6 +1819,10 @@ impl App {
         let mount = self.feet.mounted();
         let mount = mount.map_or(0, |m| Steed::on(m).map_or(1, |s| s.told));
         self.put(Now::Mount, mount.into());
+        // Only whoever is on foot can call one by a button. Water for a boat is looked for further round, so not in each frame.
+        if self.walking && self.rows.is_multiple_of(32) {
+            self.put(Now::Steed, self.offered());
+        }
         self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);

@@ -335,6 +335,8 @@ pub enum Now {
     Swims,
     /// 1: the board; else `Steed::told`.
     Mount,
+    /// What H would bring here: `Steed::told`. 0: this place has none. -1: nobody knows yet.
+    Steed,
     /// Metres that the waves lift the hero as drawn, or what the hero rides.
     Lifted,
     Stands,

@@ -39,14 +39,14 @@
     .map(([name, value]) => `${name}=${name === "aa" ? (value ? 4 : 1) : Number(value)}`).join("&");
   if (!phone) return;
   // The numbers would cover the whole picture, and once they stand in it the engine doesn't take them away.
-  // So it hears that they are off before its first picture.
+  // So it hears that they are off before its first picture. In the menu's settings one can read them.
   const style = document.createElement("style");
   style.textContent = "#overlay { display: none; }";
   document.head.append(style);
   const soon = setInterval(() => {
     if (!window.engine2?.overlay) return;
     clearInterval(soon);
-    try { if (JSON.parse(localStorage.getItem("engine2-settings"))?.numbers === false) window.engine2.overlay(false); } catch { /* none */ }
+    window.engine2.overlay(false);
   }, 5);
   try {
     const was = localStorage.getItem("engine2.phone");
