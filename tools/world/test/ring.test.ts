@@ -315,6 +315,22 @@ test('a border that one sees through is named with its place, its length and its
     assert.deepEqual(turned(a, a + 0.01), []);
   }
 });
+test('a level step that closes a gap is no hole, the same gap without it is one, and so is one that a step only covers in part', { skip }, () => {
+  // Land one metre under the verge. A wall on the line looks to the land all round, but in the west it stands 40 cm further in from 40 to 50: one looks over it.
+  type P = [number, number, number]; const quad = (a: P, b: P, c: P, d: P, n: P): number[][] => { const u = b.map((v, i) => v - a[i]), v = c.map((w, i) => w - a[i]), up = (u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2]; return up > 0 ? [[...a, ...b, ...c], [...a, ...c, ...d]] : [[...a, ...c, ...b], [...a, ...d, ...c]]; };
+  for (const side of SIDES) {
+    const wide = side === 'east' || side === 'west', sign = side === 'east' || side === 'south' ? 1 : -1, at = (inwards: number, y: number, along: number): P => (wide ? [sign * (SIDE - inwards), y, along] : [along, y, sign * (SIDE - inwards)]), inside: P = wide ? [-sign, 0, 0] : [0, 0, -sign];
+    const wall = (d: number, from: number, to: number): number[][] => quad(at(d, -3, from), at(d, 0, from), at(d, 0, to), at(d, -3, to), inside), step = (d0: number, d1: number, from: number, to: number, up = 1): number[][] => quad(at(d0, 0, from), at(d1, 0, from), at(d1, 0, to), at(d0, 0, to), [0, up, 0]);
+    const seen = (...more: number[][][]): number[][] => { const open = land(() => -1, [...wall(0, -SIDE, 40), ...wall(0.4, 40, 50), ...wall(0, 50, SIDE), ...more.flat()]); return holes(open, 1, () => -1, () => 0).filter((h) => h.side === side).map((h) => { assert.equal(h.seen, 'land'); return [Math.round(h.from), Math.round(h.to)]; }); };
+    assert.deepEqual(seen(), [[40, 50]]); assert.deepEqual(seen(step(0, 0.4, 40, 50)), [], `${side}: closed`);
+    assert.deepEqual(seen(step(0, 0.4, 40, 50, -1)), [[40, 50]], `${side}: one sees no step from behind`);
+    assert.deepEqual(seen(step(0, 0.4, 40, 45)), [[45, 50]], `${side}: half as long`);
+    for (const [a, b] of [[0.2, 0.4], [0, 0.2], [0, 0.3]]) assert.deepEqual(seen(step(a, b, 40, 50)), [[40, 50]], `${side}: only from ${a} to ${b} m in`);
+  }
+  // Straight in nothing of it is met, and an upright line there is cut at one height.
+  const l = land(() => -1, [[-250, 0, 40, -250, 0, 50, -249.6, 0, 40]]), c = new Curtain(l); assert.deepEqual(c.meets('west', 42, 0), []); const cut = c.column('west', 42).filter((f) => f.low === 0);
+  assert.equal(cut.length, 1); assert.ok(cut[0].high === 0 && cut[0].in && !cut[0].out && cut[0].at[0] > cut[0].at[1]);
+});
 test('the point where land crosses the verge lies between the two places, and one that they only touch in is none', () => {
   assert.equal(crossing([0, 0, 3], [4, 0, -1]), 3); assert.equal(crossing([0, 5, 2], [2, 1, 4]), 1); assert.equal(crossing([0, 0, 3], [4, 0, 0]), null); assert.equal(crossing([0, 0, 3], [4, 0, 1]), null); assert.equal(crossing([0, 0, 1], [1, 0, -1e-6]), null);
   // Between two places of opposite sign no face goes from over the verge to under it.
