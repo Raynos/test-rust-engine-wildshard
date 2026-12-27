@@ -83,7 +83,9 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let run = select(depth, off * fall, off < 0.0);
   let nz = ws_tex(m, $noise, q * .043 + t * vec2f(.011, .007), gx * .043, gy * .043).rgb;
   let big = ws_tex(m, $noise, q * .0037 + t * vec2f(.0011, -.0007), gx * .0037, gy * .0037).rgb;
-  let wind = ws_tex(m, $noise, vec2f(dot(q, vec2f(.8, .6)) * .008 - t * .03, dot(q, vec2f(-.6, .8)) * .06), vec2f(dot(gx, vec2f(.8, .6)) * .008, dot(gx, vec2f(-.6, .8)) * .06), vec2f(dot(gy, vec2f(.8, .6)) * .008, dot(gy, vec2f(-.6, .8)) * .06)).gb;
+  // (each of these pictures only where it shows: one look into a picture is a dozen reads)
+  var wind = vec2f(0.0);
+  if (depth > 2.0 || sh.a > .55) { wind = ws_tex(m, $noise, vec2f(dot(q, vec2f(.8, .6)) * .008 - t * .03, dot(q, vec2f(-.6, .8)) * .06), vec2f(dot(gx, vec2f(.8, .6)) * .008, dot(gx, vec2f(-.6, .8)) * .06), vec2f(dot(gy, vec2f(.8, .6)) * .008, dot(gy, vec2f(-.6, .8)) * .06)).gb; }
 
   // the Maelstrom: how near its middle, and its bowl's own depth and fall, which are no wave's
   let mp = q - vec2f(${n(M.x)}, ${n(M.z)});
@@ -100,7 +102,10 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let l0 = floor(lv);
   let sA = exp2(-l0);
   let warp = (ws_tex(m, $noise, q * (sA * .029) + .37, gx * (sA * .029), gy * (sA * .029)).rg - .5) * 1.6;
-  let ch = mix(@chop(q * sA + warp, t * sqrt(sA)), @chop(q * (sA * .5) + warp, t * sqrt(sA * .5)), smoothstep(.3, .7, lv - l0));
+  let next = smoothstep(.3, .7, lv - l0);
+  var ch = vec3f(0.0);
+  if (next < 1.0) { ch += @chop(q * sA + warp, t * sqrt(sA)) * (1.0 - next); }
+  if (next > 0.0) { ch += @chop(q * (sA * .5) + warp, t * sqrt(sA * .5)) * next; }
 
   // the colour, by depth
   let d1 = smoothstep(.02, .6, depth);
@@ -180,25 +185,28 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let bed = q - V.xz / max(V.y, .3) * depth * .7 + ch.xy * .2 + (nz.rg - .5) * 1.1;
   let fine = 1.0 - smoothstep(35.0, 80.0, p.dist);
   let ns = mix(.043, .14, step(.5, fine));
-  let nt = ws_tex(m, $foam, bed * ns, gx * ns, gy * ns);
+  var nt = vec4f(1.0);
+  if (depth > .1 && depth < 8.0) { nt = ws_tex(m, $foam, bed * ns, gx * ns, gy * ns); }
   c += vec3f(.92, 1.0, .9) * ((1.0 - smoothstep(.02, .1, select(nt.b, nt.r, fine > .5))) * .34 * smoothstep(.1, .6, depth) * (1.0 - smoothstep(3.5, 8.0, depth)));
 
   // foam, each with its cause. Its lace is a net of threads round holes, torn by the wavelets
   let zA = min(sA, 1.0) * .16;
-  let lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .24 + (ch.z - .4) * .5;
   // whitecaps: where a crest stands tall inside a gust
   let gust = wh * .9 + (big.r - .5) * 1.3 + (big.b - .5) * .9 + (nz.r - .5) * .2;
   let cap = smoothstep(.33, .55, gust) * smoothstep(2.0, 9.0, depth) * smoothstep(.12, .3, wh + ch.z * .2) * (1.0 - .4 * smoothstep(40.0, 150.0, p.dist));
+  var lace = 0.0;
+  if (cap > 0.0 || off < 7.5 || sh.b < .35 || sh.a > .55) { lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .24 + (ch.z - .4) * .5; }
   var foam = cap * smoothstep(.66, .74, lace + (wind.y - .5) * .4);
   // three sheets of wash that run up the sand and slide back
-  let out = off + (nz.r - .5) * .5 - ws_tex(m, $foam, q * .033 + vec2f(t * .004, 0.0), gx * .033, gy * .033).r * .75;
+  var out = off + (nz.r - .5) * .5;
+  if (off < 7.5) { out -= ws_tex(m, $foam, q * .033 + vec2f(t * .004, 0.0), gx * .033, gy * .033).r * .75; }
   let reach = min(.12 / fall, 2.6);
   let tau = t * .8 + big.r * 12.0 + nz.g * 3.0;
   let f1 = -reach * (.05 + .68 * (.5 + .5 * sin(tau))) + .2 * (nz.g - .5);
   let f2 = f1 + 1.0 + .45 * reach + .5 * sin(tau - 1.3);
   let f3 = f2 + 1.3 + .7 * sin(tau * .83 - 2.6);
   let near = (1.0 - smoothstep(6.0, 9.5, out)) * step(run, 3.4);
-  foam = max(foam, near * max(max(@sheet(out - f1, .72, max(.11, px * 3.0), px, lace), @sheet(out - f2, .6, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85));
+  if (off < 7.5 && near > 0.0) { foam = max(foam, near * max(max(@sheet(out - f1, .72, max(.11, px * 3.0), px, lace), @sheet(out - f2, .6, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85)); }
   // a collar of foam on what stands in the sea, deepest where the swell strikes it, and lace in its lee
   let cd = sh.b * 12.0;
   let hit = smoothstep(.04, .5, 1.0 - sh.a * 2.0);
