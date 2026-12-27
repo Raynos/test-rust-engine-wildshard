@@ -83,7 +83,7 @@ const LAST = { thin: 700, gone: 1100 }, YOUNG = { thin: 250, gone: 600 }, LIMBS 
 
 /**
  * A crown in two builds. The full one leaves between 120 and 340 m. The middle one is there all the time, inside the full
- * one, but its shader hides it up close. Without this a pine keeps every spray up to 800 m, since its sprays are wide.
+ * one; a sapling's is hidden by its shader up close. Without this a pine keeps every spray up to 800 m, since its sprays are wide.
  */
 function crowns(near: BufferGeometry, middle: BufferGeometry, reach: number, material: Material, late: Material, boughs = false, each = 4): Mesh[] {
   const full = new Mesh(leaves(outline(near, reach), { each, last: 8 }), material), rest = new Mesh(leaves(outline(middle, reach), boughs ? { islands: true } : { each, last: 6 }), late);
@@ -148,7 +148,9 @@ export async function forest(zone: Zone): Promise<{ trees: number; left: number;
       if (small) { const [full, rest] = crowns(crown, rings, 1.15, leaf[sp], late[sp], true); one.add(full, far(rest, 'none', YOUNG)); }
       else {
         const spruce = sp === Species.Spruce, middle = spruce ? wideSprays(near.leaf, cells[sp]) : sp === Species.Pine ? lean(kind.model[1].leaf, name) : kind.model[1].leaf.clone(); middle.name = `${name} middle`;
-        const [full, rest] = crowns(crown, middle, 1.15, leaf[sp], late[sp], spruce);
+        // From 30 m on the room draws and shades with the middle crown, and the sun comes through it in patches. So that one throws the shadow at any
+        // distance, and stands inside the full one from close by on: what isn't drawn throws none.
+        const [full, rest] = crowns(crown, middle, 1.15, leaf[sp], leaf[sp], spruce); castsShadow(full, false); throwsShade(rest, true);
         one.add(full, far(rest, 'none', MIDDLE), far(crowns(crown, rings, 1.15, leaf[sp], last[sp], true)[1], 'none', LAST));
       }
       const place = (at: Pick<Object3D, 'position' | 'quaternion' | 'scale'>, i: number): void => { const t = list[i]; at.position.set(t.x, t.y, t.z); at.quaternion.copy(leaning(t)); at.scale.setScalar(t.s / near.height); };
