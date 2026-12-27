@@ -5,12 +5,12 @@ import { test } from 'node:test';
 import { encodePack, PackData, type Pack } from '../../../packages/sdk/src/pack.ts';
 import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/sdk/src/read.ts';
 import { BANK, SIDE, VOID } from '../../../zones/roads/bend.ts';
-import { holes, LEEWAY, overlaps } from '../src/faults.ts';
-import { addRing, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
+import { holes, LEEWAY, overlaps, sayFaults } from '../src/faults.ts';
+import { addRing, cliffsOf, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
 import { GATE_STEP, SIDES } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
 import { Rim } from '../src/rim.ts';
-import { bankFor } from '../src/bank.ts';
+import { bankFor, crossing } from '../src/bank.ts';
 import { Curtain } from '../src/curtain.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../out'), has = (f: string): boolean => existsSync(join(OUT, f));
@@ -260,4 +260,78 @@ test('where rock hangs free on both sides of a gate, the wall goes on under it, 
     }
     assert.ok(!closed(wall(false), 0, -20), `${side}: with free rock on one side only, nothing hangs under the gate`);
   }
+});
+
+/** The ring round a land, with every rock drawn from its front alone, as rock of a zone's own is. */
+const oneSided = (l: OpenPack): { open: OpenPack; made: ReturnType<typeof addRing>; side: ReturnType<typeof landOf> } => { const side = landOf(l), made = addRing(l, pieces(), side, colours); for (const m of made.pack.materials) if (m.name !== 'grey') m.side = 'front'; return { open: reopen(made), made, side }; };
+// The verge follows the land up to 12 m, and near a corner it goes to the height that both sides share. So it misses land that is steeper than that.
+const gentle = (h: (along: number) => number) => (x: number, z: number): number => { const f = Math.min(1, Math.max(0, (Math.min(Math.abs(x), Math.abs(z)) - 10) / 60)); return h(Math.abs(x) > Math.abs(z) ? z : x) * f; };
+const BORDERS: Record<string, (along: number) => number> = { above: () => 20, below: () => -20, crossing: (a) => (a > 0 ? 16 : 9) * Math.sin(a * 0.21), steep: (a) => (Math.abs(a) % 40 < 15 ? 62 : -20), level: () => 5 };
+test('whether land stands over the verge, lies under it or crosses it, nobody sees through between the two, from either side', { skip }, () => {
+  for (const [name, h] of Object.entries(BORDERS)) {
+    const { open, made, side } = oneSided(land(gentle(h))), bins = new Map<string, number[][]>(); let looks = 0, over = 0, under = 0, turns = 0; const open1: string[] = [];
+    // By side, in the same frame everywhere: how far out from the border, how high, how far along.
+    for (const g of open.pack.instances) {
+      // Only the land and the bank: where the verge climbs away from the border, a level look comes from under it.
+      if (g.xf.n !== 1 || !/^(ground|cliff, |lip, )/.test(open.pack.meshes[g.mesh].name)) continue; const m = open.pack.meshes[g.mesh], p = open.f32(m.pos, 3), idx = open.u32(m.idx), both = open.pack.materials[g.material].side === 'double';
+      for (let t = 0; t < idx.length; t += 3) for (const s of SIDES) {
+        const wide = s === 'east' || s === 'west', sign = s === 'east' || s === 'south' ? 1 : -1, v = [0, 1, 2].map((k) => { const i = idx[t + k] * 3; return [sign * p[i + (wide ? 0 : 2)] - SIDE, p[i + 1], p[i + (wide ? 2 : 0)]]; });
+        // West and south are mirrored by this, so their triangles turn round.
+        const q = (sign > 0) === wide ? v : [v[0], v[2], v[1]]; if (Math.max(...q.map((c) => c[0])) < -6 || Math.min(...q.map((c) => c[0])) > 3) continue;
+        for (let k = Math.floor(Math.min(...q.map((c) => c[2])) / 2); k <= Math.floor(Math.max(...q.map((c) => c[2])) / 2); k++) { const key = `${s} ${k}`, list = bins.get(key) ?? []; list.push(q.flat()); if (both) list.push([q[0], q[2], q[1]].flat()); bins.set(key, list); }
+      }
+    }
+    const back = (v: number[]): number[] => [...v.slice(0, 3), ...v.slice(6, 9), ...v.slice(3, 6)];
+    for (const s of SIDES) {
+      let last = 0;
+      for (let a = -249.37; a < 249.5; a += 0.31) {
+        const wide = s === 'east' || s === 'west', sign = s === 'east' || s === 'south' ? 1 : -1, at = (e: number): number => (wide ? side.ground(sign * 249.99, a + e) : side.ground(a + e, sign * 249.99))!, foot = made.verge(s, a), top = at(0), tris = bins.get(`${s} ${Math.floor(a / 2)}`)!;
+        const high = top > foot, [low, up] = high ? [foot + 0.04, Math.min(at(-0.02), at(0.02)) - 0.04] : [Math.max(at(-0.02), at(0.02)) + 0.04, foot - 0.04]; if (Math.abs(top - foot) > 0.1) { const now = Math.sign(top - foot); if (last && now !== last) turns++; last = now; } if (up <= low) continue;
+        for (let k = 0; k <= 8; k++) {
+          const y = low + (up - low) * k / 8; looks++; if (high) over++; else under++;
+          // From the road the first face has to show its front. From the land there is nothing but the bank to stop the look.
+          const o = high ? [2.5, y, a] : [-0.02, y, a], d = high ? [-1, 0, 0] : [1, 0, 0], first = (list: number[][]): number => { let t = Infinity; for (const v of list) if (hit(o, d, v)) { let lo = 0, hi = 9; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (hit([o[0] + d[0] * m, y, a], d, v)) lo = m; else hi = m; } t = Math.min(t, lo); } return t; };
+          const front = first(tris); if (front > 8 || (high && first(tris.map(back)) < front - 1e-3)) open1.push(`${s} ${a.toFixed(2)} ${y.toFixed(2)}`);
+        }
+      }
+    }
+    assert.equal(open1.length, 0, `${name}: ${open1.length} of ${looks} looks go through, first at ${open1[0]}`);
+    if (name === 'above') assert.ok(over > 5000 && !under, `${over} ${under}`); if (name === 'below') assert.ok(under > 5000, `${over} ${under}`); if (name === 'crossing') assert.ok(over > 1000 && under > 1000 && turns > 20, `${over} ${under} ${turns}`); if (name === 'steep') assert.ok(over > 1000 && under > 1000 && turns > 20, `${over} ${under} ${turns}`); if (name === 'level') assert.equal(looks, 0);
+    assert.deepEqual(holes(open, made.first, side.ground, made.verge), [], `${name}: and the check says the same`);
+    // What is solid is the same faces: none got lost where they turn.
+    for (const g of open.pack.instances) { const m = open.pack.meshes[g.mesh]; if (m.name.startsWith('cliff, ')) assert.ok(open.pack.colliders.some((c) => c.mesh === g.mesh)); }
+  }
+});
+test('a border that one sees through is named with its place, its length and its height, from the road and from the land; a smaller one is not', { skip }, () => {
+  for (const [name, wrong] of [['above', 'land'], ['below', 'verge']] as const) {
+    const { open, made, side } = oneSided(land(gentle(BORDERS[name]))), m = open.pack.meshes.find((x) => x.name === 'cliff, west')!, p = open.f32(m.pos, 3), idx = open.u32(m.idx);
+    // Turn the faces round over a stretch, as they once were.
+    const turned = (from: number, to: number): string[] => {
+      const list = Uint32Array.from(idx); for (let t = 0; t < list.length; t += 3) if ([0, 1, 2].every((k) => { const z = p[list[t + k] * 3 + 2]; return z >= from - 1e-3 && z <= to + 1e-3; })) [list[t + 1], list[t + 2]] = [list[t + 2], list[t + 1]];
+      return sayFaults(holes({ ...open, u32: (r) => (r === m.idx ? list : open.u32(r)) }, made.first, side.ground, made.verge), []);
+    };
+    const stops = [...new Set(Array.from({ length: p.length / 3 }, (_, i) => p[i * 3 + 2]))].filter((z) => z > 99 && z < 121).sort((a, b) => a - b), [a, b] = [stops[0], stops[stops.length - 1]]; assert.ok(b - a > 15);
+    const [said, ...more] = turned(a, b); assert.deepEqual(more, []); assert.match(said, new RegExp(`^one sees through under the ${wrong} from the ${wrong === 'land' ? 'road' : 'land'}, on the west side from`)); assert.ok(Math.abs(Number(/: ([\d.]+) m long/.exec(said)![1]) - (b - a)) <= 0.3, said); assert.ok(Math.abs(Number(/up to ([\d.]+) m high/.exec(said)![1]) - 8) < 0.2, said);
+    assert.deepEqual(turned(a, a + 0.01), []);
+  }
+});
+test('the point where land crosses the verge lies between the two places, and one that they only touch in is none', () => {
+  assert.equal(crossing([0, 0, 3], [4, 0, -1]), 3); assert.equal(crossing([0, 5, 2], [2, 1, 4]), 1); assert.equal(crossing([0, 0, 3], [4, 0, 0]), null); assert.equal(crossing([0, 0, 3], [4, 0, 1]), null); assert.equal(crossing([0, 0, 1], [1, 0, -1e-6]), null);
+  // Between two places of opposite sign no face goes from over the verge to under it.
+  const heights: Record<number, number> = { 0: 9, 5: -9, 10: 9 }, { pos, tris } = bankFor('east', [0, 5, 10].map((s) => [s, 0] as const), { ground: () => null, cliff: (s) => ({ top: heights[s], back: 0.02 }), wall: () => false, below: () => null }).cliff;
+  for (let t = 0; t < tris.length; t += 3) { const y = [0, 1, 2].map((k) => pos[tris[t + k] * 3 + 1]); assert.ok(Math.min(...y) > -1e-9 || Math.max(...y) < 1e-9, `${y}`); }
+});
+test('a cliff that stands back has its step looking up on every side, under the verge it stands on the line, and walls stand only on what looks to the road', { skip }, () => {
+  for (const side of SIDES) for (const top of [40, -40]) {
+    const { cliff: { pos, tris }, road } = bankFor(side, [0, 2.5, 5].map((s) => [s, 0] as const), { ground: () => null, cliff: () => ({ top, back: 0.4 }), wall: () => false, below: () => null }); let steps = 0;
+    for (let t = 0; t < tris.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => pos.slice(tris[t + k] * 3, tris[t + k] * 3 + 3)); if (Math.max(a[1], b[1], c[1]) > 1e-9 || Math.min(a[1], b[1], c[1]) < -1e-9) continue;
+      steps++; assert.ok((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0, `${side}, ${top}`);
+    }
+    assert.ok(steps >= 4); assert.equal(road.length, top > 0 ? tris.length : 0);
+  }
+  // A wall of the zone's own that faces the land, from the border to half a metre in, and shuts the dip up to its middle only.
+  const dip = land(gentle(() => -20), Array.from({ length: 20 }, (_, i) => 60 + i * 2.5).flatMap((z) => [[249.5, -20, z, 249.9, -15, z + 2.5, 249.9, -15, z], [249.5, -20, z, 249.5, -20, z + 2.5, 249.9, -15, z + 2.5]])), side = landOf(dip);
+  assert.ok(cliffsOf(side, 'east').some(Boolean)); for (const c of cliffsOf(side, 'east')) if (c) assert.equal(c.back, 0.02);
+  const { open, made, side: s2 } = oneSided(dip); assert.deepEqual(holes(open, made.first, s2.ground, made.verge), []);
 });

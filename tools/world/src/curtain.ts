@@ -14,6 +14,9 @@ const CELL = 4;
 export interface Met { inwards: number; out: boolean; in: boolean; mesh: string; ring: boolean }
 interface Face { v: number[]; out: boolean; in: boolean; mesh: string; ring: boolean }
 
+/** What a surface covers of an upright line at the border. `at`: how far in it stands at its lower and its upper end. */
+export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean }
+
 export class Curtain {
   #faces = new Map<string, Face[]>();
   /** `ring` is the number of the first group of copies that belongs to the road ring, if the pack has one already. */
@@ -45,6 +48,15 @@ export class Curtain {
       if (inwards >= -OUTSIDE && inwards <= INSIDE) found.push({ inwards, out: f.out, in: f.in, mesh: f.mesh, ring: f.ring });
     }
     return found.sort((p, q) => p.inwards - q.inwards);
+  }
+  /** The upright line at a place along a side, cut by every surface: from which height to which each covers it, how far in it stands there, and which way it can be seen from. */
+  column(side: Side, along: number): Stretch[] {
+    const s = Math.max(0.03 - SIDE, Math.min(SIDE - 0.03, along)), out: Stretch[] = [];
+    for (const { v, ...f } of this.#faces.get(`${side} ${Math.floor(s / CELL)}`) ?? []) {
+      const cut: [number, number][] = []; for (const [a, b] of [[0, 3], [3, 6], [6, 0]] as const) if ((v[a] <= s) !== (v[b] <= s)) { const t = (s - v[a]) / (v[b] - v[a]); cut.push([v[a + 1] + (v[b + 1] - v[a + 1]) * t, v[a + 2] + (v[b + 2] - v[a + 2]) * t]); }
+      if (cut.length === 2) { cut.sort((p, q) => p[0] - q[0]); out.push({ low: cut[0][0], high: cut[1][0], at: [cut[0][1], cut[1][1]], out: f.out, in: f.in, ring: f.ring }); }
+    }
+    return out;
   }
   /** Heights to look at between two others. */
   static between = (a: number, b: number): number[] => { const n = Math.max(6, Math.min(40, Math.ceil(Math.abs(b - a) / 2))); return Array.from({ length: n }, (_, i) => a + (b - a) * (0.05 + (0.9 * i) / (n - 1))); };
