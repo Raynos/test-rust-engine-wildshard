@@ -100,13 +100,14 @@ fn id(name: &str) -> Id {
 }
 
 /// Which keys do what, as in the page.
-const KEYS: [(&[&str], &str); 14] = [
+const KEYS: [(&[&str], &str); 15] = [
     (&["Mouse"], "look; click the picture first"),
     (&["W", "A", "S", "D"], "fly"),
     (&["Q", "E"], "down, up"),
     (&["Wheel"], "how fast"),
     (&["N"], "noclip on or off: fly through everything, or not"),
     (&["F"], "walk, or fly again"),
+    (&["E"], "on foot: talk to who is in front of you; Esc ends it"),
     (&["B"], "onto the hoverboard, or off it"),
     (&["V"], "wave to others, on foot or on a ride"),
     (
