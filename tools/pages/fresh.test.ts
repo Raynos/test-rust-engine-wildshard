@@ -111,7 +111,9 @@ test('the page between only goes to the page beside it', () => {
 
 test('it is dark before anything of it is read, and goes on although its picture never comes', async () => {
   const html = readFileSync(join(WEB, FRESH), 'utf8');
-  assert.ok(html.indexOf('<meta name="color-scheme" content="dark">') < html.indexOf('<script>'), 'dark before the script');
+  // Both pages: an iPhone showed white between them when only this one said so.
+  const dark = '<meta charset="utf-8">\n<meta name="color-scheme" content="dark">\n<style>html { background: #0d1a26; }</style>\n';
+  for (const text of [html, readFileSync(join(WEB, 'index.html'), 'utf8')]) assert.ok(text.includes(dark), 'dark in its first lines');
   // A server that never answers for the pictures.
   const server = createServer((ask, answer) => {
     const path = new URL(ask.url!, 'http://x').pathname;
@@ -130,7 +132,7 @@ test('it is dark before anything of it is read, and goes on although its picture
 
 test('it looks like the loading picture', () => {
   const read = (name: string) => readFileSync(join(WEB, name), 'utf8'), lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const html = read(FRESH), style = /<style>([^]*?)<\/style>/.exec(html)![1]!.replace(/\/\*[^]*?\*\//g, ''), known = new Set(lines(read('index.html')));
+  const html = read(FRESH), style = [...html.matchAll(/<style>([^]*?)<\/style>/g)].at(-1)![1]!.replace(/\/\*[^]*?\*\//g, ''), known = new Set(lines(read('index.html')));
   const own = lines(style);
   assert.ok(own.length > 20);
   assert.deepEqual(own.filter((l) => !known.has(l)), [], 'every line of its style is one of the page\'s');
