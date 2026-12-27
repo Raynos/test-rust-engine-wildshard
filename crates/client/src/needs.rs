@@ -85,18 +85,25 @@ pub enum Shaders {
     /// Those too that the ground wears. One stands on it and looks at it from a metre and a half, and its picture has
     /// far more in it than its points know: without it Pine Hollow lost the rings in its wood.
     Ground,
+    /// Those of `Few`, and of what one looks through, as water is. Painted, Driftwood's sea was one flat colour: no
+    /// waves, no light on its floor and no foam.
+    Water,
+    /// Those of both.
+    GroundAndWater,
     /// They were blamed for a lost card.
     None,
 }
 
 impl Shaders {
-    /// `painted`: 0 for all of them, 1 for few, 2 for the ground's too.
+    /// `painted`: 0 for all of them, 1 for few, 2 for the ground's too, 3 for the water's instead, 4 for both.
     pub fn of(may: bool, painted: u32) -> Shaders {
         match (may, painted) {
             (false, _) => Shaders::None,
             (true, 0) => Shaders::All,
             (true, 1) => Shaders::Few,
-            (true, _) => Shaders::Ground,
+            (true, 2) => Shaders::Ground,
+            (true, 3) => Shaders::Water,
+            (true, _) => Shaders::GroundAndWater,
         }
     }
 
@@ -104,10 +111,13 @@ impl Shaders {
     pub fn has(self, f: &Facts, job: usize) -> bool {
         let kind = f.jobs[job].kind;
         let few = || kind == SKY || kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Mask;
+        let seen_through = || kind != SKY && kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Blend;
         match self {
             Shaders::All => true,
             Shaders::Few => few(),
             Shaders::Ground => few() || is_grounds(f, job as u32),
+            Shaders::Water => few() || seen_through(),
+            Shaders::GroundAndWater => few() || is_grounds(f, job as u32) || seen_through(),
             Shaders::None => false,
         }
     }
@@ -117,7 +127,7 @@ impl Shaders {
     pub fn passes_by(self, f: &Facts, material: usize) -> bool {
         let look = &f.looks[material];
         let cut_out = Variant::from_bits(look.variant as u8).alpha == Alpha::Mask;
-        self == Shaders::Ground && !cut_out && is_grounds(f, look.job) && !f.grounds.contains(&(material as u32))
+        matches!(self, Shaders::Ground | Shaders::GroundAndWater) && !cut_out && is_grounds(f, look.job) && !f.grounds.contains(&(material as u32))
     }
 }
 
@@ -227,10 +237,16 @@ mod tests {
         let mut with_ground = few;
         with_ground[7] = true;
         assert_eq!(has(Shaders::of(true, 2)), with_ground);
+        let and_water = |mut has: [bool; 8]| {
+            has[2] = true;
+            has
+        };
+        assert_eq!([has(Shaders::of(true, 3)), has(Shaders::of(true, 4))], [and_water(few), and_water(with_ground)]);
         // The wall shares the ground's shader and stays painted all the same.
         let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
         assert_eq!(passes_by(Shaders::Ground), [false, true, false, false]);
-        assert_eq!([passes_by(Shaders::All), passes_by(Shaders::Few)], [[false; 4]; 2]);
+        assert_eq!(passes_by(Shaders::GroundAndWater), passes_by(Shaders::Ground));
+        assert_eq!([Shaders::All, Shaders::Few, Shaders::Water].map(passes_by), [[false; 4]; 3]);
     }
 
     #[test]
