@@ -11,6 +11,7 @@ use gpu::renderer::Renderer;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::actors::{Actors, Talk, Voice, Watch};
+use crate::camera::WorldPos;
 use crate::params::Params;
 use crate::reach::{Reach, What};
 use crate::voices::{Line, Voices};
@@ -144,7 +145,8 @@ impl Cast {
                 if let Some(v) = voices && v.is_free() {
                     actors.wants(life, |sound| v.want(sound));
                 }
-                let space = world.light_at(self.cell).0;
+                let cell = self.cell;
+                let space = |at| world.light_at(WorldPos::new(cell, at)).0;
                 actors.show(life, &looks, space, &mut painter.scene);
             } else {
                 actors.stop();

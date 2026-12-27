@@ -302,8 +302,9 @@ impl Actors {
             .sort_unstable_by(|&a, &b| off(a).total_cmp(&off(b)));
     }
 
-    /// Everybody who can be seen comes into the picture. `space` is the light of their cell.
-    pub fn show(&mut self, life: &Life, l: &Watch, space: u32, scene: &mut Scene) {
+    /// Everybody who can be seen comes into the picture. `space`: which light there is where somebody stands, in metres of
+    /// their cell.
+    pub fn show(&mut self, life: &Life, l: &Watch, space: impl Fn(Vec3) -> u32, scene: &mut Scene) {
         scene.clear();
         let cone = l.sight.cone();
         let half = (l.sight.fov_y / 2.0).tan();
@@ -345,7 +346,7 @@ impl Actors {
                 feet: one.now.at,
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
-                space,
+                space: space(one.now.at),
                 own: own_part(i),
                 talks: one.talks,
                 mouth: 0.0,
@@ -540,7 +541,7 @@ mod tests {
                 self.actors.follow(&self.life, 1.0 / 60.0, here);
                 self.actors.step(&self.life, CELL, &l, &mut self.reach, here);
                 self.reach.choose(0);
-                self.actors.show(&self.life, &l, 0, &mut self.scene);
+                self.actors.show(&self.life, &l, |_| 0, &mut self.scene);
             }
         }
     }

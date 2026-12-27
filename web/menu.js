@@ -829,7 +829,7 @@
     return [box];
   }
 
-  /** What a licence wants to be seen without opening anything: `zones/brasscap/people/voices.md`. As in the Mac app. */
+  /** What a licence wants to be seen without opening anything: `voices.md` beside the people of a zone. As in the Mac app. */
   const BUILT_WITH = "Built with Fish Audio: the people's voices are machine-made. Their shapes are from MHR by Meta.";
   /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
    *  visit with the engine's page. */
