@@ -48,17 +48,34 @@ The chip keeps every corner of every triangle that is in view until the picture 
 The 2,000 MB are reckoned, and too high perhaps: the old test drew triangles that share no corners. The wood is measured directly
 next. Until then the marks for this row are open: 56 bytes alone would bring it to about 1,400. Fewer than 56 is the aim, and not measured yet.
 
-### 2. Our fixed buffers: 1,325 to 950
+### 2. Our fixed buffers: 1,325 to 990
 
 | Buffer                   | Now |  To | How                                 |
 |--------------------------|----:|----:|-------------------------------------|
 | Pages of shapes, 49,152  | 805 | 525 | tighter shapes, then a third fewer  |
 | Pictures, 13,312 tiles   | 218 | 218 | stays: the city needs about 12,700  |
-| Triangle list            | 164 | 100 | the smaller one was never full      |
+| Triangle list            | 164 | 146 | the wood needs the rest, see below  |
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
 | Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
 
-The triangle list and the plants' maps come first: together about 95 MB, and no picture should change.
+The plants' maps and the triangle list come first: together about 49 MB, and no picture should change.
+
+**The triangle list can't go to 100 MB.** That the smaller one was never full is only true of the middle pool, which has fewer
+pages and so asks for fewer triangles. Three rides through the heavy places on 26 December, at 3456 x 2234, drew up to 10.8 million
+triangles in one picture. The list of today holds 13.5 million, the one of 100 MB would hold 8.3, and detail gives way at nine
+tenths. Reckoned from that, it can go to 36.5 million numbers, which is 146 MB: in the code 34.8 x 1024 x 1024, where today it says 39. Today's fullest places decide the last word. For
+every list one rule holds: no step of detail lower than today at any heavy place, measured with what the card really counts.
+
+**The new sum is 988 MB and not 942,** so mark 2 lacks about 40 MB, and mark 1 about as much. They have to come from the pages or from the
+loaders.
+
+**Pages hold detail back, triangles don't.** In the same rides the detail fell to 0.85 in Sky Reach and Cratefall, and each time the
+pages were what was full. In the wood and over Brasscap it stayed at 1. So smaller pages are spent on detail in such places first, and
+only what is left is saved.
+
+**What `phone --tiles-fit` says about detail is too low.** It has no card that answers, so it reckons as if hills and trees hid nothing,
+and then the triangle list looks full where it isn't. Its tiles and its pages needed are right. Comparing two builds by its detail
+needs the card's share first.
 
 **Every fixed size that shrinks pays in full, on the Mac as on the iPhone.** As soon as a buffer is bound once, all of it counts,
 also the room that nobody has written into. Measured on 27 December in the graphics process of an empty Chrome, with one buffer of
