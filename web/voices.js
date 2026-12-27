@@ -72,7 +72,9 @@
 
   let sound = null, all = null, source = null;
   /** What is said now, since when, and whether it is heard. */
-  let line = { name: "", since: 0, began: 0 };
+  let line = { name: "", since: 0, began: 0, none: false, waits: false };
+  /** How often the net has kept a voice: from the first line of a talk, from a later one, and how often a press waited. */
+  const without = { firsts: 0, nexts: 0, waits: 0 };
 
   /** Browsers let a page sound only after a touch or a key, and a talk begins with one. */
   function wake() {
@@ -122,15 +124,24 @@
       packed.set(voice, { lead, samples, lengths, packets });
       if (!able) return;
       opened(voice).catch(() => {});
-      if (voice === line.name) void begin();
+      if (voice !== line.name) return;
+      // Whoever got only the text because of the net hears it from the start, however late it is.
+      if (line.none) line.since = performance.now();
+      void begin();
     },
     /** That line is on now. Nothing: nobody speaks, or what they say has no recording. */
     say(name) {
       hush();
-      line = { name: name ?? "", since: performance.now(), began: 0 };
+      line = { name: name ?? "", since: performance.now(), began: 0, none: false, waits: false };
       if (!name) return;
       wake();
       void begin();
+    },
+    /** From talk.js. `none`: the net has kept the voice of the line that is on. `waits`: a press waits for the next. */
+    lacks({ none, waits, first }) {
+      if (none && !line.none) without[first ? "firsts" : "nexts"] += 1;
+      if (waits && !line.waits) without.waits += 1;
+      Object.assign(line, { none, waits });
     },
     /** 0 is off. */
     volume(to) {
@@ -140,7 +151,7 @@
       if (all) all.gain.value = volume ** 2;
       return volume;
     },
-    now: () => ({ able, line: line.name, waited: line.began ? line.began - line.since : null, sounds: !!source, state: sound?.state ?? "none", here: [...packed.keys()], open: [...open.keys()], failed: [...failed], volume }),
+    now: () => ({ able, line: line.name, waited: line.began ? line.began - line.since : null, sounds: !!source, state: sound?.state ?? "none", here: [...packed.keys()], open: [...open.keys()], failed: [...failed], without: { ...without }, volume }),
     /** For tests: the samples as they would be heard. */
     samples: (name) => opened(name),
   };

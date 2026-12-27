@@ -65,7 +65,8 @@ whose conditions hold are shown.
 - **Conditions** compare a fact with a number. The engine knows `hour` and `times`, how often one
   spoke to them. What it doesn't know is 0. A fourth number compares what is left after so many:
   `['times', '=', 1, 3]` is said at the second, fifth and eighth time.
-- **Answers** are in the file and in `crates/actors`. The box doesn't show them yet.
+- **Bodies that share corners stand together in `forms`.** One list of triangles reaches over 65,536 corners at most, and
+  those of the bodies between them count too. If the file is refused with "a list is too wide", put families side by side.
 
 ## 3. The zone's shading
 
@@ -80,7 +81,8 @@ the eye and to the sun, and how much of sun and sky gets there. Then the clock i
 one of their own, how much they talk, and how loud their voice is, which is 0 for now. `BodyOut` is a colour, how metallic
 and rough it is, how many times the zone's sky light it takes, light on top, whether anything is
 there, and how much of the usual gloss it has (three.js' `specularIntensity`). `body_number(i)` gives one of the look's twelve, `body_picture(b, uv, tile, wide)` a part of
-the file's picture. Lamps, sun, fog and shade come from the engine.
+the file's picture. Lamps, sun, fog and shade come from the engine. If a `BodyOut` made of nothing but plain numbers is
+refused for "abstract types", write one of them as `0.0f`.
 
 ## 4. The file
 
@@ -126,9 +128,13 @@ magic `WSVOICE1`. A line is found by the name that its page has.
 
 The first two are the head. The engine asks for that, and then for three lines at a time: what the talk that goes on needs
 next, then what each person would begin with at this moment, the nearest first, then all that the nearest one can say.
-**Nobody can be spoken to before the line is here that they would begin with**, and whoever presses E for the next one waits
-until it is. So nobody is ever silent for want of a file on its way, and nobody waits for anybody else's lines. A line that
-can't be had is only text.
+**Nobody can be spoken to before the line is here that they would begin with**, and whoever presses E for the next one sees
+three dots until it is. So nobody is silent for want of a file on its way, and nobody waits for anybody else's lines.
+
+Nobody is dumb because the net is gone either. When a request has failed, or one has stood before somebody for 6 s, E shows
+all the same, and a press in a talk waits for 3 s at most. Then the line is text with a small crossed-out speaker beside it.
+The engine goes on asking, with pauses of 1 to 30 s; when the line comes, the mark goes and it is said from its start.
+`voices.now().without` counts both, and the presses that had to wait. A page that has no recording is text without a mark.
 
 A line's packets go to the page before it is wanted: when E could be pressed at somebody, and while the line before it is said.
 `web/voices.js` unpacks them with the browser's `AudioDecoder`. Where that is missing or fails, the line is only text.

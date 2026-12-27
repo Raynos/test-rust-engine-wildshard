@@ -772,8 +772,9 @@ pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
     again(url, soon, None).await
 }
 /// The same for a part of it, or as much of that as there is.
-pub async fn fetch_part(url: &str, part: std::ops::Range<u64>) -> Result<Vec<u8>, String> {
-    again(url, false, Some(part)).await
+/// One try. None: the line broke, or the server had a fault.
+pub async fn fetch_part(url: &str, part: std::ops::Range<u64>) -> Result<Option<Vec<u8>>, String> {
+    once(url, false, Some(&part)).await
 }
 async fn again(url: &str, soon: bool, part: Option<std::ops::Range<u64>>) -> Result<Vec<u8>, String> {
     let mut breaks = 0;
