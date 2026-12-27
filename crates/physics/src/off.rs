@@ -26,6 +26,9 @@ const STEPS_OFF: f32 = 6.0;
 const QUAY: f32 = 2.2;
 /// Metres from her middle to who swims beside her.
 const SWIMS: f32 = 1.7;
+/// Under water somebody may also get off lower than they sat, and further away: so many metres down, and round her.
+const LOWER: [f32; 4] = [-1.0, 0.0, -1.8, 1.0];
+const ROUND: [f32; 3] = [0.0, 1.5, 3.0];
 /// Metres along the deck of a ship from its helm.
 const ON_DECK: [f32; 3] = [0.0, -0.8, 0.8];
 
@@ -186,7 +189,27 @@ impl GetsOff {
         }
         match usual.get(usize::from(self.next)) {
             Some(by) => self.beside(touch, near, *by),
+            None if r.mount().water == OnWater::Under => {
+                self.swimming(touch, near, usize::from(self.next) - usual.len())
+            }
             None => Spot::End,
+        }
+    }
+
+    /// Where nobody has room beside the saddle, as under a ledge, they slip off to where they can swim.
+    fn swimming(&self, touch: &Touch, near: &[Near], i: usize) -> Spot {
+        let Some(round) = ROUND.get(i / (LOWER.len() * 8)) else {
+            return Spot::End;
+        };
+        // From behind her, where she came from, round to before her.
+        let turn = [4.0, 3.0, 5.0, 2.0, 6.0, 1.0, 7.0, 0.0][i / LOWER.len() % 8] * TAU / 8.0;
+        let by = way_of(self.from.yaw + turn) * *round + Vec3::Y * LOWER[i % LOWER.len()];
+        let (here, feet) = (self.from() + Vec3::Y * RADIUS, self.from() + by);
+        let goes = touch.sweep(near, &Body::ball(RADIUS * 0.6), here, middle(feet) - here);
+        let wet = touch.under_water(near, feet).is_some();
+        match goes.is_none() && wet && self.is_free(touch, near, feet) {
+            true => Spot::Good(feet),
+            false => Spot::Bad,
         }
     }
 
