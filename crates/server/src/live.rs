@@ -6,7 +6,7 @@ use crate::wire::{WebSocket, Wire};
 use crate::yards::{self, Yards};
 use net::TICK_MS;
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -86,6 +86,19 @@ impl Live {
 /// What the world is called whose crates everybody shares.
 const WORLD: &str = "world";
 
+/// Whom one can be in this world, as one number. Without the file every page is let in, and with it only those that
+/// have the same list.
+fn heroes(data: &Path) -> u32 {
+    let file = format!("{WORLD}.traits");
+    match std::fs::read(data.join(&file)) {
+        Ok(text) => net::heroes::print(net::heroes::names(&String::from_utf8_lossy(&text))),
+        Err(e) => {
+            println!("{file}: {e}. So pages with different heroes may see each other as somebody else.");
+            0
+        }
+    }
+}
+
 fn run(
     comes: &Receiver<Box<dyn Wire>>,
     told: &Mutex<Told>,
@@ -95,6 +108,8 @@ fn run(
     let (tick, start) = (Duration::from_millis(TICK_MS.into()), Instant::now());
     let mut room = Room::new();
     room.bot_key = bot_key;
+    // Small, and nobody may come in before it is known.
+    room.heroes = heroes(&data);
     let mut now = Told::default();
     let mut next = start;
     // It takes a second, and nobody waits for it.
@@ -116,6 +131,7 @@ fn run(
         let began = Instant::now();
         let ms = start.elapsed().as_millis() as u32;
         if let Ok(Ok(yards)) = yards.try_recv() {
+            yards.left_out.iter().for_each(|l| println!("{l}"));
             room.yards = Some(yards);
         }
         for wire in comes.try_iter() {

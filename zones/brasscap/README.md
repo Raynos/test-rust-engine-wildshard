@@ -46,3 +46,9 @@ Open, by worth:
    another hair at one far step, so run `cook border` after every build. If it finds one, end the plates a little deeper (`LOW`) and cook again.
 2. It has 3,535 models, and a zone's share is 1,600.
 3. Four old type errors in the room's code (`blocks.ts`, `lens-logic.ts`). It builds and runs all the same.
+
+## Its hero
+
+`heroes/drifter.ts` is the recipe of the file that is online, and **it no longer makes that file**: the room has moved on
+since. Today it stops with "That is too far". The file online stays as it is. Whoever brings this zone to the room's
+next version mends the recipe, makes the hero anew and shows both, old and new, as a pair of pictures.

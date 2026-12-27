@@ -123,7 +123,7 @@ fn all_along(way: Box3, c: &Clump) -> Box3 {
 }
 
 /// All the places where a clump may ever be, if something carries it. Who only stands in the way of something that
-/// moves, as a village does under a great animal's round, stands still.
+/// moves, as a town does under a great animal's round, stands still.
 fn ridden(c: &Clump, movers: &[Mover]) -> Option<Box3> {
     let m = movers.get((c.rides as usize).checked_sub(1)?)?;
     Some(all_along(std::array::from_fn(|k| if k < 3 { m.swept_min[k] } else { m.swept_max[k - 3] }), c))

@@ -39,9 +39,7 @@ once, under the first column that fits:
 
 **What was counted**, 22 December 2026: three places of `tools/flight/scenarios/by-hand.json`,
 seconds 10, 44 and 75, one direction each. "Rows" is the canvas's height in real pixels; the
-picture is 1.547 times as wide. Four zones: `out/v2/roads/next` (village, glowfen, brasscap,
-nalati). Ten zones: `out/v2/roads/look`, with `driftwood.c487c536` and the other nine as they were
-at 12:53. Several of those are far too heavy still and lighter ones are being cooked.
+picture is 1.547 times as wide. Four zones: `out/v2/roads/next`. Ten zones: `out/v2/roads/look`, as they were at 12:53. Several of those are far too heavy still and lighter ones are being cooked.
 
 To count again:
 

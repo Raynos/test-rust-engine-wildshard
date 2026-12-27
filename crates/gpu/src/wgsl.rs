@@ -181,8 +181,13 @@ const KEPT: &str = "  if (c.material == BAKED && (c.flags & HAS_UV) == 0u) {
       kept = mix(kept, ws_kept(ws_pages[c.page_points + (ws_pages[at + 1u] >> 22u) * 5u + 4u] >> 16u), 1.0 - f32(weight) / 65535.0);
     }
     o.extra.y = kept.x; o.extra.z = kept.y;
+  } else if (c.material != BAKED) {   // it still has its own material, and that says it for all its points
+    o.extra.y = f32((placed.bits >> 28u) & 1u); o.extra.z = f32((placed.bits >> 29u) & 1u);
   }
 ";
+
+/// Only the painted look lays it: a zone's own shaders have a veil of their own. See `ZoneRow::sun_fog`.
+const VEIL: &str = "  if (z.sun_fog.w < 0.0 && (v.ids.z & NO_FOG) == 0u) { light = mix(z.sun_fog.rgb, light, exp(z.sun_fog.w * p.air)); }\n";
 
 /// The whole module for a group. With no shaders it is the baked look.
 pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
@@ -219,9 +224,22 @@ fn assemble(
     if shaders.is_empty() {
         surfaces.push_str("  let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n  light = ws_shade(baked, p, z);\n");
         surfaces.push_str("  alpha = baked.alpha;\n");
+        surfaces.push_str(VEIL);
     } else {
+        // What keeps its picture far away has it in the blend as well, or it would lose it there and get it back.
+        let mut wear = String::new();
+        for (i, s) in shaders.iter().enumerate() {
+            let far = format!("far_{}(", s.name);
+            if alpha == Alpha::Solid && shaders.iter().any(|t| t.wgsl.contains(&format!("fn {far}"))) {
+                writeln!(wear, "      case {i}u: {{ ws_wear({far}p, ws_materials[v.ids.y], z), 1.0, p, z); }}").unwrap();
+            }
+        }
+        surfaces.push_str("  if (keep < 1.0) {\n");
+        if !wear.is_empty() {
+            write!(surfaces, "    if ((v.ids.z & 0xc0u) != 0u) {{ switch (v.ids.z & 7u) {{\n{wear}      default: {{}}\n    }} }}\n").unwrap();
+        }
         surfaces.push_str(
-            "  if (keep < 1.0) {\n    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
+            "    let baked = ws_baked(v.baked, v.col.a, unlit, ws_finish(v.ids), p);\n    \
              light = ws_shade(baked, p, z);\n    alpha = baked.alpha;\n  }\n  \
              if (keep > 0.0) {\n    let m = ws_materials[v.ids.y];\n    var s: Surface;\n    \
              switch (v.ids.z & 7u) {\n",
@@ -311,7 +329,7 @@ fn ws_cut_by_picture(material: u32, p: PixelIn) -> f32 {
 const PICTURE_HOLE: &str =
     "  if (ws_cut_by_picture(v.ids.y, p) < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
 
-/// Leaves and fronds are thin, and light comes through them. Pine Hollow's own shaders light its plants as the ground under
+/// Leaves and fronds are thin, and light comes through them. A wood's own shaders light its plants as the ground under
 /// them; by the way that it faces, the underside of a fern would be black. So here an underside gets the light of its top.
 const BOTH_SIDES: &str = "  p.nrm.y = abs(p.nrm.y);\n";
 const LIT: &str = "  p = ws_in_light(v, p);\n";
@@ -742,6 +760,12 @@ mod tests {
             assert!(!code.contains("//@"));
             assert_eq!(code.matches("ws_wear(far_").count(), looks.len());
         }
+        // The zone's own group has it as well, for the blend, and only for those that have a far function.
+        let own = group(&[far("rock", true), shader("leaf", false)], Alpha::Solid);
+        check(&own);
+        assert_eq!(own.matches("ws_wear(far_").count(), 1);
+        assert!(own.contains("case 0u: { ws_wear(far_rock(") && own.find("ws_wear(far_rock(") < own.find("let baked = ws_baked("));
+        assert!(!group(&[shader("leaf", false)], Alpha::Solid).contains("ws_wear(far_"));
         let plain = group(&[], Alpha::Solid);
         assert!(!plain.contains("//@") && !plain.contains("ws_wear(far_") && !plain.contains("ws_kept(ws_pages"));
     }
@@ -976,7 +1000,7 @@ mod tests {
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
-        // And it sees the fault that naga has with a constant and part of a vector: four looks of Signal Dunes had it.
+        // And it sees the fault that naga has with a constant and part of a vector: four looks of one zone had it.
         let fault = "@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let w = vec2f(0.94, 0.342);
   return vec4f(vec2f(w.y, w.x) * p.xy, select(0.0, 1.0, on), 1.0);
@@ -1039,6 +1063,17 @@ mod tests {
     /// A page can hold both clusters in the painted look and others. The near page has zeros for the
     /// painted ones, so their opacity has to come from the copy they belong to. When it came from the
     /// near page, a sea seen from 1 km had holes.
+    /// So no zone's shader is compiled anew for it.
+    #[test]
+    fn only_the_painted_look_lays_a_veil() {
+        for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
+            let count = |s: &[ZoneShader]| group(s, alpha).matches(VEIL).count();
+            assert_eq!((count(&[]), count(&[shader("water", false)])), (1, 0));
+        }
+        assert_eq!(floored().matches(VEIL).count(), 1);
+        assert!(SHADE.contains("if (z.sun_fog.w <= 0.0 ||"), "a veil is no colour towards the sun");
+    }
+
     #[test]
     fn painted_clusters_keep_their_own_opacity() {
         assert_eq!(format::NearPoint::default().color, [0; 4]);

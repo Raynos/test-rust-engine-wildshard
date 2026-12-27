@@ -151,6 +151,13 @@ impl Life {
         }
     }
 
+    /// The world's traits: who lives where, and where people meet. Before any zone is here.
+    pub fn meet(&mut self, traits: &str) {
+        if let Some(world) = Arc::get_mut(&mut self.crowd.world) {
+            world.meet(traits);
+        }
+    }
+
     /// A zone is loaded. False if its ways were made for another file: then nobody goes there.
     pub fn open(&mut self, z: &Zone) -> bool {
         let Some(name) = self.crowd.world.kinds.get(z.number).map(|k| k.name.clone()) else {

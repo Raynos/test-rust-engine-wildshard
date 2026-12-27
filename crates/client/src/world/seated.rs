@@ -875,7 +875,7 @@ impl World {
         let k = &self.kinds[kind as usize];
         let (tables, room) = (k.at.tables, self.rooms.of(place));
         let [models, shapes, parts, part_count] = model_rows(k.at.models, room);
-        let throws = if takes_shadows(light_of(&k.name, 0)) { CellRow::THROWS } else { 0 };
+        let throws = if takes_shadows(k.traits.looks.light_of(0)) { CellRow::THROWS } else { 0 };
         CellRow {
             instance: place as u32,
             spaces: self.spaces_of(place),
@@ -938,7 +938,7 @@ impl Kind {
         );
         let rows = f.spaces.iter().zip(&f.skies).enumerate().map(|(i, (s, &sky))| {
             let mut row = space_row(s, &f.head.bounds);
-            row.light = light_of(&self.name, i);
+            row.light = self.traits.looks.light_of(i);
             if f.head.picture[0] != NONE {
                 row.box_min[3] = (file.picture + PICTURE_ROW + 1) as f32;
                 row.box_max[3] = shows;

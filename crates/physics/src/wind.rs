@@ -24,9 +24,11 @@ const MOUTH: f32 = 12.0;
 /// In its last metres it takes nobody new, and of two it is the one that goes their way that does.
 const ENDS: f32 = 15.0;
 const AGREES: f32 = 0.5;
-/// Without getting on for so long it goes up over what is in the way, at so many metres a second.
+/// Without getting on for so long it goes up over what is in the way, at so many metres a second. Not where its way goes
+/// down more steeply than this, as a sine: there up is back.
 const SCRAPES: f32 = 0.2;
 const CLIMBS: f32 = 6.0;
+const FALLING: f32 = -0.5;
 /// It holds on this far out, in parts of its radius, and there at least so strongly.
 const REACHES: f32 = 2.2;
 const LEAST: f32 = 0.35;
@@ -38,6 +40,9 @@ const DRAWN: [f32; 2] = [15.0, 9.0];
 /// Seconds ahead that somebody looks along a stream, and metres behind and before them that they may be on.
 const AHEAD: f32 = 0.12;
 const LOOKS: [f32; 2] = [3.0, 12.0];
+/// Seconds of strokes that go this little its way, as a cosine, after which a river in the sea lets a swimmer go.
+const STROKES: f32 = 0.6;
+const ACROSS: f32 = 0.6;
 /// Metres a second to the side that one steers with, in a stream and in a lift.
 const STEERS: [f32; 2] = [6.0, 8.0];
 /// From this part of its way on a stream slows down to what it lets go with.
@@ -119,6 +124,8 @@ pub struct Winds {
     faces: Vec<Face>,
     /// Doors that only move somebody. Whoever draws the hints asks for them; nobody is carried by one.
     pub doors: Vec<Door>,
+    /// Which mounts are at home here.
+    mounts: Vec<AtHome>,
 }
 
 /// A door that moves whoever uses it. It works one way.
@@ -132,6 +139,14 @@ pub struct Door {
     pub facing: f32,
     /// It leads out again.
     pub out: bool,
+}
+
+/// A mount of the zone's own, that comes when it is called.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AtHome {
+    pub name: String,
+    /// Where it comes to somebody: on land, on top of water, under it, high in the air.
+    pub comes: [bool; 4],
 }
 
 impl Winds {
@@ -150,6 +165,8 @@ impl Winds {
     /// - `wall name ...`, the same: a wall that can be climbed, along it too
     /// - `door name x y z reach x y z facing out`: where one stands to use it and from how far, where one stands
     ///   afterwards, the way one looks then (0 is -z, and it grows to the left), and 1 if it leads out again
+    /// - `mount name land water under air`: a mount of the zone's own, 1 where it comes to somebody and 0 where not. The
+    ///   first that fits is the one
     pub fn read(text: &str) -> Result<Winds, String> {
         let mut lines = text.lines();
         if lines.next().map(str::trim) != Some("winds 1") {
@@ -199,7 +216,11 @@ impl Winds {
                     facing: n[7],
                     out: n[8] != 0.0,
                 }),
-                ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark", _)
+                ("mount", 4) => all.mounts.push(AtHome {
+                    name: name.to_string(),
+                    comes: [n[0], n[1], n[2], n[3]].map(|n| n != 0.0),
+                }),
+                ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark" | "mount", _)
                 | ("ladder" | "wall" | "door", _) => return Err(odd()),
                 _ => {}
             }
@@ -222,6 +243,10 @@ impl Winds {
             Ok((name.trim().to_string(), winds))
         };
         first.split("\nzone ").map(one).collect()
+    }
+
+    pub fn mounts(&self) -> &[AtHome] {
+        &self.mounts
     }
 
     /// So many streams, lifts and blasts.
@@ -506,6 +531,8 @@ pub(crate) struct Blown {
     free: f32,
     stalls: f32,
     hangs: f32,
+    /// Seconds that a swimmer has swum out of a river.
+    strokes: f32,
     /// Where it was last seen getting on, and the metres of a stream that were behind it then, and are now.
     was: Vec3,
     got: f32,
@@ -534,6 +561,7 @@ impl Default for Blown {
             free: 0.0,
             stalls: 0.0,
             hangs: 0.0,
+            strokes: 0.0,
             was: Vec3::ZERO,
             got: 0.0,
             gone: 0.0,
@@ -606,6 +634,18 @@ impl Blown {
             && !touch.inside(near, middle);
         self.passes = (!out).then_some(left);
         !out
+    }
+
+    /// A swimmer strokes this way in a river: across it, a few of them lead out. One that goes round would hold them for ever.
+    pub fn swims_off(&mut self, velocity: Vec3, stroke: Vec3) {
+        let across = stroke != Vec3::ZERO
+            && stroke.normalize().dot(velocity.normalize_or_zero()) < ACROSS;
+        let holds = matches!(self.by, By::Stream(_)) && across;
+        self.strokes = if holds { self.strokes + STEP } else { 0.0 };
+        if self.strokes > STROKES {
+            self.strokes = 0.0;
+            self.let_go(FREE[0]);
+        }
     }
 
     fn let_go(&mut self, free: f32) {
@@ -756,7 +796,8 @@ impl Blown {
             + (to.with_y(0.0) * DRAWS[0]).clamp_length_max(DRAWN[0] * far)
             + Vec3::Y * (to.y * DRAWS[1]).clamp(-DRAWN[1] * far, DRAWN[1] * far)
             + beside.with_y(0.0) * STEERS[0];
-        let want = if self.stalls > SCRAPES { want.with_y(want.y.max(CLIMBS)) } else { want };
+        let over = self.stalls > SCRAPES && ahead.y > FALLING;
+        let want = if over { want.with_y(want.y.max(CLIMBS)) } else { want };
         *velocity += (want - *velocity) * part(FOLLOWS * strong);
         velocity.y -= GRAVITY * (1.0 - (strong * 2.5).min(1.0)) * STEP;
     }

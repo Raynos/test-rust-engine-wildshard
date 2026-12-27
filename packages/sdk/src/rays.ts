@@ -54,13 +54,14 @@ function meets(t: Tree, ox: number, oy: number, oz: number, dx: number, dy: numb
   return false;
 }
 /** Where a ray meets a triangle, and whether it is the back that it meets. */
-function cross(T: Float32Array, v: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): { far: number; back: boolean } | null {
+function cross(T: Float32Array, v: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): { far: number; back: boolean; u: number; w: number } | null {
   const ax = T[v + 3] - T[v], ay = T[v + 4] - T[v + 1], az = T[v + 5] - T[v + 2], bx = T[v + 6] - T[v], by = T[v + 7] - T[v + 1], bz = T[v + 8] - T[v + 2];
   const px = dy * bz - dz * by, py = dz * bx - dx * bz, pz = dx * by - dy * bx, det = ax * px + ay * py + az * pz; if (Math.abs(det) < 1e-14) return null;
   const sx = x - T[v], sy = y - T[v + 1], sz = z - T[v + 2], u = (sx * px + sy * py + sz * pz) / det; if (u < 0 || u > 1) return null;
   const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax, w = (dx * qx + dy * qy + dz * qz) / det; if (w < 0 || u + w > 1) return null;
-  const far = (bx * qx + by * qy + bz * qz) / det; return far > 1e-4 ? { far, back: det < 0 } : null;
+  const far = (bx * qx + by * qy + bz * qz) / det; return far > 1e-4 ? { far, back: det < 0, u, w } : null;
 }
+export interface Met { caster: number; triangle: number; far: number; u: number; w: number }
 export interface Shape { at: Float32Array; tree: Tree; low: number[]; high: number[] }
 export class Shades {
   readonly casters: { shape: Shape; back: number[]; casts: boolean }[] = [];
@@ -99,5 +100,17 @@ export class Shades {
       const dx = m[0] * d.x + m[4] * d.y + m[8] * d.z, dy = m[1] * d.x + m[5] * d.y + m[9] * d.z, dz = m[2] * d.x + m[6] * d.y + m[10] * d.z, T = shape.at;
       return meets(shape.tree, x, y, z, dx, dy, dz, reach, this.inner, (t) => { const h = cross(T, t * 9, x, y, z, dx, dy, dz); return !!h && h.far < reach; });
     });
+  }
+  /** The first face a ray meets: which caster, which of its triangles, how far, and the shares of that triangle's second and third corner. */
+  first(p: Vector3, d: Vector3, reach: number): Met | null {
+    let met: Met | null = null, near = reach;
+    meets(this.top, p.x, p.y, p.z, d.x, d.y, d.z, reach, this.outer, (i) => {
+      const { shape, back: m } = this.casters[i]; if (!m.length) return false;
+      const x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
+      const dx = m[0] * d.x + m[4] * d.y + m[8] * d.z, dy = m[1] * d.x + m[5] * d.y + m[9] * d.z, dz = m[2] * d.x + m[6] * d.y + m[10] * d.z, T = shape.at;
+      meets(shape.tree, x, y, z, dx, dy, dz, near, this.inner, (t) => { const h = cross(T, t * 9, x, y, z, dx, dy, dz); if (h && h.far < near) { near = h.far; met = { caster: i, triangle: t, far: h.far, u: h.u, w: h.w }; } return false; });
+      return false;
+    });
+    return met;
   }
 }

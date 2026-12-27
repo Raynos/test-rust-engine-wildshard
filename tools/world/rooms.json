@@ -1,0 +1,57 @@
+{
+ "brasscap": {
+  "commit": "0d2dc059cc28443123382dcf3ce1c20d6fe91227",
+  "files": 54,
+  "sum": "c675c5bbc7eb90d5"
+ },
+ "cratefall": {
+  "commit": "eef6244d78d24a79e0f2b9ad7978e8c430450e9f",
+  "files": 180,
+  "sum": "5b87b0855171132b"
+ },
+ "driftwood": {
+  "commit": "933c8428647f4e7d642c550bd593413ecc6faac0",
+  "files": 64,
+  "sum": "58e9552aaf639049"
+ },
+ "glowfen": {
+  "commit": "60f89a861375dd10aff9a1a766d66e6c94d73817",
+  "files": 0,
+  "sum": ""
+ },
+ "mossgate": {
+  "commit": "115c785c42b2b6782cf0e6525108a5b001fa402c",
+  "files": 83,
+  "sum": "8bff84f0435c15e8"
+ },
+ "nalati": {
+  "commit": "7948f130afa747b6925230abb3aa6eefc7186f02",
+  "files": 36,
+  "sum": "a59b442a2c4f62d2"
+ },
+ "nine-dragon": {
+  "commit": "dbb98f40e8dae2b07716f603c11552ecbd7277fd",
+  "files": 16,
+  "sum": "6f6d4205334e87d0"
+ },
+ "pine-hollow": {
+  "commit": "f4809a1a637e6880f5a5dc9d3b2fe02dc4ebd8ce",
+  "files": 63,
+  "sum": "d28b921de9d15dbd"
+ },
+ "signal-dunes": {
+  "commit": "bc7f9987864c2076ec5581e2b968d38c89dbd862",
+  "files": 184,
+  "sum": "702ca984818bea9a"
+ },
+ "sky-reach": {
+  "commit": "397db064fb2b6b6df1213404ac2e804b80e8fd1c",
+  "files": 274,
+  "sum": "def415566284af2e"
+ },
+ "village": {
+  "commit": "65485a9eae81d17b8ed151f5bb06dcb715a9dc3e",
+  "files": 0,
+  "sum": ""
+ }
+}

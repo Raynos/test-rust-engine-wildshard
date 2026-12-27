@@ -109,11 +109,18 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       assert.ok(rows.length <= 12 && rows.every((r) => r.length < 220), 'the collector takes 64 KB, and this has to stay far below');
       assert.doesNotMatch(text, /somebody|SM-S921B/);
     });
-    await t.test('no graphics card: the chip has a name, and the words are for a phone', async () => {
+    await t.test('no graphics card: the chip has a name, zones that wait for long too, and the words are for a phone', async () => {
+      // Zones that wait for long to be open, as the loader tells them: the first of them opens in the end.
+      const says = (step: string, value: unknown) => chrome.evaluate(`loadingScreen.port.postMessage({ step: ${JSON.stringify(step)}, value: ${JSON.stringify(value)} }); 1`);
+      await says('kinds', ['pine-hollow', 'glowfen']);
+      await says('late', [0, 0, 12, 1, 1, 14]);
+      await says('late', [1, 1, 20]);
+      await sleep(200);
       await chrome.evaluate(`loadingScreen({ error: ${JSON.stringify(NO_CARD)} }); 1`);
       await until(() => of('fault').length === 1, 'no report of the fault');
       const { text } = of('fault')[0]!;
       assert.match(text, /\nchip     .*Xclipse 940/);
+      assert.match(text, /\nlate     Pine Hollow was being opened for 12\.0 s\nlate     Glowfen waited until one can fly for 20\.0 s and still does\n/);
       assert.match(text, /\nversions Android 16\.0\.0, Google Chrome 159\.0\.8154\.113\n/);
       assert.match(text, /\nwebgpu (yes|no)/);
       assert.doesNotMatch(text, /somebody|SM-S921B/);

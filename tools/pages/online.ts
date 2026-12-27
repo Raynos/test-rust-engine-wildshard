@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
-import { MADE, named, lying } from './names.ts';
+import { list as names, lying, today } from './names.ts';
 
 const START = '<script type="module">', CHARSET = '<meta charset="utf-8">', here = import.meta.dirname, read = (name: string) => readFileSync(join(here, name), 'utf8');
 const once = (text: string, what: string, name: string) => { if (text.split(what).length !== 2) throw new Error(`${name} should have exactly one ${what}`); };
@@ -30,7 +30,7 @@ function filesOf(dist: string): Record<string, string> {
 
 /** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
  *  menu nor the loading screen has to ask for that. A letter for each cell, row after row: the zone's number with 36 digits, or a dot for none. */
-function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[] } | null {
+function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[]; traits?: string } | null {
   // `prepare.ts` packs it.
   const file = sent.length > 4 && sent.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(sent) : sent;
   if (file.toString('latin1', 0, 8) !== 'WSWORLD1') return null;
@@ -43,7 +43,9 @@ function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]
   const sizes = names.map((n) => join(data, `${n}.wshard`)).map((f) => (existsSync(f) ? statSync(f).size : 0));
   // Quarter turns, for the map. None in today's world, and then nothing is said.
   const turns = [...Array(places.rows)].map((_, i) => file[places.from + i * places.stride + 4]! & 3);
-  return { names, sizes, cells, ...(turns.some(Boolean) ? { turns } : {}) };
+  // What the zones say of themselves: the menu shows it before anything else has come.
+  const traits = lying(data, 'world.traits');
+  return { names, sizes, cells, ...(turns.some(Boolean) ? { turns } : {}), ...(existsSync(traits) ? { traits: readFileSync(traits, 'utf8') } : {}) };
 }
 
 /** The files that stand online in place of the built index.html, by name. */
@@ -59,15 +61,18 @@ export function online(dist: string, data: string): Record<string, string> {
   const begin = readdirSync(data).filter((n) => /^begin\..*\.bin$/.test(n)).map((n) => `data/${n}`);
   if (begin.length > 1) throw new Error(`${data} has ${begin.length} begin files, and only one can be the right one: ${begin.join(' ')}`);
   // The page knows the file by its name before it asks, so it can see on its disk whether it has it already.
-  const heads = `${CHARSET}\n<meta name="made" content="${MADE}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}`;
+  const heads = `${CHARSET}\n<meta name="made" content="${names(data)}">${begin.length ? `\n<meta name="begin" content="${begin[0]}">` : ''}`;
   once(html, CHARSET, 'index.html');
+  const all = today(data), named = (n: string) => all.get(n) ?? n;
   const world = lying(data, 'world.wsworld'), zones = existsSync(world) ? zonesOf(readFileSync(world), data) : null;
   // Each address in the page names the file's content too: Safari takes what it has in memory without asking anybody,
   // for ten minutes, and that may be of the last release.
-  const own = filesOf(dist), ofWorld = zones ? ['world.wsworld', 'world.kinds'].filter((n) => existsSync(lying(data, n))) : [];
+  const own = filesOf(dist), there = (names: string[]) => names.filter((n) => existsSync(lying(data, n))), ofWorld = zones ? there(['world.wsworld', 'world.kinds', 'world.traits', 'world.map']) : [];
+  // What lies beside the zones' files, which the engine keeps itself: without this it came again with every visit.
+  const beside = zones ? there([...['winds', 'water', 'carries', 'ways'].map((e) => `world.${e}`), ...zones.names.map((n) => `${n}.floor`)]) : [];
   // Heroes and music are kept too, but nobody asks for one ahead of time.
   const late = readdirSync(data).filter((n) => LATE.test(n)).map((n) => `data/${n}`);
-  const kept = { ...own, ...Object.fromEntries([...ofWorld.map((n) => [`data/${named(n)}`, lying(data, n)]), ...late.map((n) => [n, join(data, n.slice(5))])].map(([n, path]) => [n, hashOf(readFileSync(path!))])) };
+  const kept = { ...own, ...Object.fromEntries([...[...ofWorld, ...beside].map((n) => [`data/${named(n)}`, lying(data, n)]), ...late.map((n) => [n, join(data, n.slice(5))])].map(([n, path]) => [n, hashOf(readFileSync(path!))])) };
   const files = `\n<script type="application/json" id="files">${JSON.stringify(kept)}</script>`;
   const address = (name: string) => (own[name] ? `${name}?v=${own[name]}` : name);
   const list = zones ? `\n<script type="application/json" id="zones">${JSON.stringify(zones).replaceAll('<', '\\u003c')}</script>` : '';

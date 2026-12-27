@@ -61,8 +61,8 @@ export class Exec {
   }
   zero(ty: TypeRef, line: number): Val {
     if (ty.len !== undefined) { if (ty.len === 'open') this.err(line, 'an array needs a length'); const len = this.count(ty.len as Expr); return { arr: Array.from({ length: len }, () => this.zero({ name: ty.name }, line)) }; }
-    const m = /^mat([234])$/.exec(ty.name);
-    if (m) return { mat: Array.from({ length: +m[1] }, () => this.B.fill(typeOf('f', +m[1]), 0)) };
+    const m = /^mat([234])(?:x([234]))?$/.exec(ty.name);
+    if (m) return { mat: Array.from({ length: +m[1] }, () => this.B.fill(typeOf('f', +(m[2] ?? m[1])), 0)) };
     const s = this.h.unit.structs.get(ty.name);
     if (s) return { st: new Map(s.map((f) => [f.name, this.zero(f.ty, line)])) };
     if (/ampler/.test(ty.name) || ty.name === 'void') return { tag: ty.name };
@@ -289,6 +289,12 @@ export class Exec {
       if (lanes.length !== n * n) this.err(line, `mat${n} needs ${n * n} numbers but gets ${lanes.length}`);
       return { mat: Array.from({ length: n }, (_, c) => B.mk('join', ct, lanes.slice(c * n, c * n + n))) };
     }
+    const long = /^mat([234])x([234])$/.exec(ty.name);
+    if (long) {
+      const rows = +long[2], lanes = args.flatMap((a) => { const x = this.as(a, 'f', line); return Array.from({ length: sizeOf(x.type) }, (_, j) => B.pick(x, [j])); });
+      if (lanes.length !== +long[1] * rows) this.err(line, `${ty.name} needs ${+long[1] * rows} numbers but gets ${lanes.length}`);
+      return { mat: Array.from({ length: +long[1] }, (_, c) => B.mk('join', typeOf('f', rows), lanes.slice(c * rows, c * rows + rows))) };
+    }
     const st = this.h.unit.structs.get(ty.name);
     if (st) return { st: new Map(st.map((f, i) => [f.name, this.coerce(args[i], f.ty, line)])) };
     const t = ty.name as Type, base = baseOf(t), size = sizeOf(t);
@@ -380,7 +386,7 @@ export class Exec {
   run(d: FnDecl, args: Val[], outs: Val[] = [], from?: State): Val {
     const s = this.fresh(), sc: Scope[] = [new Map()];
     if (from) { s.disc = from.disc; for (const [k, v] of from.env) if (this.shared.has(k)) s.env.set(k, v); sc[0] = new Map(this.globalScope); }
-    d.params.forEach((q, i) => { const id = this.#slots++; sc[0].set(q.name, id); if (!this.h.glsl) this.#fixed.add(id); s.env.set(id, this.coerce(args[i], q.ty, d.at)); });
+    d.params.forEach((q, i) => { const id = this.#slots++; sc[0].set(q.name, id); if (!this.h.glsl && q.dir === 'in') this.#fixed.add(id); s.env.set(id, this.coerce(args[i], q.ty, d.at)); });
     this.list(d.body, s, [...sc, new Map()]);
     d.params.forEach((q, i) => { outs[i] = s.env.get(sc[0].get(q.name)!)!; });
     if (from) { from.disc = s.disc; for (const k of this.shared) if (s.env.has(k)) from.env.set(k, s.env.get(k)!); }

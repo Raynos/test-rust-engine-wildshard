@@ -1,13 +1,12 @@
 // Turns a game's own body into a hero: its surface made lighter, its movements recorded, its pictures in one.
-// A recipe such as heroes/rook/hero.ts says which game, which bones and which movements.
+// A recipe such as `heroes/<name>.ts` in a zone's folder says which game, which bones and which movements.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BufferGeometry, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-// @ts-expect-error three.js ships this one without types.
-import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
+import { MeshoptSimplifier } from './meshopt.ts';
 import { poseHero, skin, type Drive, type Hero, type HeroBone, type HeroClip, type HeroLevel, type HeroPaint, type HeroPicture, type HeroSurface, type HeroTrack, type Joint } from './hero.ts';
 import { decodePng, encodePng, type Pixels } from './png.ts';
 

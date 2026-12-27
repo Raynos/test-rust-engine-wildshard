@@ -47,8 +47,10 @@ const SKIN: f32 = 0.02;
 const DRY: f32 = 0.35;
 const RISES: f32 = 5.0;
 const SINKS: f32 = 1.5;
-/// With somebody under water it stays so far from both ends of it. Whoever goes under takes it along this fast.
-const WET: f32 = 0.4;
+/// With somebody under water it stays so far from its lower end, and from its still top at least the second and at most the
+/// third: a zone's waves go up to 2 m lower than that, and through one the sky would flash up. In between it is half the
+/// water's depth, for where it is shallow the waves are low. Whoever goes under takes it along this fast.
+const WET: [f32; 3] = [0.4, 1.0, 2.1];
 const DIVES: f32 = 6.0;
 /// Nearer to the chest than the first, the body isn't drawn; from the second on, all of it is.
 const SHOWS: [f32; 2] = [0.8, 1.3];
@@ -330,7 +332,8 @@ impl Follow {
         let (lift, sinks) = match look.within {
             // Where the water is too low for that, the top counts.
             Some([low, high]) => {
-                (eye.y.max(low + WET).min(high - WET) - eye.y, DIVES)
+                let under = ((high - low) * 0.5).clamp(WET[1], WET[2]);
+                (eye.y.max(low + WET[0]).min(high - under) - eye.y, DIVES)
             }
             None => {
                 let dry = look.water.map_or(0.0, |w| (w + DRY - eye.y).max(0.0));
