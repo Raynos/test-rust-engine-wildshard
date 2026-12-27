@@ -276,8 +276,10 @@
       g.stroke();
     }
     arrow(g, c, c, 0, 10 * dots);
-    if (thumbs() ? line : kind) {
-      const text = thumbs() ? line : nameOf(kind).toUpperCase(), size = (narrow ? 12 : 14) * dots, high = (narrow ? 18 : 21) * dots, top = (ROOM * 1.8 + radius * 2) * dots;
+    // With two thumbs the name stands in the line below, and nothing is ever painted outside the ring: on an iPhone two corners of its dark
+    // ground stayed there after it had gone.
+    if (kind && !thumbs()) {
+      const text = nameOf(kind).toUpperCase(), size = (narrow ? 12 : 14) * dots, high = (narrow ? 18 : 21) * dots, top = (ROOM * 1.8 + radius * 2) * dots;
       g.font = `700 ${size}px ${WIDE}`;
       if ("letterSpacing" in g) g.letterSpacing = `${(narrow ? 0.05 : 0.1) * size}px`;
       g.textAlign = "center";
@@ -344,7 +346,7 @@
     if (at) {
       if (thumbs()) {
         const next = lineNow(now, at);
-        if (next !== line) { line = next; rate.style.visibility = line ? "hidden" : ""; paintFrame(); }
+        if (next !== line) { line = next; wordsAt = 0; }
       }
       paintSmall(at);
     }
@@ -424,6 +426,15 @@
   /** "62 FPS · 24 ms": how fast it draws, and how long the server's answer takes, which only `window.states` knows. */
   function writeRate(fps, worst) {
     const wide = rate.clientWidth, g = clean(rateText, wide, rate.clientHeight), HIGH = 18;
+    if (line) {
+      g.font = `700 13px ${WIDE}`;
+      const long = Math.min(wide - 14, g.measureText(line).width), left = Math.min(wide - (small.clientWidth || wide) / 2 - long / 2, wide - long - 7);
+      g.fillStyle = "rgba(6, 14, 22, .78)";
+      g.fillRect(left - 7, 0, long + 14, HIGH);
+      g.fillStyle = "#e6f2f8";
+      g.fillText(line, left, HIGH * 0.54, long);
+      return void (rate.dataset.says = line);
+    }
     if (!(fps > 0)) return;
     const net = window.states?.numbers?.(), late = net ? ` · ${net.latency == null ? "--" : `${Math.round(net.latency)} ms`}` : "", drawn = `${Math.round(fps)} FPS`;
     const gap = performance.now() - returned > WORST_MS && worst > 100, fonts = [`700 13px ${WIDE}`, `500 13px ${WIDE}`];
