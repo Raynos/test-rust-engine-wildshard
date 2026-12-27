@@ -55,6 +55,17 @@ fn surface_beam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let a = deep * (.4 + .6 * dust) * pow(max(1.0 - y, .0001), 1.3) * $strength;
   return Surface(p.col.rgb, clamp(a, 0.0, 1.0), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });
+/** The slag that falls from the sluice in the slag yard (the room: world/dressing/ambient.ts). Its own light, holes at its edges. */
+export const slagfall = shader({
+  name: 'slagfall', uses: ['noise'],
+  code: `
+fn surface_slagfall(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let n = @n(m, p.uv, vec2f(.6, .22), vec2f(0.0, fract(p.time * .55)), p.ddx_uv, p.ddy_uv).r;
+  let q = @n(m, p.uv, vec2f(1.7, .5), vec2f(.3, fract(p.time * .9)), p.ddx_uv, p.ddy_uv).g;
+  let streak = smoothstep(.25, .75, n * .65 + q * .35); let edge = smoothstep(0.0, .08, p.uv.x) * (1.0 - smoothstep(.92, 1.0, p.uv.x));
+  let c = mix(vec3f(.5, .07, .01), vec3f(3.4, 1.25, .2), streak) * (.75 + .25 * sin(p.time * 3.0 + p.uv.y * 9.0));
+  return Surface(c, step(.3, edge * (.55 + streak)), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}` });
 /** What only shines: lamps, painted light, dark mouths of pipes. */
 export const glow = shader({
   name: 'glow', uses: ['end'], textures: ['base'], params: { shine: 1 },
