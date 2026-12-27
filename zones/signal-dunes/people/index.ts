@@ -8,7 +8,7 @@ import '../src/cuts/browser.ts';
 import { person, writeWebp, type Actor, type Bone, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Move, type Page } from '@engine2/sdk/life';
 import { all, carried, fewer, Frame as Rig, joined, Sheet, type Shot } from './body.ts';
 import { build, imports, watch, type Room, type Someone } from './town.ts';
-import { bitsOf, floorAt, RATE, round, secondsOf, together, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
+import { bitsOf, floorAt, RATE, round, secondsOf, strayed, together, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
 import { camels, Herd } from './camel.ts';
 import { talkOf } from './words.ts';
 
@@ -120,6 +120,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     const v = room.makeHumanKind(p.def.kind, p.def.seed), b = await bodyOf(v, r.map(middle)), plan = planOf(p.name, r, (bit) => does(b, p.id, bit)); if (!plan) continue;
     const words = talkOf(room, p, left); actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead: from(plan), talks: record(b, `${p.id} talks`, { ...middle(r[0]!), action: 'talk', task: '', gesture: '', speed: 0 }, { most: 9 }), says: words?.map(({ gesture: _, ...page }) => page), manner: { reach: 2.6, notices: 5, leaves: 5 } }));
   }
+  for (const id of new Set(caravans.map((p) => p.def.id as string))) { const off = strayed(actors.filter((a) => a.id.startsWith(`${id}-`))); if (off.length) throw new Error(off.join('; ')); }
   left.push('the Bounty Board: a thing with a shop\'s notices, no person', 'Bram, Suni, Luma, Enn, Salek and Nadi: they come only with their quests', "Imra's string: it goes only after a quest", ...(camels.there ? [] : ['the camels of both strings: not yet']));
   for (const l of left) console.log(`  left out: ${l}`);
   const talkers = actors.filter((a) => a.says?.length);

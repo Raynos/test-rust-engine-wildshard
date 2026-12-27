@@ -54,3 +54,7 @@ export function wayOf(ground: Ground, frames: readonly Frame[], end: { x: number
   return out.map((i, k) => { const p = all[i]!, n = all[out[k + 1] ?? i]!, far = Math.hypot(n.x - p.x, n.z - p.z), yaw = far > 0.02 ? Math.atan2(n.x - p.x, n.z - p.z) : turned(p.yaw); return { x: p.x, y: p.y!, z: p.z, yaw, seconds: Math.max(0.02, n.t - p.t) }; });
 }
 export const secondsOf = (plan: readonly Leg[]): number => plan.reduce((n, l) => n + ('way' in l ? l.way.slice(0, -1).reduce((k, s) => k + s.seconds, 0) : l.seconds), 0);
+/** Who of those that go together needs longer or shorter for a round than the first of them. They would drift apart. */
+export function strayed(string: readonly { id: string; plan: readonly Leg[] }[]): string[] {
+  const long = string.length ? secondsOf(string[0]!.plan) : 0; return string.flatMap((a) => { const off = secondsOf(a.plan) - long; return Math.abs(off) > 0.02 ? [`${a.id} needs ${off.toFixed(2)} s more than ${string[0]!.id} for a round`] : []; });
+}
