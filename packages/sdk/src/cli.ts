@@ -20,6 +20,7 @@ import { fitsWorld } from './fits-world.ts';
 import { program } from './kit.ts';
 import { createZone, isOurs, otherCopy, typeFaults } from './own-repo.ts';
 import { handIn } from './send.ts';
+import { makeMap } from './make-map.ts';
 import { toGlb } from './view.ts';
 import { hiddenFaults, readHidden } from './hidden.ts';
 import { tooNear, tooNearFaults } from './reach.ts';
@@ -27,6 +28,7 @@ import { tooNear, tooNearFaults } from './reach.ts';
 const HELP = `wshard new <slug>       makes a small working zone in a folder of that name
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
 wshard check <zone>     builds twice in fresh processes, compares, and looks for faults
+wshard map <zone>       draws the built zone from above for the world's map: menu/above.webp and map.txt in its folder. Needs Chrome
 wshard hand-in <zone>   checks, builds and cooks it, and puts all that others need of it into one file, out/<slug>-hand-in.tgz. Sends nothing
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
@@ -302,7 +304,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: () => createZone(target), 'hand-in': () => handIn(target, { check, build: async () => ((await build()) === 0 ? written : undefined) }), build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: () => createZone(target), map: () => makeMap(target), 'hand-in': () => handIn(target, { check, build: async () => ((await build()) === 0 ? written : undefined) }), build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

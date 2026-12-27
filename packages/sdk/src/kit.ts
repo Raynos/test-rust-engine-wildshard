@@ -10,8 +10,8 @@ export const HOME = fileURLToPath(new URL('../../../', import.meta.url));
 export const isPacked = import.meta.url.endsWith('.js');
 export const SYSTEM = `${process.platform}-${process.arch}`;
 
-export type Program = 'cook' | 'hides';
-const SAID: Record<Program, string> = { cook: 'WSHARD_COOK', hides: 'WSHARD_HIDES' };
+export type Program = 'cook' | 'hides' | 'above';
+const SAID: Record<Program, string> = { cook: 'WSHARD_COOK', hides: 'WSHARD_HIDES', above: 'WSHARD_ABOVE' };
 
 /** The program's path, or why there is none. What the environment names comes first, then what cargo built in `root`, then the kit's own. */
 export function program(name: Program, root: string, home = HOME, system = SYSTEM): { path: string; why?: undefined } | { path?: undefined; why: string } {
@@ -24,7 +24,7 @@ export function program(name: Program, root: string, home = HOME, system = SYSTE
   const built = ['target-cook', 'target'].map((t) => join(root, t, 'release', ...(name === 'cook' ? [] : ['examples']), file)).find((p) => existsSync(p));
   if (built) return { path: built };
   if (existsSync(own)) { runnable(own); return { path: own }; }
-  if (!existsSync(ready)) return { why: `build it with: cargo build --release -p cook${name === 'cook' ? '' : ` --example ${name}`}` };
+  if (!existsSync(ready)) return { why: `build it with: cargo build --release -p ${name === 'above' ? 'format' : 'cook'}${name === 'cook' ? '' : ` --example ${name}`}` };
   return { why: `this kit has none for ${system}, only for ${readdirSync(ready).filter((s) => existsSync(join(ready, s, name)) || existsSync(join(ready, s, `${name}.exe`))).sort().join(', ')}` };
 }
 
