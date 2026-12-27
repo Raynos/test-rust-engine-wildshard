@@ -1,0 +1,3 @@
+Mossgate was made for this game. Its land, houses and plants, and the pictures
+on them, come out of code, and so do the lamplighter and the riding boar.
+The music was made in code, and uses no recorded sound.

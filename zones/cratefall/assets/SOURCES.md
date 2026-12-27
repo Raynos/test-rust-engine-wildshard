@@ -24,11 +24,14 @@ In `models/world/`: `coastal-cliff*` is Coastal Cliff 02 (Rob Tuytel) and `field
 Boulder 01 (Rico Cilliers).
 
 **Painted for the room with an image model**, from its `public/tex/prompts/`: `bark`, `brass`,
-`cobble`, `concrete`, `crate`, `crate2`, `foliage`, `grassground`, `leaflitter`, `metal`, `panel`,
-`paver`, `plate`, `redbrick`, `sand`, `tile`.
+`cobble`, `concrete`, `crate`, `crate2`, `leaflitter`, `panel`, `paver`, `plate`, `redbrick`, `sand`,
+`tile`.
+
+**Origin not stated**: `metal` and `grassground`. The first ones were painted like those above. On
+1 December 2026 the room replaced both, and nothing is written about how the new ones were made.
 
 **Made by the room's own scripts**: `cumulus`, `baled-straw*` and `freight-standard` (`tools/tex/`),
-`models/board.*` (`art/mounts/board.py`).
+`foliage` (`art/world/foliage.py`), `models/board.*` (`art/mounts/board.py`).
 
 **US government surveys, public domain**: `capitan-cover` (USGS 3DEP heights and USDA NAIP
 photographs) and `survey/*.bin` (USGS 3DEP heights).

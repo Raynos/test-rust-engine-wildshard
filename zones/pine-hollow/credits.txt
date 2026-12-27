@@ -1,0 +1,22 @@
+Pine Hollow's ground, rocks, bark, dead wood and building surfaces are scans
+from Poly Haven, https://polyhaven.com, which their makers gave to everybody
+(CC0 1.0). We simplified them, made them smaller and coloured them. Thank you.
+  Rob Tuytel: Forest Ground 01, Mossy Rock, Bark Brown 02, Tree Bark 03,
+    Brown Planks 03, Old Planks 02, Rough Wood, Moss Wood, Roof Slates 03,
+    Medieval Blocks 05, Rusty Metal 02, Metal Plate, Tree Stump 01 and 02,
+    Dead Tree Trunk, Pine Roots
+  Rob Tuytel and Dimitrios Savva: Forest Leaves 03
+  Rob Tuytel and Rico Cilliers: Forest Ground 04, and the twigs of Fir Tree 01,
+    from which the spruce boughs are put together
+  Dimitrios Savva: Rock Face 04, Pine Bark, Rustic Stone Wall, Slate Floor 02
+  Charlotte Baglioni: Hinoki Planks
+  Amal Kumar: Ganges River Pebbles
+  Kless Gyzen: Rock Moss Set 01 and 02
+  Rico Cilliers: Dry Branches Medium 01
+  Jenelle van Heerden and Rico Cilliers: Dead Tree Trunk 02, Namaqualand
+    Cliff 01
+  Dario Barresi and Rico Cilliers: Mountainside, Rock Face 02
+
+The other boughs, the ferns and the grass were drawn by our own scripts. The
+hunter and the elk were made for this game in code. The music was
+too, and uses no recorded sound.

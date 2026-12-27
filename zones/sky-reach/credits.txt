@@ -1,0 +1,4 @@
+Sky Reach was made for this game. Its islands, towns and ships, and the pictures
+on them, come out of code. So do the windrider and the hoverboard that every
+hero of this world can ride.
+The music was made in code, and uses no recorded sound.
