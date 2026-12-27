@@ -29,7 +29,7 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
  *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
 const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { void TO[tree]; return { shown: 24, thin: 180, gone: 430 }; };   // as before N1: without the engine's `from`, nearer ones leave gaps
 /** The same for the walls and the scree (world/cliffs.ts: `midIn`), whose far build is the room's own. */
-const WALL = { shown: 24, thin: 250, gone: 500 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+const WALL = { shown: 24, thin: 250, gone: 500 }, WALL_FAR = { thin: 1200, gone: 2000 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -123,9 +123,11 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
       const full = copies('cliffs', g, material(land.rock, kindOf, sides), at);
       if (full && wall) kind(full, 'rock');
       if (full) far(full, 'none', WALL);
+      // Past 1.2 km, where a wall is a few pixels high, the room's open sheets give way to closed stones inside them: sheets never merge, and were half of all that the zone draws from 8 km on.
+      const stones = copies('cliff stones', await plainRock(g, 140), material(land.rock, kindOf, sides), at); if (stones) throwsShade(stones, false);
     }
     // Past that the room has a plain build at the very same places, 140 triangles a wall. The shader hides it as far as the full one stands.
-    const rest = copies('far cliffs', plain(s.far.geometry, 'aColor'), material(land.rock, { ...kindOf, shown: WALL.shown }, { ...sides, alpha: 'mask', cutoff: .5 }), list); if (rest) throwsShade(rest, false);
+    const rest = copies('far cliffs', plain(s.far.geometry, 'aColor'), material(land.rock, { ...kindOf, shown: WALL.shown }, { ...sides, alpha: 'mask', cutoff: .5 }), list); if (rest) far(throwsShade(rest, false), 'none', WALL_FAR);
   }
   // (the room never draws these from more than its middle build)
   copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), loose, w.cliffs.talusAt.map((t: any) => t.m));
