@@ -1,0 +1,262 @@
+// The people of Brasscap as that game has them once everybody has come home: their own bodies, clothes, work, places
+// and words. Nothing here is made up. What is left out, and why, is printed.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Group, Mesh, Object3D, SkinnedMesh } from 'three';
+import { Matrix4, Vector3 } from 'three';
+import { DYES, KIND, type Corners, type Figure, type Folk, type Ground, type Move, type Person, type Shape, type Stop } from '../src/folk.ts';
+
+const STAGE = 4, REST_GRIP = 0.28, WORK_GRIP = 0.72, FPS = 8, WALK = 1.45;
+/** From that game's metres to the zone's. */
+export const HERE = { x: -250, y: -250, z: -250 } as const;
+/** The skeleton's own bones, and three for what somebody holds: two that work moves, and one that stands still. */
+const BONES = 31, TOOL = 28, EXTRA = 29, ROOT = 30, HAT = 27, HEAD = 4;
+
+export const imports = `
+export { Folk } from './src/chars/folk/folk';
+export { unpack } from './src/chars/folk/file';
+export { Gang, Foe } from './src/chars/folk/foe';
+export { dyeOn, DYES } from './src/chars/folk/mats';
+export { dressed } from './src/chars/folk/town';
+export { HumanAnim, clipDuration } from './src/chars/humanAnim';
+export { bodyOf } from './src/chars/folk/cast';
+export { NPCS, idleOf } from './src/game/data/npcs';
+export { NPC_LOOKS } from './src/game/rpg/looks';
+export { npcSpot, npcPlace, GONE } from './src/game/rpg/logic';
+export { roundFor, DOORS, streetPath, doorOpens } from './src/game/rpg/townlife-logic';
+export { lookFor } from './src/chars/looks';
+export { partsAt, standAt, wayLength, PLACE_Y } from './src/game/data/town-people';
+export { trades, tempo } from './src/chars/handWork';
+export { occupation } from './src/chars/townWork';
+export { clothes } from './src/story/passengers';
+export { ROSTER } from './src/story/roster';
+export { WALK_HOME } from './src/game/rpg/townlife';
+export { homeTalk, ownTalk } from './src/story/small-talk';
+export { POIS } from './src/world/pois';
+export { inHand } from './src/game/rpg/in-hand';
+export { Texture, MeshBasicMaterial } from 'three';`;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Room = any;
+
+class Sheet {
+  position: number[] = []; normal: number[] = []; uv: number[] = []; bones: number[] = []; weights: number[] = [];
+  colour: number[] = []; stuff: number[] = []; kind: number[] = []; dye: number[] = []; weave: number[] = [];
+  get length(): number { return this.kind.length; }
+  done(): Corners {
+    const f = (a: number[]): Float32Array => Float32Array.from(a), u = (a: number[]): Uint8Array => Uint8Array.from(a);
+    return { position: f(this.position), normal: f(this.normal), uv: f(this.uv), bones: u(this.bones), weights: f(this.weights), colour: f(this.colour), stuff: f(this.stuff), kind: u(this.kind), dye: u(this.dye), weave: u(this.weave) };
+  }
+}
+
+/** Only the corners that somebody uses, counted from `base`. */
+function put(sheet: Sheet, base: number, geometry: any, lists: ArrayLike<number>[], kind: number, more: { bone?: number; at?: Matrix4; dyed?: boolean } = {}): Uint32Array[] {
+  if (!geometry.getAttribute('normal')) geometry.computeVertexNormals?.();
+  const get = (n: string): any => geometry.getAttribute(n), P = get('position'), N = get('normal'), U = get('uv'), C = get('color'), S = get('stuff'), I = get('skinIndex'), W = get('skinWeight'), part = get('part'), lock = get('lock');
+  const at = new Map<number, number>(), p = new Vector3(), n = new Vector3();
+  const corner = (v: number): number => {
+    let k = at.get(v); if (k !== undefined) return k;
+    k = sheet.length - base; at.set(v, k);
+    p.fromBufferAttribute(P, v); n.fromBufferAttribute(N, v);
+    if (more.at) { p.applyMatrix4(more.at); n.transformDirection(more.at); }
+    sheet.position.push(p.x, p.y, p.z); sheet.normal.push(...n.normalize().toArray());
+    if (more.bone !== undefined || !I) { sheet.bones.push(more.bone ?? ROOT, 0, 0, 0); sheet.weights.push(1, 0, 0, 0); }
+    else for (let c = 0; c < 4; c++) { sheet.bones.push(I.getComponent(v, c)); sheet.weights.push(W.getComponent(v, c)); }
+    let own = kind, dye = 0, weave = 0, uv = [0, 0], colour = [1, 1, 1, 1], stuff = [0, 0.8, 0];
+    if (kind === KIND.skin) {
+      const id = Math.round(part.getX(v) * 255);
+      own = id === 1 || id === 2 ? KIND.eye : KIND.skin;
+      uv = [U.getX(v) * 2, U.getY(v) * 2];
+      // Skin: how much sky, and whether it is the painted hair over the skull. An eye: which one.
+      colour = [part.getW(v), id === 2 ? 1 : 0, id > 2 ? 1 : 0, part.getY(v)]; stuff = [0, 0.55, 0];
+    } else if (kind === KIND.hair) {
+      uv = [U.getX(v) * 8, U.getY(v) * 8]; colour = [lock.getX(v), lock.getY(v), lock.getW(v), lock.getZ(v)]; stuff = [0, 0.62, 0];
+    } else {
+      colour = C ? [C.getX(v), C.getY(v), C.getZ(v), C.itemSize > 3 ? C.getW(v) : 1] : colour;
+      if (S) { const tag = Math.round(S.getX(v) * 255); dye = more.dyed ? Math.floor((tag + 0.5) / 8) : 0; weave = more.dyed ? tag - dye * 8 : tag; stuff = [S.getZ(v), S.getY(v), S.getW(v)]; uv = U ? [U.getX(v) * 64, U.getY(v) * 64] : uv; }
+      // A thing that is carried has the paint of the zone's own things: its colours are light, and alpha is roughness.
+      else { colour = [...colour.slice(0, 3).map((c) => Math.min(1, c) ** (1 / 2.2)), 1]; stuff = [0, 0.75, 0]; }
+    }
+    if (weave > 7) weave = 7;
+    sheet.uv.push(uv[0]!, uv[1]!); sheet.colour.push(...colour); sheet.stuff.push(...stuff); sheet.kind.push(own); sheet.dye.push(dye); sheet.weave.push(weave);
+    return k;
+  };
+  return lists.map((l) => Uint32Array.from(l, corner));
+}
+const join2 = (...a: Uint32Array[]): Uint32Array => Uint32Array.from(a.flatMap((l) => [...l]));
+const all = (g: any): ArrayLike<number> => g.index?.array ?? Uint32Array.from({ length: g.getAttribute('position').count }, (_, i) => i);
+/** Meshes below here, each where it is from `root`. */
+function things(of: Object3D, root: Object3D): { mesh: Mesh; at: Matrix4 }[] {
+  root.updateWorldMatrix(true, true); const back = root.matrixWorld.clone().invert(), out: { mesh: Mesh; at: Matrix4 }[] = [];
+  of.traverse((o) => { if ((o as Mesh).isMesh && !(o as SkinnedMesh).isSkinnedMesh) out.push({ mesh: o as Mesh, at: back.clone().multiply(o.matrixWorld) }); });
+  return out;
+}
+
+export async function make(room: Room, folder: string, ground: Ground): Promise<Folk> {
+  const file = (n: string): ArrayBuffer => { const b = readFileSync(join(folder, 'public/people', n)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
+  const sheet = new Sheet(), shapes: Shape[] = [], figures: Figure[] = [], moves: Move[] = [], people: Person[] = [], pictures: Uint8Array[] = [new Uint8Array(file('locks.webp'))], left: string[] = [];
+  const paint = new room.MeshBasicMaterial();
+
+  // ---- movements: every bone at each moment, as the game's own animator puts it
+  const known = new Map<string, number>();
+  interface Doer { h: any; anim: any }
+  const moment = ({ h }: Doer, tool?: any): Float32Array => {
+    const out = new Float32Array(BONES * 12), m = new Matrix4(), root = h.root as Group;
+    root.updateWorldMatrix(true, true); const back = root.matrixWorld.clone().invert();
+    const set = (i: number, v: Matrix4): void => { const e = v.elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = e[c * 4 + r]!; };
+    for (let i = 0; i < 28; i++) set(i, m.copy(back).multiply(h.rig.bones[i === HAT ? HEAD : i].matrixWorld).multiply(h.rig.skeleton.boneInverses[i === HAT ? HEAD : i]));
+    set(TOOL, tool ? m.copy(back).multiply(tool.tool.matrixWorld) : m.identity()); set(EXTRA, tool ? m.copy(back).multiply(tool.extra.matrixWorld) : m.identity()); set(ROOT, m.identity());
+    return out;
+  };
+  /** One round of something, once it has settled in. Where its end doesn't meet its beginning, the last part goes over into it. */
+  const record = (key: string, d: Doer, seconds: number, loops: boolean, begin: () => void, o: { speed?: number; settle?: number; soft?: number; angle?: number; tool?: boolean } = {}): number => {
+    const had = known.get(key); if (had !== undefined) return had;
+    const { anim } = d, many = Math.max(2, Math.round(seconds * (o.speed ? 16 : FPS))), dt = seconds / many, sub = Math.max(1, Math.round(dt * 60)), shots: Float32Array[] = [];
+    anim.stopAll(); anim.setJob(null); anim.speed = o.speed ?? 0; anim.moveAngle = o.angle ?? 0; begin();
+    const settle = o.settle ?? 1.5; for (let t = 0; t < settle; t += 1 / 60) anim.update(1 / 60);
+    const soft = loops ? Math.round((o.soft ?? 0.5) / dt) : 0;
+    for (let i = 0; i < many + soft; i++) { shots.push(moment(d, o.tool ? anim.work : undefined)); for (let k = 0; k < sub; k++) anim.update(dt / sub); }
+    for (let i = 0; i < soft; i++) { const w = (i + 1) / (soft + 1), a = shots[i]!, b = shots[many + i]!; for (let k = 0; k < a.length; k++) a[k] = b[k]! * (1 - w) + a[k]! * w; }
+    shots.length = many;
+    moves.push({ name: key, seconds, loops, speed: o.speed ?? 0, moments: shots }); known.set(key, moves.length - 1);
+    return moves.length - 1;
+  };
+  const strideOf = (d: Doer, speed: number, angle = 0): number => {
+    // The time of one whole stride at this pace, by the animator's own count.
+    const { anim } = d; anim.stopAll(); anim.setJob(null); anim.speed = speed; anim.moveAngle = angle; for (let i = 0; i < 120; i++) anim.update(1 / 60);
+    let gone = 0, last = anim.phase; for (let i = 0; i < 240; i++) { anim.update(1 / 60); gone += (((anim.phase - last) % 1) + 1) % 1; last = anim.phase; }
+    return 4 / Math.max(gone, 1e-3);
+  };
+  const walk = (key: string, d: Doer, speed: number, carry?: string, angle = 0): number => known.get(key) ?? record(key, d, strideOf(d, speed, angle), true, () => { if (carry) d.anim.play(carry); }, { speed, angle, settle: 2, soft: 0.12 });
+
+  // ---- places: on whatever is solid there in the zone
+  const floor = (x: number, y: number, z: number, up = 1.6, drop = 4): number | undefined => ground.under(x + HERE.x, z + HERE.z, y + HERE.y + up, up + drop);
+  const stop = (x: number, y: number, z: number, yaw: number, seconds: number, move: number, walks = 0): Stop => ({ x: x + HERE.x, y, z: z + HERE.z, yaw, seconds, move, walks });
+  /** A way, cut into steps so that the feet keep to the ground. None if there is nothing to walk on. */
+  const along = (a: { x: number; z: number }, b: { x: number; z: number }, y: number, move: number, speed: number): Stop[] | undefined => {
+    const long = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(long / 0.8)), out: Stop[] = []; let high = y;
+    for (let i = 0; i < n; i++) { const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n, h = floor(x, high - HERE.y, z, 0.7, 1.4); if (h === undefined) return undefined; high = h; out.push(stop(x, h, z, Math.atan2(b.x - a.x, b.z - a.z), long / n / speed, move, 1)); }
+    return out;
+  };
+
+  // ---- the people with a body of their own
+  const poi = new Map(room.POIS.map((p: any) => [p.id, p])), state = (): string => 'done', placeOf = (n: any): string => room.npcPlace(n, undefined, state);
+  const picture = new Map<string, number>(), shapeOf = new Map<string, number>();
+  for (const [index, n] of (room.NPCS as any[]).entries()) {
+    const place = placeOf(n);
+    if (place === room.GONE) { left.push(`${n.name}: dead or gone at this point of the story`); continue; }
+    const sharing = room.NPCS.filter((o: any) => placeOf(o) === place).map((o: any) => o.id), spot = room.npcSpot(n, place, (id: string) => poi.get(id), sharing);
+    if (!spot) { left.push(`${n.name}: the game has no place for them`); continue; }
+    const base = spot.y ?? 250, stand = floor(spot.x, base, spot.z, 2.4, 9);
+    if (stand === undefined) { left.push(`${n.name}: nothing to stand on at ${spot.x.toFixed(1)}, ${spot.z.toFixed(1)} in this build of the zone`); continue; }
+    const id = room.bodyOf(n.look), look = room.NPC_LOOKS[n.look], own = { ...await room.unpack(file(`${id}.bin`)), base: id, astc: false, color: new room.Texture(), detail: new room.Texture(), locks: new room.Texture() }, { info } = own;
+    const h = new room.Folk(own, { look, seed: 101 + index * 17 }), anim = new room.HumanAnim(h), d = { h, anim };
+    anim.seed = index * 3.7 + 1; anim.loose = 1;
+    const job = room.trades[n.id], round = room.roundFor(n.id, spot), grip = job ? WORK_GRIP : REST_GRIP;
+    for (const s of h.softs.mid) s.set({ ...info.rest, gripL: grip, gripR: grip }, [0, 0], 0);
+
+    // Movements first: the tools are there only once they work.
+    const idle = record(`${n.id} idle`, d, 6, true, () => {}), talks = record(`${n.id} talk`, d, 4, true, () => anim.play('talk', { exclusive: false })), walks = walk(`${n.id} walk`, d, WALK);
+    const tools: { mesh: Mesh; at: Matrix4; bone: number }[] = [];
+    let works = idle;
+    if (job) {
+      works = record(`${n.id} ${job}`, d, Math.min(6, 1 / (room.tempo[job] ?? 0.5) * 2), true, () => anim.setJob(job, true), { tool: true });
+      const w = anim.work ?? (anim.setJob(job, true), anim.work);
+      for (const [bone, o] of [[TOOL, w.tool], [EXTRA, w.extra]] as const) for (const t of things(o, o)) tools.push({ ...t, bone });
+      anim.setJob(null);
+    }
+
+    let shape = shapeOf.get(id);
+    if (shape === undefined) {
+      const at = sheet.length, mid: Uint32Array[] = [];
+      for (const m of h.levels.mid as SkinnedMesh[]) mid.push(...put(sheet, at, m.geometry, [all(m.geometry)], m.name.endsWith('.flesh') ? KIND.skin : m.name.endsWith('.hair') ? KIND.hair : KIND.cloth));
+      const far = (h.levels.far as SkinnedMesh[]).flatMap((m) => put(sheet, at, m.geometry, [all(m.geometry)], KIND.cloth));
+      for (const t of tools) mid.push(...put(sheet, at, t.mesh.geometry, [all(t.mesh.geometry)], KIND.cloth, { bone: t.bone, at: t.at }));
+      const near = join2(...mid).map((v) => v + at); shape = shapes.push({ levels: [near, near, join2(...far).map((v) => v + at)] }) - 1; shapeOf.set(id, shape);
+      picture.set(id, pictures.push(new Uint8Array(file(`${id}-color.webp`))) - 1);
+    }
+    const figure = figures.push({ shape, tall: look?.height ?? 1, dyes: [], picture: picture.get(id)!, eyes: { at: info.eyes, radius: info.radius, iris: info.look.iris, ring: info.look.ring }, hair: { root: info.look.hairRoot, tip: info.look.hairTip } }) - 1;
+    // The round as the game has it: at its first place they do their work, and what each other place asks for there.
+    const stops: Stop[] = []; let from = round[0], high = stand, short = 0;
+    const does = (s: any, first: boolean): number => (job && (first || s.act === 'work' || s.act === 'interact') ? works : s.act === 'lean' ? record(`${n.id} lean`, d, 4, true, () => anim.play('lean', { exclusive: false })) : s.act === 'talk' ? talks : idle);
+    stops.push(stop(from.x, stand, from.z, from.yaw, (from.dwell[0] + from.dwell[1]) / 2, does(from, true)));
+    for (const s of round.slice(1)) {
+      const way = along(from, s, high, walks, WALK), home = way && along(s, round[0], floor(s.x, high - HERE.y, s.z, 0.7, 1.4) ?? high, walks, WALK), y = floor(s.x, high - HERE.y, s.z, 0.7, 1.4);
+      if (!way || !home || y === undefined) { short++; continue; }
+      stops.push(...way, stop(s.x, y, s.z, s.yaw, (s.dwell[0] + s.dwell[1]) / 2, does(s, false))); from = s; high = y;
+    }
+    if (from !== round[0]) stops.push(...along(from, round[0], high, walks, WALK)!);
+    if (short) left.push(`${n.name}: ${short} of ${round.length} places of the round can't be walked to in this build of the zone`);
+    people.push({ id: n.id, name: n.name, role: n.role ?? n.title ?? '', figure, stops, ahead: index * 7.3, talks, waits: idle, lines: room.idleOf(n, () => true), child: false });
+  }
+
+  // ---- the street: everybody dressed from one wardrobe
+  const gang = await room.Gang.bring(file('town.gang')), wardrobe = sheet.length;
+  const pools = (['mid', 'far'] as const).map((l) => ({ l, geometry: gang.pools[l] }));
+  const base: Record<string, number> = {};
+  for (const { l, geometry } of pools) {
+    base[l] = sheet.length; const g = { index: null, getAttribute: (n: string) => geometry.at[n] };
+    put(sheet, sheet.length, g, [Uint32Array.from({ length: geometry.at.position.count }, (_, i) => i)], KIND.cloth, { dyed: true });
+  }
+  void wardrobe;
+  const outfits = new Map<string, number>(), standard = new Map<string, Doer>();
+  const extra = new Map<string, { at: number; list: Uint32Array }>();
+  const wearing = (look: any, seed: number, wish: object, held?: { key: string; mesh: Mesh; bone: number; at: Matrix4 }[]): { figure: number; d: Doer; skirt: string } => {
+    const spec = room.dressed(gang.info, look, seed, wish), foe = new room.Foe(gang, 'town', look, seed, spec), g = gang.geometry(spec), key = `${spec.body} ${spec.wears.join()} ${held?.map((h) => h.key).join() ?? ''}`;
+    let shape = outfits.get(key);
+    if (shape === undefined) {
+      const cut = (l: 'mid' | 'far', i: 0 | 1): Uint32Array => { const [from, n] = g[l].userData.cuts[i], a = g[l].index.array; return Uint32Array.from({ length: n }, (_, k) => a[from + k] + base[l]!); };
+      const things2 = (held ?? []).map((h) => { let e = extra.get(h.key); if (!e) { e = { at: sheet.length, list: put(sheet, 0, h.mesh.geometry, [all(h.mesh.geometry)], KIND.cloth, { bone: h.bone, at: h.at })[0]! }; extra.set(h.key, e); } return e.list; });
+      const lists = [cut('mid', 0), cut('mid', 1), cut('far', 0), cut('far', 1)].map((l) => join2(l, ...things2));
+      shape = shapes.push({ levels: lists }) - 1; outfits.set(key, shape);
+    }
+    // The dyes as this very person has them: `Foe` makes no two quite the same.
+    const dyes = room.DYES.map((n: string) => foe.material.uniforms[`dye_${n}`].value.toArray()) as number[][];
+    if (dyes.length !== DYES) throw new Error('The wardrobe has other dyes than the file');
+    const figure = figures.push({ shape, tall: look.height ?? 1, dyes, picture: -1 }) - 1, skirt = foe.parts.skirt ? 'skirt' : 'trousers';
+    if (!standard.has(skirt)) { const anim = new room.HumanAnim(foe); anim.seed = 3; anim.loose = 1; anim.walk = 'regular'; standard.set(skirt, { h: foe, anim }); }
+    return { figure, d: standard.get(skirt)!, skirt };
+  };
+  const bought = (name?: string): any => name && room.ROSTER.find((r: any) => r.name === name);
+  const shared = (skirt: string, d: Doer, act: string | undefined): number => (act ? record(`${skirt} ${act}`, d, Math.max(2, Math.min(6, room.clipDuration(act) || 3)), true, () => d.anim.play(act, act === 'wave' ? { exclusive: false } : {})) : record(`${skirt} idle`, d, 6, true, () => {}));
+  const inHands = (load: string, d?: any): { key: string; mesh: Mesh; bone: number; at: Matrix4 } => { const mesh = room.inHand(load, paint) as Mesh; mesh.updateMatrixWorld(true); void d; return { key: load, mesh, bone: ROOT, at: new Matrix4() }; };
+
+  for (const [i, p] of (room.partsAt(STAGE) as any[]).entries()) {
+    const who = bought(p.who), plain = who ? room.clothes(who) : room.lookFor(p.look), wears = who || p.wears === undefined ? {} : plain.female ? { coatCol: p.wears } : { shirt: p.wears };
+    const small = p.child ? { height: p.child, bulk: 0.92, beard: false, moustache: false, hat: 'none' } : {}, look = { ...plain, ...wears, ...small }, seed = who?.lamp ?? 401 + (12 + i) * 23;
+    const held = p.load ? [inHands(p.load)] : [];
+    if (p.act === 'fiddle') {
+      // The bow is in the right hand: from there to the resting body.
+      const foe = new room.Foe(gang, 'town', look, seed, room.dressed(gang.info, look, seed, {})); foe.root.scale.setScalar(1); foe.root.updateWorldMatrix(true, true);
+      const hand = foe.rig.bones[10], at = hand.matrixWorld.clone().multiply(foe.sockets.handR.matrix).premultiply(new Matrix4()); held.push(inHands('fiddle'), { ...inHands('bow'), key: 'bow', bone: 10, at });
+    }
+    const { figure, d, skirt } = wearing(look, seed, { vary: !p.child && !who }, held);
+    const y = p.y ?? room.PLACE_Y[p.place ?? 'street'], idle = shared(skirt, d, undefined), talks = shared(skirt, d, 'talk'), name = p.who ?? room.ownTalk(p.id, STAGE)?.name ?? '';
+    const said = room.ownTalk(p.id, STAGE)?.text ?? (p.who && room.homeTalk(p.who)?.text), lines = said ? [said] : [], stops: Stop[] = [];
+    const none = (why: string): void => { left.push(`${name || p.id} (${p.place ?? 'street'}): ${why}`); };
+    if (p.way) {
+      const pace = p.pace ?? 1.3, full = p.load === 'board' ? 'shoulder' : 'carry', way = p.way as { x: number; z: number }[], go = walk(`${skirt} walk ${pace}`, d, pace), loaded = p.load ? walk(`${skirt} ${full} ${pace}`, d, pace, full) : go;
+      let high = floor(way[0]!.x, y, way[0]!.z, p.y ? 1.6 : 3, 6); if (high === undefined) { none('nothing to walk on'); continue; }
+      const path = p.round ? [...way, way[0]!] : [...way, ...way.slice(0, -1).reverse()]; let bad = false;
+      for (let k = 1; k < path.length && !bad; k++) { const back = !p.round && k >= way.length, steps = along(path[k - 1]!, path[k]!, high!, back && p.load !== 'trunk' ? go : loaded, pace); if (!steps) { bad = true; break; } stops.push(...steps); high = floor(path[k]!.x, high! - HERE.y, path[k]!.z, 0.7, 1.4) ?? high; if (!p.round && (k === way.length - 1 || k === path.length - 1)) stops.push(stop(path[k]!.x, high!, path[k]!.z, steps.at(-1)!.yaw, 2.2, idle)); }
+      if (bad) { none('the way leaves the ground in this build of the zone'); continue; }
+    } else if (p.dance) {
+      // Round each other and round the middle: so many steps that both come out even.
+      const T = 2 * Math.PI / 0.42, n = 120, move = walk(`${skirt} dance`, d, 1.2, 'dance', Math.PI / 2);
+      for (let k = 0; k < n; k++) { const s = room.standAt(p, k * T / n), h = floor(s.x, y, s.z, 3, 6); if (h === undefined) { stops.length = 0; break; } stops.push(stop(s.x, h, s.z, s.yaw, T / n, move, 1)); }
+      if (!stops.length) { none('nothing to dance on'); continue; }
+    } else {
+      const h = floor(p.at.x, y, p.at.z, p.y ? 1.6 : 3, 6); if (h === undefined) { none('nothing to stand on in this build of the zone'); continue; }
+      stops.push(stop(p.at.x, h + (p.up ?? 0), p.at.z, p.yaw ?? 0, 60, shared(skirt, d, p.act)));
+    }
+    const round = stops.reduce((s, o) => s + o.seconds, 0);
+    people.push({ id: p.id, name, role: '', figure, stops, ahead: p.way || p.dance ? (p.phase ?? 0) * round : i * 1.7, talks, waits: p.act ? shared(skirt, d, p.act) : idle, lines, child: !!p.child });
+  }
+  const mute = people.filter((p) => !p.lines.length);
+  console.log(`  ${people.length} people, ${figures.length} figures, ${shapes.length} shapes, ${sheet.length} corners, ${moves.length} movements with ${moves.reduce((k, m) => k + m.moments.length, 0)} moments`);
+  for (const l of left) console.log(`  left out: ${l}`);
+  console.log(`  without a line of their own: ${mute.map((p) => p.name || p.id).join(', ')}`);
+  return { zone: 'brasscap', bones: BONES, corners: sheet.done(), shapes, figures, moves, people, pictures, theme: {
+    place: 'bottom', width: 'min(880px, 81vw)', bottom: '5vh', font: 'Georgia, "Times New Roman", serif', size: 'clamp(18px, 2.1vw, 24px)', name: '#ffe5b6', edge: '#b88949', more: '#ffe4a6',
+  } };
+}
