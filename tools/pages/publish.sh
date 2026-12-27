@@ -31,8 +31,10 @@
 # `asked.ts` looks whether all is there that the page may ask for.
 # `tables check`, built from the last commit, looks whether this engine takes the zones' tables and `world.kinds`, and whether it would make the same ones.
 #
+# `tools/app/builds.sh` looks whether the Mac app still compiles from the last commit: nothing else sees when a change breaks it.
+#
 # What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
-# the source, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
+# the source, the app, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -209,6 +211,14 @@ made_by_this_code() {
     exit 1
   }
 }
+the_app() { once app "$work/page.sums" "$work/source.sums" -- app_compiles; }
+app_compiles() {
+  # The Mac app is made of the same crates and lies outside the workspace.
+  CARGO_TARGET_DIR=$root/target-app "$work/commit/tools/app/builds.sh" || {
+    echo "Not uploaded: the Mac app doesn't compile from this commit. Why stands above."
+    exit 1
+  }
+}
 who_comes_back() {
   # Whoever was here before comes back with the service worker of the page that is online now.
   once back "${all[@]}" "$work/online.sums" -- comes_back
@@ -249,7 +259,7 @@ no_heavier() {
     exit 1
   }
 }
-sides="the_browsers the_source the_tables who_comes_back on_the_card"
+sides="the_browsers the_source the_tables the_app who_comes_back on_the_card"
 for name in $sides; do side $name & done
 wait
 bad=
