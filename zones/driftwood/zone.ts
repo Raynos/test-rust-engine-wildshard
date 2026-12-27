@@ -4,7 +4,7 @@ import { defineZone, solid, surface, type Space } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { CEIL, DAY, DEEP, HAZE, SEA, TRENCH, WATER } from './shaders/common.ts';
 import { sky } from './shaders/sky.ts';
-import { DEEP_LIFT, roomGrade } from './src/grade.ts';
+import { DEEP_LIFT, EXPOSURE, proveGrade, shown } from './src/grade.ts';
 
 /** Where the room's docks end in open water, and which way it is out: Driftwood Isle's own mooring, Port Barnacle's quay, Stiltwick, Emberpeak and Mossback. */
 const BOATS: readonly (readonly [string, number, number, readonly [number, number]])[] = [
@@ -24,17 +24,17 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: dome });
   zone.fog({ colour: plain(DAY.fog), density: HAZE.air.density, most: HAZE.air.most });
   zone.loose(/^kit\/crate small$/, { shape: 'box', kg: 40 }); zone.loose(/^kit\/barrel small$/, { shape: 'drum', kg: 35 }); zone.loose(/^kit\/sack small$/, { shape: 'box', kg: 30 });
-  zone.exposure(1); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade((c) => roomGrade(c));
+  proveGrade(); zone.exposure(EXPOSURE); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade(shown());
 
   // the sea and the Trench are one water; the Dry Deep under them has air, and a sky of water
-  const wet = (name: string, box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: 1, glow: .27, grade: (c) => roomGrade(c) }, (s) => {
+  const wet = (name: string, box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: EXPOSURE, glow: .27, grade: shown() }, (s) => {
     s.sun({ towards: DAY.towards, colour: light(DAY.sun) }); s.ambient(light(DAY.ambSky), light(DAY.ambGround));
     s.sky({ zenith: plain(WATER.shallow), horizon: plain(HAZE.sea.colour), ground: plain(WATER.deep), shader: dome }); s.fog({ colour: plain(HAZE.sea.colour), density: HAZE.sea.density, most: HAZE.sea.most });
   });
   // (it goes on to the beach round the room, src/beach.ts)
   const W = 250 + SEA_PAST, sea = wet('sea', [-W, CEIL, -W, W, SEA, W]);
   const trench = wet('trench', [TRENCH.x - TRENCH.rx, -249, TRENCH.z - TRENCH.rz, TRENCH.x + TRENCH.rx, CEIL, TRENCH.z + TRENCH.rz]);
-  const deep = zone.space('dry deep', { box: [-250, -249, -250, 250, CEIL, 250], exposure: 1, glow: .27, grade: (c) => roomGrade(c, DEEP_LIFT) }, (s) => {
+  const deep = zone.space('dry deep', { box: [-250, -249, -250, 250, CEIL, 250], exposure: EXPOSURE, glow: .27, grade: shown(DEEP_LIFT) }, (s) => {
     s.sun({ towards: DEEP.towards, colour: light(DEEP.sun) }); s.ambient(light(DEEP.ambSky), light(DEEP.ambGround));
     s.sky({ zenith: plain(DEEP.zenith), horizon: plain(DEEP.mid), ground: plain(DEEP.fog), shader: dome }); s.fog({ colour: plain(DEEP.fog), density: HAZE.deep.density, most: HAZE.deep.most });
   });
