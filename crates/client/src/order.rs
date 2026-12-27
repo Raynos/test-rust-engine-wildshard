@@ -26,20 +26,36 @@ use crate::tally::{Limit, Why};
 /// lie scattered, so many have to be on their way at once to fill the line. One connection takes
 /// them all with HTTP/2; without it the browser sends six and keeps the rest waiting.
 pub const REQUESTS: [usize; 2] = [32, 4];
+/// What is loaded ahead often lies in short runs between pieces that are here already. Then four requests are less than
+/// the line brings while the next ones wait for their answer, so up to so many go, until this many seconds are under way.
+/// While anything is wanted, see `FILLS`.
+const MORE_AHEAD: usize = 16;
+const AHEAD: [f64; 2] = [0.5, 4.0];
+/// How long an answer takes when it waits behind no other is known for so many seconds, see `Line::looks`. An answer that
+/// took at most so many times as long says that it's still true.
+const KNOWN: f64 = 10.0;
+const AS_LONG: f64 = 1.25;
 /// So many for what is wanted while zones open that the first picture shows. All requests share the line alike, and a
 /// zone's front is only two or three of them.
 const BESIDE_FRONTS: usize = 6;
 /// Bytes of a request while there are neighbours to fill it with: at least, and at most for what is wanted and for what
 /// is loaded ahead. A server counts requests, and GitHub Pages refuses them all after some thousands in a few minutes.
 const LEAST: u64 = 256 << 10;
-const MOST: [u64; 2] = [1 << 20, 4 << 20];
+const MOST: [u64; 2] = [1 << 20, 16 << 20];
 /// A request is as large as what the line brings in so many seconds.
-const LASTS: [f64; 2] = [0.25, 1.0];
+const LASTS: [f64; 2] = [0.25, 2.5];
 /// While so many seconds of wanted bytes are under way, the next ones wait: another request would only share the line
 /// with them, and what is wanted meanwhile goes into fewer and larger ones.
 const ENOUGH: f64 = 0.4;
 /// But so many bytes at least, also before anybody knows the line.
 const ENOUGH_LEAST: u64 = 1 << 20;
+/// While somebody waits for the first view, and then as long as anything is wanted, so many times what comes until an
+/// answer begins is under way: see `Line::fill`. That is just enough for a full line. More would hold up the small pieces,
+/// and each of them leads to the next ones: with twice as much their first byte took 0.15 s instead of 0.06.
+const FILLS: f64 = 1.0;
+/// Nothing has been wanted for so many seconds: then nobody waits any more. Between two lots of small pieces the streamer
+/// wants nothing for a moment, and large requests that went in it held up the next lot by half a second at 200 Mbit/s.
+const QUIET: f64 = 0.5;
 /// Bytes between two pieces of a request that nobody asked for, and that come along rather than asking twice. They would
 /// come by themselves too, or are here already, and hold up what somebody waits for.
 /// First: until the picture is sharp, for what it lacks. Second: the same for what nobody sees missing, and once it is
@@ -47,11 +63,12 @@ const ENOUGH_LEAST: u64 = 1 << 20;
 /// is sharp, for what nobody sees missing.
 const GAPS: [u64; 3] = [16 << 10, 40 << 10, 256 << 10];
 /// Once the picture is sharp, so many requests at once for what nobody sees missing. The streamer asks for a hundred
-/// pieces at a time and for the next ones as these come: with more requests each would go alone.
-const UNSEEN: usize = 8;
+/// pieces at a time and for the next ones as these come: with more requests each would go alone. With 8 beside what is
+/// loaded ahead, all that is near was here 2 to 5 s later than with 8 alone; with 16 it is here as early.
+const UNSEEN: usize = 16;
 /// Until the picture is sharp, a request is as large as what comes in so many times the wait for an answer.
 const WAITS: [f64; 2] = [4.0, 8.0];
-/// Until then, pieces ahead go into one request if they are needed within so many seconds of each other.
+/// While anything is wanted, pieces ahead go into one request if they are needed within so many seconds of each other.
 const TOGETHER: f32 = 4.0;
 /// Of the pieces that nobody sees missing yet, among so many of the most urgent the one goes first whose request brings
 /// the most of them. One that lies alone waits a little, and by then its neighbours are often wanted too. In the picture
@@ -244,6 +261,16 @@ pub struct Fetch {
     pub why: Why,
 }
 
+/// A request under way over the line.
+struct Coming {
+    number: u32,
+    /// Bytes that are still to come of it.
+    left: u64,
+    wanted: bool,
+    /// Somebody sees that it is missing.
+    is_seen: bool,
+}
+
 #[derive(Default)]
 pub struct Line {
     files: Vec<File>,
@@ -253,9 +280,12 @@ pub struct Line {
     order: Vec<(usize, usize)>,
     /// Requests under way: wanted, ahead.
     running: [usize; 2],
-    /// Bytes a second, and seconds until the first byte of an answer.
+    /// Bytes a second, and seconds until the first byte of an answer when none waits behind others, see `answered`.
     rate: f64,
     first_byte: f64,
+    /// When that was last seen, and since when nothing is under way that went ahead, while it is looked for again.
+    known_at: f64,
+    looks: Option<f64>,
     /// Bytes on disk for what is loaded ahead. 0: nothing is.
     room: u64,
     /// `GAPS`, or what a test asks for.
@@ -267,9 +297,8 @@ pub struct Line {
     /// Bytes that may still come until the limit, and bytes of all requests under way.
     left: u64,
     on_way: u64,
-    /// Requests under way for what is wanted, by number, how much of each is still to come, and whether somebody sees
-    /// that it is missing.
-    coming: Vec<(u32, u64, bool)>,
+    /// Requests under way over the line.
+    coming: Vec<Coming>,
     /// Requests under way for ground that somebody waits for, and when the first of them began.
     grounds: (Vec<u32>, f64),
     /// The next request would go past the limit.
@@ -281,6 +310,8 @@ pub struct Line {
     held_back: bool,
     /// Until then somebody waits for the first view.
     view_until: f64,
+    /// Something was wanted until a moment ago, see `QUIET`.
+    waits_until: f64,
     /// Until then zones are being opened, and nothing is loaded ahead beside that.
     open_until: f64,
     /// Zones are being opened that the first picture shows.
@@ -289,6 +320,35 @@ pub struct Line {
     sharpens: bool,
     /// The server has asked for a pause.
     paused: bool,
+}
+
+/// What a look for the next piece met on its way: one that would be too much, and one that came too often.
+#[derive(Default)]
+struct Looked {
+    too_much: Cell<bool>,
+    held_back: Cell<bool>,
+}
+
+/// Can this piece be asked for now, with so many bytes left?
+fn may_ask_now(
+    files: &[File],
+    paused: bool,
+    &&(z, i): &&(usize, usize),
+    now: f64,
+    left: u64,
+    looked: &Looked,
+) -> bool {
+    let f = &files[z];
+    // The second store can be read while the line is broken.
+    let ready = f.stashed[i] || !paused && f.not_before <= now;
+    let asks = f.states[i] == State::Missing && ready;
+    let rests = asks && f.rests(i, now);
+    looked.held_back.set(looked.held_back.get() || rests);
+    let asks = asks && !rests;
+    // Near the limit a small piece may still come where a larger one can't.
+    let small = f.stashed[i] || f.pieces[i].len as u64 <= left;
+    looked.too_much.set(looked.too_much.get() || asks && !small);
+    asks && small
 }
 
 /// The cell that a place lies in, east and south from the middle one. On the border between two it's the
@@ -620,22 +680,12 @@ impl Line {
         let files = &self.files;
         self.waiting
             .retain(|&(z, i)| files[z].states[i] == State::Missing);
-        // The second store can be read while the line is broken.
-        let paused = self.paused;
-        let ready =
-            |z: usize, i: usize| files[z].stashed[i] || !paused && files[z].not_before <= now;
+        if !self.waiting.is_empty() || self.coming.iter().any(|c| c.wanted) {
+            self.waits_until = now + QUIET;
+        }
         let left = self.left.saturating_sub(self.on_way);
-        let (too_much, held_back) = (Cell::new(false), Cell::new(false));
-        // Near the limit a small piece may still come where a larger one can't.
-        let may = |&&(z, i): &&(usize, usize)| {
-            let asks = files[z].states[i] == State::Missing && ready(z, i);
-            let rests = asks && files[z].rests(i, now);
-            held_back.set(held_back.get() || rests);
-            let asks = asks && !rests;
-            let small = files[z].stashed[i] || files[z].pieces[i].len as u64 <= left;
-            too_much.set(too_much.get() || asks && !small);
-            asks && small
-        };
+        let looked = Looked::default();
+        let may = |w: &&(usize, usize)| may_ask_now(files, self.paused, w, now, left, &looked);
         // The coarse look of every zone comes before anything fine, but not before what one has to see to fly.
         let mut coarse = self
             .order
@@ -648,7 +698,7 @@ impl Line {
             let rank = |w: &&(usize, usize)| files[w.0].wanted[w.1];
             rank(a).total_cmp(&rank(b))
         });
-        self.held_back = held_back.get();
+        self.held_back = looked.held_back.get();
         let hurries = |&(z, i): &(usize, usize)| files[z].wanted[i] <= HURRIES;
         if let Some(&(z, i)) = coarse.filter(|_| !soonest.is_some_and(hurries)) {
             return self.ask(z, i, false);
@@ -658,8 +708,10 @@ impl Line {
             if !self.may_ask(z, i, true) {
                 // What the second store has needs no line.
                 let mut stashed = self.waiting.iter().filter(may).filter(|w| !by_line(w));
-                let (z, i) = stashed.next().copied()?;
-                return self.ask(z, i, true);
+                return match stashed.next().copied() {
+                    Some((z, i)) => self.ask(z, i, true),
+                    None => self.fill(now, &looked),
+                };
             }
             let (z, i) = match files[z].wanted[i] < 0.0 || files[z].stashed[i] {
                 true => (z, i),
@@ -673,9 +725,25 @@ impl Line {
         if now < self.open_until {
             return None;
         }
-        if now < self.view_until && self.running != [0, 0] {
+        if self.somebody_waits() && (self.is_filled() || self.is_looking()) {
             return None;
         }
+        self.ask_ahead(now, &looked)
+    }
+
+    /// Everything wanted that may be asked for is under way, and more waits. That is often only a hundred small pieces, and
+    /// whoever loads just these waits for the server more than for the line: at 50 Mbit/s and 0.1 s it stood
+    /// three quarters empty for 20 s. So what comes in any case fills the rest, in large requests.
+    fn fill(&mut self, now: f64, looked: &Looked) -> Option<Fetch> {
+        if now < self.open_until || self.is_filled() || self.is_looking() {
+            return None;
+        }
+        self.ask_ahead(now, looked)
+    }
+
+    /// The next one of what is loaded ahead.
+    fn ask_ahead(&mut self, now: f64, looked: &Looked) -> Option<Fetch> {
+        let files = &self.files;
         // One that is only asked for stays: if its request fails, it has to come again by itself.
         let over = |&(z, i): &(usize, usize)| {
             let s: State = files[z].states[i];
@@ -684,8 +752,11 @@ impl Line {
         while self.order.last().is_some_and(over) {
             self.order.pop();
         }
+        let left = self.left.saturating_sub(self.on_way);
+        let may = |w: &&(usize, usize)| may_ask_now(files, self.paused, w, now, left, looked);
         let next = self.order.iter().rev().find(may).copied();
-        self.full = next.is_none() && too_much.get();
+        self.held_back = looked.held_back.get();
+        self.full = next.is_none() && looked.too_much.get();
         let (z, i) = next?;
         self.ask(z, i, false)
     }
@@ -798,13 +869,23 @@ impl Line {
         if waits && !is_ground && !self.files[zone].stashed[piece] {
             return false;
         }
-        let coming: u64 = self.coming.iter().map(|c| c.1).sum();
+        let coming = self.under_way(true);
         // What is missing in the picture never waits for that.
         let f = &self.files[zone];
         let may_wait = wanted && f.wanted[piece] >= 0.0 && !f.stashed[piece];
-        let unseen = self.coming.iter().filter(|c| !c.2).count();
+        let unseen = self
+            .coming
+            .iter()
+            .filter(|c| c.wanted && !c.is_seen)
+            .count();
         let too_many = !self.is_urgent() && unseen >= UNSEEN;
         let is_full = may_wait && (coming >= self.enough() || too_many);
+        let enough = match self.somebody_waits() {
+            true => self.fills(),
+            false => (self.rate * (self.first_byte * AHEAD[1]).max(AHEAD[0])) as u64,
+        };
+        let is_short = !wanted && self.under_way(false) < enough;
+        let most = if is_short { MORE_AHEAD } else { most };
         self.running[!wanted as usize] < most && !is_full
     }
 
@@ -814,6 +895,8 @@ impl Line {
         let f = &self.files[zone];
         let stashed = f.stashed[piece];
         let is_urgent = self.is_urgent();
+        // Then the nearest come first, and nothing from far away goes with them.
+        let nearest = !wanted && self.somebody_waits();
         // All answers under way share the line alike, so what comes along would hold up the ground.
         let is_ground = wanted && f.wanted[piece] <= GROUND_SOON;
         let gap = match (stashed, is_urgent, wanted) {
@@ -834,7 +917,7 @@ impl Line {
             // The coarse looks go by themselves, or a finer piece would hold them up. All else comes in any case, and
             // what lies side by side comes together.
             false => {
-                let together = !is_urgent || f.ahead[i] <= f.ahead[piece] + TOGETHER;
+                let together = !nearest || f.ahead[i] <= f.ahead[piece] + TOGETHER;
                 f.fits[i] && together && f.pieces[i].first == f.pieces[piece].first
             }
         };
@@ -905,10 +988,13 @@ impl Line {
             }
             self.grounds.0.push(self.asked);
         }
-        if wanted && !stashed {
-            let is_seen = f.wanted[piece] < 0.0;
-            self.coming
-                .push((self.asked, bytes.end - bytes.start, is_seen));
+        if !stashed {
+            self.coming.push(Coming {
+                number: self.asked,
+                left: bytes.end - bytes.start,
+                wanted,
+                is_seen: wanted && f.wanted[piece] < 0.0,
+            });
         }
         Some(Fetch {
             zone,
@@ -933,7 +1019,35 @@ impl Line {
             true => self.first_byte * WAITS[k] / REQUESTS[k] as f64,
             false => LASTS[k],
         };
-        ((self.rate * lasts) as u64).clamp(LEAST, MOST[k])
+        let most = match !wanted && self.somebody_waits() {
+            true => self.fills(),
+            false => MOST[k],
+        };
+        ((self.rate * lasts) as u64).clamp(LEAST, most)
+    }
+
+    /// Bytes still to come of the requests for what is wanted, or for what is loaded ahead.
+    fn under_way(&self, wanted: bool) -> u64 {
+        let these = self.coming.iter().filter(|c| c.wanted == wanted);
+        these.map(|c| c.left).sum()
+    }
+
+    /// Whether so much is under way that nothing is loaded ahead beside what is wanted.
+    fn is_filled(&self) -> bool {
+        self.under_way(true) + self.under_way(false) >= self.fills()
+    }
+
+    fn fills(&self) -> u64 {
+        ((self.rate * self.first_byte * FILLS) as u64).max(LEAST)
+    }
+
+    /// For the first view, or for anything else that the streamer has asked for: near things, in view or behind one.
+    fn somebody_waits(&self) -> bool {
+        self.sharpens
+            || self.now < self.view_until
+            || self.now < self.waits_until
+            || !self.waiting.is_empty()
+            || self.coming.iter().any(|c| c.wanted)
     }
 
     /// So many wanted bytes under way fill the line.
@@ -942,16 +1056,45 @@ impl Line {
     }
 
     /// How the line does: bytes a second in all, and seconds until an answer began.
-    pub fn measured(&mut self, rate: f64, first_byte: f64) {
-        let mix = |old: f64, new: f64| {
-            if old == 0.0 {
-                new
-            } else {
-                old + (new - old) * 0.2
-            }
+    pub fn measured(&mut self, rate: f64) {
+        self.rate = match self.rate == 0.0 {
+            true => rate,
+            false => self.rate + (rate - self.rate) * 0.2,
         };
-        self.rate = mix(self.rate, rate);
-        self.first_byte = mix(self.first_byte, first_byte);
+    }
+
+    /// An answer began, so many seconds after it was asked for. A server sends ahead into the connection, and each answer
+    /// waits behind that: from GitHub 1.2 s instead of 0.05 with much under way. That is no reason for still more, so only
+    /// the shortest one counts, or one that had nothing before it.
+    pub fn answered(&mut self, first_byte: f64, now: f64) {
+        let was_alone = self.looks.is_some_and(|since| now - first_byte >= since);
+        if self.first_byte == 0.0 || was_alone {
+            (self.first_byte, self.known_at, self.looks) = (first_byte, now, None);
+        } else if first_byte <= self.first_byte * AS_LONG {
+            (self.first_byte, self.known_at) = (self.first_byte.min(first_byte), now);
+        }
+    }
+
+    /// Nothing goes ahead for a moment, so that an answer shows how long the line is without what went ahead. With that in
+    /// the way each answer takes longer than the last one, and the line may be another one by now.
+    fn is_looking(&mut self) -> bool {
+        if self.looks.is_none() && self.first_byte > 0.0 && self.now - self.known_at > KNOWN {
+            self.looks = Some(f64::INFINITY);
+        }
+        let Some(since) = self.looks else {
+            return false;
+        };
+        if since == f64::INFINITY && self.under_way(false) == 0 {
+            self.looks = Some(self.now);
+        }
+        // Where nothing at all is under way, the next one shows it.
+        !self.coming.is_empty()
+    }
+
+    #[cfg(test)]
+    fn is_like(&mut self, rate: f64, first_byte: f64) {
+        self.measured(rate);
+        (self.first_byte, self.known_at) = (first_byte, f64::INFINITY);
     }
 
     /// Bytes a second that came lately, or 0 before anybody knows.
@@ -968,8 +1111,8 @@ impl Line {
         f.states[piece] = State::Here;
         f.came[piece] = true;
         let (by, len) = (f.asked_by[piece], f.pieces[piece].len as u64);
-        if let Some(c) = self.coming.iter_mut().find(|c| c.0 == by) {
-            c.1 = c.1.saturating_sub(len);
+        if let Some(c) = self.coming.iter_mut().find(|c| c.number == by) {
+            c.left = c.left.saturating_sub(len);
         }
         // What comes from the second store says nothing about the line.
         if !f.stashed[piece] {
@@ -1097,7 +1240,7 @@ impl Line {
     /// ended well, and otherwise after the pause that is returned, in seconds.
     pub fn over(&mut self, fetch: &Fetch, failed: bool, now: f64) -> f64 {
         self.running[!fetch.wanted as usize] -= 1;
-        self.coming.retain(|c| c.0 != fetch.number);
+        self.coming.retain(|c| c.number != fetch.number);
         self.grounds.0.retain(|n| *n != fetch.number);
         self.on_way -= fetch.bytes.end - fetch.bytes.start;
         let f = &mut self.files[fetch.zone];
@@ -1627,9 +1770,14 @@ mod tests {
         for f in under_way {
             finish(&mut l, &f);
         }
-        l.set_left(700_000 - sum);
-        assert_eq!(l.next(0.0), None);
-        assert!(l.is_full());
+        let mut all = sum;
+        l.set_left(700_000 - all);
+        while let Some(f) = l.next(0.0) {
+            all += f.bytes.end - f.bytes.start;
+            finish(&mut l, &f);
+            l.set_left(700_000 - all);
+        }
+        assert!(all > 500_000 && l.is_full(), "{all}");
         l.set_left(1 << 30);
         assert!(l.next(0.0).is_some() && !l.is_full());
     }
@@ -1960,7 +2108,7 @@ mod tests {
         let mut l = alike(400, false);
         l.set_room(0);
         l.sharpens(true);
-        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.is_like(1e8, 0.1); // so that nothing under way is ever enough
         // Every other one, and too far apart to come along.
         (0..400).step_by(8).for_each(|i| l.want(0, i, 1.0));
         l.fronts_first(true);
@@ -2028,7 +2176,7 @@ mod tests {
         let mut l = alike(4000, false);
         l.set_room(0);
         l.sharpens(true);
-        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.is_like(1e8, 0.1); // so that nothing under way is ever enough
         l.fronts_first(true);
         (0..4000).step_by(8).for_each(|i| l.want(0, i, 1.0));
         assert_eq!(std::iter::from_fn(|| l.next(0.0)).count(), BESIDE_FRONTS);
@@ -2043,11 +2191,11 @@ mod tests {
     }
 
     #[test]
-    fn what_is_wanted_jumps_the_queue_and_holds_up_the_rest() {
+    fn what_is_wanted_jumps_the_queue_and_the_rest_fills_the_line() {
         let mut l = line_of(140);
         l.set_gap(0);
         l.sharpens(true);
-        l.measured(1e8, 0.1); // so that nothing under way is ever enough
+        l.is_like(1e8, 0.1); // so that nothing under way is ever enough
         l.aim([0.0; 3], 100.0);
         let ahead = l.next(0.0).unwrap();
         assert!(!ahead.wanted);
@@ -2059,11 +2207,42 @@ mod tests {
         assert!(b.wanted && b.pieces.contains(&30));
         (32..REQUESTS[0] + 32).for_each(|i| l.want(0, 2 * i, 3.0));
         assert!((2..REQUESTS[0]).all(|_| l.next(0.0).unwrap().wanted));
-        assert_eq!(
-            l.next(0.0),
-            None,
-            "a wanted piece waits, so nothing is loaded ahead"
-        );
+        // A wanted piece waits for a free request. The line has room, so what comes in any case fills it.
+        let rest: Vec<Fetch> = std::iter::from_fn(|| l.next(0.0)).collect();
+        assert!(!rest.is_empty() && rest.iter().all(|f| !f.wanted));
+        assert!(rest.len() < MORE_AHEAD);
+        // The next one that gets free is for what is wanted.
+        finish(&mut l, &b);
+        assert!(l.next(0.0).unwrap().wanted);
+    }
+
+    #[test]
+    fn small_wanted_pieces_never_leave_the_line_empty_and_large_ones_have_it_alone() {
+        // 6 MB/s, sharp, and a hundred small pieces that lead to more: sixteen at once, that is 0.8 MB.
+        let mut l = alike(4_000, false);
+        l.is_like(6e6, 0.3);
+        l.aim([0.0; 3], 100.0);
+        (0..100).for_each(|i| l.want(0, 40 * i, 1.0));
+        l.set_gap(0);
+        let all: Vec<Fetch> = std::iter::from_fn(|| l.next(0.0)).collect();
+        let bytes = |wanted: bool| {
+            let of = all.iter().filter(|f| f.wanted == wanted);
+            of.map(|f| f.bytes.end - f.bytes.start).sum::<u64>()
+        };
+        assert!(all[..UNSEEN].iter().all(|f| f.wanted), "they go first");
+        assert!(bytes(true) < 1_000_000);
+        let sum = bytes(true) + bytes(false);
+        assert!(sum >= 1_800_000, "what comes before an answer");
+        assert!(sum < 3_000_000, "or it would hold up the small ones");
+        // On a slow line these are more than a second of it, and nothing goes beside them.
+        let mut slow = alike(4_000, false);
+        slow.is_like(3e5, 0.3);
+        slow.aim([0.0; 3], 100.0);
+        slow.set_gap(0);
+        (0..100).for_each(|i| slow.want(0, 40 * i, -1.0));
+        let all: Vec<Fetch> = std::iter::from_fn(|| slow.next(0.0)).collect();
+        assert!(all.iter().all(|f| f.wanted));
+        assert_eq!(all.len(), REQUESTS[0]);
     }
 
     #[test]
@@ -2071,7 +2250,7 @@ mod tests {
         let line = |wanted: usize| {
             let mut l = line_of(200);
             l.sharpens(true);
-            l.measured(6e6, 0.1);
+            l.is_like(6e6, 0.1);
             l.aim([0.0; 3], 100.0);
             let first = l.next(0.0).unwrap();
             finish(&mut l, &first);
@@ -2086,19 +2265,36 @@ mod tests {
             let wanted = all.iter().filter(|&&w| w).count();
             (wanted, all.len() - wanted)
         };
+        // 0.6 MB comes before an answer begins. That much is under way, and what is wanted counts first.
         assert_eq!(kinds(&mut line(14), 1.0), (14, 0), "all of the line");
-        assert_eq!(
-            kinds(&mut line(4), 1.0),
-            (4, 0),
-            "what they lead to is next"
-        );
-        assert_eq!(kinds(&mut line(0), 1.0), (0, 1), "nobody asks");
-        let mut l = line(14);
-        assert_eq!(kinds(&mut l, 1.0).1, 0);
-        assert_eq!(kinds(&mut l, 30.0).1, REQUESTS[1], "never for longer");
+        assert_eq!(kinds(&mut line(4), 1.0), (4, 1), "they leave it empty");
+        assert_eq!(kinds(&mut line(0), 1.0), (0, 2), "nobody asks");
+        let mut l = line(4);
+        l.sharpens(false);
+        assert!(kinds(&mut l, 30.0).1 > 0, "never for longer");
+        // One can fly, and it isn't sharp yet: the small pieces fill the line, or large ones do where they don't.
+        let early = |wanted: usize| {
+            let mut l = line(wanted);
+            l.view_first(0.0);
+            kinds(&mut l, 1.0)
+        };
+        assert_eq!((early(14), early(4).0), ((14, 0), 4));
+        assert!(early(4).1 > 0);
         let mut l = line(14);
         l.view_first(0.0);
-        assert_eq!(kinds(&mut l, 1.0), (14, REQUESTS[1]), "one can fly");
+        l.sharpens(false);
+        let all: Vec<Fetch> = std::iter::from_fn(|| l.next(1.0)).collect();
+        assert_eq!(all.iter().filter(|f| f.wanted).count(), 14);
+        // Once nobody waits for anything, large requests have the line.
+        l.waiting.clear();
+        all.iter().for_each(|f| finish(&mut l, f));
+        let mut under_way = |now: f64| {
+            while l.next(now).is_some_and(|f| !f.wanted) {}
+            (l.under_way(false), l.fills())
+        };
+        let (at_once, fills) = under_way(1.0);
+        assert!(at_once < 2 * fills, "more may be wanted in a moment");
+        assert!(under_way(1.0 + 2.0 * QUIET).0 > 2 * fills);
     }
 
     #[test]
@@ -2196,7 +2392,7 @@ mod tests {
         // Of 20 KB each, so many lie between the first piece and the next one that is wanted.
         let asked = |between: usize, rank: f32, sharpens: bool| {
             let mut l = scattered(5_000.0, |_| false);
-            l.measured(6.25e6, 0.1); // so that a request may be larger than what lies between
+            l.is_like(6.25e6, 0.1); // so that a request may be larger than what lies between
             l.sharpens(sharpens);
             l.want(0, 0, rank);
             l.want(0, between + 1, rank);
@@ -2222,6 +2418,81 @@ mod tests {
         }
     }
 
+    /// Something near is wanted all the time, and an answer takes `alone` seconds and what lies before it in the row.
+    /// How many bytes go ahead at once, every half second.
+    fn in_a_row(l: &mut Line, from: f64, seconds: f64, alone: f64) -> Vec<u64> {
+        const RATE: f64 = 8e6;
+        let (mut row, mut free, mut seen) = (Vec::<(f64, f64, Fetch)>::new(), from, Vec::new());
+        for tick in 0..(seconds * 50.0) as usize {
+            let now = from + tick as f64 / 50.0;
+            while row.first().is_some_and(|r| r.1 <= now) {
+                let (asked, end, fetch) = row.remove(0);
+                l.answered(end - asked, now);
+                finish(l, &fetch);
+            }
+            if tick % 25 == 0 {
+                l.measured(RATE);
+                l.want(
+                    0,
+                    l.files[0]
+                        .states
+                        .iter()
+                        .position(|s| *s == State::Missing)
+                        .unwrap(),
+                    1.0,
+                );
+                seen.push(l.under_way(false));
+            }
+            while let Some(f) = l.next(now) {
+                let begins = f64::max(free, now + alone);
+                free = begins + (f.bytes.end - f.bytes.start) as f64 / RATE;
+                row.push((now, begins, f));
+            }
+        }
+        row.iter().for_each(|(_, _, fetch)| finish(l, fetch));
+        seen
+    }
+
+    #[test]
+    fn a_long_row_of_answers_is_no_reason_to_ask_for_more() {
+        let mut l = alike(40_000, false);
+        l.aim([0.0; 3], 100.0);
+        in_a_row(&mut l, 100.0, 60.0, 0.05);
+        assert!(l.first_byte < 0.2, "{} s", l.first_byte);
+        assert!(l.fills() < 3_200_000);
+    }
+
+    #[test]
+    fn a_line_that_gets_longer_is_known_soon_and_a_shorter_one_at_once() {
+        let mut l = alike(40_000, false);
+        l.aim([0.0; 3], 100.0);
+        in_a_row(&mut l, 100.0, 20.0, 0.02);
+        assert!(l.first_byte < 0.1, "{} s", l.first_byte);
+        in_a_row(&mut l, 120.0, 2.0 * KNOWN, 0.15);
+        assert!(l.first_byte >= 0.15, "{} s", l.first_byte);
+        l.answered(0.02, 150.0);
+        assert_eq!(l.first_byte, 0.02);
+    }
+
+    #[test]
+    fn while_the_line_is_looked_at_it_never_stands_still() {
+        let mut l = alike(4_000, false);
+        l.aim([0.0; 3], 100.0);
+        l.answered(0.05, 0.0);
+        l.measured(8e6);
+        // The time is over, and nothing at all is under way: the first request goes, and shows it.
+        l.want(0, 5, 1.0);
+        let first = l.next(20.0).unwrap();
+        assert!(first.wanted);
+        assert_eq!(l.next(20.0), None, "nothing beside it");
+        finish(&mut l, &first);
+        let ahead = l.next(20.1).unwrap();
+        assert!(!ahead.wanted);
+        assert_eq!(l.next(20.1), None);
+        l.answered(0.3, 20.5);
+        assert!(l.next(20.5).is_some());
+    }
+
     #[test]
     fn once_the_picture_is_sharp_a_few_requests_bring_what_nobody_sees() {
         // Every one of them too far from the next.
@@ -2237,11 +2508,14 @@ mod tests {
     #[test]
     fn until_the_picture_is_sharp_requests_stay_small() {
         let mut l = line_of(200);
-        l.measured(6.25e6, 0.1);
+        l.is_like(6.25e6, 0.1);
         l.sharpens(true);
-        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST, 1_250_000]);
+        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST, 625_000]);
         l.sharpens(false);
-        assert_eq!([true, false].map(|w| l.request_bytes(w)), MOST);
+        assert_eq!(
+            [true, false].map(|w| l.request_bytes(w)),
+            [MOST[0], 15_625_000]
+        );
     }
 
     #[test]
@@ -2389,15 +2663,20 @@ mod tests {
     fn requests_are_as_large_as_the_line_is_fast() {
         let mut l = line_of(200);
         assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST; 2]);
-        l.measured(6.25e6, 0.1);
+        l.is_like(6.25e6, 0.1);
         assert_eq!(
             [true, false].map(|w| l.request_bytes(w)),
-            [MOST[0], MOST[1]]
+            [MOST[0], 15_625_000]
         );
+        l.is_like(1e9, 0.1);
+        assert_eq!([true, false].map(|w| l.request_bytes(w)), MOST);
         // On a slow line none keeps the others waiting for long.
         let mut l = line_of(200);
-        l.measured(6e5, 0.1);
-        assert_eq!([true, false].map(|w| l.request_bytes(w)), [LEAST, 600_000]);
+        l.is_like(6e5, 0.1);
+        assert_eq!(
+            [true, false].map(|w| l.request_bytes(w)),
+            [LEAST, 1_500_000]
+        );
     }
 
     /// A coarse look, a piece with so much error that it would be needed at once, and a fine one.

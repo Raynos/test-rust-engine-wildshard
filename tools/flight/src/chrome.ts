@@ -1,9 +1,9 @@
 // Starts the installed Google Chrome with a fresh profile and drives one page.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Cdp, type Params } from "./cdp.ts";
+import { temporary } from "./temp.ts";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -50,7 +50,7 @@ export class Chrome {
 
   static async start(options: ChromeOptions): Promise<Chrome> {
     if (options.headed) needWindows();
-    const profile = mkdtempSync(join(tmpdir(), "flight-chrome-"));
+    const profile = temporary("flight-chrome-");
     // Chrome's own hidden-window and covered-window handling stays ON: a run whose
     // window can't be seen has to show up as such, not be papered over.
     const args = [
@@ -191,7 +191,7 @@ export class Chrome {
   killNow() {
     open.delete(this);
     this.#process.kill("SIGKILL");
-    try { rmSync(this.#profile, { recursive: true, force: true, maxRetries: 3 }); } catch { /* the temp folder is cleaned by macOS */ }
+    try { rmSync(this.#profile, { recursive: true, force: true, maxRetries: 3 }); } catch { /* a helper of it still wrote: `temporary` tries again at the end */ }
   }
 
   async close() {

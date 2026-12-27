@@ -5,18 +5,18 @@
 //   cargo build --release -p server
 //   PLAYWRIGHT=/path/to/playwright-core node tools/people/try.ts target/release/server [chromium|webkit|firefox]
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:https';
 import { createRequire } from 'node:module';
 import { connect, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { temporary } from '../flight/src/temp.ts';
 
 const [program, only] = process.argv.slice(2);
 if (!program) throw new Error('Usage: try.ts <server program> [chromium|webkit|firefox]');
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core');
-const work = mkdtempSync(join(tmpdir(), 'people-')), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const work = temporary('people-'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const key = join(work, 'key.pem'), cert = join(work, 'cert.pem');
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdio: 'ignore' });
 const tls = { key: readFileSync(key), cert: readFileSync(cert) }, asked: string[] = [];

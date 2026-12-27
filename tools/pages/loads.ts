@@ -6,18 +6,18 @@
 // Serves web/ as GitHub Pages does (like.ts), with a stand-in for the engine, so it needs no build, no
 // world and no graphics card. Each address is opened in a new Chrome, like a first visit, then again.
 import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
+import { temporary } from '../flight/src/temp.ts';
 
 const WATCH_MS = 7000;
 /** What is opened, and what the address should say in the end. */
 const ADDRESSES = [['', ''], ['?world=world', ''], ['?world=all', ''], ['?world=81-four&menu=1', '?menu=1'], ['?menu=1', '?menu=1']] as const;
 
-const here = dirname(fileURLToPath(import.meta.url)), work = mkdtempSync(join(tmpdir(), 'loads-'));
+const here = dirname(fileURLToPath(import.meta.url)), work = temporary('loads-');
 const site = join(work, 'site'), data = join(work, 'data');
 mkdirSync(data);
 cpSync(process.argv[2] ?? join(here, '../../web'), site, { recursive: true });

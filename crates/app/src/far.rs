@@ -250,8 +250,9 @@ mod tests {
     /// A server whose certificate nobody vouches for. It prints what it is asked.
     #[test]
     fn a_certificate_that_nobody_vouches_for_is_refused() {
-        let at = std::env::temp_dir().join(format!("app-far-{}", std::process::id()));
-        std::fs::create_dir_all(&at).unwrap();
+        let temp = crate::temp::Temp::new("far");
+        let at = &temp.0;
+        std::fs::create_dir_all(at).unwrap();
         let [key, cert, heard] = ["key.pem", "cert.pem", "heard.txt"].map(|f| at.join(f));
         let openssl = || Command::new("/usr/bin/openssl");
         let made = openssl()
@@ -310,7 +311,6 @@ mod tests {
             c.kill().unwrap();
             c.wait().unwrap();
         }
-        std::fs::remove_dir_all(&at).unwrap();
         assert_eq!((ended, was_asked, hears), (Err(0), false, true));
     }
 }
