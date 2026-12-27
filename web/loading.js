@@ -236,7 +236,7 @@
   const every = () => [...first, ...(real ? [p.world] : []), ...(p.moves.state === "wait" ? [] : [p.moves]), ...zones, ...last];
 
   let zones = [], shaderNames = [], pools = [], slowest = [0, ""], cardName = "", takes = "", numbers = null;
-  let gone = false, faulty = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
+  let gone = false, faulty = false, leaves = false, shown = 0, finish = 0, timer = 0, offered = false, asked = false;
   /** What broke off and waits for the server: a zone, or the world file. Only its own bytes end that. */
   const broken = new Map();
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, flight = 0, silent = false;
@@ -1184,6 +1184,7 @@
   } catch { /* no storage */ }
   /** Kept while it loads, and on phones in flight too, so that the next visit knows of a tab or a browser that died. */
   function remember(now) {
+    if (leaves) return;
     // A phone ends pages that nobody sees all the time, and nothing is wrong then.
     if (now - saved < (gone ? FLIGHT_MS : 1000) || (phone && document.hidden)) return;
     saved = now;
@@ -1446,6 +1447,15 @@
   hear.begin = () => {
     if (early()) leave();
     return gone;
+  };
+  /** The menu loads another page on purpose, and the engine has stopped. Neither what the next visit would ask about stays, nor the
+   *  engine's own mark of a start that never ended (`page.rs`), which would give that visit smaller pools. `pagehide` does the
+   *  same, but where Safari takes a new process it comes late or never. Late, it would take the next page's marks. */
+  hear.leaves = () => {
+    leaves = true;
+    forget();
+    try { localStorage.removeItem("engine2.starting"); } catch { /* no storage */ }
+    addEventListener("pagehide", (e) => e.stopImmediatePropagation(), true);
   };
   hear.port = channel.port2;
   window.loadingScreen = hear;
