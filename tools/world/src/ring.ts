@@ -4,7 +4,7 @@
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
 import { clad, wornBy } from './clad.ts';
 import { underpass, UNDER } from './underpass.ts';
-import { bare, drop, veil } from './drop.ts';
+import { bare, drop, green, veil } from './drop.ts';
 import { landAt, plainWear, rimOf, stairs, tongue, TONGUE, wearOf } from './tongue.ts';
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
@@ -329,12 +329,12 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     for (const g of pack.instances.slice(first)) {
       const m = pack.meshes[g.mesh]!, stone = /^(cliff|under the road|stairs|dark under the road)/.test(m.name); if (!stone && !/^(verge|lip)/.test(m.name) || g.xf.n !== 1) continue;
       const p = shapes.get(g.mesh), uv: number[] = [], col: number[] = []; if (!p) continue;
-      const { own, like, wear } = wears[SIDES.find((s) => m.name.endsWith(`, ${s}`)) ?? sideAt(p[0]!, p[2]!)], extra: number[][] = (like.extra ?? []).map(() => []), clouds = stone && cloudy(own.material), dark = m.name.startsWith('dark'); if (dark && !clouds) continue;
+      const { own, like, wear } = wears[SIDES.find((s) => m.name.endsWith(`, ${s}`)) ?? sideAt(p[0]!, p[2]!)], extra: number[][] = (like.extra ?? []).map(() => []), clouds = cloudy(own.material), dark = m.name.startsWith('dark'); if (dark && !clouds) continue;
       const passage = dark || m.name.startsWith('under the road'), down = deep.get(g.mesh);
       for (let i = 0; i < p.length; i += 3) {
-        const [x, y, z] = [p[i]!, p[i + 1]!, p[i + 2]!], w = wear(stone ? 1 : 0, x, y, z, down ? down[i / 3]! : stone ? 0 : Math.min(0, lift(land, x, z) + 1.6, -1.7 * bare(x, z))); uv.push(...w.uv); col.push(...w.col);
+        const [x, y, z] = [p[i]!, p[i + 1]!, p[i + 2]!], w = wear(stone ? 1 : 0, x, y, z, down ? down[i / 3]! : stone ? 0 : Math.min(0, y + green(x, z), -1.7 * bare(x, z))); uv.push(...w.uv); col.push(...w.col);
         // At its end the passage opens into the clouds, and its stone is lit from there.
-        if (clouds) w.extra[0]![1] = down ? veil(x, z, down[i / 3]!) : passage ? Math.max(0, Math.min(1, (Math.max(Math.abs(x), Math.abs(z)) - UNDER.mouth) / (UNDER.end - UNDER.mouth))) * (dark ? 1 : .7) : 0;
+        if (clouds && w.extra[0]![0]! > .999) w.extra[0]![1] = down || !stone ? veil(x, y, z, down?.[i / 3] ?? 0) : passage ? Math.max(0, Math.min(1, (Math.max(Math.abs(x), Math.abs(z)) - UNDER.mouth) / (UNDER.end - UNDER.mouth))) * (dark ? 1 : .7) : 0;
         w.extra.forEach((e, k) => extra[k]!.push(...e));
       }
       m.uv = data.add(Float32Array.from(uv), 2); m.col = data.add(Float32Array.from(col), 4); if (like.extra) m.extra = like.extra.map((e, k) => ({ name: e.name, size: e.size, data: data.add(Float32Array.from(extra[k]!), e.size) }));

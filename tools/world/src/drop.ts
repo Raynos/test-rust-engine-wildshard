@@ -42,9 +42,17 @@ export function sag(x: number, z: number): number { const [s, road] = beside(x, 
 /** Metres from where the lands of two gates meet: on the line from the zone's middle over a corner. */
 const seam = (x: number, z: number): number => Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2;
 /** Where the green has gaps, 0 to 1: near the brink, in patches, and where the grass of two gates would meet. */
-export function bare(x: number, z: number): number { const [s] = beside(x, z), near = 1 - smooth(.6, 3.4, stays(x, z)); return Math.max(near * smooth(.5, .6, noise(x / 6.5 + 23, z / 6.5 + 61)) * smooth(5, 8, s), 1 - smooth(1.2, 3.5, seam(x, z))); }
-/** How much cloud lies over rock at a place so deep under the brink, 0 to 1: an uneven band of bare rock, then ever more. Where two lands meet it comes up to the brink. */
-export function veil(x: number, z: number, deep: number): number { const from = (1.8 + 5 * smooth(.25, .8, noise(x / 14 + 31, z / 14 + 7))) * smooth(2, 12, seam(x, z)), over = 10 + 5 * noise(x / 40, z / 40 + 12); return smooth(0, 1, (deep - from) / over); }
+export function bare(x: number, z: number): number { const [s] = beside(x, z), near = 1 - smooth(.6, 3.4, stays(x, z)); return Math.max(near * smooth(.52, .7, noise(x / 13 + 23, z / 13 + 61)) * smooth(5, 8, s), 1 - smooth(1.2, 3.5, seam(x, z))); }
+/** 1 where one looks from a gate, 60 m along the wall to each side, then less. */
+const watched = (x: number, z: number): number => 1 - smooth(60, 90, beside(x, z)[0]);
+/** How far the bank may fall under the road before its green ends in rock: beside a gate, where one looks at it, soon. */
+export const green = (x: number, z: number): number => 1.6 - 1.3 * watched(x, z) + .5 * (noise(x / 7 + 77, z / 7) - .5);
+/** How much cloud lies over rock at a place so deep under the brink, 0 to 1: an uneven band of bare rock, then ever more. From a gate one sees the top metres
+ * alone, so there it begins higher, and on the bank's bare slope as well, whose depth is that under the road; but not on the way in. Where two lands meet it comes up to the brink. */
+export function veil(x: number, y: number, z: number, under: number): number {
+  const near = watched(x, z), deep = Math.max(under, (-y - 1.8) * near * smooth(8.5, 13, beside(x, z)[0])), wave = smooth(.25, .8, noise(x / 14 + 31, z / 14 + 7)), from = (1.8 + 5 * wave) * smooth(2, 12, seam(x, z)) * (1 - near) + (1.4 + 1.2 * wave) * near, over = (10 + 5 * noise(x / 40, z / 40 + 12)) * (1 - near) + 5 * near;
+  return smooth(0, 1, (deep - from) / over);
+}
 
 interface Ground { points: number[]; uvs: number[]; turned: number[]; tris: number[] }
 const add = (g: Ground, i: number, j: number, t: number): number => { const mix = (l: number[], n: number): void => { if (l.length) for (let k = 0; k < n; k++) l.push(l[i * n + k]! + (l[j * n + k]! - l[i * n + k]!) * t); }; mix(g.points, 3); mix(g.uvs, 2); mix(g.turned, 3); return g.points.length / 3 - 1; };
@@ -111,13 +119,14 @@ export interface Crags { pos: number[]; uv: number[]; tris: number[]; deep: numb
 /** Crags on the brink: knife edges of rock, steep on both sides, so that nobody stands on them, and closed all round. `rim`: the brink as a line. */
 function cragsOn(rim: readonly Three[], outward: (i: number) => [number, number]): Crags {
   const out: Crags = { pos: [], uv: [], tris: [], deep: [], count: 0 }, far = [0]; for (let i = 1; i < rim.length; i++) far.push(far[i - 1]! + Math.hypot(rim[i]![0] - rim[i - 1]![0], rim[i]![2] - rim[i - 1]![2]));
-  const long = far.at(-1)!; let i = 0;
-  for (let at = 9, n = 0; at < long - 12; n++) {
-    while (far[i]! < at) i++;
-    // Near a gate they are tall: there one sees the bank from the bridge, against the sky.
-    const [s] = beside(rim[i]![0], rim[i]![2]), big = Math.max(dice(n, 6) ** 2, s < 34 ? .55 + .4 * dice(n, 7) : 0), half = 1.8 + 2.4 * dice(n, 5) + 3 * big, tall = .5 + 4 * big, step = 1.15, K = Math.ceil(half / step), rows: number[] = [];
+  const long = far.at(-1)!, stood: [number, number][] = [];
+  /** The one of number `n` at a place along the brink; gives back half its length. */
+  const stand = (at: number, n: number): number => {
+    let i = 0; while (far[i]! < at) i++;
+    // Near a gate they are tall: there one sees the bank from the bridge, against the sky, however low the brink hangs.
+    const [s] = beside(rim[i]![0], rim[i]![2]), big = Math.max(dice(n, 6) ** 2, s < 34 ? .42 + .28 * dice(n, 7) : 0), half = 1.8 + (s < 34 ? 1 : 2.4) * dice(n, 5) + (s < 34 ? 1.6 : 3) * big, tall = .5 + 4 * big + (s < 34 ? Math.max(0, -rim[i]![1] - .8) : 0), step = 1.15, K = Math.ceil(half / step), rows: number[] = [];
     // None beside a gate, where the bridge and the way in are.
-    if (s > 9 + half) {
+    if (s > 9.3 + half * .8) {
       let j = i;
       for (let k = -K; k <= K; k++) {
         const d = at + k * step; while (j > 0 && far[j]! > d) j--; while (far[j + 1]! < d) j++;
@@ -128,10 +137,15 @@ function cragsOn(rim: readonly Three[], outward: (i: number) => [number, number]
       const quad = (a: number, b: number, c: number, d: number): void => { out.tris.push(a, c, b, a, d, c); };
       for (let k = 0; k < rows.length - 6; k += 6) for (let e = 0; e < 6; e++) quad(rows[k + e]!, rows[k + 6 + e]!, rows[k + 6 + (e + 1) % 6]!, rows[k + (e + 1) % 6]!);
       for (const [k, turned] of [[0, false], [rows.length - 6, true]] as const) for (let e = 2; e < 6; e++) out.tris.push(...(turned ? [rows[k]!, rows[k + e - 1]!, rows[k + e]!] : [rows[k]!, rows[k + e]!, rows[k + e - 1]!]));
-      out.count++;
+      out.count++; stood.push([rim[i]![0], rim[i]![2]]);
     }
-    at += half * 1.4 + 2 + (s < 34 ? 12 : 75) * dice(n, 9) ** 2.2;
-  }
+    return half;
+  };
+  for (let at = 9, n = 0; at < long - 12; n++) { let i = 0; while (far[i]! < at) i++; const near = beside(rim[i]![0], rim[i]![2])[0] < 34; at += stand(at, n) * 1.4 + 2 + (near ? 7 : 75) * dice(n, 9) ** 2.2; }
+  // On both sides of every gate one stands before the straight line of the road, where the brink is furthest from it.
+  const best = new Map<string, { i: number; room: number }>();
+  rim.forEach((p, i) => { const [s, room] = beside(p[0], p[2]), wide = Math.abs(p[0]) > Math.abs(p[2]), side = `${wide} ${Math.sign(p[0])} ${Math.sign(p[2])}`; if (i > 9 && i < rim.length - 9 && s > 13.5 && s < 24 && room > (best.get(side)?.room ?? 0)) best.set(side, { i, room }); });
+  for (const { i } of best.values()) if (!stood.some(([x, z]) => Math.hypot(x - rim[i]![0], z - rim[i]![2]) < 6)) stand(far[i]!, 1000 + i);
   steepen(out.pos, out.tris, 0); return out;
 }
 /** Where a face is so flat that somebody could stand on it, its lowest point goes down until it isn't. The first `fixed` points stay. */
@@ -169,11 +183,11 @@ export function drop(grounds: Ground[]): Drop {
   for (const [d, r, step] of ROWS) {
     const l = soft(r), row: typeof last = [], now = new Array<number>(N).fill(0), end = d === Infinity, D = end ? 1 : Math.min(1, d / 22);
     for (let k = 0; k < N; k++) {
-      // Buttresses that run down the wall, and beds that stand out and in. Nowhere so flat that somebody could stand there.
+      // Buttresses that run down the wall, and beds that stand out and in; at the foot it is calm. Nowhere so flat that somebody could stand there.
       const w = k * APART, around = N * APART, loop = (len: number, y: number): number => { const n = Math.round(around / len); const q = w / around * n; return (1 - smooth(n - 1, n, q)) * noise(q, y) + smooth(n - 1, n, q) * noise(q - n, y); }, y = end ? 12 : d / 17;
       const ridge = 1 - Math.abs(loop(37, 3.3) * 2 - 1), bed = loop(13, y * .8 + 20) - .5, chip = loop(5.5, y * 2.3 + 60) - .5, rib = Math.abs(loop(17, y * .25 + 130) * 2 - 1) - .5, want = D * (8 * (ridge - .6) + 7 * rib + 6 * bed + 3 * chip) + (1 - D) * (chip * 2 + rib * 1.6) - Math.min(8, (end ? 240 : d) * .11);
       const room = Math.max(Math.abs(l[k]![0]), Math.abs(l[k]![2])) - SIDE - 1;      // (at a spur's tip it keeps out of the zone's square)
-      now[k] = Math.min(want, Math.max(0, room * .5), was[k]! + (end ? 40 : d - above) * .55);
+      now[k] = Math.min(end ? want * .2 : want, Math.max(0, room * .5), was[k]! + (end ? 40 : d - above) * .55);
       if (k % step) continue;
       const p = l[k]!, [x, z] = outward(l, k), out = (v: number): number => Math.sign(v) * Math.min(HALF - .25, Math.abs(v)), q: Three = [out(p[0] + x * now[k]!), end ? DROP.foot + 5 * loop(21, 90) : p[1] - d, out(p[2] + z * now[k]!)];
       if (Math.max(Math.abs(q[0]), Math.abs(q[2])) < SIDE + .02) throw new Error(`The wall under the brink comes into the zone's square at ${q.map((v) => v.toFixed(2)).join(', ')}`);

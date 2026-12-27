@@ -75,13 +75,15 @@ fn @veil(col: vec3f, much: f32, q: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let day = z.sun_col.rgb / 3.14159;
   let low = smoothstep(12.0, 120.0, -p.pos.y);
   let y = ws_noise3(q * vec3f(.022, .04, .022)) * .6 + ws_noise3(q * vec3f(.06, .1, .06) + 9.0) * .4;
-  let top = smoothstep(.36, .62, y);
-  let c = mix(vec3f(.34, .275, .52), mix(vec3f(.62, .47, .66), vec3f(1.12, .76, .60), .35 + .65 * smoothstep(.45, .75, y)), top)
+  // At its foot the painted sea goes on behind it: there it has that sea's mean colour, so no edge shows from above.
+  let foot = smoothstep(195.0, 225.0, -p.pos.y);
+  let top = mix(smoothstep(.36, .62, y), .55, foot);
+  let c = mix(vec3f(.34, .275, .52), mix(vec3f(.62, .47, .66), vec3f(1.12, .76, .60), .35 + .65 * mix(smoothstep(.45, .75, y), .5, foot)), top)
     + vec3f(.42, .17, .03) * (sa * sa * top) + day * (pow(sa, 9.0) * .22 * top);
   let mist = @haze(sa) + vec3f(.149, .101, .117) + day * (pow(sa, 7.0) * .28);
   // Its beds and chips come through a little, close by more.
   let thick = smoothstep(0.0, 1.0, much + (ws_noise3(q * vec3f(.21, .5, .21)) - .5) * .5 * much * (1.0 - much) * 4.0);
-  return mix(col, mix(c, mist, .35 + .2 * low), thick * mix(.8, .97, smoothstep(12.0, 70.0, p.dist)));
+  return mix(col, mix(c, mist, .35 + .2 * low * (1.0 - foot)), thick * mix(.8, .97, smoothstep(12.0, 70.0, p.dist)));
 }
 fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = p.pos + vec3f(0.0, 250.0, 0.0);
