@@ -160,7 +160,8 @@ and holes still counts. A number from an older release says so.
 
 - [ ] **All ten zones under 240 MB.**\
       Set aside: on 26 December Jake said of 392 MB "its enough for now". The
-      goal wasn't reached, so the box stays open, but nobody works on it.\
+      goal wasn't reached. On the 27th Jake asked for it again: it comes after
+      release 50, with the city's new packing.\
       Proof: the sum of the files online. About 360 is possible without any
       change of the picture. The rest changes the zones, so Jake sees each pair
       of pictures first.

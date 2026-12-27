@@ -9,7 +9,7 @@
 also run on an iPhone 13, on Android phones, on Windows and on the 16-inch Intel MacBook Pro of 2019, download faster, need
 less memory, and hold V2's own city without being as heavy as the original.
 
-It is done when all nine objectives below have their proof. Now: **about 78%**, the plain average of the nine.
+It is done when all nine objectives below have their proof. Now: **about 80%**, the plain average of the nine.
 
 ## The nine objectives
 
@@ -18,7 +18,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 | 1 | Release 49 online               | 100%  | 49              |
 | 2 | Faster first download           | 100%  | 49              |
 | 3 | 120 FPS                         | 70%   | 50              |
-| 4 | Windows and the Intel Mac       | 80%   | 47, one try     |
+| 4 | Windows and the Intel Mac       | 100%  | 47              |
 | 5 | Less memory                     | 65%   | 50              |
 | 6 | A real iPhone 13                | 80%   | 49, 50          |
 | 7 | Android, low graphics           | 85%   | 49, one try     |
@@ -34,7 +34,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 
 - **Done when:** a first visit is sharp clearly sooner than with 48, and nothing is loaded for nothing.
 - **Now:** 23.8 s in place of 27.7 until everything is sharp, on a simulated line of 66 Mbit/s. iPhones keep 48's way for now.
-- 390 MB for the ten zones is enough for now. The speed is what counts.
+- The size itself, 392 MB for the ten zones, comes after release 50: see "The order".
 
 ### 3. 120 FPS
 
@@ -45,9 +45,8 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 
 ### 4. Windows and the 16-inch Intel MacBook Pro of 2019
 
-- **Done when:** somebody has played on each of the two.
-- **Now:** they can come in since release 47, tested with small limits on a Mac. **Nobody has tried a real one.**
-- **Next:** [the try, step by step](try-on-a-pc.md)
+- **Done** since release 47: they can come in. Jake closed it on 27 December, as there is no such machine here to try.
+- Tested on a Mac held to the limits of such cards, never on a real one. Whoever has one: [the try, step by step](try-on-a-pc.md)
 
 ### 5. Less memory
 
@@ -90,9 +89,17 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 1. **Release 49:** online today.
 2. **Release 50:** the hidden trees, less memory when a zone opens, a fresh process on iPhones at each load, sharp skies in time,
    High on iPhones if the phone agrees. Each part rides only with its proof.
-3. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
-4. **The city goes online** when size, speed and pictures hold.
-5. **Real devices:** the iPhone without its cable, an Android phone, a Windows PC, the Intel MacBook Pro.
+3. **Release 51, the original zones:** the travel versions of 22 December, with roads and thinner land, are deleted. Every zone is its
+   clean room again, in one version. Jake, 27 December, after playing 49.
+4. **Under water in Driftwood:** a camera that stays, the Deep open to explore, the manta. The mount button never brings a stand-in:
+   the zone's own mount that fits the place, or nothing.
+5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops.
+6. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
+   tighter places) is measured on all ten, Sky Reach, Cratefall and Brasscap first. What changes no picture goes in. For the rest
+   Jake sees pairs and decides. He set this aside on 26 December and asked for it again on the 27th.
+7. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
+8. **The city goes online** when size, speed and pictures hold.
+9. **Real devices:** the iPhone without its cable, an Android phone.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
@@ -111,8 +118,7 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
 6. **More kinds of zones:** 32, then 100, with the same memory as ten.
 7. **Phones:** fine land in Sky Reach at a phone's size, and ten minutes on a real iPhone 17 Pro.
 8. **Others:** two people in two homes, and flying players one can see.
-9. **Size:** the ten zones under 240 MB. Jake said on 26 December that today's size is enough for now, so this comes last.
-10. **The end:** no unknown error report for 48 hours after the last release.
+9. **The end:** no unknown error report for 48 hours after the last release.
 
 ## Rules that hold for all of it
 
@@ -124,4 +130,4 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
 
 ## Not asked for
 
-Quests, talking people, enemies and levels. A signed Mac app for others.
+Quests, shops, enemies and levels. A signed Mac app for others.
