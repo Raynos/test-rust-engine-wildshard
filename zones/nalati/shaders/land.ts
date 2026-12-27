@@ -120,8 +120,70 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** Every rock, cliff and scree piece (the room: world/rocks.ts). Point colour: r how open, g the bed's tone, b a worn edge, a bare of snow. */
 export const rock = shader({
-  name: 'rock', uses: ['shade', 'lit', 'end'], textures: ['soil', 'noise'], params: { granite: 0 },
+  name: 'rock', uses: ['shade', 'lit', 'shine', 'end'], textures: ['soil', 'noise'], params: { granite: 0, joints: 1, wetTop: [0, -9999, 0], wetFoot: [0, -9999, 0] },
   code: /* wgsl */ `
+fn @h(p: vec2f) -> f32 {
+  var q = fract(vec3f(p.xyx) * .1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+fn @line(x: f32, s: f32) -> f32 {
+  let i = floor(x);
+  let f = fract(x);
+  return mix(@h(vec2f(i, s)), @h(vec2f(i + 1.0, s)), f * f * (3.0 - 2.0 * f));
+}
+fn @bed(k: f32) -> f32 { return k * .5 + (@h(vec2f(k, 4.13)) - .5) * .28; }
+/** The stone's second joints on one plane of a face, u across and v up: beds split again into blocks of 0.4 to 1.1 m, each leaning its own way, their edges
+ *  worn round where a joint is open. The lean in u and v, how dark a joint is here, the block's tone; and whether a corner has broken off. */
+struct @Joint { lean: vec2f, dark: f32, tone: f32, spall: f32 }
+fn @joints(at: vec2f, fw: f32) -> @Joint {
+  var p = at;
+  let sg = floor(p.x + @line(p.y * .7, 3.3) * .8);
+  p.y += .09 * sin(p.x * .9 + p.y * 1.3) + .04 * sin(p.x * 3.3 - p.y * 2.1) + (@h(vec2f(sg, 7.7)) - .5) * .22;
+  var ri = floor(p.y / .5);
+  if (p.y < @bed(ri)) { ri -= 1.0; } else if (p.y >= @bed(ri + 1.0)) { ri += 1.0; }
+  let y0 = @bed(ri);
+  let rh = @bed(ri + 1.0) - y0;
+  let fy = (p.y - y0) / rh;
+  let h1 = @h(vec2f(ri, 17.31));
+  let cw = .45 + .75 * h1;
+  let hs = @h(vec2f(ri, 8.83));
+  let slant = select(1.0, -1.0, hs < .5) * (.18 + .4 * fract(hs * 7.31));
+  let cx = (p.x + h1 * 5.3 + slant * (p.y - y0) + .05 * sin(p.y * 4.7 + ri)) / cw;
+  let ci = floor(cx);
+  let fx = fract(cx);
+  let id = vec2f(ci, ri);
+  var c1 = @h(id + 3.1);
+  var c2 = @h(id + 9.7);
+  let c3 = @h(id + 21.9);
+  let sx = select(1.0, -1.0, fx < .5);
+  var sy = select(1.0, -1.0, fy < .5);
+  let ex = min(fx, 1.0 - fx) * cw;
+  var ey = min(fy, 1.0 - fy) * rh;
+  var wy = max(0.0, @line(p.x / .9, ri + step(.5, fy) + .5) - .5) * .05;
+  if (c3 < .4) {
+    let fc = .3 + .4 * c2 + (fx - .5) * (c1 - .5) * .5;
+    let dc = abs(fy - fc) * rh;
+    let cut = select(0.0, .002, c1 < .55);
+    if (fy > fc) { c1 = @h(id + 41.3); c2 = @h(id + 47.9); }
+    if (dc < ey) { ey = dc; sy = select(1.0, -1.0, fy > fc); wy = cut; }
+  }
+  let jx = @h(vec2f(ci + step(.5, fx), ri) + 5.5);
+  let wx = select(select(.006 + .012 * (jx - .92) / .08, .002, jx < .92), 0.0, jx < .55);
+  let aa = max(fw, .0001) * 1.5;
+  let dx = (1.0 - smoothstep(wx, wx + aa, ex)) * step(.0001, wx) * min(1.0, 4.0 * wx / (2.0 * wx + aa)) * mix(.5, 1.0, smoothstep(.004, .01, wx));
+  let dy = (1.0 - smoothstep(wy, wy + aa, ey)) * step(.0001, wy) * min(1.0, 4.0 * wy / (2.0 * wy + aa)) * mix(.5, 1.0, smoothstep(.004, .01, wy));
+  let bw = .05 + .08 * c3;
+  let bx = (1.0 - smoothstep(0.0, bw, ex - wx)) * (.35 * step(.0001, wx) + .65 * smoothstep(.004, .012, wx));
+  let by = (1.0 - smoothstep(0.0, bw, ey - wy)) * (.35 * step(.0001, wy) + .65 * smoothstep(.004, .012, wy));
+  var g = (vec2f(c1, c2) - .5) * .42 + vec2f(sx * bx, sy * by) * .8;
+  let csx = select(1.0, -1.0, c1 < .5);
+  let csy = select(1.0, -1.0, c3 < .5);
+  let size = .1 + .16 * c3;
+  let spall = step(c2, .25) * step(.5, sx * csx) * step(.5, sy * csy) * (1.0 - smoothstep(size - aa, size + aa, ex + ey * 1.3));
+  g = mix(g, vec2f(sx, sy) * .45 + (vec2f(c2, c1) - .5) * .3, spall);
+  return @Joint(g, max(dx, dy), c1 * .6 + c2 * .4, spall);
+}
 fn @tri(m: MaterialRow, q: vec3f, dx: vec3f, dy: vec3f, w: vec3f, tile: f32) -> vec4f {
   let a = q / tile;
   let x = dx / tile;
@@ -136,6 +198,21 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let sf = @tri(m, p.pos, p.ddx_pos, p.ddy_pos, w, 2.4);
   let sm = @tri(m, p.pos, p.ddx_pos, p.ddy_pos, w, 11.0);
   let near = 1.0 - smoothstep(30.0, 90.0, p.dist);
+  // The second joints, on the planes that the stone faces most. Gone by 28 m: further off they would read as a brick wall.
+  let fk = $joints * (1.0 - $granite) * (1.0 - smoothstep(12.0, 28.0, p.dist));
+  var lean = vec3f(0.0);
+  var open = 0.0;
+  var block = 0.0;
+  var spall = 0.0;
+  if (fk > .001) {
+    var wj = pow(abs(n), vec3f(10.0));
+    wj /= wj.x + wj.y + wj.z;
+    let wide = abs(p.ddx_pos) + abs(p.ddy_pos);
+    if (wj.x > .02) { let j = @joints(p.pos.zy, length(wide.zy)); lean += vec3f(0.0, j.lean.y, j.lean.x) * wj.x; open += j.dark * wj.x; block += (j.tone - .5) * wj.x; spall += j.spall * wj.x; }
+    if (wj.z > .02) { let j = @joints(p.pos.xy + vec2f(31.7, 0.0), length(wide.xy)); lean += vec3f(j.lean, 0.0) * wj.z; open += j.dark * wj.z; block += (j.tone - .5) * wj.z; spall += j.spall * wj.z; }
+    if (wj.y > .02) { let j = @joints(p.pos.xz + vec2f(57.1, 13.3), length(wide.xz)); lean += vec3f(j.lean.x, 0.0, j.lean.y) * (wj.y * .55); open += j.dark * wj.y * .6; block += (j.tone - .5) * wj.y * .6; }
+    lean *= fk; open *= fk; block *= fk; spall *= fk;
+  }
   let own = smoothstep(.2, .8, ws_tex(m, $noise, p.pos.xz * .0035 + p.pos.y * .0021, p.ddx_pos.xz * .0035, p.ddy_pos.xz * .0035).r);
   let g = $granite;
   let mot = mix(mix(sm.r, sf.r * .45 + sm.r * .55, near), sm.r, g * .75);
@@ -144,28 +221,52 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let spot = mix(1.0 - sm.r, sm.g, g);
   var c = mix(mix(${hex(70, 66, 62)}, ${hex(62, 64, 68)}, g), mid, smoothstep(.2, .72, mot + (bed - .5) * .35));
   c = mix(c, mix(${hex(136, 108, 76)}, ${hex(158, 142, 124)}, g), smoothstep(.62, .9, spot + bed * .3) * (.45 - .3 * g));
+  c *= 1.0 + block * .3;
+  c = mix(c, c * 1.12 + vec3f(.012, .01, .008), spall * .6);
+  if (g > 0.0) { c *= mix(1.0, .8 + .42 * @tri(m, p.pos, p.ddx_pos, p.ddy_pos, w, .55).g, g * (1.0 - smoothstep(14.0, 40.0, p.dist))); }
   c *= mix(.55, 1.0, smoothstep(.15, .85, p.col.r));
   c = mix(c, c * 1.28 + .015, smoothstep(.25, .8, p.col.b) * .7);
+  // Lichen in pale rosettes, now and then orange, where the stone faces the sky.
+  if (p.dist < 60.0) {
+    var ls = sf;
+    if (g < .5) { ls = @tri(m, p.pos, p.ddx_pos, p.ddy_pos, w, .9); }
+    let lich = smoothstep(.08, .3, ls.a) * step(.55, fract(ls.b * 5.7)) * smoothstep(.45, .7, spot) * (1.0 - smoothstep(25.0, 60.0, p.dist));
+    c = mix(c, mix(${hex(150, 154, 120)}, ${hex(176, 120, 58)}, step(.86, fract(ls.b * 3.1)) * (1.0 - g)), lich * smoothstep(-.2, .5, n.y + p.col.r * .4) * .8);
+  }
   // Moss on the tops and in the cracks.
   c = mix(c, mix(${hex(62, 78, 38)}, ${hex(92, 104, 52)}, sf.r), smoothstep(.55, .85, n.y + (sf.r - .5) * .5 + (spot - .5) * .6) * smoothstep(.5, .9, p.col.r) * (.85 - .5 * g));
   c = mix(c, mix(mix(${hex(44, 58, 32)}, ${hex(76, 90, 46)}, sf.g), ${hex(30, 32, 34)}, g * .85), (1.0 - smoothstep(.2, .5, p.col.r)) * smoothstep(.3, .62, sf.r * .7 + spot * .5) * .75);
+  c *= 1.0 - .5 * open;
   // Beds a few metres thick run through every wall, with a dark parting between, and rain streaks down them.
   let steep = 1.0 - smoothstep(.35, .7, abs(n.y));
   let dip = p.pos.y + p.pos.x * .11 + p.pos.z * .05 + (sm.r - .5) * 1.4;
-  let tone = ws_noise2(vec2f(dip * .7, .37));
+  let run = .047 * vec2f(p.ddx_pos.y + p.ddx_pos.x * .11, p.ddy_pos.y + p.ddy_pos.x * .11);
+  let tone = ws_tex(m, $soil, vec2f(dip * .047, .37), vec2f(run.x, 0.0), vec2f(run.y, 0.0)).g;
   c *= mix(1.0, mix(.8, 1.16, smoothstep(.3, .7, tone)), steep * (.8 - .6 * g));
-  c *= 1.0 - .3 * (1.0 - smoothstep(0.0, .07, abs(fract(dip * .31 + tone * .9) - .5))) * steep * (1.0 - g);
+  c *= 1.0 - .3 * (1.0 - smoothstep(0.0, .07, abs(fract(dip * .31 + tone * .9) - .5))) * steep * (1.0 - g) * (1.0 - fk);
   let along = dot(p.pos.xz, normalize(vec2f(-n.z, n.x) + .0001));
-  let streak = smoothstep(.5, .78, ws_noise2(vec2f(along * 4.0, p.pos.y * .12))) * steep;
-  c = mix(c, c * vec3f(.26, .29, .28), streak * .4);
+  // (its place along the face turns with the normal, so only a picture read broadly keeps still: fine noise here drew rings like a fingerprint's)
+  let sr = ws_tex(m, $soil, vec2f(along * .31, p.pos.y * .012 + along * .02), p.ddx_pos.xz * .31, p.ddy_pos.xz * .31).r;
+  let streak = smoothstep(.5, .78, sr) * steep;
+  // Under the fall the wall is wet through, and green-black where it never dries.
+  let fall = $wetFoot.xz - $wetTop.xz;
+  let ft = clamp(dot(p.pos.xz - $wetTop.xz, fall) / max(dot(fall, fall), .001), 0.0, 1.0);
+  let wet = (1.0 - smoothstep(2.5, 9.0, length(p.pos.xz - ($wetTop.xz + fall * ft)) + (sm.r - .5) * 4.0)) * (1.0 - smoothstep($wetTop.y, $wetTop.y + 2.0, p.pos.y));
+  c = mix(c, c * vec3f(.26, .29, .28), max(wet * mix(.55, 1.0, smoothstep(.35, .6, sr)), streak * .45));
+  c = mix(c, ${hex(34, 44, 34)}, wet * smoothstep(.3, .7, sf.r) * .45);
   let line = smoothstep(96.0, 124.0, p.pos.y + (sm.r - .5) * 30.0);
   // On the walls it lies on every ledge; from afar the room's simpler walls show little of it.
   c = mix(c, ${hex(244, 247, 255)}, line * smoothstep(.35, .65, n.y + (sm.r - .5) * .4) * mix(1.0, .2, smoothstep(50.0, 150.0, p.dist)));
   let lies = 1.0 - p.col.a;
   let snow = smoothstep(.3, .62, lies + (sf.r - .5) * .3 * step(lies, .97));
   c = mix(c, mix(${hex(206, 220, 242)}, ${hex(248, 250, 254)}, smoothstep(.3, .9, p.col.r) * (.5 + .5 * smoothstep(.25, .7, sm.r))), snow);
-  let ao = mix(.35, 1.0, p.col.r);
-  return @end(@lit(c, n, .08, 0.0, 0.0, ao, p.sun * @clouds(p, m), 0.0, p, z), 1.0, n, p, z);
+  let ao = mix(.35, 1.0, p.col.r) * (1.0 - .55 * open);
+  let face = normalize(n + lean * (1.0 - snow));
+  let sun = p.sun * @clouds(p, m);
+  var lit = @lit(c, face, .08, 0.0, 0.0, ao, sun, 0.0, p, z);
+  if (wet > .01) { lit += @shine(face, mix(.9, .38, wet * (.6 + .4 * streak)), ao, sun, p, z) * smoothstep(.01, .1, wet); }
+  // (a far build hides as long as the full one stands; each changes over by itself)
+  return @end(lit, 1.0, face, p, z);
 }`,
 });
 

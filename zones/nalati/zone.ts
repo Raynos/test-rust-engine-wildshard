@@ -39,7 +39,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');
   zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');
   zone.loss('the land mirrored in the river and lake, grass pressed down by feet, drops thrown by the waterfall, sparks');
-  zone.loss('on rocks the finest joints, grain and lichen, and the wet wall behind the waterfall');
+  zone.loss('on granite the finest relief of its grain');
   zone.spawn([1.5, height(1.5, 238) + .1, 238], 0);
   // Second place to start: the foot of the barrow's stair. In the room too, opening its door puts you here.
   zone.spawn([112, -5.9, 49], 0);

@@ -94,7 +94,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   });
   // ---- reeds and lying rocks ----
   copies('reeds', plain((S[6].chunks[0].hi[0] ?? S[6].chunks[0].lo[0]).geometry, 'aColor', ['aData']), material(things.paint, { sway: .16, wrap: .7, sheen: .35, brush: 0 }, { side: 'double' }), matrices(S[6]));
-  const kit = rockKit()!, stone = material(land.rock), rocky = new Map<string, BufferGeometry>();
+  const kit = rockKit()!, WET = w.cliffs.sets[0].near.material.uniforms, fallen = { wetTop: WET.uWetTop.value.toArray() as number[], wetFoot: WET.uWetFoot.value.toArray() as number[] }, stone = material(land.rock, fallen), loose = material(land.rock, { ...fallen, joints: 0 }), rocky = new Map<string, BufferGeometry>();
   const rock = (name: string): BufferGeometry => { let g = rocky.get(name); if (!g) { const k = (kit as any)[name]; rocky.set(name, (g = plain(k.near ?? k.mid, 'aColor'))); } return g; };
   for (const v of [0, 1, 2]) {      // boulders, slabs and blocks
     const full = rockOf(S[7 + v]), at = matrices(S[7 + v]), rocks = copies('rocks', full, stone, at);
@@ -112,20 +112,21 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   // Half of every wall is inside the hill, a different half each time: copies buried alike share a mesh without that part.
   const all = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
   // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
-  const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
+  const RIM = 16;
   for (const s of w.cliffs.sets) for (const rim of [false, true]) {
     const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
+    const look = material(land.rock, wall ? fallen : { ...fallen, joints: 0 }, rim ? { side: 'double' } : {});
     if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, all ? 0 : rim ? 4 : 8, height)) {
-      const full = copies('cliffs', g, rim ? both : stone, at);
+      const full = copies('cliffs', g, look, at);
       if (full && wall) kind(full, 'rock');
       if (!full) continue;
       // A cliff leaves, and a plain rock stays in its place.
-      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
+      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), look, at); if (rest) throwsShade(rest, false);
     }
   }
   // (the room never draws these from more than its middle build)
-  copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), stone, w.cliffs.talusAt.map((t: any) => t.m));
+  copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), loose, w.cliffs.talusAt.map((t: any) => t.m));
   const crag = w.cliffs.crag, peak = add('crag', plain(crag.full ?? crag.blocks, 'aColor'), material(land.rock, { granite: 1 })); peak.position.copy(crag.mesh.position);
   copies('ledge grass', tuft(plain(kit.tuft!.mid, 'aColor')), material(plants.grass, {}, { side: 'double' }), w.cliffs.tuftAt.map((t: any) => t.m));
   function tuft(g: BufferGeometry): BufferGeometry {
