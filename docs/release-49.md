@@ -1,6 +1,6 @@
 # Release 49
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 09:05.
 
 Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [48's](release-48.md), byte for byte.
 
