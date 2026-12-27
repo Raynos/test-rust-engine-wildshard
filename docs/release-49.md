@@ -20,6 +20,14 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 - **On iPhones and iPads a helper makes the shaders,** so the picture no longer stands still for them. An iPhone 13 flew 9 s after
   a first visit began, and 57 s without the helper. When it is hot it still stutters on a first visit. Safari on a Mac makes its shaders
   itself, as in 48: in the one visit that was tried there, all was sharp far later with the helper
+- **An iPhone's page that is loaded again takes a new process each third time.** Safari goes on in the same one, and 80 to 90 MB of each
+  page before stay in it. Now the third time goes by a small page in between. On an iPhone 13 in Low, all in one tab:
+  - With it, ten loads and none ended. The 4th, 7th and 10th went by the small page, and each took a new process. The page took at most
+    1,235 MB, and 793 to 861 after such a trip. iOS allows 1,536
+  - Without it, with a minute's flight in each visit, seven lived and the eighth was ended for its memory
+  - When it goes by the small page, the loading picture comes 3.1 to 6.0 s after the click, otherwise 1.1 to 3.0. One can fly no later:
+    after 8.6 to 14.6 s, otherwise 8.6 to 16.5
+- **An upright phone loads its own part of the start picture,** 89 KB in place of 162, and unpacked it holds 7 MB and not 15
 - **A first visit fills the line better.** What lies ahead comes in larger pieces, and little of it until the picture is sharp. On a
   simulated line of 66 Mbit/s with 50 ms, middle of six pairs in turns: "Fly early" comes after 4.7 s and not 5.1, the picture is sharp
   after 23.8 s and not 27.7, and all is there after 53.3 s and not 57.7. From the real line there is no number yet: our own
@@ -54,9 +62,9 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 
 ## How it was checked
 
-- **Page, server and app are of `afaee6f1`.** Its engine is the same, byte for byte, as that of `c193b420`, and only three files of the menu
-  and the loading screen came after it. So what needs the graphics card and a computer ran on `c193b420`
-- **Tests:** 1,155 of Rust, 56 of the graphics crate and 3 with real zones on `c193b420`; TypeScript on `afaee6f1`; 56 on the graphics card on
+- **Page, server and app are of `06da2cd4`.** Its engine is the same, byte for byte, as that of `c193b420`, and only the page around it changed
+  after that: menu, loading screen and service worker. So what needs the graphics card and a computer ran on `c193b420`
+- **Tests:** 1,155 of Rust, 56 of the graphics crate and 3 with real zones on `c193b420`; TypeScript on `06da2cd4`; 56 on the graphics card on
   `d3a36abf`, and nothing in `crates/gpu` changed after it. Both lints are clean
 - **Play:** five minutes through several zones, two people who meet, 48 and 49 together, the button, coming back from 48 in Chrome and
   Safari's engine
@@ -73,3 +81,5 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 - **On an iPhone the page sometimes grows without end.** In High once in ten late visits, by 33 MB a second until iOS ended the page. In Low
   once in 166 visits of 15 s and more, 330 minutes in all, by 16 MB a second for at least 20 s. Nobody knows the cause. The numbers
   would fit if about every second picture of the canvas were kept
+- **Safari's process for graphics grows from visit to visit in one tab,** and iOS allows it 300 MB. Without the new process it came to 265 MB over
+  eight visits. With it, it lay between 103 and 230 over ten loads
