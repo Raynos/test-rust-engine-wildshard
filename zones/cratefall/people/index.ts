@@ -86,7 +86,7 @@ class Sheet {
   position: number[] = []; normal: number[] = []; uv: number[] = []; bones: number[] = []; weights: number[] = []; colour: number[] = []; stuff: number[] = []; kind: number[] = [];
   done(): Corners { return { position: Float32Array.from(this.position), normal: Float32Array.from(this.normal), uv: Float32Array.from(this.uv), bones: Uint8Array.from(this.bones), weights: Float32Array.from(this.weights), colour: Float32Array.from(this.colour), stuff: Float32Array.from(this.stuff), kind: Uint16Array.from(this.kind) }; }
 }
-const empty = (): Soup => ({ position: [], normal: [], uv: [], bones: [], weights: [], colour: [], stuff: [], kind: [], skin: [], limb: [], near: [], far: [] });
+const empty = (): Soup => ({ position: [], normal: [], uv: [], bones: [], weights: [], colour: [], stuff: [], kind: [], skin: [], limb: [], low: [], near: [], far: [] });
 const clamp = (v: number): number => Math.min(1, Math.max(0, v)), placed = (v: number): number => clamp(v / ON_HEAD + 0.5);
 
 /** Every bone as it stands, without the size of whoever it is. */
@@ -107,7 +107,7 @@ function soupOf(room: Room, rig: any, look: any, prop: Mesh | null, held: Matrix
     p.fromBufferAttribute(A.position!, i); own.fromBufferAttribute(A.normal!, i); v.set(0, 0, 0); n.set(0, 0, 0);
     for (let k = 0; k < 4; k++) { const w = A.skinWeight!.getComponent(i, k); if (w <= 0) continue; const m = bind[A.skinIndex!.getComponent(i, k)]!; v.addScaledVector(q.copy(p).applyMatrix4(m), w); n.addScaledVector(q.copy(own).applyMatrix4(new Matrix4().extractRotation(m)), w); }
     n.normalize(); const slot = Math.floor((A.aSlot!.getX(i) + 0.5) % 32), metal = A.aMRE!.getX(i), rough = A.aMRE!.getY(i), glow = A.aMRE!.getZ(i), y = p.y - middle;
-    s.position.push(v.x, v.y, v.z); s.normal.push(n.x, n.y, n.z); s.kind.push(kind); s.skin.push(slot === skin); s.limb.push(limbs[A.skinIndex!.getComponent(i, 0)]!);
+    s.position.push(v.x, v.y, v.z); s.normal.push(n.x, n.y, n.z); s.kind.push(kind); s.skin.push(slot === skin); s.limb.push(limbs[A.skinIndex!.getComponent(i, 0)]!); s.low.push(/^(shin|foot|armF|hand|fing|thumb)/.test(bones[A.skinIndex!.getComponent(i, 0)]!.name));
     s.uv.push(...(kind & FACE ? [0.5 + A.aSkinChart!.getX(i) / 2, (A.aSkinChart!.getY(i) + row) * ROW / WIDE] : [A.uv!.getX(i) / 2, A.uv!.getY(i) * BODY_TALL / WIDE]));
     for (let k = 0; k < 4; k++) { s.bones.push(A.skinIndex!.getComponent(i, k)); s.weights.push(Math.max(0, A.skinWeight!.getComponent(i, k))); }
     // Teeth stand behind the lips, in their shade.
@@ -133,7 +133,7 @@ function soupOf(room: Room, rig: any, look: any, prop: Mesh | null, held: Matrix
     for (let j = 0; j < B.position!.count; j++) {
       const layer = Math.round(B.aLayer!.getX(j)), t = tile(layer), off = first.get(j) ?? [0, 0, 0], u = clamp(B.uv!.getX(j) - off[0]), w = clamp(B.uv!.getY(j) - off[1]), inset = 2;
       s.position.push(...v.fromBufferAttribute(B.position!, j).applyMatrix4(held).toArray()); s.normal.push(...n.fromBufferAttribute(B.normal!, j).applyMatrix4(turn).normalize().toArray());
-      s.uv.push((t.u + inset + u * (TILE - inset * 2)) / WIDE, (t.v + inset + w * (TILE - inset * 2)) / WIDE); s.kind.push(PICTURED | CARRIED); s.skin.push(false); s.limb.push(9);
+      s.uv.push((t.u + inset + u * (TILE - inset * 2)) / WIDE, (t.v + inset + w * (TILE - inset * 2)) / WIDE); s.kind.push(PICTURED | CARRIED); s.skin.push(false); s.limb.push(9); s.low.push(false);
       s.bones.push(bones.length, 0, 0, 0); s.weights.push(1, 0, 0, 0); s.colour.push(...[0, 1, 2].map((k) => Math.sqrt(clamp(B.color!.getComponent(j, k) * HEADROOM))), clamp((B.aEmit?.getX(j) ?? 0) / 4)); s.stuff.push(t.metal, t.rough, 0);
     }
     const all = list.map((j) => j + from); s.near.push(...all); s.far.push(...all);
