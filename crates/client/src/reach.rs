@@ -104,6 +104,10 @@ impl Reach {
         self.had = self.best.map(|b| b.what);
         self.had.filter(|_| is_new)
     }
+    /// What E would be pressed at.
+    pub fn at(&self) -> Option<What> {
+        self.best.map(|b| b.what)
+    }
     /// What E does here, for a phone's button.
     pub fn word(&self) -> Option<String> {
         self.best.map(|b| b.word.as_str().to_owned())

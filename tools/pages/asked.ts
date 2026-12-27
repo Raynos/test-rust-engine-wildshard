@@ -56,7 +56,7 @@ export function zonesIn(sent: Buffer): string[] {
   throw new Error('this world file has no zones');
 }
 
-export interface Known { world: string; zones: string[]; heroes: string[]; music: string[]; /** Those where somebody lives. */ folk?: string[] }
+export interface Known { world: string; zones: string[]; heroes: string[]; music: string[]; /** Those where somebody lives, and those where they speak. */ folk?: string[]; voices?: string[] }
 /** Which names there can be where one is put together. The second star of two is what `names.ts` puts there online. */
 const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
@@ -74,6 +74,7 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/**.folk': (k) => (k.folk?.length ? [`data/${k.world}.folk`] : []),
   'data/**.wslife': (k) => (k.folk ?? []).map((z) => `data/${z}.wslife`),
+  'data/**.wsvoice': (k) => (k.voices ?? []).map((z) => `data/${z}.wsvoice`),
   'data/**.floor': (k) => k.zones.map((z) => `data/${z}.floor`),
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
@@ -114,8 +115,9 @@ export function check(page: string, data: string, world: string, crates: string)
   // In a folder that goes online only today's own names count: one of the release before is another file.
   const online = existsSync(join(page, 'page.html')), where = (n: string) => join(data, online ? named(n) : n);
   // Without the world's list the page asks for nobody, and that is no fault.
-  const list = where(`${world}.folk`), folk = existsSync(list) ? readFileSync(list, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [];
-  const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music, folk });
+  const list = where(`${world}.folk`), lines = existsSync(list) ? readFileSync(list, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone]) => zone) : [];
+  const folk = lines.map(([zone]) => zone!), voices = lines.filter((l) => l.slice(1).includes('voice')).map(([zone]) => zone!);
+  const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music, folk, voices });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
     if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;

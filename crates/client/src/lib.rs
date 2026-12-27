@@ -138,6 +138,8 @@ mod start;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod cast;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod voices;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod winds;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod world;

@@ -1230,6 +1230,12 @@ pub fn start() -> Result<(), JsValue> {
         if let Some(word) = text("offer") {
             p.offers.replace(word);
         }
+        if text("voice").is_some() {
+            let voices = get(&p.window, "voices");
+            if let Ok(hear) = get(&voices, "hear").dyn_into::<Function>() {
+                let _ = hear.call1(&voices, &e.data());
+            }
+        }
         for name in ["talk_look", "talk"] {
             let talking = get(&p.window, "talking");
             if let (Some(t), Ok(hear)) = (text(name), get(&talking, "hear").dyn_into::<Function>()) {

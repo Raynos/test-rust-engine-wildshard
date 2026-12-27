@@ -79,6 +79,8 @@ pub struct Actors {
     /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
     looks: bool,
+    /// Their voices are on the way, so nobody can be spoken to yet.
+    pub waits: bool,
 }
 
 impl Actors {
@@ -108,6 +110,7 @@ impl Actors {
             talk: None,
             turn: 0,
             looks: false,
+            waits: false,
         }
     }
 
@@ -117,10 +120,14 @@ impl Actors {
     fn facts(&self, with: usize) -> Facts {
         Facts { hour: self.hour, times: self.times[with] as f32 }
     }
+    /// What they would say first.
+    pub fn first(&self, life: &Life, with: usize) -> Option<Talk> {
+        let page = talk::first(life, life.actors.get(with)?.talk, &self.facts(with))?;
+        Some(Talk { with, page, line: 0 })
+    }
     /// E was pressed at somebody: they say their first page.
     pub fn speak(&mut self, life: &Life, with: usize) {
-        let page = life.actors.get(with).and_then(|a| talk::first(life, a.talk, &self.facts(with)));
-        self.talk = page.map(|page| Talk { with, page, line: 0 });
+        self.talk = self.first(life, with);
         if self.talk.is_some() {
             self.times[with] += 1;
         }
@@ -178,7 +185,7 @@ impl Actors {
             if !spoken_to && one.talks < 0.01 {
                 one.talks = 0.0;
             }
-            let can = self.talk.is_none() && !one.now.hidden && actor.talk != format::NONE;
+            let can = self.talk.is_none() && !self.waits && !one.now.hidden && actor.talk != format::NONE;
             if can && let Some(word) = self.hints[actor.manner as usize] {
                 let over = |metres: f32| at.moved(Vec3::Y * metres * actor.size);
                 let (eyes, hint) = (over(manner.eyes), over(manner.hint));

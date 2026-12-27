@@ -377,6 +377,9 @@ comes with the first press, because the first sound holds the page still for up 
 then. It fetches its first piece once the picture is sharp, or half a minute after PLAY could be pressed.
 Nothing waits for it.
 
+`voices.js` says aloud what somebody of a zone says, from the packets that the engine sends ahead: `docs/life-format.md`,
+section 5. `voices.now()` tells which line is on, how long it was waited for and what failed.
+
 - **When it changes:** a zone's piece comes 244 m from its middle and goes at 257 m, after a second and a
   half at the new place, and the two fade into each other for 2 s. Whoever crosses zones faster than
   110 m/s hears the roads.

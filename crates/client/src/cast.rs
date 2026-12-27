@@ -1,6 +1,6 @@
 //! Gets whatever lives in a zone to the card and has it talk. `world.folk` beside the world names the zones that have
 //! such a file, a line for each, and `name.wslife` is that file: it comes when one is in the zone and nothing nearer is
-//! waited for. One zone's life is here at a time.
+//! waited for. One zone's life is here at a time. A zone with `voice` behind its name has a `name.wsvoice` too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,16 +12,33 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::actors::{Actors, Talk, Watch};
 use crate::params::Params;
-use crate::reach::Reach;
+use crate::reach::{Reach, What};
+use crate::voices::{Line, Voices};
 use crate::winds::Coming;
 use crate::world::World;
 
-type Inbox<T> = Rc<RefCell<Option<Result<T, String>>>>;
+pub(crate) type Inbox<T> = Rc<RefCell<Option<Result<T, String>>>>;
 
 struct Here {
     zone: String,
     life: Rc<Life>,
     actors: Actors,
+    voices: Option<Voices>,
+    /// For whom lines were last looked up: who talks, who could, and which lines were here.
+    heard: (Option<Talk>, Option<What>, u32),
+}
+
+/// A line of `world.folk`.
+struct Listed {
+    zone: String,
+    speaks: bool,
+}
+impl Listed {
+    fn read(line: &str) -> Option<Self> {
+        let mut words = line.split_whitespace();
+        let zone = words.next()?.to_owned();
+        Some(Self { zone, speaks: words.any(|w| w == "voice") })
+    }
 }
 
 /// How far a zone's file has come.
@@ -35,8 +52,8 @@ pub struct Cast {
     /// False: nobody is wanted.
     on: bool,
     phone: bool,
-    list: Coming<Vec<String>>,
-    zones: Vec<String>,
+    list: Coming<Vec<Listed>>,
+    zones: Vec<Listed>,
     /// Those whose file can't be had.
     failed: Vec<String>,
     comes: Option<(String, Stage)>,
@@ -51,7 +68,7 @@ pub struct Cast {
 }
 
 /// Does it over some frames, and puts there what came of it.
-fn later<T: 'static>(job: impl Future<Output = Result<T, String>> + 'static) -> Inbox<T> {
+pub(crate) fn later<T: 'static>(job: impl Future<Output = Result<T, String>> + 'static) -> Inbox<T> {
     let inbox = Inbox::default();
     let there = inbox.clone();
     spawn_local(async move {
@@ -64,11 +81,7 @@ fn later<T: 'static>(job: impl Future<Output = Result<T, String>> + 'static) -> 
 impl Cast {
     pub fn new(on: bool, phone: bool, presses: [i32; 2]) -> Self {
         let read = |text: &str| {
-            Ok(text
-                .lines()
-                .map(|l| l.trim().to_owned())
-                .filter(|l| !l.is_empty())
-                .collect())
+            Ok(text.lines().filter_map(Listed::read).collect())
         };
         Self {
             on,
@@ -107,9 +120,11 @@ impl Cast {
             self.zones = zones;
         }
         let wrong = self.come(r, p, world, looks, calm);
-        let Some(Here { zone, life, actors }) = &mut self.here else {
+        let Some(Here { zone, life, actors, voices, .. }) = &mut self.here else {
             return wrong;
         };
+        let hoarse = voices.as_mut().and_then(|v| v.come(looks.dt));
+        actors.waits = voices.as_ref().is_some_and(|v| !v.are_ready());
         let lives = |cell| world.name_at(cell).is_some_and(|n| n == zone);
         let eye = looks.sight.eye.cell;
         // Whoever has just left the zone still sees them over its edge.
@@ -128,7 +143,7 @@ impl Cast {
             }
             painter.write(&r.pools);
         }
-        wrong
+        wrong.or(hoarse)
     }
 
     /// The next step towards having whatever lives in the zone one is in.
@@ -163,7 +178,10 @@ impl Cast {
                     return None;
                 }
                 Stage::Made(inbox) => inbox.borrow_mut().take()?.map(|painter| {
+                    let speaks = self.zones.iter().any(|z| z.zone == *name && z.speaks);
                     self.here = Some(Here {
+                        voices: speaks.then(|| Voices::new(p.beside(name, "wsvoice"))),
+                        heard: Default::default(),
                         zone: name.clone(),
                         life: painter.life.clone(),
                         actors: Actors::new(&painter.life, self.phone),
@@ -191,8 +209,9 @@ impl Cast {
             };
         }
         let is_here = self.here.as_ref().is_some_and(|h| h.zone == zone);
-        let is_known = |names: &[String]| names.iter().any(|n| n == zone);
-        if calm && !is_here && is_known(&self.zones) && !is_known(&self.failed) {
+        let has_life = self.zones.iter().any(|z| z.zone == zone);
+        let has_failed = self.failed.iter().any(|n| n == zone);
+        if calm && !is_here && has_life && !has_failed {
             let url = p.beside(zone, "wslife");
             let read = later(async move {
                 let file = crate::hero::fetch(&url, false).await?;
@@ -218,6 +237,29 @@ impl Cast {
         }
     }
 
+    /// A line that the page will want: what is said now, what comes after it, or what the one says whom E would be
+    /// pressed at.
+    pub fn sounds(&mut self, near: Option<What>) -> Option<Line> {
+        let Here { life, actors, voices, heard, .. } = self.here.as_mut()?;
+        let voices = voices.as_mut()?;
+        let (talk, now) = (actors.talk(), voices.stage());
+        if *heard == (talk, near, now) {
+            return None;
+        }
+        let could = match near {
+            Some(What::Talk(n)) if talk.is_none() => actors.first(life, n as usize),
+            _ => None,
+        };
+        for t in [talk, talk.and_then(|t| actors.next(life, t)), could].into_iter().flatten() {
+            let page = ::actors::talk::page(life, life.actors[t.with].talk, t.page);
+            if let Some(line) = voices.line(life.word(page.sound)) {
+                return Some(line);
+            }
+        }
+        *heard = (talk, near, now);
+        None
+    }
+
     /// What the page has to show from now on, if that has changed: the look of this zone's talks, one name and value
     /// in each line; or who speaks and what they say. Nothing in it: the talk is over.
     pub fn says(&mut self) -> Option<(&'static str, String)> {
@@ -238,8 +280,9 @@ impl Cast {
             let line = t.line + 1;
             // The page only asks whether it is the last.
             let many = line + u32::from(actors.next(life, t).is_some());
-            let says = life.word(::actors::talk::page(life, a.talk, t.page).says);
-            format!("{}\n{}\n{line} {many}\n{says}", life.word(a.name), life.word(a.role))
+            let page = ::actors::talk::page(life, a.talk, t.page);
+            let (says, sound) = (life.word(page.says), life.word(page.sound));
+            format!("{}\n{}\n{line} {many} {sound}\n{says}", life.word(a.name), life.word(a.role))
         });
         Some(("talk", text))
     }

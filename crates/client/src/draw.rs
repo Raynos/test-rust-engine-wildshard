@@ -1341,6 +1341,16 @@ impl App {
             _ => None,
         };
         self.cast.hear(with, uses, hushes);
+        if let Some(l) = self.cast.sounds(self.reach.at()) {
+            let packets = js_sys::Uint8Array::from(&l.packets[..]);
+            let _ = self.scope.post_message(&obj(&[
+                ("voice", l.name.into()),
+                ("lead", l.lead.into()),
+                ("samples", l.samples.into()),
+                ("lengths", js_sys::Uint16Array::from(&l.lengths[..]).into()),
+                ("packets", packets.into()),
+            ]));
+        }
         if let Some((name, text)) = self.cast.says() {
             tell(&self.scope, name, &text);
         }

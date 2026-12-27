@@ -21,7 +21,7 @@ what it wants of the game's code, and a function that gives a `Life` back. The g
 can stand on comes from the zone's last build. Then `cook life` packs the file, reads it as a page
 would, and compiles the zone's shading together with the engine's.
 
-`world.folk` beside the world lists the zones that have such a file, one name in each line.
+`world.folk` beside the world lists the zones that have such a file, one name in each line, with `voice` behind it if there is a `.wsvoice` too.
 
 ## 2. The five things in the SDK
 
@@ -118,12 +118,16 @@ magic `WSVOICE1`. A line is found by the name that its page has.
 The chunks lie in this order, so one request for the beginning of the file, up to `REST`, brings all that somebody can say
 at the first press of E. The rest comes by itself afterwards. Packets are bare, one channel at 48 kHz.
 
+The engine asks for the first 512 KiB, and nobody can be spoken to before the first lines are here, or for 2 s at most. A line's
+packets go to the page before it is wanted: when E could be pressed at somebody, and while the line before it is said.
+`web/voices.js` unpacks them with the browser's `AudioDecoder`. Where that is missing or fails, the line is only text.
+
 `wshard voice <zone> --from <folder>` makes it, beside the `.wslife` that is there. The folder has one Ogg Opus file a line,
 called as the line's page calls it. Which lines can be the first is read from the talks. A page without a file stays text and
 is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
 
 ## 6. Not here yet
 
-- Voices are in a file of their own, section 5. Nobody plays them yet.
+- Voices in the Mac app: it shows the text alone. In the page nobody's mouth moves yet.
 - Levels made for each distance, movements in layers, more than 64 bones, a packed picture.
 - Light of a place written down when the file is made. The page still asks the ground for it.

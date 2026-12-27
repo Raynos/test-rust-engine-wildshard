@@ -1,5 +1,5 @@
 // What somebody of a zone says, in a box that looks as the zone wants it. The engine knows who speaks and which line it
-// is: it sends `talk` (name, role, "line of lines" and the text, each in a line of its own, or nothing when it is
+// is: it sends `talk` (name, role, "line lines recording" and the text, each in a line of its own, or nothing when it is
 // over) and once for each zone `talk_look`, a name and a value in each line. All that is pressed here goes back as
 // keys: E is the next line, and `Hush` the end. It stands before menu.js, which would take Esc for a pause.
 (() => {
@@ -132,8 +132,9 @@
     open = news !== "";
     root.classList.toggle("on", open);
     clearTimeout(timer);
-    if (!open) return;
-    const [who, does, at, ...words] = news.split("\n"), [now, many] = at.split(" ").map(Number);
+    if (!open) return void window.voices?.say();
+    const [who, does, at, ...words] = news.split("\n"), [now, many, recording] = at.split(" ");
+    window.voices?.say(recording);
     name.textContent = who;
     role.textContent = does;
     name.parentElement.style.display = who ? "" : "none";

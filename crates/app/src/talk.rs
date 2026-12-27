@@ -147,7 +147,9 @@ impl Line {
     fn read(said: &str) -> Option<Self> {
         let mut parts = said.splitn(4, '\n');
         let (name, role) = (parts.next()?.into(), parts.next()?.into());
-        let (now, many) = parts.next()?.split_once(' ')?;
+        // Behind them stands what the recording is called.
+        let mut at = parts.next()?.split(' ');
+        let (now, many) = (at.next()?, at.next()?);
         let text = parts.next()?.into();
         Some(Self {
             name,

@@ -714,7 +714,7 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
-    rows.push(musicRow());
+    rows.push(soundRow("Music", "music", 0.7), soundRow("Voices", "voices", 0.9));
     if (engine()?.callMe) rows.push(nameRow());
     if (!engine() || engine().heroes) rows.push(...heroRow());
     return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
@@ -829,19 +829,19 @@
     return make("div", "setting", make("span", "", "Your name, over your head"), field);
   }
 
-  /** How loud `web/music.js` plays. It comes with the first press and then reads what is saved here. */
-  function musicRow() {
+  /** How loud `web/music.js` and `web/voices.js` are. They come with the first press and then read what is saved here. */
+  function soundRow(name, key, first) {
     const says = () => (range.value > 0 ? `${Math.round(range.value * 100)}%` : "off"), range = make("input"), now = make("output");
-    Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved.music ?? 0.7 });
-    range.setAttribute("aria-label", "Music");
+    Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved[key] ?? first });
+    range.setAttribute("aria-label", name);
     set(now, says());
     range.addEventListener("input", () => {
-      saved.music = Number(range.value);
+      saved[key] = Number(range.value);
       set(now, says());
-      window.music?.volume(saved.music);
+      window[key]?.volume(saved[key]);
       save();
     });
-    return make("div", "setting", make("span", "", "Music"), make("div", "slide", range, now));
+    return make("div", "setting", make("span", "", name), make("div", "slide", range, now));
   }
 
   /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */
