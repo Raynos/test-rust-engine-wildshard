@@ -34,7 +34,7 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 
 - **Done when:** a first visit is sharp clearly sooner than with 48, and nothing is loaded for nothing.
 - **Now:** 23.8 s in place of 27.7 until everything is sharp, on a simulated line of 66 Mbit/s. iPhones keep 48's way for now.
-- 390 MB for the ten zones is enough for now. The speed is what counts.
+- The size itself, 392 MB for the ten zones, comes after release 50: see "The order".
 
 ### 3. 120 FPS
 
