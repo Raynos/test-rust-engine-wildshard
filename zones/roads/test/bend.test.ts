@@ -4,7 +4,7 @@ import { Group, InstancedMesh, Mesh, Vector3 } from 'three';
 import { defineZone } from '@engine2/sdk';
 import { checkPack } from '@engine2/sdk/read';
 import { reopen, runZone } from '@engine2/sdk/run';
-import { BANK, bendCliff, bendRound, bendStrip, cornerOf, FLAT, GAP, needsCliff, readEdge, SIDE, vergeAt, VOID, type Beside, type Edge } from '../bend.ts';
+import { ashore, BANK, bendCliff, bendRound, bendStrip, cornerOf, edgeAt, FLAT, GAP, needsCliff, readEdge, SIDE, vergeAt, VOID, type Beside, type Edge } from '../bend.ts';
 import { cliff, fit, round, strip } from '../parts/pieces.ts';
 import { FOOT, HIGH, Kerb, type Spot } from '../parts/shape.ts';
 
@@ -23,8 +23,12 @@ test('an edge is read past posts, and has no height where there is no land', () 
   assert.equal(readEdge((x) => (Math.abs(x - 100) < 0.5 ? 9 : 2), 'north')[140], 2);
   assert.equal(none[50], null); assert.equal(high.length, 201);
 });
-test('a verge is level at the gate, climbs at most what a bank can, and ends at the shared corner', () => {
-  for (const e of [wavy, high, none]) { const c = corners(e); assert.ok(vergeAt(e, c, 0) === 0); assert.ok(vergeAt(e, c, 5) === 0); assert.ok(Math.abs(vergeAt(e, c, -SIDE) - c[0]) < 1e-9); assert.ok(Math.abs(vergeAt(e, c, SIDE) - c[1]) < 1e-9); for (let s = -SIDE; s <= SIDE; s++) assert.ok(Math.abs(vergeAt(e, c, s)) <= BANK); }
+test('a verge meets the land at the gate too, climbs at most what a bank can, and ends at the shared corner', () => {
+  for (const e of [wavy, high, none]) { const c = corners(e); for (const s of [0, 5]) assert.equal(vergeAt(e, c, s), Math.min(BANK, Math.max(-BANK, edgeAt(e, s)))); assert.ok(Math.abs(vergeAt(e, c, -SIDE) - c[0]) < 1e-9); assert.ok(Math.abs(vergeAt(e, c, SIDE) - c[1]) < 1e-9); for (let s = -SIDE; s <= SIDE; s++) assert.ok(Math.abs(vergeAt(e, c, s)) <= BANK); }
+});
+test('a zone that ends in water gets a beach: its verge stops just under the water, and the rest is a cliff', () => {
+  const beach = ashore(none, -1.6); assert.ok(beach.every((y) => y === -1.6)); assert.equal(vergeAt(beach, [-1.6, -1.6], 100), -1.6);
+  assert.ok(needsCliff(none, [-1.6, -1.6], beach)); assert.deepEqual(ashore(wavy, undefined), wavy);
 });
 test('a strip meets the land where it can, stays level by the road, and needs a cliff only where the land is too high or missing', async () => {
   const low: Beside = { edge: wavy, corners: corners(wavy) }, up: Beside = { edge: high, corners: corners(high) };
@@ -67,5 +71,5 @@ test('a kerb shows its outside: every face points away from the block, whichever
   }
 });
 test('a cliff stands on the verge and ends at the land, up or down', async () => {
-  for (const e of [high, none]) { const b: Beside = { edge: e, corners: corners(e) }, all = await points((part) => cliff(part), bendCliff(b)); const at = all.filter(({ p }) => Math.abs(p.z) < 1).map(({ p }) => p.y); assert.ok(Math.abs(Math.min(...at) - Math.min(0, e === high ? 60 : VOID)) < 1e-3); assert.ok(Math.abs(Math.max(...at) - Math.max(0, e === high ? 60 : VOID)) < 1e-3); }
+  for (const e of [high, none]) { const b: Beside = { edge: e, corners: corners(e) }, all = await points((part) => cliff(part), bendCliff(b)); const at = all.filter(({ p }) => Math.abs(p.z) < 1).map(({ p }) => p.y); assert.ok(Math.abs(Math.min(...at) - (e === high ? BANK : VOID)) < 1e-3); assert.ok(Math.abs(Math.max(...at) - (e === high ? 60 : -BANK)) < 1e-3); }
 });

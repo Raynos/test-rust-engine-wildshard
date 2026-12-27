@@ -23,7 +23,7 @@ import { SIDES } from './src/solid.ts';
 import { overRing, sayOver } from './src/over.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
+const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'shore', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
 for (let i = 2; i < process.argv.length; i++) {
   const w = process.argv[i], name = w.slice(2);
   if (!w.startsWith('--')) { words.push(w); continue; }
@@ -61,7 +61,7 @@ function sayStale(from: string, slug: string): void {
 function ring(from: string, to: string): void {
   const at = flags.get('pieces') ?? join(ROOT, 'out'), pieces: Pieces = { strip: readPack(join(at, 'road-strip.wspack')), round: readPack(join(at, 'road-round.wspack')), cliff: readPack(join(at, 'road-cliff.wspack')) };
   // Read once: a pack may be rebuilt at any moment, and the hash must be of what was used.
-  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look'), zone.pack.spaces[0]));
+  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone, flags.has('shore') ? Number(flags.get('shore')) : undefined), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look'), zone.pack.spaces[0]));
   sayStale(from, zone.pack.zone.slug);
   // Under another name until it has been looked at, so nobody cooks one with faults by mistake.
   const { bytes } = writePack(`${to}.faulty`, pack, data), made = readPack(`${to}.faulty`);

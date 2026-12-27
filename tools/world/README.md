@@ -19,6 +19,8 @@ Cook it like any other.
   nine kinds need nine sets, not one for every pair of neighbours. The world file needs no roads.
 - A zone whose land has a material named `land-and-verges` gets it on its verges and cliffs too, such as Glowfen, whose mist
   would otherwise end at a sharp line. The material has to use the points' colours.
+- `--shore -1.6` for a zone that ends in water: no verge goes lower than that, so the road's bank ends as a beach just under the
+  still water, and a cliff goes on down from there.
 - `<out.wspack>.from.json` beside the result names the source pack and its sha256, the same number
   that `wshard check` prints the start of. If they differ, ring the zone again.
 - `--look` takes the colour of the verges from an earlier cook of the zone, with

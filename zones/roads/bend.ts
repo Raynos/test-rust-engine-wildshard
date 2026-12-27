@@ -6,7 +6,8 @@
 //   strip  y += verge(s) * slope(|x|)              every point, every field sample, every placed copy past |x| = FLAT
 //   round  y += corner * slope(|x|) * slope(|z|)   the same, for each of the four corners
 //   cliff  y  = verge(s) + y * (edge(s) - verge(s))   the piece is one metre tall and stands on the land's border
-// and `verge` is the land's edge, held to what a bank can climb, level at the gate, and eased into the corners.
+// and `verge` is the land's edge, held to what a bank can climb, at the gate as well, and eased into the corners. A zone ends as its
+// room ends: whatever lies between its edge and the road is made up for out here.
 
 export const PITCH = 562.5, SIDE = 250, GAP = 31.25;
 /** Level ground reaches this far from the middle of the road. */
@@ -41,20 +42,21 @@ export function readEdge(ground: (x: number, z: number) => number | null, side: 
   });
 }
 const bank = (y: number): number => Math.min(BANK, Math.max(-BANK, y));
+/** An edge for the verge of a zone that ends in water: it runs out as a beach at `shore`, just under the still water, and what is deeper is a cliff's. */
+export const ashore = (edge: Edge, shore: number | undefined): Edge => (shore === undefined ? edge : edge.map((y) => Math.max(shore, y ?? VOID)));
 /** The height all pieces share where four squares meet: the middle of the two edges that end at this corner. */
 export const cornerOf = (a: Edge, aEnd: -1 | 1, b: Edge, bEnd: -1 | 1): number => (bank(edgeAt(a, aEnd * SIDE)) + bank(edgeAt(b, bEnd * SIDE))) / 2;
 /** The height of the verge at the border. `corners`: the heights at s = -250 and at s = 250. */
 export function vergeAt(edge: Edge, corners: readonly [number, number], s: number): number {
-  const y = bank(edgeAt(edge, s)) * smooth(6, 16, Math.abs(s));               // level at the gate, whatever the land does
-  return mix(y, corners[s < 0 ? 0 : 1], smooth(SIDE - 40, SIDE, Math.abs(s)));
+  return mix(bank(edgeAt(edge, s)), corners[s < 0 ? 0 : 1], smooth(SIDE - 40, SIDE, Math.abs(s)));
 }
 /** A cliff piece is needed on a side where the verge ends anywhere more than this away from the land. */
 export const STEP = 0.4;
-export const needsCliff = (edge: Edge, corners: readonly [number, number]): boolean => edge.some((_, i) => { const s = (i / (edge.length - 1)) * 2 * SIDE - SIDE; return Math.abs(edgeAt(edge, s) - vergeAt(edge, corners, s)) > STEP; });
+export const needsCliff = (edge: Edge, corners: readonly [number, number], verge = edge): boolean => edge.some((_, i) => { const s = (i / (edge.length - 1)) * 2 * SIDE - SIDE; return Math.abs(edgeAt(edge, s) - vergeAt(verge, corners, s)) > STEP; });
 
 /** The land on each side of a strip: `low` at negative x. */
-export interface Beside { edge: Edge; corners: readonly [number, number] }
-export const bendStrip = (low: Beside, high: Beside) => (x: number, y: number, z: number): number => { const b = x < 0 ? low : high; return y + vergeAt(b.edge, b.corners, z) * slope(x); };
+export interface Beside { edge: Edge; /** For the verge, where it isn't the same: `ashore`. */ verge?: Edge; corners: readonly [number, number] }
+export const bendStrip = (low: Beside, high: Beside) => (x: number, y: number, z: number): number => { const b = x < 0 ? low : high; return y + vergeAt(b.verge ?? b.edge, b.corners, z) * slope(x); };
 /** `corner(x, z)` picks one of four heights by the signs of x and z. */
 export const bendRound = (corner: (x: number, z: number) => number) => (x: number, y: number, z: number): number => y + corner(x, z) * slope(x) * slope(z);
-export const bendCliff = (b: Beside) => (_x: number, y: number, z: number): number => { const foot = vergeAt(b.edge, b.corners, z); return foot + y * (edgeAt(b.edge, z) - foot); };
+export const bendCliff = (b: Beside) => (_x: number, y: number, z: number): number => { const foot = vergeAt(b.verge ?? b.edge, b.corners, z); return foot + y * (edgeAt(b.edge, z) - foot); };
