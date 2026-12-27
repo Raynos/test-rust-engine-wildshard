@@ -381,7 +381,7 @@ function frozen(mesh: ThreeMesh): BufferGeometry {
 }
 
 /** Fog amount is 1 - exp(-(density x (distance - start))^2), which is FogExp2 when start is 0. */
-function fogOf(space: Space): PackSpace['fog'] {
+export function fogOf(space: Space): PackSpace['fog'] {
   const o = space.fogOptions, f = space.scene.fog as (FogExp2 & Fog) | null;
   // Linear fog matches where both are half thick; the curve is then 94% at the far end.
   const fit = (near: number, far: number): number => (2 * Math.sqrt(Math.LN2)) / Math.max(1e-3, far - near);

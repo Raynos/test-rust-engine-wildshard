@@ -125,13 +125,13 @@ for (const s of ['sampler2D', 'sampler2DShadow', 'sampler2DArray', 'samplerCube'
 const QUALIFIERS = new Set(['highp', 'mediump', 'lowp', 'centroid', 'flat', 'smooth', 'invariant', 'precise', 'noperspective']);
 const PREC: Record<string, number> = { '||': 1, '^^': 2, '&&': 3, '|': 4, '^': 5, '&': 6, '==': 7, '!=': 7, '<': 8, '>': 8, '<=': 8, '>=': 8, '<<': 9, '>>': 9, '+': 10, '-': 10, '*': 11, '/': 11, '%': 11 };
 
-/** Parses a source text (or tokens already preprocessed). `where` starts every error. */
-export function parse(input: string | Tok[], dialect: Dialect, where = '', vertex = false): Unit {
+/** Parses a source text (or tokens already preprocessed). `where` starts every error. `whole`: WGSL that the engine compiles as it is, which may have structs and 3 x 2 matrices too. */
+export function parse(input: string | Tok[], dialect: Dialect, where = '', vertex = false, whole = false): Unit {
   const toks = typeof input === 'string' ? (dialect === 'glsl' ? preprocess(input).toks : lex(input)) : input;
   const unit: Unit = { fns: [], globals: [], structs: new Map() };
   const END: Tok = { t: 'end', s: 'the end', line: toks[toks.length - 1]?.line ?? 1, space: false };
   let p = 0;
-  const G = dialect === 'glsl', types = TYPES[dialect];
+  const G = dialect === 'glsl', types = whole ? { ...TYPES[dialect], mat3x2f: 'mat3x2' } : TYPES[dialect];
   const fail = (msg: string, line = peek().line): never => { throw new ShaderError(msg, `${where ? where + ', ' : ''}line ${line}`); };
   const peek = (o = 0): Tok => toks[p + o] ?? END;
   const is = (s: string): boolean => peek().s === s && peek().t !== 'end';
@@ -296,6 +296,11 @@ export function parse(input: string | Tok[], dialect: Dialect, where = '', verte
         while (!eat(')')) { if (is('@')) fail('attributes are not allowed on a parameter'); const n = ident(); need(':'); params.push({ name: n, ty: wgslTypeRef(), dir: 'in' }); if (!eat(',') && !is(')')) need(')'); }
         if (!eat('->')) fail(`"${name}" must return a value`);
         unit.fns.push({ name, params, ret: wgslTypeRef(), body: block(), at }); continue;
+      }
+      if (whole && t.s === 'struct') {
+        p++; const name = ident(), fields: { name: string; ty: TypeRef }[] = []; need('{');
+        while (!eat('}')) { const n = ident(); need(':'); fields.push({ name: n, ty: wgslTypeRef() }); if (!eat(',') && !is('}')) need('}'); }
+        unit.structs.set(name, fields); continue;
       }
       if (t.s === 'const') { p++; const name = ident(), ty = eat(':') ? wgslTypeRef() : { name: '' }; need('='); unit.globals.push({ name, ty, kind: 'const', v: expr(), at }); need(';'); continue; }
       fail(t.s === 'var' ? 'module variables are not allowed: a shader function reads only what it is given' : `"${t.s}" is not allowed outside a function: only "fn" and "const" are`);

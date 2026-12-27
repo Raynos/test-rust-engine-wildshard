@@ -1,3 +1,5 @@
+export { around, aroundWgsl } from './around.ts';
+export type { Around, AroundOptions, Sight } from './around.ts';
 export { castsShadow, defineZone, far, kind, pulse, solid, Space, takesShade, throwsShade, Zone } from './author.ts';
 export type {
   FieldOptions, FogOptions, GroundOptions, Leaving, LightOptions, OpeningOptions, Placement, Pulse, RideOptions, RouteOptions, ScatterOptions, SkyOptions, SolidOptions, SpaceOptions, SunOptions, Swap,
