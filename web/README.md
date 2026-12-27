@@ -144,6 +144,8 @@ repeats what they say.
 | `swap`          | 1        | 0 compiles new groups but never shows them     |
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
+| `fresh`         | 0        | a number: as if this card had never seen any   |
+|                 |          | shader of ours, anew for each number           |
 | `lacks`         | none     | As if the card lacked these: `astc`, `f16`,    |
 |                 |          | `light` for the small format of light, `times`,|
 |                 |          | `limits` for all beyond what each one has, and |

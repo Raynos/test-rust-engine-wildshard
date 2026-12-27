@@ -438,6 +438,8 @@ pub struct Setup {
     pub floors: bool,
     /// For tests: what the card has and we do as if it hadn't.
     pub lacks: Lacks,
+    /// For tests: as if the card had never seen a shader of ours, another time for each number but 0. See `fresh.js`.
+    pub fresh: u32,
 }
 
 /// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].

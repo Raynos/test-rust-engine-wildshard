@@ -6,6 +6,7 @@
 //   ... run.ts --query 'pools=tiny&hiding=0' --name tiny                         the page's own options, and a name
 //   ... run.ts --does fly --trials 'as it is;held={hold:1};more={writes:119}'    one flight after another, each with a trial of `testMode`
 //   ... run.ts --empty                                                           a first visit: nothing of the world is on the phone yet
+//   ... run.ts --empty --query 'low=1&fresh=17'                                  and no shader either: another number each time
 //
 // The phone is shared. A run started by hand only puts itself into the phone's queue, whose keeper cools the phone, holds
 // its lock, starts this file again and parks Safari afterwards. The page is silent: its volume is 0 before its first line
@@ -54,6 +55,8 @@ function cells(file: string): Record<string, [number, number]> {
 const BEFORE = `
   try { localStorage.setItem("engine2-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("engine2-settings") ?? "{}"), music: 0, numbers: false })); } catch {}
   Object.defineProperty(navigator, "webdriver", { get: () => true });
+  // With "fresh=" in the address: every pipeline that was made, and when pictures were sent. See crates/gpu/src/fresh.js.
+  window.made = []; new BroadcastChannel("engine2-made").onmessage = (e) => { made.push(e.data); };
   // The page tells our collector what went wrong. A test's troubles aren't a visitor's, so they stay here.
   { const real = window.fetch; window.fetch = (to, ...more) => String(to?.url ?? to).includes("-reports.") ? Promise.reject(new Error("a test")) : real.call(window, to, ...more); }`;
 
@@ -290,13 +293,13 @@ try {
   if (e instanceof Gone) end = `ENDED in "${steps.at(-1)?.what}", ${((Date.now() - opened) / 1000).toFixed(0)} s after opening: ${e.message}`;
   else { end = `the tool stopped: ${(e as Error).message}`; failed = true; }
 }
-const console_ = page.console;
+const console_ = page.console, made = await page.ask<unknown[]>("window.made").catch(() => []);
 page.close();
 inspector.stop();
 const all = await memory.stop();
 if (end) notes.push(...all.said.filter((l) => /exceeded mem limit|killing_highwater/.test(l)), ...ended(udid, began));
 const text = say(all, end);
-writeFileSync(join(out, "run.json"), JSON.stringify({ name: o.name, query: o.query, end, opened, steps, notes, console: console_, line, memory: all }, null, 1));
+writeFileSync(join(out, "run.json"), JSON.stringify({ name: o.name, query: o.query, end, opened, steps, notes, console: console_, line, made, memory: all }, null, 1));
 writeFileSync(join(out, "run.txt"), `${text}\n`);
 console.log(`\n${text}\n${out}`);
 process.exit(failed ? 1 : 0);

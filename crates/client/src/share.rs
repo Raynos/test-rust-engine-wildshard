@@ -215,6 +215,7 @@ impl Taken {
             between: false,
             floors: false,
             lacks: Default::default(),
+            fresh: 0,
         }
     }
 

@@ -296,6 +296,11 @@ impl Gpu {
             .await?
             .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
+        if setup.fresh > 0 {
+            js_sys::Function::new_with_args("device, number", include_str!("fresh.js"))
+                .call2(&JsValue::NULL, &device, &setup.fresh.into())
+                .map_err(|e| message(&e))?;
+        }
 
         let lost = Rc::new(Cell::new(false));
         let lost_reason = Rc::new(RefCell::new(String::new()));
