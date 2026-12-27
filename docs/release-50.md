@@ -1,6 +1,6 @@
 # Release 50
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 11:15.
 
 Zones, heroes and music are [49's](release-49.md), byte for byte. The zones' tables are made anew.
 
