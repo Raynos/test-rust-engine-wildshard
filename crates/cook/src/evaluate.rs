@@ -489,7 +489,7 @@ impl Evaluator {
                     .map(|&i| {
                         let (m, s, f) = &spots[i as usize];
                         LiveIn {
-                            spot: spot_in(&(*m, *s), f.dist),
+                            spot: spot_in(&(*m, *s), f.dist, OF_POINTS),
                             view: f.view.to_array(),
                             dist: f.dist,
                             air: f.air,
