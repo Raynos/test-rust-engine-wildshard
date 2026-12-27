@@ -314,6 +314,8 @@ struct App {
     last_raf: f64,
     /// `In::Hidden` at the last beat.
     page: Rc<Cell<Option<i32>>>,
+    /// When a beat last found that a phone's page is back.
+    back_at: f64,
     /// No frame is asked for, because the page is hidden.
     rests: bool,
     /// The beat of the last picture that was sent to the card.
@@ -2027,12 +2029,14 @@ async fn restart(app: Rc<RefCell<App>>) {
         return;
     };
     let reason = old.gpu.lost().unwrap_or_default();
-    let on_purpose = loss::on_purpose(&reason);
+    let (on_purpose, silent) = (loss::on_purpose(&reason), loss::silent(&reason));
     let switching = std::mem::take(&mut app.borrow_mut().switching) && on_purpose;
+    let lost_at = now_ms();
+    let slept = lost_at - app.borrow().back_at < loss::AFTER_SLEEP_MS;
     let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
         let loading = a.settled_at.is_none();
-        let follows = a.losses.one_more(&reason, switching, loading, now_ms());
+        let follows = a.losses.one_more(&reason, switching, slept, loading, lost_at);
         let less = a.taken.less().filter(|_| follows.takes_less);
         let busy = match &a.world {
             Some(w) => w.busy_shaders(&old),
@@ -2080,7 +2084,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2127,6 +2131,16 @@ async fn restart(app: Rc<RefCell<App>>) {
             (a.proven, a.loaded, a.opened_at) = (false, false, now_ms());
             a.put(Now::HasTimestamps, taken.clock as u8 as f64);
             a.put(Now::State, state);
+            if let Some(r) = a.renderer.as_ref().filter(|_| slept) {
+                let (tries, s) = (r.gpu.tries, (now_ms() - lost_at) / 1000.0);
+                let how = if silent { "silent" } else { "lost" };
+                let text = format!("After a sleep the graphics card was {how}. Try {tries} gave a new one, and the world was there again {s:.1} s later");
+                tell(&a.scope, "woken", &text);
+            }
+        }
+        Err(e) if slept && gpu::device::is_refused(&e) => {
+            a.put(Now::State, FAILED);
+            tell(&a.scope, "no_card", &e);
         }
         Err(e) => fail(&a.scope, &a.shared, &e),
     }
@@ -2364,6 +2378,7 @@ async fn run(
         route_time: 0.0,
         last_raf: now_ms(),
         page: noticed,
+        back_at: f64::NEG_INFINITY,
         rests: false,
         drawn_raf: 0.0,
         parts: Parts::default(),
@@ -2440,10 +2455,9 @@ async fn run(
         if a.rests {
             return;
         }
-        if a.page.replace(Some(page)).is_some_and(|was| was != page)
-            && let Some(r) = &mut a.renderer
-        {
-            r.is_back();
+        if a.page.replace(Some(page)).is_some_and(|was| was != page) {
+            a.back_at = start;
+            a.renderer.iter_mut().for_each(Renderer::is_back);
         }
         a.ask_for_frame();
         if !is_due(raf, a.drawn_raf, a.params.fps) {

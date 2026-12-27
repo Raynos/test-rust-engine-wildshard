@@ -171,8 +171,36 @@ impl Page {
     }
 
     fn again_as(&self, what: &str, why: &str, within_ms: f64) {
+        if !self.once_more(AGAIN_MARK, MANY_AGAIN, what, why, within_ms, false) {
+            self.gives_up(&format!(
+                "{what}: {why}. Please close other programs and tabs, \
+                 and load the page again."
+            ));
+        }
+    }
+
+    /// No card any more after a sleep. An iPhone's page then got none in five tries over 7.5 s: Safari's graphics process had gone. By
+    /// `fresh.html` the next page gets a new process.
+    fn no_card(&self, why: &str) {
+        let what = "After a sleep this page got no graphics card any more";
+        if !self.once_more(NO_CARD_MARK, MANY_NO_CARD, what, why, NO_CARD_MS, true) {
+            self.gives_up(why);
+        }
+    }
+
+    fn gives_up(&self, text: &str) {
+        if let Ok(loading) = get(&self.window, "loadingScreen").dyn_into::<Function>() {
+            let _ = loading.call1(&JsValue::NULL, &obj(&[("error", text.into())]));
+        }
+        self.shared.put(Now::State, crate::draw::FAILED);
+        self.error.replace(text.into());
+        self.fail(text);
+    }
+
+    /// Loads the page anew, unless that was done `most` times within so long. `fresh`: by `fresh.html`, where that is possible.
+    fn once_more(&self, mark: &str, most: usize, what: &str, why: &str, within_ms: f64, fresh: bool) -> bool {
         let now = js_sys::Date::now();
-        let before = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
+        let before = store(&self.window, "sessionStorage", "getItem", &[mark]);
         let mut times: Vec<f64> = before
             .as_string()
             .unwrap_or_default()
@@ -180,33 +208,27 @@ impl Page {
             .filter_map(|t| t.parse().ok())
             .filter(|t| now - t < within_ms)
             .collect();
-        if times.len() < MANY_AGAIN {
+        if times.len() < most {
             times.push(now);
             let times: Vec<String> = times.iter().map(f64::to_string).collect();
-            let with = [AGAIN_MARK, &times.join(" ")];
+            let with = [mark, &times.join(" ")];
             store(&self.window, "sessionStorage", "setItem", &with);
             // Without a store nobody could count, and it would go on for ever.
-            let kept = store(&self.window, "sessionStorage", "getItem", &[AGAIN_MARK]);
+            let kept = store(&self.window, "sessionStorage", "getItem", &[mark]);
             if kept.as_string().as_deref() == Some(with[1]) {
                 web_sys::console::warn_1(&format!("Loading the page again: {why}").into());
                 let loading = get(&self.window, "loadingScreen");
                 if let Ok(tell) = get(&loading, "reloads").dyn_into::<Function>() {
                     let _ = tell.call1(&loading, &format!("{what}: {why}").into());
                 }
-                let _ = self.window.location().reload();
-                return;
+                match fresh {
+                    true => wasm_bindgen_futures::spawn_local(goes_fresh(self.window.clone())),
+                    false => drop(self.window.location().reload()),
+                }
+                return true;
             }
         }
-        let text = format!(
-            "{what}: {why}. Please close other programs and tabs, \
-             and load the page again."
-        );
-        if let Ok(loading) = get(&self.window, "loadingScreen").dyn_into::<Function>() {
-            let _ = loading.call1(&JsValue::NULL, &obj(&[("error", text.as_str().into())]));
-        }
-        self.shared.put(Now::State, crate::draw::FAILED);
-        self.error.replace(text.clone());
-        self.fail(&text);
+        false
     }
 
     /// The worker's answer to a request.
@@ -780,6 +802,20 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
     Ok(())
 }
 
+/// By `fresh.html` where `index.html` says that this helps, and otherwise as ever.
+async fn goes_fresh(window: Window) {
+    let asks = get(&window, "goesFresh").dyn_into::<Function>().ok();
+    let asked = asks.and_then(|f| f.call0(&JsValue::NULL).ok()).and_then(|p| p.dyn_into::<js_sys::Promise>().ok());
+    let yes = match asked {
+        Some(p) => wasm_bindgen_futures::JsFuture::from(p).await.is_ok_and(|yes| yes.is_truthy()),
+        None => false,
+    };
+    let goes = get(&window, "byFresh").dyn_into::<Function>();
+    if !yes || !goes.is_ok_and(|f| f.call0(&JsValue::NULL).is_ok()) {
+        let _ = window.location().reload();
+    }
+}
+
 fn is_phone(window: &Window) -> bool {
     let navigator = window.navigator();
     crate::params::is_phone(&navigator.user_agent().unwrap_or_default(), navigator.max_touch_points())
@@ -1096,6 +1132,10 @@ const KNOWN_MARK: &str = "engine2.pools";
 const AGAIN_MARK: &str = "engine2.again";
 const MANY_AGAIN: usize = 3;
 const AGAIN_MS: f64 = 60_000.0;
+/// The same after a sleep that took the card away.
+const NO_CARD_MARK: &str = "engine2.no-card";
+const MANY_NO_CARD: usize = 2;
+const NO_CARD_MS: f64 = 300_000.0;
 /// The same for a page that waited 30 s for its card each time.
 const AGAIN_SLOW_MS: f64 = 600_000.0;
 
@@ -1243,6 +1283,9 @@ pub fn start() -> Result<(), JsValue> {
         }
         if let Some(why) = text("error") {
             p.fail(&why);
+        }
+        if let Some(why) = text("no_card") {
+            p.no_card(&why);
         }
         if let Some(why) = text("again") {
             p.again(&why, AGAIN_MS);

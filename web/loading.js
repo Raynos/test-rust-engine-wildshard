@@ -919,6 +919,11 @@
       note(data.silent);
       send("silent-card", report());
     }
+    // What helped after a phone's sleep, so that we learn it from those who play.
+    if (typeof data.woken === "string") {
+      note(data.woken);
+      send("woken", report());
+    }
     if (typeof data.nobody === "string") {
       note(data.nobody);
       send("nobody", report());

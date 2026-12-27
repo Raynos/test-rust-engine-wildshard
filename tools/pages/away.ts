@@ -2,7 +2,8 @@
 // buffer that was mapped before the sleep: the call that waits for Safari's graphics process. So here is a card where such a call takes
 // 15 s, for a buffer from before the sleep always, and for any until the card has answered after a return. Does anything go to the card
 // while the page is hidden, does anything touch it before its answer, how long do the pictures stand still, and what comes of a card
-// that never answers? With the real engine, in the folders of a laid out release, with one picture under way and with more.
+// that never answers? Another time the card went away 0.8 s after a return, and the browser gave the page no other: what comes of that,
+// if it refuses none, two, or every one? With the real engine, in the folders of a laid out release, with one picture under way and with more.
 //   PLAYWRIGHT=... [WEBKIT=...] [TURN=<the card's turn file>] node tools/pages/away.ts <site> <data> chrome|safari
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,14 +21,19 @@ const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
 cpSync(site, own, { recursive: true });
 writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card"), owed = { reports: 0, numbers: 0 };
-  let sent = 0, kept = 0, maps = 0, hung = 0, early = 0, stands = false, answers = 0, asked = 0, dead = new WeakSet(), old = new WeakSet(), away = [];
+  let sent = 0, kept = 0, maps = 0, hung = 0, early = 0, stands = false, answers = 0, asked = 0, dead = new WeakSet(), old = new WeakSet(), away = [], refuses = 0, device = null;
   const B = GPUBuffer.prototype, Q = GPUQueue.prototype;
   card.onmessage = ({ data }) => {
     if (data.lose) Object.assign(owed, data.lose), kept = 0;
     else if (data === "?") card.postMessage({ sent, kept, maps, hung, early, asked });
+    // The card goes away, and the next so many requests get none.
+    else if (data.dies !== undefined) { refuses = data.dies; device?.destroy(); }
     // The phone sleeps now, and the card will answer so many ms after the first question that follows, or never.
     else if (data.sleeps !== undefined) { Object.assign(owed, { reports: 0, numbers: 0 }); for (const b of away) old.add(b); away = []; stands = true; answers = data.sleeps; hung = early = asked = 0; }
   };
+  const G = GPU.prototype, A = GPUAdapter.prototype, adapter = G.requestAdapter, opens = A.requestDevice;
+  G.requestAdapter = function (...all) { return refuses > 0 ? (refuses--, Promise.resolve(null)) : adapter.apply(this, all); };
+  A.requestDevice = function (...all) { return opens.apply(this, all).then((d) => device = d); };
   const real = { report: Q.onSubmittedWorkDone, map: B.mapAsync, submit: Q.submit };
   Q.onSubmittedWorkDone = function () {
     const said = real.report.call(this);
@@ -120,6 +126,29 @@ try {
   await sleep(1000);
   }
   says(big !== null && await pools() === big, `after them the pools are ${await pools()} bytes, before them ${big}`);
+  // The card dies after a return. A new one may come at once, at the third try, or never: then the page loads itself anew, twice, and
+  // the third time it says what is wrong.
+  for (const [refuses, ends] of [[0, 'stays'], [2, 'stays'], [99, 'anew'], [99, 'anew'], [99, 'says so']] as const) {
+    await ask('(window.stays = true, away(true), 0)');
+    await sleep(LAST_MS);
+    await ask('(away(false), 0)');
+    await sleep(800);
+    await ask(`(window.drew = window.loadingScreen.counts().frames, card.postMessage({ dies: ${refuses} }), 0)`);
+    const from = Date.now(), what = `the card goes away after a return, and ${refuses === 99 ? 'the page gets no other' : `${refuses} requests get none`}`, after = () => `${((Date.now() - from) / 1000).toFixed(1)} s`;
+    if (ends === 'stays') {
+      const flies = await until('["running", "loading"].includes(window.engine2.state()) && window.loadingScreen.counts().frames > window.drew + 30', 60_000);
+      says(flies && await ask('window.stays') === true && await pools() === big, `${what}: ${flies ? `it flies again after ${after()}, in the same page, with ${await pools()} bytes of pools` : 'it never flies again'}`);
+      if (!flies) break;
+    } else if (ends === 'anew') {
+      const anew = await until('window.stays === undefined && document.readyState !== "loading"', 40_000), when = after(), flies = anew && await until('window.engine2?.canFly?.()', 240_000);
+      says(anew && flies, `${what}: ${anew ? `the page loads itself anew after ${when}` : 'the page stays as it is'}, ${flies ? `and one can fly after ${after()}` : 'and nobody can fly'}`);
+      if (!flies) break;
+    } else {
+      const told = await until('window.stays === true && document.querySelector(".fault button")', 40_000);
+      says(told, `${what}, for the third time in 5 minutes: ${told ? `after ${after()} it says "${await ask('document.querySelector(".fault h1").textContent')}", with a button` : 'it says nothing'}`);
+    }
+    await sleep(1000);
+  }
   if (said.length) says(false, `errors: ${said.join(' | ')}`);
 } finally { await ctx.close().catch(() => {}); s.close(); rmSync(work, { recursive: true, force: true, maxRetries: 3 }); }
 process.exit(Number(bad > 0));

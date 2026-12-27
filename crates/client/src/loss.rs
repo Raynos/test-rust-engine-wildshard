@@ -20,6 +20,9 @@ pub fn silent(reason: &str) -> bool {
 /// The card hasn't answered since a phone's page came back. That is the sleep's doing and says nothing about the card.
 pub const SLEPT: &str = "silent: it hasn't answered since the page came back";
 
+/// So long after a return whatever happens to the card is the sleep's doing.
+pub const AFTER_SLEEP_MS: f64 = 60_000.0;
+
 /// So many losses within so many milliseconds are too many to go on.
 pub const MANY_LOSSES: usize = 4;
 const LOSSES_MS: f64 = 60_000.0;
@@ -62,9 +65,10 @@ impl Losses {
         }
     }
 
-    /// One more. `switching`: we wanted it, for another way of drawing.
-    pub fn one_more(&mut self, reason: &str, switching: bool, loading: bool, now: f64) -> Follows {
-        if reason == SLEPT {
+    /// One more. `switching`: we wanted it, for another way of drawing. `slept`: a phone's page came back less than `AFTER_SLEEP_MS`
+    /// ago. On an iPhone 13 the card went away 0.8 s after a return, as if somebody had given it back.
+    pub fn one_more(&mut self, reason: &str, switching: bool, slept: bool, loading: bool, now: f64) -> Follows {
+        if (slept && !switching && !no_memory(reason)) || reason == SLEPT {
             return Follows { blame: Blame::Nobody, takes_less: false, gives_up: false, silent: None };
         }
         if silent(reason) {
@@ -177,18 +181,20 @@ mod tests {
     fn ten_silent_returns_cost_nothing() {
         let nothing = Follows { blame: Blame::Nobody, takes_less: false, gives_up: false, silent: None };
         let mut all = Losses::default();
-        for n in 0..10 {
-            assert_eq!(all.one_more(SLEPT, false, n % 2 == 0, n as f64 * 5000.0), nothing, "return {n}");
+        for (n, why) in [SLEPT, "destroyed: ", "unknown: "].into_iter().cycle().take(10).enumerate() {
+            assert_eq!(all.one_more(why, false, true, n % 2 == 0, n as f64 * 5000.0), nothing, "return {n}");
         }
         assert_eq!(all.count, 0);
         // And they use up nothing of what a real silence is allowed.
-        assert_eq!(all.one_more("silent: 3 pictures sent", false, false, 60_000.0), nothing);
+        assert_eq!(all.one_more("silent: 3 pictures sent", false, false, false, 60_000.0), nothing);
+        // Too little memory is the card's own word.
+        assert!(all.one_more(METAL, false, true, false, 61_000.0).takes_less);
     }
 
     #[test]
     fn silences_are_counted_until_the_card_has_drawn_for_a_minute() {
         let mut all = Losses::default();
-        let one = |all: &mut Losses, n: u32| all.one_more("silent: 3 pictures sent", false, false, n as f64 * 100_000.0);
+        let one = |all: &mut Losses, n: u32| all.one_more("silent: 3 pictures sent", false, false, false, n as f64 * 100_000.0);
         assert!(!one(&mut all, 0).takes_less);
         assert!(one(&mut all, 1).takes_less && one(&mut all, 2).silent.is_none());
         all.drew(59.0);
@@ -203,12 +209,12 @@ mod tests {
     fn four_losses_in_a_minute_are_too_many() {
         let gives_up = |every: f64| {
             let mut all = Losses::default();
-            (0..6).map(|n| all.one_more("unknown: hang", false, false, n as f64 * every).gives_up).collect::<Vec<_>>()
+            (0..6).map(|n| all.one_more("unknown: hang", false, false, false, n as f64 * every).gives_up).collect::<Vec<_>>()
         };
         assert_eq!(gives_up(10_000.0), [false, false, false, false, true, true]);
         assert_eq!(gives_up(20_000.0), [false; 6]);
         let mut all = Losses::default();
-        assert!((0..9).all(|n| !all.one_more("destroyed: by us", true, false, n as f64).gives_up) && all.count == 0);
+        assert!((0..9).all(|n| !all.one_more("destroyed: by us", true, false, false, n as f64).gives_up) && all.count == 0);
     }
 
     #[test]

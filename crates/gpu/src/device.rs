@@ -35,6 +35,13 @@ pub fn too_large(error: &str) -> bool {
     error.contains(NO_ROOM) || error.contains(NEED)
 }
 
+const REFUSED: &str = "the graphics card refused to open";
+
+/// This page gets no card, or no answer from one. Another page may.
+pub fn is_refused(error: &str) -> bool {
+    [NO_CARD, REFUSED, NO_ANSWER].iter().any(|e| error.contains(e))
+}
+
 /// Errors the browser reported, newest dropped once a few are kept.
 #[derive(Default)]
 pub struct ErrorLog {
@@ -157,6 +164,8 @@ pub struct Gpu {
     pub(crate) small_format: &'static str,
     pub canvas_format: String,
     pub setup: Setup,
+    /// So often the browser was asked for a card until this one came.
+    pub tries: u32,
     /// The pages lie in two buffers, since this card binds too little at once.
     pub(crate) in_two: bool,
     lost: Rc<Cell<bool>>,
@@ -228,11 +237,14 @@ impl Gpu {
         }
         let gpu: web_sys::Gpu = gpu.unchecked_into();
         let mut found = Err(NO_CARD.into());
-        for pause in PAUSES {
+        for (n, pause) in PAUSES.into_iter().enumerate() {
             sleep(pause).await;
             found = Self::try_open(&gpu, sizes, &errors, alpha, setup).await;
+            if let Ok(gpu) = &mut found {
+                gpu.tries = n as u32 + 1;
+            }
             // Nothing but a missing card gets better by waiting.
-            if !matches!(&found, Err(e) if e == NO_CARD) {
+            if !matches!(&found, Err(e) if e == NO_CARD || setup.slept && e.contains(REFUSED)) {
                 break;
             }
         }
@@ -334,7 +346,7 @@ impl Gpu {
         let asked = adapter.request_device_with_descriptor(ask.unchecked_ref());
         let device = heard(asked.unchecked_into(), MOST_SILENT)
             .await?
-            .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
+            .map_err(|e| format!("{REFUSED}: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
         // `fresh` comes last, so the helpers get its changed texts.
         let around = [(setup.makers, include_str!("makers.js")), (setup.fresh, include_str!("fresh.js"))];
@@ -384,6 +396,7 @@ impl Gpu {
             .and_then(|f| f.as_string())
             .unwrap_or_else(|| "bgra8unorm".into());
         Ok(Gpu {
+            tries: 1,
             queue: device.queue(),
             device,
             name,
