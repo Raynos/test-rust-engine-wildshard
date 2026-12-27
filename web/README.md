@@ -550,7 +550,7 @@ stands still meanwhile. Its pictures: `tools/map/README.md`.
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
 
 **H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
-again: in Nalati the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
+again: in Nalati, Brasscap and Cratefall the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
 (`crates/client/src/steeds.rs`). Where a zone has none for the place, nothing comes, the page says "No mount here.", and
 one goes on as before; so it is on the roads between the zones. All four have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
