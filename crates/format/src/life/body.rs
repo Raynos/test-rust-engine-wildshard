@@ -39,6 +39,8 @@ pub struct Body {
     pub indexes: Vec<u16>,
     /// Three rows of four for each bone, moment after moment. Bones that a skeleton hasn't got are zeros.
     pub moments: Vec<f32>,
+    /// Instead of those in the file for phones: three words for each bone that there is, as [`few`] writes them.
+    pub turns: Vec<u32>,
     pub lists: Vec<List>,
 }
 
@@ -139,6 +141,28 @@ fn byte(v: i32) -> Result<u8> {
     u8::try_from(v).map_err(|_| Error::Bad("a corner"))
 }
 
+/// A turn's part of 1, and how many steps of its size are 1: see [`few`].
+const PART: f64 = 2047.0 * std::f64::consts::SQRT_2;
+const SIZE: f64 = 256.0;
+/// A bone's seven numbers in three words, for phones. The largest of a turn's four isn't written, as all four together have
+/// the length 1: two bits say which it is, and the others have twelve each. Then ten for the size, and a short number for
+/// each way that it is shifted, in steps of `coarse` as wide as those of the file. bodies_few.wgsl reads it.
+pub fn few(n: &[i32], coarse: u32) -> [u32; 3] {
+    let q: [f64; 4] = std::array::from_fn(|k| f64::from(n[k]) * f64::from(TURN));
+    let size = q.iter().map(|v| v * v).sum::<f64>();
+    let most = (0..4).fold(0, |m, k| if q[k].abs() > q[m].abs() { k } else { m });
+    let one = q[most].signum() / size.sqrt().max(1e-9);
+    let mut parts = (0..4).filter(|&k| k != most).map(|k| (q[k] * one * PART).round().clamp(-2047.0, 2047.0) as i32 + 2047);
+    let [a, b, c] = std::array::from_fn(|_| parts.next().unwrap_or(2047) as u32);
+    let size = (size * SIZE).round().min(1023.0) as u32;
+    let half = i32::try_from(coarse / 2).unwrap_or(0);
+    let [x, y, z] = std::array::from_fn(|k| {
+        let v = (n[4 + k] + half).div_euclid(coarse.max(1) as i32);
+        u32::from(v.clamp(-32768, 32767) as i16 as u16)
+    });
+    [most as u32 | a << 2 | b << 14 | size << 26, c | size >> 6 << 12 | x << 16, y | z << 16]
+}
+
 /// Three rows of four from a turn with its size and a shift.
 fn unturned(n: &[i32]) -> [f32; 12] {
     let [x, y, z, w] = std::array::from_fn(|k| n[k] as f32 * TURN);
@@ -179,8 +203,8 @@ fn beyond(places: &[Place], last: &[[u32; 3]; BACK], n: usize, edge: [u32; 2]) -
 }
 
 impl Body {
-    /// `moves`: how many moments each movement has, and how many bones.
-    pub fn unpack(raw: &[u8], moves: &[(u32, u32)]) -> Result<Self> {
+    /// `moves`: how many moments each movement has, and how many bones. `coarse`: they become [`Body::turns`], see [`few`].
+    pub fn unpack(raw: &[u8], moves: &[(u32, u32)], coarse: Option<u32>) -> Result<Self> {
         let (head, planes) = raw.split_at_checked(12).ok_or(Error::Short("bodies"))?;
         let low = std::array::from_fn(|k| {
             f32::from_le_bytes(std::array::from_fn(|i| head[k * 4 + i]))
@@ -192,11 +216,15 @@ impl Body {
         if !(1..=MOST_BONES).contains(&most) {
             return Err(Error::Bad("a skeleton"));
         }
-        Ok(Self { low, bones: most, ..unpack(planes, most as usize, moves)? })
+        Ok(Self { low, bones: most, ..unpack(planes, most as usize, moves, coarse)? })
+    }
+    /// One shape alone, of the file for phones: its places lie in the box of all others.
+    pub fn shape(raw: &[u8], bones: u32) -> Result<Self> {
+        unpack(raw, bones as usize, &[], None)
     }
 }
 
-fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)]) -> Result<Body> {
+fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32>) -> Result<Body> {
     let from = &mut raw;
     let mut next = || Plane::cut(from);
     let (mut counts, mut corner, mut place) = (next()?, next()?, next()?);
@@ -360,7 +388,10 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)]) -> Result<Body> {
     }
 
     // Movements: each moment goes on as the two before it did.
-    body.moments.reserve((moments * bones * 12).min(MOST));
+    match coarse {
+        None => body.moments.reserve((moments * bones * 12).min(MOST)),
+        Some(_) => body.turns.reserve((moments * bones * 3).min(MOST)),
+    }
     for &(many, own) in moves {
         let own = own as usize;
         let mut were = [vec![0i32; own * 7], vec![0i32; own * 7]];
@@ -376,6 +407,10 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)]) -> Result<Body> {
                 *v = guess.wrapping_add(off);
             }
             were.swap(0, 1);
+            if let Some(coarse) = coarse {
+                body.turns.extend(were[0].as_chunks::<7>().0.iter().flat_map(|b| few(b, coarse)));
+                continue;
+            }
             for b in were[0].as_chunks::<7>().0 {
                 body.moments.extend(unturned(b));
             }
@@ -402,6 +437,38 @@ mod tests {
         let still = unturned(&[0, 0, 0, 8192, 0, 4096, 0]);
         assert_eq!(still, [1., 0., 0., 0., 0., 1., 0., 1., 0., 0., 1., 0.]);
     }
+    /// As bodies_few.wgsl reads it.
+    #[test]
+    fn three_words_are_the_same_bone() {
+        let read = |[a, b, c]: [u32; 3]| {
+            let v = [a >> 2 & 4095, a >> 14 & 4095, b & 4095].map(|v| (v as f32 - 2047.0) / PART as f32);
+            let w = (1.0 - v.iter().map(|v| v * v).sum::<f32>()).max(0.0).sqrt();
+            let q = match a & 3 {
+                0 => [w, v[0], v[1], v[2]],
+                1 => [v[0], w, v[1], v[2]],
+                2 => [v[0], v[1], w, v[2]],
+                _ => [v[0], v[1], v[2], w],
+            };
+            let size = (a >> 26 | (b >> 12 & 15) << 6) as f32 / SIZE as f32;
+            (q, size, [b >> 16, c & 0xffff, c >> 16].map(|v| f32::from(v as u16 as i16)))
+        };
+        let rows = |q: [f32; 4], size: f32| {
+            let n: Vec<i32> = q.iter().map(|v| (v * size.sqrt() / TURN).round() as i32).chain([0; 3]).collect();
+            unturned(&n)
+        };
+        for i in 0..400i32 {
+            let at = |k: i32| ((i * 37 + k * 101) % 199 - 99) as f32 + 0.5;
+            let (q, size) = ([at(0), at(1), at(2), at(3)], 0.25 + (i % 9) as f32 * 0.25);
+            let long = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let n: Vec<i32> = q.iter().map(|v| (v / long * size.sqrt() / TURN).round() as i32).chain([-32768, 7 * i, 32767]).collect();
+            let (is, was, shift) = read(few(&n, 1));
+            assert!(rows(is, was).iter().zip(unturned(&n)).enumerate().all(|(k, (a, b))| k % 4 == 3 || (a - b).abs() < 0.006), "{n:?}");
+            assert_eq!(shift, [-32768.0, (7 * i) as f32, 32767.0]);
+        }
+        // Whatever stands still does so to the last bit.
+        assert_eq!(read(few(&[0, 0, 0, 8192, 4, -4, 9], 4)), ([0., 0., 0., 1.], 1.0, [1., -1., 2.]));
+        assert_eq!(read(few(&[0; 7], 1)).1, 0.0);
+    }
     #[test]
     fn halves() {
         assert_eq!([0.0, 1.0, -2.0, 0.5].map(half), [0, 0x3c00, 0xc000, 0x3800]);
@@ -409,7 +476,7 @@ mod tests {
     }
     #[test]
     fn nonsense_is_refused() {
-        assert_eq!(unpack(&[], 4, &[]), Err(Error::Short("bodies")));
-        assert!(unpack(&[255; 400], 4, &[]).is_err());
+        assert_eq!(unpack(&[], 4, &[], None), Err(Error::Short("bodies")));
+        assert!(unpack(&[255; 400], 4, &[], None).is_err());
     }
 }
