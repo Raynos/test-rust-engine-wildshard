@@ -164,17 +164,18 @@ fn link(p: &mut [Piece], top: usize, uses: &[Option<Use>]) -> Result<(Vec<Vec<u3
             join(&mut hull[i], &k);
         }
     }
+    // By error: a large zone has thousands of groups without a home, and going through all others for each took a second.
+    let mut homes: Vec<usize> = (0..n).filter(|&q| p[q].model == 0 && !p[q].batch).collect();
+    homes.sort_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
     let mut hung = 0;
     for i in 0..n {
         if i == top || !p[i].parents.is_empty() || unused(&p[i]) {
             continue;
         }
-        let fits = |q: usize| {
-            q != i && p[q].model == 0 && !p[q].batch && kids[q].len() < MAX_KIDS
-                && p[i].error <= p[q].error * BAND && inside(&hull[i], &hull[q])
-        };
+        let coarser = homes.partition_point(|&q| p[q].error * BAND < p[i].error);
+        let fits = |q: usize| q != i && kids[q].len() < MAX_KIDS && inside(&hull[i], &hull[q]);
         // The smallest error that will do: it then isn't looked at until it's close.
-        let home = (0..n).filter(|&q| fits(q)).min_by(|&a, &b| p[a].error.total_cmp(&p[b].error));
+        let home = homes[coarser..].iter().copied().find(|&q| fits(q));
         let home = home.ok_or_else(|| format!("group {i} vanishes at a distance, and no coarser group has room for it"))?;
         p[i].parents.push(home as u32);
         kids[home].push(i as u32);
