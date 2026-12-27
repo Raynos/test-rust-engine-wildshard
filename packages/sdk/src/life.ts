@@ -53,6 +53,8 @@ export type Condition = readonly [fact: 'hour' | 'times' | (string & {}), is: '=
 export interface Answer { says: string; /** The page that it leads to, counted from 0. None: the talk is over. */ next?: number; when?: Condition[] }
 export interface Page {
   says: string;
+  /** Who says it, if it isn't the one whom the talk is with: the player, say. */
+  by?: string;
   /** The name of its recording. None: nobody has spoken it. */
   sound?: string;
   /** A movement of its own. */
@@ -190,7 +192,7 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
       const page = t.PAGE.count, many = a.says.length, next = (n: number | undefined, i: number): number => (n === undefined ? (i + 1 < many ? i + 1 : NONE) : n === -1 ? NONE : at(`A page of ${what}`, n, many));
       a.says.forEach((p, i) => {
         const answers = t.ANSW.count; for (const o of p.answers ?? []) t.ANSW.add(...word(o.says), o.next === undefined ? NONE : next(o.next, i), ...when(o.when), 0);
-        t.PAGE.add(...word(p.says), ...word(p.sound), at('A movement', p.does, l.moves.length), next(p.next, i), answers, p.answers?.length ?? 0, ...when(p.when), 0, 0);
+        t.PAGE.add(...word(p.says), ...word(p.sound), at('A movement', p.does, l.moves.length), next(p.next, i), answers, p.answers?.length ?? 0, ...when(p.when), ...word(p.by));
       });
       talk = t.TALK.add(page, many, 0, 0);
     }

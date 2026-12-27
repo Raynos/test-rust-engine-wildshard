@@ -282,7 +282,11 @@ impl Cast {
             let many = line + u32::from(actors.next(life, t).is_some());
             let page = ::actors::talk::page(life, a.talk, t.page);
             let (says, sound) = (life.word(page.says), life.word(page.sound));
-            format!("{}\n{}\n{line} {many} {sound}\n{says}", life.word(a.name), life.word(a.role))
+            let (name, role) = match life.word(page.by) {
+                "" => (life.word(a.name), life.word(a.role)),
+                by => (by, ""),
+            };
+            format!("{name}\n{role}\n{line} {many} {sound}\n{says}")
         });
         Some(("talk", text))
     }

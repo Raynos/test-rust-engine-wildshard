@@ -47,7 +47,7 @@ person({
 | Move | Finished moments of all bones, some a second |
 | Plan | Legs one after another, each at a spot or on a way |
 | Manner | The word on the key, and how somebody takes notice of a player |
-| Page | One thing that is said, its recording, answers and conditions |
+| Page | One thing that is said, who says it, its recording, answers, conditions |
 
 - **The world's clock moves everybody.** The plan goes round and round, so nobody has to send where
   anyone is. Only whom one talks to waits, on that page alone, and then hurries after the clock.
@@ -95,7 +95,7 @@ table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED`
 | `ACTR` | 80 | Form, look, size, plan, manner and talk of one |
 | `MANN` | 48 | A manner |
 | `TALK` | 16 | A talk: its pages |
-| `PAGE` | 48 | What is said, its recording, what comes next |
+| `PAGE` | 48 | What is said, its recording, what comes next, who else says it |
 | `ANSW` | 24 | An answer, and the page it leads to |
 | `COND` | 16 | A fact, a comparison, a number, after how many it goes round |
 | `WORD` | | All words, UTF-8 |

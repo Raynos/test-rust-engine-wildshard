@@ -228,7 +228,8 @@ records! {
         answers: u32,
         first_condition: u32,
         conditions: u32,
-        reserved: [u32; 2],
+        /// Who says it, if it isn't the one whom the talk is with.
+        by: Word,
     }
     Answer = 24 {
         says: Word,
@@ -429,6 +430,7 @@ impl Life {
         for p in &self.pages {
             word(p.says)?;
             word(p.sound)?;
+            word(p.by)?;
             run(p.first_condition, p.conditions, conditions, "a condition")?;
             sound(p.does == NONE || (p.does as usize) < self.moves.len(), "a page")?;
         }
