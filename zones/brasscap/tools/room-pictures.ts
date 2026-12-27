@@ -29,7 +29,9 @@ try {
     console.log(made);
   }
   await chrome.goto(`http://127.0.0.1:${(server.address() as any).port}/?new&peace&fly=250,300,250,0,0,50`);
-  if (!await chrome.waitFor('!!(window.__bc && __bc.game && __bc.game.frames > 3 && __bc.game.horse)', 400_000)) throw new Error('the room did not start: ' + JSON.stringify(chrome.console.slice(0, 5)));
+  // In software a frame takes seconds, and nothing answers meanwhile.
+  if (process.env.SOFT) { const send = chrome.send.bind(chrome); chrome.send = (m, p, t) => send(m, p, t ?? 900_000); }
+  if (!await chrome.waitFor('!!(window.__bc && __bc.game && __bc.game.frames > 3 && __bc.game.horse)', process.env.SOFT ? 1_500_000 : 400_000)) throw new Error('the room did not start: ' + JSON.stringify(chrome.console.slice(0, 5)));
   await chrome.evaluate(`(() => { const s = document.createElement('style'); s.textContent = 'body > *:not(canvas) { opacity: 0 !important } canvas { opacity: 1 !important }'; document.head.append(s); })()`);
   // The town as the zone has it (src/build-room.ts LAST), and not as it is before the first deed.
   await chrome.evaluate(`(() => { const t = __bc.game.townStage; t.due = () => 4; t.cut(4); })()`);
@@ -43,7 +45,7 @@ try {
       g.player.pos.set(x, ${e[1]} < top ? ${e[1]} : top + .1, z); g.player.vel.set(0, 0, 0); g.state.hp = g.state.maxHp;
       g.player.human.root.visible = false; if (g.horse.body) g.horse.body.root.visible = false;
     })()`;
-    for (const until = Date.now() + (process.env.SOFT ? 20000 : 9000); Date.now() < until;) { await chrome.evaluate(hold); await sleep(50); }
+    for (const until = Date.now() + (process.env.SOFT ? 45_000 : 9000); Date.now() < until;) { await chrome.evaluate(hold); await sleep(50); }
     const seen = await chrome.evaluate(`(() => { const g = __bc.game, c = g.gfx.camera; return JSON.stringify({ frames: g.frames, time: +g.time.toFixed(1), eye: +g.gfx.eye?.toFixed(3), at: c.position.toArray().map((v) => +v.toFixed(1)), fov: c.fov, ms: +g.ms.toFixed(1), tri: g.gfx.renderer.info.render.triangles, calls: g.gfx.renderer.info.render.calls, train: +g.train.s.toFixed(1) }); })()`);
     const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
     writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen);
