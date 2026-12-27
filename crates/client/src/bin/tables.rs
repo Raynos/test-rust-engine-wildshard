@@ -26,6 +26,7 @@ use client::front::{self, Start};
 use client::layout;
 use client::links::{Links, WANTED};
 use client::needs::ENGINE_TEXT;
+use client::numbers;
 use client::pieces::{PACKS, Pieces};
 use client::plants::Needs;
 use client::pushed;
@@ -100,7 +101,8 @@ fn front_comes(file: &[u8]) -> Result<Vec<u8>, String> {
 
 /// What a zone takes of a loader's memory: the most while it opens, and what stays. It goes step by step as
 /// `open_front` in `loader.rs` does on a first visit, with every copy that stands beside another there.
-fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
+/// Tells how many of the zone's tiles hold numbers.
+fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> {
     let path = Path::new(name);
     let file = File::open(path).map_err(|e| e.to_string())?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
@@ -122,6 +124,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
     let (zone, facts, codes) = Zone::from_start(start, body, links)?;
     let mut sent = 0;
     facts.pack(&mut |bytes| sent += bytes.len());
+    let numbers = (0..facts.head.tiles).filter(|&t| facts.holds_numbers(t)).count() as u32;
     drop((facts, codes));
     let most = MOST.load(Relaxed) - before;
     let kept = NOW.load(Relaxed) - before;
@@ -146,7 +149,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
             mb(MOST_KEPT)
         ));
     }
-    Ok(())
+    Ok(numbers)
 }
 
 fn mb(bytes: usize) -> f64 {
@@ -480,7 +483,7 @@ fn main() {
         std::process::exit(2);
     }
     let mut failed = false;
-    let mut taken = Vec::new();
+    let (mut taken, mut tiles) = (Vec::new(), Vec::new());
     for name in &names {
         let result = if only_check && name.ends_with(".wasm") {
             check_page(name)
@@ -496,7 +499,8 @@ fn main() {
                     .try_for_each(|t| write_texts(name, *t, only_check))
             })
         } else {
-            write(name, only_check).and_then(|()| check_memory(name, &mut taken))
+            let numbers = write(name, only_check).and_then(|()| check_memory(name, &mut taken));
+            numbers.map(|n| tiles.push((name.clone(), n)))
         };
         if let Err(e) = result {
             eprintln!("{name}: {e}");
@@ -505,6 +509,14 @@ fn main() {
     }
     if taken.len() > 1 {
         say_all(&taken);
+    }
+    // A phone's pool is smaller, and draws fewer of the fine tiles.
+    match numbers::fit(&tiles, PoolSizes::LAPTOP.numbers) {
+        Ok(said) => println!("{said}"),
+        Err(e) => {
+            eprintln!("{e}");
+            failed = true;
+        }
     }
     std::process::exit(failed as i32);
 }

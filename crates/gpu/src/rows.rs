@@ -605,8 +605,8 @@ impl PoolSizes {
         pages: 49_152,
         // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
         tiles: 13_312,
-        // 4 MiB. a town's roads have 121.
-        numbers: 256,
+        // 7 MiB. Any two zones have to fit side by side, and `tables check` counts them.
+        numbers: 448,
         placed: 393_216,
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
@@ -646,6 +646,7 @@ impl PoolSizes {
     pub const SMALL: PoolSizes = PoolSizes {
         pages: 24_000,
         tiles: 8_192,
+        numbers: 256,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
