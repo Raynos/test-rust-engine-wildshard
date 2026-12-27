@@ -1,0 +1,114 @@
+// A phone that is put away and taken up again. An iPhone's drawing worker then stood for good in `getMappedRange`, and in `unmap`, of a
+// buffer that was mapped before the sleep: the call that waits for Safari's graphics process. So here is a card where such a call takes
+// 15 s, for a buffer from before the sleep always, and for any until the card has answered after a return. Does anything go to the card
+// while the page is hidden, does anything touch it before its answer, how long do the pictures stand still, and what comes of a card
+// that never answers? With the real engine, in the folders of a laid out release, with one picture under way and with more.
+//   PLAYWRIGHT=... [WEBKIT=...] node tools/pages/away.ts <site> <data> chrome|safari
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
+import { serve } from './line.ts';
+
+const [site, data, engine] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('Usage: away.ts <site> <data> chrome|safari');
+/** So long the pictures may stand still after a return. So long after the page is hidden the last work may go out. */
+const BACK_MS = 700, LAST_MS = 300;
+const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
+cpSync(site, own, { recursive: true });
+writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card"), owed = { reports: 0, numbers: 0 };
+  let sent = 0, kept = 0, maps = 0, hung = 0, early = 0, stands = false, answers = 0, asked = 0, dead = new WeakSet(), old = new WeakSet(), away = [];
+  const B = GPUBuffer.prototype, Q = GPUQueue.prototype;
+  card.onmessage = ({ data }) => {
+    if (data.lose) Object.assign(owed, data.lose), kept = 0;
+    else if (data === "?") card.postMessage({ sent, kept, maps, hung, early, asked });
+    // The phone sleeps now, and the card will answer so many ms after the first question that follows, or never.
+    else if (data.sleeps !== undefined) { for (const b of away) old.add(b); away = []; stands = true; answers = data.sleeps; hung = early = asked = 0; }
+  };
+  const real = { report: Q.onSubmittedWorkDone, map: B.mapAsync, submit: Q.submit };
+  Q.onSubmittedWorkDone = function () {
+    const said = real.report.call(this);
+    if (dead.has(this)) return new Promise(() => {});
+    if (stands) {
+      asked++;
+      if (answers < 0) return dead.add(this), stands = false, new Promise(() => {});
+      return new Promise((ok) => setTimeout(() => { stands = false; ok(); }, answers));
+    }
+    if (owed.reports > 0) return owed.reports--, kept++, new Promise(() => {});
+    return said;
+  };
+  B.mapAsync = function (...all) {
+    maps++; away.push(this);
+    const said = real.map.apply(this, all);
+    if (owed.numbers > 0) return owed.numbers--, kept++, new Promise(() => {});
+    return said;
+  };
+  for (const name of ["getMappedRange", "unmap", "destroy"]) {
+    const does = B[name];
+    B[name] = function (...all) {
+      if (old.has(this) || stands && name !== "destroy") { hung++; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000); }
+      if (name === "unmap") away = away.filter((b) => b !== this);
+      return does.apply(this, all);
+    };
+  }
+  for (const name of ["writeBuffer", "writeTexture", "copyExternalImageToTexture"]) { const does = Q[name]; Q[name] = function (...all) { if (stands || dead.has(this)) early++; return does.apply(this, all); }; }
+  Q.submit = function (all) { sent++; if (stands || dead.has(this)) early++; return real.submit.call(this, all); };
+}\n${readFileSync(join(own, 'worker.js'), 'utf8')}`);
+const s = await serve(own, data, work);
+for (let said = ''; ;) { const b = takeTurn(process.env.TURN ?? join(import.meta.dirname, '../../out/flight/running'), undefined, true); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
+const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+  userAgent: safari ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36',
+  ...(safari ? (process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', s.trust] }) });
+let bad = 0;
+try {
+  await ctx.addInitScript(`{ const real = window.fetch; window.fetch = (to, how) => String(to?.url ?? to).includes('workers.dev') ? Promise.reject(new Error('a test')) : real.call(window, to, how);
+    let hidden = false; window.away = (on) => { hidden = on; document.dispatchEvent(new Event("visibilitychange")); };
+    Object.defineProperty(document, "hidden", { get: () => hidden }); Object.defineProperty(document, "visibilityState", { get: () => hidden ? "hidden" : "visible" });
+    const card = window.card = new BroadcastChannel("card"); let told = null; card.onmessage = ({ data }) => { if (data.sent !== undefined) told?.(data); };
+    window.askCard = () => new Promise((ok) => { told = ok; card.postMessage("?"); setTimeout(ok, 2000, null); });
+    // The longest time without a new picture from now on.
+    window.longest = (ms) => new Promise((ok) => { const n = () => window.loadingScreen.counts().frames, from = performance.now(); let was = n(), at = from, most = 0;
+      const look = () => { const now = performance.now(), is = n(); if (is !== was) { most = Math.max(most, now - at); was = is; at = now; } if (now - from < ms) setTimeout(look, 10); else ok(Math.round(Math.max(most, now - at))); }; look(); }); }`);
+  const p = ctx.pages()[0] ?? await ctx.newPage(), ask = (what: string): Promise<any> => p.evaluate(what).catch((e: any) => `no answer: ${String(e).slice(0, 120)}`), said: string[] = [];
+  p.on('pageerror', (e: any) => said.push(String(e).slice(0, 200)));
+  const until = async (what: string, ms: number) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await ask(`!!(${what})`) === true) return true; return false; };
+  const says = (good: boolean, what: string) => { bad += Number(!good); console.log(`${good ? 'GREEN' : 'RED  '} ${engine}, ${what}`); };
+  for (const state of ['loading', 'running']) {
+    if (state === 'loading') await p.goto(`${s.url}?low=1&menu=0&fresh=${Math.floor(Math.random() * 9999)}`, { waitUntil: 'commit' });
+    if (!await until(state === 'loading' ? 'window.engine2?.canFly?.()' : 'window.engine2.state() === "running"', 240_000)) { says(false, `${state}: it never got there; ${said.join(' | ')}`); break; }
+    const is = () => ask('window.engine2.state()');
+    const at = await is();
+    await ask('(card.postMessage({ lose: { reports: 2, numbers: 1 } }), away(true))');
+    await sleep(LAST_MS);
+    const first = await ask('askCard()');
+    await sleep(3000);
+    const last = await ask('askCard()'), back = await ask('(away(false), longest(2500))');
+    says(last && first && last.sent === first.sent, `"${at}", hidden for 3 s: ${last?.sent - first?.sent} times work went to the card after the first ${LAST_MS} ms`);
+    says(back <= BACK_MS, `"${at}", seen again: the pictures stood still for ${back} ms at most; "${await is()}" after it`);
+    // Numbers are on their way when the phone sleeps, and the card stands for another 0.3 s after it is taken up.
+    const open = await ask('askCard()');
+    await ask('(card.postMessage({ lose: { reports: 2, numbers: 2 } }), 0)');
+    await sleep(100);
+    await ask('(away(true), 0)');
+    await sleep(LAST_MS);
+    await ask('(card.postMessage({ sleeps: 300 }), 0)');
+    await sleep(500);
+    const again = await ask('(away(false), longest(3000))'), after = await ask('askCard()');
+    says(open?.maps > 0 && after?.hung === 0 && after?.asked === 1 && after?.early === 0 && after?.maps > open.maps && again <= BACK_MS + 300,
+      `"${await is()}", asleep with ${after?.kept} answers under way, and the card stands for 0.3 s more: ${after ? `${after.hung} calls hung, ${after.early} writes or submits before its answer, asked ${after.asked} times` : 'the worker says nothing'}, the pictures stood still for ${again} ms`);
+  }
+  // And a card that never answers again: a new one is opened, at the same place, and the page isn't loaded anew.
+  const place = () => ask('(({ x, y, z }) => [x, y, z].map(Math.round).join(" "))(window.engine2.place())'), was = await place();
+  await ask('(window.stays = true, away(true), 0)');
+  await sleep(LAST_MS);
+  await ask('(card.postMessage({ sleeps: -1 }), 0)');
+  await sleep(500);
+  const from = await ask('(away(false), window.drew = window.loadingScreen.counts().frames, performance.now())');
+  const opened = await until('window.engine2.state() !== "running" && window.engine2.state() !== "loading"', 20_000), gone = Math.round(await ask('performance.now()') - from), seen = await ask('askCard()');
+  const flies = await until('["running", "loading"].includes(window.engine2.state()) && window.loadingScreen.counts().frames > window.drew + 30', 60_000);
+  says(opened && flies && gone < 4500 && seen?.hung === 0 && seen?.early === 0 && await ask('window.stays') === true && await place() === was,
+    `a card that never answers: the worker ${seen ? 'still answers' : 'says nothing'}, ${opened ? `gives it up after ${gone} ms` : 'never gives it up'}, ${flies ? `and flies again ${Math.round(await ask('performance.now()') - from)} ms after the return, ${await place() === was ? 'at the same place' : `at ${await place()} and no longer at ${was}`}` : 'and never flies again'}`);
+  if (said.length) says(false, `errors: ${said.join(' | ')}`);
+} finally { await ctx.close().catch(() => {}); s.close(); rmSync(work, { recursive: true, force: true, maxRetries: 3 }); }
+process.exit(Number(bad > 0));
