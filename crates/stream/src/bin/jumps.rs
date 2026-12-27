@@ -6,7 +6,7 @@
 //! It stands at each place in turn (without `--at` at four corners of a square round the middle, five jumps), then for 40 s, then
 //! 1.5 m aside, and back. Prints for each: groups in view without near pages, the detail, pages and tiles needed, and what is
 //! still queued. It fails if anybody lacks near pages and nobody asks, and if after those 40 s anything is still queued that
-//! the brain doesn't know to be without room. A store is pages:tiles.
+//! the brain doesn't know to be without room, unless the zone needs more pages than the store has. A store is pages:tiles.
 //! A file in the form that is published has to go through `cook back` first.
 
 use stream::sim::{flight::Rig, host::Net, model::World};
@@ -88,9 +88,11 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
             let [nobody, others, queued, coming, lost] = seen;
             good &= nobody + others + lost == 0;
             let s = &rig.brain.stats;
-            // Whoever has stood for 40 s has everything that will ever come.
+            // Whoever has stood for 40 s has everything that will ever come. A zone that needs more pages at its coarsest than
+            // the store has is only told.
+            let small = s.pages_needed > rig.brain.cfg.page_slots;
             let stays = if seconds == 40 { (s.queued + s.in_flight).saturating_sub(s.no_room + s.lost_queued) } else { 0 };
-            good &= stays == 0;
+            good &= stays == 0 || small;
             told.push(format!(
                 "{}{} at {:.2}, {} pages, {} tiles{}{}",
                 if nobody + others + lost > 0 { format!("NOBODY ASKS for {}", nobody + others + lost) } else { "0".to_owned() },
@@ -99,7 +101,7 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
                 s.pages_needed,
                 s.tiles_needed,
                 if s.queued + s.in_flight > 0 { format!(", queued {} with {} under way, no room {}", s.queued, s.in_flight, s.no_room) } else { String::new() },
-                if stays > 0 { format!(", {stays} STAY QUEUED") } else { String::new() }
+                if stays > 0 { format!(", {stays} {}", if small { "stay queued, the store is too small" } else { "STAY QUEUED" }) } else { String::new() }
             ));
         }
         println!("{path}, store {store}: {}", told.join(" | "));
