@@ -148,7 +148,7 @@ try {
     await ask('(away(false), 0)');
     await sleep(800);
     await ask(`(window.drew = window.loadingScreen.counts().frames, card.postMessage({ dies: ${refuses}, mutes: ${mutes} }), 0)`);
-    const line = async () => { for (const from = Date.now(); Date.now() - from < 3000; await sleep(50)) if (/Graphics card lost/.test(String(await ask('document.querySelector("#states[data-shown]")?.textContent ?? ""')))) return Date.now() - from; return null; };
+    const line = async () => { for (const from = Date.now(); Date.now() - from < 3000; await sleep(50)) if (/Graphics restarting/.test(String(await ask('document.querySelector("#states[data-shown]")?.textContent ?? ""')))) return Date.now() - from; return null; };
     const from = Date.now(), heard = ends === 'stays' ? 0 : await line(), what = `the card goes away after a return, and ${mutes ? 'the new one never answers' : refuses === 99 ? 'the page gets no other' : `${refuses} requests get none`}`, after = () => `${((Date.now() - from) / 1000).toFixed(1)} s`;
     if (ends === 'stays') {
       const flies = await until('["running", "loading"].includes(window.engine2.state()) && window.loadingScreen.counts().frames > window.drew + 30', 60_000);
