@@ -1,9 +1,9 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
+import { around, far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
-import { BROOK } from '../shaders/common.ts';
+import { BROOK, UP } from '../shaders/common.ts';
 import { poolOf } from './pools.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
@@ -156,7 +156,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     for (const b of blocks) { const s = new Mesh(b, m.material); s.name = `${m.name} small`; own.add(leave(s)); }
   }
 
-  water(); fires(); meadow(); under();
+  fires(); meadow(); under(); water();   // (water last: it mirrors all that stands round it)
   return { report, boar, dress };
 
   /** The room's saddled boar, standing at rest. Its nose looks to +z there, and to -z here. */
@@ -215,10 +215,16 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     });
     const race = streamAt({ pos: [...pos], index: [...index], cols: COLS });
     const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y), runsDown(race, y, (a, b) => H.h(a, b)));
-    pool(P.pond, 12.5, POND_Y, .05); pool(P.millpond, 27, MILLPOND_Y, .12); pool(P.tarn, 22, TARN_Y, 0);
+    const still = ([[P.pond, 12.5, POND_Y, .05, 2, 1024], [P.millpond, 27, MILLPOND_Y, .12, 1, 512], [P.tarn, 22, TARN_Y, 0, 1, 512]] as const).map(([at, r, y, murk, mirrors, width]) => { const from = index.length; pool(at, r, y, murk); return { at, r, y, mirrors, width, from, to: index.length }; });
     sheet(40, 40, 250, 250, BOG_WATER_Y, 1, () => true);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2)); g.setAttribute('aDepth', new BufferAttribute(Float32Array.from(deep), 3)); g.setIndex(index); g.computeVertexNormals();
-    add('water', g, material(landing.water, {}, { alpha: 'blend', side: 'double' }));
+    const look = { alpha: 'blend', side: 'double' }, white = T.noise!, all = index.map((_, i) => i), of = (list: readonly number[]): BufferGeometry => { const part = g.clone(); part.setIndex(list.map((i) => index[i]!)); return part; };
+    add('water', of(all.filter((i) => !still.some((s) => i >= s.from && i < s.to))), material(landing.water, { bank: white }, look));
+    zone.scene.updateMatrixWorld(true);
+    for (const s of still) {
+      const y = s.y - UP, { picture: bank, wall, tall } = around(zone, zone.scene, { name: `the bank of the ${s.mirrors > 1 ? 'pond' : s.y > 300 ? 'tarn' : 'millpond'}`, from: [s.at[0]!, y + .1, s.at[1]!], radius: s.r + 5, low: y, high: y + (s.r + 5) * .9, width: s.width, height: s.width / 4, reach: 190, leave: (m) => /water|^solid/.test(m.name) });
+      add('water', of(all.slice(s.from, s.to)), material(landing.water, { bank, wall, tall, mirrors: s.mirrors }, look));
+    }
   }
 
   /** The braziers and beacons, all lit as they are when the land is awake, and the smoke of the village's chimneys. */

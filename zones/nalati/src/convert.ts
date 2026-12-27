@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room draws by the camera (three builds of a tree, grass in rings);
 // here every tree, rock and bush stands once, from its best build, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material, type ShaderMaterial, type Texture } from 'three';
-import { cutCards, far, kind, leaves, solid, surface, throwsShade, undergrowth, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { around, cutCards, far, kind, leaves, solid, surface, throwsShade, undergrowth, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -10,7 +10,7 @@ import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { CLIFF_NAMES } from './room/world/cliffs.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
-import { LAKE_Y, ROADS } from './room/world/layout.ts';
+import { LAKE, LAKE_Y, ROADS } from './room/world/layout.ts';
 import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
 import { halved } from './far-cards.ts';
@@ -57,6 +57,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     if (!m) made.set(key, (m = surface(s, { ...Object.fromEntries(s.textures.filter((t) => t in T && !(t in settings)).map((t) => [t, T[t as keyof typeof T]])), ...settings } as any, look as any)));
     return m;
   };
+  const last: (() => void)[] = [];
   const add = (name: string, g: BufferGeometry, m: Material): Mesh => { const mesh = new Mesh(g, m); mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
   const inside = (x: number, z: number, by = 0): boolean => Math.abs(x) < HALF - by && Math.abs(z) < HALF - by;
   const copies = (name: string, g: BufferGeometry, m: Material, at: readonly Matrix4[], tint?: (i: number, c: Color) => Color): InstancedMesh | null => {
@@ -226,10 +227,14 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
     g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), mode === 2 ? 1 : 3)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); if (mode === 0) g.setAttribute('normal', new BufferAttribute(Float32Array.from(pos, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); else g.computeVertexNormals();
-    add('water', g, material(mode === 2 ? land.fall : land.water, mode === 2 ? {} : { ...set, brook: mode, shut: mode === 0 && Math.abs(src.getY(0) - LAKE_Y) < .5 ? 1 : 0 }, { alpha: 'blend', side: 'double' }));
+    const look = { alpha: 'blend', side: 'double' }; if (mode === 2) { add('water', g, material(land.fall, {}, look)); return; }
+    if (mode !== 0 || Math.abs(src.getY(0) - LAKE_Y) >= .5) { add('water', g, material(land.water, { ...set, brook: mode, bank: T.noise }, look)); return; }
+    // The cirque lake is made last, since it mirrors what stands round it.
+    last.push(() => { zone.scene.updateMatrixWorld(true); const { picture: bank, wall, tall } = around(zone, zone.scene, { name: 'the bank of the lake', from: [LAKE.x, LAKE_Y + .1, LAKE.z], radius: LAKE.r + 9, low: LAKE_Y, high: LAKE_Y + 44, width: 1024, height: 256, leave: (m) => /water|^solid/.test(m.name) }); add('water', g, material(land.water, { ...set, brook: 0, shut: 1, bank, wall, tall }, look)); });
   }
 
   vapours(zone, barrow, room, material, (g, m) => tell('smoke and fire', g.index!.count / 3, 1));
+  for (const make of last) make();
   meadowPlants(zone, maps, material);
   return report;
 }

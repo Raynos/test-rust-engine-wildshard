@@ -1,4 +1,5 @@
 // The ground and the water.
+import { aroundWgsl } from '@engine2/sdk';
 import { DAY, GRAZING, UP, hex, num, shader, v3 } from './common.ts';
 
 /** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. `marks`: roots of real trunks, flowering meadow. */
@@ -195,8 +196,10 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 export const FLOW = 1.2, FAST = 3.6;
 /** Ponds, the bog and the mill stream. uv: metres along and across the current, along it by the time the water takes. aDepth: how deep, murk (0 pond, 1 bog), speed. */
 export const water = shader({
-  name: 'water', uses: ['nz', 'end'], extra: ['aDepth'],
-  code: /* wgsl */ `
+  name: 'water', uses: ['nz', 'end'], textures: ['bank'], extra: ['aDepth'],
+  // mirrors: 0 nothing but the sky, 1 as the millpond and the tarn do, 2 as the pond in the hollow
+  params: { mirrors: 0, wall: [0, 0, 1, 1], tall: [0, 1, .01, 0] },
+  code: /* wgsl */ `${aroundWgsl('water', 'bank')}
 fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let f = @foot(p);
   let depth = p.extra.x;
@@ -219,7 +222,15 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let shelf = smoothstep(.32, .75, depth + (a.r - .5) * .24);
   var pond = mix(${hex(0x58c2b4)} * vec3f(.33, .8, .96), ${hex(0x1d5f86)} * vec3f(.78, 1.26, 1.54), shelf) * light;
   pond += sky * (.08 + gleam * .3 + .08 * fres);
-  pond = mix(pond, still, (.44 + .42 * fres + .08 * shelf) * step(speed, .1));
+  if ($mirrors > 0.0) {
+    // What stands round it, as a flat mirror shows it; the ripples push the place on the water about, not the ray, so far things stay calm.
+    let calm = 1.0 / (1.0 + p.dist * .035);
+    let bank = water_around(m, p.pos + vec3f(rip.x, 0.0, rip.y) * (.26 * calm), vec3f(-p.view.x, abs(p.view.y), -p.view.z), $wall, $tall, f / max(p.dist, .5));
+    let warm = smoothstep(.025, .16, bank.r - bank.b) * smoothstep(.11, .42, bank.r);
+    let over = vec3f(.13, .34, .71);
+    if ($mirrors > 1.5) { pond = mix(pond, mix(over, mix(bank.rgb * vec3f(.46, .68, .82), bank.rgb, warm), bank.a), .44 + .42 * fres + .08 * shelf); }
+    else { pond = mix(pond, mix(over, bank.rgb, bank.a) * vec3f(.76, .92, .99), .14 + .41 * fres + .11 * shelf); }
+  } else { pond = mix(pond, still, (.44 + .42 * fres + .08 * shelf) * step(speed, .1)); }
   // the bog: peat water, open channels of blue, and rafts of duckweed
   let dz = smoothstep(0.0, .7, depth);
   let weed = smoothstep(.56, .62, @nz(m, p.pos.xz * .045 + p.time * .0015, f * .045).r + (b.r - .5) * .12);

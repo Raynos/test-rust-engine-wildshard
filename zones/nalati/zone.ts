@@ -45,8 +45,9 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.loss(`night and weather: it is always ${clock()} on a clear ${DAY.words}, so torches, lanterns and hearths outside are unlit`);
   zone.loss('glow round bright things, light shafts, contact shadows and grain');
   zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');
-  zone.loss('the land mirrored in the river and lake, grass pressed down by feet, drops thrown by the waterfall, sparks');
+  zone.loss('the land mirrored in the river (the lake has its bank as a picture), grass pressed down by feet, drops thrown by the waterfall, sparks');
   zone.loss('on granite the finest relief of its grain');
+  zone.mustHave('hides');   // far cards and walls stand inside the full ones: see the cook sheet, `cook shown`
   zone.spawn([1.5, height(1.5, 238) + .1, 238], 0);
   // Second place to start: the foot of the barrow's stair. In the room too, opening its door puts you here.
   zone.spawn([112, -5.9, 49], 0);

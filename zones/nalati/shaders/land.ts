@@ -1,4 +1,5 @@
 // The ground, the rock and the water.
+import { aroundWgsl } from '@engine2/sdk';
 import { FORD } from '../src/room/world/layout.ts';
 import { hex, shader, v3, DAY } from './common.ts';
 
@@ -291,8 +292,8 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** River, lake, tarn and stream (the room: world/water.ts). uv runs with the flow, `aDepth` is metres to the bed. */
 export const water = shader({
-  name: 'water', uses: ['shade', 'end'], textures: ['noise'], extra: ['aDepth'], params: { shallow: '#5c8478', clear: 2.8, deep: '#26504c', speed: 1, brook: 0, shut: 0 },
-  code: /* wgsl */ `
+  name: 'water', uses: ['shade', 'end'], textures: ['noise', 'bank'], extra: ['aDepth'], params: { shallow: '#5c8478', clear: 2.8, deep: '#26504c', speed: 1, brook: 0, shut: 0, wall: [0, 0, 1, 1], tall: [0, 1, .01, 0] },
+  code: /* wgsl */ `${aroundWgsl('water', 'bank')}
 fn @wave(m: MaterialRow, q: vec2f, dx: vec2f, dy: vec2f, s: vec2f, go: vec2f) -> vec2f {
   let a = ws_tex(m, $noise, q * s - go, dx * s, dy * s);
   return a.rg - .5;
@@ -322,8 +323,8 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let glare = max(dot(r, z.sun_dir.xyz), 0.0);
   var sky = mix(${v3(DAY.fog.map((v) => v * .9))}, ${v3(DAY.up.map((v) => v * 1.15))}, clamp(up * 1.6, 0.0, 1.0));
   sky = mix(sky, ${v3(DAY.fogSun)}, pow(glare, 8.0) * .55) * mix(1.0, .92, running);
-  // A lake shut in by forest and rock mirrors those, up to where the sky begins over them.
-  sky = mix(sky, mix(vec3f(.02, .05, .035), vec3f(.045, .085, .1), smoothstep(.15, .5, up)), $shut * (1.0 - smoothstep(.45, .8, up + (g.x + g.y) * .5)));
+  // A lake shut in by forest and rock mirrors those: its bank as a picture (src/convert.ts).
+  if ($shut > 0.0) { let bank = water_around(m, p.pos, vec3f(r.x, up, r.z), $wall, $tall, max(length(p.ddx_pos), length(p.ddy_pos)) / max(p.dist, .5)); sky = mix(sky, bank.rgb, bank.a); }
   sky *= mix(vec3f(1.0), $shallow * 1.6, .25) * mix(1.0, .75 + .5 * ws_tex(m, $noise, p.uv * vec2f(.018, .22) - vec2f(t * .35, 0.0), p.ddx_uv * vec2f(.018, .22), p.ddy_uv * vec2f(.018, .22)).b, running);
   let h = normalize(p.view + z.sun_dir.xyz);
   let nh = max(dot(n, h), 0.0);
