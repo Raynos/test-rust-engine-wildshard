@@ -12,9 +12,11 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 48 since 27 December, 01:13, page `5cbad090`, with new files
-for Brasscap and Pine Hollow: 1,800 walks in each, neither is worse. The rest is
-45's world. Release 47 came on 26 December at 21:25, release 46 at 18:53, and
+Online is release 49 since 27 December, 09:05, page `06da2cd4`, with a new file
+for Pine Hollow: 1,800 walks in it, no worse than before, and nobody is held in
+the cleft at the pond any more. The other nine zones are 48's. Release 48 came the
+same day at 01:13, with new files for Brasscap and Pine Hollow.
+Release 47 came on 26 December at 21:25, release 46 at 18:53, and
 release 45 at 07:09, with engine and page `2e485a4f`. In 45 the Village and Signal Dunes were cooked
 anew, so there only the walks count that were done again: 1,800 in each of the
 ten zones, and no zone is worse beyond chance. In Glowfen only
