@@ -67,7 +67,8 @@ memory goal grew on 27 December.
   With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 FPS.
 - **Next for 50:** a fresh process at each load (peak 826 MB in ten loads, 1,235 with 49's way), sharp skies in time, and High
   again with half as many shaders. The cause of a rare growth (once in 166 visits) is still unknown. Pictures that wait to be shown aren't it: 392 of them piled up in a test, and the page didn't grow.
-- **Waits for Jake:** the trick that moves every second frame from the last one. An earlier build flew at 56 to 62 with it.
+- **Jake said no on 27 December** to the trick that moves every second frame from the last one. Every frame is really drawn, so a hot
+  phone has to get there by drawing less.
 
 ### 7. Android, low graphics
 
