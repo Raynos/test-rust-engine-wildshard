@@ -42,6 +42,30 @@ struct One {
     from_eye: Vec3,
     /// Metres from the eye with the usual lens.
     off: f32,
+    /// Seconds that one has stood before them while their voice was on its way.
+    stood: f32,
+}
+
+/// How it stands with a recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Voice {
+    /// It is here, or there is none.
+    Ready,
+    Comes,
+    /// The net has failed. It is tried again.
+    Fails,
+}
+/// Seconds that one stands before somebody whose voice is still on its way, until one can speak to them without it.
+const PATIENCE: f32 = 6.0;
+/// The same for the next line of a talk.
+const HOLDS: f32 = 3.0;
+
+/// E, or an answer, was pressed in that talk, and what comes then can't be said yet.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    talk: Talk,
+    answer: Option<u32>,
+    seconds: f32,
 }
 
 /// A talk that goes on.
@@ -76,6 +100,7 @@ pub struct Actors {
     order: Vec<u16>,
     moments: Vec<Moment>,
     talk: Option<Talk>,
+    held: Option<Held>,
     /// Whose light is next, and whether it is looked for in this frame.
     turn: usize,
     looks: bool,
@@ -95,6 +120,7 @@ impl Actors {
             talks: 0.0,
             from_eye: Vec3::ZERO,
             off: 0.0,
+            stood: 0.0,
         };
         let hints = life.manners.iter().map(|m| Reach::hint_of(life.word(m.word), phone));
         Self {
@@ -106,6 +132,7 @@ impl Actors {
             order: Vec::with_capacity(many),
             moments: Vec::with_capacity(8),
             talk: None,
+            held: None,
             turn: 0,
             looks: false,
         }
@@ -167,27 +194,48 @@ impl Actors {
             let _ = (0..life.talks[life.actors[i].talk as usize].pages).all(|page| want(i, page));
         }
     }
-    /// The next page, or it is over. A question waits for one of its answers.
-    pub fn go_on(&mut self, life: &Life) {
-        self.talk = self.talk.and_then(|t| match self.answer(life, t, 0) {
-            Some(_) => Some(t),
-            None => self.next(life, t, None),
-        });
-    }
-    /// One gives that answer, if it is one of those that can be given.
-    pub fn reply(&mut self, life: &Life, answer: u32) {
-        let Some(t) = self.talk else { return };
-        if (0..).map_while(|n| self.answer(life, t, n)).any(|n| n == answer) {
-            self.talk = self.next(life, t, Some(answer));
+    /// E for the next page, or an answer. A question goes on only with one of those that can be given.
+    pub fn press(&mut self, life: &Life, answer: Option<u32>) {
+        let Some(talk) = self.talk else { return };
+        let can = match answer {
+            None => self.answer(life, talk, 0).is_none(),
+            Some(_) => (0..).map_while(|n| self.answer(life, talk, n)).any(|n| Some(n) == answer),
+        };
+        if can {
+            // Whoever presses again waits no longer for it.
+            let seconds = self.held.filter(|h| h.talk == talk).map_or(0.0, |h| h.seconds);
+            self.held = Some(Held { talk, answer, seconds });
         }
+    }
+    /// In each frame after the presses: the talk goes on, or is over, once the next line can be heard, or it is just text.
+    pub fn follow(&mut self, life: &Life, dt: f32, voice: impl Fn(&str) -> Voice) {
+        let Some(h) = self.held.as_mut() else { return };
+        h.seconds += dt;
+        let h = *h;
+        if self.talk != Some(h.talk) {
+            self.held = None;
+            return;
+        }
+        let next = self.next(life, h.talk, h.answer);
+        if h.seconds >= HOLDS || next.is_none_or(|n| voice(Self::sound(life, n)) != Voice::Comes) {
+            (self.talk, self.held) = (next, None);
+        }
+    }
+    /// Somebody has pressed, and the next line is still on its way.
+    pub fn holds(&self) -> bool {
+        self.held.is_some()
+    }
+    /// What the page has as the recording of what is said there.
+    pub fn sound(life: &Life, t: Talk) -> &str {
+        life.word(talk::page(life, life.actors[t.with].talk, t.page).sound)
     }
     pub fn stop(&mut self) {
         self.talk = None;
     }
 
-    /// Where everybody is now, and who can be spoken to. `cell` is the one that they live in. `can_say`: whether that
-    /// recording is here.
-    pub fn step(&mut self, life: &Life, cell: [i32; 2], l: &Watch, reach: &mut Reach, can_say: impl Fn(&str) -> bool) {
+    /// Where everybody is now, and who can be spoken to. `cell` is the one that they live in. `voice` tells of a
+    /// recording.
+    pub fn step(&mut self, life: &Life, cell: [i32; 2], l: &Watch, reach: &mut Reach, voice: impl Fn(&str) -> Voice) {
         let half = (l.sight.fov_y / 2.0).tan();
         self.hour = (l.clock / 3600.0).rem_euclid(24.0) as f32;
         self.order.clear();
@@ -223,18 +271,28 @@ impl Actors {
             if !spoken_to && one.talks < 0.01 {
                 one.talks = 0.0;
             }
-            // Nobody is silent for want of a file that is still on its way.
+            // Nobody is silent for want of a file that is still on its way, and nobody is dumb because the net is gone.
             let facts = Facts { hour: self.hour, times: self.times[i] as f32 };
             let begins = || talk::first(life, actor.talk, &facts).map(|p| talk::page(life, actor.talk, p));
             let is_near = l.eyes.is_some_and(|e| e.from(at).with_y(0.0).length() <= manner.reach);
-            let can = self.talk.is_none() && !one.now.hidden && is_near;
-            if can
-                && begins().is_some_and(|p| can_say(life.word(p.sound)))
+            if one.now.hidden || spoken_to || !is_near {
+                one.stood = 0.0;
+            } else if self.talk.is_none()
+                && let Some(page) = begins()
                 && let Some(word) = self.hints[actor.manner as usize]
             {
-                let over = |metres: f32| at.moved(Vec3::Y * metres * actor.size);
-                let (eyes, hint) = (over(manner.eyes), over(manner.hint));
-                reach.offer(What::Talk(i as u32), word, manner.reach, eyes, hint);
+                let now = voice(life.word(page.sound));
+                match now {
+                    Voice::Ready => {}
+                    Voice::Comes => one.stood += l.dt,
+                    // It stays so when the net is back, until the voice is here.
+                    Voice::Fails => one.stood = PATIENCE,
+                }
+                if now == Voice::Ready || one.stood >= PATIENCE {
+                    let over = |metres: f32| at.moved(Vec3::Y * metres * actor.size);
+                    let (eyes, hint) = (over(manner.eyes), over(manner.hint));
+                    reach.offer(What::Talk(i as u32), word, manner.reach, eyes, hint);
+                }
             }
             self.order.push(i as u16);
         }
@@ -449,6 +507,7 @@ mod tests {
         scene: Scene,
         clock: f64,
         missing: Vec<&'static str>,
+        fails: bool,
     }
     impl Stage {
         fn new() -> Self {
@@ -460,14 +519,25 @@ mod tests {
                 scene: Scene::default(),
                 clock: 0.0,
                 missing: vec![],
+                fails: false,
             }
+        }
+        /// With every voice here.
+        fn press(&mut self, answer: Option<u32>) {
+            self.actors.press(&self.life, answer);
+            self.actors.follow(&self.life, 0.0, |_| Voice::Ready);
         }
         fn frames(&mut self, many: usize, at: Vec3) {
             for _ in 0..many {
                 self.clock += 1.0 / 60.0;
                 let l = looks(at, self.clock);
                 self.reach.begin(l.sight.eye, Vec3::NEG_Z, true);
-                let here = |sound: &str| !self.missing.contains(&sound);
+                let here = |sound: &str| match self.missing.contains(&sound) {
+                    true if self.fails => Voice::Fails,
+                    true => Voice::Comes,
+                    false => Voice::Ready,
+                };
+                self.actors.follow(&self.life, 1.0 / 60.0, here);
                 self.actors.step(&self.life, CELL, &l, &mut self.reach, here);
                 self.reach.choose(0);
                 self.actors.show(&self.life, &l, 0, &mut self.scene);
@@ -516,6 +586,56 @@ mod tests {
         assert_eq!(s.reach.word().as_deref(), Some("E Hail"));
     }
     #[test]
+    fn nobody_is_dumb_because_the_net_is_gone() {
+        let new = || {
+            let mut s = Stage::new();
+            s.life.words = "Hailabc".into();
+            for (n, p) in s.life.pages.iter_mut().enumerate() {
+                p.sound = [4 + n as u32, 1];
+            }
+            s.missing = vec!["a", "b", "c"];
+            s
+        };
+        // Six seconds before somebody are enough, and walking away begins them anew.
+        let mut s = new();
+        s.frames(350, EYE);
+        assert_eq!(s.reach.word(), None);
+        s.frames(1, EYE + Vec3::Z * 9.0);
+        s.frames(350, EYE);
+        assert_eq!(s.reach.word(), None);
+        s.frames(20, EYE);
+        assert_eq!(s.reach.word().as_deref(), Some("E Hail"));
+        // Nobody waits for what has failed, and it doesn't go when the net is back.
+        let mut s = new();
+        s.fails = true;
+        s.frames(1, EYE);
+        assert_eq!(s.reach.word().as_deref(), Some("E Hail"));
+        s.fails = false;
+        s.frames(1, EYE);
+        assert_eq!(s.reach.word().as_deref(), Some("E Hail"));
+        // The next line holds a press for three seconds, however often one presses.
+        s.actors.speak(&s.life, 0);
+        for _ in 0..17 {
+            s.actors.press(&s.life, None);
+            s.frames(10, EYE);
+            assert!(s.actors.holds() && s.actors.talk().unwrap().line == 0);
+        }
+        s.frames(15, EYE);
+        assert!(!s.actors.holds() && s.actors.talk().unwrap().line == 1);
+        // What comes in time, or has failed, holds nobody.
+        for (missing, fails) in [(vec![], false), (vec!["b"], true)] {
+            let mut s = new();
+            s.missing = vec!["b"];
+            s.actors.speak(&s.life, 0);
+            s.actors.press(&s.life, None);
+            s.frames(5, EYE);
+            assert!(s.actors.holds());
+            (s.missing, s.fails) = (missing, fails);
+            s.frames(1, EYE);
+            assert_eq!(s.actors.talk().unwrap().line, 1);
+        }
+    }
+    #[test]
     fn whoever_is_in_front_can_be_spoken_to_until_all_is_said() {
         let mut s = Stage::new();
         s.frames(1, EYE);
@@ -525,9 +645,9 @@ mod tests {
         assert_eq!(s.actors.talk(), Some(Talk { with: 0, page: 0, line: 0 }));
         // One doesn't talk to two at once.
         assert_eq!(s.reach.word(), None);
-        s.actors.go_on(&s.life);
+        s.press(None);
         assert_eq!(s.actors.talk().unwrap().line, 1);
-        s.actors.go_on(&s.life);
+        s.press(None);
         assert_eq!(s.actors.talk(), None);
         // A question waits: neither E nor an answer that isn't there gets one past it.
         s.life.answers = vec![
@@ -536,13 +656,13 @@ mod tests {
         ];
         s.life.pages[0].answers = 2;
         s.actors.speak(&s.life, 0);
-        s.actors.go_on(&s.life);
-        s.actors.reply(&s.life, 2);
+        s.press(None);
+        s.press(Some(2));
         assert_eq!(s.actors.talk().unwrap().page, 0);
-        s.actors.reply(&s.life, 0);
+        s.press(Some(0));
         assert_eq!(s.actors.talk().unwrap().page, 1);
         s.actors.speak(&s.life, 0);
-        s.actors.reply(&s.life, 1);
+        s.press(Some(1));
         assert_eq!(s.actors.talk(), None);
         // Who has nothing to say isn't asked.
         s.actors.speak(&s.life, 2);

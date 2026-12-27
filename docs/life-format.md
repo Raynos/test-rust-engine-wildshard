@@ -126,9 +126,13 @@ magic `WSVOICE1`. A line is found by the name that its page has.
 
 The first two are the head. The engine asks for that, and then for three lines at a time: what the talk that goes on needs
 next, then what each person would begin with at this moment, the nearest first, then all that the nearest one can say.
-**Nobody can be spoken to before the line is here that they would begin with**, and whoever presses E for the next one waits
-until it is. So nobody is ever silent for want of a file on its way, and nobody waits for anybody else's lines. A line that
-can't be had is only text.
+**Nobody can be spoken to before the line is here that they would begin with**, and whoever presses E for the next one sees
+three dots until it is. So nobody is silent for want of a file on its way, and nobody waits for anybody else's lines.
+
+Nobody is dumb because the net is gone either. When a request has failed, or one has stood before somebody for 6 s, E shows
+all the same, and a press in a talk waits for 3 s at most. Then the line is text with a small crossed-out speaker beside it.
+The engine goes on asking, with pauses of 1 to 30 s; when the line comes, the mark goes and it is said from its start.
+`voices.now().without` counts both, and the presses that had to wait. A page that has no recording is text without a mark.
 
 A line's packets go to the page before it is wanted: when E could be pressed at somebody, and while the line before it is said.
 `web/voices.js` unpacks them with the browser's `AudioDecoder`. Where that is missing or fails, the line is only text.

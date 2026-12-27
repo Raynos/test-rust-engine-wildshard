@@ -1,6 +1,7 @@
 // What somebody of a zone says, in a box that looks as the zone wants it. The engine knows who speaks and which line it
 // is: it sends `talk` (name, role, "line lines recording answers", each answer behind its number, and the text, each in a
-// line of its own, or nothing when it is over) and once for each zone `talk_look`, a name and a value in each line. All that is pressed here goes back as
+// line of its own, or nothing when it is over) and once for each zone `talk_look`, a name and a value in each line. `talk_voice` says `none`
+// when the net has kept the voice of this line, and `waits` while a press waits for the next one. All that is pressed here goes back as
 // keys: E is the next line, `Answer0` the first answer, and `Hush` the end. It stands before menu.js, which would take Esc for a pause.
 (() => {
   // A look that lacks something has it from here. Lengths are CSS pixels, but for the parts of the screen.
@@ -31,21 +32,37 @@
     #talk .more::after { content: ""; border: 6px solid transparent; border-top: 8px solid; border-bottom: 0; animation: talk-more .9s ease-in-out infinite alternate; }
     #talk kbd { padding: 2px 7px; border: 1px solid var(--key-edge); border-bottom-width: 3px; border-radius: 4px; background: var(--key); color: var(--key-text); font: 700 14px/18px system-ui, sans-serif; }
     #talk .shut { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: inherit; font: 22px/1 system-ui, sans-serif; color: var(--text); opacity: .75; cursor: pointer; }
-    #talk .shut + p { padding-right: 34px; }
+    #talk .mute + p { padding-right: 34px; }
     #talk .asks { display: none; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     #talk .asks button { padding: 8px 14px; min-height: 36px; border: 1px solid var(--key-edge); border-radius: 4px; background: var(--key); color: var(--key-text); font: 600 16px/1.3 var(--font); text-align: left; cursor: pointer; }
     #talk .asks button:hover, #talk .asks button:focus-visible { filter: brightness(1.35); }
     @media (pointer: coarse) { #talk .asks button { min-height: 44px; } }
+    #talk .mute { position: absolute; top: 42px; right: 12px; display: none; height: 20px; color: var(--text); opacity: .8; }
+    #talk.none .mute { display: block; }
+    #talk .dots { position: absolute; right: 22px; bottom: 14px; display: none; gap: 6px; padding: 6px 0; }
+    #talk.waits .dots { display: flex; }
+    #talk .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--more); animation: talk-dots 1s ease-in-out infinite; }
+    #talk .dots i:nth-child(2) { animation-delay: .16s; }
+    #talk .dots i:nth-child(3) { animation-delay: .32s; }
+    #talk.waits .more, #talk.waits .asks { visibility: hidden !important; }
+    @keyframes talk-dots { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
     @keyframes talk-more { to { transform: translateY(3px); } }
     @media (pointer: coarse) { #talk kbd { display: none; } }
     @media (prefers-reduced-motion: reduce) { #talk .more::after { animation: none; } #talk .talk { transition: none; } }
   `;
+  // A speaker that is crossed out, and three dots.
+  const MUTE = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5Z" fill="currentColor"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10M4 3l16 18"/></svg>`;
   const name = make("b", ""), role = make("small", ""), said = make("span", ""), rest = make("i", ""), word = make("span", "");
   const shut = make("button", "shut", "×"), line = make("p", "", said, rest), key = make("kbd", "", "E");
   const asks = make("div", "asks"), more = make("div", "more", key, word);
+  const mute = make("span", "mute"), dots = make("div", "dots", make("i", ""), make("i", ""), make("i", ""));
+  mute.innerHTML = MUTE;
+  mute.setAttribute("role", "img");
+  mute.setAttribute("aria-label", "Their voice hasn't loaded yet");
+  mute.title = "Their voice hasn't loaded yet";
   shut.type = "button";
   shut.setAttribute("aria-label", "Leave");
-  const talk = make("div", "talk", make("div", "plate", name, role), make("div", "box", shut, line, asks, more));
+  const talk = make("div", "talk", make("div", "plate", name, role), make("div", "box", shut, mute, line, asks, more, dots));
   const root = make("div", "", talk);
   root.id = "talk";
   root.setAttribute("role", "dialog");
@@ -101,7 +118,7 @@
   // ---- what is pressed --------------------------------------------------------------------------
 
   // The numbers of the answers, as the engine counts them.
-  let open = false, answers = [];
+  let open = false, answers = [], first = false;
   function press(code) {
     for (const kind of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(kind, { code, bubbles: true, cancelable: true }));
   }
@@ -143,11 +160,20 @@
       wear(Object.fromEntries(news.split("\n").filter(Boolean).map((l) => l.split("\t"))));
       return;
     }
+    if (kind === "talk_voice") {
+      const now = news.split(" "), [none, waits] = [now.includes("none"), now.includes("waits")];
+      root.classList.toggle("none", none);
+      root.classList.toggle("waits", waits);
+      window.voices?.lacks({ none, waits, first });
+      return;
+    }
+    root.classList.remove("none", "waits");
     open = news !== "";
     root.classList.toggle("on", open);
     clearTimeout(timer);
     if (!open) return void window.voices?.say();
     const [who, does, at, ...words] = news.split("\n"), [now, many, recording, choices] = at.split(" ");
+    first = now === "1";
     const given = words.splice(0, Number(choices ?? 0)).map((l) => l.split(/ (.*)/s));
     answers = given.map(([n]) => n);
     asks.replaceChildren(...given.map(([, says], n) => {
