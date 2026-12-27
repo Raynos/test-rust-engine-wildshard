@@ -76,6 +76,14 @@ names.push(list);
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
 // and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.
 for (const n of ['winds', 'water', 'carries', 'ways'].map((e) => `${world}.${e}`)) if (existsSync(join(data, n))) names.push(n);
+// Whatever lives in a zone, `wshard life`. The world's list says which zones have it, and the page asks for no other.
+if (existsSync(join(data, `${world}.folk`))) {
+  names.push(`${world}.folk`);
+  for (const zone of readFileSync(join(data, `${world}.folk`), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean)) {
+    if (!existsSync(join(data, `${zone}.wslife`))) throw new Error(`${world}.folk names ${zone}, and there is no ${zone}.wslife: make it with \`wshard life\`, or take the name out`);
+    names.push(`${zone}.wslife`);
+  }
+}
 // Nobody lives in a zone without ways of its own, and the page says nothing of it. So it is said here.
 const ways = existsSync(join(data, `${world}.ways`)) ? readFileSync(join(data, `${world}.ways`)) : Buffer.alloc(0);
 const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf(join(data, n))));
