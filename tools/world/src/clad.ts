@@ -24,6 +24,8 @@ const LAY: Lay = { gap: 5, out: 1.3, halfway: 4, tufts: 2 };
 export const CLAD: Record<string, Clad> = {
   // Its room has no pieces of wall: the land's own shader paints big jointed blocks wherever it is steep, by place and slope alone.
   mossgate: { rock: 'ground' },
+  // Its room's crags are plain blocks with the granite laid on by place, from three sides, and moss where they face up.
+  'pine-hollow': { rock: 'granite 1' },
   nalati: { rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2 }, tuft: 'ledge grass' },
 };
 

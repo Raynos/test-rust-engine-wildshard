@@ -46,7 +46,7 @@ try {
       let rough = 0, lost = 0; const tri: string[] = [];
       for (const [i, p] of s.poses.entries()) {
         if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
-        const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; if (i === 0 || i === s.poses.length - 1) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2));
+        const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); lost = r.stream.numbers_lost; if (i === 0 || i === s.poses.length - 1) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2)); if (process.env.TELL && i === 0) console.log(`${name} ${s.name}: ${JSON.stringify(r.stream).slice(0, 1800)}`);
         writeFileSync(`${out}/${s.name}-${String(i).padStart(3, '0')}-${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
       }
       if (lost !== 0) { console.log(`WRONG ${name} ${s.name}: ${lost} tiles of exact pictures found no place on the card since the page began`); bad++; }

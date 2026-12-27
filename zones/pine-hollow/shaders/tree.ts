@@ -62,8 +62,10 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.color = vec3f(0.0); s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0;
   // New growth at the sunny ends, older inside; and no two trees are the same green.
   col *= mix(vec3f(0.9, 0.96, 1.05), vec3f(1.19, 1.08, 0.88), pine_bough_habit(p.origin).x) * mix(vec3f(0.85, 0.92, 0.88), vec3f(1.1, 1.07, 1.0), clamp((p.pos.y - p.origin.y) * 0.028, 0.0, 1.0));
-  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z) + sunny * pine_bough_gloss(p, n, 0.82, sun);
+  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z) + sunny * pine_bough_gloss(p, n, 0.82, sun) * mix(0.12, 1.0, smoothstep(-0.9, 0.2, dot(p.view, sun)));   // who looks towards the sun sees a crown's shaded side
   ${AIR}
+  // A bough right before the eye thins out and is gone at an arm's length and a half, as in the room.
+  if (p.dist < 3.0 && fract(52.9829189 * fract(dot(p.px, vec2f(0.06711056, 0.00583715)))) > smoothstep(1.35, 3.0, p.dist)) { s.alpha = 0.0; }
   // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).
   if (p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
   return s;
