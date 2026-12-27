@@ -134,6 +134,8 @@ is stored, and move no point by more than the distance given.
 - In 3,996 places a built thing's corner under water wears no tile, because the shader there has
   no room for that picture (deep stone and mushroom cap).
 - Copies near the edge reach up to 3.3 m past the square.
+- **The Deep's leaning spires carry where one sees them,** also at the Trench's mouth, near (120, -51, 160). The
+  room pushes them up to 7 m sideways in the picture only, and its people fall through that rock.
 - The open sea's floor and the edge of the sea's bed share a plane 80 m down, 742 m2 in all. They may
   flicker there. Lowering one could open a slit where they only meet.
 - The hot air over the peak is blended here and added light in the room. That would need a ninth group
