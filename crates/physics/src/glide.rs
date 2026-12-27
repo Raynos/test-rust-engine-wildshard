@@ -21,6 +21,8 @@ pub(crate) struct Glide {
     /// Jump was pressed in the air, and not let go since.
     asked: bool,
     open: bool,
+    /// It opened by itself, without the key: below a sea that hangs in the air, a long way over the ground.
+    alone: bool,
 }
 
 /// The part of a gap that closes in one step, at so much each second.
@@ -37,6 +39,10 @@ impl Glide {
     pub fn fold(&mut self) {
         self.open = false;
     }
+    /// Opens it without the key, until the ground or water.
+    pub fn opens_alone(&mut self) {
+        self.alone = true;
+    }
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -44,7 +50,7 @@ impl Glide {
     /// The speed after a step in the air, if it glides.
     pub fn glide(&mut self, velocity: Vec3, wish: &Wish) -> Option<Vec3> {
         self.asked &= wish.holds;
-        self.open = self.asked && (self.open || velocity.y <= 0.0);
+        self.open = (self.asked || self.alone) && (self.open || velocity.y <= 0.0);
         if !self.open {
             return None;
         }

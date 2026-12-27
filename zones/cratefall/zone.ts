@@ -46,6 +46,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     const off = c.kind === 'ladder' && /^(hw|dl)_/.test(c.id) ? .14 : 0, x = c.x + c.nx * off, z = c.z + c.nz * off;
     zone.winds[c.kind](c.id, { foot: [x, c.y0, z], head: [x, c.y1, z], out: [c.nx, c.nz], width: c.half * 2 });
   }
+  zone.mount('horse', { where: ['land'] });
   zone.loss('people, robots, enemies, quests and what they need');
   zone.loss('the eye that adapts, sun shafts, vignette, sharpening, grain and shade in creases drawn over the finished picture');
   zone.loss('worn pale edges on what is built; streaks of lamps on wet ground in the open');

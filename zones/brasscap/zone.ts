@@ -42,6 +42,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
     const [dx, dz] = [Math.sin(l.yaw), Math.cos(l.yaw)], at = (y: number) => [l.x + dx * .36 - MIDDLE, y - MIDDLE, l.z + dz * .36 - MIDDLE] as const;
     zone.winds.ladder(l.id, { foot: at(l.y0), head: at(l.y1), out: [-dx, -dz], width: .8 });
   }
+  zone.mount('horse', { where: ['land'] });
   zone.loss('people, riders, beasts, enemies and quest things the game puts in the zone');
   zone.loss('the eye that adapts, sun shafts, vignette, grain and screen shading in creases');
   zone.loss('dust in the air and the steam at the cylinders; lamps that flicker, and the light the train and the lifts carry with them');

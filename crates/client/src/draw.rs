@@ -720,6 +720,9 @@ impl App {
         let boards = self.boards && self.walking;
         let waits = boards && self.hero.have(self.choice()) == LOADS;
         self.put(Now::BoardWaits, waits as u8 as f64);
+        if self.boards && self.feet.strands() {
+            (self.boards, self.no_mount_at) = (false, raf);
+        }
         self.horses &= !self.feet.strands();
         // The horse, too, and he is fetched at the first H. Until then one goes on as one was.
         let horses = self.horses && self.walking;
@@ -758,18 +761,24 @@ impl App {
         let at = self.camera.at;
         // The road between the zones belongs to none.
         let is_road = at.pos.x.abs().max(at.pos.z.abs()) > crate::change::EDGE;
-        let who = w.hero_of(at.cell).filter(|_| !is_road);
+        let zone = w.kind_at(at.cell).filter(|_| !is_road);
         let waited = raf - c.since;
         let late = waited > CALLS[usize::from(!c.walked)];
         let mut comes = None;
         let mut waits = false;
-        if Steed::has(who) {
+        // The winds say which are the zone's own.
+        self.feet.look(w.places(), at);
+        for coming in [&mut self.winds, &mut self.water] {
+            if let Some(e) = coming.step(&self.params, || w.names(), &mut self.feet) {
+                web_sys::console::warn_1(&e.into());
+            }
+        }
+        let is_told = self.winds.is_over();
+        let own = zone.map_or(&[][..], |z| self.feet.own_mounts(z)).to_vec();
+        if zone.is_some() && !is_told {
+            waits = !late;
+        } else if !own.is_empty() {
             if c.spot.is_none() {
-                self.feet.look(w.places(), at);
-                let told = self.water.step(&self.params, || w.names(), &mut self.feet);
-                if let Some(e) = told {
-                    web_sys::console::warn_1(&e.into());
-                }
                 if self.water.is_over() {
                     c.spot = self.feet.spot(at);
                     // On foot what is under them comes first of all.
@@ -779,12 +788,12 @@ impl App {
                     c.spot = c.spot.or(Some(Spot::Land));
                 }
             }
-            let fits = |spot| Steed::of(who, spot, |_| true).is_some();
+            let fits = |spot| Steed::of(&own, spot, |_| true).is_some();
             if c.spot.is_none_or(fits) {
                 let ahead = self.camera.yaw + std::f32::consts::PI;
                 let can = |s: &Steed| self.feet.can_have(s.mount, ahead);
                 let spot = c.spot.filter(|_| self.walking);
-                comes = spot.and_then(|spot| Steed::of(who, spot, can));
+                comes = spot.and_then(|spot| Steed::of(&own, spot, can));
                 waits = comes.is_none() && (c.spot.is_none() || !late);
                 // Out of the air one comes down to it.
                 self.walking |= c.spot.is_some();
@@ -866,6 +875,7 @@ impl App {
         {
             web_sys::console::warn_1(&e.into());
         }
+        feet.knows_water(self.water.is_over());
         feet.set_time(self.clock);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a, waits| {
             w.ask_solid(a, waits)

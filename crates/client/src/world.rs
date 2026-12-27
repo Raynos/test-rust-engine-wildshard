@@ -1218,6 +1218,7 @@ impl World {
     /// A large block that nobody keeps may have it look now. `done`: shaders made and dropped so far.
     fn leave_garbage(&mut self, done: u64) {
         if std::mem::replace(&mut self.littered, done) != done {
+            #[cfg(target_arch = "wasm32")]
             drop(js_sys::ArrayBuffer::new(self.litter << 20));
         }
     }

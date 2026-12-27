@@ -176,6 +176,14 @@ test('only what is marked so throws no shadow: groups hand it on, a part may say
   assert.deepEqual(pack.fields.map((f) => [f.name, 'casts' in f ? f.casts : 'left out']), [['grass', false], ['reeds', 'left out']]);
 });
 
+test('what people go through says so: groups hand it on, and a part may say otherwise', async () => {
+  const shape = new THREE.BoxGeometry(), look = new THREE.MeshStandardMaterial(), at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(shape, look); m.position.x = x; return m; };
+  const falls = solid(new THREE.Group(), false); falls.add(at(3), at(6), solid(at(9)));
+  const { pack } = await build((zone) => { zone.add(at(0)); zone.add(falls); });
+  assert.deepEqual(pack.instances.map((i) => [i.xf.n, i.solid ?? 'left out']).sort(), [[1, 'left out'], [1, 'left out'], [2, false]].sort());
+  assert.equal(pack.colliders.length, 1);
+});
+
 test('only what is marked so takes no shade: groups hand it on, a part may say otherwise, and it is not read from three.js', async () => {
   const shape = new THREE.BoxGeometry(), look = new THREE.MeshStandardMaterial(), at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(shape, look); m.position.x = x; return m; };
   const plain = at(0), timber = takesShade(new THREE.Group(), false); assert.equal(plain.receiveShadow, false); timber.add(at(3), at(6), takesShade(at(9), true));

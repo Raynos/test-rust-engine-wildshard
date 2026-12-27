@@ -16,7 +16,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0,
   budget: { steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay" } }, async (zone) => {
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { skyLife }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/sky-life.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { skyLife }, { air }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/sky-life.ts'), import('./src/air.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -56,6 +56,10 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.water.add(swimming(room.world));
   // Its throat is open on purpose, with a wall of water drawn round it.
   zone.water.open(OPENING);
+  // To the shore, too, if there is water near.
+  zone.mount('boat', { where: ['water', 'land'] });
+  zone.mount('manta', { where: ['under'] });
+  air(zone.winds, room.ways.travel);
   zone.spawn([-70, room.world.terrain.upperAt(-70, 103) + .1, 103], 0);
   zone.loss('people, beasts, enemies and quest things the game puts in the zone');
   zone.loss('storm fronts, waterspouts and rain: they need zone code');

@@ -114,7 +114,7 @@ pub enum OnWater {
     Wades(f32),
     /// It goes nowhere else.
     Floats,
-    /// It swims under it, and goes nowhere else.
+    /// It swims under it, and goes nowhere else: see `manta.rs`.
     Under,
 }
 
@@ -156,6 +156,8 @@ pub struct Flies {
     pub lifts: f32,
     /// Its rider goes no lower and no higher than this.
     pub between: [f32; 2],
+    /// Its bow goes up by so many radians for each metre a second that it rises, and by so many at most.
+    pub bows: [f32; 2],
 }
 
 impl Mount {

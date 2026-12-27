@@ -43,6 +43,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
     zone.add(mistWalls(mist)); if (outside) zone.add(mistFloor(mist));
   }
   solids(room.solids, world);
+  zone.mount('ship', { where: ['land', 'air'] });
   winds(zone.winds, room);
   caps(room.world.trunkColliders, world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);

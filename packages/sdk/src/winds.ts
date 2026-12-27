@@ -50,7 +50,13 @@ export interface DoorOptions {
 /** A shaft through rock, from its middle at the bottom up to `top`. */
 export interface DarkOptions { at: Point; top: number; radius: number }
 
-/** What a zone says of its air, and of what can be climbed: both go into the same file. `zone.winds` is one. */
+/** The mounts that the engine knows, by the names of their files in `packages/sdk/heroes/`. */
+export type MountName = 'horse' | 'camel' | 'boar' | 'elk' | 'boat' | 'ship' | 'manta';
+const PLACES = ['land', 'water', 'under', 'air'] as const;
+/** Where a mount comes to whoever calls it: on land, on top of water, under it, high in the air. */
+export type MountPlace = typeof PLACES[number];
+
+/** What a zone says of its air, of what can be climbed, and of its mounts: all go into the same file. `zone.winds` is one. */
 export class Winds {
   private readonly lines: string[] = [];
   private readonly names = new Set<string>();
@@ -108,6 +114,11 @@ export class Winds {
     const foot = triple(o.foot), head = triple(o.head), long = Math.hypot(...o.out), width = o.width ?? .9;
     this.above(what, name, { height: head[1] - foot[1] - .5, width, 'way out': long });
     this.add(what, name, [...foot, ...head, o.out[0] / long, o.out[1] / long, width / 2]);
+  }
+  /** See `Zone.mount`. */
+  mount(name: MountName, where: readonly MountPlace[]): void {
+    if (!where.length) throw new ZoneError(`mount '${name}'`, 'it comes nowhere', `say where: ${PLACES.join(', ')}`);
+    this.add('mount', name, PLACES.map((p) => +where.includes(p)));
   }
   /** The text of `name.winds`, or nothing if there is nothing to say. */
   text(): string | undefined { return this.lines.length ? `winds 1\n${this.lines.join('\n')}\n` : undefined; }

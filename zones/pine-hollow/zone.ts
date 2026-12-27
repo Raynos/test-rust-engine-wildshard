@@ -57,6 +57,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // A trunk in the side of a cutting goes down to the lowest ground round its foot.
   const foot = (x: number, z: number, r: number): number => { const up = lift(x, z); return Math.abs(up) < 0.3 ? up : Math.min(...[[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].map(([a, b]) => zone.heightAt(x + a, z + b))) - Terrain.heightAt(x, z); };
   water(zone);
+  zone.mount('elk', { where: ['land'] });
   // The river and its pond. The mines go under them.
   zone.water.add({ high: waterLevel, bed: groundHeight });
   const giant = await heart(zone) + await crown(zone);

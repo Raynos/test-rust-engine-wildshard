@@ -129,7 +129,7 @@ function apart(mesh: InstancedMesh, gone: readonly number[], marks: Marks, mater
   });
   const whole = mergeGeometries(shapes); if (!whole) throw new ZoneError(who, 'its copies could not be joined into one shape', 'keep them as copies: leave them out with `only`');
   whole.name = `${mesh.geometry.name || who} welded`; const welded = new Mesh(whole, material); welded.name = `${who} welded`; welded.matrix.copy(mesh.matrix); welded.matrix.decompose(welded.position, welded.quaternion, welded.scale);
-  if (marks.kind) kind(welded, marks.kind); if (marks.far) far(welded, marks.far, marks.leaving); if (marks.solid) solid(welded, marks.solid); if (marks.shade === false) throwsShade(welded, false); if (marks.takes === false) takesShade(welded, false); if (marks.casts === false) castsShadow(welded, false);
+  if (marks.kind) kind(welded, marks.kind); if (marks.far) far(welded, marks.far, marks.leaving); if (marks.solid !== undefined) solid(welded, marks.solid); if (marks.shade === false) throwsShade(welded, false); if (marks.takes === false) takesShade(welded, false); if (marks.casts === false) castsShadow(welded, false);
   mesh.parent!.add(welded);
   let k = 0; for (let i = 0; i < mesh.count; i++) { if (out.has(i)) continue; if (k !== i) { mesh.getMatrixAt(i, one); mesh.setMatrixAt(k, one); if (mesh.instanceColor) { mesh.getColorAt(i, tint); mesh.setColorAt(k, tint); } own?.copyWithin(k * 4, i * 4, i * 4 + 4); } k++; }
   mesh.count = k; if (!k) mesh.removeFromParent();
