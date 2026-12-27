@@ -59,6 +59,20 @@ The room's own code runs in Node, as for the zone. Movement formulas are sampled
 spots and plans, talks keep their numbers. Hours of a day plan are those that fit the zone's fixed light. Quest lines stay out first;
 a second pass picks those that stand as a story. Special cases are sorted before the port: clip, layer, scene, or left out.
 
+## Zones by independent authors
+
+Jake, 27 December: each zone is logically its own git repo, by its own author on their own computer, then uploaded.
+
+- **A zone needs no other zone.** Its files hold everything it uses. Nobody has to agree with anybody.
+- **The engine holds abilities, never content:** bones, ways, offers, talk, sound. Files of an older format keep working.
+- **A kit holds content that authors may share:** bodies, clothes, walks, a talk box. It is a package of its own with versions, optional,
+  installed beside the SDK. The build copies what is used into the zone's file, so a new kit changes no zone that is already online.
+- Not in the engine, since every player would load all of it, a new hat would need a release, and a change would reach zones whose
+  authors never asked.
+- Later: `BODY` names each body by its hash, so two zones with the same kit body need one download and one place in memory.
+- The nine rooms bring their own bodies and need no kit. It comes after them.
+- Today the SDK is private to this repo and a zone must lie in `zones/`. Both have to go: a zone in a repo of its own is the test.
+
 ## Budgets
 
 | What                     |  Computer |   Phone |
@@ -74,7 +88,8 @@ a second pass picks those that stand as a story. Special cases are sorted before
 
 Triangles: up to 15,000 in a talk (6,000 on phones), 6,000 close with the face kept, 1,500 in the middle, 100 to 300 far.
 
-Download: 3 to 5 MB a zone; the goal of 25 MB for the ten needs shared bodies, as one of one's own is about 0.11 MB (reckoned).
+Download: 5 MB a zone at most, about 25 to 40 for the ten. The limit counts per zone, as an author only controls their own.
+A body of one's own is about 0.11 MB (reckoned). Bodies are shared within a zone, never between zones.
 Brasscap's 103 people are 3.25 MB packed, proved equal: places to 0.21 mm, normals to 0.93 degrees, 1,626 triangles without area gone. A spoken line is about 12 KB at 24 kbit/s.
 
 Poses at 60, 30, 15 or 8 a second by distance, blended; the place moves every frame. Nobody near and in sight changes level hard.
@@ -115,4 +130,4 @@ Each zone needs: pictures beside its room, the price in turns, its MB, and a run
 
 - No zone's name and no word of a kind of person in the crates that draw and move them: a test looks for it.
 - A dog and a flock from the same five things, without new Rust.
-- A made-up zone the engine has never seen gets somebody who walks and talks.
+- A made-up zone in a repo of its own, never seen by the engine, gets somebody who walks and talks.
