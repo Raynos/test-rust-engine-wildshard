@@ -56,6 +56,9 @@ pub mod part {
     pub const BODIES: u32 = 1024;
     pub const BODIES_DRAWN: u32 = 2048;
     pub const BODIES_FILLED: u32 = 4096;
+    /// From this bit on, four with how many times more they are worked out and drawn, each further to the side and
+    /// narrower by a 24th, so that none hides another: a picture's time wavers by more than what a street of them costs.
+    pub const BODIES_MORE: u32 = 16;
 }
 
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
@@ -893,7 +896,9 @@ impl Renderer {
                 n.find(&pass, &self.pools, self.heave_of(n));
             });
             crowds().for_each(|c| c.prepare(&pass, &self.pools));
-            bodies.into_iter().for_each(|f| f.prepare(&pass, &self.pools));
+            if let Some(f) = bodies {
+                (0..self.bodies_times()).for_each(|_| f.prepare(&pass, &self.pools));
+            }
             pass.end();
         }
         people().for_each(|p| p.lay(encoder, &self.pools, []));
@@ -1489,6 +1494,9 @@ impl Renderer {
         self.crowds.iter().chain(&self.herds).flatten()
     }
 
+    fn bodies_times(&self) -> u32 {
+        1 + (self.skip >> part::BODIES_MORE & 15)
+    }
     /// Everybody's shadow, and what of them is solid.
     fn draw_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
         self.near_people().for_each(|n| n.draw(pass, &self.pools));
@@ -1500,6 +1508,12 @@ impl Renderer {
                 pass.set_scissor_rect(0, 0, 1, 1);
             }
             f.draw(pass, &self.pools);
+            for i in 1..self.bodies_times() {
+                let aside = (i * w / 24) as f32;
+                pass.set_viewport(aside, 0.0, w as f32 - aside, h as f32, 0.0, 1.0);
+                f.draw(pass, &self.pools);
+                pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+            }
             if self.skip & part::BODIES_FILLED != 0 {
                 pass.set_scissor_rect(0, 0, w, h);
             }
