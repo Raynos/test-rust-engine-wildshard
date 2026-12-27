@@ -56,6 +56,8 @@ pub mod part {
     pub const BODIES: u32 = 1024;
     pub const BODIES_DRAWN: u32 = 2048;
     pub const BODIES_FILLED: u32 = 4096;
+    /// Their shadows of the sun.
+    pub const BODIES_SUN: u32 = 8192;
     /// From this bit on, four with how many times more they are worked out and drawn, each further to the side and
     /// narrower by a 24th, so that none hides another: a picture's time wavers by more than what a street of them costs.
     pub const BODIES_MORE: u32 = 16;
@@ -927,9 +929,13 @@ impl Renderer {
             });
             crowds().for_each(|c| c.prepare(&pass, &self.pools));
             if let Some(f) = bodies {
-                (0..self.bodies_times()).for_each(|_| f.prepare(&pass, &self.pools));
+                let shadows = self.bodies_sun();
+                (0..self.bodies_times()).for_each(|_| f.prepare(&pass, &self.pools, shadows));
             }
             pass.end();
+        }
+        if let Some(f) = bodies.filter(|_| self.bodies_sun()) {
+            (0..self.bodies_times()).for_each(|_| f.lay(encoder));
         }
         people().for_each(|p| p.lay(encoder, &self.pools, []));
         if let Some(mount) = &self.mount {
@@ -1588,6 +1594,9 @@ impl Renderer {
         self.crowds.iter().chain(&self.herds).flatten()
     }
 
+    fn bodies_sun(&self) -> bool {
+        self.skip & part::BODIES_SUN == 0
+    }
     fn bodies_times(&self) -> u32 {
         1 + (self.skip >> part::BODIES_MORE & 15)
     }
@@ -1601,11 +1610,11 @@ impl Renderer {
             if self.skip & part::BODIES_FILLED != 0 {
                 pass.set_scissor_rect(0, 0, 1, 1);
             }
-            f.draw(pass, &self.pools);
+            f.draw(pass, &self.pools, self.bodies_sun());
             for i in 1..self.bodies_times() {
                 let aside = (i * w / 24) as f32;
                 pass.set_viewport(aside, 0.0, w as f32 - aside, h as f32, 0.0, 1.0);
-                f.draw(pass, &self.pools);
+                f.draw(pass, &self.pools, self.bodies_sun());
                 pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
             }
             if self.skip & part::BODIES_FILLED != 0 {

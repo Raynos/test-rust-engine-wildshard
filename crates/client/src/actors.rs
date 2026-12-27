@@ -10,7 +10,7 @@ use actors::{Does, Moment, Now, Rounds, mix, short};
 use format::life::{LEVELS, Life};
 use glam::Vec3;
 use gpu::crowd::{ASKED, Share};
-use gpu::bodies::{Draw, ROWS, Scene, Stands};
+use gpu::bodies::{Draw, ROWS, SUN_TO, SUNS, Scene, Stands, sun_share};
 use net::Name;
 
 /// Nobody is drawn: the level after all others.
@@ -302,14 +302,17 @@ impl Actors {
             .sort_unstable_by(|&a, &b| off(a).total_cmp(&off(b)));
     }
 
-    /// Everybody who can be seen comes into the picture. `space`: which light there is where somebody stands, in metres of
-    /// their cell.
-    pub fn show(&mut self, life: &Life, l: &Watch, space: impl Fn(Vec3) -> u32, scene: &mut Scene) {
+    /// Everybody who can be seen comes into the picture. `light`: which space lights somebody who stands there, in metres of
+    /// their cell, and the way to its sun. `shadows`: the nearest throw some, also into the picture from beside it.
+    pub fn show(&mut self, life: &Life, l: &Watch, light: impl Fn(Vec3) -> (u32, Vec3), shadows: bool, scene: &mut Scene) {
         scene.clear();
         let cone = l.sight.cone();
         let half = (l.sight.fov_y / 2.0).tan();
         let pixels = l.sight.size[1] as f32 / (2.0 * LENS) * (LENS / half).min(1.0);
         self.looks = !self.looks;
+        // The first who gets no shadow has nobody's place to take over: all are gone by there.
+        let there = self.order.iter().map(|&i| &self.all[i as usize]).filter(|one| !one.now.hidden);
+        let dark_to = there.clone().nth(SUNS).map_or(SUN_TO, |one| one.from_eye.length().min(SUN_TO));
         let mut asked = 0;
         for rank in 0..self.order.len() {
             let i = self.order[rank] as usize;
@@ -321,7 +324,17 @@ impl Actors {
                 false => level_for(one.level, one.off, pixels * tall / one.off, &form.until, rank),
             };
             one.grow(to, l.dt);
-            if !cone.sees(one.from_eye + Vec3::Y * (tall / 2.0), form.round * actor.size) || one.is_gone() {
+            if one.is_gone() {
+                continue;
+            }
+            let seen = cone.sees(one.from_eye + Vec3::Y * (tall / 2.0), form.round * actor.size);
+            let (space, to_sun) = light(one.now.at);
+            let sun = match shadows && to_sun.y > 0.0 {
+                true => one.there() * sun_share(one.from_eye.length(), dark_to),
+                false => 0.0,
+            };
+            let casts = sun > 0.0 && (seen || cone.sees_near(one.from_eye, to_sun, form.round * actor.size));
+            if !seen && !casts {
                 continue;
             }
             self.moments.clear();
@@ -340,19 +353,26 @@ impl Actors {
                 add(did, part * (1.0 - one.talks));
             }
             add(Does { which: actor.talks, since: None }, one.talks);
-            let row = scene.add(&Stands {
+            let stands = Stands {
                 look: actor.look,
                 size: actor.size,
                 feet: one.now.at,
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
-                space: space(one.now.at),
+                space,
                 own: own_part(i),
                 talks: one.talks,
                 mouth: 0.0,
                 moments: &self.moments,
-            });
-            let Some(row) = row else { break };
+            };
+            let Some(row) = scene.add(&stands) else { break };
+            if casts {
+                // As the sun sees them they are small.
+                scene.shade(row, &stands, to_sun, sun, Draw { form: actor.form, level: LEVELS as u32 - 2 });
+            }
+            if !seen {
+                continue;
+            }
             for (level, share) in one.shares() {
                 if level != GONE {
                     let (form, level) = (actor.form, level as u32);
@@ -541,7 +561,7 @@ mod tests {
                 self.actors.follow(&self.life, 1.0 / 60.0, here);
                 self.actors.step(&self.life, CELL, &l, &mut self.reach, here);
                 self.reach.choose(0);
-                self.actors.show(&self.life, &l, |_| 0, &mut self.scene);
+                self.actors.show(&self.life, &l, |_| (0, Vec3::new(0.0, 0.6, 0.8)), true, &mut self.scene);
             }
         }
     }

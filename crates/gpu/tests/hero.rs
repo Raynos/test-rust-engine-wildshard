@@ -525,6 +525,8 @@ fn the_shaders_are_valid() {
         (gpu::crowd::code(), "CrowdKind", size_of::<CrowdKind>()),
         (gpu::crowd::steps_code(), "CrowdAsks", size_of::<Asks>()),
         (gpu::bodies::code(gpu::bodies::PLAIN), "BodyNumbers", size_of::<format::life::Look>()),
+        (gpu::bodies::code(gpu::bodies::PLAIN), "LivingSuns", size_of::<gpu::bodies::Casts>()),
+        (gpu::bodies::falls_code(), "LivingSuns", size_of::<gpu::bodies::Casts>()),
         (gpu::names::code(), "NameRow", size_of::<NameRow>()),
     ] {
         let module = naga::front::wgsl::parse_str(&code)

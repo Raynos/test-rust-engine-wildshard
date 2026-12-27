@@ -146,8 +146,8 @@ impl Cast {
                     actors.wants(life, |sound| v.want(sound));
                 }
                 let cell = self.cell;
-                let space = |at| world.light_at(WorldPos::new(cell, at)).0;
-                actors.show(life, &looks, space, &mut painter.scene);
+                let light = |at| world.light_at(WorldPos::new(cell, at));
+                actors.show(life, &looks, light, !p.low, &mut painter.scene);
             } else {
                 actors.stop();
                 painter.scene.clear();
@@ -173,7 +173,7 @@ impl Cast {
                     let parts = inbox.borrow_mut().take()?.and_then(|read| {
                         // Two zones' life never lies on the card together.
                         (r.bodies, self.here) = (None, None);
-                        Parts::new(&r.gpu, &r.pools, read)
+                        Parts::new(&r.gpu, &r.pools, read, !p.low)
                     });
                     parts.map(|p| Some(Stage::Filled(Box::new(p))))
                 }

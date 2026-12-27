@@ -1,11 +1,15 @@
 //! Draws whatever lives in a zone. Every one may have a shape of its own, but all are drawn with one pipeline out of the
 //! same few buffers, and the zone's own text says what colour they are. What adds up their bones, looks for the light of
-//! the ground and draws the shade under them is the crowd's: `crowd.rs`.
+//! the ground is the crowd's: `crowd.rs`.
+//!
+//! The nearest throw the sun's shadow, on whatever of the zone it falls, as one's own hero does: `Casts`. Low graphics have
+//! none of it. Everybody has a soft spot under their feet.
 //!
 //! One zone's life is here at a time, and no file may be larger than `MOST`, so the memory doesn't grow with the world.
 
 use crate::crowd::{CrowdKind, CrowdRow, Share};
 use actors::Moment;
+use bytemuck::{Pod, Zeroable};
 use format::life::{BOX, Body, Life, Shown};
 use glam::Vec3;
 
@@ -15,6 +19,29 @@ pub const ROWS: usize = 96;
 pub const MOST: usize = 8 << 20;
 /// Everybody is in the list once, and twice while they go from one level into the next.
 const ORDERS: usize = ROWS * 3;
+
+/// So many throw a shadow at the most, and nobody who is farther than so many metres. It fades over the last third of
+/// the way there, and of the way to the first for whom there is no room. The numbers are in bodies_sun.wgsl too.
+pub const SUNS: usize = 32;
+pub const SUN_TO: f32 = 40.0;
+/// Triangles that the shadows may fall on.
+const FALLS_ON: usize = 24_576;
+
+/// How much of a shadow there is so far away, if nobody gets one from `to` on.
+pub fn sun_share(off: f32, to: f32) -> f32 {
+    let t = ((to - off) / (to / 3.0).max(1e-3)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `LivingSuns` in bodies_sun.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct Casts {
+    many: [u32; 4],
+    who: [u32; SUNS],
+    at: [[f32; 4]; SUNS],
+    to: [[f32; 4]; SUNS],
+}
 
 /// Somebody in the picture, as `CrowdRow` has it.
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +76,9 @@ pub struct Scene {
     draws: Vec<Draw>,
     spots: Vec<u32>,
     asks: crate::crowd::Asks,
+    /// Who throws a shadow, and what of them is drawn for it.
+    casts: Casts,
+    shapes: [Draw; SUNS],
 }
 impl Default for Scene {
     fn default() -> Self {
@@ -58,6 +88,8 @@ impl Default for Scene {
             draws: Vec::with_capacity(ROWS * 2),
             spots: Vec::with_capacity(ROWS),
             asks: Default::default(),
+            casts: Casts::zeroed(),
+            shapes: [Draw { form: 0, level: 0 }; SUNS],
         }
     }
 }
@@ -68,6 +100,7 @@ impl Scene {
         self.draws.clear();
         self.spots.clear();
         self.asks = Default::default();
+        self.casts.many = [0; 4];
     }
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
@@ -120,6 +153,23 @@ impl Scene {
             );
         }
     }
+    /// It throws so much of the sun's shadow. False: there is no room.
+    pub fn shade(&mut self, row: u32, s: &Stands, to_sun: Vec3, share: f32, draw: Draw) -> bool {
+        let k = self.casts.many[0] as usize;
+        if k == SUNS {
+            return false;
+        }
+        self.casts.who[k] = row | s.space << 16;
+        self.casts.at[k] = s.from_camera.extend(share).into();
+        self.casts.to[k] = to_sun.extend(s.size).into();
+        self.shapes[k] = draw;
+        self.casts.many[0] += 1;
+        true
+    }
+    /// What is drawn of whoever throws a shadow, in the order of their tiles.
+    pub fn shapes(&self) -> &[Draw] {
+        &self.shapes[..self.casts.many[0] as usize]
+    }
     /// Looks for the light under it. False: it isn't their turn.
     pub fn ask(&mut self, row: u32, light: u32, first: bool) -> bool {
         let there = self.asks.add(row, light);
@@ -154,6 +204,12 @@ impl Read {
         self.life.forms.iter().map(|f| f.levels.map(list)).collect()
     }
 }
+/// Another number for every zone's own text. What was compiled once is kept by its name.
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+fn mark(shading: &str) -> u32 {
+    let next = |h: u32, b: u8| (h ^ b as u32).wrapping_mul(0x0100_0193);
+    shading.bytes().fold(0x811c_9dc5, next)
+}
 /// The plainest look there is: each corner's own colour.
 pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
   return BodyOut(b.colour.rgb, 0.0, 1.0, 1.0, vec3f(0.0), true, 1.0);
@@ -163,7 +219,12 @@ pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
 pub fn code(shading: &str) -> String {
     // The world's own shaders keep their text: a browser would compile all of them anew.
     let light = crate::crowd::code().replacen(GLOSS[0], GLOSS[1], 1);
-    [light.as_str(), include_str!("wgsl/bodies.wgsl"), shading].concat()
+    [light.as_str(), include_str!("wgsl/bodies.wgsl"), SUN, include_str!("wgsl/bodies_shade.wgsl"), shading].concat()
+}
+const SUN: &str = include_str!("wgsl/bodies_sun.wgsl");
+/// Looks for what the shadows fall on: `living_none`, then `living_falls`.
+pub fn falls_code() -> String {
+    [&crate::crowd::steps_code(), SUN, include_str!("wgsl/bodies_falls.wgsl")].concat()
 }
 /// In `ws_light_from`: a body says how much of its gloss it has.
 const GLOSS: [&str; 2] = ["fresnel * (vis * a2", "fresnel * (ws_gloss * vis * a2"];
@@ -178,7 +239,7 @@ mod card {
     use crate::device::Gpu;
     use crate::gently::Order;
     use crate::hero::{
-        COMPUTE, FRAGMENT, HALVE, Maker, PICTURE, VERTEX, all, filled, picture, whole,
+        COMPUTE, FALLS, FRAGMENT, HALVE, Maker, PICTURE, VERTEX, all, filled, picture, whole,
     };
     use crate::js::{list, message, obj, set};
     use crate::pipelines::{blend_add, depth_state};
@@ -188,12 +249,16 @@ mod card {
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use web_sys::{
-        GpuBindGroup, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline, GpuIndexFormat,
-        GpuQueue, GpuRenderPassEncoder, GpuRenderPipeline, GpuTexture,
+        GpuBindGroup, GpuBuffer, GpuCommandEncoder, GpuComputePassEncoder, GpuComputePipeline,
+        GpuIndexFormat, GpuQueue, GpuRenderPassEncoder, GpuRenderPipeline, GpuTexture,
     };
 
     const VERTEX_BUFFER: u32 = 0x20;
     const INDEX_BUFFER: u32 = 0x10;
+    const INDIRECT: u32 = 0x100;
+    /// Pixels of the sun's picture: `SUN_TILES` times `SUN_TILE` in bodies_sun.wgsl.
+    const COVER: [u32; 2] = [1024, 512];
+    const COVERS: &str = "r8unorm";
     /// The numbers of a corner: `BodyCorner` in bodies.wgsl.
     const CORNER: [(&str, u32); 7] = [
         ("uint16x4", 0),
@@ -222,8 +287,31 @@ mod card {
         works: [GpuComputePipeline; 3],
         solid: GpuRenderPipeline,
         spot: GpuRenderPipeline,
+        sun: Option<Sun>,
     }
-    const OWN: usize = 11;
+    /// What draws the sun's shadows.
+    struct Sun {
+        cover: GpuTexture,
+        pass: Object,
+        falls_on: GpuBuffer,
+        /// Whose shadows, for the steps; the ground, and what the drawing wants to know.
+        steps: GpuBindGroup,
+        groups: [GpuBindGroup; 2],
+        none: GpuComputePipeline,
+        falls: GpuComputePipeline,
+        into: GpuRenderPipeline,
+        /// First only the depth, as `hero.rs` does it.
+        under: GpuRenderPipeline,
+        shade: GpuRenderPipeline,
+    }
+    impl Drop for Sun {
+        fn drop(&mut self) {
+            self.cover.destroy();
+            self.falls_on.destroy();
+        }
+    }
+    const OWN: usize = 12;
+    const CASTS_AT: usize = 11;
     const ROWS_AT: usize = 3;
     const ORDERS_AT: usize = 4;
     const ASKS_AT: usize = 5;
@@ -248,11 +336,14 @@ mod card {
         own: [GpuBuffer; OWN],
         /// Which of `Parts::large` is being filled, and how many bytes of it are there.
         fills: [usize; 2],
+        /// What the shadows fall on. None: nobody throws any.
+        falls_on: Option<GpuBuffer>,
     }
     /// Bytes that go to the card in one frame.
     const AT_ONCE: usize = 1 << 20;
     impl Parts {
-        pub fn new(gpu: &Gpu, pools: &Pools, read: Read) -> Result<Self, String> {
+        /// `shadows`: the nearest throw the sun's.
+        pub fn new(gpu: &Gpu, pools: &Pools, read: Read, shadows: bool) -> Result<Self, String> {
             let lists = read.lists();
             let Read { life, shown } = read;
             let body = &shown.body;
@@ -289,8 +380,12 @@ mod card {
                     bytemuck::cast_slice::<Look, u8>(&life.looks),
                     STORAGE,
                 )?,
+                empty("shadows of bodies", size_of::<Casts>(), UNIFORM)?,
             ];
+            let room = (size_of_val(&FALLS) + FALLS_ON * 16) as u64;
+            let falls_on = || buffer(gpu, "under the shadows of bodies", room, STORAGE | INDIRECT | COPY_DST);
             Ok(Self {
+                falls_on: shadows.then(falls_on).transpose()?,
                 make: Maker::new(gpu),
                 queue: gpu.queue.clone(),
                 life: Rc::new(life),
@@ -348,6 +443,7 @@ mod card {
                 pages_on,
                 own,
                 shown,
+                falls_on,
                 ..
             } = parts;
             // What is on the card by now needn't be here too.
@@ -375,6 +471,7 @@ mod card {
                 lights,
                 found,
                 looks,
+                casts,
             ] = &own;
             let reads = || obj(&[("type", "read-only-storage".into())]);
             let writes = || obj(&[("type", "storage".into())]);
@@ -412,6 +509,7 @@ mod card {
                 (3, both, reads(), lights),
                 (4, VERTEX, reads(), orders),
                 (5, both, reads(), looks),
+                (11, both, plain(), casts),
             ])?;
             let spots = group(&[
                 (0, both, plain(), what),
@@ -465,22 +563,27 @@ mod card {
                 ("arrayStride", (format::life::CORNER as u32).into()),
                 ("attributes", all(&parts)),
             ]);
+            let name = |what: &str| format!("{what} {:x}", crate::bodies::mark(&code));
+            let [name_solid, name_sun, name_under, name_shade] = ["bodies", "bodies in the sun", "under bodies' shadows", "bodies' shadows"].map(name);
             let code = super::code(&code);
             let order =
-                |name: &'static str, own, [vertex, entry]: [&str; 2], depth, target: Object| {
+                |name: &str, groups: &[&web_sys::GpuBindGroupLayout], [vertex, entry]: [&str; 2], depth: Option<Object>, target: Object| {
                     let v = obj(&[("entryPoint", vertex.into())]);
-                    if vertex == "vs_living" {
+                    if vertex == "vs_living" || vertex == "vs_living_sun" {
                         set(&v, "buffers", &list(&[&corner]));
                     }
                     let f = obj(&[("entryPoint", entry.into()), ("targets", list(&[&target]))]);
-                    let samples = obj(&[("count", t.samples.into())]);
+                    // The sun's picture has no depth, and one sample.
+                    let samples = obj(&[("count", depth.as_ref().map_or(1, |_| t.samples).into())]);
                     let d = obj(&[
                         ("vertex", (&v).into()),
                         ("fragment", (&f).into()),
-                        ("depthStencil", depth),
                         ("multisample", samples.into()),
-                        ("layout", t.layouts(&[&round.0, own, &looks_layout])),
+                        ("layout", t.layouts(groups)),
                     ]);
+                    if let Some(depth) = depth {
+                        set(&d, "depthStencil", &depth);
+                    }
                     let (t, code) = (&t, &code);
                     Order::new(name, move || {
                         let m = t.module(code);
@@ -504,23 +607,24 @@ mod card {
                 ("alpha", blend_add("zero", "one").into()),
             ]);
             let darkens = obj(&[("format", t.light.into()), ("blend", darkens.into())]);
-            let jobs = vec![
+            let of_all = |own| [&round.0, own, &looks_layout];
+            let mut jobs = vec![
                 step("crowd_bones", &bones_group.0),
                 step("crowd_find", &light_group.0),
                 step("crowd_keep", &light_group.0),
                 order(
-                    "bodies",
-                    &place.0,
+                    &name_solid,
+                    &of_all(&place.0),
                     ["vs_living", "fs_living"],
-                    depth_state(true, "greater").into(),
+                    Some(depth_state(true, "greater")),
                     solid,
                 ),
                 order(
-                    "under a crowd",
-                    &spots.0,
-                    ["vs_crowd_spot", "fs_crowd_spot"],
-                    depth_state(false, "greater").into(),
-                    darkens,
+                    "spots of bodies",
+                    &of_all(&spots.0),
+                    ["vs_living_spot", "fs_living_spot"],
+                    Some(depth_state(false, "greater")),
+                    darkens.clone(),
                 ),
                 Order::new("hero's picture", || {
                     let m = t.module(HALVE);
@@ -534,11 +638,78 @@ mod card {
                     t.start(&d, m)
                 }),
             ];
+            let sunny = falls_on.map(|falls| {
+                let steps = group(&[(10, COMPUTE, writes(), &falls), (11, COMPUTE, plain(), casts)])?;
+                let mut land = vec![
+                    (0, VERTEX, plain(), frame),
+                    (1, VERTEX, reads(), pages),
+                    (3, VERTEX, reads(), seen),
+                    (4, VERTEX, reads(), instances),
+                    (5, FRAGMENT, reads(), zones),
+                ];
+                land.extend(pages_on.iter().map(|b| (crate::wgsl::PAGES_ON, VERTEX, reads(), b)));
+                let land = group(&land)?;
+                let d = obj(&[
+                    ("label", "bodies in the sun".into()),
+                    ("size", list(&[&COVER[0].into(), &COVER[1].into()])),
+                    ("format", COVERS.into()),
+                    ("usage", (0x4 | 0x10).into()), // TEXTURE_BINDING | RENDER_ATTACHMENT
+                ]);
+                let cover = t.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
+                let view: JsValue = cover.create_view().map_err(|e| message(&e))?.into();
+                let color = obj(&[
+                    ("view", view.clone()),
+                    ("loadOp", "clear".into()),
+                    ("storeOp", "store".into()),
+                    ("clearValue", list(&[&0.into(), &0.into(), &0.into(), &0.into()])),
+                ]);
+                let pass = obj(&[("colorAttachments", list(&[&color]))]);
+                let laid = t.tied(&[
+                    (11, FRAGMENT, "buffer", plain(), whole(casts)),
+                    (12, VERTEX, "buffer", reads(), whole(&falls)),
+                    (13, FRAGMENT, "texture", plain(), view),
+                    (14, FRAGMENT, "sampler", plain(), t.sampler(&[])),
+                ])?;
+                Ok::<_, String>((falls, steps, land, laid, cover, pass))
+            });
+            let sunny = sunny.transpose()?;
+            if let Some((_, steps, land, laid, ..)) = &sunny {
+                for name in ["living_none", "living_falls"] {
+                    let (t, layouts) = (&t, t.layouts(&[&scene.0, &steps.0]));
+                    jobs.push(Order::new(name, move || {
+                        let m = t.module(&crate::bodies::falls_code());
+                        let step = obj(&[("module", (&m).into()), ("entryPoint", name.into())]);
+                        let d = obj(&[("layout", layouts), ("compute", step.into())]);
+                        let p = t.device.create_compute_pipeline_async(d.unchecked_ref());
+                        (p.unchecked_into(), m)
+                    }));
+                }
+                let ground = [&land.0, &laid.0];
+                let nothing = obj(&[("format", t.light.into()), ("writeMask", 0.into())]);
+                let depth = |write, compare| Some(depth_state(write, compare));
+                jobs.extend([
+                    order(&name_sun, &of_all(&place.0), ["vs_living_sun", "fs_living_sun"], None, obj(&[("format", COVERS.into())])),
+                    order(&name_under, &ground, ["vs_living_shade", "fs_nothing"], depth(true, "greater"), nothing),
+                    order(&name_shade, &ground, ["vs_living_shade", "fs_living_shade"], depth(false, "equal"), darkens),
+                ]);
+            }
             let mut done = t.one_by_one(jobs).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let works = [any(), any(), any()].map(JsCast::unchecked_into);
             let (solid, spot) = (any().unchecked_into(), any().unchecked_into());
             let halve: GpuRenderPipeline = any().unchecked_into();
+            let sun = sunny.map(|(falls_on, steps, land, laid, cover, pass)| Sun {
+                cover,
+                pass,
+                falls_on,
+                steps: steps.1,
+                groups: [land.1, laid.1],
+                none: any().unchecked_into(),
+                falls: any().unchecked_into(),
+                into: any().unchecked_into(),
+                under: any().unchecked_into(),
+                shade: any().unchecked_into(),
+            });
             let smooth = t.sampler(&[
                 ("mipmapFilter", "linear".into()),
                 ("maxAnisotropy", 4.into()),
@@ -562,6 +733,7 @@ mod card {
                 works,
                 solid,
                 spot,
+                sun,
                 own,
             })
         }
@@ -578,9 +750,16 @@ mod card {
             pools.write(&self.own[ROWS_AT], 0, &s.rows);
             pools.write(&self.own[ORDERS_AT], 0, &self.order);
             pools.write(&self.own[ASKS_AT], 0, std::slice::from_ref(&s.asks));
+            if !s.shapes().is_empty() {
+                pools.write(&self.own[CASTS_AT], 0, std::slice::from_ref(&s.casts));
+            }
         }
-        /// Bones and light, after the lists of what is seen are written.
-        pub fn prepare(&self, pass: &GpuComputePassEncoder, pools: &Pools) {
+        /// Those who throw shadows, if there are any.
+        fn sun(&self) -> Option<&Sun> {
+            self.sun.as_ref().filter(|_| !self.scene.shapes().is_empty())
+        }
+        /// Bones and light, after the lists of what is seen are written. `shadows`: and what those fall on.
+        pub fn prepare(&self, pass: &GpuComputePassEncoder, pools: &Pools, shadows: bool) {
             let many = self.scene.rows.len() as u32;
             if many == 0 {
                 return;
@@ -596,11 +775,47 @@ mod card {
                 pass.set_pipeline(&self.works[2]);
                 pass.dispatch_workgroups(1);
             }
+            if let Some(sun) = self.sun().filter(|_| shadows) {
+                pass.set_bind_group(1, Some(&sun.steps));
+                pass.set_pipeline(&sun.none);
+                pass.dispatch_workgroups(1);
+                pass.set_pipeline(&sun.falls);
+                pass.dispatch_workgroups_indirect_with_u32(&pools.steps.fill, 0);
+            }
         }
-        /// The spots under them, and then themselves.
-        pub fn draw(&self, main: &GpuRenderPassEncoder, pools: &Pools) {
+        /// The nearest as the sun sees them, once their bones are there.
+        pub fn lay(&self, encoder: &GpuCommandEncoder) {
+            let Some(sun) = self.sun() else { return };
+            let Ok(pass) = encoder.begin_render_pass(sun.pass.unchecked_ref()) else { return };
+            pass.set_bind_group(0, Some(&self.world));
+            pass.set_bind_group(1, Some(&self.groups[0]));
+            pass.set_bind_group(2, Some(&self.groups[1]));
+            pass.set_pipeline(&sun.into);
+            self.shapes(&pass, self.scene.shapes());
+            pass.end();
+        }
+        fn shapes(&self, pass: &GpuRenderPassEncoder, draws: &[Draw]) {
+            pass.set_vertex_buffer(0, Some(&self.own[0]));
+            pass.set_index_buffer(&self.own[1], GpuIndexFormat::Uint16);
+            for (i, d) in (0u32..).zip(draws) {
+                let l = self.lists[d.form as usize][d.level as usize];
+                pass.draw_indexed_with_instance_count_and_first_index_and_base_vertex_and_first_instance(
+                    l.many, 1, l.first, l.base as i32, i,
+                );
+            }
+        }
+        /// Their shadows and the spots under them, and then themselves.
+        pub fn draw(&self, main: &GpuRenderPassEncoder, pools: &Pools, shadows: bool) {
             if self.scene.is_empty() {
                 return;
+            }
+            if let Some(sun) = self.sun().filter(|_| shadows) {
+                main.set_bind_group(0, Some(&sun.groups[0]));
+                main.set_bind_group(1, Some(&sun.groups[1]));
+                for pipeline in [&sun.under, &sun.shade] {
+                    main.set_pipeline(pipeline);
+                    main.draw_indirect_with_u32(&sun.falls_on, 0);
+                }
             }
             let [place, seen, spots] = &self.groups;
             main.set_bind_group(0, Some(&self.world));
@@ -618,14 +833,7 @@ mod card {
             }
             main.set_bind_group(1, Some(place));
             main.set_pipeline(&self.solid);
-            main.set_vertex_buffer(0, Some(&self.own[0]));
-            main.set_index_buffer(&self.own[1], GpuIndexFormat::Uint16);
-            for (i, d) in (0u32..).zip(self.scene.draws()) {
-                let l = self.lists[d.form as usize][d.level as usize];
-                main.draw_indexed_with_instance_count_and_first_index_and_base_vertex_and_first_instance(
-                    l.many, 1, l.first, l.base as i32, i,
-                );
-            }
+            self.shapes(main, self.scene.draws());
             main.set_bind_group(0, Some(&pools.world));
             main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
         }
@@ -686,5 +894,20 @@ mod tests {
         }
         assert_eq!(scene.draws().len(), scene.orders.len());
         assert!(scene.orders.len() <= ORDERS && scene.spots.len() <= ROWS);
+        let shape = Draw { form: 1, level: 2 };
+        for i in 0..SUNS + 3 {
+            assert_eq!(scene.shade(i as u32, &one, Vec3::Y, 1.0, shape), i < SUNS);
+        }
+        assert_eq!(scene.shapes(), [shape; SUNS]);
+        scene.clear();
+        assert!(scene.shapes().is_empty());
+    }
+    #[test]
+    fn a_shadow_goes_little_by_little() {
+        assert_eq!([0.0, 26.0, 40.0, 60.0].map(|off| sun_share(off, SUN_TO)), [1.0, 1.0, 0.0, 0.0]);
+        for i in 0..400 {
+            let at = |i: i32| sun_share(i as f32 * 0.1, SUN_TO);
+            assert!((0.0..0.02).contains(&(at(i) - at(i + 1))));
+        }
     }
 }

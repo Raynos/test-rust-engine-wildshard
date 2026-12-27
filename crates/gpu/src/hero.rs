@@ -559,6 +559,20 @@ mod card {
                 .create_bind_group_layout(obj(&[("entries", all(&parts))]).unchecked_ref())
                 .map_err(text)
         }
+        /// A layout and its group in one: where each thing is, who reads it, what it is, and itself.
+        pub fn tied(&self, parts: &[(u32, u32, &str, Object, JsValue)]) -> Result<(GpuBindGroupLayout, GpuBindGroup), String> {
+            let one = |(n, stages, kind, what, _): &(u32, u32, &str, Object, JsValue)| {
+                obj(&[("binding", (*n).into()), ("visibility", (*stages).into()), (*kind, what.into())])
+            };
+            let entries: Vec<Object> = parts.iter().map(one).collect();
+            let d = obj(&[("entries", all(&entries))]);
+            let layout = self.device.create_bind_group_layout(d.unchecked_ref()).map_err(text)?;
+            let one = |p: &(u32, u32, &str, Object, JsValue)| obj(&[("binding", p.0.into()), ("resource", p.4.clone())]);
+            let entries: Vec<Object> = parts.iter().map(one).collect();
+            let d = obj(&[("layout", (&layout).into()), ("entries", all(&entries))]);
+            let group = self.device.create_bind_group(d.unchecked_ref());
+            Ok((layout, group))
+        }
         pub fn layouts(&self, parts: &[&GpuBindGroupLayout]) -> JsValue {
             let parts: Vec<&JsValue> = parts.iter().map(|p| p.as_ref()).collect();
             let d = obj(&[("bindGroupLayouts", list(&parts))]);
