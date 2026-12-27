@@ -15,8 +15,8 @@ export function shadeFaults(open: OpenPack, say: (line: string) => void = () => 
   return [...faults, ...standing(open, say)];
 }
 
-/** Without the shade on purpose: the land has its own, a mover goes in and out of it, smoke and glowing things have light of their own. */
-const OWN = /^(land|ground|smoke|road|sails|board|pillar|gate|table stone)/;
+/** Without the shade on purpose: the land has its own, a mover goes in and out of it, smoke and glowing things have light of their own, and so have the film's butterflies. */
+const OWN = /^(land|ground|smoke|butterfly|road|sails|board|pillar|gate|table stone)/;
 /** All that stands on the land has the same shade as the land under it: as the colour of each copy, or in the fourth number of its points. */
 function standing(open: OpenPack, say: (line: string) => void): string[] {
   const { pack } = open, bare = new Map<string, number>(); let looked = 0, dark = 0;
