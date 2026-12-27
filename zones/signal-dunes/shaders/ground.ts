@@ -13,7 +13,8 @@ const seat = (two: readonly { x: number; z: number; yaw: number }[], line: numbe
 
 /** `fires`: the feet of the camp fires. The sand round each is black with soot, ending softly between 0.35 and 1.22 m, in and out with the grit. The ring's stones stay clean, as in the room. */
 export const ground = (fires: readonly (readonly [number, number, number])[]): Shader => wgsl({
-  name: 'dunes_ground', textures: ['shape', 'kinds', 'stones', 'noise', 'comb', 'minerals', 'halite'],
+  // The shine is the room's own, in `glow`. Far away 1.19 is nearest to it from the eyes on the roads.
+  name: 'dunes_ground', matt: { far: 1.1875 }, textures: ['shape', 'kinds', 'stones', 'noise', 'comb', 'minerals', 'halite'],
   code: /* wgsl */ `
 fn dunes_ground_n(p: PixelIn, m: MaterialRow, uv: vec2f, s: f32) -> vec4f { return ws_tex(m, $noise, uv, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 const dunes_ground_FIRES = array<vec3f, ${fires.length}>(${fires.map(v3).join(', ')});

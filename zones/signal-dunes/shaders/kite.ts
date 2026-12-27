@@ -5,7 +5,7 @@ import { SUNC, WIND, f } from './common.ts';
 
 /** `aTail`: how far down a tail (0 at the kite, 1 at its end), which one (0: not a tail), its length, and where its wave starts. */
 export const kite = wgsl({
-  name: 'dunes_kite', textures: ['print'], extra: ['aTail'], maxOffset: 1.9,
+  name: 'dunes_kite', matt: true, textures: ['print'], extra: ['aTail'], maxOffset: 1.9,
   code: /* wgsl */ `
 fn dunes_kite_wave(w: f32, u: f32, long: f32) -> vec2f { return long * vec2f(0.0331 * (cos(w * 0.68 - 8.16 * u) - cos(w * 0.68)), 0.0342 * (cos(w - 12.0 * u) - cos(w))); }
 fn move_dunes_kite(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {

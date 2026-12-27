@@ -14,7 +14,7 @@ fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 const END = (glow: string): string => `var s: Surface; s.color = c; s.alpha = 1.0; s.nrm = n; s.rough = 1.0; s.glow = ${glow}; s.metal = 0.0; s.lit = 0.0; return s;`;
 
 export const bark: Shader = wgsl({
-  name: 'dunes_palm_bark', params: { crown: 0 }, textures: ['noise'], extra: ['aPalm'], maxOffset: 1.5,
+  name: 'dunes_palm_bark', matt: true, params: { crown: 0 }, textures: ['noise'], extra: ['aPalm'], maxOffset: 1.5,
   code: /* wgsl */ `${move('dunes_palm_bark')}
 fn dunes_palm_bark_n(p: PixelIn, m: MaterialRow, uv: vec2f, s: vec2f) -> vec4f { return ws_tex(m, $noise, uv, p.ddx_uv * s, p.ddy_uv * s); }
 fn surface_dunes_palm_bark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -32,7 +32,7 @@ fn surface_dunes_palm_bark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }` });
 
 export const frond: Shader = wgsl({
-  name: 'dunes_palm_frond', textures: ['spray'], extra: ['aPalm'], maxOffset: 1.5,
+  name: 'dunes_palm_frond', matt: true, textures: ['spray'], extra: ['aPalm'], maxOffset: 1.5,
   code: /* wgsl */ `${move('dunes_palm_frond')}
 fn surface_dunes_palm_frond(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = ws_tex(m, $spray, p.uv, p.ddx_uv, p.ddy_uv); let fib = t.rgb / max(t.a, 0.083); let L = z.sun_dir.xyz; let V = p.view; let SUNC = ${SUNC};
@@ -45,7 +45,7 @@ fn surface_dunes_palm_frond(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** $kind: 3 dates, 4 loose leaflets, 5 stalks, 6 blossom, 7 reeds, 8 reed heads. */
 export const green: Shader = wgsl({
-  name: 'dunes_palm_green', params: { kind: 4 }, textures: ['noise'], extra: ['aPalm'], maxOffset: 1.5,
+  name: 'dunes_palm_green', matt: true, params: { kind: 4 }, textures: ['noise'], extra: ['aPalm'], maxOffset: 1.5,
   code: /* wgsl */ `${move('dunes_palm_green')}
 fn dunes_palm_green_n(p: PixelIn, m: MaterialRow, uv: vec2f, s: vec2f) -> vec4f { return ws_tex(m, $noise, uv, p.ddx_uv * s, p.ddy_uv * s); }
 fn surface_dunes_palm_green(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {

@@ -179,7 +179,7 @@ fn @worn(n: vec3f, p: PixelIn, step: vec2f, scale: f32, most: f32) -> vec3f {
 const build = (id: string, s: Stuff): Shader => {
   const name = `dunes_${id}`, yarn = id === 'yarn', loose = `v.extra.${yarn ? 'w' : 'y'}`;
   return wgsl({
-    name, params: { dust: '#cfa06a', mark: 0, glaze: 0, thin: 0, market_on: 0, bench: 0, ...(s.kin ? { kin: 0 } : {}) }, textures: ['noise', ...(s.textures ?? []), ...(s.stall ? ['market'] : [])], extra: [yarn ? 'aDye' : 'aThing'], ...(s.sway ? { maxOffset: 0.8 } : {}),
+    name, matt: true, params: { dust: '#cfa06a', mark: 0, glaze: 0, thin: 0, market_on: 0, bench: 0, ...(s.kin ? { kin: 0 } : {}) }, textures: ['noise', ...(s.textures ?? []), ...(s.stall ? ['market'] : [])], extra: [yarn ? 'aDye' : 'aThing'], ...(s.sway ? { maxOffset: 0.8 } : {}),
     code: /* wgsl */ `${id === 'dark' ? '' : TRI(name)}${s.relief ? (WORN + s.relief).replaceAll('@', `${name}_`) : ''}${s.sway ? `
 fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let ph = v.time * 2.1 + v.pos.x * 0.83 + v.pos.z * 0.71 + v.pos.y * 0.9; let gs = sin(ph) * 0.6 + sin(ph * 2.7 + 1.3) * 0.4; let k = ${amp} * ${loose}; let w = ${wind} * (gs * 0.22 + 0.3) * k;
