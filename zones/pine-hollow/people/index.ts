@@ -44,7 +44,7 @@ async function make(room: Room, folder: string, _: Ground, pack: OpenPack): Prom
   // Pictures and canvases are for the screen, and here is none: the soft disc under everybody's feet is the engine's.
   (globalThis as unknown as { Image: unknown }).Image ??= class { decode(): Promise<void> { return Promise.resolve(); } };
   (globalThis as unknown as { document: { createElement: unknown } }).document.createElement = () => ({ getContext: () => new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true }) });
-  const sheet = new Sheet(), forms: Form[] = [], looks: Look[] = [], moves: Move[] = [], left: string[] = [], stages = new Map<string, Stage>(), feet = new Walker(ground, wallsOf(solid), { round: 0.24 }), stats: Stats = { corners: 0, mixed: 0, off: 0 };
+  const sheet = new Sheet(), forms: Form[] = [], looks: Look[] = [], moves: Move[] = [], left: string[] = [], stages = new Map<string, Stage>(), feet = new Walker(ground, wallsOf(solid), { round: 0.24, knee: 0.45 }), stats: Stats = { corners: 0, mixed: 0, off: 0 };
 
   // ---- who is there, in the order in which the room numbers them: their hair, skin and face hang on that number
   const byPlace = new Map<string, any[]>(); for (const n of Object.values(room.NPCS) as any[]) { const l = byPlace.get(n.loc); if (l) l.push(n); else byPlace.set(n.loc, [n]); }

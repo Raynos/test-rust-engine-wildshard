@@ -4,6 +4,7 @@ import type { BufferAttribute, BufferGeometry, Mesh, Object3D } from 'three';
 import { Color, Matrix4, Vector3 } from 'three';
 import { steps, yawTo, type Leg, type P3, type Place, type Step, type Walker } from '@engine2/sdk/life';
 import { CLOTH, kindOf, LEATHER, METAL, WOOD, type Room, type Sheet } from './bodies.ts';
+import { level } from './rounds.ts';
 import { MARCH, PACE, type Act, type Has, type Stage } from './moves.ts';
 
 /** What the room's kit makes its things of. It gives them pictures; at the size of these things that is a colour with a grain. */
@@ -53,7 +54,7 @@ export function crews(room: Room, feet: Walker, left: string[]): { people: Other
       const track: { p: P3; mines: boolean }[] = []; for (let t = c.meet; t < work; t += 1.5) { const s = at(t + 0.001); track.push({ p: (s.mines ? hall : land)(room.memberAt(s, i)), mines: s.mines }); } { const s = at(work + 0.05); track.push({ p: (s.mines ? hall : land)(room.memberAt(s, i)), mines: s.mines }); }
       const out = track.filter((o) => !o.mines).map((o) => o.p), inside = track.filter((o) => o.mines).map((o) => o.p), first = out[0]!, end = (inside.length ? inside : out).at(-1)!, turn = (i ? -1 : 1) * Math.PI / 2, yaw = at(1).yaw as number, there = at(work + 1).yaw as number;
       const legs = (s: Stage): Leg[] => {
-        const waits = s.move(trail ? 'axe stand' : relief ? 'sack stand' : 'stand'), rests = s.move(trail ? 'axe stand' : 'stand'), goes = s.move(trail ? 'axe march' : relief ? 'sack march' : 'march'), returns = s.move(trail ? 'axe march' : 'march'), way = (p: P3[]): Step[] => steps(p[0]!, p.slice(1), MARCH), door = (p: P3, y: number): Leg => ({ at: place(p, y), seconds: 0.4, does: rests, hidden: true });
+        const waits = s.move(trail ? 'axe stand' : relief ? 'sack stand' : 'stand'), rests = s.move(trail ? 'axe stand' : 'stand'), goes = s.move(trail ? 'axe march' : relief ? 'sack march' : 'march'), returns = s.move(trail ? 'axe march' : 'march'), way = (p: P3[]): Step[] => steps(p[0]!, level(feet, p[0]!, p.slice(1)), MARCH), door = (p: P3, y: number): Leg => ({ at: place(p, y), seconds: 0.4, does: rests, hidden: true });
         const does: Leg[] = relief ? [...(i ? [{ at: place(end, there), seconds: i, does: waits }] : []), { at: place(end, there), seconds: 1.6, does: s.move('sack down'), together: true }, { at: place(end, there), seconds: c.job - 1.6 - i, does: rests }]
           : [{ at: place(end, there), seconds: c.job, does: s.move(i ? (trail ? 'axe watch' : 'watch') : trail ? 'axe kneel' : 'kneel'), stays: true }];
         const go = way(out), on = inside.length ? way(inside) : undefined;
@@ -78,6 +79,8 @@ export function crews(room: Room, feet: Walker, left: string[]): { people: Other
 
 /** The fires that burn where the hunters of the outposts sleep (`settleFires` in the room's game/life/places.ts, run while its builders build). The mill has none: there it is the open place that the room picks. */
 const FIRES: Record<string, readonly [number, number]> = { lodge: [-52.03, 125.94], cabin: [59.92, 84.59], camp1: [74, 198], sawmill: [-185.94, 43.32], mill: [137.61, 20] };
+/** Whether no stone lies on a way, however small: every 5 cm the ground is as high as before, or nearly. */
+const even = (feet: Walker, a: P3, way: readonly P3[]): boolean => { let y = a[1]; return [a, ...way].every((p, i, all) => { const q = all[i + 1]; if (!q) return true; const n = Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 0.05); for (let k = 1; k <= n; k++) { const h = feet.land(p[0] + (q[0] - p[0]) * k / n, p[2] + (q[2] - p[2]) * k / n, y + 1, 2); if (h === undefined || Math.abs(h - y) > 0.12) return false; y = h; } return true; }); };
 /** Metres from a fire at which they sit, and seconds that they stay before they move round it. */
 const ROUND = [2.4, 2.1, 2.8, 3.2], STAYS = 38;
 /** The hunters, between two hunts: the lodge's on its benches and at its board, the others by their own fire. `taken`: where somebody else stands. */
@@ -97,8 +100,8 @@ export function hunters(room: Room, feet: Walker, ground: { under(x: number, z: 
     } else {
       // On the ground by the fire, now on one side and now on another.
       const free: P3[] = []; for (const r of ROUND) for (let k = 0; k < 16; k++) { const x = fire[0] + Math.sin(k * Math.PI / 8) * r, z = fire[1] + Math.cos(k * Math.PI / 8) * r, y = feet.land(x, z, room.groundHeight(x, z) + 0.4, 1.2); if (y === undefined || Math.abs(y - room.groundHeight(x, z)) > 0.25 || feet.touch(x, z, y) || held.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.4)) continue; free.push([x, y, z]); }
-      for (const a of free) { const w = free.filter((b) => Math.hypot(b[0] - a[0], b[2] - a[2]) > 1.8).map((b) => ({ b, w: feet.way(a, [b[0], b[2]]), back: feet.way(b, [a[0], a[2]]) })).find((o) => o.w?.length && o.back && !o.w.some((q) => Math.hypot(q[0] - fire[0], q[2] - fire[1]) < 1.3)); if (!w) continue;
-        const b = w.w!.at(-1)!; home = a; held.push(a, b); talks = 'ground'; legs = (s) => { const go = steps(a, w.w!, PACE), sits = s.move('ground'), walks = s.move('walk'); return [{ at: place(a, facing(a)), seconds: STAYS, does: sits, stays: true }, { way: go, does: walks }, { at: place(b, facing(b)), seconds: STAYS, does: sits, stays: true }, { way: go, does: walks, back: true }]; }; break; }
+      for (const a of free) { const w = free.filter((b) => Math.hypot(b[0] - a[0], b[2] - a[2]) > 1.8).map((b) => ({ b, w: feet.way(a, [b[0], b[2]]), back: feet.way(b, [a[0], a[2]]) })).find((o) => o.w?.length && o.back && !o.w.some((q) => Math.hypot(q[0] - fire[0], q[2] - fire[1]) < 1.3) && even(feet, a, o.w)); if (!w) continue;
+        const b = w.w!.at(-1)!; home = a; held.push(a, b); talks = 'ground'; legs = (s) => { const go = steps(a, level(feet, a, w.w!), PACE), sits = s.move('ground'), walks = s.move('walk'); return [{ at: place(a, facing(a)), seconds: STAYS, does: sits, stays: true }, { way: go, does: walks }, { at: place(b, facing(b)), seconds: STAYS, does: sits, stays: true }, { way: go, does: walks, back: true }]; }; break; }
       if (!legs && free[0]) { const a = free[0]; home = a; held.push(a); talks = 'ground'; legs = (s) => [{ at: place(a, facing(a)), seconds: STAYS, does: s.move('ground'), stays: true }]; }
     }
     if (!legs || !home) { left.push(`${h.name}: no room at the ${h.home}`); continue; }

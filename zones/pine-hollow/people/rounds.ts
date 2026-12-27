@@ -77,6 +77,20 @@ export function days(room: Room, folk: readonly Who[], feet: Walker, left: strin
 }
 
 const place = (p: readonly number[], yaw: number): Place => ({ x: p[0]!, y: p[1]!, z: p[2]!, yaw });
+/** Metres before and after a step in which the body goes up or down it, one foot below and one above; and how far a straight line may be off that. */
+const REACHES = 0.15, TRUE = 0.015, FINE = 0.05;
+/** The same way with the ground's own heights: a straight line between two of its points cuts through the stairs and the ledges under it. */
+export function level(feet: Walker, from: P3, way: readonly P3[]): P3[] {
+  const fine: { p: P3; turn: boolean }[] = [{ p: from, turn: true }]; let y = from[1];
+  way.forEach((b) => {
+    const a = fine.at(-1)!.p, n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / FINE));
+    for (let i = 1; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, z = a[2] + (b[2] - a[2]) * i / n, last = i === n; y = last ? b[1] : feet.floor(x, z, y) ?? y; fine.push({ p: [x, y, z], turn: last }); }
+  });
+  // As far to the one side as to the other, so that both ends stay where they are.
+  const R = Math.round(REACHES / FINE), soft = fine.map((o, i): P3 => { const k = Math.min(R, i, fine.length - 1 - i); let sum = 0; for (let j = i - k; j <= i + k; j++) sum += fine[j]!.p[1]; return [o.p[0], sum / (2 * k + 1), o.p[2]]; });
+  const out: P3[] = [], thin = (a: number, b: number): void => { let worst = -1, off = TRUE; for (let i = a + 1; i < b; i++) { const e = Math.abs(soft[i]![1] - soft[a]![1] - (soft[b]![1] - soft[a]![1]) * (i - a) / (b - a)); if (e > off) { off = e; worst = i; } } if (worst >= 0) { thin(a, worst); thin(worst, b); } else out.push(soft[b]!); };
+  let a = 0; fine.forEach((o, i) => { if (i && o.turn) { thin(a, i); a = i; } }); return out;
+}
 /** A day as legs. `long`: the time at home is made so much longer that the whole takes this. */
 export function legsOf(o: { day: Day; paths: Paths; home: P3 }, n: Who, stage: Stage, feet: Walker, ground: { under(x: number, z: number, from: number, drop: number): number | undefined }, left: string[], long = 0): Leg[] {
   const { day, paths, home } = o, out: Leg[] = [], posts = day.posts; let at = home;
@@ -91,12 +105,12 @@ export function legsOf(o: { day: Day; paths: Paths; home: P3 }, n: Who, stage: S
     const yaw = Math.atan2(to[0] - seat[0], to[1] - seat[1]), top = p[1] + high(seat); if (!sat(seat)) { left.push(`${n.name}: nothing to sit on at ${seat.map((v) => v.toFixed(1)).join(', ')}`); return undefined; }
     const d: P2 = [seat[0] + Math.sin(yaw) * BEFORE, seat[1] + Math.cos(yaw) * BEFORE], near = Math.hypot(d[0] - p[0], d[1] - p[2]) < 0.25, there = near ? [] : paths.way([p[0], p[2]], d); if (!there) return undefined;
     const stand: P3 = near ? p : there.at(-1)!, on = place([seat[0] + Math.sin(yaw) * 0.12, p[1] + Math.max(-0.1, Math.min(0.15, top - p[1] - 0.42)), seat[1] + Math.cos(yaw) * 0.12], yaw), does = stage.move('bank'), before = place(stand, yaw);
-    const go: Leg[] = near ? [] : [{ way: steps(p, there, PACE), does: stage.move('walk') }], back: Leg[] = near ? [] : [{ way: steps(p, there, PACE), does: stage.move('walk'), back: true }];
+    const go: Leg[] = near ? [] : [{ way: steps(p, level(feet, p, there), PACE), does: stage.move('walk') }], back: Leg[] = near ? [] : [{ way: steps(p, level(feet, p, there), PACE), does: stage.move('walk'), back: true }];
     return [...go, { way: [{ ...before, seconds: SITS }, { ...on, seconds: 0 }], does, stays: true }, { at: on, seconds, does, stays: true }, { way: [{ ...on, seconds: SITS }, { ...before, seconds: 0 }], does, stays: true }, ...back];
   };
   const goes = (to: Post, carries: boolean): void => {
     const w = paths.way([at[0], at[2]], [to.x, to.z]); if (!w) throw new Error(`${n.name}: no way to "${to.task}"`); const sweep = !!to.sweep;
-    if (w.length) out.push({ way: steps(at, w, sweep ? SWEEPS : PACE), does: stage.move(sweep ? 'sweeps' : carries ? 'carries' : 'walk') }); at = w.at(-1) ?? at;
+    if (w.length) out.push({ way: steps(at, level(feet, at, w), sweep ? SWEEPS : PACE), does: stage.move(sweep ? 'sweeps' : carries ? 'carries' : 'walk') }); at = w.at(-1) ?? at;
   };
   const arrives = (): number => { const l = out.at(-1); return l && 'way' in l ? l.way.at(-1)!.yaw : 0; };
   posts.slice(1).forEach((p, i) => {
