@@ -46,6 +46,12 @@ pub(crate) fn buffer_of(bytes: Vec<u8>) -> JsValue {
     JsValue::host(Buffer(RefCell::new(bytes)))
 }
 
+impl ArrayBuffer {
+    pub fn new(bytes: u32) -> ArrayBuffer {
+        buffer_of(vec![0; bytes as usize]).into()
+    }
+}
+
 impl SharedArrayBuffer {
     pub fn new(bytes: u32) -> SharedArrayBuffer {
         let words: Words = (0..bytes.div_ceil(8)).map(|_| AtomicU64::new(0)).collect();
