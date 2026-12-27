@@ -1,7 +1,8 @@
 // The same made-up picture, drawn from the page's thread or from a worker: `cpu` ms of our own work, then so much work for the
-// graphics chip, then one pass onto the canvas. Says how many pictures come in a second, and where their time goes.
+// graphics chip, then one pass onto the canvas, then `later` ms more of our own while the chip draws. `fill`: more work for the chip,
+// sent after the picture, only to keep it busy. Says how many pictures come in a second, and where their time goes.
 // Used by thread.html and tools/iphone/thread.ts.
-async function draw(canvas, { cpu, work, secs, ahead }) {
+async function draw(canvas, { cpu, work, secs, ahead, later = 0, fill = 0 }) {
   const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice();
   const context = canvas.getContext("webgpu"), format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: "opaque" });
@@ -14,6 +15,8 @@ async function draw(canvas, { cpu, work, secs, ahead }) {
     }`;
   const pipeline = await device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code }), entryPoint: "main" } });
   const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: room } }] });
+  const filler = fill && await device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: code.replace(`${work}u`, `${fill}u`) }), entryPoint: "main" } });
+  const filled = filler && device.createBindGroup({ layout: filler.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: room } }] });
   const at = [], sent = [], done = [];
   let under = 0, skipped = 0;
   await new Promise((over) => {
@@ -35,6 +38,15 @@ async function draw(canvas, { cpu, work, secs, ahead }) {
       sent[n] = performance.now();
       under++;
       device.queue.onSubmittedWorkDone().then(() => { done[n] = performance.now(); under--; });
+      if (filler) {
+        const more = device.createCommandEncoder(), burn = more.beginComputePass();
+        burn.setPipeline(filler);
+        burn.setBindGroup(0, filled);
+        burn.dispatchWorkgroups(4096);
+        burn.end();
+        device.queue.submit([more.finish()]);
+      }
+      for (const end = performance.now() + later; performance.now() < end;);
     };
     requestAnimationFrame(next);
   });
@@ -45,12 +57,70 @@ async function draw(canvas, { cpu, work, secs, ahead }) {
   return answer;
 }
 
+/** The same for a worker whose picture waits for the chip, in turns: every `piece` ms it goes on with the next of `turns`, all of them
+ *  `rounds` times, so that heat and the chip's clock treat all alike. Of each the middle distance between two pictures, by round. */
+async function inTurns(canvas, { work, turns, piece = 1200, rounds = 6 }) {
+  const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice();
+  const context = canvas.getContext("webgpu"), format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device, format, alphaMode: "opaque" });
+  const room = device.createBuffer({ size: 1 << 20, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const make = async (loops) => {
+    const module = device.createShaderModule({ code: `@group(0) @binding(0) var<storage, read_write> room: array<u32>;
+      @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { var x = id.x + 1u; for (var i = 0u; i < ${loops}u; i++) { x = (x ^ i) * 16777619u; } room[id.x & 0x3ffffu] = x; }` });
+    const pipeline = await device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint: "main" } });
+    return [pipeline, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: room } }] })];
+  };
+  const main = await make(work), burn = new Map();
+  for (const { fill } of turns) if (fill && !burn.has(fill)) burn.set(fill, await make(fill));
+  const compute = (encoder, [pipeline, group]) => {
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(4096);
+    pass.end();
+  };
+  const busy = (ms) => { for (const end = performance.now() + ms; performance.now() < end;); };
+  const gaps = turns.map(() => []);
+  let n = 0;
+  for (let k = 0; k < rounds * turns.length; k++) {
+    const { cpu = 0, later = 0, fill = 0 } = turns[k % turns.length], at = [];
+    await new Promise((over) => {
+      const from = performance.now();
+      const next = () => {
+        const now = performance.now();
+        at.push(now);
+        if (now - from > piece) return over();
+        requestAnimationFrame(next);
+        busy(cpu);
+        const encoder = device.createCommandEncoder();
+        compute(encoder, main);
+        encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: [n++ % 60 / 60, 0.3, 0.2, 1] }] }).end();
+        device.queue.submit([encoder.finish()]);
+        if (fill) {
+          const more = device.createCommandEncoder();
+          compute(more, burn.get(fill));
+          device.queue.submit([more.finish()]);
+        }
+        busy(later);
+      };
+      requestAnimationFrame(next);
+    });
+    // Without the first third, in which the chip's clock still goes by the turn before.
+    const all = at.slice(1).map((t, i) => t - at[i]), kept = all.slice(Math.ceil(all.length / 3));
+    gaps[k % turns.length].push(kept.reduce((a, b) => a + b, 0) / kept.length);
+  }
+  device.destroy();
+  return { gaps };
+}
+
 /** What single things cost: pictures one after the other, each begun when the card is done with the last, and nothing on the
  *  screen. `draws`: calls that draw nothing, `pipelines`: as many changes between two, `passes`: small ones that each read the last,
  *  `writes`: of 64 bytes, `steps`: compute steps that do nothing. `how` the draws are called: `direct`, `written` for indirect from a
  *  buffer that the chip wrote in this picture, and else indirect from one that nobody wrote. `plain`: without indices.
- *  `bundle`: as one that was recorded before. `corners`: with a vertex buffer, whose length Safari has to guard. Milliseconds of a picture: all of it, and ours before it is sent. */
-async function price({ draws = 0, pipelines = 0, passes = 0, writes = 0, steps = 0, how = "", plain = false, bundle = false, corners = false, size = [390, 699], times = 60 }) {
+ *  `bundle`: as one that was recorded before. `corners`: with a vertex buffer, whose length Safari has to guard. `load`: as much
+ *  computing for each of 262,144 numbers, `rest`: so many ms of nothing before the next picture. Milliseconds of a picture: all of it
+ *  but the rest, ours before it is sent, and the middle one from sent to done. */
+async function price({ draws = 0, pipelines = 0, passes = 0, writes = 0, steps = 0, how = "", plain = false, bundle = false, corners = false, load = 0, rest = 0, size = [390, 699], times = 60 }) {
   const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice(), format = "rgba16float", depth = "depth32float";
   let error;
   device.onuncapturederror = (e) => { error ??= e.error.message; };
@@ -90,9 +160,17 @@ async function price({ draws = 0, pipelines = 0, passes = 0, writes = 0, steps =
   const recorder = bundle && device.createRenderBundleEncoder({ colorFormats: [format], depthStencilFormat: depth });
   if (recorder) calls(recorder);
   const ready = recorder && recorder.finish();
-  let ours = 0, from = 0;
+  const heavy = load && await device.createComputePipelineAsync({ layout: "auto", compute: { entryPoint: "main", module: device.createShaderModule({ code: `@group(0) @binding(0) var<storage, read_write> room: array<u32>;
+    @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { var x = id.x + 1u; for (var i = 0u; i < ${load}u; i++) { x = (x ^ i) * 16777619u; } room[id.x & 0x3fffu] = x; }` }) } });
+  const much = heavy && bind(heavy, { buffer: room }), took = [];
+  let ours = 0, from = 0, rested = 0;
   for (let k = -5; k < times; k++) {
-    if (k === 0) from = performance.now(), ours = 0;
+    if (rest) {
+      const lay = performance.now();
+      await new Promise((r) => setTimeout(r, rest));
+      rested += performance.now() - lay;
+    }
+    if (k === 0) from = performance.now(), ours = 0, rested = 0, took.length = 0;
     const began = performance.now();
     for (let i = 0; i < writes; i++) device.queue.writeBuffer(room, i * 64, bytes);
     const encoder = device.createCommandEncoder();
@@ -101,6 +179,13 @@ async function price({ draws = 0, pipelines = 0, passes = 0, writes = 0, steps =
       pass.setPipeline(filled);
       pass.setBindGroup(0, all);
       pass.dispatchWorkgroups(Math.ceil(draws / 64));
+      pass.end();
+    }
+    if (heavy) {
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(heavy);
+      pass.setBindGroup(0, much);
+      pass.dispatchWorkgroups(4096);
       pass.end();
     }
     if (steps) {
@@ -120,16 +205,18 @@ async function price({ draws = 0, pipelines = 0, passes = 0, writes = 0, steps =
       p.end();
     }
     device.queue.submit([encoder.finish()]);
-    ours += performance.now() - began;
+    const sent = performance.now();
+    ours += sent - began;
     await device.queue.onSubmittedWorkDone();
+    took.push(performance.now() - sent);
   }
-  const answer = { ms: (performance.now() - from) / times, ours: ours / times, error };
+  const answer = { ms: (performance.now() - from - rested) / times, ours: ours / times, card: took.sort((a, b) => a - b)[took.length >> 1], error };
   device.destroy();
   return answer;
 }
 
 if (typeof document === "undefined") {
-  self.onmessage = ({ data }) => (data.canvas ? draw(data.canvas, data.what) : price(data.what)).then((answer) => self.postMessage(answer), (e) => self.postMessage({ error: String(e) }));
+  self.onmessage = ({ data }) => (data.what.turns ? inTurns(data.canvas, data.what) : data.canvas ? draw(data.canvas, data.what) : price(data.what)).then((answer) => self.postMessage(answer), (e) => self.postMessage({ error: String(e) }));
 } else {
   window.trial = async (where, what) => {
     if (where === "price") {

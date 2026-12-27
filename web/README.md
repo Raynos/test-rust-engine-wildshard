@@ -89,6 +89,11 @@ repeats what they say.
 | `lead`          | 1        | seconds at top speed that things are asked for |
 |                 |          | before they are needed. Near the ground top    |
 |                 |          | speed is 100 m/s, however slowly one goes      |
+| `early`         | 0        | 1: a picture is sent first, and pages for the  |
+|                 |          | next are chosen while the card draws it. For   |
+|                 |          | Safari, whose worker waits for the card        |
+| `bench`         |          | 180: flies three minutes by itself, and shows  |
+|                 |          | what it measured                               |
 | `stop`          | 0        | to find out what costs what: 1 only clears the |
 |                 |          | picture, 2 chooses pages too and draws nothing |
 | `reads`         | 1        | the card's counts are read once in so many     |
@@ -563,7 +568,7 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `detailFrom: pose` picks all detail as seen from there, while the camera is elsewhere.
 // `hold` asks for nothing more and copies nothing, `send: 256` copies at most so many KiB in each
 // picture, and `writes: 119` makes so many calls more that send 64 bytes to the card for nothing.
-// `lead: 0.25` is the address's `lead` for as long as the mode holds. `skip` leaves out single parts of
+// `lead: 0.25` and `early: 1` are the address's for as long as the mode holds. `skip` leaves out single parts of
 // a picture: 1 everybody with bones, 2 the sky's own picture, 4 what the zones' own shaders draw,
 // 8 what is painted, 16 the sky, 32 the glow, 64 the last step, 128 the depth picture for hiding.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`

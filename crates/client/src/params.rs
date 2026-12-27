@@ -143,6 +143,9 @@ pub struct Params {
     /// Things are asked for so many seconds of flight at top speed before they are needed: `Config::lead_s`. Near the ground
     /// that is 100 m/s, so a second of it is 100 m, also for somebody who walks.
     pub lead: f32,
+    /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
+    /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
+    pub early: bool,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -243,6 +246,7 @@ impl Default for Params {
             back: 0.8,
             slice: 0,
             lead: 1.0,
+            early: false,
             view: true,
             low: false,
             painted: 0,
@@ -436,6 +440,7 @@ impl Params {
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js
+            "bench" => {} // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
             #[cfg(any(test, feature = "native"))] // the page has one world and no such option
@@ -483,6 +488,7 @@ impl Params {
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "slice" => self.slice = between(value, 0, 100_000)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
+            "early" => self.early = on()?,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
             "stop" => self.stop = between(value, 0, 2)?,

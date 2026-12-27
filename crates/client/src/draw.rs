@@ -338,6 +338,8 @@ struct App {
     part: Option<f32>,
     /// So many calls more in each picture that write to the card: `Pools::write_for_nothing`.
     writes: u32,
+    /// `Params::early`, or what a test says.
+    early: bool,
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
@@ -425,6 +427,7 @@ impl App {
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
+            self.early = n("early").map_or(self.params.early, |e| e != 0.0);
             self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
             if let Some(w) = &mut self.world {
                 // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
@@ -1279,7 +1282,7 @@ impl App {
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.shown_time, self.clock];
-            w.update(r, [here, eye], times, &mut self.parts);
+            w.update(r, [here, eye], times, &mut self.parts, self.early);
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -1384,6 +1387,9 @@ impl App {
             self.drawn_raf = raf;
         }
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
+        if let Some(w) = &mut self.world {
+            w.update_rest(r, &mut self.parts);
+        }
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
         let errors = r.gpu.errors.borrow().count;
@@ -2127,6 +2133,7 @@ async fn run(
         lose_near: false,
         part: None,
         writes: 0,
+        early: params.early,
         detail_from: None,
         hiding: Hiding::default(),
         trunks: Trunks::default(),

@@ -177,6 +177,17 @@ struct Kind {
     floor: Option<Worn>,
 }
 
+/// How the camera moved from one picture to the next.
+#[derive(Clone, Copy)]
+struct Step {
+    at: WorldPos,
+    eye: WorldPos,
+    now: f64,
+    dt: f32,
+    vel: glam::Vec3,
+    jump: bool,
+}
+
 pub struct World {
     pub own_shaders: Shaders,
     kinds: Vec<Kind>,
@@ -342,6 +353,8 @@ pub struct World {
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     last_at: Option<WorldPos>,
+    /// Left over by `update`, for `update_rest`.
+    rest: Option<Step>,
     last_eye: Option<WorldPos>,
     last_time: f64,
     /// When something was last on its way.
@@ -651,6 +664,7 @@ impl World {
             moved: Vec::with_capacity(gpu::rows::CELLS as usize),
             block_counts: (0, 0, 0),
             last_at: None,
+            rest: None,
             last_eye: None,
             last_time: 0.0,
             busy_at: 0.0,
@@ -1431,34 +1445,25 @@ impl World {
     /// `now` is the real clock, `time` the one of the picture, which may be put back, and `clock` that of all that has a path, in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
+    ///
+    /// `early`: the picture is to be sent first, so all that is only for the next one waits for `update_rest`, which has to
+    /// come right after it. Not after a jump: there the picture needs what is chosen now.
     pub fn update(
         &mut self,
         r: &mut Renderer,
         [at, eye]: [WorldPos; 2],
         [now, time, clock]: [f64; 3],
         parts: &mut Parts,
+        early: bool,
     ) {
-        let took = self.budget.begin();
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        crate::native::loading_took(took);
-        #[cfg(target_arch = "wasm32")]
-        let _ = took;
-        self.budget.starts(now_ms());
-        self.take_answers();
-        self.take_opened(at);
-        self.budget.stops(now_ms());
-        if !self.budget.is_endless() {
-            let most = self.budget.most_copies().saturating_mul(PAGE_BYTES);
-            let [frame, open] = self.most_bytes.map(|b| b.min(most));
-            (self.brain.cfg.frame_bytes, self.brain.cfg.open_bytes) = (frame, open);
-        }
-        if let Some([rate, answer]) = self.line_brings.take() {
-            self.brain.line_brings(rate, answer);
-        }
         let dt = (now - self.last_time) as f32;
         let step = self.last_eye.map_or(glam::Vec3::ZERO, |l| eye.from(l));
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
+        let early = early && !jump;
+        if !early {
+            self.hear(at);
+        }
         self.jumped = jump;
         let before = std::mem::replace(&mut self.time, time as f32);
         for i in crate::shown::put_back(&mut self.late, before, self.time) {
@@ -1484,6 +1489,54 @@ impl World {
             self.load_grade(r);
         }
         (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
+        let step = Step { at, eye, now, dt, vel, jump };
+        if !early {
+            self.stream(r, step, parts);
+        }
+        self.move_things(r, clock);
+        let known = !self.still && self.skies.shown[0].share > 0.0;
+        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+        if early {
+            self.rest = Some(step);
+        } else {
+            self.look_for_floors(r, at);
+        }
+    }
+
+    /// The rest of `update` with `early`: what came in, and what is drawn and loaded from the next picture on. The graphics
+    /// card draws the one before in the meantime.
+    pub fn update_rest(&mut self, r: &mut Renderer, parts: &mut Parts) {
+        let Some(step) = self.rest.take() else { return };
+        self.hear(step.at);
+        self.stream(r, step, parts);
+        self.look_for_floors(r, step.at);
+    }
+
+    /// Takes what the loaders have sent, as far as there is time.
+    fn hear(&mut self, at: WorldPos) {
+        let took = self.budget.begin();
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        crate::native::loading_took(took);
+        #[cfg(target_arch = "wasm32")]
+        let _ = took;
+        self.budget.starts(now_ms());
+        self.take_answers();
+        self.take_opened(at);
+        self.budget.stops(now_ms());
+        if !self.budget.is_endless() {
+            let most = self.budget.most_copies().saturating_mul(PAGE_BYTES);
+            let [frame, open] = self.most_bytes.map(|b| b.min(most));
+            (self.brain.cfg.frame_bytes, self.brain.cfg.open_bytes) = (frame, open);
+        }
+        if let Some([rate, answer]) = self.line_brings.take() {
+            self.brain.line_brings(rate, answer);
+        }
+    }
+
+    /// Chooses what is drawn and what is loaded, and copies what came to the graphics card.
+    fn stream(&mut self, r: &mut Renderer, step: Step, parts: &mut Parts) {
+        let Step { at, eye, now, dt, vel, jump } = step;
+        // Pictures under way still need the pages of before. Early or not, this counts at most all but one of them as done.
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
         let began = now_ms();
         self.brain.update(&FrameInput {
@@ -1647,9 +1700,9 @@ impl World {
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
-        self.move_things(r, clock);
-        let known = !self.still && self.skies.shown[0].share > 0.0;
-        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+    }
+
+    fn look_for_floors(&mut self, r: &Renderer, at: WorldPos) {
         // Not before one can fly: all that is needed for that comes first.
         let looks = self.brain.frame.is_multiple_of(FLOORS_EVERY) || self.floors.has_come();
         if self.floors.is_on() && self.fit_here && looks {
