@@ -368,6 +368,8 @@ impl Params {
         // What takes a hot phone its pictures in flight is the loading. So less is asked for ahead, one loader does it, and plants
         // stand as far out as one can tell them apart.
         (self.lead, self.loaders, self.plants) = (0.25, 1, 0.35);
+        // Only over 25 m/s: whoever stands, walks or rides sees all of it.
+        self.swift = 0.5;
     }
 
     /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before
@@ -638,10 +640,10 @@ mod tests {
         assert_eq!([pages("?low=1", "tiny"), pages("?low=1", "small") - pages("", "small")], [4_096, 0]);
         let of_loading = |query: &str| {
             let p = Params::on_page(query, false, "").unwrap();
-            (p.lead, p.loaders, p.plants)
+            (p.lead, p.loaders, p.plants, p.swift)
         };
-        assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, 4, 1.0), (0.25, 1, 0.35)]);
-        assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, 2, 1.0));
+        assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, 4, 1.0, 1.0), (0.25, 1, 0.35, 0.5)]);
+        assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1&swift=1"), (1.0, 2, 1.0, 1.0));
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
     }
