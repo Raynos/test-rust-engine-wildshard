@@ -69,4 +69,7 @@ test('a place with nothing round it says so', async () => {
 
 test('its look-up is one read of the picture', () => {
   const code = aroundWgsl('lake', 'bank'); assert.equal(code.split('ws_tex(').length, 2); assert.match(code, /fn lake_around\(/); assert.match(code, /\$bank/);
+  // Node reads names that the browsers' own readers keep for themselves.
+  const kept = new Set('become common compile concept demote do export extends extern external filter final finally from get goto handle impl import inline interface layout macro match meta mod module move mut namespace new null of operator package pass patch precise precision protected public ref register resource restrict self set shared sizeof smooth static super target template this throw trait try type typedef union unless use using varying virtual volatile where with yield'.split(' '));
+  assert.deepEqual([...code.matchAll(/(?:let|var) (\w+)|(\w+):/g)].map((m) => m[1] ?? m[2]!).filter((n) => kept.has(n)), []);
 });

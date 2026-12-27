@@ -346,7 +346,7 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
   place onto a round wall, once, while the zone is built: a pond's bank for its water to mirror, or
   hills past the zone's edge for its sky. It runs the zone's own shaders in its own light. The shader
   gets `picture`, `wall` and `tall`, and `aroundWgsl('<name>', '<picture>')` is the WGSL whose
-  `<name>_around(m, from, way, wall, tall, soft)` looks along a ray: light, and in alpha how much is
+  `<name>_around(m, spot, way, wall, tall, soft)` looks along a ray: light, and in alpha how much is
   there. That is one read, and what is near still moves against what is far. Choose the radius
   where most of what counts stands. `leave` leaves things out (the water itself), `where` keeps only
   what stands at some places, `air` is another haze than the zone's, and `outline: true` keeps a skyline
