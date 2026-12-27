@@ -33,12 +33,15 @@ try {
   await chrome.evaluate(`(() => { const f = __ph.gfx.fog; Object.defineProperty(f, 'far', { get: () => (window.__clear ? 0 : 0.00435), set() {} }); Object.defineProperty(f, 'near', { get: () => (window.__clear ? 0 : 1.15), set() {} }); })()`);
   // Its story is told, as in the zone, and its weather stands still: damp ground, a little cloud, no rain.
   await chrome.evaluate(`(() => { const p = __ph, q = p.game.quests; q.isDone = () => true; q.isStepReached = () => true; p.game.home.ridden.add('whisper_lift'); for (const [k, v] of Object.entries({ rain: 0, cloud: 0.18, soil: 0.55, needles: 0 })) Object.defineProperty(p.wx, k, { get: () => v, set() {} }); })()`);
-  for (const [name, c] of Object.entries(cameras)) {
-    if (only !== 'all' && !only.split(',').includes(name)) continue;
+  // Once its hunter has been below or in the tree, the room draws no more of the forest: those pictures come last.
+  const realmOf = (name: string): string => cameras[name].eye[1] < -15 ? 'mines' : /^hollow-(?!door)/.test(name) ? 'heartwood' : '';
+  const list = Object.keys(cameras).filter((n) => only === 'all' || only.split(',').includes(n)).sort((a, b) => Number(!!realmOf(a)) - Number(!!realmOf(b)));
+  for (const name of list) {
+    const c = cameras[name];
     const d = c.at.map((v, i) => v - c.eye[i]), yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
     await chrome.evaluate(`(() => { window.__clear = ${!!c.clear}; window.__free = ${JSON.stringify([...c.eye, yaw, pitch, c.fov])}; const a = __ph.avatar; a.group.visible = false; __ph.creatures.group.visible = false; __ph.actors.group.visible = false; })()`);
     // Under the ground, and in the giant tree, the room only shows the realm its hunter is in.
-    const realm = c.eye[1] < -15 ? 'mines' : /^hollow-(?!door)/.test(name) ? 'heartwood' : '';
+    const realm = realmOf(name);
     if (realm) {
       await chrome.evaluate(`__ph.world.ensureRealm('${realm}')`, 120_000);
       await chrome.evaluate(`(() => { clearInterval(window.__hold); window.__hold = setInterval(() => __ph.player.teleport(${c.eye[0]}, ${c.eye[1] - 1.6}, ${c.eye[2]}), 100); })()`);
