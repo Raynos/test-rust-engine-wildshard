@@ -2,8 +2,8 @@
 // Here the road can be bent there, by the same amount for everybody at the same metre of it, so that nobody comes sooner or later.
 import type { OpenPack } from '@engine2/sdk/read';
 
-/** Whether the ochre string goes round the rocks. Off: exactly as that game has it. */
-export const bends = { on: false };
+/** Whether the ochre string goes round the rocks. Off: exactly as that game has it, through them. */
+export const bends = { on: true };
 
 /** What is solid and no sand, near some places. */
 export class Solids {
