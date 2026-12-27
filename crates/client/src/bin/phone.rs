@@ -2,7 +2,7 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1] [--quick] [--zones A,B] [--holds]
+//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
 //! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
@@ -239,6 +239,7 @@ mod native {
         behind_most: Option<f32>,
         /// `Config::behind_in_flight`.
         behind_in_flight: f32,
+        swift: f32,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
         /// `Config::lead_s` and `tile_lead_s`.
@@ -265,6 +266,8 @@ mod native {
         vel: [f32; 3],
         /// The card counts this part of what the streamer reckons with. Without it there is no card that answers.
         card: Option<f32>,
+        /// `Params::worn` is 2: no near pages. The page has them for the few groups that its zones' own shaders draw.
+        no_near: bool,
     }
 
     impl<'w> Try<'w> {
@@ -297,7 +300,7 @@ mod native {
                     brain.read_only(k as u32, zone.read.clone());
                 }
             }
-            brain.set_picture(rows, aspect);
+            brain.set_picture(rows * tries.swift, aspect);
             Ok(Try {
                 world,
                 brain,
@@ -314,6 +317,7 @@ mod native {
                 slow: None,
                 vel: [0.0; 3],
                 card: None,
+                no_near: tries.worn > 1,
             })
         }
 
@@ -336,6 +340,7 @@ mod native {
                         reach: f32::from_bits(reach),
                         tiles,
                     })
+                    .filter(|t| !self.no_near || !t.is_near())
                     .collect();
                 let ups: Vec<_> = z.ups.of_group(&z.links, a.what).map(kid_from).collect();
                 let record = Record {
@@ -732,6 +737,7 @@ mod native {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
             behind_in_flight: given("--behind-in-flight")?.unwrap_or(0.0),
+            swift: given("--swift")?.unwrap_or(1.0),
             fill: given("--fill")?,
             lead: given("--lead")?,
             least_pace: given("--least-pace")?,
