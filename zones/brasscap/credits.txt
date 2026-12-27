@@ -1,15 +1,11 @@
 Brasscap's land, buildings and things were made for this game, in code. Its
 music too: the game's own code plays every note, and no recorded sound is used.
 
-The drifter and the people of Brasscap contain shapes from MHR (Momentum Human
-Rig) v1.2.2, https://github.com/facebookresearch/MHR
+The drifter of Brasscap contains shapes from MHR (Momentum Human Rig) v1.2.2,
+https://github.com/facebookresearch/MHR
 Copyright (c) Meta Platforms, Inc. and affiliates, under the Apache License 2.0,
-which stands below. The shapes have been changed: reshaped to our own
-characters, cut, simplified, re-posed, bound to a different skeleton and written
-into another kind of file for this engine. The drifter's were also simplified
-once more and painted anew. Her face is painted from a picture that an image
-generator made for this game, from a description in words.
-
-Built with Fish Audio: the voices of Brasscap's people are machine-made, spoken
-by Fish Audio Drama 3. Each voice was first made with VoxCPM2 by OpenBMB, from a
-description in words, so none is a real person's.
+which stands below. The shapes have been changed: reshaped to our own character,
+cut, simplified, re-posed, bound to a different skeleton, and then simplified
+once more, painted anew and written into another kind of file for this engine.
+Her face is painted from a picture that an image generator made for this game,
+from a description in words.
