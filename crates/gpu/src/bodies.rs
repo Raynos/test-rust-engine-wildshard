@@ -25,6 +25,7 @@ const ORDERS: usize = ROWS * 3;
 pub const SUNS: usize = 32;
 pub const SUN_TO: f32 = 40.0;
 /// Triangles that the shadows may fall on.
+#[cfg(target_arch = "wasm32")]
 const FALLS_ON: usize = 24_576;
 
 /// How much of a shadow there is so far away, if nobody gets one from `to` on.
