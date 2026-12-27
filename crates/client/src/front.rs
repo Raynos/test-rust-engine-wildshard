@@ -5,6 +5,7 @@
 //!
 //! Whoever has a [`Start`] needn't know which it is. All numbers of groups, pages and tiles are alike.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{cast_slice, cast_slice_mut};
@@ -35,7 +36,7 @@ fn is_zone_file(start: &[u8]) -> bool {
 }
 
 /// Bytes at an address that records can start at.
-fn aligned(bytes: &[u8]) -> Vec<u32> {
+pub(crate) fn aligned(bytes: &[u8]) -> Vec<u32> {
     let mut words = vec![0u32; bytes.len().div_ceil(4)];
     cast_slice_mut(&mut words)[..bytes.len()].copy_from_slice(bytes);
     words
@@ -108,7 +109,7 @@ pub fn front_len(start: &[u8]) -> Result<Option<usize>, format::Error> {
 
 /// Which bytes of a zone file's start hold packs of far groups, and where its front ends.
 pub struct Way {
-    pub hole: std::ops::Range<usize>,
+    pub hole: Range<usize>,
     pub end: usize,
     /// Its fields of plants begin here and reach to `end`, if it has any.
     pub plants: Option<usize>,
@@ -137,19 +138,6 @@ pub fn cut(front: &[u8]) -> Vec<u8> {
     match Coarse::of(front) {
         Ok(c) if is_zone_file(front) => [&front[..c.from], &front[c.to..]].concat(),
         _ => front.to_vec(),
-    }
-}
-
-/// What `cut` left, with zeros where something is missing.
-pub fn mended(cut: Vec<u8>) -> Vec<u8> {
-    match Coarse::of(&cut) {
-        Ok(c) if is_zone_file(&cut) && c.from <= cut.len() => {
-            let mut all = cut[..c.from].to_vec();
-            all.resize(c.to, 0);
-            all.extend_from_slice(&cut[c.from..]);
-            all
-        }
-        _ => cut,
     }
 }
 
@@ -191,21 +179,46 @@ impl Start {
 
     /// The same for a front in memory, of a file that isn't here as a whole.
     pub fn of(front: &[u8]) -> Result<Start, String> {
-        struct Beginning<'a>(&'a [u8]);
+        Start::with(front, 0..0)
+    }
+
+    /// The same for what `cut` leaves of one.
+    pub fn of_cut(cut: &[u8]) -> Result<Start, String> {
+        let way = way(cut).map_err(|e| e.to_string())?;
+        let hole = way.map(|w| w.hole).filter(|h| h.start <= cut.len());
+        Start::with(cut, hole.unwrap_or(0..0))
+    }
+
+    fn with(front: &[u8], hole: Range<usize>) -> Result<Start, String> {
+        struct Beginning<'a> {
+            bytes: &'a [u8],
+            /// These aren't among them, and are read as zeros. Nobody looks at them to open a file.
+            hole: Range<usize>,
+        }
         impl Body for Beginning<'_> {
             /// What the file itself says. Both kinds say it there.
             fn size(&self) -> u64 {
                 let at = std::mem::offset_of!(format::Header, file_len);
-                let size = self.0.get(at..at + 8).and_then(|b| b.try_into().ok());
+                let size = self.bytes.get(at..at + 8).and_then(|b| b.try_into().ok());
                 size.map_or(0, u64::from_le_bytes)
             }
             fn read(&self, at: u64, out: &mut [u8]) -> Result<(), String> {
-                let from = self.0.get(at as usize..).and_then(|b| b.get(..out.len()));
-                out.copy_from_slice(from.ok_or("the front ends too early")?);
+                let (at, hole) = (at as usize, &self.hole);
+                let all = self.bytes.len() + hole.len();
+                let end = at.checked_add(out.len()).filter(|&end| end <= all);
+                let end = end.ok_or("the front ends too early")?;
+                // Whoever reads the start of the file reads some of the hole too, where it lies near.
+                out.fill(0);
+                for (from, to, moved) in [(0, hole.start, 0), (hole.end, all, hole.len())] {
+                    let (from, to) = (from.max(at), to.min(end));
+                    if from < to {
+                        out[from - at..to - at].copy_from_slice(&self.bytes[from - moved..to - moved]);
+                    }
+                }
                 Ok(())
             }
         }
-        Start::read(&Beginning(front))
+        Start::read(&Beginning { bytes: front, hole })
     }
 
     /// The front, for a shard just as it lies in the file.
