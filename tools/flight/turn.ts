@@ -8,7 +8,8 @@
 //                      every running picture has ended. The reason stands in the line, for all to read
 //   --wait 0           minutes to stand in the line, 0: for ever. Then: exit 75
 //   --in <folder>      where the command runs
-//   --file <file>      the place; otherwise RUNNING, or out/flight/running of the repo in REPO or of this one
+//   --file <file>      the place; otherwise RUNNING, or out/flight/running of the repo in REPO or of this one.
+//                      A copy of the repo has no line of its own: its place leads to the repo it was copied from
 //   --since <number>   stands in the line as if it had asked then: for the same job begun anew. Small numbers only with the chief's word
 //
 // "picture": the result is the same whatever runs beside it; up to three run side by side. "timing": milliseconds, clocks,
@@ -20,10 +21,10 @@
 // program with an old copy that doesn't look for its parent, would hold the card for nothing: it is ended with exit 70.
 import { execFileSync, spawn } from "node:child_process";
 import { readdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { kindOf, lives, lockOfOurs, stand } from "./src/card.ts";
-import { takeTurn } from "./src/steps.ts";
+import { oneLine, takeTurn } from "./src/steps.ts";
 
 const words = process.argv.slice(2), cut = words.indexOf("--"), command = cut < 0 ? [] : words.slice(cut + 1);
 const { values: o, positionals: [said] } = parseArgs({ args: cut < 0 ? words : words.slice(0, cut), allowPositionals: true, options: { limit: { type: "string", default: "300" }, wait: { type: "string", default: "0" }, in: { type: "string" }, file: { type: "string" }, since: { type: "string" }, long: { type: "string" } } });
@@ -32,7 +33,7 @@ if ((said !== "picture" && said !== "timing") || !command.length || !(limit > 0)
   console.error("Usage: turn.ts picture|timing [--limit 300] [--long <why>] [--wait 0] [--in <folder>] [--file <place>] [--since <number>] -- <command> <words ...>");
   process.exit(2);
 }
-const kind = kindOf(said), file = resolve(o.file ?? process.env.RUNNING ?? join(process.env.REPO ?? join(import.meta.dirname, "../.."), "out/flight/running"));
+const kind = kindOf(said), file = oneLine(o.file ?? process.env.RUNNING ?? join(process.env.REPO ?? join(import.meta.dirname, "../.."), "out/flight/running"));
 /** Seconds that a picture may take, as a timing waits for all of them. */
 const MOST_SECONDS = 300;
 if (kind === "picture" && limit > MOST_SECONDS && !o.long?.trim()) {

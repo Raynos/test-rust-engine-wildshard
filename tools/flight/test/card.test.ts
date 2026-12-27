@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { decide, type Kind, kindOf, lives, MOST, RIPE, type State, type Waits } from "../src/card.ts";
+import { oneLine } from "../src/steps.ts";
 import { temporary } from "../src/temp.ts";
 
 const NEW = join(import.meta.dirname, "../src/steps.ts"), OLD = join(import.meta.dirname, "fixture/old-steps.ts"), JOB = join(import.meta.dirname, "fixture/job.mjs"), TURN = join(import.meta.dirname, "../turn.ts");
@@ -252,6 +253,34 @@ test("a command that waits for its own turn is ended soon: an old copy, and a to
   assert.equal((await mine)[0], 0);
   await other.gone;
   assert.equal(y.runs().filter((r) => r.ends).length, 2);
+});
+test("every copy of the repo stands in the one line of the repo it came from", { timeout: 60_000 }, async () => {
+  const top = temporary("flight-one-"), at = (...p: string[]) => join(top, ...p), OUT = "out/flight/running";
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const git = (cwd: string, ...words: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...words], { env, stdio: "ignore" });
+  mkdirSync(at("main")); git(at("main"), "init", "-q"); git(at("main"), "commit", "-q", "--allow-empty", "-m", "x");
+  git(at("main"), "remote", "add", "origin", "https://example.com/elsewhere.git");
+  git(top, "clone", "-q", at("main"), at("clone"));
+  git(top, "clone", "-q", `file://${at("clone")}/.`, at("second"));
+  git(at("second"), "worktree", "add", "-q", at("tree"));
+  mkdirSync(at("second/inside"), { recursive: true }); mkdirSync(at("plain"));
+  git(top, "clone", "-q", at("clone"), at("orphan")); git(at("orphan"), "remote", "set-url", "origin", at("gone"));
+  const MAIN = at("main", OUT);
+  for (const copy of ["main", "clone", "second", "tree"]) assert.equal(oneLine(at(copy, OUT)), MAIN, copy);
+  // Whoever has no way to another folder keeps the place that was named: no repo, a folder inside one, an origin that is gone, another name.
+  for (const own of [at("plain", OUT), at("second/inside", OUT), at("orphan", OUT), at("clone/turn-own/running"), at("nowhere", OUT)]) assert.equal(oneLine(own), own);
+  // A git hook's variables name another repo.
+  const asked = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `import { oneLine } from ${JSON.stringify(NEW)}; console.log(oneLine(${JSON.stringify(at("second", OUT))}));`], { env: { ...env, GIT_DIR: at("orphan/.git") }, encoding: "utf8" });
+  assert.equal(asked.stdout.trim(), MAIN);
+  // For real: a timing from the second copy waits for one from the main folder, whichever way the place is said.
+  const log = at("log"), run = (file: string, name: string, more = {}, words = ["--file", file]) => new Promise<number>((r) => spawn(process.execPath, ["--no-warnings", TURN, "timing", ...words, "--", "/bin/sh", "-c", `echo ${name} begins >>'${log}'; sleep 1; echo ${name} ends >>'${log}'`], { env: { ...env, ...more }, stdio: "ignore" }).on("exit", (c) => r(c ?? -1)));
+  const first = run(MAIN, "main"); await until("the first turn", () => existsSync(log));
+  const others = [run(at("second", OUT), "second"), run("", "tree", { REPO: at("tree") }, []), run("", "clone", { RUNNING: at("clone", OUT) }, [])];
+  assert.deepEqual(await Promise.all([first, ...others]), [0, 0, 0, 0]);
+  const said = readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(said.length, 8);
+  for (let i = 0; i < 8; i += 2) assert.equal(said[i]!.replace("begins", "ends"), said[i + 1], said.join(", "));
+  assert.ok(!existsSync(at("second/out")) && !existsSync(at("clone/out")) && !existsSync(at("tree/out")), "no copy got a line of its own");
 });
 test("a wrapper that is killed keeps its picture's place until the command has ended", async () => {
   const y = yard(), p = spawn(process.execPath, ["--no-warnings", TURN, "picture", "--file", y.file, "--", "/bin/sh", "-c", `sleep 1.2; echo x >'${y.folder}/done'`], { stdio: "ignore" });

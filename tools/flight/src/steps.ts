@@ -1,5 +1,8 @@
 // Says what the tool is doing, and puts a time limit on every wait, so that a run can
 // never sit silently. Also hands out the graphics card (card.ts): pictures side by side, timings alone.
+import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ask, giveBack, hasAlone, holds, type Kind, kindOf, lives } from "./card.ts";
 
 export type { Kind };
@@ -41,10 +44,41 @@ export function atMyTurn(check: () => void): () => void {
   return () => { checks.delete(check); };
 }
 
+const OURS = "out/flight/running", lines = new Map<string, string>();
+/** There is one card, so there is one line, however many copies of the repo there are. The place of a copy leads to the place of the
+ *  repo it was copied from: a worktree to its main folder, a clone to its origin, as long as that is a folder on this computer.
+ *  Any other place, such as one that a test or `--file` names, stays as it is. */
+export function oneLine(file: string): string {
+  const asked = resolve(file), known = lines.get(asked);
+  if (known) return known;
+  let root = asked.endsWith(`/${OURS}`) ? asked.slice(0, -OURS.length - 1) : "";
+  // Inside a git hook, git's own variables would answer for another repo.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const git = (...words: string[]) => { try { return execFileSync("git", ["-C", root, ...words], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+  const seen = new Set<string>();
+  while (root && existsSync(root) && !seen.has(realpathSync(root))) {
+    seen.add(realpathSync(root));
+    const top = git("rev-parse", "--show-toplevel");
+    if (!top || realpathSync(top) !== realpathSync(root)) break; // a folder without a repo of its own
+    const common = resolve(root, git("rev-parse", "--git-common-dir"));
+    let next = dirname(common);
+    if (!common.endsWith("/.git") || realpathSync(next) === realpathSync(root)) {
+      const from = git("config", "--get", "remote.origin.url").replace(/^file:\/\//, "");
+      if (!from || !(isAbsolute(from) || from.startsWith("."))) break;
+      next = resolve(root, from).replace(/\/\.git$/, "");
+    }
+    if (!existsSync(join(next, ".git"))) break;
+    root = next;
+  }
+  const line = seen.size && root ? join(root, OURS) : asked;
+  lines.set(asked, line);
+  return line;
+}
+
 /** A program that flies several times in a row holds the turn itself and names itself to its children in FLIGHT_TURN.
  *  Only a direct child of the one that really has the turn may fly in it. Pages of `ownServer` are checked here too. */
 export function heldByParent(file: string, holder = Number(process.env.FLIGHT_TURN), parent = process.ppid): boolean {
-  if (!(holder > 0) || holder !== parent || !holds(file, holder)) return false;
+  if (!(holder > 0) || holder !== parent || !holds(oneLine(file), holder)) return false;
   for (const check of checks) check();
   return true;
 }
@@ -61,6 +95,7 @@ const given = new Set<string>();
  *  its parent for it. A timing can't do that in a picture's turn, where others draw beside it, so that is an error. (`true` and `false` are what this was called before: shares the card or not.) */
 export function takeTurn(file: string, alive: (pid: number) => boolean = lives, kind?: Kind | boolean): { other: string } | null {
   const own = kindOf(kind);
+  file = oneLine(file);
   if (heldByParent(file)) {
     if (own === "timing" && (process.env.CARD_KIND === "picture" || !hasAlone(file, process.ppid))) throw new Error("this is a timing, but it was started in a picture's turn, where others draw beside it: start it with turn.ts timing");
     return null;

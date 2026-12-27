@@ -522,6 +522,9 @@ Everything that uses the graphics card, not only this tool, asks `takeTurn(out/f
   Who says nothing is a timing. `CARD_KIND=picture` or `timing` in the environment says it for a program that doesn't, and
   timing wins where the two differ.
 
+There is one card, so there is one line. A copy of the repo has none of its own: `oneLine` leads `out/flight/running` of a worktree
+to its main folder, and of a clone to its origin, as long as that is a folder on this computer. Any other place stays what it is.
+
 Who goes first:
 
 - In the order of asking inside a kind. After 20 s without asking one is out of the line.
