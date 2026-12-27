@@ -186,13 +186,13 @@ the keys' letters are left out.
 | --- | --- | --- | --- |
 | Lost | cut, or 5 s silent | Connection lost | dials on |
 | Lost, long wait | wait over 3 s | Next try in 9 s | or "Try now" |
-| Never there | 10 s | Others out of reach | dials on |
+| Never there | 10 s | Can't reach other players | dials on |
 | Offline | the browser says so | You're offline | at once when back |
-| Server restarts | code 4003 | Server restarts | dials after 1 s |
-| Another release | code 4001 | New version | "Load again" |
+| Server restarts | code 4003 | Server restarting | dials after 1 s |
+| Another release | code 4001 | New version | "Reload" |
 | Page is newer | the same, after that | Server is updating | asks each minute |
 | Full | code 4002 | World is full | asks every 30 s |
-| Sent away | 1002, 1008, 1009 | Server sent you away | asks every 30 s |
+| Sent away | 1002, 1008, 1009 | Server refused connection | asks every 30 s |
 | Well again | first news | Reconnected, 2.5 s | |
 | Slow | over 250 ms for 5 s | Slow connection, 480 ms | |
 | Unstable | five ways 250 ms apart | Unstable connection | |
@@ -205,13 +205,13 @@ Slow and unstable are said for 5 s, once a minute at most.
 | State | Noticed by | Said | Heals |
 | --- | --- | --- | --- |
 | No pictures | 3 s in flight | nothing yet | asked to draw |
-| Still none | 5 s | Picture stands still | "Load again" |
+| Still none | 5 s | Game froze | "Reload" |
 | Still none | 20 s | loads again | same place |
 | Error in the worker | its error event | loads again after 1 s | same place |
 | Asleep after a return | 5 s in view | One moment | loads again |
 | After that | | You're back | |
-| A third time in 5 min | counted | Loading again didn't help | "Load again" |
-| Card lost | the browser says so | Graphics card lost | opened anew |
+| A third time in 5 min | counted | Reloading didn't help | "Reload" |
+| Card lost | the browser says so | Graphics restarting | opened anew |
 | Card doesn't open | 30 s | loads again | same place |
 | Three times in a minute | counted | whole screen, why | "Try again" |
 | Browser too old, no WebGPU | at the start | whole screen, advice | |

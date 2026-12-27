@@ -44,7 +44,7 @@ test('a short break says nothing; a longer one what happens and when it is tried
   assert.equal(see(15, { line: down(0, waits) }).said, 'Connection lost. Next try in 5 s');
   assert.deepEqual([...see(15, { line: down(0, waits) }).keys], ['now']);
   assert.match(see(15, { line: down(0, waits) }).text, /5\u00a0s/);
-  assert.equal(see(15, { line: down(0, waits) }).aloud, 'Connection lost. It is tried again by itself.', 'nobody wants to hear seconds count down');
+  assert.equal(see(15, { line: down(0, waits) }).aloud, 'Connection lost. Trying again soon.', 'nobody wants to hear seconds count down');
   assert.equal(see(19.9, { line: down(0, { state: 3, wait: 1000, next: at(20) }) }).said, 'Connection lost. You can keep playing');
   assert.equal(see(21).said, 'Reconnected');
   assert.equal(see(23).said, 'Reconnected');
@@ -76,9 +76,9 @@ test('each reason has its words', () => {
   const says = (more: See, s = 20) => visit()(s, more)?.said;
   assert.equal(says({ offline: true, line: down(0) }), "You're offline. You can keep playing");
   assert.equal(says({ offline: true }), undefined, 'the line is there, whatever the browser thinks');
-  assert.equal(says({ line: down(0, { cause: 3 }) }), 'Server restarts. Back in a moment');
-  assert.equal(says({ line: down(0, { cause: 4, state: 3, wait: 30_000, next: at(32) }) }), 'Server sent you away. Next try in 12 s');
-  assert.equal(says({ line: down(0, { came: false }) }), 'Others out of reach. Trying again');
+  assert.equal(says({ line: down(0, { cause: 3 }) }), 'Server restarting. Back in a moment');
+  assert.equal(says({ line: down(0, { cause: 4, state: 3, wait: 30_000, next: at(32) }) }), 'Server refused connection. Next try in 12 s');
+  assert.equal(says({ line: down(0, { came: false }) }), "Can't reach other players. Trying again");
   assert.equal(says({ line: down(0, { came: false }) }, 9), undefined);
   assert.equal(says({ line: down(0, { why: 2, state: 3, wait: 30_000, next: at(40) }) }), 'World is full. Next try in 20 s');
   assert.equal(says({ card: true }), undefined, 'only for a moment');
@@ -86,7 +86,7 @@ test('each reason has its words', () => {
 
 test('another release: a button, "Later" holds, and a page that is new already waits for the server', () => {
   const was = memory(), see = visit(), old = { line: down(0, { why: 1 }) };
-  assert.equal(see(1, old).said, 'New version. Load again to see others');
+  assert.equal(see(1, old).said, 'New version. Reload to see others');
   assert.deepEqual([...see(300, old).keys], ['load', 'later']);
   was.later = true;
   assert.equal(judge({ now: at(5), flies: true, returned: -Infinity, back: -Infinity, stands: 0, line: { ...LINE, ...old.line } }, was), null);
@@ -99,7 +99,7 @@ test('while the page loads itself again, one word stands from before it goes unt
   // The page that goes, and the one that comes: there nobody flies yet.
   assert.equal(see(1, { loads: 'slept', isPhone: true, stands: 5 }).said, 'One moment. Your phone put the game to sleep');
   assert.equal(see(2, { loads: 'slept', flies: false }).said, 'One moment. Your browser put the game to sleep');
-  assert.equal(see(3, { loads: 'stood', flies: false }).said, 'One moment. The picture had stopped');
+  assert.equal(see(3, { loads: 'stood', flies: false }).said, 'One moment. The game froze');
   assert.equal(see(4, { loads: 'slept', hidden: true }), null);
   assert.equal(see(5, { flies: false }), null);
 });
@@ -107,13 +107,13 @@ test('while the page loads itself again, one word stands from before it goes unt
 test('a picture that stands still comes before all else, then the card, then the line', () => {
   const see = visit(), all = { stands: 7, card: true, line: down(0) };
   see(1, all);
-  assert.equal(see(3, all).said, 'Picture stands still. Loading again in 13 s');
+  assert.equal(see(3, all).said, 'Game froze. Reloading in 13 s');
   assert.equal(see(3, all).tone, 'bad');
-  assert.equal(see(4, { ...all, stands: 4.9 }).said, 'Graphics card lost. The picture comes back');
+  assert.equal(see(4, { ...all, stands: 4.9 }).said, 'Graphics restarting. One moment');
   assert.equal(see(5, { ...all, stands: 0, card: false }).id, 'down');
   assert.equal(visit()(5, { back: at(4) }).said, "You're back");
   const stuck = visit()(5, { ...all, gaveUp: true });
-  assert.deepEqual([stuck.said, stuck.keys.join()], ["Picture stands still. Loading again didn't help", 'load']);
+  assert.deepEqual([stuck.said, stuck.keys.join()], ["Game froze. Reloading didn't help", 'load']);
 });
 
 test('slow and unstable: after 5 s of it, for 5 s, and once a minute', () => {
