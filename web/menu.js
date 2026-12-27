@@ -755,7 +755,7 @@
     const was = window.graphics, asked = option("low"), box = make("div");
     if (!was) return [];
     box.style.display = "contents";
-    const want = { low: asked === null ? was.low : !["0", "false"].includes(asked), own: { ...was.own } };
+    const want = { low: !was.high || asked === null ? was.low : !["0", "false"].includes(asked), own: { ...was.own } };
     const word = () => JSON.stringify([want.low, Object.entries(want.own).sort()]), before = word();
     const load = () => {
       try {
@@ -782,7 +782,7 @@
         paint();
       });
       const preset = Object.keys(want.own).length ? "custom" : want.low ? "low" : "high";
-      const all = choices("Graphics", preset, [["Low", "low"], ["High", "high"], ["Custom", "custom"]], (name) => {
+      const all = choices("Graphics", preset, [["Low", "low"], ...(was.high ? [["High", "high"]] : []), ["Custom", "custom"]], (name) => {
         [want.low, want.own] = [name === "low", {}];
         paint();
       });

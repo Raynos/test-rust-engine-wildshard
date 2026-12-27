@@ -14,16 +14,26 @@
 
   // The engine gives a phone a size of its own: `share.rs`.
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
+  // Whether iPhones and iPads have High in their settings. Without it they start from Low, whatever was picked before, and Custom
+  // changes only its switches: the zones' own shaders stay off. `low=0` in the address still gives High, for tests.
+  const HIGH_ON_IPHONES = false;
+  // An iPad calls itself a Mac.
+  const high = HIGH_ON_IPHONES || !phone || !/iPhone|iPad|Macintosh/.test(navigator.userAgent);
   // The graphics: what is picked in the settings, or else what fits. `own` is where a switch differs from Low or High.
   // The engine reads the last two lines when it starts, and `menu.js` the rest.
   const graphics = window.graphics = {
-    phone, low: phone, own: {},
+    phone, high, low: phone, own: {},
     sets: { low: { density: 1, sun: false, bloom: true, aa: false }, high: { density: 2, sun: true, bloom: true, aa: true } },
   };
   try {
     graphics.low = { low: true, full: false }[localStorage.getItem("engine2.graphics")] ?? phone;
     graphics.own = JSON.parse(localStorage.getItem("engine2.graphics.own")) ?? {};
   } catch { /* no storage, or none of ours in it */ }
+  if (!high) {
+    graphics.low = true;
+    // What was picked beside High may be just what Low has.
+    for (const name in graphics.own) if (graphics.own[name] === graphics.sets.low[name]) delete graphics.own[name];
+  }
   window.lowGraphics = graphics.low;
   window.pickedGraphics = Object.entries({ ...(phone && !graphics.low ? { density: 2 } : {}), ...graphics.own })
     .map(([name, value]) => `${name}=${name === "aa" ? (value ? 4 : 1) : Number(value)}`).join("&");
