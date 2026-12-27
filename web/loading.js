@@ -769,6 +769,8 @@
     },
     piece: (v) => PIECES[v.what]?.(v),
   };
+  /** Engine shaders without which there is no picture, and that aren't there yet. */
+  let ownLeft = 0;
   /** Adds memory to the pool of this name, and says how much there is by now. */
   function grow(name, bytes) {
     const old = pools.find((pool) => pool[1] === name);
@@ -789,8 +791,12 @@
     },
     pipeline({ name, n, of, ms }) {
       p.own.at(n / of).amount(n, of);
+      // Where a helper makes them, number 0 comes first, and then the world comes in beside them.
+      ownLeft = of - n;
+      if (!n) return;
       if (ms > slowest[0]) slowest = [ms, name];
       note(`Engine shader ${n} of ${of}, ${name}: ${count(ms)} ms`);
+      if (!ownLeft && cardName) p.own.done();
     },
     fill({ name, n, of, bytes, ms }) {
       sentToCard += bytes;
@@ -832,9 +838,11 @@
     if (typeof data.card === "string") {
       p.card.done(cardName = data.card);
       p.pools.done();
-      p.own.done();
       if (!real) p.frame.start();
-      note("Engine's own shaders ready");
+      if (!ownLeft) {
+        p.own.done();
+        note("Engine's own shaders ready");
+      }
     }
     if (typeof data.zones === "string") {
       p.lay.done();

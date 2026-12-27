@@ -8,11 +8,11 @@ use std::collections::HashMap;
 
 use js_sys::Object;
 use wasm_bindgen::prelude::*;
-use web_sys::{GpuBindGroup, GpuBuffer, GpuCommandEncoder, GpuComputePipeline, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline};
+use web_sys::{GpuBindGroup, GpuBuffer, GpuCommandEncoder, GpuIndexFormat, GpuPipelineLayout, GpuRenderPipeline};
 
 use crate::cover::{Screen, world_group};
 use crate::device::Gpu;
-use crate::gently::{Order, compile};
+use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, obj};
 use crate::pools::{COPY_DST, COPY_SRC, INDEX, INDIRECT, Pools, STORAGE, buffer};
 use crate::rows::{HIDE_ROOM, HIDE_SLOTS, PoolSizes, SeenRow, WARM_CLUSTERS};
@@ -38,7 +38,7 @@ const LIMITS: usize = FRESH.next_multiple_of(4);
 const LISTS: usize = 256;
 
 pub(crate) struct Trunks {
-    pick: (GpuComputePipeline, GpuBindGroup),
+    pick: (Later, GpuBindGroup),
     /// As `Pools::world_plain`, with these rows for the seen ones.
     world: GpuBindGroup,
     rows: GpuBuffer,
@@ -60,7 +60,7 @@ impl Trunks {
         pools.sizes.pages >= PoolSizes::LAPTOP.pages
     }
 
-    pub(crate) async fn new(gpu: &Gpu, pools: &Pools, before: usize) -> Result<Trunks, String> {
+    pub(crate) async fn new(gpu: &Gpu, pools: &Pools, making: &mut Making, [before, all]: [usize; 2]) -> Result<Trunks, String> {
         let count = WARM_CLUSTERS as usize + DRAWS * ROOM;
         let rows = buffer(gpu, "trunks", (count * size_of::<SeenRow>()) as u64, STORAGE)?;
         let indices = buffer(gpu, "trunks' indices", (DRAWS * ROOM * INDICES * 4) as u64, STORAGE | INDEX)?;
@@ -83,17 +83,17 @@ impl Trunks {
             (&args, rw),
         ];
         let (layout, group) = world_group(gpu, pools, crate::cover::COMPUTE, &parts);
-        let make = || {
-            let device = &gpu.device;
-            let module = crate::device::world_module(device, gpu.in_two, wgsl::trunks().into());
+        let (device, in_two) = (gpu.device.clone(), gpu.in_two);
+        let make = move || {
+            let module = crate::device::world_module(&device, in_two, wgsl::trunks().into());
             let layout = device.create_pipeline_layout(obj(&[("bindGroupLayouts", list(&[&layout]))]).unchecked_ref());
             let step = obj(&[("module", (&module).into())]);
             let d = obj(&[("layout", layout.into()), ("compute", step.into())]);
             (device.create_compute_pipeline_async(d.unchecked_ref()).unchecked_into(), module)
         };
-        let orders = vec![Order::new("trunks", make)];
-        let done = compile(orders, before, before + Self::PIPELINES).await?;
-        let pick = done.into_iter().next().expect_throw("one pipeline").unchecked_into();
+        let orders = vec![(When::Rest, Order::new("trunks", make))];
+        let done = making.make(orders, before, all).await?;
+        let pick = done.into_iter().next().expect_throw("one pipeline");
         let world = pools.world_with_rows(gpu, &rows);
         let told = RefCell::default();
         Ok(Trunks { pick: (pick, group), world, rows, indices, args, fresh, shapes: Shapes::of_the_screen(), told, moves: HashMap::new() })
@@ -124,7 +124,7 @@ impl Trunks {
     pub(crate) fn ready(&mut self, gpu: &Gpu, layout: &GpuPipelineLayout) -> bool {
         self.shapes.look();
         self.shapes.want(gpu, layout, SOLID, || code(SOLID));
-        self.shapes.get(SOLID).is_some()
+        self.shapes.get(SOLID).is_some() && self.pick.0.is_there()
     }
 
     pub(crate) fn draw(
@@ -139,7 +139,8 @@ impl Trunks {
         let bytes = (FRESH * 4) as u32;
         let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(&self.fresh, 0, &self.args, 0, bytes);
         let pass = encoder.begin_compute_pass();
-        pass.set_pipeline(&self.pick.0);
+        let Some(pick) = self.pick.0.get() else { return pass.end() };
+        pass.set_pipeline(pick);
         pass.set_bind_group(0, Some(&self.pick.1));
         pass.dispatch_workgroups_indirect_with_u32(&pools.steps.clusters, 0);
         pass.end();

@@ -1404,6 +1404,9 @@ impl World {
         if waits {
             return false;
         }
+        if !r.can_draw() {
+            return false;
+        }
         let good = self.brain.fit_to_fly();
         self.fit_here = self.fit_here
             || self.frames_here > 3
@@ -1445,6 +1448,11 @@ impl World {
         self.tables.calm() && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done))
     }
 
+    /// The zone that the camera is in has all of its own shaders.
+    pub fn has_own_here(&self, r: &Renderer) -> bool {
+        !self.tables.sits(SHADERS).is_empty() && self.has_shaders_within(r, 0.0)
+    }
+
     /// In how many metres the camera would be in a zone of this kind.
     fn kind_away(&self, kind: u32) -> f32 {
         let Some(at) = self.last_at else {
@@ -1463,7 +1471,7 @@ impl World {
     /// True once nothing more is on its way for this view, and that for a while: after a jump
     /// the streamer needs a few frames to ask for everything, and its steering comes in steps.
     pub fn settled(&self, r: &Renderer) -> bool {
-        self.last_time - self.busy_at >= CALM && self.frames_here > 3 && self.has_shaders(r)
+        self.last_time - self.busy_at >= CALM && self.frames_here > 3 && r.can_draw() && self.has_shaders(r)
     }
 
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
