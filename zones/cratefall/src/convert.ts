@@ -110,7 +110,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
     const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], shade: .16, error: .01 });
     const open = at === 'outside' && s !== '1' && layer < 64, stood = ([...own.children] as Mesh[]).map((mesh) => {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
-      if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
+      if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME, nameOf(layer) === 'rock' ? shell : side); }
       return { mesh, many, places };
     }).filter(({ mesh }) => mesh.geometry.index!.count), held = open ? rows(stood.map(({ mesh, places }) => ({ g: mesh.geometry, places }))) : [];
     for (const [n, { mesh, many, places }] of stood.entries()) {
@@ -250,11 +250,13 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>,
 /** Only the land ends on the line itself. All else, the paving at the gates too, stops 2 cm before it: the cook holds
  *  what is on the line in place however far away, and a thing's edge there would count as the top of the land. */
 const EDGE = 249.98, side = (v: number): number => Math.min(EDGE, Math.max(-EDGE, v));
-/** What reaches past the square is pressed flat against it, which keeps every shape closed. */
-const press = (v: Vector3): Vector3 => v.set(side(v.x), v.y, side(v.z));
-function pressed(g: BufferGeometry, at: Matrix4): BufferGeometry {
+/** The same for boulders, of which several stand in one place on the line: what reaches past becomes a shell of 8 cm, the further out the further out.
+ *  Flat, their fronts and backs and those of their neighbours would all lie in one plane, and flicker. */
+const shell = (v: number): number => { const d = Math.abs(v) - EDGE + .08; return d > 0 ? Math.sign(v) * (EDGE - .08 + .08 * d / (d + 2)) : v; };
+/** What reaches past the square is pressed against it, which keeps every shape closed. */
+function pressed(g: BufferGeometry, at: Matrix4, to = side): BufferGeometry {
   const b = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)).clone().applyMatrix4(at); if (b.max.x <= EDGE && b.max.z <= EDGE && b.min.x >= -EDGE && b.min.z >= -EDGE) return g;
-  const out = g.clone(), P = out.attributes.position as BufferAttribute, v = new Vector3(), back = at.clone().invert(); for (let i = 0; i < P.count; i++) { press(v.fromBufferAttribute(P, i).applyMatrix4(at)).applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); } out.boundingBox = null; return out;
+  const out = g.clone(), P = out.attributes.position as BufferAttribute, v = new Vector3(), back = at.clone().invert(); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(at); v.set(to(v.x), v.y, to(v.z)).applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); } out.boundingBox = null; return out;
 }
 /** A copy that reaches past the square moves in by as much. */
 function inward(g: BufferGeometry, x: Matrix4): void {
