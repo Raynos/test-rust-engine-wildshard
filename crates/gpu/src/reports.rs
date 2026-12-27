@@ -173,6 +173,16 @@ impl Reports {
         self.answered.set(self.answered.get().max(question));
     }
 
+    /// The page was away. What was under way may never be reported, so nobody waits for it, and the silence begins anew. The next
+    /// report counts for all of them.
+    pub fn forget(&self) {
+        self.let_go.set(self.sent.get());
+        self.times.set(0);
+        self.quiet.set([0.0; 2]);
+        self.is_asked.set(false);
+        self.waits.set(false);
+    }
+
     /// From now on only the long times count.
     pub fn be_patient(&self) {
         self.patient.set(true);
@@ -327,6 +337,26 @@ mod tests {
     fn a_busy_card_is_not_given_up() {
         let (_, said) = play(9000, 1, 2, |n| n >= 5, |f| f / 1200, true);
         assert_eq!(said.iter().map(|s| s.1).collect::<Vec<_>>(), [Silence::LetGo; 3], "{said:?}");
+    }
+
+    /// The page was away, and what was under way is never reported. The next picture goes out at once, while the world loads and only
+    /// one may be under way, and in flight.
+    #[test]
+    fn after_a_sleep_nobody_waits_for_what_was_under_way() {
+        for most in [1, 4] {
+            let r = Reports::default();
+            for _ in 0..most {
+                r.send(0.0);
+            }
+            assert!(!r.has_room(most));
+            r.pass(0.1, 0, false, 28_000.0);
+            r.forget();
+            assert_eq!(r.pass(0.016, 0, false, 28_016.0), Silence::None);
+            assert!(r.has_room(most), "{most}");
+            let (_, place) = r.send(28_016.0);
+            r.finished(place, 28_030.0);
+            assert!(r.in_flight() == 0 && r.has_room(most), "and its report counts for all before it");
+        }
     }
 
     /// Two in a row, and three.

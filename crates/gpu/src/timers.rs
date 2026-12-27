@@ -112,6 +112,25 @@ const FREE: u8 = 0;
 const WAITING: u8 = 1;
 const MAPPED: u8 = 2;
 const BROKEN: u8 = 3;
+/// Its buffer was under way when the phone slept. Whatever is asked of that one may never return, so nobody touches it again.
+const LOST: u8 = 4;
+
+impl Slot {
+    fn new(gpu: &Gpu, lists: usize) -> Result<Slot, String> {
+        let bytes = TIME_BYTES as u64 + (lists * size_of::<DrawArgs>()) as u64;
+        let state = Rc::new(Cell::new(FREE));
+        let (ok, bad) = (state.clone(), state.clone());
+        Ok(Slot {
+            buffer: buffer(gpu, "readback", bytes, MAP_READ | COPY_DST)?,
+            state,
+            frame: 0,
+            ran: Ran::default(),
+            timed: false,
+            on_mapped: callback(move |_| ok.set(MAPPED)),
+            on_failed: callback(move |_| bad.set(BROKEN)),
+        })
+    }
+}
 
 struct Slot {
     buffer: GpuBuffer,
@@ -159,21 +178,7 @@ impl Timers {
             None
         };
         let resolved = buffer(gpu, "times", TIME_BYTES as u64, QUERY_RESOLVE | COPY_SRC)?;
-        let bytes = TIME_BYTES as u64 + (lists * size_of::<DrawArgs>()) as u64;
-        let mut slots = Vec::new();
-        for _ in 0..SLOTS {
-            let state = Rc::new(Cell::new(FREE));
-            let (ok, bad) = (state.clone(), state.clone());
-            slots.push(Slot {
-                buffer: buffer(gpu, "readback", bytes, MAP_READ | COPY_DST)?,
-                state,
-                frame: 0,
-                ran: Ran::default(),
-                timed: false,
-                on_mapped: callback(move |_| ok.set(MAPPED)),
-                on_failed: callback(move |_| bad.set(BROKEN)),
-            });
-        }
+        let slots = (0..SLOTS).map(|_| Slot::new(gpu, lists)).collect::<Result<Vec<_>, _>>()?;
         Ok(Timers {
             queries,
             timed: RefCell::default(),
@@ -287,6 +292,23 @@ impl Timers {
         slot.state.set(WAITING);
         let mapped: Answer = slot.buffer.map_async(1).unchecked_into();
         mapped.tell(&slot.on_mapped, &slot.on_failed);
+    }
+
+    /// The page was away. What was under way, or had come and wasn't read, is given up. Should an answer still come, it reaches nobody.
+    pub(crate) fn lose(&mut self) {
+        for slot in self.slots.iter_mut().filter(|s| s.state.get() != FREE) {
+            slot.state = Rc::new(Cell::new(LOST));
+        }
+    }
+
+    /// What is lost gets a new buffer. The old one is left to the browser: an iPhone stood still for good in `getMappedRange` and in
+    /// `unmap` of such a buffer, and `destroy` would unmap it too.
+    pub(crate) fn renew(&mut self, gpu: &Gpu) {
+        for slot in self.slots.iter_mut().filter(|s| s.state.get() == LOST) {
+            if let Ok(new) = Slot::new(gpu, self.lists) {
+                *slot = new;
+            }
+        }
     }
 
     /// The oldest finished sample, if there is one.

@@ -112,7 +112,7 @@ and heroes are about 440 MB, and the page keeps them for the next visit. W, A, S
 Q is down, E is up, the wheel changes speed, F walks, M is the map. The menu has the
 rest.
 
-What is new in each release: `docs/release-51.md` and the ones before it. How to go on
+What is new in each release: `docs/release-51.1.md` and the ones before it. How to go on
 with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
 [docs/DONE.md](docs/DONE.md).
 
