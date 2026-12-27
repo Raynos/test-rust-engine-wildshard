@@ -17,6 +17,12 @@ test('names, folders and addresses are found, each with its file', () => {
   });
 });
 
+test('a program or a wasm that somebody else built is looked through too', () => {
+  folder({ 'page/client_bg.wasm': '\0asm\x01 panicked at /Users/bob/.cargo/registry/src/x.rs', 'ready/cook': '\0\0/private/tmp/build/main.rs', 'ready/hides': '\0\0/home/.cargo/registry/src/x.rs /engine/crates/cook/src/main.rs' }, (at) => {
+    assert.deepEqual(privateThings(at, of).sort(), ["page/client_bg.wasm holds a folder of somebody's computer: /Users/bob/", "ready/cook holds a folder of somebody's computer: /private/tmp/build"]);
+  });
+});
+
 test('what everybody has is left alone', () => {
   folder({ 'a.js': 'listen("127.0.0.1"); import "@engine2/sdk"; const annabelle = "1.2.3"; // Annabelle, "three@0.187.0"', 'program': '\0 made by zlib 1.2.3.4 of ann@mill.org' }, (at) => assert.deepEqual(privateThings(at, of), []));
 });
