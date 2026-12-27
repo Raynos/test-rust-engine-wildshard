@@ -49,26 +49,6 @@ fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A straight piece of a leg, or the spot that all of it is at.
-struct Piece {
-    from: Vec3,
-    to: Vec3,
-    yaw: f32,
-    seconds: f32,
-    /// Seconds since it began.
-    since: f32,
-    /// Where they looked on the piece before, if that is of the same leg.
-    before: Option<f32>,
-    /// The movement was made with the way: they look as its points say, in between too, and don't turn into it first.
-    exact: bool,
-}
-
-impl Piece {
-    fn at(&self) -> Vec3 {
-        self.from.lerp(self.to, (self.since / self.seconds).clamp(0.0, 1.0))
-    }
-}
-
 /// The way's points in the order in which this leg goes through them.
 struct Points<'a> {
     all: &'a [WayPoint],
@@ -104,25 +84,47 @@ impl Points<'_> {
     }
 }
 
-fn piece(life: &Life, leg: &Leg, since: f32) -> Piece {
+/// Where somebody is on a leg after so many seconds, and where they look.
+///
+/// They don't turn on the spot where the way bends, which no feet could follow, but cut the corner: they are in the middle
+/// of where the way is from `round` seconds before to `round` seconds after. At the way's ends that is less and less.
+fn place(life: &Life, leg: &Leg, since: f32, round: f32) -> (Vec3, f32) {
     if leg.on_way == 0 {
         let spot = life.spots[leg.place as usize];
-        let at = spot.at.into();
-        return Piece { from: at, to: at, yaw: spot.yaw, seconds: leg.seconds, since, before: None, exact: false };
+        return (spot.at.into(), spot.yaw);
     }
     let points = Points { all: life.points_of(leg.place), back: leg.flags & leg_flags::BACK != 0 };
     let k = points.piece_at(since / leg.seconds);
-    let ((from, begins), (to, ends)) = (points.get(k), points.get(k + 1));
-    let exact = leg.flags & leg_flags::TOGETHER != 0;
-    Piece {
-        from,
-        to,
-        yaw: if exact { points.yaw_at(k + 1) } else { points.yaw(k) },
-        seconds: (ends - begins) * leg.seconds,
-        since: since - begins * leg.seconds,
-        before: if exact { Some(points.yaw_at(k)) } else { k.checked_sub(1).map(|k| points.yaw(k)) },
-        exact,
+    let begins = |k: usize| points.get(k).1 * leg.seconds;
+    let on = |k: usize, t: f32| {
+        let long = (begins(k + 1) - begins(k)).max(1e-6);
+        points.get(k).0.lerp(points.get(k + 1).0, ((t - begins(k)) / long).clamp(0.0, 1.0))
+    };
+    // The movement was made with the way: they look as its points say, in between too.
+    if leg.flags & leg_flags::TOGETHER != 0 {
+        let part = (since - begins(k)) / (begins(k + 1) - begins(k)).max(1e-6);
+        let (from, to) = (points.yaw_at(k), points.yaw_at(k + 1));
+        return (on(k, since), from + short(to - from) * part.clamp(0.0, 1.0));
     }
+    let round = round.min(since).min(leg.seconds - since);
+    if round < 1e-3 {
+        return (on(k, since), points.yaw(k));
+    }
+    let (from, to) = (since - round, since + round);
+    let first = points.piece_at(from / leg.seconds);
+    let (mut at, mut turned, mut yaw) = (Vec3::ZERO, 0.0, points.yaw(first));
+    let begun = yaw;
+    for k in first..points.all.len() - 1 {
+        let (a, b) = (begins(k).max(from), if k + 2 == points.all.len() { to } else { begins(k + 1).min(to) });
+        if a >= to {
+            break;
+        }
+        let share = (b - a).max(0.0) / (to - from);
+        yaw += short(points.yaw(k) - yaw);
+        at += on(k, (a + b) / 2.0) * share;
+        turned += (yaw - begun) * share;
+    }
+    (at, begun + turned)
 }
 
 /// When every actor gets to each of their legs.
@@ -191,22 +193,21 @@ impl Rounds {
             (true, true) => since - self.behind[i],
             _ => since,
         };
-        let p = piece(life, leg, gone.max(0.0));
+        let (at, looks) = place(life, leg, gone.max(0.0), turns);
         // Still on the way before: into the next, or until they stand.
         let still = match leg.on_way != 0 {
             true => (gone < 0.0).then_some(-gone),
             false => Some(was_behind * (1.0 - 2.0 * (since.min(sets_out) - came(since.min(sets_out), sets_out)) / sets_out)),
         };
-        let still = still.filter(|&s| s > 1e-4).map(|s| piece(life, last, last.seconds - s));
+        let still = still.filter(|&s| s > 1e-4).map(|s| place(life, last, last.seconds - s, turns).0);
         let part = |of: f32, seconds: f32| smooth(of / turns.min(seconds).max(1e-3));
-        let before = p.before.unwrap_or_else(|| piece(life, last, last.seconds).yaw);
-        let turned = if p.exact { (p.since / p.seconds).clamp(0.0, 1.0) } else { part(p.since, p.seconds) };
+        let before = place(life, last, last.seconds, turns).1;
         let over = part(since, leg.seconds);
         let other = last.does != leg.does || (last.flags | leg.flags) & leg_flags::TOGETHER != 0;
         let did = legs.len() > 1 && other && over < 1.0;
         Now {
-            at: still.as_ref().unwrap_or(&p).at(),
-            yaw: before + short(p.yaw - before) * turned,
+            at: still.unwrap_or(at),
+            yaw: if leg.on_way != 0 && leg.flags & leg_flags::TOGETHER != 0 { looks } else { before + short(looks - before) * over },
             does: does(leg, since),
             did: did.then(|| (does(last, last.seconds + since), 1.0 - over)),
             on_way: leg.on_way != 0,
@@ -343,6 +344,23 @@ mod tests {
             let off = short(r.at(&f, 0, t).yaw - TAU * (t / 8.0) as f32);
             assert!(off.abs() < 1e-3, "{off} at {t}");
         }
+    }
+    /// A right angle: they look where they go all along, and are never far from the way.
+    #[test]
+    fn whoever_comes_to_a_corner_cuts_it() {
+        let mut f = town(vec![leg(0, 1, 10.0, 0)]);
+        let point = |x, z, yaw, part| WayPoint { at: [x, 0.0, z], yaw, part };
+        f.points = vec![point(0.0, 0.0, 0.0, 0.0), point(0.0, 5.0, PI / 2.0, 0.5), point(5.0, 5.0, PI / 2.0, 1.0)];
+        f.ways[0].points = 3;
+        let r = Rounds::new(&f);
+        for i in 400..600 {
+            let t = i as f64 / 100.0;
+            let (now, next) = (r.at(&f, 0, t), r.at(&f, 0, t + 0.01));
+            let goes = next.at - now.at;
+            assert!(short(goes.x.atan2(goes.z) - now.yaw).abs() < 0.35, "at {t}");
+            assert!(goes.length() > 0.0069 && now.at.distance(Vec3::new(0.0, 0.0, 5.0)) > 0.15);
+        }
+        assert!(r.at(&f, 0, 5.0).at.distance(Vec3::new(0.0, 0.0, 5.0)) < 0.2);
     }
     #[test]
     fn whoever_begins_together_is_at_the_same_moment() {
