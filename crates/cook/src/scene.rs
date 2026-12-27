@@ -1166,3 +1166,31 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
     let offset = |s: &crate::wspack::Space| s.sun.as_ref()?.offset.as_ref().map(|o| [o.normal, o.along]);
     Shade::new(trees, &casters, pack.json.spaces.iter().map(|s| offset(s).unwrap_or_default()).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wspack::PackBuilder;
+
+    /// A crowd of so many plants, 5 m or 1 m tall: is it small, and does it hang?
+    fn crowd(name: &str, many: usize, tall: f32, strands: bool) -> [bool; 2] {
+        let mut b = PackBuilder::new("made-up", [-50., -1., -50., 50., 9., 50.]);
+        let mesh = b.mesh(name, &[[0., 0., 0.], [0.1, 0., 0.], [0., tall, 0.]], &[[0, 1, 2]], &[[1.; 4]; 3]);
+        let one = |i: usize| [1., 0., 0., i as f32 * 0.1, 0., 1., 0., 0., 0., 0., 1., 0.];
+        let row = b.place(mesh, 0, Kind::Plant, &(0..many).map(one).collect::<Vec<_>>());
+        b.json.instances[row].strands = strands.then_some(true);
+        let file = b.finish();
+        let pack = Pack::read(&file).unwrap();
+        let mut sets = sets(&pack).unwrap();
+        mark_small(&mut sets, &sources(&pack).unwrap(), &pack);
+        [sets[0].small, sets[0].hangs]
+    }
+
+    #[test]
+    fn strands_are_what_their_author_calls_so_and_not_what_sounds_like_it() {
+        assert_eq!(crowd("curtain", CROWD, 5., true), [false, true]);
+        assert_eq!(crowd("hangVine", CROWD, 5., false), [false, false]);
+        assert_eq!(crowd("curtain", CROWD, 1., true), [true, false], "a small plant goes by the rule for those");
+        assert_eq!(crowd("curtain", CROWD - 1, 5., true), [false, false], "a few are no crowd");
+    }
+}
