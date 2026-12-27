@@ -37,6 +37,21 @@ as without the store.
 A colour changes shapes because the coarse steps carry it in their points, and keep what
 differs in colour.
 
+Measured on Nalati (27 December, 4 cores each, first cook alone, seconds), every pair of files
+the same to the byte:
+
+| What changed | With the store | Without |
+|--------------|---------------:|--------:|
+| a mark       |             33 |     364 |
+| a colour     |             25 |     269 |
+| a copy moved |             32 |     255 |
+| a picture    |             38 |     203 |
+| a shape      |             67 |     231 |
+| the sun      |            206 |     206 |
+
+The cooks without the store shared the machine with others, so their times scatter. Signal Dunes
+is larger: 58 against 370 for a moved copy, 89 against 573 for a shape.
+
 - Several cooks may use one folder at once.
 - At 4 GB (`COOK_STORE_GB`) the files that nobody has used for longest go.
 - The folder may be deleted at any time.
