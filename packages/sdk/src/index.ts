@@ -12,6 +12,8 @@ export { linear } from './colour.ts';
 export { ZoneError } from './errors.ts';
 export { splitFlat } from './flat.ts';
 export type { FlatReport } from './flat.ts';
+export { flock } from './flock.ts';
+export type { FlockOptions } from './flock.ts';
 export { tone } from './grade.ts';
 export type { Grade } from './grade.ts';
 export { leaves } from './leaves.ts';
