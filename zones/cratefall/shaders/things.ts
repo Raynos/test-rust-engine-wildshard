@@ -1,5 +1,6 @@
 // Everything that isn't the room's one world paint: plain painted parts, cloth, herbs, stones, water, the hoverboard, lights and grass.
 import { shader } from './common.ts';
+import { ARENA, HALL_GLAZING } from '../src/room/world/layout.ts';
 
 const LIT = ['noise', 'clouds', 'lit', 'end'] as const;
 /** three.js's standard material: one picture, one colour, one roughness. `shine` lights the picture itself, as on a sign; `flow` runs it along, as on a belt. */
@@ -65,6 +66,24 @@ fn surface_slagfall(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let streak = smoothstep(.25, .75, n * .65 + q * .35); let edge = smoothstep(0.0, .08, p.uv.x) * (1.0 - smoothstep(.92, 1.0, p.uv.x));
   let c = mix(vec3f(.5, .07, .01), vec3f(3.4, 1.25, .2), streak) * (.75 + .25 * sin(p.time * 3.0 + p.uv.y * 9.0));
   return Surface(c, step(.3, edge * (.55 + streak)), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}` });
+/** The arena's windows (the room: world/titan-windows.ts): a stored picture of the quarry's rim, 155 m from the hall's middle, behind dusty glass. */
+const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : `${x}`);
+export const pane = shader({
+  name: 'pane', textures: ['horizon'],
+  code: `
+fn surface_pane(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let ray = -p.view; let eye = p.pos + p.view * p.dist - vec3f(${f(ARENA.x)}, ${f(ARENA.y)}, ${f(ARENA.z)});
+  let rr = max(dot(ray.xz, ray.xz), .0001); let b = dot(eye.xz, ray.xz);
+  let t = (sqrt(max(0.0, b * b + rr * (155.0 * 155.0 - dot(eye.xz, eye.xz)))) - b) / rr;
+  let rim = eye + ray * t - vec3f(0.0, 57.0, 0.0); let flat_ = length(rim.xz);
+  let ripple = sin(p.uv.x * 7.6 + p.uv.y * .63) * sin(p.uv.y * 2.1);
+  let uv = vec2f(.5 + atan2(rim.x, rim.z) / 6.2831853, (atan2(rim.y, flat_) + .349066) / 1.919862) + vec2f(.0006, .0008) * ripple;
+  // (how much of the picture one point covers, by hand: the angle jumps once round the hall)
+  let wide = length(p.ddx_pos - ray * dot(ray, p.ddx_pos)) / p.dist * t; let high = length(p.ddy_pos - ray * dot(ray, p.ddy_pos)) / p.dist * t;
+  let far_ = ws_tex(m, $horizon, uv, vec2f(wide / flat_ / 6.2831853, 0.0), vec2f(0.0, high / length(rim) / 1.919862)).rgb;
+  let low = 1.0 - smoothstep(${f(HALL_GLAZING.sill)}, ${f(HALL_GLAZING.sill + 1.6)}, p.uv.y); let edge = 1.0 - smoothstep(0.0, .28, ${f(HALL_GLAZING.halfWidth)} - abs(p.uv.x));
+  return Surface(mix(far_ * 2.2, vec3f(.54, .57, .54), .075 + .11 * low + .1 * edge + .022 * ripple), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });
 /** What only shines: lamps, painted light, dark mouths of pipes. */
 export const glow = shader({
