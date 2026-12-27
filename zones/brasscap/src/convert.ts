@@ -5,18 +5,18 @@ import { apart, castsShadow, exact, far, kind, surface, type Shader, type Surfac
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
-import type { buildRoom } from './build-room.ts';
+import { there, type Room } from './build-room.ts';
 import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
-import { KEPT, way, whole } from './grain.ts';
+import { KEPT, STONE, way, whole } from './grain.ts';
 import { hueOf, strength } from './hues.ts';
 import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
 import { LAYER_SHADOW_FAR, LAYER_SHADOW_NEAR } from './room/render/shadows.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
+import { shapeOf as pieceOf } from './room/world/props/packs.ts';
 import { strataTexture } from './room/world/terrain.ts';
 
-type Room = Awaited<ReturnType<typeof buildRoom>>;
 interface Bins { /** How far each point's paint is drawn in, as @pale in shaders/things.ts does it. */ drawn: number[]; /** Whether it throws a shadow in the room. */ casts: boolean; name: string; g: BufferGeometry; plant: boolean; wind: number; wrap: number; past: number; at: Matrix4[]; tints: Color[] }
 export interface Report { [what: string]: { shapes: number; copies: number; stored: number; placed: number } }
 export const pictures = (): Record<string, Texture> => ({ noise: noiseTexture(), detail: detailTexture(), cloud: cloudTexture(), strata: strataTexture() });
@@ -67,6 +67,8 @@ class Shape {
   }
 }
 const PLACE = [['position', 3], ['normal', 3]] as const;
+/** What masonry is, by the marks on its grain (the room: base/mat.ts `built`): 1 masonry, 2 hay, 3 a loose rock, 4 the railway's bed, 5 dust the wind has heaped. Told as a number below 0. */
+const stoneOf = (x: number, y: number): number => -(y > .75 ? 4 : y > .25 ? 5 : x > .5 ? 2 : x < -.5 ? 3 : 1);
 
 /** Faces of a room shape, one by one: corners, the face's normal, and the grain laid flat on it as metres along and across. */
 function faces(g: BufferGeometry, each: (corner: [number, number, number], n: number[], lay: (x: number, y: number, z: number) => [number, number], kind: number, end: number, first: number, runs: [number, number, number] | null) => void): void {
@@ -79,7 +81,7 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
       const x = [G.getX(a), G.getY(a) + 1e-4, G.getZ(a)], m = Math.hypot(...x); for (let k = 0; k < 3; k++) x[k] /= m;
       const y = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]], e = Math.abs(x[0] * n[0] + x[1] * n[1] + x[2] * n[2]), s = Math.min(1, Math.max(0, (e - .75) / .2));
       each([a, b, c], n, (px, py, pz) => [px * x[0] + py * x[1] + pz * x[2], px * y[0] + py * y[1] + pz * y[2]], w, s * s * (3 - 2 * s), t, x as [number, number, number]);
-    } else each([a, b, c], n, Math.abs(n[1]) > .7 ? (px, _py, pz) => [px, pz] : Math.abs(n[0]) > Math.abs(n[2]) ? (_px, py, pz) => [pz, py] : (px, py) => [px, py], w, 0, t, null);
+    } else each([a, b, c], n, Math.abs(n[1]) > .7 ? (px, _py, pz) => [px, pz] : Math.abs(n[0]) > Math.abs(n[2]) ? (_px, py, pz) => [pz, py] : (px, py) => [px, py], w < 0 ? stoneOf(G.getX(a), G.getY(a)) : w, 0, t, null);
   }
 }
 /**
@@ -89,11 +91,13 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
  * together stay, and so does all that glows. Says which block each triangle is in, or ''.
  */
 const SMALL = 1, THIN = .2, WIRE = .03;
+/** Metres a side. Smaller ones thin out more truly, but a zone may only have so many shapes. */
+const BLOCK = 25;
 /** The mines where they see no sky, in blocks of so many metres: nobody sees them from outside. */
 const DEEP = 50;
 /** Only rock ends on the line itself. A thing's edge there would count as the top of the land, and the sky would show under it. */
 const SHORT = MIDDLE - .02;
-function blocks(g: BufferGeometry, rock: boolean, near: number): (t: number) => string {
+function blocks(g: BufferGeometry, rock: boolean, near: number, inner: boolean): (t: number) => string {
   const P = g.attributes.position, C = g.attributes.color, I = g.index!.array, top = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>(), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
   for (let i = 0; i < P.count; i++) { const k = `${Math.round(P.getX(i) * 500)} ${Math.round(P.getY(i) * 500)} ${Math.round(P.getZ(i) * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else top[i] = j; }
   for (let t = 0; t < I.length; t += 3) for (const k of [1, 2]) { const a = root(I[t]), b = root(I[t + k]); top[Math.max(a, b)] = Math.min(a, b); }
@@ -107,7 +111,7 @@ function blocks(g: BufferGeometry, rock: boolean, near: number): (t: number) => 
   for (const [side, n] of sides) if (n % 2) open.add(root(Number(side.split(' ')[0])));
   return (t) => {
     // (how thick it is: its skin over its length is the way round it)
-    const r = root(I[t]), b = box.get(r)!, long = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]), small = !glows.has(r) && (long < SMALL || area.get(r)! / long / Math.PI < (open.has(r) ? WIRE : THIN)), size = rock ? 12.5 : t >= near || small ? 9 : 0;
+    const r = root(I[t]), b = box.get(r)!, long = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]), small = !glows.has(r) && (long < SMALL || area.get(r)! / long / Math.PI < (open.has(r) ? WIRE : THIN)), size = inner ? 500 : rock || t >= near || small ? BLOCK : 0;
     return size ? [0, 1, 2].map((k) => Math.floor((b[k] + b[k + 3]) / 2 / size)).join(' ') + ` ${size}` : '';
   };
 }
@@ -123,6 +127,8 @@ function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture; ro
   const roadHeight = alone(1, 'how high the roads lie'), roadMiddle = alone(2, "how far it is to the road's middle");
   return { roads: table(look, width, height, 'roads'), roadHeight, roadMiddle };
 }
+/** The room's own tint of all that is built (world/dress.ts). */
+const TINT = new Color(0xe5e5e5).r;
 const near = (v: number, by = 1000): number => Math.round(v * by);
 
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
@@ -148,7 +154,7 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   const ROCK = [...PLACE, ['color', 4], ['aOpen', 1], ['aEarth', 1], ['aSky', 1], ['aShade', 1]] as const;
   const stuff = [['land', material(land.land)], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
   const cuts = Object.fromEntries(SIDES.map((k) => [k, []])) as unknown as Record<Side, Cut[]>;
-  for (const c of terrain.chunks) {
+  for (const c of room.chunks) {
     const A = c.mesh.geometry.attributes.att, N = c.mesh.geometry.attributes.sn, P = c.positions, I = c.indices, shapes = stuff.map(() => new Shape(ROCK));
     for (let t = 0; t < I.length; t += 3) {
       const s = shapes[which[Math.round(A.getZ(I[t]) * 255)] ?? 0], tri: number[] = [];
@@ -192,13 +198,16 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     list.push([shade, lamp]); return [shade, lamp];
   };
   scene.traverse((o: any) => {
-    if (!o.isMesh) return;
+    // (the pieces of the packs come below, each once with a list of its places; here is only what the room draws of them near the eye)
+    if (!o.isMesh || !there(o) || o.userData.twin || o.userData.cost === 'packs') return;
+    if (o.isSkinnedMesh) return herd(o);
+    if (o.matrixWorld.elements[13]) o.geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
     const g = o.geometry as BufferGeometry, P = g.attributes.position, C = g.attributes.color, u = o.material.uniforms ?? {};
     if (g.attributes.sn) return;
     casts = throws(o);
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
-      const tint = u.uTint.value.r, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near), known = new Map<string, [number, number][]>();
+      const tint = u.uTint.value.r, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near, o.userData.sight > 0), known = new Map<string, [number, number][]>();
       faces(g, (tri, n, lay, w, end, first, runs) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
         const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const), soft = isSoft(corners);
@@ -208,12 +217,13 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
         const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w} ${hue} ${grain ?? 'kept'}`;
         s.index.push(...tri.map((i, q) => s.point(`${i} ${face}`, () => {
           const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (grain ? 1 : 1 - end * .22 * w * dull);
-          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), grain ? w : w + KEPT, sky(x, y, z), ...alike(known, `${x} ${y} ${z} ${hue}`, shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q])), hue];
+          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), Math.max(w, -1) + (grain ? 0 : KEPT) + STONE * Math.max(-w - 1, 0), sky(x, y, z), ...alike(known, `${x} ${y} ${z} ${hue}`, shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q])), hue];
         })));
       });
       for (const [id, s] of both) {
         const [lode, block] = id.split('|'), shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, painted); continue; }
-        fading(o.userData.rock ? 'mine props' : 'small props', shape, painted);
+        // (a shop's shelves are seen from its door and its windows, and the room draws them from as near as that)
+        const m = fading(o.userData.sight ? 'rooms to enter' : o.userData.rock ? 'mine props' : 'small props', shape, painted); if (m && o.userData.sight) far(m, 'none', { thin: o.userData.sight + 20, gone: o.userData.sight + 45 });
       }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
@@ -230,6 +240,21 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     if (!at.length) return;
     const shape = shapeOf(o.geometry, name, tint, wind > 0, o.userData.past), bin = shape.bins; bin.casts ||= casts;
     at.forEach((x, i) => { bin.at.push(x); if (tints.length) bin.tints[bin.at.length - 1] = tints[i]; });
+  }
+  for (const p of room.placed) {
+    const e = p.m.elements; if (!inside(e[12], e[14])) continue;
+    const g = pieceOf(p.name, 0, true); if (!g) throw new Error(`brasscap: no shape for '${p.name}'`);
+    const bin = shapeOf(g, p.name, TINT, false, 0).bins; bin.casts ||= !p.low; bin.at.push(p.m.clone().setPosition(e[12] - MIDDLE, e[13] - MIDDLE, e[14] - MIDDLE)); bin.tints[bin.at.length - 1] = new Color(...p.tint);
+  }
+  /** The cattle at the Lazy K, as they stand when nobody is near. (They nod and switch their tails in the room.) */
+  function herd(o: any): void {
+    const g = o.geometry as BufferGeometry, all = o.parent.cattle as { indices: Uint16Array[]; feet: Object3D }[], v = new Vector3(), C = g.attributes.color;
+    for (const c of all) {
+      const at = c.feet.getWorldPosition(new Vector3()); if (!inside(at.x, at.z)) continue;
+      const s = new Shape([...PLACE, ['color', 4]]), P = new Map<number, number[]>(), place = (i: number): number[] => { let p = P.get(i); if (!p) { v.fromBufferAttribute(g.attributes.position, i); o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld); P.set(i, (p = v.toArray())); } return p; }, I = c.indices[0];
+      for (let t = 0; t < I.length; t += 3) { const [a, b, d] = [0, 1, 2].map((k) => new Vector3(...place(I[t + k])) ), n = b.clone().sub(a).cross(d.clone().sub(a)).normalize(); if (!n.lengthSq()) continue; for (const k of [0, 1, 2]) { const i = I[t + k], p = place(i); s.index.push(s.loose([p[0] - at.x, p[1] - at.y, p[2] - at.z, ...n.toArray(), C.getX(i), C.getY(i), C.getZ(i), C.itemSize > 3 ? C.getW(i) : 0])); } }
+      casts = true; const m = add('longhorn', s.geometry(), material(things.mover, {}, { side: 'double' }))!; m.position.set(at.x - MIDDLE, at.y - MIDDLE, at.z - MIDDLE); far(m, 'none');
+    }
   }
   // The room keeps a shape's copies in squares of ground for its own culling; here all of a shape's copies are one list.
   function shapeOf(g: BufferGeometry, name: string, tint: number, plant: boolean, past: number): { bins: Bins } {

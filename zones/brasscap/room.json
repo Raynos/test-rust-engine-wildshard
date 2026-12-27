@@ -1,11 +1,34 @@
 {
   "room": "../../../brasscap-clean-room",
-  "commit": "0d2dc05",
+  "commit": "f4f5836",
   "src": "src",
-  "entries": ["world/world.ts", "world/terrain.ts", "base/detail.ts", "render/noiseTex.ts"],
+  "entries": [
+    "world/world.ts",
+    "world/terrain.ts",
+    "base/detail.ts",
+    "render/noiseTex.ts"
+  ],
   "keep": [
-    "world/", "game/data/", "chars/build.ts", "core/", "base/detail.ts", "render/noiseTex.ts",
-    "render/lit.ts", "render/shadows.ts", "render/atmosphere.ts"
+    "world/",
+    "game/data/",
+    "chars/build.ts",
+    "core/",
+    "base/detail.ts",
+    "render/noiseTex.ts",
+    "render/lit.ts",
+    "render/shadows.ts",
+    "render/atmosphere.ts",
+    "base/detail-pixels.ts",
+    "base/surfaces.ts",
+    "render/standing.ts",
+    "base/tier.ts",
+    "render/bunch.ts",
+    "chars/creature",
+    "chars/rig.ts",
+    "chars/cast.ts",
+    "chars/iron-far.ts",
+    "game/extras/rail-sites.ts",
+    "story/sets/marks.ts"
   ],
   "cut": {
     "physics/physics.ts": "solids.ts",

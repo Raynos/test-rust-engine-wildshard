@@ -1,27 +1,24 @@
-// Packs the room's baked rock (its own tools/bake, about 12 MB) into assets/world, without the pieces that lie wholly past the zone's edge.
-// Usage: node tools/import-rock.ts              Needs the room's public/world, which its `npm run bake` makes.
-//        node tools/import-rock.ts <folder>     The travel version's rock, baked by `node tools/bake/bake.ts <folder> travel`:
-//                                               only the pieces that differ go into assets/travel, for src/cuts/files.ts to put back.
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Packs what the room's own tools have made and its repository leaves out or holds beside the code: the baked rock (public/world, by its `npm run bake`)
+// into assets/world, without the pieces that lie wholly past the zone's edge, and its packs of models (public/packs) into assets/packs.
+// Usage: node tools/import-rock.ts [<the room's folder, if not the one in room.json>]
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
+import { brotliCompressSync, constants } from 'node:zlib';
 
-const travel = process.argv[2], zone = resolve(import.meta.dirname, '..'), room = travel ? resolve(travel) : resolve(zone, JSON.parse(readFileSync(join(zone, 'room.json'), 'utf8')).room, 'public/world'), out = join(zone, travel ? 'assets/travel' : 'assets/world');
-const read = (n: string): Buffer => readFileSync(join(room, n));
-const m = JSON.parse(read('manifest.json').toString()), pos = read('terrain.pos.bin'), att = read('terrain.att.bin'), idx = read('terrain.idx.bin');
-const kept: { pos: Buffer[]; att: Buffer[]; idx: Buffer[] } = { pos: [], att: [], idx: [] }, chunks: unknown[] = [];
+const zone = resolve(import.meta.dirname, '..'), room = process.argv[2] ? resolve(process.argv[2]) : resolve(zone, JSON.parse(readFileSync(join(zone, 'room.json'), 'utf8')).room), out = join(zone, 'assets/world'), packs = join(zone, 'assets/packs');
+const read = (n: string): Buffer => readFileSync(join(room, 'public/world', n)), m = JSON.parse(read('manifest.json').toString());
+/** Bytes a point, or a number of the index, takes in each file. */
+const POINTS = { 'terrain.pos.bin': 12, 'terrain.att.bin': 4, 'terrain.west.bin': 1 }, all = Object.fromEntries([...Object.keys(POINTS), 'terrain.idx.bin'].map((n) => [n, { from: read(n), kept: [] as Buffer[] }])), chunks: unknown[] = [];
 let vo = 0, io = 0;
-// The full version's pieces, to know which ones the travel version shares with it: `use` is the place in its list, -1 for one of its own.
-const known = new Map<string, number>(), cut = (c: { v: number; i: number; vo: number; io: number }, p: Buffer, a: Buffer, x: Buffer): [Buffer, Buffer, Buffer] => [p.subarray(c.vo * 12, (c.vo + c.v) * 12), a.subarray(c.vo * 4, (c.vo + c.v) * 4), x.subarray(c.io * 2, (c.io + c.i) * 2)], name = (b: Buffer[]): string => b.reduce((h, q) => h.update(q), createHash('sha256')).digest('hex');
-if (travel) { const old = (n: string): Buffer => brotliDecompressSync(readFileSync(join(zone, 'assets/world', `${n}.br`))), [p, a, x] = ['terrain.pos.bin', 'terrain.att.bin', 'terrain.idx.bin'].map(old); JSON.parse(old('manifest.json').toString()).chunks.forEach((c: any, k: number) => known.set(name(cut(c, p, a, x)), k)); }
 for (const c of m.chunks) {
   if (c.max[0] < 0 || c.max[2] < 0 || c.min[0] > 500 || c.min[2] > 500) continue;
-  const piece = cut(c, pos, att, idx), use = known.get(name(piece)) ?? -1;
-  if (use < 0) { kept.pos.push(piece[0]); kept.att.push(piece[1]); kept.idx.push(piece[2]); }
-  chunks.push({ ...c, vo, io, ...(travel && { use }) }); vo += c.v; io += c.i;
+  for (const [n, size] of Object.entries(POINTS)) all[n]!.kept.push(all[n]!.from.subarray(c.vo * size, (c.vo + c.v) * size));
+  all['terrain.idx.bin']!.kept.push(all['terrain.idx.bin']!.from.subarray(c.io * 2, (c.io + c.i) * 2));
+  chunks.push({ ...c, vo, io }); vo += c.v; io += c.i;
 }
-mkdirSync(out, { recursive: true });
-const files: Record<string, Buffer> = { 'manifest.json': Buffer.from(JSON.stringify({ ...m, verts: vo, indices: io, chunks })), 'terrain.pos.bin': Buffer.concat(kept.pos), 'terrain.att.bin': Buffer.concat(kept.att), 'terrain.idx.bin': Buffer.concat(kept.idx), 'height.bin': read('height.bin'), 'probe.bin': read('probe.bin') };
-for (const [name, b] of Object.entries(files)) { const z = brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: b.length } }); writeFileSync(join(out, `${name}.br`), z); console.log(name, b.length, z.length); }
-console.log(`${chunks.length} of ${m.chunks.length} pieces, ${vo} points, ${io / 3} triangles${travel ? `; ${kept.pos.length} pieces of its own` : ''}`);
+const { far: _far, stream: _stream, ...ground } = m;   // (the land far away and the order it is streamed in are the room's own business)
+const files: Record<string, Buffer> = { 'manifest.json': Buffer.from(JSON.stringify({ ...ground, verts: vo, indices: io, chunks })), ...Object.fromEntries(Object.entries(all).map(([n, a]) => [n, Buffer.concat(a.kept)])), 'height.bin': read('height.bin'), 'probe.bin': read('probe.bin') };
+mkdirSync(out, { recursive: true }); mkdirSync(packs, { recursive: true });
+for (const [name, b] of Object.entries(files)) writeFileSync(join(out, `${name}.br`), brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: b.length } }));
+const names = readdirSync(join(room, 'public/packs')).filter((f) => /^[a-z]+\.pack$/.test(f)); for (const f of names) copyFileSync(join(room, 'public/packs', f), join(packs, f));
+console.log(`${chunks.length} of ${m.chunks.length} pieces, ${vo} points, ${io / 3} triangles; ${names.length} packs`);

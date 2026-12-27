@@ -38,11 +38,15 @@ export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: Split
     const g = gather(h.from), one = new Mesh(g, h.material); one.name = g.name = `${name} ${h.material.name || h.material.type} ${i}`;
     // Its own middle, or its distance would be measured from the middle of the zone.
     g.computeBoundingBox(); const m = g.boundingBox!.getCenter(new Vector3()); g.translate(-m.x, -m.y, -m.z); one.position.copy(m);
-    return h.grade < fine.length ? far(one, 'none', leaving(fine[h.grade])) : one;
+    return h.grade < fine.length ? far(one, 'none', leaving(fine[h.grade], m.distanceTo(g.boundingBox!.max.clone().add(m)))) : one;
   });
 }
 
-const leaving = ({ gone, thin }: Fineness): { gone: number; thin?: number } => (thin === undefined ? { gone } : { gone, thin });
+/** When a heap of pieces leaves that reaches so many metres from its middle: never while somebody may still stand at its end. */
+function leaving({ gone, thin }: Fineness, reach: number): { gone: number; thin?: number } {
+  const begin = thin ?? gone * .35; if (reach + 30 <= gone && reach <= begin) return thin === undefined ? { gone } : { gone, thin };
+  const late = Math.ceil(Math.max(begin, reach)); return { thin: late, gone: Math.ceil(Math.max(gone, reach + 30, late / .8)) };
+}
 
 /** Meshes whose slim pieces leave far away. They have no index of their own at times. */
 export function slimmer(meshes: readonly Mesh[], name: string): Mesh[] {

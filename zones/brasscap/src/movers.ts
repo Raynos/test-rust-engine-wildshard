@@ -33,6 +33,13 @@ function joined(parts: readonly (readonly [BufferGeometry, Matrix4?])[], tint: n
   g.computeVertexNormals(); g.setIndex(new BufferAttribute(Uint32Array.from({ length: place.length / 3 }, (_, i) => i), 1)); return g;
 }
 
+interface Axle { start: number; end: number; z: number; r: number }
+interface Part { geometry: BufferGeometry; node: Object3D }
+/** The triangles of a shape that lie in a run of its points, and those that lie in none of some runs. */
+const pick = (g: BufferGeometry, keep: (i: number) => boolean): BufferGeometry => { const out = new BufferGeometry(), I = g.index!.array, kept: number[] = []; for (const [n, a] of Object.entries(g.attributes)) out.setAttribute(n, a); for (let t = 0; t < I.length; t += 3) if (keep(I[t]!)) kept.push(I[t]!, I[t + 1]!, I[t + 2]!); out.setIndex(kept); return out; };
+const only = (g: BufferGeometry, a: Axle): BufferGeometry => pick(g, (i) => i >= a.start && i < a.end);
+const without = (g: BufferGeometry, all: readonly Axle[]): BufferGeometry => pick(g, (i) => !all.some((a) => i >= a.start && i < a.end));
+
 export function movers(zone: Zone, look: Material, heightAt: (x: number, z: number) => number): void {
   const mesh = (name: string, tint: number, ...parts: (readonly [BufferGeometry, Matrix4?])[]): Mesh => { const m = new Mesh(joined(parts, tint), look); m.name = name; return m; };
   const RIDE = .8, holder = (o: Object3D, x: number, y: number, z: number): Group => { const g = new Group(); g.add(o); g.position.set(x - MIDDLE, y - MIDDLE, z - MIDDLE); return g; };
@@ -48,22 +55,30 @@ export function movers(zone: Zone, look: Material, heightAt: (x: number, z: numb
   cars.forEach(({ m, ...c }, n) => {
     const front = c.front ?? m.length / 2, rear = c.rear ?? -m.length / 2, za = c.za ?? rear + 2, zb = c.zb ?? front - 2, origin = haltS + path.length * .55 - behind - front, car = new Group();
     behind += front - rear + GAP;
-    car.add(mesh(`train ${n + 1} ${m.kind}`, .82, [m.mesh.geometry]));
+    // The wheels under a car, and what the driver has before him, are shapes of their own in here; the running gear of the locomotive follows below.
+    const axles = (m.mesh.geometry.userData.axles ?? []) as Axle[], whole = m.mesh.geometry, fittings = m.fittings ? (m.fittings.face.userData.parts as Part[]) : [];
+    for (const p of fittings) p.node.updateMatrix();
+    car.add(mesh(`train ${n + 1} ${m.kind}`, .82, [without(whole, axles)], ...fittings.map((p) => [p.geometry, p.node.matrix] as const)));
+    for (const [k, a] of axles.entries()) {
+      const wheel = mesh(`axle ${k + 1}`, .82, [only(whole, a), at(0, -a.r, -a.z)]); wheel.position.set(0, a.r, a.z); car.add(wheel);
+      zone.mover(`axle ${k + 1}`, wheel, { seconds: Math.PI * 2 * a.r / CRUISE, spin: { axis: [1, 0, 0], turns: 1 } });
+    }
     zone.mover(`train ${n + 1} ${m.kind}`, car, { seconds, samples: Math.round(path.length / 2.5), pose: (t, o) => {
       const s = origin + (t % 1) * path.length; path.at(s + za, p); path.at(s + zb, q);
       const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz) || 1;
       o.position.set(p[0] - dx / l * za - MIDDLE, (p[1] + q[1]) / 2 - MIDDLE, p[2] - dz / l * za - MIDDLE); o.rotation.set(0, Math.atan2(dx, dz), 0);
     } });
     if (m.stack) { const over = plume(); over.position.set(...m.stack); car.add(over); }
-    // the drivers turn as fast as they roll, and the side rods go round on their pins
-    for (const [k, d] of m.drivers.entries()) {
-      const wheel = mesh(`driver ${k + 1}`, .82, [d.mesh.geometry]); wheel.position.copy(d.mesh.position); car.add(wheel);
-      zone.mover(`driver ${k + 1}`, wheel, { seconds: Math.PI * 2 * d.r / CRUISE, spin: { axis: [1, 0, 0], turns: 1 } });
-    }
-    for (const [k, r] of m.rods.entries()) {
-      const rod = mesh(`rod ${k + 1}`, .82, [r.geometry]), dr = m.drivers[0]!.r; car.add(rod);
-      zone.mover(`rod ${k + 1}`, rod, { seconds: Math.PI * 2 * dr / CRUISE, samples: 24, pose: (t, o) => {
-        const a = (t % 1) * Math.PI * 2, y = Math.cos(a) * m.crank, z = Math.sin(a) * m.crank; if (k === 0) o.position.set(.93, dr + y, .25 + z); else o.position.set(-.93, dr - z, .25 + y);
+    // The drivers turn as fast as they roll and the wheels of the leading truck faster; the side rods go round on their pins, and each pushes a
+    // rod of its own with the piston's head. The room works all of it out from how far the drivers have turned.
+    if (!m.gear) return;
+    const parts = m.mesh.getObjectByName('Running gear')!.userData.parts as Part[], dr = m.drivers[0]!.r, once = Math.PI * 2 * dr / CRUISE;
+    for (const [k, { geometry, node }] of parts.entries()) {
+      const wheel = node.position.x === 0, small = wheel && !m.drivers.some((d) => d.mesh === node), one = mesh(wheel ? `wheels ${k + 1}` : `rod ${k + 1}`, .82, [geometry]); one.position.copy(node.position); car.add(one);
+      if (wheel) zone.mover(one.name, one, { seconds: small ? Math.PI * 2 * node.position.y / CRUISE : once, spin: { axis: [1, 0, 0], turns: 1 } });
+      else zone.mover(one.name, one, { seconds: once, samples: 24, pose: (t, o) => {
+        const a = (t % 1) * Math.PI * 2, y = Math.cos(a) * m.crank, z = Math.sin(a) * m.crank; m.drivers[0]!.mesh.rotation.x = a;
+        m.rods[0]!.position.set(.93, dr + y, .25 + z); m.rods[1]!.position.set(-.93, dr - z, .25 + y); m.gear!(); o.position.copy(node.position); o.rotation.copy(node.rotation);
       } });
     }
   });

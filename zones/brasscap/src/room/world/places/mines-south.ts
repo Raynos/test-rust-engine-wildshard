@@ -1,18 +1,28 @@
 // The south workings under the High Rim: Underhalt, the Deep Workings, the Mother Lode.
-import { baulk, planks as boards, tbox } from '../props/joinery.ts';
 import { soft } from '../../../cuts/soft.ts';
+import { baulk, planks as boards, slab, tbox } from '../props/joinery.ts';
+import { stationEquipment } from '../props/rolling-stops.ts';
 import * as THREE from 'three';
 import type { MeshBuilder, Ring } from '../../chars/build.ts';
 import { mixCol, shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
 import { fbm3, hash1 } from '../../core/noise.ts';
 import type { Dresser } from '../dress.ts';
+import { nameBoard } from './boards.ts';
+import { hopper, kneeBrace, stagePost, stageRail, steps as treads } from './candlewick.ts';
+import { luggageTruck } from './halt.ts';
+import { house } from './homestead.ts';
+import { POINTS, deckFrame, gantry, handWheel, shore, strip, wheelOfLamps } from './underhalt.ts';
 import { UNDERHALT_Y, chamber, galleryPath } from '../mines.ts';
 import type { Chamber } from '../mines.ts';
-import { WOOD, barrel, bench, crate, lanternBody, telegraphPole } from '../props/town.ts';
+import { WOOD, barrel, bench, crate, lanternBody, made, telegraphPole } from '../props/town.ts';
+import { cup } from './furniture.ts';
+import { bedding, boots } from './used.ts';
+import { levelOf } from '../props/packs.ts';
 import { nearestTrackS, trackFrame } from '../rail.ts';
 import type { KeepOut } from '../scatter.ts';
 import { chamberLamps, hang, oreCart, sheave } from './workings.ts';
+import { winchStand } from '../props/held.ts';
 
 const TIM: Col = 0x5a4130;
 const TIM_D: Col = 0x46321f;
@@ -23,6 +33,8 @@ const RUST: Col = 0x6a3d2a;
 const TIN: Col = 0xb9bec2;
 const CONCRETE: Col = 0x8a867c;
 const FLAME: Col = [6.5, 3.4, 1.0];
+/** Lantern glass, as the north workings have it (mines-north.ts says why it is no brighter). */
+const GLASS: Col = [3.0, 2.05, 1.05];
 const RED_LENS: Col = [7.0, 0.5, 0.3];
 const GREEN_LENS: Col = [0.4, 5.0, 1.6];
 const LAMP = 0xffa550;
@@ -134,8 +146,29 @@ function kinds(d: Dresser): void {
     'ms_sandbag',
     (m) => {
       // a slumped burlap bag: fat in the middle, pinched at the tied end
-      m.taper(0, 0.06, 0, 0.6, 0.12, 0.34, 1.15, 1.2, 0x74674e, 0);
-      m.taper(0, 0.18, 0, 0.69, 0.12, 0.41, 0.8, 0.72, 0x82745a, 0);
+      // (a roll of cloth along x, flattened where it lies, its seam down the front and the ear where it was sewn shut)
+      const rings: [number, number, number][] = [[-0.335, 0.05, 0.085], [-0.29, 0.1, 0.165], [-0.13, 0.128, 0.205], [0.1, 0.13, 0.21], [0.27, 0.105, 0.17], [0.325, 0.045, 0.1]];
+      const n = 9;
+      const P = (k: number, i: number): [number, number, number] => {
+        const [x, ry, rz] = rings[k]!;
+        const a = (i / n) * Math.PI * 2 + 0.2;
+        const [c, q] = [Math.cos(a), Math.sin(a)];
+        const lump = 1 + 0.09 * (hash1(k * 5.3 + (i % n) * 2.9) - 0.5);
+        return [x + 0.02 * (hash1(k * 3.1 + (i % n) * 7.7) - 0.5), 0.118 + Math.max(-0.112, Math.sign(q) * Math.abs(q) ** 0.8 * ry) * lump, Math.sign(c) * Math.abs(c) ** 0.72 * rz * lump];
+      };
+      for (let k = 0; k + 1 < rings.length; k++)
+        for (let i = 0; i < n; i++) {
+          const c = shade(0x82745a, 0.9 + 0.2 * hash1(k * 1.9 + i * 4.7));
+          const [a, b, e, f] = [P(k + 1, i), P(k + 1, i + 1), P(k, i + 1), P(k, i)];
+          const t = (v: number[]): number => 0.56 + 2.1 * v[1]!;
+          const at = (v: [number, number, number]): number => m.vert(v[0], v[1], v[2], shade(c, t(v)), 0);
+          const [i0, i1, i2, i3] = [at(a), at(b), at(e), at(f)];
+          m.tri(i0, i1, i2);
+          m.tri(i0, i2, i3);
+        }
+      m.poly(Array.from({ length: n }, (_, i) => P(0, i)), 0x6e624b, 0);
+      m.poly(Array.from({ length: n }, (_, i) => P(rings.length - 1, n - i)), 0x6e624b, 0);
+      m.poly([[0.32, 0.09, -0.1], [0.385, 0.075, -0.115], [0.375, 0.12, 0.02], [0.39, 0.1, 0.12], [0.32, 0.12, 0.1]], 0x8c7e62, 0, 0, true);
     },
     'none',
     false,
@@ -192,14 +225,9 @@ function sandbags(d: Dresser, x0: number, z0: number, x1: number, z1: number, y:
 
 /** Planks side by side filling a rectangle in the builder's frame; `along` is the way the boards run. */
 function planks(m: MeshBuilder, x0: number, x1: number, z0: number, z1: number, y: number, along: 'x' | 'z', seed: number, col: Col = PLANK): void {
-  const span = along === 'x' ? z1 - z0 : x1 - x0;
-  const n = Math.max(1, Math.round(span / 0.36));
-  for (let k = 0; k < n; k++) {
-    const u = (k + 0.5) / n;
-    const c = shade(col, 0.74 + 0.34 * hash1(k * 5.3 + seed));
-    if (along === 'x') m.box((x0 + x1) / 2, y - 0.05, z0 + span * u, x1 - x0, 0.1, span / n - 0.02, c, 0);
-    else m.box(x0 + span * u, y - 0.05, (z0 + z1) / 2, span / n - 0.02, 0.1, z1 - z0, c, 0);
-  }
+  const o = { bw: 0.29, gap: 0.014, th: 0.1, ends: 3, edges: true, under: true, k0: 0.88, k1: 1.02 };
+  if (along === 'x') boards(m, [x0, y, z0], [0, 0, z1 - z0], [x1 - x0, 0, 0], shade(col, 0.92), seed, o);
+  else boards(m, [x1, y, z0], [x0 - x1, 0, 0], [0, 0, z1 - z0], shade(col, 0.92), seed, o);
 }
 
 /** A flight of plank steps from (x, z) at yTop down along `yaw` to yBot. Solid. */
@@ -212,21 +240,12 @@ function steps(d: Dresser, x: number, z: number, yaw: number, yTop: number, yBot
     z,
     yaw,
     (m) => {
-      for (let i = 1; i < n; i++) {
-        tbox(m, 0, -i * rise - 0.04, (i - 0.5) * RUN, width, 0.08, RUN + 0.04, shade(PLANK, 0.78 + 0.3 * hash1(i * 3.1 + x)));
-        tbox(m, 0, -i * rise - 0.04 - rise / 2, (i - 1) * RUN + 0.02, width - 0.1, rise, 0.03, shade(TIM_D, 0.9));
-      }
-      const zEnd = (n - 1) * RUN;
-      const yEnd = -(n - 1) * rise;
-      for (const sx of [-1, 1]) {
-        m.rod([(sx * width) / 2, -0.18, -0.05], [(sx * width) / 2, yEnd - 0.2, zEnd + 0.1], 0.09, 0.09, 4, TIM, 0);
-        if (rail === 2 || rail === sx) {
-          const rx = (sx * width) / 2;
-          m.rod([rx, 0.95, 0], [rx, yEnd - rise + 0.95, zEnd + 0.3], 0.045, 0.045, 4, shade(TIM, 1.2), 0);
-          tbox(m, rx, 0.45, 0, 0.09, 1.0, 0.09, TIM);
-          tbox(m, rx, yEnd - rise + 0.45, zEnd + 0.3, 0.09, 1.0, 0.09, TIM);
-        }
-      }
+      // (built from its foot, climbing back toward the deck)
+      m.push().translate(0, yBot - yTop, (n - 1) * RUN).rotate(0, Math.PI, 0);
+      treads(m, n - 1, rise, RUN, width, rail === 0 || rail === 2 ? rail : ((-rail) as -1 | 1), Math.round(x) % 50);
+      // a board behind every tread
+      for (let i = 0; i < n; i++) slab(m, 0, (i + 0.5) * rise - 0.03, i * RUN + 0.02, width - 0.12, rise - 0.05, 0.02, shade(TIM_D, 1.15 + 0.3 * hash1(i * 2.7 + x)), 'z');
+      m.pop();
     },
     yTop,
   );
@@ -238,11 +257,8 @@ function steps(d: Dresser, x: number, z: number, yaw: number, yTop: number, yBot
 }
 
 /** A run of post-and-rail along local z at x, from z0 to z1, standing on y. */
-function railing(m: MeshBuilder, x: number, y: number, z0: number, z1: number, col: Col = TIM, h = 1.05): void {
-  const n = Math.max(1, Math.round(Math.abs(z1 - z0) / 2.1));
-  for (let i = 0; i <= n; i++) m.box(x, y + h / 2, z0 + ((z1 - z0) * i) / n, 0.1, h, 0.1, col, 0);
-  m.box(x, y + h, (z0 + z1) / 2, 0.08, 0.08, Math.abs(z1 - z0) + 0.1, shade(col, 1.15), 0);
-  m.box(x, y + h * 0.5, (z0 + z1) / 2, 0.05, 0.07, Math.abs(z1 - z0), shade(col, 0.9), 0);
+function railing(m: MeshBuilder, x: number, y: number, z0: number, z1: number, col: Col = TIM): void {
+  stageRail(m, [x, y, z0], [x, y, z1], shade(col, 1.2), Math.round(x * 3 + z0 * 5) + 100, 1.6);
 }
 
 /** Narrow ore-cart track through points given in the builder's frame. */
@@ -274,17 +290,10 @@ function chandelier(d: Dresser, x: number, y: number, z: number, chain: number, 
     z,
     hash1(x + z) * 3,
     (m) => {
-      m.rod([0, 0.9, 0], [0, chain, 0], 0.025, 0.025, 4, IRON, 0.3);
-      const R = 1.15;
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const b = ((i + 1) / 6) * Math.PI * 2;
-        m.rod([Math.cos(a) * R, 0, Math.sin(a) * R], [Math.cos(b) * R, 0, Math.sin(b) * R], 0.05, 0.05, 4, TIM_D, 0);
-        if (i % 2 === 0) m.rod([Math.cos(a) * R, 0, Math.sin(a) * R], [-Math.cos(a) * R, 0, -Math.sin(a) * R], 0.035, 0.035, 4, TIM_D, 0);
-        if (i % 2 === 0) m.rod([Math.cos(a) * R, 0, Math.sin(a) * R], [0, 0.9, 0], 0.012, 0.012, 3, IRON, 0.3);
-        spark(m, Math.cos(a) * R, -0.32, Math.sin(a) * R);
-      }
-      m.box(0, 0, 0, 0.2, 0.14, 0.2, IRON, 0.4);
+      // the made one (art/lamps): the chain takes its ring, and its lamps stand on the wheel, just under the light
+      if (made(m, 'chandelier', 0, 0.5, 0, 0, [1.25, 1.25, 1.25])) {
+        m.rod([0, 0.47, 0], [0, chain, 0], 0.025, 0.025, 4, IRON, 0.3);
+      } else wheelOfLamps(m, 1.35, chain, GLASS);
     },
     y,
   );
@@ -296,6 +305,7 @@ function chandelier(d: Dresser, x: number, y: number, z: number, chain: number, 
 function underhalt(d: Dresser): void {
   const FY = UNDERHALT_Y;
   const sm = nearestTrackS(317, 478);
+  stationEquipment(d, sm, 1);
   const f = trackFrame(sm);
   // In the track's frame local +x is north (into the cavern) and +z is east along the line.
   const fl = FY - f.y; // the cavern floor
@@ -304,23 +314,9 @@ function underhalt(d: Dresser): void {
   const SEG = 3.75;
 
   // ---- the trackside strip follows the line, a hand's width off the cars
+  d.place(f.x, f.z, f.yaw, (m) => strip(m, f, sm, { edge: 1.95, back: 6.24, half: SEG * 2, y: DECK, floor: fl, against: [-3.4, 7.5] }), f.y);
   for (let i = 0; i < 4; i++) {
     const fs = trackFrame(sm + (i - 1.5) * SEG);
-    d.place(
-      fs.x,
-      fs.z,
-      fs.yaw,
-      (m) => {
-        planks(m, 1.95, 6.25, -SEG / 2, SEG / 2, DECK, 'x', i * 17.3);
-        tbox(m, 2.0, DECK - 0.2, 0, 0.24, 0.3, SEG + 0.05, shade(TIM, 0.9));
-        m.box(2.02, DECK + 0.005, 0, 0.16, 0.012, SEG + 0.05, 0xcfc3a4, 0);
-        for (const lx of [2.25, 4.2, 6.1]) tbox(m, lx, (DECK - 0.15 + fl) / 2 - 0.1, 0, 0.2, DECK - 0.15 - fl + 0.2, 0.2, shade(TIM, 0.85 + 0.2 * hash1(lx + i)));
-        tbox(m, 4.2, DECK - 0.24, 0, 4.1, 0.22, 0.2, TIM);
-        // the face toward the track is boarded in
-        for (let k = 0; k < 3; k++) tbox(m, 2.1, fl + 0.2 + k * 0.33, 0, 0.05, 0.28, SEG, shade(TIM_D, 0.8 + 0.25 * hash1(k + i * 3)));
-      },
-      fs.y,
-    );
     d.solid(fs.x, fs.z, fs.yaw, fs.y, 4.1, (DECK + fl) / 2, 0, 2.15, (DECK - fl) / 2, SEG / 2 + 0.02);
   }
 
@@ -332,24 +328,23 @@ function underhalt(d: Dresser): void {
   const STAIR_Z = 2.2; // main stairs, off the north edge toward the shaft
   const STAIR_W = 3.2;
   const ESTAIR_X = 7.4; // side stairs, off the east end toward the yard
+  const HUT = [9.9, -1.75] as const; // the telegraph hut, at the west end of the deck
+  {
+    const [hx, hz] = loc(f, HUT[0], HUT[1] + 1.45);
+    house(d, hx, hz, f.yaw, {
+      w: 3.2, dep: 2.9, h: 2.7, fl: 0.3, y: top - 0.3, onDeck: true, gable: 'front', pitch: 0.7, style: 'board', wall: WOOD.tan, trim: 0x4f6b54, door: 0x3d5a4a, tin: true, paint: 0x5a4c46, age: 0.7, seed: 23,
+      front: [{ k: 'door', u: 0 }],
+      left: [{ k: 'win', u: 0, w: 1.1, h: 1.0, y: 1.0, lit: 2 }],
+      right: [{ k: 'win', u: 0, w: 1.1, h: 1.0, y: 1.0, lit: 2 }],
+    });
+  }
   d.place(
     f.x,
     f.z,
     f.yaw,
     (m) => {
       planks(m, X0, X1, Z0, Z1, DECK, 'x', 3.3);
-      for (let iz = 0; iz < 6; iz++) {
-        const z = Z0 + 0.25 + (iz * (Z1 - Z0 - 0.5)) / 5;
-        for (const x of [X0 + 0.3, (X0 + X1) / 2, X1 - 0.2]) tbox(m, x, (DECK - 0.15 + fl) / 2 - 0.1, z, 0.22, DECK - 0.15 - fl + 0.2, 0.22, shade(TIM, 0.85 + 0.2 * hash1(x * 3 + iz)));
-        tbox(m, (X0 + X1) / 2, DECK - 0.24, z, X1 - X0, 0.24, 0.2, TIM);
-        if (iz < 5) {
-          const z2 = Z0 + 0.25 + ((iz + 1) * (Z1 - Z0 - 0.5)) / 5;
-          m.rod([X1 - 0.2, DECK - 0.35, z], [X1 - 0.2, fl + 0.1, z2], 0.05, 0.05, 4, shade(TIM, 0.8), 0);
-          m.rod([X1 - 0.2, fl + 0.1, z], [X1 - 0.2, DECK - 0.35, z2], 0.05, 0.05, 4, shade(TIM, 0.8), 0);
-        }
-      }
-      tbox(m, X1 - 0.02, DECK - 0.16, (Z0 + Z1) / 2, 0.08, 0.3, Z1 - Z0, TIM_D);
-      tbox(m, (X0 + X1) / 2, DECK - 0.16, Z1 - 0.02, X1 - X0, 0.3, 0.08, TIM_D);
+      deckFrame(m, X0, X1, Z0, Z1, DECK, fl);
       // rails round the open sides, gaps at the stairs
       railing(m, X1 - 0.08, DECK, Z0, STAIR_Z - STAIR_W / 2);
       railing(m, X1 - 0.08, DECK, STAIR_Z + STAIR_W / 2, Z1);
@@ -360,15 +355,10 @@ function underhalt(d: Dresser): void {
       m.pop();
 
       // ---- the name board on a gantry over the back of the strip, lettered for the train and for the cavern
-      for (const z of [-0.6, 5.0]) {
-        tbox(m, X0 + 0.1, DECK + 2.1, z, 0.18, 4.2, 0.18, TIM_D);
-        m.rod([X0 + 0.1, DECK + 3.0, z + (z < 0 ? 0.1 : -0.1)], [X0 + 0.1, DECK + 4.05, z + (z < 0 ? 1.0 : -1.0)], 0.05, 0.05, 4, TIM_D, 0);
-      }
-      tbox(m, X0 + 0.1, DECK + 4.2, 2.2, 0.2, 0.22, 6.4, shade(TIM, 1.1));
-      m.box(X0 + 0.1, DECK + 3.42, 2.2, 0.1, 1.0, 5.3, 0x2c2420, 0);
+      gantry(m, X0 + 0.1, -0.6, 5.0, DECK, 4.2, { w: 5.2, h: 0.92, y: DECK + 3.3 });
       for (const turn of [Math.PI / 2, -Math.PI / 2]) {
-        m.push().translate(X0 + 0.1, DECK + 3.42, 2.2).rotate(0, turn, 0);
-        d.sign(m, 'UNDERHALT', 0, 0, 0.065, 5.1, 0.84, { bg: '#e8dcc0', ink: '#2c2420', border: '#2c2420', sub: 'Brasscap & Sorrow R.R. · 750 ft below the rim' });
+        m.push().translate(X0 + 0.1, DECK + 3.3, 2.2).rotate(0, turn, 0);
+        d.sign(m, 'UNDERHALT', 0, 0, 0.055, 5.1, 0.82, { bg: '#e8dcc0', ink: '#2c2420', border: '#2c2420', sub: 'Brasscap & Sorrow R.R. · 750 ft below the rim' });
         m.pop();
       }
       hang(d, m, X0 + 0.1, DECK + 2.55, -0.05, 15);
@@ -376,58 +366,14 @@ function underhalt(d: Dresser): void {
 
       // ---- the telegraph hut at the west end of the deck
       {
-        const hx = 9.9;
-        const hz = -1.75;
-        const HW = 3.2; // along x
-        const HD = 2.9; // along z
-        const HH = 2.5;
-        m.push().translate(hx, DECK, hz);
-        // walls: boards on all four sides with a door to the east and a lit window to the track and the cavern
-        const nb = 8;
-        for (let k = 0; k < nb; k++) {
-          const u = (k + 0.5) / nb;
-          const c = shade(WOOD.grey, 0.72 + 0.3 * hash1(k * 2.9));
-          const c2 = shade(WOOD.grey, 0.72 + 0.3 * hash1(k * 4.1 + 2));
-          // west wall (solid) and east wall (door in the middle)
-          m.box(-HW / 2 + HW * u, HH / 2, -HD / 2, HW / nb - 0.02, HH, 0.07, c, 0);
-          if (Math.abs(u - 0.5) > 0.17) m.box(-HW / 2 + HW * u, HH / 2, HD / 2, HW / nb - 0.02, HH, 0.07, c2, 0);
-          else m.box(-HW / 2 + HW * u, HH - 0.22, HD / 2, HW / nb - 0.02, 0.44, 0.07, c2, 0);
-          // south (track) and north (cavern) walls with a window each
-          const win = Math.abs(u - 0.5) < 0.2;
-          for (const sx of [-1, 1]) {
-            const cc = sx < 0 ? c2 : c;
-            if (!win) m.box((sx * HW) / 2, HH / 2, -HD / 2 + HD * u, 0.07, HH, HD / nb - 0.02, cc, 0);
-            else {
-              m.box((sx * HW) / 2, 0.55, -HD / 2 + HD * u, 0.07, 1.1, HD / nb - 0.02, cc, 0);
-              m.box((sx * HW) / 2, HH - 0.25, -HD / 2 + HD * u, 0.07, 0.5, HD / nb - 0.02, cc, 0);
-            }
-          }
-        }
-        for (const sx of [-1, 1]) {
-          m.box((sx * HW) / 2 - sx * 0.03, 1.55, 0, 0.03, 0.9, 1.1, [3.4, 2.0, 0.75], 0);
-          tbox(m, (sx * HW) / 2 + sx * 0.02, 1.55, 0, 0.05, 0.94, 0.05, WOOD.dark);
-          tbox(m, (sx * HW) / 2 + sx * 0.02, 1.55, 0, 0.05, 0.05, 1.14, WOOD.dark);
-          tbox(m, (sx * HW) / 2 + sx * 0.04, 1.07, 0, 0.12, 0.06, 1.3, WOOD.dark);
-        }
-        // door, ajar
-        m.push().translate(0.5, 0, HD / 2).rotate(0, -0.5, 0);
-        m.box(-0.45, 1.0, 0, 0.9, 2.0, 0.05, shade(WOOD.green, 0.9), 0);
-        m.box(-0.8, 1.0, 0.04, 0.05, 0.12, 0.05, 0xb8893a, 0.6);
-        m.pop();
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) tbox(m, (sx * HW) / 2, HH / 2, (sz * HD) / 2, 0.12, HH + 0.1, 0.12, WOOD.dark);
-        // a tin shed roof, and the stove pipe
-        m.push().translate(0, HH + 0.22, 0).rotate(0, 0, -0.1);
-        for (let k = 0; k < 6; k++) m.box(0, (k % 2) * 0.02, -HD / 2 - 0.2 + (k + 0.5) * ((HD + 0.4) / 6), HW + 0.5, 0.05, (HD + 0.4) / 6 - 0.02, shade(0x7f8388, 0.75 + 0.3 * hash1(k * 3.3)), 0.35);
-        m.pop();
-        m.cyl(0.9, HH, HH + 1.5, -0.8, 0.09, 0.09, 6, IRON, 0.3);
-        m.cyl(0.9, HH + 1.5, HH + 1.62, -0.8, 0.15, 0.12, 6, IRON, 0.3);
-        m.push().translate(0, HH - 0.3, HD / 2 + 0.05);
-        d.sign(m, 'TELEGRAPH', 0, 0, 0, 1.5, 0.34, { bg: '#2c2420', ink: '#e8c060', border: '#b8893a' });
-        m.pop();
+        // (the hut itself is a house, and stands by itself below)
+        const [hx, hz] = HUT;
+        m.push().translate(hx, DECK + 2.72, hz + 1.45 + 0.05);
+        nameBoard(d, m, 'TELEGRAPH', 0, 0, 0.03, 1.35, 0.31, { bg: '#2c2420', ink: '#e8c060', border: '#b8893a' });
         m.pop();
         // the wire: a pole by the hut, and the line running off along the tunnel roof
         telegraphPole(m, hx - 2.0, hz - 0.4, 0, fl);
-        m.rod([hx - 2.0, fl + 6.6, hz - 0.4], [hx - 0.9, DECK + HH + 0.2, hz - 0.2], 0.012, 0.012, 3, IRON, 0.2);
+        m.rod([hx - 2.0, fl + 6.6, hz - 0.4], [hx - 0.9, DECK + 2.98, hz - 0.2], 0.012, 0.012, 3, IRON, 0.2);
         m.rod([hx - 2.0, fl + 6.6, hz - 0.4], [1.2, 6.2, -22], 0.012, 0.012, 3, IRON, 0.2);
         m.rod([hx - 2.0, fl + 6.6, hz + 0.3], [1.0, 6.3, 30], 0.012, 0.012, 3, IRON, 0.2);
       }
@@ -449,16 +395,7 @@ function underhalt(d: Dresser): void {
       }
       // a baggage barrow
       m.push().translate(4.6, DECK, -1.6).rotate(0, 1.2, 0);
-      tbox(m, 0, 0.62, 0, 1.0, 0.08, 1.9, PLANK);
-      tbox(m, 0, 0.95, -0.92, 1.0, 0.7, 0.06, shade(PLANK, 0.9));
-      for (const sx of [-1, 1]) {
-        m.push().translate(sx * 0.56, 0.34, 0.1).rotate(0, 0, Math.PI / 2);
-        m.cyl(0, -0.03, 0.03, 0, 0.34, 0.34, 8, WOOD.dark, 0);
-        m.pop();
-        m.rod([sx * 0.4, 0.62, 0.9], [sx * 0.42, 0.85, 1.7], 0.03, 0.03, 4, WOOD.dark, 0);
-      }
-      m.box(0, 0.86, 0, 0.7, 0.4, 0.5, 0x5a3a2a, 0.1);
-      m.box(0.1, 1.15, 0.3, 0.5, 0.2, 0.36, 0x7a6a4a, 0);
+      luggageTruck(m);
       m.pop();
       // a green starting signal at the west end of the strip
       tbox(m, 5.9, DECK + 1.5, -7.2, 0.14, 3.0, 0.14, TIM_D);
@@ -468,12 +405,12 @@ function underhalt(d: Dresser): void {
     f.y,
   );
   d.solid(f.x, f.z, f.yaw, f.y, (X0 + X1) / 2, (DECK + fl) / 2, (Z0 + Z1) / 2, (X1 - X0) / 2, (DECK - fl) / 2, (Z1 - Z0) / 2);
-  // rails, hut and stacks are solid too
-  d.solid(f.x, f.z, f.yaw, f.y, X1 - 0.08, DECK + 0.55, (Z0 + STAIR_Z - STAIR_W / 2) / 2, 0.07, 0.55, (STAIR_Z - STAIR_W / 2 - Z0) / 2);
-  d.solid(f.x, f.z, f.yaw, f.y, X1 - 0.08, DECK + 0.55, (Z1 + STAIR_Z + STAIR_W / 2) / 2, 0.07, 0.55, (Z1 - STAIR_Z - STAIR_W / 2) / 2);
-  d.solid(f.x, f.z, f.yaw, f.y, (ESTAIR_X + 1.0 + X1) / 2, DECK + 0.55, Z1 - 0.08, (X1 - ESTAIR_X - 1.0) / 2, 0.55, 0.07);
-  d.solid(f.x, f.z, f.yaw, f.y, (9.4 + X1) / 2, DECK + 0.55, Z0 + 0.08, (X1 - 9.4) / 2, 0.55, 0.07);
-  d.solid(f.x, f.z, f.yaw, f.y, 9.9, DECK + 1.3, -1.75, 1.65, 1.3, 1.5);
+  // rails and stacks are solid too (the hut's own walls and roof come with it)
+  const RAILS = [0.56, 1.02];
+  d.rails(f.x, f.z, f.yaw, f.y, X1 - 0.08, DECK + 0.55, (Z0 + STAIR_Z - STAIR_W / 2) / 2, 0.07, 0.55, (STAIR_Z - STAIR_W / 2 - Z0) / 2, RAILS);
+  d.rails(f.x, f.z, f.yaw, f.y, X1 - 0.08, DECK + 0.55, (Z1 + STAIR_Z + STAIR_W / 2) / 2, 0.07, 0.55, (Z1 - STAIR_Z - STAIR_W / 2) / 2, RAILS);
+  d.rails(f.x, f.z, f.yaw, f.y, (ESTAIR_X + 1.0 + X1) / 2, DECK + 0.55, Z1 - 0.08, (X1 - ESTAIR_X - 1.0) / 2, 0.55, 0.07, RAILS);
+  d.rails(f.x, f.z, f.yaw, f.y, (9.4 + X1) / 2, DECK + 0.55, Z0 + 0.08, (X1 - 9.4) / 2, 0.55, 0.07, RAILS);
   d.solid(f.x, f.z, f.yaw, f.y, 10.6, DECK + 0.6, 6.7, 1.0, 0.6, 0.6);
   {
     const [px, pz] = loc(f, 7.9, -2.15);
@@ -498,29 +435,24 @@ function underhalt(d: Dresser): void {
       m.translate(0, fl, 0); // y = 0 is the cavern floor from here on
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          tbox(m, BX + sx * 1.5, BH / 2, BZ + sz * 1.5, 0.28, BH + 0.3, 0.28, shade(TIM, 0.9 + 0.1 * sx));
-          // knee braces under the hopper
-          m.rod([BX + sx * 1.5, 2.6, BZ + sz * 1.5], [BX + sx * 0.5, 4.1, BZ + sz * 1.5], 0.07, 0.07, 4, TIM_D, 0);
+          stagePost(m, BX + sx * 1.5, BZ + sz * 1.5, BH + 0.1, 0.28, shade(TIM, 1.2 + 0.1 * sx), 7 + sx * 2 + sz);
+          kneeBrace(m, [BX + sx * 1.5, 2.6, BZ + sz * 1.5], [BX + sx * 0.6, 3.82, BZ + sz * 1.5], shade(TIM, 1.15), 12 + sz);
         }
-        // cross bracing on all four sides
-        m.rod([BX + sx * 1.5, 0.3, BZ - 1.5], [BX + sx * 1.5, 3.7, BZ + 1.5], 0.06, 0.06, 4, shade(TIM, 0.8), 0);
-        m.rod([BX + sx * 1.5, 3.7, BZ - 1.5], [BX + sx * 1.5, 0.3, BZ + 1.5], 0.06, 0.06, 4, shade(TIM, 0.8), 0);
-        m.rod([BX - 1.5, 0.3, BZ + sx * 1.5], [BX + 1.5, 3.7, BZ + sx * 1.5], 0.06, 0.06, 4, shade(TIM, 0.8), 0);
-        m.rod([BX + 1.5, 0.3, BZ + sx * 1.5], [BX - 1.5, 3.7, BZ + sx * 1.5], 0.06, 0.06, 4, shade(TIM, 0.8), 0);
-        for (const y of [3.9, BH - 0.1]) {
-          tbox(m, BX + sx * 1.5, y, BZ, 0.2, 0.24, 3.3, shade(TIM, 1.1));
-          tbox(m, BX, y, BZ + sx * 1.5, 3.3, 0.24, 0.2, shade(TIM, 1.1));
+        // a cross of boards on all four sides, one lapped over the other
+        baulk(m, [BX + sx * 1.6, 0.3, BZ - 1.45], [BX + sx * 1.6, 3.7, BZ + 1.45], 0.07, 0.17, shade(TIM, 1.15), { caps: 0, seed: 14 + sx });
+        baulk(m, [BX + sx * 1.53, 3.7, BZ - 1.45], [BX + sx * 1.53, 0.3, BZ + 1.45], 0.07, 0.17, shade(TIM, 1.0), { caps: 0, seed: 16 + sx });
+        baulk(m, [BX - 1.45, 0.3, BZ + sx * 1.6], [BX + 1.45, 3.7, BZ + sx * 1.6], 0.07, 0.17, shade(TIM, 1.1), { caps: 0, seed: 18 + sx });
+        baulk(m, [BX + 1.45, 0.3, BZ + sx * 1.53], [BX - 1.45, 3.7, BZ + sx * 1.53], 0.07, 0.17, shade(TIM, 0.95), { caps: 0, seed: 20 + sx });
+        for (const y of [3.95, BH - 0.1]) {
+          baulk(m, [BX + sx * 1.5, y, BZ - 1.75], [BX + sx * 1.5, y, BZ + 1.75], 0.19, 0.25, shade(TIM, 1.25), { arris: true, seed: 22 + sx + y });
+          baulk(m, [BX - 1.75, y + 0.02, BZ + sx * 1.5], [BX + 1.75, y + 0.02, BZ + sx * 1.5], 0.19, 0.23, shade(TIM, 1.15), { seed: 25 + sx + y });
         }
       }
-      // the hopper: staves, iron bands, a heap of ore on top
-      for (let k = 0; k < 6; k++) {
-        const y0 = 4.15 + k * 0.42;
-        const w0 = 1.7 + k * 0.2;
-        m.taper(BX, y0 + 0.2, BZ, w0, 0.4, w0, (w0 + 0.2) / w0, (w0 + 0.2) / w0, shade(PLANK, 0.62 + 0.3 * hash1(k * 4.7)), 0);
-      }
-      m.box(BX, 4.9, BZ, 2.14, 0.07, 2.14, IRON, 0.4);
-      m.box(BX, 5.95, BZ, 2.66, 0.07, 2.66, IRON, 0.4);
-      m.blob(BX + 0.1, 6.7, BZ, 1.2, 0.35, 1.2, 6, 2, 0x6a5a52, 0);
+      // the hopper: a box of planks on a funnel of planks, a heap of ore on top
+      m.push().translate(BX, 0, 0);
+      hopper(m, BZ, 4.1, 5.3, 6.62, [0.75, 0.75], [1.34, 1.34]);
+      m.pop();
+      m.blob(BX + 0.1, 6.6, BZ, 1.2, 0.42, 1.2, 7, 3, 0x6a5a52, 0);
       // the chute over the platform to the cars
       m.push().translate(BX - 0.9, 4.45, BZ + 0.3);
       const run = BX - 0.9 - 2.3;
@@ -548,7 +480,7 @@ function underhalt(d: Dresser): void {
       const x0 = BX + 1.5;
       const hAt = (x: number) => (BH * (footX - x)) / RUNX;
       // stringers, rails and ties
-      for (const sz of [-1, 1]) m.rod([x0, BH - 0.08, BZ + sz * 0.5], [footX, -0.05, BZ + sz * 0.5], 0.11, 0.11, 4, TIM, 0);
+      for (const sz of [-1, 1]) baulk(m, [x0, BH - 0.08, BZ + sz * 0.5], [footX, -0.05, BZ + sz * 0.5], 0.17, 0.24, shade(TIM, 1.2), { arris: true, caps: 0, seed: 40 + sz });
       cartTrack(m, [[BX - 1.5, BH + 0.1, BZ], [x0, BH + 0.1, BZ]], 3);
       cartTrack(m, [[x0, BH + 0.08, BZ], [footX, 0.0, BZ]], 5);
       // the haulage rope up the middle to a sheave over the bin
@@ -560,13 +492,14 @@ function underhalt(d: Dresser): void {
       // bents
       for (let x = x0 + 3.1; x < footX - 3; x += 3.1) {
         const h = hAt(x);
-        for (const sz of [-1, 1]) m.rod([x, -0.2, BZ + sz * (0.75 + h * 0.07)], [x, h - 0.1, BZ + sz * 0.6], 0.12, 0.1, 5, shade(TIM, 0.85 + 0.25 * hash1(x)), 0);
-        tbox(m, x, h - 0.2, BZ, 0.2, 0.2, 1.7, shade(TIM, 1.1));
+        const k = Math.round(x * 3);
+        for (const sz of [-1, 1]) baulk(m, [x, -0.2, BZ + sz * (0.75 + h * 0.07)], [x, h - 0.24, BZ + sz * 0.6], 0.2, 0.2, shade(TIM, 1.0 + 0.25 * hash1(x)), { arris: true, caps: 0, seed: k + sz, k0: 0.68 });
+        baulk(m, [x, h - 0.28, BZ - 0.88], [x, h - 0.28, BZ + 0.88], 0.2, 0.22, shade(TIM, 1.25), { arris: true, seed: k + 3 });
         if (h > 2.2) {
-          m.rod([x, 0.3, BZ - 0.75 - h * 0.06], [x, h - 0.5, BZ + 0.6], 0.045, 0.045, 4, shade(TIM, 0.8), 0);
-          m.rod([x, 0.3, BZ + 0.75 + h * 0.06], [x, h - 0.5, BZ - 0.6], 0.045, 0.045, 4, shade(TIM, 0.8), 0);
+          baulk(m, [x + 0.12, 0.3, BZ - 0.75 - h * 0.06], [x + 0.12, h - 0.5, BZ + 0.6], 0.06, 0.15, shade(TIM, 1.1), { caps: 0, seed: k + 5 });
+          baulk(m, [x - 0.12, 0.3, BZ + 0.75 + h * 0.06], [x - 0.12, h - 0.5, BZ - 0.6], 0.06, 0.15, shade(TIM, 0.98), { caps: 0, seed: k + 6 });
         }
-        if (h > 3.6) tbox(m, x, h * 0.5, BZ, 0.12, 0.14, 1.6 + h * 0.07, TIM_D);
+        if (h > 3.6) baulk(m, [x, h * 0.5, BZ - 0.85 - h * 0.035], [x, h * 0.5, BZ + 0.85 + h * 0.035], 0.11, 0.16, shade(TIM, 1.1), { seed: k + 7 });
       }
       // carts: one tipping into the bin, one on its way up
       m.push().translate(BX - 0.75, BH + 0.22, BZ).rotate(0.5, -Math.PI / 2, 0);
@@ -691,14 +624,7 @@ function underhalt(d: Dresser): void {
           [-4.7, 1.0, 0.2],
           [5.0, 0.7, -0.15],
         ] as V3[]) {
-          m.push().translate(x, 0, z).rotate(-0.16, yaw, 0);
-          m.box(-0.5, 0.95, 0, 0.94, 1.9, 0.05, shade(TIN, 0.36), 0.35);
-          m.box(0.5, 0.95, 0, 0.94, 1.9, 0.05, shade(TIN, 0.3), 0.35);
-          m.box(0, 1.5, -0.03, 0.5, 0.12, 0.03, 0x0c0b0a, 0);
-          for (let k = 0; k < 5; k++) for (const sx of [-0.92, -0.06, 0.06, 0.92]) m.box(sx, 0.2 + k * 0.4, -0.03, 0.05, 0.05, 0.02, IRON, 0.6);
-          m.rod([-0.6, 1.5, 0.02], [-0.7, 0, 0.9], 0.04, 0.04, 4, TIM_D, 0);
-          m.rod([0.6, 1.5, 0.02], [0.7, 0, 0.9], 0.04, 0.04, 4, TIM_D, 0);
-          m.pop();
+          mantlet(m, x, 0, z, yaw);
         }
         // an overturned cart blocks the west end, ammunition cases behind the east wall
         m.push().translate(-8.2, 0.5, 2.6).rotate(0, 1.1, Math.PI / 2 + 0.1);
@@ -735,17 +661,27 @@ function underhalt(d: Dresser): void {
         m.pop();
         m.box(2.5, 1.85, 0, 0.05, 0.22, 0.8, 0xd8ccb4, 0.2);
         m.box(2.5, 3.02, 0, 0.26, 0.3, 0.26, IRON, 0.4);
-        m.box(2.5, 3.02, 0.14, 0.14, 0.16, 0.03, RED_LENS, 0);
+        // (the glass toward the yard goes green when they are thrown: `setPoints`)
+        d.hinges.part(POINTS.lever, m, { to: 0.5 }, () => m.box(2.5, 3.02, 0.14, 0.14, 0.16, 0.03, RED_LENS, 0));
+        d.hinges.part(POINTS.lever, m, { from: 0.5 }, () => m.box(2.5, 3.02, 0.14, 0.14, 0.16, 0.03, GREEN_LENS, 0));
         m.box(2.5, 3.02, -0.14, 0.14, 0.16, 0.03, GREEN_LENS, 0);
         m.cyl(2.5, 3.17, 3.3, 0, 0.1, 0.03, 6, IRON, 0.4);
-        // the lever, thrown over, with its ball weight
-        m.rod([2.5, 0.4, 0], [3.25, 1.35, 0.35], 0.04, 0.035, 5, STEEL, 0.5);
-        m.blob(3.02, 1.05, 0.25, 0.17, 0.17, 0.17, 6, 3, IRON, 0.5);
-        m.box(3.3, 1.42, 0.37, 0.07, 0.24, 0.07, 0x8a2a20, 0.2);
-        // rodding to the blades, and the blades themselves inside the gauge
-        m.rod([2.3, -0.06, 0], [0.5, -0.06, 0], 0.03, 0.03, 4, STEEL, 0.5);
-        for (const s of [-1, 1]) m.rod([s * 0.6, -0.04, 0], [s * 0.69, -0.04, 5.5], 0.035, 0.02, 4, STEEL, 0.6);
-        m.box(0, -0.1, 0.4, 1.3, 0.04, 0.1, STEEL, 0.5);
+        // the lever with its ball weight, up; thrown, it comes down away from the rails to the height of a hand
+        d.hinges.part(POINTS.lever, m, { turn: { at: [2.5, 0.4, 0], axis: [0, 0, 1], angle: -0.7 }, hand: [3.3, 1.42, 0.37] }, () => {
+          m.rod([2.5, 0.4, 0], [3.25, 1.35, 0.35], 0.04, 0.035, 5, STEEL, 0.5);
+          m.blob(3.02, 1.05, 0.25, 0.17, 0.17, 0.17, 6, 3, IRON, 0.5);
+          m.box(3.3, 1.42, 0.37, 0.07, 0.24, 0.07, 0x8a2a20, 0.2);
+        });
+        // rodding to the blades, and the blades themselves inside the gauge: the one lies against its rail, and thrown,
+        // the other. The toes go over by the 0.1 m there is, the heels stay where they are.
+        const SLIP = 0.05;
+        d.hinges.part(POINTS.blades, m, { by: [2 * SLIP, 0, 0] }, () => {
+          m.rod([2.3, -0.06, 0], [0.5, -0.06, 0], 0.03, 0.03, 4, STEEL, 0.5);
+          m.box(-SLIP, -0.1, 0.4, 1.3, 0.04, 0.1, STEEL, 0.5);
+        });
+        for (const s of [-1, 1])
+          d.hinges.part(POINTS.blades, m, { turn: { at: [s * 0.69, 0, 5.5], axis: [0, 1, 0], angle: -Math.atan((2 * SLIP) / 5.5) } }, () =>
+            m.rod([s * 0.6 - SLIP, -0.04, 0], [s * 0.69, -0.04, 5.5], 0.035, 0.02, 4, STEEL, 0.6));
       },
       fsw.y,
     );
@@ -762,16 +698,23 @@ function underhalt(d: Dresser): void {
         m.rod([0, -0.3, 0], [0, 6.4, 0], 0.15, 0.1, 6, TIM_D, 0);
         for (let y = 0.5; y < 5.4; y += 0.4) m.box(0.2, y, 0, 0.3, 0.035, 0.035, IRON, 0.3);
         m.rod([0.33, 0.2, 0], [0.33, 5.5, 0], 0.02, 0.02, 3, IRON, 0.3);
-        // the arm, at danger, and its spectacle
-        m.box(0.85, 5.85, 0.08, 1.5, 0.26, 0.04, 0xa82a20, 0.2);
-        m.box(1.3, 5.85, 0.09, 0.16, 0.27, 0.045, 0xd8ccb4, 0.2);
-        m.box(-0.22, 5.85, 0.08, 0.4, 0.34, 0.05, IRON, 0.4);
-        m.box(-0.22, 5.85, 0.11, 0.2, 0.2, 0.02, RED_LENS, 0);
-        m.box(-0.22, 5.85, 0.05, 0.2, 0.2, 0.02, RED_LENS, 0);
+        // the arm, at danger, and its spectacle: both drop with the points, and the glass goes from red to green
+        const turn = { at: [0, 5.85, 0.08], axis: [0, 0, 1], angle: -Math.PI / 4 } as const;
+        d.hinges.part(POINTS.signal, m, { turn }, () => {
+          m.box(0.85, 5.85, 0.08, 1.5, 0.26, 0.04, 0xa82a20, 0.2);
+          m.box(1.3, 5.85, 0.09, 0.16, 0.27, 0.045, 0xd8ccb4, 0.2);
+          m.box(-0.22, 5.85, 0.08, 0.4, 0.34, 0.05, IRON, 0.4);
+        });
+        for (const [glass, seen] of [[RED_LENS, { to: 0.5 }], [GREEN_LENS, { from: 0.5 }]] as const)
+          d.hinges.part(POINTS.signal, m, { turn, ...seen }, () => {
+            for (const z of [0.11, 0.05]) m.box(-0.22, 5.85, z, 0.2, 0.2, 0.02, glass, 0);
+          });
         m.cyl(0, 6.4, 6.6, 0, 0.13, 0.02, 6, IRON, 0.4);
-        // balance weight and the wire down to the lever frame
-        m.rod([0, 1.0, 0.12], [0.5, 0.9, 0.12], 0.03, 0.03, 4, IRON, 0.4);
-        m.box(0.55, 0.9, 0.12, 0.2, 0.2, 0.12, IRON, 0.4);
+        // balance weight (it lifts as the arm drops) and the wire down to the lever frame
+        d.hinges.part(POINTS.signal, m, { turn: { at: [0, 1, 0.12], axis: [0, 0, 1], angle: 0.45 } }, () => {
+          m.rod([0, 1.0, 0.12], [0.5, 0.9, 0.12], 0.03, 0.03, 4, IRON, 0.4);
+          m.box(0.55, 0.9, 0.12, 0.2, 0.2, 0.12, IRON, 0.4);
+        });
         m.rod([0.1, 1.0, 0.12], [0.1, 5.7, 0.12], 0.01, 0.01, 3, IRON, 0.3);
       },
       fsg.y,
@@ -813,6 +756,11 @@ function underhalt(d: Dresser): void {
     d.post(cx, FY, cz, 0.3, 4);
   }
 
+  // ---- the rock held back where one runs into it: the ledge that juts into the yard, hollow underneath (the floor rises
+  // under it, and he stood there with his head against it: boards from the rock beside it, slanting to where the yard is
+  // open), and the foot of the wall past the points
+  shore(d, 343.3, 467.6, 341.0, 471.6, 21.2, 2.0, 0.7, 5);
+  shore(d, 340.2, 479.0, 333.2, 479.4, 21.2, 1.9, 0.5, 9);
   // ---- stacked rail and ties, and the Tin Hand's freight
   d.place(
     336.2,
@@ -886,11 +834,12 @@ function underhalt(d: Dresser): void {
       463.6,
       0,
       (m) => {
-        barrel(m, 0, 0, 0, WOOD.dark);
-        barrel(m, -0.8, 0.2, 0);
-        barrel(m, -0.4, -0.6, 0, WOOD.dark);
+        // (a way between them and the crates: they stood a hand apart, and he ran into the notch)
+        barrel(m, -0.9, -0.4, 0, WOOD.dark);
+        barrel(m, -1.7, -0.2, 0);
+        barrel(m, -1.3, -1.0, 0, WOOD.dark);
         // a tarpaulin thrown over the low end of the stack
-        m.taper(3.9, 0.5, 2.3, 1.2, 0.95, 1.1, 0.8, 0.8, 0x5a5c4a, 0);
+        if (!made(m, 'tarp', 334.9 - 330.4, 0, 465.8 - 463.6, 0.7)) m.taper(3.9, 0.5, 2.3, 1.2, 0.95, 1.1, 0.8, 0.8, 0x5a5c4a, 0);
         // an open case: rifles in straw
         m.push().translate(-2.0, 0, 1.0).rotate(0, 0.5, 0);
         m.box(0, 0.2, 0, 1.5, 0.4, 0.55, 0x7d6648, 0);
@@ -903,7 +852,7 @@ function underhalt(d: Dresser): void {
       },
       FY,
     );
-    d.post(330.2, FY, 463.5, 0.7, 0.9);
+    d.post(329.1, FY, 463.05, 0.7, 0.9);
   }
 
   // ---- the blacksmith's corner, against the north-east wall
@@ -1018,6 +967,12 @@ function underhalt(d: Dresser): void {
         m.box(0, 4.06, 0.5, 4.6, 0.12, 0.14, IRON, 0.4);
         for (let k = 0; k < 2; k++) m.box(0, 4.4 + k * 0.6, 0.56, 7.5, 0.03, 0.02, shade(CONCRETE, 0.7), 0);
         m.box(0, -0.2, 0, 4.6, 0.3, 1.2, shade(CONCRETE, 0.8), 0);
+        // cribbing wedged between the lintel and the rock over it: sleepers laid lengthways and across, a course each
+        for (let l = 0; l < 7; l++) {
+          const y = 5.62 + l * 0.24;
+          if (l % 2) for (let k = 0; k < 9; k++) tbox(m, -3.4 + k * 0.85 + (hash1(k * 3.1 + l) - 0.5) * 0.2, y, 0, 0.24, 0.24, 1.2 + hash1(k + l) * 0.25, shade(TIM_D, 0.8 + 0.5 * hash1(k * 1.7 + l)));
+          else for (const z of [-0.42, 0, 0.42]) for (const s of [-1, 1]) tbox(m, s * 1.9 + (hash1(l + z) - 0.5) * 0.2, y, z, 3.75, 0.23, 0.24, shade(TIM_D, 0.8 + 0.5 * hash1(l * 2.3 + z + s)));
+        }
         // hazard stripes on the jamb edges
         for (const sx of [-1, 1]) for (let k = 0; k < 5; k++) m.box(sx * 2.28, 0.35 + k * 0.8, 0.58, 0.1, 0.4, 0.02, k % 2 ? 0x1a1816 : 0xd0a020, 0);
         m.push().translate(0, 4.85, 0.57);
@@ -1033,9 +988,8 @@ function underhalt(d: Dresser): void {
         for (const side of [-1, 1]) {
           for (let k = 0; k < 4; k++) for (let i = 0; i < 9; i++) m.box(-0.3 - i * 0.48, 0.3 + k * 1.15, side * 0.13, 0.06, 0.06, 0.03, 0x5a5856, 0.7);
           // the locking wheel and its bars
-          m.push().translate(-W / 2 - 0.9, 2.0, side * 0.16).rotate(Math.PI / 2, 0, 0);
-          m.cyl(0, -0.03, 0.03, 0, 0.44, 0.44, 10, 0x8a2a20, 0.4);
-          m.cyl(0, -0.06, 0.06, 0, 0.1, 0.1, 6, IRON, 0.5);
+          m.push().translate(-W / 2 - 0.9, 2.0, side * 0.3).rotate(0, side > 0 ? 0 : Math.PI, 0);
+          handWheel(m, 0.62, 0x8a4a30);
           m.pop();
           m.box(-W / 2 - 0.9, 2.0, side * 0.14, 2.6, 0.08, 0.04, STEEL, 0.5);
           // rust weeping from the bottom rail
@@ -1049,6 +1003,8 @@ function underhalt(d: Dresser): void {
       p[1],
     );
     for (const sx of [-1, 1]) d.solid(fr.x, fr.z, yaw, p[1], sx * 3.0, 2.2, 0, 0.75, 2.8, 0.55);
+    // (the lintel and the cribbing on it: the mare went up the bank beside the door, stood on the collar and fell off it)
+    d.solid(fr.x, fr.z, yaw, p[1], 0, 5.6, 0, 3.8, 1.6, 0.6);
     const [hx, hz] = loc(fr, HINGE_X, 0.62);
     d.solid(hx, hz, yaw + OPEN, p[1], -2.2, 2.0, 0, 2.2, 2.0, 0.14);
   }
@@ -1304,17 +1260,23 @@ function lodeKinds(d: Dresser): void {
         const dx = Math.cos(a) * Math.cos(el);
         const dz = Math.sin(a) * Math.cos(el);
         const dy = Math.sin(el);
-        const c = mixCol(lode(0.7), [0.56, 0.36, 0.95], R(i * 7));
-        // a needle is one taper from root to spark: the waist it used to have cost half the spray and showed from nowhere
-        m.loft(
-          [
-            { p: [dx * 0.05, -0.1, dz * 0.05], rx: 0.085, rz: 0.085, col: shade(c, 0.55 + 0.3 * R(i)) },
-            { p: [dx * len, dy * len, dz * len], rx: 0.008, rz: 0.008, col: i % 3 ? GLINT : GLINT_HOT },
-          ],
-          3,
-          false,
-          false,
-        );
+        // The colour interpolates along the whole needle. A lamp's glint
+        // at this vertex bleached most of the shaft, even at a distance.
+        const root = shade([0.035, 0.061, 0.2], 0.8 + 0.4 * R(i));
+        const tip = shade([0.98, 1.39, 1.83], 0.88 + 0.2 * R(i * 7));
+        // Stand the section square to the needle, including the nearly
+        // horizontal ones. A closed root and four facets meeting at a
+        // point cost the same six triangles as the old open-ended taper.
+        const run = (len - 0.05) * Math.cos(el);
+        const rise = dy * len + 0.1;
+        m.push().translate(dx * 0.05, -0.1, dz * 0.05).rotate(Math.atan2(run, rise), Math.PI / 2 - a, 0);
+        const x = m.vert(0.078, 0, 0, root);
+        const z = m.vert(0, 0, 0.078, root);
+        const nx = m.vert(-0.078, 0, 0, root);
+        const nz = m.vert(0, 0, -0.078, root);
+        const p = m.vert(0, Math.hypot(run, rise), 0, tip);
+        m.quadI(x, z, nx, nz).tri(x, p, z).tri(z, p, nx).tri(nx, p, nz).tri(nz, p, x);
+        m.pop();
       }
     },
     'none',
@@ -1413,6 +1375,12 @@ function strongbox(m: MeshBuilder, x: number, y: number, z: number, yaw: number,
     m.box(0, 0.55, 0, 0.94, 0.07, 0.6, 0x1f2824, 0.3);
   }
   m.pop();
+}
+
+/** Keep the same 345 mm rise in the layered stacks, including without the pack. */
+function silverBars(d: Dresser, x: number, y: number, z: number, yaw: number, tint: number): void {
+  if (levelOf('cast_silver', 0)) d.packs.place('cast_silver', x, z, yaw, y, 1, { solid: false, bare: true, tint });
+  else d.put('ml_ingots', x, y, z, yaw, 1, tint);
 }
 
 /** The dais at the east end: plate over cribbing, the throne of machinery against the silver wall, his table and his boxes. */
@@ -1612,7 +1580,12 @@ function croweDais(d: Dresser, c: Chamber): void {
         );
       }
       for (let i = 0; i < 6; i++) m.rod([-0.72, 0.853, -0.36 + i * 0.14], [0.2 + 0.03 * i, 0.853, -0.05 + i * 0.02], 0.005, 0.005, 3, 0x1a1614, 0);
-      m.box(-0.55, 0.875, 0.25, 0.28, 0.05, 0.2, 0x3a2a20, 0);
+      if (!levelOf('assay_tray', 0) || !made(m, 'assay_tray', -0.57, 0.85, 0.265, -0.12))
+        m.box(-0.55, 0.875, 0.25, 0.28, 0.05, 0.2, 0x3a2a20, 0);
+      else {
+        made(m, 'split_geode', -0.41, 0.85, -0.12, 0.1);
+        made(m, 'silver_dust', -0.135, 0.85, 0.266, 0);
+      }
       m.push().translate(0.75, 0.87, -0.28).rotate(0, 0, Math.PI / 2);
       m.cyl(0, -0.3, 0.3, 0, 0.045, 0.045, 6, [0.78, 0.72, 0.55], 0);
       m.pop();
@@ -1671,7 +1644,7 @@ function croweDais(d: Dresser, c: Chamber): void {
   ];
   piles.forEach(([lx, ly, lz], i) => {
     const [ix, iz] = at(lx, lz);
-    d.put('ml_ingots', ix, FY + H + ly, iz, (R(i) - 0.5) * 0.3, 1, 0.9 + 0.3 * R(i * 3));
+    silverBars(d, ix, FY + H + ly, iz, (R(i) - 0.5) * 0.3, 0.9 + 0.3 * R(i * 3));
   });
   // ---- what can be stood on, and what can't be walked through
   for (const sx of [-1, 1]) d.solid(X, Z, YAW, FY, (sx * (SW + HW)) / 2, H / 2, (FRONT + BACK) / 2, (HW - SW) / 2, H / 2, (FRONT - BACK) / 2);
@@ -1794,7 +1767,7 @@ function croweFurnace(d: Dresser, c: Chamber): void {
   // the day's ingots along the front of the deck
   for (let i = 0; i < 7; i++) {
     const [ix, iz] = loc(fr, -2.0 + (i % 4) * 0.9 + (i > 3 ? 0.45 : 0), Z1 - 0.42);
-    d.put('ml_ingots', ix, FY + HF + (i > 3 ? 0.345 : 0), iz, fr.yaw + (R(i * 3) - 0.5) * 0.25, 1, 0.9 + 0.3 * R(i));
+    silverBars(d, ix, FY + HF + (i > 3 ? 0.345 : 0), iz, fr.yaw + (R(i * 3) - 0.5) * 0.25, 0.9 + 0.3 * R(i));
   }
   d.solid(fr.x, fr.z, fr.yaw, FY, (X0 + X1) / 2, HF / 2, (Z0 + Z1) / 2, (X1 - X0) / 2, HF / 2, (Z1 - Z0) / 2);
   d.solid(fr.x, fr.z, fr.yaw, FY, FX, HF + 1.3, FZ, 1.4, 1.3, 1.1);
@@ -1805,7 +1778,11 @@ function croweDrill(d: Dresser, c: Chamber): void {
   const FY = c.floorY;
   const fr = { x: 402.4, z: 431.4, yaw: 0.921 }; // local +z runs out to the boss it is cutting
   const base = (bowlY(c, fr.x, fr.z) || FY) - FY;
-  const TOP: V3 = [0, 6.6, 1.3];
+  const TOP: V3 = [0, 6.6, 1.7];
+  // Retract the cylinder along the steel. Leave a length of bare steel
+  // in the light between the nose of the slide and the face it cuts.
+  const feedY = 1.99 - 0.68 * Math.sin(0.2);
+  const feedZ = -0.27 - 0.68 * Math.cos(0.2);
   d.place(
     fr.x,
     fr.z,
@@ -1814,29 +1791,45 @@ function croweDrill(d: Dresser, c: Chamber): void {
       m.translate(0, base, 0);
       // a mat of sleepers to stand it on
       for (let k = 0; k < 9; k++) tbox(m, -0.6, 0.02, -0.75 + k * 0.42, 5.6 + 0.4 * R(k), 0.16, 0.36, shade(TIM_D, 0.8 + 0.45 * R(k * 3.1)));
+      // The drill meets the foot of the bank at y 8.5. Its old target
+      // at the crest is eight metres above it. Bed the vein on that slope.
+      if (levelOf('silver_seam', 0)) {
+        m.push().translate(-0.37, 1.01, 0.94).rotate(-0.465, Math.PI - 0.18, 0);
+        made(m, 'silver_seam', 0, 0, 0, 0, [1.54, 1.72, 1.08]);
+        m.pop();
+      }
       // ---- the derrick: three legs to a head block
       const feet: V3[] = [
         [-1.7, 0, -0.5],
         [1.7, 0, -0.5],
         [0, 0.6, 3.6],
       ];
-      for (const f of feet) m.rod(f, TOP, 0.14, 0.1, 5, TIM, 0);
-      for (const u of [0.3, 0.62]) {
-        const p = feet.map((f) => [f[0] + (TOP[0] - f[0]) * u, f[1] + (TOP[1] - f[1]) * u, f[2] + (TOP[2] - f[2]) * u] as V3);
-        for (let i = 0; i < 3; i++) m.rod(p[i]!, p[(i + 1) % 3]!, 0.06, 0.06, 4, shade(TIM, 1.15), 0);
+      // Rack the frame back over its original footings. The head sits
+      // on three braced shoulders so there is daylight across the bit.
+      const shoulders: V3[] = [
+        [-1.48, 4, 0.66],
+        [1.48, 4, 0.66],
+        [0, 4, 2.52],
+      ];
+      for (let i = 0; i < 3; i++) {
+        const p = shoulders[i]!;
+        m.rod(feet[i]!, p, 0.14, 0.12, 5, TIM, 0);
+        m.rod(p, TOP, 0.12, 0.1, 5, TIM, 0);
+        m.rod(p, shoulders[(i + 1) % 3]!, 0.08, 0.08, 4, shade(TIM, 1.15), 0);
+        m.box(...p, 0.28, 0.28, 0.28, IRON, 0.45);
       }
       m.box(TOP[0], TOP[1] + 0.1, TOP[2], 0.5, 0.36, 0.5, IRON, 0.4);
       // chain fall down to the drill's cradle
-      sagLine(m, [0, TOP[1] - 0.1, TOP[2]], [0, 2.75, 1.5], 0, 0.028, IRON, 0.3);
+      sagLine(m, [0, TOP[1] - 0.1, TOP[2]], [0, feedY + 0.34, feedZ + 0.1], 0, 0.028, IRON, 0.3);
       m.box(0, TOP[1] - 0.5, TOP[2], 0.22, 0.4, 0.3, IRON, 0.5);
       // ---- the drill: a steam cylinder on a slide, the steel run into the silver
-      m.push().translate(0, 2.25, 1.5).rotate(-0.2, 0, 0);
-      m.box(0, -0.22, 0.4, 0.2, 0.12, 2.6, STEEL, 0.5);
+      m.push().translate(0, feedY, feedZ).rotate(-0.2, 0, 0);
+      m.box(0, -0.22, 0.63, 0.2, 0.12, 3.06, STEEL, 0.5);
       m.push().rotate(Math.PI / 2, 0, 0);
       m.cyl(0, -0.5, 0.7, 0, 0.24, 0.24, 8, 0x4a4642, 0.5);
       for (const y of [-0.5, 0.05, 0.6]) m.cyl(0, y, y + 0.1, 0, 0.27, 0.27, 8, BRASS, 0.6);
       m.cyl(0, 0.7, 0.95, 0, 0.14, 0.09, 6, IRON, 0.5);
-      m.cyl(0, 0.95, 4.6, 0, 0.035, 0.03, 5, STEEL, 0.6);
+      m.cyl(0, 0.95, 4.6, 0, 0.05, 0.045, 6, SILV, 0.9);
       m.cyl(0, -0.72, -0.5, 0, 0.1, 0.2, 6, IRON, 0.5);
       m.pop();
       // valve chest and feed crank
@@ -1846,8 +1839,9 @@ function croweDrill(d: Dresser, c: Chamber): void {
       m.cyl(0, -0.015, 0.015, 0, 0.16, 0.16, 8, 0xa82a20, 0.3);
       m.pop();
       m.pop();
-      // the column it is clamped to
-      m.cyl(0, 0.1, 2.9, 1.1, 0.09, 0.08, 6, STEEL, 0.5);
+      // Seat the column against the underside of the slide, below the bit.
+      m.cyl(0, 0.1, 1.97, 1.1, 0.09, 0.08, 6, STEEL, 0.5);
+      m.box(0, 1.97, 1.1, 0.31, 0.14, 0.24, IRON, 0.45);
       m.cyl(0, 0.1, 0.24, 1.1, 0.3, 0.2, 6, IRON, 0.4);
       // ---- the boiler on its skid
       m.push().translate(-2.7, 0.1, 0.5);
@@ -1876,7 +1870,7 @@ function croweDrill(d: Dresser, c: Chamber): void {
         [-1.5, 0.5, 0.9],
         [-0.9, 0.22, 1.5],
         [-0.3, 0.6, 1.9],
-        [0, 2.3, 1.55],
+        [0, feedY + 0.1, feedZ],
       ];
       for (let i = 0; i < hose.length - 1; i++) m.rod(hose[i]!, hose[i + 1]!, 0.05, 0.05, 5, i % 2 ? 0x2a2622 : 0x3a322a, 0);
       const hose2: V3[] = [
@@ -1892,9 +1886,19 @@ function croweDrill(d: Dresser, c: Chamber): void {
       // coal, and what the steel has shaken loose
       m.blob(-3.9, 0.35, 0.9, 0.6, 0.3, 0.5, 6, 2, 0x0e0c0c, 0.2);
       m.rod([-3.4, 0.1, 1.3], [-3.2, 1.2, 0.9], 0.02, 0.02, 4, 0x8a6a48, 0);
-      for (let k = 0; k < 9; k++) {
-        const a = k * 1.9;
-        m.blob(Math.cos(a) * (0.5 + 0.8 * R(k)), 0.5 + 0.1 * R(k * 3), 4.3 + Math.sin(a) * 0.7, 0.16 + 0.2 * R(k * 5), 0.12 + 0.1 * R(k), 0.2, 5, 2, shade(SILV, 0.5 + 0.5 * R(k * 7)), 0);
+      if (levelOf('seam_chip', 0)) {
+        // What falls from the drill lands on the sleepers, at the foot
+        // of the slope. The old spoil 4.3 m out lay in solid rock.
+        tbox(m, -1.03, 0.21, -0.5, 1.16, 0.22, 0.58, TIM);
+        made(m, 'seam_chip', -1.17, 0.32, -0.46, Math.PI + 0.28, [0.86, 0.86, 0.86]);
+        made(m, 'native_ore', -0.72, 0.32, -0.58, 0.31);
+        made(m, 'native_ore', 0.72, 0.1, -0.45, 1.7, [1.35, 1.35, 1.35]);
+        made(m, 'native_ore', 1.14, 0.1, -0.21, 0.4, [0.77, 0.77, 0.77]);
+      } else {
+        for (let k = 0; k < 9; k++) {
+          const a = k * 1.9;
+          m.blob(Math.cos(a) * (0.5 + 0.8 * R(k)), 0.17, -0.33 + Math.sin(a) * 0.28, 0.16 + 0.2 * R(k * 5), 0.12 + 0.1 * R(k), 0.2, 5, 2, shade(SILV, 0.5 + 0.5 * R(k * 7)), 0);
+        }
       }
       // a tub half full of it
       oreCart(m, 1.9, 0.08, 1.6, 0.5, false);
@@ -1906,6 +1910,7 @@ function croweDrill(d: Dresser, c: Chamber): void {
       // picks and steels against a leg, and the lamp they work by
       for (let k = 0; k < 4; k++) m.rod([1.55 + k * 0.12, 0.1, -0.35], [1.35 + k * 0.05, 1.9 + 0.3 * R(k), -0.42], 0.018, 0.018, 4, k % 2 ? STEEL : RUST, 0.5);
       tbox(m, 1.25, 4.0, 0.3, 0.7, 0.06, 0.06, TIM_D);
+      m.rod([1.48, 4, 0.66], [1.48, 4, 0.3], 0.046, 0.046, 5, TIM_D, 0);
       hang(d, m, 1.5, 3.7, 0.3, 15);
     },
     FY,
@@ -1989,7 +1994,10 @@ function silverStand(d: Dresser, c: Chamber, x: number, z: number, h: number, se
           const cx = px + Math.cos(ca) * cr;
           const cz = pz + Math.sin(ca) * cr;
           const cy = bowlY(c, cx, cz);
-          if (!Number.isNaN(cy)) shard(m, cx, cy - FY, cz, 0.1 + 0.06 * R(seed + j * 5), 0.5 + 0.5 * R(seed * 5 + j), seed * 17 + j, { sides: 4, lx: Math.cos(ca) * 0.3, lz: Math.sin(ca) * 0.3 });
+          if (Number.isNaN(cy)) continue;
+          const cluster = ['quartz_sprout', 'quartz_fan', 'quartz_spear'][(seed + j) % 3];
+          if (levelOf(cluster, 0) && made(m, cluster, cx, cy - FY - 0.055, cz, -ca)) continue;
+          shard(m, cx, cy - FY, cz, 0.1 + 0.06 * R(seed + j * 5), 0.5 + 0.5 * R(seed * 5 + j), seed * 17 + j, { sides: 4, lx: Math.cos(ca) * 0.3, lz: Math.sin(ca) * 0.3 });
         }
       }
     }
@@ -2189,30 +2197,9 @@ function motherLode(d: Dresser): void {
         0,
       );
     };
-    const crack = (a0: number, r0: number, r1: number, seed: number, w: number) => {
-      let a = a0;
-      let prev: V3 = [CX + Math.cos(a) * r0, Y, CZ + Math.sin(a) * r0];
-      let r = r0;
-      let k = 0;
-      while (r < r1) {
-        // (short steps that jink: in strides of a metre or two a seam was a ruler line across the floor)
-        const step = 0.35 + 0.6 * R(seed * 3 + k);
-        r = Math.min(r1, r + step);
-        a += ((R(seed * 5 + k * 1.7) - 0.5) * 1.1) / Math.max(r, 2);
-        const p: V3 = [CX + Math.cos(a) * r, Y, CZ + Math.sin(a) * r];
-        const u = (r - r0) / (r1 - r0);
-        // (it thins and dims to nothing as it runs out)
-        const wide = 0.6 + 0.9 * R(seed * 11 + k * 2.3);
-        strip(prev, p, w * wide * (1 - u * 0.9) + 0.006, w * wide * (1 - Math.min(1, u + 0.12) * 0.9) + 0.006, mixCol(SEAM, [0.2, 0.24, 0.42], Math.min(1, u * 1.15)));
-        if (w > 0.03 && R(seed * 7 + k) < 0.12 && r < r1 - 3) crack(a + (R(seed + k) < 0.5 ? 0.5 : -0.5), r, Math.min(r1, r + 2.5 + 3 * R(seed * 9 + k)), seed * 13 + k, w * 0.5);
-        prev = p;
-        k++;
-      }
-    };
-    // (short, from the socket only: run out to the walls as bright strips of one width, they were lines
-    // ruled on a dark floor. The rock's own plates part and hold the light now: base/lode.ts)
-    for (let i = 0; i < 9; i++) crack((i / 9) * Math.PI * 2 + R(i) * 0.5, 1.2 + 1.4 * R(i * 3), 3.2 + 2.6 * R(i * 5), i + 1, 0.05);
-    // the socket they run from: a ring of light directly under the point
+    // (No seams of light run out from it: as strips of one colour, however short, they were ribbons laid on the floor.
+    // The rock's own plates part and hold the light: base/lode.ts)
+    // the socket: a ring of light directly under the point
     for (let i = 0; i < 10; i++) {
       const a0 = (i / 10) * Math.PI * 2;
       const a1 = ((i + 0.7) / 10) * Math.PI * 2;
@@ -2268,6 +2255,7 @@ function motherLode(d: Dresser): void {
   croweFurnace(d, c);
   croweDrill(d, c);
   croweChains(d, c, TIP);
+  winchStand(d); // where Sam works it
 
   // ---- by the back door: cases marked for the next train out, and a lamp to load by
   {
@@ -2277,8 +2265,14 @@ function motherLode(d: Dresser): void {
       [380.3, 433.0, 0, 0.9],
     ];
     spots.forEach(([x, z, l, yaw], i) => d.put('ms_tincrate', x, (bowlY(c, x, z) || FY) + l * 0.86, z, yaw, 1, 0.8 + 0.3 * R(i * 3.7)));
-    d.put('ml_ingots', 382.9, bowlY(c, 382.9, 431.7) || FY, 431.7, 0.7, 1, 1.1);
-    d.put('ml_ingots', 381.55, (bowlY(c, 381.5, 432.2) || FY) + 1.72, 432.2, 0.2, 1, 1.0);
+    // Two crib timbers give the bars a level shelf above the sloping rock.
+    const ledge = (bowlY(c, 382.9, 431.7) || FY) + 0.4;
+    d.place(382.9, 431.7, 0.7, (m) => {
+      for (const x of [-0.32, 0.32]) tbox(m, x, -0.48, 0, 0.19, 0.72, 0.48, TIM_D);
+      tbox(m, 0, -0.06, 0, 1.02, 0.12, 0.54, TIM);
+    }, ledge);
+    silverBars(d, 382.9, ledge, 431.7, 0.7, 1.1);
+    silverBars(d, 381.55, (bowlY(c, 381.5, 432.2) || FY) + 1.72, 432.2, 0.2, 1);
     d.solid(381.5, 432.3, 0.4, FY, 0, 0.9, 0, 1.0, 0.9, 0.7);
     const px = 379.8;
     const pz = 431.3;
@@ -2382,9 +2376,9 @@ function bunk(m: MeshBuilder, x: number, y: number, z: number, yaw: number, seed
     for (const sz of [-1, 1]) tbox(m, 0, by + 0.09, sz * 0.41, 1.92, 0.16, 0.04, TIM);
     if (R(seed * 5 + k) > 0.22) {
       // a straw tick, a blanket thrown back, a pillow
-      m.box(-0.04, by + 0.09, 0, 1.76, 0.1, 0.72, 0x7a705c, 0);
-      m.box(0.3, by + 0.16, 0.02, 1.0 + 0.3 * R(seed + k), 0.05, 0.74, shade(BLANKETS[Math.floor(R(seed * 7 + k) * BLANKETS.length)]!, 0.9), 0);
-      m.box(-0.7, by + 0.18, 0, 0.3, 0.09, 0.46, 0xb8ae96, 0);
+      m.push().translate(0, by + 0.03, 0);
+      bedding(m, 1.82, 0.76, seed * 3 + k, shade(BLANKETS[Math.floor(R(seed * 7 + k) * BLANKETS.length)]!, 0.9), R(seed * 11 + k) < 0.3);
+      m.pop();
     } else {
       m.push().translate(0.5, by + 0.13, 0).rotate(0, 0.2, Math.PI / 2);
       m.cyl(0, -0.3, 0.3, 0, 0.1, 0.1, 6, BLANKETS[Math.floor(R(seed * 9) * BLANKETS.length)]!, 0);
@@ -2395,24 +2389,28 @@ function bunk(m: MeshBuilder, x: number, y: number, z: number, yaw: number, seed
   for (const sz of [-0.2, 0.2]) tbox(m, 1.03, 0.9, sz, 0.04, 1.8, 0.04, TIM);
   for (let k = 0; k < 4; k++) tbox(m, 1.03, 0.3 + k * 0.38, 0, 0.03, 0.03, 0.4, shade(PLANK, 0.9));
   // boots under it
-  m.box(-0.5 + 0.6 * R(seed), 0.09, 0.56, 0.11, 0.18, 0.26, 0x2a1e18, 0);
-  m.box(-0.34 + 0.6 * R(seed), 0.09, 0.6, 0.11, 0.18, 0.26, 0x2a1e18, 0);
+  boots(m, -0.42 + 0.6 * R(seed), 0, 0.6, 0.3 * R(seed * 3) - 0.1, seed);
   m.pop();
 }
 
 /** A pot-bellied stove with its pipe run up to pipeTop. */
 export function potStove(m: MeshBuilder, x: number, y: number, z: number, pipeTop: number): void {
-  for (let i = 0; i < 3; i++) m.rod([x + Math.cos(i * 2.094) * 0.3, y, z + Math.sin(i * 2.094) * 0.3], [x + Math.cos(i * 2.094) * 0.22, y + 0.2, z + Math.sin(i * 2.094) * 0.22], 0.03, 0.03, 4, IRON, 0.4);
-  m.cyl(x, y + 0.16, y + 0.22, z, 0.36, 0.36, 8, IRON, 0.4);
-  m.cyl(x, y + 0.22, y + 0.72, z, 0.25, 0.35, 8, 0x2a2624, 0.3);
-  m.cyl(x, y + 0.72, y + 1.12, z, 0.35, 0.24, 8, 0x322c28, 0.3);
-  m.cyl(x, y + 1.12, y + 1.18, z, 0.28, 0.28, 8, IRON, 0.4);
-  m.box(x, y + 0.6, z + 0.32, 0.24, 0.22, 0.05, FIRE, 0);
-  for (let k = 0; k < 3; k++) m.box(x - 0.08 + k * 0.08, y + 0.6, z + 0.35, 0.02, 0.24, 0.02, IRON, 0.4);
-  m.box(x, y + 0.36, z + 0.33, 0.2, 0.06, 0.04, EMBER, 0);
-  m.cyl(x, y + 1.18, pipeTop, z - 0.1, 0.075, 0.075, 6, IRON, 0.3);
-  m.cyl(x, y + 2.2, y + 2.28, z - 0.1, 0.09, 0.09, 6, 0x4a4642, 0.3);
+  // (art/mine: with the pipe's first length)
+  const there = made(m, 'pot_stove', x, y, z, 0);
+  if (!there) {
+    for (let i = 0; i < 3; i++) m.rod([x + Math.cos(i * 2.094) * 0.3, y, z + Math.sin(i * 2.094) * 0.3], [x + Math.cos(i * 2.094) * 0.22, y + 0.2, z + Math.sin(i * 2.094) * 0.22], 0.03, 0.03, 4, IRON, 0.4);
+    m.cyl(x, y + 0.16, y + 0.22, z, 0.36, 0.36, 8, IRON, 0.4);
+    m.cyl(x, y + 0.22, y + 0.72, z, 0.25, 0.35, 8, 0x2a2624, 0.3);
+    m.cyl(x, y + 0.72, y + 1.12, z, 0.35, 0.24, 8, 0x322c28, 0.3);
+    m.cyl(x, y + 1.12, y + 1.18, z, 0.28, 0.28, 8, IRON, 0.4);
+    m.box(x, y + 0.6, z + 0.32, 0.24, 0.22, 0.05, FIRE, 0);
+    for (let k = 0; k < 3; k++) m.box(x - 0.08 + k * 0.08, y + 0.6, z + 0.35, 0.02, 0.24, 0.02, IRON, 0.4);
+    m.box(x, y + 0.36, z + 0.33, 0.2, 0.06, 0.04, EMBER, 0);
+  }
+  m.cyl(x, y + (there ? 1.44 : 1.18), pipeTop, z - 0.1, 0.075, 0.075, 8, IRON, 0.3);
+  for (let h = y + 2.6; h < pipeTop - 0.4; h += 1.4) m.cyl(x, h, h + 0.07, z - 0.1, 0.09, 0.09, 8, 0x4a4642, 0.3);
   // the kettle
+  if (made(m, 'coffee_pot', x + 0.08, y + 1.18, z + 0.12, 0.4)) return;
   m.blob(x + 0.08, y + 1.3, z + 0.02, 0.13, 0.11, 0.13, 6, 3, 0x1e1c1c, 0.4);
   m.rod([x + 0.18, y + 1.3, z + 0.02], [x + 0.3, y + 1.38, z + 0.02], 0.02, 0.012, 4, 0x1e1c1c, 0.4);
 }
@@ -2420,6 +2418,14 @@ export function potStove(m: MeshBuilder, x: number, y: number, z: number, pipeTo
 /** A rack of track tools leaning along local x, their heads to local +z. */
 export function toolRack(m: MeshBuilder, x: number, y: number, z: number, yaw: number, len: number, seed: number): void {
   m.push().translate(x, y, z).rotate(0, yaw, 0);
+  // (art/mine: one for each two metres)
+  const racks = Math.max(1, Math.round(len / 2));
+  let there = true;
+  for (let i = 0; i < racks && there; i++) there = made(m, 'tool_rack', ((i + 0.5) / racks - 0.5) * len, 0, 0, 0);
+  if (there) {
+    m.pop();
+    return;
+  }
   for (const sx of [-1, 1]) {
     tbox(m, (sx * len) / 2, 0.9, 0, 0.1, 1.8, 0.1, TIM_D);
     m.rod([(sx * len) / 2, 0, 0.55], [(sx * len) / 2, 1.2, 0.04], 0.04, 0.04, 4, TIM_D, 0);
@@ -2454,12 +2460,62 @@ export function toolRack(m: MeshBuilder, x: number, y: number, z: number, yaw: n
 /** A boiler-plate mantlet with a loophole, propped from behind; its face is local -z. */
 function mantlet(m: MeshBuilder, x: number, y: number, z: number, yaw: number): void {
   m.push().translate(x, y, z).rotate(-0.16, yaw, 0);
-  m.box(-0.5, 0.95, 0, 0.94, 1.9, 0.05, shade(TIN, 0.36), 0.35);
-  m.box(0.5, 0.95, 0, 0.94, 1.9, 0.05, shade(TIN, 0.3), 0.35);
-  m.box(0, 1.5, -0.03, 0.5, 0.12, 0.03, 0x0c0b0a, 0);
-  for (let k = 0; k < 5; k++) for (const sx of [-0.92, -0.06, 0.06, 0.92]) m.box(sx, 0.2 + k * 0.4, -0.03, 0.05, 0.05, 0.02, IRON, 0.6);
-  m.rod([-0.6, 1.5, 0.02], [-0.7, 0, 0.9], 0.04, 0.04, 4, TIM_D, 0);
-  m.rod([0.6, 1.5, 0.02], [0.7, 0, 0.9], 0.04, 0.04, 4, TIM_D, 0);
+  const seed = x * 3.7 + z;
+  const r = (k: number): number => R(seed + k * 2.3);
+  for (const s of [-1, 1]) {
+    // a sheet cut from a boiler: its corners nipped off, scale and rust in panels, the rust running down from every rivet
+    const c = shade(mixCol(0x4c4644, 0x6a4632, 0.25 + 0.3 * r(s)), 0.92 + 0.2 * r(s + 3));
+    const cx = s * 0.49;
+    const [w, h] = [0.47, 1.9];
+    const [nx, ny] = [4, 6];
+    const P = (i: number, j: number, zz: number): V3 => {
+      const [u, v] = [(i / nx) * 2 - 1, j / ny];
+      const nip = v > 0.99 && Math.abs(u) > 0.99 ? 0.07 : 0;
+      return [cx + u * (w - nip), v * h - nip * 0.6, zz + 0.008 * (r(i * 3 + j * 7 + s) - 0.5) - 0.012 * (1 - u * u)];
+    };
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        // (toned at the corners, so that the rust runs from one into the next: a tone to a panel read as patchwork)
+        const flat = (at: readonly (readonly [number, number])[], zz: number, k: number): void => {
+          const v = at.map(([a, b]) => {
+            const p = P(a, b, zz);
+            const rust = 0.5 * r(a * 5 + b * 11 + s) ** 2 + (b === 0 ? 0.45 : b === 1 ? 0.15 : 0);
+            return m.vert(p[0], p[1], p[2], shade(mixCol(c, 0x7a4428, rust), k * (0.9 + 0.18 * r(a + b * 3 + s * 5))), 0.3);
+          });
+          m.tri(v[0]!, v[1]!, v[2]!);
+          m.tri(v[0]!, v[2]!, v[3]!);
+        };
+        flat([[i + 1, j], [i, j], [i, j + 1], [i + 1, j + 1]], -0.022, 1);
+        flat([[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], 0.022, 0.8);
+      }
+    m.box(cx, h - 0.004, 0, w * 1.84, 0.012, 0.05, shade(c, 1.5), 0.4);
+    for (const e of [-1, 1]) m.box(cx + e * (w - 0.004), h / 2 - 0.03, 0, 0.012, h - 0.09, 0.05, shade(c, 1.25), 0.4);
+    // straps top and bottom, round rivets, a streak under each
+    for (const y1 of [0.2, 1.0, 1.72]) {
+      m.box(cx, y1, -0.036, w * 1.9, 0.09, 0.014, shade(c, 0.74), 0.4);
+      for (let k = 0; k < 4; k++) {
+        const rx = cx - w * 0.8 + (k * w * 1.6) / 3;
+        m.rod([rx, y1, -0.04], [rx, y1, -0.062], 0.021, 0.012, 6, shade(c, 1.35), 0.55);
+        const l = 0.12 + 0.3 * r(k * 7 + y1 * 5 + s);
+        m.poly([[rx + 0.014, y1 - 0.045, -0.0385], [rx - 0.014, y1 - 0.045, -0.0385], [rx - 0.004, y1 - 0.045 - l, -0.037], [rx + 0.005, y1 - 0.045 - l, -0.037]], 0x7a4224, 0, 0, true);
+      }
+    }
+    // where it has been shot at: bright dents that did not go through
+    for (let k = 0; k < 5; k++) {
+      const [px, py] = [cx + (r(k * 3 + s * 9) - 0.5) * 0.74, 0.4 + 1.2 * r(k * 5 + s * 7)];
+      m.rod([px, py, -0.033], [px, py, -0.039], 0.03, 0.02, 7, shade(c, 1.9), 0.7);
+      m.rod([px, py, -0.036], [px, py, -0.041], 0.013, 0.01, 6, shade(c, 0.4), 0.2);
+    }
+    // the prop behind, its foot against a cleat
+    m.rod([s * 0.6, 1.5, 0.03], [s * 0.7, 0.0, 0.9], 0.045, 0.05, 6, shade(TIM, 0.8), 0);
+    m.box(s * 0.6, 1.5, 0.035, 0.16, 0.14, 0.03, shade(c, 0.9), 0.4);
+    m.box(s * 0.7, 0.12, 1.0, 0.3, 0.09, 0.12, TIM_D, 0);
+  }
+  // the loophole, its shutter slid half across on two runners
+  m.box(0, 1.5, -0.034, 0.5, 0.13, 0.02, 0x0c0b0a, 0);
+  for (const e of [-1, 1]) m.box(0.06, 1.5 + e * 0.085, -0.045, 0.74, 0.03, 0.03, IRON, 0.5);
+  m.box(0.3, 1.5, -0.05, 0.26, 0.135, 0.014, 0x5a4a42, 0.4);
+  m.rod([0.22, 1.5, -0.055], [0.22, 1.5, -0.085], 0.012, 0.016, 6, IRON, 0.6);
   m.pop();
 }
 
@@ -2648,7 +2704,7 @@ function deepCamp(d: Dresser): void {
     for (const sx of [-1, 1]) tbox(m, sx * 0.8, 1.15, 0, 0.1, 2.3, 0.1, TIM_D);
     m.box(0, 1.4, 0.02, 1.7, 0.95, 0.05, 0x2c2420, 0);
     m.box(0, 1.4, 0.05, 0.02, 0.9, 0.01, 0xcfc3a4, 0);
-    d.sign(m, 'Section Gang No. 7', 0, 2.08, 0.06, 1.7, 0.32, { bg: '#2c2420', ink: '#e8c060', border: '#b8893a' });
+    nameBoard(d, m, 'Section Gang No. 7', 0, 2.08, 0.06, 1.7, 0.32, { bg: '#2c2420', ink: '#e8c060', border: '#b8893a' });
     for (let i = 0; i < 11; i++) {
       const tx = -0.7 + (i % 4) * 0.19;
       const ty = 1.72 - Math.floor(i / 4) * 0.27;
@@ -2841,6 +2897,7 @@ function deepFlooded(d: Dresser): void {
     const WATER: Col = [0.014, 0.02, 0.03];
     const SHORE: Col = [0.06, 0.055, 0.06];
     const shore = (z: number) => 356.4 + 1.3 * Math.sin(z * 0.45) + 0.7 * Math.sin(z * 1.3 + 1) - (z > 444 ? (z - 444) * 0.55 : 0) + (z < 435 ? (435 - z) * 0.5 : 0);
+    // (ours: still water, which nobody stands on)
     soft(m, () => { for (let z = 429; z < 451; z += 1.1) {
       const v = [m.vert(shore(z), WY, z, SHORE, 0), m.vert(375, WY, z, WATER, 0), m.vert(375, WY, z + 1.1, WATER, 0), m.vert(shore(z + 1.1), WY, z + 1.1, SHORE, 0)];
       m.quadI(v[3]!, v[2]!, v[1]!, v[0]!);
@@ -3547,10 +3604,12 @@ function aditMouth(d: Dresser, keep: KeepOut[]): void {
         m.pop();
         // the powder box, red, well away from the lamp
         m.push().translate(-3.6, y(-3.6, 0.9), 0.9).rotate(0, 0.3, 0);
-        m.box(0, 0.35, 0, 1.0, 0.7, 0.6, 0x8c2a1e, 0);
-        m.box(0, 0.72, 0, 1.08, 0.06, 0.68, 0x6a2018, 0);
-        for (const sx of [-0.35, 0.35]) m.box(sx, 0.35, 0.31, 0.06, 0.7, 0.02, IRON, 0.4);
-        m.box(0, 0.5, 0.32, 0.12, 0.14, 0.04, BRASS, 0.5);
+        if (!made(m, 'powder_chest', 0, 0, 0, 0)) {
+          m.box(0, 0.35, 0, 1.0, 0.7, 0.6, 0x8c2a1e, 0);
+          m.box(0, 0.72, 0, 1.08, 0.06, 0.68, 0x6a2018, 0);
+          for (const sx of [-0.35, 0.35]) m.box(sx, 0.35, 0.31, 0.06, 0.7, 0.02, IRON, 0.4);
+          m.box(0, 0.5, 0.32, 0.12, 0.14, 0.04, BRASS, 0.5);
+        }
         m.pop();
         bench(m, -3.3, 2.6, Math.PI / 2 - 0.2, y(-3.3, 2.6));
         m.cyl(-3.2, y(-3.2, 3.5), y(-3.2, 3.5) + 0.22, 3.5, 0.09, 0.09, 7, shade(TIN, 0.7), 0.4);
@@ -3717,7 +3776,7 @@ export function shaftStation(d: Dresser, id: string, at: { board: Spot; bench: S
         pail(0.2, 0, 0.42, 0, 3);
         pail(-0.25, 0.1, 0.52, Math.PI / 2, 4);
         // a tin cup, a folded coat, somebody's cap
-        m.cyl(0.85, 0.485, 0.57, 0.05, 0.045, 0.04, 6, shade(TIN, 0.8), 0.6);
+        cup(m, 0.85, 0.485, 0.05, 0.9, true);
         m.box(0.12, 0.53, -0.02, 0.4, 0.09, 0.3, 0x3a3424, 0);
         m.cyl(0.12, 0.575, 0.65, -0.02, 0.11, 0.1, 7, 0x2a2622, 0);
         // candle stubs stuck on the back rail
@@ -3736,22 +3795,24 @@ export function shaftStation(d: Dresser, id: string, at: { board: Spot; bench: S
       z,
       yaw,
       (m) => {
-        for (const sx of [-1, 1]) tbox(m, sx * 0.32, 0.05, 0, 0.12, 0.1, 0.66, TIM_D);
-        m.box(0, 0.36, 0, 1.0, 0.52, 0.6, 0x8a2a20, 0);
-        m.push().translate(0, 0.62, -0.3).rotate(0.14, 0, 0);
-        m.box(0, 0.03, 0.31, 1.06, 0.06, 0.66, 0x7a241c, 0);
-        m.pop();
-        for (const sx of [-1, 1]) {
-          m.box(sx * 0.32, 0.36, 0.305, 0.07, 0.54, 0.012, IRON, 0.5);
-          m.box(sx * 0.32, 0.36, -0.305, 0.07, 0.54, 0.012, IRON, 0.5);
+        if (!made(m, 'powder_chest', 0, 0, 0, 0)) {
+          for (const sx of [-1, 1]) tbox(m, sx * 0.32, 0.05, 0, 0.12, 0.1, 0.66, TIM_D);
+          m.box(0, 0.36, 0, 1.0, 0.52, 0.6, 0x8a2a20, 0);
+          m.push().translate(0, 0.62, -0.3).rotate(0.14, 0, 0);
+          m.box(0, 0.03, 0.31, 1.06, 0.06, 0.66, 0x7a241c, 0);
+          m.pop();
+          for (const sx of [-1, 1]) {
+            m.box(sx * 0.32, 0.36, 0.305, 0.07, 0.54, 0.012, IRON, 0.5);
+            m.box(sx * 0.32, 0.36, -0.305, 0.07, 0.54, 0.012, IRON, 0.5);
+          }
+          m.box(0, 0.56, 0.31, 0.08, 0.14, 0.03, IRON, 0.5);
+          m.box(0, 0.47, 0.33, 0.07, 0.08, 0.03, BRASS, 0.6);
+          // the white diamond that means powder
+          m.push().translate(0, 0.33, 0.306).rotate(0, 0, Math.PI / 4);
+          m.box(0, 0, 0, 0.2, 0.2, 0.01, 0xe0d8c8, 0);
+          m.box(0, 0, 0.004, 0.11, 0.11, 0.01, 0x8a2a20, 0);
+          m.pop();
         }
-        m.box(0, 0.56, 0.31, 0.08, 0.14, 0.03, IRON, 0.5);
-        m.box(0, 0.47, 0.33, 0.07, 0.08, 0.03, BRASS, 0.6);
-        // the white diamond that means powder
-        m.push().translate(0, 0.33, 0.306).rotate(0, 0, Math.PI / 4);
-        m.box(0, 0, 0, 0.2, 0.2, 0.01, 0xe0d8c8, 0);
-        m.box(0, 0, 0.004, 0.11, 0.11, 0.01, 0x8a2a20, 0);
-        m.pop();
         // fuse, and the wooden tamping stick laid across
         for (let k = 0; k < 8; k++) {
           const a0 = (k / 8) * Math.PI * 2;

@@ -1,7 +1,7 @@
 // Copies a clean room's world-building modules into this zone, from one pinned commit.
-// Plain Node can't run a Vite room's TypeScript as it is, so each file is changed in six ways only (import() is redirected like import):
+// Plain Node can't run a Vite room's TypeScript as it is, so each file is changed in seven ways only (import() is redirected like import):
 // ".ts" on imports, "type" on imports only used as types, constructor(private x) written out, cuts redirected,
-// fetch() read from the zone's assets/ (cuts/files.ts), and Vite's base path written as '/'.
+// fetch() read from the zone's assets/ (cuts/files.ts), Vite's base path written as '/' and its PROD as false, and JSON imported as Node wants it.
 // Usage: node tools/import-room.ts [--dry]   It refuses to overwrite src/room, because that folder is then edited by hand.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -103,7 +103,7 @@ function convert(file: string): string {
   walk(sf);
   edits.sort((x, y) => y.a - x.a || y.b - x.b);
   let o = text; for (const e of edits) o = o.slice(0, e.a) + e.s + o.slice(e.b);
-  o = o.replaceAll('import.meta.env.BASE_URL', "'/'");
+  o = o.replaceAll('import.meta.env.BASE_URL', "'/'").replaceAll('import.meta.env.PROD', 'false').replace(/ from '([^']+\.json)';/g, " from '$1' with { type: 'json' };");
   if (/\bfetch\(/.test(o)) { const i = o.indexOf('\nimport ') + 1; o = `${o.slice(0, i)}import { fetch } from '${rel(file, '../cuts/files.ts')}';\n${o.slice(i)}`; }
   return o;
 }
@@ -111,7 +111,7 @@ function convert(file: string): string {
 // Follow value imports only: a type costs nothing and drags the game in.
 for (let f = queue.pop(); f; f = queue.pop()) {
   if (texts.has(f)) continue;
-  const text = read(f); texts.set(f, text);
+  const text = read(f); texts.set(f, text); if (f.endsWith('.json')) continue;
   for (const spec of valueImports(text, f).keys()) if (spec.startsWith('.')) {
     const g = find(f, spec); if (!g) throw new Error(`${f}: cannot find ${spec}`);
     if (cfg.cut[g] || texts.has(g)) continue;
@@ -119,7 +119,7 @@ for (let f = queue.pop(); f; f = queue.pop()) {
     queue.push(g);
   }
 }
-const done = new Map([...texts.keys()].sort().map((f) => [f, convert(f)] as const));
+const done = new Map([...texts.keys()].sort().map((f) => [f, f.endsWith('.json') ? texts.get(f)! : convert(f)] as const));
 if (refused.size) { console.error('Not copied, and still wanted. Add each to "keep" or "cut" in room.json:'); for (const [f, by] of refused) console.error(`  ${f}  <- ${[...by].slice(0, 4).join(', ')}`); process.exit(1); }
 const lines = [...texts.values()].reduce((n, t) => n + t.split('\n').length - 1, 0);
 console.log(`${done.size} files, ${lines} lines from ${room} at ${commit}`);

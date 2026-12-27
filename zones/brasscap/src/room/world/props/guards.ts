@@ -5,17 +5,18 @@
 // post-and-rail on decks and in the workings, boards on posts in a yard,
 // rope through posts at the Hanging Houses. All of it goes into the dresser's
 // cell meshes: no mesh, material or draw of its own.
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { MeshBuilder, mixCol, rgb, shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
 import { Rng } from '../../core/noise.ts';
 import { storey } from '../cull-logic.ts';
-import { GROUPS_RAIL } from '../../../cuts/solids.ts';
+import { bandAt } from '../places/crag.ts';
+import type { GROUPS_RAIL } from '../../../cuts/types.ts';
 import type { Dresser } from '../dress.ts';
 import { RAILS } from '../rails-data.ts';
 import type { RailKind, RailSegment } from '../rails-data.ts';
 import { HAND_RAILS } from '../rails-hand.ts';
-import { guardBox } from '../rails-logic.ts';
+import { clearOfDecks, UNBUILT } from '../rails-logic.ts';
 import { baulk, quad, rope } from './joinery.ts';
 import type { endGrain, V3 } from './joinery.ts';
 import { bedColour, rock } from './nature.ts';
@@ -138,10 +139,21 @@ function inside(c: Ctx): number {
   return Math.abs(v) < 0.6 ? 0 : v > 0 ? 1 : -1;
 }
 
+/**
+ * How far under a point of the line a post goes that would stand `deep` in level ground, when the line is `drop` over the
+ * land there: down to it, where the line runs straight over a dip or the shoulder of a slope. (With one length for all,
+ * some stood with their cut feet in the air.) Past a cliff's edge the land is a canyon's floor, and no post goes to that.
+ */
+export function footDepth(drop: number, deep: number): number {
+  return drop > 0.02 && drop < 2.6 ? drop + deep : deep;
+}
+
+const foot = (c: Ctx, p: V3, deep: number): number => footDepth(p[1] + c.mid[1] - c.d.ground.heightAt(p[0] + c.mid[0], p[2] + c.mid[2]), deep);
+
 /** A post on the line at p: sawn square, dark at the foot where the damp is, its cut top pale. */
 function post(c: Ctx, p: V3, w: number, h: number, k: number): void {
   const r = c.rng;
-  baulk(c.m, [p[0], p[1] - 0.3, p[2]], [p[0] + r.range(-0.03, 0.03), p[1] + h + r.range(-0.02, 0.06), p[2] + r.range(-0.03, 0.03)], w, w, shade(c.wood, 0.84 + 0.2 * r.next()), { k0: 0.5, k1: 1.1, caps: 2, seed: k * 7 + 3 });
+  baulk(c.m, [p[0], p[1] - foot(c, p, 0.3), p[2]], [p[0] + r.range(-0.03, 0.03), p[1] + h + r.range(-0.02, 0.06), p[2] + r.range(-0.03, 0.03)], w, w, shade(c.wood, 0.84 + 0.2 * r.next()), { k0: 0.5, k1: 1.1, caps: 2, seed: k * 7 + 3 });
 }
 
 /** Posts at the ends this segment owns and every bay between; returns where they stand. */
@@ -202,7 +214,7 @@ function poleBody(c: Ctx): void {
     const p = on(c, i / n);
     if ((i > 0 && i < n) || (i === 0 && c.ownA) || (i === n && c.ownB)) {
       const lean = r.range(-0.06, 0.06);
-      c.m.rod([p[0], p[1] - 0.4, p[2]], [p[0] + lean, p[1] + 1.12 + r.range(-0.03, 0.05), p[2] + lean * 0.5], 0.075, 0.06, 4, shade(POLE, 0.8 + 0.3 * r.next()), 0);
+      c.m.rod([p[0], p[1] - foot(c, p, 0.4), p[2]], [p[0] + lean, p[1] + 1.12 + r.range(-0.03, 0.05), p[2] + lean * 0.5], 0.075, 0.06, 4, shade(POLE, 0.8 + 0.3 * r.next()), 0);
       if (r.chance(0.35) && seat(c, p[0], p[1], p[2], 0.3) !== null) c.m.blob(p[0] + c.ux * 0.2, p[1] + 0.06, p[2] + c.uz * 0.2, 0.19, 0.13, 0.16, 5, 2, shade(KERB, 0.82 + 0.22 * r.next()), 0);
     }
     if (i > 0) for (const h of [0.55, 1.0]) c.m.rod([a[0], a[1] + h, a[2]], [p[0], p[1] + h, p[2]], 0.04, 0.035, 3, shade(POLE, 0.8 + 0.25 * r.next()), 0);
@@ -304,6 +316,34 @@ function rockTone(y: number, r: Rng): RGB {
 }
 
 /**
+ * One stone of a rim that runs over a slope (the draw road's do, up to 45 degrees): a boulder of the cliff's own colour,
+ * leaning with the bank and laid by its lower edge. Set level at the height under its middle, each was a box with one
+ * end in the air. (x, y, z) is the ground under its middle, `h` how far it stands out of it.
+ */
+function bankStone(c: Ctx, x: number, y: number, z: number, yaw: number, w: number, h: number, half: number): void {
+  const r = c.rng;
+  const [ux, uz] = [Math.sin(yaw), Math.cos(yaw)];
+  const hx = half * 1.22;
+  // (past the lip the ground is the canyon's: what lies more than a man's height under the stone is not its bed)
+  const bed = (a: number, o: number): number | null => seat(c, x + ux * a + uz * o, y, z + uz * a - ux * o, 1.5);
+  const [up, down] = [bed(hx * 0.8, 0) ?? y, bed(-hx * 0.8, 0) ?? y];
+  const lean = Math.max(-1.25, Math.min(1.25, (up - down) / (hx * 1.6)));
+  let gap = 0;
+  for (const a of [-0.85, 0, 0.85]) for (const o of [-1, 1]) {
+    const g = bed(a * hx, o * w);
+    gap = Math.max(gap, g === null ? 0.5 : y + lean * a * hx - g);
+  }
+  const col = shade(mixCol(bandAt(c.mid[1] + y, 0), ROCK_TAN, r.range(0.12, 0.34)), r.range(0.86, 1.1));
+  c.m.push();
+  c.m.translate(x, y, z);
+  c.m.rotate(0, yaw, 0);
+  c.m.rotate(-Math.atan(lean) + r.range(-0.12, 0.12), 0, r.range(-0.12, 0.12));
+  c.m.scale(w * 1.18, 1, hx);
+  rock(c.m, r, 1, h, 1, col, { style: 'boulder', sink: Math.min(1.8, Math.max(0.3, (gap + 0.14) / h)) });
+  c.m.pop();
+}
+
+/**
  * A line of rock: boulders, broken blocks and slabs set end to end along the
  * guard, long the way the line runs and no thicker than a man can lean over,
  * tall ones and low ones by turns, loose stones at the foot. Nothing regular
@@ -330,6 +370,7 @@ function rockLine(c: Ctx): void {
       c.d.put(STONE, c.mid[0] + p[0] + c.nx * off, c.mid[1] + y - Math.abs(slope) * half * 0.5, c.mid[2] + p[2] + c.nz * off, yaw + turn + r.range(-0.22, 0.22), half, col, h, r.range(-0.1, 0.1), r.range(-0.14, 0.14));
       return;
     }
+    if (c.s.place === 'draw' && c.mid[1] > 240) return bankStone(c, p[0] + c.nx * off, y0, p[2] + c.nz * off, yaw + r.range(-0.2, 0.2), w, h, half);
     c.m.push();
     c.m.translate(p[0] + c.nx * off, y - Math.abs(slope) * half * 0.5, p[2] + c.nz * off);
     c.m.rotate(r.range(-0.1, 0.1), yaw + r.range(-0.22, 0.22), r.range(-0.14, 0.14));
@@ -542,12 +583,10 @@ function build(d: Dresser, segs: readonly RailSegment[], i: number, mid: V3, alo
  * the same collider here.
  */
 export function buildGuards(d: Dresser): void {
-  const c = new THREE.Vector3();
-  const h = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  for (const s of HAND_RAILS) {
-    const b = guardBox(s.a, s.b);
-    d.physics.addBox(c.set(...b.center), h.set(...b.half), q.set(...b.quat), GROUPS_RAIL);
+  // (what lies over a bridge's deck is neither solid nor drawn: rails-logic.ts `clearOfDecks`)
+  for (const h of HAND_RAILS) {
+    const s = clearOfDecks(h);
+    if (s) d.guard(s.a, s.b);
   }
   // ?natoff=guards leaves them bare, as scatter.ts leaves a layer unsown: the before picture, and what they cost
   if (typeof location !== 'undefined' && (new URLSearchParams(location.search).get('natoff') ?? '').split(',').includes('guards')) return;
@@ -565,5 +604,7 @@ export function buildGuards(d: Dresser): void {
     200,
     { far: true, source: 'guards' },
   );
-  dressGuards(d, [...RAILS, ...HAND_RAILS], LEFT_BARE);
+  const all = [...RAILS.filter((s) => !UNBUILT.has(s.id)), ...HAND_RAILS];
+  const over = all.filter((s) => !clearOfDecks(s)).map((s) => s.id);
+  dressGuards(d, all.map((s) => clearOfDecks(s) ?? s), new Set([...LEFT_BARE, ...over]));
 }

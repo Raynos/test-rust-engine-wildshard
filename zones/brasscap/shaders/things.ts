@@ -1,5 +1,5 @@
 // What people built, what grows, the painted signs and the river (the room: base/mat.ts `litNode`, base/ports.ts `river`).
-import { LAMP_STEPS, SHADE_STEPS, SKY_STEPS, TURNED, UPRIGHT, WAY } from '../src/grain.ts';
+import { LAMP_STEPS, SHADE_STEPS, SKY_STEPS, STONE_STEP, TURNED, UPRIGHT, WAY } from '../src/grain.ts';
 import { HUES } from '../src/hues.ts';
 import { rgb, shader, SKY, v3, type Piece } from './common.ts';
 
@@ -75,7 +75,8 @@ export const built = thing('built', [], ['aKind', 'aSky', 'aShade', 'aLamp'], `
   let told = u32(p.extra.x + .5);
   let made = told / ${HUES.length}u;
   let sky = p.extra.y / ${n(SKY_STEPS)};
-  let shade = p.extra.z / ${n(SHADE_STEPS)};
+  let stone = floor((p.extra.z + 2.0) / ${n(STONE_STEP)});
+  let shade = (p.extra.z - stone * ${n(STONE_STEP)}) / ${n(SHADE_STEPS)};
   let lamp = @hue(told % ${HUES.length}u) * (p.extra.w / select(${n(LAMP_STEPS[0])}, select(${n(LAMP_STEPS[1])}, ${n(LAMP_STEPS[2])}, made % 9u > 5u), made % 9u > 2u));`, `
   var uv = p.uv;
   var dx = p.ddx_uv;

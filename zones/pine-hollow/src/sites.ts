@@ -84,8 +84,8 @@ export async function sites(zone: Zone): Promise<{ triangles: number; pieces: nu
   // The mill: its wheel, the water that spills off it, and chips from the saw that ride the river.
   const turning = new Group(); holder.matrixWorld.decompose(turning.position, turning.quaternion, turning.scale); turning.add(wheel); wheel.rotation.set(0, 0, 0); convert(meshesIn(turning));
   zone.mover('mill wheel', turning, { seconds: (Math.PI * 2) / 0.5, spin: { axis: [1, 0, 0], turns: 1 } });
-  const spill = new Mesh(sheet.geometry.clone().applyMatrix4(holder.matrixWorld), runoffMaterial()); if (!spill.geometry.getAttribute('normal')) spill.geometry.computeVertexNormals(); spill.name = 'wheel water'; zone.add(throwsShade(far(spill, 'none', { gone: 200 }), false));
-  zone.add(...race(works.race, holder.matrixWorld).map((m) => throwsShade(far(m, 'none', { gone: 90 }), false)));
+  const spill = new Mesh(sheet.geometry.clone().applyMatrix4(holder.matrixWorld), runoffMaterial()); if (!spill.geometry.getAttribute('normal')) spill.geometry.computeVertexNormals(); spill.name = 'wheel water'; zone.add(throwsShade(far(spill, 'none', { gone: 200, from: 'own middle' }), false));
+  zone.add(...race(works.race, holder.matrixWorld).map((m) => throwsShade(far(m, 'none', { gone: 90, from: 'own middle' }), false)));
 
   owls(zone, works.owls, scene);
   await wash(zone);
@@ -134,7 +134,7 @@ function owls(zone: Zone, pose: (t: number, dt: number, feet: Vector3, ...more: 
     g.setIndex(from.index ? [...from.index.array] : Array.from({ length: n }, (_, i) => i)); g.computeVertexNormals(); return g;
   };
   set(0);
-  for (const b of birds.slice(0, 2)) { const one = new Mesh(cast(b).applyMatrix4(b.matrixWorld), coat); one.name = 'young owl'; zone.add(far(one, 'none', { gone: 90 })); }
+  for (const b of birds.slice(0, 2)) { const one = new Mesh(cast(b).applyMatrix4(b.matrixWorld), coat); one.name = 'young owl'; zone.add(far(one, 'none', { gone: 90, from: 'own middle' })); }
   const flying = birds[2], body = new Mesh(cast(flying), coat), round = (Math.PI * 2) / 0.53, at: P3[] = [], turns: [number, number, number, number][] = [], q = new Quaternion(), s = new Vector3(), p = new Vector3();
   for (let i = 0; i <= 48; i++) { set((round * i) / 48); flying.matrixWorld.decompose(p, q, s); if (turns.length && q.dot(new Quaternion(...turns.at(-1)!)) < 0) q.set(-q.x, -q.y, -q.z, -q.w); at.push(p.toArray() as P3); turns.push(q.toArray() as [number, number, number, number]); }
   body.geometry.scale(s.x, s.y, s.z); body.name = 'young owl on the wing'; const craft = new Group(); craft.add(far(body, 'none'));

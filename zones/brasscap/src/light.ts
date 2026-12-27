@@ -3,10 +3,9 @@
 import { Color } from 'three';
 import { pixels } from '@engine2/sdk';
 import { AIR, SKY } from '../shaders/common.ts';
-import type { buildRoom } from './build-room.ts';
+import { there, type Room } from './build-room.ts';
 import { lighting } from './room/render/lit.ts';
 
-type Room = Awaited<ReturnType<typeof buildRoom>>;
 const SUN = SKY.towards, clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v)), smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /** The baked probe of sky seen, read between its points as the room's graphics card does. */
@@ -26,10 +25,10 @@ export function cliffShade(room: Room): (x: number, y: number, z: number) => num
   const l = Math.hypot(SUN[0], SUN[2]), U = [SUN[2] / l, 0, -SUN[0] / l], V = [SUN[1] * U[2], SUN[2] * U[0] - SUN[0] * U[2], -SUN[1] * U[0]], SIZE = 2600, HALF = SIZE / 2, C = 250;
   const first = new Int32Array(SIZE * SIZE).fill(-1); let next = new Int32Array(1 << 22), deep = new Float32Array(1 << 22), n = 0;
   const dot = (a: readonly number[], x: number, y: number, z: number): number => a[0] * (x - C) + a[1] * (y - C) + a[2] * (z - C);
-  const all: [ArrayLike<number>, ArrayLike<number>][] = room.terrain.chunks.map((c) => [c.positions, c.indices]); let things = Infinity;
-  room.scene.traverse((o: any) => { if (o.isMesh && !o.isInstancedMesh && o.geometry.attributes.grain) all.push([o.geometry.attributes.position.array, o.geometry.index.array]); });
+  const all: [ArrayLike<number>, ArrayLike<number>][] = room.chunks.map((c) => [c.positions, c.indices]); let things = Infinity;
+  room.scene.traverse((o: any) => { if (o.isMesh && !o.isInstancedMesh && o.geometry.attributes.grain && o.userData.cost !== 'packs' && there(o)) all.push([o.geometry.attributes.position.array, o.geometry.index.array]); });
   for (const [q, [P, I]] of all.entries()) {
-    if (q === room.terrain.chunks.length) things = n;
+    if (q === room.chunks.length) things = n;
     for (let t = 0; t < I.length; t += 3) {
       const u = [0, 0, 0], v = [0, 0, 0], d = [0, 0, 0];
       for (let k = 0; k < 3; k++) { const i = I[t + k] * 3, x = P[i], y = P[i + 1], z = P[i + 2]; u[k] = dot(U, x, y, z) / STEP + HALF; v[k] = dot(V, x, y, z) / STEP + HALF; d[k] = dot(SUN, x, y, z); }

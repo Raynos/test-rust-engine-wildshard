@@ -16,7 +16,7 @@ const STILL = 1e5;
  * Up to here a spray is the room's own card with its picture. From there on it is `flat`: the bend it loses is a pixel wide at most. The sprays of
  * the fifteen boughs that reach out furthest are three times as large and bend by three times as much, so they stay cards for longer.
  */
-const NEAR = { thin: 240, gone: 400 }, NEAR_WIDE = { thin: 600, gone: 1000 }, WIDE = 15, SHOWN = 155;
+const NEAR = { thin: 245, gone: 400 }, NEAR_WIDE = { thin: 600, gone: 1000 }, WIDE = 15, SHOWN = 155;
 
 let tree: Heartpine | null = null;
 const built = (): Heartpine => (tree ??= new Heartpine());

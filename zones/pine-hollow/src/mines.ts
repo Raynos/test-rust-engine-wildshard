@@ -46,7 +46,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   for (const m of rocks) { const g = rockShape(m.geometry); if (g) { slim(g, 0.09, { normal: 0.05, color: 0.2, aCave: 0.08 }); left += g.index!.count / 3; const one = new Mesh(g, stone); one.name = m.name; const at = g.boundingBox!.getCenter(one.position); g.translate(-at.x, -at.y, -at.z); group.add(far(one, 'none', { gone: ROCK })); } }
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }));
   under.add(solid(group, { surface: 'stone' }));
-  under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 420, thin: 330 }), false));
+  under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
   flames(under as never, fires, 120);
   await rides(under as never);
   return { rock: left, props: told.props, pieces: group.children.length };
