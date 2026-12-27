@@ -16,8 +16,8 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 - **Brasscap is quicker to draw from far off:** 9.50 million clocks and not 10.59
 - **What rides on a lift, a ferry or a train counts by where that is,** not as near all along its way. So less is loaded for things
   that are far off just now. OPEN: how much, on the card
-- **A zone's colour tables lie in the shader itself,** not in each pixel's own memory. That costs no time in the wood. OPEN: the memory in Pine Hollow's wood, which was
-  red in 47
+- **A zone's colour tables lie in the shader itself,** not in each pixel's own memory. That costs no time in the
+  wood. OPEN: the memory there, which was red in 47
 - **Where not all copies of a thing find room, they stand a little less far, and none blinks.** And only copies that may show take a
   place: at most 26,000 in Sky Reach and not 97,000. It is at most about a tenth of a millisecond dearer, three runs can't tell it
   from nothing
@@ -31,7 +31,7 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
   ways of those who live there, 87.5 MB in all. As with every new zone file, nobody needs all of it before flying
 - The eight other zones and their tables stay on the disk of whoever has them
 - The files' names end in `-48`. 47's names stay online for this one release, so a page of 47 that is still open goes on
-- Three small files of the world, 0.4 MB, come under the new name though nothing in them changed
+- Two small files of the world, 0.3 MB, come under the new name though nothing in them changed
 - `world.kinds` counts only a zone's own shader text from now on. So a change to the engine's shaders never makes it wrong again, as
   it did in 47
 
