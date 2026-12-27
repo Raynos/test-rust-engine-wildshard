@@ -475,6 +475,10 @@ impl<T: AsRef<JsValue>> FromIterator<T> for Array {
 }
 
 impl Function {
+    /// A program of its own reads no scripts. Whoever calls this is told so: only the page may ask for `makers` and `fresh`.
+    pub fn new_with_args(_: &str, _: &str) -> Function {
+        Function(JsValue::call(|_, _| Err("this program can't run a script".into())))
+    }
     pub(crate) fn run(&self, this: &JsValue, with: &[JsValue]) -> Said {
         match self.0.obj().map(|o| &o.kind) {
             Some(Kind::Call(f)) => f(this, with),

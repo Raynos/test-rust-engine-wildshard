@@ -16,7 +16,7 @@ pub use net::Why;
 use crate::camera::keys;
 use crate::flight::Pose;
 use crate::params::Choice;
-use crate::report::{FrameRow, Now, frame};
+use crate::report::{FrameRow, Now};
 use crate::shared::{In, Shared};
 use crate::who::Who;
 
