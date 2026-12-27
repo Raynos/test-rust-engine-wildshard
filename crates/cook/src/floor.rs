@@ -1,5 +1,5 @@
 //! One picture of a zone's floors, seen from above, for cards that can't draw the ground with the zone's own shader:
-//! `name.floor` beside the zone's file, `cook floor <pack> <out>`. Only the low graphics load it.
+//! `name.floor` beside the zone's file, `cook floor <pack> <zone file> <out>`. Only the low graphics load it.
 //!
 //! In the painted look a ground knows only the colours at its points, which are up to metres apart: Pine Hollow lost the
 //! rings in its wood. Its own shader costs an iPhone 13 three quarters of its pictures. This one costs a single read.
@@ -208,8 +208,8 @@ impl<'a> Meadow<'a> {
 /// Nobody looks straight down, and at a slant each leaf hides more of the ground.
 const LEAVES_SEEN: f32 = 4.0;
 
-/// What a zone's floors look like, or None if it has none.
-pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
+/// What a zone's floors look like, or None if it has none. `of`: the `root_hash` of the zone file that was cooked from it.
+pub fn floor(pack: &[u8], of: &[u8; 32]) -> Result<Option<Vec<u8>>> {
     // For a trial 1 is enough, and takes seconds.
     let fine = std::env::var("FLOOR_LOOKS").ok().and_then(|n| n.parse().ok()).unwrap_or(FINE);
     let pack = &Pack::read(pack)?;
@@ -308,7 +308,7 @@ pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
         }));
     }
     let all: Vec<u8> = mips(picture).into_iter().flat_map(|(size, texels)| blocks(size, &texels)).collect();
-    Ok(Some(format::coder::floor::write(&rows, &all)))
+    Ok(Some(format::coder::floor::write(of, &rows, &all)))
 }
 
 /// All mips as bytes. Texels without floor take the colours round them, for the edge must not get dark.

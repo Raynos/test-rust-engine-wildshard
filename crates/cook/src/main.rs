@@ -107,11 +107,14 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{said}\nhash16, as its .shade has it: before {}, now {}", known(&read(input)?), known(&new));
             write(output, &new)
         }
-        // The picture of its floors, for the low graphics: `cook::floor`.
-        [cmd, input, output] if cmd == "floor" => match cook::floor::floor(&read(input)?)? {
-            Some(file) => write(output, &file),
-            None => Err(format!("{input}: no material of it is a floor")),
-        },
+        // The picture of its floors, for the low graphics: `cook::floor`. From the pack, for the zone file that was cooked from it.
+        [cmd, input, zone, output] if cmd == "floor" => {
+            let of = format::zone::Front::parse(&read(zone)?).map_err(|e| format!("{zone}, which has to be as pages load it: {e}"))?.head.root_hash;
+            match cook::floor::floor(&read(input)?, &of)? {
+                Some(file) => write(output, &file),
+                None => Err(format!("{input}: no material of it is a floor")),
+            }
+        }
         [cmd, input, output] if cmd == "relink" => write(output, &cook::renew::relink(&read(input)?)?),
         // For files that are there already. The zone file says how fine its steps are.
         [cmd, old, zone, made] if cmd == "check-back" => {

@@ -62,6 +62,8 @@ pub struct Floors {
     got: Rc<RefCell<Option<Answer>>>,
     /// Those that have none.
     without: Vec<u32>,
+    /// For the page's report.
+    wrong: Option<String>,
 }
 
 impl Floors {
@@ -78,31 +80,49 @@ impl Floors {
         self.got.borrow().is_some()
     }
 
+    /// Why the last one that came isn't shown, once.
+    pub fn take_wrong(&mut self) -> Option<String> {
+        self.wrong.take()
+    }
+
     /// The card has lost them.
     pub fn forget(&mut self) {
         self.layers = Default::default();
     }
 
-    /// `near`: the kinds of zone within `NEAR`, the nearest first. `name_of` gives the name of one.
-    pub fn step(&mut self, near: &[u32], name_of: impl Fn(u32) -> String) -> Option<Came> {
+    /// `near`: the kinds of zone within `NEAR`, the nearest first. `about` gives the name of one and its file's `root_hash`.
+    pub fn step(&mut self, near: &[u32], about: impl Fn(u32) -> (String, [u8; 32])) -> Option<Came> {
         let near = &near[..near.len().min(LAYERS)];
         if let Some(kind) = self.asked {
             let got = self.got.borrow_mut().take()?;
             self.asked = None;
-            return self.take(kind, got, near);
+            return self.take(kind, got, near, about(kind));
         }
         let is_new = |k: &&u32| !self.layers.contains(&Some(**k)) && !self.without.contains(k);
         let &kind = near.iter().find(is_new)?;
         self.asked = Some(kind);
-        self.ask(&name_of(kind));
+        self.ask(&about(kind).0);
         None
     }
 
-    fn take(&mut self, kind: u32, got: Result<Vec<u8>, String>, near: &[u32]) -> Option<Came> {
-        let rows = got.as_ref().ok().and_then(|f| floor::read(f)).map(|f| f.rows);
-        let (Ok(file), Some(rows)) = (got, rows) else {
+    fn take(&mut self, kind: u32, got: Answer, near: &[u32], (name, zone): (String, [u8; 32])) -> Option<Came> {
+        // A zone may do without.
+        let Ok(file) = got else {
             self.without.push(kind);
             return None;
+        };
+        let rows = match floor::read(&file) {
+            Some(f) if f.of == zone => Ok(f.rows),
+            Some(_) => Err("was made for another file of this zone"),
+            None => Err("can't be read"),
+        };
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(why) => {
+                self.wrong = Some(format!("{name}.floor {why}, so its ground stays plain"));
+                self.without.push(kind);
+                return None;
+            }
         };
         // Somebody has flown on meanwhile. The browser keeps the file.
         if !near.contains(&kind) {
@@ -133,17 +153,25 @@ impl Floors {
 mod tests {
     use super::*;
 
+    const ZONE: [u8; 32] = [7; 32];
+
+    fn about(kind: u32) -> (String, [u8; 32]) {
+        (format!("zone{kind}"), ZONE)
+    }
     fn file(material: u32) -> Vec<u8> {
+        file_of(&ZONE, material)
+    }
+    fn file_of(zone: &[u8; 32], material: u32) -> Vec<u8> {
         let bytes = floor::mips().map(|m| m.1).sum();
-        floor::write(&[Row { material, ..Row::default() }], &vec![0; bytes])
+        floor::write(zone, &[Row { material, ..Row::default() }], &vec![0; bytes])
     }
 
     /// Asks and gets an answer.
-    fn bring(f: &mut Floors, near: &[u32], answer: Result<Vec<u8>, String>) -> Option<Came> {
-        assert!(f.step(near, |_| String::new()).is_none());
-        assert!(f.asked.is_some() && f.step(near, |_| String::new()).is_none(), "one at a time");
+    fn bring(f: &mut Floors, near: &[u32], answer: Answer) -> Option<Came> {
+        assert!(f.step(near, about).is_none());
+        assert!(f.asked.is_some() && f.step(near, about).is_none(), "one at a time");
         f.got.replace(Some(answer));
-        f.step(near, |_| String::new())
+        f.step(near, about)
     }
 
     #[test]
@@ -154,17 +182,21 @@ mod tests {
             assert_eq!((came.kind, came.worn.layer, came.left), (kind, n as u32, None));
             assert_eq!([came.worn.bits(3), came.worn.bits(2)], [(n as u32 + 1) << 16, 0]);
         }
-        assert!(f.step(&[5, 6, 7, 8, 9], |_| String::new()).is_none() && f.asked.is_none(), "no more than four");
+        assert!(f.step(&[5, 6, 7, 8, 9], about).is_none() && f.asked.is_none(), "no more than four");
         let came = bring(&mut f, &[9, 8, 6, 5], Ok(file(3))).unwrap();
         assert_eq!((came.kind, came.worn.layer, came.left), (9, 2, Some(7)));
         // One that is far away by now, one that isn't there, and one that is broken.
         f.asked = Some(4);
         f.got.replace(Some(Ok(file(0))));
-        assert!(f.step(&[9, 8, 6, 5], |_| String::new()).is_none() && f.without.is_empty());
-        assert!(bring(&mut f, &[1, 9], Err("404".into())).is_none());
+        assert!(f.step(&[9, 8, 6, 5], about).is_none() && f.without.is_empty());
+        assert!(bring(&mut f, &[1, 9], Err("404".into())).is_none() && f.take_wrong().is_none());
         assert!(bring(&mut f, &[2, 1, 9], Ok(vec![0; 99])).is_none());
-        assert_eq!(f.without, [1, 2]);
-        assert!(f.step(&[2, 1, 9], |_| String::new()).is_none() && f.asked.is_none(), "nobody asks twice");
+        assert!(f.take_wrong().unwrap().starts_with("zone2.floor can't be read"));
+        // The zone was cooked anew, and its floor wasn't.
+        assert!(bring(&mut f, &[3, 2, 1, 9], Ok(file_of(&[8; 32], 3))).is_none());
+        assert!(f.take_wrong().unwrap().starts_with("zone3.floor was made for another file") && f.take_wrong().is_none());
+        assert_eq!(f.without, [1, 2, 3]);
+        assert!(f.step(&[3, 2, 1, 9], about).is_none() && f.asked.is_none(), "nobody asks twice");
         f.forget();
         assert_eq!(bring(&mut f, &[9], Ok(file(3))).unwrap().left, None);
     }

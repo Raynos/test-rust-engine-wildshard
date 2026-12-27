@@ -1789,6 +1789,11 @@ impl World {
         }
     }
 
+    /// What the page's report has to say about a floor that came, once.
+    pub fn floor_wrong(&mut self) -> Option<String> {
+        self.floors.take_wrong()
+    }
+
     /// The pictures of floors of the zones near by come, one after another.
     fn bring_floors(&mut self, r: &Renderer, at: WorldPos) {
         let cells = (-1..=1).flat_map(|x| (-1..=1).map(move |z| [at.cell[0] + x, at.cell[1] + z]));
@@ -1809,8 +1814,8 @@ impl World {
                 kinds.push(k);
             }
         }
-        let name_of = |k: u32| self.kinds[k as usize].name.clone();
-        let Some(came) = self.floors.step(&kinds, name_of) else { return };
+        let about = |k: u32| (self.kinds[k as usize].name.clone(), self.kinds[k as usize].brief.hash);
+        let Some(came) = self.floors.step(&kinds, about) else { return };
         if let Some(left) = came.left {
             self.kinds[left as usize].wear(r, None, self.tables.baked());
         }

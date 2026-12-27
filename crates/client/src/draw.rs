@@ -1477,6 +1477,9 @@ impl App {
             if r.apart && r.pools.written() > before {
                 r.send_written();
             }
+            if let Some(why) = w.floor_wrong() {
+                tell(&self.scope, "warning", &why);
+            }
         }
         let world = self.world.as_ref();
         let ready = r.pipelines.scheduler().counts().ready;
