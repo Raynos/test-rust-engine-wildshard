@@ -128,8 +128,10 @@ with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
 |                        |          | graphics card, and the page says so|
 | iPhone, iOS 26 or newer| unknown  | Tried at its size on a Mac only.   |
 |                        |          | A real one may lack the memory     |
-| iPad, Android, Windows | not tried| Needs WebGPU and ASTC pictures     |
-| Mac with an Intel chip | no       | Its card can't read ASTC pictures  |
+| iPad, Android          | not tried| Needs WebGPU and ASTC pictures     |
+| Windows PC, in Chrome  | not tried| Should work. Its card reads BC7,   |
+|                        |          | which the page makes from ASTC     |
+| Mac with an Intel chip | not tried| Should work in Chrome, the same way|
 | Any without WebGPU     | no       | The page says what to do           |
 
 `tools/pages/browsers.ts` tries Chrome, Safari's engine and Firefox again, on a

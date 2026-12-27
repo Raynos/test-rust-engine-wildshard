@@ -8,6 +8,7 @@ use cook::picture::{Made, pack_all};
 use cook::texture::{Pictures, cooked, sources, textures_of};
 use cook::wspack::Pack;
 use format::coder::{Tables, picture::Opener};
+use format::zone::Blocks;
 use rayon::prelude::*;
 
 const SIDE: usize = 128;
@@ -30,7 +31,7 @@ fn main() {
                 _ if name.starts_with("the cook") => &old[i],
                 Made::Better(b) => b,
                 Made::Small(p) => {
-                    Opener::ours().open(Tables::ours(), p, &mut open).expect("just packed");
+                    Opener::ours().open(Tables::ours(), p, Blocks::Astc, &mut open).expect("just packed");
                     &open
                 }
                 Made::Same => &old[i],

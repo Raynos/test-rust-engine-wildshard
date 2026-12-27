@@ -648,12 +648,41 @@
     pausedBox.replaceChildren(key(button("Downloading is paused. Keep going", keepGoing), "K"));
     show(pausedBox);
   }
+  /** A minute of flight with few pictures a second makes one report, or we'd never hear of a slow card. */
+  const FEW = 25, LOOK_S = 5;
+  let slowFor = 0, drawn = null;
+  const watching = setInterval(() => {
+    const n = !document.hidden && window.engine2?.canFly?.() ? hear.counts?.() : null, before = drawn;
+    drawn = n?.frames ?? null;
+    if (drawn === null || before === null) return void (slowFor = 0);
+    slowFor = drawn - before < FEW * LOOK_S ? slowFor + LOOK_S : 0;
+    if (slowFor < 60) return;
+    clearInterval(watching);
+    send("slow", details());
+    if (builtIn()) sayWeaker();
+  }, LOOK_S * 1000);
+  /** Windows may give the browser the weaker of two graphics chips. Only Intel's names say for sure that one is built
+   *  in: its cards have "hpg" in theirs. Once closed it never comes again. */
+  const WEAKER = "engine2.weaker", builtIn = () => /Windows/.test(navigator.userAgent) && /^adapter intel (?!.*hpg)/m.test(machine);
+  let weakerBox = null;
+  function sayWeaker() {
+    try { if (localStorage.getItem(WEAKER)) return; } catch { /* no storage */ }
+    const box = weakerBox = notice("weaker"), keys = make("div", "keys"), name = /Edg\//.test(navigator.userAgent) ? "Edge" : "Chrome";
+    keys.append(key(button("Close", closeWeaker), "X"));
+    box.append(make("p", "", `The world runs slowly here. ${name} may be using the weaker of two graphics chips. You can try this: in the Windows Settings open System, Display, Graphics. Add ${name}, or choose it in the list, and set its Options to High performance. Then restart ${name}.`), keys);
+    show(box);
+    note("Said that the weaker of two graphics chips may be in use");
+  }
+  function closeWeaker() {
+    hide(weakerBox);
+    try { localStorage.setItem(WEAKER, "1"); } catch { /* it comes again next time */ }
+  }
   /** Says whether the key was for the panel. The menu takes all keys while it is open, so it asks here first. */
   hear.pausedKey = (e) => {
     if (faulty || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return false;
     const open = (box) => box?.isConnected && !box.classList.contains("small"), run = {
       KeyK: much?.stopped && keepGoing, KeyR: open(renewedBox) && (() => location.reload()),
-      KeyX: open(pausedBox) ? closePaused : open(renewedBox) && (() => hide(renewedBox)) }[e.code];
+      KeyX: open(pausedBox) ? closePaused : open(renewedBox) ? () => hide(renewedBox) : open(weakerBox) && closeWeaker }[e.code];
     if (!run) return false;
     run();
     return true;
@@ -1064,7 +1093,7 @@
     `memory ${navigator.deviceMemory ?? "unknown"} GB or more`, `cores ${navigator.hardwareConcurrency ?? "unknown"}`, "the drawing worker said nothing"].join("\n");
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks clock ms hide within bloom lose lose_at lose_why packs";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks lacks clock ms hide within bloom lose lose_at lose_why packs";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
@@ -1281,7 +1310,7 @@
     [/graphics card was lost/, "The graphics card went away again and again", ["Close other pages and programs that draw a lot.", RELOAD]],
     [/isn't secure/, "This address isn't safe enough for WebGPU", ["Browsers give the graphics card only to addresses that begin with https. Open this page that way."]],
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", BROWSER]],
-    [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.", "Nothing you set here changes that. Open this page on another computer."]],
+    [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC or BC7, and the browser says that this one reads neither. Nearly every computer's card reads one of them.", "Nothing you set here changes that. Open this page on another computer."]],
     // Both only come after the engine has tried its smallest size by itself.
     [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
@@ -1366,6 +1395,10 @@
     p.card.start();
     note(`Engine code here${size ? `, ${mb(size)}` : ""}`);
   };
+
+  /** With the numbers of the corner, for when all runs and something still isn't right: slow, or wrong in the picture. */
+  const details = () => `${report()}\n${window.engine2?.says?.() ?? ""}`;
+  hear.copyDetails = (b) => copy(b, details());
 
   /** Bytes of the world that lie on this computer's disk by now, as the loader counts them, or null. */
   hear.saved = () => (rest?.total ? rest.total - rest.missing : null);

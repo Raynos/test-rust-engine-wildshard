@@ -849,6 +849,10 @@ fn publish(page: &Rc<Page>) {
     set(&api, "overlay", overlay.as_ref());
     overlay.forget();
     let p = page.clone();
+    let says = Closure::<dyn FnMut() -> String>::new(move || p.overlay_text());
+    set(&api, "says", says.as_ref());
+    says.forget();
+    let p = page.clone();
     let clock = Closure::<dyn FnMut(bool)>::new(move |on: bool| {
         p.send(obj(&[("clock", on.into())]).into())
     });

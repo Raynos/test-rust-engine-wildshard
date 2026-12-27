@@ -91,11 +91,11 @@ window.benchmark = (() => {
     row("Browser", own ? `${own.brand} ${own.version}` : navigator.userAgent.slice(0, 200));
     row("Screen", `${Math.round(screen.width * devicePixelRatio)} x ${Math.round(screen.height * devicePixelRatio)}, window ${Math.round(innerWidth * devicePixelRatio)} x ${Math.round(innerHeight * devicePixelRatio)}`);
     row("Shared memory", self.crossOriginIsolated ? "yes" : "no: the engine can't run without it", self.crossOriginIsolated ? {} : { bad: true });
-    const astc = adapter?.features.has("texture-compression-astc");
+    const [astc, bc] = ["astc", "bc"].map((n) => adapter?.features.has(`texture-compression-${n}`));
     row("WebGPU", adapter ? `yes, ${[adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(" ") || "card not named"}` : navigator.gpu ? "no: the browser has it, but gives no card" : "no: this browser has none", adapter ? {} : { bad: true });
     if (adapter) {
       const l = adapter.limits;
-      row("Textures the engine needs", astc ? "yes" : "no: this card can't read ASTC", astc ? {} : { bad: true });
+      row("Textures the engine needs", astc ? "yes, ASTC" : bc ? "yes, BC7" : "no: this card reads neither ASTC nor BC7", astc || bc ? {} : { bad: true });
       row("Largest buffer", `${mb(l.maxBufferSize)}, in one piece for a shader ${mb(l.maxStorageBufferBindingSize)}`);
       data.limits = { maxBufferSize: l.maxBufferSize, maxStorageBufferBindingSize: l.maxStorageBufferBindingSize, maxTextureArrayLayers: l.maxTextureArrayLayers, maxTextureDimension2D: l.maxTextureDimension2D, maxStorageBuffersPerShaderStage: l.maxStorageBuffersPerShaderStage };
       data.features = [...adapter.features].sort();
@@ -109,7 +109,7 @@ window.benchmark = (() => {
       for (const p of phases) if (!p.name.startsWith("file ")) row(`  ${p.name}`, p.to_ms === null ? "not finished" : `${seconds(p.to_ms - p.from_ms)}, from ${seconds(p.from_ms)}`);
     }
     if (error) row("Error", clean(error?.message ?? error), { bad: true });
-    Object.assign(data, { chip: name, memory: navigator.deviceMemory ?? null, cores: navigator.hardwareConcurrency ?? null, isolated: !!self.crossOriginIsolated, webgpu: !!adapter, astc: !!astc,
+    Object.assign(data, { chip: name, memory: navigator.deviceMemory ?? null, cores: navigator.hardwareConcurrency ?? null, isolated: !!self.crossOriginIsolated, webgpu: !!adapter, astc: !!astc, bc: !!bc,
       pixels: [Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio)], phases, downloaded: got, error: error ? clean(error?.message ?? error) : null });
     return { rows, data };
   }

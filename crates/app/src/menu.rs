@@ -972,7 +972,7 @@ const FAULTS: [Fault; 8] = [
         &["ASTC", "no graphics card"],
         "This graphics card can't show this world",
         &[
-            "The world's textures need a card that reads ASTC. Every Mac with an Apple chip can, and no Mac with an Intel chip.",
+            "The world's textures need a card that reads ASTC or BC7, and this one reads neither.",
         ],
     ),
     (

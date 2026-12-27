@@ -90,6 +90,14 @@ pub mod texture_form {
     /// blue alike, with 1 in the fourth. Never sRGB, and one layer.
     pub const EXACT8: u32 = 1;
 }
+/// What a card reads its tiles as. Files hold none but ASTC, and a reader makes the other from them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blocks {
+    #[default]
+    Astc,
+    /// As large as ASTC 4 x 4: 16 bytes for 4 x 4 texels.
+    Bc7,
+}
 /// Bits of `Record::flags` beside those of `group_flags`.
 pub mod record_flags {
     /// Some of its clusters are the finest there is: they are drawn however near the camera comes.
@@ -264,11 +272,7 @@ impl Unpacker {
     fn open<'a>(&'a mut self, how: u8, stored: &'a [u8], most: usize) -> Result<&'a [u8]> {
         match how {
             packing::PLAIN | packing::SOLID => Ok(stored),
-            packing::PICTURE => {
-                let coder = crate::coder::picture::Opener::ours();
-                coder.open(crate::coder::Tables::ours(), stored, &mut self.tile)?;
-                Ok(&self.tile)
-            }
+            packing::PICTURE => self.picture(stored, Blocks::Astc),
             packing::EXACT => {
                 self.room.resize(self.room.len().max(crate::PAGE_SIZE), 0);
                 let to = &mut self.room[..crate::PAGE_SIZE];
@@ -285,6 +289,26 @@ impl Unpacker {
             }
             _ => Err(Error::Decode("a way of packing that this reader doesn't know")),
         }
+    }
+    fn picture(&mut self, stored: &[u8], blocks: Blocks) -> Result<&[u8]> {
+        let coder = crate::coder::picture::Opener::ours();
+        coder.open(crate::coder::Tables::ours(), stored, blocks, &mut self.tile)?;
+        Ok(&self.tile)
+    }
+    /// Checks and opens a tile, with its blocks as the card reads them.
+    pub fn tile<'a>(&'a mut self, number: u32, e: &Entry, stored: &'a [u8], blocks: Blocks) -> Result<&'a [u8]> {
+        // Numbers aren't in blocks.
+        if blocks == Blocks::Astc || e.packing == packing::EXACT {
+            return self.pack(number, e, stored);
+        }
+        e.check(number, stored)?;
+        if e.packing == packing::PICTURE {
+            return self.picture(stored, blocks);
+        }
+        let mut tile = std::mem::take(&mut self.tile);
+        let made = self.open(e.packing, stored, MAX_LINE).and_then(|raw| crate::coder::bc7::from_astc(raw, &mut tile));
+        self.tile = tile;
+        made.map(|()| &self.tile[..])
     }
     /// Checks and opens a pack: the line form of a group, of a near part or of placements, or a tile.
     /// Refuses packs with tables, which have no line form: see [`Unpacker::group`].
@@ -751,6 +775,12 @@ impl<'a> ZoneFile<'a> {
         let list = self.entries(step).ok_or(Error::Bad("step"))?;
         let e = list.get(i).ok_or(Error::Bad("number of a pack"))?;
         u.pack(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?)
+    }
+    /// Texture tile `i`, checked and opened, with its blocks as the card reads them.
+    pub fn tile<'b>(&'b self, i: usize, blocks: Blocks, u: &'b mut Unpacker) -> Result<&'b [u8]> {
+        let list = self.entries(TILES).ok_or(Error::Bad("step"))?;
+        let e = list.get(i).ok_or(Error::Bad("number of a tile"))?;
+        u.tile(list.first + i as u32, &e, slice(self.bytes, e.offset, e.len as u64, "pack")?, blocks)
     }
     /// The line form of a group, or of its near part. Not for `packing::TABLES`.
     pub fn group<'b>(&'b self, group: u32, near: bool, u: &'b mut Unpacker) -> Result<&'b [u8]> {

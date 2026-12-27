@@ -427,6 +427,34 @@ pub struct Setup {
     pub transient: bool,
     /// Draws every new shader once out of sight before it is used.
     pub warm_draws: bool,
+    /// For tests: what the card has and we do as if it hadn't.
+    pub lacks: Lacks,
+}
+
+/// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lacks(u8);
+impl Lacks {
+    /// The words for the page's address, and the feature that each stands for. `limits` is all beyond what every card
+    /// with WebGPU has, and without `apple` the card is somebody else's.
+    const NAMES: [(&str, &str); 6] = [
+        ("astc", "texture-compression-astc"),
+        ("f16", "shader-f16"),
+        ("light", "rg11b10ufloat-renderable"),
+        ("times", "timestamp-query"),
+        ("limits", "limits"),
+        ("apple", "apple"),
+    ];
+    /// Reads words with commas between them. None: there is no such word.
+    pub fn named(words: &str) -> Option<Lacks> {
+        words.split(',').try_fold(Lacks::default(), |all, word| {
+            let i = Self::NAMES.iter().position(|n| n.0 == word)?;
+            Some(Lacks(all.0 | 1 << i))
+        })
+    }
+    pub fn has(self, feature: &str) -> bool {
+        Self::NAMES.iter().enumerate().any(|(i, n)| n.1 == feature && self.0 >> i & 1 == 1)
+    }
 }
 
 /// How many of everything. Taken once at the start, never grown.

@@ -12,6 +12,11 @@ where one meets others. It is signed for the Mac it was
 made on. For others it needs a Developer ID (`SIGN`), which only the owner can
 give.
 
+The program holds two parts, for Apple chips and for Intel, so building it needs
+`rustup target add aarch64-apple-darwin x86_64-apple-darwin`. On a Mac whose card
+has its own memory, the start size goes by that. No Intel Mac has run it yet:
+under Rosetta, on an Apple chip, the Intel part drew all ten zones with BC7.
+
 ## How it is made
 
 - **The world lies in the .app** and is read from there. A start needs no line,

@@ -14,4 +14,6 @@ blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# Reads BC7 blocks, to hold ours against.
+texture2ddecoder = "0.1.2"
 astc-decode = "0.3.1"

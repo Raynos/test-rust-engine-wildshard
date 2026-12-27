@@ -463,7 +463,7 @@ impl Coder<'_> {
     pub fn code(&self, t: &Tile, cosines: &[f32], size: u8, axes: u8, edges: u8, step: u8) -> Option<Coded> {
         let (w, p, levels) = self.round(t, cosines, size, axes, edges, step);
         let mut out = vec![];
-        blocks(&texels(&p, &levels, self.learnt), p.edges, self.maker, &mut out);
+        blocks(&texels(&p, &levels, self.learnt), p.edges, |t, edges| self.maker.block(t, edges), &mut out);
         let (error, opacity) = t.compare(&out);
         // An error says that it is too long, which no useful tile is.
         let pack = w.pack_picture(self.tables).ok()?;

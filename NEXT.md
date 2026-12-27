@@ -371,13 +371,13 @@ Then, on top and each with its own tests:
 - **First:** find out what takes the room in the four largest files: Sky Reach 70 MB, Cratefall 63, Brasscap 47, Signal Dunes 42.
 - **Trap:** if the 240 MB come back one day, every pair of pictures goes to Jake before the file goes in.
 
-### 3.11 Cards that can't read ASTC
+### 3.11 Windows PCs and Intel Macs
 
-The engine refuses every graphics card without ASTC (`crates/gpu/src/device.rs`). That is every Intel Mac, and as far
-as known also nearly every Windows PC with an Nvidia or AMD card. Those read BC7. A block of BC7 is as large as one of
-ASTC 4 x 4, and the reader already makes most ASTC blocks itself (`crates/format/src/coder/astc.rs`), so it could make
-BC7 there and the download would stay the same. Tiles stored as ASTC (form 0) and the ground's need a way across.
-A second hurdle is memory, see 3.12. Work on it began on 26 December, and it was not tried on any such computer yet.
+They read BC7 and not ASTC. The loaders now make BC7 from the same files, so the download stays the same
+(`crates/format/src/coder/bc7.rs`). On such cards the canvas also follows the speed (`crates/client/src/canvas.rs`),
+and the Mac app has a part for Intel. It should work, but it was only tried on an Apple chip that did as if
+(`?lacks=`). Missing: the first real try, see [docs/try-on-a-pc.md](docs/try-on-a-pc.md), and then the prices.
+A second hurdle is memory, see 3.12.
 
 ### 3.12 Five gigabytes
 
@@ -390,6 +390,14 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
   about a tenth by calculation. An early try with 48 to 50 bytes took 113 to 868 MB less in five of six places.
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
 - No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
+
+### 3.13 For release 48: Brasscap's street
+
+Dark bands lie on it, on Macs too. The shader paints no road where the height in the roads' picture is 8 m or more off,
+and that height is the green of a colour picture. In blocks 3.1 % of the picture's texels are that far off with ASTC and
+3.0 % with BC7, in other places, so the bands change with the form of the blocks. Two runs with the same form are alike.
+`c3d67bd6` makes the heights an exact picture. It is on today's main as `brass-heights`, and needs Brasscap cooked
+again: together with the cook's cure for thin lines.
 
 ## 4. Open branches
 

@@ -27,6 +27,7 @@ pub mod brief;
 pub mod budget;
 pub mod came;
 pub mod camera;
+pub mod canvas;
 pub mod change;
 pub mod closing;
 pub mod crowd;
