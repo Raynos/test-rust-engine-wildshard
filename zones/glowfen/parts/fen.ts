@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { castsShadow, far, kind, solid, surface, type Zone } from '@engine2/sdk';
-import { cage, globe, mote, shine, water as waterShader } from '../shaders/index.ts';
+import { cage, globe, mote, shine, tree as treeShader, water as waterShader } from '../shaders/index.ts';
 import { channelX, fenHeight, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
 
 export function materials() {
@@ -19,6 +19,7 @@ export function materials() {
     lantern: surface(globe, { light: '#ffb347', power: 4, paint: '#ffcf7a' }, { name: 'lantern' }),
     reed: new THREE.MeshStandardMaterial({ name: 'reed', color: '#2c4a2a', roughness: 0.8, side: THREE.DoubleSide }),
     cage: surface(cage, {}, { name: 'cage' }),
+    litBark: surface(treeShader, { colour: '#2b2219', rough: 0.9 }, { name: 'bark', fog: false }), litLeaf: surface(treeShader, {}, { name: 'leaf', fog: false }),
     board: new THREE.MeshStandardMaterial({ name: 'board-glow', color: '#3ff2e0', emissive: '#3ff2e0', emissiveIntensity: 2.2, roughness: 0.5 }),
   };
 }
@@ -32,18 +33,39 @@ const hiddenSolid = (geometry: THREE.BufferGeometry, material: THREE.Material, w
   mesh.visible = false;
   return solid(mesh, { surface: what, always });
 };
-/** The caps at the trees' feet: where, and how large. */
-function capRows(): { pink: boolean; x: number; z: number; s: number; lift: number }[] {
+/** The caps at the trees' feet: which tree, where, and how large. */
+function capRows(): { pink: boolean; tree: number; x: number; z: number; s: number; lift: number }[] {
   const rand = stream(19), spots = mangroveSpots();
   return Array.from({ length: 420 }, (_, i) => {
-    const [sx, sz] = spots[Math.floor(rand() * spots.length)]!, a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
+    const tree = Math.floor(rand() * spots.length), [sx, sz] = spots[tree]!, a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
     const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r;
-    return { pink: i % 3 === 0, x, z, s, lift: rand() * 0.7 };
+    return { pink: i % 3 === 0, tree, x, z, s, lift: rand() * 0.7 };
   });
 }
+/**
+ * The light of the caps on a tree, as colours of its points: each side gets what shines on it from below. Many times what so small
+ * lamps would give; never more than MOST. The shader lets a trace of it through, or a crown before a bright neighbour would have no shape.
+ */
+const CAPLIGHT = 0.35, MOST = 0.028;
+function litFromBelow(geometry: THREE.BufferGeometry, tree: THREE.Object3D, caps: readonly { at: THREE.Vector3; colour: THREE.Color; s: number }[], flat: boolean): THREE.BufferGeometry {
+  const g = flat && geometry.index ? geometry.toNonIndexed() : geometry; if (flat) g.computeVertexNormals(); tree.updateMatrix();
+  const pos = g.attributes.position!, nrm = g.attributes.normal!, out = new Float32Array(pos.count * 3), p = new THREE.Vector3(), n = new THREE.Vector3(), to = new THREE.Vector3(), sum = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(tree.matrix); n.fromBufferAttribute(nrm, i); sum.setRGB(0, 0, 0);
+    for (const c of caps) {
+      const d2 = to.copy(c.at).sub(p).lengthSq(), k = Math.max(0, (to.divideScalar(Math.sqrt(d2)).dot(n) + 0.35) / 1.35);
+      sum.r += c.colour.r * k * c.s * c.s / (d2 + 4); sum.g += c.colour.g * k * c.s * c.s / (d2 + 4); sum.b += c.colour.b * k * c.s * c.s / (d2 + 4);
+    }
+    const all = CAPLIGHT / 1.35, top = Math.max(sum.r, sum.g, sum.b) * all, ease = top > 0 ? all * (1 - Math.exp(-top / MOST)) * MOST / top : 0;
+    out[i * 3] = sum.r * ease; out[i * 3 + 1] = sum.g * ease; out[i * 3 + 2] = sum.b * ease;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(out, 3));
+  return g;
+}
+
 /** Mangroves: arched stilt roots, a leaning trunk, a dark canopy. Every tree is its own shape, as in the live zone. */
 export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
-  const rand = stream(13);
+  const rand = stream(13), rows = capRows();
   kind(part, 'tree');
   mangroveSpots().forEach(([x, z, s], n) => {
     const top = new THREE.Vector3(lerp(-0.6, 0.6, rand()), 3.2, lerp(-0.6, 0.6, rand())), bark: THREE.BufferGeometry[] = [], leaf: THREE.BufferGeometry[] = [];
@@ -64,7 +86,9 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
     tree.name = `mangrove-${n + 1}`;
     tree.position.set(x, land.height(x, z) - 0.1, z);
     tree.scale.setScalar(s);
-    const trunkMesh = new THREE.Mesh(joined(bark), M.bark), crown = new THREE.Mesh(joined(leaf), M.leaf);
+    const mine = rows.filter((c) => c.tree === n).map((c) => ({ at: new THREE.Vector3(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z), colour: new THREE.Color(c.pink ? '#ff4fd8' : '#3ff2e0'), s: c.s }));
+    const lit = (g: THREE.BufferGeometry, flat: boolean): THREE.BufferGeometry => litFromBelow(g, tree, mine, flat);
+    const trunkMesh = new THREE.Mesh(lit(joined(bark), false), M.litBark), crown = new THREE.Mesh(lit(joined(leaf), true), M.litLeaf);
     trunkMesh.name = 'bark'; crown.name = 'crown';
     tree.add(trunkMesh, crown);
     const post = hiddenSolid(new THREE.CylinderGeometry(1.2 * s, 1.2 * s, 3, 8), M.bark, 'wood', true);   // else one runs in between the roots and is held there

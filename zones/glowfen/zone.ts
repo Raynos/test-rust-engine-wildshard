@@ -43,6 +43,7 @@ export default defineZone({
   zone.loss('mist: the room\'s goes by the depth in front of the camera and ours by the distance, so at the sides of a wide picture ours is thicker');
   zone.loss('bloom: the engine\'s own two glows stand for the room\'s five blurs; what shines is raised so that they come out alike');
   zone.loss('water: the room\'s mirror goes out in one step when the eye crosses the middle to the north; here it does so over 30 m');
+  zone.loss('trees: a trace of light from the caps at their feet lies on them, which the room doesn\'t have, and never more than 0.6 of the mist: else they are black before a bright neighbour');
   zone.loss('fireflies and spores: near the edge of the picture a dot is drawn out a little, as a ball there is; the room keeps it round');
   zone.loss('raft: it leaves on a timetable (10 s wait, 45 s each way), not when someone steps on');
   zone.loss('shrine: the six lit sockets, the great flame and the lit trail only appear during the quest, so they are left out');
