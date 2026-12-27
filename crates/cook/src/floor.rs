@@ -247,12 +247,21 @@ pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
             let h = Some(&hits[i]).filter(|h| is_top(h))?;
             let at = plan.at(i % plan.size[0], i / plan.size[0]);
             let set = &sets[h.set as usize];
-            let (material, mut spot) = spot_on(&src[set.mesh], set, h.place as usize, h.tri as usize, at, plan.step.max_element())?;
-            if looks.reads_light(material as usize) {
-                let sun = pack.json.spaces[spot.space].sun.as_ref().map(|s| Vec3::from(s.dir));
-                spot.light = dark.at(spot.space, &[spot.pos], spot.normal, sun);
-            }
-            Some((material, spot))
+            spot_on(&src[set.mesh], set, h.place as usize, h.tri as usize, at, plan.step.max_element())
+        };
+        // Light is worked out once for each texel, at its first floor: it takes far longer than all of the texel's looks.
+        let texel_of = |i: usize| i / plan.size[0] / fine * inner + i % plan.size[0] / fine;
+        let light_of = |t: usize| -> Option<[f32; 2]> {
+            let first = t / inner * fine * plan.size[0] + t % inner * fine;
+            let mut own = (0..fine * fine).map(|k| first + k / fine * plan.size[0] + k % fine);
+            let (material, spot) = own.find_map(&spot)?;
+            let sun = pack.json.spaces[spot.space].sun.as_ref().map(|s| Vec3::from(s.dir));
+            looks.reads_light(material as usize).then(|| dark.at(spot.space, &[spot.pos], spot.normal, sun))
+        };
+        let lights: Vec<Option<[f32; 2]>> = (0..inner * inner).into_par_iter().map(light_of).collect();
+        let spot = |i: usize| {
+            let (material, spot) = spot(i)?;
+            Some((material, Spot { light: lights[texel_of(i)].unwrap_or(spot.light), ..spot }))
         };
         // Finished light over the brightest there is, but for the few lamps and sparks.
         let unlit = |m: u32| looks.is_unlit(m as usize);
