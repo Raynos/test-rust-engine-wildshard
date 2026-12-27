@@ -4,10 +4,11 @@ import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, ShaderLib, Vecto
 import { castsShadow, type SurfaceMaterial } from '@engine2/sdk';
 import { kiteMaterial } from '../shaders/kite.ts';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
-import { propMaterial } from '../shaders/props.ts';
+import { onStall, propMaterial, through } from '../shaders/props.ts';
 import { rockMaterial } from '../shaders/rock.ts';
 import { cutsOf, clip, EDGE, ROCK_EDGE, type Cut, type Side } from './edge.ts';
 import type { Room } from './build-room.ts';
+import { terrainLight } from './hill.ts';
 
 export interface Maps { noise: Texture; beds: Texture; weaving: Texture; spray: Texture }
 export type Report = Record<string, { meshes: number; triangles: number }>;
@@ -68,6 +69,8 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
   };
   const shape = (p: Part, g: BufferGeometry): BufferGeometry => { const out = new BufferGeometry(); for (const k of ['position', 'normal']) out.setAttribute(k, p.take(g.getAttribute(k) as Attr)); out.setIndex(new BufferAttribute(Uint32Array.from(p.index), 1)); return out; };
 
+  /** How much sun the land alone lets through to a point: what shines through leaves and cloth, see hill.ts. `over`: counted as so high above the ground. */
+  const land = terrainLight((x, z) => room.terrain.heightAt(x, z)), spotAt = new Vector3(), landAt = (g: BufferGeometry, i: number, at: Matrix4, over: number): number => { spotAt.fromBufferAttribute(g.getAttribute('position'), i).applyMatrix4(at); return land(spotAt.x, spotAt.z, over); };
   const batches = new Set<Object3D>((room.g.sleeperRig.stone as { mesh: Object3D }[]).map((b) => b.mesh));
   room.scene.traverse((o) => {
     const mesh = o as Mesh; if (!mesh.isMesh || !visible(mesh)) return;
@@ -94,22 +97,24 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
   }
 
   function props(name: string, g: BufferGeometry, m: Material, at: Matrix4): void {
-    const S = g.getAttribute('aSurf') as Attr, U = g.getAttribute('aUv') as Attr, dust = settingsOf(m).uDustCol.value as Color, market = settingsOf(m).uMarket?.value as Texture | undefined, kinds = new Map<string, ReturnType<typeof stuffOf>>();
+    const S = g.getAttribute('aSurf') as Attr, U = g.getAttribute('aUv') as Attr, dust = settingsOf(m).uDustCol.value as Color, market = settingsOf(m).uMarket?.value as Texture | undefined, bench = (settingsOf(m).uMarketBase?.value ?? 0) as number, kinds = new Map<string, ReturnType<typeof stuffOf>>();
     const parts = split(g, (i, tri) => {
       let kind = Math.round(S.getX(i)); if (kind > 15) kind -= 16; const s = stuffOf(kind, kind === 14 ? Math.min(...tri.map((k) => U.getX(k))) : U.getX(i)), key = `${s.stuff} ${s.mark ?? 0} ${s.glaze ?? 0} ${s.thin ?? 0}`; kinds.set(key, s); return key;
     });
+    // The market's shade lies on its marked stones and on what stands on them.
+    const shaded = (s: ReturnType<typeof stuffOf>): boolean => !!market && (s.stuff === 'paving' ? !!s.mark : onStall.has(s.stuff));
     for (const [key, p] of parts) {
-      const s = kinds.get(key)!, out = shape(p, g), [lu, lv] = s.less ?? [0, 0]; out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r) => { r[3] = 1; }, 4));
+      const s = kinds.get(key)!, out = shape(p, g), [lu, lv] = s.less ?? [0, 0]; out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r, i) => { r[3] = through.has(s.stuff) ? landAt(g, i, at, 0.4) : 1; }, 4));
       out.setAttribute('uv', p.take(U, (r) => { r[0] -= lu; r[1] -= lv; }));
       if (s.stuff === 'yarn') out.setAttribute('aDye', p.take(S, (r) => { const code = Math.round(r[1]) * 256 + Math.round(r[3]), c = [Math.floor(code / 2048) / 31, (Math.floor(code / 32) % 64) / 63, (code % 32) / 31].map((v) => Math.pow(v, 2.2)), sway = r[2] / 255; r.splice(0, 4, ...c, sway); }));
       else out.setAttribute('aThing', p.take(S, (r) => { r.splice(0, 4, r[1] / 32, r[2] / 255, r[3] / 64); }, 3));
-      put(`prop: ${s.stuff}`, `${name} ${s.stuff}`, out, once(`prop ${key} ${dust.getHexString()}${market && s.mark ? ' market' : ''}`, () => propMaterial(s.stuff, dust, maps, { mark: s.mark ?? 0, glaze: s.glaze ?? 0, thin: s.thin ?? 0, ...(market && s.mark && s.stuff === 'paving' ? { market } : {}) })), at);
+      put(`prop: ${s.stuff}`, `${name} ${s.stuff}`, out, once(`prop ${key} ${dust.getHexString()}${shaded(s) ? ' market' : ''}`, () => propMaterial(s.stuff, dust, maps, { mark: s.mark ?? 0, glaze: s.glaze ?? 0, thin: s.thin ?? 0, ...(shaded(s) ? { market, bench } : {}) })), at);
     }
   }
   function palms(name: string, g: BufferGeometry, at: Matrix4): void {
     const A = g.getAttribute('aPalm') as Attr;
     for (const [key, p] of split(g, (i) => String(Math.round(A.getX(i))))) {
-      const kind = Number(key), out = shape(p, g); out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r) => { r[3] = 1; }, 4)); out.setAttribute('uv', p.take(g.getAttribute('uv') as Attr)); out.setAttribute('aPalm', p.take(A, (r) => { r.shift(); }, 3));
+      const kind = Number(key), over = kind > 6 ? 0.12 : kind === 6 ? 0.42 : 0.46, out = shape(p, g); out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r) => { r[3] = 1; }, 4)); out.setAttribute('uv', p.take(g.getAttribute('uv') as Attr)); out.setAttribute('aPalm', p.take(A, (r, i) => { r.shift(); r[3] = landAt(g, i, at, over); }, 4));
       put(`palm ${key}`, `${name} ${key}`, out, once(`palm ${key}`, () => (kind < 2 ? barkMaterial(maps.noise, kind) : kind === 2 ? frondMaterial(maps.spray) : greenMaterial(maps.noise, kind))), at);
     }
   }

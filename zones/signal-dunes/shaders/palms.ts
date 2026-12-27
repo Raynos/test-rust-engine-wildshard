@@ -4,7 +4,7 @@ import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { AMBS, SUNC, WIND, f } from './common.ts';
 
 const wind = `vec2f(${f(WIND.x)}, ${f(WIND.z)})`;
-/** `aPalm`: how far it bends, its own beat, how loose it hangs. A gust crosses the whole basin. */
+/** `aPalm`: how far it bends, its own beat, how loose it hangs, and how much sun the land alone lets through to it (src/hill.ts): that much shines through a leaf. A gust crosses the whole basin. */
 const move = (name: string): string => /* wgsl */ `
 fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let w = v.extra.x; let front = dot(v.pos.xz, ${wind}) * 0.215 - v.time * 1.59; let phase = front + w * 1.84; let beat = sin(phase) * 0.65 + sin(phase * 1.71 + 1.62) * 0.35;
@@ -39,7 +39,7 @@ fn surface_dunes_palm_frond(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Smaller copies of the picture blur the leaflets into gaps: ask for less cover there, or far crowns go bald.
   let lod = max(0.0, 0.5 * log2(max(1e-5, max(dot(p.ddx_uv, p.ddx_uv), dot(p.ddy_uv, p.ddy_uv)) * 1048576.0))); let need = mix(0.36, 0.224, smoothstep(2.0, 5.3, lod));
   var c = p.col.rgb; let n = normalize(p.nrm + vec3f(0.37, 0.16, 0.2) * (fib.b - 0.5)); c = mix(c, c * vec3f(1.46, 1.05, 0.61), clamp(fib.g, 0.0, 1.0)) * (0.38 + fib.r * 1.08);
-  let g = (c * vec3f(1.0, 1.01, 0.48) * (0.21 + 0.184 * pow(max(0.0, dot(-V, L)), 3.2)) * max(0.0, dot(-p.nrm, L)) + vec3f(0.094, 0.091, 0.056) * pow(max(0.0, dot(reflect(-L, p.nrm), V)), 18.0)) * SUNC * max(p.sun, 0.9);
+  let g = (c * vec3f(1.0, 1.01, 0.48) * (0.21 + 0.184 * pow(max(0.0, dot(-V, L)), 3.2)) * max(0.0, dot(-p.nrm, L)) + vec3f(0.094, 0.091, 0.056) * pow(max(0.0, dot(reflect(-L, p.nrm), V)), 18.0)) * SUNC * p.extra.w;
   var s: Surface; s.color = c; s.alpha = t.a * 0.36 / need; s.nrm = n; s.rough = 1.0; s.glow = g; s.metal = 0.0; s.lit = 0.0; return s;
 }` });
 
@@ -54,13 +54,13 @@ fn surface_dunes_palm_green(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   else if ($kind < 4.5) {
     let a = vec2f(uv.x * 0.52, uv.y); let s1 = vec2f(0.35, 0.057); let s2 = vec2f(1.09, 0.22); let grain = dunes_palm_green_n(p, m, a * s1, s1); let hairs = dunes_palm_green_n(p, m, a * s2 + grain.ra * 0.36, s2); let screen = 1.0 - smoothstep(0.06, 0.35, wide * 0.52); let rim = smoothstep(0.74, 0.99, abs(uv.x));
     c *= 1.0 + (hairs.a - 0.5) * 0.48 + (0.66 * (1.0 - smoothstep(0.012, 0.11, abs(uv.x))) + 0.25 * rim) * screen + 0.52 * (grain.g - 0.5); c = mix(c, c * vec3f(1.6, 1.05, 0.65), rim * smoothstep(0.39, 0.63, grain.r)); 
-    g = (c * vec3f(1.0, 1.01, 0.48) * (0.21 + 0.184 * pow(max(0.0, dot(-V, L)), 3.2)) * through + vec3f(0.094, 0.091, 0.056) * pow(max(0.0, dot(reflect(-L, wN), V)), 18.0)) * SUNC * max(p.sun, 0.9);
+    g = (c * vec3f(1.0, 1.01, 0.48) * (0.21 + 0.184 * pow(max(0.0, dot(-V, L)), 3.2)) * through + vec3f(0.094, 0.091, 0.056) * pow(max(0.0, dot(reflect(-L, wN), V)), 18.0)) * SUNC * p.extra.w;
   } else if ($kind > 6.5) {
     let s1 = vec2f(0.33, 0.081); let grain = dunes_palm_green_n(p, m, uv * s1 + p.pos.xz * 0.065, s1); let rim = smoothstep(0.69, 0.98, abs(uv.x)); let local = 1.0 - smoothstep(0.18, 0.97, wide); let wet = 1.0 - smoothstep(-14.09, -13.963, p.pos.y + (grain.g - 0.5) * 0.085);
     if ($kind < 7.5) { c *= 1.0 + 0.37 * (grain.a - 0.5) + (0.5 * (1.0 - smoothstep(0.016, 0.129, abs(uv.x))) + 0.46 * rim) * local - 0.18 * (1.0 - uv.y); c = mix(c, c * vec3f(1.51, 0.96, 0.71), rim * local * smoothstep(0.41, 0.63, grain.r)); } else { c *= 0.48 + grain.g * 0.97; }
-    c *= 1.0 - 0.52 * wet; g = SUNC * p.sun * (c * vec3f(1.0, 0.97, 0.53) * through * (0.23 + 0.29 * pow(max(0.0, dot(V, -L)), 2.1)) + vec3f(0.13, 0.114, 0.072) * pow(max(0.0, dot(reflect(-L, wN), V)), 26.0) * (0.87 + wet));
+    c *= 1.0 - 0.52 * wet; g = SUNC * p.extra.w * (c * vec3f(1.0, 0.97, 0.53) * through * (0.23 + 0.29 * pow(max(0.0, dot(V, -L)), 2.1)) + vec3f(0.13, 0.114, 0.072) * pow(max(0.0, dot(reflect(-L, wN), V)), 26.0) * (0.87 + wet));
   } else if ($kind > 5.5) {
-    c *= 0.76 + 0.58 * dunes_palm_green_n(p, m, uv * 0.57 + p.pos.yx * 0.29, vec2f(0.57)).a - 0.17 * smoothstep(0.61, 1.0, uv.y); g = SUNC * (0.16 * pow(max(0.0, dot(reflect(-L, wN), V)), 16.0) * vec3f(1.0, 0.82, 0.61) + pow(max(0.0, dot(-L, V)), 3.0) * through * 0.41 * c) * p.sun;
+    c *= 0.76 + 0.58 * dunes_palm_green_n(p, m, uv * 0.57 + p.pos.yx * 0.29, vec2f(0.57)).a - 0.17 * smoothstep(0.61, 1.0, uv.y); g = SUNC * (0.16 * pow(max(0.0, dot(reflect(-L, wN), V)), 16.0) * vec3f(1.0, 0.82, 0.61) + pow(max(0.0, dot(-L, V)), 3.0) * through * 0.41 * c) * p.extra.w;
   }
   ${END('g')}
 }` });
