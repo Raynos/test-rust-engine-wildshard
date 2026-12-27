@@ -103,9 +103,9 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       await ends();
       await opens();
       await until(() => of('died').length === 3, 'no report of the end after a while');
-      const { text } = of('died')[2]!, rows = text.split('\n').filter((l) => l.includes('pictures a second'));
+      const { text } = of('died')[2]!, rows = text.split('\n').filter((l) => l.includes(' FPS, '));
       assert.match(text, /\ngraphics Low\n/);
-      assert.match(rows[0]!, /^ +\d+ s +(29|30|31)\.\d pictures a second, \d+(\.\d)? MB to the card, 61(\.0)? MB in the drawing worker, the card 35 ms at most so far, the page [\d,]+ ms late, another size$/);
+      assert.match(rows[0]!, /^ +\d+ s +(29|30|31)\.\d FPS, \d+(\.\d)? MB to the card, 61(\.0)? MB in the drawing worker, the card 35 ms at most so far, the page [\d,]+ ms late, another size$/);
       assert.ok(rows.length <= 12 && rows.every((r) => r.length < 220), 'the collector takes 64 KB, and this has to stay far below');
       assert.doesNotMatch(text, /somebody|SM-S921B/);
     });

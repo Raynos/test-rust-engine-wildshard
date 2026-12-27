@@ -845,7 +845,7 @@
       const fresh = window.goesFresh().catch(() => false), next = async () => (await fresh ? window.byFresh(url) : location.reload());
       engine().leave().then(next, next);
     };
-    const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more pictures a second.");
+    const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more FPS.");
     const paint = () => {
       const base = was.sets[want.low ? "low" : "high"], now = { ...base, ...want.own }, onOff = [["On", true], ["Off", false]];
       const one = (name, key, options) => choices(name, now[key], options, (value) => {

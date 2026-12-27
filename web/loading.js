@@ -1222,7 +1222,7 @@
   /** What found no room in a list on the card, so that something far away was left out. "" if all did. */
   function full() {
     const n = hear.counts?.() ?? numbers ?? {};
-    return [n.listsFull && `${count(n.listsFull)} things were left out`, n.crowded && `in ${count(n.crowded)} pictures zones far away went without what stands on them, last from ${count(n.crowdedFrom)} m on`,
+    return [n.listsFull && `${count(n.listsFull)} things were left out`, n.crowded && `in ${count(n.crowded)} frames zones far away went without what stands on them, last from ${count(n.crowdedFrom)} m on`,
       n.roomsShort && `${count(n.roomsShort)} zones have no room for their models`].filter(Boolean).join(", ");
   }
 
@@ -1276,7 +1276,7 @@
       row.looked = now;
       if (now - row.from < ROW_MS - 500) return;
       const s = (now - row.from) / 1000;
-      course.push(`         ${(now / 1000).toFixed(0).padStart(5)} s ${((n.frames - row.frames) / s).toFixed(1).padStart(5)} pictures a second, ${mb(n.sentBytes - row.sent)} to the card, ${mb(n.wasmBytes)} in the drawing worker, `
+      course.push(`         ${(now / 1000).toFixed(0).padStart(5)} s ${((n.frames - row.frames) / s).toFixed(1).padStart(5)} FPS, ${mb(n.sentBytes - row.sent)} to the card, ${mb(n.wasmBytes)} in the drawing worker, `
         + `the card ${count(n.cardWait)} ms at most so far, the page ${count(row.late)} ms late${hid ? ", hidden" : ""}${sized ? ", another size" : ""}`);
       if (course.length > ROWS) course.shift();
     }
