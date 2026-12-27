@@ -1,9 +1,11 @@
 // The SDK as somebody outside has it: which Node, which programs, how a zone begins in a repository of its own.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { findChrome } from '../../shader/src/check/index.ts';
 import { program } from '../src/kit.ts';
 import { tooOld } from '../src/node-version.ts';
@@ -80,4 +82,17 @@ test('an option that does not exist is found by the types', () => {
 test('a Chrome that is not where one says it is gives one clear sentence', () => {
   having('CHROME', '/nowhere/chrome', () => assert.throws(() => findChrome(), /^Error: CHROME says \/nowhere\/chrome, and nothing is there$/));
   having('CHROME', process.execPath, () => assert.equal(findChrome(), process.execPath));
+});
+
+test("a fault in a zone's own code names its line, also far from any folder called zones", () => {
+  const cli = join(import.meta.dirname, '../src/cli.ts'), sdk = pathToFileURL(join(import.meta.dirname, '../src/index.ts')).href;
+  within({ '.git/x': '', 'mill/src/pier.ts': "import type { Zone } from 'SDK';\n\nexport const pier = (zone: Zone): void => {\n  zone.spawn([Number.NaN, 0, 0]);\n};\n".replace('SDK', sdk), 'mill/zone.ts': `import { defineZone } from '${sdk}';\nimport { pier } from './src/pier.ts';\n\nexport default defineZone({ slug: 'mill' }, (zone) => {\n  pier(zone);\n});\n` }, (at) => {
+    const run = spawnSync(process.execPath, [cli, 'build', 'mill', '--no-cook'], { cwd: at, encoding: 'utf8' });
+    assert.equal(run.status, 1, run.stdout);
+    const lines = run.stderr.trimEnd().split('\n');
+    assert.ok(lines.some((l) => /^ {2}Fix: /.test(l)), run.stderr);
+    // First where it happened, then who asked for it, and none of the SDK's own lines.
+    const places = lines.filter((l) => /^\s+at /.test(l)).map((l) => /([\w-]+\.ts):(\d+):\d+/.exec(l)?.slice(1).join(':'));
+    assert.deepEqual(places, ['pier.ts:4', 'zone.ts:5']);
+  });
 });

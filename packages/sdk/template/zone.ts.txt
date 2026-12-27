@@ -39,4 +39,6 @@ export default defineZone({ slug: 'SLUG', name: 'SLUG', seed: 1 }, (zone) => {
   zone.mover('lift', lift, { seconds: 24, path: [[9, foot, 0], [9, foot + 22, 0]], wait: 3, back: true });
 
   zone.spawn([0, height(0, 30), 30]);
+  // From here the menu shows the zone, and `wshard look --pictures` takes its pictures: a place, then how far to turn left from north, and up.
+  zone.view([34, height(34, 44) + 8, 44], 0.66, 0.02);
 });

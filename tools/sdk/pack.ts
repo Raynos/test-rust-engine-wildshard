@@ -1,10 +1,11 @@
 // Packs the SDK for somebody whose zone lies in a repository of its own, with nothing of this one:
 //
-//   node tools/sdk/pack.ts <folder> [--ready <folder of programs>]
+//   node tools/sdk/pack.ts <folder> [--ready <folder of programs>] [--page <built page>]
 //
 // It leaves `engine2-sdk-<version>.tgz` there. What to do with it in the other repository is in `docs/build-a-zone.md`, which goes along.
 // The folder of programs has one folder for each system, called as Node calls it, such as `darwin-arm64/`, with `cook`, `hides` and `above` in it.
-// Without them the kit makes packs, and cooks nothing.
+// Without them the kit makes packs, and cooks nothing. The page is what `web/build.sh` made: without it there is no `wshard look`.
+// Build both with rustc's `--remap-path-prefix`, or packing refuses them: Rust writes the folders of its sources into what it builds.
 //
 // Node runs TypeScript, but not inside `node_modules`, so what is packed is JavaScript with its types. The folders stay as they
 // are here, for the SDK reads the engine's own shaders, `crates/gpu/src/wgsl`, by their place. Nothing is published.
@@ -14,8 +15,9 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { deadLinks, privateThings } from './clean.ts';
+import { pageForAuthors } from './page.ts';
 
-const { values: { ready }, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: 'string' } } });
+const { values: { ready, page: built }, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: 'string' }, page: { type: 'string' } } });
 const root = join(import.meta.dirname, '../..'), to = resolve(positionals[0] ?? '.'), work = mkdtempSync(join(tmpdir(), 'sdk-')), own = join(work, 'package');
 const run = (tool: string, args: string[], cwd: string): string => {
   const r = spawnSync(tool, args, { cwd, encoding: 'utf8' });
@@ -43,6 +45,7 @@ try {
     if (!existsSync(join(ready, system, file))) throw new Error(`${join(ready, system)} has no ${file}`);
     mkdirSync(dirname(one), { recursive: true }); cpSync(join(ready, system, file), one); chmodSync(one, 0o755);
   }
+  if (built) { mkdirSync(join(own, 'page')); pageForAuthors(built, join(own, 'page'), readFileSync(join(root, 'web/credits.txt'), 'utf8')); }
   const both = (path: string): object => ({ types: path.replace(/\.ts$/, '.d.ts'), default: js(path) });
   const exported = (from: Record<string, string>, folder: string, before: string): [string, unknown][] => Object.entries(from).map(([name, path]) => [before + name.slice(1), path.endsWith('.ts') ? both(`./${folder}/${path.slice(2)}`) : `./${folder}/${path.slice(2)}`]);
   writeFileSync(join(own, 'package.json'), JSON.stringify({

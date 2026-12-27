@@ -69,6 +69,18 @@ export class Chrome {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   }
+  /** Opens an address, in a window of that size. */
+  async visit(url: string, width: number, height: number): Promise<void> {
+    await this.#send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const went = await this.#send('Page.navigate', { url }); if (went.errorText) throw new Error(`${url}: ${went.errorText}`);
+    for (let i = 0; i < 100; i++) { if (await this.run(() => location.href !== 'about:blank' && document.readyState !== 'loading').catch(() => false)) return; await nap(100); }
+    throw new Error(`${url} didn't load`);
+  }
+  /** What the window shows, as a WebP, larger or smaller by `scale`. */
+  async photo(quality: number, scale = 1): Promise<Buffer> {
+    const [width, height] = await this.run(() => [innerWidth, innerHeight]);
+    return Buffer.from((await this.#send('Page.captureScreenshot', { format: 'webp', quality, clip: { x: 0, y: 0, width, height, scale } }, 60_000)).data, 'base64');
+  }
   async stop(): Promise<void> {
     try { this.#socket?.close(); } catch { /* already gone */ }
     const gone = new Promise<void>((r) => { if (this.#child.exitCode !== null) r(); else this.#child.once('exit', () => r()); });

@@ -21,6 +21,7 @@ import { program } from './kit.ts';
 import { createZone, isOurs, otherCopy, typeFaults } from './own-repo.ts';
 import { handIn } from './send.ts';
 import { makeMap } from './make-map.ts';
+import { look } from './look.ts';
 import { toGlb } from './view.ts';
 import { hiddenFaults, readHidden } from './hidden.ts';
 import { tooNear, tooNearFaults } from './reach.ts';
@@ -28,6 +29,8 @@ import { tooNear, tooNearFaults } from './reach.ts';
 const HELP = `wshard new <slug>       makes a small working zone in a folder of that name
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
 wshard check <zone>     builds twice in fresh processes, compares, and looks for faults
+wshard look <zone>      shows the built zone in the engine, at an address on this computer only. --port <number>
+                        --pictures: takes menu/card.webp and menu/wide.webp from zone.view instead, and ends. Needs Chrome
 wshard map <zone>       draws the built zone from above for the world's map: menu/above.webp and map.txt in its folder. Needs Chrome
 wshard hand-in <zone>   checks, builds and cooks it, and puts all that others need of it into one file, out/<slug>-hand-in.tgz. Sends nothing
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
@@ -64,7 +67,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, like: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, port: { type: 'string' }, pictures: { type: 'boolean', default: false }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, like: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -304,7 +307,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: () => createZone(target), map: () => makeMap(target), 'hand-in': () => handIn(target, { check, build: async () => ((await build()) === 0 ? written : undefined) }), build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: () => createZone(target), map: () => makeMap(target), look: () => look(target, { port: flags.port === undefined ? undefined : Number(flags.port), pictures: flags.pictures }), 'hand-in': () => handIn(target, { check, build: async () => ((await build()) === 0 ? written : undefined) }), build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

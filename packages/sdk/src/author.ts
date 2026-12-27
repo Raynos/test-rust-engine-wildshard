@@ -166,7 +166,12 @@ export interface FieldOptions {
   inShade?: { sunny: readonly [number, number, number]; turned: number };
 }
 
-export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
+/** Refused here, where the zone's own line is still known: a pack with such a place would only say that somewhere there is one. */
+export const triple = (p: Point): Vec3 => {
+  const all: Vec3 = 'isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]];
+  if (!all.every(Number.isFinite)) throw new ZoneError('A place', `[${all.join(', ')}] is not three ordinary numbers`, 'look at what is worked out in the line below: often something divided by 0, or a name that has no value');
+  return all;
+};
 export const share = (who: string, name: string, v: number): number => {
   if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `${name} is ${v}`, 'give a number from 0 to 1');
   return v;
