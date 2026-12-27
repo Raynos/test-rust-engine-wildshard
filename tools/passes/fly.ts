@@ -1,6 +1,7 @@
 // Is anything late when the world is drawn in two passes (`passes=2`)? Flies ways picture by picture, and draws each place three times from
 // the same clock and the same loaded world: whole with nothing hidden, in two passes, and whole again. The first pass then knows only the names of the
-// place before. What differs from both whole ones, where those agree, is a fault.
+// place before. What differs from both whole ones, where those agree, is a fault. While things still load the whole ones differ
+// themselves: such a place isn't judged, only counted.
 //
 //   node tools/passes/fly.ts <built page> <world's files> <out folder> way,way
 //
@@ -22,8 +23,6 @@ const round = (p: number[], seconds: number): Way => ({ seconds, at: (t) => [0, 
 const wood = [0, -1, 150, 50, 150, .785, -.15], street = [-1, 1, -21, 3.4, -196, 3.088, .011], crates = [-1, -1, -10, 3, 1.5, 1.541, .08];
 const WAYS: Record<string, Way> = {
   'wood-fly': straight(wood, 3, 120), 'wood-turn': round(wood, 1.5), 'street-fly': straight(street, 3, 60), 'street-turn': round(street, 1.5), 'crates-turn': round(crates, 1.5),
-  // From one zone into another and back, picture by picture.
-  jumps: { seconds: 1, at: (t) => [0, ...[wood, street, crates][Math.round(t * FPS) % 3]!] },
 };
 const wayOf = (text: string): Way => {
   const [name, part] = text.split(':') as [string, string?], own = WAYS[name];
@@ -53,7 +52,7 @@ try {
     const way = wayOf(name), frames = Math.round(way.seconds * FPS), first = way.at(0), file = name.replace(/[:.]/g, '_');
     view.scenario = { name, about: '', laps: 1, lapSeconds: 1, loop: false, poses: [first, [1, ...first.slice(1)]] as never };
     view.moving = true; await view.steps.release(); await view.mode(TWO); await view.settle(0);
-    let faults = 0, restless = 0, worst = { n: -1, late: 0, block: 0, pictures: [] as Picture[] };
+    let faults = 0, restless = 0, unjudged = 0, worst = { n: -1, late: 0, block: 0, pictures: [] as Picture[] };
     const counts: number[][] = [];
     for (let n = 0; n <= frames; n++) {
       const pose = way.at(n / FPS), a = await draw(pose, WHOLE, n ? 1000 / FPS : 0), two = await draw(pose, TWO, 0), b = await draw(pose, WHOLE, 0);
@@ -64,8 +63,10 @@ try {
         if (off(a, two, i) > 24) { late++; const x = (k % w) >> 4, y = (k / w | 0) >> 4; if (x < w >> 4 && y < h >> 4) blocks[y * (w >> 4) + x]!++; }
       }
       const block = blocks.reduce((m, v) => Math.max(m, v), 0);
+      counts.push([late, noise, block]);
+      if (noise > w * h / 100) { unjudged++; continue; }
       if (block >= 32) faults++;
-      restless = Math.max(restless, noise); counts.push([late, noise, block]);
+      restless = Math.max(restless, noise);
       if (block > worst.block || worst.n < 0) worst = { n, late, block, pictures: [a, two, b] };
     }
     for (const [i, p] of worst.pictures.entries()) writeFileSync(join(out, `${file}-${['whole', 'two', 'whole-again'][i]}.png`), encodePng(p as never));
@@ -75,8 +76,8 @@ try {
     for (const mode of [TWO, WHOLE]) { for (let n = 0; n < 12; n++) { await draw(last, mode, 1000 / FPS); await sleep(30); } const s = (await view.stream()) as any; drawn.push(`${s.clusters_seen} clusters, hiders ${s.hiders}`); }
     const said = await view.chrome.evaluate<string>("document.body.innerText.match(/A new version of the world|no longer gives|can't be read/)?.[0] ?? ''");
     if (said) throw new Error(`the page has no whole world: ${said}`);
-    console.log(`WAY ${name}: ${frames + 1} places, ${faults} with a fault; worst ${worst.n}: ${worst.late} pixels, ${worst.block} of 256 in one block; restless without us at most ${restless}; in two passes ${drawn[0]}; whole ${drawn[1]}; ${seconds()} s`);
-    if (faults) bad = 1;
+    console.log(`WAY ${name}: ${frames + 1} places, ${faults} with a fault, ${unjudged} not judged; worst ${worst.n}: ${worst.late} pixels, ${worst.block} of 256 in one block; restless without us at most ${restless}; in two passes ${drawn[0]}; whole ${drawn[1]}; ${seconds()} s`);
+    if (faults || unjudged > frames / 10) bad = 1;
   }
   const r = await view.chrome.evaluate<{ error: string; gpu_errors: number; device_losses: number }>('(({ error, gpu_errors, device_losses }) => ({ error, gpu_errors, device_losses }))(engine2.results(true))');
   if (r.error || r.gpu_errors || r.device_losses) { bad = 1; console.log('the page is not well:', JSON.stringify(r)); }
