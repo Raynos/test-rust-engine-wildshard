@@ -10,7 +10,7 @@ import { G, type Physics } from './src/cuts/solids.ts';
 import type { TrunkCollider } from './src/room/world/flora.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Loop, type Motions } from './src/motion.ts';
-import { endBehindWalls } from './src/edge.ts';
+import { cutAcross, endBehindWalls } from './src/edge.ts';
 import * as air from './shaders/air.ts';
 import { mistFloor, mistWalls } from './src/mist.ts';
 import { gatherMoving, gatherSmall } from './src/leave.ts';
@@ -101,7 +101,9 @@ function solids(from: Physics, world: Object3D): void {
     const key = `${s.surface} ${s.mover ?? ''}`; let g = groups.get(key);
     if (!g) groups.set(key, (g = { surface: s.surface, on: s.mover ? from.platforms.get(s.mover)!.object : world, verts: [], index: [] }));
     const lawn = s.kind === 'mesh' && s.surface === 'grass', { verts, index } = s.kind !== 'mesh' ? s : lawn ? { verts: s.verts, index: land(s.verts, s.index, .1, .9) } : coarser(s.verts, s.index, .02);
-    const base = g.verts.length / 3; for (const v of verts) g.verts.push(v); for (const i of index) g.index.push(base + i);
+    // The barred bridges end behind the walls of the passages, what is solid of them as well. (the room's heights are 250 m over the zone's)
+    const base = g.verts.length / 3, at = [...verts], over = s.mover ? null : cutAcross(at.map((v, i) => (i % 3 === 1 ? v - ROAD : v)), index, (a, b, t) => { for (let k = 0; k < 3; k++) at.push(at[a * 3 + k]! + (at[b * 3 + k]! - at[a * 3 + k]!) * t); });
+    for (const v of at) g.verts.push(v); for (const i of over?.index ?? index) g.index.push(base + i);
     // The light's strip faces down. It is a sheet, so it gets a side for whoever comes from above.
     if (s.group === G.GLOW) for (let i = 0; i < index.length; i += 3) g.index.push(base + index[i], base + index[i + 2], base + index[i + 1]);
   }
