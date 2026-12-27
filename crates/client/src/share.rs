@@ -221,6 +221,12 @@ impl Taken {
         }
     }
 
+    /// `Setup::passes` keeps 235 MB more at 2938 x 1670. Only cards with the large pools have shown that they bear it, which no
+    /// phone has. Low graphics take one sample, and `Setup::two_passes` says no to those.
+    pub fn has_room_for_passes(self) -> bool {
+        self.share.name() == "large" && self.hiding() && !self.plain
+    }
+
     pub fn own_shaders(self) -> bool {
         self.without < 3
     }
@@ -652,6 +658,10 @@ mod tests {
         assert_eq!(two.says(), "pools large, one sample");
         assert_eq!((two.setup(4).samples, one.setup(4).samples), (1, 4));
         assert_eq!(two.less().unwrap().says(), "pools middle, one sample");
+        assert!(one.has_room_for_passes() && !two.has_room_for_passes());
+        for name in ["middle", "small", "phone", "iphone", "tiny"] {
+            assert!(!Taken::new(Share::named(name).unwrap(), false, None).has_room_for_passes(), "{name}");
+        }
     }
 
     #[test]

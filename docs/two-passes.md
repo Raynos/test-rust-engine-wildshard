@@ -57,13 +57,34 @@ place only cost.
 
 **The table belongs to a world and not to a picture**, since on phones a world is shown more than once.
 
+## What it brought, on 27 December
+
+Pine Hollow, the view over the wood, as above. Middle of the runs, one pass and two by turns.
+
+| In the wood        | One pass | Two passes | Less |
+|--------------------|---------:|-----------:|-----:|
+| Standing           |     12.6 |        9.9 |  2.7 |
+| Flying at 40 m/s   |     12.8 |       10.3 |  2.5 |
+
+- 2.0 million triangles in place of 6.6. The bound above had 8.2 M: about 1.6 M go into what the plan adds.
+- 15 views in Pine Hollow, Brasscap and Cratefall have the same picture, also when the first half only knows the names of
+  another place. In one of them 19 pixels of 4.9 million stand out, and 7 between two pictures drawn whole.
+- **Memory:** what stays on the card grew from 1,878 to 2,099 MB, the same in three runs each. The corners that the chip keeps
+  got less, but how many those are hangs on what was shown before.
+- The kept targets can't share their room with those of the glow or the last step: WebGPU can't lay two textures into one
+  place, and those have one sample. Nor can the depth be smaller than the colour it is drawn with.
+
+**Where it is on:** nowhere by itself yet. `passes=1` turns it on where the large pools are, but not in Low, which takes one
+sample, and not on phones, which have pools of their own.
+
 ## Open
 
-- [ ] The price in the wood, standing, flying and turning fast. At least 2 M less, or it isn't worth its memory.
+- [x] The price in the wood, standing and flying: at least 2 M less, or it isn't worth its memory.
+- [ ] The same in a fast turn. The first run was disturbed.
 - [ ] Brasscap's street, Cratefall, the city from 160 m and in the market: at most 0.1 M more.
 - [ ] After a jump or a fast turn the first half has nothing to hide with, and the second draws everything in view.
       How dear is that picture?
-- [ ] Memory: 8 bytes of colour and 4 of depth, four times a pixel, are 235 MB at this size. Fewer triangles also mean
-      fewer corners for the chip to keep, see [memory.md](memory.md). Both are to be weighed.
-- [ ] With 4 bytes of colour it would be 157 MB. The alpha that some looks keep there needs another place then.
-- [ ] Off on phones, and in Low.
+- [ ] What the whole process weighs in the end, with fewer corners: see [memory.md](memory.md).
+- [ ] With 4 bytes of colour the kept targets would take 157 MB in place of 235. But the alpha says which zone's look a
+      pixel has, and that would need a byte a sample of its own: 176 MB in all, and every pipeline another target.
+- [ ] A flight picture by picture: `tools/passes/fly.ts`.

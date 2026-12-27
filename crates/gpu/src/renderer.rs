@@ -862,10 +862,12 @@ impl Renderer {
         } else {
             8
         };
+        // What the main pass keeps between its two halves.
+        let kept = if self.targets.second.is_some() { (light + 4) * self.gpu.setup.samples as u64 } else { 0 };
         let screen = self.targets.width as u64 * self.targets.height as u64;
         let glow = self.targets.glow_textures.iter();
         let glow: u64 = glow.map(|t| t.width() as u64 * t.height() as u64 * 4).sum();
-        screen * (light + 4) + glow
+        screen * (light + 4 + kept) + glow
     }
 
     /// The step that says how high the water around them is drawn, once that water has its shader.
