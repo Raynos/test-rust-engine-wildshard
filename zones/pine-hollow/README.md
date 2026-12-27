@@ -8,8 +8,9 @@ room's commit. What the zone changes in the room's code is marked `(ours: ...)`.
 - **When**: the end of the story, with the bridge, the mill and the forge mended.
 - **Tints** of the wood and stone kit, plain colours and lamp light stand on the points (`src/fold.ts`), so
   things of one kind are one model. What leaves soon is in squares of 120 m.
-- **Missing**: the room's sun flecks and light shafts (`docs/air.md`); rings of rain, ripples where things
-  stand in the water, the broken glint of a torch on it, tufts of different height.
+- **Missing**: the room's sun flecks and light shafts (`docs/air.md`), and its contact shade (it darkens
+  corners and feet up to 42 m off, from the picture's depth); rings of rain, ripples where things stand
+  in the water, the broken glint of a torch on it, tufts of different height.
 - **Canoe and zipline** stand there and can't be ridden.
 - **Pictures** have one size each, in `src/pictures.ts`; none is stored twice.
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
