@@ -61,7 +61,7 @@ class Tuft {
 }
 
 /** Grass colour is the meadow's, from the field; blades only say how they differ. Kept dark here and bright there, so dark greens don't fall into steps. */
-const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.28], TIP: C = [1.25, 1.2, 0.42];
+const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.55], TIP: C = [1.25, 1.2, 1];
 
 /** How bright the far corn's blades are beside the trailer's own colours. */
 const CORN_AFAR = 0.9;
