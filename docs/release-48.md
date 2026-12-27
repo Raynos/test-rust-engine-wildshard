@@ -75,6 +75,8 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
   (-128, -223, 151) and (-124, -71, -66). Their slope is almost exactly the steepest one can walk, 50 degrees, and the new cook
   tilts them by about 0.1
 - Those of [release 47](release-47.md), but for two that are cured: `world.kinds` is right, and the memory in the wood is back to 46's
+- For us: when `publish.sh` weighs, the page online gets its own zones, but not the tables of those two that changed. It works them out
+  itself and looks about 100 MB lighter than it is. 48 passed even so. The numbers above come from a weighing with all of 47's files
 - Pine Hollow: the cleft at the pond's cliff (-75.6, -0.2, 136.2) holds you in more places than before, 29 and not 1. A jump helps from
   most, F always. 49 is to close it
 - Pine Hollow is not proven to reach 120 pictures a second: its wood costs 12.44 million clocks, and 12.4 would be the most
