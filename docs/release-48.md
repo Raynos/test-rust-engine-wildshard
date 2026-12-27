@@ -6,8 +6,11 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 
 ## In
 
-- **Brasscap's street has no dark bands any more.** How high the road lies and how far it is to its middle stood in an ordinary
-  colour picture, and packing blurred them. Both are exact pictures now, and the ruts run straight. OPEN: seen in the final file, and that all its exact tiles find room, 242 of 256 by reckoning
+- **Brasscap's street has no dark bands any more,** and the wheel ruts run through. How high the road lies and how far it is to its
+  middle stood in an ordinary colour picture, and packing blurred them. Both are exact pictures now. OPEN: that all their
+  tiles find room on the card, 242 of 256 by reckoning
+- **In Brasscap small plants, stones and mine things no longer throw a shadow,** as in the original room. Far rock is made of other
+  triangles, as coarse as before
 - **Pine Hollow:** OPEN, from whoever cooks it
 - **What rides on a lift, a ferry or a train counts by where that is,** not as near all along its way. So less is loaded for things
   that are far off just now. OPEN: how much, on the card
@@ -37,5 +40,7 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 
 ## Known faults
 
+- In Brasscap two small ledges can't be walked up any more, only down: 7 and 3 places of half a metre, at (-128, -222.9, 151.3) and
+  (-124.4, -71.4, -66.4). Their slope is almost exactly the steepest one can walk, 50 degrees, and the new cook tilts them by about 0.1
 - Those of [release 47](release-47.md), but for the two that stand above
 - Not in: Low for phones, and pages in two buffers. Both come with 49
