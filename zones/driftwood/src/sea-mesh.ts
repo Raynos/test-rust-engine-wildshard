@@ -59,7 +59,7 @@ export function swimming(world: GameWorld): WaterOptions {
   const bed: Bed = beachOf(world.terrain).bed, throat = throatIn(bed);
   return {
     high: (x, z) => { const r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z); return throat && r < MAELSTROM.rWall ? undefined : SEA - (throat ? bowl(r) : 0); },
-    bed, low: (x, z) => (past(x, z) > 0 ? bed(x, z) : inTrench(x, z) ? -249 : CEIL), past: SEA_PAST,
+    bed, low: (x, z) => (past(x, z) > 0 ? bed(x, z) - .5 : inTrench(x, z) ? -249 : CEIL), past: SEA_PAST, // (half a metre into the sand, so that nobody at the bed is out of the water)
   };
 }
 

@@ -4,7 +4,8 @@
 mod made;
 
 use glam::Vec3;
-use made::{Tri, land};
+use format::solid::write_tables;
+use made::{Tri, land, words};
 use physics::{Ask, BOAT, EYES, MANTA, Near, Rider, Touch, Walker, Water, Wish};
 
 const DT: f32 = 1.0 / 60.0;
@@ -30,6 +31,17 @@ fn sea(ground: &[[f32; 2]], to: i32, low: impl Fn(f32) -> f32) -> Touch {
         ]
     });
     let mut t = land(&all.collect::<Vec<Tri>>(), false);
+    // The neighbour is there and has nothing solid: before that, whoever comes near its border waits.
+    let nothing = words(&write_tables(0.05, &[], &[], &[]));
+    let mut asks = [Ask::Tables { zone: 0 }; 4];
+    for _ in 0..4 {
+        let n = t.plan(&HERE, Vec3::X * 225., Vec3::ZERO, &mut asks);
+        for a in &asks[..n] {
+            if let Ask::Tables { zone: 4 } = *a {
+                t.put_tables(4, bytemuck::cast_slice(&nothing));
+            }
+        }
+    }
     let mut text = String::from("water 1\ncell 2\n");
     for z in -30..=30 {
         for x in 95..=to {
@@ -38,17 +50,14 @@ fn sea(ground: &[[f32; 2]], to: i32, low: impl Fn(f32) -> f32) -> Touch {
     }
     t.put_water(3, Water::read(&text).expect("water"));
     t.put_water(4, Water::default());
-    // The neighbour says that it has no shapes. Nobody moves near a zone that hasn't answered yet.
-    let mut asks = [Ask::Tables { zone: 0 }; 2];
-    assert_eq!(t.plan_tables(&HERE, Vec3::X * 260., &mut asks), 1);
-    t.put_tables(4, &[]);
-    assert_eq!(t.has_shapes(4), Some(false));
     t
 }
+/// (The made-up ground ends at 311 m: its points can't lie further out. So everybody stops where the test has seen enough.)
+/// (Water reaches down to the lowest ground in its cell, so the cell over the step is as deep as the sea beside it.)
 /// 20 m deep, a ledge at 250 m that is 2 m down, and a beach from there on that is out of the water at 262 m.
 fn beach() -> Touch {
     let ground = [[190., -20.], [249.9, -20.], [250., -2.], [262., 0.], [274., 1.2], [311., 1.2]];
-    sea(&ground, 131, |x| if x < 250. { -20. } else { -2. })
+    sea(&ground, 131, |x| if x < 251. { -20. } else { -2. })
 }
 /// As deep all the way to the last cell of the zone. The kit writes no water out there; this is what the reader makes of it.
 fn cut_off() -> Touch {
@@ -152,11 +161,8 @@ fn past_the_last_cell_one_falls_and_a_boat_stays_in() {
     let t = cut_off();
     let mut w = Walker::new(Vec3::new(265., -1.35 + EYES, 0.), Vec3::ZERO);
     let mut out_at = 0f32;
-    for _ in 0..60 * 20 {
+    for _ in 0..60 * 8 {
         w.go(&t, &HERE, east(false), DT);
-        if out_at > 0. && w.stands_on().is_some() {
-            break;
-        }
         if w.swims().is_some() {
             out_at = w.feet().x;
         }
