@@ -13,8 +13,8 @@ const HUMAN: Bones = {
 const COAT = '#8a4a2f', TROUSERS = '#39424f', SKIN = '#c58f6c', HAIR = '#3a2a20', BOOT = '#2b2320';
 const both = (make: (side: 'L' | 'R', x: 1 | -1) => Stick[]): Stick[] => [...make('L', 1), ...make('R', -1)];
 const SOMEBODY: Stick[] = [
-  { bone: 'hips', from: [0, 0.86, 0], to: [0, 1.02, 0], thick: [0.17, 0.155], flat: 0.75, colour: COAT },
-  { bone: 'chest', from: [0, 1.06, 0], to: [0, 1.33, 0], thick: [0.15, 0.175], flat: 0.72, colour: COAT },
+  { bone: 'hips', from: [0, 0.93, 0], to: [0, 0.99, 0], thick: [0.158, 0.15], flat: 0.74, colour: TROUSERS },
+  { bone: 'chest', from: [0, 1.05, 0], to: [0, 1.33, 0], thick: [0.162, 0.175], flat: 0.74, colour: COAT },
   { bone: 'chest', from: [0, 1.42, 0], to: [0, 1.52, 0], thick: [0.065, 0.055], colour: SKIN },
   { bone: 'head', from: [0, 1.59, 0.015], to: [0, 1.67, 0], thick: [0.075, 0.098], colour: SKIN, rough: 0.6 },
   { bone: 'head', from: [0, 1.7, -0.022], to: [0, 1.62, -0.045], thick: [0.099, 0.085], colour: HAIR },
@@ -58,7 +58,7 @@ const PAWS: Leg[] = [['foreL', 'pawFL', 'toeFL', 0.25, -1], ['hindL', 'pawHL', '
 
 // ---- what they do
 
-const PACE = 1, STROLL: Gait = { speed: PACE, seconds: 1.1, down: 0.6, lift: 0.09, sink: 0.055, bob: 0.02 }, TROT: Gait = { speed: PACE, seconds: 0.62, down: 0.55, lift: 0.06, sink: 0.045, bob: 0.006 };
+const PACE = 1, STROLL: Gait = { speed: PACE, seconds: 1, down: 0.6, lift: 0.08, sink: 0.038, bob: 0.018 }, TROT: Gait = { speed: PACE, seconds: 0.62, down: 0.55, lift: 0.06, sink: 0.045, bob: 0.006 };
 const wags = (u: number, times: number): readonly [number, number, number] => [0, 0.5 * wave(u, times), 0];
 const moves = [
   still('stands', HUMAN, 4, (u) => ({ chest: [0.015 * wave(u), 0, 0], head: [0.02 * wave(u), 0.12 * wave(u, 1, 0.2), 0], armL: [0.04, 0, 0.05], foreL: [-0.18, 0, 0.03], armR: [0.04, 0, -0.05], foreR: [-0.18, 0, -0.03] })),

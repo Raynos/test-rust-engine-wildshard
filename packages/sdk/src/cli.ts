@@ -45,8 +45,8 @@ wshard compare <old pack> <new pack>   finds surface that is gone, new or moved,
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
 wshard hero <recipe.ts> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md).
                         A zone's hero has its recipe in heroes/<name>.ts of the zone's folder; the name alone does for the SDK's own
-wshard life <zone> --room <folder>   the people, animals and talks of a zone out of its game, by the zone's own people/index.ts:
-                        out/<slug>.wslife (docs/life-format.md)
+wshard life <zone>      people, animals and talks, by the zone's own people/index.ts, on the ground of its last build:
+                        out/<slug>.wslife (docs/life-format.md). --room <folder>: the game that they come out of, if they do
 wshard voice <zone> --from <folder>   what they say aloud, for the .wslife that is there: one Ogg Opus file a line, of one
                         channel, called as the line's page calls it: out/<slug>.wsvoice
 wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
