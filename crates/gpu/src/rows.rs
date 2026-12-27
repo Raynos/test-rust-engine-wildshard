@@ -978,6 +978,26 @@ pub(crate) mod tests {
         }
     }
 
+    /// Without a card: what the shader gets, and that it asks for it before anything else. tests/beyond.rs and tests/haze.rs
+    /// show the pixels, where there is a card.
+    #[test]
+    fn a_view_without_haze_past_a_border_gets_the_numbers_it_always_got() {
+        let plain = view().row(1920, 1080);
+        assert_eq!((plain.up[3].to_bits(), plain.beyond.map(|b| b.map(f32::to_bits))), (0, [[0; 4]; SKIES]));
+        let mut dark = view();
+        dark.skies[1].beyond = [0.5, 0.02, 0.0, 120.0];
+        let mut row = dark.row(1920, 1080);
+        assert_eq!((row.up[3], row.beyond[1]), (1.0, [0.5, 0.02, 0.0, 120.0]));
+        // Nothing else in the row knows of it.
+        (row.up[3], row.beyond) = (0.0, plain.beyond);
+        assert_eq!(bytemuck::bytes_of(&row), bytemuck::bytes_of(&plain));
+        let shade = include_str!("wgsl/shade.wgsl");
+        assert!(shade.contains("fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {\n  if (ws_frame.up.w == 0.0) { return color; }\n"));
+        // The haze itself is the same sum as before it had a name.
+        assert!(shade.contains("  return max(exp(-depth * depth - low), least);\n"));
+        assert!(shade.contains("  return ws_beyond(mix(ws_fog_color(p.view, z), color, ws_left(depth, low, z.amb_up.w)), p, z);\n"));
+    }
+
     #[test]
     fn the_picture_of_the_ground_is_read_as_the_format_says() {
         use format::types::{GROUND_BANDS, GROUND_CELL, cluster_flags};

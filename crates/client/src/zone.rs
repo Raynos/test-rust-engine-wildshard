@@ -151,9 +151,10 @@ fn air_of(s: &format::Space) -> [f32; 2] {
 pub fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
     let [a, b, c, d, e, f] = *bounds;
+    let high = air_of(s)[0];
     let mut row = ZoneRow {
         box_min: [a, b, c, 0.0],
-        box_max: [d, e.max(air_of(s)[0]), f, 0.0],
+        box_max: [d, if high > 0.0 { e.max(high) } else { e }, f, 0.0],
         sun_fog: s.sun_fog,
         ..Default::default()
     };
@@ -1315,6 +1316,8 @@ mod tests {
         };
         // Files from before have a 0 there.
         assert_eq!([0.0, 12.0, 120.0].map(top), [19.5, 19.5, 120.0]);
+        // And a zone that lies all below y 0 keeps its own top.
+        assert_eq!(space_row(&Space::default(), &[-1.0, -9.0, -1.0, 1.0, -3.0, 1.0]).box_max[1], -3.0);
     }
 
     #[test]
