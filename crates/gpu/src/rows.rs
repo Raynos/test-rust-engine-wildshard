@@ -495,7 +495,9 @@ pub const FIELD_BLOCK_WORDS: u32 = FIELD_BLOCK[0] * FIELD_BLOCK[1] * 2;
 pub struct PlantShapeRow {
     /// Where its first cluster's record starts in the page pool, in words.
     pub cluster: u32,
-    pub clusters: u16,
+    pub clusters: u8,
+    /// How wide its blades are in the mean, in half millimetres, for a plant of scale 1. 0: nobody knows.
+    pub blades: u8,
     /// The lean of `format::field::ShapeRow`, 127 to 1.
     pub lean: [i8; 2],
     pub error: f32,
@@ -716,6 +718,8 @@ pub struct View {
     pub soft: [f32; 3],
     /// The same for plants in fields, and how much further out than usual all of them stand.
     pub plants: (f32, f32),
+    /// So many pixels wide the blades of plants in fields are at least.
+    pub blades: f32,
     /// To find out what costs what: 1 hides the zones' own shapes, 2 the copies of models, 3 both.
     /// Then how many zones away anything may be, 0 for all.
     pub test: (u32, u32),
@@ -812,10 +816,10 @@ impl View {
             mist_from: self
                 .mist
                 .map_or([0; 4], |m| [m.first[0], m.first[1], 1, 0]),
-            mist_eye: self.mist.map_or([0.0; 4], |m| {
+            mist_eye: self.mist.map_or([0.0, 0.0, 0.0, self.blades], |m| {
                 let [x, z] =
                     [0, 1].map(|k| (m.cell[k] - self.cell[k]) as f32 * CELL_METRES);
-                (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(0.0).into()
+                (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(self.blades).into()
             }),
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
             sun: [[0.0; 4]; 4],
@@ -844,6 +848,7 @@ pub(crate) mod tests {
             reach: 1000.0,
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),
+            blades: 0.0,
             test: (0, 0),
             crowns: 0,
             names: false,

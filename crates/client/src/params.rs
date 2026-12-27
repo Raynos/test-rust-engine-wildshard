@@ -174,6 +174,8 @@ pub struct Params {
     pub reads: u32,
     /// `Renderer::edges`.
     pub edges: bool,
+    /// `View::blades`.
+    pub blades: f32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -255,6 +257,7 @@ impl Default for Params {
             stop: 0,
             reads: 1,
             edges: false,
+            blades: 0.0,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -304,6 +307,7 @@ impl Params {
         // Four samples took three quarters of the time there: Pine Hollow went from 14 pictures a second to 58.
         self.aa = 1;
         self.edges = true;
+        self.blades = 1.0;
         // The size stays as it is picked, or the picture would get soft and sharp by itself.
         (self.density, self.ms) = (1.0, 0.0);
         self.sun = 0;
@@ -480,6 +484,7 @@ impl Params {
             "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
             "edges" => self.edges = on()?,
+            "blades" => self.blades = between(value, 0.0, 4.0)?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {
                 let all = value.split(',').map(|v| between(v, 0.0, 86_400.0));

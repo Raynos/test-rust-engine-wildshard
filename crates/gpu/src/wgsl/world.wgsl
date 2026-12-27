@@ -21,7 +21,7 @@ struct Frame {
   detail: vec4f,             // from the camera to where detail is judged from: 0, but for tests
   skies: array<vec4f, 4>,    // space, material, and x and z of the zone's middle in the camera's cell
   mist_from: vec4i,          // the first of 16 x 16 cells; z = 1 while there is mist
-  mist_eye: vec4f,           // from the camera to the place that it was hidden from
+  mist_eye: vec4f,           // from the camera to the place that it was hidden from; w = pixels that a blade is wide at least
   mist: array<vec4u, 16>,    // a byte for the zone in each of them: 255 is nothing but sky
   // The shadow picture, which lies in strips side by side: sun.rs. To the right across them; w = metres from the first
   // one's side to the camera. Up along them; w = pixels across one. Then metres across one, pixels to its middle, 1 /

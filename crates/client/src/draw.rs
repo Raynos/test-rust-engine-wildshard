@@ -1358,6 +1358,7 @@ impl App {
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
             ),
+            blades: self.params.blades,
         };
         if let Some(w) = &mut world {
             let (width, height) = r.size();

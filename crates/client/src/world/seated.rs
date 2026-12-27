@@ -1087,7 +1087,8 @@ fn write_field(pools: &Pools, f: &Facts, p: &Plants, i: usize, share: f32) {
 fn write_plants(pools: &Pools, f: &Facts, p: &Plants) {
     let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
         cluster: PlacedRow::cluster_word(p.pages + s.page, 64, s.first_cluster as u32),
-        clusters: s.clusters,
+        clusters: s.clusters.min(255) as u8,
+        blades: (plants::blade(&f.plant_pages, s) * 2_000.0).round().min(255.0) as u8,
         lean: s.lean.map(|l| (l * 127.0) as i8),
         error: s.error,
         radius: s.radius,

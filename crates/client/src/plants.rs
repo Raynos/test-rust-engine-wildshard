@@ -3,7 +3,8 @@
 //! not bare, with as many plants of each as can still be standing that far away.
 
 use bytemuck::{Pod, Zeroable};
-use format::field::{FieldRow, Sample, TILE};
+use format::field::{FieldRow, Sample, ShapeRow, TILE};
+use format::{PAGE_SIZE, Page};
 use glam::Vec3;
 use gpu::rows::FieldJob;
 
@@ -115,6 +116,25 @@ pub fn stand_whole(zone: &str, near_only: bool, fields: &mut [FieldRow]) {
             f.reserved[DARK] = dark;
         }
     }
+}
+
+/// How wide the blades of a plant are in the mean, in metres, or 0. `pages`: those of its zone's plants.
+pub fn blade(pages: &[u32], shape: &ShapeRow) -> f32 {
+    let page = pages.as_chunks::<{ PAGE_SIZE / 4 }>().0.get(shape.page as usize);
+    let Some(Ok(page)) = page.map(|p| Page::parse(bytemuck::cast_slice(p))) else { return 0.0 };
+    let (mut sum, mut all) = (0.0, 0.0);
+    let own = page.clusters.iter().skip(shape.first_cluster.into()).take(shape.clusters.into());
+    for c in own {
+        let scale = 2f32.powi(-i32::from(c.grid_log2));
+        let at = |v: u8| Vec3::from(page.points[c.first_point as usize + usize::from(v)].pos().map(|v| v as f32)) * scale;
+        for t in &page.triangles[c.first_triangle as usize..][..usize::from(c.triangle_count)] {
+            let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+            let area = (b - a).cross(c - a).length();
+            let long = (b - a).length().max((c - b).length()).max((a - c).length());
+            (sum, all) = (sum + area * area / long.max(1e-6), all + area);
+        }
+    }
+    if all > 0.0 { sum / all } else { 0.0 }
 }
 
 /// How many times as far out as an eighth of its reach it stands whole.

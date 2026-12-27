@@ -75,10 +75,10 @@ repeats what they say.
 | `low`           |          | 1: the low graphics, 0: the full ones; without |
 |                 |          | it the menu's setting, which is low on phones. |
 |                 |          | Low is `painted=1`, `density=1`, `sun=0`,      |
-|                 |          | `floors=1`, `aa=1`, `edges=1`, `fps=60` and    |
-|                 |          | `ms=0`, and each of them in the address goes   |
-|                 |          | before it, as it goes before the menu's        |
-|                 |          | switches                                       |
+|                 |          | `floors=1`, `aa=1`, `edges=1`, `blades=1`,     |
+|                 |          | `fps=60` and `ms=0`, and each of them in the   |
+|                 |          | address goes before it, as it goes before the  |
+|                 |          | menu's switches                                |
 | `density`       | 0        | pixels drawn for one of the page's own, never  |
 |                 |          | more than the screen has; 0: all that it has.  |
 |                 |          | `scale` in the address goes before it          |
@@ -88,6 +88,8 @@ repeats what they say.
 |                 |          | picture, 2 chooses pages too and draws nothing |
 | `reads`         | 1        | the card's counts are read once in so many     |
 |                 |          | pictures                                       |
+| `blades`        | 0        | so many pixels wide are blades of grass at     |
+|                 |          | least; 1 in the low graphics                   |
 | `edges`         | 0        | 1 smooths the stairs of edges in the last      |
 |                 |          | step. For `aa=1`, and low graphics have it     |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
