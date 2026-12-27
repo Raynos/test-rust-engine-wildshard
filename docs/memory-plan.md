@@ -33,15 +33,20 @@ On a Mac, main memory and graphics memory are the same chips, so there is one su
 
 Each cut is its own commit, weighed old against new in turns. It may cost the card 0.3 million clocks at most.
 
-### 1. The corners: 2,000 to 300
+### 1. The corners
 
 The chip keeps every corner of every triangle that is in view until the picture is done. A corner hands on 80 bytes today.
 
-1. **Hand on two numbers instead of a whole corner.** Which triangle it is, and which copy. The pixel then reads its three corners
-   itself. On an empty page, 3 million triangles took 761 MB with 80 bytes and 140 with two whole numbers. Nothing one sees
-   changes. The risk is speed, as each pixel reads more. So: a trial on Pine Hollow's bark and leaves first, with a price.
-2. **Fewer triangles.** What stands hidden behind trees isn't drawn at all: that work is under way for 120 FPS, and it counts here too.
-3. **If the trial is too slow,** 48 bytes in place of 80, for shaders that need little: 425 MB in the same test.
+1. **Two numbers in place of a corner: tried, and out.** Pixels that read their three corners themselves cost three times as much
+   (17 against 5.6 million clocks, 3 million triangles in a wood-like scene, M5 Max). The cheapest way of reading still costs 3.9
+   million more. The allowed price is 0.3.
+2. **Hand on less, without any reading.** 56 bytes took 186 MB where 80 took 270, and the frame got 13 % cheaper, partly because
+   that trial left things out. So: the way to the eye comes from the pixel's place and depth, the rest is packed smaller, and what
+   few materials need stands only in their shaders. Each step with pairs, above all at edges and far from the middle.
+3. **Fewer triangles.** What stands hidden behind trees isn't drawn at all. That is the stronger lever, and it counts for 120 FPS too.
+
+The 2,000 MB are reckoned, and too high perhaps: the old test drew triangles that share no corners. The wood is measured directly
+next. Until then the marks for this row are open: 56 bytes alone would bring it to about 1,400. Fewer than 56 is the aim, and not measured yet.
 
 ### 2. Our fixed buffers: 1,325 to 950
 
@@ -53,8 +58,12 @@ The chip keeps every corner of every triangle that is in view until the picture 
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
 | Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
 
-The triangle list and the plants' maps come first: together about 95 MB, and no picture should change. Before that, one weighing
-says whether room nobody has written into counts on a Mac at all. On the iPhone it doesn't.
+The triangle list and the plants' maps come first: together about 95 MB, and no picture should change.
+
+**Every fixed size that shrinks pays in full, on the Mac as on the iPhone.** As soon as a buffer is bound once, all of it counts,
+also the room that nobody has written into. Measured on 27 December in the graphics process of an empty Chrome, with one buffer of
+419 MB and one run a case: 97 MB while it was never bound, 515 after one word was read, 521 with all of it written. One case is
+not explained yet: 851 MB after only the first MB was written.
 
 ### 3. The page itself: 640 to 350
 
@@ -104,10 +113,10 @@ Safari's graphics process also creeps from 112 to 183 MB over eleven loads, and 
 |------|-----------------------------------------------------|------------|
 | 1    | Weigh release 50 in full, start and wood            | now        |
 | 2    | iPhone: the streamer's lists by device              | 51         |
-| 3    | Trial of the two numbers: a price and pairs         | now        |
+| 3    | Trial of the two numbers: too dear, out             | done       |
 | 4    | Triangle list and plants' maps smaller              | 51 or 52   |
 | 5    | Loaders that end when their work is done            | 52         |
-| 6    | The two numbers in all shaders if it holds: mark 1  | after 52   |
+| 6    | Thinner corners, and the hidden trees: mark 1       | 52 or 53   |
 | 7    | The driver's blocks, and the table with its test    | after 52   |
 | 8    | Tighter shapes, a third fewer pages: mark 2         | smaller zones |
 | 9    | Pairs for mark 3, and Jake's word                   | after 2.6  |
@@ -116,7 +125,8 @@ A step rides with a release only when its proof is there. No release waits for i
 
 ## What isn't known
 
-- Whether reading three corners in each pixel is fast enough. If not, mark 1 needs piece 1.3 and the hidden trees, and it is tight.
+- What the corners in the wood really weigh, and how far thinner corners and the hidden trees bring them. Mark 1 needs both, and mark 2 is
+  in doubt until that is measured.
 - Whether 39 blocks are the least the driver takes for a page as large as ours.
 - What the city weighs from inside. It hasn't been weighed.
 - What the Mac app weighs. It has no Chrome around it, so it should be lighter, but nobody has compared them.
