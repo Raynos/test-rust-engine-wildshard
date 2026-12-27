@@ -214,6 +214,12 @@ test('a sun says where its shade begins: by its own light, or by hand, and else 
   for (const wrong of [{ normal: 35, along: 0 }, { normal: 0, along: -.1 }, { normal: NaN, along: 0 }]) await assert.rejects(build(by(wrong)), /shadow offset/);
 });
 
+test('a build stops at a lamp that would never shine', async () => {
+  const of = (n: number) => build((zone) => { zone.add(box('one')); for (let i = 0; i < n; i++) zone.light({ at: [i, 2, 0], colour: 'white', intensity: 4, range: 8 }); });
+  assert.equal((await of(255)).pack.lights.length, 255);
+  await assert.rejects(of(256), /The zone has 256 lamps, and only the first 255 shine: 1 too many/);
+});
+
 test('spaces keep their own light, and lamps, cones and openings come through', async () => {
   const open = await build((zone) => {
     const sun = new THREE.DirectionalLight('white', 2), weak = new THREE.DirectionalLight('white', 1);
