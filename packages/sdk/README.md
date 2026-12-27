@@ -342,6 +342,17 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 - `clouds({ sun, lit, shade, air })` gives a sky heaped clouds: `paint()` marches through them once,
   while the zone is built, for the sky shader's picture `clouds`, and `code('<name>')` is the WGSL
   whose `<name>_clouds(p, m, c)` lays them over colour `c`. It takes 12 to 50 s of the build. See the Village's sky.
+- `around(zone, things, { name, from, radius, low, high, width, height })` paints what stands round a
+  place onto a round wall, once, while the zone is built: a pond's bank for its water to mirror, or
+  hills past the zone's edge for its sky. It runs the zone's own shaders in its own light. The shader
+  gets `picture`, `wall` and `tall`, and `aroundWgsl('<name>', '<picture>')` is the WGSL whose
+  `<name>_around(m, from, way, wall, tall, soft)` looks along a ray: light, and in alpha how much is
+  there. That is one read, and what is near still moves against what is far. Choose the radius
+  where most of what counts stands. `leave` leaves things out (the water itself), `where` keeps only
+  what stands at some places, `air` is another haze than the zone's, and `outline: true` keeps a skyline
+  sharp from close by, and `land` names the ground, which then has no holes and no far
+  hills showing from under its near edge. Moving things are left out. `ws_screen` holds only the sky, so still
+  water needs this to show its bank.
 - `fog: false` in the last argument of `surface()` leaves the haze off.
 - Data that differs for each copy goes in the copy's tint, which arrives as `p.col`.
 - A graph compiler only has to return the `Shader` type, and `surface()` takes it. It also
