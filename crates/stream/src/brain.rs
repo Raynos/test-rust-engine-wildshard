@@ -9,7 +9,7 @@ use crate::seats::{Needing, Needs, RUNGS, Seats};
 use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
-use crate::runs::Run;
+use crate::runs::{Run, Walk};
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
@@ -1500,9 +1500,9 @@ impl Brain {
         for n in self.nodes.iter().filter(|n| n.is(USED) && n.tex_on != 0) {
             let a = &self.pages.assets[n.asset as usize];
             let content = self.places[n.cell as usize].content;
-            let mut at = a.tex;
+            let mut at = Walk::from(a.tex);
             for i in 0..usize::from(a.tex_n) {
-                let t = self.tex_lists.step(&mut at, i);
+                let t = self.tex_lists.next_block(&mut at);
                 if n.tex_on >> i & 1 == 1 {
                     if t.is_near() { near.insert((content, t.block), t.count()); } else { tiles.insert((content, t.block), t); }
                 }
