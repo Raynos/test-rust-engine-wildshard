@@ -17,12 +17,8 @@ keeps the page's own files and the world for the next visit, each under its cont
 started 0.13 s after the second load began, measured on 2026-12-22, so it needs no wasm of its own and no
 place in the `<head>`. It alone writes the disk, with one handle, because no engine here allows a second
 one. Which zones open when is in `architecture.md` ("Which kinds open, and when"). It has up to 32 requests
-under way for what the picture lacks. What comes ahead fills the line beside those, at most 16 requests of 256 KB to
-16 MB at once: as much as comes before an answer begins, the nearest first, until nothing near has been wanted for half a
-second, and after that half a second of the line or four times that wait. Not more, because GitHub sends ahead into the
-one connection, and a small answer waits behind all that. For the same reason the wait on an empty line counts, not the
-present one: while something near is wanted, nothing goes ahead for a moment every ten seconds, and the next answer shows
-it. All have `no-store`. How long a whole first visit takes, old and new in turns: `tools/pages/nocache.ts`.
+under way for what the picture lacks and 4 for what comes ahead, each 256 KB to 4 MB while there are
+neighbours to fill it with, all with `no-store`.
 
 **The drawing worker** starts in the `<head>`, before its code is there. The engine is compiled while it
 comes. The worker first says that it is there, and only then gets the engine. If its script doesn't come it
