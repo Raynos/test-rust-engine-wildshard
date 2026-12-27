@@ -92,7 +92,7 @@ function faces(g: BufferGeometry, each: (corner: [number, number, number], n: nu
  */
 const SMALL = 1, THIN = .2, WIRE = .03;
 /** Metres a side. Smaller ones thin out more truly, but a zone may only have so many shapes. */
-const BLOCK = 25;
+const BLOCK = 32;
 /** The mines where they see no sky, in blocks of so many metres: nobody sees them from outside. */
 const DEEP = 50;
 /** Rock and ground, in squares of so many metres. */
