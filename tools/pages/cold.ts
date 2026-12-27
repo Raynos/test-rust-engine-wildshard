@@ -60,7 +60,7 @@ const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(mkd
 let bad = 1;
 try {
   await ctx.addInitScript(`{ const real = window.fetch; window.reports = []; window.fetch = (to, how) => String(to?.url ?? to).includes('workers.dev') ? (reports.push([new URL(String(to)).searchParams.get("kind"), Math.round(performance.now()), String(how?.body)]), Promise.reject(new Error('a test'))) : real.call(window, to, how);
-    window.made = []; new BroadcastChannel("engine2-made").onmessage = ({ data }) => { if (data.kind || data.helper_ms !== undefined) made.push(data); };
+    window.made = []; new BroadcastChannel("engine2-made").onmessage = ({ data }) => { if (data.kind || data.sent || data.helper_ms !== undefined) made.push(data); };
     window.zoned = [0, 0]; new BroadcastChannel("cold").onmessage = ({ data }) => { if (data.own !== undefined) zoned[Number(data.own)]++; };
     let hidden = false; window.lock = (on) => { hidden = on; document.dispatchEvent(new Event("visibilitychange")); };
     Object.defineProperty(document, "hidden", { get: () => hidden }); Object.defineProperty(document, "visibilityState", { get: () => hidden ? "hidden" : "visible" }); }`);
@@ -97,7 +97,9 @@ try {
     const all = JSON.parse(await ask('JSON.stringify(made)') ?? '[]') as any[], sent = all.flatMap((m) => m.sent ?? []).sort((a, b) => a - b), own = all.filter((m) => m.why === 'no helper').map((m) => [m.at, m.at + m.own_ms]).sort((a, b) => a[0] - b[0]);
     const gaps = sent.slice(1).map((t, i) => t - sent[i]!), since = sent.at(-1)! - Number(given('then')) * 1000, late = own.filter(([from]) => from! > since);
     const between = late.slice(1).map(([from], i) => Math.round(from! - late[i]![1]!)), drew = late.slice(1).map(([from], i) => sent.filter((t) => t > late[i]![1]! && t < from!).length);
-    console.log(`      then ${given('then')} s in flight: longest without a picture ${Math.max(...gaps.filter((_, i) => sent[i]! > since))} ms; ${late.length} shaders without a helper, longest ${Math.round(Math.max(0, ...late.map(([a, b]) => b! - a!)))} ms, between two of them ${between.length ? `${Math.min(...between)} to ${Math.max(...between)} ms and at least ${Math.min(...drew)} pictures` : 'nothing'}; ${all.filter((m) => m.helper_ms !== undefined && !m.why).length} by a helper`);
+    const drawn = gaps.some((_, i) => sent[i]! > since) && drew.every((n) => n > 0);
+    bad ||= Number(!drawn);
+    console.log(`${drawn ? '     ' : 'RED  '} then ${given('then')} s in flight: longest without a picture ${Math.max(...gaps.filter((_, i) => sent[i]! > since))} ms; ${late.length} shaders without a helper, longest ${Math.round(Math.max(0, ...late.map(([a, b]) => b! - a!)))} ms, between two of them ${between.length ? `${Math.min(...between)} to ${Math.max(...between)} ms and at least ${Math.min(...drew)} pictures` : 'nothing'}; ${all.filter((m) => m.helper_ms !== undefined && !m.why).length} by a helper`);
   }
   // What came of the world's files more than once, as after a start anew.
   let twice = 0;
