@@ -44,6 +44,9 @@ const DT: f64 = 1.0 / 60.0;
 /// Soles are what is as low in the resting body, and a foot stands while it is as low as this.
 const SOLE: f32 = 0.03;
 const STANDS: f32 = 0.012;
+/// A foot that goes ahead of its body this much faster than the body itself, while another one stands, is on its way to
+/// the next step, however low it goes.
+const AHEAD: f32 = 1.5;
 /// Whoever goes over from one movement into another does two at once: that says nothing of either.
 const SETTLES: f64 = 0.6;
 
@@ -107,6 +110,11 @@ fn feet(life: &Life, form: usize, all: &[Corner]) -> Vec<Vec<Corner>> {
     }
     by_bone.into_values().collect()
 }
+/// Does a foot that went so far between two pictures swing, while its body went so far?
+fn swings(foot: Vec3, body: Vec3, another_stands: bool) -> bool {
+    let far = body.with_y(0.0).length();
+    another_stands && far > 1e-4 && foot.dot(body.with_y(0.0) / far) > AHEAD * far
+}
 /// One in so many, but at the most about `n`.
 fn some<T: Copy>(all: &[T], n: usize) -> Vec<T> {
     all.iter().step_by((all.len() / n).max(1)).copied().collect()
@@ -121,19 +129,21 @@ pub fn feet_of(life: &Life, shown: &Shown) -> Vec<Feet> {
     let mut now_in = Vec::new();
     for (i, a) in life.actors.iter().enumerate() {
         let form = a.form as usize;
-        for foot in feet(life, form, &bodies[form]) {
-            let foot = some(&foot, 24);
+        let feet: Vec<_> = feet(life, form, &bodies[form]).iter().map(|f| some(f, 24)).collect();
+        for (n, foot) in feet.iter().enumerate() {
             // Since when it stands, the corner that carries it, and how far it has slid: by movement.
             let mut stood: Option<(usize, usize, Vec3, f32)> = None;
             let mut since = 0;
             let (mut last, mut same) = (None, 0.0);
+            // Where its corners and its body were a picture ago.
+            let mut before: Option<(Vec<Vec3>, Vec3)> = None;
             for k in 0..(LONG / DT) as usize {
                 let time = k as f64 * DT;
                 let now = rounds.at(life, i, time);
                 same = if last == Some((now.does.which, now.on_way)) { same + DT } else { 0.0 };
                 last = Some((now.does.which, now.on_way));
                 if now.hidden || same < SETTLES {
-                    stood = None;
+                    (stood, before) = (None, None);
                     continue;
                 }
                 let which = now.does.which as usize;
@@ -148,10 +158,15 @@ pub fn feet_of(life: &Life, shown: &Shown) -> Vec<Feet> {
                     let v = placed(shown, corner, &now_in) * a.size;
                     at + Vec3::new(c * v.x + s * v.z, v.y, c * v.z - s * v.x)
                 };
-                let all = foot.iter().map(on_ground).enumerate();
-                let Some((low, sole)) = all.min_by(|a, b| a.1.y.total_cmp(&b.1.y)) else { break };
-                let stands = sole.y - at.y < STANDS * a.size;
-                let far = stood.map(|(_, was, from, far)| far + (on_ground(&foot[was]) - from).with_y(0.0).length());
+                let is_low = |v: Vec3| v.y - at.y < STANDS * a.size;
+                let all: Vec<_> = foot.iter().map(on_ground).collect();
+                let Some((low, &sole)) = all.iter().enumerate().min_by(|a, b| a.1.y.total_cmp(&b.1.y)) else { break };
+                let another = || feet.iter().enumerate().any(|(o, f)| o != n && f.iter().any(|c| is_low(on_ground(c))));
+                let swings = is_low(sole)
+                    && before.as_ref().is_some_and(|(was, body)| swings(sole - was[low], at - *body, another()));
+                let stands = is_low(sole) && !swings;
+                let far = stood.map(|(_, was, from, far)| if swings { far } else { far + (all[was] - from).with_y(0.0).length() });
+                before = Some((all, at));
                 since += 1;
                 match (stands, stood) {
                     (true, Some(_)) if since as f64 * DT < 1.0 => stood = Some((which, low, sole, far.unwrap_or(0.0))),
@@ -210,5 +225,17 @@ mod tests {
         assert!(Feet { worst: 0.5, ..good }.wrong().is_some());
         assert!(Feet { seam: 0.3, ..good }.wrong().is_some());
         assert_eq!(Feet { seam: 0.05, inside: 0.01, ..good }.wrong(), None);
+    }
+
+    #[test]
+    fn a_foot_that_swings_low_over_the_ground_does_not_slide() {
+        // A walk at 1.35 m/s, centimetres in a sixtieth: the body, a foot on its way, one that stands, one on ice.
+        let along = |cm: f32| Vec3::new(0.6, 0.0, 0.8) * cm;
+        assert!(swings(along(6.9), along(2.25), true));
+        assert!(!swings(along(0.1), along(2.25), true));
+        assert!(!swings(along(2.25), along(2.25), true));
+        // Nobody walks with no foot on the ground: that one slides, however fast it is.
+        assert!(!swings(along(6.9), along(2.25), false));
+        assert!(!swings(along(6.9), Vec3::ZERO, true));
     }
 }

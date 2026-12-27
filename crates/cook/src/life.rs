@@ -28,7 +28,7 @@ pub fn life(mut chunks: &[u8]) -> Result<(Vec<u8>, String)> {
         format!("the shading of its bodies{}: {}", line.unwrap_or_default(), e.says)
     })?;
     // Every movement, and which of them one would see slide or jump.
-    let (mut moves, mut wrong) = (String::new(), Vec::new());
+    let (mut moves, mut wrong, mut largest) = (String::new(), Vec::new(), (0.0, ""));
     for (m, f) in life.moves.iter().zip(feet_of(&life, &shown)) {
         let cm = |metres: f32| format!("{:.0}", metres * 100.0);
         let steps = match f.steps {
@@ -36,6 +36,9 @@ pub fn life(mut chunks: &[u8]) -> Result<(Vec<u8>, String)> {
             n => format!("a foot slides {} cm a step, {} at worst, in {n} steps", cm(f.usual), cm(f.worst)),
         };
         let line = format!("{}: {steps}; its seam is {} cm, the largest step inside {}", life.word(m.name), cm(f.seam), cm(f.inside));
+        if f.inside > largest.0 {
+            largest = (f.inside, life.word(m.name));
+        }
         if let Some(why) = f.wrong() {
             wrong.push(format!("{line}: {why}"));
         }
@@ -44,6 +47,8 @@ pub fn life(mut chunks: &[u8]) -> Result<(Vec<u8>, String)> {
     if !wrong.is_empty() {
         return Err(format!("{} of {} movements look wrong:\n  {}", wrong.len(), life.moves.len(), wrong.join("\n  ")).into());
     }
+    // There is no limit for that yet. Where one is far above the others, something turns or jumps from one picture to the next.
+    moves += &format!("  the largest step between two moments of a loop: {:.0} cm, in {}\n", largest.0 * 100.0, largest.1);
     let most = |level: usize| life.forms.iter().map(|f| shown.body.lists[f.levels[level] as usize].many / 3).max();
     let levels = [0, 1, 2, 3].map(|l| most(l).unwrap_or(0).to_string()).join(", ");
     let said = format!(

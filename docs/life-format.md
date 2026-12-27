@@ -73,7 +73,9 @@ of its loop, with everybody on their own round. It refuses the file above 22 cm 
 fiftieth is left out), or where a seam is more than 1.3 times the largest step inside its loop. What helps: make a walk in the
 size of who walks it (a child takes more steps for the same way), let a loop hold a whole number of steps, and give a leg
 `together` if its movement was made with its way. Where a way bends, people cut the corner by themselves. Who goes a way with
-a movement of speed 0 rides on something, and is measured against that.
+a movement of speed 0 rides on something, and is measured against that. A foot that
+swings forward doesn't count, however low it goes, as long as another one stands. At the end it names the largest step
+between two moments of any loop: that has no limit yet, so look at it when it is far above the others.
 
 ## 3. The zone's shading
 
