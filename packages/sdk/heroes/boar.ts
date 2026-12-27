@@ -12,7 +12,7 @@ import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, ta
 import type { HeroLevel } from '../src/hero.ts';
 import type { Pixels } from '../src/png.ts';
 import { furPaint, type Brush } from './boar-paint.ts';
-import { layFlat, mix, smooth, type Cloth } from './drifter-paint.ts';
+import { layFlat, mix, smooth, type Cloth } from '../src/hero-cloth.ts';
 import { SEATS } from './horse.ts';
 
 interface Boar { group: Group; rig: { mesh: SkinnedMesh; bones: Bone[] }; anim: { time: number; phase: number; speed: number; air: number; vy: number }; update(dt: number): void }

@@ -71,6 +71,12 @@ memory goal grew on 27 December.
   With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 FPS.
 - **Next for 50:** a fresh process at each load (peak 826 MB in ten loads, 1,235 with 49's way), sharp skies in time, and High
   again with half as many shaders. The cause of a rare growth (once in 166 visits) is still unknown. Pictures that wait to be shown aren't it: 392 of them piled up in a test, and the page didn't grow.
+- **From Jake's own iPhone 17 Pro, 27 December, release 50:** 62 to 63 FPS in Low once it was loaded. But its first visit stood for over
+  three minutes, as the graphics code was made for the first time (1.5 to 4.6 s a piece). The iPhone 13 here had all of it stored and never
+  showed that. Next: the first picture with the plain look, the rest behind it, and a test with an empty store before each release.
+- **Two looks from the same zone files:** Low, 60 FPS on an iPhone 13. High for phones, an even 30 FPS on an iPhone 17 Pro, with the village
+  as close to the computer's picture as that allows: more pixels, smooth edges, the zones' own ground and water, shadows.
+- **Calm controls:** at most three buttons beside the stick, for what one is doing. A small FPS line, and no zoom or magnifying glass.
 - **Jake said no on 27 December** to the trick that moves every second frame from the last one. Every frame is really drawn, so a hot
   phone has to get there by drawing less.
 
@@ -100,6 +106,10 @@ memory goal grew on 27 December.
    names its own mounts, and the manta carries people in Driftwood. Light, heroes and Mossgate's meadow come from the zones' files. A file
    is only loaded again if it changed. Coming from 50, about 8 MB of ground pictures still load twice, once: 50's service worker never
    kept them. Only Glowfen is a new zone.
+   **Then a small release, 51.1, for phones only:** what is needed first is made first and the rest behind it, new touch controls, the FPS
+   line, the map that moves, and words for each fault of the network. It also cures the still picture after a break. Measured on
+   an iPhone 13 with release 50: in 2 of 32 returns iOS never woke the worker that draws, with no error at all. So the game stops
+   drawing the moment the page is hidden, and if no picture comes within 5 s of a return, the page loads again at the same spot.
 4. **Release 52, the original zones:** the travel versions of 22 December are deleted, every zone is its clean room again, at the room's
    newest commit (Cratefall at V3 until its V4 is done). Each one is laid beside its room first, same eyes, at 3456 x 2234 and at
    1920 x 1080. That held Cratefall and Signal Dunes back from 51: far rock turns smooth, water is murky or pale, the mountains behind
@@ -107,8 +117,11 @@ memory goal grew on 27 December.
    Beyond each room, 274 to 281 m from its middle, runs the world's own ring road. No road of ours leads into a room.
    With it: Driftwood's real water on phones, the dive into the Deep, and the cure for iPhones: Safari deletes what a site has stored
    when nobody touches the page in its first seconds. From 52 on, the second visit after a release loads nothing of the world again.
+   A loader that iOS doesn't wake gets a successor, which opens the store anew. Today it only counts as dead after 30 s, with a button.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
    Brasscap first. Its 103 people take 3.3 MB, a made-up zone got people without new Rust. Open: their price, pictures, voices on a phone.
+   Six zones have theirs as files, 14.5 MB so far. Not on phones until their picture lies packed on the card: Brasscap's alone would
+   take 11 MB there, of the 3 MB that all people together may have on a phone.
 6. **No zone in the engine.** Two reviews of 27 December gave the engine 6 of 10: it streams real zone files, but mounts, heroes, some
    light, one meadow, the menu, the map and the music are lists by zone name. A test counts the names in `crates/` and `web/`: 325 at the
    start, 275 with 51, 6 in the branch for 52, whose tests are running. After that:
@@ -137,6 +150,7 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
    Glowfen's water, cracks in Signal Dunes' far cliffs, light in Pine Hollow's pit, shadows in Brasscap and Driftwood. Two far
    states of the same place at rest (Sky Reach, Village).
 3. **Every zone beside its original,** the Village's far meadow and Pine Hollow's hero among them.
+   Sunbeams through the air, which Pine Hollow's room has: a pass of the engine that any zone can ask for, not on phones. Meant for 53.
 4. **On foot:** all 28 ladders, lifts that keep everybody, nobody gets stuck (three places in Pine Hollow are known), the bank of
    Mossgate's pond, the elk as a mount.
 5. **The Mac app:** heroes, rides, water, lifts, gliding, crates and board, each tried in it.

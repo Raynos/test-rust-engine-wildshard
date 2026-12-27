@@ -29,6 +29,8 @@ export default defineZone({
   zone.fog({ colour: colour([0.52, 0.68, 0.88]), density: 0.00023, start: 60, low: { density: 0.00022, height: 60 } });
   zone.halo(colour([0.9, 0.85, 0.6]));
   zone.exposure(1);
+  // The crowns' number is calculated from the trailer's oaks and lindens, with the leaves they have there.
+  zone.look({ shade: 'sky', sunShadows: true, crowns: 0.8 });
 
   ground(zone);
   trees(zone, clear);

@@ -10,8 +10,11 @@ export interface Ref { at: number; n: number }
 export type Variant = 'full' | 'travel';
 export type Gate = 'north' | 'south' | 'east' | 'west' | 'middle';
 
+/** What a zone's shaders may take, when it needs more than the usual: groups, steps for each shader and each group, and what it needs them for. */
+export interface Budget { groups: number; steps: number; why: string }
+
 export interface Pack {
-  zone: { slug: string; name: string; variant: Variant; seed: number; source: string; bounds: Box; ground: number };
+  zone: { slug: string; name: string; variant: Variant; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget };
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
@@ -26,7 +29,7 @@ export interface Mesh {
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
 export type Far = 'auto' | 'none' | 'card' | 'keep';
-export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; mover?: number }
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;

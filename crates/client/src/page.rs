@@ -14,13 +14,13 @@ use web_sys::{
 };
 
 use crate::camera::keys;
-use crate::params::Choice;
+use crate::params::Asked;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
 use crate::asleep::{LOOK_MS, Next, Seen, Watch};
 use crate::shared::{In, Shared};
 use crate::spawn_worker;
-use crate::who::Who;
+use crate::who::Called;
 
 /// How often it is looked whether the player still waits for solid shapes.
 const WAITS_MS: i32 = 100;
@@ -339,10 +339,15 @@ impl Page {
                 Some(now(Now::WaterHere)).filter(|h| *h > -1e5).into(),
             ),
             ("lifted", now(Now::Lifted).into()),
+            (
+                "offers",
+                crate::reach::What::word(now(Now::Offers) as u32).into(),
+            ),
             ("eye", {
                 let [x, y, z] = [Now::EyeX, Now::EyeY, Now::EyeZ].map(|n| now(n).into());
                 Array::of3(&x, &y, &z).into()
             }),
+            ("dark", (now(Now::Dark) == 1.0).into()),
             ("swims", now(Now::Swims).into()),
             ("mount", now(Now::Mount).into()),
             ("people", (now(Now::Others) + 1.0).into()),
@@ -506,7 +511,8 @@ fn key_bit(code: &str) -> i32 {
         "KeyA" => keys::LEFT,
         "KeyD" => keys::RIGHT,
         "KeyQ" => keys::DOWN,
-        "KeyE" => keys::UP,
+        // `Up` is a button on a phone, which has another one for what E does.
+        "KeyE" | "Up" => keys::UP,
         "ShiftLeft" | "ShiftRight" => keys::RUN,
         "Space" => keys::JUMP,
         _ => 0,
@@ -669,6 +675,7 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
                 say_why(&w, &s);
             }
             "KeyV" => s.add(In::Wave, 1),
+            "KeyE" => s.add(In::Use, 1),
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();
@@ -917,13 +924,11 @@ fn publish(page: &Rc<Page>) {
     }
     let p = page.clone();
     let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
-        let who = match (on.as_bool(), on.as_string().as_deref()) {
-            (_, Some("none")) => Some(Choice::Nobody),
-            (_, Some("auto")) => Some(Choice::Zones),
-            // As menus of older pages saved it.
-            (Some(rook), _) => Some(Choice::Always(if rook { Who::ROOK } else { Who::SPIRIT })),
-            (_, Some(name)) => Who::named(name).map(Choice::Always),
-            _ => None,
+        let who = match on.as_string().as_deref() {
+            Some("none") => Some(Asked::Nobody),
+            Some("auto") => Some(Asked::Zones),
+            Some(name) => Called::of(name).map(Asked::Always),
+            None => None,
         };
         if let Some(who) = who {
             p.shared.store(In::Hero, who.number() as i32);
@@ -932,7 +937,6 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "hero", hero.as_ref());
     hero.forget();
-    set(&api, "heroes", &Who::list().into());
     let p = page.clone();
     let push = Closure::<dyn FnMut(f64, f64)>::new(move |right: f64, ahead: f64| {
         for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead)] {

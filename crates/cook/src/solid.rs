@@ -43,6 +43,9 @@ const NO_WORDS: [&str; 16] = [
     "glass", "water", "river", "waterfall", "foam", "fire", "flame", "smoke", "steam", "mist",
     "fog", "cloud", "clouds", "leaf", "leaves", "foliage",
 ];
+/// Those of them that will no longer count once every zone says so itself, with `solid(object, false)`.
+const WATER_WORDS: [&str; 4] = ["water", "river", "waterfall", "foam"];
+const WET: &str = "only since its name says water. Its author should say solid(object, false)";
 /// What grows holds nobody up and bars nobody's way, though its shader leaves it where it is:
 /// moss on a roof, a cushion on a path, a curtain of vines before a door.
 const GROWS: [&str; 21] = [
@@ -90,7 +93,9 @@ fn soft(pack: &Pack, s: &Set) -> Option<&'static str> {
     let shader = m.surface.as_ref().map(|x| &pack.json.shaders[x.shader]);
     let wood = any(&m.name, &WOOD_WORDS);
     let bends = shader.is_some_and(|x| x.max_offset > BENDS as _);
-    if s.mover.is_some() {
+    if s.soft {
+        Some("as its author says")
+    } else if s.mover.is_some() {
         Some("moves")
     } else if s.kind == Kind::Plant {
         Some("a plant")
@@ -98,6 +103,8 @@ fn soft(pack: &Pack, s: &Set) -> Option<&'static str> {
         Some("water or glass")
     } else if matches!(m.alpha, Alpha::Blend | Alpha::Add) {
         Some("seen through")
+    } else if any(&m.name, &WATER_WORDS) {
+        Some(WET)
     } else if any(&m.name, &NO_WORDS) {
         Some("by its name")
     } else if wood {
@@ -984,7 +991,8 @@ pub fn solid(
         let mut names: Vec<_> = names.into_iter().collect();
         names.sort_by_key(|n| std::cmp::Reverse(n.1));
         let names: Vec<_> = names.iter().take(8).map(|n| n.0).collect();
-        out.notes.push(format!("not solid, {reason}: {n} ({})", names.join(", ")));
+        let warns = if reason == WET { "WARNING: " } else { "" };
+        out.notes.push(format!("{warns}not solid, {reason}: {n} ({})", names.join(", ")));
     }
     Ok(out)
 }

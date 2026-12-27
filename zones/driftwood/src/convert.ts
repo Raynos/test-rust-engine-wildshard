@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
 import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { castsShadow, leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { castsShadow, leaves, far, keepShade, shareRepeats, solid, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -164,6 +164,18 @@ function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kit
   return out;
 }
 
+/** The triangles whose three corners all pass, and the others. */
+function apartBy(all: Soup, passes: (x: number, y: number, z: number) => boolean): [Soup, Soup] {
+  const yes = new Soup(all.parts), no = new Soup(all.parts), W = all.width;
+  for (let t = 0; t < all.n; t += 3) { const c = [0, 1, 2].map((k) => all.data.subarray((t + k) * W, (t + k + 1) * W)), to = c.every((r) => passes(r[0], r[1], r[2])) ? yes : no; for (const r of c) to.row(r); }
+  return [yes, no];
+}
+/** Whether a point is on the rope of a line, which the room hangs 12 cm over the way of its handle and 6 cm thick. */
+function onCable(zips: readonly { cable: readonly Vector3[] }[]): (x: number, y: number, z: number) => boolean {
+  const spans = zips.flatMap((z) => z.cable.slice(1).map((b, i) => [z.cable[i], b.clone().sub(z.cable[i])] as const)), p = new Vector3();
+  return (x, y, z) => spans.some(([a, by]) => { p.set(x, y - .12, z).sub(a); const k = Math.min(1, Math.max(0, p.dot(by) / by.lengthSq())); return p.addScaledVector(by, -k).length() < .1; });
+}
+
 /** What is left of the molten seam from 500 m on: the channel alone, as wide as its shader draws it (shaders/water.ts), in one hot colour, just behind the ribbon that covers it from near by. The see-through ribbon itself doesn't get simpler, and held up the land round it. */
 function seamBed(ribbon: BufferGeometry): Soup {
   const { data, width: S } = noiseTex().image as unknown as { data: Uint8Array; width: number }, P = ribbon.attributes.position, U = ribbon.attributes.uv, E = ribbon.attributes.aEnd, I = ribbon.index!, out = new Soup(BUILT);
@@ -188,9 +200,12 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   let lifted = 0; const dry: BufferGeometry[] = [], report: Report = {}, solids: Object3D[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   /** `leaves`: nobody sees it from afar, so it is gone from 500 m on. It stands round its own middle, from which the engine measures. */
-  const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false, leaves: boolean | Leaving = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); if (leaves) { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()); g.translate(-at.x, -at.y, -at.z); mesh.position.copy(at); far(mesh, 'none', leaves === true ? undefined : leaves); } mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); if (/^(roots|sea from below|open sea floor|ceiling)/.test(what)) throwsShade(mesh, false); if (SILENT.test(what)) castsShadow(mesh, false); return mesh; };
+  const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false, leaves: boolean | Leaving = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); if (leaves) { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()); g.translate(-at.x, -at.y, -at.z); mesh.position.copy(at); far(mesh, 'none', leaves === true ? undefined : leaves); } mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); if (/^(roots|sea from below|open sea floor|ceiling)/.test(what)) throwsShade(mesh, false); if (SILENT.test(what)) castsShadow(mesh, false); if (THROUGH.test(what)) open(mesh); return mesh; };
   /** What throws no shadow in the room (`castShadow` in room/render): sheets, falls and light, the roots, the rocks against the cliffs, for which the land behind them does it, and what lies on the shore. */
   const SILENT = /^(small )?(roots|sea$|sea from below|the Maelstrom|open sea floor|ceiling|falls|risers|hot air|molten seam|prints|cliff|shore)/;
+  /** What one goes through, however whole it looks: one swims through the lower end of the sea and falls out of the Deep's ceiling, and hangs from a cable instead of walking on it. */
+  const THROUGH = /^(open sea floor|ceiling of the Deep|cables of the lines)$/;
+  const open = (m: Mesh): Mesh => solid(m, false);
   /** What can be seen from above through clear water, and what lies deeper. The two overlap, so no slit opens between them. */
   const add2 = (what: string, where: Where, part: Soup, m: Material, solid: boolean): void => {
     if (where === 'air') {
@@ -317,7 +332,11 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (let i = 0; i < P.count; i++) all.row([P.getX(i), P.getY(i), P.getZ(i), 0, 1, 0, 1, 1, 1, U.getX(i), U.getY(i), E.getX(i)]);
     all.backs(); add('molten seam', 'air', all.inside().geometry(), make(sheets.seam, {}, { alpha: 'blend' }), false, true);
     const bed = add('bed of the molten seam', 'air', seamBed(room.ways.seam).geometry(), make(things.BUILT.air, {}, BOTH)); if (bed) throwsShade(bed, false); }
-  for (const [w, part] of Object.entries(through(rowsOf(room.ways.timber, 'built', 'air', kitHigh, undefined, gone.get(room.ways.timber)))) as [Where, Soup][]) if (part.n) { retile(part, 'air', lit(w)); add('lifts and lines', w, part.geometry(), make(things.BUILT[lit(w)], {}, BOTH)); }
+  for (const [w, part] of Object.entries(through(rowsOf(room.ways.timber, 'built', 'air', kitHigh, undefined, gone.get(room.ways.timber)))) as [Where, Soup][]) if (part.n) {
+    retile(part, 'air', lit(w)); const [cables, rest] = apartBy(part, onCable(room.ways.travel.zips)); add('lifts and lines', w, rest.geometry(), make(things.BUILT[lit(w)], {}, BOTH));
+    // (one hangs from a cable and doesn't walk along it, as in the room)
+    add('cables of the lines', w, cables.geometry(), make(things.BUILT[lit(w)], {}, BOTH));
+  }
 
   // ---- the water. (Only the sea from above is seen through. The other sheets must be solid, or they would be drawn over what stands before them;
   // they and the roots throw no shade, as in the room: the light of the Deep comes through them.)
@@ -373,7 +392,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
       const loose = list.some((o) => /^(buildings|shore|lifts|cliff)/.test(o.name)), wide = !m.transparent && list.some((o) => /^(ground|roots|open sea floor)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
       // (from beside the zone the shoals are near when its middle is far, so what lies in the sea goes by its own middle: the water over it is closed by then)
       const own = where === 'sea' && !m.transparent && !list.some((o) => /^sea from below/.test(o.name));
-      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); return one; });
+      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
       let solid = false; for (const o of list) { const i = solids.indexOf(o); if (i >= 0) { solids.splice(i, 1); solid = true; } else if (solids.includes(o.parent as Object3D)) solid = true; o.removeFromParent(); } if (solid) solids.push(...ones); spaces[where].add(...ones);
     }
   }

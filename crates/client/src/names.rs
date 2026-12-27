@@ -44,11 +44,12 @@ impl Names {
         *self = Self::default();
     }
 
-    /// Those of this picture, the furthest first. `paint` puts a name into a row, and says how much of its width that
+    /// Those of this picture, the furthest first. `hint` says what E does, there. `paint` puts a name into a row, and says how much of its width that
     /// takes: at most once a picture, since it costs a little.
     pub fn go(
         &mut self,
         others: &[Other],
+        hint: Option<(WorldPos, Name)>,
         eye: WorldPos,
         scale: Scale,
         paint: impl FnOnce(usize, &Name) -> f32,
@@ -68,6 +69,10 @@ impl Names {
             if far < FADES[1] {
                 self.near.push((far, at, name, o.shows));
             }
+        }
+        if let Some((at, name)) = hint {
+            let at = at.from(eye);
+            self.near.push((at.length(), at, name, 1.0));
         }
         self.near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         self.near.truncate(ROWS);
@@ -233,15 +238,16 @@ mod card {
             &mut self,
             r: &mut Renderer,
             others: &[Other],
+            hint: Option<(WorldPos, Name)>,
             eye: WorldPos,
             scale: Scale,
         ) -> Option<String> {
-            let wrong = self.make(r, others);
+            let wrong = self.make(r, others, hint.is_some());
             let Some(mut painter) = r.names.take() else {
                 return wrong;
             };
             let paper = &mut self.paper;
-            let rows = self.names.go(others, eye, scale, |row, name| {
+            let rows = self.names.go(others, hint, eye, scale, |row, name| {
                 if paper.is_none() {
                     *paper = self::paper().ok();
                 }
@@ -257,7 +263,7 @@ mod card {
             wrong
         }
 
-        fn make(&mut self, r: &mut Renderer, others: &[Other]) -> Option<String> {
+        fn make(&mut self, r: &mut Renderer, others: &[Other], hint: bool) -> Option<String> {
             if let Some(inbox) = &self.comes {
                 let news = inbox.borrow_mut().take()?;
                 self.comes = None;
@@ -269,7 +275,7 @@ mod card {
                     }
                 }
             }
-            let wanted = others.iter().any(|o| o.name.is_some());
+            let wanted = hint || others.iter().any(|o| o.name.is_some());
             if r.names.is_some() || self.failed || !wanted {
                 return None;
             }
@@ -329,7 +335,7 @@ mod tests {
         let mut painted = Vec::new();
         for _ in 0..ROWS + 20 {
             let mut one = 0;
-            names.go(&others, EYE, SCALE, |row, name| {
+            names.go(&others, None, EYE, SCALE, |row, name| {
                 painted.push((row, *name));
                 one += 1;
                 0.5
@@ -342,7 +348,7 @@ mod tests {
         rows.sort_unstable();
         rows.dedup();
         assert_eq!(rows.len(), ROWS);
-        let draws = names.go(&others, EYE, SCALE, |_, _| panic!("nobody is new"));
+        let draws = names.go(&others, None, EYE, SCALE, |_, _| panic!("nobody is new"));
         assert_eq!(draws.len(), ROWS);
         // The furthest first, so that the nearer ones are over them.
         assert!(draws.windows(2).all(|d| d[0].at[2] < d[1].at[2]));
@@ -351,7 +357,7 @@ mod tests {
         let mut then = others.clone();
         then[3] = called(500, 2.0);
         let mut took = None;
-        let draws = names.go(&then, EYE, SCALE, |row, _| {
+        let draws = names.go(&then, None, EYE, SCALE, |row, _| {
             took = Some(row);
             0.5
         });
@@ -367,7 +373,7 @@ mod tests {
     fn a_name_can_be_read_up_to_40_m_and_is_gone_at_45() {
         let of = |o: Other| {
             let mut names = Names::default();
-            names.go(&[o], EYE, SCALE, |_, _| 0.5).first().copied()
+            names.go(&[o], None, EYE, SCALE, |_, _| 0.5).first().copied()
         };
         let [near, mid, far] = [2.0, 10.0, 39.0].map(|d| of(called(1, d)).unwrap());
         // 20 points of the screen at the least, and 34 at the most.
@@ -405,5 +411,16 @@ mod tests {
         ] {
             assert_eq!(of(nobody), None);
         }
+    }
+    #[test]
+    fn what_e_does_stands_there_with_nobody_around() {
+        let mut names = Names::default();
+        let at = WorldPos::new([0, 0], Vec3::NEG_Z * 2.0);
+        let hint = Name::of("E Talk").unwrap();
+        let rows = names.go(&[], Some((at, hint)), EYE, SCALE, |_, n| {
+            assert_eq!(*n, hint);
+            0.5
+        });
+        assert_eq!(rows.len(), 1);
     }
 }

@@ -16,8 +16,11 @@ It ends with 0 if all is there, 1 if something is missing, 2 if a file can't be 
 over the ten files before it uploads anything.
 
 **It needs the zone's travel version:** `zones/<zone>/fingerprint.travel.json`, which `wshard build <zone> --variant travel`
-writes. The file has to be called `<zone>.wshard`, or `<something>-<zone>.wshard`. `build` calls it `<zone>.travel.wshard`,
-so copy it to its plain name in another folder first, or the check says "no zone on main is called <zone>.travel".
+writes. A zone without one, such as Glowfen, needs `zones/<zone>/fingerprint.json` instead: `wshard build <zone>` writes it
+as `fingerprint.full.json`, so give it that name.
+
+The file has to be called `<zone>.wshard`, or `<something>-<zone>.wshard`. `build` calls it `<zone>.travel.wshard`, so copy
+it to its plain name in another folder first, or the check says "no zone on main is called <zone>.travel".
 
 `--long` lists every fault and searches much longer for a way before it calls one blocked. `--held` says where something
 held the walker up although it got round it.

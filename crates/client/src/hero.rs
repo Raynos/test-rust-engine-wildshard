@@ -177,7 +177,7 @@ pub struct Walks {
     bodies: [Body; SEATS],
     moves: Moves,
     /// Those that can't be had, a bit for each `Who`. Where one is wanted, somebody else goes on.
-    failed: u32,
+    failed: Vec<Who>,
     place: Place,
     /// Who was wanted in the last frame.
     wanted: Who,
@@ -335,7 +335,7 @@ impl Walks {
                 let soon = soon && Some(who) == wants[0];
                 let why = body.load(card, &mut r.heroes[own], who.url(), soon);
                 if why.is_some() {
-                    self.failed |= 1 << who.number();
+                    self.failed.push(who);
                     *body = Body::default();
                     wrong = why;
                 }
@@ -366,7 +366,7 @@ impl Walks {
     }
 
     fn failed(&self, who: Who) -> bool {
-        self.failed & 1 << who.number() != 0
+        self.failed.contains(&who)
     }
 
     /// A seat for somebody new.

@@ -31,8 +31,13 @@
 # `asked.ts` looks whether all is there that the page may ask for.
 # `tables check`, built from the last commit, looks whether this engine takes the zones' tables and `world.kinds`, and whether it would make the same ones.
 #
+# `tools/app/builds.sh` looks whether the Mac app still compiles from the last commit: nothing else sees when a change breaks it.
+#
+# `phone --tiles-fit` flies over every zone without a card and says no if its textures ask for more room than the pools of a computer or an
+# iPhone have. It takes some minutes and four threads, so it runs alone and before all others.
+#
 # What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
-# the source, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
+# the source, the app, the textures, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -166,6 +171,20 @@ fi
 # It belongs to the checks that compare with it: after the next upload that is another page.
 { if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
 
+# Do the zones' textures fit into the pools? Before the others: some of them measure times.
+textures_fit() {
+  if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
+  (cd "$root" && CARGO_TARGET_DIR=$root/target-tables cargo build -q --release --locked --manifest-path "$work/commit/Cargo.toml" -p client --bin phone) || {
+    echo "Not uploaded: the program that counts the textures didn't build. Why stands above."
+    exit 1
+  }
+  nice "$root/target-tables/release/phone" "$work/in/$world.wsworld" --tiles-fit || {
+    echo "Not uploaded: zones ask for more texture tiles than the pools allow, so they would get blurred. Which ones stands above."
+    exit 1
+  }
+}
+once textures "$work/data.sums" "$work/source.sums" -- textures_fit
+
 # From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
 # as long as the longest, not as long as all together. Each writes a log of its own, and all logs stand below in the old order.
 side() {
@@ -205,7 +224,15 @@ made_by_this_code() {
   }
   # The zones first: a world's kinds are read out of their tables.
   "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "$work"/in/*.wshard "$work/in/$world.wsworld" || {
-    echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them, and then tools/pages/names.ts wants a new name for them."
+    echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them."
+    exit 1
+  }
+}
+the_app() { once app "$work/page.sums" "$work/source.sums" -- app_compiles; }
+app_compiles() {
+  # The Mac app is made of the same crates and lies outside the workspace.
+  CARGO_TARGET_DIR=$root/target-app "$work/commit/tools/app/builds.sh" || {
+    echo "Not uploaded: the Mac app doesn't compile from this commit. Why stands above."
     exit 1
   }
 }
@@ -249,7 +276,7 @@ no_heavier() {
     exit 1
   }
 }
-sides="the_browsers the_source the_tables who_comes_back on_the_card"
+sides="the_browsers the_source the_tables the_app who_comes_back on_the_card"
 for name in $sides; do side $name & done
 wait
 bad=

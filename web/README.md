@@ -25,10 +25,10 @@ own. `web/build.sh` warns when the last build in the folder came from somewhere 
 
 An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
 zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it.
-Online the world's files and the tables have the release in their names, such as
-`world-43.wsworld` and `village-43.tables`, so that the page of the release before goes on finding
-its own. `tools/pages/names.ts` has the number and says how long old names stay; the page reads the
-ending from `<meta name="made">`, which only a page that goes online has.
+Online the names of the world's files and of the tables say what is in them, such as `world-520917355.wsworld`. A file whose
+very bytes were online before keeps the name that it had, such as `village-50.floor`. So nobody loads anything again
+that didn't change, and the page of the release before goes on finding its own. `tools/pages/names.ts` gives the names and
+says how long old ones stay; a page that goes online has the list in `<meta name="made">`.
 With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
@@ -58,7 +58,7 @@ repeats what they say.
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `hero`          | `auto`   | Whom one sees from behind on foot: a name from |
-|                 |          | `crates/client/src/who.rs`, as `spirit`, or 0  |
+|                 |          | the head of `world.traits`: `spirit`, or 0     |
 |                 |          | for one's own eyes. With `auto` the spirit,    |
 |                 |          | and in a zone its hero. At most three are on   |
 |                 |          | the card: the spirit, and the nearest two.     |
@@ -356,6 +356,10 @@ nothing is loaded for it.
   the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
   come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
   then nothing is left to wait for but the first picture.
+- **On a phone in low graphics** there is no second button. Nobody there waits for 380 MB: PLAY and the benchmark are
+  ready when Fly early would be, the loading screen leaves by itself then, and what is said beside PLAY is about the
+  first view only. The rest comes in flight, with a line in the corner (`light` and `enough` in `loading.js`).
+- **A time** is only said while something comes: after 5 s without anything new there is none, or it would grow.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
@@ -491,6 +495,12 @@ loads the page again. With that mark (`window.held`) nothing starts: no worker, 
 removes the folders `shelf` and `zones`, and PLAY loads the page once more, as always. If another tab has the world
 open, it stays, and the menu says so.
 
+**A store that the browser has emptied.** Each visit writes down how much of which world is kept, in `localStorage`
+(`loading-kept`) and in the tab's `history.state`: Safari empties both `localStorage` and the store at once. If less than a
+quarter of that is there the next time, the page sends one report, `emptied`, and says in all others how often it happened. In
+a new tab after such a clearing nobody knows. Once the first zone is whole the page asks the browser to keep the store
+(`navigator.storage.persist()`), but not Firefox, which would ask the player.
+
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
 then the download goes on at full speed, and a line in the corner says how much is still to come. On
@@ -559,7 +569,8 @@ settings, but only on a page from this computer, since only that one looks for o
 
 **H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
 again: in Nalati, Brasscap and Cratefall the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
-(`crates/client/src/steeds.rs`). Where a zone has none for the place, nothing comes, the page says "No mount here.", and
+(`crates/client/src/steeds.rs`). Each zone says itself which are its own and where they come, with
+`zone.mount('elk', { where: ['land'] })` in its TypeScript. Where a zone has none for the place, nothing comes, the page says "No mount here.", and
 one goes on as before; so it is on the roads between the zones. All four have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
 16.5, the elk 7.3 and 9.5. On a phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre
@@ -569,10 +580,18 @@ MB), are fetched at the first H that needs them. Without one the page says so, a
 them: `crates/hero/src/sit.rs`.
 
 In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
-her helm; further inland, and under water, nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
+her helm; further inland nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
 waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach and
 rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
+
+Under water, from 2.6 m deep on, H brings Skimmer, the manta (`data/manta.wshero`, 48 KB). She comes under whoever
+calls, or up to 6 m beside them where it is narrow, and needs water at least 3.6 m deep. She does 15 m/s, 24 with Shift, goes
+where one looks, up and down too, and with Space and Q. She never leaves the water: along its top, its bed and rock
+she slides. H again gets off, and one swims at that depth. Her numbers are in `crates/physics/src/manta.rs`.
+
+**B** brings no hoverboard under water: the page says "No mount here.", too. Whoever goes on foot in the air or in
+water before the file with the water is here waits where they are, 6 s at most, and nobody falls.
 
 In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
 also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
@@ -625,13 +644,12 @@ overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
                                      // Only there on a page from this computer
-heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
 hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, people } | null // where the eye is, as of the
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, offers, people } | null // where the eye is, as of the
                                      // last frame, so it may be asked in every one; null while there is no world. x and z
                                      // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
                                      // to the left. clock is the time in seconds by which lifts, ferries and all else

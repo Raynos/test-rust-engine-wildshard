@@ -316,7 +316,7 @@ fn surface_throat(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** The sea's floor where it has none: the held-up sheet as a swimmer sees it far below. */
+/** The sea's floor where it has none: the held-up sheet as a swimmer sees it far below. One swims through it, down into the Dry Deep. */
 export const abyss = raw({
   name: 'abyss', code: piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
 fn surface_abyss(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {

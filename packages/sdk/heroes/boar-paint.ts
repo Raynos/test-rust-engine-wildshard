@@ -1,6 +1,6 @@
 // What Mossgate's shader draws on a boar: an uneven wash, and short pen strokes down the coat, in patches with bare
 // coat between them (`hide: 1` in its src/render/toon.ts). These are the same sums, as they are from close by.
-import { clamp, mix, smooth } from './drifter-paint.ts';
+import { clamp, mix, smooth } from '../src/hero-cloth.ts';
 
 export interface Brush { vnoise(x: number, y: number, seed: number): number }
 type Three = readonly [number, number, number];

@@ -41,7 +41,13 @@ No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
   `crates/gpu` includes it, with no copy. A name or signature changes only after both agree.
 - `stream` decides; `gpu` obeys. `stream` never touches WebGPU.
 - The SDK never imports the engine. The engine never imports three.js.
-- Nothing in `crates/` names a zone.
+- Nothing in `crates/` names a zone. What is so in one zone alone is said in its `zone.ts`, and comes in a small file beside the
+  `.wshard`: who lives there, its light, what its meadows need (`name.traits`), and its winds, water, lifts and mounts. So a zone
+  needn't be cooked or loaded again when such a word changes. `tables` joins them into `world.traits` and the like.
+  `crates/format/tests/no_zone_names.rs` finds every name that is still there; its list only gets shorter.
+- **The world has the list of heroes,** at the head of `world.traits`, and a hero's number in a message is the place in it. The head
+  is `tools/world/world.head`, which lies beside `world.wsworld` as `world.head` when `tables` runs. New ones go behind. Page, engine,
+  `world.traits` and the people's server go out together: `tools/pages/together.ts` looks.
 - Use `pnpm`, Node 24.18 or later, TypeScript run directly by Node, and three.js 0.187.
 - Rust: `export PATH=/opt/homebrew/opt/rustup/bin:$PATH`. Set
   `CARGO_TARGET_DIR=target-<your lane>` so builds don't block each other.
@@ -79,7 +85,8 @@ so nothing is dropped quietly.
 interface Pack {
   zone: { slug: string; name: string; variant: "full" | "travel"; seed: number; source: string;   // source = git commit or hash
           bounds: [number, number, number, number, number, number];   // min xyz, max xyz, everything solid
-          ground: number };                                           // height of the main ground
+          ground: number;                                             // height of the main ground
+          budget?: { groups: number; steps: number; why: string } };  // more room for shaders; left out: 8 and 1,200
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
@@ -99,6 +106,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
                                                 // starts to thin out (0.8 of gone at most)
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
+  solid?: false;                                // people go through it; without it the cook decides
   mover?: number }                              // moves with this mover; xf is relative to it
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
   cutoff?: number;
@@ -175,6 +183,10 @@ doesn't, and bit 15 of each of its clusters' flags (`NO_SHADOW`) tells the page 
 picture of what the sun sees. Without the mark a thing throws a shadow. `throwsShade(object, false)` is
 about the bake alone, for stand-ins.
 
+**Not solid.** What people go through though it looks whole, such as the lower end of a sea, is marked
+with `solid(object, false)`. The cook still leaves out what has water, river, waterfall or foam in its
+material's name, and warns of it; that ends once every zone has the mark.
+
 ### Loose leaves
 
 Simplifying a crown by sliding points makes far trees go thin. So a mesh may say it is loose
@@ -250,7 +262,9 @@ the same ones:
 ## 5. A zone's shader functions, in WGSL
 
 A module supplies `surface_<name>`, and `move_<name>` if it moves points. The engine
-supplies everything around them and packs up to eight into a group.
+supplies everything around them and packs up to eight into a group. A zone has 8 groups, and a shader or a group 1,200 steps. A zone that
+needs more says so in `defineZone`: `budget: { groups: 10, steps: 1200, why: '…' }`, at most 12 and
+1,600. The cook prints the reason in its report; the client only sees how many groups a file has.
 
 ```wgsl
 struct ZoneRow {            // one for each space

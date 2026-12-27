@@ -7,7 +7,6 @@ use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
 use crate::ways::{Ways, What};
 use client::steeds::{Spot, Steed};
-use client::who::Who;
 use glam::Vec3;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -269,7 +268,7 @@ impl Bot {
                 return;
             }
         }
-        match world.village() {
+        match world.home() {
             Some(home) if home != cell => {
                 (self.day.to, self.day.tries) = (home, 0);
                 self.travels(now, kind);
@@ -457,8 +456,7 @@ impl Bot {
             Travels::Runs => Pace::Runs,
             Travels::Board => Pace::Rides(&BOARD),
             Travels::Steed => {
-                let zone = Who::of_zone(&now.world.kinds[kind].name);
-                let steed = Steed::of(zone, Spot::Land, |s| {
+                let steed = Steed::of(now.world.kinds[kind].mounts(), Spot::Land, |s| {
                     s.mount.water != OnWater::Floats && s.mount.flies.is_none()
                 });
                 // Where the zone has none, they take their board.

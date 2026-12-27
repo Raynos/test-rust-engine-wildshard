@@ -4,7 +4,16 @@ use gpu::rows::Lacks;
 
 use crate::flight::Pose;
 use crate::share::Share;
-use crate::who::Who;
+use crate::who::{Called, Who};
+
+/// Whom the page or its address wants to be, by name: they don't know whom the world has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Asked {
+    Nobody,
+    Always(Called),
+    #[default]
+    Zones,
+}
 
 /// Whom one wants to be on foot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,22 +25,30 @@ pub enum Choice {
     #[default]
     Zones,
 }
-impl Choice {
+impl Asked {
+    /// Whoever the world doesn't have is the zone's own.
+    pub fn choice(self) -> Choice {
+        match self {
+            Asked::Nobody => Choice::Nobody,
+            Asked::Zones => Choice::Zones,
+            Asked::Always(called) => called.who().map_or(Choice::Zones, Choice::Always),
+        }
+    }
     /// As a number, above 0, by which the page tells its worker.
     pub fn number(self) -> usize {
         match self {
-            Choice::Nobody => 1,
-            Choice::Zones => 2,
-            Choice::Always(who) => 3 + who.number(),
+            Asked::Nobody => 1,
+            Asked::Zones => 2,
+            Asked::Always(called) => 3 + called.number() as usize,
         }
     }
     /// None: nobody has said anything.
-    pub fn numbered(n: usize) -> Option<Choice> {
+    pub fn numbered(n: usize) -> Option<Asked> {
         match n {
             0 => None,
-            1 => Some(Choice::Nobody),
-            2 => Some(Choice::Zones),
-            n => Who::nth(n - 3).map(Choice::Always),
+            1 => Some(Asked::Nobody),
+            2 => Some(Asked::Zones),
+            n => Some(Asked::Always(Called::numbered(n as u32 - 3))),
         }
     }
 }
@@ -124,7 +141,7 @@ pub struct Params {
     /// takes it, no address of the page can.
     pub at: Option<Pose>,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
-    pub hero: Choice,
+    pub hero: Asked,
     /// Seconds in which one body turns into another.
     pub change: f32,
     /// A made-up crowd, to look at and to measure: `made_up.rs`.
@@ -272,7 +289,7 @@ impl Default for Params {
             noclip: true,
             walk: false,
             at: None,
-            hero: Choice::Zones,
+            hero: Asked::Zones,
             change: crate::change::TAKES,
             crowd: 0,
             riders: 0,
@@ -368,8 +385,7 @@ impl Params {
 
     /// The address of a file that goes with the world as a whole.
     pub fn beside(&self, name: &str, ending: &str) -> String {
-        let made = &self.made;
-        format!("./data/{name}{made}.{ending}")
+        beside(&self.made, name, ending)
     }
 
     /// The options in an address, or nothing if none of them is ours: Facebook, mail programs and others
@@ -528,6 +544,7 @@ impl Params {
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js
             "bench" => {} // for web/menu.js
+            "renew" => _ = between(value, 0, 1_000)?, // for web/index.html
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
             #[cfg(any(test, feature = "native"))] // the page has one world and no such option
@@ -542,10 +559,10 @@ impl Params {
             }
             "hero" => {
                 self.hero = match value {
-                    "0" => Choice::Nobody,
-                    "1" => Choice::Always(Who::ROOK),
-                    "auto" => Choice::Zones,
-                    name => Choice::Always(Who::named(name)?),
+                    "0" => Asked::Nobody,
+                    // Links of the first pages have 1 for the only hero there was. It isn't anybody's name.
+                    "1" | "auto" => Asked::Zones,
+                    name => Asked::Always(Called::of(name)?),
                 }
             }
             "change" => self.change = between(value, 0.0, 60.0)?,
@@ -667,6 +684,33 @@ fn is_safaris(name: &str) -> bool {
     name.contains("AppleWebKit/") && !name.contains("Chrome/")
 }
 
+/// The address of a file by what a page says of its names in `<meta name="made">`: all that go with it, with a space between.
+/// Online each name says what is in the file, `world-520917355.kinds`: `tools/pages/names.ts`. Nothing is said for a page on this
+/// computer, and the names are plain.
+pub fn beside(made: &str, name: &str, ending: &str) -> String {
+    let own = |n: &&str| {
+        let end = n.strip_prefix(name).and_then(|n| n.strip_prefix('-'));
+        let end = end.and_then(|n| n.strip_suffix(ending)?.strip_suffix('.'));
+        end.is_some_and(|e| !e.contains('-'))
+    };
+    match made.split(' ').find(own) {
+        // Not as one text: `tools/pages/asked.ts` looks for whole names, and this can be any.
+        Some(file) => [".", "data", file].join("/"),
+        None => format!("./data/{name}.{ending}"),
+    }
+}
+
+/// The same for what goes with the world file at this address.
+pub fn with(world: &str, made: &str, ending: &str) -> String {
+    let file = world.rsplit('/').next().unwrap_or(world);
+    let stem = file.strip_suffix(".wsworld").unwrap_or(file);
+    let name = match made.split(' ').any(|n| n == file) {
+        true => stem.rsplit_once('-').map_or(stem, |(name, _)| name),
+        false => stem,
+    };
+    beside(made, name, ending)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -675,8 +719,18 @@ mod tests {
     fn names_of_a_release() {
         let mut p = Params::default();
         assert_eq!(p.beside("world", "kinds"), "./data/world.kinds");
-        p.made = "-43".into();
-        assert_eq!(p.beside("world", "wsworld"), "./data/world-43.wsworld");
+        p.made = "sky-520917355.floor sky-reach-50.floor sky-reach-168430090.tables world-50.ways world-614902218.wsworld world-2.kinds".into();
+        assert_eq!(p.beside("world", "wsworld"), "./data/world-614902218.wsworld");
+        assert_eq!(p.beside("world", "ways"), "./data/world-50.ways");
+        // Of two zones one name may begin with the other's.
+        assert_eq!(p.beside("sky", "floor"), "./data/sky-520917355.floor");
+        assert_eq!(p.beside("sky-reach", "floor"), "./data/sky-reach-50.floor");
+        assert_eq!(p.beside("sky", "tables"), "./data/sky.tables", "nobody has made that one");
+        // What lies beside a file whose address one has.
+        assert_eq!(with("./data/world-614902218.wsworld", &p.made, "kinds"), "./data/world-2.kinds");
+        assert_eq!(with("./data/world-614902218.wsworld", &p.made, "traits"), "./data/world.traits");
+        assert_eq!(with("./data/81-four.wsworld", &p.made, "kinds"), "./data/81-four.kinds");
+        assert_eq!(with("./data/world.wsworld", "", "kinds"), "./data/world.kinds");
         assert_eq!(Params::parse("?zone=a&made=-42").unwrap_err(), "can't use made=…");
     }
 
@@ -830,16 +884,17 @@ mod tests {
     #[test]
     fn the_zones_say_who_one_is_unless_the_address_does() {
         let who = |s: &str| Params::parse(s).unwrap().hero;
-        assert_eq!(who(""), Choice::Zones);
-        assert_eq!(who("?hero=auto"), Choice::Zones);
-        assert_eq!(who("?hero=spirit"), Choice::Always(Who::SPIRIT));
-        assert_eq!(who("?hero=1"), Choice::Always(Who::ROOK));
-        assert_eq!(who("?hero=0"), Choice::Nobody);
-        assert_eq!(Choice::numbered(0), None);
+        assert_eq!(who(""), Asked::Zones);
+        assert_eq!(who("?hero=auto"), Asked::Zones);
+        assert_eq!(who("?hero=spirit"), Asked::Always(Called::SPIRIT));
+        assert_eq!(who("?hero=spirit").choice(), Choice::Always(Who::SPIRIT));
+        assert_eq!(who("?hero=king").choice(), Choice::Zones, "this world has none");
+        assert_eq!(who("?hero=0"), Asked::Nobody);
+        assert_eq!(Asked::numbered(0), None);
         for s in ["?hero=0", "?hero=auto", "?hero=spirit", "?hero=rook"] {
-            assert_eq!(Choice::numbered(who(s).number()), Some(who(s)));
+            assert_eq!(Asked::numbered(who(s).number()), Some(who(s)));
         }
-        assert!(Params::parse("?hero=king").is_err());
+        assert!(Params::parse("?hero=King").is_err());
     }
 
     #[test]

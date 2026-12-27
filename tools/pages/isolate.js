@@ -30,7 +30,11 @@ const QUIET = 5000;
 /** Milliseconds that a new service worker leaves to the one before it. */
 const AFTER = 30_000;
 
-const KEPT = "page-files", DATA = /^data\/(world(-\d+)?\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+const KEPT = "page-files", DATA = /^data\/(world(-[\da-f]+)?\.(wsworld|kinds|traits)|[\w-]+\.(wshero|floor)|music-[\w-]+\.m4a)$/, OWN = /^(menu\/)?[\w-]+\.(js|css|wasm|webp)$/;
+/** Every other file of the world but those that the engine keeps itself. This worker is still in control when the page of the next release
+ *  comes, and that may go with files of a kind that nobody has thought of yet: release 50's knew no floors, so they came twice. So what
+ *  stands in the page's list is kept, whatever it is called, and what doesn't is passed on. */
+const BESIDE = /^data\/(?!.*\.(wshard|tables|bin)$)[\w.-]+$/;
 /** They wait like the page's own. */
 const SMALL = /^data\/[\w-]+\.(winds|water|carries|ways|wshero)$/;
 /** Where a file is kept, and where the list of the page that was opened last is. */
@@ -274,7 +278,7 @@ self.addEventListener("fetch", (e) => {
   }
   // The page's addresses end in ?v= and the hash, but others ask for a file by its bare name.
   const name = url.startsWith(scope) ? bare(url).slice(scope.length) : "";
-  if (plain && (OWN.test(name) || DATA.test(name) || SMALL.test(name))) {
+  if (plain && (OWN.test(name) || DATA.test(name) || SMALL.test(name) || BESIDE.test(name))) {
     const file = own(name, request, taken, take?.stop);
     e.waitUntil(file.then((f) => f.stored).catch(() => {}));
     return e.respondWith(file.then((f) => f.answer));

@@ -8,7 +8,8 @@ A page that the browser ended can't say so: the next one does, as `died`. While 
 down once a second what it does, and on phones every 10 seconds in flight too. A page that is left,
 or a phone's page that nobody sees, takes that back. `no-start` is a browser that can't read the
 page's scripts. `slow` comes once from a visit that had fewer than 25 pictures a second for a minute
-of flight, with the numbers of the corner.
+of flight, with the numbers of the corner. `emptied` is a visit that found the browser's store empty
+although the world lay there the last time.
 
     cd tools/reports
     wrangler d1 execute wildshard-engine2-reports --remote --command \

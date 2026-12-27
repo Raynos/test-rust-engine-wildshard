@@ -1,11 +1,11 @@
 //   node --test tools/pages/asked.test.ts
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { renameSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
-import { check, inEngine, inPage, lives, spelled, zonesIn } from './asked.ts';
+import { inBytes, check, inEngine, inPage, lives, spelled, zonesIn } from './asked.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'asked-')), repo = join(import.meta.dirname, '../..');
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -34,7 +34,8 @@ function release() {
   for (const f of ['worker.js', 'menu/village.webp', 'menu/dunes.webp', 'menu/dunes-wide.webp']) put(join(page, f), '');
   put(join(data, 'world.wsworld'), world(['village', 'dunes']));
   for (const f of ['village.wshard', 'dunes.wshard', 'rook.wshero', 'horse.wshero', 'moves.wshero', 'music-roads.m4a']) put(join(data, f), '');
-  put(join(crates, 'client/src/who.rs'), 'const HEROES: [Known; 1] = [\n    hero("rook", "Rook", ["", ""]),\n];\nfn url() { format!("./data/{}.wshero", self.name()) }\n');
+  put(join(data, 'world.traits'), 'world 1\nhero rook\nzone dunes\ntraits 1\nhero other Other\n');
+  put(join(crates, 'client/src/who.rs'), 'fn url() { format!("./data/{}.wshero", self.name()) }\n');
   put(join(crates, 'client/src/loader.rs'), '//! `"./data/{name}.old"`\nlet url = format!("./data/{name}.wshard");\n#[cfg(test)]\nmod tests { const A: &str = "./data/made-up.wshero"; }\n');
   for (const c of ['life', 'bots']) mkdirSync(join(crates, c, 'src'), { recursive: true });
   return { page, data, crates, wrong: () => check(page, data, 'world', crates).wrong };
@@ -66,6 +67,19 @@ test('a name that only the built engine has is missed', () => {
   assert.deepEqual(r.wrong(), ['data/elk.wshero is missing. It stands in engine_bg.wasm']);
 });
 
+test("names that stand side by side in the engine's bytes are told apart", () => {
+  assert.deepEqual(inBytes('horse./data/horse.wsherocamel./data/camel.wsheroboat./data/x.wshard./data/world.ways, ./data/a.txt2'), ['data/horse.wshero', 'data/camel.wshero', 'data/x.wshard', 'data/world.ways']);
+});
+
+test("a whole name in the page has to be today's", () => {
+  const r = release(), today = 'world-520917355.kinds', old = 'world-50.kinds', page = join(r.page, 'page.html');
+  put(join(r.data, today), ''); put(join(r.data, old), ''); renameSync(join(r.data, 'world.wsworld'), join(r.data, 'world-114906633.wsworld'));
+  put(join(r.data, 'names.txt'), `${today}\nworld-114906633.wsworld\n`);
+  const says = (name: string) => { put(page, `<script id="files">["data/${name}"]</script>`); return r.wrong().filter((w) => /-\d+\.kinds/.test(w)); };
+  assert.deepEqual(says(today), []);
+  assert.deepEqual(says(old), [`data/${old} is missing. It stands in page.html`]);
+});
+
 test('a new way to put a name together is an error until somebody says which names it makes', () => {
   const r = release();
   put(join(r.crates, 'bots/src/new.rs'), 'let url = format!("./data/{name}.moods");');
@@ -74,7 +88,7 @@ test('a new way to put a name together is an error until somebody says which nam
 
 test('an empty list of heroes, zones or music is no pass', () => {
   const r = release();
-  put(join(r.crates, 'client/src/who.rs'), '');
+  put(join(r.data, 'world.traits'), 'zone dunes\ntraits 1\nhero rook Rook\n');
   put(join(r.page, 'music.js'), 'const path = `data/music-${name}.m4a`;');
   assert.deepEqual(r.wrong().map((w) => w.split(':')[0]), ['no heroes found', 'no music found']);
 });
@@ -95,7 +109,7 @@ test('a file that is no world is refused', () => assert.throws(() => zonesIn(Buf
 const program = (people: number) => `
   const wasm_bindgen = async () => {};
   wasm_bindgen.Village = class {
-    constructor(world) { if (world[0] !== 87) throw new Error('the world file'); }
+    constructor(world, traits, began) { if (world[0] !== 87) throw new Error('the world file'); if (!traits.startsWith('world 1') || began !== 0) throw new Error('the traits'); }
     open(zone, root, winds, water, carries, movers, keys, ways) { return root.length === 16 && ways[0] === 7 ? 0 : -1; }
     notes() { return ['its ways are those of another file']; }
     should_be() {} go() {} wants() {} bring() {} tell() {}

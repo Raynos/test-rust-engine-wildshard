@@ -20,8 +20,9 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  /** What the world's files end in online, such as "-43": `tools/pages/names.ts`. */
-  const MADE = document.querySelector("meta[name=made]")?.content ?? "";
+  /** What a file of the world is called: online its name says what is in it, and the page has the list. `tools/pages/names.ts`. */
+  const fileOf = (name, ending) => (document.querySelector("meta[name=made]")?.content ?? "").split(" ")
+    .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
@@ -102,6 +103,8 @@
   const numbers = () => saved.numbers ?? !touch;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
+  // The first pages saved true for the only hero there was, and false for the spirit.
+  if (typeof saved.hero === "boolean" || saved.hero === 1) saved.hero = saved.hero ? "rook" : "spirit";
 
   const engine = () => window.engine2;
   /** All of the world is there. */
@@ -112,12 +115,45 @@
   let steered = false;
   /** Somebody flies, or did: early, or because all is here. */
   let entered = false;
-  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. */
-  const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
+  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. On a phone in
+   *  low graphics the first view is enough, `light`: the rest comes in flight, and there is no second button. */
+  const allHere = () => {
+    const now = window.loadingScreen?.progress?.();
+    return !!engine() && (now?.enough || (now?.ready ?? steers()));
+  };
+  const light = () => !!window.loadingScreen?.progress?.().light;
   /** Every zone is there in simple form, and the rest is still coming: enough to fly early. A place away
    *  from the start only if the engine takes a camera already. */
-  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (chosen === HOME || steers());
+  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !light() && !allHere() && (chosen === HOME || steers());
   const canFly = () => entered || allHere();
+
+  /** What each zone says of itself, by the name of its file, and under "" what the world says: lines of words. The engine
+   *  reads the same file, `crates/client/src/traits.rs`. Empty until it is here. */
+  let traits = new Map();
+  function readTraits(text) {
+    let now = [];
+    const all = new Map([["", now]]);
+    for (const line of text.split("\n")) {
+      const [what, ...words] = line.trim().split(/\s+/);
+      if (what === "zone") all.set(words[0], now = []);
+      else if (what) now.push([what, ...words]);
+    }
+    return all;
+  }
+  /** The words behind the first line of a zone that begins so. */
+  const says = (zone, what) => traits.get(zone)?.find(([w]) => w === what)?.slice(1);
+  /** Online the page has it, and else it lies beside the world, or beside each zone in the address. */
+  async function traitsOf(file) {
+    const zones = option("zone")?.split(","), get = async (url) => { const answer = await fetch(url); return answer.ok ? answer.text() : ""; };
+    const all = zones ? (await Promise.all(zones.map(async (z) => `zone ${z}\n${await get(`./data/${z}.traits`)}`))).join("\n") : await get(`./data/${fileOf(file, "traits")}`);
+    if (all) traits = readTraits(all);
+  }
+  /** Whom one can be in this world: name, text and the zone where they live. The spirit is everywhere the first. */
+  function heroes() {
+    const lives = new Map([...traits].flatMap(([zone, lines]) => (zone ? lines.filter(([what]) => what === "hero").map(([, name, ...text]) => [name, [text.join(" "), says(zone, "called")?.join(" ") ?? ""]]) : [])));
+    const names = new Set(["spirit", ...(traits.get("") ?? []).filter(([what]) => what === "hero").map(([, name]) => name), ...lives.keys()]);
+    return [...names].map((name) => [name, ...(name === "spirit" ? ["Spirit", ""] : lives.get(name) ?? [nameOf(name), ""])]);
+  }
 
   /** Which zones the world has, and which one stands in each cell: -1 is an empty one. Online the page says it
    *  itself, so nothing has to come first. `tools/pages/online.ts` writes it. */
@@ -125,7 +161,8 @@
     const list = file === WORLD && document.getElementById("zones");
     if (!list) return null;
     try {
-      const { names, cells, turns } = JSON.parse(list.textContent);
+      const { names, cells, turns, traits: said } = JSON.parse(list.textContent);
+      if (said) traits = readTraits(said);
       const stands = Int32Array.from(cells, (letter) => (letter === "." ? -1 : parseInt(letter, 36)));
       if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands, turns };
     } catch { /* not ours: the world file says it as well */ }
@@ -135,7 +172,7 @@
   /** The same from the start of the world's own file, `crates/format/src/world.rs`. */
   async function zonesInFile(file) {
     // Not through the cache: the engine asks for the same file, and one would wait for the other.
-    const answer = await fetch(`./data/${file}${MADE}.wsworld`, { cache: "no-store" });
+    const answer = await fetch(`./data/${fileOf(file, "wsworld")}`, { cache: "no-store" });
     if (!answer.ok) return null;
     const reader = answer.body.getReader();
     let bytes = new Uint8Array(0);
@@ -340,7 +377,7 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
+  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : light() ? "Starts with the first view" : "Starts once everything is here");
   function choose(kind) {
     const other = kind !== chosen;
     chosen = kind;
@@ -508,7 +545,7 @@
     set(cardsHelp, "Enter goes there, Esc resumes");
     // It would count the download as well.
     items.Benchmark.button.disabled = !allHere();
-    set(items.Benchmark.fact, allHere() ? "one minute" : "when all is here");
+    set(items.Benchmark.fact, allHere() ? "one minute" : light() ? "with the first view" : "when all is here");
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
@@ -670,10 +707,10 @@
     // What `web/touch.js` puts on the picture, by the names it has there.
     const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
       [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
-      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["WAVE"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["RIDE"], "onto the zone's own mount, or off it: a horse in Nalati, Brasscap and Cratefall, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, a flying ship in Sky Reach; elsewhere there is none; the ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
+      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["WAVE"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["RIDE"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
-      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse in Nalati, Brasscap and Cratefall, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, a flying ship in Sky Reach; elsewhere there is none; the ship waits where you leave it, and others can stand on it"],
+      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"],
       [["Shift"], "run, on foot; gallop; sail or fly faster"], [["Space"], "jump, on foot, on the board and on a ride; on foot, hold it in the air to glide"], [["Space", "Q"], "in water: up or out of it, and dive; on the flying ship: up and down"], [["M"], "the map: click a place to go there"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
@@ -716,7 +753,7 @@
     }
     rows.push(musicRow());
     if (engine()?.callMe) rows.push(nameRow());
-    if (!engine() || engine().heroes) rows.push(...heroRow());
+    rows.push(...heroRow());
     return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
   }
 
@@ -844,22 +881,21 @@
     return make("div", "setting", make("span", "", "Music"), make("div", "slide", range, now));
   }
 
-  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */
+  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The world says who there is: `heroes()`. */
   function heroRow() {
-    // Older pages saved true for Rook and false for the spirit.
-    const named = (who) => ({ true: "rook", false: "spirit", 1: "rook" })[who] ?? who, now = named(saved.hero ?? new URLSearchParams(location.search).get("hero"));
+    const now = saved.hero ?? option("hero");
     const help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes."), homes = make("p"), place = make("div");
     help.hidden = true;
     const fill = () => {
-      const all = engine().heroes.split("\n").map((line) => line.split("\t")), zones = all.filter(([, , zone]) => zone);
+      const all = heroes(), zones = all.filter(([, , zone]) => zone);
       const on = all.some(([name]) => name === now) ? now : "auto";
       place.replaceChildren(choices("Walk as", on, [["Automatic", "auto"], ...all.map(([name, text]) => [text, name])], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); }));
       homes.textContent = `Automatic: the spirit on the roads, and in a zone its hero: ${zones.map(([, text, zone]) => `${text} in ${zone}`).join(", ")}.`;
     };
-    if (engine()) fill();
+    if (traits.size) fill();
     void (async () => {
       do {
-        if (!homes.textContent && engine()) fill();
+        if (!homes.textContent && traits.size) fill();
         help.hidden = engine()?.hero?.() !== "failed";
         await sleep(500);
       } while (help.isConnected);
@@ -923,6 +959,7 @@
     if (why) console.warn(`The saved world can't be removed: ${why.message}`);
     set(comeText, why ? "Another tab has the saved world open" : "The saved world is removed");
     refused = !!why;
+    if (!why) window.loadingScreen?.removed?.();
     set(playFact, startFact());
     play.disabled = false;
     if (!sheet) play.focus({ preventScroll: true });
@@ -1017,10 +1054,10 @@
     const now = window.loadingScreen?.progress?.();
     if (!now) return;
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
-    set(comeText, now.trouble || now.moving || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    set(comeText, now.trouble || now.moving || (now.light ? now.near || "Loading" : null) || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
     // Before it works it says what it waits for, where the loading screen knows that.
-    const can = early(), waits = can || !now.near ? "" : now.near;
+    const can = early(), waits = can || now.light || !now.near ? "" : now.near;
     soon.hidden = !can && !waits;
     soon.disabled = !can;
     soon.children[1].hidden = !!waits;
@@ -1031,6 +1068,7 @@
     const loading = window.loadingScreen;
     // It may have an error to tell already, and its buttons must work then.
     if (loading?.progress?.().fault) return leave();
+    if (mode === "title" && !window.held) set(playFact, startFact());   // what it waits for, the loading screen knows
     if (loading) {
       // An error is the loading screen's to tell, and nothing may lie over it.
       const fail = loading.fail;
@@ -1047,6 +1085,7 @@
       document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
     }
     items.Benchmark.button.hidden = !window.benchmark || !!window.held;
+    if (!traits.size) traitsOf(named).catch((e) => console.warn(`The menu can't read what the zones say: ${e.message}`));
     // Test tools name a world or a single zone in the address. Nothing in the page writes there.
     if (!option("zone") && !onPage) {
       zonesInFile(named).then((found) => { if (found) useZones(found, named); }).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
@@ -1069,7 +1108,7 @@
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
     root.dataset.flies = "";
-    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Finer detail is still arriving.");
+    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Detail is coming.");
     if (mode === "title") set(playFact, startFact());
     // Until all of the world is there, nothing may fade: see `menu.css`.
     void (async () => {

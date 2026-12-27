@@ -5,7 +5,7 @@
 //! See `links.rs`.
 //!
 //! `name.shade` beside a zone says how much light its models lose in shade: see `dark_of`. It isn't put online.
-//! `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
+//! `name.traits`, `name.winds`, `name.water` and `name.carries` beside a zone go into the world's own, if a world file is given, and
 //! `name.loose` goes into its winds: see `write_texts`.
 //!
 //! It opens each zone as a loader does, and fails if that takes too much memory. A loader's memory
@@ -28,6 +28,7 @@ use client::links::{Links, WANTED};
 use client::needs::ENGINE_TEXT;
 use client::pieces::{PACKS, Pieces};
 use client::pushed;
+use client::traits::{Told, Traits};
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
@@ -224,26 +225,77 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
 /// What a zone's text of that kind has wrong.
 type Fault = fn(&str) -> Option<String>;
 /// Texts that a world has in one file, those of all its zones.
-const TEXTS: [(&str, Fault); 3] = [
+const TEXTS: [(&str, Fault); 4] = [
+    ("traits", |t| Traits::read(t).err()),
     ("winds", |t| touch::Winds::read(t).err()),
     ("water", |t| touch::Water::read(t).err()),
     ("carries", |t| touch::Carries::read(t).err()),
 ];
 
-/// Writes or checks `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
+/// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
+/// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
+/// the order of the zones changes nothing.
+fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
+    let from = world.with_extension("head");
+    let said = std::fs::read_to_string(&from).unwrap_or_else(|_| {
+        println!("no {}: nobody meets anywhere, and the heroes are in the order of their names", from.display());
+        "world 1\nhero spirit\n".into()
+    });
+    let odd = |e: String| format!("{}: {e}", from.display());
+    let told = Told::read(&said).map_err(odd)?;
+    let mut all = told.heroes;
+    if all.first().is_none_or(|h| h != "spirit") {
+        return Err(odd("its first hero has to be the spirit".into()));
+    }
+    if let Some(twice) = all.iter().enumerate().find(|(i, h)| all[..*i].contains(h)) {
+        return Err(odd(format!("{} is in it twice", twice.1)));
+    }
+    if let Some(home) = told.home.as_ref().filter(|h| !zones.contains(&&h[..])) {
+        return Err(odd(format!("people meet in {home}, and the world has no such zone")));
+    }
+    let mut lives: Vec<(String, &str)> = Vec::new();
+    for zone in zones {
+        let own = std::fs::read_to_string(world.with_file_name(format!("{zone}.traits")));
+        // What is wrong with it is said where all of it is read.
+        let Some(hero) = own.ok().and_then(|t| Traits::read(&t).ok()?.hero) else { continue };
+        if let Some((_, other)) = lives.iter().find(|l| l.0 == hero.name) {
+            return Err(format!("{zone} and {other} both have a hero called {}: their files would be one", hero.name));
+        }
+        lives.push((hero.name, zone));
+    }
+    let mut new: Vec<String> = lives.into_iter().map(|l| l.0).filter(|n| !all.contains(n)).collect();
+    new.sort();
+    if !new.is_empty() {
+        println!("not in {}, so they come last: {}", from.display(), new.join(" "));
+    }
+    all.extend(new);
+    if all.len() > net::heroes::MOST_HEROES {
+        return Err(odd(format!("{} heroes, and {} are the most", all.len(), net::heroes::MOST_HEROES)));
+    }
+    let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
+    Ok(format!("world 1\n{home}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
+}
+
+/// Writes or checks `name.traits`, `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
 /// name before it. The winds have the loose things too.
 fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     let to = path.with_extension(what);
     let mut out = String::new();
-    for f in layout::from_world(&file)?.0 {
+    let mut silent = Vec::new();
+    let zones = layout::from_world(&file)?.0;
+    if what == "traits" {
+        out = head(path, &zones.iter().map(|f| &f.name[..]).collect::<Vec<_>>())?;
+    }
+    for f in zones {
         let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
         let said = |end: &str, e: String| format!("{}: {e}", from(end).display());
         let own = std::fs::read_to_string(from(what)).ok();
         let loose = std::fs::read_to_string(from("loose")).ok();
         let loose = loose.filter(|_| what == "winds");
         if own.is_none() && loose.is_none() {
+            silent.push(f.name);
             continue;
         }
         let own = own.unwrap_or_else(|| "winds 1\n".into());
@@ -258,9 +310,16 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
             out += &found.map_err(|e| said("loose", e))?;
         }
     }
-    touch::Loose::read_all(&out)?;
-    let old = std::fs::read_to_string(&to).unwrap_or_default();
-    if old == out {
+    if what == "winds" {
+        touch::Loose::read_all(&out)?;
+    }
+    // The page asks for this one at the start, whatever is in it, and `wshard` writes one for every zone.
+    let is_needed = what == "traits";
+    if is_needed && !silent.is_empty() {
+        println!("no .traits, so without light of their own: {}. `wshard traits` writes them", silent.join(" "));
+    }
+    let old = std::fs::read_to_string(&to).ok();
+    if old.as_ref() == Some(&out) || old.is_none() && out.is_empty() && !is_needed {
         return Ok(());
     }
     if only_check {
@@ -334,6 +393,19 @@ fn says_what_it_hides(zone: &str, file: &[u8]) -> Result<(), String> {
     }
 }
 
+/// What `name.traits` says of fields goes by their seeds. If the zone's file has no such field, the two were made of different
+/// sources, and a meadow would thin out too near without a word.
+fn says_of_its_own_fields(path: &Path, shard: &Shard) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(path.with_extension("traits")) else { return Ok(()) };
+    let said = Traits::read(&text).map_err(|e| format!("its .traits: {e}"))?.fields;
+    let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
+    let fields = Fields::parse(shard.fields, materials, spaces).map_err(|e| e.to_string())?;
+    match said.iter().find(|s| !fields.rows.iter().any(|f| f.seed == s.0)) {
+        Some((seed, _)) => Err(format!("its .traits are of another build: it has no field with the seed {seed}")),
+        None => Ok(()),
+    }
+}
+
 fn write(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -344,6 +416,7 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     let to = path.with_extension("tables");
     let old = std::fs::read(&to).unwrap_or_default();
     let began = Instant::now();
+    says_of_its_own_fields(path, &start.shard()?)?;
     let mut links = Links::of(&mut start, &file)?;
     links.dark = dark_of(&path.with_extension("shade"), &file, &start.shard()?)?;
     let out = links.to_bytes(&start.hash);

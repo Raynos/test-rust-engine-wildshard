@@ -8,11 +8,13 @@
 //! - [`Fleet`] is the flying ships, also those that their owner has left ([`fleet`]).
 //! - [`Things`] is where the crates of a cell lie that somebody has pushed ([`things`]).
 //! - [`Called`] is what one is called, and [`Names`] what others are ([`name`]).
+//! - [`heroes`] is whom one can be there.
 //! - [`Ask`] and [`Answer`] make one clock for all, so that a ferry is at the same place for everybody ([`clock`]).
 
 pub mod clock;
 pub mod company;
 pub mod fleet;
+pub mod heroes;
 pub mod name;
 pub mod say;
 pub mod state;
@@ -27,7 +29,7 @@ pub use state::{Deck, Id, Packed, Stance, State};
 pub use things::{Lies, MOST_THINGS, Thing, Things, Yard};
 
 /// Changes whenever a first word does, or the last one. All else is in [`RELEASE`].
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 7;
 /// Which messages and which rules of movement this was built with: `build.rs`. A page and a server with different
 /// numbers have nothing to say to each other.
 pub const RELEASE: u32 = match u32::from_str_radix(env!("RELEASE_PRINT"), 10) {
