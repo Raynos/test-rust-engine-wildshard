@@ -68,7 +68,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
     'far mountains and dunes beyond the square as solid land: two faint ranks are painted in the sky',
     'the Undercroft\'s single grains of dust, its chests, its counterweight\'s and doors\' movement, and the lantern one carries there', 'sandstorms, night and the room\'s day: it is always the golden afternoon',
     'people, animals and raiders; the camels stand still', 'light shafts, contact shadows, the dark frame, grain and sharpening',
-    'footprints and the wind\'s streaming sand', 'shadows and rug patterns the room paints on the ground under its market', 'the well pool mirrors the screen, not things out of sight',
+    'footprints and the wind\'s streaming sand', 'shadows the room paints on the ground under its market', 'the well pool mirrors the screen, not things out of sight',
     'the smoke over the camp fires; the kites are stiff but for their tails',
   ]) zone.loss(lost);
   console.log(`sand ${(sand.geometry.index!.count / 3).toLocaleString('en')} triangles`);
