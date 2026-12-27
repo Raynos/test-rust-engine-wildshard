@@ -28,6 +28,7 @@ use client::links::{Links, WANTED};
 use client::needs::ENGINE_TEXT;
 use client::pieces::{PACKS, Pieces};
 use client::pushed;
+use client::traits::{Told, Traits};
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;

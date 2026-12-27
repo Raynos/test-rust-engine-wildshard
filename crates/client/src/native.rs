@@ -15,7 +15,7 @@ pub use net::Why;
 
 use crate::camera::keys;
 use crate::flight::Pose;
-use crate::params::Wish;
+use crate::params::Asked;
 use crate::report::{FrameRow, Now};
 use crate::shared::{In, Shared};
 use crate::who::{Called, Who};
@@ -423,9 +423,9 @@ impl Engine {
     /// or hasn't told of yet, is the zone's own until it has.
     pub fn be(&self, who: &str) -> bool {
         let choice = match who {
-            "0" => Some(Wish::Nobody),
-            "auto" => Some(Wish::Zones),
-            name => Called::of(name).map(Wish::Always),
+            "0" => Some(Asked::Nobody),
+            "auto" => Some(Asked::Zones),
+            name => Called::of(name).map(Asked::Always),
         };
         if let Some(c) = choice {
             self.shared.store(In::Hero, c.number() as i32);
@@ -435,26 +435,26 @@ impl Engine {
 
     /// Whom one is on foot, as `be` takes it.
     pub fn who(&self) -> &'static str {
-        match Wish::numbered(self.shared.load(In::Hero) as usize) {
-            Some(Wish::Nobody) => "0",
-            Some(Wish::Always(called)) => called.who().map_or("auto", Who::name),
-            Some(Wish::Zones) | None => "auto",
+        match Asked::numbered(self.shared.load(In::Hero) as usize) {
+            Some(Asked::Nobody) => "0",
+            Some(Asked::Always(called)) => called.who().map_or("auto", Who::name),
+            Some(Asked::Zones) | None => "auto",
         }
     }
 
     /// Shows the next one on foot, and says who that is: whoever lives in the zone, nobody, and each hero.
     pub fn next_hero(&self) -> &'static str {
-        let next = match Wish::numbered(self.shared.load(In::Hero) as usize) {
+        let next = match Asked::numbered(self.shared.load(In::Hero) as usize) {
             // From nobody it goes back to the zone's own.
-            Some(Wish::Nobody) => Err("The hero of each zone"),
-            Some(Wish::Always(c)) => Ok(c.who().map_or(0, |who| who.number() + 1)),
-            Some(Wish::Zones) | None => Ok(0),
+            Some(Asked::Nobody) => Err("The hero of each zone"),
+            Some(Asked::Always(c)) => Ok(c.who().map_or(0, |who| who.number() + 1)),
+            Some(Asked::Zones) | None => Ok(0),
         };
         let next = next.and_then(|n| Who::nth(n).ok_or("Nobody"));
         let wish = match next {
-            Ok(who) => Called::of(who.name()).map_or(Wish::Zones, Wish::Always),
-            Err("Nobody") => Wish::Nobody,
-            Err(_) => Wish::Zones,
+            Ok(who) => Called::of(who.name()).map_or(Asked::Zones, Asked::Always),
+            Err("Nobody") => Asked::Nobody,
+            Err(_) => Asked::Zones,
         };
         self.shared.store(In::Hero, wish.number() as i32);
         next.map_or_else(|words| words, Who::name)

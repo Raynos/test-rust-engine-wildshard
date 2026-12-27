@@ -14,7 +14,7 @@ use web_sys::{
 };
 
 use crate::camera::keys;
-use crate::params::Wish;
+use crate::params::Asked;
 use crate::params::Params;
 use crate::report::{self, Facts, FrameRow, JobRow, Now, STATES, frame, job};
 use crate::asleep::{LOOK_MS, Next, Seen, Watch};
@@ -918,9 +918,9 @@ fn publish(page: &Rc<Page>) {
     let p = page.clone();
     let hero = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |on: JsValue| {
         let who = match on.as_string().as_deref() {
-            Some("none") => Some(Wish::Nobody),
-            Some("auto") => Some(Wish::Zones),
-            Some(name) => Called::of(name).map(Wish::Always),
+            Some("none") => Some(Asked::Nobody),
+            Some("auto") => Some(Asked::Zones),
+            Some(name) => Called::of(name).map(Asked::Always),
             None => None,
         };
         if let Some(who) = who {

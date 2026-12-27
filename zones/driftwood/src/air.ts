@@ -7,8 +7,8 @@ import type { Travels } from './ways.ts';
 
 /** Metres a second on a root lift, how wide it is, and what it lets go with. (The room does 28 to 34, on rails. Air loses somebody in the bends at that.) */
 const LIFT = { speed: 20, wide: 2, lets: 3 } as const;
-/** Hands hang this far under a cable, and it takes hold this near to its line. */
-const HANGS = 1.9, REACH = 1.6;
+/** Hands hang this far under a cable, and it takes hold this near to its line. Where one is lifted up a mast first, that keeps people a metre off, so it reaches further. */
+const HANGS = 1.9, REACH = 1.6, REACH_UP = 2.4;
 
 type P = readonly [number, number, number];
 const p3 = (v: { x: number; y: number; z: number }): P => [v.x, v.y, v.z];
@@ -36,6 +36,6 @@ export function air(winds: Winds, travel: Travels, moved: boolean): void {
   }
   for (const z of travel.zips) {
     const cable = z.cable.map((c): P => [c.x, c.y - HANGS, c.z]), climb = z.climb?.map(p3) ?? [];
-    winds.stream(z.id, { along: rounded([...climb, ...cable], 2), radius: REACH, speed: (z.speed + z.maxSpeed) / 2, lets: z.speed });
+    winds.stream(z.id, { along: rounded([...climb, ...cable], 2), radius: climb.length ? REACH_UP : REACH, speed: (z.speed + z.maxSpeed) / 2, lets: z.speed });
   }
 }

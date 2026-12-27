@@ -697,6 +697,7 @@ pub mod made {
         let tables = four.map(|b| u32::from_le_bytes(*b)).collect();
         let mut world = World::of(vec![Kind::made("made", tables, vec![raw.into()])], vec![0]);
         world.stay([0, 0], 0);
+        world.meet("world 1\nhero spirit\nhero smith\nhero elf\nhero cook\nhero fox\nzone made\ntraits 1\nhero smith Smith");
         world
     }
 
@@ -729,6 +730,19 @@ mod tests {
         read_winds(part(text, "b").unwrap(), &mut spots);
         assert_eq!(spots.shun.len(), 1);
         assert!(part(text, "c").is_none());
+    }
+
+    #[test]
+    fn people_meet_where_the_world_says_whatever_the_zone_is_called() {
+        let kinds = ["b", "a"].map(Kind::empty).into();
+        let mut world = World::of(kinds, [0, 0, 0, 0, 1, 0, 0, 0, 0].into());
+        world.stay([0, 0], 1);
+        assert_eq!(world.home(), None);
+        // As `made::world` has them, since all tests share the list.
+        world.meet("world 1\nhome a\nhero spirit\nhero smith\nhero elf\nhero cook\nhero fox\nzone b\ntraits 1\nhero elf Elf");
+        assert_eq!(world.home(), Some([0, 0]));
+        assert_eq!(world.kinds[0].hero.map(Who::name), Some("elf"));
+        assert_eq!(world.kinds[1].hero, None);
     }
 
     #[test]

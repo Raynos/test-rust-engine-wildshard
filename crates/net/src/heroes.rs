@@ -24,7 +24,7 @@ pub fn print<'a>(names: impl IntoIterator<Item = &'a str>) -> u32 {
     let mut print = 0x811c_9dc5_u32;
     for name in names {
         any = true;
-        for b in name.bytes().chain([b'\n']) {
+        for b in name.bytes().chain(*b"\n") {
             print = (print ^ u32::from(b)).wrapping_mul(0x0100_0193);
         }
     }

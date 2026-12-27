@@ -232,6 +232,21 @@ fn a_wall_in_a_stream_stops_nobody() {
     assert!(w.stands_on().is_some() && w.feet().x > 60.0, "{w:?}");
 }
 
+/// Up over what is in the way would be back, on a way that goes down.
+#[test]
+fn a_floor_in_a_stream_that_goes_down_stops_nobody() {
+    let mut list = made::floor(0.0);
+    for y in [20.0, 32.0] {
+        list.extend(made::block(Vec3::new(-15., y, -15.), Vec3::new(15., y + 3.0, 15.)));
+    }
+    let mut t = made::land(&list, false);
+    let down = "winds 1\nstream shaft 2 20 3 0 0 0 0 60 0 0 1 0\n";
+    t.put_winds(HERE[0].zone, Winds::read(down).expect("a way down"));
+    let mut w = on(Vec3::new(0.3, 50.0, 0.0));
+    go(&t, &mut w, Wish::default(), 8.0);
+    assert!(w.feet().y < 2.0 && w.stands_on().is_some(), "{w:?}");
+}
+
 #[test]
 fn one_text_holds_the_winds_of_many_zones() {
     let all = Winds::read_all(&format!("zone one\n{WINDS}zone two-b\nwinds 1\ndeep here -5\n"));

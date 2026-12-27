@@ -887,3 +887,30 @@ fn under_water_the_board_does_not_come_and_the_manta_does() {
     assert!(g.feet.left_ship().is_none() && g.feet.mounted().is_none() && g.feet.dives());
     assert!(high - low < 0.6, "{low} {high}");
 }
+
+#[test]
+fn a_wind_that_carries_a_board_up_into_a_sea_leaves_a_swimmer_there() {
+    // Dry below, and water from 10 to 24 m, with a wind up into it.
+    let eyes = Vec3::new(-10.0, 1.7, 0.0);
+    let mut g = Game::new(&zone(), eyes, |_, _| (0.0, true));
+    g.feet.look(&HOME, g.at);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -20..=20 {
+        text += &format!("row -20 {z} 10 24*23\n");
+    }
+    g.feet.put_water(ZONE, touch::Water::read(&text).expect("water"));
+    let wind = "winds 1\nlift riser -10 0 0 20 2.5 22\n";
+    g.feet.put_winds(ZONE, touch::Winds::read(wind).expect("a wind"));
+    g.press(Way::Walking);
+    let mut on = Some(&touch::BOARD);
+    let mut rode = false;
+    for _ in 0..(6.0 / g.dt) as u32 {
+        // As the page does it.
+        on = on.filter(|_| !g.feet.strands());
+        g.feet.mount(on);
+        g.frame(Vec3::ZERO, false);
+        rode |= g.feet.mounted() == Some(&touch::BOARD) && g.at.pos.y > 5.0;
+    }
+    assert!(rode && on.is_none() && g.feet.mounted().is_none());
+    assert!(g.at.pos.y > 11.0 && !g.feet.stands(), "{:?}", g.at);
+}
