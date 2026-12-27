@@ -24,6 +24,7 @@ pub mod look;
 pub mod marks;
 pub mod mesh;
 pub mod needs;
+pub mod numbers;
 pub mod pages;
 pub mod pieces;
 pub mod picture;
