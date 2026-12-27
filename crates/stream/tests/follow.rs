@@ -3,7 +3,7 @@
 
 use stream::layout::mix;
 use stream::meta::Placement;
-use stream::pos::WorldPos;
+use stream::pos::{PITCH, WorldPos};
 use stream::sim::flight::{Camera, Rig, jumpy};
 use stream::sim::host::Net;
 use stream::sim::model::{Kind, LIGHT, MIDDLING, SKY, World, Zone};
@@ -260,6 +260,39 @@ fn skies_are_there_two_zones_ahead_once_the_picture_is_good() {
     assert_eq!(skies(&rig, 0), [1, 8, 16, 0]);
     // Those within 300 m of here, which is 20 m from the middle of the zone.
     assert_eq!(skies(&rig, 1), [1, 3, 0, 0], "a sharp sky is large, and nobody sees it from two zones away");
+}
+
+/// In flight the picture is never as good as when one stands, and the line never idle. The sharp sky of the zone ahead
+/// has to come all the same, and nothing of the other zones'.
+#[test]
+fn in_flight_the_sharp_sky_of_the_zone_ahead_is_there_at_its_border() {
+    let mut world = small_world(3);
+    for z in &mut world.zones {
+        z.kind.sky = true;
+    }
+    let net = Net { bytes_per_s: 1.0e6, latency_s: 0.05, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let mut rig = Rig::new(small(), net, &world, 1);
+    rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
+    rig.brain.look([1.0, 0.0, 0.0]);
+    let sharp = |rig: &Rig, cell: [i32; 2]| {
+        let i = world.places.iter().position(|p| p.origin.cell == cell).unwrap();
+        rig.brain.tile_block(i as u32, SKY[1].block).is_some()
+    };
+    let (speed, mut far) = (100.0, 0.0);
+    let mut late = Vec::new();
+    for x in 0..2 {
+        // To 31 m before the border: there one sky begins to go over into the next.
+        while far < PITCH * (x as f32 + 0.5) - HERE[0] - 31.0 {
+            far += speed / 120.0;
+            rig.frame(WorldPos::new(0, 0, HERE).moved([far, 0.0, 0.0]), [speed, 0.0, 0.0], false, &mut |work| work());
+            rig.check().unwrap();
+        }
+        if !sharp(&rig, [x + 1, 0]) {
+            late.push(x + 1);
+        }
+        assert!(!sharp(&rig, [x + 1, 2]) && !sharp(&rig, [x + 1, -2]), "nobody flies there");
+    }
+    assert!(late.is_empty(), "too late for zones {late:?}");
 }
 
 #[test]
