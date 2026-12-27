@@ -49,8 +49,9 @@ GATES-OPEN
 - **4 of 4 returns from another app fly on,** with the first picture 21 to 29 ms after the return
 - **When Safari's graphics process dies,** the page gets out by itself, 4 of 4, staged on the real phone. Pictures are back after 3.7 s, and one
   flies after 13.6 to 16.3 s
-- **A first visit on a rested iPhone 13 takes 6.8 s until one can fly, as with 51.** Three visits with 51.2 and one with 51, on Low, each with
-  an emptied store and shaders the phone had not seen
+- **A first visit on a rested iPhone 13 takes about 7 s until one can fly, as with 51.** Measured were 6.8 s in each of three visits with 51.2
+  and one with 51, on Low, with an emptied store. Four of the shaders were already known to the phone from earlier runs, so a true first visit
+  takes somewhat longer
 - **A first visit whose helper fails,** on a phone still warm from other runs, has its first picture after 11 to 12 s, and one can fly after
   13.4 to 13.6 s. Shaders alone take such a phone about twice as long as a rested one. If the helper comes back,
   the picture stops three times for 1 to 3 s, and no more after about 30 s. If it never does, it stops 11 times in 100 s. Both were staged
