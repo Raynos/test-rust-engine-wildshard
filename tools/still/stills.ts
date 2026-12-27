@@ -1,7 +1,7 @@
 // The same path on several pages: a load each, clock and wind held, one still for every pose.
 //   SHOTS=path.json node stills.ts FOLDER old=page:data new=page:data again=page:data
 // SHOTS holds [{ "name": "walk", "poses": [[0,0,-1,150,50,150,0.785,-0.15], ...] }]. Q_new='&trunks=0' goes behind the address of `new`, SIZE_new=3456x2234 is its picture's size.
-// FRESH=1 loads the page anew for every path: after other views some zones don't come out as on a fresh page.
+// FRESH=1 loads the page anew for every path: after other views some zones don't come out as on a fresh page. PORT is Chrome's, for runs side by side.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN)
 const running = new Set<ChildProcess>(), t0 = Date.now(); process.on('exit', () => { for (const c of running) c.kill('SIGKILL'); }); for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => process.exit(143));
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.env.LIMIT ?? 290) * 1000).unref();
 mkdirSync(out, { recursive: true });
-const prof = mkdtempSync(join(tmpdir(), 'shots-')), port = 9400 + Math.floor(Math.random() * 400); let bad = 0;
+const prof = mkdtempSync(join(tmpdir(), 'shots-')), port = Number(process.env.PORT) || 9400 + Math.floor(Math.random() * 400); let bad = 0;
 const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 try {
   let l: any[] = []; for (let i = 0; i < 200 && !l.length; i++) { l = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json() as any).catch(() => []); await sleep(100); }
