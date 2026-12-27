@@ -36,6 +36,8 @@ const SMALLER: Record<Kind, string> = {
   'menu/card.webp': 'Save the picture smaller or with less quality.', 'menu/wide.webp': 'Save the picture smaller or with less quality.', 'menu/above.webp': 'Save the picture smaller or with less quality.',
   'credits.txt': 'Keep to names, works and licences.',
 };
+/** What always has a maker and a licence. */
+const MADE = /\.(m4a|wshero)$/;
 const NEEDED: [Kind, string][] = [
   ['wspack', '`wshard build` writes it.'], ['wshard', '`wshard build` writes it if it finds the cook.'], ['traits', '`wshard build` writes it.'],
   ['map', 'It is what the map draws: put `map.txt` into the zone\'s folder and build again.'],
@@ -53,6 +55,7 @@ function kindOf(path: string, slug: string): Kind | undefined {
 /**
  * What is too big, too many or missing, in plain sentences, each with by how much and what to do. Empty: all is well.
  * `files`: all that goes into the parcel. Its list, `hand-in.json`, and what lies in `cook/` (files that the cook's options name) may be in it.
+ * Of `credits.txt` it only sees whether something is in it: whether each work is named there is for a person to read.
  * `traits`: the text of the zone's `.traits`. With it, the hero and the music that the zone names have to be there too.
  */
 export function limits(files: readonly HandedIn[], open: OpenPack, traits = ''): string[] {
@@ -67,10 +70,13 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = ''):
     const kind = kindOf(f.path, slug);
     if (!kind) { out.push(`${f.path} is no file that a zone brings. Leave it out${/\.(wspack|wshard|winds|water|loose|carries|traits|map)$/.test(f.path) ? `, or build again: the zone's own files are called ${slug}` : ''}.`); continue; }
     kinds.add(kind);
-    if (f.bytes === 0) out.push(`${f.path} is empty. Make it again.`);
+    if (f.bytes === 0 && kind !== 'credits.txt') out.push(`${f.path} is empty. Make it again.`);
     else if (f.bytes > FILES[kind]) out.push(`${f.path} has ${size(f.bytes)}, and ${size(FILES[kind])} is the most, so it has to lose ${size(f.bytes - FILES[kind])}. ${SMALLER[kind]}`);
   }
   for (const [kind, how] of NEEDED) if (!kinds.has(kind)) out.push(`${kind.includes('/') ? kind : `${slug}.${kind}`} is missing. ${how}`);
+  const made = [...there.keys()].filter((f) => MADE.test(f)), credits = there.get('credits.txt');
+  if (made.length && !credits?.bytes) out.push(`credits.txt is ${credits ? 'empty' : 'missing'}, and ${made.join(', ')} ${made.length > 1 ? 'need' : 'needs'} a source and a licence there. Write a line for each, also for what you made yourself, such as: ${made[0]!.split('/').at(-1)}: "Name of the work" by its maker, https://where-it-is-from.example, CC BY 4.0.`);
+  else if (credits?.bytes === 0) out.push('credits.txt is empty. Write whom the zone thanks, or leave the file out.');
   const says = (word: string): string[] => traits.split('\n').map((l) => l.trim().split(/\s+/)).filter(([w]) => w === word).map(([, first]) => first ?? '');
   for (const hero of says('hero')) if (![...there.keys()].some((f) => f.split('/').at(-1) === `${hero}.wshero`)) out.push(`${hero}.wshero is missing, and the zone says that ${hero} lives there. \`wshard hero\` makes it, or take zone.hero('${hero}') out.`);
   if (says('music').length && !kinds.has('m4a')) out.push('The music is missing: the zone says how long its loop is, and there is no .m4a. Put it in, or take zone.music() out.');

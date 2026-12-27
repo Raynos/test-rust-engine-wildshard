@@ -29,6 +29,16 @@ test('what is missing is named, also what the zone itself speaks of', () => {
   assert.equal(said.length, 2); assert.match(said[0]!, /^miller\.wshero is missing, and the zone says that miller lives there/); assert.match(said[1]!, /^The music is missing/);
 });
 
+test('music and heroes need a line in credits.txt', () => {
+  const said = (more: Record<string, number>): string[] => limits(parcel(more), zone());
+  const both = said({ 'mill.m4a': 1e6, 'heroes/miller.wshero': 2e6 });
+  assert.equal(both.length, 1); assert.match(both[0]!, /^credits\.txt is missing, and mill\.m4a, heroes\/miller\.wshero need a source and a licence there\. .* such as: mill\.m4a: "Name of the work" by its maker, https:.*CC BY 4\.0\.$/);
+  const empty = said({ 'heroes/miller.wshero': 2e6, 'credits.txt': 0 });
+  assert.equal(empty.length, 1); assert.match(empty[0]!, /^credits\.txt is empty, and heroes\/miller\.wshero needs a source/);
+  assert.deepEqual(said({ 'mill.m4a': 1e6, 'credits.txt': 80 }), []);
+  assert.deepEqual(said({ 'credits.txt': 0 }), ['credits.txt is empty. Write whom the zone thanks, or leave the file out.']);
+});
+
 test('what no zone brings is refused, and so is another zone\'s file, an empty one and one that is there twice', () => {
   const first = (more: Record<string, number>): string => limits(parcel(more), zone())[0]!;
   assert.match(first({ 'zone.ts': 10 }), /^zone\.ts is no file that a zone brings/);
