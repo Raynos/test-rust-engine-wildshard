@@ -10,7 +10,7 @@ use crate::evaluate::Evaluator;
 use crate::look::Spot;
 use crate::mesh::{Grid, Mesh, Surface, Vert, pos_key};
 use crate::scene::{Placement, Set, Source, affine};
-use crate::simplify::{Goal, plain, simplify};
+use crate::simplify::{Goal, plain, simplify_kept};
 use crate::wspack::{Alpha, Collider, Kind, Pack, Result, Side};
 use format::solid::*;
 use format::types::cluster_flags;
@@ -279,7 +279,7 @@ fn simpler(list: &[(Tri, u8)], error: f64, tiles: bool) -> Vec<(Tri, u8)> {
                 let corners = tris.iter().map(|t| t.map(|v| mesh.verts[v as usize]));
                 let part = Mesh::build(corners);
                 let locked = |k: u64| shared.contains(&k);
-                match simplify(&part, &surfaces, &locked, &|_| false, goal) {
+                match simplify_kept(&part, &surfaces, &locked, &|_| false, goal) {
                     Some(s) => {
                         let at = |v: u32| {
                             Vert { pos: s.pos[v as usize], ..part.verts[v as usize] }
@@ -533,7 +533,7 @@ impl Out {
             .par_iter()
             .map(|r| {
                 let r = filter(r).map_err(|e| format!("a solid page: {e}"))?;
-                zstd::bulk::compress(&r, 19).map_err(|e| e.to_string())
+                Ok(crate::store::packed(&r, 19))
             })
             .collect::<Result<_>>()?;
         let mut data = vec![];
@@ -863,7 +863,9 @@ pub fn solid(
     sets: &[Set],
     shaders: Option<&Evaluator>,
 ) -> Result<Solids> {
+    let span = crate::clock::span("solid: which");
     let hard = hard(pack, src, sets, shaders)?;
+    drop(span);
     // What the authors call the surface of each drawn thing.
     let mut said: FxHashMap<(usize, usize), u8> = FxHashMap::default();
     for c in &pack.json.colliders {
@@ -945,7 +947,10 @@ pub fn solid(
     land.extend(trunks);
     land.extend(always(pack, src)?.into_iter().map(|(t, kind, _)| (t, kind)));
 
+    let span = crate::clock::span("solid: land");
     let land = simpler(&large(&land, |t| t.0), ERROR as f64, true);
+    drop(span);
+    let span = crate::clock::span("solid: models");
     let shapes: Vec<Shape> = models
         .par_iter()
         .map(|(tris, s, kind, list)| {
@@ -958,6 +963,8 @@ pub fn solid(
             Shape { tris: simpler(&large(&tris, grown), (ERROR / most) as f64, false) }
         })
         .collect();
+    drop(span);
+    let span = crate::clock::span("solid: pages");
     let mut out = Out::default();
     let made = land.len() + shapes.iter().map(|s| s.tris.len()).sum::<usize>();
     if made == 0 {
@@ -976,6 +983,8 @@ pub fn solid(
     }
     out.copies(copies);
     let mut out = out.finish()?;
+    drop(span);
+    let _span = crate::clock::span("solid: holes in floors");
     out.notes.push(format!("solid: {drawn} drawn triangles became {made}"));
     if !bare.is_empty() {
         out.notes.push(format!(

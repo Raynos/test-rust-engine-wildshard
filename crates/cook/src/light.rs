@@ -1,12 +1,15 @@
 //! How much of sun and sky gets to a point, by casting rays on the processor. Every space has
 //! its own sun, and only what stands in a space shades it. Movers cast nothing, since they won't stay where they are.
 
+use crate::book::Book;
 use crate::bvh::Bvh;
 use glam::{Affine3A, Vec3};
 
 struct Placed {
     mesh: usize,
     to_local: Affine3A,
+    min: Vec3,
+    max: Vec3,
     /// False: the sun shines through it, and only the sky doesn't.
     casts: bool,
 }
@@ -39,10 +42,12 @@ pub struct Shade {
     sky: Vec<Vec3>,
     /// For each space, how far from a point the sun's rays start: metres along its normal, and then towards the sun.
     offsets: Vec<[f32; 2]>,
+    /// What an earlier cook found out, see `book`.
+    book: Option<Book>,
 }
 
 /// What stands in one space.
-struct Stand {
+pub struct Stand {
     placed: Vec<Placed>,
     /// A box tree over the placements, as two-triangle stand-ins for their boxes.
     nodes: Vec<Node>,
@@ -50,7 +55,7 @@ struct Stand {
 }
 
 impl Stand {
-    fn new(casters: &[Caster]) -> Self {
+    pub fn new(casters: &[Caster]) -> Self {
         let mut order: Vec<u32> = (0..casters.len() as u32).collect();
         let mut nodes = Vec::new();
         if !order.is_empty() {
@@ -58,9 +63,59 @@ impl Stand {
         }
         let placed = casters
             .iter()
-            .map(|c| Placed { mesh: c.mesh, to_local: c.to_zone.inverse(), casts: c.casts })
+            .map(|c| Placed { mesh: c.mesh, to_local: c.to_zone.inverse(), min: c.min, max: c.max, casts: c.casts })
             .collect();
         Self { placed, nodes, order }
+    }
+
+    /// Whether `stops` says so of anything whose own box the ray goes through. The larger boxes only spare looks: whatever
+    /// else stands in the space, and so however they lie, the answer is the same.
+    fn any(&self, origin: Vec3, dir: Vec3, far: f32, mut stops: impl FnMut(&Placed) -> bool) -> bool {
+        // Finite, or a ray along a box's own side would give no number at all, and the answer would hang on the larger boxes.
+        let inv = dir.recip().clamp(Vec3::splat(-1e30), Vec3::splat(1e30));
+        let past = |min: Vec3, max: Vec3| {
+            let (a, b) = ((min - origin) * inv, (max - origin) * inv);
+            a.min(b).max_element().max(0.0) > a.max(b).min_element().min(far)
+        };
+        let mut stack = [0u32; 64];
+        let mut top = usize::from(!self.nodes.is_empty());
+        while top > 0 {
+            top -= 1;
+            let i = stack[top];
+            let n = &self.nodes[i as usize];
+            if past(n.min, n.max) {
+                continue;
+            }
+            if n.count > 0 {
+                let list = &self.order[n.at as usize..(n.at + n.count) as usize];
+                if list.iter().map(|&p| &self.placed[p as usize]).any(|p| !past(p.min, p.max) && stops(p)) {
+                    return true;
+                }
+            } else {
+                stack[top] = n.at;
+                stack[top + 1] = i + 1;
+                top += 2;
+            }
+        }
+        false
+    }
+
+    /// Whether anything here may stop the ray, as far as its box says.
+    pub fn may_stop(&self, r: &Ray) -> bool {
+        self.any(r.origin, r.dir, r.far(), |p| p.casts || !r.sun)
+    }
+}
+
+/// One look from a point into the light.
+pub struct Ray {
+    origin: Vec3,
+    dir: Vec3,
+    /// Towards the sun, which some things let through.
+    sun: bool,
+}
+impl Ray {
+    fn far(&self) -> f32 {
+        if self.sun { SUN_AT_MOST } else { SKY_AT_MOST }
     }
 }
 
@@ -78,6 +133,7 @@ const SUN_AT_MOST: f32 = 2_000.0;
 /// Metres off a face where rays start, so that it doesn't shade itself.
 const LIFT: f32 = 0.02;
 
+#[derive(Clone, Copy)]
 pub struct Caster {
     pub mesh: usize,
     pub to_zone: Affine3A,
@@ -100,45 +156,41 @@ impl Shade {
                 Vec3::new(r * a.cos(), y, r * a.sin())
             })
             .collect();
-        Self { meshes, spaces, sky, offsets }
+        Self { meshes, spaces, sky, offsets, book: None }
     }
 
-    /// `sun`: whether the light comes from there, which some things let through.
-    fn blocked(&self, space: usize, origin: Vec3, dir: Vec3, sun: bool, but: Option<&Instead>) -> bool {
-        let far = if sun { SUN_AT_MOST } else { SKY_AT_MOST };
+    /// The same, with the book of light that the last cook of this zone has written, if there is a store.
+    pub fn with_book(meshes: Vec<Bvh>, casters: &[Vec<Caster>], offsets: Vec<[f32; 2]>, zone: &str) -> Self {
+        let book = Book::open(zone, &meshes, casters);
+        Self { book, ..Self::new(meshes, casters, offsets) }
+    }
+    /// The same, but what is found out isn't written down: too little of the zone is looked at.
+    pub fn unkept(mut self) -> Self {
+        if let Some(b) = &mut self.book {
+            b.read_only = true;
+        }
+        self
+    }
+    /// Writes down what this cook has found out, for the next one.
+    pub fn keep(&self) {
+        if let Some(b) = &self.book {
+            b.keep();
+        }
+    }
+
+    fn blocked(&self, space: usize, r: &Ray, but: Option<&Instead>) -> bool {
+        let (origin, dir, sun, far) = (r.origin, r.dir, r.sun, r.far());
         let Some(s) = self.spaces.get(space) else { return false };
-        let inv = dir.recip();
-        let mut stack = [0u32; 64];
-        let mut top = usize::from(!s.nodes.is_empty());
-        while top > 0 {
-            top -= 1;
-            let i = stack[top];
-            let n = &s.nodes[i as usize];
-            let (a, b) = ((n.min - origin) * inv, (n.max - origin) * inv);
-            let enter = a.min(b).max_element().max(0.0);
-            if enter > a.max(b).min_element().min(far) {
-                continue;
+        let stops = |p: &Placed| {
+            if sun && !p.casts || but.is_some_and(|b| b.gone.iter().any(|b| b.mesh == p.mesh && b.to_local == p.to_local)) {
+                return false;
             }
-            if n.count > 0 {
-                for &p in &s.order[n.at as usize..(n.at + n.count) as usize] {
-                    let p = &s.placed[p as usize];
-                    if sun && !p.casts
-                        || but.is_some_and(|b| b.gone.iter().any(|b| b.mesh == p.mesh && b.to_local == p.to_local))
-                    {
-                        continue;
-                    }
-                    // Not made unit length, so distances along the ray stay the same.
-                    let o = p.to_local.transform_point3(origin);
-                    let d = p.to_local.transform_vector3(dir);
-                    if self.meshes[p.mesh].blocked(o, d, far, |_| true) {
-                        return true;
-                    }
-                }
-            } else {
-                stack[top] = n.at;
-                stack[top + 1] = i + 1;
-                top += 2;
-            }
+            // Not made unit length, so distances along the ray stay the same.
+            let (o, d) = (p.to_local.transform_point3(origin), p.to_local.transform_vector3(dir));
+            self.meshes[p.mesh].blocked(o, d, far, |_| true)
+        };
+        if s.any(origin, dir, far, stops) {
+            return true;
         }
         // It throws no shade on others, but its own hollows are as dark as those of what it stands for.
         but.is_some_and(|b| {
@@ -161,6 +213,30 @@ impl Shade {
         if spots.is_empty() {
             return [1.0; 2];
         }
+        let Some(book) = &self.book else {
+            return self.looked(space, spots, normal, sun, &mut |r| self.blocked(space, r, but));
+        };
+        let offset = self.offsets.get(space).copied().unwrap_or_default();
+        let things = but.iter().flat_map(|b| b.gone.iter().chain([&b.here])).map(|t| (t.mesh, t.to_local, t.casts));
+        let key = book.key(space, spots, normal, sun, offset, things);
+        let known = book.had(key).filter(|_| {
+            // Only what has come, gone or changed since then could make a difference.
+            let mut same = true;
+            if let Some(news) = book.news(space) {
+                self.looked(space, spots, normal, sun, &mut |r| {
+                    same = same && !news.may_stop(r);
+                    false
+                });
+            }
+            same
+        });
+        let light = known.unwrap_or_else(|| self.looked(space, spots, normal, sun, &mut |r| self.blocked(space, r, but)));
+        book.note(key, light, known.is_some());
+        light
+    }
+
+    /// Looks into the sun and the sky from these places; `blocked` says of each look whether something is in the way.
+    fn looked(&self, space: usize, spots: &[Vec3], normal: Vec3, sun: Option<Vec3>, blocked: &mut dyn FnMut(&Ray) -> bool) -> [f32; 2] {
         let lift = normal * LIFT;
         let mut lit = 0.0;
         if let Some(sun) = sun {
@@ -173,7 +249,7 @@ impl Shade {
             for k in 0..n {
                 let a = k as f32 * 2.4;
                 let d = (sun + (side * a.cos() + up * a.sin()) * 0.012).normalize();
-                if !self.blocked(space, spots[k % spots.len()] + start, d, true, but) {
+                if !blocked(&Ray { origin: spots[k % spots.len()] + start, dir: d, sun: true }) {
                     lit += 1.0 / n as f32;
                 }
             }
@@ -183,7 +259,7 @@ impl Shade {
             let w = d.dot(normal);
             if w > 0.05 {
                 all += w;
-                if !self.blocked(space, spots[k % spots.len()] + lift, d, false, but) {
+                if !blocked(&Ray { origin: spots[k % spots.len()] + lift, dir: d, sun: false }) {
                     open += w;
                 }
             }

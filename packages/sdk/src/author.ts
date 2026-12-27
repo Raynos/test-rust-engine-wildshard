@@ -480,11 +480,14 @@ export interface ZoneIdentity {
   ground?: number;
   /** Room for more shaders: up to 12 groups (8 without this), and up to 1,600 steps for a shader and for a group (1,200). `why` stands in the cook's report. */
   budget?: { groups?: number; steps?: number; why: string };
+  /** Where the land is meant to be open at the line 250 m out, such as at a water or a gate: metres along that side, x or z, and why. The cook stops at any other hole there. */
+  open?: { side: 'west' | 'east' | 'north' | 'south'; from: number; to: number; why: string }[];
 }
 export interface ZoneDefinition { identity: ZoneIdentity; build: (zone: Zone) => void | Promise<void> }
 export function defineZone(identity: ZoneIdentity, build: ZoneDefinition['build']): ZoneDefinition {
   if (!/^[a-z][a-z0-9-]*$/.test(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'its slug is not usable as a file name', 'use small letters, digits and dashes, starting with a letter');
   const b = identity.budget, between = (v: number | undefined, low: number, high: number): boolean => v === undefined || (Number.isInteger(v) && v >= low && v <= high);
   if (b && !(between(b.groups, 8, 12) && between(b.steps, 1200, 1600) && b.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `its budget is ${JSON.stringify(b)}`, "give groups from 8 to 12, steps from 1200 to 1600, and why: what it needs them for");
+  for (const o of identity.open ?? []) if (!(o.from < o.to && o.from >= -250 && o.to <= 250 && o.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `it is open at ${JSON.stringify(o)}`, 'give from and to in metres along the side, from -250 to 250, the smaller one first, and why: what is there');
   return { identity, build };
 }

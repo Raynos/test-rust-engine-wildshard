@@ -28,13 +28,16 @@ pub fn clusterize(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
         })
         .collect();
     order.par_sort_unstable();
-    let size = order.len().div_ceil(order.len().div_ceil(BLOCK_TRIANGLES));
-    order
-        .par_chunks(size)
+    let mut blocks = Vec::new();
+    for same in order.chunk_by(|a, b| a.0 == b.0) {
+        blocks.extend(by_place(same, |t| t.1, BLOCK_TRIANGLES));
+    }
+    blocks
+        .par_iter()
         .map(|block| {
             let mut ids: FxHashMap<u32, u32> = FxHashMap::default();
             let mut m = Mesh::default();
-            for (_, _, t) in block {
+            for (_, _, t) in *block {
                 m.tris.push(mesh.tris[*t as usize].map(|v| {
                     *ids.entry(v).or_insert_with(|| {
                         m.verts.push(mesh.verts[v as usize]);
@@ -46,6 +49,35 @@ pub fn clusterize(mesh: &Mesh, wide: f64) -> Vec<Cluster> {
         })
         .collect::<Vec<_>>()
         .concat()
+}
+
+/// Cuts a list that is sorted by `morton` into blocks of at most `most`. A cut lies where a box of the
+/// grid ends, and a box is halved only if too much lies in it: so what is added, taken away or changed in one place moves no
+/// cut in another, and the groups there come out as they were. What would be a block of next to nothing goes with its neighbour.
+fn by_place<T>(list: &[T], place: impl Fn(&T) -> u64, most: usize) -> Vec<&[T]> {
+    let mut out = Vec::new();
+    // From, to, the part of it that is still halved, and by which bit.
+    let mut todo = vec![(0, list.len(), 0, list.len(), 63u32)];
+    while let Some((a, b, from, to, bit)) = todo.pop() {
+        if b - a <= most || from == to {
+            // Things in one spot can't be told apart by place.
+            out.extend(list[a..b].chunks((b - a).div_ceil((b - a).div_ceil(most)).max(1)));
+            continue;
+        }
+        let half = from + list[from..to].partition_point(|t| place(t) >> bit & 1 == 0);
+        let next = bit.saturating_sub(1);
+        let done = bit == 0;
+        let few = most / 8;
+        if half - from <= few || to - half <= few {
+            let (from, to) = if half - from <= few { (half, to) } else { (from, half) };
+            todo.push((a, b, from, if done { from } else { to }, next));
+        } else {
+            let end = |at: usize, end: usize| if done { at } else { end };
+            todo.push((half, b, half, end(half, to), next));
+            todo.push((a, half, from, end(from, half), next));
+        }
+    }
+    out
 }
 
 /// Grows clusters from triangle to triangle. `source_*` and `own_error` are left for the
@@ -368,9 +400,8 @@ pub fn gather(clusters: &[Cluster], room: usize, turn: u8, wide: f64) -> Vec<Vec
         .map(|(i, c)| (morton((c.center() + shift) / 2.0), i as u32))
         .collect();
     order.par_sort_unstable();
-    let size = n.div_ceil(n.div_ceil(BLOCK_CLUSTERS));
-    order
-        .par_chunks(size)
+    by_place(&order, |c| c.0, BLOCK_CLUSTERS)
+        .par_iter()
         .map(|block| {
             let mut ids: Vec<u32> = block.iter().map(|b| b.1).collect();
             ids.sort_unstable();

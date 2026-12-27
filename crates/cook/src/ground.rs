@@ -759,7 +759,7 @@ impl Painted {
             });
             first_tile += tiles.len() as u32;
             out.tile_segments.push(PackedSegment {
-                stored: zstd::bulk::compress(&tiles.concat(), 19).map_err(|e| e.to_string())?,
+                stored: crate::store::packed(&tiles.concat(), 19),
                 page_count: tiles.len() as u16,
                 codec: codec_id::ZSTD,
                 tier: 0,

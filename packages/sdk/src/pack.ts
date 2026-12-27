@@ -12,8 +12,11 @@ export type Gate = 'north' | 'south' | 'east' | 'west' | 'middle';
 /** What a zone's shaders may take, when it needs more than the usual: groups, steps for each shader and each group, and what it needs them for. */
 export interface Budget { groups: number; steps: number; why: string }
 
+/** Where the zone's shape is meant to be open at the line 250 m out, where the road ring begins: from where to where along that side, and what for. */
+export interface MeantOpen { side: 'west' | 'east' | 'north' | 'south'; from: number; to: number; why: string }
+
 export interface Pack {
-  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget };
+  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget; /** Left out: shut all round. */ open?: MeantOpen[] };
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];

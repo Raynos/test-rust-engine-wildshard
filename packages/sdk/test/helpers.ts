@@ -6,8 +6,8 @@ import { checkPack, type OpenPack } from '../src/read.ts';
 import { reopen, runZone, type RunOptions } from '../src/run.ts';
 
 /** Builds a zone in memory and insists the pack keeps the contract. */
-export async function build(make: (zone: Zone) => void | Promise<void>, options: RunOptions = {}, budget?: ZoneIdentity['budget']): Promise<OpenPack> {
-  const open = reopen(await runZone(defineZone({ slug: 'test', seed: 5, budget }, make), options));
+export async function build(make: (zone: Zone) => void | Promise<void>, options: RunOptions = {}, budget?: ZoneIdentity['budget'], more: Partial<ZoneIdentity> = {}): Promise<OpenPack> {
+  const open = reopen(await runZone(defineZone({ slug: 'test', seed: 5, budget, ...more }, make), options));
   assert.deepEqual(checkPack(open), []);
   return open;
 }
