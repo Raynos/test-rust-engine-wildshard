@@ -1,6 +1,6 @@
 //! Where an actor is, and which moments their body is made of, by the world's clock alone.
 
-use format::life::{Leg, Life, Move, WayPoint, leg_flags, move_flags};
+use format::life::{Actor, Leg, Life, Move, WayPoint, leg_flags, move_flags};
 use glam::Vec3;
 use std::f32::consts::{PI, TAU};
 
@@ -61,6 +61,12 @@ struct Piece {
     before: Option<f32>,
 }
 
+impl Piece {
+    fn at(&self) -> Vec3 {
+        self.from.lerp(self.to, (self.since / self.seconds).clamp(0.0, 1.0))
+    }
+}
+
 /// The way's points in the order in which this leg goes through them.
 struct Points<'a> {
     all: &'a [WayPoint],
@@ -112,22 +118,47 @@ fn piece(life: &Life, leg: &Leg, since: f32) -> Piece {
 }
 
 /// When every actor gets to each of their legs.
+///
+/// Whoever sets out doesn't have their full pace before the walk has come in over the standing, and whoever stops still
+/// has some of it as long as it goes: else their feet slide. So a body is a little behind its way until it stands again.
 #[derive(Clone, Debug)]
 pub struct Rounds {
     /// By leg: seconds from the round's beginning at which it is over.
     ends: Vec<f32>,
+    /// By leg: seconds that they are behind at its end.
+    behind: Vec<f32>,
+}
+/// How much of what came in smoothly in `whole` seconds there was after `since`, added up.
+fn came(since: f32, whole: f32) -> f32 {
+    let t = (since / whole).clamp(0.0, 1.0);
+    whole * t * t * t * (1.0 - t / 2.0) + (since - whole).max(0.0)
+}
+/// The leg before one of theirs.
+fn before(a: &Actor, leg: usize) -> usize {
+    let (first, legs) = (a.first_leg as usize, a.legs as usize);
+    first + (leg - first + legs - 1) % legs
 }
 impl Rounds {
     pub fn new(life: &Life) -> Self {
         let mut ends = vec![0.0; life.legs.len()];
+        let mut behind = ends.clone();
         for a in &life.actors {
             let mut sum = 0.0;
             for i in a.first_leg..a.first_leg + a.legs {
                 sum += life.legs[i as usize].seconds;
                 ends[i as usize] = sum;
             }
+            let legs = a.first_leg as usize..(a.first_leg + a.legs) as usize;
+            let turns = life.manners[a.manner as usize].turns;
+            // Twice round, as the first leg follows on the last. Who never stands isn't behind.
+            for i in legs.clone().chain(legs).filter(|&i| life.legs[i].on_way != 0) {
+                behind[i] = match life.legs[before(a, i)].on_way != 0 {
+                    true => behind[before(a, i)],
+                    false => turns.min(life.legs[i].seconds) / 2.0,
+                };
+            }
         }
-        Self { ends }
+        Self { ends, behind }
     }
     /// An actor at that time of the world, in seconds.
     pub fn at(&self, life: &Life, actor: usize, time: f64) -> Now {
@@ -143,8 +174,22 @@ impl Rounds {
             which: leg.does,
             since: (leg.flags & leg_flags::TOGETHER != 0).then_some(since),
         };
-        let p = piece(life, leg, since);
         let turns = life.manners[a.manner as usize].turns;
+        let i = a.first_leg as usize + k;
+        let was_behind = self.behind[before(a, i)];
+        let sets_out = turns.min(leg.seconds).max(1e-3);
+        let gone = match (leg.on_way != 0, last.on_way != 0) {
+            (true, false) => came(since, sets_out),
+            (true, true) => since - self.behind[i],
+            _ => since,
+        };
+        let p = piece(life, leg, gone.max(0.0));
+        // Still on the way before: into the next, or until they stand.
+        let still = match leg.on_way != 0 {
+            true => (gone < 0.0).then_some(-gone),
+            false => Some(was_behind * (1.0 - 2.0 * (since.min(sets_out) - came(since.min(sets_out), sets_out)) / sets_out)),
+        };
+        let still = still.filter(|&s| s > 1e-4).map(|s| piece(life, last, last.seconds - s));
         let part = |of: f32, seconds: f32| smooth(of / turns.min(seconds).max(1e-3));
         let before = p.before.unwrap_or_else(|| piece(life, last, last.seconds).yaw);
         let turned = part(p.since, p.seconds);
@@ -152,7 +197,7 @@ impl Rounds {
         let other = last.does != leg.does || (last.flags | leg.flags) & leg_flags::TOGETHER != 0;
         let did = legs.len() > 1 && other && over < 1.0;
         Now {
-            at: p.from.lerp(p.to, (p.since / p.seconds).clamp(0.0, 1.0)),
+            at: still.as_ref().unwrap_or(&p).at(),
             yaw: before + short(p.yaw - before) * turned,
             does: does(leg, since),
             did: did.then(|| (does(last, last.seconds + since), 1.0 - over)),
@@ -188,7 +233,7 @@ pub fn mix(of: &Move, first: u32, time: f64, weight: f32, out: &mut Vec<Moment>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use format::life::{Actor, Manner, Spot, Way};
+    use format::life::{Manner, Spot, Way};
 
     fn act(moments: u32, loops: bool) -> Move {
         Move { moments, flags: loops.into(), seconds: 2.0, ..Default::default() }
@@ -232,9 +277,10 @@ mod tests {
         let r = Rounds::new(&f);
         let at = |t: f64| r.at(&f, 0, t);
         assert_eq!(at(5.0).at, Vec3::ZERO);
-        assert!(at(15.0).at.distance(Vec3::new(3.0, 0.0, 2.0)) < 1e-4);
+        // Half of the 0.45 seconds in which they set out they are behind.
+        assert!(at(15.225).at.distance(Vec3::new(3.0, 0.0, 2.0)) < 1e-4);
         assert_eq!(at(25.0).at.x, 6.0);
-        assert!(at(35.0).at.distance(Vec3::new(3.0, 0.0, 2.0)) < 1e-4);
+        assert!(at(35.225).at.distance(Vec3::new(3.0, 0.0, 2.0)) < 1e-4);
         // Back they look the other way.
         assert!((short(at(35.0).yaw - at(15.0).yaw).abs() - PI).abs() < 1e-4);
         // The world may be months old, or not begun.
@@ -246,7 +292,8 @@ mod tests {
     }
     #[test]
     fn nobody_jumps_or_spins_round() {
-        for f in [there_and_back(), town(vec![leg(0, 0, 3.0, 0)])] {
+        let on_and_on = town(vec![leg(0, 0, 3.0, 0), leg(0, 1, 10.0, 0), leg(0, 1, 10.0, leg_flags::BACK)]);
+        for f in [there_and_back(), on_and_on, town(vec![leg(0, 0, 3.0, 0)])] {
             let r = Rounds::new(&f);
             let mut last = r.at(&f, 0, 0.0);
             for i in 1..20_000 {
@@ -255,6 +302,22 @@ mod tests {
                 assert!(short(now.yaw - last.yaw).abs() < 0.06, "at {i}");
                 last = now;
             }
+        }
+    }
+    /// The pace of the body is the share of the walk in it, or the feet slide.
+    #[test]
+    fn nobody_slides_who_sets_out_or_stops() {
+        let f = there_and_back();
+        let r = Rounds::new(&f);
+        let walks = |t: f64| {
+            let now = r.at(&f, 0, t);
+            let share = now.did.map_or(1.0, |d| 1.0 - d.1);
+            if now.does.which == 1 { share } else { 1.0 - share }
+        };
+        for t in (0..60).map(|i| 9.9 + i as f64 / 100.0).chain((0..60).map(|i| 19.9 + i as f64 / 100.0)) {
+            let pace = r.at(&f, 0, t + 0.005).at.distance(r.at(&f, 0, t - 0.005).at) / 0.01;
+            // 10 metres in 10 seconds.
+            assert!((pace - walks(t)).abs() < 0.03, "{pace} and {} at {t}", walks(t));
         }
     }
     #[test]
