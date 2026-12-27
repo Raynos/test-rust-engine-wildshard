@@ -65,6 +65,7 @@ struct Lists {
   rings: array<atomic<u32>, RINGS>,
   sheet: array<Sheet, SHEETS>,
   steps: array<atomic<u32>, 1024>,
+  //@names
 }
 // `steps`: the indices of each step of distance in a list, then its first bucket: see order.wgsl. What is near is drawn first, since the card needn't
 // work out what lies behind something it has. What one sees through has an order of its own and stays in one step.

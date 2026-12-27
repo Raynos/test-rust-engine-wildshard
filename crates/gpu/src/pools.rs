@@ -249,7 +249,8 @@ impl Pools {
         let jobs = store("field jobs", sizes.jobs, size_of::<FieldJob>(), 0)?;
         let fields = store("fields", sizes.field_words, 4, 0)?;
         let lamps = store("lamps", sizes.lamps, size_of::<LampRow>(), 0)?;
-        let lists = store("lists", LIST_WORDS, 4, 0)?;
+        let names = if gpu.setup.two_passes() { 3 * NAME_WORDS } else { 0 };
+        let lists = store("lists", LIST_WORDS + names, 4, 0)?;
         let order = store("order in the lists", ORDER_CLEARED + sizes.seen, 4, 0)?;
         let step = |label: &str| store(label, 1, STEP_BYTES as usize, INDIRECT);
         let steps = Steps {

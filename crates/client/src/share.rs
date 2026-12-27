@@ -213,6 +213,7 @@ impl Taken {
             warm_draws: self.without < 2,
             sky_smaller: 1,
             between: false,
+            passes: false,
             floors: false,
             lacks: Default::default(),
             fresh: 0,

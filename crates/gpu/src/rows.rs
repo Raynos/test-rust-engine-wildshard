@@ -280,6 +280,8 @@ pub const SHEETS: u32 = 8192;
 /// So many of them, the nearest, are drawn from far to near.
 pub const SHEETS_IN_ORDER: u32 = 2048;
 /// `Lists` in wgsl/cut.wgsl, in words.
+/// Words of the three tables of names behind the lists, with `Setup::passes`: `NAMES` in passes.wgsl.
+pub const NAME_WORDS: u32 = 131_072;
 pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
 /// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
 /// 32 are empty at the start of a frame. After them comes a word for each cluster in view.
@@ -443,6 +445,9 @@ pub struct Setup {
     pub sky_smaller: u32,
     /// Keeps the depth of a picture, so that it can be shown once more from where the camera is then: `Renderer::draw_between`.
     pub between: bool,
+    /// Draws the world in two passes, the second only what the first doesn't hide: passes.wgsl. Not on phones: depth and
+    /// samples are kept in between, 48 bytes a pixel.
+    pub passes: bool,
     /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
     /// So many helpers make every pipeline before this card does, each on a card of its own. See `makers.js`.
@@ -481,6 +486,9 @@ impl Lacks {
 
 impl Setup {
     /// Only with one sample for each pixel: there is no one depth of four.
+    pub fn two_passes(&self) -> bool {
+        self.passes && self.samples > 1
+    }
     pub fn keeps_depth(&self) -> bool {
         self.between && self.samples == 1
     }
