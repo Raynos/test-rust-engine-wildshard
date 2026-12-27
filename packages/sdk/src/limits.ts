@@ -14,6 +14,8 @@ export const FILES = {
   'menu/card.webp': 120e3, 'menu/wide.webp': 300e3, 'menu/above.webp': 200e3, 'credits.txt': 20e3,
 } as const;
 type Kind = keyof typeof FILES;
+/** A zone's file is warned of from here on, and what we aim for. Only the world's layout can give a zone more than `FILES.wshard`, up to `most`. */
+export const WSHARD = { warn: 40e6, aim: 24e6, most: 150e6 } as const;
 
 /** The most of what the engine holds in tables for all zones together. It keeps a twelfth of each free, and the nine zones round somebody
  *  always have to fit: so a zone may take a ninth. `limits.test.ts` compares them with the engine's own numbers. */
@@ -57,8 +59,11 @@ function kindOf(path: string, slug: string): Kind | undefined {
  * `files`: all that goes into the parcel. Its list, `hand-in.json`, and what lies in `cook/` (files that the cook's options name) may be in it.
  * Of `credits.txt` it only sees whether something is in it: whether each work is named there is for a person to read.
  * `traits`: the text of the zone's `.traits`. With it, the hero and the music that the zone names have to be there too.
+ * `wshard`: how many bytes the zone's file may have, if the world's layout gives it more than others. It never comes from the parcel, and
+ * `wshard hand-in` never passes it.
  */
-export function limits(files: readonly HandedIn[], open: OpenPack, traits = ''): string[] {
+export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', wshard = 0): string[] {
+  const may = (kind: Kind): number => (kind === 'wshard' ? Math.max(FILES.wshard, Math.min(wshard, WSHARD.most)) : FILES[kind]);
   const out: string[] = [], { pack: p } = open, { slug } = p.zone, there = new Map<string, HandedIn>(), kinds = new Set<Kind>();
   const most = (what: string, has: number, may: number, fix: string): void => { if (has > may) out.push(`${what}: ${count(has)}, and ${count(may)} is the most, so ${count(has - may)} too many. ${fix}`); };
 
@@ -71,7 +76,7 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = ''):
     if (!kind) { out.push(`${f.path} is no file that a zone brings. Leave it out${/\.(wspack|wshard|winds|water|loose|carries|traits|map)$/.test(f.path) ? `, or build again: the zone's own files are called ${slug}` : ''}.`); continue; }
     kinds.add(kind);
     if (f.bytes === 0 && kind !== 'credits.txt') out.push(`${f.path} is empty. Make it again.`);
-    else if (f.bytes > FILES[kind]) out.push(`${f.path} has ${size(f.bytes)}, and ${size(FILES[kind])} is the most, so it has to lose ${size(f.bytes - FILES[kind])}. ${SMALLER[kind]}`);
+    else if (f.bytes > may(kind)) out.push(`${f.path} has ${size(f.bytes)}, and ${size(may(kind))} is the most, so it has to lose ${size(f.bytes - may(kind))}. ${SMALLER[kind]}`);
   }
   for (const [kind, how] of NEEDED) if (!kinds.has(kind)) out.push(`${kind.includes('/') ? kind : `${slug}.${kind}`} is missing. ${how}`);
   const made = [...there.keys()].filter((f) => MADE.test(f)), credits = there.get('credits.txt');
@@ -96,4 +101,15 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = ''):
   }
   most('Blocks of field maps (each 128 x 64 samples)', blocks, FIELDS.blocks, 'Set the samples of the largest fields farther apart: twice as far makes a quarter of the blocks.');
   return out;
+}
+
+/** What is allowed but dear, in plain sentences. None of them keeps a zone out. */
+export function warnings(files: readonly HandedIn[], open: OpenPack): string[] {
+  const { pack: p } = open, bytes = files.find((f) => kindOf(f.path, p.zone.slug) === 'wshard')?.bytes ?? 0;
+  if (bytes < WSHARD.warn) return [];
+  // A shape is stored once, however many copies stand there. So triangles by name say most of what is large, though not all: pictures count too.
+  const by = new Map<string, number>(); let all = 0;
+  for (const m of p.meshes) { by.set(m.name, (by.get(m.name) ?? 0) + m.idx.n / 3); all += m.idx.n / 3; }
+  const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, n]) => `${name} (${count(n)}, ${Math.round((100 * n) / all)}%)`);
+  return [`Players load ${(bytes / 1e6).toFixed(0)} MB for this zone. ${WSHARD.aim / 1e6} is what we aim for.${top.length ? ` Most of its triangles are in: ${top.join(', ')}.` : ''}`];
 }
