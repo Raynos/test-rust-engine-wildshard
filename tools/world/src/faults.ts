@@ -18,7 +18,7 @@ const SAME = 0.95;
 /** Square metres that may lie so within any 4 m cube: where one surface goes through another, a strip always does. */
 export const LEEWAY = 1.5;
 
-/** Between the verge and a land's known edge nothing may be open that is longer and higher than this. A look goes there every `EVERY` metres, along the border and upwards: a step may hide one part of a hole and leave another. */
+/** Between the verge and a land's known edge nothing may be open that is longer and higher than this. A look goes there every `EVERY` metres along the border. */
 export const LONG = 0.5, TALL = 0.05, EVERY = 0.1;
 /** From the land one looks from so far behind its edge, with the eyes so high over the ground. */
 const BEHIND = [0.5, 1, 2, 3.5, 5], EYES = [0.3, 1.7];
@@ -73,9 +73,12 @@ function edgeHoles(open: OpenPack, ring: number, side: Side, curtain: Curtain, l
       return wall(-1) + wall(1) > wide + EVERY;
     });
     const past = (d: number, h: number, y: number): boolean => !all.some((f) => { const u = f.at[1] - f.at[0], v = f.high - f.low, rd = -d - OUTSIDE, ry = (y - h) * (d + OUTSIDE) / d, det = rd * v - ry * u; if (Math.abs(det) < 1e-12) return false; const t = ((f.at[0] - d) * v - (f.low - h) * u) / det, w = ((f.at[0] - d) * ry - (f.low - h) * rd) / det; return t > 0 && t <= 1 && w >= 0 && w <= 1 && ((f.in && v * rd - u * ry < 0) || (f.out && u * ry - v * rd < 0)); });
-    const shut = (y: number): boolean => { if (seen === 'land') return !eyes.some(([d, h]) => past(d, h, y)); const here = all.filter((f) => f.low <= y && f.high >= y); return here.some((f) => f.ring && f.out) || here.filter((f) => !f.ring).sort((p, q) => at(p, y) - at(q, y))[0]?.out === true; };
+    // What the ring's own faces shut from the road, as heights from and to. That is nearly all of a cliff, and behind its stones there are hundreds of faces that nobody has to go through then.
+    const own1: [number, number][] = []; if (seen === 'road') for (const f of all.filter((f) => f.ring && f.out && f.high > low && f.low < high).sort((p, q) => p.low - q.low)) { const l = own1[own1.length - 1]; if (l && f.low <= l[1]) l[1] = Math.max(l[1], f.high); else own1.push([f.low, f.high]); }
+    const shut = (y: number): boolean => { if (own1.some(([a, b]) => a <= y && b >= y)) return true; if (seen === 'land') return !eyes.some(([d, h]) => past(d, h, y)); const here = all.filter((f) => f.low <= y && f.high >= y); return here.filter((f) => !f.ring).sort((p, q) => at(p, y) - at(q, y))[0]?.out === true; };
     const cuts = [...new Set([low, high, ...all.flatMap((f) => [f.low, f.high]).filter((y) => y > low && y < high)])].sort((a, b) => a - b);
-    for (let i = 1; i < cuts.length; i++) { const [a, b] = [cuts[i - 1], cuts[i]], n = Math.ceil((b - a) / EVERY); for (let j = 0; j < n; j++) { const l = a + (b - a) * j / n, h = a + (b - a) * (j + 1) / n, y = (l + h) / 2; if (h - l > 1e-4 && !shut(y)) looks.push({ s, y, low: l, high: h, seen }); } }
+    // Straight in from the road the same faces stand at every height between two cuts, so one look is enough for all of it, however high up. From the land one looks down past what stands before it, and a step may hide one part of a hole and leave another.
+    for (let i = 1; i < cuts.length; i++) { const [a, b] = [cuts[i - 1], cuts[i]], n = Math.ceil((b - a) / (seen === 'land' ? EVERY : 1)); for (let j = 0; j < n; j++) { const l = a + (b - a) * j / n, h = a + (b - a) * (j + 1) / n, y = (l + h) / 2; if (h - l > 1e-4 && !shut(y)) looks.push({ s, y, low: l, high: h, seen }); } }
   }
   // From the road a niche in the rock is no hole, as above.
   const roads = looks.filter((l) => l.seen === 'road'), open1 = through(open, ring, side, roads), left = [...roads.filter((_, i) => open1[i]), ...looks.filter((l) => l.seen === 'land')].sort((a, b) => a.s - b.s || a.low - b.low);

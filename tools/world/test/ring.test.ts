@@ -7,7 +7,7 @@ import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/
 import { BANK, SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { holes, LEEWAY, overlaps, sayFaults } from '../src/faults.ts';
 import { addRing, cliffsOf, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
-import { GATE_STEP, SIDES } from '../src/solid.ts';
+import { GATE_STEP, SIDES, type Side } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
 import { Rim } from '../src/rim.ts';
 import { bankFor, crossing } from '../src/bank.ts';
@@ -330,6 +330,15 @@ test('a level step that closes a gap is no hole, the same gap without it is one,
   // Straight in nothing of it is met, and an upright line there is cut at one height.
   const l = land(() => -1, [[-250, 0, 40, -250, 0, 50, -249.6, 0, 40]]), c = new Curtain(l); assert.deepEqual(c.meets('west', 42, 0), []); const cut = c.column('west', 42).filter((f) => f.low === 0);
   assert.equal(cut.length, 1); assert.ok(cut[0].high === 0 && cut[0].in && !cut[0].out && cut[0].at[0] > cut[0].at[1]);
+});
+test('a small hole high up in a cliff is found, and so is one in the last metre under the land', { skip }, () => {
+  // Land 80 m over the verge, a wall on the line all round, and in the west one opening of 1 m by 20 cm.
+  const wall = (side: Side, from: number, to: number, low: number, high: number): number[][] => { const wide = side === 'east' || side === 'west', sign = side === 'east' || side === 'south' ? 1 : -1, at = (s: number, y: number): number[] => (wide ? [sign * SIDE, y, s] : [s, y, sign * SIDE]), [a, b, c, d] = [at(from, low), at(to, low), at(to, high), at(from, high)]; return wide === sign > 0 ? [[...a, ...d, ...c], [...a, ...c, ...b]] : [[...a, ...c, ...d], [...a, ...b, ...c]]; };
+  for (const low of [3.4, 71.3, 79.6]) {
+    const others = SIDES.filter((s) => s !== 'west').flatMap((s) => wall(s, -SIDE, SIDE, 0, 80)), seen = (...more: number[][][]): ReturnType<typeof holes> => holes(land(() => 80, [...others, ...wall('west', -SIDE, 40, 0, 80), ...wall('west', 41, SIDE, 0, 80), ...wall('west', 40, 41, 0, low), ...wall('west', 40, 41, low + 0.2, 80), ...more.flat()]), 1, () => 80, () => 0);
+    const [hole, ...rest] = seen(); assert.deepEqual(rest, []); assert.ok(hole && hole.side === 'west' && hole.seen === 'road' && Math.abs(hole.from - 40) < 0.11 && Math.abs(hole.to - 41) < 0.11 && Math.abs(hole.tall - 0.2) < 0.01, JSON.stringify(hole));
+    assert.deepEqual(seen(wall('west', 40, 41, low, low + 0.2)), []);
+  }
 });
 test('the point where land crosses the verge lies between the two places, and one that they only touch in is none', () => {
   assert.equal(crossing([0, 0, 3], [4, 0, -1]), 3); assert.equal(crossing([0, 5, 2], [2, 1, 4]), 1); assert.equal(crossing([0, 0, 3], [4, 0, 0]), null); assert.equal(crossing([0, 0, 3], [4, 0, 1]), null); assert.equal(crossing([0, 0, 1], [1, 0, -1e-6]), null);
