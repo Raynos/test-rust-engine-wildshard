@@ -8,7 +8,8 @@
 // there: a colour, the roads inside, how high things stand and where one can stand. `wshard traits` takes that along, and `tables` puts those of all zones together. `--big` leaves 1024 x 1024 PNGs for looking at.
 // It needs `cwebp` (brew install webp).
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodePng } from '../../packages/sdk/src/png.ts';
@@ -140,7 +141,9 @@ try {
     if (told.tops.length !== TOPS * TOPS || told.stands.length !== TOPS * TOPS) throw new Error(`${name}.json has ${told.tops.length} heights`);
     const digit = (t: number): string => DIGITS[Math.min(63, Math.max(0, Math.ceil((t - low) / step)))]!, tops = told.tops.map((t) => (t === null ? '.' : digit(t))).join('');
     const stands = ground(told.stands).map((s) => (s === null ? '..' : digit(s[0]) + DIGITS[s[1]]!)).join('');
-    writeFileSync(join(zones, name, 'map.txt'), `map 1\ncolour #${mean.map((v) => srgb(v).toString(16).padStart(2, '0')).join('')}\nwide ${Math.max(...told.routes.map((r) => r.width), 0)}\nroads ${roads}\nlow ${low}\nstep ${step}\ntops ${tops}\nstands ${stands}\n`);
+    // Which build it shows: tools/world/test/rooms.test.ts compares it, so a map of an older zone doesn't go out.
+    const print = join(zones, name, 'fingerprint.json'), build = existsSync(print) ? `build ${createHash('sha256').update(readFileSync(print)).digest('hex').slice(0, 16)}\n` : '';
+    writeFileSync(join(zones, name, 'map.txt'), `map 1\ncolour #${mean.map((v) => srgb(v).toString(16).padStart(2, '0')).join('')}\nwide ${Math.max(...told.routes.map((r) => r.width), 0)}\nroads ${roads}\nlow ${low}\nstep ${step}\ntops ${tops}\nstands ${stands}\n${build}`);
     bytes += statSync(out).size;
     console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, road ${roads.length} letters, ${low} m to ${Math.max(...there)} m`);
   }

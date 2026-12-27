@@ -1,5 +1,6 @@
 // Reads a scene pack back and checks it as strictly as the cook will.
 import { readFileSync } from 'node:fs';
+import { LAMPS, tooManyLamps } from './limits.ts';
 import { MAGIC, type Pack, type Ref } from './pack.ts';
 
 export interface OpenPack {
@@ -170,6 +171,7 @@ export function checkPack(open: OpenPack): string[] {
         if (Math.abs(Math.hypot(k[j + 4], k[j + 5], k[j + 6], k[j + 7]) - 1) > 1e-3) { say(`${at} key ${j / 8} has a turn that is not a unit quaternion`); break; }
       }
     });
+    if (p.lights.length > LAMPS) say(tooManyLamps(p.lights.length));
     p.lights.forEach((l, i) => { link(`lights[${i}] space`, l.space, p.spaces); link(`lights[${i}] mover`, l.mover, p.movers); link(`lights[${i}] live`, l.live, p.live); if (!(l.range > 0)) say(`lights[${i}] reaches ${l.range} m`); });
     p.colliders.forEach((c, i) => {
       link(`colliders[${i}] mesh`, c.mesh, p.meshes); link(`colliders[${i}] instances`, c.instances, p.instances); link(`colliders[${i}] mover`, c.mover, p.movers);

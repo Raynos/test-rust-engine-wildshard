@@ -13,4 +13,6 @@ height, light. The second gives it sun from the north-west with real shadows, an
   takes it along as `name.map`, and `tables` puts all of them into `world.map`, which the page asks for.
 
 Run both again when a zone looks different or things in it moved.
+`map.txt` says which `fingerprint.json` it belongs to, and `tools/world/test/rooms.test.ts` fails when that is another
+one. So: cook, commit the fingerprint of that build, then draw the map from the cooked file.
 `--big <folder>` also leaves 1024 x 1024 PNGs. `cwebp` has to be there (`brew install webp`).

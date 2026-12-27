@@ -43,6 +43,16 @@ test('ground has no holes and nothing far shows under it, and what stands on it 
   assert.ok(at(b, .502, 11.5)[3]! < 5, 'the air under the beam stays open'); assert.equal(at(b, .25, 12.5)[3], 0);
 });
 
+test('a hill whose near side is left out still hides what stands behind it', async () => {
+  // A slope that falls away from the eye: its crest is 8 m up and 10 m off, and all before the crest is cut away. A look under the crest meets its back.
+  const slope = new THREE.BufferGeometry(); slope.setAttribute('position', new THREE.Float32BufferAttribute([-10, 8, -8, -10, 8, 8, -18, 0, -8, -18, 0, 8], 3)); slope.setIndex([0, 2, 1, 1, 2, 3]); slope.computeVertexNormals();
+  if (slope.attributes.normal.getY(0) < 0) { slope.setIndex([0, 1, 2, 1, 3, 2]); slope.computeVertexNormals(); }
+  const hill = new THREE.Mesh(slope, new THREE.MeshBasicMaterial({ color: 0x0000ff })), far = new THREE.Mesh(new THREE.BoxGeometry(.5, 60, 60).translate(-40, 30, 0), new THREE.MeshBasicMaterial({ color: 0xffffff })); hill.name = 'ground'; far.name = 'far';
+  let a!: Around; await build((zone) => { a = court(zone, [hill, far], { land: (m) => m.name === 'ground', outline: true }); });
+  for (const y of [3, 5, 7]) { const c = at(a, .502, y); assert.ok(c[0]! < 30 && c[2]! > 200 && c[3]! > 140, `${y} m up: ${c}`); }
+  assert.ok(at(a, .502, 9.5)[0]! > 200, 'over the crest the far wall shows');
+});
+
 test('what is left out, and what stands where nobody asked, is not in it', async () => {
   let a!: Around, b!: Around;
   await build((zone) => { a = court(zone, [], { leave: (m) => m.name === 'wall 65280' }); });
