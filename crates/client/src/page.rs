@@ -372,6 +372,12 @@ impl Page {
             ("dark", (now(Now::Dark) == 1.0).into()),
             ("swims", now(Now::Swims).into()),
             ("mount", now(Now::Mount).into()),
+            // What the buttons on a phone go by: whether what is ridden goes up and down, or jumps, and what would come.
+            ("rides", ride_word(now(Now::Mount) as u8).into()),
+            ("steed", {
+                let n = now(Now::Steed);
+                (n >= 0.0).then(|| crate::steeds::Steed::told(n as u8).map_or("", |s| s.name)).into()
+            }),
             ("people", (now(Now::Others) + 1.0).into()),
         ])
         .into()
@@ -527,6 +533,16 @@ fn listen<E: wasm_bindgen::convert::FromWasmAbi + 'static>(
     let f = Closure::<dyn FnMut(E)>::new(f);
     let _ = target.add_event_listener_with_callback(name, f.as_ref().unchecked_ref());
     f.forget(); // lives as long as the page
+}
+
+/// What one can do on the mount with this number: "rises" and sinks, "jumps", or "goes" and no more. "" without one.
+fn ride_word(told: u8) -> &'static str {
+    match crate::steeds::Steed::told(told).map(|s| s.mount) {
+        _ if told == 0 => "",
+        Some(m) if m.flies.is_some() || m.water == touch::OnWater::Under => "rises",
+        Some(m) if m.water == touch::OnWater::Floats => "goes",
+        _ => "jumps",
+    }
 }
 
 fn key_bit(code: &str) -> i32 {
@@ -720,7 +736,7 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
     let s = shared.clone();
     listen(window, "blur", move |_: web_sys::Event| {
         held.set(0);
-        for place in [In::Keys, In::PushRight, In::PushAhead] {
+        for place in [In::Keys, In::PushRight, In::PushAhead, In::PushUp] {
             s.store(place, 0);
         }
     });
@@ -977,8 +993,8 @@ fn publish(page: &Rc<Page>) {
     set(&api, "hero", hero.as_ref());
     hero.forget();
     let p = page.clone();
-    let push = Closure::<dyn FnMut(f64, f64)>::new(move |right: f64, ahead: f64| {
-        for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead)] {
+    let push = Closure::<dyn FnMut(f64, f64, f64)>::new(move |right: f64, ahead: f64, up: f64| {
+        for (place, v) in [(In::PushRight, right), (In::PushAhead, ahead), (In::PushUp, up)] {
             // What isn't a number becomes 0.
             p.shared.store(place, (v.clamp(-1.0, 1.0) * 1000.0) as i32);
         }

@@ -1,11 +1,29 @@
-// Flying with two thumbs. The left half of the screen is a stick: put a thumb down anywhere and push.
-// The right half looks around. Buttons do the rest. The engine only knows keys and a mouse, so all of
-// this becomes ordinary key and mouse events. Shown from the first touch on, while the menu is away.
+// Playing with two thumbs. At the lower left is a stick: it stays where it is, a touch anywhere round it takes it, and how far it
+// is pushed is how fast one goes. All the rest of the picture looks around. At the lower right stand at most three buttons, those of
+// what one does just now: on foot, in the air, on a mount or in the water. Everything else is in the menu. There from the first
+// touch on, while the menu is away; a computer with a mouse sees nothing of it.
+//
+// Under the small map is one line, `#fps`, and below that the place for messages, two short lines at most: `--say` is its upper edge and
+// `--wide` its width. What is said of the connection stands there as `#states`, all else as `#hud-say`: write it there, and empty it
+// again. The connection goes first. Nothing else ever lies on them; the engine's own lines stand below.
+// Over the stick is room for two small signs, one above the other, for a chat and a microphone.
+//
+// While somebody plays, this also keeps away what a browser does with fingers: zoom, magnifying glass, marked words, menus.
 (() => {
-  const DEAD = 12, REACH = 52;                 // CSS pixels: no push yet, and the edge of the stick
+  const DEAD = 8, REACH = 52;                  // CSS pixels: no push yet, and the rim of the stick
+  const OVER = 1.6;                            // rims from the middle: fastest
+  const LEFT = 0.45, ROUND = 150;              // the stick's part of the width, and how far above its middle a touch still takes it
+  const MEANT = 24;                            // so far a thumb has to move before over the rim is meant: it may have landed there
+  const RUNS = [0.72, 0.86];                   // rims at which a run ends and begins
   const LOOK = 2.6;                            // mouse pixels for each pixel a thumb moves
-  const AGAIN_MS = 120;                        // a held speed button steps this often
+  const LOOKS_MS = 100;                        // so often it looks what one does
+  const DEAF_MS = 300;                         // a button that has just become another one: that press was for the old one
+  /** What the rim gives in flight, of the most that is possible at that height: 100 m/s near the ground. Over it, all. */
+  const PACE = { slow: 0.12, usual: 0.35, fast: 0.7 };
+  /** Up and down begin gently and are as fast as the rim after so long. */
+  const RISES_MS = 700;
 
+  const page = document.documentElement;
   const make = (name, className, text = "") => {
     const e = document.createElement(name);
     e.className = className;
@@ -14,14 +32,50 @@
   };
   const style = make("style", "");
   style.textContent = `
-    #touch { position: fixed; inset: 0; z-index: 10; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-    #touch[hidden] { display: none; }
-    #touch .stick { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 2px solid rgba(232,244,250,.45); background: rgba(4,8,14,.28); pointer-events: none; }
-    #touch .stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(143,227,255,.75); }
-    #touch .stick.rest { opacity: .55; }
-    #touch button { position: absolute; min-width: 52px; height: 52px; padding: 0 10px; border: 1px solid rgba(232,244,250,.4); border-radius: 12px; background: rgba(4,8,14,.5); color: #e8f4fa; font: 600 13px/1 ui-monospace, Menlo, monospace; touch-action: none; -webkit-tap-highlight-color: transparent; }
-    body:not([data-map]) #touch .map { display: none; } /* until map.js says that it is there */
-    #touch button.on, #touch button.held { background: rgba(143,227,255,.85); color: #04080e; }
+    html[data-playing], html[data-playing] body { touch-action: none; }
+    html[data-playing] * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    html[data-playing] img { -webkit-user-drag: none; }
+    #touch {
+      --right: max(18px, env(safe-area-inset-right, 0px)); --left: max(18px, env(safe-area-inset-left, 0px)); --low: max(22px, calc(env(safe-area-inset-bottom, 0px) + 8px));
+      position: fixed; inset: 0; z-index: 10; touch-action: none; color: #f2fbff; font: 700 15px/1 Rajdhani, Bahnschrift, "DIN Alternate", "Avenir Next Condensed", sans-serif; letter-spacing: .06em;
+    }
+    #touch[hidden], #touch button[hidden] { display: none; }
+    #touch .stick { position: absolute; left: calc(var(--left) + 6px); bottom: calc(var(--low) + 6px); box-sizing: border-box; width: ${REACH * 2 + 8}px; height: ${REACH * 2 + 8}px; border-radius: 50%; border: 2px solid rgba(232, 244, 250, .5); background: rgba(6, 14, 22, .22); pointer-events: none; }
+    #touch .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(232, 244, 250, .6); }
+    #touch .stick.fast { border-color: #8fe3ff; }
+    #touch .stick.fast i { background: rgba(143, 227, 255, .85); }
+    #touch .stick.rest { opacity: .6; background: none; box-shadow: 0 0 0 1.5px rgba(6, 14, 22, .4); }
+    #touch .stick.rest i { background: rgba(232, 244, 250, .35); }
+    #touch button {
+      position: absolute; box-sizing: border-box; padding: 0; width: 56px; height: 56px; border: 1.5px solid rgba(232, 244, 250, .5); border-radius: 50%; background: rgba(6, 14, 22, .5);
+      color: inherit; font: inherit; letter-spacing: inherit; text-shadow: 0 1px 3px rgba(3, 8, 15, .8); touch-action: none;
+    }
+    #touch button.held { background: rgba(143, 227, 255, .85); border-color: #8fe3ff; color: #06101a; text-shadow: none; }
+    #touch .menu { left: calc(var(--left) - 4px); top: max(14px, calc(env(safe-area-inset-top, 0px) + 6px)); width: 48px; height: 48px; }
+    #touch .menu::before { content: ""; position: absolute; left: 14px; right: 14px; top: 15px; height: 2px; background: currentColor; box-shadow: 0 6.5px 0 currentColor, 0 13px 0 currentColor; }
+    /* The large one under the thumb, one over it, a small one beside it, and room for what somebody near offers. */
+    #touch .main, #touch .over { right: var(--right); bottom: var(--low); width: 76px; height: 76px; font-size: 18px; }
+    #touch .over { bottom: calc(var(--low) + 88px); }
+    #touch .over.small { right: calc(var(--right) + 10px); width: 56px; height: 56px; font-size: 15px; }
+    #touch .side { right: calc(var(--right) + 90px); bottom: calc(var(--low) + 2px); }
+    #touch .near { right: calc(var(--right) + 82px); bottom: calc(var(--low) + 76px); border-color: #ffcd73; color: #ffe6b8; }
+    #touch .long { font-size: 13px; letter-spacing: .03em; }
+    /* What is said while one plays: under the map, over the head of whoever plays, or lying down between the menu's button and the map. */
+    #hud-say, html[data-thumbs][data-playing] :is(#waits, #note, #menu-note) {
+      position: fixed; left: 50% !important; top: var(--say) !important; bottom: auto !important; transform: translateX(-50%) !important; box-sizing: border-box; width: max-content !important; max-width: var(--wide) !important;
+      padding: 0 !important; border: solid transparent; border-width: 6px var(--beside, 12px); border-radius: 4px !important; background: rgba(6, 14, 22, .78) border-box !important; color: #e6f2f8 !important; font: var(--letters, 13px)/1.35 ui-monospace, Menlo, monospace !important; text-align: center; text-wrap: balance; pointer-events: none;
+    }
+    #hud-say { z-index: 12; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    #hud-say:empty, html:not([data-thumbs][data-playing]) #hud-say, html:has(#states[data-shown]) #hud-say { display: none; }
+    html[data-thumbs]:has(#hud-say:not(:empty)) { --under: 54px; }
+    html[data-thumbs]:has(#states[data-shown]) { --under: calc(var(--states, 46px) + 8px); }
+    html[data-thumbs][data-playing] :is(#waits, #note, #menu-note) { margin-top: var(--under, 0px); }
+    html[data-thumbs][data-playing]:has(#waits) :is(#note, #menu-note) { margin-top: calc(var(--under, 0px) + 54px); }
+    html[data-thumbs][data-playing]:has(#note) #menu-note { display: none; }
+    html[data-thumbs] { --say: calc(max(14px, env(safe-area-inset-top, 0px) + 6px) + var(--round, 108px) + 38px); --wide: min(360px, 100vw - 48px); }
+    @media (max-width: 360px) { html[data-thumbs] { --wide: calc(100vw - 28px); --letters: 12px; --beside: 7px; } }
+    @media (max-height: 500px) and (min-aspect-ratio: 1/1) { html[data-thumbs] { --say: 16px; --wide: min(400px, 100vw - 330px); } }
+    html[data-thumbs][data-playing] :is(#version, #overlay) { display: none !important; }
   `;
   const layer = make("div", "");
   layer.id = "touch";
@@ -54,45 +108,72 @@
     Object.defineProperties(e, { movementX: { value: by[0] }, movementY: { value: by[1] } });
     document.dispatchEvent(e);
   }
-  const speed = (steps) => document.getElementById("view").dispatchEvent(new WheelEvent("wheel", { deltaY: -100 * steps, bubbles: true, cancelable: true }));
 
-  // ---- the stick and looking --------------------------------------------------------------------
+  // ---- what one does just now ---------------------------------------------------------------------
 
-  let mover = null, looker = null, from = [0, 0], last = [0, 0];
-  function push(dx, dy) {
-    const far = Math.hypot(dx, dy), short = far > REACH ? REACH / far : 1;
+  /** `foot`, `air`, `swim`, or on a mount what it can do: `jumps`, `rises` or `goes`. */
+  let doing = "", seen = "";
+  const doingAt = (at) => (at.mount || at.riding ? at.rides || "jumps" : !at.walking ? "air" : at.swims ? "swim" : "foot");
+
+  // ---- the stick --------------------------------------------------------------------------------
+
+  let mover = null, looker = null, landed = [0, 0], last = [0, 0], thumb = [0, 0], meant = false, runs = false, pace = PACE.usual;
+  /** The stick's way to the right and ahead, and what the two buttons want. */
+  let way = [0, 0], rises = 0, since = 0;
+  function send() {
+    const fast = Math.hypot(...way), gentle = Math.min(1, (performance.now() - since) / RISES_MS);
+    const up = doing === "air" ? rises * Math.max(pace * (0.3 + 0.7 * gentle), fast) : rises;
+    window.engine2?.push?.(way[0], way[1], up);
+  }
+  function push() {
+    const [dx, dy] = thumb, far = Math.hypot(dx, dy), rims = far / REACH, on = far > DEAD, part = (to) => Math.min(1, (far - DEAD) / (REACH * to - DEAD));
+    const short = rims > 1 ? 1 / rims : 1;
     knob.style.transform = `translate(${dx * short}px, ${dy * short}px)`;
-    const on = far > DEAD, side = far * 0.38;  // eight directions, as with four keys
-    key("KeyW", on && dy < -side);
-    key("KeyS", on && dy > side);
-    key("KeyA", on && dx < -side);
-    key("KeyD", on && dx > side);
+    let much = 0;
+    if (!on) runs = false;
+    else if (doing === "air") {
+      runs = meant && rims > 1.05;
+      much = rims <= 1 || !meant ? part(1) ** 1.5 * pace : pace + (1 - pace) * Math.min(1, (rims - 1) / (OVER - 1));
+    } else {
+      runs = rims > RUNS[runs ? 0 : 1];
+      much = runs ? 1 : part(RUNS[1]);
+    }
+    way = on ? [dx / far * much, -dy / far * much] : [0, 0];
+    stick.classList.toggle("fast", runs);
+    key("ShiftLeft", runs && doing !== "air");
+    send();
   }
   function home() {
     mover = null;
-    push(0, 0);
+    thumb = [0, 0];
+    push();
     stick.className = "stick rest";
-    stick.style.left = "calc(env(safe-area-inset-left, 0px) + 96px)";
-    stick.style.top = "calc(100% - env(safe-area-inset-bottom, 0px) - 110px)";
   }
+  const middle = () => { const r = stick.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  let centre = [0, 0];
   layer.addEventListener("pointerdown", (e) => {
     if (e.target !== layer) return;
     e.preventDefault();
     try { layer.setPointerCapture(e.pointerId); } catch { /* it ended already */ }
-    if (e.clientX < innerWidth / 2 && mover === null) {
+    if (mover === null) centre = middle();
+    if (mover === null && e.clientX < innerWidth * LEFT && e.clientY > centre[1] - ROUND) {
       mover = e.pointerId;
-      from = [e.clientX, e.clientY];
+      landed = [e.clientX, e.clientY];
+      meant = false;
       stick.className = "stick";
-      stick.style.left = `${from[0]}px`;
-      stick.style.top = `${from[1]}px`;
+      thumb = [e.clientX - centre[0], e.clientY - centre[1]];
+      push();
     } else if (looker === null) {
       looker = e.pointerId;
       last = [e.clientX, e.clientY];
     }
   });
   layer.addEventListener("pointermove", (e) => {
-    if (e.pointerId === mover) push(e.clientX - from[0], e.clientY - from[1]);
-    else if (e.pointerId === looker) {
+    if (e.pointerId === mover) {
+      thumb = [e.clientX - centre[0], e.clientY - centre[1]];
+      meant ||= Math.hypot(e.clientX - landed[0], e.clientY - landed[1]) > MEANT;
+      push();
+    } else if (e.pointerId === looker) {
       look(e.clientX - last[0], e.clientY - last[1]);
       last = [e.clientX, e.clientY];
     }
@@ -107,88 +188,186 @@
   // ---- the buttons ------------------------------------------------------------------------------
 
   const free = [];                             // each lets go of its button
-  function button(text, label, place, press, release = () => {}) {
-    const b = make("button", "", text);
+  /** A place for a button. `be` says what it is from now on: a word, what that means, and what it does. */
+  function button(className) {
+    const b = make("button", className);
     b.type = "button";
-    b.setAttribute("aria-label", label);
-    b.style.cssText = Object.entries(place).map(([side, px]) => `${side}: calc(env(safe-area-inset-${side}, 0px) + ${px}px)`).join(";");
-    let down = false;
+    let down = false, now = null, changed = -DEAF_MS;
     const end = () => {
       if (!down) return;
       down = false;
       b.classList.remove("held");
-      release(b);
+      now?.release?.();
     };
     b.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (down) return;
+      if (down || !now || performance.now() - changed < DEAF_MS) return;
       down = true;
       b.classList.add("held");
-      press(b);
+      now.press?.();
     });
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(name, end);
-    b.addEventListener("click", (e) => e.preventDefault());
+    b.addEventListener("click", (e) => {
+      e.preventDefault();
+      // Without a finger: a screen reader, or a switch.
+      if (e.detail || down || !now) return;
+      now.press?.();
+      now.release?.();
+    });
     free.push(end);
     layer.append(b);
-    return b;
+    return (next) => {
+      if (next?.word === now?.word && next?.does === now?.does) return;
+      end();
+      if (now && next) changed = performance.now();
+      now = next;
+      b.hidden = !next;
+      if (!next) return;
+      b.textContent = next.word;
+      b.dataset.does = next.does;
+      b.setAttribute("aria-label", next.label);
+      b.classList.toggle("small", !!next.small);
+      b.classList.toggle("long", next.word.length > 4 && !["main"].includes(className));
+      if (next.word.includes(" ")) b.replaceChildren(...next.word.split(" ").map((w) => { const line = make("span", "", w); line.style.display = "block"; return line; }));
+    };
   }
-  const hold = (code) => [() => key(code, true), () => key(code, false)];
-  const steps = (by) => {
-    let timer = 0;
-    return [() => { speed(by); timer = setInterval(speed, AGAIN_MS, by); }, () => clearInterval(timer)];
+  /** Once more a moment later: by then the engine has done it, and other buttons are due. */
+  const soon = () => { for (const ms of [60, 160]) setTimeout(see, ms, true); };
+  const press = (word, does, label, code, more) => ({ word, does, label, press: () => { tap(code); soon(); }, ...more });
+  let climbs = 0;
+  const lift = (by) => () => {
+    [rises, since] = [by, performance.now()];
+    if (by > 0 && doing !== "air") key("Space", true);         // out of the water, and off what one rides
+    clearInterval(climbs);
+    if (by) climbs = setInterval(send, 50);
+    else key("Space", false);
+    send();
   };
-  // On foot nobody goes up without a jump, and in the air nobody jumps. Held on foot in the air, it is a glide.
-  button("UP", "Up, or jump", { right: 14, bottom: 138 }, () => { key("Space", true); key("Up", true); }, () => { key("Space", false); key("Up", false); });
-  button("DOWN", "Down", { right: 14, bottom: 78 }, ...hold("KeyQ"));
-  button("+", "Faster", { right: 82, bottom: 138 }, ...steps(1));
-  button("−", "Slower", { right: 82, bottom: 78 }, ...steps(-1));
-  button("NOCLIP", "Fly through things, or not", { right: 14, bottom: 18 }, () => tap("KeyN"));
-  button("WALK", "Walk or fly", { right: 92, bottom: 18 }, () => tap("KeyF"));
-  button("BOARD", "Onto the hoverboard, or off it", { right: 14, bottom: 198 }, () => tap("KeyB"));
-  button("RIDE", "Onto the zone's own mount, or off it", { right: 92, bottom: 198 }, () => tap("KeyH"));
-  button("MENU", "Menu", { left: 14, top: 14 }, () => {}, () => tap("Escape"));
-  button("WAVE", "Wave to others", { left: 92, top: 14 }, () => tap("KeyV"));
-  button("MAP", "Open the map", { left: 14, top: 74 }, () => {}, () => tap("KeyM")).className = "map";
+  const UP = { word: "UP", does: "up", label: "Up", press: lift(1), release: lift(0) }, DOWN = { word: "DOWN", does: "down", label: "Down", press: lift(-1), release: lift(0) };
+  // Held in the air it is a glide.
+  const JUMP = { word: "JUMP", does: "jump", label: "Jump. Hold it in the air to glide", press: () => key("Space", true), release: () => key("Space", false) };
+  const FLY = press("FLY", "fly", "Fly", "KeyF", { small: true }), LAND = press("LAND", "land", "Land and walk", "KeyF");
+  const RIDE = press("RIDE", "ride", "Onto this zone's own mount", "KeyH"), BOARD = press("BOARD", "board", "Onto the hoverboard", "KeyB");
+  const OFF = press("GET OFF", "off", "Get off", "KeyH"), OFF_BOARD = press("GET OFF", "off-board", "Get off", "KeyB");
 
-  // What E does here, in the engine's word: to talk to somebody, or to go through a door.
-  const use = button("", "What is in front of you", { right: 92, bottom: 258 }, () => tap("KeyE"));
-  use.style.display = "none";
-  setInterval(() => {
-    const word = (!layer.hidden && window.engine2?.place?.()?.offers) || "";
-    if (use.dataset.word === word) return;
-    use.dataset.word = word;
-    use.textContent = word.toUpperCase();
-    use.style.display = word ? "" : "none";
-  }, 150);
+  button("menu")({ word: "", does: "menu", label: "Menu", release: () => tap("Escape") });
+  const over = button("over"), main = button("main"), side = button("side"), near = button("near");
+  for (const none of [over, main, side, near]) none(null);
+  for (const b of layer.querySelectorAll("button:not(.menu)")) b.hidden = true;
+
+  function show(at) {
+    const flies = ["air", "swim", "rises"].includes(doing);
+    main(flies ? DOWN : doing === "foot" || doing === "jumps" ? JUMP : null);
+    over(flies ? UP : doing === "foot" ? FLY : null);
+    // What is in front of one, in the engine's word: to talk to somebody, or a door. It has its own place and takes RIDE's turn, so
+    // there are never more than three.
+    const word = at.offers ? at.offers.toUpperCase() : "";
+    near(word ? press(word, "use", at.offers, "KeyE") : null);
+    // Where a zone has no mount for this place, the hoverboard is there, but not under water. Until it is known: the mount.
+    const comes = at.steed !== "" ? RIDE : at.swims === 2 ? null : BOARD;
+    side(word ? null : doing === "air" ? LAND : doing === "foot" || doing === "swim" ? comes : at.mount > 1 ? OFF : OFF_BOARD);
+  }
+  /** Looks what one does. Something new has to be so twice, or somebody who stands in the shallows would see the buttons flicker. */
+  function see(now = false) {
+    const at = !layer.hidden && window.engine2?.place?.();
+    if (!at) return;
+    const next = doingAt(at), sure = now || !doing || next === seen;
+    seen = next;
+    if (next !== doing) {
+      if (!sure) return;
+      doing = next;
+      layer.dataset.doing = doing;
+      push();
+    }
+    show(at);
+  }
+  setInterval(see, LOOKS_MS);
+
+  // ---- what the browser would do ------------------------------------------------------------------
+
+  /** What a finger may still do there: buttons of the page itself, links and fields. */
+  const ITS_OWN = "#panels, #map button, #menu, #menu-report, #loading, a[href], input, select, textarea";
+  const zoomed = () => (visualViewport?.scale ?? 1) > 1.02;
+  const refuse = (e) => {
+    // Whoever came in with a picture they had zoomed in the menu must be able to get out of it.
+    if (e.touches?.length > 1 && zoomed()) return;
+    if (e.cancelable && !e.target.closest?.(ITS_OWN)) e.preventDefault();
+  };
+  // Safari shows its magnifying glass and zooms at two taps unless the touch itself is refused; the pointer events above come all the
+  // same. A refused touch gives no click, so the small map and the line under it hear of it here.
+  const tapped = (e) => {
+    refuse(e);
+    const its = e.target.closest?.("#minimap, #fps"), [touch] = e.changedTouches;
+    if (its?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) its.click();
+  };
+  const GUARDS = [["touchstart", refuse], ["touchmove", refuse], ["touchend", tapped], ["gesturestart", refuse], ["gesturechange", refuse], ["dblclick", refuse], ["contextmenu", refuse], ["selectstart", refuse], ["dragstart", refuse]];
+  /** Only while somebody plays: they would make the menu slow to scroll, and there one may zoom. */
+  function guard(on) {
+    if (on === "playing" in page.dataset) return;
+    page.toggleAttribute("data-playing", on);
+    for (const [name, what] of GUARDS) window[on ? "addEventListener" : "removeEventListener"](name, what, { capture: true, passive: false });
+    if (!on) return;
+    getSelection()?.removeAllRanges();
+    if (!zoomed()) return;
+    // The menu may be zoomed, the game not.
+    if (visualViewport.resetScale) return void visualViewport.resetScale();
+    const meta = document.querySelector("meta[name=viewport]"), was = meta.content;
+    meta.content = `${was}, minimum-scale=1, maximum-scale=1`;
+    setTimeout(() => { meta.content = was; }, 300);
+  }
+
+  /** A swipe from the left edge, or Android's back, stays in the world while somebody plays: it lands on an entry of this same page, and
+   *  that is laid anew. In the menu it leads away as always. */
+  const HELD = "engine2.held";
+  let holds = false;
+  function holdBack() {
+    if (holds) return;
+    holds = true;
+    if (!history.state?.[HELD]) history.pushState({ ...history.state, [HELD]: true }, "");
+  }
+  addEventListener("popstate", () => {
+    if (!holds) return;
+    holds = false;
+    if ("playing" in page.dataset) holdBack();
+    else history.back();
+  });
 
   // ---- when it shows ----------------------------------------------------------------------------
 
-  let touched = matchMedia("(pointer: coarse)").matches;
+  const glass = matchMedia("(pointer: coarse)").matches;
+  let touched = glass;
   function letGo() {
     looker = null;
-    home();
     for (const end of free) end();
+    home();
     for (const code of [...held]) key(code, false);
   }
-  function show() {
-    const menu = document.getElementById("menu"), loading = document.getElementById("loading");
-    const flying = menu ? menu.dataset.mode === "flying" : !loading;
-    const hide = !(touched && flying);
+  function appear() {
+    const menu = document.getElementById("menu"), loading = document.getElementById("loading"), mode = menu ? menu.dataset.mode : loading ? "title" : "flying";
+    const plays = touched && ["flying", "touring", "measuring", "map", "arriving"].includes(mode), hide = !(touched && mode === "flying");
+    page.toggleAttribute("data-thumbs", touched);
+    guard(plays);
+    window.keepAwake?.("touch", plays);                    // in a long flight nobody touches the screen
+    if (plays) holdBack();
     if (hide === layer.hidden) return;
     if (hide) letGo();
     layer.hidden = hide;
+    if (hide) return;
+    try { pace = PACE[JSON.parse(localStorage.getItem("engine2-settings"))?.flies] ?? PACE.usual; } catch { /* no storage */ }
+    see(true);
   }
-  addEventListener("touchstart", () => { touched = true; show(); }, { capture: true, passive: true });
-  // Two fingers are two thumbs here, never a zoom of the page.
-  for (const name of ["gesturestart", "dblclick"]) layer.addEventListener(name, (e) => e.preventDefault());
-  layer.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
-  layer.addEventListener("contextmenu", (e) => e.preventDefault());
+  addEventListener("touchstart", () => { if (!touched) { touched = true; appear(); } }, { capture: true, passive: true });
+  // A computer can have both. Whoever takes its mouse again has a computer.
+  if (!glass) addEventListener("pointermove", (e) => { if (touched && e.pointerType === "mouse") { touched = false; appear(); } }, { capture: true, passive: true });
   addEventListener("blur", letGo);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
-  home();
+  document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); appear(); });
   document.head.append(style);
-  document.body.append(layer);
-  new MutationObserver(show).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-mode", "hidden"] });
-  show();
+  const say = make("div", "");
+  say.id = "hud-say";
+  say.setAttribute("role", "status");
+  document.body.append(layer, say);
+  home();
+  new MutationObserver(appear).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-mode", "hidden"] });
+  appear();
 })();

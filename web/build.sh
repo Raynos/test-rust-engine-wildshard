@@ -42,7 +42,7 @@ wasm-opt "${WASM_OPT:--Oz}" --enable-simd --enable-bulk-memory --enable-bulk-mem
   --enable-reference-types --enable-multivalue \
   "$out/life_bg.wasm" -o "$dist/life_bg.wasm"
 cat "$out/life.js" web/life/village.js > "$dist/village.js"
-cp web/*.js web/*.css web/*.webp web/*.txt web/fresh.html "$out/client.js" "$dist/"
+cp web/*.js web/*.css web/*.webp web/*.txt web/*.png web/*.webmanifest web/fresh.html "$out/client.js" "$dist/"
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
 mkdir -p "$dist/menu"
 cp web/menu/*.webp "$dist/menu/"

@@ -301,12 +301,33 @@
     items[name] = { button: b, fact };
     return b;
   };
+  /** On a phone, in the pause: what has no button on the picture. Each goes back into the world and does it there. */
+  const move = (text, code) => button("item", () => {
+    fly();
+    for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+  }, make("b", "", text));
+  const waves = move("Wave", "KeyV"), boards = move("Board", "KeyB"), noclip = move("Noclip", "KeyN"), moves = make("div", "moves", waves, boards, noclip);
+  waves.setAttribute("aria-label", "Wave to others");
+  moves.hidden = true;
+  function showMoves() {
+    const { walking, riding, mount = 0, swims = 0 } = engine()?.place?.() ?? {}, off = engine()?.progress?.().way !== NOCLIP;
+    moves.hidden = !touch || mode !== "paused";
+    // Only what can be done just now. Nobody sees who flies.
+    waves.hidden = !walking;
+    boards.hidden = swims === 2 || mount > 1;
+    boards.setAttribute("aria-label", riding && mount < 2 ? "Get off the hoverboard" : "Onto the hoverboard");
+    noclip.hidden = !!walking;
+    moves.hidden ||= waves.hidden && boards.hidden && noclip.hidden;
+    noclip.setAttribute("aria-label", "Fly through everything, or not");
+    noclip.setAttribute("aria-pressed", String(!off && !walking));
+  }
+
   // Real people meet on the page that the people's server hands out itself. It lets no other page in, so GitHub's leads there.
   const withOthers = item("Play with others", null, () => location.assign("https://rust-engine-test.wildshard.io/"));
   withOthers.classList.add("others");
   withOthers.hidden = !location.hostname.endsWith(".github.io");
   set(items["Play with others"].fact, "online");
-  const nav = make("nav", "", play, come, soon, withOthers, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  const nav = make("nav", "", play, come, soon, withOthers, moves, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
   set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
   const board = make("section", "sheet");
@@ -429,7 +450,7 @@
     root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
-    engine()?.overlay?.((next === "flying" || next === "touring") && numbers());
+    engine()?.overlay?.((next === "flying" || next === "touring") && numbers() && !touch);
     if (!open) closeSheet(false);
   }
 
@@ -549,6 +570,7 @@
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
+    showMoves();
     if (world) fillCards();
     mark(kind);
     play.focus({ preventScroll: true });
@@ -706,8 +728,10 @@
   function controlsSheet() {
     // What `web/touch.js` puts on the picture, by the names it has there.
     const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
-      [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
-      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["WAVE"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["RIDE"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
+      [["Stick"], "move; at the rim you run, and in the air it is fastest over the rim"], [["Picture"], "look around: draw a finger over it"],
+      [["JUMP"], "on foot, on the board and on a ride; on foot, hold it in the air to glide"], [["FLY"], "into the air, and LAND down again"], [["UP", "DOWN"], "in the air, in water and on a ship: hold it"],
+      [["RIDE"], "onto the zone's own mount: a horse, say, or a boat where there is water; a ship waits where you leave it, and others can stand on it"], [["BOARD"], "where a zone has none: the hoverboard"], [["GET OFF"], "off what you ride"],
+      [["Round map"], "a tap opens the world, and where to go; one on the line under it brings all numbers"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["This menu"], "Wave on foot, Board, and in the air Noclip: fly through everything, or not"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"],
@@ -735,8 +759,9 @@
 
   function settingsSheet() {
     const rows = [];
+    if (touch) rows.push(choices("Flying speed", saved.flies ?? "usual", [["Slow", "slow"], ["Usual", "usual"], ["Fast", "fast"]], (to) => { saved.flies = to; save(); }));
     if (!engine() || engine().overlay) {
-      rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+      rows.push(choices(touch ? "All numbers" : "Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
     }
     rows.push(...graphicsRow());
     if (!engine() || engine().mouseSpeed) {
@@ -754,7 +779,14 @@
     rows.push(musicRow());
     if (engine()?.callMe) rows.push(nameRow());
     rows.push(...heroRow());
-    return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
+    return [...rows, ...savedRow(), ...detailsRow(), ...appRow(), creditsRow()];
+  }
+
+  /** The page as an app, without the browser's bars. An iPhone has no button for a page to ask it with. */
+  function appRow() {
+    if (!touch || navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches) return [];
+    const how = "standalone" in navigator ? "Share, then Add to Home Screen" : "the browser's menu, then Add to home screen";
+    return [make("p", "", `The whole screen, without the browser's bars: ${how}. It downloads the world once more there.`)];
   }
 
   /** What helps us with a computer on which the world is slow or looks wrong. It goes nowhere by itself. */
@@ -1025,7 +1057,7 @@
       e.stopImmediatePropagation();
       if (!e.repeat) void flyByItself();
     } else if (mode === "flying" && (e.code === "KeyN" || e.code === "KeyF")) {
-      if (!e.repeat) void sayWay();                          // and the engine hears it too
+      if (!e.repeat && !(touch && e.code === "KeyF")) void sayWay();                          // and the engine hears it too
     } else if (mode === "title" || mode === "paused") {
       e.stopImmediatePropagation();                          // the camera hears none of it
       if (e.target.classList?.contains("name") && e.code !== "Escape") return;
@@ -1136,8 +1168,13 @@
     document.getElementById("loading")?.removeAttribute("inert");  // its buttons are all there is now
   }
 
-  /** For the loading screen's own button, after PLAY was pressed too soon. */
-  window.menu = { fly: () => go(true), map, mode: () => mode, sheet: () => sheet, goTo: (kind, pose) => arrive(kind, null, pose) };
+  /** All numbers, or none again. On a phone `map.js` shows them, elsewhere the engine. */
+  function turnNumbers() {
+    saved.numbers = !numbers();
+    save();
+  }
+  /** For the loading screen's own button, after PLAY was pressed too soon, and for the maps. */
+  window.menu = { fly: () => go(true), map, mode: () => mode, sheet: () => sheet, goTo: (kind, pose) => arrive(kind, null, pose), numbers, turnNumbers };
 
   set(cardsName, "Where do you want to start?");
   set(cardsHelp, "← → to choose, Enter to play");

@@ -75,6 +75,12 @@
 #menu .item:hover, #menu .item:focus-visible, #menu .item[aria-expanded=true] { background: rgba(20, 44, 62, .86); border-color: var(--cyan); }
 #menu .item:hover b, #menu .item:focus-visible b, #menu .item[aria-expanded=true] b { color: var(--cyan); }
 
+/* On a phone in the pause: what has no button on the picture. */
+#menu .moves { display: flex; gap: 1px; margin-bottom: 1px; }
+#menu .moves[hidden], #menu .moves [hidden] { display: none; }
+#menu .moves .item { flex: 1 1 0; margin: 0; padding: 8px 4px; justify-content: center; }
+#menu .item[aria-pressed=true] b { color: var(--cyan); }
+
 /* Where you start: the chosen card opens wide. */
 #menu .zones { flex: none; }
 #menu h2, #menu-report h2 { display: flex; justify-content: space-between; gap: 16px; margin: 0 0 10px; font: 12px/1.5 var(--mono); }
@@ -217,7 +223,7 @@
   #menu .tag { margin-top: 3px; }
   #menu .middle { padding-bottom: 10px; }
   #menu nav { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
-  #menu .play, #menu .come, #menu .early, #menu .others { grid-column: 1 / -1; }
+  #menu .play, #menu .come, #menu .early, #menu .others, #menu .moves { grid-column: 1 / -1; }
   #menu .play { height: 64px; gap: 3px; }
   #menu .play b { font-size: 28px; }
   #menu .come { height: 24px; padding: 3px 11px 0; margin-bottom: 4px; }
@@ -244,7 +250,7 @@
   #menu .shade { background: linear-gradient(90deg, rgba(3, 8, 15, .72), rgba(3, 8, 15, .3) 60%, rgba(3, 8, 15, .5)); }
   #menu .middle { padding-bottom: 12px; }
   #menu nav { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }
-  #menu .play, #menu .come, #menu .early, #menu .others { grid-column: 1 / -1; }
+  #menu .play, #menu .come, #menu .early, #menu .others, #menu .moves { grid-column: 1 / -1; }
   #menu .play { height: 60px; padding: 0 18px; gap: 3px; }
   #menu .play b { font-size: 28px; }
   #menu .play small { font-size: 11px; }
@@ -299,6 +305,6 @@
   #menu *, #menu { animation: none !important; transition: none !important; }
 }
 /* The loading screen's last line, in the corner under the cards: the menu says the same itself. */
-#menu:not([hidden]) ~ #sharpening { display: none; }
+#menu:not([hidden]) ~ #sharpening, #menu[data-mode=paused] ~ #menu-note { display: none; }
 /* Nor the numbers. And before the world is whole they are only the word "loading". */
 html:has(#menu:not([hidden])) #overlay, html:has(#menu:not([data-ready])) #overlay { visibility: hidden; }
