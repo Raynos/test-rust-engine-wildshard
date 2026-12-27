@@ -146,7 +146,7 @@ const TREES = /palm|tree|kelpTree|shroomTall|banana/i, ROCKS = /rock|coralBrain|
 function retile(part: Soup, from: Place, to: Place): void { if (from === to) return; const W = part.width, o = 11; for (let i = 0; i < part.n; i++) { const t = part.data[i * W + o]; if (t) part.data[i * W + o] = worn(TILE[things.WORN[from][(t & 127) - 1]] + 1 + (t > 128 ? 128 : 0), to); } }
 
 /** A shape of the room as loose rows for the shader that will draw it. */
-function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kitHigh: number, only?: { from: number; to: number }, without: readonly (readonly [number, number])[] = []): Soup {
+export function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kitHigh: number, only?: { from: number; to: number }, without: readonly (readonly [number, number])[] = []): Soup {
   const P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, A = g.attributes.aTile, K = g.attributes.aKit, E = g.attributes.aNose, L = g.attributes.aLeaf, out = new Soup(as === 'built' ? BUILT : as === 'leaf' ? LEAF : PLACE);
   const count = g.index ? g.index.count : P.count, from = only?.from ?? (Number.isFinite(g.drawRange.start) ? g.drawRange.start : 0), to = only?.to ?? Math.min(count, from + g.drawRange.count), skip = [...without].sort((a, b) => a[0] - b[0]); let next = 0;
   for (let k = from; k < to; k++) {
