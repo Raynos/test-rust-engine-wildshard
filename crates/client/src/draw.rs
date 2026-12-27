@@ -36,6 +36,7 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::reach::Reach;
 use crate::needs::Shaders;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
@@ -250,6 +251,8 @@ struct App {
     /// When somebody last wanted to get off and had no room.
     no_room_at: f64,
     steed: &'static Steed,
+    /// What E does here.
+    reach: Reach,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming<crate::winds::Give>,
@@ -1305,6 +1308,12 @@ impl App {
                 tell(&self.scope, "warning", &why);
             }
         }
+        let on_feet = self.walking && self.feet.mounted().is_none() && !self.autopilot;
+        let looks = self.camera.rotation() * Vec3::NEG_Z;
+        self.reach.begin(self.camera.at, looks, on_feet);
+        // Whoever has something for E offers it here, and then gets the press.
+        let _pressed_at = self.reach.choose(self.shared.load(In::Use));
+        self.shared.put(Now::Offers, self.reach.number().into());
         let [_, high] = r.picture().map(|n| n as f32);
         // The picture may have fewer pixels than the screen.
         let less = high / self.shared.load(In::Height).max(1) as f32;
@@ -1312,7 +1321,7 @@ impl App {
             metre: high * 0.5 / (fov_y * 0.5).tan(),
             point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
         };
-        if let Some(why) = self.over_heads.go(r, others, here, scale) {
+        if let Some(why) = self.over_heads.go(r, others, self.reach.hint(), here, scale) {
             tell(&self.scope, "warning", &why);
         }
         // The last picture once more, from here? Then the world stands still for it, and nothing is chosen or copied.
@@ -2183,6 +2192,7 @@ async fn run(
         leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
         steed: Steed::of(None, |_| true),
+        reach: Reach::new(shared.load(In::Use), phone),
         swings: 0.0,
         feet: Feet::default(),
         winds: crate::winds::Coming::winds(),

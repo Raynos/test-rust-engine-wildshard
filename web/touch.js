@@ -139,7 +139,7 @@
     return [() => { speed(by); timer = setInterval(speed, AGAIN_MS, by); }, () => clearInterval(timer)];
   };
   // On foot nobody goes up without a jump, and in the air nobody jumps. Held on foot in the air, it is a glide.
-  button("UP", "Up, or jump", { right: 14, bottom: 138 }, () => { key("Space", true); key("KeyE", true); }, () => { key("Space", false); key("KeyE", false); });
+  button("UP", "Up, or jump", { right: 14, bottom: 138 }, () => { key("Space", true); key("Up", true); }, () => { key("Space", false); key("Up", false); });
   button("DOWN", "Down", { right: 14, bottom: 78 }, ...hold("KeyQ"));
   button("+", "Faster", { right: 82, bottom: 138 }, ...steps(1));
   button("−", "Slower", { right: 82, bottom: 78 }, ...steps(-1));
@@ -150,6 +150,17 @@
   button("MENU", "Menu", { left: 14, top: 14 }, () => {}, () => tap("Escape"));
   button("WAVE", "Wave to others", { left: 92, top: 14 }, () => tap("KeyV"));
   button("MAP", "Open the map", { left: 14, top: 74 }, () => {}, () => tap("KeyM")).className = "map";
+
+  // What E does here, in the engine's word: to talk to somebody, or to go through a door.
+  const use = button("", "What is in front of you", { right: 92, bottom: 258 }, () => tap("KeyE"));
+  use.style.display = "none";
+  setInterval(() => {
+    const word = (!layer.hidden && window.engine2?.place?.()?.offers) || "";
+    if (use.dataset.word === word) return;
+    use.dataset.word = word;
+    use.textContent = word.toUpperCase();
+    use.style.display = word ? "" : "none";
+  }, 150);
 
   // ---- when it shows ----------------------------------------------------------------------------
 
