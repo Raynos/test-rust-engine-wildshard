@@ -28,8 +28,8 @@ fn surface_fen_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 const MIST = v3(linear('#14243a'));
 /**
- * The room's mist, 0.02, by itself and only on what is the fen's: as the zone's own it would hide the neighbours. On trees and water never more
- * than 0.6 of it, or they would be gone far off, which the room doesn't mind; on the land all of it.
+ * The room's mist, 0.02, by itself and only on what is the fen's: as the zone's own it would hide the neighbours. On trees never more
+ * than 0.6 of it, or they would be gone far off, which the room doesn't mind; on land and water all of it.
  */
 const mist = (name: string, most = '0.6'): string => `fn ${name}_mist(dist: f32) -> f32 { return min(1.0 - exp(-0.0004 * dist * dist), ${most}); }`;
 /**
@@ -43,17 +43,17 @@ fn ${name}_in_water(seen: vec3f, dist: f32) -> vec3f {
   return mix(laid, mix(${v3(linear('#03141a'))}, ${MIST}, ${name}_mist(dist)), 0.45);
 }`;
 
-/** Still, dark water: a mirror of the sky, with a faint ripple. */
+/**
+ * Still, dark water without a picture in it: neither sky, moon nor caps. The room turns the points of its mirror's disc and not the disc, so
+ * the mirror stands upright in the fen's middle and looks south. An eye south of it finds the mist's one colour there, and for one north of it
+ * the mirror is never drawn. The room steps from one to the other at z = 0, this over 30 m. The mist is all in here: `fog: false` in `parts/fen.ts`.
+ */
 export const water = wgsl({
   name: 'fen_water',
-  params: { ripple: [3, 0.0022, 1] },
-  code: `${mist('fen_water')}${inWater('fen_water')}
+  code: `${mist('fen_water', '1.0')}${inWater('fen_water')}
 fn surface_fen_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let ripple = $ripple;
-  let w = p.pos.xz * ripple.x;
-  let t = p.time * ripple.z;
-  let push = vec2f(sin(w.x * 1.03 + t * 1.3) + sin(w.y * 0.77 - t * 0.9), cos(w.y * 1.23 + t * 1.1) + sin(w.x * 0.57 + w.y * 0.7 + t)) * ripple.y;
-  return Surface(fen_water_in_water(ws_screen(p, push), p.dist), 1.0, vec3f(0.0, 1.0, 0.0), 0.08, vec3f(0.0), 0.0, 1.0);
+  let seen = ${MIST} * smoothstep(-15.0, 15.0, p.pos.z + p.view.z * p.dist);
+  return Surface(fen_water_in_water(seen, p.dist), 1.0, vec3f(0.0, 1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 

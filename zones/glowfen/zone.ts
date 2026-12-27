@@ -40,10 +40,10 @@ export default defineZone({
   boards(zone, M);
   zone.spawn([SPAWN.x, 1, SPAWN.z]);
 
-  zone.loss('trees: a trace of light from the caps at their feet lies on them, which the live zone doesn\'t have'); zone.loss('trees and water: the mist on them is the room\'s, but never more than 0.6 of it');
+  zone.loss('trees: a trace of light from the caps at their feet lies on them, which the live zone doesn\'t have'); zone.loss('trees: the mist on them is the room\'s, but never more than 0.6 of it');
   zone.loss('land: the room\'s mist lies on it, but only the zone\'s thinner one on the jetty, the shrine, the reeds and the pads');
   zone.loss('bloom: the wide part of it is the engine\'s own for this zone; the narrow part begins at white, and in the live zone at 0.55');
-  zone.loss('water: it mirrors the sky without the moon, and nothing of what stands in it');
+  zone.loss('water: the room\'s mirror goes out in one step when the eye crosses the middle to the north; here it does so over 30 m');
   zone.loss('fireflies and spores: near the edge of the picture a dot is drawn out a little, as a ball there is; the live zone keeps it round');
   zone.loss('lamps: each wavers with one sine, not two, at the same speed and strength');
   zone.loss('raft: it leaves on a timetable (10 s wait, 45 s each way), not when someone steps on');

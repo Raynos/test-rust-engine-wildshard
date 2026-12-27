@@ -254,7 +254,7 @@ export function motes(zone: Zone): void {
 
 /** One round sheet of water over the fen. */
 export function water(part: THREE.Group): void {
-  const sheet = new THREE.Mesh(new THREE.CircleGeometry(WATER_RADIUS, 96).rotateX(-Math.PI / 2), surface(waterShader, {}, { screen: 'mirror', name: 'water' }));
+  const sheet = new THREE.Mesh(new THREE.CircleGeometry(WATER_RADIUS, 96).rotateX(-Math.PI / 2), surface(waterShader, {}, { name: 'water', fog: false }));
   sheet.name = 'water';
   sheet.position.y = WATER_LEVEL;
   part.add(sheet);
