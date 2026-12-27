@@ -411,9 +411,9 @@ since the file stores half floats, which skip some from there on.
   mostly the game puts one back by itself. 110.61, 100.46, 18.58; -26.84, 223.85, 3.06; -11.21, -63.60, -145.29. F isn't tried
 - **A change of graphics on iPhones without stopping the engine first.** Today the old page stops its engine before it goes, and Safari
   once ended it meanwhile. Straight to `fresh.html` it took 10 to 15 s from the click to the picture on an iPhone 13 when somebody changed
-  early, so it isn't in. What it wants: the loaders stop at the click, `fresh.html` may be kept for a minute, and the shaders' helper
-  ends itself first. It isn't sure that the slow rounds went by `fresh.html`: the menu asks for it for 2 s at most and then goes the old
-  way. Branch `noleave49`
+  early, so it isn't in. The new page did get a process of its own, but the old one drew on for 8 to 12 s after the click while its
+  loaders went on. Which of the two holds the change up isn't known. To try: the loaders stop at the click, `fresh.html` may be kept for
+  a minute, and the shaders' helper ends itself first. Branch `noleave49`
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
 - **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
 
