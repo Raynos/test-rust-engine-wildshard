@@ -97,6 +97,7 @@ if (!card) {
   writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
   writeFileSync(join(data, 'world.wsworld'), world(['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'], 9));
+  cpSync(join(root, 'tools/world/world.head'), join(data, 'world.traits'));   // whom one can be there: the menu reads it
 }
 /** A port that nobody uses just now. */
 const port = await new Promise<number>((got) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => got(port)); }); });
