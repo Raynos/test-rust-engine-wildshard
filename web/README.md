@@ -641,6 +641,9 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
+short(on: boolean): void             // only frames a second, the longest frame, and there and back to the server
+stands(): number                     // seconds in flight without a picture, 0 while they come
+line?: Int32Array                    // how the line to the others stands, see `web/live.js` and docs/network.md
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
                                      // Only there on a page from this computer
@@ -666,6 +669,10 @@ With a real zone the player is let in as soon as nothing within 60 m is 4 pixels
 in view 16: the drawing worker says `{ready: "yes", sharp: false}`. Then `{sharp: true}` follows
 once everything is in. `engine2.ready` and `state()` wait for that, so scripts always see the
 finished picture. `results().stream.flies_at_ms` has the first moment.
+
+What the player is told about the line, a picture that stands still and a lost card is `web/states.js`'s, one line at
+a time: docs/network.md has the table. `states.numbers()` gives `{latency, line}`, `states.healed()` why the page before
+this one loaded itself again and the seconds until one flew.
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
 written into shared memory as they happen, so asking never stops the drawing worker.

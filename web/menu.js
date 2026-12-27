@@ -458,6 +458,7 @@
     if (entered) return;
     entered = true;
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
+    engine().short?.(!saved.long);
     if (saved.hero !== undefined) engine().hero?.(saved.hero);
     engine().callMe?.(myName());
   }
@@ -736,7 +737,11 @@
   function settingsSheet() {
     const rows = [];
     if (!engine() || engine().overlay) {
-      rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+      rows.push(choices("Numbers in the corner", numbers() && (saved.long ? "all" : "short"), [["Short", "short"], ["All", "all"], ["Off", false]], (on) => {
+        Object.assign(saved, { numbers: !!on, long: on === "all" });
+        save();
+        engine()?.short?.(!saved.long);
+      }));
     }
     rows.push(...graphicsRow());
     if (!engine() || engine().mouseSpeed) {
@@ -1125,8 +1130,16 @@
     } else if (mode === "title") {
       engine().overlay?.(false);
       void show();
-    } else if (chosen === HOME || numberOf(chosen) < 0) fly();
+    } else if (back?.pose) void goBack(back);
+    else if (chosen === HOME || numberOf(chosen) < 0) fly();
     else void arrive(chosen);
+  }
+  /** As before the page loaded itself again: the same place, and on foot or on the board if it was so. */
+  async function goBack({ kind, pose, way, rides }) {
+    await arrive(kind ?? chosen, null, pose);
+    if (mode !== "flying" || !(way > 0)) return;
+    const code = rides ? "KeyB" : way === WALKING ? "KeyF" : "KeyN";
+    for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
   }
   /** For good: the page goes on without a menu. */
   function leave() {
@@ -1145,6 +1158,12 @@
   try {
     before = sessionStorage.getItem(PLAYED);
     if (crossOriginIsolated) sessionStorage.removeItem(PLAYED);
+  } catch { /* no storage */ }
+  /** Where the player was when the page loaded itself again: `states.js` has written it. */
+  let back = null;
+  try {
+    back = JSON.parse(sessionStorage.getItem("engine2.back"));
+    if (crossOriginIsolated) sessionStorage.removeItem("engine2.back");
   } catch { /* no storage */ }
   if (before) chosen = before;
   void still(chosen);
