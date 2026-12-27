@@ -194,7 +194,7 @@ impl Actors {
             }
             let stands = !one.now.on_way && far < manner.notices;
             let wanted = match to_player {
-                Some(to) if spoken_to || stands => short(to.x.atan2(to.z) - one.now.yaw),
+                Some(to) if !one.now.stays && (spoken_to || stands) => short(to.x.atan2(to.z) - one.now.yaw),
                 _ => 0.0,
             };
             one.turned = short(one.turned + short(wanted - one.turned) * part);
@@ -260,6 +260,9 @@ impl Actors {
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
                 space,
+                own: own_part(i),
+                talks: one.talks,
+                mouth: 0.0,
                 moments: &self.moments,
             });
             let Some(row) = row else { break };
@@ -292,10 +295,14 @@ impl Actors {
     }
 }
 
+/// From 0 to 1, another one for everybody.
+fn own_part(i: usize) -> f32 {
+    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
+    (mixed >> 16) as f32 / 65536.0
+}
 /// Not everybody begins with the same foot, or breathes at the same time.
 fn own_time(i: usize) -> f64 {
-    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
-    (mixed >> 16) as f64 / 65536.0 * 40.0
+    own_part(i) as f64 * 40.0
 }
 
 /// The level for somebody so far away, with so many nearer than them.
@@ -548,5 +555,10 @@ mod tests {
         );
         s.frames(240, Vec3::new(9.0, 1.6, -2.0));
         assert!(s.actors.all[0].turned.abs() < 0.05);
+        // Whoever sits stays as they sit, also while they talk.
+        s.life.legs[0].flags = format::life::leg_flags::STAYS;
+        s.actors.speak(&s.life, 0);
+        s.frames(60, Vec3::new(2.0, 1.6, -2.0));
+        assert!(s.actors.talk().is_some() && s.actors.all[0].turned.abs() < 0.05);
     }
 }

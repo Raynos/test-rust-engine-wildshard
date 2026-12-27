@@ -283,7 +283,6 @@ impl Cast {
         let text = talk.map_or(String::new(), |t| {
             let a = &life.actors[t.with];
             let line = t.line + 1;
-            // The page only asks whether it is the last.
             let page = ::actors::talk::page(life, a.talk, t.page);
             let (mut answers, mut asks) = (String::new(), 0);
             for n in (0..).map_while(|n| actors.answer(life, t, n)) {
@@ -291,11 +290,15 @@ impl Cast {
                 answers += &format!("{n} {}\n", life.word(own.says));
                 asks += 1;
             }
+            // The page only asks whether it is the last.
             let many = line + u32::from(asks > 0 || actors.next(life, t, None).is_some());
             let (says, sound) = (life.word(page.says), life.word(page.sound));
-            let who = format!("{}\n{}", life.word(a.name), life.word(a.role));
+            let (name, role) = match life.word(page.by) {
+                "" => (life.word(a.name), life.word(a.role)),
+                by => (by, ""),
+            };
             // How many answers there are, and then each in a line of its own, before what is said.
-            format!("{who}\n{line} {many} {sound} {asks}\n{answers}{says}")
+            format!("{name}\n{role}\n{line} {many} {sound} {asks}\n{answers}{says}")
         });
         Some(("talk", text))
     }

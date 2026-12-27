@@ -45,14 +45,16 @@ export interface Place { x: number; y: number; z: number; yaw: number }
 /** A point of a way. `yaw` is where one looks from here to the next one, and `seconds` how long that takes. */
 export interface Step extends Place { seconds: number }
 /** One after another, and then from the first again. */
-export type Leg = { does: number; /** The movement begins with the leg, for those who do something together. */ together?: boolean } & (
+export type Leg = { does: number; /** The movement begins with the leg, for those who do something together. */ together?: boolean; /** They sit, say, and turn to nobody. */ stays?: boolean } & (
   | { at: Place; seconds: number; /** Behind a door: nobody sees them. */ hidden?: boolean }
   | { /** The last step's seconds don't count. */ way: Step[]; /** From its end to its beginning. */ back?: boolean });
 
-export type Condition = readonly [fact: 'hour' | 'times' | (string & {}), is: '=' | '!=' | '<' | '>', value: number];
+export type Condition = readonly [fact: 'hour' | 'times' | (string & {}), is: '=' | '!=' | '<' | '>', value: number, /** Compares only what is left of the fact after so many: ['times', '=', 1, 3] is every third time. */ of?: number];
 export interface Answer { says: string; /** The page that it leads to, counted from 0. None: the talk is over. */ next?: number; when?: Condition[] }
 export interface Page {
   says: string;
+  /** Who says it, if it isn't the one whom the talk is with: the player, say. */
+  by?: string;
   /** The name of its recording. None: nobody has spoken it. */
   sound?: string;
   /** A movement of its own. */
@@ -176,12 +178,12 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
     return t.WAYS.add(first, steps.length, NONE, 0);
   });
   const manner = once((m: Manner) => t.MANN.add(...word(m.word), m.reach, m.notices, m.leaves, m.ease, m.turns, m.hurries, m.eyes, m.hint, 0, 0));
-  const when = (c: Condition[] = []): [number, number] => { const first = t.COND.count; for (const [fact, is, value] of c) t.COND.add(named(fact), IS.indexOf(is), value, 0); return [first, c.length]; };
+  const when = (c: Condition[] = []): [number, number] => { const first = t.COND.count; for (const [fact, is, value, of = 0] of c) t.COND.add(named(fact), IS.indexOf(is), value, of); return [first, c.length]; };
 
   for (const a of l.actors) {
     const what = a.name || a.id, first = t.PLAN.count; if (!a.plan.length) throw new Error(`${what} is nowhere`);
     for (const g of a.plan) {
-      const does = at(`What ${what} does`, g.does, l.moves.length), flags = g.together ? 4 : 0;
+      const does = at(`What ${what} does`, g.does, l.moves.length), flags = (g.together ? 4 : 0) | (g.stays ? 8 : 0);
       if ('way' in g) t.PLAN.add(way(JSON.stringify(g.way), g.way), 1, does, g.way.slice(0, -1).reduce((k, s) => k + s.seconds, 0), flags | (g.back ? 2 : 0), 0);
       else t.PLAN.add(spot(JSON.stringify(g.at), g.at), 0, does, g.seconds, flags | (g.hidden ? 1 : 0), 0);
     }
@@ -190,7 +192,7 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
       const page = t.PAGE.count, many = a.says.length, next = (n: number | undefined, i: number): number => (n === undefined ? (i + 1 < many ? i + 1 : NONE) : n === -1 ? NONE : at(`A page of ${what}`, n, many));
       a.says.forEach((p, i) => {
         const answers = t.ANSW.count; for (const o of p.answers ?? []) t.ANSW.add(...word(o.says), o.next === undefined ? NONE : next(o.next, i), ...when(o.when), 0);
-        t.PAGE.add(...word(p.says), ...word(p.sound), at('A movement', p.does, l.moves.length), next(p.next, i), answers, p.answers?.length ?? 0, ...when(p.when), 0, 0);
+        t.PAGE.add(...word(p.says), ...word(p.sound), at('A movement', p.does, l.moves.length), next(p.next, i), answers, p.answers?.length ?? 0, ...when(p.when), ...word(p.by));
       });
       talk = t.TALK.add(page, many, 0, 0);
     }
