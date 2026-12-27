@@ -494,6 +494,9 @@ impl Function {
     pub fn call2(&self, this: &JsValue, a: &JsValue, b: &JsValue) -> Said {
         self.run(this, &[a.clone(), b.clone()])
     }
+    pub fn call3(&self, this: &JsValue, a: &JsValue, b: &JsValue, c: &JsValue) -> Said {
+        self.run(this, &[a.clone(), b.clone(), c.clone()])
+    }
 }
 
 impl JsString {
@@ -625,6 +628,12 @@ impl<T, E: fmt::Debug> UnwrapThrowExt<T> for Result<T, E> {
     fn expect_throw(self, why: &str) -> T {
         self.expect(why)
     }
+}
+
+/// An error that nobody here can answer.
+#[track_caller]
+pub fn throw_val(what: JsValue) -> ! {
+    panic!("{what:?}")
 }
 
 /// For the few places that go through a parent of theirs.

@@ -115,9 +115,9 @@
 <link rel="stylesheet" href="./menu.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  /* A phone neither marks words nor pulls the page down to load it again, and two taps are no zoom. In the menu two fingers may zoom, for
-     whoever needs it larger; `touch.js` takes that away while one plays. */
-  body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  /* A phone neither zooms, nor marks words, nor pulls the page down to load it again. `touch.js` has the way out for a picture that is
+     zoomed all the same. */
+  body { touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #view { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
   #overlay {
     position: fixed; left: 8px; top: 8px; margin: 0; padding: 8px 10px;

@@ -45,7 +45,7 @@ pub use thread::{
 };
 pub use value::{
     Array, Closure, FromJs, Function, IntoCall, JsCast, JsString, JsValue, Object, Reflect,
-    UnwrapThrowExt,
+    UnwrapThrowExt, throw_val,
 };
 
 /// For a window of its own kind.
