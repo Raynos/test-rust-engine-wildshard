@@ -2,7 +2,7 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--quick] [--zones A,B] [--holds]
+//! [--behind-most HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--quick] [--zones A,B] [--holds]
 //! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
@@ -20,6 +20,10 @@
 //! `--rounds [N] [--fps N] [--slice US] [--zones A,B]` flies the round of tools/iphone/run.ts N times at each kind's start, a circle
 //! of 90 m at 40 m/s, looking ahead. For each round it prints how many pages were copied, how many of those had been thrown out
 //! before, and what the pool held on the way: needed, spare, and what of it was in view.
+//!
+//! `--starts [--fps N] [--zones A,B]` walks 6 s at each kind's start, 5 m/s at eye height, and is then in full flight within half a
+//! second: 100 m/s, straight on and up to 25 m. It prints how much of the picture wasn't as fine as it should be in the 5 s after
+//! that, and how far off, and how many pages were copied while walking and while flying.
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -228,6 +232,10 @@ mod native {
         behind_most: Option<f32>,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
+        /// `Config::lead_s` and `tile_lead_s`.
+        lead: Option<f32>,
+        /// `Config::least_pace`.
+        least_pace: Option<f32>,
     }
 
     pub struct Try<'w> {
@@ -264,6 +272,10 @@ mod native {
             if let Some(f) = tries.fill {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
             }
+            if let Some(s) = tries.lead {
+                (config.lead_s, config.tile_lead_s) = (s, s);
+            }
+            config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
             let mut brain = Brain::new(config, world)?;
             brain.set_picture(rows, aspect);
             Ok(Try {
@@ -546,9 +558,47 @@ mod native {
         Ok(())
     }
 
+    /// `--starts`: see above.
+    fn starts(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
+        println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | quality");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            let (d, dt) = (dir(0.8, 0.0), t.step as f32);
+            let mut m = [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]];
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m }, d, 30.0, true);
+            let (mut copied, mut worst, mut sums, mut flown, mut needed) = ([0u32; 2], [0.0f32; 2], [0.0f64; 2], 0.0, 0);
+            let (from, mut speed) = (t.now, 5.0f32);
+            while t.now - from < 11.5 {
+                let flies = t.now - from > 6.0;
+                if flies {
+                    speed = (speed + 190.0 * dt).min(100.0);
+                }
+                let up = if flies && m[1] < h.spawn[1] + 25.0 { 25.0 } else { 0.0 };
+                t.vel = [d[0] * speed, up, d[2] * speed];
+                m = std::array::from_fn(|k| m[k] + t.vel[k] * dt);
+                t.frame(WorldPos { cell, m }, d, false);
+                copied[usize::from(flies)] += t.brain.copies().iter().filter(|c| !c.tiles).count() as u32;
+                let s = &t.brain.stats;
+                if !flies {
+                    needed = s.pages_needed;
+                    continue;
+                }
+                flown += 1.0;
+                for (k, v) in [s.rough * 100.0, s.seen_px[0]].into_iter().enumerate() {
+                    (worst[k], sums[k]) = (worst[k].max(v), sums[k] + f64::from(v));
+                }
+            }
+            let [rough, off] = sums.map(|s| s / flown);
+            println!("START {:13} | {needed:5} | {:5} {:5} | {rough:4.1} {:4.1} | {off:4.1} {:4.1} | {:.2}", t.world.names[kind], copied[0], copied[1], worst[0], worst[1], t.brain.stats.quality);
+        }
+        Ok(())
+    }
+
     /// `--rounds`: see above.
     fn rounds(t: &mut Try, kinds: &[usize], many: u32) -> Result<(), String> {
-        println!("ROUND zone | copied pages, tiles | of them again | needed, mean | spare, mean | in view, mean | limit | not fine %");
+        println!("ROUND zone | copied pages, tiles | of them again | needed, mean | spare, mean | in view, mean | limit | not fine %, mean and worst | margin | quality");
         for &kind in kinds {
             let h = &t.world.briefs[kind].head;
             let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
@@ -559,7 +609,7 @@ mod native {
             let (mut seen, mut names) = (std::collections::HashSet::new(), std::collections::HashMap::new());
             for round in 1..=many {
                 let (from, lap) = (t.now, std::f64::consts::TAU * f64::from(r / speed));
-                let (mut copied, mut again, mut sums, mut frames) = ([0u32; 2], 0, [0.0f64; 4], 0.0);
+                let (mut copied, mut again, mut sums, mut frames, mut worst) = ([0u32; 2], 0, [0.0f64; 6], 0.0, 0.0f32);
                 while t.now - from < lap {
                     let a = ((t.now - from) / lap * std::f64::consts::TAU) as f32;
                     let m = [x + r * (a.cos() - 1.0), y, z - r * a.sin()];
@@ -576,13 +626,14 @@ mod native {
                     }
                     let s = &t.brain.stats;
                     let ([won, view, ..], _) = if frames as u32 % 30 == 0 { check::held_for(&t.brain) } else { ([0; 5], [0; 6]) };
-                    for (sum, n) in sums.iter_mut().zip([f64::from(s.pages_needed), f64::from(s.pages_spare), f64::from(won + view) * 30.0, f64::from(s.rough) * 100.0]) {
+                    for (sum, n) in sums.iter_mut().zip([f64::from(s.pages_needed), f64::from(s.pages_spare), f64::from(won + view) * 30.0, f64::from(s.rough) * 100.0, f64::from(s.margin), f64::from(s.quality)]) {
                         *sum += n;
                     }
+                    worst = worst.max(s.rough * 100.0);
                     frames += 1.0;
                 }
-                let [needed, spare, view, rough] = sums.map(|s| s / frames);
-                println!("ROUND {:13} {round} | {:5} {:5} | {again:5} | {needed:5.0} | {spare:5.0} | {view:5.0} | {} | {rough:.1}", t.world.names[kind], copied[0], copied[1], t.brain.cfg.page_limit);
+                let [needed, spare, view, rough, margin, quality] = sums.map(|s| s / frames);
+                println!("ROUND {:13} {round} | {:5} {:5} | {again:5} | {needed:5.0} | {spare:5.0} | {view:5.0} | {} | {rough:.1} {worst:.1} | {margin:.2} | {quality:.2}", t.world.names[kind], copied[0], copied[1], t.brain.cfg.page_limit);
             }
         }
         Ok(())
@@ -624,6 +675,8 @@ mod native {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
             fill: given("--fill")?,
+            lead: given("--lead")?,
+            least_pace: given("--least-pace")?,
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
@@ -636,12 +689,15 @@ mod native {
             t.slow = slow;
             return pace(&mut t, &kinds, num("--fps", 60.0)?, slow, args.iter().any(|a| a == "--trace"));
         }
-        if args.iter().any(|a| a == "--rounds") {
+        if args.iter().any(|a| a == "--rounds" || a == "--starts") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
             let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
             t.brain.cfg.slice_ns = num("--slice", 0.0)? as u32 * 1000;
             t.step = 1.0 / num("--fps", 45.0)?;
+            if args.iter().any(|a| a == "--starts") {
+                return starts(&mut t, &kinds);
+            }
             return rounds(&mut t, &kinds, num("--rounds", 3.0)? as u32);
         }
         println!(

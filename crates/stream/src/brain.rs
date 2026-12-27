@@ -87,6 +87,9 @@ pub struct Config {
     pub lead_s: f32,
     /// The same margin for texture tiles.
     pub tile_lead_s: f32,
+    /// Metres a second. Above 0 both leads go by the speed really flown, but no less than this, and not by top speed: near
+    /// the ground that is 100 m/s, also for somebody who walks. It grows at once and goes slowly, by `PACE_GOES`.
+    pub least_pace: f32,
     /// And for near pages, at the speed flown and not at top speed: they fill more of the pool than
     /// anything else at eye height.
     pub near_lead_s: f32,
@@ -185,6 +188,7 @@ impl Config {
             lead_mul: 1.0,
             lead_s: 1.0,
             tile_lead_s: 1.0,
+            least_pace: 0.0,
             near_lead_s: 1.0,
             // The queue (56 groups at 11 a second) plus the last compile's own 1.6 s.
             ahead_s: 6.5,
@@ -677,6 +681,8 @@ const SWEEP_PART: u32 = 15;
 const NEAR_SPARE: f32 = 12.0;
 /// Metres a second by which the lead of near pages shrinks when the camera slows down.
 const LEAD_GOES: f32 = 20.0;
+/// So many metres a second less in a second, at most, may `Config::least_pace` count with.
+const PACE_GOES: f32 = 50.0;
 /// A slide is looked at once in so many frames at least.
 const SLIDE_EVERY: u32 = 6;
 
@@ -773,6 +779,8 @@ pub struct Brain {
     pub(crate) speed: f32,
     pub(crate) vel: V3,
     pub(crate) top: f32,
+    /// What the leads count with: `top`, or see `Config::least_pace`.
+    pub(crate) pace: f32,
     pub(crate) now: f64,
     /// Seconds since something came in, while something is waiting.
     still_s: f32,
@@ -1041,6 +1049,7 @@ impl Brain {
             speed: 0.0,
             vel: [0.0; 3],
             top: 100.0,
+            pace: 100.0,
             now: 0.0,
             still_s: 0.0,
             jump: false,
@@ -1336,6 +1345,15 @@ impl Brain {
         self.report(cuts, wants);
     }
 
+    /// Looks so many seconds ahead from now on, pages and tiles alike: `Config::lead_s`.
+    pub fn set_lead(&mut self, seconds: f32) {
+        let most = (seconds - self.cfg.lead_s).abs().max((seconds - self.cfg.tile_lead_s).abs());
+        if most > 0.0 {
+            (self.cfg.lead_s, self.cfg.tile_lead_s) = (seconds, seconds);
+            self.want_wheel.advance(f64::from(most * self.pace), &mut self.want_due);
+        }
+    }
+
     /// How long the last [`Brain::update`] took, in nanoseconds. Who never says so has a laptop's fast core.
     pub fn took(&mut self, ns: f32) {
         let times = ns / (self.reckoned_ns + OWN_NS);
@@ -1432,7 +1450,12 @@ impl Brain {
         self.surface = i.surface;
         self.speed = len(i.vel);
         self.vel = i.vel;
-        let old_top = std::mem::replace(&mut self.top, top_speed(i.surface));
+        self.top = top_speed(i.surface);
+        let old_pace = self.pace;
+        self.pace = match self.cfg.least_pace {
+            least if least > 0.0 => self.speed.max(least).max(old_pace - PACE_GOES * self.dt).min(self.top),
+            _ => self.top,
+        };
         let old_path = self.path;
         let share = (self.speed / self.top).min(1.0);
         let closing = self.closing.max(0.0);
@@ -1449,7 +1472,7 @@ impl Brain {
         // It grows at once with the speed, and goes slowly.
         let old_lead = self.live_lead;
         self.live_lead = (self.speed * self.cfg.near_lead_s).clamp(NEAR_SPARE, LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
-        let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
+        let grew = ((self.pace - old_pace).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
         self.turn_gaps();

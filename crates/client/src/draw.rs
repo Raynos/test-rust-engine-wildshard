@@ -428,9 +428,10 @@ impl App {
             self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
             if let Some(w) = &mut self.world {
                 // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
-                w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024));
+                w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024), n("lead").map(|s| s.clamp(0.0, 4.0) as f32));
             }
             if let Some(r) = &mut self.renderer {
+                r.skip = n("skip").map_or(0, |bits| bits as u32);
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
             self.modes.push(id);

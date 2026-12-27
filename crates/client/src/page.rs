@@ -956,6 +956,8 @@ fn publish(page: &Rc<Page>) {
                 // For trials of what loading costs: `App::hold`.
                 ("hold", get(&mode, "hold")),
                 ("send", get(&mode, "send")),
+                ("lead", get(&mode, "lead")),
+                ("skip", get(&mode, "skip")),
                 ("writes", get(&mode, "writes")),
             ],
         )

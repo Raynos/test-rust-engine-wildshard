@@ -660,7 +660,7 @@ impl Brain {
         if d > loads_to(held) {
             return [None; 3];
         }
-        let mut lead = self.cfg.lead_s * self.top;
+        let mut lead = self.cfg.lead_s * self.pace;
         // As in `wanted`: what is here already is kept a little longer.
         let keep = self.keeps(reach, have);
         // The ladder is there at any quality.
@@ -698,7 +698,7 @@ impl Brain {
     /// more, as a level, at the margin in use and at the least one. Last, until it isn't drawn any more.
     #[inline]
     fn outside(&self, d: f32, reach: f32, have: bool) -> [usize; 3] {
-        let lead = (self.cfg.lead_s * self.top).min(reach);
+        let lead = (self.cfg.lead_s * self.pace).min(reach);
         let keep = self.keeps(reach, have);
         [d - lead * self.stats.margin - keep, d - lead * MARGIN_MIN - keep, d].map(|d| {
             if d <= self.ladder(reach) { LEVELS - 1 } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }

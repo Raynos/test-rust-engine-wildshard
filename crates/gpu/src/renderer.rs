@@ -35,6 +35,21 @@ use crate::wgsl::{self, Alpha, Variant};
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 pub const MOST_IN_FLIGHT: u64 = 4;
 const WARM_SIZE: u32 = 16;
+/// What `Renderer::skip` can leave out of a picture, to find out what each costs.
+pub mod part {
+    /// Everybody with bones, and what is computed for them.
+    pub const PEOPLE: u32 = 1;
+    pub const SKY_PICTURE: u32 = 2;
+    /// What a zone's own shaders draw, and what is painted.
+    pub const OWN: u32 = 4;
+    pub const BAKED: u32 = 8;
+    pub const SKY: u32 = 16;
+    pub const GLOW: u32 = 32;
+    pub const TONE: u32 = 64;
+    /// The depth picture that says what is hidden.
+    pub const HIDING: u32 = 128;
+}
+
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
 /// The same for the wide glow, which goes on where those end: `shrink` in bloom.wgsl.
@@ -206,6 +221,8 @@ pub struct Renderer {
     pub most_in_flight: u64,
     /// To find out what costs what. 1: a picture is only cleared. 2: pages are chosen too, but nothing is drawn.
     pub stop: u32,
+    /// The same for single parts of a picture, each a bit of [`part`]: they are left out.
+    pub skip: u32,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
     /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
@@ -259,7 +276,7 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
-        let (stop, reads, edges) = (self.stop, self.reads, self.edges);
+        let (stop, reads, edges, skip) = (self.stop, self.reads, self.edges, self.skip);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
@@ -271,7 +288,7 @@ impl Renderer {
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
-        (fresh.stop, fresh.reads, fresh.edges) = (stop, reads, edges);
+        (fresh.stop, fresh.reads, fresh.edges, fresh.skip) = (stop, reads, edges, skip);
         if gently {
             fresh.reports.be_patient();
         }
@@ -383,6 +400,7 @@ impl Renderer {
             reports,
             most_in_flight: MOST_IN_FLIGHT,
             stop: 0,
+            skip: 0,
             reads: 1,
             edges: false,
             told: Cell::default(),
@@ -816,7 +834,9 @@ impl Renderer {
             self.scaled = scaled;
         }
         row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
-        let hiding = view.hiding && self.entries > 0;
+        let with = |part: u32| self.skip & part == 0;
+        let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];
+        let hiding = view.hiding && self.entries > 0 && with(part::HIDING);
         row.soft[3] = hiding as u32 as f32;
         let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
         let sunned = sun.is_some();
@@ -832,11 +852,15 @@ impl Renderer {
             self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
         }
         if self.stop == 0 {
-            self.ask_for_waves();
-            self.prepare_people(&encoder);
+            if people {
+                self.ask_for_waves();
+                self.prepare_people(&encoder);
+            }
             self.draw_sky_picture(&encoder, view, frame);
             self.draw_world(&encoder, view, frame, &mut report);
-            self.draw_glow(&encoder);
+            if glow {
+                self.draw_glow(&encoder);
+            }
         }
         self.draw_tone(&encoder);
         let submit = self.reports.done() + self.reports.in_flight() + 1;
@@ -1129,7 +1153,7 @@ impl Renderer {
         view: &View,
         frame: u64,
     ) {
-        if self.targets.sky.is_none() {
+        if self.targets.sky.is_none() || self.skip & part::SKY_PICTURE != 0 {
             return;
         }
         let skies = self.skies_now(view, frame, &mut 0);
@@ -1157,17 +1181,18 @@ impl Renderer {
         main.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
         let skies = self.skies_now(view, frame, &mut report.baked_lists);
+        let with = |part: u32| self.skip & part == 0;
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
             let heroes = || {
                 let near = self.others.iter().flatten();
                 let near = near.chain(self.steeds.iter().flatten());
                 let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
-                all.filter(|_| !view.names)
+                all.filter(|_| !view.names && with(part::PEOPLE))
             };
             let crowds = || {
                 let all = self.crowds.iter().chain(&self.herds).flatten();
-                all.filter(|_| !view.names)
+                all.filter(|_| !view.names && with(part::PEOPLE))
             };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
@@ -1175,13 +1200,14 @@ impl Renderer {
             for crowd in crowds() {
                 crowd.draw(&main, &self.pools);
             }
-            match self.engine.small_sky.as_ref().filter(|_| self.targets.sky.is_some()) {
+            match self.engine.small_sky.as_ref().filter(|_| with(part::SKY)).filter(|_| self.targets.sky.is_some()) {
                 Some(small) => {
                     let _ = main.set_blend_constant_with_gpu_color_dict(&self.engine.whole);
                     main.set_pipeline(small);
                     main.draw(3);
                 }
-                None => Self::lay_skies(&self.engine.whole, &main, &skies, view),
+                None if with(part::SKY) => Self::lay_skies(&self.engine.whole, &main, &skies, view),
+                None => {}
             }
             for crowd in crowds() {
                 crowd.draw_light(&main, &self.pools);
@@ -1211,6 +1237,9 @@ impl Renderer {
             // The painted look can't cut by a picture, so whole squares would stand there for the leaves.
             // Until the shader that does is ready, there is nothing. Where none will come, they stay.
             if ready.is_none() && coming && l.variant.alpha == Alpha::Mask {
+                continue;
+            }
+            if !with(if ready.is_some() { part::OWN } else { part::BAKED }) {
                 continue;
             }
             let baked = &self.engine.baked[l.variant.bits() as usize];
@@ -1252,7 +1281,7 @@ impl Renderer {
         let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
             return;
         };
-        if self.stop == 0 {
+        if self.stop == 0 && self.skip & part::TONE == 0 {
             tone.set_pipeline(&self.engine.tone);
             tone.set_bind_group(0, Some(&self.targets.tone_bind));
             tone.draw(3);

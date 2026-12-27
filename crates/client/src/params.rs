@@ -140,6 +140,9 @@ pub struct Params {
     /// Microseconds that the choice of pages may take of a picture, of a laptop's fast core: `Config::slice_ns`. What is
     /// left over goes on in the next one. 0: all at once.
     pub slice: u32,
+    /// Things are asked for so many seconds of flight at top speed before they are needed: `Config::lead_s`. Near the ground
+    /// that is 100 m/s, so a second of it is 100 m, also for somebody who walks.
+    pub lead: f32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -239,6 +242,7 @@ impl Default for Params {
             detail: 1.0,
             back: 0.8,
             slice: 0,
+            lead: 1.0,
             view: true,
             low: false,
             painted: 0,
@@ -478,6 +482,7 @@ impl Params {
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "slice" => self.slice = between(value, 0, 100_000)?,
+            "lead" => self.lead = between(value, 0.0, 4.0)?,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
             "stop" => self.stop = between(value, 0, 2)?,

@@ -298,8 +298,9 @@ pub struct World {
     /// `Params::back` and `Params::view`.
     back: f32,
     view: bool,
-    /// `Params::slice`.
+    /// `Params::slice` and `Params::lead`.
     slice: u32,
+    lead: f32,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -542,7 +543,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), p.slice)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.slice, p.lead))?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -620,6 +621,7 @@ impl World {
             back: p.back,
             view: p.view,
             slice: p.slice,
+            lead: p.lead,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![[NONE; 2]; TICKETS],
@@ -727,7 +729,7 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), self.slice)?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), (self.slice, self.lead))?;
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -1296,9 +1298,10 @@ impl World {
         self.rooms.all().fold([0; 2], sum)
     }
 
-    /// For trials: `Config::hold` and `Config::most_copied`.
-    pub fn try_out(&mut self, hold: bool, most_copied: u32) {
+    /// For trials: `Config::hold`, `Config::most_copied` and `Params::lead`, if another one is to hold.
+    pub fn try_out(&mut self, hold: bool, most_copied: u32, lead: Option<f32>) {
         (self.brain.cfg.hold, self.brain.cfg.most_copied) = (hold, most_copied);
+        self.brain.set_lead(lead.unwrap_or(self.lead));
     }
 
     /// The worst that came late is counted from now on.
@@ -2287,11 +2290,12 @@ fn new_brain(
     shapes: u32,
     detail: f32,
     (back, view): (f32, bool),
-    slice: u32,
+    (slice, lead): (u32, f32),
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
     config.slice_ns = slice * 1000;
+    (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     let mut brain = Brain::new(config, source)?;
     set_picture(&mut brain, r.size(), sizes.rows());
     if brain.entries().len() > sizes.entries as usize {
