@@ -190,7 +190,7 @@
     #states div { flex: none; display: flex; align-items: center; gap: 10px; }
     #states button {
       min-height: 30px; margin: 0; padding: 3px 12px; font: inherit; color: #e6f2f8; background: rgba(143, 227, 255, .16); border: 1px solid rgba(143, 227, 255, .45); border-radius: 0;
-      cursor: pointer; pointer-events: auto; touch-action: manipulation; position: relative;
+      cursor: pointer; pointer-events: auto; position: relative;
     }
     #states button::after { content: ""; position: absolute; inset: -8px -3px; }
     /* To try again one may press the whole line. */
