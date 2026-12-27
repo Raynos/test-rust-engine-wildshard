@@ -120,20 +120,21 @@ magic `WSVOICE1`. A line is found by the name that its page has.
 
 | Tag | Bytes | What |
 | --- | ---: | --- |
-| `LINE` | 32 | Its name's number, packets, bytes, samples |
+| `LINE` | 32 | Its name's number, where its packets lie, how many samples, and a hash of its own |
 | `PLEN` | 2 | The length of each packet |
-| `FRNT` | | Opus packets of everybody's first lines |
-| `REST` | | Those of all other lines |
+| `SAID` | | Opus packets, line by line: bare, one channel at 48 kHz |
 
-The chunks lie in this order, so one request for the beginning of the file, up to `REST`, brings all that somebody can say
-at the first press of E. The rest comes by itself afterwards. Packets are bare, one channel at 48 kHz.
+The first two are the head. The engine asks for that, and then for three lines at a time: what the talk that goes on needs
+next, then what each person would begin with at this moment, the nearest first, then all that the nearest one can say.
+**Nobody can be spoken to before the line is here that they would begin with**, and whoever presses E for the next one waits
+until it is. So nobody is ever silent for want of a file on its way, and nobody waits for anybody else's lines. A line that
+can't be had is only text.
 
-The engine asks for the first 512 KiB, and nobody can be spoken to before the first lines are here, or for 2 s at most. A line's
-packets go to the page before it is wanted: when E could be pressed at somebody, and while the line before it is said.
+A line's packets go to the page before it is wanted: when E could be pressed at somebody, and while the line before it is said.
 `web/voices.js` unpacks them with the browser's `AudioDecoder`. Where that is missing or fails, the line is only text.
 
 `wshard voice <zone> --from <folder>` makes it, beside the `.wslife` that is there. The folder has one Ogg Opus file a line,
-called as the line's page calls it. Which lines can be the first of a visit is read from the talks; `times` is 0 then. A page without a file stays text and
+called as the line's page calls it. A page without a file stays text and
 is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
 
 ## 6. Not here yet

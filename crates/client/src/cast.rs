@@ -26,6 +26,28 @@ struct Here {
     voices: Option<Voices>,
     /// For whom lines were last looked up: who talks, who could, and which lines were here.
     heard: (Option<Talk>, Option<What>, u32),
+    /// Somebody pressed E, or an answer, and what comes then isn't here yet.
+    held: Option<(Talk, Option<u32>)>,
+}
+impl Here {
+    /// Whether what they say there can be heard, or has no voice.
+    fn can_say(&self, t: Talk) -> bool {
+        let page = ::actors::talk::page(&self.life, self.life.actors[t.with].talk, t.page);
+        self.voices.as_ref().is_none_or(|v| v.can_say(self.life.word(page.sound)))
+    }
+    /// They go on from there, as soon as that can be heard.
+    fn go_on(&mut self) {
+        let Some((t, answer)) = self.held else { return };
+        if self.actors.talk() != Some(t) {
+            self.held = None;
+        } else if self.actors.next(&self.life, t, answer).is_none_or(|n| self.can_say(n)) {
+            self.held = None;
+            match answer {
+                Some(n) => self.actors.reply(&self.life, n),
+                None => self.actors.go_on(&self.life),
+            }
+        }
+    }
 }
 
 /// A line of `world.folk`.
@@ -123,8 +145,7 @@ impl Cast {
         let Some(Here { zone, life, actors, voices, .. }) = &mut self.here else {
             return wrong;
         };
-        let hoarse = voices.as_mut().and_then(|v| v.come(looks.dt));
-        actors.waits = voices.as_ref().is_some_and(|v| !v.are_ready());
+        let hoarse = voices.as_mut().and_then(Voices::come);
         let lives = |cell| world.name_at(cell).is_some_and(|n| n == zone);
         let eye = looks.sight.eye.cell;
         // Whoever has just left the zone still sees them over its edge.
@@ -134,7 +155,11 @@ impl Cast {
         let is_near = (0..2).all(|i| (eye[i] - self.cell[i]).abs() <= 1);
         if let Some(painter) = &mut r.bodies {
             if is_near && lives(self.cell) {
-                actors.step(life, self.cell, &looks, reach);
+                let can_say = |sound: &str| voices.as_ref().is_none_or(|v| v.can_say(sound));
+                actors.step(life, self.cell, &looks, reach, can_say);
+                if let Some(v) = voices && v.is_free() {
+                    actors.wants(life, |sound| v.want(sound));
+                }
                 let space = world.light_at(self.cell).0;
                 actors.show(life, &looks, space, &mut painter.scene);
             } else {
@@ -182,6 +207,7 @@ impl Cast {
                     self.here = Some(Here {
                         voices: speaks.then(|| Voices::new(p.beside(name, "wsvoice"))),
                         heard: Default::default(),
+                        held: None,
                         zone: name.clone(),
                         life: painter.life.clone(),
                         actors: Actors::new(&painter.life, self.phone),
@@ -226,16 +252,17 @@ impl Cast {
     pub fn hear(&mut self, with: Option<usize>, presses: [i32; 3]) {
         let new: [bool; 3] = std::array::from_fn(|n| presses[n] != self.presses[n]);
         self.presses = presses;
-        let Some(Here { life, actors, .. }) = &mut self.here else {
+        let Some(here) = &mut self.here else {
             return;
         };
-        match with {
-            _ if new[1] => actors.stop(),
-            _ if new[2] => actors.reply(life, presses[2] as u32 & 15),
-            _ if new[0] && actors.talk().is_some() => actors.go_on(life),
-            Some(with) => actors.speak(life, with),
-            None => {}
+        match (with, here.actors.talk()) {
+            _ if new[1] => here.actors.stop(),
+            (_, Some(t)) if new[2] => here.held = Some((t, Some(presses[2] as u32 & 15))),
+            (_, Some(t)) if new[0] => here.held = Some((t, None)),
+            (Some(with), None) => here.actors.speak(&here.life, with),
+            _ => {}
         }
+        here.go_on();
     }
 
     /// A line that the page will want: what is said now, what comes after it, or what the one says whom E would be
@@ -243,7 +270,7 @@ impl Cast {
     pub fn sounds(&mut self, near: Option<What>) -> Option<Line> {
         let Here { life, actors, voices, heard, .. } = self.here.as_mut()?;
         let voices = voices.as_mut()?;
-        let (talk, now) = (actors.talk(), voices.stage());
+        let (talk, now) = (actors.talk(), voices.came());
         if *heard == (talk, near, now) {
             return None;
         }
@@ -251,11 +278,7 @@ impl Cast {
             Some(What::Talk(n)) if talk.is_none() => actors.first(life, n as usize),
             _ => None,
         };
-        // After a question comes what follows any of its answers.
-        let answers = (0..).map_while(|n| talk.and_then(|t| actors.answer(life, t, n)));
-        let ways = [None].into_iter().chain(answers.map(Some));
-        let after = ways.filter_map(|a| talk.and_then(|t| actors.next(life, t, a)));
-        for t in talk.into_iter().chain(after).chain(could) {
+        for t in talk.into_iter().flat_map(|t| actors.soon(life, t)).chain(could) {
             let page = ::actors::talk::page(life, life.actors[t.with].talk, t.page);
             if let Some(line) = voices.line(life.word(page.sound)) {
                 return Some(line);
