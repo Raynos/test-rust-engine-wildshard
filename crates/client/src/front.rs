@@ -36,7 +36,7 @@ fn is_zone_file(start: &[u8]) -> bool {
 }
 
 /// Bytes at an address that records can start at.
-fn aligned(bytes: &[u8]) -> Vec<u32> {
+pub(crate) fn aligned(bytes: &[u8]) -> Vec<u32> {
     let mut words = vec![0u32; bytes.len().div_ceil(4)];
     cast_slice_mut(&mut words)[..bytes.len()].copy_from_slice(bytes);
     words

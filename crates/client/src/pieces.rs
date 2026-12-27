@@ -7,6 +7,8 @@
 //! In a zone file every group, near part, tile and solid page is a pack with a checksum of its own. That
 //! would be a hundred thousand pieces for ten zones, so neighbours are one piece together.
 
+use std::ops::Range;
+
 use format::solid::Solid;
 use format::zone::Blocks;
 use format::zone::today::{Of, Today};
@@ -218,15 +220,11 @@ impl Pieces {
     }
 
     /// The pieces that must be there before a question can be answered.
-    pub fn needs(
-        &self,
-        shard: &Shard,
-        today: Option<&Today>,
-        ask: &Ask,
-    ) -> Result<Vec<usize>, String> {
-        if let Some(today) = today {
-            return self.needs_packs(shard, today, ask);
-        }
+    pub fn needs(&self, rows: Rows, ask: &Ask) -> Result<Vec<usize>, String> {
+        let shard = match rows {
+            Rows::Shard(shard) => shard,
+            Rows::Zone(today) => return self.needs_packs(today, ask),
+        };
         let t = &shard.tables;
         let mut out: Vec<usize> = Vec::new();
         let mut add = |piece: usize| {
@@ -303,10 +301,10 @@ pub fn unpacked_words(words: Vec<u32>, size: usize) -> Result<(Vec<u32>, usize),
 
 impl Pieces {
     /// `needs` for a zone file.
-    fn needs_packs(&self, shard: &Shard, today: &Today, ask: &Ask) -> Result<Vec<usize>, String> {
+    fn needs_packs(&self, today: &Today, ask: &Ask) -> Result<Vec<usize>, String> {
         let bad = |e: format::Error| e.to_string();
         let mut packs: Vec<u32> = Vec::new();
-        for page in pages_of(shard, ask)? {
+        for page in pages_of(Rows::Zone(today), ask)? {
             today.needs(page, &mut packs).map_err(bad)?;
         }
         match *ask {
@@ -334,22 +332,50 @@ impl Pieces {
     }
 }
 
+/// Who knows the pages of an open zone.
+#[derive(Clone, Copy)]
+pub enum Rows<'a> {
+    /// A shard's own tables.
+    Shard(&'a Shard<'a>),
+    /// What finds the packs of a zone file. The tables that were made up for that one may be gone.
+    Zone(&'a Today),
+}
+
+impl Rows<'_> {
+    /// The pages of a group, but for the near ones.
+    fn of_group(self, group: u32) -> Option<Range<u32>> {
+        match self {
+            Rows::Shard(shard) => {
+                let g = shard.tables.groups.get(group)?;
+                Some(g.first_page..g.first_page + g.page_count as u32)
+            }
+            Rows::Zone(today) => today.pages_of(group),
+        }
+    }
+
+    /// What the page table says of a page. For a zone file that may lack its ball, its error and its segment.
+    pub fn page(self, number: u32) -> Option<PageEntry> {
+        match self {
+            Rows::Shard(shard) => shard.tables.pages.get(number).copied(),
+            Rows::Zone(today) => today.entry(number),
+        }
+    }
+}
+
 /// The numbers of the pages that answer a question.
-pub fn pages_of(shard: &Shard, ask: &Ask) -> Result<Vec<u32>, String> {
-    let t = &shard.tables;
+pub fn pages_of(rows: Rows, ask: &Ask) -> Result<Vec<u32>, String> {
     let (group, which) = match *ask {
         Ask::Group(group) => (group, None),
         Ask::Near(group, which) => (group, Some(which)),
         _ => return Ok(Vec::new()),
     };
-    let g = t.groups.get(group).ok_or("no such group")?;
-    let own = g.first_page..g.first_page + g.page_count as u32;
+    let own = rows.of_group(group).ok_or("no such group")?;
     let Some(which) = which else {
         return Ok(own.collect());
     };
     let near = |i: u32| {
-        let owner = (i < g.page_count as u32).then(|| t.pages.get(g.first_page + i));
-        let near = owner.flatten().ok_or("no such page")?.near_page;
+        let owner = own.clone().nth(i as usize).and_then(|p| rows.page(p));
+        let near = owner.ok_or("no such page")?.near_page;
         match near {
             NONE => Err("no such near page".to_string()),
             near => Ok(near),
@@ -427,6 +453,7 @@ mod tests {
             let front = front_len(&file).unwrap().unwrap() as u64;
             let start = Start::read(&file).unwrap();
             let (shard, today) = (start.shard().unwrap(), start.today.as_deref());
+            let rows = today.map_or(Rows::Shard(&shard), Rows::Zone);
             let all = Pieces::of(&start).unwrap();
             let end = |p: &Piece| p.at + p.len as u64;
             let sum: u64 = all.list.iter().map(|p| p.len as u64).sum();
@@ -462,7 +489,7 @@ mod tests {
             // Every question the streamer and the feet can ask names pieces, and together they name them all.
             let mut asked = vec![false; all.list.len()];
             let mut ask = |a: Ask| {
-                let needs = all.needs(&shard, today, &a);
+                let needs = all.needs(rows, &a);
                 let needs = needs.unwrap_or_else(|e| panic!("{a:?}: {e}"));
                 assert!(!needs.is_empty(), "{a:?}");
                 needs.iter().for_each(|&i| asked[i] = true);

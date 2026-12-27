@@ -42,6 +42,11 @@ impl Ups {
         Ups { first, ups, own }
     }
 
+    /// How many bytes it takes in memory.
+    pub fn bytes(&self) -> usize {
+        (self.first.len() + self.ups.len() + self.own.len() * 2) * 4
+    }
+
     /// The coarser groups of one, as `links::kid_from` reads them. No more than the streamer takes.
     pub fn of_group<'a>(
         &'a self,

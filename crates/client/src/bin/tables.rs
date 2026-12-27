@@ -123,6 +123,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
     drop((facts, codes));
     let most = MOST.load(Relaxed) - before;
     let kept = NOW.load(Relaxed) - before;
+    let known = zone.bytes() as usize + size_of_val(&pieces.list[..]);
     drop((zone, pieces));
     taken.push([most, kept]);
 
@@ -132,6 +133,10 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
         mb(kept),
         mb(sent)
     );
+    // A loader closes zones by that number.
+    if known > kept || known < kept / 10 * 9 {
+        return Err(format!("`Zone::bytes` says {:.1} MB", mb(known)));
+    }
     if most > MOST_OPENING || kept > MOST_KEPT {
         return Err(format!(
             "too much of a loader's memory: {:.0} MB to open and {:.0} to keep are the most",

@@ -207,6 +207,13 @@ impl Links {
         all.map(|t| [t.block, t.reach.to_bits(), t.tiles])
     }
 
+    /// How many bytes it takes in memory.
+    pub fn bytes(&self) -> usize {
+        let firsts = size_of_val(&self.first_kid[..]) + size_of_val(&self.first_tex[..]);
+        let lists = size_of_val(&self.kids[..]) + size_of_val(&self.tex[..]);
+        firsts + lists + size_of_val(&self.field_blocks[..]) + (self.costs.len() + self.dark.len()) * 4
+    }
+
     /// Every group that is somebody's finer one.
     pub fn all_kids(&self) -> impl Iterator<Item = ChildRef> {
         self.kids.iter().map(kid_from)

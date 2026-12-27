@@ -1036,10 +1036,8 @@ async fn open_front(
         }
     };
     let kept = Rc::new(kept);
-    let taken = Cell::new(0);
     let fits = |tables: &[u8]| {
         let tables = unpacked(tables.to_vec())?;
-        taken.set(tables.len() as u64);
         Links::for_start(&tables, &start)
     };
     let links = match old_tables.and_then(|t| fits(&t).ok()) {
@@ -1093,7 +1091,7 @@ async fn open_front(
     Ok(Opened {
         size: kept.size(),
         held: Held {
-            bytes: zone.front_bytes() + taken.get(),
+            bytes: zone.bytes(),
             id: loader.jobs.new_zone(),
             zone,
             kept: Some(kept),
@@ -1145,7 +1143,7 @@ async fn open_whole(
     let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
         held: Held {
-            bytes: zone.front_bytes() + tables.map_or(0, |t| t.len() as u64),
+            bytes: zone.bytes(),
             id: loader.jobs.new_zone(),
             zone,
             kept: None,
@@ -1450,7 +1448,7 @@ impl Loader {
         };
         let mut place = 0;
         if let Some(kept) = kept {
-            let needs = match kept.pieces.needs(zone.shard(), zone.today(), &wants) {
+            let needs = match kept.pieces.needs(zone.rows(), &wants) {
                 Ok(needs) => needs,
                 Err(e) => return self.answer(ask, Err(e)),
             };
@@ -1481,7 +1479,7 @@ impl Loader {
             return self.is_damaged(ask, kind, piece, kept.as_deref());
         }
         let shares = zone.today().is_some() || SHARE_SHARDS;
-        let pages = pages_of(zone.shard(), &wants).map_or(0, |p| p.len() as u32);
+        let pages = pages_of(zone.rows(), &wants).map_or(0, |p| p.len() as u32);
         drop(zones);
         if self.jobs.is_given_up(kind, wants) {
             return self.refuse_left(ask, kind, wants);
@@ -1591,7 +1589,7 @@ impl Loader {
         // It may have been closed meanwhile, and be open again with all it has.
         let mut zones = self.zones.borrow_mut();
         if let Some(held) = zones.get_mut(&kind).filter(|h| h.zone.lacks_plants()) {
-            let more = zone.front_bytes().saturating_sub(held.zone.front_bytes());
+            let more = zone.bytes().saturating_sub(held.zone.bytes());
             held.zone = zone;
             held.bytes += more;
             let mut closing = self.closing.borrow_mut();
