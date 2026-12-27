@@ -7,7 +7,7 @@ import { checkPack, openPack, readPack, type OpenPack } from '../../../packages/
 import { BANK, SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { holes, LEEWAY, overlaps, sayFaults } from '../src/faults.ts';
 import { addRing, cliffsOf, DRESS, gatesOf, HALF, landOf, lift, type Colours, type Pieces } from '../src/ring.ts';
-import { GATE_STEP, SIDES } from '../src/solid.ts';
+import { GATE_STEP, SIDES, type Side } from '../src/solid.ts';
 import { overRing } from '../src/over.ts';
 import { Rim } from '../src/rim.ts';
 import { bankFor, crossing } from '../src/bank.ts';
@@ -330,6 +330,36 @@ test('a level step that closes a gap is no hole, the same gap without it is one,
   // Straight in nothing of it is met, and an upright line there is cut at one height.
   const l = land(() => -1, [[-250, 0, 40, -250, 0, 50, -249.6, 0, 40]]), c = new Curtain(l); assert.deepEqual(c.meets('west', 42, 0), []); const cut = c.column('west', 42).filter((f) => f.low === 0);
   assert.equal(cut.length, 1); assert.ok(cut[0].high === 0 && cut[0].in && !cut[0].out && cut[0].at[0] > cut[0].at[1]);
+});
+test('a small hole high up in a cliff is found, and so is one in the last metre under the land', { skip }, () => {
+  // Land 80 m over the verge, a wall on the line all round, and in the west one opening of 1 m by 20 cm.
+  const wall = (side: Side, from: number, to: number, low: number, high: number): number[][] => { const wide = side === 'east' || side === 'west', sign = side === 'east' || side === 'south' ? 1 : -1, at = (s: number, y: number): number[] => (wide ? [sign * SIDE, y, s] : [s, y, sign * SIDE]), [a, b, c, d] = [at(from, low), at(to, low), at(to, high), at(from, high)]; return wide === sign > 0 ? [[...a, ...d, ...c], [...a, ...c, ...b]] : [[...a, ...c, ...d], [...a, ...b, ...c]]; };
+  for (const low of [3.4, 71.3, 79.6]) {
+    const others = SIDES.filter((s) => s !== 'west').flatMap((s) => wall(s, -SIDE, SIDE, 0, 80)), seen = (...more: number[][][]): ReturnType<typeof holes> => holes(land(() => 80, [...others, ...wall('west', -SIDE, 40, 0, 80), ...wall('west', 41, SIDE, 0, 80), ...wall('west', 40, 41, 0, low), ...wall('west', 40, 41, low + 0.2, 80), ...more.flat()]), 1, () => 80, () => 0);
+    const [hole, ...rest] = seen(); assert.deepEqual(rest, []); assert.ok(hole && hole.side === 'west' && hole.seen === 'road' && Math.abs(hole.from - 40) < 0.11 && Math.abs(hole.to - 41) < 0.11 && Math.abs(hole.tall - 0.2) < 0.01, JSON.stringify(hole));
+    assert.deepEqual(seen(wall('west', 40, 41, low, low + 0.2)), []);
+  }
+});
+test('a crack in the land\'s edge, a short slot, a cover that goes from afar and a stone cut open at the border are all found', { skip }, () => {
+  // Land 1 m over the verge with a wall on the line all round, but for 40 cm in the west; the four are what the second reader found on Driftwood's ring.
+  const quad = (a: number[], b: number[], c: number[], d: number[]): number[][] => [[...a, ...b, ...c], [...a, ...c, ...d]], west = (from: number, to: number, low: number, high: number): number[][] => quad([-SIDE, low, from], [-SIDE, low, to], [-SIDE, high, to], [-SIDE, high, from]);
+  const all = (side: Side, from: number, to: number): number[][] => { const at = (s: number, y: number): number[] => (side === 'west' ? [-SIDE, y, s] : side === 'east' ? [SIDE, y, -s] : side === 'north' ? [-s, y, -SIDE] : [s, y, SIDE]); return quad(at(from, 0), at(to, 0), at(to, 1), at(from, 1)); };
+  const others = SIDES.filter((s) => s !== 'west').flatMap((s) => all(s, -SIDE, SIDE)), gap = [...others, ...west(-SIDE, 40, 0, 1), ...west(40.4, SIDE, 0, 1)];
+  // Behind the crack one looks at the back of a sheet: the ground under the land.
+  const seen = (o: OpenPack, g = (_x: number, _z: number): number | null => 1): string[] => holes(o, 1e9, g, () => 0).map((h) => `${h.seen} ${h.side} ${h.from.toFixed(1)} ${h.to.toFixed(1)} ${h.tall.toFixed(1)}`), one = 'road west 40.0 40.3 1.0';
+  assert.deepEqual(seen(land(() => 1, [...gap, ...west(40, 40.4, 0, 1)])), []); assert.deepEqual(seen(land(() => 1, gap)), [one]);
+  // The look down at the edge falls through the very same crack.
+  assert.deepEqual(seen(land(() => 1, gap), (x, z) => (x < -249.7 && z > 40 && z < 40.4 ? -210 : 1)), [one]);
+  // The missing piece as a thing by itself: it shuts the crack, but not if it goes from afar. The rock under a sea stands in a space of its own and may say so.
+  const piece = west(40, 40.4, 0, 1).flat(), covered = (more: object): OpenPack => { const { pack, f32, u32 } = land(() => 1, gap), data = new PackData(), g = pack.instances[0], m = pack.meshes[0], xf = data.add(f32(g.xf, 12), 12);
+    const meshes = [{ ...m, pos: data.add(f32(m.pos, 3), 3), idx: data.add(u32(m.idx), 1) }, { ...m, name: 'cover', pos: data.add(Float32Array.from(piece), 3), idx: data.add(Uint32Array.from(piece.map((_, i) => i).slice(0, piece.length / 3)), 1) }];
+    return reopen({ pack: { ...pack, meshes, instances: [{ ...g, xf }, { ...g, mesh: 1, xf, ...more }], spaces: [pack.spaces[0], { ...pack.spaces[0], name: 'sea' }] } as Pack, data }); };
+  assert.deepEqual(seen(covered({})), []); assert.deepEqual(seen(covered({ far: 'none' })), [one]); assert.deepEqual(seen(covered({ far: 'none', space: 1 })), []);
+  // Half a stone 1 m high on the land: its top runs out to the line, its cut side isn't there. With that side it is a stone. Under a sea nobody sees it.
+  const [a, b, y, z] = [100, 102, 1, 2], half = [...quad([-SIDE, z, a], [-SIDE, z, b], [-249, z - 0.1, b], [-249, z - 0.1, a]), ...quad([-249, y, a], [-249, z - 0.1, a], [-249, z - 0.1, b], [-249, y, b])], round = [...others, ...west(-SIDE, SIDE, 0, 1)];
+  const cut = seen(land(() => 1, [...round, ...half])); assert.equal(cut.length, 1, cut.join()); assert.match(cut[0], /^cut west 100\.\d 10[12]\.\d [01]\.\d$/);
+  assert.deepEqual(seen(land(() => 1, [...round, ...half, ...west(a, b, 1, 2)])), []);
+  assert.deepEqual(seen(land(() => 1, [...round, ...half, ...quad([-SIDE - 2, 3, 90], [-SIDE - 2, 3, 110], [-240, 3, 110], [-240, 3, 90])])), []);
 });
 test('the point where land crosses the verge lies between the two places, and one that they only touch in is none', () => {
   assert.equal(crossing([0, 0, 3], [4, 0, -1]), 3); assert.equal(crossing([0, 5, 2], [2, 1, 4]), 1); assert.equal(crossing([0, 0, 3], [4, 0, 0]), null); assert.equal(crossing([0, 0, 3], [4, 0, 1]), null); assert.equal(crossing([0, 0, 1], [1, 0, -1e-6]), null);

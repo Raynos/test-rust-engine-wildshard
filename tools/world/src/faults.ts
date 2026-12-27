@@ -6,7 +6,7 @@
 //              the two flicker, and far away, once both are simpler, one cuts through the other
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { SIDE, VOID } from '../../../zones/roads/bend.ts';
-import { Curtain, OUTSIDE, type Stretch } from './curtain.ts';
+import { Curtain, goesAfar, OUTSIDE, type Stretch } from './curtain.ts';
 import { leafy, SIDES, type Side } from './solid.ts';
 
 /** Where the land's edge isn't known, a gap up to this wide between two pieces of wall is a hole, if it is this tall as well and begins this near the verge. */
@@ -18,12 +18,16 @@ const SAME = 0.95;
 /** Square metres that may lie so within any 4 m cube: where one surface goes through another, a strip always does. */
 export const LEEWAY = 1.5;
 
-/** Between the verge and a land's known edge nothing may be open that is longer and higher than this. A look goes there every `EVERY` metres, along the border and upwards: a step may hide one part of a hole and leave another. */
-export const LONG = 0.5, TALL = 0.05, EVERY = 0.1;
+/** Between the verge and a land's known edge nothing may be open that is longer and higher than this. A look goes there every `EVERY` metres along the border. */
+export const LONG = 0.25, TALL = 0.05, EVERY = 0.1;
+/** A crack in the land's edge no wider or deeper than this is no end of the land. */
+const CRACK = 0.5;
+/** A thing is cut at the border if its top, flatter than 45 degrees, runs out to within this of it. What is taller is a cliff of the zone's own, and is read as one. */
+const CUT = 0.02, TALLEST = 12;
 /** From the land one looks from so far behind its edge, with the eyes so high over the ground. */
 const BEHIND = [0.5, 1, 2, 3.5, 5], EYES = [0.3, 1.7];
 
-export interface Hole { side: Side; from: number; to: number; low: number; high: number; /** The most that is open above one place. */ tall: number; /** From where one sees through it, where the land's edge is known. */ seen: 'road' | 'land' | null }
+export interface Hole { side: Side; from: number; to: number; low: number; high: number; /** The most that is open above one place. */ tall: number; /** From where one sees through it, where the land's edge is known. */ seen: 'road' | 'land' | 'cut' | null }
 export interface Overlap { ring: string; zone: string; area: number; /** The most within any 4 m cube. */ patch: number; at: [number, number, number]; apart: number }
 
 /** `ground` is the top of the land, `verge` the height of the ring's edge at a place along a side, `ring` the first group of copies that is the ring's. */
@@ -56,11 +60,24 @@ export function holes(open: OpenPack, ring: number, ground: (x: number, z: numbe
 
 /** What is open between the verge and the land along one side, by looks from the road and from the land. */
 function edgeHoles(open: OpenPack, ring: number, side: Side, curtain: Curtain, land: (s: number, inwards?: number) => number | null, verge: (s: number) => number): Hole[] {
-  const looks: { s: number; y: number; low: number; high: number; seen: 'road' | 'land' }[] = [], out: Hole[] = [];
+  const looks: { s: number; y: number; low: number; high: number; seen: 'road' | 'land' | 'cut' }[] = [], out: Hole[] = [];
+  // A look down at the very edge may fall through a crack there, a hand wide. The land goes on beside it or behind it, and that crack is just what is looked for.
+  const known = (y: number | null): y is number => y !== null && y > VOID, edge = (s: number): number | null => {
+    const here = land(s); if (known(here)) return here;
+    const beside = [-1, 1].map((sign) => { for (let e = EVERY; e <= CRACK; e += EVERY) { const y = land(s + sign * e); if (known(y)) return { e, y }; } return null; }), [a, b] = beside; if (a && b && a.e + b.e <= CRACK) return (a.y * b.e + b.y * a.e) / (a.e + b.e);
+    for (let d = 0.15; d <= CRACK; d += EVERY) { const y = land(s, d); if (known(y)) return y; }
+    return here;
+  };
   for (let k = 0; k < (2 * SIDE - 0.1) / EVERY; k++) {
-    const s = 0.1 - SIDE + k * EVERY, foot = verge(s), own = [-EVERY / 2, 0, EVERY / 2].map((e) => land(s + e)); if (own.some((y) => y === null || y <= VOID)) continue;
-    const least = Math.min(...(own as number[])), most = Math.max(...(own as number[])), seen = least > foot ? 'road' : 'land', [low, high] = seen === 'road' ? [foot, least] : [most, foot]; if (high - low <= TALL) continue;
-    const all = curtain.column(side, s), at = (f: Stretch, y: number): number => (f.high - f.low < 1e-9 ? f.at[0] : f.at[0] + (f.at[1] - f.at[0]) * (y - f.low) / (f.high - f.low));
+    const s = 0.1 - SIDE + k * EVERY, foot = verge(s), own = [-EVERY / 2, 0, EVERY / 2].map((e) => edge(s + e)); if (own.some((y) => y === null || y <= VOID)) continue;
+    const least = Math.min(...(own as number[])), most = Math.max(...(own as number[])), seen = least > foot ? 'road' : 'land', [low, high] = seen === 'road' ? [foot, least] : [most, foot];
+    // A thing that is cut off right on the line and has no side there, such as half a boulder: over the land's edge one looks from the road into it, at the backs of its other sides.
+    const every = curtain.column(side, s), base = Math.max(foot, most), cutAt = Math.max(-Infinity, ...every.flatMap((f) => (f.ring || Math.abs(f.at[1] - f.at[0]) < Math.max(TALL, f.high - f.low) ? [] : [...(Math.abs(f.at[0]) < CUT ? [f.low] : []), ...(Math.abs(f.at[1]) < CUT ? [f.high] : [])])));
+    // Under a surface that goes on out over the ring, such as a sea's, nobody looks in from the road.
+    if (cutAt - base > TALL && cutAt - base < TALLEST && !every.some((f) => !f.ring && f.high - f.low < 0.01 && f.low > cutAt - CUT && Math.min(...f.at) < -0.5)) { const n = Math.ceil((cutAt - base) / EVERY); for (let j = 0; j < n; j++) { const y = base + (cutAt - base) * (j + 0.5) / n, near = every.filter((f) => f.low <= y && f.high >= y && f.high - f.low > 1e-9).map((f) => ({ f, d: f.at[0] + (f.at[1] - f.at[0]) * (y - f.low) / (f.high - f.low) })).sort((p, q) => p.d - q.d)[0]; if (near && !near.f.out && !near.f.ring) looks.push({ s, y, low: base + (cutAt - base) * j / n, high: base + (cutAt - base) * (j + 1) / n, seen: 'cut' }); } }
+    if (high - low <= TALL) continue;
+    // What goes from afar shuts nothing: once it is gone the sky shows there.
+    const all = every.filter((f) => !f.goes), at = (f: Stretch, y: number): number => (f.high - f.low < 1e-9 ? f.at[0] : f.at[0] + (f.at[1] - f.at[0]) * (y - f.low) / (f.high - f.low));
     // From the road: the ring's own, or the first of the zone's. From the land: somebody who stands behind the edge looks over it at this place, and
     // a face that shows its front stops the look, before the border or up to where the verge has begun. Only what is under the verge would be left.
     const eyes = seen === 'road' ? [] : BEHIND.flatMap((d) => { const g = land(s, d); return g === null ? [] : EYES.map((e) => [d, g + e] as const); }).filter(([d, h]) => {
@@ -73,12 +90,15 @@ function edgeHoles(open: OpenPack, ring: number, side: Side, curtain: Curtain, l
       return wall(-1) + wall(1) > wide + EVERY;
     });
     const past = (d: number, h: number, y: number): boolean => !all.some((f) => { const u = f.at[1] - f.at[0], v = f.high - f.low, rd = -d - OUTSIDE, ry = (y - h) * (d + OUTSIDE) / d, det = rd * v - ry * u; if (Math.abs(det) < 1e-12) return false; const t = ((f.at[0] - d) * v - (f.low - h) * u) / det, w = ((f.at[0] - d) * ry - (f.low - h) * rd) / det; return t > 0 && t <= 1 && w >= 0 && w <= 1 && ((f.in && v * rd - u * ry < 0) || (f.out && u * ry - v * rd < 0)); });
-    const shut = (y: number): boolean => { if (seen === 'land') return !eyes.some(([d, h]) => past(d, h, y)); const here = all.filter((f) => f.low <= y && f.high >= y); return here.some((f) => f.ring && f.out) || here.filter((f) => !f.ring).sort((p, q) => at(p, y) - at(q, y))[0]?.out === true; };
+    // What the ring's own faces shut from the road, as heights from and to. That is nearly all of a cliff, and behind its stones there are hundreds of faces that nobody has to go through then.
+    const own1: [number, number][] = []; if (seen === 'road') for (const f of all.filter((f) => f.ring && f.out && f.high > low && f.low < high).sort((p, q) => p.low - q.low)) { const l = own1[own1.length - 1]; if (l && f.low <= l[1]) l[1] = Math.max(l[1], f.high); else own1.push([f.low, f.high]); }
+    const shut = (y: number): boolean => { if (own1.some(([a, b]) => a <= y && b >= y)) return true; if (seen === 'land') return !eyes.some(([d, h]) => past(d, h, y)); const here = all.filter((f) => f.low <= y && f.high >= y); return here.filter((f) => !f.ring).sort((p, q) => at(p, y) - at(q, y))[0]?.out === true; };
     const cuts = [...new Set([low, high, ...all.flatMap((f) => [f.low, f.high]).filter((y) => y > low && y < high)])].sort((a, b) => a - b);
-    for (let i = 1; i < cuts.length; i++) { const [a, b] = [cuts[i - 1], cuts[i]], n = Math.ceil((b - a) / EVERY); for (let j = 0; j < n; j++) { const l = a + (b - a) * j / n, h = a + (b - a) * (j + 1) / n, y = (l + h) / 2; if (h - l > 1e-4 && !shut(y)) looks.push({ s, y, low: l, high: h, seen }); } }
+    // Straight in from the road the same faces stand at every height between two cuts, so one look is enough for all of it, however high up. From the land one looks down past what stands before it, and a step may hide one part of a hole and leave another.
+    for (let i = 1; i < cuts.length; i++) { const [a, b] = [cuts[i - 1], cuts[i]], n = Math.ceil((b - a) / (seen === 'land' ? EVERY : 1)); for (let j = 0; j < n; j++) { const l = a + (b - a) * j / n, h = a + (b - a) * (j + 1) / n, y = (l + h) / 2; if (h - l > 1e-4 && !shut(y)) looks.push({ s, y, low: l, high: h, seen }); } }
   }
   // From the road a niche in the rock is no hole, as above.
-  const roads = looks.filter((l) => l.seen === 'road'), open1 = through(open, ring, side, roads), left = [...roads.filter((_, i) => open1[i]), ...looks.filter((l) => l.seen === 'land')].sort((a, b) => a.s - b.s || a.low - b.low);
+  const roads = looks.filter((l) => l.seen === 'road'), open1 = through(open, ring, side, roads), left = [...roads.filter((_, i) => open1[i]), ...looks.filter((l) => l.seen !== 'road')].sort((a, b) => a.s - b.s || a.low - b.low);
   // What is open in one piece above one place, and only what is high enough.
   const slits: typeof looks = []; for (const l of left) { const b = slits[slits.length - 1]; if (b && b.s === l.s && b.seen === l.seen && l.low - b.high < 1e-3) b.high = l.high; else slits.push({ ...l }); }
   for (const { s, low, high, seen } of slits.filter((l) => l.high - l.low > TALL)) {
@@ -93,7 +113,7 @@ function through({ pack, f32, u32 }: OpenPack, ring: number, side: Side, looks: 
   if (!looks.length) return [];
   looks.forEach(({ s }, i) => { const k = Math.floor(s / 2), l = bins.get(k); if (l) l.push(i); else bins.set(k, [i]); });
   for (const [gi, g] of pack.instances.entries()) {
-    if (g.mover !== undefined || (gi < ring && leafy(pack, g))) continue;
+    if (g.mover !== undefined || (gi < ring && (goesAfar(g) || leafy(pack, g)))) continue;
     const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double';
     for (let k = 0; k < xf.length; k += 12) {
       for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];
@@ -208,7 +228,7 @@ export class Room {
 const say = (v: number): string => v.toFixed(1);
 export function sayFaults(gaps: readonly Hole[], close: readonly Overlap[]): string[] {
   return [
-    ...gaps.map((h) => (h.seen ? `one sees through under the ${h.seen === 'road' ? 'land' : 'verge'} from the ${h.seen}, on the ${h.side} side from ${say(h.from)} to ${say(h.to)} m along it: ${say(h.to - h.from)} m long, up to ${h.tall.toFixed(2)} m high, between ${say(h.low)} and ${say(h.high)} m` : `hole on the ${h.side} side, ${say(h.from)} to ${say(h.to)} m along it, ${say(h.low)} to ${say(h.high)} m high`)),
+    ...gaps.map((h) => (h.seen === 'cut' ? `a thing is cut off on the line and open to the road, on the ${h.side} side from ${say(h.from)} to ${say(h.to)} m along it: ${say(h.to - h.from)} m long, up to ${h.tall.toFixed(2)} m high, between ${say(h.low)} and ${say(h.high)} m` : h.seen ? `one sees through under the ${h.seen === 'road' ? 'land' : 'verge'} from the ${h.seen}, on the ${h.side} side from ${say(h.from)} to ${say(h.to)} m along it: ${say(h.to - h.from)} m long, up to ${h.tall.toFixed(2)} m high, between ${say(h.low)} and ${say(h.high)} m` : `hole on the ${h.side} side, ${say(h.from)} to ${say(h.to)} m along it, ${say(h.low)} to ${say(h.high)} m high`)),
     ...close.filter((o) => o.patch > LEEWAY).map((o) => `"${o.ring}" lies within ${Math.round(APART * 100)} cm of "${o.zone}" over ${say(o.area)} m2, most of all ${say(o.patch)} m2 at ${o.at.map(say).join(', ')}`),
   ];
 }
