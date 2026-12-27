@@ -10,7 +10,7 @@ contents() { [ -n "$(ls -A "$1")" ] || return 1; (set -o pipefail; cd "$1" && sh
 things() {
   local commit=$1 page=$2 index=$3 data=$4 world=$5 to=$6
   { contents "$page" ! -path ./index.html && shasum -a 256 < "$index"; } > "$to/page.sums" || return 1
-  { contents "$commit/tools/pages" ! -name waterfall.ts ! -name '*.test.ts' && (cd "$commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts cdp.ts) && node --version; } > "$to/tools.sums" || return 1
+  { contents "$commit/tools/pages" ! -name waterfall.ts ! -name '*.test.ts' && (cd "$commit/tools/flight/src" && shasum -a 256 chrome.ts steps.ts card.ts cdp.ts) && node --version; } > "$to/tools.sums" || return 1
   { contents "$data" && echo "world $world"; } > "$to/data.sums" || return 1
 }
 # The browsers, and the system they run on. Without PLAYWRIGHT nobody knows which ones they are: then the file stays empty, and nothing is remembered.
