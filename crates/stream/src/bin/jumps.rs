@@ -1,33 +1,43 @@
 //! Jumps to and fro in real zones, with every size of the page's store, and says what still lacks its near pages once one stands:
 //! those are drawn in the painted look, and nobody may ever be left with that. Needs no graphics card.
 //!
-//! `jumps [--stores 49152,8192] [--stand seconds] [--at "x,y,z,tx,ty,tz;…"] <file.wshard>...`
+//! `jumps [--stores 49152:16384,8192:3072] [--stand seconds] [--at "x,y,z,tx,ty,tz;…"] <file.wshard>...`
 //!
 //! It stands at each place in turn (without `--at` at four corners of a square round the middle, five jumps), then for 40 s, then
-//! 1.5 m aside, and back. Prints for each: groups in view without near pages, the detail, pages needed. It fails if anybody
-//! lacks them and nobody asks. Where a store is smaller than a zone's coarsest shape, some stay queued: that is only told.
+//! 1.5 m aside, and back. Prints for each: groups in view without near pages, the detail, pages and tiles needed, and what is
+//! still queued. It fails if anybody lacks near pages and nobody asks, and if after those 40 s anything is still queued that
+//! the brain doesn't know to be without room. A store is pages:tiles.
 //! A file in the form that is published has to go through `cook back` first.
 
 use stream::sim::{flight::Rig, host::Net, model::World};
 use stream::{Config, Fill, WorldPos, check, real::RealZone};
 
-/// The sizes in crates/gpu/src/rows.rs, and what Low takes on an iPhone.
-const STORES: &str = "49152,32000,24000,16384,12288,8192";
+/// The sizes in crates/gpu/src/rows.rs, 13,312 tiles for computers, and what Low takes on an iPhone.
+const STORES: &str = "49152:16384,49152:13312,32000:12288,24000:8192,16384:6144,12288:6144,8192:3072";
 const CORNERS: &str = "-120,6,-120,0,4,0;120,6,120,0,4,0;-120,6,120,0,4,0;120,6,-120,0,4,0;-120,6,-120,0,4,0";
 
 /// As the page sets it up: crates/client/src/steering.rs.
-fn config(slots: u32) -> Config {
+fn config(slots: u32, tiles: u32) -> Config {
     let phone = slots <= 16_384;
+    let share = |n: u32| n / 100 * if slots <= 24_000 { 95 } else { 85 };
+    // Mi of the triangle list.
+    let list = match slots {
+        49_152.. => 39.0,
+        32_000.. => 24.0,
+        24_000.. => 14.0,
+        16_384.. => 10.5,
+        _ => 8.0,
+    };
     Config {
         page_slots: slots,
-        page_limit: slots / 100 * if slots <= 24_000 { 95 } else { 85 },
-        tile_slots: if phone { 6_144 } else { 16_384 },
-        tile_limit: if phone { 5_830 } else { 13_900 },
+        page_limit: share(slots),
+        tile_slots: tiles,
+        tile_limit: share(tiles),
         rows: (slots as f32 / 25.0).min(1330.0),
         aspect: 1.777,
         view_tris: if phone { 11_324_620.0 } else { 33_973_862.0 },
-        seen_tris: if phone { 2_398_617.0 } else { 12_150_000.0 },
-        entries: 172_032,
+        seen_tris: 0.9 * (list * 1_048_576.0 / 3.0 - 131_072.0),
+        entries: if phone { 57_344 } else { 172_032 },
         tex_chunks: 98_304,
         lists_drop: true,
         view_first: true,
@@ -46,7 +56,7 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
     let shard = format::Shard::parse(&raw).map_err(|e| format!("{path}: {e:?}. A published file has to go through `cook back` first"))?;
     let real = RealZone::read(&raw).map_err(|e| bad(&e))?;
     let costs = stream::Costs::read(&raw)?;
-    let stands = stream::nearest::Stands::of(&shard, &costs);
+    let stands = stream::nearest::Stands::of(&shard, &costs, &|_, _| None);
     let near: Vec<u32> = shard.tables.pages.iter().map(|e| e.near_page).collect();
     let up = if at.is_some() { 0.0 } else { real.ground };
     let mut views = Vec::new();
@@ -57,9 +67,9 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
     }
     let world = World::from_layout(vec![real], &[0]);
     let mut good = true;
-    for slots in stores.split(',') {
-        let slots = slots.parse().map_err(|e| bad(&e))?;
-        let mut rig = Rig::new(config(slots), Net { segment: 1, ..Net::local() }, &world, 7);
+    for store in stores.split(',') {
+        let (slots, tiles) = store.split_once(':').ok_or_else(|| format!("'{store}' isn't pages:tiles"))?;
+        let mut rig = Rig::new(config(slots.parse().map_err(|e| bad(&e))?, tiles.parse().map_err(|e| bad(&e))?), Net { segment: 1, ..Net::local() }, &world, 7);
         rig.host.near_pages = vec![near.clone()];
         rig.step = 1.0 / 60.0;
         rig.brain.set_costs(0, costs.clone());
@@ -78,15 +88,21 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
             let [nobody, others, queued, coming, lost] = seen;
             good &= nobody + others + lost == 0;
             let s = &rig.brain.stats;
+            // Whoever has stood for 40 s has everything that will ever come.
+            let stays = if seconds == 40 { (s.queued + s.in_flight).saturating_sub(s.no_room + s.lost_queued) } else { 0 };
+            good &= stays == 0;
             told.push(format!(
-                "{}{} at {:.2}, {} pages",
+                "{}{} at {:.2}, {} pages, {} tiles{}{}",
                 if nobody + others + lost > 0 { format!("NOBODY ASKS for {}", nobody + others + lost) } else { "0".to_owned() },
                 if queued + coming > 0 { format!(", {} waiting", queued + coming) } else { String::new() },
                 s.quality,
-                s.pages_needed
+                s.pages_needed,
+                s.tiles_needed,
+                if s.queued + s.in_flight > 0 { format!(", queued {} with {} under way, no room {}", s.queued, s.in_flight, s.no_room) } else { String::new() },
+                if stays > 0 { format!(", {stays} STAY QUEUED") } else { String::new() }
             ));
         }
-        println!("{path}, store {slots}: {}", told.join(" | "));
+        println!("{path}, store {store}: {}", told.join(" | "));
     }
     Ok(good)
 }
