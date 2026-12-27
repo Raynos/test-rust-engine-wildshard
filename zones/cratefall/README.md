@@ -4,92 +4,49 @@ A quarry works and its town, Brasswick, at ten past eight on a clear morning. Po
 clean room at the commit in `source.json`; the room's code is in `src/room`, and only `zone.ts`,
 `src/*.ts`, `src/cuts` and `shaders` are this zone's own.
 
-- **Build**: `wshard build zones/cratefall --no-cook`, and `--variant travel` for the travel version.
+- **Build**: `wshard build zones/cratefall --no-cook`.
   Seven of the room's files have no stated origin. They are read from the room's folder beside this
   repository, or from `CRATEFALL_ROOM`: see `assets/SOURCES.md`.
 - **Copies**: the room merges all it builds into large shapes. `src/room/world/chunks.ts` keeps the
   order things were built in, and `shareRepeats` finds the lamps, crates and benches in it again.
 - **Places**: the vault, the Drowned Locks, the Workings and the arena are spaces of their own, each
-  with its own light (`placeOf` in `src/convert.ts`). The travel version has stairs down to all four: see "Under the yard".
-- **Pictures**: `node tools/shoot-zone.ts cratefall <folder> [cameras] [times.json]`, and
-  `cratefall.travel` for the other version. `tools/shoot-room.ts` takes the room's own.
+  with its own light (`placeOf` in `src/convert.ts`). Doors lead into all four: see "Under the yard".
+- **Pictures**: `node tools/shoot-zone.ts cratefall <folder> [cameras] [times.json]`.
+  `tools/shoot-room.ts` takes the room's own.
 
 - **Small things**: loose pieces under 1.5 m or thinner than 25 cm are kept apart (`src/petty.ts`). Where many lie together
   they go in blocks of 11 m and are gone by 500 m; the rest goes in blocks of 125 m, gone by 600 m. Each block costs
-  the page a model, so only blocks worth one are made. In the travel version, stones and small plants on the ground are
+  the page a model, so only blocks worth one are made. Stones and small plants on the ground are
   gone by 500 m too.
 - **The zone's edge**: walls close the cut land (`src/edge.ts`). Their top row lies on the land's own points at
   250 m, all the rest off the line. Other things stop 2 cm before the line, except on the roads at the gates.
 - **The land's index** holds a coarser set and one for shadows behind the one that is drawn. Only the first is taken.
 
-## How it stands (2026-12-23)
+## How it stands (2026-12-27)
 
-The four places under the yard are in, with stairs to each. Measured on the travel version with its road ring,
-sha256 `df67312c80dc46cf...`:
-
-- **File**: 111.4 MB; the version without the four places has 100.5.
-- **Weight**: at 1 km 468,000 triangles; it was 457,000 without the places. A full grid from 400 m up holds 99 % of
-  the triangles (85 % is the goal; it was 166 %) and 113 % of the clusters. From the ground 77 % and 103 %. Against the guide
-  1.2 times at 0.5 km, 1.6 at 1 km, 1.8 at 2 km, 1.7 at 4 km, 2.9 at 8 km.
-- **The last group**: past about 11,000 triangles in the cook's last step the far shape takes over at 32 km instead of 16.
-- **Why it got lighter**: a leaf crown is loose cards, and the cook drops small loose pieces only if they are closed. So every
-  card stayed as far as 16 km. The crowns now go through the SDK's `leaves()`, which gives them steps of their own.
-- **The firs** are three crossed squares with a picture. Far away the engine draws no pictures, so `src/firs.ts` cuts the squares
-  along the tree; before that they stood there as dark slabs.
-- **Checked**: 218 cuts without a crack, the border without a gap, heights, and 300 random walks of 15 s, 29.6 km in all:
-  nobody falls out of the world, and nothing holds a walker fast.
-
-One rule for leaving is left, the one the online version has too (`src/petty.ts`): loose pieces shorter than 1.5 m or thinner
-than 25 cm go by 500 m, and those too thinly spread for a block of their own thin out from 250 to 600 m. Whether that shows in
-flight nearer than 1 km hasn't been filmed.
-
-The heaviest from 400 m are the land (7 % of the triangles),
-the freestone and the metal (5 % each).
-
-**Walked** with the engine's walker on that cook: all four stairs, all tunnels, the lock, the bilge and the dock, both of the
-Ascent's stairs, the Winding Room's stair, the benches up to the Crown, and the arena. 17 walks, all arrive.
-
-The full version was last built with the source before this one.
-
-Open, by worth:
-
-1. The far crowns of the pines (material `bough`) show as crossed rectangles past about 200 m. The SDK is to cure that.
-2. Its weight, and the movers that need code of their own, listed below.
-
-## The travel version
-
-Two roads, 12 m wide, join the four gates and go round the Mainspring (`src/travel.ts`). A hoverboard
-waits at each gate and by the fountain. For the roads the town's gates, clock arch and streets are
-wider, and the great wall has two big gates; each such place in the room's code says
-`either(full, wide)`. It also differs in what it leaves out:
-
-- the lifts and cages down to the four places indoors: stairs lead there instead;
-- the chests;
-- pieces under 0.5 m more than 8 m from a road, and under 0.8 m more than 40 m from one;
-- most kinds of tree, bush and rock: a few of each are grown and stood again and again.
+There is one version, and it is the room: its ground, its narrow streets, its gates. Rides wait where the room has space for
+them. A leaf crown is loose cards, so the crowns go through the SDK's `leaves()`; `src/firs.ts` cuts the firs' crossed squares
+along the tree, because far away the engine draws no pictures. Trees, bushes and rocks are grown from five to eight shapes a kind.
 
 ## Under the yard
 
-In the travel version stairs go down to the room's four places (`src/ways.ts`). Each starts at a stone gate with the
-place's name on it, goes round an open shaft, and ends in a tunnel. You can walk all of it, or fly down the shaft's middle.
+The room's four halls lie below the yard or in the cliff, and one gets there as in the room: at a gate, a lift or a cage one
+stands somewhere else. Here that is a door (`src/doors.ts`, `zone.winds.door`): E, or the button on a phone, a short dark, and out
+the same way. Nothing of the land was cut for it.
 
-| Place            | Gate: x, y, z   | Foot of the stairs | First room       |
-| ---------------- | --------------- | ------------------ | ---------------- |
-| Training Vault   | 209, 0.8, 2     | 214, -57, 14       | 200, -70, 70     |
-| Drowned Locks    | 103, 0.6, 114   | 98, -58, 102       | 64, -60, 104     |
-| High Workings    | 153, 7, 101     | 148, -64, 100      | 128, -64, 97     |
-| Test Hall, arena | 30, 0.6, -123   | 19, -124, -113     | 80, -180, -70    |
+| Place            | The way in                 |
+| ---------------- | -------------------------- |
+| Training Vault   | the vault's portal         |
+| Drowned Locks    | the culvert at the outfall |
+| High Workings    | the mouth in the cliff     |
+| Test Hall, arena | the Titan yard's door      |
 
-- **The vault**: Logic, Combat, Ascent and the Examination hall, from south to north. The Ascent has two iron stairs that the
-  room doesn't have, since only shuttles and a lift go up there. Their foot is at x 191, z -34: go round the shuttle's track
-  under the ledge on the west side.
+- **The vault**: Logic, Combat, Ascent and the Examination hall, from south to north.
 - **The Drowned Locks**: the lock, the bilge and the graving dock at z 166 to 214. The lock is worked: the pontoon lies across
   the canal at z 140, and the door to the dock is open.
 - **The High Workings** are 150 m up in the room and lie at y -64 here, in the ground under the Plumb Heights, with
-  their own floor plan (`WORKINGS.y`). A stair along the east wall goes up to the Winding Room's gallery, where the room has a
-  hoist. From there the room's own stairs go up the benches to the Crown. The mouth in the cliff at x 123, z 90 leads nowhere.
-- **The Titan's Test Hall**: the stairs are in the Titan yard, through its open door.
-
+  their own floor plan (`WORKINGS.y`). The hoist to the Winding Room's
+  gallery is a door too. From there the room's own stairs go up the benches to the Crown.
 - **Wet floors** mirror the lamps as streaks (`WET` in `shaders/world.ts`). Working out every lamp at every point costs too much,
   so the build lists for each 6 m of floor the twelve lamps that show most there, and the shader reads that list
   (`src/streaks.ts`, `src/patches.ts`).
@@ -97,20 +54,16 @@ place's name on it, goes round an open shaft, and ends in a tunnel. You can walk
 - **The bake's floors**: the vault's light is worked out for its own floor (`floorY` in `src/build-room.ts`). Without that line
   the shafts down to the arena, far below, count as its floor, and the halls go dark.
 
-The land has a hole at each shaft (`mouth` in `src/ways.ts`). What one sees straight down a shaft from the air stays at every
-distance; the rest of the halls is gone by 260 m. Whatever stood over a shaft or before its gate is left out as a whole, drawn and
-solid alike: at the Workings that is the mast with its wires and its lit cabinet. The gate itself keeps all it has.
+All of it is gone by 260 m.
 
 ## What moves
-
-In the travel version the gates between the bands and the wagon crane stand still, the gates open: 55 movers there.
 
 By themselves: the sliding and orbiting decks, the course lift and its rams, the vault's shuttles and
 gallery lift, both rope bridges' planks, the dock hoist, the freighter and the crates it drops, the
 drones, the Mainspring, the clock and the shift bell.
 
 Switches, which wait for a player: the vault's doors, the band gates and freight gates, the arena's
-door, the express lift, the wagon crane. In the travel version the gates and doors stand open.
+door, the express lift, the wagon crane. The gates and doors stand open.
 
 Standing still, because each needs code of its own: the Workings' jib cranes and hoists, the Drowned
 Locks (paddles, gates, water, pontoon), the ball run with its weight plates and portcullis, and the
