@@ -168,6 +168,9 @@ repeats what they say.
 |                 |          | `light` for the small format of light, `times`,|
 |                 |          | `limits` for all beyond what each one has, and |
 |                 |          | `apple` for being an Apple chip                |
+| `renew`         | 3        | iPhones and iPads: loaded again so many times, |
+|                 |          | the page goes by `fresh.html`, for a new       |
+|                 |          | process of Safari's; 1: each time, 0: never    |
 | `clock`         | 0        | 1 times the card's passes once all is loaded   |
 | `lose`          | none     | Kills the graphics device after these seconds  |
 | `lose_at`       | none     | The same, since the page was opened: `8,12`    |
