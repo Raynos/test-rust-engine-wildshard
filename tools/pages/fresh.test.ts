@@ -128,6 +128,15 @@ test('it is dark before anything of it is read, and goes on although its picture
   } finally { await chrome.close(); server.closeAllConnections(); server.close(); }
 });
 
+// The service worker begins the picture that first.html names. If another page asked by another rule, both would come.
+test('every page picks the upright start picture by the same rule', () => {
+  const here = import.meta.dirname, rule = '(max-aspect-ratio: 62/100)';
+  for (const file of ['../../web/index.html', '../../web/fresh.html', '../../web/menu.js', 'first.html']) {
+    const lines = readFileSync(join(here, file), 'utf8').split('\n').filter((l) => /loading-tall|begin tall/.test(l));
+    assert.ok(lines.length && lines.every((l) => l.includes(rule)), `${file}: ${lines.join('\n')}`);
+  }
+});
+
 test('it looks like the loading picture', () => {
   const read = (name: string) => readFileSync(join(WEB, name), 'utf8'), lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
   const html = read(FRESH), style = /<style>([^]*?)<\/style>/.exec(html)![1]!.replace(/\/\*[^]*?\*\//g, ''), known = new Set(lines(read('index.html')));
