@@ -44,6 +44,12 @@ shared memory: between such a page and one with them Safari takes a new process,
 then peaked at 962 MB there, and at 1,296 to 1,409 before (measured with a trial of the same way). Without that file, or
 with a service worker that doesn't know it, the page loads again as before.
 
+**Loading the page again** leaves 80 to 90 MB in the same process each time: settled 800, 877 and 970 MB, and at the start
+865, 1,060 and 1,251, of 1,536 (measured on an iPhone 13 in Low). So on iPhones and iPads each tab counts, and the third time
+that it loads again it goes by `fresh.html` as well (`RENEW` in `web/index.html`, `renew=` in the address). It does so before
+anything begins. A page before has asked whether that way is open, once one could fly, and the yes holds for that version of the
+page. Without storage or that file the page simply starts.
+
 Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
 is left out, and the phone sends a report.
 

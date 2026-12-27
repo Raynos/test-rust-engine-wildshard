@@ -8,6 +8,50 @@
 <meta name="engine" content="@engine@">
 <link rel="icon" href="data:,">
 <script>
+  // Safari goes on in the same process when a page loads again, and 80 to 90 MB of each page before stay in it: measured on an
+  // iPhone 13, which ends the page at 1,536. So on iPhones and iPads each tab counts, and the third time that it loads again it
+  // goes by `fresh.html` first, where Safari takes a new process. This comes before all else: no worker, no mark, no download of
+  // the engine. A page before has asked whether that way is open, so nobody waits for the answer here.
+  (() => {
+    const RENEW = 3, LOADS = "engine2.loads", OPEN = "engine2.fresh";
+    // An iPad calls itself a Mac.
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    /** Whether the way to the next page may go by `fresh.html`. Not without that file, nor where it would come with the headers of
+     *  all others, or from a service worker that doesn't know it. `menu.js` asks too. */
+    window.goesFresh = async (patience = 2000) => {
+      if (!apple || !location.pathname.endsWith("/")) return false;
+      const r = await fetch("./fresh.html", { signal: AbortSignal.timeout(patience) }), has = (name) => r.headers.has(name);
+      await r.text();
+      return r.ok && !has("cross-origin-opener-policy") && !has("cross-origin-embedder-policy") && (!navigator.serviceWorker?.controller || has("x-fresh"));
+    };
+    /** Whoever goes there takes the count back first. So the next page is number 0 and never goes there itself, whatever happens. */
+    window.byFresh = (address = location) => {
+      try { sessionStorage.setItem(LOADS, "-1"); } catch { /* no storage: nobody counts */ }
+      location.replace(`./fresh.html${address.search}${address.hash}`);
+    };
+    // Online the very first load has no shared memory yet, and is `first.html`: only the one after it counts.
+    if (!apple || !crossOriginIsolated) return;
+    try {
+      const asked = new URLSearchParams(location.search).get("renew"), most = asked === null ? RENEW : Number(asked);
+      const loads = (Number(sessionStorage.getItem(LOADS) ?? -1) || 0) + 1, version = document.querySelector("meta[name=build]").content;
+      sessionStorage.setItem(LOADS, loads);
+      if (!(most > 0) || sessionStorage.getItem(LOADS) !== String(loads)) return;
+      // A yes holds for this version of the page only: with another one the service worker may be another, too.
+      if (sessionStorage.getItem(OPEN) !== version) {
+        const soon = setInterval(() => {
+          if (!window.engine2?.canFly?.()) return;
+          clearInterval(soon);
+          window.goesFresh(30_000).then((yes) => { if (yes) sessionStorage.setItem(OPEN, version); }).catch(() => {});
+        }, 500);
+      } else if (loads >= most) {
+        window.byFresh();
+        // What follows is only text now, and nothing in it begins. `window.held` would let the menu remove the saved world.
+        document.write('<style>html { background: #0d1a26; }</style><plaintext hidden>');
+      }
+    } catch { /* no storage: the page simply starts */ }
+  })();
+</script>
+<script>
   // For browsers too old to read the scripts below, or when the loading screen doesn't come: says so, and reports it.
   // So this one is written the way browsers from 2012 on can read. Once the loading screen is there, it says all else.
   (function () {

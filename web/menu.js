@@ -738,17 +738,6 @@
     document.body.append(over);
   }
 
-  /** Whether the way to the next page may go by `fresh.html`, where Safari takes a new process: only it keeps so much of the old
-   *  page. Not without that file, nor where it would come with the headers of all others, or from a service worker that
-   *  doesn't know it. */
-  async function goesFresh() {
-    // An iPad calls itself a Mac.
-    if (!window.graphics.phone || !/iPhone|iPad|Macintosh/.test(navigator.userAgent) || !location.pathname.endsWith("/")) return false;
-    const r = await fetch("./fresh.html", { signal: AbortSignal.timeout(2000) }), has = (name) => r.headers.has(name);
-    await r.text();
-    return r.ok && !has("cross-origin-opener-policy") && !has("cross-origin-embedder-policy") && (!navigator.serviceWorker?.controller || has("x-fresh"));
-  }
-
   /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.
    *  Low and High set every switch, and Custom only says that one of them stands elsewhere. */
   function graphicsRow() {
@@ -771,7 +760,8 @@
       // Safari may end this page while the engine stops, and loads it again by itself then: with what is picked now.
       window.loadingScreen?.leaves?.();
       history.replaceState(history.state, "", url);
-      const fresh = goesFresh().catch(() => false), next = async () => (await fresh ? location.replace(`./fresh.html${url.search}${url.hash}`) : location.reload());
+      // By `fresh.html`, where Safari takes a new process: only it keeps so much of the old page. See index.html.
+      const fresh = window.goesFresh().catch(() => false), next = async () => (await fresh ? window.byFresh(url) : location.reload());
       engine().leave().then(next, next);
     };
     const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more pictures a second.");
