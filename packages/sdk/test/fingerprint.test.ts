@@ -30,7 +30,7 @@ test('solid area counts copies and their size', async () => {
 test('a call swallowed by a comment stops the build, until it is accepted', () => {
   const dir = mkdtempSync(join(tmpdir(), 'wshard-print-'));
   try {
-    const zone = join(dir, 'yard'), file = join(zone, 'fingerprint.full.json'), out = join(dir, 'out', 'yard.wspack');
+    const zone = join(dir, 'yard'), file = join(zone, 'fingerprint.json'), out = join(dir, 'out', 'yard.wspack');
     mkdirSync(zone); writeFileSync(join(dir, 'pnpm-workspace.yaml'), '');
     const three = import.meta.resolve('three'), write = (lamps: string): void => writeFileSync(join(zone, 'zone.ts'), `
 import * as THREE from '${three}'; import { defineZone } from '${src}index.ts';

@@ -164,7 +164,16 @@ export const rock = layer('rock', `
   let strata = smoothstep(.38, .42, abs(fract(sv) - .5)) * (1.0 - top);
   let band = step(.5, ws_hash2(vec2f(floor(sv), 1.3)));
   let c0 = ta.rgb * (mix(1.0, .82, band * (1.0 - top)) * (1.0 - strata * .35));
-  ta = vec4f(mix(c0, c0 * vec3f(1.32, 1.24, 1.1) + .03, top), ta.a);`);
+  ta = vec4f(mix(c0, c0 * vec3f(1.32, 1.24, 1.1) + .03, top), ta.a);`, { code: `
+/** From afar the same beds and bands; its picture lies by uv, which a far point hasn't. .846 is the mean of a face. */
+fn far_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let side = 1.0 - smoothstep(.55, .75, p.nrm.y);
+  let sv = (p.pos.y + (@n(m, p.pos.xz, vec2f(.03), vec2f(0.0), p.ddx_pos.xz, p.ddy_pos.xz).r - .5) * 2.5) / 1.6;
+  let w = max(abs(p.ddx_pos.y), abs(p.ddy_pos.y)) / 1.6;
+  let strata = smoothstep(.38 - w, .42 + w, abs(fract(sv) - .5));
+  let band = step(.5, ws_hash2(vec2f(floor(sv), 1.3)));
+  return Far(vec3f(0.0), vec3f(mix(1.0, mix(1.0, .82, band) * (1.0 - strata * .35) / .846, side * (1.0 - smoothstep(.3, .8, w)))), 0.0);
+}` });
 
 /** What has happened on the ground: oil, scorch and wheel ruts (the room: world/stories.ts). Shared with the land.
  * `track` holds the wheel lines in rgb and the contact shade of what stands on the ground in a. */

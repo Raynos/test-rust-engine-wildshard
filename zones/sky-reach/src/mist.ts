@@ -1,5 +1,5 @@
 // The islands float over nothing, so from a neighbour's land one saw between them, under the far side's edge, and out into empty sky.
-// In the travel version a wall of mist closes the zone's square below the roads, down to the sea of cloud. It has the colour the zone's own sky
+// A wall of mist closes the zone's square below the roads, down to the sea of cloud. It has the colour the zone's own sky
 // has there, so from the islands it is hardly to be told from it. The sea itself stays open: it is seen only from above, where that sky shows it.
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from 'three';
 import { throwsShade } from '@engine2/sdk';

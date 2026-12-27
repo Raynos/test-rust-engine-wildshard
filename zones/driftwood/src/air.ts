@@ -23,9 +23,8 @@ function rounded(line: readonly P[], from = 6): P[] {
   return [...out, line.at(-1)!];
 }
 
-export function air(winds: Winds, travel: Travels, moved: boolean): void {
-  // (the travel version moves islands into them)
-  if (!moved) for (const c of CURRENTS) winds.stream(`${c.id} river`, { along: c.round ? [...c.points, c.points[0]!] : c.points, radius: c.radius, speed: c.speed });
+export function air(winds: Winds, travel: Travels): void {
+  for (const c of CURRENTS) winds.stream(`${c.id} river`, { along: c.round ? [...c.points, c.points[0]!] : c.points, radius: c.radius, speed: c.speed });
   // (one that would run up into an island's root ends under it, and leads nowhere)
   for (const r of travel.risers) if (r.water || r.topY > CEIL) winds.lift(r.id, { at: [r.x, r.floorY, r.z], top: r.topY, radius: r.r, speed: r.speed });
   for (const v of travel.vents) winds.lift(v.id, { at: [v.x, v.y0, v.z], top: v.y1, radius: v.r, speed: v.speed });

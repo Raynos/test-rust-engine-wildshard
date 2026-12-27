@@ -1,3 +1,5 @@
+export { around, aroundWgsl } from './around.ts';
+export type { Around, AroundOptions, Sight } from './around.ts';
 export { castsShadow, defineZone, far, kind, pulse, solid, Space, strands, takesShade, throwsShade, undergrowth, Zone } from './author.ts';
 export type {
   FieldOptions, FogOptions, GroundOptions, Leaving, LightOptions, OpeningOptions, Placement, Pulse, RideOptions, RouteOptions, ScatterOptions, SkyOptions, SolidOptions, SpaceOptions, SunOptions, Swap,
@@ -15,7 +17,7 @@ export type { Grade } from './grade.ts';
 export { leaves } from './leaves.ts';
 export type { LeafOptions } from './leaves.ts';
 export type { Craft, Motion, Point, Pose, Switch, Track, Turn } from './movers.ts';
-export type { ShaderModule, SunOffset, Variant, Vec3 } from './pack.ts';
+export type { ShaderModule, SunOffset, Vec3 } from './pack.ts';
 export { Noise, Random } from './random.ts';
 export { apart, cutCards, wholeCards } from './materials.ts';
 export { shareRepeats } from './repeats.ts';

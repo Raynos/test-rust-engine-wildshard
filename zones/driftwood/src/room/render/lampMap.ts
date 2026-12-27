@@ -18,6 +18,12 @@ export const LAMP_Y0 = { upper: -80, lower: -280 } as const;
 export const LAMP_YSPAN = 256;
 
 export interface LampSource { lights: readonly LightPoint[]; layer: 'upper' | 'lower' }
+/**
+ * The sites whose lamps go in the map. The Trench's chain stays out: it hangs right over the Drowned Court, and the map
+ * holds one height for each spot of ground, so its lamps lifted that height off the court's floor and put the court out.
+ * The chain has a glow of its own (deep/descent.ts shaftGlow).
+ */
+export const lampSites = <S extends { name: string }>(sites: readonly S[]): S[] => sites.filter((s) => s.name !== 'descent');
 type Ground = (x: number, z: number) => number;
 
 /** How far a lamp's pool reaches: about 12 m a lantern (r 8), 15 m a fire (r 11), 40 m a beacon. */

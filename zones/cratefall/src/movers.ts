@@ -1,6 +1,5 @@
 // What moves in Cratefall, as plain loops. The room's own code sets each pose and this reads it back, so nothing here repeats its numbers.
-// Doors, gates, the express lift and the wagon crane wait at their first stop: they are switches, and nobody is here to throw them.
-import { travel } from './travel.ts';
+// Doors, gates and the wagon crane wait at their first stop: they are switches, and nobody is here to throw them.
 import { Box3, Group, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { far, solid, type Space, type Zone } from '@engine2/sdk';
 import { rng } from './chance.ts';
@@ -22,7 +21,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   const hold = (root: Object3D, over: Held | null = null, but: readonly Object3D[] = [], firm = false): Held => {
     const from = rigid(root), group = new Group(), back = from.clone().invert();
     group.applyMatrix4(over ? over.from.clone().invert().multiply(from) : from);
-    for (const [mesh, of] of loose) if (!taken.has(mesh) && within(of, root) && !but.some((b) => within(of, b))) { taken.add(mesh); mesh.removeFromParent(); mesh.applyMatrix4(back); if (firm) solid(mesh, { surface: 'metal' }); if (travel.on && from.elements[13] < -30) far(mesh, 'none'); group.add(mesh); }     // (under the yard: a mover may not be told where to leave)
+    for (const [mesh, of] of loose) if (!taken.has(mesh) && within(of, root) && !but.some((b) => within(of, b))) { taken.add(mesh); mesh.removeFromParent(); mesh.applyMatrix4(back); if (firm) solid(mesh, { surface: 'metal' }); if (from.elements[13] < -30) far(mesh, 'none'); group.add(mesh); }     // (under the yard: a mover may not be told where to leave)
     minor(group);
     if (over) over.group.add(group);
     if (!group.children.length && !but.length) throw new Error(`cratefall: nothing is drawn for ${root.name || 'a mover'}`);
@@ -53,7 +52,8 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   for (const [i, seconds] of [[0, 7], [2, 9], [3, 9]]) track(places.vault, `vault shuttle ${i ? i : 1}`, hold(list[i].obj, null, [], true), seconds, 90, put(list[i]));
   const vault = system('liftDrives'), gallery = list[1], pinion = gallery.obj.children.at(-1), drive = (t: number): void => { put(gallery)(t); vault.liftDrives[0](-70); };
   drive(0); { const h = hold(gallery.obj, null, [pinion], true), p = hold(pinion, h); track(places.vault, 'gallery lift', h, 8, 80, drive); places.vault.mover('gallery lift’s pinion', p.group, { seconds: 8, samples: 160, pose: (t, o) => { drive(t * 8); poseOf(p, o); } }); drive(0); }
-  { const e = vault.express, at = put(e); at(0); vault.liftDrives[1](-70); const h = hold(e.obj, null, [], true), low = h.group.position.toArray(), high: [number, number, number] = [low[0], low[1] + 8.7, low[2]]; places.vault.mover('express lift', h.group, { kind: 'switch', seconds: 2.7, ease: 'smooth', stops: [{ position: low }, { position: high }] }); }
+  // (the express lift runs, as in the room once somebody has reached the gallery)
+  { const e = vault.express, run = (t: number): void => { put(e)(t); vault.liftDrives[1](-70); }; run(0); track(places.vault, 'express lift', hold(e.obj, null, [], true), 9, 90, run); }
 
   // ---- the two rope bridges: nineteen planks that sway behind one another
   const sway = TAU / .3;      // (0.9 and 2.1 turns a second meet again after three and seven rounds)
@@ -81,9 +81,8 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
     const by = record([h, a, b, l], 49, 196, (dt) => run.update(dt));
     for (const [n, q] of [['dock hoist', h], ['dock hoist’s first drum', a], ['dock hoist’s second drum', b], ['dock hoist’s freight', l]] as const) zone.mover(n, q.group, { seconds: 49, samples: 196, pose: by(q) }); told.push('dock hoist: 49 s'); }
 
-  /** Something that waits for a hand. Nobody works it in the travel version, so there it just stands at its first stop. */
+  /** Something that waits for a hand. Nobody works it, so it just stands at its first stop. */
   const waiting = (name: string, h: Held, seconds: number, ease: 'smooth' | 'linear', stops: { position?: [number, number, number]; rotation?: Quaternion }[]): void => {
-    if (!travel.on) { zone.mover(name, h.group, { kind: 'switch', seconds, ease, stops }); return; }
     const { position, rotation } = stops[0]; if (position) h.group.position.set(...position); if (rotation) h.group.quaternion.copy(rotation); if (!h.over) zone.add(h.group);
   };
   // ---- what waits: the vault's doors, the gates between the bands, the arena's door, and the wagon crane
@@ -98,14 +97,14 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   { const h = hold(jib, null, [tyres], true), l = hold(tyres, h, [], true), turn = h.group.quaternion.clone(), p = l.group.position.toArray(), spin = (a: number): Quaternion => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), a - 1.17).multiply(turn);
     waiting('wagon crane', h, 4.4, 'smooth', [{ rotation: spin(1.17) }, { rotation: spin(1.49) }]);
     waiting('wagon crane’s tyres', l, 5.6, 'smooth', [29.2, 1.48, 5.8, .88].map((y) => ({ position: [p[0], y, p[2]] as [number, number, number] }))); }
-  told.push(`${vault.doors.length * 2} vault door leaves, the gates, the express lift and the wagon crane wait at their first stop`);
+  told.push(`${vault.doors.length * 2} vault door leaves, the gates and the wagon crane wait at their first stop`);
 
   // ---- the air: the freighter goes round over the yards and lets its crates fall; nine drones fly between the landmarks
   air(zone, room, dress, told);
   return told;
 }
-/** What moves can't be told where to leave: it goes by 500 m or stays. So in the travel version only what is two pixels wide by then goes. */
-function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < (travel.on ? .6 : 3)) far(group, 'none'); }
+/** What moves can't be told where to leave: it goes by 500 m or stays. So only what is two pixels wide by then goes. */
+function minor(group: Object3D): void { group.updateMatrixWorld(true); const b = new Box3().setFromObject(group); if (!b.isEmpty() && b.max.distanceTo(b.min) < .6) far(group, 'none'); }
 const find = (from: Object3D, is: (o: Object3D) => boolean): Object3D => { let hit: Object3D | null = null; from.traverse((o) => { if (!hit && is(o)) hit = o; }); if (!hit) throw new Error('cratefall: a moving part is gone'); return hit; };
 /** The four pairs of ropes as two sets: the upper half stays with the trolley, the lower rides with the load, and they overlap a little. */
 function halves(ropes: Mesh): [Mesh, Mesh] {
@@ -121,8 +120,8 @@ function halves(ropes: Mesh): [Mesh, Mesh] {
 }
 
 /** Metres the freighter's round is from its middle, and how it is laid: over the freight yards, inside the zone's own square. */
-/** A door's stops: shut first, or open first in the travel version, where nothing is locked. */
-const waits = <T>(stops: T[]): T[] => (travel.on ? [...stops].reverse() : stops);
+/** A door's stops: open first, since nothing is locked. */
+const waits = <T>(stops: T[]): T[] => [...stops].reverse();
 const SHIP = { x: 60, z: 0, straight: 85, r: 105, y: 168, speed: 24 };
 export const LAP = (4 * SHIP.straight + TAU * SHIP.r) / SHIP.speed;
 /** The middle of its keel after so many seconds, and the way its bow points. */

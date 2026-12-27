@@ -2,6 +2,8 @@
 // and the lighting rig that drives every material's shared uniforms.
 
 import * as THREE from 'three';
+import { farIslesGeometry } from './farIsles.ts';
+import { deepPalette, skyPalette } from './palettes.ts';
 import type { Env } from '../world/env.ts';
 import { CEIL } from '../world/layout.ts';
 import { rng } from '../world/noise.ts';
@@ -108,6 +110,8 @@ export class Sky {
   private farIsles: THREE.Mesh | null = null;
   /** how far under the sea's ceiling the eye is: below the Deep's horizon the dome falls to the abyss */
   private domeDeep = { value: 0 };
+  /** 1 with the lens in the sea: the dome is then the far water, and no cloud, planet or isle is drawn (gfx.ts sets it) */
+  readonly inSea = { value: 0 };
   private sunDir = new THREE.Vector3();
   private planetDir = new THREE.Vector3();
   private tmp = new THREE.Vector3();
@@ -117,13 +121,14 @@ export class Sky {
   private sU = new THREE.Vector3();
   /** 0..1: how much the camera is in the Dry Deep */
   deepK = 0;
+  private readonly eye = new THREE.Vector3(Infinity, 0, 0);
 
   constructor(shadowSize: number) {
     // ---- dome
     this.dome = new THREE.Mesh(
       new THREE.IcosahedronGeometry(8000, 3),
       new THREE.ShaderMaterial({
-        uniforms: { ...SKY_U, uSunDir: U.uSunDir, uTime: U.uTime, uNoiseTex: { value: LOOK_NEW ? noiseTex() : null }, uDeepK: this.domeDeep, uSeaTime: SEA_U.uSeaTime },
+        uniforms: { ...SKY_U, uSunDir: U.uSunDir, uTime: U.uTime, uNoiseTex: { value: LOOK_NEW ? noiseTex() : null }, uDeepK: this.domeDeep, uSeaTime: SEA_U.uSeaTime, uInSea: this.inSea, uSeaLevel: U.uSeaLevel, uWaterShallow: U.uWaterShallow, uWaterDeep: U.uWaterDeep, uWaterDensity: U.uWaterDensity, uNight: U.uNight },
         side: THREE.BackSide,
         depthWrite: false,
         depthTest: false,
@@ -137,7 +142,8 @@ export class Sky {
         fragmentShader: /* glsl */ `
           varying vec3 vDir;
           uniform vec3 uSunDir;
-          uniform float uTime, uDeepK;
+          uniform float uTime, uDeepK, uInSea, uSeaLevel, uNight, uWaterDensity;
+          uniform vec3 uWaterShallow, uWaterDeep;
           ${SKY_GLSL}
           float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
           ${lk(/* glsl */ `uniform sampler2D uNoiseTex; uniform float uSeaTime;
@@ -161,7 +167,22 @@ export class Sky {
           }`)}
           void main() {
             vec3 d = normalize(vDir);
+            // in the sea there is no sky past the far water: what the haze of the sea comes to at its end (toon.ts
+            // applyAtmosphereGlow), by the middle of the stretch looked through, up to the surface or down to the ceiling
+            if (uInSea > 0.5) {
+              float reach = min(260.0, (d.y > 0.0 ? uSeaLevel - cameraPosition.y : cameraPosition.y - (${CEIL.toFixed(1)})) / max(abs(d.y), 1e-3));
+              // (toon.ts seenMid, the same sum: a hazed-out wall and the open water beside it are one blue)
+              float k = max(reach * uWaterDensity, 1e-3), e = exp(-k), own = uSeaLevel - cameraPosition.y, mid = own - d.y * (1.0 / uWaterDensity - reach * e / (1.0 - e));
+              gl_FragColor = vec4(mix(uWaterShallow, uWaterDeep, clamp(mid / 55.0, 0.0, 1.0)) * (0.35 + 0.65 * (1.0 - uNight * 0.75)), 1.0);
+              return;
+            }
             vec3 col = ${lk('skyWash(d)', 'skyGradient(d)')};${lk(/* glsl */ `
+            // below the horizon and over the sea there is only water to see: past the edge of the shelf, where no bed is
+            // drawn, the sky's haze came up through it as pale slabs with ruled sides
+            if (uDeepK < 0.5) {
+              vec3 sea = mix(uWaterShallow, uWaterDeep, 0.27) * (0.35 + 0.65 * (1.0 - uNight * 0.75));
+              col = mix(col, sea, smoothstep(-0.004, -0.03, d.y) * step(uSeaLevel - 1.0, cameraPosition.y));
+            }
             // the Dry Deep: off the edge of the floor the world falls away into dark water
             col = mix(col, vec3(0.05, 0.13, 0.58) * uZenith.b, uDeepK * smoothstep(0.0, -0.22, d.y));
             if (uDeepK > 0.01) {
@@ -419,7 +440,7 @@ export class Sky {
         fb.cone(w * (0.5 + fr() * 0.4), hh, 7, (p) => (p.y > hh * 0.55 ? 0x9a8f86 : p.y > 8 ? 0x4fae5c : 0xf2dfa0), T(x + ox, -3, z + oz, 0, fr() * 6, 0), { jitter: 0.08, wobble: w * 0.12 });
       }
     }
-    const farIsles = this.farIsles = new THREE.Mesh(fb.build(), toonMaterial({ rim: 0.2, noWater: true, far: true }));
+    const farIsles = this.farIsles = new THREE.Mesh(LOOK_NEW ? farIslesGeometry() : fb.build(), toonMaterial({ rim: 0.2, noWater: true, far: true }));
     farIsles.name = 'far-isles';
     this.group.add(farIsles);
 
@@ -445,7 +466,12 @@ export class Sky {
 
     // Dry Deep blend: below the ceiling and not in a water column
     const targetDeep = camera.position.y < CEIL - 1 ? 1 : 0;
-    this.deepK += (targetDeep - this.deepK) * Math.min(1, dt * 2.5);
+    // (a cut, a whistle or Unstuck is not a rise through the water: the blend is for that, and on a slow machine it hung
+    //  the Deep's rippling vault over a noon camp for half a minute. Out in the air there is nothing left to blend)
+    const cut = this.eye.distanceToSquared(camera.position) > 144 || camera.position.y > U.uSeaLevel.value;
+    this.eye.copy(camera.position);
+    this.deepK = cut ? targetDeep : this.deepK + (targetDeep - this.deepK) * Math.min(1, dt * 2.5);
+    if (Math.abs(targetDeep - this.deepK) < 0.004) this.deepK = targetDeep;
     const k = this.deepK;
     const dayAmt = 1 - n * 0.8;
 
@@ -467,6 +493,8 @@ export class Sky {
     U.uShadeFloor.value.setRGB(0.026 * d + 0.03 * g + 0.008 * n, 0.016 * d + 0.014 * g + 0.012 * n, 0.042 * d + 0.05 * g + 0.05 * n);
     blend(U.uFogColor.value, DAY.fog, GOLD.fog, NIGHT.fog, d, g, n);
     blend(U.uFogSun.value, DAY.fogSun, GOLD.fogSun, NIGHT.fogSun, d, g, n);
+    // the colour script (palettes.ts): the place the lens is in, laid over the hour; at dusk half of it, by night none
+    if (LOOK_NEW && k < 1) skyPalette(camera.position.x, camera.position.z, (d + g * 0.4) * (1 - this.storm), { zenith: SKY_U.uZenith.value, mid: SKY_U.uMid.value, horizon: SKY_U.uHorizon.value, sun: U.uSunColor.value, shade: U.uAmbSky.value });
     // §3.2 law 8: the haze is the sky's own horizon, a step toward its blue, so far isles fade into the sky they stand against
     if (LOOK_NEW) U.uFogColor.value.copy(SKY_U.uHorizon.value).lerp(SKY_U.uMid.value, 0.3);
     blend(U.uRimColor.value, DAY.rim, GOLD.rim, NIGHT.rim, d, g, n);
@@ -492,6 +520,19 @@ export class Sky {
       U.uFogSun.value.lerp(ca, k);
       ca.set(DEEP.rim);
       U.uRimColor.value.lerp(ca, k);
+      let thick = 0.0052;
+      if (LOOK_NEW) {
+        // each place of the Deep has its own light, shade and air (palettes.ts)
+        const p = deepPalette(camera.position.x, camera.position.z);
+        U.uSunColor.value.lerp(ca.copy(p.sun).multiplyScalar(0.3 + 0.7 * dayAmt), k);
+        U.uAmbSky.value.lerp(ca.copy(p.sky).multiplyScalar(0.55 + 0.45 * dayAmt), k);
+        U.uAmbGround.value.lerp(p.ground, k);
+        U.uShadeFloor.value.lerp(ca.copy(p.sky).multiplyScalar(0.09), k);
+        U.uFogColor.value.lerp(ca.copy(p.air).multiplyScalar(0.45 + 0.55 * dayAmt), k);
+        U.uFogSun.value.lerp(ca, k);
+        U.uRimColor.value.lerp(p.rim, k);
+        thick = p.thick;
+      }
       // beyond the cube the Deep fades into dark water, with a faint band of light where sea meets floor
       const dk = 0.5 + 0.5 * dayAmt;
       SKY_U.uZenith.value.lerp(ca.set(0x0a1a52).multiplyScalar(dk), k);
@@ -500,16 +541,18 @@ export class Sky {
       SKY_U.uGlow.value.lerp(ca.set(0x123070).multiplyScalar(dk), k);
       if (LOOK_NEW) {
         // the standing sea round the Deep glows: the far wall is the lightest thing in the frame after the ceiling
-        SKY_U.uZenith.value.lerp(ca.set(0x1a6aa4).multiplyScalar(dk), k);
-        SKY_U.uMid.value.lerp(ca.set(0x2590b4).multiplyScalar(dk), k);
-        SKY_U.uHorizon.value.lerp(ca.set(0x1f88ae).multiplyScalar(dk), k);
-        SKY_U.uGlow.value.lerp(ca.set(0x2590b4).multiplyScalar(dk), k);
+        // (in the colour of the air of the place, so the ground fades into it)
+        const air = deepPalette(camera.position.x, camera.position.z).air;
+        SKY_U.uZenith.value.lerp(ca.set(0x1a6aa4).lerp(air, 0.6).multiplyScalar(dk), k);
+        SKY_U.uMid.value.lerp(ca.copy(air).multiplyScalar(1.12 * dk), k);
+        SKY_U.uHorizon.value.lerp(ca.copy(air).multiplyScalar(dk), k);
+        SKY_U.uGlow.value.lerp(ca, k);
       }
       SKY_U.uSunDisc.value.multiplyScalar(1 - k);
       // the Deep's light falls at a slant (cel look), so a pillar throws a shadow as long as half its height across the floor
       if (LOOK_NEW) this.tmp.set(-0.5, 1, -0.34).normalize(); else this.tmp.set(0.18, 1, 0.12).normalize();
       U.uSunDir.value.lerp(this.tmp, k).normalize();
-      U.uFogDensity.value = THREE.MathUtils.lerp(0.0015, 0.0052, k);
+      U.uFogDensity.value = THREE.MathUtils.lerp(0.0015, thick, k);
       U.uNight.value = n * (1 - k * 0.5);
       U.uShadowK.value = 1 - k * 0.35;
     }
@@ -555,7 +598,7 @@ export class Sky {
     this.clouds.rotation.y = env.time * 0.0012;
     // under the sea's ceiling no sky shows: the cumulus are not drawn there
     this.domeDeep.value = this.deepK;
-    if (LOOK_NEW) { this.clouds.visible = this.planet.visible = this.deepK < 0.98; if (this.farIsles) this.farIsles.visible = this.deepK < 0.98; }
+    if (LOOK_NEW) { const open = this.deepK < 0.98 && this.inSea.value < 0.5; this.clouds.visible = this.planet.visible = open; if (this.farIsles) this.farIsles.visible = open; }
 
     // shadow camera: centred on the focus, snapped to texels to stop shimmer
     const L = this.sunLight;

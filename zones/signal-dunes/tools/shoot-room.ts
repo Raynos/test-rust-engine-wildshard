@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 
 const [dist, out, only = 'all'] = process.argv.slice(2);
-const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number; travel?: boolean }>;
+const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number }>;
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => {
   try { const p = join(dist, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')), body = readFileSync(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); r.end(body); } catch { r.writeHead(404); r.end(); }
@@ -29,7 +29,7 @@ try {
   const kids = await chrome.evaluate<string>(`JSON.stringify(__G.scene.children.map((o) => [o.name || o.type, o.visible, o.children.length, !!(() => { let k = false; o.traverse((c) => { k ||= !!c.isSkinnedMesh || !!c.isPoints || !!c.isSprite; }); return k; })()]))`);
   if (process.env.LIST) console.log(kids);
   for (const [name, c] of Object.entries(cameras)) {
-    if (only === 'all' ? c.travel : !only.split(',').includes(name)) continue;
+    if (only !== 'all' && !only.split(',').includes(name)) continue;
     await chrome.evaluate(`(() => { const e = ${JSON.stringify(c.eye)}, a = ${JSON.stringify(c.at)}; __G.look(e[0], e[2], e[1] - __G.terrain.heightAt(e[0], e[2]), ...a, ${c.fov});
       if (!window.__hide) { window.__hide = () => { __G.setMood('golden', 0); for (const o of __G.scene.children) { let k = false; o.traverse((c) => { k ||= !!c.isSkinnedMesh || !!c.isPoints || !!c.isSprite; }); if (k) o.visible = false; } if (__G.playerRig?.group) __G.playerRig.group.visible = false; }; __G.stage.late.push(window.__hide); } })()`);
     await sleep(5000);

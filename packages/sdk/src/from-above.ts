@@ -1,5 +1,9 @@
 // A zone from straight above, with light from the north-west, as on paper maps: the picture, and the text that the map has of it.
 // The program `above` (crates/format/examples/above.rs) looks at the cooked zone; this lights what it found.
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { fingerprintFile } from './fingerprint.ts';
+
 const SIDE = 2048, CELL = 562.5, STEP = CELL / SIDE, TOPS = 32;
 /** The picture's side in pixels, and how good its WebP is. */
 export const SIZE = 512, QUALITY = 88;
@@ -111,6 +115,12 @@ function ground(stands: Stand[]): Stand[] {
 }
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** The last line of a map: which build it shows, by the print of it beside `zone.ts`. `tools/world/test/rooms.test.ts` compares it, so the map of an older zone
+ *  doesn't go out. */
+export function buildOf(folder: string): string {
+  const print = fingerprintFile(folder); return existsSync(print) ? `build ${createHash('sha256').update(readFileSync(print)).digest('hex').slice(0, 16)}\n` : '';
+}
 
 export interface FromAbove { picture: Uint8Array; map: string; roads: number; low: number; high: number; /** The picture at another size, a whole part of 2048. */ at: (size: number) => Uint8Array }
 /** `raw` and `told`: what `above` wrote, `name.above` and `name.json`. */

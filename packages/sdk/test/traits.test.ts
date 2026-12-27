@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Zone } from '../src/author.ts';
 
-const zone = (): Zone => new Zone('meadow', 1, 'full');
+const zone = (): Zone => new Zone('meadow', 1);
 
 test('a zone that says nothing of itself says that', () => {
   assert.equal(zone().traits.text(), 'traits 1\n');

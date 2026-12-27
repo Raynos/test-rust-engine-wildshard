@@ -1,23 +1,23 @@
 // Turns what the room built into what the engine can carry. The room has one world and swaps its light as the player goes down; here the air,
 // the sea, the Trench and the Dry Deep are four spaces, so every shape is cut at the still water and given to the space it lies in.
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
-import { ISLES } from './room/world/layout.ts';
+import { CELL, ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { castsShadow, leaves, far, keepShade, shareRepeats, solid, strands, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
+import { SKIN, fringe } from '../shaders/stone.ts';
 import * as sheets from '../shaders/water.ts';
+import { STONE } from './room/render/cliffDraw.ts';
 import type { buildRoom } from './build-room.ts';
 import { kitPlace, type Shore } from './pictures.ts';
 import { noiseTex } from './room/render/noiseTex.ts';
 import { TILE } from './room/render/tiles.ts';
-import { floor } from './causeway.ts';
-import { edges } from './edge.ts';
+import { sides } from './edge.ts';
 import { apart, tiles, trunkAndCrown } from './small.ts';
 import { large, shadeEdges } from './shade-edges.ts';
 import { floorsOf } from './under-floors.ts';
-import { underRocks } from './under-rocks.ts';
 import { HALF, inTrench, water } from './sea-mesh.ts';
 import { sharePieces } from './copies.ts';
 import { fewer, joinCorners, lighter } from './corners.ts';
@@ -72,7 +72,7 @@ export class Soup {
   }
 }
 const PLACE = [['position', 3], ['normal', 3], ['color', 3]] as const;
-const GROUND = [...PLACE, ['aRock', 4]] as const, BUILT = [...PLACE, ['uv', 2], ['aTile', 1], ['aNose', 1], ['aHas', 1]] as const, LEAF = [...PLACE, ['uv', 2], ['aReach', 2], ['aTile', 1]] as const;
+const GROUND = [...PLACE, ['aRock', 4]] as const, ROCK = [...PLACE, ['aRk', 3]] as const, BUILT = [...PLACE, ['uv', 2], ['aTile', 1], ['aNose', 1], ['aHas', 1]] as const, LEAF = [...PLACE, ['uv', 2], ['aReach', 2], ['aTile', 1]] as const;
 /** For each place, the number a tile of the room has among the tiles its shader holds. */
 const SLOT = Object.fromEntries((['air', 'sea', 'deep'] as const).map((p) => [p, Object.keys(TILE).map((name) => things.WORN[p].indexOf(name as never) + 1)])) as Record<Place, number[]>;
 export const missing = new Map<string, number>();
@@ -91,7 +91,7 @@ export function maker(T: Record<string, Texture>): Maker {
 }
 /** What each kind of scattered plant is drawn with (the room: scatter.ts, its materials). */
 const PLANTS: Record<string, { shader: 'built' | 'plant' | 'leaf'; set: Look }> = {
-  solid: { shader: 'built', set: {} }, sway: { shader: 'plant', set: { sway: .012, rim: .5 } }, swayGrass: { shader: 'plant', set: { sway: .16, rim: .3 } }, swaySea: { shader: 'plant', set: { sway: .11, rim: .4 } },
+  solid: { shader: 'built', set: {} }, sway: { shader: 'plant', set: { sway: .012, rim: .5 } }, swayGrass: { shader: 'plant', set: { sway: .16, rim: .3 } }, swaySea: { shader: 'plant', set: { sway: .11, rim: .4 } }, swayKelp: { shader: 'plant', set: { sway: .09, rim: .4 } },
   leaf: { shader: 'leaf', set: { wind: .002 } }, leafMid: { shader: 'leaf', set: { wind: .012 } }, leafLow: { shader: 'leaf', set: { wind: .03 } }, blade: { shader: 'plant', set: { wind: .16, wrap: -.6, rim: .2, dab: .9 } },
 };
 /** Prints in the sand have faded out by 110 m (shaders/things.ts), and have to leave soon after: far out the engine draws the cook's paint, which knows nothing of that.
@@ -120,13 +120,11 @@ const EMBER = [1.25, .8, 0];
 const named = (o: Mesh, name: string): Mesh => { o.name = name; return o; };
 const LOW = ' in deep water', NOWHERE = new Vector3();
 /** Loose pieces no longer than this leave far away: of what is built, and the slabs of stone the room lays on its cliffs, which have the cliff's own colour. */
-const BITS = 3, SLABS = 6, BOULDERS = 8;
+const BITS = 3, SLABS = 6;
 /** A thing with fewer triangles is not worth a copy of its own. */
 const LEAST = 40;
 /** Metres from the Deep's ceiling within which a root's points count as lying in it. */
 const ROOTED = .03;
-/** The peak's stones, all of which leave: the land under them takes their shape (under-rocks.ts). The other islands' stones make flat tops and blades the land can't. */
-const PEAK = 'cliff rocks of the peak', isPeak = (o: Mesh): boolean => { o.geometry.computeBoundingBox(); return o.geometry.boundingBox!.max.y > 150; };
 /** Metres across a block of buildings in a hidden place. */
 const YARD = 60;
 /** The same of a wide sheet, such as the Deep's floor. */
@@ -196,13 +194,24 @@ export function craft(root: Object3D, make: Maker, kitHigh: number, name: string
   const out = new Group(), mesh = new Mesh(lighter(all.geometry()), make(things.BUILT.air, {}, BOTH)); mesh.name = name; out.add(mesh); return out;
 }
 
-export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number, calm?: (x: number, z: number) => number): { report: Report; solids: Object3D[]; gull: Mesh } {
-  let lifted = 0; const dry: BufferGeometry[] = [], report: Report = {}, solids: Object3D[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
+/** The land that a body stands on, wherever the room draws it lower because its cliffs' rock covers it. */
+function landUnder(room: Room): BufferGeometry {
+  const { n, upper, origin } = room.world.terrain, low = room.drawn, pos: number[] = [], index: number[] = [], known = new Map<number, number>();
+  const at = (k: number): number => { let i = known.get(k); if (i === undefined) { known.set(k, (i = pos.length / 3)); pos.push(origin + (k % n) * CELL, upper[k], origin + Math.floor(k / n) * CELL); } return i; }, differs = (k: number): boolean => Math.abs(upper[k] - low[k]) > .001;
+  for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    const k = j * n + i, four = [k, k + 1, k + n, k + n + 1], x = origin + (i + .5) * CELL, z = origin + (j + .5) * CELL; if (!four.some(differs) || Math.max(Math.abs(x), Math.abs(z)) > HALF || Math.max(...four.map((q) => upper[q])) < SEA - 8) continue;
+    index.push(at(k), at(k + n), at(k + 1), at(k + 1), at(k + n), at(k + n + 1));
+  }
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setIndex(index); g.computeVertexNormals(); return g;
+}
+
+export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, shore: Shore, kitHigh: number): { report: Report; solids: Object3D[]; gull: Mesh } {
+  const dry: BufferGeometry[] = [], report: Report = {}, solids: Object3D[] = [], v = new Vector3(), q = new Quaternion(), s = new Vector3();
   const tell = (what: string, tris: number, copies: number): void => { const r = (report[what] ??= { shapes: 0, copies: 0, stored: 0, placed: 0 }); r.shapes++; r.copies += copies; r.stored += tris; r.placed += tris * copies; };
   /** `leaves`: nobody sees it from afar, so it is gone from 500 m on. It stands round its own middle, from which the engine measures. */
   const add = (what: string, where: Where, g: BufferGeometry, m: Material, solid = false, leaves: boolean | Leaving = false): Mesh | null => { if (!g.index!.count) return null; const mesh = new Mesh(g, m); if (leaves) { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()); g.translate(-at.x, -at.y, -at.z); mesh.position.copy(at); far(mesh, 'none', leaves === true ? undefined : leaves); } mesh.name = what; spaces[where].add(mesh); tell(`${what}, ${where}`, g.index!.count / 3, 1); if (solid) solids.push(mesh); if (/^(roots|sea from below|open sea floor|ceiling)/.test(what)) throwsShade(mesh, false); if (SILENT.test(what)) castsShadow(mesh, false); if (THROUGH.test(what)) open(mesh); return mesh; };
   /** What throws no shadow in the room (`castShadow` in room/render): sheets, falls and light, the roots, the rocks against the cliffs, for which the land behind them does it, and what lies on the shore. */
-  const SILENT = /^(small )?(roots|sea$|sea from below|the Maelstrom|open sea floor|ceiling|falls|risers|hot air|molten seam|prints|cliff|shore)/;
+  const SILENT = /^(small )?(roots|sea$|sea from below|the Maelstrom|open sea floor|ceiling|falls|risers|hot air|molten seam|prints|skin|fringe|shore)/;
   /** What one goes through, however whole it looks: one swims through the lower end of the sea and falls out of the Deep's ceiling, and hangs from a cable instead of walking on it. */
   const THROUGH = /^(open sea floor|ceiling of the Deep|cables of the lines)$/;
   const open = (m: Mesh): Mesh => solid(m, false);
@@ -210,10 +219,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   const add2 = (what: string, where: Where, part: Soup, m: Material, solid: boolean): void => {
     if (where === 'air') {
       const whole = part.geometry(), P = whole.attributes.position; if (what === 'buildings and props') for (let i = 0; i < P.count; i++) if (P.getY(i) > .5) { P.setX(i, clampTo(P.getX(i))); P.setZ(i, clampTo(P.getZ(i))); }
-      const { rest, blocks } = apart(whole, what === 'ground' ? SLABS : what === PEAK ? Infinity : what === 'cliff rocks' ? BOULDERS : BITS, what === 'buildings and props');
-      if (what === 'ground') lifted += underRocks(rest, (room.cliffs.children as Mesh[]).filter((o) => o.geometry && isPeak(o)));
+      const { rest, blocks } = apart(whole, what === 'ground' ? SLABS : BITS, what === 'buildings and props');
       add(what, where, rest, m, solid); if (what === 'ground') dry.push(rest);
-      for (const b of blocks) { const o = add(`small ${what}`, where, b, m, solid, true); if (o && what.startsWith('cliff')) throwsShade(o, false); } return;
+      for (const b of blocks) { const o = add(`small ${what}`, where, b, m, solid, true); } return;
     }
     if (where !== 'sea') { add(what, where, part.geometry(), m, solid); return; }
     const W = part.width, clear = new Soup(part.parts), low = new Soup(part.parts);
@@ -236,8 +244,6 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (let i = 0; i < P.count; i++) { const l = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1; all.row([P.getX(i), P.getY(i), P.getZ(i), N.getX(i) / l, N.getY(i) / l, N.getZ(i) / l, C.getX(i), C.getY(i), C.getZ(i), R.getX(i), R.getY(i), R.getZ(i), R.getW(i)]); }
     // (more than the simplifier may take back)
     const sunk = lower ? .15 : .08; for (let i = 0; i < all.n; i++) { const o = i * all.width, d = all.data; if (floors[lower ? 1 : 0](d[o], d[o + 1], d[o + 2])) { d[o + 1] -= sunk; under++; } }
-    // (the travel version's new banks fall steeply under water: there they are the reef's stone, not sand)
-    if (room.causeway && !lower) for (let i = 0; i < all.n; i++) { const o = i * all.width, d = all.data, k = Math.min(1, Math.max(0, (.8 - d[o + 4]) / .15)) * Math.min(1, Math.max(0, (SEA - 3 - d[o + 1]) / 4)); if (k > d[o + 12]) { d[o + 9] = .3; d[o + 10] = .23; d[o + 11] = .2; d[o + 12] = 2 * k; } }
     for (const [w, part] of Object.entries(deal(all, lower)) as [Where, Soup][]) add2('ground', w, part, ground[w], true);
   }
   for (const o of room.terrain.roots.children as Mesh[]) if (o.geometry?.attributes.aRock) {
@@ -247,11 +253,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     add('roots', 'deep', all.inside().geometry(), make(land.roots));
   }
 
-  if (room.causeway) {
-    const rim = new Soup(GROUND), below = [0, 1, 2, 3].map(() => new Soup(GROUND)), inner = new Soup(GROUND); edges(room.world.terrain, (r) => rim.row(r), (side) => (r) => below[side].row(r), (r) => inner.row(r));
-    add('edge of the zone', 'air', rim.geometry(), ground.air, true); for (const b of below) add('edge under the road', 'air', b.geometry(), ground.air, true, WALLS); add('edge of the zone', 'deep', inner.geometry(), ground.deep, true);
-    for (const l of room.causeway.lengths) { const look = make(things.BUILT.air, {}, BOTH); for (const [shape, name] of [[l.deck, 'boardwalk'], [l.planks, 'boardwalk planks']] as const) { const g = rowsOf(shape, 'built', 'air', kitHigh).geometry(), many = new InstancedMesh(g, look, l.at.length); many.name = name; l.at.forEach((m, i) => many.setMatrixAt(i, m)); if (shape === l.planks) far(many, 'none'); spaces.air.add(many); tell(name, g.index!.count / 3, l.at.length); } const under = new InstancedMesh(floor(), look, l.at.length); l.at.forEach((m, i) => under.setMatrixAt(i, m)); under.name = 'boardwalk floor'; under.visible = false; spaces.air.add(under); solids.push(under); }
-  }
+  { const wall = new Soup(GROUND); sides((r) => wall.row(r)); add('edge of the zone', 'deep', wall.geometry(), ground.deep, true); }
 
   // ---- the kit's props. One that stands in several places is stored once and leaves the shapes it was built into; one that a level of water or
   // the zone's edge cuts through stays there, and so does one too small to be worth a copy of its own
@@ -285,7 +287,15 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     }
   };
   for (const site of room.sites) built(site.mesh.geometry, site.layer === 'lower', 'buildings and props');
-  for (const o of room.cliffs.children as Mesh[]) if (o.geometry) built(o.geometry, false, isPeak(o) ? PEAK : 'cliff rocks');
+  // the cliffs' own skin, and the turf that hangs from its lips. What a body walks into there is the land as the room has it, which it draws
+  // let down out of the rock's way, and the walls of the two bedded coasts
+  for (const o of room.cliffs.children as Mesh[]) if (o.geometry) {
+    const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, K = g.attributes.aRk, rock = new Soup(ROCK), turf = new Soup(ROCK);
+    for (let t = 0; t < P.count; t += 3) { const to = K.getZ(t) > STONE.fringe - .5 ? turf : rock; for (let i = t; i < t + 3; i++) { const l = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1; to.row([P.getX(i), P.getY(i), P.getZ(i), N.getX(i) / l, N.getY(i) / l, N.getZ(i) / l, C.getX(i), C.getY(i), C.getZ(i), K.getX(i), K.getY(i), K.getZ(i)]); } }
+    for (const [w, part] of Object.entries(deal(rock, false)) as [Where, Soup][]) if (part.n && w !== 'deep') add(o.castShadow ? 'the sea arch' : 'skin of the cliffs', w, part.geometry(), make(SKIN[w === 'air' ? 'air' : 'sea'], {}, BOTH), o.castShadow);
+    const { air } = deal(turf, false); if (air?.n) for (const b of apart(air.geometry(), Infinity, false, 48).blocks) add('fringe of the cliffs', 'air', b, make(fringe, {}, { ...BOTH, alpha: 'mask', cutoff: .5 }), false, true);
+  }
+  for (const [what, g] of [['the land under the cliffs', landUnder(room)], ['walls of the coast', room.walls]] as const) { const m = new Mesh(g); m.name = what; m.visible = false; spaces.air.add(m); solids.push(m); }
   room.shore.traverse((o: any) => {
     if (!o.isMesh) return; if (o.material.type !== 'ShaderMaterial') return built(o.geometry, false, 'shore');
     const { air } = deal(rowsOf(o.geometry, 'plant', 'air', kitHigh), false); if (air) for (const b of apart(air.geometry(), Infinity, false, PRINTS_ACROSS).blocks) add('prints in the sand', 'air', b, make(things.print, {}, { alpha: 'blend', fog: false }), false, PRINTS);
@@ -341,7 +351,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
 
   // ---- the water. (Only the sea from above is seen through. The other sheets must be solid, or they would be drawn over what stands before them;
   // they and the roots throw no shade, as in the room: the light of the Deep comes through them.)
-  const w = water(room.world, shore, calm);
+  const w = water(room.world, shore);
   add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under));
   const throat = (place: number): SurfaceMaterial => make(sheets.throat, { place }, { ...BOTH, alpha: 'mask' });
   if (w.throat) { add('the Maelstrom', 'air', w.throat.inside, throat(0)); add('the Maelstrom from the sea', 'sea', w.throat.sea, throat(1)); add('the Maelstrom from the Deep', 'deep', w.throat.deep, throat(2)); }
@@ -351,8 +361,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   // (the cliffs' kit rocks throw no shade in the room either: the land behind them does)
   // (small things and all that lies under water leave far away in any case, so there a copy pays from a few triangles on. The room tints every
   // triangle by chance, 6% either way, so two copies may differ by 13%: each then wears the first one's chance.)
-  for (const [where, s] of Object.entries(spaces)) for (const [name, which] of [['built', /^(buildings|lifts)/], ['shore', /^shore/], ['cliffs', /^cliff/], ['small things', /^small (buildings|lifts)/], ['small shore', /^small shore/], ['small rocks', /^small cliff/]] as const) {
-    const own = new Group(); own.name = name === 'shore' ? 'built' : name === 'small shore' ? 'small things' : name; if (/^(cliffs|small rocks)$/.test(name)) throwsShade(own, false); if (/^(small )?(cliffs|rocks|shore)$/.test(name)) { own.userData.silent = true; castsShadow(own, false); } for (const o of [...s.scene.children]) if (which.test(o.name)) { own.add(o); const i = solids.indexOf(o as Mesh); if (i >= 0) solids.splice(i, 1); }
+  for (const [where, s] of Object.entries(spaces)) for (const [name, which] of [['built', /^(buildings|lifts)/], ['shore', /^shore/], ['small things', /^small (buildings|lifts)/], ['small shore', /^small shore/]] as const) {
+    const own = new Group(); own.name = name === 'shore' ? 'built' : name === 'small shore' ? 'small things' : name; if (/^(small )?shore$/.test(name)) { own.userData.silent = true; castsShadow(own, false); } for (const o of [...s.scene.children]) if (which.test(o.name)) { own.add(o); const i = solids.indexOf(o as Mesh); if (i >= 0) solids.splice(i, 1); }
     if (!own.children.length) continue; const goes = where !== 'air' || name.startsWith('small');
     s.add(own); solids.push(own); const found = shareRepeats(own, { least: 150 }), pieces = goes ? sharePieces(own, LEAST, .13) : null, done = new Map<BufferGeometry, BufferGeometry>(), single: BufferGeometry[] = [];
     own.traverse((o: any) => { if (!o.isMesh) return; let g = done.get(o.geometry); if (!g) { done.set(o.geometry, (g = joinCorners(o.geometry))); if (!o.isInstancedMesh) single.push(g); } o.geometry = g; });
@@ -397,7 +407,6 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
       let solid = false; for (const o of list) { const i = solids.indexOf(o); if (i >= 0) { solids.splice(i, 1); solid = true; } else if (solids.includes(o.parent as Object3D)) solid = true; o.removeFromParent(); } if (solid) solids.push(...ones); spaces[where].add(...ones);
     }
   }
-  report["the land's points moved out under its stones"] = { shapes: 0, copies: lifted, stored: 0, placed: 0 };
   report["the land's points sunk under floors in its plane"] = { shapes: 0, copies: under, stored: 0, placed: 0 };
   return { report, solids, gull };
 }

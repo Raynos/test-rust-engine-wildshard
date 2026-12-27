@@ -1,6 +1,6 @@
 // Writes the names of a zone's spaces and movers into its zones/<zone>/whole.txt, from the zone's own new build:
 //
-//   node tools/whole/names.ts out/<zone>.travel.wspack [whole.txt]
+//   node tools/whole/names.ts out/<zone>.wspack [whole.txt]
 //
 // Places, walks and notes in the file stay as they are. New rooms need a `place` and a `walk` line by hand.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

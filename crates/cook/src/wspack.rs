@@ -38,7 +38,6 @@ macro_rules! words {
 }
 
 words! {
-    Variant { Full, Travel, }
     Kind { Static, Plant, Tree, Rock, }
     Far { Auto, None, Card, Keep, }
     Side { Front, Double, }
@@ -74,7 +73,6 @@ json! {
     Zone {
         slug: String,
         name: String,
-        variant: Variant,
         seed: f64,
         source: String,
         bounds: [f32; 6],
@@ -102,6 +100,8 @@ json! {
     Leaves { each: u32, steps: Vec<(u32, f64)>, }
     LowFog { density: f32, height: f32, }
     SunFog { color: V3, power: f32, }
+    /// Lies over what is painted, in the place of what the zone's own shaders lay there: 1 - exp(-density x metres).
+    Veil { color: V3, density: f32, }
     Extra { name: String, size: u32, data: Ref, }
     Instances {
         mesh: usize,
@@ -149,6 +149,9 @@ json! {
         /// False if its shader does its own fog.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fog: Option<bool>,
+        /// False if it wears its own shader even where Low graphics paint the rest. `surface` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        painted: Option<bool>,
         /// False if it gets the whole sun, whatever stands before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         takes_shade: Option<bool>,
@@ -248,6 +251,8 @@ json! {
         most: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sun: Option<SunFog>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        veil: Option<Veil>,
     }
     Opening { from: usize, to: usize, quad: Vec<V3>, }
     Mover {
@@ -587,6 +592,12 @@ impl Pack {
             {
                 return Err(format!("spaces[{i}].sun.offset takes metres from 0 to 5"));
             }
+            if let Some(f) = &s.fog.veil {
+                finite(&f.color, format!("spaces[{i}].fog.veil"))?;
+                if !(f.density > 0.0 && f.density.is_finite()) || s.fog.sun.is_some() {
+                    return Err(format!("spaces[{i}].fog.veil needs a density over 0, and no colour towards the sun beside it"));
+                }
+            }
             if let Some(f) = &s.fog.sun {
                 finite(&f.color, format!("spaces[{i}].fog.sun"))?;
                 if !(f.power.is_finite() && f.power > 0.0) || s.sun.is_none() {
@@ -725,7 +736,6 @@ impl PackBuilder {
             zone: Zone {
                 slug: slug.into(),
                 name: slug.into(),
-                variant: Variant::Full,
                 seed: 1.0,
                 source: "test".into(),
                 bounds,
@@ -740,6 +750,7 @@ impl PackBuilder {
                 cutoff: None,
                 screen: None,
                 fog: None,
+                painted: None,
                 takes_shade: None,
                 standard: Some(Standard {
                     color: [1.0; 3],
@@ -766,7 +777,7 @@ impl PackBuilder {
                     material: None,
                 },
                 ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
-                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None, veil: None },
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
                 glow: None,

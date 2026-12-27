@@ -52,6 +52,8 @@ const COLUMN_CEL = /* glsl */ `varying vec2 vUv; varying vec3 vW; varying vec3 v
       #include <colorspace_fragment>
       return;
     }
+    // a lens in the fall sees through what is next to it: the spray round it was one white frame
+    float nearK = uDir < 0.0 ? smoothstep(4.0, 17.0, length(cameraPosition - vW)) : 1.0;
     if (vUv.y > 1.5) {
       float t = fract(vUv.y);
       if (vUv.y < 3.5) {
@@ -69,14 +71,14 @@ const COLUMN_CEL = /* glsl */ `varying vec2 vUv; varying vec3 vW; varying vec3 v
         float top = 0.3 + 0.7 * smoothstep(0.3, 0.72, tn + 0.12 * sin(uT * 1.9 + vUv.x * 40.0));
         float sp = (1.0 - smoothstep(top * 0.72, top, t + (tn2 - 0.5) * 0.24)) * smoothstep(0.0, 0.06, t);
         float face = abs(dot(normalize(vW.xz - vC.xz), normalize(cameraPosition.xz - vW.xz)));
-        gl_FragColor = vec4(mix(uB, uA, 0.18 * t), sp * (0.92 - 0.35 * t) * smoothstep(0.1, 0.6, face) * uAlpha);
+        gl_FragColor = vec4(mix(uB, uA, 0.18 * t), sp * (0.92 - 0.35 * t) * smoothstep(0.1, 0.6, face) * uAlpha * nearK);
       } else {
         // mist: soft torn puffs that rise off the foot and are gone a few metres up
         float mn = texture2D(uNoiseTex, vec2(vUv.x * 2.0 + uT * 0.008, t * 0.45 - uT * 0.05)).r;
         // the skirt is a cone: it is drawn only where it faces the eye, so it never shows its own outline
         float face = abs(dot(normalize(vW.xz - vC.xz), normalize(cameraPosition.xz - vW.xz)));
         float mist = smoothstep(0.34, 0.7, mn + (0.5 - t) * 0.3) * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.2, 0.9, t)) * smoothstep(0.25, 0.8, face);
-        gl_FragColor = vec4(mix(uA, uB, 0.9), mist * 0.7 * uAlpha);
+        gl_FragColor = vec4(mix(uA, uB, 0.9), mist * 0.7 * uAlpha * nearK);
       }
       #include <colorspace_fragment>
       return;
@@ -132,7 +134,7 @@ const COLUMN_CEL = /* glsl */ `varying vec2 vUv; varying vec3 vW; varying vec3 v
     // a riser is brightest and thickest where it leaves the floor
     float rise = uDir > 0.0 ? 1.0 - smoothstep(0.0, 0.07, p) : 0.0;
     c = mix(c, uB, rise * 0.5);
-    float a = (sheet * (1.0 - 0.45 * p) + light * 0.2 + white * 0.46 + rise * 0.3) * edge * body * base * uAlpha;
+    float a = (sheet * (1.0 - 0.45 * p) + light * 0.2 + white * 0.46 + rise * 0.3) * edge * body * base * uAlpha * (0.12 + 0.88 * nearK);
     gl_FragColor = vec4(c, a);
     #include <colorspace_fragment>
   }`;
@@ -206,13 +208,25 @@ export class WorldFx {
   /** set true once the lens is back in the lighthouse */
   lighthouseLit = false;
 
-  /** The lighthouse beam: sweeps once, then holds on the Crown Stones (the quest's clue). */
+  private poolK = 0;
+  private pool: THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial> | null = null;
+  /** a scene can turn it up (1: as it is) */
+  beamK = 1;
+  /** the lens is in, and the lamp has not caught yet (a scene) */
+  beamHeld = false;
+  /** it stands level where it caught, short of where it will point (a scene); let go, it swings the rest of the way and dips */
+  beamStuck = false;
+  private glow: THREE.Sprite | null = null;
+  /** What the beam points at once it has swung round: a place under the sea (the story's clue). Null: it turns, like any lighthouse. */
+  beamAt: THREE.Vector3 | null = new THREE.Vector3(0, -30, 0);
+
+  /** The lighthouse beam: comes round once as it is lit, then tips down into the sea and holds there. */
   setLighthouse(lamp: THREE.Vector3): void {
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0.3 } },
+      transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0.3 }, uFar: { value: 0 } },
       // a soft shaft: bright through its middle, gone at its silhouette, fading with distance from the lamp
       vertexShader: 'varying float vU; varying vec3 vN; varying vec3 vV; void main(){ vU = position.z; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'varying float vU; varying vec3 vN; varying vec3 vV; uniform float uK; void main(){ float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.5); float a = pow(1.0 - smoothstep(0.0, 260.0, vU), 1.6) * core * uK; gl_FragColor = vec4(1.0, 0.9, 0.58, a); }',
+      fragmentShader: 'varying float vU; varying vec3 vN; varying vec3 vV; uniform float uK; uniform float uFar; void main(){ float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.5); float a = mix(pow(1.0 - smoothstep(0.0, 260.0, vU), 1.6), 0.55, uFar) * core * uK; gl_FragColor = vec4(1.0, 0.9, 0.58, a); }',
     });
     const g = new THREE.CylinderGeometry(7, 0.7, 260, 20, 1, true); g.rotateX(Math.PI / 2); g.translate(0, 0, 130);
     const grp = new THREE.Group();
@@ -221,6 +235,21 @@ export class WorldFx {
     const orb = new THREE.Mesh(new THREE.OctahedronGeometry(1.3), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.6, 1.6) }));
     grp.add(a, b, orb); grp.position.copy(lamp); grp.rotation.x = 0.05; grp.visible = false;
     this.group.parent!.add(grp);
+    // where it goes into the sea: a pool of light, seen from anywhere on the water
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(15, 40), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0 }, uT: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy / 15.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vP; uniform float uK; uniform float uT; void main(){ float r = length(vP), a = atan(vP.y, vP.x); float edge = 0.86 + 0.05 * sin(a * 5.0 + uT) + 0.04 * sin(a * 9.0 - uT * 1.7); float k = smoothstep(edge, edge - 0.12, r) * 0.45 + smoothstep(0.6, 0.0, r) * 0.55 + smoothstep(0.05, 0.0, abs(r - edge + 0.05)) * 0.5; gl_FragColor = vec4(vec3(1.0, 0.9, 0.62), k * uK); }',
+    }));
+    pool.rotation.x = -Math.PI / 2; pool.renderOrder = 13; pool.visible = false;
+    this.group.parent!.add(pool); this.pool = pool;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const c2 = cv.getContext('2d')!, gr = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,246,214,1)'); gr.addColorStop(0.22, 'rgba(255,224,140,.85)'); gr.addColorStop(0.55, 'rgba(255,190,90,.22)'); gr.addColorStop(1, 'rgba(255,170,70,0)');
+    c2.fillStyle = gr; c2.fillRect(0, 0, 64, 64);
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    this.glow.renderOrder = 15; this.glow.visible = false; this.group.parent!.add(this.glow);
+
     this.beam = grp; this.beamMat = m;
   }
 
@@ -240,26 +269,88 @@ export class WorldFx {
     }
   }
 
-  update(dt: number, cam: THREE.Vector3, night = 0): void {
+  private spring: { spec: RiserSpec; mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>; k: number } | null = null;
+  private springOn = false;
+  /** The riser that breaks through the floor of a pit (game/wayOut.ts): it shoots up in a second, and sinks back when it goes. */
+  setSpring(r: RiserSpec | null, dt: number): void {
+    let s = this.spring;
+    if (r && s?.spec.x !== r.x) {
+      if (s) this.dropSpring();
+      const hh = r.y1 - r.y0, g = new THREE.CylinderGeometry(r.r * 0.62, r.r * 1.25, hh, 12, 1, true); g.translate(0, hh / 2, 0);
+      const mesh = new THREE.Mesh(g, columnMat(0x7ffff0, 0xffffff, hh / (r.r * 4), 1, 12, 0.6)); mesh.position.set(r.x, r.y0, r.z); mesh.renderOrder = 12;
+      this.group.add(mesh); this.mats.push(mesh.material); this.risers.push(r);
+      s = this.spring = { spec: r, mesh, k: 0 };
+      for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, d = Math.random() * r.r * 1.6; this.vfx.p(PT.puff, r.x + Math.cos(a) * d, r.y0 + 1.2, r.z + Math.sin(a) * d, Math.cos(a) * 3, 2 + Math.random() * 5, Math.sin(a) * 3, 0.9, 0xdffcff, 0.5, 0.9); }
+    }
+    this.springOn = !!r;
+    if (!s) return;
+    s.k = Math.min(1, Math.max(0, s.k + (this.springOn ? dt / 0.9 : -dt / 1.4)));
+    s.mesh.scale.set(0.4 + 0.6 * s.k, Math.max(0.01, 1 - (1 - s.k) ** 3), 0.4 + 0.6 * s.k);
+    if (!this.springOn && s.k <= 0) this.dropSpring();
+  }
+  private dropSpring(): void {
+    const s = this.spring!;
+    this.group.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose();
+    this.mats.splice(this.mats.indexOf(s.mesh.material), 1); this.risers.splice(this.risers.indexOf(s.spec), 1);
+    this.spring = null;
+  }
+
+  /** `deepSeen`: the Deep's own land is drawn (gfx.ts), so what falls and glows in it may be */
+  update(dt: number, cam: THREE.Vector3, night = 0, deepSeen = true): void {
     this.t += dt; this.acc += dt;
     if (this.beam && this.beamMat) {
-      this.beam.visible = this.lighthouseLit && cam.y > CEIL;
-      if (this.lighthouseLit) {
-        // one full sweep on lighting, then a slow sway about the bearing of the Crown Stones
-        const target = Math.atan2(0 - this.beam.position.x, 0 - this.beam.position.z);
-        this.beamA = Math.min(this.beamA + dt, 1e6);
-        const sweep = Math.max(0, 1 - this.beamA / 5);
-        this.beam.rotation.y = target + sweep * sweep * 6.283 + Math.sin(this.t * 0.25) * 0.1;
-        this.beamMat.uniforms.uK.value = 0.1 + night * 0.4;
+      this.beam.visible = this.lighthouseLit && !this.beamHeld && cam.y > CEIL;
+      if (!this.beam.visible && this.pool) { this.pool.visible = false; this.glow!.visible = false; }
+      if (this.lighthouseLit && !this.beamHeld) {
+        const p = this.beam.position, to = this.beamAt;
+        this.beam.children[1].visible = !to; // pointing at something it is one beam; turning, two
+        this.beamA = this.beamStuck ? 3.6 : Math.min(this.beamA + dt, 1e6);
+        // level for one full turn, slowing; then it dips, and lies still with only a breath of sway
+        const sweep = Math.max(0, 1 - this.beamA / 5), dip = Math.min(1, Math.max(0, (this.beamA - 3.6) / 2.4)), k = dip * dip * (3 - 2 * dip);
+        let yaw: number, down = 0.05;
+        if (to) {
+          const far = Math.hypot(to.x - p.x, to.z - p.z);
+          yaw = Math.atan2(to.x - p.x, to.z - p.z) + sweep * sweep * 6.283 + Math.sin(this.t * 0.25) * 0.012;
+          down += (Math.atan2(p.y - to.y, far) - 0.05) * k;
+          this.beam.scale.z = 1 + (Math.hypot(far, p.y - to.y) / 260 - 1) * k;
+        } else { yaw = this.beam.rotation.y + dt * 0.5; this.beam.scale.z = 1; }
+        // (a new place to point at: it swings there, it does not jump)
+        const was = this.beam.rotation, turn = Math.atan2(Math.sin(yaw - was.y), Math.cos(yaw - was.y));
+        const most = sweep > 0 || !to ? 1 : 1 - Math.exp(-dt * 1.2);
+        was.order = 'YXZ'; was.y += turn * most; was.x += (down - was.x) * (sweep > 0 ? 1 : 1 - Math.exp(-dt * 1.6));
+        this.beamMat.uniforms.uK.value = ((to ? 0.2 : 0.1) + night * 0.4) * this.beamK;
+        // the lamp itself, over the panes on whichever side it is seen from
+        const G = this.glow!; G.visible = this.beam.visible;
+        
+        // (beside it, it is a bright room and not a fog over whoever stands there)
+        const near = Math.min(1, Math.max(0, (cam.distanceTo(p) - 6) / 22));
+        G.position.copy(cam).sub(p).setLength(3.4 - 1.4 * (1 - near)).add(p); G.scale.setScalar((8 + night * 4) * (0.35 + 0.65 * near) * (1 + Math.sin(this.t * 9) * 0.02)); G.material.opacity = (0.35 + night * 0.6) * (0.75 + 0.25 * near);
+        this.beamMat.uniforms.uFar.value = to ? k : 0;
+        const pool = this.pool!, d = this.poolK += ((to && k >= 1 ? 1 : 0) - this.poolK) * Math.min(1, dt * 1.5);
+        pool.visible = d > 0.01;
+        if (to && pool.visible) {
+          // the point where the shaft meets the surface, on its way down to what it seeks
+          const u = (p.y - 0.4) / (p.y - to.y);
+          pool.position.set(p.x + (to.x - p.x) * u, 0.55, p.z + (to.z - p.z) * u);
+          pool.material.uniforms.uK.value = d * (0.35 + night * 0.4); pool.material.uniforms.uT.value = this.t;
+        }
       } else this.beamA = 0;
     }
     for (const m of this.mats) m.uniforms.uT.value = this.t;
-    this.group.visible = cam.y < CEIL + 30 || Math.hypot(cam.x - MAELSTROM.x, cam.z - MAELSTROM.z) < 140;
+    // (by the Maelstrom only where its throat shows the Deep: else the falls stood in the sea as pale stripes)
+    this.group.visible = cam.y < CEIL + 30 || (cam.y > -8 && deepSeen && Math.hypot(cam.x - MAELSTROM.x, cam.z - MAELSTROM.z) < 140);
     if (this.acc < 0.05) return;
     this.acc = 0;
     for (const f of this.falls) {
       if (Math.abs(cam.x - f.x) + Math.abs(cam.z - f.z) > 110 || cam.y > CEIL) continue;
-      for (let i = 0; i < 3; i++) { const a = Math.random() * 6.283, d = Math.random() * f.r * 1.3; this.vfx.p(PT.puff, f.x + Math.cos(a) * d, f.y + 0.4, f.z + Math.sin(a) * d, Math.cos(a) * (2 + Math.random() * 3), 1.5 + Math.random() * 2.5, Math.sin(a) * (2 + Math.random() * 3), 0.7 + Math.random() * 0.6, 0xbfeaff, 0.22, 0.85, 0.5, 1.6, false); }
+      // the spray keeps off whoever the frame is about: beside the water it thins to a few small wisps, and none is thrown that
+      // would drift within two metres of him (it stood round him in a ring of clouds as tall as he is)
+      const K = this.vfx.keep, by = Math.hypot(K.x - f.x, K.z - f.z) < f.r * 1.3 + 9 && Math.abs(K.y - f.y) < 6;
+      for (let i = 0; i < (by ? 1 : 3); i++) {
+        const a = Math.random() * 6.283, d = Math.random() * f.r * 1.3, x = f.x + Math.cos(a) * d, z = f.z + Math.sin(a) * d, v = (2 + Math.random() * 3) * (by ? 0.6 : 1), T = 0.7 + Math.random() * 0.6;
+        if (by) { const e = v * T * 0.7, t = Math.max(0, Math.min(e, (K.x - x) * Math.cos(a) + (K.z - z) * Math.sin(a))); if (Math.hypot(x + Math.cos(a) * t - K.x, z + Math.sin(a) * t - K.z) < 2.2) continue; }
+        this.vfx.p(PT.puff, x, f.y + 0.4, z, Math.cos(a) * v, (1.5 + Math.random() * 2.5) * (by ? 0.5 : 1), Math.sin(a) * v, T, 0xbfeaff, by ? 0.14 : 0.22, by ? 0.42 : 0.85, 0.5, 1.6, false);
+      }
       const a = Math.random() * 6.283; this.vfx.p(PT.drop, f.x + Math.cos(a) * f.r, f.y + 0.5, f.z + Math.sin(a) * f.r, Math.cos(a) * 4, 5 + Math.random() * 4, Math.sin(a) * 4, 0.9, 0xffffff, 0.16, 0.04, 14, 0.4, false);
     }
     for (const r of this.risers) {

@@ -76,7 +76,8 @@ pub struct ZoneRow {
     pub box_min: [f32; 4],
     /// `w` is ours: how much of that picture shows, 0 to 1.
     pub box_max: [f32; 4],
-    /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
+    /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round. Under 0 it is a veil
+    /// instead, over what is painted: its colour, and by how much a metre of it thins what lies behind, `exp(w * metres)`.
     pub sun_fog: [f32; 4],
     /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
     /// ground, 0 where the cook's share of open sky dims it. Between the two the zone's own shaders give that part back,
@@ -268,6 +269,9 @@ impl PlacedRow {
     /// Add this for a standard material: `params[0].w` is how rough it is and `params[1].w`
     /// how metallic.
     pub const STANDARD: u32 = 1 << 27;
+    /// Add one of these for a material of the first or the second look that keeps its picture far away:
+    /// `format::types::material_flags::KEEPS`.
+    pub const KEEPS: [u32; 2] = [1 << 28, 1 << 29];
 
     pub fn bits(function: u32, moves: bool, list: u32, cutoff: u8) -> u32 {
         debug_assert!(function < 8 && list < 256);

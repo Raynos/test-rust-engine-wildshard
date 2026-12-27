@@ -36,10 +36,6 @@ pub const MAJOR: u16 = 2;
 /// Newer minor versions only add chunks.
 pub const MINOR: u16 = 0;
 
-pub mod header_flags {
-    /// The zone's "travel" variant.
-    pub const TRAVEL: u32 = 1;
-}
 pub mod chunk_flags {
     /// A reader that doesn't know this chunk must refuse the file.
     pub const REQUIRED: u16 = 1;
@@ -112,6 +108,9 @@ pub mod material_flags {
     /// point says how much of it is this material. A zone has two such looks at most. `KEEPS[k]` is on every material
     /// of look `k`; the first of them speaks for all. See [`crate::far`].
     pub const KEEPS: [u32; 2] = [8, 16];
+    /// It wears its own shader even where Low graphics paint the rest: what is nothing without it, such as the sea's
+    /// underside. A page that doesn't know it paints it.
+    pub const NEVER_PAINTED: u32 = 32;
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;

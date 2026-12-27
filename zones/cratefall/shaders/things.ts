@@ -118,6 +118,15 @@ export const water = shader({
   name: 'water', uses: ['end'], textures: ['noise'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], bed: [.021, .063, .074], dye: [.5, .2, .24], bank: [.2, .17, .11], banks: 0 },
   code: `
 fn @r(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o * p.time, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
+/** The net of light on the bed: where two drifting fields of the noise are equal (the room's gfx/caustics.ts). */
+fn @net(m: MaterialRow, p: PixelIn, q: vec2f, soft: f32) -> f32 {
+  let t = p.time; let wide = exp2(1.2 + soft * 2.6); let dx = p.ddx_pos.xz; let dy = p.ddy_pos.xz;
+  let bend = ws_tex(m, $noise, q * .031 + t * vec2f(.009, -.007), dx * .031, dy * .031).rg - .5;
+  let a = ws_tex(m, $noise, q * .19 + bend * .1 + t * vec2f(.016, .009), dx * .19 * wide, dy * .19 * wide);
+  let b = ws_tex(m, $noise, q * .27 - bend * .08 + vec2f(.37, .61) - t * vec2f(.011, .014), dx * .27 * wide, dy * .27 * wide);
+  let w = mix(.03, .11, soft); let l = w / (w + abs(a.gr - b.gr)); let k = l * l;
+  return (k.x + k.y * .8) * (.55 + .75 * smoothstep(.25, .8, a.b));
+}
 fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = p.pos.xz;
   let n1 = @r(m, p, .035, vec2f(.012, .008));
@@ -134,9 +143,15 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let pass_ = exp(-through * $dye);
   let keep = dot(pass_, vec3f(.3333));
   let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.13 + .7 * day) * (.94 + .1 * n1.g));
-  let under = vec3f(.3, .25, .17) * (z.sun_col.rgb * (z.sun_dir.y * p.sun) + z.amb_up.rgb) * .3183;
+  // The bed: sand at the edge, blue-green silt from 2.5 m down, and the net that the ripples throw on it. What stands
+  // behind shows with one opacity for all colours, so what each colour has more or less of it is added here.
+  let bed = mix(vec3f(.3, .25, .17), vec3f(.069, .12, .143), smoothstep(.3, 2.5, d) * .8 * step(.001, $banks));
+  let light = z.sun_col.rgb * (z.sun_dir.y * p.sun * .3183);
+  let soft = clamp(d / 5.0, 0.0, 1.0);
+  let net = @net(m, p, q + (z.sun_dir.xz / max(z.sun_dir.y, .3) - p.view.xz / max(p.view.y, .3) * .7) * d, soft) * 1.25 - .22;
+  let under = bed * (light + z.amb_up.rgb * .3183);
   var a = 1.0 - keep;
-  var c = max(body * (1.0 - pass_) + under * (pass_ - keep), vec3f(0.0)) / max(a, .02);
+  var c = max(body * (1.0 - pass_) + under * (pass_ - keep) + bed * light * pass_ * (net * smoothstep(0.0, .22, d) * (1.0 - soft * soft)), vec3f(0.0)) / max(a, .02);
   let shine = .025 + .975 * e * e * e * e * e;
   let seen = mix(z.fog.rgb, sky, clamp(R.y * 1.7, 0.0, 1.0)) * (.82 + .22 * ws_tex(m, $noise, R.xz / (max(.16, R.y) + .15) * .19, vec2f(.02, 0.0), vec2f(0.0, .02)).b);
   // what stands round it, mirrored: the room marches through its finished frame for this

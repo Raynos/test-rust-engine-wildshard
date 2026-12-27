@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Chrome, SOFTWARE } from '../../shader/src/check/index.ts';
-import { fromAbove, QUALITY, SIZE, type Told } from './from-above.ts';
+import { buildOf, fromAbove, QUALITY, SIZE, type Told } from './from-above.ts';
 import { program } from './kit.ts';
 import { encodePng } from './png.ts';
 import { findZone, repoRoot, slugOf } from './run.ts';
@@ -29,8 +29,8 @@ export async function makeMap(target: string): Promise<number> {
     const chrome = await Chrome.start(SOFTWARE).catch((e: Error): never => { throw new Error(`The map's picture needs Chrome to become a WebP: ${e.message}.\n  Fix: install Chrome, or say where it is: CHROME=<its path>`); });
     let webp: string; try { webp = await chrome.run(toWebp, { png: encodePng({ data: one.picture, width: SIZE, height: SIZE }).toString('base64'), quality: QUALITY }); } finally { await chrome.stop(); }
     const bytes = Buffer.from(webp, 'base64');
-    mkdirSync(join(folder, 'menu'), { recursive: true });
-    writeFileSync(join(folder, 'menu', 'above.webp'), bytes); writeFileSync(join(folder, 'map.txt'), one.map); writeFileSync(join(root, 'out', `${slug}.map`), one.map);
+    const map = one.map + buildOf(folder); mkdirSync(join(folder, 'menu'), { recursive: true });
+    writeFileSync(join(folder, 'menu', 'above.webp'), bytes); writeFileSync(join(folder, 'map.txt'), map); writeFileSync(join(root, 'out', `${slug}.map`), map);
     console.log(`${slug} from above: menu/above.webp, ${SIZE} x ${SIZE}, ${bytes.length.toLocaleString('en-US')} bytes, and map.txt. Heights ${one.low} m to ${one.high} m, roads ${one.roads} letters`);
     return 0;
   } finally { rmSync(work, { recursive: true, force: true }); }

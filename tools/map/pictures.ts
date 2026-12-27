@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fromAbove, QUALITY, SIZE, type Told } from '../../packages/sdk/src/from-above.ts';
+import { buildOf, fromAbove, QUALITY, SIZE, type Told } from '../../packages/sdk/src/from-above.ts';
 import { encodePng } from '../../packages/sdk/src/png.ts';
 
 const [folder, ...more] = process.argv.slice(2), big = more[0] === '--big' ? more[1] : undefined;
@@ -27,7 +27,7 @@ try {
     if (big) writeFileSync(join(big, `${name}.png`), encodePng({ data: one.at(1024), width: 1024, height: 1024 }));
     const run = spawnSync('cwebp', ['-quiet', '-m', '6', '-sharp_yuv', '-q', String(QUALITY), png, '-o', out], { stdio: 'inherit' });
     if (run.status !== 0) throw new Error(`cwebp failed: ${run.error?.message ?? run.status}. It comes with: brew install webp`);
-    writeFileSync(join(zones, name, 'map.txt'), one.map);
+    writeFileSync(join(zones, name, 'map.txt'), one.map + buildOf(join(zones, name)));
     bytes += statSync(out).size;
     console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, road ${one.roads} letters, ${one.low} m to ${one.high} m`);
   }

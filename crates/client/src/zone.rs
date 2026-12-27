@@ -170,6 +170,8 @@ pub struct Facts {
     pub shaders: Vec<u32>,
     /// The materials that its ground wears: `stand_on`. The file doesn't say it, the zone's `.traits` do.
     pub grounds: Vec<u32>,
+    /// The materials that wear their own shader in Low graphics too: `material_flags::NEVER_PAINTED`.
+    pub never_painted: Vec<u32>,
     pub materials: Vec<MaterialRow>,
     pub looks: Vec<Look>,
     pub jobs: Vec<Job>,
@@ -275,6 +277,7 @@ impl Facts {
         put(cast_slice(&self.skies));
         put(cast_slice(&self.keeps));
         put(cast_slice(&self.shaders));
+        put(cast_slice(&self.never_painted));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
         put(cast_slice(&self.jobs));
@@ -312,6 +315,7 @@ impl Facts {
             skies: take(b)?,
             keeps: take(b)?,
             shaders: take(b)?,
+            never_painted: take(b)?,
             grounds: Vec::new(),
             materials: take(b)?,
             looks: take(b)?,
@@ -970,6 +974,11 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         if m.screen == 2 {
             bits |= PlacedRow::MIRROR;
         }
+        for (of_file, of_row) in material_flags::KEEPS.iter().zip(PlacedRow::KEEPS) {
+            if m.flags & of_file != 0 && m.shader != NONE {
+                bits |= of_row;
+            }
+        }
         facts.materials.push(row);
         facts.looks.push(Look { job, variant, bits });
     }
@@ -1001,6 +1010,8 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         f.map_or(0, |f| number_of(String::from_utf8_lossy(&f.name).trim_end_matches('\0')))
     };
     facts.shaders = shard.materials.iter().map(named).collect();
+    let never = shard.materials.iter().enumerate().filter(|(_, m)| m.flags & material_flags::NEVER_PAINTED != 0 && m.shader != NONE);
+    facts.never_painted = never.map(|(i, _)| i as u32).collect();
     let part = |f: u32, wgsl: &str| -> ZoneShader {
         let f = &shard.shader_functions[f as usize];
         let name = String::from_utf8_lossy(&f.name);
@@ -1382,6 +1393,7 @@ mod tests {
             }],
             lamp_movers: vec![-1, 4],
             mounts: vec![[1, 3]],
+            never_painted: vec![0, 7],
             record: vec![9; 4096],
             ..Default::default()
         };

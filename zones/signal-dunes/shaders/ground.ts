@@ -2,12 +2,14 @@
 import type { Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { POOL, TOWN } from '../src/room/world/zone.ts';
-import { AMBS, SKYH, SKYZ, SUNC, WIND, f, hex } from './common.ts';
+import { AMBS, SKYH, SKYZ, SUNC, WIND, f, hex, v3 } from './common.ts';
 
-export const ground: Shader = wgsl({
+/** `fires`: the feet of the camp fires. The sand and the stones round each are black with soot, in and out with the grit, to 1.2 m. */
+export const ground = (fires: readonly (readonly [number, number, number])[]): Shader => wgsl({
   name: 'dunes_ground', textures: ['shape', 'kinds', 'stones', 'noise', 'comb', 'minerals', 'halite'],
   code: /* wgsl */ `
 fn dunes_ground_n(p: PixelIn, m: MaterialRow, uv: vec2f, s: f32) -> vec4f { return ws_tex(m, $noise, uv, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
+const dunes_ground_FIRES = array<vec3f, ${fires.length}>(${fires.map(v3).join(', ')});
 fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let wp = p.pos; let at = wp.xz; let SUNC = ${SUNC}; let L = z.sun_dir.xyz; let V = p.view; let dist = p.dist;
   let uvZ = at / 500.0 + 0.5; let zx = p.ddx_pos.xz / 500.0; let zy = p.ddy_pos.xz / 500.0;
@@ -125,7 +127,10 @@ fn surface_dunes_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let R = reflect(-V, normalize(mix(Nd, vec3f(0.0, 1.0, 0.0), 0.85))); let sd = max(dot(R, L), 0.0); let k = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * gloss * 0.85;
     g = g * (1.0 - k) + (mix(${SKYH}, ${SKYZ}, pow(max(R.y, 0.0), 0.5)) + SUNC * (pow(sd, 90.0) * 1.5 + pow(sd, 900.0) * 9.0) * sh) * k; c *= 1.0 - k;
   }
-  var s: Surface; s.color = c * around; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g; s.metal = 0.0; s.lit = 0.0; return s;
+  // Soot in the bed of a camp fire and close round it, on all light: the sun's, the sky's and the fire's own.
+  var pit = 1.0;
+  if (dist < 90.0) { for (var i = 0; i < ${fires.length}; i++) { pit *= mix(0.076, 1.0, smoothstep(0.35, 1.22, distance(wp, dunes_ground_FIRES[i]) + (n3.b - 0.5) * 0.5)); } }
+  var s: Surface; s.color = c * around * pit; s.alpha = 1.0; s.nrm = ns; s.rough = 1.0; s.glow = g * pit; s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
-export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>): SurfaceMaterial => surface(ground, maps, { name: 'sand' });
+export const groundMaterial = (maps: Record<'shape' | 'kinds' | 'stones' | 'noise' | 'comb' | 'minerals' | 'halite', Texture>, fires: Parameters<typeof ground>[0]): SurfaceMaterial => surface(ground(fires), maps, { name: 'sand' });

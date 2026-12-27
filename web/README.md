@@ -130,6 +130,8 @@ repeats what they say.
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |
+|                 |          | 3: instead what one looks through, as water    |
+|                 |          | is. 4: both                                    |
 | `skies`         | 1        | the sky is drawn so many times smaller each    |
 |                 |          | way, 1 to 8, and then laid behind the rest     |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |

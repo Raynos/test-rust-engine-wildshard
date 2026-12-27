@@ -85,45 +85,64 @@ pub enum Shaders {
     /// Those too that the ground wears. One stands on it and looks at it from a metre and a half, and its picture has
     /// far more in it than its points know: without it a floor of cut wood lost its rings.
     Ground,
+    /// Those of `Few`, and of what one looks through, as water is. Painted, a sea was one flat colour: no
+    /// waves, no light on its floor and no foam.
+    Water,
+    /// Those of both.
+    GroundAndWater,
     /// They were blamed for a lost card.
     None,
 }
 
 impl Shaders {
-    /// `painted`: 0 for all of them, 1 for few, 2 for the ground's too.
+    /// `painted`: 0 for all of them, 1 for few, 2 for the ground's too, 3 for the water's instead, 4 for both.
     pub fn of(may: bool, painted: u32) -> Shaders {
         match (may, painted) {
             (false, _) => Shaders::None,
             (true, 0) => Shaders::All,
             (true, 1) => Shaders::Few,
-            (true, _) => Shaders::Ground,
+            (true, 2) => Shaders::Ground,
+            (true, 3) => Shaders::Water,
+            (true, _) => Shaders::GroundAndWater,
         }
     }
 
     /// Is this one of its jobs made?
     pub fn has(self, f: &Facts, job: usize) -> bool {
         let kind = f.jobs[job].kind;
-        let few = || kind == SKY || kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Mask;
+        let cut_out = || kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Mask;
+        let few = || kind == SKY || cut_out() || wears(f, &f.never_painted, job as u32);
+        let seen_through = || kind != SKY && kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Blend;
         match self {
             Shaders::All => true,
             Shaders::Few => few(),
-            Shaders::Ground => few() || is_grounds(f, job as u32),
+            Shaders::Ground => few() || wears(f, &f.grounds, job as u32),
+            Shaders::Water => few() || seen_through(),
+            Shaders::GroundAndWater => few() || wears(f, &f.grounds, job as u32) || seen_through(),
             Shaders::None => false,
         }
     }
 
-    /// A shader is made for up to eight looks at once. Is this material no more than the ground's neighbour in one, and
-    /// stays painted though the shader is there?
+    /// A shader is made for up to eight looks at once. Is this material no more than the neighbour in one, of the ground or
+    /// of what is never painted, and stays painted though the shader is there?
     pub fn passes_by(self, f: &Facts, material: usize) -> bool {
-        let look = &f.looks[material];
-        let cut_out = Variant::from_bits(look.variant as u8).alpha == Alpha::Mask;
-        self == Shaders::Ground && !cut_out && is_grounds(f, look.job) && !f.grounds.contains(&(material as u32))
+        let (look, me) = (&f.looks[material], material as u32);
+        let ground = matches!(self, Shaders::Ground | Shaders::GroundAndWater);
+        let water = matches!(self, Shaders::Water | Shaders::GroundAndWater);
+        let its_kind = match Variant::from_bits(look.variant as u8).alpha {
+            Alpha::Mask => true,
+            Alpha::Blend => water,
+            _ => false,
+        };
+        let there = wears(f, &f.never_painted, look.job) || ground && wears(f, &f.grounds, look.job);
+        let its_own = f.never_painted.contains(&me) || ground && f.grounds.contains(&me);
+        !matches!(self, Shaders::All | Shaders::None) && !its_kind && there && !its_own
     }
 }
 
-/// Is this the job of something that the ground wears?
-fn is_grounds(f: &Facts, job: u32) -> bool {
-    f.grounds.iter().any(|&m| f.looks[m as usize].job == job)
+/// Is this the job of one of these materials?
+fn wears(f: &Facts, these: &[u32], job: u32) -> bool {
+    these.iter().any(|&m| f.looks[m as usize].job == job)
 }
 
 /// With which seat a kind's shader is asked for. A sky is what one sees most of, and coming to a zone nobody should
@@ -227,10 +246,25 @@ mod tests {
         let mut with_ground = few;
         with_ground[7] = true;
         assert_eq!(has(Shaders::of(true, 2)), with_ground);
+        let and_water = |mut has: [bool; 8]| {
+            has[2] = true;
+            has
+        };
+        assert_eq!([has(Shaders::of(true, 3)), has(Shaders::of(true, 4))], [and_water(few), and_water(with_ground)]);
         // The wall shares the ground's shader and stays painted all the same.
         let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
         assert_eq!(passes_by(Shaders::Ground), [false, true, false, false]);
-        assert_eq!([passes_by(Shaders::All), passes_by(Shaders::Few)], [[false; 4]; 2]);
+        assert_eq!(passes_by(Shaders::GroundAndWater), passes_by(Shaders::Ground));
+        assert_eq!([Shaders::All, Shaders::Few, Shaders::Water].map(passes_by), [[false; 4]; 3]);
+
+        // The author says of the wall that it is never painted: then it is the ground that stays so, but for `painted` 2.
+        let f = Facts { never_painted: vec![1], ..f };
+        let has = |s: Shaders| std::array::from_fn(|job| s.has(&f, job));
+        assert_eq!([1, 2, 3].map(|n| has(Shaders::of(true, n))), [with_ground, with_ground, and_water(with_ground)]);
+        assert_eq!(has(Shaders::of(false, 1)), [false; 8]);
+        let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
+        assert_eq!([Shaders::Few, Shaders::Water].map(passes_by), [[false, false, true, false]; 2]);
+        assert_eq!([Shaders::Ground, Shaders::GroundAndWater, Shaders::All].map(passes_by), [[false; 4]; 3]);
     }
 
     #[test]

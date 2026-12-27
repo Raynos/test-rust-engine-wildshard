@@ -4,7 +4,6 @@ import { defineZone, solid, surface, type Space, type Zone } from '@engine2/sdk'
 import source from './source.json' with { type: 'json' };
 import { horse } from './src/horse.ts';
 import { roomGrade } from './src/grade.ts';
-import { HALF_ROAD, MAIN, travel } from './src/travel.ts';
 import { AIR, DAY } from './shaders/common.ts';
 import { ground } from './shaders/land.ts';
 import { sky } from './shaders/sky.ts';
@@ -15,16 +14,14 @@ const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multi
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
-  // The room lays its roads out while its modules load, so they load after the switch is set.
-  travel.on = zone.travel;
-  const [{ buildRoom }, { convert }, { meadow, ranges }, { ROADS, WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
+  const [{ buildRoom }, { convert }, { meadow, ranges }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
   const room = await buildRoom(), maps = meadow(), T = maps.textures, world = new Group();
   world.name = 'world';
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.up), light(DAY.down));
   zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ranges: ranges() }) });
-  // The room's air gathers slowly near the eye and thins with height: this is the same amount, split the engine's way. Travel sees a third further.
-  zone.fog({ colour: plain(AIR), density: zone.travel ? .0005 : .00078, low: { density: zone.travel ? .0004 : .00051, height: 80 }, most: .96 });
+  // The room's air gathers slowly near the eye and thins with height: this is the same amount, split the engine's way.
+  zone.fog({ colour: plain(AIR), density: .00078, low: { density: .00051, height: 80 }, most: .96 });
   zone.exposure(DAY.exposure);
   zone.halo(plain(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
@@ -52,17 +49,11 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.spawn([1.5, height(1.5, 238) + .1, 238], 0);
   // Second place to start: the foot of the barrow's stair. In the room too, opening its door puts you here.
   zone.spawn([112, -5.9, 49], 0);
-  if (zone.travel) {
-    const top = (x: number, z: number): number => room.world.ground(x, z);
-    for (const id of MAIN) {
-      const r = ROADS.find((q) => q.id === id)!, line = r.pts.filter((p) => Math.max(Math.abs(p.x), Math.abs(p.z)) <= 250), out = id === 'south' ? line : [...line].reverse();      // the south road is drawn from its gate, the others from the middle
-      zone.route(r.name, { from: id, to: 'middle', width: HALF_ROAD * 2 - 1, points: out.map((p) => [p.x, top(p.x, p.z), p.z] as const) });
-    }
-    // One at each gate, 27 m in and looking along the road, and one by the cairn. Each its own coat.
-    const spots = [['south', 3, 223, 0, '#7a4526', '#15100d'], ['north', -3, -223, Math.PI, '#9c8468', '#2a2018'], ['east', 223, 3, Math.PI / 2, '#1c1a1b', '#0a0909'], ['west', -223, -3, -Math.PI / 2, '#d8d6d0', '#8a8886'], ['middle', 12.5, 11, .6, '#9a5a2c', '#8a5028']] as const;
-    const hide = surface(paint, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2 });
-    for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, top(x, z), z], facing, cruise: 25, boost: 40, craft }); }
-  }
+  // Horses, for whoever wants one: beside the roads near each border, at the crossroads, at the camp's corral and at the herd's
+  // yard. Each its own coat. [name, x, z, facing, coat, points]
+  const spots = [['south', 4.5, 223, 0, '#7a4526', '#15100d'], ['north', -4.5, -223, Math.PI, '#9c8468', '#2a2018'], ['east', 223, 4.5, Math.PI / 2, '#1c1a1b', '#0a0909'], ['west', -223, -4.5, -Math.PI / 2, '#d8d6d0', '#8a8886'], ['middle', 12.5, 11, .6, '#9a5a2c', '#8a5028'], ['corral', 58, 101, 2.2, '#5a3a24', '#120d0a'], ['herd', 144, -143, 2.4, '#b89a72', '#3a2c1e']] as const;
+  const hide = surface(paint, { noise: T.noise, clouds: T.clouds, brush: .04, sheen: .3, wrap: .2 });
+  for (const [name, x, z, facing, coat, points] of spots) { const craft = new Group(), body = new Mesh(horse(coat, points), hide); body.name = 'horse'; craft.add(body); zone.ride(`horse ${name}`, { kind: 'animal', at: [x, room.world.ground(x, z), z], facing, cruise: 25, boost: 40, craft }); }
   // The two crags that the room climbs are round: three flat strips beside each other. The snow crag is as wide on top as
   // at its foot. The eagle's is a pile of blocks that gets narrower, so its strips lean, and stand where no block juts out
   // too far to climb round. [angle from where the climb begins, metres from the middle at the foot, and at the head, width,

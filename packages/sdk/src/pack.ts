@@ -7,14 +7,13 @@ export type Vec3 = [number, number, number];
 export type Box = [number, number, number, number, number, number];
 /** Bytes from the start of the data, and how many elements. */
 export interface Ref { at: number; n: number }
-export type Variant = 'full' | 'travel';
 export type Gate = 'north' | 'south' | 'east' | 'west' | 'middle';
 
 /** What a zone's shaders may take, when it needs more than the usual: groups, steps for each shader and each group, and what it needs them for. */
 export interface Budget { groups: number; steps: number; why: string }
 
 export interface Pack {
-  zone: { slug: string; name: string; variant: Variant; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget };
+  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget };
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
@@ -35,6 +34,7 @@ export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
   screen?: 'refract' | 'mirror';
   fog?: false;
+  /** `surface` only: wears its shader in Low graphics too. */ painted?: false;
   /** Gets the whole sun, whatever stands before it. */ takesShade?: false;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
   /** `surface` only: it keeps its picture far away. See `SurfaceOptions`. */ far?: { look: string; turns: number[] };
@@ -47,7 +47,7 @@ export interface SunOffset { normal: number; along: number }
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3; /** Where the test for its shade starts, in metres: out along the surface's normal, and on towards the sun. */ offset?: SunOffset } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number };
-  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number; /** Its colour towards the sun: mix(color, sun.color, max(0, cos of the angle to the sun) ^ power). */ sun?: { color: Vec3; power: number } };
+  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number; /** Its colour towards the sun: mix(color, sun.color, max(0, cos of the angle to the sun) ^ power). */ sun?: { color: Vec3; power: number }; /** Over what is painted: 1 - exp(-density x metres). Not together with `sun`. */ veil?: { color: Vec3; density: number } };
   halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; /** The cook gives corners the light that suits the faces around them. */ faceLight?: true; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }

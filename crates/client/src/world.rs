@@ -1043,6 +1043,7 @@ impl World {
                 warm += 1.0;
             } else {
                 row.sun_fog[..3].copy_from_slice(&row.fog[..3]);
+                row.sun_fog[3] = 0.0; // a veil is for one space alone
             }
             for (to, from) in sum.iter_mut().zip(bytemuck::cast_slice::<_, f32>(&[row])) {
                 *to += from / self.kinds.len() as f32;
@@ -2380,6 +2381,8 @@ struct Opened {
     codes: Vec<JsString>,
     /// Without its fields of plants: see `Kind::is_bare`.
     bare: bool,
+    /// `root_hash` of its file.
+    hash: [u8; 32],
 }
 
 impl Opened {
@@ -2392,11 +2395,12 @@ impl Opened {
             facts: ready::facts_in(get(k, "facts"))?,
             codes: codes.iter().map(|c| c.unchecked_into()).collect(),
             bare: get(k, "bare").is_truthy(),
+            hash: get(k, "hash").dyn_ref::<Uint8Array>()?.to_vec().try_into().ok()?,
         })
     }
 
     fn brief(&self) -> Brief {
-        Brief::of([0; 32], &self.facts)
+        Brief::of(self.hash, &self.facts)
     }
 }
 
@@ -2532,3 +2536,23 @@ fn still(cell: [i32; 2], space: u32) -> InstanceRow {
 // must never look like one with tiles.
 const _: () = assert!(stream::pos::PITCH == CELL_METRES);
 const _: () = assert!(!(PAGES_AT as u32).is_multiple_of(TILE_BYTES) && PAGE_BYTES == TILE_BYTES);
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// Without a list of the kinds, what a zone's own file says takes its place, and what lies beside that file is
+    /// checked by its hash: see `Floors`.
+    #[test]
+    fn a_zone_without_a_list_goes_by_its_files_hash() {
+        let said = |hash: &[u8]| {
+            let facts = ready::facts_out(Facts::default()).0; // they can be taken once
+            let fields = [("kind", 3.into()), ("name", "dunes".into()), ("facts", facts)];
+            let more = [("codes", Array::new().into()), ("hash", Uint8Array::from(hash).into())];
+            JsValue::from(gpu::js::obj(&[&fields[..], &more[..]].concat()))
+        };
+        let o = Opened::from(&said(&[7; 32])).expect("an open zone");
+        assert_eq!((o.kind, o.name.as_str(), o.brief().hash), (3, "dunes", [7; 32]));
+        assert!(Opened::from(&said(&[7; 31])).is_none());
+    }
+}

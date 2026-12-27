@@ -1,106 +1,150 @@
-// A foam wake laid flat on the water behind a moving hull: a V of two arms plus stern churn.
-// Blocky dissolve keeps it reading as chunky toon foam rather than a smooth gradient.
+// The wake of a hull, drawn as the painted seas have it: a curl of white off each bow, two arms of foam that open
+// behind, solid at their front and torn to threads inside, and between them a road of pale churned water. It is one
+// ribbon from the bow to the tail, a dozen metres to a hundred of it lying on the water, so it has no seams; its
+// foam is the sea's own lace (seaSurface.ts seaTex), read in metres along the track, so it stays where the hull
+// left it and only opens and thins as it ages.
 
 import * as THREE from 'three';
-import { lk } from './look.ts';
+import { U } from './toon.ts';
+import { seaTex } from './seaSurface.ts';
+import { noiseTex } from './noiseTex.ts';
 
-interface Sample { x: number; z: number; rx: number; rz: number; born: number; k: number }
+interface Sample { x: number; z: number; rx: number; rz: number; born: number; k: number; s: number }
 
-const N = 44;
+/** rows along the track, and points across: outer edge, crest of the arm, its inside, the middle, and back */
+const N = 46, ACROSS = [-1, -0.84, -0.46, 0, 0.46, 0.84, 1], M = ACROSS.length;
+/** the rows that ride with a hull that has its bow drawn: metres ahead of the stern as a share of `bow`, and how wide the foam lies there as a share of the beam */
+const HULL: [number, number][] = [[1.02, 0.22], [0.88, 0.95], [0.62, 1.5], [0.3, 1.72]];
+
+const VERT = /* glsl */ `
+  attribute vec4 aW; attribute vec2 aH;
+  varying vec4 vW; varying vec2 vH; varying vec3 vP;
+  void main() { vW = aW; vH = aH; vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+const FRAG = /* glsl */ `
+  // vW: metres across from the middle, half width here, metres along the track, how fresh (1 to 0); vH: speed (0 to 1), half beam to leave open (the hull's own water)
+  varying vec4 vW; varying vec2 vH; varying vec3 vP;
+  uniform sampler2D uSea, uNoise; uniform float uNight, uFogDensity; uniform vec3 uSunColor, uFogColor;
+  void main() {
+    float x = abs(vW.x), fresh = vW.w, age = 1.0 - fresh, k = vH.x;
+    vec2 tr = vec2(vW.x, vW.z);
+    vec2 n = texture2D(uNoise, tr * vec2(0.05, 0.035)).rg - 0.5;
+    float n2 = texture2D(uNoise, vec2(vW.z * 0.017, 0.31 + 0.02 * vW.x)).r;
+    // lace: 1 on a thread, falling to 0 in the middle of a hole; two sizes, the finer one near the hull
+    vec2 q = tr + n * 0.9;
+    float fine = 1.0 - texture2D(uSea, q * 0.19).a, broad = 1.0 - texture2D(uSea, q * 0.085 + 0.4).a;
+    float lace = mix(broad, fine, smoothstep(0.25, 0.8, fresh)) + n.x * 0.24;
+    float px = max(fwidth(lace) * 0.9, 0.03), ex = fwidth(x) + 0.03;
+    // the arm: its front scalloped, a solid core behind the front, then threads, torn into lengths as it dies
+    float front = vW.y * (0.93 + 0.09 * n.y) - 0.16 * smoothstep(0.35, 0.75, fine) * (0.4 + age), d = front - x;
+    float torn = smoothstep(0.0, 0.16, fresh * 1.25 - 0.62 * n2 * age - 0.06);
+    float core = (0.08 + 0.26 * k) * (0.3 + 0.8 * fresh), reach = (0.35 + 0.75 * k) * (0.7 + 1.3 * age);
+    float thr = mix(0.4, 1.3, clamp((d - core) / reach, 0.0, 1.0)) + 0.36 * age;
+    float arm = smoothstep(0.0, ex, d) * torn * max(1.0 - smoothstep(core, core + ex + 0.08, d), smoothstep(thr - px, thr + px, lace));
+    // the churn behind the transom: white at the stern, all threads two lengths on, gone before the arms are
+    float cw = max(0.0, 1.0 - x / (vW.y * 0.62)), ct = mix(1.3, 0.3, smoothstep(0.76, 1.0, fresh) * smoothstep(0.0, 0.7, cw)) + 0.25 * (1.0 - k);
+    float churn = smoothstep(ct - px, ct + px, lace + 0.12 * cw);
+    // where the hull itself is, the water is its own
+    float open = max(step(vH.y, 0.02), smoothstep(vH.y - 0.05, vH.y + 0.1, x));
+    float foam = max(arm, churn) * open * smoothstep(0.02, 0.2, k);
+    // the road of beaten water: pale and clear, wide at the stern and closing
+    float road = smoothstep(0.0, 0.5, 1.0 - x / (vW.y * (0.9 + 0.25 * n.y))) * smoothstep(0.25, 0.95, fresh) * smoothstep(0.1, 0.5, k) * 0.36 * open;
+    float day = 1.0 - uNight * 0.6;
+    vec3 white = mix(vec3(0.93, 0.98, 1.0), uSunColor, 0.25) * (0.42 + 0.6 * day);
+    // (foam has a body: its far side from the front is a shade bluer)
+    white *= mix(vec3(0.8, 0.92, 0.99), vec3(1.0), smoothstep(0.0, 0.3, lace - thr * 0.8 + 0.35 * (1.0 - smoothstep(core, core + 0.2, d))));
+    vec3 col = mix(vec3(0.16, 0.74, 0.82) * day, white, foam);
+    float a = max(foam * 0.96, road);
+    if (a < 0.01) discard;
+    float dist = length(cameraPosition - vP);
+    col = mix(col, uFogColor, 1.0 - exp(-dist * uFogDensity * 0.7));
+    gl_FragColor = vec4(col, a);
+    #include <colorspace_fragment>
+  }`;
 
 export class Wake {
   readonly mesh: THREE.Mesh;
-  private pos: Float32Array; private al: Float32Array;
+  private pos = new Float32Array(N * M * 3); private w = new Float32Array(N * M * 4); private h = new Float32Array(N * M * 2);
   private samples: Sample[] = [];
-  private lastX = 1e9; private lastZ = 1e9;
+  private lastX = 1e9; private lastZ = 1e9; private s = 0;
   private t = 0;
-  private mat: THREE.ShaderMaterial;
 
-  /** half: half-beam of the hull at the stern; life: seconds the foam lasts; spread: how fast the V opens (m/s) */
+  /**
+   * half: half-beam of the hull at the stern; life: seconds the foam lasts; spread: how fast the V opens (m/s);
+   * bow: how far ahead of the stern the stem is (the foam then starts there and runs down both sides), 0 for none
+   */
   private surface: (x: number, z: number) => number;
   private half = 0.6;
   private life = 3.4;
   private spread = 1.5;
-  constructor(scene: THREE.Scene, surface: (x: number, z: number) => number, half = 0.6, life = 3.4, spread = 1.5) { this.surface = surface; this.half = half; this.life = life; this.spread = spread;
+  private bow = 0;
+  constructor(scene: THREE.Scene, surface: (x: number, z: number) => number, half = 0.6, life = 3.4, spread = 1.5, bow = 0) { this.surface = surface; this.half = half; this.life = life; this.spread = spread; this.bow = bow;
     const g = new THREE.BufferGeometry();
-    // three strips (port arm, starboard arm, churn), each N samples x 2 verts
-    this.pos = new Float32Array(N * 6 * 3); this.al = new Float32Array(N * 6);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aA', new THREE.BufferAttribute(this.al, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aW', new THREE.BufferAttribute(this.w, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aH', new THREE.BufferAttribute(this.h, 2).setUsage(THREE.DynamicDrawUsage));
     const idx: number[] = [];
-    for (let s = 0; s < 3; s++) for (let i = 0; i < N - 1; i++) { const a = (s * N + i) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    for (let i = 0; i < N - 1; i++) for (let e = 0; e < M - 1; e++) { const a = i * M + e, b = a + M; idx.push(a, a + 1, b, a + 1, b + 1, b); }
     g.setIndex(idx);
-    this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      uniforms: { uT: { value: 0 } },
-      vertexShader: /* glsl */ `attribute float aA; varying float vA; varying vec2 vW;
-        void main(){ vA = aA; vW = position.xz; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `varying float vA; varying vec2 vW; uniform float uT;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-        void main(){
-          ${lk(/* glsl */ `// lace: round holes open in the foam as it ages, like the sea's own (§6.7)
-          vec2 q = vW * 1.6 + vec2(0.0, uT * 0.1);
-          vec2 c = floor(q), f = fract(q) - 0.5;
-          float n = h(c);
-          if (length(f - (vec2(n, fract(n * 7.3)) - 0.5) * 0.5) < (1.0 - vA * 1.15) * (0.45 + 0.5 * n)) discard;
-          gl_FragColor = vec4(0.95, 1.0, 1.0, min(0.92, 0.5 + vA * 0.6));`,
-          /* glsl */ `// triangle cells, so the foam breaks up into facets like the rest of the sea
-          vec2 q = vec2(vW.x + vW.y, vW.x - vW.y) * 1.9 + vec2(0.0, uT * 0.12);
-          vec2 c = floor(q), f = fract(q);
-          float n = h(c + (f.x + f.y > 1.0 ? 17.0 : 0.0));
-          if (n > vA * 0.9) discard;
-          gl_FragColor = vec4(0.93, 1.0, 1.0, min(0.7, 0.2 + vA * 0.5));`)}
-          #include <colorspace_fragment>
-        }`,
-    });
-    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      uniforms: { uSea: { value: seaTex() }, uNoise: { value: noiseTex() }, uNight: U.uNight, uSunColor: U.uSunColor, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity },
+      vertexShader: VERT, fragmentShader: FRAG,
+    }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 11;
     scene.add(this.mesh);
   }
 
+  /** one row across the track: `lift` raises the crest of each arm over the water, `gap` is the half-width left open */
+  private row(i: number, x: number, z: number, rx: number, rz: number, wide: number, s: number, fresh: number, k: number, lift: number, gap: number): void {
+    for (let e = 0; e < M; e++) {
+      const u = ACROSS[e], xo = u * wide, px = x + rx * xo, pz = z + rz * xo, o = i * M + e, au = Math.abs(u);
+      this.pos[o * 3] = px; this.pos[o * 3 + 1] = this.surface(px, pz) + 0.06 + (au === 0.84 ? lift : au === 0.46 ? lift * 0.25 : 0); this.pos[o * 3 + 2] = pz;
+      this.w[o * 4] = xo; this.w[o * 4 + 1] = wide; this.w[o * 4 + 2] = s; this.w[o * 4 + 3] = fresh;
+      this.h[o * 2] = k; this.h[o * 2 + 1] = gap;
+    }
+  }
+
   /** (x, z): stern position; yaw: heading (forward = sin, cos); k: 0..1 strength (speed) */
   update(dt: number, x: number, z: number, yaw: number, k: number, active: boolean): void {
-    this.t += dt; this.mat.uniforms.uT.value = this.t;
-    const S = this.samples;
-    if (active && k > 0.05) {
-      const d = Math.hypot(x - this.lastX, z - this.lastZ);
-      if (d > 30) S.length = 0;
-      if (d > 0.55 * (1 + k * 1.6)) { S.unshift({ x, z, rx: Math.cos(yaw), rz: -Math.sin(yaw), born: this.t, k }); this.lastX = x; this.lastZ = z; if (S.length > N - 1) S.length = N - 1; }
-    }
-    while (S.length && this.t - S[S.length - 1].born > this.life * (1 + 0.6 * S[S.length - 1].k ** 2)) S.pop();
-    const P = this.pos, A = this.al;
-    const live = active && k > 0.05 ? 1 : 0;
-    // first row sits at the hull itself so the wake stays attached between samples
-    // at speed the wake grows: the V opens faster and lasts longer, its arms broaden, and their outer edge
-    // stands up in a curling lip that rolls outward and lies down as it ages
-    const put = (row: number, sx: number, sz: number, rx: number, rz: number, age: number, kk: number) => {
-      const fast = kk * kk, life = this.life * (1 + 0.6 * fast);
-      const f = Math.max(0, 1 - age / life), w = this.half * (1 + 0.5 * fast) + age * this.spread * (1 + 0.9 * fast), bw = (0.2 + age * 0.26) * (1 + 1.2 * fast);
-      const a = f * f * kk * Math.min(1, age * 5 + 0.25);
-      const lip = fast * 0.32 * Math.sin(Math.PI * Math.min(1, age / 1.1)) * f, roll = fast * 0.45 * Math.min(1, age / 0.9);
-      for (let s = 0; s < 3; s++) {
-        const o = (s * N + row) * 2;
-        let x0: number, x1: number;
-        if (s === 2) { const cw = this.half * (0.75 + age * 0.5) * (1 + 0.4 * fast); x0 = -cw; x1 = cw; } else { const sg = s === 0 ? 1 : -1; x0 = sg * (w - bw); x1 = sg * (w + roll); }
-        for (let e = 0; e < 2; e++) {
-          const xo = e ? x1 : x0, px = sx + rx * xo, pz = sz + rz * xo, i = (o + e) * 3;
-          P[i] = px; P[i + 1] = this.surface(px, pz) + 0.07 + (s < 2 && e ? lip : 0); P[i + 2] = pz;
-          A[o + e] = s === 2 ? a * 0.36 * Math.max(0, 1 - age / (life * 0.35)) : a * (e ? 0.9 + 0.1 * fast : 0.45);
-        }
+    this.t += dt;
+    const S = this.samples, live = active && k > 0.05;
+    const step = Math.hypot(x - this.lastX, z - this.lastZ);
+    if (live) {
+      if (step > 30) { S.length = 0; this.s = 0; }
+      if (step > 0.6 * (1 + k * 1.4)) {
+        this.s += step > 30 ? 0 : step;
+        S.unshift({ x, z, rx: Math.cos(yaw), rz: -Math.sin(yaw), born: this.t, k, s: this.s });
+        this.lastX = x; this.lastZ = z;
       }
-    };
-    let row = 0;
-    if (live) put(row++, x, z, Math.cos(yaw), -Math.sin(yaw), 0, k);
-    for (let i = 0; i < S.length && row < N; i++) { const s = S[i]; put(row++, s.x, s.z, s.rx, s.rz, this.t - s.born, s.k); }
-    // collapse the unused rows onto the last one
-    const lastRow = Math.max(0, row - 1);
-    for (; row < N; row++) for (let s = 0; s < 3; s++) for (let e = 0; e < 2; e++) {
-      const o = (s * N + row) * 2 + e, src = (s * N + lastRow) * 2 + e;
-      P[o * 3] = P[src * 3]; P[o * 3 + 1] = P[src * 3 + 1]; P[o * 3 + 2] = P[src * 3 + 2]; A[o] = 0;
     }
-    const g = this.mesh.geometry;
-    g.attributes.position.needsUpdate = true; g.attributes.aA.needsUpdate = true;
-    this.mesh.visible = S.length > 0 || live > 0;
+    const lifeOf = (kk: number): number => this.life * (1 + 0.7 * kk * kk);
+    if (S.length > N - 6) S.length = N - 6;
+    while (S.length && this.t - S[S.length - 1].born > lifeOf(S[S.length - 1].k)) S.pop();
+    let i = 0;
+    if (live) {
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw), s = this.s + (step > 30 ? 0 : Math.hypot(x - this.lastX, z - this.lastZ)), beam = this.half * 1.45;
+      // down the hull: the curl stands up at the shoulders of the bow and lies down by the stern
+      if (this.bow > 0) for (const [at, wide] of HULL) {
+        const a = at * this.bow;
+        this.row(i++, x + fx * a, z + fz * a, rx, rz, beam * wide * (0.8 + 0.35 * k), s + a, 1, k, at < 1 ? 0.34 * k * at : 0.05, at < 1 ? beam * Math.min(1, wide) * 0.8 : 0);
+      }
+      this.row(i++, x, z, rx, rz, beam * (this.bow > 0 ? 1.75 : 1.2) * (0.8 + 0.35 * k), s, 1, k, 0.08 * k, 0);
+    }
+    for (let q = 0; q < S.length && i < N; q++) {
+      const p = S[q], age = this.t - p.born, f = Math.max(0, 1 - age / lifeOf(p.k)), fast = p.k * p.k;
+      const wide = this.half * 1.45 * (this.bow > 0 ? 1.75 : 1.2) * (0.8 + 0.35 * p.k) + age * this.spread * (0.75 + 0.75 * fast);
+      this.row(i++, p.x, p.z, p.rx, p.rz, wide, p.s, f, p.k, 0.16 * fast * Math.sin(Math.PI * Math.min(1, age / 1.2)) * f, 0);
+    }
+    // the rows not used lie folded on the last one
+    const from = Math.max(0, i - 1) * M;
+    for (; i < N; i++) for (let e = 0; e < M; e++) {
+      const o = i * M + e, a = from + e;
+      for (let c = 0; c < 3; c++) this.pos[o * 3 + c] = this.pos[a * 3 + c];
+      for (let c = 0; c < 4; c++) this.w[o * 4 + c] = this.w[a * 4 + c];
+      this.w[o * 4 + 3] = 0; this.h[o * 2] = this.h[a * 2]; this.h[o * 2 + 1] = 0;
+    }
+    const at = this.mesh.geometry.attributes;
+    at.position.needsUpdate = at.aW.needsUpdate = at.aH.needsUpdate = true;
+    this.mesh.visible = S.length > 0 || live;
   }
 }

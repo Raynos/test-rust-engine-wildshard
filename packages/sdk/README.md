@@ -26,10 +26,6 @@ the version in `rust-toolchain.toml`.
 | `wshard places <old> <new> <list>` | Finds named places that moved or were covered |
 | `wshard hero <name> --room <folder>` | Records a body and its movements ([format](../../docs/hero-format.md)) |
 
-- `--variant travel` builds the easy-to-cross version into `out/<slug>.travel.wspack`. With
-  `check` it also tests the travel rules. It then lists everything drawn on a
-  road or lower than 3 m over it, solid or not (tents, boughs, loose flowers), with places.
-  That list never fails the check: look at each one.
 - `--rough` draws shaders that aren't ported yet in grey and lists them as losses.
 - `inspect --png look.png --from 6,4,82 --to 2,1,40` draws a picture, and `--glb look.glb`
   writes a file for Blender. Neither runs your shaders, so those show a stand-in colour. Add
@@ -78,7 +74,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
 | `zone.grade((light) => ...)` | The last colour step; also per space |
-| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value |
+| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value. At most 255 in a zone |
 | `zone.space(name, options, build)` | An interior or level with its own light |
 | `zone.opening({ from, to, at, size })` | A hole from one space to another |
 | `zone.mover(name, object, motion)` | Something that moves |
@@ -110,7 +106,6 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
-| `zone.travel` | True when building the travel version |
 
 A space has the same calls as the zone, from `part` to `mover`.
 
@@ -306,18 +301,6 @@ single texels can be off by half their range where values jump. It costs as much
 canvas painting, add `@napi-rs/canvas` to the zone and use `canvasTexture` from
 `@engine2/sdk/canvas`.
 
-## The travel version
-
-`build` alone makes the full zone, enough to look at it with `?zone=`. In the world stands the travel version,
-from `--variant travel`. It is the same `zone.ts`, which can ask `zone.travel`. `check --variant travel` wants:
-
-- a route from each of the four gates, which are the middles of the sides (250 m out, height 0), joined to each
-  other: `zone.road` with `from` and `to` makes one;
-- each at least 12 m wide, no steeper than 20 degrees, on solid ground, with nothing solid up to 3 m over it;
-- a `zone.ride` within 30 m of each gate, and one within 60 m of the middle.
-
-**The zone from `wshard new` has none of these yet,** so its travel check lists 12 faults. That isn't your mistake.
-
 ## The last colour step
 
 `zone.grade(fn)`, or `grade` in a space's options, replaces the engine's ACES curve. `fn` gets
@@ -364,6 +347,17 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 - `clouds({ sun, lit, shade, air })` gives a sky heaped clouds: `paint()` marches through them once,
   while the zone is built, for the sky shader's picture `clouds`, and `code('<name>')` is the WGSL
   whose `<name>_clouds(p, m, c)` lays them over colour `c`. It takes 12 to 50 s of the build. See the Village's sky.
+- `around(zone, things, { name, from, radius, low, high, width, height })` paints what stands round a
+  place onto a round wall, once, while the zone is built: a pond's bank for its water to mirror, or
+  hills past the zone's edge for its sky. It runs the zone's own shaders in its own light. The shader
+  gets `picture`, `wall` and `tall`, and `aroundWgsl('<name>', '<picture>')` is the WGSL whose
+  `<name>_around(m, spot, way, wall, tall, soft)` looks along a ray: light, and in alpha how much is
+  there. That is one read, and what is near still moves against what is far. Choose the radius
+  where most of what counts stands. `leave` leaves things out (the water itself), `where` keeps only
+  what stands at some places, `air` is another haze than the zone's, and `outline: true` keeps a skyline
+  sharp from close by, and `land` names the ground, which then has no holes and no far
+  hills showing from under its near edge. Moving things are left out. `ws_screen` holds only the sky, so still
+  water needs this to show its bank.
 - `fog: false` in the last argument of `surface()` leaves the haze off.
 - Data that differs for each copy goes in the copy's tint, which arrives as `p.col`.
 - A graph compiler only has to return the `Shader` type, and `surface()` takes it. It also
@@ -464,11 +458,13 @@ Beyond some distance the engine no longer runs a zone's shaders. It draws the co
 cook painted onto the points. Paint has the point's own alpha and doesn't move, so a shape that
 its shader hides, with alpha or by shrinking its points together, is there again.
 
-| Screen, full detail | Change begins | Shaders end |
-| ------------------- | ------------: | ----------: |
-| 720 rows            |          59 m |        88 m |
-| 1,330 rows          |         108 m |       163 m |
-| 1,964 rows and more |         160 m |       240 m |
+| Screen, full detail            | Change begins | Shaders end |
+| ------------------------------ | ------------: | ----------: |
+| Computer, 1,080 rows and more  |         160 m |       240 m |
+| Computer, 720 rows             |         107 m |       160 m |
+| Phone and low graphics         |          40 m |        60 m |
+
+A material with the mark `far` keeps its picture beyond that: docs/architecture.md, `far_NAME`.
 
 With less detail it can be as near as 27 to 40 m, so there is no safe distance to hide at.
 `wshard check` runs every shader from 20 m to 1 km and names each mesh that this happens to.
@@ -486,6 +482,8 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
+  hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
   puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
   its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its
@@ -548,7 +546,7 @@ textures and fields. It can't run WGSL, so pass a stand-in per shader or materia
 
 ## Nothing goes missing unnoticed
 
-`build` and `check` compare a zone with its last good build. `fingerprint.travel.json` (or `.full`)
+`build` and `check` compare a zone with its last good build. `fingerprint.json`
 beside `zone.ts` holds the numbers: light, lamps, materials, textures with their size and mean
 brightness, meshes, solid shapes with their area, movers, water, plants, and the ways in. Numbers
 in names are read as `#`, except in textures.

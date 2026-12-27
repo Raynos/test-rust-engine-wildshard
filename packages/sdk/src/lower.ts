@@ -348,7 +348,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   const budget = identity.budget && { groups: identity.budget.groups ?? 8, steps: identity.budget.steps ?? 1200, why: identity.budget.why.trim() }, most = budget?.steps ?? 1200;
   for (const s of table.shaders) if (s.nodes > most) throw new ZoneError(`shader '${s.name}'`, `it takes ${s.nodes} steps, and the most is ${most}`, `share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture${most < 1600 ? '; or ask for more with budget in defineZone()' : ''}`);
   const pack: Pack = {
-    zone: { slug: identity.slug, name: identity.name ?? identity.slug, variant: zone.variant, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0, ...(budget && { budget }) },
+    zone: { slug: identity.slug, name: identity.name ?? identity.slug, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0, ...(budget && { budget }) },
     meshes, materials: table.materials, textures: table.textures, shaders: table.shaders, instances, spaces, openings,
     movers: movers.map((m) => ({ ...m, keys: data.add(m.keys, 8) })),
     lights, live: zone.lives.map((l) => ({ name: l.name, value: l.value })), colliders, spawns: zone.spawns, fields,
@@ -385,11 +385,11 @@ function frozen(mesh: ThreeMesh): BufferGeometry {
 }
 
 /** Fog amount is 1 - exp(-(density x (distance - start))^2), which is FogExp2 when start is 0. */
-function fogOf(space: Space): PackSpace['fog'] {
+export function fogOf(space: Space): PackSpace['fog'] {
   const o = space.fogOptions, f = space.scene.fog as (FogExp2 & Fog) | null;
   // Linear fog matches where both are half thick; the curve is then 94% at the far end.
   const fit = (near: number, far: number): number => (2 * Math.sqrt(Math.LN2)) / Math.max(1e-3, far - near);
-  if (o) return { color: linear(o.colour), density: o.density ?? (o.end !== undefined ? fit(o.start ?? 0, o.end) : 0), start: o.start ?? 0, ...(o.low ? { low: { density: o.low.density, height: o.low.height } } : {}), ...(o.most !== undefined ? { most: share(space.name, 'fog most', o.most) } : {}), ...(o.sun ? { sun: { color: linear(o.sun.colour), power: o.sun.power } } : {}) };
+  if (o) return { color: linear(o.colour), density: o.density ?? (o.end !== undefined ? fit(o.start ?? 0, o.end) : 0), start: o.start ?? 0, ...(o.low ? { low: { density: o.low.density, height: o.low.height } } : {}), ...(o.most !== undefined ? { most: share(space.name, 'fog most', o.most) } : {}), ...(o.sun ? { sun: { color: linear(o.sun.colour), power: o.sun.power } } : {}), ...(o.veil ? { veil: { color: linear(o.veil.colour), density: o.veil.density } } : {}) };
   if (!f) return { color: [0, 0, 0], density: 0, start: 0 };
   return (f as FogExp2).isFogExp2 ? { color: linear(f.color), density: f.density, start: 0 } : { color: linear(f.color), density: fit(f.near, f.far), start: f.near };
 }

@@ -5,7 +5,8 @@
 // Drawn into the palace's own site (sitesDeep.ts), so they cost triangles and no draw. The Pearl Warden is fought
 // inside 11.4 m of the middle: nothing here stands nearer.
 import * as THREE from 'three';
-import { T, mixc, type Builder } from '../geo.ts';
+import { T, mixc } from '../geo.ts';
+import type { Builder } from '../geo.ts';
 import { glowc } from '../models/flora.ts';
 import type { Site } from '../models/kit.ts';
 

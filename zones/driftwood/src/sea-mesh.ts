@@ -1,7 +1,7 @@
 // The sheets of water: the sea seen from above and from under it, the floor of the open sea, and the ceiling of the Dry Deep.
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { WaterOptions } from '@engine2/sdk';
-import { CEIL, SEA, TRENCH } from '../shaders/common.ts';
+import { CEIL, SEA, TRENCH, sagAt } from '../shaders/common.ts';
 import type { Shore } from './pictures.ts';
 import type { GameWorld } from './room/world/world.ts';
 import { MAELSTROM } from './room/world/layout.ts';
@@ -61,19 +61,19 @@ export function swimming(world: GameWorld): WaterOptions {
   };
 }
 
-export function water(world: GameWorld, shore: Shore, calm: (x: number, z: number) => number = () => 1) {
+export function water(world: GameWorld, shore: Shore) {
   const land = world.terrain, bed = (x: number, z: number): number => Math.max(land.upperRawAt(x, z), CEIL);
   const hole = throatIn(bed);
   /** What of each of the sea's trains reaches a place (the room: Sea.surfaceAt, and the vertex shader of its cel sea). The swell round the Maelstrom is laid down with it. */
   const swell: Point = (x, z) => {
-    const still = SEA - bed(x, z), open = world.sea.exposureAt(x, z), k = calm(x, z), r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), out = .3 + .7 * step(MAELSTROM.rWall, MAELSTROM.rOuter, r);
-    return { y: SEA - (hole ? bowl(r) : 0), col: [shore.fall(x, z), 1, 1], more: [(.08 + .92 * step(.2, 14, still)) * (.3 + .7 * open) * k * out, open * step(1, 11, still) * (SWELL_CALM + SWELL_STORM) * k * out, step(.4, 6, still) * k * out, .12 * (1 - step(.5, 2, still)) * k] };
+    const still = SEA - bed(x, z), open = world.sea.exposureAt(x, z), r = Math.hypot(x - MAELSTROM.x, z - MAELSTROM.z), out = .3 + .7 * step(MAELSTROM.rWall, MAELSTROM.rOuter, r);
+    return { y: SEA - (hole ? bowl(r) : 0), col: [shore.fall(x, z), 1, 1], more: [(.08 + .92 * step(.2, 14, still)) * (.3 + .7 * open) * out, open * step(1, 11, still) * (SWELL_CALM + SWELL_STORM) * out, step(.4, 6, still) * out, .12 * (1 - step(.5, 2, still))] };
   };
   // (an island may stand on the Maelstrom's place: then there is none)
   const wet = (_x: number, _z: number, c: [number, number][]): boolean => c.some(([x, z]) => bed(x, z) < SEA + 1);
   return {
     above: sheet(2, true, wet, swell, hole && MAELSTROM.rWall), below: sheet(2, false, wet, swell, hole && MAELSTROM.rWall), throat: hole ? throat() : null,
     floor: sheet(10, true, (x, z, c) => !inTrench(x, z) && c.some(([a, b]) => bed(a, b) < CEIL + 1), () => ({ y: CEIL }), hole),
-    ceiling: sheet(5, false, (x, z, c) => c.some(([a, b]) => !inTrench(a, b)) && c.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5), () => ({ y: CEIL }), hole),
+    ceiling: sheet(5, false, (x, z, c) => c.some(([a, b]) => !inTrench(a, b)) && c.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5), (x, z) => ({ y: CEIL - sagAt(x, z) }), hole),
   };
 }
