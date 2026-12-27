@@ -24,7 +24,7 @@ export interface Travels {
   zips: { id: string; speed: number; maxSpeed: number; climb: Vector3[] | null; cable: Vector3[] }[];
   vents: readonly { id: string; x: number; z: number; r: number; y0: number; y1: number; speed: number }[];
 }
-export interface Ways { travel: Travels; tubes: Tube[]; seam: BufferGeometry; timber: BufferGeometry; gull: BufferGeometry; boat: Object3D; manta: Object3D }
+export interface Ways { travel: Travels; tubes: Tube[]; /** Where the four falls strike, and how thick they are. */ feet: { x: number; y: number; z: number; r: number }[]; seam: BufferGeometry; timber: BufferGeometry; gull: BufferGeometry; boat: Object3D; manta: Object3D }
 
 export function buildWays(world: GameWorld): Ways {
   const land = world.terrain, ends = (path: Vector3[]): number => path.slice(1).reduce((s, p, i) => s + p.distanceTo(path[i]), 0);
@@ -46,7 +46,7 @@ export function buildWays(world: GameWorld): Ways {
   ship(site, T(), { len: 24, beam: 7, hull: 0x55393c, strake: 0x6e4a36, trim: 0xe2a83a, sail: null, emblem: 0xf4efe0, cannons: true, seed: 19, skin: false } as any);
   site.piece('gull-rig', T(), () => {}); site.piece('gull-hull', T(), () => {});
   const boat = new BoatView({} as any).root; boat.visible = true; boat.updateMatrixWorld(true); rides.manta.visible = true; rides.manta.updateMatrixWorld(true);
-  return { travel, tubes, seam, timber: rides.timber, gull: site.build().geometry, boat, manta: rides.manta };
+  return { travel, tubes, feet: (falls as any).falls, seam, timber: rides.timber, gull: site.build().geometry, boat, manta: rides.manta };
 }
 
 /** The Gull's round of the Crown Stones: 428 m at 6 m a second. */

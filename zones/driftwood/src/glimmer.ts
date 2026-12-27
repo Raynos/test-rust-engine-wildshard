@@ -5,7 +5,7 @@
 import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Vector3, Color, type Object3D } from 'three';
 import { far, solid, throwsShade, type Space, type Zone } from '@engine2/sdk';
 import { CEIL, TRENCH } from '../shaders/common.ts';
-import { bead, bubble, BUBBLES_APART, jelly, ribbon } from '../shaders/glimmer.ts';
+import { bead, bubble, BUBBLES_APART, ribbon, spray, SPRAY_LAID } from '../shaders/glimmer.ts';
 import { PLANT } from '../shaders/things.ts';
 import { rowsOf, type Maker } from './convert.ts';
 import { CURRENTS, type Current } from './currents.ts';
@@ -53,7 +53,7 @@ function jellies(w: Waters, make: Maker, kitHigh: number): void {
     }
     for (const space of [w.sea, w.trench]) {
       const here = rows.filter((q) => under(w, q.y) === space); if (!here.length) continue;
-      const all = new InstancedMesh(shape, make(jelly, {}, { side: 'double' }), here.length); here.forEach((q, i) => all.setMatrixAt(i, q.m));
+      const all = new InstancedMesh(shape, make(PLANT.sea, { beat: 1, rim: .9 }, { side: 'double' }), here.length); here.forEach((q, i) => all.setMatrixAt(i, q.m));
       space.add(far(light(all, `lantern jellies ${k + 1}`), 'none', { gone: 190, thin: 130 }));
     }
   });
@@ -121,6 +121,32 @@ function bubbles(zone: Zone, w: Waters, travel: Travels, keep: { x: number; z: n
   }
 }
 
+// ---- the spray at the four falls' feet: puffs and drops, as many as the room has in the air at once
+/** Whether the falls throw spray. Off, they keep their foam, their mist and the crown of water at the foot. */
+const SPRAY = true;
+const PUFFS = 60, DROPS = 18;
+export interface Foot { x: number; y: number; z: number; r: number }
+function sprays(zone: Zone, w: Waters, falls: readonly Foot[], make: Maker): void {
+  const look = make(spray, {}, { alpha: 'blend', fog: false, side: 'double' }), random = zone.random('spray at the falls');
+  falls.forEach((f, n) => {
+    const pos: number[] = [], uv: number[] = [], nrm: number[] = [], extra: number[] = [], way = new Vector3(), at = new Vector3();
+    /** Where the shader has it after `t` seconds (shaders/glimmer.ts, `flown`). */
+    const flown = (t: number, drop: boolean): Vector3 => { const drag = drop ? .4 : 1.6; return at.copy(way).multiplyScalar((1 - Math.exp(-drag * t)) / drag).setY(way.y * (1 - Math.exp(-drag * t)) / drag - (drop ? 7 : .25) * t * t); };
+    const lay = (x: number, y: number, z: number, life: number, begin: number, chance: number, when: number, drop: boolean): void => {
+      const mid = flown(life * when, drop), speed = way.length(), size = SPRAY_LAID[drop ? 1 : 0];
+      for (const [u, v] of [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]]) { pos.push(x + mid.x + u * size, y + mid.y, z + mid.z + v * size); uv.push(u, v); nrm.push(way.x / speed, way.y / speed, way.z / speed); extra.push(speed, life, begin, chance); }
+    };
+    for (let i = 0; i < PUFFS; i++) {
+      const a = random.next() * 6.283, d = random.next() * f.r * 1.3, v = 2 + random.next() * 3, life = .7 + random.next() * .6, begin = random.next(), chance = random.next() * .99; way.set(Math.cos(a) * v, 1.5 + random.next() * 2.5, Math.sin(a) * v);
+      lay(Math.cos(a) * d, .4, Math.sin(a) * d, life, begin, chance, .25, false); lay(Math.cos(a) * d, .4, Math.sin(a) * d, life, begin, chance + 2, .75, false);
+    }
+    for (let i = 0; i < DROPS; i++) { const a = random.next() * 6.283; way.set(Math.cos(a) * 4, 5 + random.next() * 4, Math.sin(a) * 4); lay(Math.cos(a) * f.r, .5, Math.sin(a) * f.r, .9, random.next(), 4 + random.next() * .99, .5, true); }
+    const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+    ['aSpeed', 'aLife', 'aBegin', 'aChance'].forEach((name, k) => g.setAttribute(name, new Float32BufferAttribute(extra.filter((_, i) => i % 4 === k), 1)));
+    const m = light(new Mesh(g, look), `spray of fall ${n + 1}`); m.position.set(f.x, f.y, f.z); w.deep.add(far(m, 'none', { gone: 110, thin: 80 }));
+  });
+}
+
 // ---- the whales with lamps along their sides, 9 m under the ceiling: 22 m long, a round in 140 to 224 s, up and down three times in it
 function whaleShape(): BufferGeometry {
   const b = new Builder(72), body = (p: Vector3): number => (p.y < -.6 ? 0x8a9ad8 : 0x2a3a7a);
@@ -140,6 +166,7 @@ function whales(deep: Space, make: Maker, kitHigh: number): void {
   });
 }
 
-export function glimmer(zone: Zone, w: Waters, travel: Travels, keep: { x: number; z: number; r: number; y0: number; y1: number }, make: Maker, kitHigh: number): void {
+export function glimmer(zone: Zone, w: Waters, travel: Travels, keep: { x: number; z: number; r: number; y0: number; y1: number }, make: Maker, kitHigh: number, falls: readonly Foot[]): void {
+  if (SPRAY) sprays(zone, w, falls, make);
   strings(w, make); jellies(w, make, kitHigh); rivers(w, make); bubbles(zone, w, travel, keep, make); whales(w.deep, make, kitHigh);
 }

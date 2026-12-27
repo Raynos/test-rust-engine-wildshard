@@ -46,7 +46,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   for (const m of solids) solid(m, { surface: 'stone' });
   zone.mover('the Grinning Gull', gull, { ...sail(room.world), samples: 432 });
   const ground = (x: number, z: number): number => room.world.terrain.lowerAt(x, z); skyLife(zone, deep, make); rainbow(deep, ground, make); groundCover(deep, solids, ground, make, kitHigh);
-  glimmer(zone, { sea, trench, deep }, room.ways.travel, KEEP_RISER, make, kitHigh);
+  glimmer(zone, { sea, trench, deep }, room.ways.travel, KEEP_RISER, make, kitHigh, room.ways.feet);
   // Boats lie at the room's own docks, bows to the open sea, and a manta waits off each.
   for (const [name, x, z, to] of BOATS) {
     const facing = Math.atan2(x - to[0], z - to[1]), way = Math.hypot(to[0] - x, to[1] - z), out = (m: number): [number, number] => [x + (to[0] - x) / way * m, z + (to[1] - z) / way * m], [mx, mz] = out(14);

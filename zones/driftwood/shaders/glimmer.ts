@@ -1,7 +1,7 @@
 // What glimmers under water: the strings of lights and the lantern jellies in the Trench, the ribbons and bubbles of the rivers in the sea, and the
 // bubbles of the risers. (The room: render/deep/trenchDive.ts, seaLife.ts, currentFx.ts, vfx.ts.)
 import { CROWNS, KINGS, SHAFT } from '../src/room/render/deep/descent.ts';
-import { n, raw, shader } from './common.ts';
+import { n, raw } from './common.ts';
 
 /** One light of a string. Those below the diver wake in a wave, each at its own moment, so the dark ahead is always filling; the others sleep. */
 export const bead = raw({
@@ -18,25 +18,6 @@ fn surface_bead(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let o = p.origin;
   let k = .16 + @on(o, p.pos + p.view * p.dist) * (.9 + .22 * sin(p.time * 1.7 + o.y * 1.7 + o.x));
   return Surface(p.col.rgb * (k * 1.7 * exp(-p.dist * .011)), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
-}`,
-});
-
-/** A lantern jelly beats, and drifts in a small round. (In the room its round is up to 5.5 m wide; a shader may move a point by 2 m.) */
-export const jelly = shader({
-  name: 'jelly', place: 'sea', uses: ['glow', 'heart'], textures: ['noise'], maxOffset: 1.9, params: { rim: .9 },
-  code: /* wgsl */ `
-fn move_jelly(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
-  let ph = v.seed * 6.283;
-  let a = v.time * (.2 + .4 * fract(v.seed * 7.3)) + ph;
-  let beat = sin(v.time * 1.6 + ph * 3.0);
-  let to = vec3f(cos(a), 0.0, sin(a)) * 1.1 + vec3f(0.0, sin(v.time * .35 + ph) * .9 + max(beat, 0.0) * .25, 0.0) + (v.pos - v.origin) * vec3f(.1, -.14, .1) * beat;
-  return to * min(1.0, 1.88 / max(length(to), .001));
-}
-fn surface_jelly(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let nn = normalize(p.nrm * select(-1.0, 1.0, p.front));
-  let c = p.col.rgb;
-  let h = @heart(m, c, nn, p);
-  return @end(@veil(@cel(min(c, vec3f(1.0)), nn, p, m, .03, 0.0, $rim) * (1.0 - h.a), mix(@glow(c, p), h.rgb, h.a), p, z), 1.0, nn);
 }`,
 });
 
@@ -122,5 +103,75 @@ fn surface_bubble(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let e = clamp(p.dist * .0012 / mix(p.extra.x, .02, k), .03, .5);
   let a = (1.0 - smoothstep(.1, .1 + e, abs(length(p.uv) - .82))) * .75 + 1.0 - smoothstep(.16, .16 + e, length(p.uv - vec2f(-.35, .35)));
   return Surface(vec3f(.624, .956, 1.0), min(a, 1.0) * (1.0 - smoothstep(.55, 1.0, k)) * .1 / (.1 + e * .5), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}`,
+});
+
+/** Metres that a card of spray is laid out by before the shader turns it to the eye: a puff's and a drop's. */
+export const SPRAY_LAID = [.5, .1] as const;
+/**
+ * Thrown water at a fall's foot: puffs, drawn as clouds with a lit cap, and white drops (the room: vfx.ts, puff and drop). A card lies at the middle
+ * of its flight, a puff in two cards, one for each half of its life. `nrm` is the way it is thrown. Extra: metres a second, seconds it lives, where in
+ * its life it begins, and its chance from 0 to 1 (2 more for a puff's second half, 4 more for a drop).
+ */
+export const spray = raw({
+  name: 'spray', extra: ['aSpeed', 'aLife', 'aBegin', 'aChance'], maxOffset: 2, code: /* wgsl */ `
+fn @flown(way: vec3f, t: f32, drop: bool) -> vec3f {
+  let drag = select(1.6, .4, drop);
+  return way * ((1.0 - exp(-drag * t)) / drag) - vec3f(0.0, select(.25, 7.0, drop) * t * t, 0.0);
+}
+fn @size(k: f32, dist: f32, drop: bool) -> f32 {
+  let o = 1.0 - k;
+  let s = select(mix(.22, .85, 1.0 - o * o) * (.4 + .6 * smoothstep(0.0, .16, k)) * 1.12, mix(.16, .04, k), drop) * smoothstep(.5, 2.8, dist);
+  // (none is wider in the picture than a sixth of it, however near the eye)
+  return max(min(s, dist * select(.098, .017, drop)), .001);
+}
+fn move_spray(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let e = v.extra;
+  let drop = e.w > 3.5;
+  let late = !drop && e.w > 1.5;
+  let k = fract(v.time / e.y + e.z);
+  let way = normalize(v.nrm) * e.x;
+  let laid = vec3f(v.uv.x, 0.0, v.uv.y) * select(${n(SPRAY_LAID[0])}, ${n(SPRAY_LAID[1])}, drop);
+  let from_ = v.pos - laid - @flown(way, e.y * select(select(.25, .75, late), .5, drop), drop);
+  let at = from_ + @flown(way, e.y * k, drop);
+  let to = normalize(v.eye - at + vec3f(.0001, 0.0, 0.0));
+  let right = normalize(vec3f(to.z, 0.0, -to.x) + vec3f(.0001, 0.0, 0.0));
+  let up = cross(to, right);
+  var q = vec2f(v.uv.x, v.uv.y * (.8 + .2 * fract(e.w)));
+  if (drop) {
+    let fall = way * exp(-.4 * e.y * k) - vec3f(0.0, 14.0 * e.y * k, 0.0);
+    let s = vec2f(dot(fall, right), dot(fall, up));
+    let d = normalize(s + .0001);
+    q = d * v.uv.x * (1.0 + length(s) * .22) + vec2f(-d.y, d.x) * v.uv.y * .62;
+  }
+  let shown = select(select(0.0, 1.0, late == (k > .5)), 1.0, drop);
+  q *= @size(k, distance(v.eye, at), drop) * shown;
+  let go = select(vec3f(0.0) - laid, at - v.pos + right * q.x + up * q.y, shown > .5);
+  return go * min(1.0, 1.95 / max(length(go), .001));
+}
+fn @edge(q: vec2f, s: f32) -> f32 {
+  var d = length(q) - .52;
+  for (var i = 0u; i < 6u; i++) {
+    let f = f32(i);
+    let a = (f + .35 * fract(sin(f * 91.7 + s * 47.3) * 437.5)) * 1.0472 + s * 6.283;
+    let r = .26 + .17 * fract(sin((f + 9.0) * 91.7 + s * 47.3) * 437.5);
+    d = min(d, length(q - vec2f(cos(a), sin(a)) * (.93 - r)) - r);
+  }
+  return d;
+}
+fn surface_spray(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let e = p.extra;
+  let drop = e.w > 3.5;
+  let k = fract(p.time / e.y + e.z);
+  let w = clamp(p.dist * .0012 / @size(k, p.dist, drop), .004, .5);
+  if (drop) {
+    let wide = .62 * sqrt(max(0.0, 1.0 - p.uv.x * p.uv.x)) * smoothstep(-1.15, .55, p.uv.x);
+    return Surface(mix(vec3f(.66, .87, .95), vec3f(1.0), step(-.12, p.uv.y)), (1.0 - smoothstep(wide - max(.12, w), wide, abs(p.uv.y))) * (1.0 - smoothstep(.55, 1.0, k)), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  }
+  // a lit cap and a violet foot; the foot goes first, and the cap is left as a crescent
+  let s = fract(e.w);
+  let hole = smoothstep(.28, 1.0, k) * 1.95 - length((p.uv - vec2f(.42 * (s - .5), -.78)) * vec2f(.9, 1.0) + .09 * vec2f(sin(p.uv.y * 9.0 + s * 20.0), sin(p.uv.x * 9.0 + s * 30.0)));
+  let lit = 1.0 - smoothstep(-w, w, @edge(p.uv - vec2f(-.13, .3), s));
+  return Surface(mix(vec3f(.365, .584, .87), vec3f(.542, .856, 1.04), lit), 1.0 - smoothstep(-w, w, max(@edge(p.uv, s), hole)), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

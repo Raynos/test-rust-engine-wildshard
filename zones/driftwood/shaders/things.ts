@@ -105,11 +105,22 @@ fn @wind(v: VertexIn, h: f32, wind: f32, sway: f32) -> vec3f {
   let q = ip.x * .31 + ip.z * .27;
   return vec3f((gust + flutter) * a * .8 + (sin(v.time * 1.6 + q) * .6 + sin(v.time * 2.7 + q * 1.7 + v.pos.x) * .4) * b, 0.0, (gust * .6 + flutter) * a * -.5 + cos(v.time * 1.3 + q * .7) * b * .6);
 }${more}`;
-/** A copy's opacity carries how its height compares with its breadth, for tall kelp. */
+/** A lantern jelly beats, and drifts in a small round. (In the room its round is up to 5.5 m wide; a shader may move a point by 2 m.) */
+const BEATS = /* wgsl */ `
+  if ($beat > 0.0) {
+    let ph = v.seed * 6.283;
+    let a = v.time * (.2 + .4 * fract(v.seed * 7.3)) + ph;
+    let beat = sin(v.time * 1.6 + ph * 3.0);
+    let to = vec3f(cos(a), 0.0, sin(a)) * 1.1 + vec3f(0.0, sin(v.time * .35 + ph) * .9 + max(beat, 0.0) * .25, 0.0) + (v.pos - v.origin) * vec3f(.1, -.14, .1) * beat;
+    return to * min(1.0, 1.88 / max(length(to), .001));
+  }`;
+/** A copy's opacity carries how its height compares with its breadth, for tall kelp. In the sea the lantern jellies wear it, too (`beat`): one shader less. */
 const plant = (place: Place) => shader({
-  name: `plant_${place}`, place, uses: ['noise', 'glow', 'heart'], textures: ['noise'], maxOffset: 1.5, params: { wind: 0, sway: 0, wrap: .03, dab: 0, rim: .3 },
+  name: `plant_${place}`, place, uses: ['noise', 'glow', 'heart'], textures: ['noise'], maxOffset: place === 'sea' ? 1.9 : 1.5, params: { wind: 0, sway: 0, wrap: .03, dab: 0, rim: .3, ...(place === 'sea' ? { beat: 0 } : {}) },
   code: WIND('plant') + /* wgsl */ `
-fn move_plant_${place}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return clamp(@wind(v, max(v.pos.y - v.origin.y, 0.0), $wind, $sway * v.col.a), vec3f(-.85), vec3f(.85)); }
+fn move_plant_${place}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {${place === 'sea' ? BEATS : ''}
+  return clamp(@wind(v, max(v.pos.y - v.origin.y, 0.0), $wind, $sway * v.col.a), vec3f(-.85), vec3f(.85));
+}
 fn surface_plant_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // a drawn plant's normals are chosen, and hold on both sides of a leaf
   let nn = normalize(p.nrm * select(-1.0, 1.0, p.front || $dab > 0.0));
