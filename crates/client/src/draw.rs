@@ -3,7 +3,7 @@
 //! Each frame: read the input, move the camera, take in finished shaders, draw, and write
 //! down what it cost. None of that allocates Rust memory; `alloc.rs` counts to make sure.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -11,7 +11,7 @@ use format::coder::bc7;
 use format::zone::Blocks;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
-use gpu::renderer::{DrawList, Renderer};
+use gpu::renderer::{DrawList, Renderer, Wakes};
 use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
@@ -28,7 +28,7 @@ use crate::company::Company;
 use crate::crowd::Sight;
 use crate::doors::Doors;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
-use crate::fit::{Pace, is_due, within};
+use crate::fit::{Pace, frame_time, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::{Hiding, Trial};
@@ -312,6 +312,12 @@ struct App {
     ahead: Follows,
     route_time: f64,
     last_raf: f64,
+    /// `In::Hidden` at the last beat.
+    page: Rc<Cell<Option<i32>>>,
+    /// When a beat last found that a phone's page is back.
+    back_at: f64,
+    /// No frame is asked for, because the page is hidden.
+    rests: bool,
     /// The beat of the last picture that was sent to the card.
     drawn_raf: f64,
     /// Where the time of this frame went.
@@ -332,11 +338,7 @@ struct App {
     lose: Option<f64>,
     new_size: (u32, u32),
     size_held: u32,
-    losses: u32,
-    /// Those because it answered nothing any more.
-    silences: u32,
-    /// When the last of them were.
-    lost_at: [f64; MANY_LOSSES],
+    losses: loss::Losses,
     /// The page is being left, so no new device any more.
     leaving: bool,
     /// Frames sent to the screen, ever.
@@ -455,7 +457,7 @@ impl App {
             let Some(picture) = panel.dyn_ref::<ImageBitmap>().filter(has_size) else {
                 return;
             };
-            if let Some(r) = &mut self.renderer
+            if let Some(r) = self.renderer.as_mut().filter(|_| gpu::device::may_go())
                 && let Err(e) = r.set_panel(&panel, n("edge").unwrap_or(0.0) as u32)
             {
                 r.gpu.errors.borrow_mut().add(e);
@@ -1251,8 +1253,19 @@ impl App {
             self.ahead.go(self.time, dt.into(), server)
         };
 
-        if self.renderer.is_none() {
+        let Some(r) = &mut self.renderer else {
             return true; // a new device is on its way
+        };
+        if r.gpu.lost().is_some() {
+            return false;
+        }
+        match r.wakes(dt) {
+            Wakes::No => {}
+            Wakes::Waits => return true,
+            Wakes::Silent => {
+                r.gpu.lose(Some(loss::SLEPT));
+                return false;
+            }
         }
         self.resize();
         self.fly(raf, dt);
@@ -1270,7 +1283,7 @@ impl App {
         }
         // A browser may lose the card's word that a picture is finished. Nobody waits for that for ever.
         match r.look_at_card(dt) {
-            Silence::None => {}
+            Silence::None => self.losses.drew(dt),
             Silence::LetGo => {
                 let text = format!("The graphics card is silent: {}", r.standing());
                 tell(&self.scope, "silent", &text);
@@ -1991,11 +2004,6 @@ fn fail(scope: &DedicatedWorkerGlobalScope, shared: &Shared, text: &str) {
 /// So long with everything in and no loss means that the card can hold it.
 const WELL_MS: f64 = 60_000.0;
 
-/// So many losses in so many milliseconds are too many to go on.
-const MANY_LOSSES: usize = 4;
-const LOSSES_MS: f64 = 60_000.0;
-/// A card that answers nothing is opened again so often in one visit. It takes too long each time to count by the minute.
-const MANY_SILENCES: u32 = 3;
 /// So long the card has peace after a loss.
 const PEACE_MS: i32 = 1_500;
 
@@ -2021,18 +2029,15 @@ async fn restart(app: Rc<RefCell<App>>) {
         return;
     };
     let reason = old.gpu.lost().unwrap_or_default();
-    let on_purpose = loss::on_purpose(&reason);
+    let (on_purpose, silent) = (loss::on_purpose(&reason), loss::silent(&reason));
     let switching = std::mem::take(&mut app.borrow_mut().switching) && on_purpose;
+    let lost_at = now_ms();
+    let slept = lost_at - app.borrow().back_at < loss::AFTER_SLEEP_MS;
     let (state, params, groups, blame) = {
         let mut a = app.borrow_mut();
         let loading = a.settled_at.is_none();
-        // The first silence may be the browser's own fault. It costs this player no shader and no sharpness.
-        a.silences += loss::silent(&reason) as u32;
-        let excused = loss::silent(&reason) && a.silences == 1;
-        let blame = if excused { Blame::Nobody } else { loss::blame(&reason, loading, a.losses) };
-        // A card that goes away by itself may be unable to bear all we take, so take less.
-        let less = a.taken.less().filter(|_| !on_purpose && !excused);
-        a.losses += !switching as u32;
+        let follows = a.losses.one_more(&reason, switching, slept, loading, lost_at);
+        let less = a.taken.less().filter(|_| follows.takes_less);
         let busy = match &a.world {
             Some(w) => w.busy_shaders(&old),
             None => Vec::new(),
@@ -2042,23 +2047,16 @@ async fn restart(app: Rc<RefCell<App>>) {
         let next = less.map_or(String::new(), |t| format!("; next with {}", t.says()));
         let doing = format!("{doing}, {}, {sent}", a.taken.says());
         (a.last_sent, a.written) = (Default::default(), 0.0);
-        let reason = loss::says(&reason, a.losses, now_ms() / 1000.0, &doing, &busy) + &next;
-        let (now, slot) = (now_ms(), a.losses as usize % MANY_LOSSES);
-        let first = match switching {
-            true => f64::NEG_INFINITY,
-            false => std::mem::replace(&mut a.lost_at[slot], now),
-        };
-        // While there is something to give up, that is tried first.
-        if now - first < LOSSES_MS && less.is_none() && !excused {
-            let text =
-                format!("{MANY_LOSSES} times in a minute the graphics card was lost: {reason}");
+        let reason = loss::says(&reason, a.losses.count, now_ms() / 1000.0, &doing, &busy) + &next;
+        if follows.gives_up && less.is_none() {
+            let text = format!("{} times in a minute the graphics card was lost: {reason}", loss::MANY_LOSSES);
             return fail(&a.scope, &a.shared, &text);
         }
-        if a.silences > MANY_SILENCES {
-            let text = format!("{} times the graphics card was lost: {reason}", a.silences);
+        if let Some(times) = follows.silent {
+            let text = format!("{times} times the graphics card was lost: {reason}");
             return fail(&a.scope, &a.shared, &text);
         }
-        a.put(Now::DeviceLosses, a.losses as f64);
+        a.put(Now::DeviceLosses, a.losses.count as f64);
         let state = a.shared.get(Now::State);
         a.put(Now::State, RESTARTING);
         if !switching {
@@ -2071,11 +2069,12 @@ async fn restart(app: Rc<RefCell<App>>) {
             tell(&a.scope, "takes", &less.says());
             tell(&a.scope, "known", &less.to_remember());
         }
-        (state, a.params.clone(), a.groups.clone(), blame)
+        (state, a.params.clone(), a.groups.clone(), follows.blame)
     };
     if !on_purpose {
         gpu::device::sleep(PEACE_MS).await;
     }
+    gpu::device::seen().await;
     let (sizes, size, taken) = {
         let a = app.borrow();
         let sizes = a.params.sizes(a.taken.share);
@@ -2085,7 +2084,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2132,6 +2131,16 @@ async fn restart(app: Rc<RefCell<App>>) {
             (a.proven, a.loaded, a.opened_at) = (false, false, now_ms());
             a.put(Now::HasTimestamps, taken.clock as u8 as f64);
             a.put(Now::State, state);
+            if let Some(r) = a.renderer.as_ref().filter(|_| slept) {
+                let (tries, s) = (r.gpu.tries, (now_ms() - lost_at) / 1000.0);
+                let how = if silent { "silent" } else { "lost" };
+                let text = format!("After a sleep the graphics card was {how}. Try {tries} gave a new one, and the world was there again {s:.1} s later");
+                tell(&a.scope, "woken", &text);
+            }
+        }
+        Err(e) if slept && gpu::device::is_refused(&e) => {
+            a.put(Now::State, FAILED);
+            tell(&a.scope, "no_card", &e);
         }
         Err(e) => fail(&a.scope, &a.shared, &e),
     }
@@ -2191,6 +2200,14 @@ async fn run(
         outstanding: if params.makers > Some(0) { 1 } else { params.compiles },
         ..Limits::default()
     };
+    let (page, noticed) = (shared.clone(), Rc::new(Cell::new(None)));
+    let last = noticed.clone();
+    gpu::device::hides(move || {
+        let now = page.load(In::Hidden);
+        // Back, but no beat has seen that yet: the first one asks the card.
+        is_gone(now) || last.get().is_some_and(|was| was != now)
+    });
+    gpu::device::seen().await;
     let mut size;
     let mut renderer = loop {
         tell(scope, "pools", taken.share.name());
@@ -2358,6 +2375,9 @@ async fn run(
         ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
+        page: noticed,
+        back_at: f64::NEG_INFINITY,
+        rests: false,
         drawn_raf: 0.0,
         parts: Parts::default(),
         rows: 0,
@@ -2373,9 +2393,7 @@ async fn run(
         lose: params.lose,
         new_size: size,
         size_held: 0,
-        losses: 0,
-        silences: 0,
-        lost_at: [f64::NEG_INFINITY; MANY_LOSSES],
+        losses: loss::Losses::default(),
         leaving: false,
         sent: 0,
         playing: None,
@@ -2425,9 +2443,20 @@ async fn run(
     let again = app.clone();
     let on_frame = Closure::<dyn FnMut(f64)>::new(move |raf: f64| {
         let start = now_ms();
+        let raf = frame_time(raf, start);
         let mut a = again.borrow_mut();
         a.beat = (a.beat.0 + 1.0, start);
         a.put(Now::Beat, a.beat.0);
+        let page = a.shared.load(In::Hidden);
+        // Until the page is seen again: `goes_on`.
+        a.rests = is_gone(page);
+        if a.rests {
+            return;
+        }
+        if a.page.replace(Some(page)).is_some_and(|was| was != page) {
+            a.back_at = start;
+            a.renderer.iter_mut().for_each(Renderer::is_back);
+        }
         a.ask_for_frame();
         if !is_due(raf, a.drawn_raf, a.params.fps) {
             return;
@@ -2455,6 +2484,9 @@ async fn run(
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         if get(&e.data(), "leave").is_truthy() {
             return wasm_bindgen_futures::spawn_local(leave(asked.clone()));
+        }
+        if get(&e.data(), "seen").is_truthy() {
+            return asked.borrow_mut().goes_on();
         }
         if get(&e.data(), "awake").is_truthy() {
             let a = asked.borrow();
@@ -2486,6 +2518,14 @@ impl App {
         }
     }
 
+    /// The page is seen again.
+    fn goes_on(&mut self) {
+        // And if it is gone once more, it tells again the next time.
+        if !is_gone(self.shared.load(In::Hidden)) && std::mem::take(&mut self.rests) {
+            self.ask_for_frame();
+        }
+    }
+
     fn ask_for_frame(&self) {
         if let Some(f) = &self.on_frame {
             let _ = self
@@ -2493,6 +2533,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// By what `In::Hidden` says.
+pub(crate) fn is_gone(page: i32) -> bool {
+    page & 1 != 0
 }
 
 /// The numbers under this name, or none if it is anything else.

@@ -46,6 +46,9 @@ pub enum In {
     Ratio,
     /// Goes up by one when a finger or the mouse goes down: a turn may be about to begin.
     Touched,
+    /// On phones: goes up by one when the page is hidden, and by one when it is seen again. So while it is odd nothing goes to the
+    /// card, and whoever finds it changed knows that the page was away, even if nobody ran meanwhile. See `gpu::device::is_hidden`.
+    Hidden,
     Name,
     Count = In::Name as isize + MOST_LETTERS as isize,
 }

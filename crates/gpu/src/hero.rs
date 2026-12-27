@@ -315,6 +315,8 @@ mod card {
         Waiting,
         Here,
         Failed,
+        /// As `LOST` in timers.rs.
+        Lost,
     }
 
     /// What all bodies from one file share.
@@ -387,11 +389,11 @@ mod card {
     }
     impl Drop for Own {
         fn drop(&mut self) {
+            // `back` may be on its way, and then nobody touches it: see `Timers::renew`.
             let all = [
                 &self.rows,
                 &self.found,
                 &self.kept,
-                &self.back,
                 &self.falls,
                 &self.falls_on,
             ];
@@ -425,6 +427,10 @@ mod card {
     }
 
     impl Own {
+        fn back(gpu: &Gpu) -> Result<GpuBuffer, String> {
+            buffer(gpu, "water round the hero", 8, MAP_READ | COPY_DST)
+        }
+
         fn new(gpu: &Gpu, pools: &Pools) -> Result<Self, String> {
             let filled = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
             let bytes = size_of::<HeroRow>() as u64;
@@ -436,7 +442,7 @@ mod card {
                 KEPT as u64,
                 STORAGE | UNIFORM | COPY_SRC,
             )?;
-            let back = buffer(gpu, "water round the hero", 8, MAP_READ | COPY_DST)?;
+            let back = Self::back(gpu)?;
             let falls = filled(
                 "hero's shadow at first",
                 bytemuck::bytes_of(&FALLS),
@@ -796,12 +802,7 @@ mod card {
                 ("colorAttachments", Array::new().into()),
                 ("depthStencilAttachment", depth.into()),
             ]);
-            let on_way = Rc::new(Cell::new(Back::Free));
-            let came = |to: Back| {
-                let on_way = on_way.clone();
-                callback(move |_| on_way.set(to))
-            };
-            let came = (came(Back::Here), came(Back::Failed));
+            let (on_way, came) = Self::ears();
             let [seen, smooth] = kind.seen.clone();
             let place = [&own.rows, &own.kept, &own.falls_on].map(whole);
             let looks = [seen, smooth, shadow, kind.nearer.clone()];
@@ -877,6 +878,32 @@ mod card {
         /// Somebody else found it, who stood here before.
         pub fn told_of_water(&mut self, water: Option<f32>) {
             self.water = self.water.or(water);
+        }
+
+        /// How far its number is on its way, and who is told when it is there or can't be had.
+        fn ears() -> (Rc<Cell<Back>>, (Function, Function)) {
+            let on_way = Rc::new(Cell::new(Back::Free));
+            let came = |to: Back| {
+                let on_way = on_way.clone();
+                callback(move |_| on_way.set(to))
+            };
+            let came = (came(Back::Here), came(Back::Failed));
+            (on_way, came)
+        }
+
+        /// As `Timers::lose`, for the water.
+        pub(crate) fn lose(&mut self) {
+            if self.on_way.get() != Back::Free {
+                self.on_way = Rc::new(Cell::new(Back::Lost));
+            }
+        }
+
+        /// As `Timers::renew`.
+        pub(crate) fn renew(&mut self, gpu: &Gpu) {
+            if self.on_way.get() == Back::Lost && let Ok(new) = Own::back(gpu) {
+                self.own.back = new;
+                (self.on_way, self.came) = Self::ears();
+            }
         }
 
         /// Asks for the number that the last frame's commands copied, and takes the one that came.
@@ -1060,6 +1087,7 @@ mod card {
             .map_err(text)?
             .unchecked_into();
         let bitmap = JsFuture::from(read).await.map_err(text)?;
+        crate::device::free().await; // the copy below even waits for the browser's graphics process
         let side = |name| get(&bitmap, name).as_f64().unwrap_or(1.0) as u32;
         let (w, h) = (side("width"), side("height"));
         let mips = w.min(h).ilog2().min(7) + 1;
