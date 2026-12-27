@@ -4,6 +4,8 @@
 //! group, or a row of texture tiles, at a time, as the streamer asks for them. Pages are changed a little on the way, so
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::field::{FieldRow, Fields, ShapeRow};
 use format::solid::{SLOT, Solid};
@@ -24,6 +26,7 @@ use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
 use stream::{Costs, ZoneInfo};
 
+use crate::breath::breathe;
 use crate::front::Start;
 use crate::links::{Links, kid_from};
 use crate::maps::CutMap;
@@ -87,7 +90,7 @@ pub fn check_all(body: &dyn Body) -> Result<(), String> {
     }
     let mut stored = Vec::new();
     if let Some(today) = &start.today {
-        for (i, p) in today.pieces().iter().enumerate() {
+        for (i, p) in today.pieces().enumerate() {
             stored.resize(p.entry.len as usize, 0);
             body.read(p.entry.offset, &mut stored)?;
             let checked = today.check(i as u32, &stored);
@@ -326,7 +329,7 @@ impl Facts {
 pub struct Zone {
     /// Without its pages: they stay in `body`. Borrows from `_front`, so it must be dropped first.
     shard: Shard<'static>,
-    _front: Vec<u32>,
+    _front: Arc<Vec<u32>>,
     /// Finds the packs, if the file has any: see `front`.
     today: Option<Box<Today>>,
     hash: [u8; 32],
@@ -362,10 +365,10 @@ impl Zone {
     pub fn from_start(
         start: Start,
         body: Box<dyn Body>,
-        links: Links,
+        mut links: Links,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
         let hash = start.hash;
-        let (words, front, today) = start.into_parts();
+        let (words, front, mut today) = start.into_parts();
         // SAFETY: the words live on the heap, are never changed, and the zone drops them after
         // `shard`. Nothing with this lifetime is given away: `shard()` shortens it.
         let kept = unsafe { std::slice::from_raw_parts(words.as_ptr(), words.len()) };
@@ -374,6 +377,7 @@ impl Zone {
         let (mut facts, codes) = looks(&shard)?;
         let header = &shard.root.header;
         let groups = shard.tables.groups.len() as u32;
+        breathe();
         let ups = Ups::of(&links, groups);
         let mut errors = vec![f32::INFINITY; groups as usize];
         let top = kid_from(&links.top);
@@ -382,6 +386,7 @@ impl Zone {
             errors[k.group as usize] = k.error;
         }
         let (models, parts, first_part, part_steps) = models(&shard.tables, &errors);
+        breathe();
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
             bounds: std::array::from_fn(|k| match k {
@@ -416,15 +421,19 @@ impl Zone {
             m.dark = dark(i);
         }
         (facts.textures, facts.mips) = textures(&shard);
+        breathe();
         facts.record = record_page(shard.far)?;
         add_fields(&shard, &mut facts)?;
         for (i, f) in facts.fields.iter_mut().enumerate() {
             f.reserved[0] = dark(count + i);
         }
         facts.field_blocks = links.field_blocks.clone();
-        facts.costs = links.costs.clone();
+        // Only who steers the streamer asks for them.
+        facts.costs = std::mem::take(&mut links.costs);
+        breathe();
         let costs = Costs::from_words(&facts.costs);
         facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
+        breathe();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -432,7 +441,7 @@ impl Zone {
             models: shard.tables.models.len() as u32,
             movers: shard.movers.len() as u32,
         };
-        let kit = Kit::new(limits, shard.tables.models, today.as_ref().map(|t| t.kit()));
+        let kit = Kit::new(limits, shard.tables.models, today.as_mut().map(|t| t.take_kit()));
         let zone = Zone {
             shard,
             _front: words,
@@ -522,7 +531,7 @@ impl Zone {
             first_part: self.first_part[group as usize],
             kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
-            textures: self.links.tex(group).to_vec(),
+            textures: self.links.tex(group).collect(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
         })
     }
@@ -606,7 +615,7 @@ impl Zone {
         let mut stored = Vec::new();
         if let Some(today) = &self.today {
             let pack = today.solid_piece(page).ok_or("no such solid page")?;
-            let e = &today.pieces()[pack as usize].entry;
+            let e = today.piece(pack).ok_or("no such pack")?.entry;
             stored.resize(e.len as usize, 0);
             self.body.read(e.offset, &mut stored)?;
             today.check(pack, &stored).map_err(bad)?;
@@ -1407,7 +1416,9 @@ mod tests {
         let (zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
         // Tables from a file of their own say the same, and those of another shard are refused.
         let root = zone.hash();
-        let tables = zone.links.to_bytes(&root);
+        let mut whole = zone.links.clone();
+        whole.costs = facts.costs.clone();
+        let tables = whole.to_bytes(&root);
         let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();
         assert!(again.links == zone.links && all_bytes(&same) == all_bytes(&facts));
         let n = zone.shard.tables.groups.len() as u32;
@@ -1444,7 +1455,7 @@ mod tests {
         // Every tile and every solid page is where its number says.
         if let Some(today) = zone.today() {
             use format::zone::today::Of;
-            let is = |p: Option<u32>| today.pieces()[p.unwrap() as usize].of;
+            let is = |p: Option<u32>| today.piece(p.unwrap()).unwrap().of;
             let (solid, tiles) = (pages_of_solid(&zone), zone.shard.root.header.tile_count);
             assert!((0..tiles).all(|t| is(today.tile_piece(t)) == Of::Tile(t)));
             assert!((0..solid).all(|p| is(today.solid_piece(p)) == Of::Solid(p)));

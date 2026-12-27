@@ -6,9 +6,10 @@ use crate::gaps::Fill;
 use crate::nearest::{Nearest, Stands};
 use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
+use crate::runs::Run;
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
@@ -736,7 +737,9 @@ pub struct Brain {
     pub(crate) pages: Pool,
     pub(crate) tiles: Pool,
     pub(crate) kid_lists: Chunks<ChildRef>,
-    pub(crate) tex_lists: Chunks<TexRef>,
+    pub(crate) tex_lists: Chunks<Run>,
+    /// Room for the runs of one record.
+    pub(crate) runs: Vec<Run>,
     /// For each kind of zone, what reads each of its tiles: see `Brain::read_only`. Empty: all of them are read.
     pub(crate) reads: Vec<Vec<u8>>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
@@ -1031,6 +1034,7 @@ impl Brain {
             tiles: Pool::new(cfg.tile_slots),
             kid_lists: Chunks::new(cfg.kid_chunks as usize),
             tex_lists: Chunks::new(cfg.tex_chunks as usize),
+            runs: Vec::with_capacity(MAX_TEX),
             entry_next: vec![NONE; entries_n],
             free_entries: ((fixed + places.len()) as u32..entries_n as u32).rev().collect(),
             changed: Vec::with_capacity(entries_n),

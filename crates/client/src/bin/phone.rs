@@ -363,9 +363,9 @@ mod native {
                 }
                 let z = &self.world.zones[a.content as usize];
                 let kids: Vec<_> = z.links.kids(a.what).iter().map(kid_from).collect();
-                let tex = z.links.tex(a.what).iter().take(MAX_TEX);
+                let tex = z.links.tex(a.what).take(MAX_TEX);
                 let tex: Vec<TexRef> = tex
-                    .map(|&[block, reach, tiles]| TexRef {
+                    .map(|[block, reach, tiles]| TexRef {
                         block,
                         reach: f32::from_bits(reach),
                         tiles,

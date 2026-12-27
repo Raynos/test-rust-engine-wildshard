@@ -7,6 +7,7 @@ use crate::meta::{ChildRef, MODEL, NEAR};
 use crate::seats::{Needing, RUNGS, tighter};
 use crate::pool::State;
 use crate::pos::{Box3, WorldPos, box_dist, len, scale};
+use crate::runs::Walk;
 use crate::view::{PerView, Views};
 use crate::sim::host::{Gpu, Held};
 use crate::sim::model::{COPIES_TO, RECORD_TIER, World};
@@ -485,9 +486,9 @@ pub fn tiles_by_step(b: &Brain) -> [[u32; 3]; 13] {
     for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
         let content = b.places[n.cell as usize].content;
         let a = &b.pages.assets[n.asset as usize];
-        let mut at = a.tex;
+        let mut at = Walk::from(a.tex);
         for i in 0..usize::from(a.tex_n) {
-            let t = b.tex_lists.step(&mut at, i);
+            let t = b.tex_lists.next_block(&mut at);
             let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
             let class = if t.tiles & crate::meta::PICTURE != 0 { 0 } else { 1 + usize::from(n.is(crate::brain::UNSEEN)) };
             let old = of.entry(h).or_insert((usize::from(n.tier.min(12)), class));
@@ -505,9 +506,9 @@ pub fn tiles_of_winners(b: &Brain) -> [u32; 2] {
     for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED) && n.looked + 1 >= b.winners.epoch) {
         let content = b.places[n.cell as usize].content;
         let a = &b.pages.assets[n.asset as usize];
-        let mut at = a.tex;
+        let mut at = Walk::from(a.tex);
         for i in 0..usize::from(a.tex_n) {
-            let t = b.tex_lists.step(&mut at, i);
+            let t = b.tex_lists.next_block(&mut at);
             if !t.is_near() && n.tex_on >> i & 1 == 1 {
                 all.extend(b.tiles.table.get(crate::brain::key(content, t.block)));
             }
@@ -535,9 +536,9 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
         let s = &mut shape[n.asset as usize];
         *s = (*s).min(class(n));
         let content = b.places[n.cell as usize].content;
-        let mut at = a.tex;
+        let mut at = Walk::from(a.tex);
         for i in 0..usize::from(a.tex_n) {
-            let t = b.tex_lists.step(&mut at, i);
+            let t = b.tex_lists.next_block(&mut at);
             let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
             let c = if t.tiles & crate::meta::PICTURE != 0 { 0 } else if t.tiles & crate::meta::SKY != 0 { 1 } else { 2 + class(n) };
             let old = of.entry(h).or_insert(c);

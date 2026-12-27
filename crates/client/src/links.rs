@@ -11,8 +11,10 @@ use format::codec::Decoder;
 use format::zone::today::Today;
 use format::{NONE, PAGE_SIZE, Shard};
 use stream::meta::MAX_TEX;
-use stream::{ChildRef, TexRef, costs, real};
+use stream::runs::{self, Run};
+use stream::{ChildRef, costs, real};
 
+use crate::breath::breathe;
 use crate::front::Start;
 use crate::zone::{Body, MOST_KIDS, words};
 
@@ -41,9 +43,9 @@ pub struct Links {
     /// By group number, and one more: where its finer groups begin in `kids`.
     first_kid: Vec<u32>,
     kids: Vec<[u32; 8]>,
-    /// The same for texture blocks: `TexRef` as plain words.
+    /// The same for texture blocks, in runs.
     first_tex: Vec<u32>,
-    tex: Vec<[u32; 3]>,
+    tex: Vec<Run>,
     /// Plants that wait for texture tiles: see `RealZone::field_blocks`.
     pub field_blocks: Vec<[u32; 2]>,
     /// `Costs` as plain words.
@@ -81,7 +83,9 @@ impl Making {
         let done = self.decoder.decode(s, stored, raw);
         done.map_err(|e| e.to_string())?;
         self.real.add(shard, s, raw)?;
-        self.costs.add(shard, s, raw)
+        self.costs.add(shard, s, raw)?;
+        breathe();
+        Ok(())
     }
 
     /// The same for the pages of a zone file, which has no segments: they are made from its packs.
@@ -100,6 +104,7 @@ impl Making {
         for (page, to) in (s.first_page..).zip(pages) {
             let made = today.page(page, &mut |at, out| body.read(at, out), to);
             made.map_err(|e| format!("page {page}: {e}"))?;
+            breathe();
         }
         let raw = cast_slice(&self.room);
         self.real.add(shard, &s, raw)?;
@@ -109,6 +114,7 @@ impl Making {
     /// Once it has all segments of pages.
     pub fn end(self, shard: &Shard) -> Result<Links, String> {
         let real = self.real.end(shard)?;
+        breathe();
         let mut l = Links {
             top: kid_words(&real.info.top),
             far_pages: real.info.far_pages as u32,
@@ -117,13 +123,14 @@ impl Making {
             costs: self.costs.end().to_words(),
             ..Links::default()
         };
+        breathe();
         for g in 0..shard.tables.groups.len() as u32 {
             l.first_kid.push(l.kids.len() as u32);
             l.kids.extend(real.kids(g).iter().map(kid_words));
             l.first_tex.push(l.tex.len() as u32);
-            let tex = real.tex(g).iter();
-            l.tex
-                .extend(tex.map(|t: &TexRef| [t.block, t.reach.to_bits(), t.tiles]));
+            for t in real.tex(g) {
+                runs::add(&mut l.tex, l.first_tex[g as usize] as usize, t);
+            }
         }
         l.first_kid.push(l.kids.len() as u32);
         l.first_tex.push(l.tex.len() as u32);
@@ -194,8 +201,10 @@ impl Links {
         row(&self.first_kid, &self.kids, group)
     }
 
-    pub fn tex(&self, group: u32) -> &[[u32; 3]] {
-        row(&self.first_tex, &self.tex, group)
+    /// `TexRef` as plain words.
+    pub fn tex(&self, group: u32) -> impl Iterator<Item = [u32; 3]> {
+        let all = row(&self.first_tex, &self.tex, group).iter().flat_map(Run::blocks);
+        all.map(|t| [t.block, t.reach.to_bits(), t.tiles])
     }
 
     /// Every group that is somebody's finer one.
@@ -265,6 +274,7 @@ impl Links {
         (b.is_empty()
             && fits(&l.first_kid, l.kids.len(), MOST_KIDS)
             && fits(&l.first_tex, l.tex.len(), MAX_TEX)
+            && (0..groups).all(|g| row(&l.first_tex, &l.tex, g).iter().map(Run::len).sum::<usize>() <= MAX_TEX)
             && known(&l.top)
             && l.kids.iter().all(known))
         .then_some(l)

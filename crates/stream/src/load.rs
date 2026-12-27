@@ -5,6 +5,7 @@ use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
 use crate::pos::{Box3, PITCH, V3, box_dist, dot, len, path_dist, sub};
+use crate::runs::{self, Walk};
 use crate::wheel::NONE;
 
 /// A damaged loader reply must never be mistaken for a complete group.
@@ -132,9 +133,9 @@ impl Brain {
     /// The near pages that a loaded group should have: their place in its list, and what the list says.
     pub(crate) fn near_ref(&self, asset: u32) -> Option<(u32, TexRef)> {
         let a = &self.pages.assets[asset as usize];
-        let mut at = a.tex;
+        let mut at = Walk::from(a.tex);
         let count = if a.has_record { usize::from(a.tex_n) } else { 0 };
-        (0..count).map(|i| (i as u32, self.tex_lists.step(&mut at, i))).find(|(_, t)| t.is_near())
+        (0..count).map(|i| (i as u32, self.tex_lists.next_block(&mut at))).find(|(_, t)| t.is_near())
     }
     /// Is the group drawn at `d` metres by its zone's own shader without its near pages? Then the painted look
     /// has to do. Not where finer groups have taken the place of all of it.
@@ -345,7 +346,9 @@ impl Brain {
             return None;
         }
         let kids = self.kid_lists.store(r.kids)?;
-        let Some(tex) = self.tex_lists.store(r.tex) else {
+        self.runs.clear();
+        r.tex.iter().for_each(|t| runs::add(&mut self.runs, 0, t));
+        let Some(tex) = self.tex_lists.store(&self.runs) else {
             self.kid_lists.drop_list(kids);
             return None;
         };
@@ -524,7 +527,7 @@ impl Brain {
         let sharp = if n.group == top { 1.0 } else { self.stats.sharp * self.line_share };
         let a = &self.pages.assets[n.asset as usize];
         if a.has_record {
-            let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), a.tex, usize::from(a.tex_n));
+            let (mut kid, kids_n, mut tex, tex_n) = (a.kids, usize::from(a.kids_n), Walk::from(a.tex), usize::from(a.tex_n));
             self.kids_looked += (kids_n + tex_n) as u32;
             let mut pending = !n.kids & u32::MAX.checked_shr(32 - kids_n as u32).unwrap_or(0);
             let mut chunk = 0;
@@ -538,7 +541,7 @@ impl Brain {
                 };
             }
             for i in 0..tex_n {
-                let t = self.tex_lists.step(&mut tex, i);
+                let t = self.tex_lists.next_block(&mut tex);
                 let have = n.tex_on >> i & 1 == 1;
                 // Nothing needs a texture before the group that wears it is drawn.
                 let (want, s) = if t.is_near() {
@@ -736,9 +739,9 @@ impl Brain {
         let n = self.nodes[id as usize];
         if n.tex_on != 0 {
             let a = &self.pages.assets[n.asset as usize];
-            let (mut at, count) = (a.tex, usize::from(a.tex_n));
+            let (mut at, count) = (Walk::from(a.tex), usize::from(a.tex_n));
             for i in 0..count {
-                let t = self.tex_lists.step(&mut at, i);
+                let t = self.tex_lists.next_block(&mut at);
                 if n.tex_on >> i & 1 == 1 {
                     self.use_tiles(id, i, &t, false);
                 }

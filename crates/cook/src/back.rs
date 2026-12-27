@@ -71,7 +71,7 @@ fn tints(src: &Source<'_>) -> Vec<[u16; 4]> {
 pub(crate) fn count(file: &[u8], part: &mut (u32, Vec<u8>)) -> Result<Vec<usize>, String> {
     let (_, today) = Today::open(&mut reader(file), file.len() as u64).map_err(text)?;
     let table = today.pages();
-    let pages: Vec<u32> = (0..table.len() as u32).filter(|&p| table[p as usize].kind != page_kind::NEAR).collect();
+    let pages: Vec<u32> = (0..table.len() as u32).filter(|&p| table.get(p).is_some_and(|e| e.kind != page_kind::NEAR)).collect();
     let counts: Vec<Vec<Option<[u16; 3]>>> = pages
         .par_chunks(256)
         .map(|list| {
@@ -179,7 +179,7 @@ pub fn back(file: &[u8]) -> Result<Vec<u8>, String> {
         Ok::<_, String>(PackedSegment { stored, codec: codec_id::ZSTD, page_count: list.len() as u16, tier: 0 })
     };
     parts.tile_segments = tiles.par_chunks(4).map(tile).collect::<Result<_, _>>()?;
-    for p in today.pieces().iter().filter(|p| matches!(p.of, Of::Solid(_))) {
+    for p in today.pieces().filter(|p| matches!(p.of, Of::Solid(_))) {
         parts.solid_pages.extend_from_slice(&file[p.entry.offset as usize..][..p.entry.len as usize]);
     }
     parts.write().map_err(text)

@@ -67,7 +67,7 @@ fn unpacked(zone: &[u8]) -> File {
     parts.tile_segments = tiles.chunks(4).map(empty).collect();
     let solid = (0..today.pieces().len() as u32).map_while(|p| today.solid_piece(p));
     for p in solid {
-        let e = today.pieces()[p as usize].entry;
+        let e = today.piece(p).unwrap().entry;
         parts.solid_pages.extend_from_slice(&zone[e.offset as usize..][..e.len as usize]);
     }
     File { root_hash: today.head.root_hash, ..File::of(&parts.write().unwrap()) }
