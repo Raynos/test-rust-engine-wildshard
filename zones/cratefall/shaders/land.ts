@@ -4,7 +4,7 @@ import { STORY } from './world.ts';
 
 const turn = (c: number, s: number): string => `vec4f(${c}, ${-s}, ${s}, ${c})`;
 export const land = shader({
-  name: 'land', uses: ['noise', 'clouds', 'lit', 'lamps', 'end'],
+  name: 'land', params: { lamps: .44, slag: 0 }, uses: ['noise', 'clouds', 'lit', 'lamps', 'end'],
   // (what the far look reads has to be among the first six)
   textures: ['noise', 'rock', 'ground', 'splat', 'story', 'track', 'grass', 'grass_n', 'dirt', 'dirt_n', 'gravel', 'gravel_n', 'sand', 'rock_n', 'litter'],
   code: STORY + /* wgsl */ `
@@ -226,6 +226,6 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let open = ws_tex(m, $track, mu, gx * .002, gy * .002).a;
   var sun = p.sun;
   if (sun > 0.0) { sun *= @clouds(p, m, z); }
-  let c = @lit(told.rgb, nn, told.a, 0.0, open, sun, p, z) + told.rgb * @lamps(m, p, nn, .62, -12.0) * (.3183099 * mix(1.0, open, .6));
+  let c = @lit(told.rgb, nn, told.a, 0.0, open, sun, p, z) + told.rgb * @lamps(m, p, nn, $lamps + $slag * @slag(p.pos), -12.0) * (.3183099 * mix(1.0, open, .6));
   return @end(c, 1.0, nn, p, z);
 }` });

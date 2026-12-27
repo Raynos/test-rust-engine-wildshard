@@ -68,6 +68,8 @@ fn @lit(alb: vec3f, nn: vec3f, rough: f32, metal: f32, open: f32, sun: f32, p: P
 }`,
   /** The baked lamps (gfx/lighting.ts): what light lies at a place, and which way and how high its lamp is. \`layer\` 0 the yard, 1 the halls. */
   lamps: `
+// The slag yard: its slag and furnace mouths burn by day as well (the room: Environment.slagMix).
+fn @slag(at: vec3f) -> f32 { return smoothstep(114.0, 126.0, at.x) * (1.0 - smoothstep(76.0, 88.0, abs(at.z))); }
 fn @lamps(m: MaterialRow, p: PixelIn, nn: vec3f, gain: f32, base: f32) -> vec3f {
   let uv = clamp(p.pos.xz * .002 + .5, vec2f(.001), vec2f(.999)) * vec2f(1.0, .5);
   let c = ws_tex(m, $lamp, uv, vec2f(0.0), vec2f(0.0));

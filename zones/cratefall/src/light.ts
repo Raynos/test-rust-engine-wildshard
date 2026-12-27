@@ -2,12 +2,13 @@
 import { Color, PerspectiveCamera, Vector3 } from 'three';
 import { FOGX, GU } from './room/gfx/material.ts';
 import { YARD } from './room/gfx/lighting.ts';
+import { GRADE } from './room/world/environment.ts';
 
 type V3 = [number, number, number];
 export interface Look {
   sun: V3; towards: V3; up: V3; down: V3; fog: V3; fogDensity: number; fogFall: number; fogEven: number; fogSun: V3; deep: V3; exposure: number;
   lift: [number, number, number, number]; vibrance: number; saturation: number; contrast: number; shadowTint: V3; highTint: V3;
-  /** Baked lamps, and things that glow. */ lamps: number; glow: number;
+  /** Baked lamps, how much more of them the slag yard has by day, and things that glow. */ lamps: number; slag: number; glow: number;
   /** The sky a shiny thing mirrors, already dimmed as the room dims it. */ zenith: V3; horizon: V3; ground: V3;
 }
 export interface SkyLook { sunDir: V3; zenith: V3; horizon: V3; haze: V3; sunColor: V3; sunGlow: number; sunset: number; cover: number; cloudLit: V3; cloudDark: V3; ridge: V3; key: V3; cirrus: number; under: V3 }
@@ -36,7 +37,8 @@ export function lightOf(game: Record<string, any>, looks: Record<string, any>): 
       sun: times(rgb(env.sun.color), env.sun.intensity * (place === 'arena' ? 2.35 : 1)), towards: xyz(env.lightDir), up, down,
       fog: rgb(f.color), fogDensity: f.density, fogFall: FOGX[0].w, fogEven: FOGX[2].z, fogSun: [FOGX[1].x, FOGX[1].y, FOGX[1].z], deep: [FOGX[3].x, FOGX[3].y, FOGX[3].z], exposure: post.exposure,
       lift: post.floor, vibrance: post.vibrance, saturation: post.saturation, contrast: post.contrast, shadowTint: rgb(post.shadowTint), highTint: rgb(post.highTint),
-      lamps: YARD[8], glow: GU.uEmitBoost.value, ...(hall ? { zenith: times(hall.up, seen / Math.PI), horizon: times(add(hall.up, hall.down), seen / 2 / Math.PI), ground: times(hall.down, seen / Math.PI) } : { zenith: times(sky.zenith, seen), horizon: times(sky.horizon, seen), ground: times(sky.haze, seen) }),
+      // (the room gives the lamps this strength while the player is in the slag yard; here the yard has it)
+      lamps: YARD[8], slag: place === 'outside' ? GRADE.lampSlag + (GRADE.lampNight - GRADE.lampSlag) * sky.sunset * .7 - YARD[8] : 0, glow: GU.uEmitBoost.value, ...(hall ? { zenith: times(hall.up, seen / Math.PI), horizon: times(add(hall.up, hall.down), seen / 2 / Math.PI), ground: times(hall.down, seen / Math.PI) } : { zenith: times(sky.zenith, seen), horizon: times(sky.horizon, seen), ground: times(sky.haze, seen) }),
     };
   }
   env.interior = null;

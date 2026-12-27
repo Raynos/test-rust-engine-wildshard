@@ -46,7 +46,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     return m;
   };
   /** The room's lamps and glow as they are in one place. */
-  const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, glow: light[at].glow, stray: at === 'arena' ? .45 / 2.35 : 0, under: { outside: -12, vault: -80, locks: -80, workings: WORKINGS.y < 0 ? -80 : 100, arena: -190 }[at] });
+  const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, slag: light[at].slag, glow: light[at].glow, stray: at === 'arena' ? .45 / 2.35 : 0, under: { outside: -12, vault: -80, locks: -80, workings: WORKINGS.y < 0 ? -80 : 100, arena: -190 }[at] });
   /** How wet a place's floors are, as the room says for each, and the lamps they mirror. */
   const wet = (at: Place): Record<string, any> => (at === 'outside' ? { streak: maps.white } : { ...maps.streaks[at], gloss: { vault: .1, locks: 1, workings: 1, arena: .16 }[at] });
   const DOUBLE = { side: 'double' }, CUT = { ...DOUBLE, alpha: 'mask' };
@@ -131,7 +131,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   // (its index holds a coarser set and one for shadows as well, behind the one that is drawn)
   const lands: Mesh[] = [];
   /** Cuts the land away where a shaft comes up. */
-  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside }, { far: { look: 'land', turns: { noise: .011, rock: .0126 } } })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
+  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside, lamps: light.outside.lamps, slag: light.outside.slag }, { far: { look: 'land', turns: { noise: .011, rock: .0126 } } })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
 
   // ---- everything else, by the material it was drawn with ----
   const shapes = new Map<string, { layer: number; g: BufferGeometry }[]>(), plains = new Map<string, BufferGeometry>(), pics = new Map<Texture, Texture>(), loose = new Map<Object3D, Object3D>(), box = new Vector3(), odd: Record<string, number> = {};
