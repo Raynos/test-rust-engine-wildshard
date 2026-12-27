@@ -477,6 +477,8 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Small phones:** they load a thing less far than a computer does, and what isn't loaded isn't drawn. `loads` says up to where it is
+  loaded at full detail, if that should be further than `gone`: `{ gone: 128, thin: 95, loads: 430 }`. It costs memory, no drawing.
 - **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
   hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`

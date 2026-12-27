@@ -777,6 +777,54 @@ fn things_leave_where_the_author_says() {
     assert!(refused(&|s| s.gone = Some(0.0)));
     assert!(refused(&|s| s.thin = Some(81.0)));
     assert!(refused(&|s| s.kind = Kind::Plant));
+    assert!(!refused(&|s| s.loads = Some(100.0)));
+    assert!(refused(&|s| s.loads = Some(99.0)));
+    assert!(refused(&|s| s.loads = Some(f32::INFINITY)));
+    assert!(refused(&|s| (s.gone, s.thin, s.loads) = (None, None, Some(200.0))));
+}
+
+/// `loads` changes how far a thing is loaded, and nothing about where it is drawn.
+#[test]
+fn a_thing_loads_further_than_it_is_drawn_if_its_author_says_so() {
+    use ::cook::wspack::Far;
+    let cooked = |loads: Option<f32>, other: Option<f32>| {
+        let mut b = PackBuilder::new("loads", [-281.25, -5.0, -281.25, 281.25, 40.0, 281.25]);
+        let (pos, tris, _) = cell();
+        let flat: Vec<[f32; 3]> = pos.iter().map(|p| [p[0], 0.0, p[2]]).collect();
+        let land = b.mesh("land", &flat, &tris, &vec![[0.05, 0.5, 0.05, 1.0]; pos.len()]);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        let post = b.mesh("post", &[[-0.2, 0., 0.], [0.2, 0., 0.], [0., 2., 0.], [0., 0., 0.2]], &[[0, 1, 2], [1, 3, 2], [3, 0, 2]], &[]);
+        for (z, loads) in [(-60.0, loads), (60.0, other)] {
+            let list: Vec<_> = (0..40).map(|k| [1., 0., 0., -100.0 + 5.0 * k as f32, 0., 1., 0., 0., 0., 0., 1., z]).collect();
+            let i = b.place(post, 0, Kind::Static, &list);
+            let s = &mut b.json.instances[i];
+            (s.far, s.gone, s.thin, s.loads) = (Some(Far::None), Some(128.0), Some(95.0), loads);
+        }
+        cook_pack(&b.finish(), &Options::default()).expect("cook").file
+    };
+    // Of each run of copies: where it thins, where it is gone, up to where its group is loaded, and how many it has.
+    let runs = |file: &[u8]| {
+        let shard = format::Shard::parse(file).expect("file");
+        let mut out = vec![];
+        let pages = shard.decode_all_pages().expect("pages");
+        for (page, entry) in pages.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(shard.tables.pages) {
+            let Ok((runs, _)) = format::Page::parse_instances(page) else { continue };
+            let to = shard.tables.groups[entry.first_group as usize].error * format::lod::K_OVER_LIMIT;
+            out.extend(runs.iter().filter(|r| r.gone_at > 0.0).map(|r| (r.thin_from, r.gone_at, to.round(), r.count)));
+        }
+        out
+    };
+    let count = |list: &[(f32, f32, f32, u16)], to: f32| list.iter().filter(|r| r.2 == to).map(|r| r.3 as u32).sum::<u32>();
+    let (plain, both, one) = (cooked(None, None), cooked(Some(430.0), Some(430.0)), cooked(Some(430.0), None));
+    for file in [&plain, &both, &one] {
+        assert!(runs(file).iter().all(|r| (r.0, r.1) == (95.0, 128.0)), "{:?}", runs(file));
+        Prover::new(file).and_then(|mut p| p.run(20, 5)).expect("no crack");
+    }
+    assert_eq!((count(&runs(&plain), 128.0), count(&runs(&both), 430.0)), (80, 80));
+    // Two that load differently far never share a group.
+    assert_eq!((count(&runs(&one), 128.0), count(&runs(&one), 430.0)), (40, 40), "{:?}", runs(&one));
+    // To say what holds anyway changes nothing in the file.
+    assert!(plain == cooked(Some(128.0), Some(128.0)), "`loads` as far as `gone` is the same as none");
 }
 
 /// A thing that is gone at a distance has no steps that begin past it: nobody would see them, and
