@@ -14,6 +14,7 @@ import { inCode } from './fits.ts';
 import { TODAY, called, lay, today, wrongNames } from './names.ts';
 import { LATE, online } from './online.ts';
 import { lacksShade } from './shade.ts';
+import { lacksTraits } from './together.ts';
 
 const [dist, data, world, out, old] = process.argv.slice(2);
 if (!dist || !data || !world || !out) throw new Error('Usage: prepare.ts <built page> <shard files> <world> <out> [the data of the release before]');
@@ -77,6 +78,10 @@ names.push(list);
 // light that all have, and nothing on the screen says why.
 const traits = `${world}.traits`;
 if (!existsSync(join(data, traits))) throw new Error(`no ${traits}: no zone would have its own light. \`wshard traits\` writes each zone's, and then this build's program tables makes it`);
+{
+  const wrong = lacksTraits(readFileSync(join(data, traits), 'utf8'), names.filter((n) => n.endsWith('.wshard')).map((n) => n.replace('.wshard', '')), names.filter((n) => n.endsWith('.wshero')).map((n) => n.replace('.wshero', '')));
+  if (wrong.length) throw new Error(`${traits}:\n${wrong.join('\n')}`);
+}
 names.push(traits);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,

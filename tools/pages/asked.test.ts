@@ -96,7 +96,7 @@ test('a file that is no world is refused', () => assert.throws(() => zonesIn(Buf
 const program = (people: number) => `
   const wasm_bindgen = async () => {};
   wasm_bindgen.Village = class {
-    constructor(world) { if (world[0] !== 87) throw new Error('the world file'); }
+    constructor(world, traits, began) { if (world[0] !== 87) throw new Error('the world file'); if (!traits.startsWith('world 1') || began !== 0) throw new Error('the traits'); }
     open(zone, root, winds, water, carries, movers, keys, ways) { return root.length === 16 && ways[0] === 7 ? 0 : -1; }
     notes() { return ['its ways are those of another file']; }
     should_be() {} go() {} wants() {} bring() {} tell() {}
