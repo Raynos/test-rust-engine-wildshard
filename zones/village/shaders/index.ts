@@ -255,8 +255,15 @@ const deep = (tip: string): string => `  if (${tip} > 0.0) { col *= mix(mix(0.5,
 const COMBED = `  let gust = village_blade_gust(p.pos.xz, p.time); let high = sqrt(clamp(p.extra.x, 0.0, 1.0));
   s.nrm = normalize(s.nrm + vec3f(0.9, 0.0, -0.42) * ((0.12 + gust) * high * 0.25));
 `;
+/** How little of the sky a blade's foot sees, deep in the others: the trailer's own numbers, a fifth at the ground and all of it from three quarters of the height on. The sun is not dimmed by it. `extra.x` is the height along the blade, squared. */
+const FOOT_DARK = `  let open = 0.2 + 0.8 * smoothstep(0.0, 0.75, sqrt(clamp(p.extra.x, 0.0, 1.0)));
+`;
+/** The sky's light and the ground's as `ws_sky_light` in the engine's shade.wgsl gives it to this zone, with `open` of it left. */
+const FOOT_LIGHT = `  { let up = s.nrm.y * 0.5 + 0.5; let seen = min(p.sky / max(up, 0.05), 1.0); let ground = z.amb_down.rgb * (0.55 - 0.45 * s.nrm.y); let sun = z.sun_col.rgb * p.sun * max(dot(s.nrm, z.sun_dir.xyz), 0.0);
+    col *= (z.amb_up.rgb * up * seen * open + ground * (0.25 + 0.75 * seen * open) + sun) / max(z.amb_up.rgb * up * seen + ground * (0.25 + 0.75 * seen) + sun, vec3f(1e-4)); }
+`;
 /** The sun and the sky on a leaf and through it. */
-const leafy = (name: string, turned = false, near = '', combed = ''): string => `
+const leafy = (name: string, turned = false, near = '', combed = '', foot = turned ? FOOT_DARK : ''): string => `
 fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   ${turned ? 'let own = p.nrm * select(-1.0, 1.0, dot(p.nrm, p.view) >= 0.0);     // a blade turns its flat side to the eye, as in the trailer: against the sun it shines through and has no white gloss'
     : 'let own = p.nrm * select(-1.0, 1.0, p.front);     // a leaf keeps its own normal, seen from either side'}
@@ -266,8 +273,8 @@ ${combed}  // The sun and the sky through a leaf: greener and warmer than off it
   let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
   ${turned ? '' : 'let left = p.col.a; '}var col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
 ${near}${combed ? '  col = mix(col, col * vec3f(1.35, 1.25, 1.05) + vec3f(0.012), smoothstep(0.45, 1.2, gust) * high * 0.7);\n' : ''}  let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
-  s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
-${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}  s.color = col; s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0;
+${foot}  s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}through + z.amb_up.rgb * p.sky * ${foot ? 'open * ' : ''}0.25) * $through * 0.3183${foot ? ' * open' : ''};
+${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}${foot ? FOOT_LIGHT : ''}  s.color = col; s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0;
 ${MATT}  return s;
 }`;
 /** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
@@ -284,7 +291,7 @@ fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   if (own) { let tuft = village_plant_tuft(v.origin.xz); bend += tuft.xy * 0.3 * much; up = (tuft.z - 1.0) * tall; ${FLAT} }
   return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall + vec3f(0.0, up, 0.0), vec3f(-0.75), vec3f(0.75));
 }
-${leafy('village_plant', false, deep('$tip'))}`,
+${leafy('village_plant', false, deep('$tip'), '', FOOT_DARK.replace('0.2 + 0.8 *', 'select(1.0, 0.2, $grown > 0.5) + select(0.0, 0.8, $grown > 0.5) *'))}`,
 });
 export const plantMaterial = (name: string, o: { through: number; lift?: number; sway?: number; grown?: boolean; /** How bright its tips are at your feet, where its foot is half as bright. Without it nothing changes there. */ tip?: number; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, tip: o.tip ?? 0, lift: o.lift ?? 0, sway: o.sway ?? 1, grown: o.grown ? 1 : 0 }, { name, side: 'double' });
 

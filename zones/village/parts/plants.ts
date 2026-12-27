@@ -11,13 +11,12 @@ import { grassLight } from './shade.ts';
 type C = readonly [number, number, number];
 const GREEN: C = [0.1, 0.17, 0.035], STRAW: C = [0.5, 0.36, 0.13], EAR: C = [0.62, 0.43, 0.15], mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
 
-/** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
+/** Stems that lean, with things hung on them. How dark the foot is, deep in the others, their shader says (FOOT_DARK): the sun is not dimmed there, only the sky. */
 class Tuft {
   p: number[] = []; n: number[] = []; c: number[] = []; s: number[] = []; i: number[] = []; /** Which side of its blade a point is on, times how wide the blade is there. */ e: number[] = []; #side = 0;
-  /** How much light the foot still has. */ foot = 0.25;
   #v(x: number, y: number, z: number, n: C, c: C, swing: number): number {
-    const dark = this.foot + (1 - this.foot) * smooth(0, 0.7, y), l = Math.hypot(...n) || 1;
-    this.p.push(x, y, z); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(c[0] * dark, c[1] * dark, c[2] * dark); this.s.push(swing); this.e.push(this.#side);
+    const l = Math.hypot(...n) || 1;
+    this.p.push(x, y, z); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(...c); this.s.push(swing); this.e.push(this.#side);
     return this.s.length - 1;
   }
   /** A stem from (x, z) up to `tall`, falling over by `lean` towards `turn`. Returns where it is at t, 0 to 1. */
@@ -144,12 +143,12 @@ export function plants(zone: Zone): void {
   // Last, so that the fields before it keep their places. A blade is one triangle and a plant four: the cook's last step keeps four, so
   // the lawn goes on beyond it. With more to a plant it ended at a line 20 m away.
   const cut = rng('lawn') as typeof r;
-  add('lawn', four.map((k) => { const t = new Tuft(); t.foot = 0.3; for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.6, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
+  add('lawn', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.6, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
     perM2: 80, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
   });
   // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
   const feet = rng('feet') as typeof r;
-  const turf = four.map((k) => { const t = new Tuft(); t.foot = 0.25; for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); });
+  const turf = four.map((k) => { const t = new Tuft(); for (let i = 0; i < 8; i++) blade(t, i, k, feet, { spread: 0.22, tall: [0.5, 1.35], width: [0.012, 0.02], parts: 3, bright: 1.75, lean: [0.35, 1.6], vary: true }); return t.mesh(`turf ${k}`, grass, true); });
   const turfLook = { perM2: 130, reach: 44, tint: meadowTint(true), ...span(0.05, 0.3, steps(64, tall)) };
   add('turf', turf, { ...turfLook, step: 2, density: steps(16, (x, z) => outside(x, z) * lawn(x, z)) });
   add('turf by the path', turf, { ...turfLook, area: PATH, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)) });
@@ -162,7 +161,7 @@ export function plants(zone: Zone): void {
   // so many pixels, whatever the distance. At your feet they are thin blades among the others, so that no ring shows where they begin.
   const swell = rng('swell') as typeof r, grown2 = edged(1), broad = swellMaterial(AIR.grass);
   add('swell', four.map((k) => {
-    const t = new Tuft(); t.foot = 0.3;
+    const t = new Tuft();
     for (let i = 0; i < 4; i++) blade(t, i === 0 && k === 0 ? 4 : i, 0, swell, { spread: 0.45, tall: [0.55, 1.25], width: [SWELL.half * 0.85, SWELL.half * 1.15], parts: 1, bright: 1.1, lean: [0.2, 1], vary: true });     // one blade in sixteen is straw
     return t.mesh(`swell ${k}`, broad, 'broad');
   }), {
@@ -172,7 +171,7 @@ export function plants(zone: Zone): void {
   // The same for the corn: from 35 m on a tuft of `wheat` has a quarter of its outline left, and seen flat over the land its field was a third darker than the trailer's.
   const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4 });
   add('far wheat', four.map((k) => {
-    const t = new Tuft(); t.foot = 0.4;
+    const t = new Tuft();
     for (let i = 0; i < 4; i++) { const a = ears() * 6.28, d = 0.45 * Math.sqrt(ears()), tone = CORN_AFAR * ears.range(0.78, 1.22); t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: ears.range(0.75, 1.2), lean: ears.range(0.06, 0.2), turn: ears() * 6.28, width: SWELL.half * 0.45 * ears.range(0.85, 1.15), parts: 1, foot: by([0.42, 0.31, 0.11], tone), tip: by(EAR, tone) }); }
     return t.mesh(`far wheat ${k}`, straws, 'broad');
   }), { perM2: SWELL.perM2, reach: SWELL.reach, step: 2, casts: false, density: (x, z) => smooth(0.45, 0.8, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
