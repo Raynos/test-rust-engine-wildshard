@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
 import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { castsShadow, leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { castsShadow, leaves, far, keepShade, shareRepeats, solid, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -325,7 +325,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under));
   const throat = (place: number): SurfaceMaterial => make(sheets.throat, { place }, { ...BOTH, alpha: 'mask' });
   if (w.throat) { add('the Maelstrom', 'air', w.throat.inside, throat(0)); add('the Maelstrom from the sea', 'sea', w.throat.sea, throat(1)); add('the Maelstrom from the Deep', 'deep', w.throat.deep, throat(2)); }
-  add('open sea floor', 'sea', w.floor, make(sheets.abyss)); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling));
+  // One swims through the lower end of the sea and falls out of the Deep's ceiling.
+  for (const sheet of [add('open sea floor', 'sea', w.floor, make(sheets.abyss)), add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling))]) if (sheet) solid(sheet, false);
   const gull = new Mesh(lighter(rowsOf(room.ways.gull, 'built', 'air', kitHigh).geometry()), make(things.BUILT.air, {}, BOTH)); gull.name = 'the Grinning Gull'; tell('the pirate ship', gull.geometry.index!.count / 3, 1);
   // what the code built plank by plank, and the parts inside a prop: whole things that stand in three places or more are stored once
   // (the cliffs' kit rocks throw no shade in the room either: the land behind them does)

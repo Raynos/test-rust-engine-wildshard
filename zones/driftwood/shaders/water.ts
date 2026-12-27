@@ -316,11 +316,10 @@ fn surface_throat(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** The sea's floor where it has none: the held-up sheet as a swimmer sees it far below. (Its name says water, so the cook makes nothing solid of it: one swims
- * through it, down into the Dry Deep.) */
+/** The sea's floor where it has none: the held-up sheet as a swimmer sees it far below. One swims through it, down into the Dry Deep. */
 export const abyss = raw({
-  name: 'abyss_water', code: piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
-fn surface_abyss_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  name: 'abyss', code: piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
+fn surface_abyss(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return Surface(@veil(mix(${v3(WATER.deep)}, vec3f(.3, .8, .85), .2 + .25 * smoothstep(.5, .75, ws_noise2(p.pos.xz * .09 + p.time * .1))), vec3f(0.0), p, z), 1.0, vec3f(0.0, 1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
