@@ -148,14 +148,18 @@
   document.addEventListener("visibilitychange", cameBack);
   window.addEventListener("woke", cameBack);                  // `phone.js` says it: the clock has jumped
   // The page's own beginning is no return.
-  window.addEventListener("pageshow", (e) => { if (e.persisted) cameBack(); });
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    keepPlace();                                              // `page.rs` loads a page out of the browser's store again
+    cameBack();
+  });
   window.addEventListener("online", call);
 
   /** For a page that loads itself again: the next one goes on from here. `menu.js` reads it. */
   function keepPlace() {
     if (!flown || !place) return;
     const { cell, kind, x, y, z, heading, pitch, way, rides } = place;
-    keep(BACK, JSON.stringify({ kind, pose: [0, ...cell, x, y, z, heading, pitch], way, rides }));
+    keep(BACK, JSON.stringify({ kind, pose: [0, ...cell, x, y, z, heading, pitch], way, rides, at: Date.now() }));
     keep(PLAYED, kind ?? "");
   }
   async function loadAgain() {

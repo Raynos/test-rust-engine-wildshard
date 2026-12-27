@@ -101,7 +101,7 @@ machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; th
 
 - The server lets in only pages with the same `crates/net` and `crates/physics`. So page, app and server always come from
   one commit, and the server goes up right before the page. Only if `node tools/people/release.ts <the release before>` says that
-  they fit, the page may go out alone.
+  they fit, the page may go out alone. `publish.sh` asks it too, and wants `--server` if they don't.
 - A folder laid out for a release has names like `world-45.ways`. The server looks for `world.ways` and says "no shared
   crates" otherwise: put the four `world.*` files there under both names (46's list has the cure).
 - **The public one** is <https://rust-engine-test.wildshard.io>, with its line at `wss://rust-engine-test.wildshard.io/live`. It

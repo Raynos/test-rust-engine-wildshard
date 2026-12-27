@@ -91,7 +91,11 @@ of `crates/net` and `crates/physics`, so a comment there is another release too.
 
 ```sh
 node tools/people/release.ts <commit of the release before>   # exit 0: they fit, 3: another release
+# ... --heroes <its world.traits> <the new one>                and the list of heroes too
 ```
+
+`tools/pages/publish.sh` asks it for every page with a server, and stops if they don't fit and nobody said
+`--server`.
 
 **They fit: only the page goes out.** The server stays as it is. Pages of both releases are in one world and
 see each other, and nobody is told anything. The new server can come at any later time.
@@ -163,7 +167,8 @@ line. `judge` in `web/states.js` decides it alone, and `tools/pages/states.test.
   as "Connection lost, 2 min, Try now". What nobody can change, such as a full world, gets small after 10 s.
 - **Colours.** Blue for what is planned, amber for what is worse than usual, red for a standstill, green
   for well again. Never the colour alone.
-- **Place.** Top middle. On a phone where `web/touch.js` says (`--say`). Its height is in `--states`, and
+- **Place.** Top middle, and in windows up to 1400 points wide below the numbers and the version. On a
+  phone where `web/touch.js` says (`--say`). Its height is in `--states`, and
   other lines make room.
 - **Keys and thumbs.** What can be done has a button of 44 points and a key: **R** loads again, **T** tries
   now, **X** later. For "Try now" the whole line may be pressed. A key counts only while its button is there,
@@ -240,6 +245,12 @@ the memory, and loads.
 
 `states.healed()` gives the reason and the seconds it took.
 
+*The kept place.* Every load that the player didn't ask for keeps it, and so do "Reload" in a message, another
+choice of graphics, and a page out of the browser's store. It travels in the tab's own storage and never in
+the address. The next page takes it out at once, so it counts for one load, and only for five minutes. The
+engine begins there: nothing of home is loaded or drawn first, and nobody is sent anywhere. An ordinary reload
+begins at home, and so does "Try again" after an error: the place itself may be what the engine can't bear.
+
 ### Loading and files
 
 | State | Noticed by | Said | Heals |
@@ -279,7 +290,9 @@ Amber under 50 pictures a second and over 250 ms of line, red under 30 or when o
 | --- | --- |
 | Waits, silence, return, reasons | `tools/pages/live.test.ts` |
 | What is said and when | `tools/pages/states.test.ts` |
-| How it looks, in three sizes | `tools/pages/states.ts` |
+| How it looks, in eight sizes | `tools/pages/states.ts` |
+| The kept place: once, not for long | `tools/pages/place.test.ts` |
+| Nothing of home drawn before it | `tools/people/back.ts` |
 | No answer, frames, pictures, or waking | `asleep.rs` |
 | The server's goodbye | `crates/server/tests/door.rs` |
 | All of it with a real server and card | `tools/people/faults.ts` |

@@ -13,7 +13,7 @@
   const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
   /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
-  const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600;
+  const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600, BACK_MOST_MS = 5 * 60_000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
   /** So many cards at most, however many kinds of zone the world has. */
   const CARDS = 12;
@@ -845,6 +845,7 @@
       const url = new URL(location.href), old = url.search;
       for (const name of ["low", "density", "scale", "sun", "bloom", "aa"]) url.searchParams.delete(name);
       const go = () => { if (url.search === old) location.reload(); else location.replace(url); };
+      window.states?.keepPlace();                             // the next page goes on from here, if somebody has flown
       // A phone has no room for the old page and the new one together.
       if (!was.phone || !engine()?.leave) return go();
       cover();
@@ -1149,6 +1150,11 @@
     while (!allHere()) {
       if (mode === "gone") return;
       if (engine()?.state() === "error") return leave();
+      // Whoever flew already goes on as soon as one can fly there, in every kind of graphics: the first view, and never all of the world.
+      if (back?.pose && !entered && mode === "waiting" && early() && loading.begin()) {
+        enter();
+        void goBack(back);
+      }
       if (mode === "title") {
         engine()?.overlay?.(false);
         watchLoading();
@@ -1183,10 +1189,13 @@
     else if (isHome(chosen) || numberOf(chosen) < 0) fly();
     else void arrive(chosen);
   }
-  /** As before the page loaded itself again: the same place, and on foot or on the board if it was so. */
+  /** As before the page loaded itself again: the same place, and on foot or on the board if it was so. The engine has begun there already,
+   *  unless there is no zone any more: only then is it a journey, with the still picture over it. */
   async function goBack({ kind, pose, way, rides }) {
-    await arrive(kind ?? chosen, null, pose, true);
-    if (mode !== "flying" || !(way > 0)) return;
+    const { cell, at } = engine().progress(), isThere = cell?.[0] === pose[1] && cell[1] === pose[2] && Math.hypot(...at.map((x, i) => x - pose[3 + i])) < 1;
+    if (isThere) fly(); else await arrive(kind ?? chosen, null, pose, true);
+    const now = engine().progress().way;
+    if (mode !== "flying" || !(way >= 0) || way === now && !rides) return;
     const code = rides ? "KeyB" : way === WALKING ? "KeyF" : "KeyN";
     for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
   }
@@ -1213,12 +1222,15 @@
     before = sessionStorage.getItem(PLAYED);
     if (crossOriginIsolated) sessionStorage.removeItem(PLAYED);
   } catch { /* no storage */ }
-  /** Where the player was when the page loaded itself again: `states.js` has written it. */
+  /** Where the player was when the page loaded itself again: `states.js` has written it. For one load only, and not a place of long ago. */
   let back = null;
   try {
     back = JSON.parse(sessionStorage.getItem("engine2.back"));
     if (crossOriginIsolated) sessionStorage.removeItem("engine2.back");
   } catch { /* no storage */ }
+  if (Math.abs(Date.now() - back?.at) > BACK_MOST_MS) back = before = null;      // release 51.2 writes no time: that counts
+  // The engine begins there, `page.rs`: else it would load the first view of the start, and then that of this place.
+  if (back?.pose) window.startsAt = back.pose;
   if (before) chosen = before;
   void still(chosen);
   choose(chosen);

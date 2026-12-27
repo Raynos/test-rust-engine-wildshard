@@ -706,12 +706,14 @@
     if (panels.firstChild) show(panels.firstChild);
     else panels.remove();
   }
+  /** Asked for in flight: the next page goes on from there. Not after an error: the place itself may be what the engine can't bear. */
+  const loadAgain = () => { window.states?.keepPlace(); location.reload(); };
   const renewed = new Set(), unread = new Set();
   let renewedBox = null;
   function sayRenewed() {
     hide(renewedBox);
     const box = renewedBox = notice("renewed"), keys = make("div", "keys"), names = [...renewed], it = names.length > 1 ? "them" : "it";
-    keys.append(key(button("Reload", () => location.reload()), "R"), key(button("Close", () => hide(renewedBox)), "X"));
+    keys.append(key(button("Reload", loadAgain), "R"), key(button("Close", () => hide(renewedBox)), "X"));
     // The Mac app says the same (`lacks` in `crates/app/src/ui.rs`), with other advice.
     const damaged = [...unread].filter((name) => !renewed.has(name));
     if (damaged.length) box.append(make("p", "", `A part of the world can't be read: ${both(damaged)}. Everything else goes on. Reload the page to load it afresh.`));
@@ -776,7 +778,7 @@
   hear.pausedKey = (e) => {
     if (faulty || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return false;
     const open = (box) => box?.isConnected && !box.classList.contains("small"), run = {
-      KeyK: much?.stopped && keepGoing, KeyR: open(renewedBox) && (() => location.reload()),
+      KeyK: much?.stopped && keepGoing, KeyR: open(renewedBox) && loadAgain,
       KeyX: open(pausedBox) ? closePaused : open(renewedBox) ? () => hide(renewedBox) : open(weakerBox) && closeWeaker }[e.code];
     if (!run) return false;
     run();
