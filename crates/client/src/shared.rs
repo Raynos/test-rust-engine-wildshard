@@ -40,6 +40,8 @@ pub enum In {
     Wave,
     /// And of E, or a tap on the button that says what E does here.
     Use,
+    /// Goes up by one when somebody has heard enough: Esc.
+    Hush,
     /// Goes up by one when one has a new name, whose letters are in `Name` and after it, each a number, 0 for none.
     Called,
     /// Hundredths of a real pixel to a point of the screen.

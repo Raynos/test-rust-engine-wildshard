@@ -442,6 +442,13 @@ impl World {
         Some(self.layout.places[place as usize].kind)
     }
 
+    /// The bare name of the zone at a cell: a world of its own may have a word before it.
+    pub fn name_at(&self, cell: [i32; 2]) -> Option<&str> {
+        let name = &self.kinds[self.kind_at(cell)? as usize].name;
+        let bare = ["all-", "ten-"].iter().find_map(|p| name.strip_prefix(p));
+        Some(bare.unwrap_or(name))
+    }
+
     /// The hero that the zone at a cell has.
     pub fn hero_of(&self, cell: [i32; 2]) -> Option<crate::who::Who> {
         crate::who::Who::of_zone(&self.kinds[self.kind_at(cell)? as usize].name)

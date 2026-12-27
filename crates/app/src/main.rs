@@ -34,6 +34,7 @@ mod quit;
 mod saved;
 mod screen;
 #[cfg(test)]
+mod talk;
 mod temp;
 mod ui;
 mod village;

@@ -88,6 +88,7 @@ pub mod steps;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
 pub mod tally;
+pub mod town;
 pub mod under;
 pub mod ups;
 pub mod waiting;
@@ -134,6 +135,8 @@ mod stable;
 #[cfg(target_arch = "wasm32")]
 #[cfg_attr(not(feature = "page"), allow(dead_code))]
 mod start;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod townsfolk;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod winds;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

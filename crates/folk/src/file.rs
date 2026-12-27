@@ -32,7 +32,10 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Self::NotFolk => write!(f, "this is not a file of people"),
-            Self::Version(v) => write!(f, "these people are of version {v}, and this reads {VERSION}"),
+            Self::Version(v) => write!(
+                f,
+                "these people are of version {v}, and this reads {VERSION}"
+            ),
             Self::CutShort => write!(f, "this file of people is cut short"),
             Self::Wrong(what) => write!(f, "this file of people is damaged: {what}"),
         }
@@ -73,6 +76,8 @@ pub struct Stop {
     pub does: u32,
     /// On the way to the next one, and not there.
     pub walks: bool,
+    /// Behind a door: nobody sees them.
+    pub inside: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Person {
@@ -121,10 +126,16 @@ impl Bytes<'_> {
     }
     fn f32(&self, at: usize) -> Result<f32> {
         let v = f32::from_bits(self.u32(at));
-        v.is_finite().then_some(v).ok_or(Error::Wrong("a number is none"))
+        v.is_finite()
+            .then_some(v)
+            .ok_or(Error::Wrong("a number is none"))
     }
     fn vec3(&self, at: usize) -> Result<Vec3> {
-        Ok(Vec3::new(self.f32(at)?, self.f32(at + 4)?, self.f32(at + 8)?))
+        Ok(Vec3::new(
+            self.f32(at)?,
+            self.f32(at + 4)?,
+            self.f32(at + 8)?,
+        ))
     }
 }
 
@@ -148,7 +159,9 @@ impl Folk {
         let part = |i: usize, wide: usize| {
             let at = b.u32(64 + i * 8) as usize;
             let end = many(i).checked_mul(wide).and_then(|n| n.checked_add(at));
-            end.filter(|&e| e <= file.len()).map(|e| at..e).ok_or(Error::CutShort)
+            end.filter(|&e| e <= file.len())
+                .map(|e| at..e)
+                .ok_or(Error::CutShort)
         };
         let corners = part(0, CORNER)?;
         let indexes = part(1, 2)?;
@@ -165,7 +178,8 @@ impl Folk {
 
         let word = |at: usize| {
             let (from, n) = (b.u32(at) as usize, b.u32(at + 4) as usize);
-            let own = text.start.saturating_add(from)..text.start.saturating_add(from).saturating_add(n);
+            let own =
+                text.start.saturating_add(from)..text.start.saturating_add(from).saturating_add(n);
             let own = file.get(own.clone()).filter(|_| own.end <= text.end);
             let own = own.ok_or(Error::Wrong("a text"))?;
             String::from_utf8(own.to_vec()).map_err(|_| Error::Wrong("a text"))
@@ -176,14 +190,27 @@ impl Folk {
             }
         }
         let shapes = shapes.step_by(SHAPE).map(|s| {
-            let mut levels = [List { base: 0, first: 0, many: 0 }; LEVELS];
+            let mut levels = [List {
+                base: 0,
+                first: 0,
+                many: 0,
+            }; LEVELS];
             for (k, l) in levels.iter_mut().enumerate() {
                 let [base, first, n] = std::array::from_fn(|i| b.u32(s + k * 12 + i * 4));
-                *l = List { base, first, many: n };
-                let end = first.checked_add(n).filter(|&e| e as usize <= many(1) && n % 3 == 0);
+                *l = List {
+                    base,
+                    first,
+                    many: n,
+                };
+                let end = first
+                    .checked_add(n)
+                    .filter(|&e| e as usize <= many(1) && n % 3 == 0);
                 let end = end.ok_or(Error::Wrong("a level's triangles"))? as usize;
                 let own = indexes.start + first as usize * 2..indexes.start + end * 2;
-                let far = own.step_by(2).map(|i| u16::from_le_bytes([file[i], file[i + 1]])).max();
+                let far = own
+                    .step_by(2)
+                    .map(|i| u16::from_le_bytes([file[i], file[i + 1]]))
+                    .max();
                 if base as usize + far.unwrap_or(0) as usize >= many(0) {
                     return Err(Error::Wrong("a triangle's corner"));
                 }
@@ -206,7 +233,9 @@ impl Folk {
         let figures = figures.collect::<Result<Vec<_>>>()?;
         let moves = moves.step_by(MOVE).map(|m| {
             let (first, n) = (b.u32(m), b.u32(m + 4));
-            let ends = first.checked_add(n).filter(|&e| n > 0 && e as usize <= many(4));
+            let ends = first
+                .checked_add(n)
+                .filter(|&e| n > 0 && e as usize <= many(4));
             let seconds = b.f32(m + 20)?;
             if ends.is_none() || seconds <= 0.0 {
                 return Err(Error::Wrong("a movement"));
@@ -228,7 +257,8 @@ impl Folk {
                 yaw: b.f32(s + 12)?,
                 seconds: b.f32(s + 16)?,
                 does: b.u32(s + 20),
-                walks: b.u32(s + 24) != 0,
+                walks: b.u32(s + 24) == 1,
+                inside: b.u32(s + 24) == 2,
             };
             let sound = stop.seconds > 0.0 && known(stop.does);
             sound.then_some(stop).ok_or(Error::Wrong("a stop"))
@@ -238,8 +268,11 @@ impl Folk {
         let people = people.step_by(PERSON).map(|p| {
             let u = |k: usize| b.u32(p + k * 4);
             let run = |from: u32, n: u32, all: usize| {
-                let end = (from as usize).checked_add(n as usize).filter(|&e| e <= all);
-                end.map(|e| from as usize..e).ok_or(Error::Wrong("a person's part"))
+                let end = (from as usize)
+                    .checked_add(n as usize)
+                    .filter(|&e| e <= all);
+                end.map(|e| from as usize..e)
+                    .ok_or(Error::Wrong("a person's part"))
             };
             let own = run(u(7), u(8), stops.len())?;
             let says = run(u(9), u(10), lines.len())?;
@@ -264,7 +297,10 @@ impl Folk {
         let mut next = part(11, 0)?.start;
         let pictures = sizes.step_by(4).map(|s| {
             let from = next;
-            next = from.checked_add(b.u32(s) as usize).filter(|&e| e <= file.len()).ok_or(Error::CutShort)?;
+            next = from
+                .checked_add(b.u32(s) as usize)
+                .filter(|&e| e <= file.len())
+                .ok_or(Error::CutShort)?;
             Ok(from..next)
         });
         Ok(Self {
@@ -290,6 +326,9 @@ impl Folk {
     }
     /// How far a corner's place can be from the feet, for whoever asks whether somebody is in the picture.
     pub fn round(&self) -> f32 {
-        self.low.abs().max((self.low + self.size).abs()).max_element()
+        self.low
+            .abs()
+            .max((self.low + self.size).abs())
+            .max_element()
     }
 }

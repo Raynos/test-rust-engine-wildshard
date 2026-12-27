@@ -668,6 +668,8 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
             }
             "KeyV" => s.add(In::Wave, 1),
             "KeyE" => s.add(In::Use, 1),
+            // From talk.js: whoever listens has heard enough.
+            "Hush" => s.add(In::Hush, 1),
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();
@@ -1221,6 +1223,12 @@ pub fn start() -> Result<(), JsValue> {
         // `ready` with `sharp: false` is for the player: scripts wait until all is there.
         if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) {
             p.answered(0, &JsValue::UNDEFINED);
+        }
+        for name in ["talk_look", "talk"] {
+            let talking = get(&p.window, "talking");
+            if let (Some(t), Ok(hear)) = (text(name), get(&talking, "hear").dyn_into::<Function>()) {
+                let _ = hear.call2(&talking, &name.into(), &t.into());
+            }
         }
         if let Some(name) = text("known") {
             marks(&p.window, "setItem", &[KNOWN_MARK, &name]);

@@ -21,6 +21,8 @@ pub struct Now {
     /// What they did before, and how much of that is still there.
     pub did: Option<(u32, f32)>,
     pub walks: bool,
+    /// Nobody sees them, there behind the door.
+    pub inside: bool,
 }
 
 /// The same angle, at most half a turn from none.
@@ -62,12 +64,20 @@ impl Rounds {
         let before = folk.stops[first + (k + many - 1) % many];
         let since = into - (ends[k] - stop.seconds);
         let at = if stop.walks {
-            stop.at.lerp(next.at, (since / stop.seconds).clamp(0.0, 1.0))
+            stop.at
+                .lerp(next.at, (since / stop.seconds).clamp(0.0, 1.0))
         } else {
             stop.at
         };
         if many == 1 {
-            return Now { at, yaw: stop.yaw, does: stop.does, did: None, walks: false };
+            return Now {
+                at,
+                yaw: stop.yaw,
+                does: stop.does,
+                did: None,
+                walks: false,
+                inside: stop.inside,
+            };
         }
         // On a way every step is a stop of its own, shorter than a turn.
         let turned = smooth(since / TURNS.min(stop.seconds));
@@ -78,6 +88,7 @@ impl Rounds {
             does: stop.does,
             did,
             walks: stop.walks,
+            inside: stop.inside,
         }
     }
 }
@@ -95,11 +106,21 @@ pub fn mix(of: &Move, time: f64, weight: f32, out: &mut Vec<Moment>) {
     let last = if of.loops { of.many } else { of.many - 1 };
     let at = part * last as f32;
     let one = (at as u32).min(of.many - 1);
-    let two = if of.loops { (one + 1) % of.many } else { (one + 1).min(of.many - 1) };
+    let two = if of.loops {
+        (one + 1) % of.many
+    } else {
+        (one + 1).min(of.many - 1)
+    };
     let share = at - one as f32;
-    out.push(Moment { which: of.first + one, weight: weight * (1.0 - share) });
+    out.push(Moment {
+        which: of.first + one,
+        weight: weight * (1.0 - share),
+    });
     if share > 0.0 {
-        out.push(Moment { which: of.first + two, weight: weight * share });
+        out.push(Moment {
+            which: of.first + two,
+            weight: weight * share,
+        });
     }
 }
 
@@ -109,10 +130,24 @@ mod tests {
     use crate::file::{Error, Person, Stop};
 
     fn stop(x: f32, yaw: f32, seconds: f32, does: u32, walks: bool) -> Stop {
-        Stop { at: Vec3::new(x, 0.0, 0.0), yaw, seconds, does, walks }
+        Stop {
+            at: Vec3::new(x, 0.0, 0.0),
+            yaw,
+            seconds,
+            does,
+            walks,
+            inside: false,
+        }
     }
     fn act(first: u32, many: u32, loops: bool) -> Move {
-        Move { name: String::new(), first, many, loops, seconds: 2.0, speed: 0.0 }
+        Move {
+            name: String::new(),
+            first,
+            many,
+            loops,
+            seconds: 2.0,
+            speed: 0.0,
+        }
     }
     fn town(stops: Vec<Stop>) -> Folk {
         let person = Person {
@@ -196,7 +231,13 @@ mod tests {
         assert_eq!((out[0].which, out[1].which), (7, 4));
         out.clear();
         mix(&act(0, 4, false), 9.0, 1.0, &mut out);
-        assert_eq!(out, [Moment { which: 3, weight: 1.0 }]);
+        assert_eq!(
+            out,
+            [Moment {
+                which: 3,
+                weight: 1.0
+            }]
+        );
     }
     #[test]
     fn what_is_no_file_of_people_is_refused() {

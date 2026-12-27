@@ -120,7 +120,9 @@ pub enum Said {
 }
 
 /// The words that may be of use to somebody.
-const WORDS: [&str; 12] = [
+const WORDS: [&str; 14] = [
+    "talk_look",
+    "talk",
     "warning",
     "silent",
     "nobody",
@@ -288,6 +290,7 @@ impl Engine {
             "KeyH" => In::Horse,
             "KeyV" => In::Wave,
             "KeyE" => In::Use,
+            "Hush" => In::Hush,
             "KeyP" => In::Autopilot,
             "Space" => In::Jump,
             _ => return,

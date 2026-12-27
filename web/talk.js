@@ -1,0 +1,147 @@
+// What somebody of a zone says, in a box that looks as the zone wants it. The engine knows who speaks and which line it
+// is: it sends `talk` (name, role, "line of lines" and the text, each in a line of its own, or nothing when it is
+// over) and once for each zone `talk_look`, a name and a value in each line. All that is pressed here goes back as
+// keys: E is the next line, and `Hush` the end. It stands before menu.js, which would take Esc for a pause.
+(() => {
+  // A look that lacks something has it from here. Lengths are CSS pixels, but for the parts of the screen.
+  const PLAIN = {
+    font: "system-ui, sans-serif", wide: "720 0.9", foot: "0.05", pad: "18 22 14", round: "8", box: "#10161ef0 #0a0e14f5", shade: "0.4",
+    edge: "1 solid #ffffff55", side: "1 solid #ffffff33", plate: "#10161e", plate_edge: "#ffffff55", name: "17 #ffffff", role: "14 #c8d2da",
+    text: "18 1.6 24 #ffffff", more: "#ffffff", key: "#222a33 #ffffff66 #ffffff", types: "0 0 0", continue: "Continue", finish: "Finish",
+  };
+  const make = (name, className, ...children) => {
+    const e = document.createElement(name);
+    e.className = className;
+    e.append(...children);
+    return e;
+  };
+  const style = make("style", "");
+  style.textContent = `
+    #talk { position: fixed; inset: 0; z-index: 14; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .2s, visibility 0s linear .2s; background: linear-gradient(transparent 40%, rgba(8,4,3,var(--shade))); font-family: var(--font); }
+    #talk.on { visibility: visible; opacity: 1; transition: opacity .2s; }
+    #talk .talk { position: absolute; left: 50%; bottom: max(calc(var(--foot) * 100vh), env(safe-area-inset-bottom)); width: min(var(--most) * 1px, var(--part) * 100vw); display: flex; flex-direction: column; transform: translate(-50%, 24px); transition: transform .22s cubic-bezier(.2,.8,.2,1); pointer-events: auto; cursor: pointer; }
+    #talk.on .talk { transform: translate(-50%, 0); }
+    #talk .plate { align-self: flex-start; display: flex; align-items: baseline; gap: 10px; max-width: calc(100% - 36px); margin: 0 0 -1px 16px; padding: 6px 14px; box-sizing: border-box; border: 1px solid var(--plate-edge); border-bottom: 0; border-radius: 5px 5px 0 0; background: var(--plate); white-space: nowrap; }
+    #talk .plate b { font-size: var(--name-size); letter-spacing: .04em; color: var(--name); }
+    #talk .plate small { overflow: hidden; text-overflow: ellipsis; font-size: var(--role-size); letter-spacing: .03em; color: var(--role); }
+    #talk .box { position: relative; box-sizing: border-box; padding: var(--pad); border-block: var(--edge); border-inline: var(--side); border-radius: var(--round); background: var(--box); box-shadow: 0 10px 32px #0005, inset 0 0 22px #0003; }
+    #talk p { margin: 0; min-height: 2.84em; font-size: clamp(var(--least), var(--grows), var(--largest)); line-height: 1.42; color: var(--text); text-wrap: pretty; text-shadow: 0 1px 0 #0008; }
+    #talk p i { visibility: hidden; font-style: normal; }
+    #talk .more { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; font-size: 16px; font-weight: 700; color: var(--more); }
+    #talk .more::after { content: ""; border: 6px solid transparent; border-top: 8px solid; border-bottom: 0; animation: talk-more .9s ease-in-out infinite alternate; }
+    #talk kbd { padding: 2px 7px; border: 1px solid var(--key-edge); border-bottom-width: 3px; border-radius: 4px; background: var(--key); color: var(--key-text); font: 700 14px/18px system-ui, sans-serif; }
+    #talk .shut { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: inherit; font: 22px/1 system-ui, sans-serif; color: var(--text); opacity: .75; cursor: pointer; }
+    #talk .shut + p { padding-right: 34px; }
+    @keyframes talk-more { to { transform: translateY(3px); } }
+    @media (pointer: coarse) { #talk kbd { display: none; } }
+    @media (prefers-reduced-motion: reduce) { #talk .more::after { animation: none; } #talk .talk { transition: none; } }
+  `;
+  const name = make("b", ""), role = make("small", ""), said = make("span", ""), rest = make("i", ""), word = make("span", "");
+  const shut = make("button", "shut", "×"), line = make("p", "", said, rest), key = make("kbd", "", "E");
+  shut.type = "button";
+  shut.setAttribute("aria-label", "Leave");
+  const talk = make("div", "talk", make("div", "plate", name, role), make("div", "box", shut, line, make("div", "more", key, word)));
+  const root = make("div", "", talk);
+  root.id = "talk";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-live", "polite");
+
+  // ---- how it looks -----------------------------------------------------------------------------
+
+  let look = PLAIN;
+  function wear(own) {
+    look = { ...PLAIN, ...own };
+    const part = Object.fromEntries(Object.entries(look).map(([k, v]) => [k, v.split(" ")])), px = (n) => `${n}px`;
+    const set = (all) => { for (const [k, v] of Object.entries(all)) root.style.setProperty(`--${k}`, v); };
+    const line = ([thick, kind, colour]) => `${thick}px ${kind} ${colour}`;
+    const [least, grows, largest, colour] = part.text;
+    set({
+      font: look.font, most: part.wide[0], part: part.wide[1], foot: look.foot, shade: look.shade, round: px(look.round),
+      pad: `${px(part.pad[0])} ${px(part.pad[1])} ${px(part.pad[2])}`, box: `linear-gradient(${part.box[0]}, ${part.box.at(-1)})`,
+      edge: line(part.edge), side: line(part.side), plate: look.plate, "plate-edge": look.plate_edge,
+      name: part.name[1], "name-size": px(part.name[0]), role: part.role[1], "role-size": px(part.role[0]),
+      least: px(least), grows: `${grows}vw`, largest: px(largest), text: colour, more: look.more,
+      key: part.key[0], "key-edge": part.key[1], "key-text": part.key[2],
+    });
+  }
+  wear({});
+
+  // ---- letter by letter -------------------------------------------------------------------------
+
+  let text = "", shown = 0, timer = 0;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  function paint() {
+    said.textContent = text.slice(0, shown);
+    rest.textContent = text.slice(shown);
+  }
+  function type() {
+    const [letter, comma, stop] = look.types.split(" ").map(Number);
+    if (!letter || still.matches) shown = text.length;
+    paint();
+    if (shown >= text.length) return;
+    const last = text[shown - 1] ?? "";
+    timer = setTimeout(() => { shown += 1; type(); }, /[.!?]/.test(last) ? stop : /[,;:—]/.test(last) ? comma : letter);
+  }
+  /** All of the line at once. False: it was there. */
+  function hurry() {
+    if (shown >= text.length) return false;
+    clearTimeout(timer);
+    shown = text.length;
+    paint();
+    return true;
+  }
+
+  // ---- what is pressed --------------------------------------------------------------------------
+
+  let open = false;
+  function press(code) {
+    for (const kind of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(kind, { code, bubbles: true, cancelable: true }));
+  }
+  const goOn = () => { if (!hurry()) press("KeyE"); };
+  addEventListener("keydown", (e) => {
+    if (!open || e.metaKey || e.ctrlKey || e.altKey) return;
+    const next = e.code === "KeyE" || e.code === "Enter";
+    if (e.code === "Escape" || (next && (e.repeat || e.code === "Enter" || shown < text.length))) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      if (e.repeat) return;
+      if (next) goOn();
+      else press("Hush");
+    }
+  }, { capture: true });
+  // The Esc that gives the mouse back never comes as a key. It ends the talk, and isn't a pause.
+  document.addEventListener("pointerlockchange", (e) => {
+    if (!open || document.pointerLockElement) return;
+    e.stopImmediatePropagation();
+    press("Hush");
+  });
+  // A mouse that is captured has no place, so it goes on wherever it is.
+  document.addEventListener("mousedown", () => { if (open && document.pointerLockElement) goOn(); });
+  talk.addEventListener("click", goOn);
+  shut.addEventListener("click", (e) => {
+    e.stopPropagation();
+    press("Hush");
+  });
+
+  /** From the engine. */
+  function hear(kind, news) {
+    if (kind === "talk_look") {
+      wear(Object.fromEntries(news.split("\n").filter(Boolean).map((l) => l.split("\t"))));
+      return;
+    }
+    open = news !== "";
+    root.classList.toggle("on", open);
+    clearTimeout(timer);
+    if (!open) return;
+    const [who, does, at, ...words] = news.split("\n"), [now, many] = at.split(" ").map(Number);
+    name.textContent = who;
+    role.textContent = does;
+    name.parentElement.style.display = who ? "" : "none";
+    word.textContent = now === many ? look.finish : look.continue;
+    [text, shown] = [words.join("\n"), 0];
+    type();
+  }
+  document.head.append(style);
+  document.body.append(root);
+  window.talking = { hear, isOpen: () => open };
+})();

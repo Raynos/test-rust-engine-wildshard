@@ -6,5 +6,5 @@
 mod file;
 mod round;
 
-pub use file::{Error, Figure, Folk, LEVELS, List, Move, Person, Stop};
+pub use file::{CORNER, Error, Figure, Folk, LEVELS, LOOK, List, Move, Person, Stop};
 pub use round::{Moment, Now, Rounds, mix};

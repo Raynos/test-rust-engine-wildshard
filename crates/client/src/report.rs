@@ -338,6 +338,9 @@ pub enum Now {
     HorseWaits,
     /// What E does here, by `reach::What::number`. 0: nothing.
     Offers,
+    /// People of the zone in the picture, and their triangles.
+    Folk,
+    FolkTriangles,
     /// On the horse. Then `Rides` is 1, too.
     Horse,
     /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held. 2 if the server has

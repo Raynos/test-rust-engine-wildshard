@@ -631,6 +631,7 @@ pub fn own() -> Vec<Own> {
     put("light of a hero".into(), crate::hero::light_code());
     put("a hero's picture, halved".into(), crate::hero::HALVE.into());
     put("crowd".into(), crate::crowd::code());
+    put("people".into(), crate::folk::code());
     put("steps of the crowd".into(), crate::crowd::steps_code());
     put("names".into(), crate::names::code());
     put("what hides".into(), cover_draw());

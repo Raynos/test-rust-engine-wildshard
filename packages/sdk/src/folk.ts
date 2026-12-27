@@ -4,6 +4,8 @@
 // All bodies of a zone hang on one skeleton. So a movement is there once for whoever does it, and a figure costs only
 // its own shape. Whoever wears things from a wardrobe costs a list of triangles and seven colours.
 
+import type { Pixels } from './png.ts';
+
 /** How a corner is coloured. */
 export const KIND = { cloth: 0, skin: 1, eye: 2, hair: 3 } as const;
 /** Numbers in a corner's record, 32 bytes. */
@@ -23,14 +25,16 @@ export interface Corners {
   /** Which cloth it is woven as. */
   weave: Uint8Array;
 }
+/** Left, top, width and height. */
+export type Tile = readonly [number, number, number, number];
 export interface Shape {
   /** Triangles by the numbers of all corners, the finest first. Fewer are filled up with the last. */
   levels: Uint32Array[];
 }
 export interface Figure {
   shape: number; tall: number; dyes: number[][];
-  /** Its picture of skin, or -1. */
-  picture: number;
+  /** Where its picture of skin lies in the sheet, as parts of it. */
+  skin?: Tile;
   /** Middles of both eyes, and their size. */
   eyes?: { at: readonly (readonly number[])[]; radius: number; iris: readonly number[]; ring: readonly number[] };
   hair?: { root: readonly number[]; tip: readonly number[] };
@@ -38,6 +42,7 @@ export interface Figure {
 /** Every bone at each moment, three rows of four for each, from the resting surface to where it is. */
 export interface Move { name: string; seconds: number; loops: boolean; /** Metres a second that the feet go. */ speed: number; moments: Float32Array[] }
 /** Somebody is there, or on the way to the next. */
+/** `walks`: 1 on the way to the next one, 2 behind a door, where nobody sees them. */
 export interface Stop { x: number; y: number; z: number; yaw: number; seconds: number; move: number; walks: number }
 export interface Person {
   id: string; name: string; role: string; figure: number;
@@ -53,8 +58,8 @@ export interface Person {
 export interface Folk {
   zone: string; bones: number;
   corners: Corners; shapes: Shape[]; figures: Figure[]; moves: Move[]; people: Person[];
-  /** WebP, all of one size. The first is the locks of hair. */
-  pictures: Uint8Array[];
+  /** One WebP for all of them, and where the locks of hair lie in it. */
+  sheet: Uint8Array; locks: Tile;
   /** The look of talking there: CSS names and values, for the page and the app. */
   theme: Record<string, string>;
 }
@@ -122,7 +127,7 @@ export function writeFolk(whole: Folk): Uint8Array {
 
   const FIGURE = 48, figures = new Float32Array(f.figures.length * FIGURE);
   f.figures.forEach((g, i) => {
-    const o = i * FIGURE; figures.set([g.shape, g.tall, g.picture, g.eyes ? g.eyes.radius : 0], o);
+    const o = i * FIGURE; figures.set([g.shape, g.tall, g.skin ? 0 : -1, g.eyes ? g.eyes.radius : 0], o); if (g.skin) figures.set(g.skin, o + 40); figures.set(f.locks, o + 44);
     for (let k = 0; k < DYES; k++) figures.set(g.dyes[k] ?? [1, 1, 1], o + 4 + k * 4);
     if (g.eyes) { figures.set(g.eyes.at[0]!, o + 32); figures.set(g.eyes.at[1]!, o + 36); }
     if (g.hair) { figures.set(g.hair.root, o + 4); figures.set(g.hair.tip, o + 8); }
@@ -145,12 +150,12 @@ export function writeFolk(whole: Folk): Uint8Array {
     people.setFloat32(o + 56, p.ahead, true); stop += p.stops.length; line += p.lines.length;
   });
   const theme = Object.entries(f.theme).flatMap(([k, v]) => [text(k), text(v)]), zone = text(f.zone);
-  const pictures = f.pictures.map((p) => p.length), bytes = (a: ArrayBufferView): Uint8Array => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const pictures = [f.sheet.length], bytes = (a: ArrayBufferView): Uint8Array => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   const joined = (all: Uint8Array[]): Uint8Array => { const b = new Uint8Array(all.reduce((k, a) => k + a.length, 0)); let at = 0; for (const a of all) { b.set(a, at); at += a.length; } return b; };
   const parts: [Uint8Array, number][] = [
     [bytes(corners), n], [bytes(index), index.length], [bytes(shapes), f.shapes.length], [bytes(figures), f.figures.length], [bytes(rows), moments], [bytes(moves), f.moves.length],
     [bytes(way), stops.length], [bytes(new Uint32Array(lines.flat())), lines.length], [bytes(people), f.people.length], [bytes(new Uint32Array(theme.flat())), theme.length / 2],
-    [bytes(new Uint32Array(pictures)), pictures.length], [joined(f.pictures), pictures.length], [joined(strings), long],
+    [bytes(new Uint32Array(pictures)), pictures.length], [f.sheet, 1], [joined(strings), long],
   ];
   const out = new Out(), head = new DataView(new ArrayBuffer(64 + parts.length * 8));
   out.bytes(new Uint8Array(head.buffer)); // its room; filled in below
@@ -184,4 +189,14 @@ export class Ground {
     }
     return best;
   }
+}
+
+export const SHEET = [2048, 1024] as const;
+/** Lays pictures into one: the locks of hair, twice as wide as high, and squares beside and below them. */
+export function sheetOf(locks: Pixels, skins: Pixels[]): { sheet: Pixels; locks: Tile; skins: Tile[] } {
+  const [W, H] = SHEET, sheet = { data: new Uint8Array(W * H * 4), width: W, height: H }, side = 256, spots: [number, number][] = [];
+  for (let y = 0; y < H; y += side) for (let x = y < 512 ? 1024 : 0; x < W; x += side) spots.push([x, y]);
+  if (skins.length > spots.length) throw new Error(`${skins.length} pictures of skin, and there is room for ${spots.length}`);
+  const lay = (p: Pixels, x: number, y: number): Tile => { for (let j = 0; j < p.height; j++) sheet.data.set(p.data.subarray(j * p.width * 4, (j + 1) * p.width * 4), ((y + j) * W + x) * 4); return [x / W, y / H, p.width / W, p.height / H]; };
+  return { sheet, locks: lay(locks, 0, 0), skins: skins.map((p, i) => lay(p, ...spots[i]!)) };
 }

@@ -243,7 +243,9 @@ pub const HALVE: &str = "
 }";
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
-pub(crate) use card::{COMPUTE, FRAGMENT, Maker, VERTEX, all, corner, filled, whole};
+pub(crate) use card::{
+    COMPUTE, FRAGMENT, Maker, PICTURE, VERTEX, all, corner, filled, picture, whole,
+};
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{HeroPainter, Kind, Tools};
 
@@ -277,7 +279,7 @@ mod card {
     const PICTURE_COPY_DST: u32 = 0x2;
     const SAMPLED: u32 = 0x4;
     const DRAWN_TO: u32 = 0x10;
-    const PICTURE: &str = "rgba8unorm-srgb";
+    pub(crate) const PICTURE: &str = "rgba8unorm-srgb";
 
     fn text(e: JsValue) -> String {
         message(&e)
@@ -743,7 +745,8 @@ mod card {
                 ("maxAnisotropy", 4.into()),
             ]);
             let nearer = t.sampler(&[("compare", "less-equal".into())]);
-            let picture = picture(&tools, &file[hero.picture.clone()], &halve, |view| {
+            let to = (&tools.make.device, &tools.queue);
+            let picture = picture(to, &file[hero.picture.clone()], &halve, |view| {
                 t.bind(&halve_layout, &[view, smooth.clone()])
             })
             .await?;
@@ -1039,8 +1042,8 @@ mod card {
 
     /// The WebP on the card, with all its smaller sizes. Its alpha says where paint goes and not how clear
     /// it is, so nothing may multiply the colours by it.
-    async fn picture(
-        t: &Tools,
+    pub(crate) async fn picture(
+        (device, queue): (&GpuDevice, &web_sys::GpuQueue),
         webp: &[u8],
         halve: &GpuRenderPipeline,
         bind: impl Fn(JsValue) -> GpuBindGroup,
@@ -1071,17 +1074,15 @@ mod card {
             ("format", PICTURE.into()),
             ("usage", (SAMPLED | DRAWN_TO | PICTURE_COPY_DST).into()),
         ]);
-        let picture = t
-            .make
-            .device
+        let picture = device
             .create_texture(d.unchecked_ref())
             .map_err(text)?;
         let to = obj(&[("texture", (&picture).into())]);
-        t.queue
+        queue
             .unchecked_ref::<FrameQueue>()
             .copy_picture(&obj(&[("source", bitmap)]), &to, &size)
             .map_err(text)?;
-        let encoder = t.make.device.create_command_encoder();
+        let encoder = device.create_command_encoder();
         let mip = |n: u32| -> Result<JsValue, String> {
             let d = obj(&[("baseMipLevel", n.into()), ("mipLevelCount", 1.into())]);
             let view = picture.create_view_with_descriptor(d.unchecked_ref());
@@ -1100,7 +1101,7 @@ mod card {
             pass.draw(3);
             pass.end();
         }
-        t.queue.submit(&[encoder.finish()]);
+        queue.submit(&[encoder.finish()]);
         Ok(picture)
     }
 }

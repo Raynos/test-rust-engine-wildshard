@@ -1,0 +1,696 @@
+//! Draws the people who live in a zone. Everybody has a shape of their own, but all hang on one skeleton and are drawn
+//! with one pipeline out of the same few buffers. What adds up their bones, looks for the light of the ground and
+//! draws the spots under their feet is the crowd's: `crowd.rs`.
+//!
+//! One zone's people are here at a time, and no file may be larger than `MOST`, so the memory doesn't grow with the world.
+
+use crate::crowd::{CrowdKind, CrowdRow, Share};
+use folk::{Folk, Moment};
+use glam::Vec3;
+
+/// Bodies in the picture at the most.
+pub const ROWS: usize = 96;
+/// Bytes of a file of people at the most.
+pub const MOST: usize = 24 << 20;
+/// Bytes that say how somebody looks: `FolkLook` in folk.wgsl.
+pub const LOOK: usize = folk::LOOK * 4;
+/// Everybody is in the list once, and twice while they go from one level into the next.
+const ORDERS: usize = ROWS * 3;
+
+/// Somebody in the picture, as `CrowdRow` has it.
+#[derive(Clone, Copy, Debug)]
+pub struct Stands<'a> {
+    pub figure: usize,
+    pub tall: f32,
+    /// In metres of the zone's cell, and from the camera.
+    pub feet: Vec3,
+    pub from_camera: Vec3,
+    pub yaw: f32,
+    pub space: u32,
+    pub moments: &'a [Moment],
+}
+
+/// One level of one body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Draw {
+    pub figure: u32,
+    pub level: u32,
+}
+
+/// Everybody in the next picture. It has all its room from the start.
+#[derive(Clone, Debug)]
+pub struct Scene {
+    rows: Vec<CrowdRow>,
+    orders: Vec<u32>,
+    draws: Vec<Draw>,
+    spots: Vec<u32>,
+    asks: crate::crowd::Asks,
+}
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            rows: Vec::with_capacity(ROWS),
+            orders: Vec::with_capacity(ORDERS),
+            draws: Vec::with_capacity(ROWS * 2),
+            spots: Vec::with_capacity(ROWS),
+            asks: Default::default(),
+        }
+    }
+}
+impl Scene {
+    pub fn clear(&mut self) {
+        self.rows.clear();
+        self.orders.clear();
+        self.draws.clear();
+        self.spots.clear();
+        self.asks = Default::default();
+    }
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+    pub fn draws(&self) -> &[Draw] {
+        &self.draws
+    }
+    /// The number of the body's row. None: there is no room.
+    pub fn add(&mut self, s: &Stands) -> Option<u32> {
+        if self.rows.len() == ROWS {
+            return None;
+        }
+        let mut moments = [hero::Moment {
+            which: 0,
+            weight: 0.0,
+        }; 6];
+        let many = s.moments.len().min(moments.len());
+        for (to, m) in moments.iter_mut().zip(s.moments) {
+            (to.which, to.weight) = (m.which, m.weight);
+        }
+        let row = CrowdRow::new(&crate::crowd::Stands {
+            feet: s.feet,
+            from_camera: s.from_camera,
+            yaw: s.yaw,
+            space: s.space,
+            part: crate::hero::Part::ALL,
+            turn: glam::Quat::IDENTITY,
+            board: None,
+            moments: &moments[..many],
+        });
+        self.rows.push(row.looks_like(s.tall, s.figure as f32));
+        Some(self.rows.len() as u32 - 1)
+    }
+    /// Draws that body so fine. `light` is where the light of its ground is kept.
+    pub fn draw(&mut self, row: u32, light: u32, draw: Draw, share: Share) {
+        if self.draws.len() < ROWS * 2 {
+            self.orders.push(share.word(row, light));
+            self.draws.push(draw);
+        }
+    }
+    /// And the spot under its feet, so dark.
+    pub fn spot(&mut self, row: u32, light: u32, dark: f32) {
+        if self.spots.len() < ROWS {
+            self.spots.push(
+                Share {
+                    from: 0.0,
+                    to: dark,
+                }
+                .word(row, light),
+            );
+        }
+    }
+    /// Looks for the light under it. False: it isn't their turn.
+    pub fn ask(&mut self, row: u32, light: u32, first: bool) -> bool {
+        let there = self.asks.add(row, light);
+        if there {
+            self.rows[row as usize].asks(first);
+        }
+        there
+    }
+}
+
+/// What all of them have in common, as the crowd's shaders want it.
+pub fn kind(folk: &Folk) -> CrowdKind {
+    CrowdKind::plain(folk.low, folk.size, folk.bones)
+}
+/// What was read of a file. It takes longer than a picture may, so nobody does it between two.
+pub struct Read {
+    folk: Folk,
+    file: Vec<u8>,
+    moments: Vec<f32>,
+}
+impl Read {
+    pub fn new(file: Vec<u8>) -> Result<Self, String> {
+        if file.len() > MOST {
+            return Err(format!("{} bytes of people are too many", file.len()));
+        }
+        let folk = Folk::read(&file).map_err(|e| e.to_string())?;
+        let moments = moments(&folk, &file);
+        Ok(Self {
+            folk,
+            file,
+            moments,
+        })
+    }
+}
+/// The moments as the card adds them up: three rows of four for each bone.
+fn moments(folk: &Folk, file: &[u8]) -> Vec<f32> {
+    let short = file[folk.moments.clone()].as_chunks::<2>().0;
+    short.iter().map(|b| half(u16::from_le_bytes(*b))).collect()
+}
+fn half(h: u16) -> f32 {
+    let (sign, exp, man) = (
+        (h as u32 & 0x8000) << 16,
+        (h as u32 >> 10) & 31,
+        h as u32 & 1023,
+    );
+    let size = match exp {
+        0 => man as f32 / 16_777_216.0,
+        _ => f32::from_bits((exp + 112) << 23 | man << 13),
+    };
+    f32::from_bits(size.to_bits() | sign)
+}
+
+/// What draws them.
+pub fn code() -> String {
+    [
+        crate::crowd::code().as_str(),
+        include_str!("wgsl/folk.wgsl"),
+    ]
+    .concat()
+}
+
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+pub use card::{FolkPainter, Parts};
+
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod card {
+    use super::*;
+    use crate::crowd::{FOUND, KEPT};
+    use crate::device::Gpu;
+    use crate::gently::Order;
+    use crate::hero::{
+        COMPUTE, FRAGMENT, HALVE, Maker, PICTURE, VERTEX, all, filled, picture, whole,
+    };
+    use crate::js::{list, message, obj, set};
+    use crate::pipelines::{blend_add, depth_state};
+    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
+    use js_sys::Object;
+    use std::rc::Rc;
+    use wasm_bindgen::prelude::*;
+    use web_sys::{
+        GpuBindGroup, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline, GpuIndexFormat,
+        GpuQueue, GpuRenderPassEncoder, GpuRenderPipeline, GpuTexture,
+    };
+
+    const VERTEX_BUFFER: u32 = 0x20;
+    const INDEX_BUFFER: u32 = 0x10;
+    /// The numbers of a corner: `FolkCorner` in folk.wgsl.
+    const CORNER: [(&str, u32); 7] = [
+        ("uint16x4", 0),
+        ("snorm16x2", 8),
+        ("float16x2", 12),
+        ("uint8x4", 16),
+        ("unorm8x4", 20),
+        ("unorm8x4", 24),
+        ("unorm8x4", 28),
+    ];
+
+    /// All the people of one zone on the card.
+    pub struct FolkPainter {
+        pub folk: Rc<Folk>,
+        pub scene: Scene,
+        order: Vec<u32>,
+        own: [GpuBuffer; OWN],
+        sheet: GpuTexture,
+        /// The world as drawing wants it, then whoever is drawn, the sheet, and what the spots want.
+        world: GpuBindGroup,
+        groups: [GpuBindGroup; 3],
+        /// The ground, for the steps before.
+        ground: GpuBindGroup,
+        steps: [GpuBindGroup; 2],
+        works: [GpuComputePipeline; 3],
+        solid: GpuRenderPipeline,
+        spot: GpuRenderPipeline,
+    }
+    const OWN: usize = 11;
+    const ROWS_AT: usize = 3;
+    const ORDERS_AT: usize = 4;
+    const ASKS_AT: usize = 5;
+    const MOMENTS_AT: usize = 6;
+    /// The browser would keep them until it tidies up, and that may take minutes.
+    impl Drop for FolkPainter {
+        fn drop(&mut self) {
+            self.own.iter().for_each(GpuBuffer::destroy);
+            self.sheet.destroy();
+        }
+    }
+
+    /// Its buffers, before the pipelines are there.
+    pub struct Parts {
+        make: Maker,
+        queue: GpuQueue,
+        folk: Rc<Folk>,
+        world: [GpuBuffer; 8],
+        pages_on: Option<GpuBuffer>,
+        own: [GpuBuffer; OWN],
+        read: Read,
+        /// Which of `Parts::large` is being filled, and how many bytes of it are there.
+        fills: [usize; 2],
+    }
+    /// Bytes that go to the card in one frame.
+    const AT_ONCE: usize = 1 << 20;
+    impl Parts {
+        pub fn new(gpu: &Gpu, pools: &Pools, read: Read) -> Result<Self, String> {
+            let Read {
+                folk,
+                file,
+                moments,
+            } = &read;
+            let empty = |name, bytes: usize, usage| {
+                buffer(
+                    gpu,
+                    name,
+                    bytes.next_multiple_of(16) as u64,
+                    usage | COPY_DST,
+                )
+            };
+            let full = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
+            let own = [
+                empty("corners of people", folk.corners.len(), VERTEX_BUFFER)?,
+                empty("indexes of people", folk.indexes.len(), INDEX_BUFFER)?,
+                full("kind of people", bytemuck::bytes_of(&kind(folk)), UNIFORM)?,
+                empty("people", ROWS * size_of::<CrowdRow>(), STORAGE)?,
+                empty("order of people", (ORDERS + ROWS) * 4, STORAGE)?,
+                empty(
+                    "whose light, of people",
+                    size_of::<crate::crowd::Asks>(),
+                    UNIFORM,
+                )?,
+                empty("moments of people", size_of_val(&moments[..]), STORAGE)?,
+                empty("bones of people", ROWS * (folk.bones * 3 + 2) * 16, STORAGE)?,
+                empty("light of people", KEPT, STORAGE)?,
+                full("ground under people", &[255; FOUND], STORAGE)?,
+                full("looks of people", &file[folk.looks.clone()], STORAGE)?,
+            ];
+            Ok(Self {
+                make: Maker::new(gpu),
+                queue: gpu.queue.clone(),
+                folk: Rc::new(folk.clone()),
+                world: pools.for_a_crowd(),
+                pages_on: pools.pages_on.clone(),
+                own,
+                read,
+                fills: [0, 0],
+            })
+        }
+        /// What comes in pieces: the number of the buffer, and what belongs in it.
+        fn large(&self) -> [(usize, &[u8]); 3] {
+            let Read {
+                folk,
+                file,
+                moments,
+            } = &self.read;
+            [
+                (0, &file[folk.corners.clone()]),
+                (1, &file[folk.indexes.clone()]),
+                (MOMENTS_AT, bytemuck::cast_slice(moments)),
+            ]
+        }
+        /// Brings the next piece to the card. True once all is there: then it is time for `FolkPainter::new`.
+        pub fn fill(&mut self, pools: &Pools) -> bool {
+            let [n, at] = self.fills;
+            let Some((to, all)) = self.large().get(n).copied() else {
+                return true;
+            };
+            let some = &all[at..(at + AT_ONCE).min(all.len())];
+            if some.len().is_multiple_of(4) {
+                pools.write(&self.own[to], at as u32, some);
+            } else {
+                // The card takes four bytes at a time.
+                let mut whole = some.to_vec();
+                whole.resize(some.len().next_multiple_of(4), 0);
+                pools.write(&self.own[to], at as u32, &whole);
+            }
+            let done = at + some.len() == all.len();
+            self.fills = if done {
+                [n + 1, 0]
+            } else {
+                [n, at + some.len()]
+            };
+            false
+        }
+    }
+
+    impl FolkPainter {
+        /// Decodes the picture and compiles. It takes some frames, and holds none of them up.
+        pub async fn new(parts: Parts) -> Result<Self, String> {
+            let Parts {
+                make: t,
+                queue,
+                folk,
+                world,
+                pages_on,
+                own,
+                read,
+                ..
+            } = parts;
+            let sheet = folk.pictures.first().ok_or("people without a picture")?;
+            let sheet = read.file[sheet.clone()].to_vec();
+            drop(read);
+            let [
+                frame,
+                pages,
+                seen_lists,
+                seen,
+                instances,
+                zones,
+                live,
+                lamps,
+            ] = &world;
+            let [
+                _,
+                _,
+                what,
+                rows,
+                orders,
+                asks,
+                moments,
+                bones,
+                lights,
+                found,
+                looks,
+            ] = &own;
+            let reads = || obj(&[("type", "read-only-storage".into())]);
+            let writes = || obj(&[("type", "storage".into())]);
+            let plain = Object::new;
+            let both = VERTEX | FRAGMENT;
+            type Part<'a> = (u32, u32, Object, &'a GpuBuffer);
+            let group = |parts: &[Part]| {
+                let one = |(n, stages, kind, _): &Part| {
+                    obj(&[
+                        ("binding", (*n).into()),
+                        ("visibility", (*stages).into()),
+                        ("buffer", kind.into()),
+                    ])
+                };
+                let entries: Vec<Object> = parts.iter().map(one).collect();
+                let d = obj(&[("entries", all(&entries))]);
+                let layout = t.device.create_bind_group_layout(d.unchecked_ref());
+                let layout = layout.map_err(|e| message(&e))?;
+                let one =
+                    |(n, _, _, b): &Part| obj(&[("binding", (*n).into()), ("resource", whole(b))]);
+                let entries: Vec<Object> = parts.iter().map(one).collect();
+                let d = obj(&[("layout", (&layout).into()), ("entries", all(&entries))]);
+                Ok::<_, String>((layout, t.device.create_bind_group(d.unchecked_ref())))
+            };
+            let round = group(&[
+                (0, both, plain(), frame),
+                (5, both, reads(), zones),
+                (7, FRAGMENT, reads(), live),
+                (14, FRAGMENT, reads(), lamps),
+            ])?;
+            let place = group(&[
+                (0, both, plain(), what),
+                (1, both, reads(), rows),
+                (2, both, reads(), bones),
+                (3, both, reads(), lights),
+                (4, VERTEX, reads(), orders),
+                (5, both, reads(), looks),
+            ])?;
+            let spots = group(&[
+                (0, both, plain(), what),
+                (1, both, reads(), rows),
+                (2, both, reads(), bones),
+                (3, both, reads(), lights),
+                (4, VERTEX, reads(), orders),
+            ])?;
+            // From here on as in `crowd.rs`, whose pipelines these are if it has made them already.
+            let mut scene = vec![
+                (0, COMPUTE, plain(), frame),
+                (1, COMPUTE, reads(), pages),
+                (3, COMPUTE, reads(), seen_lists),
+                (4, COMPUTE, reads(), seen),
+                (5, COMPUTE, reads(), instances),
+            ];
+            scene.extend(
+                pages_on
+                    .iter()
+                    .map(|b| (crate::wgsl::PAGES_ON, COMPUTE, reads(), b)),
+            );
+            let scene = group(&scene)?;
+            let bones_group = group(&[
+                (0, COMPUTE, plain(), what),
+                (1, COMPUTE, reads(), rows),
+                (2, COMPUTE, reads(), moments),
+                (3, COMPUTE, writes(), bones),
+            ])?;
+            let light_group = group(&[
+                (1, COMPUTE, reads(), rows),
+                (4, COMPUTE, writes(), lights),
+                (5, COMPUTE, writes(), found),
+                (6, COMPUTE, plain(), asks),
+            ])?;
+            let looks_layout = t.layout(&[
+                (FRAGMENT, "texture", plain()),
+                (FRAGMENT, "sampler", plain()),
+            ])?;
+
+            let parts: Vec<Object> = (0u32..)
+                .zip(CORNER)
+                .map(|(i, (format, at))| {
+                    obj(&[
+                        ("shaderLocation", i.into()),
+                        ("format", format.into()),
+                        ("offset", at.into()),
+                    ])
+                })
+                .collect();
+            let corner = obj(&[
+                ("arrayStride", (folk::CORNER as u32).into()),
+                ("attributes", all(&parts)),
+            ]);
+            let code = code();
+            let order =
+                |name: &'static str, own, [vertex, entry]: [&str; 2], depth, target: Object| {
+                    let v = obj(&[("entryPoint", vertex.into())]);
+                    if vertex == "vs_folk" {
+                        set(&v, "buffers", &list(&[&corner]));
+                    }
+                    let f = obj(&[("entryPoint", entry.into()), ("targets", list(&[&target]))]);
+                    let samples = obj(&[("count", t.samples.into())]);
+                    let d = obj(&[
+                        ("vertex", (&v).into()),
+                        ("fragment", (&f).into()),
+                        ("depthStencil", depth),
+                        ("multisample", samples.into()),
+                        ("layout", t.layouts(&[&round.0, own, &looks_layout])),
+                    ]);
+                    let (t, code) = (&t, &code);
+                    Order::new(name, move || {
+                        let m = t.module(code);
+                        [&v, &f].into_iter().for_each(|s| set(s, "module", &m));
+                        t.start(&d, m)
+                    })
+                };
+            let step = |name: &'static str, own| {
+                let (t, layouts) = (&t, t.layouts(&[&scene.0, own]));
+                Order::new(name, move || {
+                    let m = t.module(&crate::crowd::steps_code());
+                    let step = obj(&[("module", (&m).into()), ("entryPoint", name.into())]);
+                    let d = obj(&[("layout", layouts), ("compute", step.into())]);
+                    let p = t.device.create_compute_pipeline_async(d.unchecked_ref());
+                    (p.unchecked_into(), m)
+                })
+            };
+            let solid = obj(&[("format", t.light.into())]);
+            let darkens = obj(&[
+                ("color", blend_add("zero", "src").into()),
+                ("alpha", blend_add("zero", "one").into()),
+            ]);
+            let darkens = obj(&[("format", t.light.into()), ("blend", darkens.into())]);
+            let jobs = vec![
+                step("crowd_bones", &bones_group.0),
+                step("crowd_find", &light_group.0),
+                step("crowd_keep", &light_group.0),
+                order(
+                    "people",
+                    &place.0,
+                    ["vs_folk", "fs_folk"],
+                    depth_state(true, "greater").into(),
+                    solid,
+                ),
+                order(
+                    "under a crowd",
+                    &spots.0,
+                    ["vs_crowd_spot", "fs_crowd_spot"],
+                    depth_state(false, "greater").into(),
+                    darkens,
+                ),
+                Order::new("hero's picture", || {
+                    let m = t.module(HALVE);
+                    let target = obj(&[("format", PICTURE.into())]);
+                    let f = obj(&[("module", (&m).into()), ("targets", list(&[&target]))]);
+                    let d = obj(&[
+                        ("layout", t.layouts(&[&looks_layout])),
+                        ("vertex", obj(&[("module", (&m).into())]).into()),
+                        ("fragment", f.into()),
+                    ]);
+                    t.start(&d, m)
+                }),
+            ];
+            let mut done = t.one_by_one(jobs).await?.into_iter();
+            let mut any = || done.next().expect_throw("as many pipelines as orders");
+            let works = [any(), any(), any()].map(JsCast::unchecked_into);
+            let (solid, spot) = (any().unchecked_into(), any().unchecked_into());
+            let halve: GpuRenderPipeline = any().unchecked_into();
+            let smooth = t.sampler(&[
+                ("mipmapFilter", "linear".into()),
+                ("maxAnisotropy", 4.into()),
+            ]);
+            let sheet = picture((&t.device, &queue), &sheet, &halve, |view| {
+                t.bind(&looks_layout, &[view, smooth.clone()])
+            })
+            .await?;
+            let view: JsValue = sheet.create_view().map_err(|e| message(&e))?.into();
+            let seen = t.bind(&looks_layout, &[view, smooth]);
+            Ok(Self {
+                folk,
+                scene: Scene::default(),
+                order: Vec::with_capacity(ORDERS + ROWS),
+                sheet,
+                world: round.1,
+                groups: [place.1, seen, spots.1],
+                ground: scene.1,
+                steps: [bones_group.1, light_group.1],
+                works,
+                solid,
+                spot,
+                own,
+            })
+        }
+
+        /// What `scene` says goes to the card.
+        pub fn write(&mut self, pools: &Pools) {
+            let s = &self.scene;
+            if s.is_empty() {
+                return;
+            }
+            self.order.clear();
+            self.order.extend(&s.orders);
+            self.order.extend(&s.spots);
+            pools.write(&self.own[ROWS_AT], 0, &s.rows);
+            pools.write(&self.own[ORDERS_AT], 0, &self.order);
+            pools.write(&self.own[ASKS_AT], 0, std::slice::from_ref(&s.asks));
+        }
+        /// Bones and light, after the lists of what is seen are written.
+        pub fn prepare(&self, pass: &GpuComputePassEncoder, pools: &Pools) {
+            let many = self.scene.rows.len() as u32;
+            if many == 0 {
+                return;
+            }
+            pass.set_bind_group(0, Some(&self.ground));
+            pass.set_bind_group(1, Some(&self.steps[0]));
+            pass.set_pipeline(&self.works[0]);
+            pass.dispatch_workgroups(many);
+            if !self.scene.asks.is_empty() {
+                pass.set_bind_group(1, Some(&self.steps[1]));
+                pass.set_pipeline(&self.works[1]);
+                pass.dispatch_workgroups_indirect_with_u32(&pools.steps.fill, 0);
+                pass.set_pipeline(&self.works[2]);
+                pass.dispatch_workgroups(1);
+            }
+        }
+        /// The spots under them, and then themselves.
+        pub fn draw(&self, main: &GpuRenderPassEncoder, pools: &Pools) {
+            if self.scene.is_empty() {
+                return;
+            }
+            let [place, seen, spots] = &self.groups;
+            main.set_bind_group(0, Some(&self.world));
+            main.set_bind_group(1, Some(spots));
+            main.set_bind_group(2, Some(seen));
+            let (first, many) = (
+                self.scene.orders.len() as u32,
+                self.scene.spots.len() as u32,
+            );
+            if many > 0 {
+                main.set_pipeline(&self.spot);
+                main.draw_with_instance_count_and_first_vertex_and_first_instance(
+                    6, many, 0, first,
+                );
+            }
+            main.set_bind_group(1, Some(place));
+            main.set_pipeline(&self.solid);
+            main.set_vertex_buffer(0, Some(&self.own[0]));
+            main.set_index_buffer(&self.own[1], GpuIndexFormat::Uint16);
+            for (i, d) in (0u32..).zip(self.scene.draws()) {
+                let l = self.folk.figures[d.figure as usize].levels[d.level as usize];
+                main.draw_indexed_with_instance_count_and_first_index_and_base_vertex_and_first_instance(
+                    l.many, 1, l.first, l.base as i32, i,
+                );
+            }
+            main.set_bind_group(0, Some(&pools.world));
+            main.set_index_buffer(&pools.indices, GpuIndexFormat::Uint32);
+        }
+        /// How many of them the next picture has.
+        pub fn many(&self) -> u32 {
+            self.scene.rows.len() as u32
+        }
+        /// Triangles that the next picture draws of them.
+        pub fn triangles(&self) -> u32 {
+            let one = |d: &Draw| self.folk.figures[d.figure as usize].levels[d.level as usize].many;
+            self.scene.draws().iter().map(one).sum::<u32>() / 3
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_numbers_are_read_as_they_were_meant() {
+        for (h, v) in [
+            (0x3c00, 1.0),
+            (0xc000, -2.0),
+            (0x0000, 0.0),
+            (0x3555, 0.333_251_95),
+            (0x0001, 5.960_464_5e-8),
+            (0x7bff, 65504.0),
+        ] {
+            assert_eq!(half(h), v);
+        }
+    }
+    #[test]
+    fn no_more_than_there_is_room_for() {
+        let mut scene = Scene::default();
+        let one = Stands {
+            figure: 3,
+            tall: 0.7,
+            feet: Vec3::ZERO,
+            from_camera: Vec3::X,
+            yaw: 0.0,
+            space: 0,
+            moments: &[Moment {
+                which: 5,
+                weight: 1.0,
+            }],
+        };
+        for i in 0..ROWS + 9 {
+            let row = scene.add(&one);
+            assert_eq!(row.is_some(), i < ROWS);
+            for _ in 0..3 {
+                scene.draw(
+                    row.unwrap_or(0),
+                    0,
+                    Draw {
+                        figure: 3,
+                        level: 0,
+                    },
+                    Share::ALL,
+                );
+            }
+            scene.spot(row.unwrap_or(0), 0, 1.0);
+        }
+        assert_eq!(scene.draws().len(), scene.orders.len());
+        assert!(scene.orders.len() <= ORDERS && scene.spots.len() <= ROWS);
+    }
+}
