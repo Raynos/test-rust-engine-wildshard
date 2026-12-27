@@ -58,6 +58,8 @@ pub struct GpuSample {
     /// Copies of models in view, and copies looked at.
     pub copies: u32,
     pub copies_looked_at: u32,
+    /// Portions of their parts, also of those that had to go because not all found room.
+    pub portions: u32,
     /// Of `looked_at`, the clusters of copies of models. Plants aren't counted.
     pub of_copies: u32,
     /// Clusters of ground and buildings, and whole copies and plants, left out because
@@ -335,6 +337,7 @@ impl Timers {
             hidden_copies: args[self.lists - NOTES].first,
             hidden_in_cull: args[self.lists - NOTES + 2].count,
             hidden_triangles: args[self.lists - NOTES + 2].instances,
+            portions: args[self.lists - NOTES + 2].first,
             hiders: args[self.lists - NOTES].base as u32,
             short: args[self.lists - NOTES].first_instance,
             copies_looked_at: args[self.lists - NOTES + 1].count,

@@ -216,6 +216,8 @@ pub enum Now {
     /// How far copies of models keep their detail, of the distance they should: now, and at
     /// its lowest.
     CopyDetail,
+    CopiesTo,
+    CopyPortions,
     CopyDetailLowest,
     /// The picture's width and height as a part of the screen's, and its lowest.
     Picture,
@@ -807,6 +809,8 @@ pub fn results(f: &Facts) -> String {
         ("missing_px", Now::MissingPx),
         ("detail", Now::Quality),
         ("copy_detail", Now::CopyDetail),
+        ("copies_to", Now::CopiesTo),
+        ("copy_portions", Now::CopyPortions),
         ("copy_detail_lowest", Now::CopyDetailLowest),
         ("triangles_most", Now::TrianglesMost),
         ("picture", Now::Picture),

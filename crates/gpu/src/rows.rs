@@ -709,6 +709,9 @@ pub struct View {
     pub lose_near: bool,
     /// For test tools: how far from the camera detail is judged from, in metres.
     pub detail_from: Vec3,
+    /// The share of their distances to which copies stand that nothing coarser replaces: 1, or less where not all of them
+    /// find room. See thin.rs of the client.
+    pub copies_to: f32,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
     /// Trunks, rocks and houses hide things too: the least radius of one as a share of half the screen's height. None: only the
@@ -742,7 +745,7 @@ impl View {
         let (x, y, w) = (r.x_axis, r.y_axis, r.w_axis);
         // The front plane sits at the eye, which is a little safe.
         let planes = [w + x, w - x, w + y, w - y, w].map(|p| (p / p.truncate().length()).into());
-        let axis = |v: Vec3, scale: f32| (self.rotation * v * scale).extend(0.0).into();
+        let axis = |v: Vec3, scale: f32| -> [f32; 4] { (self.rotation * v * scale).extend(0.0).into() };
         let (first, last) = self.holes.unwrap_or_default();
         let edge = |cell: i32, i: usize, side: f32| {
             ((cell - self.cell[i]) as f32 + side) * CELL_METRES - [self.pos.x, self.pos.z][i]
@@ -772,7 +775,7 @@ impl View {
                 1.0 / height as f32,
             ],
             blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
-            right: axis(Vec3::X, aspect / f),
+            right: Vec4::from(axis(Vec3::X, aspect / f)).with_w(1.0 / self.copies_to).into(),
             up: axis(Vec3::Y, 1.0 / f),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
@@ -829,6 +832,7 @@ pub(crate) mod tests {
             show_missing: false,
             lose_near: false,
             detail_from: Vec3::ZERO,
+            copies_to: 1.0,
             hiding: true,
             trunks: None,
             sun: None,

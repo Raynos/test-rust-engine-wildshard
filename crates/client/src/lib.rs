@@ -41,6 +41,7 @@ pub mod front;
 pub mod grade;
 pub mod held;
 pub mod hiding;
+pub mod thin;
 pub mod layout;
 pub mod links;
 pub mod lists;

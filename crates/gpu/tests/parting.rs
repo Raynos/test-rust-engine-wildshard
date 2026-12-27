@@ -141,6 +141,7 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         frame.cam_pos[3] = NOW;
         frame.cut = [1.0, 1.0, 1.0, 0.0]; // a metre away for a metre of error
         frame.soft = [1.0, 0.0, 1.0, 0.0];
+        frame.right[3] = 1.0;
         let carrier = InstanceRow {
             transform: [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.],
             ..Zeroable::zeroed()

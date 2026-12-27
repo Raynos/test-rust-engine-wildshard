@@ -31,6 +31,7 @@ use crate::fit::{Pace, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::{Hiding, Trunks};
+use crate::thin::{self, Thin};
 use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
@@ -345,6 +346,7 @@ struct App {
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
+    thin: Thin,
     trunks: Trunks,
     /// Where the camera looked in the last frame.
     looked: Vec3,
@@ -1317,6 +1319,11 @@ impl App {
             self.hiding.jumped();
             self.trunks.jumped();
         }
+        let next = r.frame_number() + 1;
+        if world.as_deref().is_some_and(|w| w.jumped) {
+            self.thin.jumped(next);
+        }
+        self.thin.passed(next, dt);
         #[cfg(not(target_arch = "wasm32"))]
         if self.params.ms == Params::default().ms {
             // One picture at a time while it loads says nothing.
@@ -1366,6 +1373,7 @@ impl App {
             show_missing: self.show_missing,
             lose_near: self.lose_near,
             detail_from,
+            copies_to: self.thin.now(next),
             hiding,
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
@@ -1390,7 +1398,7 @@ impl App {
         let report = r.draw(&view, self.sent + 1);
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
-        let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
+        let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r)) && self.thin.is_calm();
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
         let errors = r.gpu.errors.borrow().count;
@@ -1418,12 +1426,17 @@ impl App {
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
             self.trunks.counted(s.frame, s.seen, s.hidden > 0);
+            let settling = self.still || world.is_some_and(World::settles);
+            let counts = thin::Counts { portions: s.portions, copies_looked_at: s.copies_looked_at, full };
+            let load = thin::load(counts, &r.pools.sizes, r.first_copy(), copies);
+            self.thin.counted(s.frame, load, settling);
             newest = Some(s);
             for (now, v) in [
                 (Now::LookedAt, s.looked_at),
                 (Now::Seen, s.seen),
                 (Now::Copies, s.copies),
                 (Now::CopiesLookedAt, s.copies_looked_at),
+                (Now::CopyPortions, s.portions),
                 (Now::Hidden, s.hidden),
                 (Now::HiddenCopies, s.hidden_copies),
                 (Now::HiddenInCull, s.hidden_in_cull),
@@ -1436,6 +1449,7 @@ impl App {
             self.copies_lowest = self.copies_lowest.min(copies);
             for (now, v) in [
                 (Now::CopyDetail, copies),
+                (Now::CopiesTo, view.copies_to),
                 (Now::CopyDetailLowest, self.copies_lowest),
                 (Now::Picture, self.part.unwrap_or(part)),
                 (Now::PictureLowest, self.pace.smallest),
@@ -2128,6 +2142,7 @@ async fn run(
         part: None,
         detail_from: None,
         hiding: Hiding::default(),
+        thin: Thin::default(),
         trunks: Trunks::default(),
         looked: Vec3::ZERO,
         most_pipelines: 0,

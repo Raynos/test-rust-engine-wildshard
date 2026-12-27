@@ -77,6 +77,6 @@ fn share(@builtin(local_invocation_index) i: u32) {
   atomicStore(&ws_fill_next.lost, 1u);
   atomicStore(&ws_fill_next.of_copies, 1u);
   ws_args[LISTS] = DrawArgs(ws_clusters_done[6], ws_clusters_done[7], ws_chores_done[7], 0u, ws_spots_done[6]);
-  ws_args[LISTS + 1u] = DrawArgs(ws_spots_done[3], atomicLoad(&ws_lists.seen), lost, ws_clusters_done[3], ws_chores_done[4]);
-  ws_args[LISTS + 2u] = DrawArgs(atomicLoad(&ws_lists.hidden[0]), atomicLoad(&ws_lists.hidden[1]), 0u, 0u, 0u);
+  ws_args[LISTS + 1u] = DrawArgs(max(ws_spots_done[3], ws_spots_done[7]), atomicLoad(&ws_lists.seen), lost, ws_clusters_done[3], ws_chores_done[4]);
+  ws_args[LISTS + 2u] = DrawArgs(atomicLoad(&ws_lists.hidden[0]), atomicLoad(&ws_lists.hidden[1]), max(ws_chores_done[3], ws_chores_done[6]), 0u, 0u);
 }
