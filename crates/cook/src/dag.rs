@@ -8,7 +8,7 @@ use stream::meta::{MAX_KIDS, MAX_PARENTS};
 use crate::rim::Rim;
 use crate::cluster::{GROUP_BYTES, GROUP_VANISHED, Spread, clusterize, clusterize_leaves, gather};
 use crate::mesh::{Cluster, Grid, Mesh, Piece, Plan, Surface, Vert, grid_vec, pos_key, sphere_around};
-use crate::simplify::{Goal, gathered_looks, Squares, simplify};
+use crate::simplify::{Goal, gathered_looks, Squares, simplify_kept};
 use format::lod::tier_error;
 use format::world::{FAR_POINTS, FAR_TRIANGLES};
 use crate::ground::Ground;
@@ -113,10 +113,12 @@ pub struct Options {
     pub open: Vec<crate::prove::Gap>,
     /// A pack whose shapes throw the shade instead of this one's: for shapes cut closer that shade as much as before.
     pub light: Option<std::sync::Arc<Vec<u8>>>,
+    /// A quick look: only what lies round one place.
+    pub near: Option<crate::near::Near>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None }
+        Self { source_error: 0.002, color_tolerance: 0.12, progress: false, rounded: false, open: vec![], light: None, near: None }
     }
 }
 
@@ -166,6 +168,21 @@ pub struct Dag {
     pub ball: Option<[f64; 4]>,
     /// How full a zone's last group is, for the report.
     pub note: String,
+    /// Where the zone's own shape has gaps in the line at which the road ring begins, see `rim::Shore::holes`.
+    pub holes: Vec<(&'static str, f64, f64)>,
+    /// Where a zone's last shape is furthest from what it stands for.
+    pub far_left: Option<FarLeft>,
+}
+
+/// The worst place of a zone's last shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FarLeft {
+    /// How many times what is allowed: over 1 is too much.
+    pub times: f32,
+    /// Metres in the zone.
+    pub at: [f64; 3],
+    /// The two sides of the line where the road ring begins part there. Otherwise a peak or some other place is left behind.
+    pub line: bool,
 }
 
 impl Dag {
@@ -256,6 +273,7 @@ fn sphere_within(list: &[[f64; 4]], ball: [f64; 4]) -> [f64; 4] {
 }
 
 /// Merged copies of placements that join the zone's shape at step `step`.
+#[derive(Clone)]
 pub struct Joining {
     /// Groups that may share it. The streamer also ties a batch to each model it places.
     pub most: usize,
@@ -426,6 +444,7 @@ impl Builder<'_> {
     fn light_jumps(&self, members: &[&Cluster], targets: &[Vec<Vert>], coarse: &[Cluster]) -> bool {
         use format::zone::light::{SHOWN, falling, finish, lamps_shown};
         let Some(all) = self.lamps else { return false };
+        let _span = crate::clock::span("lamps");
         // The renderer gives no lamps to what lights itself.
         let unlit = |v: &Vert| self.surfaces.list[v.surface as usize].flags & format::types::cluster_flags::UNLIT != 0;
         if targets.iter().flatten().all(unlit) {
@@ -564,7 +583,7 @@ impl Builder<'_> {
             }
             let kept = (pending.len() <= 64 || step >= REACH_STEP).then(|| pending.clone());
             let (had, had_orphans) = (groups.len(), open.orphans.clone());
-            let of = count(&pending);
+            let of = about(count(&pending));
             pending = self.step(pending, &mut groups, &Step {
                 tier: step,
                 error: tier_error(step + 1) / self.scale,
@@ -599,7 +618,7 @@ impl Builder<'_> {
             added += 1;
             // Straight to what one group can hold, since each time doubles the error.
             let left = most_triangles(tier_error(LAST_TIER));
-            let of = count(&pending);
+            let of = about(count(&pending));
             pending = self.step(pending, &mut groups, &Step {
                 tier: LAST_TIER,
                 error: f32::INFINITY,
@@ -616,8 +635,9 @@ impl Builder<'_> {
         }
         let Open { orphans, .. } = open;
         let top_group = (!pending.is_empty()).then_some(groups.len());
+        let mut far_left = None;
         if far_record {
-            pending = self.finish(pending, &mut groups, orphans, &source)?;
+            (pending, far_left) = self.finish(pending, &mut groups, orphans, &source)?;
         } else if !pending.is_empty() {
             let least = pending.iter().map(|c| c.source_error).fold(0.0, f32::max);
             let own_error = pending.iter().map(|c| c.own_error).fold(0.0, f32::max);
@@ -635,6 +655,10 @@ impl Builder<'_> {
                 vanished: orphans,
             });
         }
+        let holes = self.squares[1].filter(|_| far_record).map_or(vec![], |s| {
+            let tris = source.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|v| c.verts[v as usize].pos)));
+            crate::rim::Shore::of(tris, s, self.grid.step()).holes()
+        });
         let mut note = String::new();
         if let Some(top) = top_group.filter(|_| far_record) {
             let full = (bytes as f32 / GROUP_BYTES as f32).max(from as f32 / most as f32);
@@ -647,7 +671,7 @@ impl Builder<'_> {
             };
             note = format!("{sign}the zone's last group is {:.0}% full after the last regular step: {left} triangles in {bytes} bytes of {GROUP_BYTES}, from {from} groups of {most}{then}", full * 100.0);
         }
-        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale, ball: None, note })
+        Ok(Dag { grid: self.grid, groups, top: pending, top_group, scale: self.scale, ball: None, note, holes, far_left })
     }
 
     /// Makes the last form of a model simpler still: down to about so many triangles, if that
@@ -745,24 +769,30 @@ impl Builder<'_> {
 
     /// Why the far record can't be made: what the border of the cell holds.
     fn too_full(&self, all: &[&Cluster]) -> String {
-        let mut on: [Vec<u64>; 4] = Default::default();
-        for v in all.iter().flat_map(|c| &c.verts) {
-            if let Some([x, z]) = self.squares[0] {
-                let sides = [v.pos[0] == x[0], v.pos[0] == x[1], v.pos[2] == z[0], v.pos[2] == z[1]];
-                on.iter_mut().zip(sides).filter(|s| s.1).for_each(|s| s.0.push(v.key()));
+        let counts = |square: Option<[[u32; 2]; 2]>| {
+            let mut on: [Vec<u64>; 4] = Default::default();
+            for v in all.iter().flat_map(|c| &c.verts) {
+                if let Some([x, z]) = square {
+                    let within = x[0] <= v.pos[0] && v.pos[0] <= x[1] && z[0] <= v.pos[2] && v.pos[2] <= z[1];
+                    let sides = [v.pos[0] == x[0], v.pos[0] == x[1], v.pos[2] == z[0], v.pos[2] == z[1]];
+                    on.iter_mut().zip(sides).filter(|s| within && s.1).for_each(|s| s.0.push(v.key()));
+                }
             }
-        }
-        let counts = on.map(|mut l| {
-            l.sort_unstable();
-            l.dedup();
-            l.len()
-        });
+            let [west, east, north, south] = on.map(|mut l| {
+                l.sort_unstable();
+                l.dedup();
+                l.len()
+            });
+            format!("{west} west, {east} east, {north} north, {south} south")
+        };
         format!(
             "the zone's far record can't be brought down to {FAR_POINTS} points and {FAR_TRIANGLES} \
-             triangles. Its last step has {} triangles, and points on the border of its cell: {} west, \
-             {} east, {} north, {} south",
+             triangles. Its last step has {} triangles, points on the border of its cell: {}, \
+             and on the line at {} m where the ring begins: {}",
             all.iter().map(|c| c.tris.len()).sum::<usize>(),
-            counts[0], counts[1], counts[2], counts[3]
+            counts(self.squares[0]),
+            crate::cook::HALF_LAND,
+            counts(self.squares[1])
         )
     }
 
@@ -774,10 +804,11 @@ impl Builder<'_> {
         groups: &mut Vec<GroupOut>,
         orphans: Vec<usize>,
         source: &[Cluster],
-    ) -> Result<Vec<Cluster>, String> {
+    ) -> Result<(Vec<Cluster>, Option<FarLeft>), String> {
         if pending.is_empty() {
-            return Ok(pending);
+            return Ok((pending, None));
         }
+        let _span = crate::clock::span("far record");
         let last = tier_error(LAST_TIER + 1);
         let step = Step {
             tier: LAST_TIER,
@@ -793,7 +824,7 @@ impl Builder<'_> {
             whole: false,
         };
         let all: Vec<&Cluster> = pending.iter().collect();
-        let fits = |r: &Result_| {
+        let size = |r: &Result_| {
             let mut v: Vec<_> = r
                 .coarse
                 .iter()
@@ -802,18 +833,22 @@ impl Builder<'_> {
                 .collect();
             v.sort_unstable();
             v.dedup();
-            v.len() <= FAR_POINTS
-                && r.coarse.iter().map(|c| c.tris.len()).sum::<usize>() <= FAR_TRIANGLES
+            (v.len(), r.coarse.iter().map(|c| c.tris.len()).sum::<usize>())
         };
-        // Points can't leave their surface, so many surfaces can stand in the way. Then
-        // they are joined: first the ways of shading, then the spaces. Next goes the line
-        // where the road ring begins, but never the cell's border.
-        let squares = [self.squares, [self.squares[0], None]];
+        let fits = |r: &Result_| size(r).0 <= FAR_POINTS && size(r).1 <= FAR_TRIANGLES;
         // With the outline held where it opened, or without if so many points don't leave room.
         let rim = self.rim.far(last);
         let seeds = if rim.is_empty() { vec![vec![]] } else { vec![rim, vec![]] };
+        let shape = |list: &[Cluster]| -> Vec<[[u32; 3]; 3]> { list.iter().flat_map(|c| c.tris.iter().map(|t| t.map(|v| c.verts[v as usize].pos))).collect() };
+        let finest = shape(source);
+        // Points can't leave their surface, so many surfaces can stand in the way. Then they are joined: first the ways of
+        // shading, then the spaces. The line where the road ring begins goes only if the zone's own shape has gaps in it.
+        // Without it the last shape would be open from end to end, so then there is no file.
+        let shore = self.squares[1].map(|s| crate::rim::Shore::of(finest.iter().copied(), s, self.grid.step()));
+        let squares = [self.squares, [self.squares[0], None]];
+        let squares = &squares[..if shore.as_ref().is_some_and(|s| s.holes().is_empty()) { 1 } else { 2 }];
         let ways = squares.iter().flat_map(|&s| seeds.iter().flat_map(move |rim| (1..4).map(move |join| (s, rim, join))));
-        let mut best: Option<(f32, Result_)> = None;
+        let mut best: Option<(f32, Result_, Option<FarLeft>)> = None;
         let mut with = &seeds[0];
         for (s, rim, join) in ways {
             // What holds the outline is better than what doesn't, if it is made at all.
@@ -830,19 +865,37 @@ impl Builder<'_> {
             let mut held: Vec<u64> = rim.clone();
             for round in 0..FAR_ROUNDS {
                 let step = Step { join, squares: Some(s), whole: true, ..step };
-                let Some(r) = self.simplify_group(&all, &held, &step).filter(&fits) else { break };
-                let left = self.left_behind(&all, &r.coarse);
+                let r = self.simplify_group(&all, &held, &step);
+                if std::env::var_os("COOK_TRACE").is_some() {
+                    let line = s[1].is_some();
+                    match r.as_ref().map(&size) {
+                        Some((points, tris)) => eprintln!("far shape, line {line}, way {join}, round {round}: {} held, {points} points and {tris} triangles", held.len()),
+                        None => eprintln!("far shape, line {line}, way {join}, round {round}: {} held, no shape", held.len()),
+                    }
+                }
+                let Some(r) = r.filter(&fits) else { break };
+                let mut left = self.left_behind(&all, &r.coarse);
+                let mut parts = 0.0;
+                // Where the ring's line is given up there is nothing to part.
+                if let Some(shore) = shore.as_ref().filter(|_| s[1].is_some()) {
+                    let parted = shore.parted(shape(&r.coarse).iter().copied(), &held);
+                    parts = parted.first().map_or(0.0, |p| p.0);
+                    left.extend(parted);
+                    left.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+                }
                 let worst = left.first().map_or(0.0, |l| l.0);
                 if std::env::var_os("COOK_TRACE").is_some() {
                     eprintln!("far shape, way {join}, round {round}: {} held, worst {worst:.2} of what is allowed", held.len());
                 }
                 if best.as_ref().is_none_or(|b| worst < b.0) {
-                    best = Some((worst, r));
+                    let told = left.first().map(|l| FarLeft { times: worst, at: self.grid.decode(l.1).to_array(), line: parts == worst });
+                    best = Some((worst, r, told));
                 }
                 if worst <= 1.0 {
                     break;
                 }
                 let mut near: Vec<DVec3> = Vec::new();
+                let before = held.len();
                 for (_, pos) in left.iter().take_while(|l| l.0 > worst * 0.6 && l.0 > 1.0) {
                     let at = self.grid.decode(*pos);
                     if near.iter().all(|n| n.distance(at) > SKYLINE) {
@@ -855,12 +908,16 @@ impl Builder<'_> {
                 }
                 held.sort_unstable();
                 held.dedup();
+                // Nothing new to hold: another try would be the same.
+                if held.len() == before {
+                    break;
+                }
             }
             if best.as_ref().is_some_and(|b| b.0 <= 1.0) {
                 break;
             }
         }
-        let (_, r) = best.ok_or_else(|| self.too_full(&all))?;
+        let (_, r, far_left) = best.ok_or_else(|| self.too_full(&all))?;
         let id = groups.len() as u32;
         let sphere = around(self.sphere(&all), &orphans, groups);
         // Errors add up on the way here, though shapes stray to and fro. This one is worth
@@ -900,7 +957,7 @@ impl Builder<'_> {
             own_error,
             ..c
         });
-        Ok(last.collect())
+        Ok((last.collect(), far_left))
     }
 
     /// The places of a shape by how far they are from its far form, as a part of what is allowed
@@ -1205,7 +1262,7 @@ impl Builder<'_> {
             batch: None,
             vanished: vec![],
         };
-        Dag { grid: self.grid, groups: vec![g], top: vec![], top_group: Some(0), scale: self.scale, ball: None, note: String::new() }
+        Dag { grid: self.grid, groups: vec![g], top: vec![], top_group: Some(0), scale: self.scale, ball: None, note: String::new(), holes: vec![], far_left: None }
     }
     /// A foliage mesh can mix quads, curved sprays and an entire leader.
     /// Leave its live levels to ordinary edge collapse. Only the last model group
@@ -2301,11 +2358,13 @@ impl Builder<'_> {
                 continue;
             }
             let list: Vec<Cluster> = of.iter().map(|&i| pending[i as usize].clone()).collect();
+            let _span = crate::clock::span("gather");
             let found = gather(&list, room, step.tier, self.wide(step.error));
             sets.extend(found.into_iter().map(|s| s.into_iter().map(|i| of[i as usize]).collect::<Vec<u32>>()));
         }
         spread.settle(&pending, &mut sets);
         let locked = shared_places(&pending, &sets);
+        let _span = crate::clock::span("groups, on the wall");
         let results: Vec<_> = sets
             .par_iter()
             .map(|set| {
@@ -2667,15 +2726,17 @@ impl Builder<'_> {
         // The far record has a number of points to reach, whatever the error.
         let bound = step.target.is_none();
         let is_held = |k| bound && self.rim.holds(k, nominal);
-        let mut s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+        let span = crate::clock::span("simplify");
+        let mut s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
         // The branches of a tree go where the widest of them is half a pixel. The shape's error can't say so: a branch that is
         // a line now is as near to the first shape as a line can be. While they are seen, they get the care of other slim things.
         let seen = if wide > 0.0 { wide / 1.7 } else { FAR_FAINT };
         let bare = |s: &crate::simplify::Simplified| (s.let_go * grid / seen) as f32;
         if goal.tells && bare(&s) > step.error {
             (goal.tells, goal.parts, goal.near, goal.stays, goal.faint) = (false, true, false, wide == 0.0, seen);
-            s = simplify(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
+            s = simplify_kept(&mesh, &self.surfaces.list, &is_locked, &is_held, goal)?;
         }
+        drop(span);
         let mut verts = mesh.verts.clone();
         for (v, &pos) in verts.iter_mut().zip(&s.pos) {
             v.pos = pos;
@@ -2858,6 +2919,13 @@ fn shared_places(clusters: &[Cluster], sets: &[Vec<u32>]) -> Vec<u64> {
     list.par_sort_unstable();
     list.dedup();
     list.chunk_by(|a, b| a.0 == b.0).filter(|r| r.len() > 1).map(|r| r[0].0).collect()
+}
+
+/// A number to its first five bits. How many triangles a zone has decides how many each group may keep, and one more in
+/// some corner shouldn't make every group anew.
+fn about(n: usize) -> usize {
+    let step = 1usize << n.max(1).ilog2().saturating_sub(4);
+    (n + step / 2) / step * step
 }
 
 fn count(clusters: &[Cluster]) -> usize {

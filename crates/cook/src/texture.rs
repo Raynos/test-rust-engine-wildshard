@@ -304,7 +304,7 @@ pub fn tiles(pictures: &Pictures, pack: &Pack, out: &mut ShardParts) {
                 .iter()
                 .flat_map(|s| pictures.0[s.texture].tile(s))
                 .collect();
-            let packed = zstd::bulk::compress(&raw, 17).expect("zstd into memory");
+            let packed = crate::store::packed(&raw, 17);
             let small = packed.len() < raw.len();
             PackedSegment {
                 stored: if small { packed } else { raw },

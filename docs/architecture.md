@@ -92,7 +92,8 @@ interface Pack {
   zone: { slug: string; name: string; seed: number; source: string;   // source = git commit or hash
           bounds: [number, number, number, number, number, number];   // min xyz, max xyz, everything solid
           ground: number;                                             // height of the main ground
-          budget?: { groups: number; steps: number; why: string } };  // more room for shaders; left out: 8 and 1,200
+          budget?: { groups: number; steps: number; why: string };    // more room for shaders; left out: 8 and 1,200
+          open?: { side; from: number; to: number; why: string }[] }; // meant to be open at 250 m; left out: shut all round
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];

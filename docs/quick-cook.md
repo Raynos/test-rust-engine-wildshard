@@ -1,0 +1,67 @@
+# Cooking again after a small change
+
+> Written by: Claude, 2026-12-27.
+
+## Look first, cook later
+
+    node packages/sdk/src/cli.ts look <zone> --at x,z
+
+builds the pack, cooks only what lies within 60 m of that place and writes
+`out/<slug>-trial.wshard`. Put it in the server's data folder and open the page with
+`?zone=<slug>-trial`: one starts at that place. `--reach 120` takes more, `--at x,y,z` says
+how high one stands, and `--pack <file>` takes a pack that is there already.
+
+- **As in the zone:** materials, shaders, water, plants, and light. The whole zone throws
+  its shade, also what isn't in the file.
+- **Not as in the zone:** all that is further off is missing, and the coarse shapes that one
+  sees from afar are made from this piece alone. Don't judge distance, size or speed by it.
+- **It can't slip into a release.** The file says of itself that it is a trial. `cook check`,
+  `cook renew` (without `--trial`) and `cook world` refuse it.
+
+## The store
+
+The cook keeps what it has finished in the folder that `COOK_STORE` names, and takes it from
+there next time. The SDK sets it to `out/store`; whoever calls the cook by hand sets it. Each
+piece is known by a hash of all that it is made from, and of the code that makes it, so
+nothing has to be thrown away after a change of the code. The file is the same to the byte
+as without the store.
+
+| What changed           | What is made anew                          |
+|------------------------|--------------------------------------------|
+| a mark, a spawn        | no shapes and no light                     |
+| a picture              | its tiles                                  |
+| a shape, a copy        | it, the groups beside it, light it touches |
+| a colour on a material | the groups that wear it                    |
+| the sun                | all light, and most shapes                 |
+
+A colour changes shapes because the coarse steps carry it in their points, and keep what
+differs in colour.
+
+- Several cooks may use one folder at once.
+- At 4 GB (`COOK_STORE_GB`) the files that nobody has used for longest go.
+- The folder may be deleted at any time.
+
+## Is the pack itself shut?
+
+    cook holes <pack>...
+
+says in a few seconds whether the zone's own shape is shut at the line 250 m out, where the road
+ring begins, before anything is cooked. It names each hole with side, place, length and height,
+and judges as the border proof does.
+
+| Word       | Ends with | What it means                                |
+|------------|-----------|----------------------------------------------|
+| SHUT       | 0         | nobody looks through at that line            |
+| HOLE       | 1         | a piece is missing or turned the wrong way   |
+| NOT JUDGED | 3         | nothing lies beyond the line, so no ring yet |
+
+`rounded shut` asks the same first and stops at a hole: no cook can shut what the pack leaves
+open. Only an opening that is meant may stay, with its reason in the zone's own file:
+
+    defineZone({ slug: '…', open: [{ side: 'west', from: 20, to: 32, why: 'the river' }] }, …)
+
+## Borders that open
+
+`cook <in> <out> rounded shut` looks for places where the two sides of a border part. If it
+finds one, it holds the whole line on both sides and makes the detail tree anew. Light,
+models and solid ground stay as they are. See `crates/cook/src/rim.rs`.

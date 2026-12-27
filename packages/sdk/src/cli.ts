@@ -22,6 +22,8 @@ import { tooNear, tooNearFaults } from './reach.ts';
 
 const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
+wshard look <zone> --at x,z   cooks only what lies round that place, out/<slug>-trial.wshard, to judge a material, a light or a
+                        water within a minute: open the page with ?zone=<slug>-trial. No release takes such a file
 wshard check <zone>     builds twice in fresh processes and compares
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
@@ -38,6 +40,7 @@ wshard moves <folder>   what heroes teach each other, such as swimming, out of t
 
 build, check   --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
+look           --at x,z or x,y,z  --reach 60   metres round it  --pack <file>   a pack that is there already
 build, check   --accept           what is gone since the last good build is meant to be gone
 hero           --out <file>  --png <file>  --also <folder of a second game>  --from <folder that the recipe asks for>  --like <another recipe>
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
@@ -56,7 +59,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, like: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, like: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, at: { type: 'string' }, reach: { type: 'string' }, pack: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -152,12 +155,38 @@ function hidden(root: string, pack: string): string[] {
 }
 
 /** The Rust cook, once it is built. Set WSHARD_COOK to choose one. */
+const findCook = (root: string): string | undefined =>
+  [process.env.WSHARD_COOK, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'cook'))].find((p) => p && existsSync(p));
+/** What a cook has finished is kept here for the next one: see crates/cook/src/store.rs. Set COOK_STORE to share another folder, or to nothing for none. */
+const withStore = (root: string): NodeJS.ProcessEnv => ({ COOK_STORE: join(root, 'out', 'store'), ...process.env });
 function cook(root: string, pack: string): number {
-  const tool = [process.env.WSHARD_COOK, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'cook'))].find((p) => p && existsSync(p));
+  const tool = findCook(root);
   if (!tool) { console.log('  not cooked: there is no cook at target-cook/release/cook yet'); return 0; }
-  const run = spawnSync(tool, [pack, pack.replace(/\.wspack$/, '.wshard')], { stdio: 'inherit' });
+  const run = spawnSync(tool, [pack, pack.replace(/\.wspack$/, '.wshard')], { stdio: 'inherit', env: withStore(root) });
   if (run.status !== 0) console.error(`The cook failed (${run.error?.message ?? `exit ${run.status}`}): ${tool}`);
   return run.status ?? 1;
+}
+
+/** Only the land round one place, as a trial file beside the others, in the form that the page takes. */
+async function look(): Promise<number> {
+  const at = flags.at?.split(',').map(Number) ?? [], reach = Number(flags.reach ?? 60);
+  if (![2, 3].includes(at.length) || ![...at, reach].every(Number.isFinite)) throw new Error('A quick look needs a place.\n  Fix: --at x,z or --at x,y,z in metres, and --reach 60 if it should be more or less');
+  const start = now(), { folder, file } = findZone(target), root = repoRoot(folder), tool = findCook(root);
+  if (!tool) { console.error('There is no cook at target-cook/release/cook yet. Build it with: cargo build --release -p cook'); return 1; }
+  const known = flags.pack ? readPack(resolve(flags.pack)) : undefined, built = known ? undefined : await buildZone(file, { rough: flags.rough }), slug = (known ?? built)!.pack.zone.slug;
+  const out = resolve(flags.out ?? join(root, 'out', `${slug}-trial.wshard`)), work = mkdtempSync(join(tmpdir(), 'wshard-look-')), pack = flags.pack ? resolve(flags.pack) : join(work, 'zone.wspack'), large = join(work, 'large.wshard');
+  try {
+    mkdirSync(dirname(out), { recursive: true });
+    if (built) writePack(pack, built.pack, built.data);
+    const ready = now();
+    // The cook says much, which only matters here if it fails.
+    for (const step of [[pack, large, 'rounded', `near=${[...at, reach].join(',')}`], ['renew', large, out, '--trial']]) {
+      const run = spawnSync(tool, step, { encoding: 'utf8', maxBuffer: 1 << 28, env: withStore(root) });
+      if (run.status !== 0) { console.error(`The cook failed (${run.error?.message ?? `exit ${run.status}`}): ${tool}\n${run.stderr.trimEnd().split('\n').slice(-12).join('\n')}`); return run.status ?? 1; }
+    }
+    console.log(`A TRIAL, ${reach} m round ${at.join(', ')}: ${out}, ${mb(readFileSync(out).length)}, pack in ${((ready - start) / 1000).toFixed(1)} s and cook in ${((now() - ready) / 1000).toFixed(1)} s\n  open the page with ?zone=${basename(out, '.wshard')}`);
+    return 0;
+  } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
 function check(): number {
@@ -306,7 +335,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, look, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

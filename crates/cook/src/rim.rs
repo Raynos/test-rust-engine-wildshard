@@ -3,8 +3,9 @@
 //! was grouped. So the two sides may end at different heights, by up to the step's error each. Mostly a face closes that.
 //! Where the proof sees the sky through it, the outline is held there and the zone is cooked again: every place of the
 //! finest outline has a number that says how far off the outline would be without it, and those that matter more than
-//! the step allows stay, on both sides and whatever the grouping. Holding the whole line would cost 5% more triangles
-//! at 2 m of error and 40% at 8 m.
+//! the step allows stay, on both sides and whatever the grouping. Then the whole line is held and not just the gap: any
+//! place that is held changes the groups round it, and a gap would open at the next one. It costs 5% more triangles at 2 m
+//! of error and 40% at 8 m, so a zone whose lines are shut from the start pays nothing.
 
 use crate::mesh::{Mesh, pos_key};
 use crate::prove::Gap;
@@ -78,6 +79,139 @@ pub fn matter(way: &[Place]) -> Vec<f64> {
 }
 
 
+/// The edges of these triangles that lie on a line: of what is to one side of it, then of the other.
+fn sides(tris: impl Iterator<Item = [[u32; 3]; 3]>, axis: usize, line: u32, along: [u32; 2]) -> [BTreeSet<(Place, Place)>; 2] {
+    let mut edges = [BTreeSet::new(), BTreeSet::new()];
+    for p in tris {
+        let place = |k: usize| (p[k][2 - axis] as i64, p[k][1] as i64);
+        let within = |k: usize| p[k][axis] == line && along[0] <= p[k][2 - axis] && p[k][2 - axis] <= along[1];
+        for k in 0..3 {
+            let (a, b, c) = (k, (k + 1) % 3, (k + 2) % 3);
+            if within(a) && within(b) && p[c][axis] != line && place(a).0 != place(b).0 {
+                let (a, b) = (place(a), place(b));
+                edges[(p[c][axis] > line) as usize].insert((a.min(b), a.max(b)));
+            }
+        }
+    }
+    edges
+}
+
+/// How high a way is at a place along it. None beyond its ends.
+fn height(way: &[Place], x: i64) -> Option<f64> {
+    let k = way.partition_point(|p| p.0 <= x).min(way.len().checked_sub(1)?);
+    let (a, b) = (way.get(k.checked_sub(1)?)?, way[k]);
+    let part = if a.0 == b.0 { 1.0 } else { (x - a.0) as f64 / (b.0 - a.0) as f64 };
+    (part <= 1.0).then(|| a.1 as f64 + (b.1 - a.1) as f64 * part)
+}
+
+/// Metres that the two sides of a line may be apart in the zone's last shape, a little less than the proof allows.
+const LAST_APART: f64 = 0.9;
+/// The line where the ring begins, for the zone's last shape. That has too few points to hold it all, so it asks after
+/// each try where its two sides have parted and holds these places only.
+pub struct Shore {
+    step: f64,
+    lines: Vec<Line>,
+}
+/// One side of the square: the axis it stands across, where, from where to where, and both ways in the finest shape.
+struct Line {
+    axis: usize,
+    line: u32,
+    along: [u32; 2],
+    fine: [Top; 2],
+}
+/// The highest way along a line, and the stretches that have an edge at all.
+struct Top {
+    way: Vec<Place>,
+    there: Vec<(i64, i64)>,
+}
+impl Top {
+    fn of(edges: &BTreeSet<(Place, Place)>) -> Self {
+        let mut there: Vec<(i64, i64)> = vec![];
+        for (a, b) in edges {
+            match there.last_mut() {
+                Some(l) if a.0 <= l.1 => l.1 = l.1.max(b.0),
+                _ => there.push((a.0, b.0)),
+            }
+        }
+        Self { way: way(edges), there }
+    }
+    fn height(&self, x: i64) -> Option<f64> {
+        let k = self.there.partition_point(|s| s.1 < x);
+        self.there.get(k).filter(|s| s.0 <= x).and_then(|_| height(&self.way, x))
+    }
+}
+impl Shore {
+    /// `step` is metres to a grid step.
+    pub fn of(finest: impl Iterator<Item = [[u32; 3]; 3]> + Clone, square: [[u32; 2]; 2], step: f64) -> Self {
+        let [x, z] = square;
+        let lines = [(0, x[0], z), (0, x[1], z), (2, z[0], x), (2, z[1], x)];
+        Self { step, lines: lines.map(|(axis, line, along)| Line { axis, line, along, fine: sides(finest.clone(), axis, line, along).map(|e| Top::of(&e)) }).into() }
+    }
+    /// Where the finest shape itself has no edge on the line: the side, and from where to where in metres from its middle.
+    /// If there are none, every other shape has to have edges from end to end, too: `prove::outline`.
+    pub fn holes(&self) -> Vec<(&'static str, f64, f64)> {
+        let mut out = vec![];
+        for (l, name) in self.lines.iter().zip(["west", "east", "north", "south"]) {
+            let [from, to] = l.along.map(|v| v as i64);
+            let metres = |v: i64| (v as f64 - (from + to) as f64 / 2.0) * self.step;
+            let mut spans: Vec<(i64, i64)> = l.fine.iter().flat_map(|f| f.there.iter().copied()).collect();
+            spans.sort_unstable();
+            let mut end = from;
+            for (a, b) in spans.into_iter().chain([(to, to)]) {
+                if a > end {
+                    out.push((name, metres(end), metres(a)));
+                }
+                end = end.max(b);
+            }
+        }
+        out
+    }
+    /// Where the sides of this shape are further apart than allowed, and more than in the finest one: by how many times,
+    /// and the place of the finest shape to hold for that. The worst comes first, one for each stretch.
+    pub fn parted(&self, shape: impl Iterator<Item = [[u32; 3]; 3]> + Clone, held: &[u64]) -> Vec<(f32, [u32; 3])> {
+        let mut out = vec![];
+        for Line { axis, line, along, fine } in &self.lines {
+            let now = sides(shape.clone(), *axis, *line, *along).map(|e| Top::of(&e));
+            let tops = |w: &[Top; 2], x: i64| [w[0].height(x), w[1].height(x)];
+            let every = ((0.5 / self.step) as i64).max(1);
+            // How far, and from where to where it is as far as that.
+            let mut worst: Option<(f64, i64, i64)> = None;
+            let mut stretch = |worst: Option<(f64, i64, i64)>| {
+                let Some((m, a, b)) = worst else { return };
+                let x = (a + b) / 2;
+                let place = |p: &Place| {
+                    let mut pos = [0, p.1 as u32, 0];
+                    (pos[*axis], pos[2 - axis]) = (*line, p.0 as u32);
+                    pos
+                };
+                // The nearest that isn't held yet. With all of them held it is open all the same, and that has to be said.
+                let is_held = |p: &Place| held.binary_search(&pos_key(place(p))).is_ok();
+                if let Some(p) = fine.iter().flat_map(|f| &f.way).min_by_key(|p| (is_held(p), (p.0 - x).abs(), **p)) {
+                    out.push(((m / LAST_APART) as f32, place(p)));
+                }
+            };
+            for x in (along[0] as i64..along[1] as i64).step_by(every as usize) {
+                let m = match (tops(&now, x), tops(fine, x)) {
+                    ([Some(a), Some(b)], [Some(c), Some(d)]) => ((a - b).abs() - (c - d).abs()) * self.step,
+                    // One side has no edge there. The simplifier sees to it that the other has, and the proof looks across.
+                    _ => 0.0,
+                };
+                if m > LAST_APART {
+                    worst = Some(match worst {
+                        Some((w, a, _)) if w == m => (w, a, x),
+                        Some(w) if w.0 > m => w,
+                        _ => (m, x, x),
+                    });
+                } else {
+                    stretch(worst.take());
+                }
+            }
+            stretch(worst);
+        }
+        out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        out
+    }
+}
 /// Metres that one side of a line may be off the finest outline at a step of `error` metres. The proof lets the two
 /// sides together be a sixteenth of the error apart, or 5 cm if that is more. The groups drawn at a distance may be
 /// from the next step already.
@@ -88,52 +222,55 @@ pub fn may_be_off(error: f32) -> f32 {
 /// How far beyond the ends of a gap the outline is held too, in metres: a long edge may lead into it from there.
 const PAST: f32 = 12.0;
 
-/// The places that have to stay, each with how much it matters and up to which error it stays, in metres.
+/// Metres of error to which a line is held: at 16 the proof stops, and what it sees there may be of the next two steps.
+const LAST: f32 = 64.0;
+/// Up to this error every place that lies on a held line stays, also those under the outline: a slit may be under a wall or
+/// a roof. From further off nobody sees that, and it would be dear. At a gap that was named so close by they stay for two
+/// steps more, which is what may be drawn there.
+const ALL_OF_IT: f32 = 1.0;
+/// How far beside such a gap, in metres.
+const BESIDE: f32 = 2.0;
+
+/// The places that have to stay: how much each matters, up to which error a gap that was named keeps it, and up to which
+/// it stays whatever it matters. In metres.
 #[derive(Clone, Debug, Default)]
-pub struct Rim(FxHashMap<u64, [f32; 2]>);
+pub struct Rim(FxHashMap<u64, [f32; 3]>);
 
 impl Rim {
     /// `step` is metres to a grid step. `squares` are those of the cell's border and of the ring.
     pub fn of(mesh: &Mesh, squares: &Squares, step: f64, open: &[Gap]) -> Self {
-        let mut all: FxHashMap<u64, [f32; 2]> = FxHashMap::default();
+        let mut all: FxHashMap<u64, [f32; 3]> = FxHashMap::default();
         let halves = [crate::cook::HALF_CELL as f32, crate::cook::HALF_LAND as f32];
         for (square, half) in squares.iter().zip(halves).filter_map(|(s, h)| Some(((*s)?, h))) {
+            if open.iter().all(|g| g.half != half) {
+                continue;
+            }
             let [x, z] = square;
             for (side, (axis, line, along)) in [(0, x[0], z), (0, x[1], z), (2, z[0], x), (2, z[1], x)].into_iter().enumerate() {
                 let here: Vec<&Gap> = open.iter().filter(|g| g.half == half && g.side == side).collect();
-                if here.is_empty() {
-                    continue;
+                let metres = |at: i64| ((at - along[0] as i64) as f64 * step) as f32 - half;
+                let tris = || mesh.tris.iter().map(|t| t.map(|v| mesh.verts[v as usize].pos));
+                for p in tris().flatten().filter(|p| p[axis] == line && along[0] <= p[2 - axis] && p[2 - axis] <= along[1]) {
+                    let at = metres(p[2 - axis] as i64);
+                    let near = here.iter().filter(|g| g.error <= ALL_OF_IT && g.along[0] - BESIDE <= at && at <= g.along[1] + BESIDE);
+                    let until = near.map(|g| 4.0 * g.error).fold(ALL_OF_IT, f32::max);
+                    let to = all.entry(pos_key(p)).or_default();
+                    to[2] = to[2].max(until);
                 }
-                // What lies to one side of the line, then to the other.
-                let mut edges = [BTreeSet::new(), BTreeSet::new()];
-                for t in &mesh.tris {
-                    let p = t.map(|v| mesh.verts[v as usize].pos);
-                    let place = |k: usize| (p[k][2 - axis] as i64, p[k][1] as i64);
-                    let within = |k: usize| p[k][axis] == line && along[0] <= p[k][2 - axis] && p[k][2 - axis] <= along[1];
-                    for k in 0..3 {
-                        let (a, b, c) = (k, (k + 1) % 3, (k + 2) % 3);
-                        if within(a) && within(b) && p[c][axis] != line && place(a).0 != place(b).0 {
-                            let (a, b) = (place(a), place(b));
-                            edges[(p[c][axis] > line) as usize].insert((a.min(b), a.max(b)));
-                        }
-                    }
-                }
+                let edges = sides(tris(), axis, line, along);
                 for w in edges.iter().map(way) {
                     for (&(at, up), m) in w.iter().zip(matter(&w)) {
-                        let metres = ((at - along[0] as i64) as f64 * step) as f32 - half;
+                        let metres = metres(at);
                         // What is drawn where the proof stands for a step may be of the next two.
                         let until = here
                             .iter()
                             .filter(|g| g.along[0] - PAST <= metres && metres <= g.along[1] + PAST)
                             .map(|g| 4.0 * g.error.max(0.5))
                             .fold(0.0, f32::max);
-                        if until == 0.0 {
-                            continue;
-                        }
                         let mut pos = [0, up as u32, 0];
                         (pos[axis], pos[2 - axis]) = (line, at as u32);
                         let to = all.entry(pos_key(pos)).or_default();
-                        *to = [to[0].max((m * step) as f32), to[1].max(until)];
+                        *to = [to[0].max((m * step) as f32), to[1].max(until), to[2]];
                     }
                 }
             }
@@ -142,11 +279,12 @@ impl Rim {
     }
     /// Whether the place has to stay at a step of `error` metres.
     pub fn holds(&self, key: u64, error: f32) -> bool {
-        self.0.get(&key).is_some_and(|[m, until]| error <= *until && *m > may_be_off(error))
+        self.0.get(&key).is_some_and(|[m, _, all]| error <= *all || error <= LAST && *m > may_be_off(error))
     }
-    /// The places that the far record has to keep, whose steps are longer than `last` metres of error, in order.
+    /// The places that the far record has to keep, whose steps are longer than `last` metres of error, in order: those of
+    /// the named gaps. It has no room for a whole line, see `Shore`.
     pub fn far(&self, last: f32) -> Vec<u64> {
-        let mut all: Vec<u64> = self.0.iter().filter(|(_, [m, until])| *until >= last && *m > may_be_off(until / 4.0)).map(|(k, _)| *k).collect();
+        let mut all: Vec<u64> = self.0.iter().filter(|(_, [m, until, _])| *until >= last && *m > may_be_off(until / 4.0)).map(|(k, _)| *k).collect();
         all.sort_unstable();
         all
     }
@@ -175,37 +313,97 @@ pub fn named(said: &str) -> Result<Vec<crate::prove::Gap>, String> {
     list.collect()
 }
 
-/// Cooks a pack, and again with the outline held where the proof finds a border open, until none is or `ROUNDS` are
-/// over. Says what was held. A border that the pack itself leaves open can't be shut like that. `first` is the file that
-/// this very cook has made of the pack before, with the same options: then the first round is only the proof.
+/// What the rounds of a cook have found and said.
+struct Rounds {
+    /// All that is held.
+    open: Vec<Gap>,
+    round: usize,
+    said: String,
+    aloud: bool,
+}
+impl Rounds {
+    fn say(&mut self, line: &str) {
+        if self.aloud {
+            eprintln!("cook: {line}");
+        }
+        self.said += line;
+        self.said += "\n";
+    }
+    /// Whether all that `Rim` could hold for this gap is held already, so that another round would leave it as it is.
+    fn holds(&self, gap: &Gap) -> bool {
+        // The outline is held along the whole line as soon as one place of it was named.
+        let mut line = self.open.iter().filter(|o| o.half == gap.half);
+        // Near by, all that lies on it as well, as far as the next two steps go.
+        if gap.error > ALL_OF_IT || gap.error * 4.0 <= ALL_OF_IT {
+            return line.next().is_some();
+        }
+        line.any(|o| {
+            let far_enough = o.error <= ALL_OF_IT && o.error >= gap.error;
+            far_enough && o.side == gap.side && o.along[0] - BESIDE <= gap.along[0] && gap.along[1] <= o.along[1] + BESIDE
+        })
+    }
+    /// Takes the gaps of a finished file and gives those to hold in another round. None: this was the last.
+    fn next(&mut self, gaps: Vec<Gap>) -> Vec<Gap> {
+        let (n, round) = (gaps.len(), self.round);
+        let held = n > 0 && gaps.iter().all(|g| self.holds(g));
+        if n == 0 || held || round == ROUNDS {
+            let why = if held { ": what could be held is held already, so another round would change nothing" } else { "" };
+            self.say(&format!("borders: {n} places open after {round} rounds of holding{why}"));
+            for g in &gaps {
+                let side = ["west", "east", "north", "south"][g.side];
+                self.say(&format!("  stays open on the {side} side of the line at {} m, from {:.0} to {:.0} m, {}", g.half, g.along[0], g.along[1], seen_from(g.error)));
+            }
+            return vec![];
+        }
+        for g in &gaps {
+            self.say(&format!("round {round}: open at {} m, side {}, from {} to {} m, at {} m of error", g.half, g.side, g.along[0], g.along[1], g.error));
+        }
+        self.round += 1;
+        self.open.extend(&gaps);
+        gaps
+    }
+}
+/// From where one sees a step of so many metres of error, at the usual setting of detail.
+fn seen_from(error: f32) -> String {
+    let at = error * format::lod::K_OVER_LIMIT;
+    let far = |m: f32| if m < 1000.0 { format!("{m:.0} m") } else { format!("{:.0} km", m / 1000.0) };
+    if error >= 16.0 { format!("in the zone's last shape, seen from about {} on", far(at)) } else { format!("seen from about {} to {}", far(at), far(at * 2.0)) }
+}
+
+/// Cooks a pack, and again with the outline held where the proof finds a border open, until none is, until all that is
+/// open is held already, or until `ROUNDS` are over. Says what was held and what stays open. A border that the pack itself
+/// leaves open can't be shut like that, so then nothing is cooked at all: see `holes`. `first` is the file that this very cook has made of the pack before, with the same
+/// options: then the first round is only the proof.
 pub fn cook_shut(pack: &[u8], options: &crate::Options, first: Option<Vec<u8>>) -> Result<(Vec<u8>, String), String> {
-    let (mut options, mut first) = (options.clone(), first);
-    let mut said = String::new();
-    for round in 0.. {
-        let (file, report) = match first.take() {
-            Some(file) => (file, String::new()),
-            None => crate::cook(pack, &options).map(|c| (c.file, c.report.text)).map_err(|e| e.to_string())?,
-        };
-        let mut proof = crate::prove::Prover::new(&file)?;
+    let told = crate::holes::read(pack)?;
+    if told.verdict() == crate::holes::Verdict::Hole {
+        return Err(format!(
+            "the pack itself is open at the line, and no cook can shut that. Mend the piece, or, if it is meant to be open, say so with `open` in the zone's own file.\n{}",
+            told.text()
+        ));
+    }
+    if options.progress {
+        eprintln!("cook: {}", told.text().replace('\n', "\ncook: "));
+    }
+    crate::store::remember();
+    let mut options = options.clone();
+    let mut rounds = Rounds { open: options.open.clone(), round: 0, said: String::new(), aloud: options.progress };
+    let mut look = |file: &[u8]| -> Result<Vec<Gap>, String> {
+        let mut proof = crate::prove::Prover::new(file)?;
         let proven = proof.run(0, 1);
         if proof.gaps.is_empty() {
             // A fault of any other kind can't be held shut.
             proven?;
         }
-        if proof.gaps.is_empty() || round == ROUNDS {
-            said += &format!("borders: {} places open after {round} rounds of holding\n", proof.gaps.len());
-            return Ok((file, report + "\n" + &said));
-        }
-        for g in &proof.gaps {
-            let line = format!("round {round}: open at {} m, side {}, from {} to {} m, at {} m of error\n", g.half, g.side, g.along[0], g.along[1], g.error);
-            if options.progress {
-                eprint!("cook: {line}");
-            }
-            said += &line;
-        }
-        options.open.append(&mut proof.gaps);
+        Ok(rounds.next(std::mem::take(&mut proof.gaps)))
+    };
+    let open = first.as_deref().map(&mut look).transpose()?;
+    if let (Some(file), Some([])) = (&first, open.as_deref()) {
+        return Ok((file.clone(), format!("\n{}", rounds.said)));
     }
-    unreachable!()
+    options.open.extend(open.into_iter().flatten());
+    let cooked = crate::cook::cook_again(pack, &options, &mut look)?;
+    Ok((cooked.file, cooked.report.text + "\n" + &rounds.said))
 }
 const ROUNDS: usize = 4;
 
@@ -215,11 +413,6 @@ mod tests {
 
     fn joined(w: &[Place]) -> BTreeSet<(Place, Place)> {
         w.windows(2).map(|w| (w[0], w[1])).collect()
-    }
-    fn height(w: &[Place], x: i64) -> f64 {
-        let k = w.partition_point(|p| p.0 <= x).clamp(1, w.len() - 1);
-        let (a, b) = (w[k - 1], w[k]);
-        a.1 as f64 + (b.1 - a.1) as f64 * (x - a.0) as f64 / (b.0 - a.0) as f64
     }
 
     #[test]
@@ -231,11 +424,67 @@ mod tests {
         let mut before = usize::MAX;
         for most in [1.0, 5.0, 40.0, 300.0] {
             let kept: Vec<Place> = fine.iter().zip(&m).filter(|p| *p.1 > most).map(|p| *p.0).collect();
-            let off = (0..=2000).map(|x| (height(&kept, x) - height(&fine, x)).abs()).fold(0.0, f64::max);
+            let off = (0..=2000).map(|x| (height(&kept, x).unwrap() - height(&fine, x).unwrap()).abs()).fold(0.0, f64::max);
             assert!(off <= most + 1e-6, "{most}: {off} with {} places", kept.len());
             assert!(kept.len() < before && kept[0] == fine[0] && kept.last() == fine.last());
             before = kept.len();
         }
+    }
+
+    #[test]
+    fn the_rounds_end_when_all_that_is_open_is_held() {
+        let gap = |side, a: f32, b: f32, error| Gap { half: 250.0, side, along: [a, b], error };
+        let new = || Rounds { open: vec![], round: 0, said: String::new(), aloud: false };
+        // Signal Dunes: the last shape stays open, though somewhere else each time.
+        let mut r = new();
+        assert_eq!(r.next(vec![gap(2, 5.0, 6.0, 0.125), gap(0, 207.0, 241.0, 16.0)]).len(), 2);
+        assert!(r.next(vec![gap(0, 199.0, 235.0, 16.0)]).is_empty(), "the whole line is held since the first round");
+        assert!(r.said.contains("1 places open after 1 rounds of holding: what could be held"), "{}", r.said);
+        assert!(r.said.contains("stays open on the west side of the line at 250 m, from 199 to 235 m, in the zone's last shape, seen from about 16 km on"), "{}", r.said);
+        // What is said of the end isn't taken for a border to hold.
+        assert_eq!(named(&r.said).expect("its own words").len(), 2);
+
+        // Close by, all that lies on the line is held after the first round. A little further off a new place is worth a
+        // round, and the same place a second time isn't.
+        let mut r = new();
+        assert_eq!(r.next(vec![gap(1, -163.0, -163.0, 0.125)]).len(), 1);
+        assert_eq!(r.next(vec![gap(1, -163.0, -163.0, 0.125), gap(3, 164.0, 164.0, 0.5)]).len(), 2, "one of them is new");
+        assert!(r.next(vec![gap(1, 40.0, 41.0, 0.0625), gap(3, 163.0, 164.0, 0.5)]).is_empty());
+        assert!(r.said.contains("seen from about 63 m to 125 m"), "{}", r.said);
+        let mut r = new();
+        r.next(vec![gap(1, -163.0, -163.0, 16.0)]);
+        assert_eq!(r.next(vec![gap(1, -163.0, -163.0, 0.5)]).len(), 1);
+        // Another line.
+        assert_eq!(r.next(vec![Gap { half: 281.25, ..gap(1, 0.0, 0.0, 16.0) }]).len(), 1);
+        // Held from the start by an earlier cook's words, or nothing open.
+        let mut r = Rounds { open: vec![gap(1, 0.0, 1.0, 16.0)], ..new() };
+        assert!(r.next(vec![gap(2, 7.0, 8.0, 16.0)]).is_empty());
+        let mut r = new();
+        assert!(r.next(vec![]).is_empty() && r.said == "borders: 0 places open after 0 rounds of holding\n", "{}", r.said);
+    }
+
+    #[test]
+    fn the_last_shape_is_asked_where_its_sides_part() {
+        // Two strips along x = 100, from z = 0 to 80, one to each side. In the finest one both have a hill at 40.
+        let strip = |side: u32, top: u32| [[[100, 0, 0], [100, top, 40], [side, 0, 40]], [[100, top, 40], [100, 0, 80], [side, 0, 40]]];
+        let finest: Vec<[[u32; 3]; 3]> = [strip(0, 9), strip(200, 9)].concat();
+        let shore = Shore::of(finest.iter().copied(), [[100, 300], [0, 80]], 0.5);
+        assert!(shore.parted(finest.iter().copied(), &[]).is_empty());
+        let now: Vec<_> = [strip(0, 9), strip(200, 2)].concat();
+        let parted = shore.parted(now.iter().copied(), &[]);
+        assert_eq!(parted.len(), 1);
+        assert!((parted[0].0 - 3.5 / 0.9).abs() < 1e-3 && parted[0].1 == [100, 9, 40], "{parted:?}");
+        // The finest shape is closed on this side. Without its second half on both sides it isn't.
+        let west = |s: &Shore| s.holes().into_iter().filter(|h| h.0 == "west").collect::<Vec<_>>();
+        assert_eq!(west(&shore), []);
+        let half = [finest[0], finest[2]];
+        assert_eq!(west(&Shore::of(half.iter().copied(), [[100, 300], [0, 80]], 0.5)), [("west", 0.0, 20.0)]);
+        // Held and open all the same: the next place.
+        assert_ne!(shore.parted(now.iter().copied(), &[pos_key([100, 9, 40])])[0].1, [100, 9, 40]);
+        // Everything held and open all the same: it is said as before.
+        let mut all = [0, 40, 80].map(|z| pos_key([100, if z == 40 { 9 } else { 0 }, z]));
+        all.sort_unstable();
+        assert_eq!(shore.parted(now.iter().copied(), &all), parted);
     }
 
     #[test]

@@ -301,6 +301,97 @@ struct Work<'a> {
     fade: f64,
 }
 
+/// `simplify`, or what it once made of the same: see `store`. It is given nothing but what the key is made of. So numbers
+/// that change with things elsewhere in the zone, those of surfaces, materials and near points, go in as their order here.
+/// `simplify` may ask a surface for its flags alone.
+/// Without a store it goes the same way, so that the two can't differ.
+pub fn simplify_kept(mesh: &Mesh, surfaces: &[Surface], locked: &dyn Fn(u64) -> bool, held: &dyn Fn(u64) -> bool, goal: Goal) -> Option<Simplified> {
+    let order = |of: &dyn Fn(&Vert) -> u32| {
+        let mut l: Vec<u32> = mesh.verts.iter().map(of).collect();
+        l.sort_unstable();
+        l.dedup();
+        l
+    };
+    let (wear, near) = (order(&|v| v.surface), order(&|v| v.near));
+    let place = |l: &[u32], n: u32| l.binary_search(&n).unwrap_or_default() as u32;
+    let own = Mesh {
+        verts: mesh.verts.iter().map(|v| Vert { surface: place(&wear, v.surface), near: place(&near, v.near), ..*v }).collect(),
+        tris: mesh.tris.clone(),
+        more: mesh.more.clone(),
+    };
+    let worn: Vec<Surface> = wear.iter().map(|&s| Surface { material: 0, space: 0, flags: surfaces[s as usize].flags }).collect();
+    // More than there are is no limit at all.
+    let goal = Goal { aim: goal.aim.min(mesh.tris.len()), fair: goal.fair.min(mesh.tris.len()), ..goal };
+    let stay: Vec<u8> = own.verts.iter().map(|v| v.key()).map(|k| u8::from(locked(k)) | u8::from(held(k)) << 1).collect();
+    let key = || {
+        let points: Vec<[u32; 9]> = own
+            .verts
+            .iter()
+            .map(|v| {
+                let ([x, y, z], [n, m], [sun, sky]) = (v.pos, v.normal, v.light);
+                [x, y, z, v.uv[0] as u32, v.uv[1] as u32, u32::from_le_bytes(v.color), u32::from_le_bytes([n as u8, m as u8, sun, sky]), v.near, v.surface]
+            })
+            .collect();
+        let flags: Vec<u32> = worn.iter().map(|s| s.flags).collect();
+        crate::store::Asks::new("simplify", env!("COOK_CODE_SIMPLIFY"))
+            .text(&format!("{goal:?}"))
+            .list(&points)
+            .list(&own.tris)
+            .list(&own.more)
+            .list(&flags)
+            .list(&stay)
+            .key()
+    };
+    let make = || {
+        let at: FxHashMap<u64, u8> = own.verts.iter().map(|v| v.key()).zip(stay.iter().copied()).collect();
+        let is = |bit: u8| move |at: &FxHashMap<u64, u8>, k: u64| at.get(&k).is_some_and(|s| s & bit != 0);
+        let s = simplify(&own, &worn, &|k| is(1)(&at, k), &|k| is(2)(&at, k), goal)?;
+        Some(Simplified { lost: vec![], ..s })
+    };
+    crate::store::kept("shapes", key, |b| Simplified::read(b, &own), make, |s| Simplified::write(s.as_ref(), &own))
+}
+
+impl Simplified {
+    /// Nothing for no result. Else the two numbers, the triangles, where each point goes, and the few that have moved.
+    fn write(this: Option<&Self>, mesh: &Mesh) -> Vec<u8> {
+        let Some(s) = this else { return vec![] };
+        let moved: Vec<[u32; 4]> = s.pos.iter().zip(&mesh.verts).enumerate().filter(|(_, (p, v))| **p != v.pos).map(|(i, (p, _))| [i as u32, p[0], p[1], p[2]]).collect();
+        let mut raw: Vec<u8> = Vec::with_capacity(24 + s.tris.len() * 12 + s.to.len() * 4 + moved.len() * 16);
+        raw.extend(s.error.to_le_bytes());
+        raw.extend(s.let_go.to_le_bytes());
+        raw.extend([s.tris.len() as u32, moved.len() as u32].map(u32::to_le_bytes).as_flattened());
+        raw.extend_from_slice(bytemuck::cast_slice(&s.tris));
+        raw.extend_from_slice(bytemuck::cast_slice(&s.to));
+        raw.extend_from_slice(bytemuck::cast_slice(&moved));
+        let mut out = (raw.len() as u32).to_le_bytes().to_vec();
+        out.extend(zstd::bulk::compress(&raw, 1).expect("zstd into memory"));
+        out
+    }
+    /// None if the bytes can't be read.
+    fn read(bytes: &[u8], mesh: &Mesh) -> Option<Option<Self>> {
+        if bytes.is_empty() {
+            return Some(None);
+        }
+        let (size, rest) = bytes.split_first_chunk::<4>()?;
+        let raw = zstd::bulk::decompress(rest, u32::from_le_bytes(*size) as usize).ok()?;
+        let (error, rest) = raw.split_first_chunk::<8>()?;
+        let (let_go, rest) = rest.split_first_chunk::<8>()?;
+        let words: Vec<u32> = rest.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+        let (&[tris, moved], rest) = words.split_first_chunk::<2>()?;
+        let n = mesh.verts.len();
+        if rest.len() != tris as usize * 3 + n + moved as usize * 4 {
+            return None;
+        }
+        let (tris, rest) = rest.split_at(tris as usize * 3);
+        let (to, moved) = rest.split_at(n);
+        let mut pos: Vec<[u32; 3]> = mesh.verts.iter().map(|v| v.pos).collect();
+        for [i, x, y, z] in moved.as_chunks::<4>().0 {
+            *pos.get_mut(*i as usize)? = [*x, *y, *z];
+        }
+        Some(Some(Self { to: to.to_vec(), pos, tris: tris.as_chunks::<3>().0.to_vec(), error: f64::from_le_bytes(*error), let_go: f64::from_le_bytes(*let_go), lost: vec![] }))
+    }
+}
+
 /// `locked` says which positions (by `pos_key`) must stay since other groups use them, `held` which others must.
 pub fn simplify(
     mesh: &Mesh,
@@ -768,6 +859,39 @@ impl<'a> Work<'a> {
         self.sides.fill(0);
         self.locked.clone_from(&self.shared);
         self.hold(&lines);
+        self.sew();
+    }
+
+    /// The land and the ring run along the line in ways of their own, and each on its own they would part as they get simpler.
+    /// In the whole shape every place on a line goes to the nearest one of the way that is held there, so both sides have
+    /// the same edges from then on. Then one can't leave the other, and nothing narrow is left between them.
+    fn sew(&mut self) {
+        for side in 0..8 {
+            let axis = if side % 4 < 2 { 2 } else { 0 };
+            let spot = |w: &Self, p: usize| w.mesh.verts[w.at[p][0] as usize].pos;
+            let on: Vec<usize> = (0..self.at.len()).filter(|&p| !self.around[p].is_empty() && self.on_sides(p) >> side & 1 != 0).collect();
+            let (mut way, rest): (Vec<usize>, Vec<usize>) = on.into_iter().partition(|&p| self.sides[p] >> side & 1 != 0);
+            let off = |w: &Self, p: usize, q: usize| {
+                let (a, b) = (spot(w, p), spot(w, q));
+                (a[axis].abs_diff(b[axis]), a[1].abs_diff(b[1]), q)
+            };
+            // What has to stay doesn't go to the way: the way comes to it, as only the place next to it moves over.
+            for &p in rest.iter().filter(|&&p| self.shared[p]).collect::<Vec<_>>() {
+                let near = (0..way.len()).filter(|&k| !self.locked[way[k]]).min_by_key(|&k| off(self, p, way[k]));
+                if let Some(k) = near.filter(|&k| self.sides[p] == 0 && self.collapse(way[k], p)) {
+                    self.sides[p] = self.sides[way[k]];
+                    way[k] = p;
+                }
+            }
+            for p in rest {
+                if self.sides[p] == 0 && !self.locked[p] && let Some(q) = way.iter().copied().min_by_key(|&q| off(self, p, q)) {
+                    self.collapse(p, q);
+                }
+            }
+        }
+        for t in (0..self.tris.len()).filter(|&t| self.alive[t]) {
+            self.normal[t] = cross(&self.pos, self.corners(t as u32)).normalize_or_zero();
+        }
     }
 
     /// Of the edges that lie on a side, those that are needed to cover it: an island's edge
@@ -867,6 +991,18 @@ impl<'a> Work<'a> {
             self.locked[p] |= self.sides[p].count_ones() > 1 || ends.iter().any(|&n| n != 0 && n != 2);
         }
         ends
+    }
+
+    /// Whether one side alone would get an edge on a line that passes by places of the way there: where a place beside the line
+    /// slides onto it. Only in the whole shape, where both sides have the same edges, see `sew`.
+    fn cuts_corner(&self, p: usize, q: usize) -> bool {
+        let new = if self.goal.whole { self.sides[q] & !self.on_sides(p) } else { 0 };
+        new != 0 && self.around[p].iter().any(|&t| {
+            let c = self.corners(t);
+            !c.contains(&q) && c.iter().any(|&r| {
+                r != p && new & self.sides[r] != 0 && !self.around[q].iter().any(|&o| self.corners(o).contains(&r))
+            })
+        })
     }
 
     /// Whether a triangle would go that alone holds a piece of such an outline: after `p` has
@@ -1505,7 +1641,7 @@ impl<'a> Work<'a> {
         })
     }
     fn collapse(&mut self, p: usize, q: usize) -> bool {
-        if self.lets_go(p, q) || self.opens_border(p, q) {
+        if self.lets_go(p, q) || self.opens_border(p, q) || self.cuts_corner(p, q) {
             return false;
         }
         let mut moves = Vec::with_capacity(self.at[p].len());
@@ -1562,7 +1698,31 @@ impl<'a> Work<'a> {
         self.stamp[p] += 1;
         self.stamp[q] += 1;
         self.points_left -= 1;
+        if self.goal.whole {
+            self.drop_twins(q);
+        }
         true
+    }
+
+    /// Of triangles around a place that lie on one another, corner on corner, facing the same way and of the same surface, the
+    /// first stays. A front and a back stay both, or one would see through from one side. The far record has room for a
+    /// certain number of them, and where many small ones along a line fold up they would take it all.
+    fn drop_twins(&mut self, q: usize) {
+        let mut list: Vec<([usize; 3], u32, u32)> = self.around[q].iter().map(|&t| {
+            let [a, b, c] = self.corners(t);
+            // Round from this place on, so that equal ones look equal.
+            let surface = self.mesh.verts[self.tris[t as usize][0] as usize].surface;
+            (if a == q { [a, b, c] } else if b == q { [b, c, a] } else { [c, a, b] }, surface, t)
+        }).collect();
+        list.sort_unstable();
+        for w in list.windows(2).filter(|w| (w[0].0, w[0].1) == (w[1].0, w[1].1)) {
+            let (c, _, t) = w[1];
+            self.alive[t as usize] = false;
+            self.left -= 1;
+            for k in c {
+                self.around[k].retain(|&o| o != t);
+            }
+        }
     }
 
     fn reached_target(&self) -> bool {
@@ -2027,6 +2187,66 @@ mod tests {
     }
     fn thinnest(tris: &[[Vert; 3]], long: f64) -> f64 {
         (1..200).map(|i| WIDE as f64 + 0.37 + long * i as f64 / 200.0).flat_map(|y| width(tris, y)).fold(f64::MAX, f64::min)
+    }
+
+    /// Only what is the same from both sides is there twice for nothing.
+    #[test]
+    fn a_front_and_a_back_stay_and_so_do_two_surfaces() {
+        let spots = [[0, 0, 0], [900, 0, 0], [0, 0, 900], [900, 0, 900]].map(|p| p.map(|v| v + WIDE));
+        let verts = (0..2).flat_map(|surface| spots.map(|p| Vert { surface, ..plain(p) })).collect();
+        // One, the same from its next corner on, its back, the same of another surface, and a neighbour.
+        let tris = vec![[0, 1, 2], [1, 2, 0], [0, 2, 1], [4, 5, 6], [1, 3, 2]];
+        let mesh = Mesh { verts, tris, more: vec![] };
+        let surfaces = [Surface { material: 0, space: 0, flags: 0 }, Surface { material: 0, space: 1, flags: 0 }];
+        let mut w = Work::new(&mesh, &surfaces, &|_| false, Goal { whole: true, target: Some((9, 9)), ..goal(10.0, false) });
+        w.drop_twins(w.place[0] as usize);
+        assert_eq!(w.alive, [true, false, true, true, true]);
+        assert_eq!(w.left, 4);
+    }
+
+    /// Land of 500 m and a ring round it, whose places on the line between them aren't the same ones.
+    #[test]
+    fn the_whole_shape_has_the_same_edges_on_both_sides_of_the_line() {
+        const M: f64 = 100.0;
+        let height = |x: f64, z: f64| 9.0 * (x * 0.031).sin() * (z * 0.043).cos() + 5.0 * ((x + 2.0 * z) * 0.017).sin();
+        let at = |x: f64, z: f64| plain([x, height(x, z), z].map(|v| (WIDE as f64 + v * M).round() as u32));
+        let step = |i: u32, n: u32| -250.0 + 500.0 * i as f64 / n as f64;
+        let mut tris = vec![];
+        let mut face = |a, b, c, d| tris.extend([[a, b, c], [a, c, d]]);
+        for (i, k) in (0..16).flat_map(|i| (0..16).map(move |k| (i, k))) {
+            let p = |i: u32, k: u32| at(step(i, 16), step(k, 16));
+            face(p(i, k), p(i, k + 1), p(i + 1, k + 1), p(i + 1, k));
+        }
+        for (side, i) in (0..4).flat_map(|s| (0..23).map(move |i| (s, i))) {
+            let p = |i: u32, far: f64| {
+                let (a, b) = (step(i, 23) * far, 250.0 * far);
+                let (x, z) = [(a, b), (b, -a), (-a, -b), (-b, a)][side];
+                at(x, z)
+            };
+            face(p(i, 1.0), p(i, 1.125), p(i + 1, 1.125), p(i + 1, 1.0));
+        }
+        let mesh = Mesh::build(tris.into_iter());
+        let square = |half: f64| Some([[-half, half].map(|v| (WIDE as f64 + v * M) as u32); 2]);
+        let squares = [square(281.25), square(250.0)];
+        let goal = Goal { target: Some((60, 90)), reach: 300.0, squares, whole: true, carry: false, ..goal(500.0, false) };
+        let left = made(&mesh, &|_| false, goal);
+        assert!(left.len() <= 90 && left.len() > 20, "{}", left.len());
+        let [x, z] = squares[1].unwrap();
+        for (axis, line, along) in [(0, x[0], z), (0, x[1], z), (2, z[0], x), (2, z[1], x)] {
+            let mut edges = [std::collections::BTreeSet::new(), Default::default()];
+            for t in &left {
+                for k in 0..3 {
+                    let [a, b, c] = [0, 1, 2].map(|i| t[(k + i) % 3].pos);
+                    let within = |p: [u32; 3]| p[axis] == line && along[0] <= p[2 - axis] && p[2 - axis] <= along[1];
+                    if within(a) && within(b) && c[axis] != line {
+                        edges[(c[axis] > line) as usize].insert((a.min(b), a.max(b)));
+                    }
+                }
+            }
+            assert_eq!(edges[0], edges[1]);
+            let long: u32 = edges[0].iter().map(|e| e.0[2 - axis].abs_diff(e.1[2 - axis])).sum();
+            assert_eq!(long, along[1] - along[0], "from end to end, once");
+        }
     }
 
     #[test]

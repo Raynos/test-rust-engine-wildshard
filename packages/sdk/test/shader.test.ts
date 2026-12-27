@@ -125,3 +125,10 @@ test('a zone asks for more shader groups and steps by itself, with a reason', as
   assert.equal((await build(() => {})).pack.zone.budget, undefined);
   for (const budget of [{ groups: 13, why: 'x' }, { groups: 7, why: 'x' }, { steps: 1601, why: 'x' }, { steps: 1300.5, why: 'x' }, { groups: 10, why: ' ' }]) assert.throws(() => defineZone({ slug: 'test', budget }, () => {}), /its budget is/);
 });
+
+test('a zone says where its land is meant to be open at the line, with a reason', async () => {
+  const river = { side: 'west', from: 20, to: 32, why: ' the river ' } as const;
+  assert.deepEqual((await build(() => {}, {}, undefined, { open: [river] })).pack.zone.open, [{ ...river, why: 'the river' }]);
+  for (const open of [undefined, []]) assert.equal((await build(() => {}, {}, undefined, { open })).pack.zone.open, undefined);
+  for (const wrong of [{ why: ' ' }, { from: 32, to: 20 }, { to: 251 }, { from: -251 }]) assert.throws(() => defineZone({ slug: 'test', open: [{ ...river, ...wrong }] }, () => {}), /it is open at/);
+});

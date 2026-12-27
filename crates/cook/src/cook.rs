@@ -62,15 +62,31 @@ pub fn cooked_by(file: &[u8]) -> Result<String> {
 }
 
 pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
+    cook_again(bytes, options, &mut |_| Ok(vec![]))
+}
+
+/// The same, but `again` looks at the finished file and may name borders to hold. Then what hangs on them is made anew.
+pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) -> Result<Vec<crate::prove::Gap>>) -> Result<Cooked> {
     let start = Instant::now();
     let mut clock = Vec::new();
+    let mut worked = crate::clock::worked();
     // Said as it goes, so that a slow cook can be told from a stuck one.
     let mut lap = |name: &str| {
         let at = start.elapsed().as_secs_f64();
         if options.progress {
             let (jobs, card, last) = crate::evaluate::USED.lock().map_or((0, 0.0, None), |u| *u);
             let last = last.map_or(0.0, |l| l.duration_since(start).as_secs_f64());
-            eprintln!("cook: {at:>6.1} s  {name} done; graphics card: {jobs} jobs, {card:.1} s, last ended at {last:.1} s");
+            let now = crate::clock::worked();
+            eprintln!("cook: {at:>6.1} s  {name} done; graphics card: {jobs} jobs, {card:.1} s, last ended at {last:.1} s; processor: {:.1} s", now - worked);
+            worked = now;
+            let spans = crate::clock::told();
+            if !spans.is_empty() {
+                eprintln!("cook:           in it: {spans}");
+            }
+            let had = crate::store::store().map(|s| s.told()).unwrap_or_default();
+            if !had.is_empty() {
+                eprintln!("cook:           from the store: {had}");
+            }
         }
         clock.push((name.to_string(), at));
     };
@@ -78,7 +94,6 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     // Asked again at the end, where the tables are written: nobody should wait for a whole cook to hear that a shader is too big.
     crate::shader::group_shaders(&pack_file, &mut Default::default())?;
     crate::browsers::take(&pack_file)?;
-    let json = &pack_file.json;
     let src = sources(&pack_file)?;
     let marked = |pack: &Pack, src: &[crate::scene::Source]| -> Result<Vec<Set>> {
         let mut all = sets(pack)?;
@@ -88,15 +103,31 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         Ok(all)
     };
     let all = marked(&pack_file, &src)?;
-    crate::stand_ins::starts(&src, &all, |s| json.meshes[s.mesh].name.clone())?;
+    crate::stand_ins::starts(&src, &all, |s| pack_file.json.meshes[s.mesh].name.clone())?;
+    // Of a quick look only the light sees the whole zone.
+    let mut shadows = match (&options.light, options.near) {
+        (None, Some(_)) => Some(shade(&pack_file, &src, &all).unkept()),
+        _ => None,
+    };
+    let (pack_file, src, all) = match options.near {
+        None => (pack_file, src, all),
+        Some(near) => {
+            let pack = near.cut(&pack_file, &src)?;
+            let src = sources(&pack)?;
+            let all = marked(&pack, &src)?;
+            (pack, src, all)
+        }
+    };
+    let json = &pack_file.json;
     if options.progress {
         for s in all.iter().filter(|s| s.cards || s.small || s.hangs) {
             eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else if s.hangs { "a hanging plant in a crowd" } else { "a small plant in a crowd" });
         }
     }
-    let shadows = match &options.light {
-        None => shade(&pack_file, &src, &all),
-        Some(was) => {
+    let shadows = match (&options.light, shadows.take()) {
+        (_, Some(whole)) => whole,
+        (None, _) => shade(&pack_file, &src, &all),
+        (Some(was), _) => {
             let was = Pack::read(was)?;
             let old_src = sources(&was)?;
             let old_all = marked(&was, &old_src)?;
@@ -297,11 +328,10 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         }
     }
 
-    let rim = if options.open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), &options.open) };
     let lamps = (!json.lights.is_empty()).then(|| records::lamps(json));
-    let zone = Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim, ground: ground.as_ref(), few: false, hidden: false, plant: false, small: false, hangs: false, cards: false, lamps: lamps.as_ref() };
-    let mut finest = zone.finest(&body_mesh);
-    finest.extend(clusterize_leaves(body_leaves));
+    let rim = |open: &[crate::prove::Gap]| if open.is_empty() { Rim::default() } else { Rim::of(&body_mesh, &squares, grid.step(), open) };
+    let zone = |open: &[crate::prove::Gap]| Builder { grid, surfaces: &surfaces, options, scale: 1.0, squares, rim: rim(open), ground: ground.as_ref(), few: false, hidden: false, plant: false, small: false, hangs: false, cards: false, lamps: lamps.as_ref() };
+    let leaves = clusterize_leaves(body_leaves);
     let models: Vec<_> = choices.iter().collect();
     let (parted, built) = part_crowds(&models, ready);
     let models: Vec<&Set> = parted.iter().collect();
@@ -347,157 +377,179 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let instance_count = batches.iter().map(|b| b.instances.len()).sum::<usize>();
     lap("placements");
 
-    let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true)?;
-    // What ends far away hangs from the zone's last group, together with the models it places,
-    // so it has to end well within that group's reach. Larger movers are in the world file.
-    if let Some(top) = zone_dag.top_group {
-        let most = zone_dag.groups[top].error * stream::meta::BAND * stream::meta::BAND * 0.98;
-        for g in &mut zone_dag.groups {
-            if g.batch.is_some_and(|b| batches[b].fades) {
-                g.error = g.error.min(most);
+    // What a round changes by holding a border is made anew in each, and nothing else.
+    let mut open = options.open.clone();
+    let mut once = None;
+    loop {
+        let (joining, groups) = (joining.clone(), groups.clone());
+        let zone = zone(&open);
+        let mut finest = zone.finest(&body_mesh);
+        finest.extend(leaves.iter().cloned());
+        let (mut batches, built) = (batches.clone(), built.clone());
+        let mut zone_dag = zone.build(finest, joining, groups, LAST_TIER - 1, true)?;
+        // What ends far away hangs from the zone's last group, together with the models it places,
+        // so it has to end well within that group's reach. Larger movers are in the world file.
+        if let Some(top) = zone_dag.top_group {
+            let most = zone_dag.groups[top].error * stream::meta::BAND * stream::meta::BAND * 0.98;
+            for g in &mut zone_dag.groups {
+                if g.batch.is_some_and(|b| batches[b].fades) {
+                    g.error = g.error.min(most);
+                }
             }
         }
-    }
-    let names: Vec<&str> = models.iter().map(|s| &json.meshes[s.mesh].name[..]).collect();
-    let early = make_room(&mut zone_dag, &batches, &built, &names)?;
-    let mut built = built;
-    if options.rounded {
-        use crate::round::{Line, round};
-        let lines = Line::of(&zone_dag, &[glam::DAffine3::IDENTITY]);
-        round(&mut zone_dag, &lines);
-        built.par_iter_mut().zip(&models).for_each(|(b, set)| {
-            let copies: Vec<_> = set.list.iter().map(|p| glam::Affine3A::as_daffine3(&p.to)).collect();
-            let lines = Line::of(&b.dag, &copies);
-            round(&mut b.dag, &lines);
-        });
-    }
-    let far = far_record(&zone_dag, &surfaces);
-    let mut dags = vec![zone_dag];
-    let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
-    for (set, b) in models.iter().zip(built) {
-        dags.push(b.dag);
-        let kind = match set.kind {
-            Kind::Static => model_kind::STATIC,
-            Kind::Plant => model_kind::PLANT,
-            Kind::Tree => model_kind::TREE,
-            Kind::Rock => model_kind::ROCK,
-        };
-        model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
-    }
-    let rides: Vec<bool> = std::iter::once(false).chain(models.iter().map(|s| s.mover.is_some())).collect();
-    let kept = share_rides(&mut dags, &mut batches, &rides);
-    let names: Vec<&str> = kept[1..].iter().map(|&m| names[m - 1]).collect();
-    let model_records: Vec<_> = kept.iter().map(|&m| model_records[m]).collect();
-    check_groups(&dags, &batches, &names)?;
-    lap("detail tree");
+        let names: Vec<&str> = models.iter().map(|s| &json.meshes[s.mesh].name[..]).collect();
+        let early = make_room(&mut zone_dag, &batches, &built, &names)?;
+        let mut built = built;
+        if options.rounded {
+            use crate::round::{Line, round};
+            let lines = Line::of(&zone_dag, &[glam::DAffine3::IDENTITY]);
+            round(&mut zone_dag, &lines);
+            built.par_iter_mut().zip(&models).for_each(|(b, set)| {
+                let copies: Vec<_> = set.list.iter().map(|p| glam::Affine3A::as_daffine3(&p.to)).collect();
+                let lines = Line::of(&b.dag, &copies);
+                round(&mut b.dag, &lines);
+            });
+        }
+        let far = far_record(&zone_dag, &surfaces);
+        let mut dags = vec![zone_dag];
+        let mut model_records = vec![(name_hash(&json.zone.slug), model_kind::ZONE)];
+        for (set, b) in models.iter().zip(built) {
+            dags.push(b.dag);
+            let kind = match set.kind {
+                Kind::Static => model_kind::STATIC,
+                Kind::Plant => model_kind::PLANT,
+                Kind::Tree => model_kind::TREE,
+                Kind::Rock => model_kind::ROCK,
+            };
+            model_records.push((name_hash(&json.meshes[set.mesh].name), kind));
+        }
+        let rides: Vec<bool> = std::iter::once(false).chain(models.iter().map(|s| s.mover.is_some())).collect();
+        let kept = share_rides(&mut dags, &mut batches, &rides);
+        let names: Vec<&str> = kept[1..].iter().map(|&m| names[m - 1]).collect();
+        let model_records: Vec<_> = kept.iter().map(|&m| model_records[m]).collect();
+        check_groups(&dags, &batches, &names)?;
+        lap("detail tree");
 
-    let packed = pack(&dags, &batches, &surfaces, &near);
-    let mut shard = ShardParts {
-        far: Some(Box::new(far)),
-        far_edges: packed.far_edges,
-        segments: segments(&packed.pages, &packed.bytes),
-        ..Default::default()
-    };
-    lap("pages");
-
-    for (m, d) in dags.iter().enumerate() {
-        let (first_root, root_count) = packed.roots[m];
-        shard.models.push(Model {
-            sphere: d.around().map(|v| v as f32),
-            origin: d.grid.origin,
-            grid_log2: d.grid.log2,
-            first_root,
-            root_count,
-            name: model_records[m].0,
-            kind: model_records[m].1,
-            triangle_count: finest_triangles(d) as u32,
-            top: d.top_group.map_or(NONE, |g| packed.numbers[m][g]),
+        let packed = pack(&dags, &batches, &surfaces, &near);
+        let mut shard = ShardParts {
+            far: Some(Box::new(far)),
+            far_edges: packed.far_edges,
+            segments: segments(&packed.pages, &packed.bytes),
             ..Default::default()
-        });
+        };
+        lap("pages");
+
+        for (m, d) in dags.iter().enumerate() {
+            let (first_root, root_count) = packed.roots[m];
+            shard.models.push(Model {
+                sphere: d.around().map(|v| v as f32),
+                origin: d.grid.origin,
+                grid_log2: d.grid.log2,
+                first_root,
+                root_count,
+                name: model_records[m].0,
+                kind: model_records[m].1,
+                triangle_count: finest_triangles(d) as u32,
+                top: d.top_group.map_or(NONE, |g| packed.numbers[m][g]),
+                ..Default::default()
+            });
+        }
+        let empty = min.x > max.x;
+        let author = &json.zone.bounds;
+        let used = |v: Vec3, a: &[f32]| if empty { [a[0], a[1], a[2]] } else { v.to_array() };
+        shard.header = Header {
+            cook_commit: BUILT.0,
+            cook_changed: BUILT.1 | crate::compare::bits(&crate::Options { open: open.clone(), ..options.clone() }),
+            flags: 0,
+            zone_id: format::hash16(json.zone.slug.as_bytes()),
+            bounds_min: used(min, &author[..3]),
+            bounds_max: used(max, &author[3..]),
+            ground: json.zone.ground,
+            instance_count: instance_count as u32,
+            seed: json.zone.seed as i64 as u32,
+            ..Default::default()
+        };
+        records::fill(&pack_file, &pictures, &swept, &mut shard)?;
+        if let Some(g) = &ground {
+            g.paint(&pack_file, &src, &all, &looks)?.add(&mut shard)?;
+        }
+        lap("picture of the ground");
+        if once.is_none() {
+            let fields = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
+            shadows.keep();
+            let sets = crate::scene::sets(&pack_file)?;
+            once = Some((fields, crate::solid::solid(&pack_file, &src, &sets, looks.shaders())?));
+        }
+        let Some((fields, solids)) = &once else { unreachable!() };
+        (shard.fields, shard.solid, shard.solid_pages) = (fields.clone(), solids.tables.clone(), solids.pages.clone());
+        lap("what is solid");
+        let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
+        report.notes.push(format!("switches of this cook: {}", crate::compare::switches(options)));
+        report.notes.push(dags[0].note.clone());
+        if let Some(b) = &json.zone.budget {
+            report.notes.push(format!("the zone's shaders may take {} groups and {} steps: {}", b.groups, b.steps, b.why));
+        }
+        report.notes.extend(solids.notes.iter().cloned());
+        shard.groups = packed.groups;
+        shard.edges = packed.edges;
+        shard.pages = packed.pages;
+        lap("textures and records");
+        let file = shard.write().map_err(|e| format!("the cook made a file it can't read: {e}"))?;
+        check_all_pages(&file, &packed.bytes)?;
+        // What the streamer would refuse must not leave the cook.
+        let warnings = streamable(&file)?;
+        lap("write and check");
+        let gaps = again(&file)?;
+        if !gaps.is_empty() {
+            open.extend(gaps);
+            continue;
+        }
+        report.warn(warnings);
+        report.warn(holes_told(&json.zone.name, &dags[0].holes));
+        report.notes.extend(dags[0].far_left.map(|f| format!("the last shape is at most {:.2} times as far off as allowed", f.times)));
+        report.warn(dags[0].far_left.filter(|f| f.times > 1.0).map(|f| far_told(&f, &body, &src, json)).into_iter().collect());
+        report.warn(jumps);
+        report.warn(stuck.iter().map(|(&m, n)| format!(
+            "material '{}': {n} of its folded triangles have two corners that agree in everything, so its shader can't open them, and they are left out. Give the corners different numbers in `uv` or `extra` that the shader reads",
+            json.materials[m as usize].name
+        )).collect());
+        if faces.off > 0 {
+            report.warn(vec![format!(
+                "{} of {} faces over 1 m2 have corners that give over {FACE_OFF} of 255 more or less light than reaches the face; {} of them are evenly lit, where it shows, at worst {:.0} at {:.1?}",
+                faces.off, faces.seen, faces.plain, faces.worst, faces.at.to_array()
+            )]);
+        }
+        report.warn(crate::tables::over_share(&file)?);
+        report.warn(crown_notes);
+        report.warn(crate::numbers::told(&pack_file));
+        report.warn(crate::numbers::too_large(&pack_file)?);
+        report.warn(seen);
+        report.warn(
+            early
+                .iter()
+                .map(|&(m, was, is)| {
+                    let km = |e: f32| e * K_OVER_LIMIT / 1000.0;
+                    let name = &json.meshes[models[m].mesh].name;
+                    format!("{name} fades at {:.1} km, not {:.1}, for want of room", km(is), km(was))
+                })
+                .collect(),
+        );
+        if !touches.is_empty() {
+            let worst: Vec<String> = touches
+                .iter()
+                .take(6)
+                .map(|&(m, n)| format!("{} {n}", json.meshes[m].name))
+                .collect();
+            report.warn(vec![format!(
+                "copies of these models share corners with copies of other batches, and a thin slit \
+                 can open there: let them overlap a little. Shared corners: {}{}",
+                worst.join(", "),
+                if touches.len() > 6 { format!(", and {} more models", touches.len() - 6) } else { String::new() }
+            )]);
+        }
+        report.finish(&shard, &file, clock);
+        return Ok(Cooked { file, report });
     }
-    let empty = min.x > max.x;
-    let author = &json.zone.bounds;
-    let used = |v: Vec3, a: &[f32]| if empty { [a[0], a[1], a[2]] } else { v.to_array() };
-    shard.header = Header {
-        cook_commit: BUILT.0,
-        cook_changed: BUILT.1 | crate::compare::bits(options),
-        flags: 0,
-        zone_id: format::hash16(json.zone.slug.as_bytes()),
-        bounds_min: used(min, &author[..3]),
-        bounds_max: used(max, &author[3..]),
-        ground: json.zone.ground,
-        instance_count: instance_count as u32,
-        seed: json.zone.seed as i64 as u32,
-        ..Default::default()
-    };
-    records::fill(&pack_file, &pictures, &swept, &mut shard)?;
-    if let Some(g) = &ground {
-        g.paint(&pack_file, &src, &all, &looks)?.add(&mut shard)?;
-    }
-    lap("picture of the ground");
-    shard.fields = crate::fields::fields(&pack_file, &src, &looks, &shadows, options)?;
-    let sets = crate::scene::sets(&pack_file)?;
-    let solids = crate::solid::solid(&pack_file, &src, &sets, looks.shaders())?;
-    (shard.solid, shard.solid_pages) = (solids.tables, solids.pages);
-    lap("what is solid");
-    let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
-    report.notes.push(format!("switches of this cook: {}", crate::compare::switches(options)));
-    report.notes.push(dags[0].note.clone());
-    if let Some(b) = &json.zone.budget {
-        report.notes.push(format!("the zone's shaders may take {} groups and {} steps: {}", b.groups, b.steps, b.why));
-    }
-    report.notes.extend(solids.notes);
-    shard.groups = packed.groups;
-    shard.edges = packed.edges;
-    shard.pages = packed.pages;
-    lap("textures and records");
-    let file = shard.write().map_err(|e| format!("the cook made a file it can't read: {e}"))?;
-    check_all_pages(&file, &packed.bytes)?;
-    // What the streamer would refuse must not leave the cook.
-    let warnings = streamable(&file)?;
-    lap("write and check");
-    report.warn(warnings);
-    report.warn(jumps);
-    report.warn(stuck.iter().map(|(&m, n)| format!(
-        "material '{}': {n} of its folded triangles have two corners that agree in everything, so its shader can't open them, and they are left out. Give the corners different numbers in `uv` or `extra` that the shader reads",
-        json.materials[m as usize].name
-    )).collect());
-    if faces.off > 0 {
-        report.warn(vec![format!(
-            "{} of {} faces over 1 m2 have corners that give over {FACE_OFF} of 255 more or less light than reaches the face; {} of them are evenly lit, where it shows, at worst {:.0} at {:.1?}",
-            faces.off, faces.seen, faces.plain, faces.worst, faces.at.to_array()
-        )]);
-    }
-    report.warn(crate::tables::over_share(&file)?);
-    report.warn(crown_notes);
-    report.warn(crate::numbers::told(&pack_file));
-    report.warn(crate::numbers::too_large(&pack_file)?);
-    report.warn(seen);
-    report.warn(
-        early
-            .iter()
-            .map(|&(m, was, is)| {
-                let km = |e: f32| e * K_OVER_LIMIT / 1000.0;
-                let name = &json.meshes[models[m].mesh].name;
-                format!("{name} fades at {:.1} km, not {:.1}, for want of room", km(is), km(was))
-            })
-            .collect(),
-    );
-    if !touches.is_empty() {
-        let worst: Vec<String> = touches
-            .iter()
-            .take(6)
-            .map(|&(m, n)| format!("{} {n}", json.meshes[m].name))
-            .collect();
-        report.warn(vec![format!(
-            "copies of these models share corners with copies of other batches, and a thin slit \
-             can open there: let them overlap a little. Shared corners: {}{}",
-            worst.join(", "),
-            if touches.len() > 6 { format!(", and {} more models", touches.len() - 6) } else { String::new() }
-        )]);
-    }
-    report.finish(&shard, &file, clock);
-    Ok(Cooked { file, report })
 }
 
 /// One zone alone, or many of it.
@@ -919,7 +971,7 @@ pub fn corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
 }
 
 /// Box of everything that stands still.
-fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
+pub(crate) fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
     let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for s in all.iter().filter(|s| s.mover.is_none()) {
         let m = &src[s.mesh];
@@ -932,6 +984,37 @@ fn still_bounds(all: &[Set], src: &[Source]) -> (Vec3, Vec3) {
         }
     }
     (min, max)
+}
+
+/// Says where a zone's own shape is open at the line round its land. Its last shape may then go without that line, which
+/// the proof can't tell from a fault, so whoever cooks it has to see that.
+/// Names the place where the last shape is further off than allowed, and the piece of the zone that is there.
+fn far_told(left: &crate::dag::FarLeft, body: &[&Set], src: &[Source], json: &crate::wspack::Json) -> String {
+    let at = Vec3::from(left.at.map(|v| v as f32));
+    let near = |s: &&Set| {
+        let mesh = &src[s.mesh];
+        let one = |p: &Placement| mesh.pos.iter().map(|v| p.to.transform_point3(*v).distance_squared(at)).fold(f32::MAX, f32::min);
+        s.list.iter().map(one).fold(f32::MAX, f32::min)
+    };
+    let piece = body.par_iter().map(|s| (near(s), s.mesh)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let piece = piece.map_or("nothing", |p| json.meshes[p.1].name.as_str());
+    let how = if left.line { format!("its two sides part at the line at {HALF_LAND} m") } else { "that place is left behind".into() };
+    format!("THE LAST SHAPE IS TOO FAR OFF: {:.2} times what is allowed, at {:.1?}, piece '{piece}': {how}", left.times, left.at)
+}
+
+fn holes_told(zone: &str, holes: &[(&'static str, f64, f64)]) -> Vec<String> {
+    if holes.is_empty() {
+        return vec![];
+    }
+    let long: f64 = holes.iter().map(|h| h.2 - h.1).sum();
+    let mut list: Vec<String> = holes.iter().take(12).map(|(side, a, b)| format!("{side} from {a:.1} to {b:.1} m ({:.1} m)", b - a)).collect();
+    if holes.len() > 12 {
+        list.push(format!("and {} more", holes.len() - 12));
+    }
+    vec![format!(
+        "{zone}: the pack's own shape has no edge along {long:.1} m of the line at {HALF_LAND} m, so its last shape may go without that line: {}",
+        list.join(", ")
+    )]
 }
 
 /// Metres from the middle of a zone's cell to its sides.
@@ -1173,7 +1256,7 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
 }
 
 /// One of a kind, or so few and light that copies cost less than a model.
-fn belongs_to_body(s: &Set, src: &Source) -> bool {
+pub(crate) fn belongs_to_body(s: &Set, src: &Source) -> bool {
     // Only a copy has a distance.
     if s.mover.is_some() || s.kind == Kind::Plant || s.far == Far::None || s.starts.is_some() {
         return false;
