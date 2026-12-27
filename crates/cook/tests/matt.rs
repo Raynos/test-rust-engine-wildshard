@@ -77,8 +77,10 @@ fn every_cluster_says_how_its_shader_is_finished() {
             let high = l.tris.iter().flatten().any(|p| p.y > 51.0);
             if high { continue; }
             assert!(hi < 8.0 || lo > -8.0, "one cluster holds both, from {lo} to {hi} m");
-            assert_eq!(finish(l.flags), if hi < 8.0 { 19 } else { 0 }, "{lo} to {hi} m, drawn from {} to {} m", l.from, l.to);
-            if hi < 8.0 { dull += 1 } else { shiny += 1 }
+            // Which half it is of its middle says: a small one beside the border reaches less than 8 m to either side.
+            let is_dull = lo + hi < 0.0;
+            assert_eq!(finish(l.flags), if is_dull { 19 } else { 0 }, "{lo} to {hi} m, drawn from {} to {} m", l.from, l.to);
+            if is_dull { dull += 1 } else { shiny += 1 }
         }
     }
     println!("{dull} dull clusters, {shiny} others, {leaves} of leaves, {far_leaves} that slide");

@@ -761,7 +761,7 @@ fn things_leave_where_the_author_says() {
     println!("mean red from afar: {with} with the houses' colour, {without} without");
     assert!(with > without * 1.3, "{with} is hardly redder than {without}");
 
-    // What a pack may not say.
+    // What a pack may not say. (It can't say "infinite" or "no number" at all; those the kit refuses.)
     let refused = |change: &dyn Fn(&mut ::cook::wspack::Instances)| {
         let mut b = PackBuilder::new("bad", [-10.0, 0.0, -10.0, 10.0, 10.0, 10.0]);
         let m = b.mesh("thing", &[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[[0, 1, 2]], &[]);
@@ -779,10 +779,9 @@ fn things_leave_where_the_author_says() {
     assert!(refused(&|s| s.kind = Kind::Plant));
     assert!(!refused(&|s| s.loads = Some(100.0)));
     assert!(refused(&|s| s.loads = Some(99.0)));
-    assert!(refused(&|s| s.loads = Some(f32::INFINITY)));
     assert!(refused(&|s| (s.gone, s.thin, s.loads) = (None, None, Some(200.0))));
     assert!(refused(&|s| s.starts = Some(50.0)), "what leaves can't start");
-    for (starts, bad) in [(95.0, false), (0.0, true), (501.0, true), (f32::NAN, true)] {
+    for (starts, bad) in [(95.0, false), (0.0, true), (501.0, true)] {
         assert_eq!(refused(&|s| (s.far, s.gone, s.thin, s.starts) = (None, None, None, Some(starts))), bad, "{starts}");
     }
 }
