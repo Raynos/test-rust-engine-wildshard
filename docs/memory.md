@@ -115,14 +115,14 @@ The driver sets blocks of 8.4 MB aside for the largest array that a shader keeps
 work on at once. An empty page has 39 of them. Brasscap's 56 lamp colours in a `let` alone cost 17 more, about 142 MB; as
 a `const` they cost nothing. Blocks in the graphics process, 3456 x 2234, on 26 and 27 December, three runs of each page:
 
-| Place         | Tables as `let` | As `const`  |   Less |
-|---------------|----------------:|------------:|-------:|
-| Start         |     70 = 587 MB | 53 = 445 MB | 142 MB |
-| Brasscap, far |     70 = 587 MB | 53 = 445 MB | 142 MB |
-| Camp          |     70 = 587 MB | 59 = 495 MB |  92 MB |
-| Wood          |     70 = 587 MB | 59 = 495 MB |  92 MB |
+| Place           | Tables as `let` | As `const`  |   Less |
+|-----------------|----------------:|------------:|-------:|
+| Start           |     70 = 587 MB | 53 = 445 MB | 142 MB |
+| Brasscap street |     70 = 587 MB | 53 = 445 MB | 142 MB |
+| Camp            |     70 = 587 MB | 59 = 495 MB |  92 MB |
+| Wood            |     70 = 587 MB | 59 = 495 MB |  92 MB |
 
-All three runs gave the same numbers. The picture costs the card 1.0 to 1.2 M clocks less in Brasscap from afar, and the
+All three runs gave the same numbers. The picture costs the card 1.0 to 1.2 M clocks less along Brasscap's street, and the
 same in the wood. In 21 views of all ten zones two pages differ by no more than one page from itself.
 
 Whoever compares two builds: `world.kinds` has to be made by the code of each. A page leaves another one aside without a
