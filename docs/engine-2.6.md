@@ -120,6 +120,8 @@ memory goal grew on 27 December.
    A loader that iOS doesn't wake gets a successor, which opens the store anew. Today it only counts as dead after 30 s, with a button.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
    Brasscap first. Its 103 people take 3.3 MB, a made-up zone got people without new Rust. Open: their price, pictures, voices on a phone.
+   Six zones have theirs as files, 14.5 MB so far. Not on phones until their picture lies packed on the card: Brasscap's alone would
+   take 11 MB there, of the 3 MB that all people together may have on a phone.
 6. **No zone in the engine.** Two reviews of 27 December gave the engine 6 of 10: it streams real zone files, but mounts, heroes, some
    light, one meadow, the menu, the map and the music are lists by zone name. A test counts the names in `crates/` and `web/`: 325 at the
    start, 275 with 51, 6 in the branch for 52, whose tests are running. After that:
@@ -148,6 +150,7 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
    Glowfen's water, cracks in Signal Dunes' far cliffs, light in Pine Hollow's pit, shadows in Brasscap and Driftwood. Two far
    states of the same place at rest (Sky Reach, Village).
 3. **Every zone beside its original,** the Village's far meadow and Pine Hollow's hero among them.
+   Sunbeams through the air, which Pine Hollow's room has: a pass of the engine that any zone can ask for, not on phones. Meant for 53.
 4. **On foot:** all 28 ladders, lifts that keep everybody, nobody gets stuck (three places in Pine Hollow are known), the bank of
    Mossgate's pond, the elk as a mount.
 5. **The Mac app:** heroes, rides, water, lifts, gliding, crates and board, each tried in it.
