@@ -15,6 +15,9 @@ const ROUND = 170, LATER = 9;
 const TURNS = 0.9;
 /** Metres: half of a boat's width and a little air, how high over the water its boards are, and where one sits at the tiller. */
 const HULL = 0.8, BOARDS = 0.38, SEAT = new Vector3(0, 0, -1.15);
+/** Metres of open water that one steps over between the boat and a pier. Where there is more, and that game has no plank there,
+ *  they stay aboard: between the mast and the tiller, looking out over the side. */
+const STEP = 1.5, ABOARD = new Matrix4().makeRotationY(Math.PI / 2).setPosition(0, BOARDS, -0.7);
 type V2 = readonly [number, number];
 
 export interface With {
@@ -46,6 +49,12 @@ export async function sailing(w: With): Promise<void> {
   function steep(at: V2, land: number, yaw: number): boolean {
     let last = land; for (let d = 0.3; d < 4; d += 0.3) { const h = ground.under(at[0] - Math.sin(yaw) * d, at[1] - Math.cos(yaw) * d, land + 0.3, 12) ?? -20; if (h < last - 0.7) return last > SEA; last = h; } return false;
   }
+  /** Metres from the bow to the pier with nothing under one's feet. */
+  function gap(p: V2, to: V2, land: number): number {
+    const far = Math.hypot(to[0] - p[0], to[1] - p[1]); let open = 0;
+    for (let d = 1.75; d < far; d += 0.05) if ((ground.under(p[0] + (to[0] - p[0]) * d / far, p[1] + (to[1] - p[1]) * d / far, land + 0.3, 12) ?? -20) < land - 0.6) open += 0.05;
+    return open;
+  }
   /** Where a beach is flat the boat lies off it, and the last metres are through the water. */
   function wades(p: V2, to: V2): P3[] {
     const long = Math.hypot(to[0] - p[0], to[1] - p[1]), out: P3[] = [];
@@ -74,8 +83,9 @@ export async function sailing(w: With): Promise<void> {
     const goal = s.walk.at(-1) as V2, face = s.face as number, spot: V2 = [goal[0] + Math.cos(face) * aside, goal[1] - Math.sin(face) * aside], first: P3 = [s.landing[0], land, s.landing[1]], path: P3[] = [];
     let from: P3 = first; for (const v of [...(s.walk as V2[]).slice(1, -1), spot]) { const part = Math.hypot(v[0] - from[0], v[1] - from[2]) < 0.05 ? [] : walker.way(from, v); if (!part) return `no way from the landing to ${s.name}`; path.push(...part); from = part.at(-1) ?? from; }
     const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = w.steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(steep(s.landing, land, yaw) ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS), way = path.length ? w.steps(first, path, WALKS) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
-    const sailed = long(sea), rests = ROUND - sailed - 2 * (long(ashore) + long(way)); if (rests < 30) throw new Error(`Only ${rests.toFixed(0)} s are left at ${s.name}`);
-    return { id, kind: s.kind as string, moor, yaw, face, from, ashore, way, sea, sailed, rests };
+    const wide = steep(s.landing, land, yaw) ? gap(moor, s.landing, land) : 0, aboard = wide > STEP; if (aboard) left.push(`the way ashore at ${s.name}: ${wide.toFixed(1)} m of open water lie there, so whoever comes stays aboard`);
+    const sailed = long(sea), rests = ROUND - sailed - (aboard ? 0 : 2 * (long(ashore) + long(way))); if (rests < 30) throw new Error(`Only ${rests.toFixed(0)} s are left at ${s.name}`);
+    return { aboard, id, kind: s.kind as string, moor, yaw, face, from, ashore, way, sea, sailed, rests };
   }), bad = parts.find((p) => typeof p === 'string'); if (bad) { left.push(`all sailors: ${bad as string}`); return; }
 
   for (const [i, def] of (room.SAILORS as any[]).entries()) {
@@ -86,15 +96,17 @@ export async function sailing(w: With): Promise<void> {
       return [onto('back', weapon, me.bones.indexOf(back), room.weaponModel(def.weapon).mesh.geometry), onto('handR', new Matrix4(), me.bones.length, view.rodG)];
     });
     const seat = new Matrix4().makeTranslation(SEAT.x, SEAT.y, SEAT.z), at = (p: V2, yaw: number, y = SEA): Place => ({ x: p[0], y, z: p[1], yaw });
-    const sails = b.move('sail', { seconds: T, carried: (t) => wave(t, 3, false).multiply(seat) }), walks = b.move('walk', { pace: WALKS }), fish = b.move('fish', { tool: true });
+    const sails = b.move('sail', { seconds: T, carried: (t) => wave(t, 3, false).multiply(seat) }), walks = b.move('walk', { pace: WALKS }), fish = b.move('fish', { tool: true }), afloat = b.move('fish', { key: 'fish aboard', seconds: T, tool: true, carried: (t) => wave(t, 3, true).multiply(ABOARD) });
 
     // The ring once round, beginning at another stop than anybody else.
     const mine: Leg[] = [], boat: Leg[] = [];
     for (let k = 0; k < ring.length; k++) {
-      const { id, kind, moor, yaw, face, from, ashore, way, sea, sailed, rests } = parts[(i + k) % ring.length] as Exclude<(typeof parts)[number], string>, place = at([from[0], from[2]], face, from[1]); w.posts.push({ id: `${def.id} at ${id}`, at: from });
+      const { aboard, id, kind, moor, yaw, face, from, ashore, way, sea, sailed, rests } = parts[(i + k) % ring.length] as Exclude<(typeof parts)[number], string>, place = at([from[0], from[2]], face, from[1]);
+      boat.push({ at: at(moor, yaw), seconds: ROUND - sailed, does: rocks[1]!, ...(aboard ? { together: true } : {}) }, { way: sea, does: rocks[0]!, together: true });
+      if (aboard) { mine.push({ at: at(moor, yaw), seconds: rests, does: afloat, together: true, stays: true }, { way: sea, does: sails, together: true }); continue; }
+      w.posts.push({ id: `${def.id} at ${id}`, at: from });
       const does: Leg[] = kind === 'fish' ? [{ at: place, seconds: rests, does: fish }] : w.stays(b, kind === 'shop' ? 'talk' : 'sit', place, rests);
       mine.push({ way: ashore, does: walks }, ...(way.length ? [{ way, does: walks }] : []), ...does, ...(way.length ? [{ way, does: walks, back: true }] : []), { way: ashore, does: walks, back: true }, { way: sea, does: sails, together: true });
-      boat.push({ at: at(moor, yaw), seconds: ROUND - sailed, does: rocks[1]! }, { way: sea, does: rocks[0]!, together: true });
     }
     // The one ahead has left before the one behind arrives.
     const ahead = ROUND / 2 - i * LATER + ROUND * ring.length, manner = { notices: 0, turns: TURNS };
