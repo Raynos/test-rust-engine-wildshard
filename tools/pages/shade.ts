@@ -10,8 +10,8 @@ export const needsShade = (zone: string) => SHADED.some((name) => zone === name 
 
 /** Before the first part: the kind of file, the code that made it, and the zone's hash. */
 const HEAD = 8 + 8 + 32;
-/** Head, finer groups, textures, plants and costs, and `dark` as the last one: `Links::to_bytes` in crates/client. */
-const PARTS = 8;
+/** Head, what is said of each group, finer groups, textures, plants and costs, and `dark` as the last one: `Links::to_bytes` in crates/client. */
+const PARTS = 9;
 
 /** One number for each model and field, as `ModelRow::dark` has them, or none at all. */
 export function darkOf(tables: Buffer): number[] {
