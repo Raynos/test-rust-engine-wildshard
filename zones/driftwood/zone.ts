@@ -17,7 +17,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
   const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
-  const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise } as any);
+  const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.ambSky), light(DAY.ambGround));
   zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: dome });

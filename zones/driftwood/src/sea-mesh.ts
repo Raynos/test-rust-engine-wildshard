@@ -1,7 +1,7 @@
 // The sheets of water: the sea seen from above and from under it, the floor of the open sea, and the ceiling of the Dry Deep.
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { WaterOptions } from '@engine2/sdk';
-import { CEIL, SEA, TRENCH } from '../shaders/common.ts';
+import { CEIL, SEA, TRENCH, sagAt } from '../shaders/common.ts';
 import type { Shore } from './pictures.ts';
 import type { GameWorld } from './room/world/world.ts';
 import { MAELSTROM } from './room/world/layout.ts';
@@ -74,6 +74,6 @@ export function water(world: GameWorld, shore: Shore) {
   return {
     above: sheet(2, true, wet, swell, hole && MAELSTROM.rWall), below: sheet(2, false, wet, swell, hole && MAELSTROM.rWall), throat: hole ? throat() : null,
     floor: sheet(10, true, (x, z, c) => !inTrench(x, z) && c.some(([a, b]) => bed(a, b) < CEIL + 1), () => ({ y: CEIL }), hole),
-    ceiling: sheet(5, false, (x, z, c) => c.some(([a, b]) => !inTrench(a, b)) && c.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5), () => ({ y: CEIL }), hole),
+    ceiling: sheet(5, false, (x, z, c) => c.some(([a, b]) => !inTrench(a, b)) && c.some(([a, b]) => land.upperRawAt(a, b) < CEIL + 1.5), (x, z) => ({ y: CEIL - sagAt(x, z) }), hole),
   };
 }

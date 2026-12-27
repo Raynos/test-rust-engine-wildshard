@@ -1,6 +1,6 @@
 // The sea from above and from below, the sheet of water that holds it up over the Dry Deep, and falling water (the room: seaSurface.ts,
 // world/sea.ts, water.ts, worldFx.ts). The room's waves are carried over number for number; its paint is the room's with fewer layers.
-import { DAY, DEEP, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
+import { DAY, DEEP, MOOD, SEA, WATER, n, piece, raw, srgb, v3 } from './common.ts';
 import { MAELSTROM as M } from '../src/room/world/layout.ts';
 import { SWELL_RIDE, WAVES, swellTab, waveK, waveW } from '../src/room/world/sea.ts';
 
@@ -259,8 +259,8 @@ fn surface_under(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
  * the leaves: the zone's eight groups are full.
  */
 export const throat = raw({
-  name: 'throat', textures: ['noise'], maxOffset: .5, params: { place: 0 },
-  code: piece('undo') + piece('haze') + piece('veil_sea').replaceAll('@veil(', '@veil_sea(') + piece('veil_deep').replaceAll('@veil(', '@veil_deep(') + /* wgsl */ `
+  name: 'throat', textures: ['noise', 'mood'], maxOffset: .5, params: { place: 0 },
+  code: piece('undo') + piece('haze') + piece('veil_sea').replaceAll('@veil(', '@veil_sea(') + piece('mood') + piece('veil_deep').replaceAll('@veil(', '@veil_deep(') + /* wgsl */ `
 fn move_throat(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let d = v.pos.xz - vec2f(${n(M.x)}, ${n(M.z)});
   return vec3f(d.x, 0.0, d.y) * (.012 * sin(v.uv.x * 31.415927 + v.time * 1.7 + v.uv.y * 9.0) * step(.02, v.uv.y) * step(v.uv.y, 1.0));
@@ -309,7 +309,7 @@ fn surface_throat(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let place = $place;
   let outer = step(.5, place);
   var o = vec3f(0.0);
-  if (place < .5) { o = @undo(@haze(c, p.air, p), c, p, z); } else if (place < 1.5) { o = @veil_sea(c, vec3f(0.0), p, z); } else { o = @veil_deep(c, vec3f(0.0), p, z); }
+  if (place < .5) { o = @undo(@haze(c, p.air, p), c, p, z); } else if (place < 1.5) { o = @veil_sea(c, vec3f(0.0), p, z); } else { o = @veil_deep(m, c, vec3f(0.0), p, z); }
   // (the dark floor under it has no other side)
   let here = select(step(0.0, dot(mid, eye.xz - p.pos.xz) * (outer * 2.0 - 1.0)), 1.0, uv.y > .999);
   return Surface(o, here, vec3f(mid / r * (outer * 2.0 - 1.0), 0.0).xzy, 1.0, vec3f(0.0), 0.0, 1.0);
@@ -327,8 +327,8 @@ fn surface_abyss(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 const RIPPLE = `vec3f(0.0, .9 * sin(v.pos.x * .071 + v.time * .5) * cos(v.pos.z * .063 - v.time * .37) + .5 * sin((v.pos.x + v.pos.z) * .13 + v.time * .8), 0.0)`;
 /** The Dry Deep's sky: the sea's underside, held up in long folds with pale seams, and a second net that crosses them. */
 export const ceiling = raw({
-  name: 'ceiling', textures: ['noise', 'caustic'], maxOffset: 1.5,
-  code: piece('undo') + piece('veil_deep') + /* wgsl */ `
+  name: 'ceiling', textures: ['noise', 'caustic', 'mood'], maxOffset: 1.5,
+  code: piece('undo') + piece('mood') + piece('veil_deep') + /* wgsl */ `
 fn move_ceiling(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return ${RIPPLE}; }
 fn @N(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec3f { return ws_tex(m, $noise, p.pos.xz * s + o, p.ddx_pos.xz * s, p.ddy_pos.xz * s).rgb; }
 fn surface_ceiling(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -362,8 +362,12 @@ fn surface_ceiling(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c = mix(c, vec3f(.42, .92, .96), line * .8);
   let glow = exp(-length(q - eye.xz - ${`vec2f(${n(DEEP.towards[0] / DEEP.towards[1])}, ${n(DEEP.towards[2] / DEEP.towards[1])})`} * max(p.pos.y - eye.y, 0.0)) * .012) * step(p.dist, 300.0);
   c += vec3f(.55, .95, .95) * (core * .8 * mix(.16, .3, gat) + glow * .4) + vec3f(.92, 1.0, 1.0) * (core * mix(.06, .42, gat) + knot * mix(.3, .6, gat) + line * s1 * .25);
+  // the sky over a place takes some of that place's own air, its seams still the lightest thing; and a belly has weight, darker to its lowest point
+  let below = smoothstep(2.0, 30.0, p.pos.y - eye.y);
+  c = mix(c, @mood(m, p, ${MOOD.air}.0).rgb * (.55 + 1.5 * dot(c, vec3f(.3, .5, .2))), .42 * below);
+  c = mix(c, vec3f(.004, .03, .15) + c * vec3f(.1, .16, .3), min(1.0, @sag(q) * 1.5) * .94);
   // the room lets a quarter of its air lie over it
-  return Surface(mix(@undo(c, c, p, z), @veil(c, vec3f(0.0), p, z), .25), 1.0, vec3f(0.0, -1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
+  return Surface(mix(@undo(c, c, p, z), @veil(m, c, vec3f(0.0), p, z), .25), 1.0, vec3f(0.0, -1.0, 0.0), 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });
 

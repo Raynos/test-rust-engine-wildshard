@@ -1,7 +1,7 @@
 // The islands' ground, the sea's bed, and the floor and roots of the Dry Deep (the room: terrainMesh.ts GROUND_PAINT, groundShade.ts, tiles.ts).
 // The point's extra numbers: the stone's colour and how much of the ground is stone. The point colour is the ground's own.
 import { on, PLACES } from '../src/room/world/layout.ts';
-import { DAY, DEEP, SEA, TRENCH, n, shader, v3 } from './common.ts';
+import { DAY, DEEP, MOOD, SEA, TRENCH, n, shader, v3 } from './common.ts';
 import { BANK, CLIFF, DRAWN, KIND } from './stone.ts';
 
 /** The layers a ground may wear, with the metres one painting covers and how hard it is laid on. */
@@ -249,7 +249,7 @@ const LOW = ['sand', 'rock', 'cliff'] as const;
 const NEAR = (id: [number, number, number], k0 = .75, k1 = 1.25): string => `smoothstep(${n(id[2] * k0)}, ${n(id[2] * k1)}, length(p.pos.xz - vec2f(${n(id[0])}, ${n(id[1])})))`;
 /** Places of the Deep that treat the net of light their own way: x, z, radius. */
 const at_ = (id: string): [number, number, number] => { const p = (PLACES as readonly { id: string; x: number; z: number; r: number }[]).find((e) => e.id === id)!; return [p.x, p.z, p.r]; };
-const place = { falls: at_('falls'), dunes: at_('dunes'), lanternroot: at_('lanternroot'), throne: at_('throne') };
+const place = { falls: at_('falls'), forge: at_('forge'), dunes: at_('dunes'), lanternroot: at_('lanternroot'), throne: at_('throne') };
 export const floor = shader({
   name: 'floor', place: 'deep', uses: ['hash', 'noise', 'tile', 'net'], extra: ['aRock'], textures: [...LOW, 'noise', 'shade', 'caustic', 'lamps'],
     code: STAND + tiles(LOW) + SHADE(true) + BLOCKS(DEEP.towards) + VN + /* wgsl */ `
@@ -299,10 +299,11 @@ fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var o = @cel(c, nn, p, m, .03, 0.0, .35);
   // the net of light the sea throws on what faces up: broad soft cells with a fine sparkle in them, in patches
   let up = smoothstep(.84, .95, nn.y) * smoothstep(.62, .84, dot(nn, ${v3(DEEP.towards)}));
-  var spot = mix(.36, .6, ${NEAR(place.falls)});
+  var spot = mix(.3, .26, ${NEAR(place.falls)});
+  spot = mix(0.0, spot, ${NEAR(place.forge)});
   spot = mix(0.0, spot, ${NEAR(place.dunes)});
   spot = mix(0.0, spot, ${NEAR(place.lanternroot, 1, 1.5)});
-  spot = mix(1.0, spot, ${NEAR(place.throne)});
+  spot = mix(.5, spot, ${NEAR(place.throne)});
   if (spot * up * smoothstep(.3, .7, p.sun) > 0.0) {
     let l = @lamp(m, p, nn.y);
     let q = p.pos.xz + p.pos.y * vec2f(.31, .17);
@@ -310,7 +311,7 @@ fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let b = @net(m, p, q / 4.4, .227, p.time * .55);
     let broad = smoothstep(.08, .5, a.x) * .46 + smoothstep(.1, .56, a.y) * .38 + smoothstep(.5, .92, a.x) * .36 + smoothstep(0.0, .5, a.x) * .36 + smoothstep(0.0, .55, a.y) * .3;
     let fine = smoothstep(.14, .4, b.x) * .3 + smoothstep(.16, .44, b.y) * .26 + smoothstep(.5, .9, b.x) * .42 + (b.x + b.y) * .16;
-    o += (c * .6 + .4) * vec3f(.52, .95, 1.0) * ((broad * 1.05 + fine * (.14 + .3 * min(broad, 1.0))) * (.1 + 1.35 * smoothstep(.34, .66, @N(m, p, .0075, vec2f(p.time * .0015, 0.0)).g)) * mix(.5, 1.0, smoothstep(10.0, 45.0, p.dist)) * spot * up * smoothstep(.3, .7, p.sun) * (1.0 - .9 * smoothstep(.55, 1.05, l.a)) * open * open);
+    o += (c * .6 + .4) * mix(vec3f(.52, .95, 1.0), @mood(m, p, ${MOOD.sun}.0).rgb * 1.25, .65) * ((broad * 1.05 + fine * (.14 + .3 * min(broad, 1.0))) * (.1 + 1.35 * smoothstep(.34, .66, @N(m, p, .0075, vec2f(p.time * .0015, 0.0)).g)) * mix(.5, 1.0, smoothstep(10.0, 45.0, p.dist)) * spot * up * smoothstep(.3, .7, p.sun) * (1.0 - .9 * smoothstep(.55, 1.05, l.a)) * open * open);
   }
   return @end(@veil(o, vec3f(0.0), p, z), 1.0, nn);
 }`,

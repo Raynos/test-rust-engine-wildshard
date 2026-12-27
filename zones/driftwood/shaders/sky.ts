@@ -1,6 +1,6 @@
 // The sky over the islands, painted once into a picture (src/sky-picture.ts); the light that fills the sea; and the sheet of water over the
 // Dry Deep, which runs on past the zone. The engine draws the zone's first sky wherever the camera is, so this one looks at how high the eye is.
-import { CEIL, DAY, DEEP, SEA, WATER, n, raw, v3 } from './common.ts';
+import { CEIL, DAY, DEEP, MOOD, SEA, WATER, n, raw, v3 } from './common.ts';
 
 /** The picture covers all round, and from a little under the horizon to straight up. Its rows lie closest at the horizon, where the clouds are: as
  *  close there as 1,024 even ones, and half as close overhead, where there is only blue. */
@@ -10,7 +10,7 @@ const EVEN = PANORAMA.high / 1024, BOW = 1 - EVEN;
 export const rowAt = (s: number): number => (Math.sqrt(EVEN * EVEN + 4 * BOW * s) - EVEN) / (2 * BOW), heightAt = (v: number): number => v * (EVEN + BOW * v);
 
 export const sky = raw({
-  name: 'sky', textures: ['panorama', 'noise'],
+  name: 'sky', textures: ['panorama', 'noise', 'mood'],
   code: /* wgsl */ `
 fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = normalize(p.nrm);
@@ -35,7 +35,10 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(${v3(WATER.shallow)}, ${v3(WATER.deep)}, clamp(deep - d.y * .5 + .1, 0.0, 1.0));
   } else {
     // the standing sea round the Deep glows, and beams of the ceiling's light lean in it
-    c = mix(mix(${v3(DEEP.fog)}, ${v3(DEEP.mid)}, smoothstep(0.0, .22, d.y)), ${v3(DEEP.zenith)}, smoothstep(.16, .8, d.y));
+    let q = clamp((eye.xz + ${n(MOOD.half)}) / ${n(MOOD.half * 2)}, vec2f(${n(.5 / MOOD.across)}), vec2f(${n(1 - .5 / MOOD.across)}));
+    let a = ws_tex(m, $mood, vec2f((${MOOD.air}.0 + q.x) / ${MOOD.count}.0, q.y), vec2f(0.0), vec2f(0.0)).rgb;
+    let air = a * a * ${n(MOOD.most)};
+    c = mix(air * mix(1.0, 1.12, smoothstep(0.0, .22, d.y)), mix(${v3(DEEP.high)}, air, .6), smoothstep(.16, .8, d.y));
     c = mix(c, vec3f(.018, .046, .22), smoothstep(0.0, -.22, d.y));
     let u = atan2(d.z, d.x) / 6.2832 + d.y * .11;
     let ray = smoothstep(.46, .7, ws_tex(m, $noise, vec2f(u * 3.0, .37 + p.time * .004), vec2f(0.0), vec2f(0.0)).r) * .7 + smoothstep(.5, .7, ws_tex(m, $noise, vec2f(u * 8.0 + .5, .71 - p.time * .003), vec2f(0.0), vec2f(0.0)).g) * .45;

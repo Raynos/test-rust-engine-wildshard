@@ -16,7 +16,7 @@ const [LX, LZ] = on('lighthouse', -125, -142), LIGHTHOUSE = { x: LX, z: LZ };
 
 /** Extra numbers: the tile and one (128 more when its rows run along z), how far over a stair's tread, and whether the kit's atlas shades it. */
 const built = (place: Place) => shader({
-  name: `built_${place}`, place, uses: ['hash', 'noise', 'tile', 'glow'], extra: ['aTile', 'aNose', 'aHas'], textures: [...WORN[place], 'kit', 'noise'],
+  name: `built_${place}`, place, uses: ['hash', 'noise', 'tile', 'glow', 'heart'], extra: ['aTile', 'aNose', 'aHas'], textures: [...WORN[place], 'kit', 'noise'],
   code: tiles(WORN[place]) + /* wgsl */ `
 fn surface_built_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = normalize(p.nrm * select(-1.0, 1.0, p.front));
@@ -60,7 +60,8 @@ fn surface_built_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = vec3f(.196, .185, .503) * mix(mix(select(.92, 1.07, fract(w) >= .5), .86, rim), 1.1, 1.0 - step(1.32, r));
   }`}
   let o = @cel(min(c, vec3f(1.0)), nn, p, m, .03, 0.0, .45);
-  return @end(@veil(o, @glow(c, p), p, z), 1.0, nn);
+  let h = @heart(m, c, nn, p);
+  return @end(@veil(o * (1.0 - h.a), mix(@glow(c, p), h.rgb, h.a), p, z), 1.0, nn);
 }`,
 });
 export const BUILT: Record<Place, ReturnType<typeof built>> = { air: built('air'), sea: built('sea'), deep: built('deep') };
@@ -79,7 +80,7 @@ fn @wind(v: VertexIn, h: f32, wind: f32, sway: f32) -> vec3f {
 }${more}`;
 /** A copy's opacity carries how its height compares with its breadth, for tall kelp. */
 const plant = (place: Place) => shader({
-  name: `plant_${place}`, place, uses: ['noise', 'glow'], textures: ['noise'], maxOffset: 1.5, params: { wind: 0, sway: 0, wrap: .03, dab: 0, rim: .3 },
+  name: `plant_${place}`, place, uses: ['noise', 'glow', 'heart'], textures: ['noise'], maxOffset: 1.5, params: { wind: 0, sway: 0, wrap: .03, dab: 0, rim: .3 },
   code: WIND('plant') + /* wgsl */ `
 fn move_plant_${place}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return clamp(@wind(v, max(v.pos.y - v.origin.y, 0.0), $wind, $sway * v.col.a), vec3f(-.85), vec3f(.85)); }
 fn surface_plant_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
@@ -87,7 +88,8 @@ fn surface_plant_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = normalize(p.nrm * select(-1.0, 1.0, p.front || $dab > 0.0));
   let c = p.col.rgb;
   let dab = $dab * (ws_tex(m, $noise, p.pos.xz * .37 + p.pos.y * vec2f(.29, .33), p.ddx_pos.xz * .37, p.ddy_pos.xz * .37).r - .5);
-  return @end(@veil(@cel(min(c, vec3f(1.0)), nn, p, m, $wrap, dab, $rim), @glow(c, p), p, z), 1.0, nn);
+  let h = @heart(m, c, nn, p);
+  return @end(@veil(@cel(min(c, vec3f(1.0)), nn, p, m, $wrap, dab, $rim) * (1.0 - h.a), mix(@glow(c, p), h.rgb, h.a), p, z), 1.0, nn);
 }`,
 });
 export const PLANT: Record<Place, ReturnType<typeof plant>> = { air: plant('air'), sea: plant('sea'), deep: plant('deep') };
