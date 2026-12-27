@@ -16,7 +16,7 @@ import { streamRibbon } from './room/render/water.ts';
 import { runsDown, streamAt } from './pond.ts';
 import { CELL, GRID_N, HOLE_A, HOLE_B } from './room/world/heights.ts';
 import { ways } from './ways.ts';
-import { apart, crownSkin, outside, part, trunkAndCrown, unburied } from './small.ts';
+import { apart, crownSkin, outside, part, trunkAndCrown, tucked, unburied } from './small.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y, WEIR_FOOT } from './room/world/layout.ts';
 
 type Room = ReturnType<typeof buildRoom>;
@@ -107,8 +107,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const full = plant(leaves(crown, { islands: true }), 'tree');
       // From 430 m on a skin stands for each crown of leaf masses. A pine's few tiers are cheap as they are.
       // A willow's or a coppice's crown is mostly gaps: what hides in it is too small to stand for it, so those few keep their own.
+      // Near by nothing of the skin may stand before the leaves, or the treetop looks melted: its points go in until none does, seen from 60 sides.
       const skin = crown.index!.count / 3 > 800 ? crownSkin(crown) : null;
-      if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(skin, 'tree'), false).name = `${name} from afar`; }
+      if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(tucked(skin, crown), 'tree'), false).name = `${name} from afar`; }
     } } else plant(shape, thins ? 'plant' : undefined);
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
