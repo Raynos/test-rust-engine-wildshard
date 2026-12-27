@@ -27,9 +27,9 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
 /** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
  *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
  *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
-const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { const at = TO[tree.split('-')[0]]; return { shown: at, thin: at, gone: at * 1.35 }; };
+const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { void TO[tree]; return { shown: 24, thin: 180, gone: 430 }; };   // as before N1: without the engine's `from`, nearer ones leave gaps
 /** The same for the walls and the scree (world/cliffs.ts: `midIn`), whose far build is the room's own. */
-const WALL = { shown: 55, thin: 60, gone: 95 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+const WALL = { shown: 24, thin: 250, gone: 500 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
