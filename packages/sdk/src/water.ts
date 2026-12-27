@@ -7,7 +7,8 @@ export interface WaterOptions {
   high: (x: number, z: number) => number | undefined;
   /** The ground under it. Where that is less than 1 m down nobody swims. */
   bed: (x: number, z: number) => number;
-  /** There is no water below this, such as in a cave or a dry world under the sea. Left out, 2 m below the bed. */
+  /** There is no water below this, such as in a cave or a dry world under the sea. Left out, 2 m below the bed. Past the square a cell of 2 m
+   * takes the lowest that it finds in it. */
   low?: (x: number, z: number) => number;
   /** So many metres past the zone's square it goes on, at most 24: onto a beach that lies out there. No cell of it reaches further, the one on
    * the shore included, so the road round the zone stays dry. Left out, it ends with the square. */
@@ -60,8 +61,15 @@ function rows({ high, bed, low, past = 0 }: WaterOptions): string[] {
     if (Number.isNaN(top) || Number.isNaN(beds[k])) throw new ZoneError('zone.water', `its height at ${x}, ${z} isn't a number`, 'give one, or undefined where there is no water');
     if (top - beds[k]! >= SHALLOW) tops[k] = top;
   }
+  // Past the square a beach may begin with a step, and a cell knows one depth only: that of its deepest place, or somebody who swims over its deeper
+  // half would drop out of the water. (Inside the square it is the depth at a cell's middle, as it always was.)
+  const deepest = (k: number): number => {
+    const [x, z] = place(k), at = (dx: number, dz: number): number => (low ? low(x + dx, z + dz) : bed(x + dx, z + dz) - 2);
+    if (past === 0 || Math.max(Math.abs(x), Math.abs(z)) < SQUARE * CELL) return at(0, 0);
+    const half = CELL / 2; return Math.min(...[-half, 0, half].flatMap((dx) => [-half, 0, half].map((dz) => at(dx, dz))));
+  };
   // One cell onto the shore, or whoever swims along a wall falls wherever a cell's middle is inside it.
-  const reach = tops.slice(), lows = tops.map((top, k) => (top === -Infinity ? Infinity : low ? low(...place(k)) : beds[k]! - 2));
+  const reach = tops.slice(), lows = tops.map((top, k) => (top === -Infinity ? Infinity : deepest(k)));
   for (let k = 0; k < count; k++) {
     if (tops[k] !== -Infinity) continue;
     for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
