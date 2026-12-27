@@ -256,7 +256,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await p.evaluate(`document.getElementById('hud-say').textContent = ''`);
     same('without words no message', await p.evaluate(`document.getElementById('hud-say').checkVisibility()`), false);
     // The engine's own lines and the download's, the longest there are, all at once.
-    const LINES: Record<string, string> = { waits: 'The solid shapes ahead are still loading. Noclip in the menu flies on.', note: 'No mount here.', sharpening: '127.0.0.1 has asked us to slow down. 112 MB to go, and it goes on by itself.' };
+    const LINES: Record<string, string> = { waits: 'The solid shapes ahead are still loading. Noclip in the menu flies on.', note: 'No mount here.', sharpening: 'engine-test.example.org has asked us to slow down. 112 MB to go, and it goes on by itself.' };
     await p.evaluate(`document.getElementById('hud-say').textContent = 'The server is being started anew. You go on from here in about 20 s'; for (const [id, text] of Object.entries(${JSON.stringify(LINES)})) { const e = document.createElement('div'); e.id = id; e.textContent = text; document.body.append(e); }`);
     await put({ walking: true, way: 2 });
     await sleep(500);

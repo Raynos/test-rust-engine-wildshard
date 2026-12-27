@@ -44,7 +44,7 @@
     #touch .stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(232, 244, 250, .6); }
     #touch .stick.fast { border-color: #8fe3ff; }
     #touch .stick.fast i { background: rgba(143, 227, 255, .85); }
-    #touch .stick.rest { opacity: .5; background: none; }
+    #touch .stick.rest { opacity: .6; background: none; box-shadow: 0 0 0 1.5px rgba(6, 14, 22, .4); }
     #touch .stick.rest i { background: rgba(232, 244, 250, .35); }
     #touch button {
       position: absolute; box-sizing: border-box; padding: 0; width: 56px; height: 56px; border: 1.5px solid rgba(232, 244, 250, .5); border-radius: 50%; background: rgba(6, 14, 22, .5);
@@ -63,7 +63,7 @@
     /* What is said while one plays: under the map, over the head of whoever plays, or lying down between the menu's button and the map. */
     #hud-say, html[data-thumbs][data-playing] :is(#waits, #note, #menu-note) {
       position: fixed; left: 50% !important; top: var(--say) !important; bottom: auto !important; transform: translateX(-50%) !important; box-sizing: border-box; width: max-content !important; max-width: var(--wide) !important;
-      padding: 6px 12px !important; border-radius: 4px !important; background: rgba(6, 14, 22, .78) !important; color: #e6f2f8 !important; font: 13px/1.35 ui-monospace, Menlo, monospace !important; text-align: center; text-wrap: balance; pointer-events: none;
+      padding: 0 !important; border: solid transparent; border-width: 6px var(--beside, 12px); border-radius: 4px !important; background: rgba(6, 14, 22, .78) border-box !important; color: #e6f2f8 !important; font: var(--letters, 13px)/1.35 ui-monospace, Menlo, monospace !important; text-align: center; text-wrap: balance; pointer-events: none;
     }
     #hud-say { z-index: 12; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     #hud-say:empty, html:not([data-thumbs][data-playing]) #hud-say, html:has(#states[data-shown]) #hud-say { display: none; }
@@ -73,7 +73,8 @@
     html[data-thumbs][data-playing]:has(#waits) :is(#note, #menu-note) { margin-top: calc(var(--under, 0px) + 54px); }
     html[data-thumbs][data-playing]:has(#note) #menu-note { display: none; }
     html[data-thumbs] { --say: calc(max(14px, env(safe-area-inset-top, 0px) + 6px) + var(--round, 108px) + 38px); --wide: min(360px, 100vw - 48px); }
-    @media (max-height: 500px) { html[data-thumbs] { --say: 16px; --wide: min(400px, 100vw - 330px); } }
+    @media (max-width: 360px) { html[data-thumbs] { --wide: calc(100vw - 28px); --letters: 12px; --beside: 7px; } }
+    @media (max-height: 500px) and (min-aspect-ratio: 1/1) { html[data-thumbs] { --say: 16px; --wide: min(400px, 100vw - 330px); } }
     html[data-thumbs][data-playing] :is(#version, #overlay) { display: none !important; }
   `;
   const layer = make("div", "");
