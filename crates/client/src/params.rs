@@ -609,11 +609,18 @@ pub fn loads_gently(name: &str, low: bool) -> bool {
     low && is_safaris(name)
 }
 
+/// Whether the browser that calls itself `name` runs on a phone or a tablet. An iPad says that it's a Mac, but no Mac has a
+/// touch screen.
+pub fn is_phone(name: &str, touch_points: i32) -> bool {
+    let named = |n: &str| name.contains(n);
+    ["iPhone", "iPad", "Android"].into_iter().any(named) || named("Macintosh") && touch_points > 1
+}
+
 /// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
 /// while its card makes one: an iPhone 13 flew 57 s after a first visit began, and with a helper after 9. Every browser on
 /// an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
-/// `phone`: the page has found a phone or a tablet. An iPad calls itself a Mac, so its name alone doesn't say it. A Mac
-/// gets no helper: nobody has shown that it gains, and in the one visit that was tried all was sharp far later with it.
+/// `phone`: see `is_phone`. A Mac gets no helper: nobody has shown that it gains, and in the one visit that was tried all
+/// was sharp far later with it.
 pub fn makers_of(name: &str, phone: bool) -> u32 {
     (phone && is_safaris(name)) as u32
 }
@@ -698,14 +705,16 @@ mod tests {
         ];
         assert!(safari.iter().all(|name| makers_of(name, true) == 1 && loaders_of(name, true) == 1 && loaders_of(name, false) == 4));
         assert!(safari.iter().all(|name| loads_gently(name, true) && !loads_gently(name, false)));
-        assert_eq!(makers_of(&safari[3], false), 0, "a Mac: no fingers touch it");
+        let of = |name: &str, touch_points| makers_of(name, is_phone(name, touch_points));
+        assert!(safari[..3].iter().all(|name| of(name, 5) == 1));
+        assert_eq!([of(&safari[3], 5), of(&safari[3], 0)], [1, 0], "an iPad, and a Mac");
         let others = [
             format!("{mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36".into(),
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) Gecko/20100101 Firefox/148.0".into(),
         ];
         // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
-        assert!(others.iter().all(|name| makers_of(name, true) + makers_of(name, false) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
+        assert!(others.iter().all(|name| makers_of(name, true) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }

@@ -743,13 +743,9 @@ fn watch_size(window: &Window, canvas: &HtmlCanvasElement, shared: &Shared) -> R
     Ok(())
 }
 
-/// Phones and tablets. An iPad says that it's a Mac, but no Mac has a touch screen.
 fn is_phone(window: &Window) -> bool {
     let navigator = window.navigator();
-    let name = navigator.user_agent().unwrap_or_default();
-    let named = |n: &str| name.contains(n);
-    ["iPhone", "iPad", "Android"].into_iter().any(named)
-        || (named("Macintosh") && navigator.max_touch_points() > 1)
+    crate::params::is_phone(&navigator.user_agent().unwrap_or_default(), navigator.max_touch_points())
 }
 
 /// Draws the overlay's text into a picture for the engine to paint. While flying, nothing

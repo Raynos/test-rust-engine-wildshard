@@ -1,4 +1,5 @@
-// Which machines `web/phone.js` takes for phones and tablets. They get low graphics, and in Safari's engine a helper for shaders.
+// Which machines `web/phone.js` takes for phones and tablets. They get low graphics. The engine has a rule of its own for
+// all else, `is_phone` in `params.rs`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
