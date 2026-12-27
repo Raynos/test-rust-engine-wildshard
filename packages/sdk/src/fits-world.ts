@@ -4,10 +4,11 @@ import type { OpenPack } from './read.ts';
 
 /** Half of a zone's own square, and half of its cell. Between the two lie the roads of the world. */
 export const SQUARE = 250, CELL = 281.25;
-/** How far past its cell a zone may reach where that is allowed. The cook says the same of neighbours: `crates/cook/src/world.rs`. */
+/** The most that a world's layout may let a zone reach past its cell. The cook looks after what comes near a neighbour then. */
 export const PAST = 24;
-/** Chosen, not given by the engine: how tall somebody is who arrives, and how far over and under the ground a spawn may lie. Tried on nine real zones. */
-const TALL = 1.8, OVER = 1.5, UNDER = .5;
+/** Chosen, not given by the engine: how tall somebody is who arrives, how far a spawn may lie over the ground and how far in it, and from which height on something is a step
+ *  and no longer part of the ground. Tried on nine real zones. */
+const TALL = 1.8, OVER = 1.5, UNDER = .5, STEP = .3;
 
 /** Heights of all that is drawn whole or marked solid, on the vertical line through a place. Not of what moves, plants, nor what one goes or sees through. */
 function heightsAt(open: OpenPack, x: number, z: number): number[] {
@@ -50,26 +51,28 @@ function reaching(open: OpenPack, axis: 0 | 2, sign: 1 | -1, past: number): stri
   return [...far].sort((a, b) => b[1] - a[1]).map(([name, at]) => `${name || 'something without a name'} (${at.toFixed(1)} m)`);
 }
 
-/** `faults`: with these it can't stand in a world. `notes`: what its author should know. */
-export function fitsWorld(open: OpenPack): { faults: string[]; notes: string[] } {
+/** `faults`: with these it can't stand in a world. `notes`: what its author should know. `past`: metres that this world's layout lets it reach past its cell. Only whoever puts a world together
+ *  gives them, never the zone or its author. */
+export function fitsWorld(open: OpenPack, past = 0): { faults: string[]; notes: string[] } {
   const { pack: p } = open, faults: string[] = [], notes: string[] = [], b = p.zone.bounds;
-  // Here a zone's permission to reach past its cell will be read, once there is a way to give one: then `most` is CELL + PAST for it.
-  const most: number = CELL;
+  if (!(past >= 0 && past <= PAST)) throw new Error(`a world lets a zone reach 0 to ${PAST} m past its cell, and not ${past}`);
+  const most = CELL + past;
   for (const [side, axis, sign] of SIDES) {
     const at = sign * b[axis + (sign > 0 ? 3 : 0)]!;
     if (at <= SQUARE + 1) continue;
     const isOver = at > most, all = reaching(open, axis, sign, isOver ? most : SQUARE + 1), who = all.length ? `${all.slice(0, 5).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}` : 'something that moves';
-    if (isOver) faults.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle, ${(at - most).toFixed(1)} m too far: past ${most} m its neighbour begins. What reaches out there: ${who}`);
+    if (isOver) faults.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle, ${(at - most).toFixed(1)} m too far: past ${most} m its neighbour begins. What reaches out there: ${who}. Bring it in; if the zone can't be without it, write to whoever you hand the zone in to`);
     else notes.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle. Up to ${most} m that may be, but past its own ${SQUARE} m the world's roads run. What reaches out there: ${who}`);
   }
   if (!p.spawns.length) faults.push("nobody can arrive: say zone.spawn([x, y, z]) where one begins");
+  // The engine puts people at the first one. The others are there for somebody to use later, so they stop nobody.
   p.spawns.forEach(({ pos: [x, y, z] }, i) => {
-    const who = `spawn ${i + 1} at ${[x, y, z].map((v) => v.toFixed(1)).join(', ')}`;
-    if (Math.max(Math.abs(x), Math.abs(z)) > SQUARE) { faults.push(`${who} is outside the zone's ${2 * SQUARE} m square`); return; }
+    const say = i ? notes : faults, who = `spawn ${i + 1} at ${[x, y, z].map((v) => v.toFixed(1)).join(', ')}`;
+    if (Math.max(Math.abs(x), Math.abs(z)) > SQUARE) { say.push(`${who} is outside the zone's ${2 * SQUARE} m square`); return; }
     const all = heightsAt(open, x, z), ground = Math.max(...all.filter((h) => h <= y + UNDER));
-    if (ground < y - OVER) { faults.push(`${who} hangs in the air: ${Number.isFinite(ground) ? `the ground is ${(y - ground).toFixed(1)} m lower` : 'nothing is under it'}. zone.heightAt(x, z) gives the height of the ground`); return; }
-    const over = Math.min(...all.filter((h) => h > ground + .3));
-    if (over < ground + TALL) faults.push(`${who} is no place to stand: something is ${(over - ground).toFixed(1)} m over the ground there, and somebody is ${TALL} m tall`);
+    if (ground < y - OVER) { say.push(`${who} hangs in the air: ${Number.isFinite(ground) ? `the ground is ${(y - ground).toFixed(1)} m lower` : 'nothing is under it'}. zone.heightAt(x, z) gives the height of the ground`); return; }
+    const over = Math.min(...all.filter((h) => h > ground + STEP));
+    if (over < ground + TALL) say.push(`${who} is no place to stand: something is ${(over - ground).toFixed(1)} m over the ground there, and somebody is ${TALL} m tall`);
   });
   return { faults, notes };
 }
