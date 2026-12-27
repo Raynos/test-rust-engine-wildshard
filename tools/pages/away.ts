@@ -25,7 +25,8 @@ writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card
   const B = GPUBuffer.prototype, Q = GPUQueue.prototype;
   card.onmessage = ({ data }) => {
     if (data.lose) Object.assign(owed, data.lose), kept = 0;
-    else if (data === "?") card.postMessage({ sent, kept, maps, hung, early, asked });
+    // The loaders are made of the same file, and send nothing.
+    else if (data === "?") sent > 0 && card.postMessage({ sent, kept, maps, hung, early, asked });
     // The card goes away, and the next so many requests get none.
     else if (data.dies !== undefined) { refuses = data.dies; device?.destroy(); }
     // The phone sleeps now, and the card will answer so many ms after the first question that follows, or never.
@@ -86,14 +87,16 @@ try {
     if (state === 'loading') await p.goto(`${s.url}?low=1&menu=0&fresh=${Math.floor(Math.random() * 9999)}`, { waitUntil: 'commit' });
     if (!await until(state === 'loading' ? 'window.engine2?.canFly?.()' : 'window.engine2.state() === "running"', 240_000)) { says(false, `${state}: it never got there; ${said.join(' | ')}`); break; }
     const is = () => ask('window.engine2.state()');
-    const at = await is();
+    const at = await is(), before = await ask('askCard()');
+    await sleep(1000);
+    const seen = (await ask('askCard()'))?.sent - before?.sent;
     await ask('(card.postMessage({ lose: { reports: 2, numbers: 1 } }), away(true))');
     await sleep(LAST_MS);
     await ask('(card.postMessage({ lose: { reports: 0, numbers: 0 } }), 0)');
     const first = await ask('askCard()');
     await sleep(3000);
     const last = await ask('askCard()'), back = await ask('(away(false), longest(2500))');
-    says(last && first && last.sent === first.sent, `"${at}", hidden for 3 s: ${last?.sent - first?.sent} times work went to the card after the first ${LAST_MS} ms`);
+    says(seen > 5 && last && first && last.sent === first.sent, `"${at}", ${seen} times work went to the card in 1 s in view; hidden for 3 s: ${last?.sent - first?.sent} times work went to the card after the first ${LAST_MS} ms`);
     says(back <= BACK_MS, `"${at}", seen again: the pictures stood still for ${back} ms at most; "${await is()}" after it`);
     // Numbers are on their way when the phone sleeps, and the card stands for another 0.3 s after it is taken up.
     const open = await ask('askCard()');
