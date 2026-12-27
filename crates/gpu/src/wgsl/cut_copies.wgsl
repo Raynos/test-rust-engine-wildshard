@@ -33,8 +33,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   // Most copies are out of view, whichever way they are turned. The exact test comes once it is known how.
   if (!ws_ball_in_view(ws_from_eye(carrier, pos), (length(ball.xyz) + ball.w) * big + 2.0)) { return; }
 
-  // Copies with nothing to replace them shrink away one by one, in a fixed order. When their batch
-  // comes or goes, each takes all of its time for that: a tenth of it would be a single picture.
+  // When their batch comes or goes, each takes all of its time for that: a tenth of it would be a single picture.
   let tree = ws_tables[model + 2u] != 0u;
   let test = u32(ws_frame.detail.w);   // `View::crowns`
   var grow = 1.0;
@@ -42,13 +41,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   if (gone_at > 0.0) {
     let thin_from = ws_f32(spot.run + 2u);
     let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);
-    let share = (gone_at - far) / max(gone_at - thin_from, 1e-3);
-    // Each does so on a part of the way, so that a wood thins out tree by tree. The part is an
-    // eleventh for small things, and up to all of it for a giant: at 40 m/s and 30 pictures a second,
-    // seen from the side, none changes by more than 8 of 1,504 rows at once. `far` goes to its foot,
-    // so from above, close to a giant's tip, it can be 15.
-    let steep = clamp((gone_at - thin_from) * (gone_at + thin_from) / (450.0 * big * ball.w), 1.0, 11.0);
-    grow = min(clamp(share * steep - rank * (steep - 1.0), 0.0, 1.0), batch);
+    grow = min(ws_left(far, thin_from, gone_at, rank, big * ball.w), batch);
     if (tree && (test & 127u) != 0u) { grow = f32((test & 127u) - 1u) / 100.0; }
     grow = round(grow * 255.0) / 255.0;
     if (grow <= 0.0) { return; }
