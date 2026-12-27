@@ -10,8 +10,7 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   the edges smoothed afterwards, no shadow of the sun, plainer ground, plants full only a third as far out, and at most 60 pictures a second.
   The world's buffers have sizes of their own there, and where a card binds less than all of them take, they lie in two.
   [How it works, and what stops which phone](low.md)
-  - An iPhone 13, hot, flew for three minutes. Straight ahead it had 45, 49 and 57 pictures a second, minute by minute, and over
-    Brasscap 42, 46 and 48
+  - A hot iPhone 13 has about 45 to 50 pictures a second, 42 at the lowest, flown on a build shortly before this one
   - What the next step may bring: with the world drawn for every second picture only, which is NOT in, the same phone had 57 to 61 in
     Pine Hollow, Sky Reach and Brasscap and 46 to 57 over the Village, and its page took at most 840 MB. In fast flight detail is
     coarser since then, which brought the Village on a lap from 59 to 62
