@@ -973,7 +973,7 @@ impl Renderer {
         row.soft[3] = hiding as u32 as f32;
         let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
         let sunned = sun.is_some();
-        let two = hiding && self.stop == 0 && self.repeat <= 1 && self.has_two_passes();
+        let two = hiding && view.two_passes && self.stop == 0 && self.repeat <= 1 && self.has_two_passes();
         if two {
             self.worlds += !self.keep_names as u32;
             row.mist_from[3] = (self.worlds & 1) as i32;
@@ -1150,7 +1150,7 @@ impl Renderer {
         Some(report)
     }
 
-    fn has_two_passes(&self) -> bool {
+    pub fn has_two_passes(&self) -> bool {
         let culls = self.engine.culls.as_ref().is_some_and(|c| c.iter().all(Later::is_there));
         culls && self.targets.second.as_ref().is_some_and(|s| s.grid.is_there())
     }

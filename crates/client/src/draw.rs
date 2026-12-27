@@ -30,7 +30,7 @@ use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
-use crate::hiding::{Hiding, Trunks};
+use crate::hiding::{Hiding, Trial};
 use crate::thin::{self, Thin};
 use crate::live::{Around, Live};
 use crate::loss;
@@ -369,7 +369,11 @@ struct App {
     detail_from: Option<WorldPos>,
     hiding: Hiding,
     thin: Thin,
-    trunks: Trunks,
+    trunks: Trial,
+    /// The world in two passes.
+    two: Trial,
+    /// `Params::passes`, or what a test says.
+    passes: u32,
     /// Where the camera looked in the last frame.
     looked: Vec3,
     most_pipelines: u32,
@@ -454,6 +458,8 @@ impl App {
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
+            // The same: a place in one pass and in two, beside each other.
+            self.passes = n("passes").map_or(self.params.passes, |p| p as u32);
             self.early = n("early").map_or(self.params.early, |e| e != 0.0);
             self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
             if let Some(w) = &mut self.world {
@@ -1399,6 +1405,7 @@ impl App {
         let hiding = self.params.hiding && self.taken.hiding() && !self.show_hidden && pays;
         // Those come and go also while the time stands, or a price taken then wouldn't be what a player pays.
         let trunks = self.trunks.now(r.frame_number() + 1);
+        let two = r.has_two_passes() && self.two.now(r.frame_number() + 1);
         let small = r.pools.sizes.pages < gpu::rows::PoolSizes::LAPTOP.pages;
         let view = View {
             cell: here.cell,
@@ -1422,6 +1429,7 @@ impl App {
             detail_from,
             copies_to: self.thin.now(next),
             hiding,
+            two_passes: self.passes == 2 || self.passes == 1 && two,
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),
             // Not on phones, until its price is known there.
             sun: world.as_deref().and_then(World::sun).filter(|_| self.sun > 0 && !self.phone),
@@ -1521,7 +1529,9 @@ impl App {
             let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
-            self.trunks.counted(s.frame, s.seen, s.hidden > 0);
+            // In two passes trunks don't hide anything of their own.
+            self.trunks.counted(s.frame, s.seen, s.hidden > 0 && !(r.has_two_passes() && self.two.was_on(s.frame)));
+            self.two.counted(s.frame, s.seen, s.hidden > 0);
             let settling = self.still || world.is_some_and(World::settles);
             let counts = thin::Counts { portions: s.portions, copies_looked_at: s.copies_looked_at, full };
             let load = thin::load(counts, &r.pools.sizes, r.first_copy(), copies);
@@ -1941,7 +1951,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2054,7 +2064,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
@@ -2264,7 +2274,9 @@ async fn run(
         detail_from: None,
         hiding: Hiding::default(),
         thin: Thin::default(),
-        trunks: Trunks::default(),
+        trunks: Trial::of_trunks(),
+        two: Trial::of_passes(),
+        passes: params.passes,
         looked: Vec3::ZERO,
         most_pipelines: 0,
         on_frame: None,

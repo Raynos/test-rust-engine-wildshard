@@ -797,6 +797,8 @@ pub struct View {
     pub copies_to: f32,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
+    /// Where `Setup::passes` allows it, and only with `hiding`: draw this world in two passes. The picture is the same.
+    pub two_passes: bool,
     /// Trunks, rocks and houses hide things too: the least radius of one as a share of half the screen's height. None: only the
     /// land does.
     pub trunks: Option<f32>,
@@ -933,6 +935,7 @@ pub(crate) mod tests {
             detail_from: Vec3::ZERO,
             copies_to: 1.0,
             hiding: true,
+            two_passes: false,
             trunks: None,
             sun: None,
             sun_always: false,

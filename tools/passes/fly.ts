@@ -1,4 +1,4 @@
-// Is anything late when the world is drawn in two passes (`passes=1`)? Flies ways picture by picture, and draws each place three times from
+// Is anything late when the world is drawn in two passes (`passes=2`)? Flies ways picture by picture, and draws each place three times from
 // the same clock and the same loaded world: whole with nothing hidden, in two passes, and whole again. The first pass then knows only the names of the
 // place before. What differs from both whole ones, where those agree, is a fault.
 //
@@ -44,7 +44,7 @@ mkdirSync(out, { recursive: true });
 const server = spawn(process.env.SERVER!, ['--port', '0', '--dir', page, '--data', world], { stdio: ['ignore', 'pipe', 'inherit'] });
 process.on('exit', () => server.kill('SIGKILL'));
 const at = (await new Promise<string>((up) => server.stdout.once('data', (d) => up(String(d).split('\n')[0]!.trim())))).replace(/\/$/, '');
-const view = await Page.open(`${at}/?menu=0&world=world&passes=1`, SIZE, new Steps());
+const view = await Page.open(`${at}/?menu=0&world=world&passes=2`, SIZE, new Steps());
 const WHOLE = '{ still: true, showHidden: true }', TWO = '{ still: true }';
 let bad = 0;
 try {

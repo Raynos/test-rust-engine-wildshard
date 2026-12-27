@@ -56,10 +56,16 @@ impl Hiding {
     }
 }
 
-/// The same for trunks, rocks and houses that hide things on top of what the land does: `gpu::trunks`. How much they save
-/// only shows beside a frame without them. So now and then one frame goes the other way.
+/// The same for what hides things on top of what the land does. How much it saves only shows beside a frame without it. So now
+/// and then one frame goes the other way.
 #[derive(Debug)]
-pub struct Trunks {
+pub struct Trial {
+    /// While on, a single frame in so many goes without.
+    leaves: u64,
+    /// While off, so many frames in a row have it when it is tried.
+    tries: u64,
+    /// Clusters it has to save to come, and to stay: less, or it would come and go near the limit.
+    worth: [u32; 2],
     pays: bool,
     /// One bit for each of the last 64 frames: was it on?
     was_on: u64,
@@ -67,37 +73,39 @@ pub struct Trunks {
     last: Option<(u64, u32)>,
 }
 
-/// While on, a single frame in so many goes without: some ten seconds.
-const LEAVE_EVERY: u64 = 600;
 /// While off, a single frame in so many has them.
 const COME_EVERY: u64 = 60;
-/// They leave only where they save less than half of what brings them, or they would come and go near the limit.
-const TOO_LITTLE: u32 = WORTH / 2;
 /// Frames this near to each other show the same.
 const NEAR_BY: u64 = 4;
 
-impl Default for Trunks {
-    fn default() -> Self {
-        Trunks {
-            pays: true,
-            was_on: 0,
-            last: None,
-        }
+impl Trial {
+    /// Trunks, rocks and houses: `gpu::trunks`.
+    pub fn of_trunks() -> Trial {
+        // Some ten seconds.
+        Trial { leaves: 600, tries: 1, worth: [WORTH, WORTH / 2], pays: true, was_on: 0, last: None }
     }
-}
 
-impl Trunks {
+    /// The world in two passes: `View::two_passes`. The first frame has no names to go by yet, so three are tried. What the
+    /// card has to keep between the passes costs about as much as 17,000 clusters: docs/two-passes.md.
+    pub fn of_passes() -> Trial {
+        Trial { leaves: 120, tries: 3, worth: [30_000, 20_000], ..Trial::of_trunks() }
+    }
+
     /// Which frames had it stays known: some of them are still being counted.
     pub fn jumped(&mut self) {
         (self.pays, self.last) = (true, None);
     }
 
     pub fn now(&mut self, frame: u64) -> bool {
-        let every = if self.pays { LEAVE_EVERY } else { COME_EVERY };
-        let on = self.pays != frame.is_multiple_of(every);
+        let (every, tries) = if self.pays { (self.leaves, 1) } else { (COME_EVERY, self.tries) };
+        let on = self.pays != (frame % every < tries);
         let bit = 1 << (frame % 64);
         self.was_on = self.was_on & !bit | if on { bit } else { 0 };
         on
+    }
+
+    pub fn was_on(&self, frame: u64) -> bool {
+        self.was_on >> (frame % 64) & 1 != 0
     }
 
     /// What the card drew in a frame, a few frames later. `hiding`: the land hid things in it, or nothing did.
@@ -106,13 +114,12 @@ impl Trunks {
             self.last = None;
             return;
         }
-        let on = |f: u64| self.was_on >> (f % 64) & 1 != 0;
         if let Some((before, then)) = self.last.replace((frame, clusters))
             && frame.saturating_sub(before) <= NEAR_BY
-            && on(frame) != on(before)
+            && self.was_on(frame) != self.was_on(before)
         {
-            let saved = if on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
-            self.pays = saved > if self.pays { TOO_LITTLE } else { WORTH };
+            let saved = if self.was_on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
+            self.pays = saved > self.worth[self.pays as usize];
         }
     }
 }
@@ -123,9 +130,9 @@ mod tests {
 
     #[test]
     fn trunks_stay_on_only_where_they_save_enough() {
-        let mut t = Trunks::default();
+        let mut t = Trial::of_trunks();
         let mut on = 0;
-        let mut stand = |t: &mut Trunks, frames: std::ops::Range<u64>, without: u32, with: u32| {
+        let mut stand = |t: &mut Trial, frames: std::ops::Range<u64>, without: u32, with: u32| {
             on = 0;
             for f in frames {
                 on += t.now(f) as u32;
@@ -146,6 +153,29 @@ mod tests {
         assert!(stand(&mut t, 4801..6001, 100_000, 90_000) > 1190);
         assert!(stand(&mut t, 6001..7201, 100_000, 93_000) < 620);
         assert_eq!(stand(&mut t, 7201..8401, 100_000, 90_000), 20);
+    }
+
+    #[test]
+    fn two_passes_come_where_much_is_hidden_though_the_first_of_them_knows_no_names() {
+        let mut t = Trial::of_passes();
+        let mut stand = |frames: std::ops::Range<u64>, without: u32, with: u32| {
+            let mut on = 0;
+            for f in frames {
+                on += t.now(f) as u32;
+                if f >= 3 {
+                    let drew = |t: &Trial, f: u64| if t.was_on(f) && t.was_on(f - 1) { with } else { without };
+                    let count = drew(&t, f - 3 + u64::from(f == 3));
+                    t.counted(f - 3, count, true);
+                }
+            }
+            on
+        };
+        // Brasscap's street, Pine Hollow's wood, the canyon, and the street again.
+        assert!(stand(1..1201, 8_459, 7_460) < 190);
+        assert_eq!(stand(1201..1801, 8_459, 7_460), 30);
+        assert!(stand(1801..3001, 141_000, 42_150) > 1130);
+        assert!(stand(3001..4201, 167_000, 78_700) > 1180);
+        assert!(stand(4201..5401, 8_459, 7_460) < 190);
     }
 
     #[test]

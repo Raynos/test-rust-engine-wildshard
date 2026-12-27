@@ -74,8 +74,14 @@ Pine Hollow, the view over the wood, as above. Middle of the runs, one pass and 
 - The kept targets can't share their room with those of the glow or the last step: WebGPU can't lay two textures into one
   place, and those have one sample. Nor can the depth be smaller than the colour it is drawn with.
 
-**Where it is on:** nowhere by itself yet. `passes=1` turns it on where the large pools are, but not in Low, which takes one
-sample, and not on phones, which have pools of their own.
+## Where it is on
+
+- Nowhere by itself yet: `Params::passes` is 0. 1 turns it on where it pays, 2 everywhere, for tests. The change is one line in
+  params.rs, and `?passes=1` does the same for one page.
+- Also with 1 or 2 only where the large pools are. Low takes one sample and phones have pools of their own, so neither has it.
+- **Where it pays** (`hiding::Trial`): what the card has to keep costs the same everywhere, so a place has to save something. One
+  world in 120 is drawn in one pass, or three in 60 in two, and the two counts say what two passes save. They come from 30,000
+  clusters on and leave below 20,000. The picture is the same either way, so nobody sees them come or go.
 
 ## Open
 
