@@ -111,6 +111,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   gone?: number; thin?: number;                 // with far "none": metres by which it is gone, and where it
                                                 // starts to thin out (0.8 of gone at most)
   loads?: number;                               // metres up to which it is loaded at full detail, if further
+  starts?: number;                              // of what stands in for such a thing: nearer than this it isn't drawn
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
   solid?: false;                                // people go through it; without it the cook decides
@@ -234,6 +235,21 @@ the same ones:
   the ground there.
 - The graphics card grows them each frame into the same lists as copies of models. The rule
   lives in `crates/format/src/field.rs`, and a test compares the shader's version with it.
+
+### Plain shapes that stand in from afar
+
+A tree that leaves with distance has a plain shape at its place, which stays and hides inside it near by. With `starts` that shape
+isn't drawn at all while the tree is there. In the file it is the `thin_from` of a run without `gone_at` (`format::batch::starts`).
+
+- `cut_copies.wgsl` draws it from `min(starts * View::copies_to, View::whole_to)` on. Over the last 5 m before that it grows out of
+  its axis, so it is whole where the tree begins to thin out: there is never a place with neither.
+- `whole_to` is one number for each picture, from `Brain::whole_to` in `crates/stream/src/fulls.rs`: no tree in view that has such a
+  shape is missing, or only partly there, nearer than this. It falls at once and rises by 10 m a second. That file lists all
+  that can leave out a tree, also what only the client knows: no room for its model, or room that came only just now.
+- The sun's shadow picture gets 0 and so draws all such shapes, whatever is loaded.
+- Nobody writes down which tree belongs to which shape. The cook refuses a `starts` that isn't where the things at its place begin
+  to thin out, or up to a tenth before. So the streamer finds them by their distance and place (`Costs::mark`).
+- Where copies have become part of the land's shape, from some distance on, `starts` can't hold. The cook refuses it there.
 
 ### What the numbers mean
 

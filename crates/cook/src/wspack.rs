@@ -129,6 +129,10 @@ json! {
         /// isn't loaded isn't drawn. Only with `gone`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         loads: Option<f32>,
+        /// Of a plain shape that stands in from afar for something that leaves, at the very same places: metres nearer than which it
+        /// isn't drawn, as long as that is there. Not with `gone`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        starts: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mover: Option<usize>,
         /// False if it throws no shade, such as a ceiling of water.
@@ -541,6 +545,18 @@ impl Pack {
             if let Some(m) = s.mover {
                 within(m, j.movers.len(), format!("{what}.mover"))?;
             }
+            if let Some(starts) = s.starts {
+                let bad = |why: &str| Err(format!("{what} ({}): {why}", j.meshes[s.mesh].name));
+                if s.far == Some(Far::None) || s.gone.is_some() {
+                    return bad("`starts` is for what stays, so not with `far: none` or `gone`");
+                }
+                if s.mover.is_some() || s.kind == Kind::Plant {
+                    return bad("`starts` isn't for plants or for what a mover carries");
+                }
+                if !(starts > 0.0 && starts <= 500.0) {
+                    return bad("`starts` has to be over 0 m and 500 m at most");
+                }
+            }
             if s.gone.is_some() || s.thin.is_some() || s.loads.is_some() {
                 let bad = |why: &str| Err(format!("{what} ({}): {why}", j.meshes[s.mesh].name));
                 let Some(gone) = s.gone else { return bad("`thin` and `loads` need `gone`") };
@@ -871,6 +887,7 @@ impl PackBuilder {
             gone: None,
             thin: None,
             loads: None,
+            starts: None,
             mover: None,
             shade: None,
             casts: None,

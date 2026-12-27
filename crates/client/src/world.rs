@@ -94,6 +94,8 @@ const SWIFT_S: f64 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
+/// Seconds in which models grow in that got their room late: as in cut_copies.wgsl.
+const LATE_S: f32 = 0.5;
 /// Milliseconds after which one can fly whatever is still missing, once all that was to come is on the
 /// disk: with ground to stand on, and without. On a slow computer detail may arrive for ever.
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
@@ -388,6 +390,8 @@ pub struct World {
     pub frames: bool,
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
+    /// For `View::whole_to`.
+    pub whole_to: f32,
     last_at: Option<WorldPos>,
     /// Left over by `update`, for `update_rest`.
     rest: Option<Step>,
@@ -640,6 +644,7 @@ impl World {
             looks: Looks::default(),
             frames: true,
             still: false,
+            whole_to: 0.0,
             showed: vec![NO_PART; entries],
             pages_on: vec![[0; PART_STEPS]; layout.places.len()],
             opens: vec![NO_ENTRY; entries],
@@ -2091,6 +2096,7 @@ impl World {
         });
         self.active = active;
         self.share_rooms(r);
+        self.whole_to = self.trees_there();
         let (places, threes, blocks) = self.block_counts;
         let mut left = &self.changed[..];
         while let Some(&first) = left.first() {
@@ -2127,6 +2133,22 @@ impl World {
         Some(self.facts_of(place).head.part_steps[step])
     }
 
+    /// Up to so many metres every tree is there that a plain shape stands in for from afar: `stream::fulls`. The streamer knows
+    /// what is loaded. Here is what the card leaves out all the same, in `place` of cut_copies.wgsl: a model whose parts have
+    /// no room in its zone, and one that is only just growing in because they got it late.
+    fn trees_there(&mut self) -> f32 {
+        let (kinds, places, rooms, late, time) = (&self.kinds, &self.layout.places, &self.rooms, &self.late, self.time);
+        let there = |place: u32, model: u32| {
+            let i = place as usize;
+            let (Some(room), Some(m)) = (rooms.of(i), kinds[places[i].kind as usize].facts.models.get(model as usize)) else {
+                return false;
+            };
+            let (end, (from, came)) = (m.first_part + m.parts, late[i]);
+            end <= room.parts.len && !(from != 0 && end >= from && (0.0..LATE_S).contains(&(time - came)))
+        };
+        self.brain.whole_to(there, self.still)
+    }
+
     /// Gives rooms to the zones that want one or a larger one, and writes only what that changes.
     fn share_rooms(&mut self, r: &Renderer) {
         let mut wants = std::mem::take(&mut self.wants);
@@ -2147,7 +2169,7 @@ impl World {
                 let away = self.cells_away(place);
                 // As in cut_copies.wgsl.
                 let (late, came) = self.late[place];
-                let slides = late > 0 && (0.0..0.5).contains(&(self.time - came));
+                let slides = late > 0 && (0.0..LATE_S).contains(&(self.time - came));
                 wants.push(Want {
                     place: i,
                     away,

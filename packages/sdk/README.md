@@ -490,6 +490,8 @@ you stand on it, and one whose origin is far from its shape may never show at al
   loaded at full detail, if that should be further than `gone`: `{ gone: 128, thin: 95, loads: 430 }`. It costs memory, no drawing.
 - **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
   hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
+  With `far(shape, 'auto', { starts: 95 })` it isn't drawn nearer than 95 m, as long as all the things it stands for are really
+  there. Give the thing's `thin`, or up to a tenth less; the build and the cook refuse anything else.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
   puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
   its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its

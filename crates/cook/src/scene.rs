@@ -113,6 +113,8 @@ pub struct Set {
     pub leave: Option<[f32; 2]>,
     /// Up to where it is loaded at full detail, if the author wants it further than it is drawn.
     pub loads: Option<f32>,
+    /// It stands in from afar for something that leaves, and isn't drawn nearer than this. See `stand_ins::starts`.
+    pub starts: Option<f32>,
     pub diameter: f32,
     pub mover: Option<usize>,
     /// Whether it throws shade.
@@ -218,7 +220,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let hangs = i.strands == Some(true) && i.kind == Kind::Plant;
         let low = i.undergrowth == Some(true);
         // (no more than twelve parts: a longer tuple can't be a key)
-        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, (leave.map(|l| l.map(f32::to_bits)), loads.map(f32::to_bits)), i.mover, shade, casts, soft);
+        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, (leave.map(|l| l.map(f32::to_bits)), [loads, i.starts].map(|v| v.map(f32::to_bits))), i.mover, shade, casts, soft);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -228,6 +230,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 far,
                 leave,
                 loads,
+                starts: i.starts,
                 diameter: 0.,
                 mover: i.mover,
                 shade,

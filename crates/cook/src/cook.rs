@@ -88,6 +88,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         Ok(all)
     };
     let all = marked(&pack_file, &src)?;
+    crate::stand_ins::starts(&src, &all, |s| json.meshes[s.mesh].name.clone())?;
     if options.progress {
         for s in all.iter().filter(|s| s.cards || s.small || s.hangs) {
             eprintln!("cook: {} x {}: {}", json.meshes[s.mesh].name, s.list.len(), if s.cards { "a bush of cards" } else if s.hangs { "a hanging plant in a crowd" } else { "a small plant in a crowd" });
@@ -327,6 +328,16 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
         .enumerate()
         .map(|(id, list)| make_batch(list, &models, &built, id as u32, &swept, grid))
         .collect();
+    // Far away copies are part of the land's own shape, and there nothing can leave out a stand-in. Detail gives way before that too.
+    for (list, (_, group, _)) in lists.iter().zip(&made) {
+        let joins = 0.75 * group.error * K_OVER_LIMIT;
+        for p in list {
+            let set = models[p.model];
+            if let Some(from) = set.starts.filter(|from| joins <= *from) {
+                return Err(format!("{} starts at {from} m, but from {joins:.0} m on it is part of the land's shape and always drawn", json.meshes[set.mesh].name));
+            }
+        }
+    }
     for (batch, group, merged) in made {
         groups.push(GroupOut { batch: Some(batches.len()), ..group });
         batches.push(batch);
@@ -1163,7 +1174,8 @@ fn trees(all: &[Set], baker: &mut Baker<'_>, options: &Options) -> (Vec<bool>, V
 
 /// One of a kind, or so few and light that copies cost less than a model.
 fn belongs_to_body(s: &Set, src: &Source) -> bool {
-    if s.mover.is_some() || s.kind == Kind::Plant || s.far == Far::None {
+    // Only a copy has a distance.
+    if s.mover.is_some() || s.kind == Kind::Plant || s.far == Far::None || s.starts.is_some() {
         return false;
     }
     let (n, tris) = (s.list.len(), src.tris.len());
@@ -1574,6 +1586,7 @@ fn ground_copies(
 ) -> Option<(Set, Set)> {
     let mat = &pack.json.materials[set.material];
     if set.mover.is_some()
+        || set.starts.is_some()
         || set.far != Far::Auto
         || set.list.len() < 32
         || !matches!(set.kind, Kind::Static | Kind::Rock)
@@ -1876,7 +1889,8 @@ fn make_batch(
                 } else if thins {
                     distances(p)
                 } else {
-                    [0.0; 2]
+                    // `format::batch::starts`
+                    [models[p.model].starts.unwrap_or(0.0), 0.0]
                 };
                 runs.push(InstanceRun {
                     model,

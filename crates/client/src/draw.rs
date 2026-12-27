@@ -1553,6 +1553,7 @@ impl App {
             lose_near: self.lose_near,
             detail_from,
             copies_to: self.thin.now(next),
+            whole_to: world.as_deref().map_or(0.0, |w| w.whole_to),
             hiding,
             two_passes: self.passes == 2 || self.passes == 1 && two,
             trunks: (self.params.trunks > 0 && trunks).then_some(self.params.trunks as f32 / 1000.0),

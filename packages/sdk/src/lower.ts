@@ -122,7 +122,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
         if (mesh < 0) { notes.push(`${who} has no triangles`); break; }
         if (place.leaving && (place.mover >= 0 || place.kind === 'plant')) throw new ZoneError(who, `it is a ${place.mover >= 0 ? 'mover' : 'plant'} and is told where to leave`, "use far(object, 'none') without a distance");
         if (place.strands && place.kind !== 'plant') throw new ZoneError(who, `it is marked with strands() and is a ${place.kind}`, "mark it with kind(object, 'plant') too");
-        const key = [mesh, row.index, place.space, place.mover, place.kind, place.strands, place.undergrowth, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.loads, place.leaving?.indoors, place.leaving?.shares, place.shade, place.casts, soft, surface, always, onFoot, Boolean(tinted)].join();
+        const key = [mesh, row.index, place.space, place.mover, place.kind, place.strands, place.undergrowth, place.far, place.leaving?.gone, place.leaving?.thin, place.leaving?.loads, place.leaving?.starts, place.leaving?.indoors, place.leaving?.shares, place.shade, place.casts, soft, surface, always, onFoot, Boolean(tinted)].join();
         let group = groups.get(key);
         if (!group) groups.set(key, group = { mesh, material: row.index, space: place.space, mover: place.mover, kind: place.kind, strands: place.strands, undergrowth: place.undergrowth, far: place.far, leaving: place.leaving, shade: place.shade, casts: place.casts, soft, surface, always, onFoot, xf: [], tint: tinted ? [] : null });
         const e = matrix.elements;
@@ -228,7 +228,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     if (g.surface !== null) colliders.push({ mesh: g.mesh, instances: i, surface: g.surface, ...(g.always ? { always: true as const } : {}), ...(g.onFoot ? { onFoot: true as const } : {}) });
     return {
       mesh: g.mesh, material: g.material, space: g.space, xf: data.add(Float32Array.from(g.xf), 12), ...(g.tint ? { tint: data.add(Float32Array.from(g.tint), 4) } : {}),
-      kind: g.kind, ...(g.strands ? { strands: true as const } : {}), ...(g.undergrowth ? { undergrowth: true as const } : {}), ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}), ...(g.leaving.loads !== undefined ? { loads: g.leaving.loads } : {}) } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.casts ? {} : { casts: false as const }), ...(g.soft ? { solid: false as const } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
+      kind: g.kind, ...(g.strands ? { strands: true as const } : {}), ...(g.undergrowth ? { undergrowth: true as const } : {}), ...(g.far ? { far: g.far } : {}), ...(g.leaving?.gone !== undefined ? { gone: g.leaving.gone, ...(g.leaving.thin !== undefined ? { thin: g.leaving.thin } : {}), ...(g.leaving.loads !== undefined ? { loads: g.leaving.loads } : {}) } : {}), ...(g.leaving?.starts !== undefined ? { starts: g.leaving.starts } : {}), ...(g.shade ? {} : { shade: false as const }), ...(g.casts ? {} : { casts: false as const }), ...(g.soft ? { solid: false as const } : {}), ...(g.mover >= 0 ? { mover: g.mover } : {}),
     };
   });
 

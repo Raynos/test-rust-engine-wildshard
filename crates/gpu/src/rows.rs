@@ -50,6 +50,7 @@ pub struct FrameRow {
     pub sun: [[f32; 4]; 4],
     pub strips: [[f32; 4]; STRIPS],
     pub beyond: [[f32; 4]; SKIES],
+    pub copies: [f32; 4],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -805,6 +806,9 @@ pub struct View {
     /// The share of their distances to which copies stand that nothing coarser replaces: 1, or less where not all of them
     /// find room. See thin.rs of the client.
     pub copies_to: f32,
+    /// Metres up to which every thing in view is wholly there that a plain shape stands in for from afar: nearer than that, and
+    /// than its author says, such a shape isn't drawn. 0 draws them all. `stream::Brain::whole_to`.
+    pub whole_to: f32,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
     /// Where `Setup::passes` allows it, and only with `hiding`: draw this world in two passes. The picture is the same.
@@ -898,6 +902,7 @@ impl View {
             sun: [[0.0; 4]; 4],
             strips: [[0.0; 4]; STRIPS],
             beyond: self.skies.map(|s| s.beyond),
+            copies: [self.whole_to, 0.0, 0.0, 0.0],
         }
     }
 
@@ -950,6 +955,7 @@ pub(crate) mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             copies_to: 1.0,
+            whole_to: 0.0,
             hiding: true,
             two_passes: false,
             trunks: None,

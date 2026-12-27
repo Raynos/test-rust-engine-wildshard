@@ -50,8 +50,11 @@ export const undergrowth = <T extends Object3D>(object: T): T => mark(object, { 
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
   if (leaving) {
-    const { gone, thin, loads, indoors, shares, from } = leaving, who = object.name || object.type;
-    if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
+    const { gone, thin, loads, starts, indoors, shares, from } = leaving, who = object.name || object.type;
+    if (starts !== undefined) {
+      if (how === 'none' || Object.entries(leaving).some(([k, v]) => k !== 'starts' && v !== undefined)) throw new ZoneError(who, 'it is told where it starts, and leaves too', "what starts takes the place of something else and stays: far(object, 'auto', { starts: ... })");
+      if (!(starts > 0 && starts <= 500)) throw new ZoneError(who, `starts is ${starts}`, 'give the metres at which the thing begins to thin out that it stands in for, 500 at most');
+    } else if (how !== 'none') throw new ZoneError(who, `far is '${how}', but it is told where to leave`, "use far(object, 'none', { gone: ... })");
     if (gone === undefined && thin !== undefined) throw new ZoneError(who, 'thin is given without gone', 'give both');
     if (gone !== undefined && !(gone > 0 && Number.isFinite(gone))) throw new ZoneError(who, `gone is ${gone}`, 'give the metres by which it is gone');
     if (thin !== undefined && !(thin >= 0 && thin <= gone! * 0.8)) throw new ZoneError(who, `thin is ${thin} with gone at ${gone}`, 'let it start to thin at 0.8 of gone or nearer, or its leaving shows');
@@ -80,6 +83,8 @@ export function pulse<T extends PointLight | SpotLight>(light: T, how: Pulse): T
 export interface Leaving { /** Metres by which it is gone. Without it, 80 to 500 m by its size. */ gone?: number; /** Metres where it starts to thin out: 0.8 of `gone` at most. */ thin?: number;
   /** Metres up to which it is loaded at full detail; `gone` if left out. Lower detail loads less far, about a third of it on small phones, and what isn't loaded isn't drawn. So give more than `gone` where it should
    *  still be drawn that far on those. It costs memory and loading, no drawing. */ loads?: number;
+  /** Not for what leaves, but for a plain shape that stands in for it from afar, at the very same places: `far(shape, 'auto', { starts: 95 })`. Nearer than so many metres it isn't drawn, and over the last 5 it grows out of its axis.
+   *  Give the metres at which the other begins to thin out, `thin`, or up to a tenth less. Where the other isn't there after all, it is drawn at any distance. */ starts?: number;
   /** Why it may go while someone could still stand at it, as in 'one room, seen only from inside'. Without this `wshard check` calls it a fault. */ indoors?: string;
   /** The engine measures from its origin. This moves the origin into the middle of its shape; the shape stays where it is. Not for what has a stand-in or a partner at the same place, such as a trunk and its crown: those have to share one. */ from?: 'own middle';
   /** What goes all at once, because its parts share one origin on purpose, as in 'the tiles of the Deep'. The check then measures all of them as one: none may go while someone is inside any other. */ shares?: string }

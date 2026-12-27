@@ -33,6 +33,7 @@ struct Frame {
   // it there?
   strips: array<vec4f, 11>,
   beyond: array<vec4f, 4>,   // of each of `skies`: how its zone's haze lies on what stands past the border: `ws_beyond`
+  copies: vec4f,             // x = metres up to which every thing is wholly there that a plain shape stands in for: `ws_starts`
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,

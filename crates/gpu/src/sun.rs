@@ -212,6 +212,8 @@ impl Strips {
         row.counts[0] |= 0x8000_0000;
         row.counts[3] = 0;
         row.sun = [[0.0; 4]; 4];
+        // And every shape that stands in for another, or shadows would come and go with what is loaded.
+        row.copies = [0.0; 4];
         Some(row)
     }
 

@@ -47,6 +47,11 @@ fn shoot(shots: &[Shot]) -> Option<Vec<Drawn>> {
 }
 
 fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
+    shoot_to(shots, 0.0, 1.0)
+}
+
+/// `whole_to`, `copies_to`: as in `View`.
+fn shoot_to(shots: &[Shot], whole_to: f32, copies_to: f32) -> Option<Vec<(Drawn, Stands)>> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
@@ -141,7 +146,8 @@ fn shoot_all(shots: &[Shot]) -> Option<Vec<(Drawn, Stands)>> {
         frame.cam_pos[3] = NOW;
         frame.cut = [1.0, 1.0, 1.0, 0.0]; // a metre away for a metre of error
         frame.soft = [1.0, 0.0, 1.0, 0.0];
-        frame.right[3] = 1.0;
+        frame.right[3] = 1.0 / copies_to;
+        frame.copies[0] = whole_to;
         let carrier = InstanceRow {
             transform: [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.],
             ..Zeroable::zeroed()
@@ -397,6 +403,44 @@ fn a_copy_whose_zone_got_room_late_grows_in() {
             assert!((size - want).abs() < 0.01, "{size} and not {want}");
         }
         assert_eq!(all[4].0, all[5].0, "in the end it is like any other");
+    }
+}
+
+/// A plain shape that stands in for a tree isn't drawn while the tree is there. It comes out of the trunk over the last 5 m, and
+/// is whole where the tree begins to thin out, or from where on trees may be missing.
+#[test]
+fn a_stand_in_starts_where_its_thing_begins_to_leave() {
+    // Up to where the trees are there, the share of their distances, and then how much there is of it at which distance.
+    type Case = (f32, f32, &'static [(f32, f32)]);
+    let cases: [Case; 5] = [
+        (1_000.0, 1.0, &[(1.0, 0.0), (89.0, 0.0), (91.0, 0.2), (92.5, 0.5), (95.0, 1.0), (300.0, 1.0)]),
+        (50.0, 1.0, &[(1.0, 0.0), (44.0, 0.0), (47.5, 0.5), (50.0, 1.0), (92.5, 1.0)]),
+        (0.0, 1.0, &[(0.5, 1.0), (4.0, 1.0), (92.5, 1.0)]),
+        // When the lists are full all trees leave nearer by, and so it starts nearer by.
+        (1_000.0, 0.5, &[(42.0, 0.0), (45.0, 0.5), (47.5, 1.0)]),
+        (30.0, 0.5, &[(24.0, 0.0), (27.5, 0.5), (30.0, 1.0)]),
+    ];
+    for (whole_to, copies_to, list) in cases {
+        for tree in [false, true] {
+            let shot = |&(far, _): &(f32, f32)| Shot {
+                weight: 1.0,
+                far,
+                came: ALL,
+                leaves: [95.0, 0.0],
+                rank: 0.7,
+                tree,
+                ball: 2.0,
+                room: None,
+            };
+            let shots: Vec<Shot> = list.iter().map(shot).collect();
+            let Some(all) = shoot_to(&shots, whole_to, copies_to) else { return };
+            for ((far, want), (drawn, stands)) in list.iter().zip(&all) {
+                let [wide, high, told] = stands.unwrap_or([0.0, 1.0, 0.0]);
+                assert!((wide - want).abs() < 0.01, "{far} m, whole to {whole_to}, share {copies_to}: {wide} and not {want}");
+                assert!((high - 1.0).abs() < 1e-3 && (told - wide).abs() < 1e-3, "{far} m: {high} high, told {told}");
+                assert_eq!(drawn.is_empty(), *want == 0.0, "{far} m, whole to {whole_to}");
+            }
+        }
     }
 }
 
