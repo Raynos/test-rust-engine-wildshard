@@ -8,16 +8,16 @@ On a Mac, main memory and graphics memory are the same chips, so there is one su
 
 ## The marks
 
-| MB, in the wood                 |   Now | Mark 1 | Mark 2 | Mark 3 |
-|---------------------------------|------:|-------:|-------:|-------:|
-| Corners of triangles            | 2,000 |    650 |    300 |    100 |
-| Our fixed buffers               | 1,325 |  1,230 |    950 |    450 |
-| The page: programs and loaders  |   640 |    480 |    350 |    180 |
-| The driver's blocks for shaders |   495 |    420 |    330 |    330 |
-| Chrome's own                    |   260 |    260 |    260 |    260 |
-| Pictures we draw into           |   214 |    210 |    200 |    100 |
-| Finished pictures for the screen |  150 |    150 |    110 |     80 |
-| **All**                         | 5,084 |  3,400 |  2,500 |  1,500 |
+| MB, in the wood                 |   Now | Mark 1 |    Mark 2 | Mark 3 |
+|---------------------------------|------:|-------:|----------:|-------:|
+| Corners of triangles            | 2,000 |    650 |       300 |    100 |
+| Our fixed buffers               | 1,325 |  1,230 |       950 |    450 |
+| The page: programs and loaders  |   640 |    480 |       350 |    180 |
+| The driver's blocks for shaders |   495 |    420 | 330, open |    330 |
+| Chrome's own                    |   260 |    260 |       260 |    260 |
+| Pictures we draw into           |   214 |    210 |       200 |    100 |
+| Finished pictures for the screen |  150 |    150 |       110 |     80 |
+| **All**                         | 5,084 |  3,400 |     2,500 |  1,500 |
 
 - **"Now" is reckoned** from weighings of releases 45 to 48 and what 48 and 50 took away. The first job is one fresh weighing of
   release 50. The marks are budgets, not measurements.
@@ -122,8 +122,34 @@ not explained yet: 851 MB after only the first MB was written.
 
 ### 4. The driver's blocks: 495 to 330
 
-The driver sets blocks of 8.4 MB aside by the hungriest shader. An empty page has 39, we have 59. A tool names the shaders that
-cost blocks, the worst are rewritten, and the release check refuses a shader that adds one.
+The driver sets blocks of 8.4 MB aside for the shaders. An empty page has 39, which is 328 MB, and we have 59 in the wood. **So mark 2 is
+an empty page: nothing of ours may add a block. It stays the mark, but it is open whether it can be reached.**
+
+One large cost is found and gone: Brasscap's lamp colours as a `let` cost 17 blocks, as a `const` none ([memory.md](memory.md)). What is
+left, from the runs of 26 and 27 December with that cure in:
+
+| What                              | Blocks |  MB | Seen in runs       |
+|-----------------------------------|-------:|----:|--------------------|
+| An empty page                     |     39 | 328 | hue, stack         |
+| Counting steps run, nothing drawn |     50 | 419 | blocks-3, 5, 7     |
+| With the painted look             |     52 | 436 | the same           |
+| With leaves, rock and all others  |     53 | 445 | the same           |
+| Start and Brasscap's street       |     53 | 445 | wood-table-1, 2, 3 |
+| Signal Dunes' camp, then the wood |     59 | 495 | wood-table-1, 2, 3 |
+
+- **The 11 before anything is drawn are the largest piece.** No counting step has a large array, the most that its threads share is 2.3
+  KB. The pipelines for drawing are made at the same time, so the blocks may belong to the making and not to the steps.
+- **The last 6 came at the camp in all three visits.** Drawn one by one on an otherwise empty page, the same shaders added nothing in
+  most runs. In one run they came with the shader of Signal Dunes' rock. Whether the wood has them without a visit to the camp
+  isn't measured.
+
+After release 52:
+
+1. Each counting step alone, on a page that makes everything one after the other and on one that makes it all at once.
+2. The wood with and without a visit to the camp before it, and the camp with its rock drawn plainly.
+
+Until then no shader is rewritten for this, and there is no release check for blocks. If none of it can go, mark 2 lacks 115 MB here, or 165
+with the last 6, and they have to come from another row.
 
 ### 5. The iPhone 13: under 700 MB
 
