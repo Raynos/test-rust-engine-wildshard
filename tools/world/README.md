@@ -21,8 +21,11 @@ Cook it like any other.
   would otherwise end at a sharp line. The material has to use the points' colours.
 - `--shore -1.6` for a zone that ends in water: no verge goes lower than that, so the road's bank ends as a beach just under the
   still water, and a cliff goes on down from there.
-- `--hollow 12` for a zone whose own bridges hang out over the strip (Sky Reach): the verge lies that many metres deeper under
-  them, the bridges end in the far bank, and the road itself stays where it is.
+- `--hollow 12` for a zone of islands, whose own bridges hang out over the strip (Sky Reach): the verge lies that many metres
+  deeper under them, the bridges end in the far bank, and the road itself stays where it is. Nothing of the ring stands in the
+  zone's square. Because those bridges are barred, a tongue of the gate's own land leads in beside each (`src/tongue.ts`), from
+  the road into the land's edge; where that ends before the border, the tongue ends at the border and one jumps. Stairs lead out
+  of the passage under the road. All its banks wear the zone's own grass and rock, and `--look` changes nothing.
 - `<out.wspack>.from.json` beside the result names the source pack and its sha256, the same number
   that `wshard check` prints the start of. If they differ, ring the zone again.
 - `--look` takes the colour of the verges from an earlier cook of the zone, with
