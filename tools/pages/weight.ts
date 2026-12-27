@@ -1,6 +1,6 @@
 // Is the new page heavier in memory than the one online now?
 //
-//   node tools/pages/weight.ts <new page> <page online now> <shard files> [--heavier '<MB> <why, in words>']
+//   node tools/pages/weight.ts <new page> <page online now> <shard files> [<shard files of the page online>] [--heavier '<MB> <why, in words>']
 //
 // Both open in turns, old new new old, each in a Chrome of its own without a window, on the real graphics card, when nobody
 // else has it. All do the same: open the world, stay where it begins with the picture's scale held, and are weighed 20 s after
@@ -10,6 +10,12 @@
 // a page to the next. So that lot is told by its size and only shown, and judged by what makes it: the bytes that a corner hands
 // on, times the triangles. All else stands still, and is weighed. docs/memory.md has the numbers.
 //
+// Each page needs a world whose `world.kinds` it takes, and the zones which that world was made with. It opens others later or never,
+// and is lighter than it is:
+// then nothing is weighed. If the folder of the new page has none for the one online, give that one a folder of its own.
+//
+// POSE='[0,0,-1,150,50,150,0.785,-0.15]' weighs both at that pose instead of where the world begins; that one is Pine Hollow's wood.
+//
 // macOS only: it reads `footprint`. The place on the card is the one of the repo in REPO, or of the one that this file lies in.
 // Ends with 0 if the new page isn't heavier, or by no more than --heavier allows. That says how much and why, and both are printed.
 import { execFile } from 'node:child_process';
@@ -17,6 +23,8 @@ import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
+import { misfits, strangeKinds } from './fits.ts';
+import { madeOf } from './names.ts';
 import { plain } from './plain.ts';
 
 /** What is judged, how much more of it is too much, and in what. */
@@ -91,6 +99,8 @@ async function weigh(url: string): Promise<{ weight: Weight; corners: number; pi
     await chrome.goto(`${url}?menu=0&ms=0&world=world`);
     if (await chrome.waitFor(`["running", "error"].find((s) => s === window.engine2?.state())`, 90_000) !== 'running') throw new Error('the page does not run after 90 s');
     if (!await chrome.waitFor('!window.loadingScreen || !!window.loadingScreen.progress().ready', 120_000)) throw new Error('not all is here after 120 s');
+    // Somewhere else than where the world begins, such as in a wood.
+    if (process.env.POSE) await chrome.evaluate(`void engine2.pose(${process.env.POSE})`);
     await sleep(20_000);
     const all = await chrome.processes(), card = all.find((p) => p.type === 'GPU')!.id, pages = all.filter((p) => p.type === 'renderer').map((p) => p.id);
     const seen: (ReturnType<typeof lots> & { page: number })[] = [];
@@ -107,17 +117,19 @@ async function weigh(url: string): Promise<{ weight: Weight; corners: number; pi
 }
 
 if (import.meta.main) {
-  const words = process.argv.slice(2), at = words.indexOf('--heavier'), may = at < 0 ? null : meant(words.splice(at, 2)[1] ?? ''), [now, old, data] = words;
-  if (!now || !old || !data) throw new Error("Usage: weight.ts <new page> <page online now> <shard files> [--heavier '<MB> <why>']");
+  const words = process.argv.slice(2), at = words.indexOf('--heavier'), may = at < 0 ? null : meant(words.splice(at, 2)[1] ?? ''), [now, old, data, before = data] = words;
+  if (!now || !old || !data) throw new Error("Usage: weight.ts <new page> <page online now> <shard files> [<shard files of the page online>] [--heavier '<MB> <why>']");
+  const sides = { new: [now, data], old: [old, before] } as const, strange = [...new Set(Object.values(sides).flatMap(([page, files]) => [strangeKinds(page, files), ...misfits(files, madeOf(page) || undefined)]))].filter(Boolean);
+  if (strange.length) { console.log(`NOT WEIGHED: ${strange.join('\n')}`); process.exit(2); }
   for (let said = ''; ;) {
-    const before = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'));
-    if (!before) break;
-    if (before.other !== said) console.log(`waiting for the graphics card: ${(said = before.other).slice(0, 100)}`);
+    const first = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'));
+    if (!first) break;
+    if (first.other !== said) console.log(`waiting for the graphics card: ${(said = first.other).slice(0, 100)}`);
     await sleep(1000);
   }
   const runs = { old: [] as Weight[], new: [] as Weight[] };
   for (const which of ['old', 'new', 'new', 'old'] as const) {
-    const site = await plain(which === 'new' ? now : old, data);
+    const site = await plain(...sides[which]);
     try {
       const w = await weigh(site.url), mb = (n: number) => `${n.toFixed(0)} MB`;
       runs[which].push(w.weight);

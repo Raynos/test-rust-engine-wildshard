@@ -1486,6 +1486,11 @@ impl World {
         !self.brain.is_settled()
     }
 
+    /// Is the picture still coming together after a jump? Nobody has seen this place yet.
+    pub fn settles(&self) -> bool {
+        !self.brain.is_settled()
+    }
+
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
     /// frames against the graphics card's.
     ///

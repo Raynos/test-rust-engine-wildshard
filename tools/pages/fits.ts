@@ -45,6 +45,25 @@ export function misfits(data: string, made = MADE): string[] {
   return wrong;
 }
 
+/** A number as it stands in the code: `crates/client/build.rs` puts the fingerprint there. */
+export function inCode(n: bigint): Buffer {
+  const bytes: number[] = [];
+  for (let v = BigInt.asIntN(64, n); ; v >>= 7n) {
+    const low = Number(v & 127n), last = (v >> 7n) === (low & 64 ? -1n : 0n);
+    bytes.push(last ? low : low | 128);
+    if (last) return Buffer.from(bytes);
+  }
+}
+
+/** Whether a page takes the list of all kinds of zone that lies there: what is wrong, or nothing. One that it doesn't take it leaves
+ *  aside without a word, and opens some zones later: weighed or timed so, it is another page. */
+export function strangeKinds(page: string, data: string, world = 'world'): string {
+  const mine = join(data, `${world}${madeOf(page) || MADE}.kinds`), list = existsSync(mine) ? mine : join(data, `${world}.kinds`);
+  if (!existsSync(list)) return `${list} isn't there`;
+  const fits = readFileSync(join(page, 'client_bg.wasm')).includes(inCode(readFileSync(list).readBigUInt64LE(8)));
+  return fits ? '' : `${list} was made by other code than the page in ${page}`;
+}
+
 /** For a server, before it opens. */
 export function mustFit(page: string, data: string): void {
   const wrong = misfits(data, madeOf(page) || MADE);
