@@ -1,9 +1,9 @@
 // Life in the sea that is the Deep's sky, seen from the ground: schools of fish, mantas in threes, and now and then a whale with her calf,
 // as long as a street. Where each keeps to, how fast it is and how many it has are the room's own (render/deep/skyLife.ts).
-import { BufferGeometry, Float32BufferAttribute, Mesh } from 'three';
-import { flock, type Space, type Zone } from '@engine2/sdk';
+import { BufferGeometry, Float32BufferAttribute, Mesh, RingGeometry } from 'three';
+import { flock, solid, throwsShade, type Space, type Zone } from '@engine2/sdk';
 import { CEIL, sagAt } from '../shaders/common.ts';
-import { life } from '../shaders/life.ts';
+import { bow, life } from '../shaders/life.ts';
 import type { Maker } from './convert.ts';
 
 /** The middle of their round, x and z, how wide it is, metres a second, how many. */
@@ -47,4 +47,12 @@ export function skyLife(zone: Zone, deep: Space, make: Maker): void {
   SCHOOLS.forEach(([x, z, radius, speed, count], i) => flock(deep, `school ${i + 1}`, random, { shape: fish, count, radius, speed, spread: [19, 10, .8], size: [2.4, 3.9], ...at(x, z, -.8) }));
   MANTAS.forEach(([x, z, radius, speed], i) => flock(deep, `mantas ${i + 1}`, random, { shape: manta, radius, speed, places: [[0, 0, 0, 4.6], [-8, 3.4, 0, 3.9], [-16, -6.8, 0, 3.2]], ...at(x, z, -.4) }));
   WHALES.forEach(([x, z, radius, speed], i) => flock(deep, `whale ${i + 1}`, random, { shape: whale, radius, speed, places: [[0, 0, 0, 17], [-15, 9, 0, 7]], ...at(x, z) }));
+}
+
+/** Glasswater's rainbow: where three falls come down there is always spray, and the Deep's one bow stands in it (the room: render/deep/rainbow.ts). */
+export function rainbow(deep: Space, land: (x: number, z: number) => number, make: Maker): void {
+  const AT = { x: -152, z: -30, r: 40, yaw: 1.12 }, g = new RingGeometry(.8, 1, 72, 1, -.12, Math.PI + .24), P = g.getAttribute('position'), uv = g.getAttribute('uv');
+  // (from the middle to the right, so that the angle has no seam: it begins a little below 0 and ends a little over half a turn)
+  for (let i = 0; i < P.count; i++) { const a = Math.atan2(P.getY(i), P.getX(i)); uv.setXY(i, (Math.hypot(P.getX(i), P.getY(i)) - .8) / .2, a < -Math.PI / 2 ? a + Math.PI * 2 : a); }
+  const mesh = new Mesh(g, make(bow, {}, { alpha: 'add', fog: false, side: 'double' })); mesh.name = 'rainbow'; mesh.position.set(AT.x, land(AT.x, AT.z) - 1, AT.z); mesh.rotation.y = AT.yaw; mesh.scale.setScalar(AT.r); throwsShade(mesh, false); solid(mesh, false); deep.add(mesh);
 }

@@ -16,7 +16,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0,
   budget: { steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay" } }, async (zone) => {
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { skyLife }, { air }, { groundCover }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { skyLife, rainbow }, { air }, { groundCover }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -44,7 +44,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   const { report, solids, gull } = convert(room, { air: zone, sea, trench, deep }, make, shore, kitHigh);
   for (const m of solids) solid(m, { surface: 'stone' });
   zone.mover('the Grinning Gull', gull, { ...sail(room.world), samples: 432 });
-  skyLife(zone, deep, make); groundCover(deep, solids, (x, z) => room.world.terrain.lowerAt(x, z), make, kitHigh);
+  const ground = (x: number, z: number): number => room.world.terrain.lowerAt(x, z); skyLife(zone, deep, make); rainbow(deep, ground, make); groundCover(deep, solids, ground, make, kitHigh);
   // Boats lie at the room's own docks, bows to the open sea, and a manta waits off each.
   for (const [name, x, z, to] of BOATS) {
     const facing = Math.atan2(x - to[0], z - to[1]), way = Math.hypot(to[0] - x, to[1] - z), out = (m: number): [number, number] => [x + (to[0] - x) / way * m, z + (to[1] - z) / way * m], [mx, mz] = out(14);
