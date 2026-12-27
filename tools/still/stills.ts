@@ -1,6 +1,7 @@
 // The same path on several pages: a load each, clock and wind held, one still for every pose.
 //   SHOTS=path.json node stills.ts FOLDER old=page:data new=page:data again=page:data
 // SHOTS holds [{ "name": "walk", "poses": [[0,0,-1,150,50,150,0.785,-0.15], ...] }]. Q_new='&trunks=0' goes behind the address of `new`, SIZE_new=3456x2234 is its picture's size.
+// FRESH=1 loads the page anew for every path: after other views some zones don't come out as on a fresh page.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,9 +27,12 @@ try {
     const [page, data] = rest.split(':') as [string, string];
     const server = spawn(SERVER, ['--port', '0', '--dir', page, '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] }); running.add(server);
     const at = (await new Promise<string>((up) => server.stdout!.once('data', (d) => up(String(d).split('\n')[0]!.trim())))).replace(/\/$/, '');
+    const open = async (): Promise<void> => {
     await send('Page.navigate', { url: `${at}/?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + name] ?? ''}` });
     let state = ''; for (let i = 0; i < 400; i++) { await sleep(100); state = await ev('window.engine2?.state()').catch(() => ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${name} does not run: ${state}`);
     await ev('engine2.overlay(false)'); await ev('void engine2.testMode({ size: 1, still: true })');
+    };
+    await open();
     // At rest: nothing waits, and neither the ground's detail nor the copies' has moved for a while. A full pool gives
     // up some detail, and it comes back over seconds after the last page has come.
     const calm = async (need: number, most: number) => {
@@ -42,7 +46,8 @@ try {
       }
       return ok >= need;
     };
-    for (const s of shots) {
+    for (const [k, s] of shots.entries()) {
+      if (k && process.env.FRESH) await open();
       let rough = 0, lost = 0; const tri: string[] = [];
       for (const [i, p] of s.poses.entries()) {
         if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
