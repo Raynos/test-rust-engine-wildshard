@@ -17,6 +17,8 @@ const server = createServer((q, r) => {
   } catch { r.writeHead(404); r.end(); }
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => server.once('listening', ok));
+// Each picture at each of SIZES, as PNG, with the size in its name. SIZES= (empty) gives one JPEG of 1280 x 720.
+const sizes = (process.env.SIZES ?? '3456x2234,1920x1080').split(',').filter(Boolean).map((s) => s.split('x').map(Number));
 mkdirSync(out, { recursive: true });
 const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--enable-unsafe-webgpu', '--use-angle=metal', '--hide-scrollbars', '--mute-audio', '--use-mock-keychain', '--password-store=basic'] });
 try {
@@ -32,8 +34,11 @@ try {
     const hold = `(() => { const { world, game } = __dw; world.env.dayPhase = ${DAY_PHASE}; world.env.tidePhase = ${phase}; if (world.env.storm) { world.env.storm.active = false; } game.heroHidden = true; __dw.shot(${[...c.eye, ...c.at, c.fov]}); })()`;
     for (const until = Date.now() + 5000; Date.now() < until;) { await chrome.evaluate(hold); await sleep(60); }
     const seen = await chrome.evaluate(`(() => { const e = __dw.world.env; return JSON.stringify({ tide: +e.tide.toFixed(2), day: +e.dayPhase.toFixed(3), time: +e.time.toFixed(1), stats: __dw.stats?.() }); })()`);
-    const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
-    writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, String(seen).slice(0, 300));
+    for (const size of sizes.length ? sizes : [null]) {
+      if (size) { await chrome.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false }); for (const until = Date.now() + 2500; Date.now() < until;) { await chrome.evaluate(hold); await sleep(60); } }
+      const { data } = await chrome.send('Page.captureScreenshot', size ? { format: 'png' } : { format: 'jpeg', quality: 92 });
+      writeFileSync(join(out, size ? `${name}-${size.join('x')}.png` : `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, String(seen).slice(0, 300), await chrome.evaluate(`(() => { const c = document.querySelector('canvas'); return c ? c.width + 'x' + c.height : ''; })()`));
+    }
   }
   if (chrome.console.length) console.log(chrome.console.slice(0, 5));
 } finally { await chrome.close(); server.close(); }
