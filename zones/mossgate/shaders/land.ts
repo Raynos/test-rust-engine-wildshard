@@ -105,9 +105,26 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // a road frays into the turf: roots bite its shoulders and tongues of grass reach in
   let shoulder = 1.0 - smoothstep(.57, .98, lay.r);
   let tongue = smoothstep(.37, .61, n2 * .65 + n1 * .35 + (n3.x - .5) * .22);
-  var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .1);
+  var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .16);
   road = smoothstep(.26, .78, road + shoulder * (n2 - .5) * .86) * (1.0 - shoulder * (.29 * smoothstep(.42, .66, n3.x * .43 + n2 * .57) + .67 * tongue));
   var dirt = soil.rgb * (.94 + .12 * n3.x) * mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
+  if (road > 0.0 && p.dist < 140.0) {
+    // Two wheel ruts, and the darker earth at the sides of the worn crown.
+    let edge = 1.0 - smoothstep(.62, .9, lay.r);
+    dirt *= 1.0 - .26 * (1.0 - smoothstep(.02, .085, abs(lay.r + (n2 - .5) * .1 - .76))) * (1.0 - smoothstep(60.0, 140.0, p.dist)) * (.55 + .45 * n3.x);
+    dirt *= 1.0 - .12 * edge * smoothstep(.4, .6, n2);
+    if (p.dist < 110.0) {
+      // Trodden earth in patches a boot wide: ochre, a warm grey where it is packed hard, and a pale dry one.
+      let pq = w.xz * 2.7 + (@nz(m, vec2f(.8 * w.x + .6 * w.z, -.6 * w.x + .8 * w.z) * .31, f * .31).rg - .5) * 2.4;
+      let which = ws_hash2(floor(pq));
+      let off = abs(fract(pq) - .5);
+      let k = step(which, .52) * .85 * (1.0 - smoothstep(.4, .5, max(off.x, off.y))) * mix(.45, 1.0, 1.0 - smoothstep(9.0, 30.0, p.dist)) * (1.0 - smoothstep(55.0, 110.0, p.dist)) * mix(.3, 1.0, edge);
+      let light = dot(dirt, vec3f(.3, .5, .2));
+      let laid = mix(dirt, select(dirt * vec3f(1.12, 1.1, 1.0), mix(dirt, light * vec3f(1.03, .98, .93), .62) * .88, which < .3), k);
+      // Where a country has an earth of its own, only their light and dark show on it.
+      dirt = mix(laid, dirt * (dot(laid, vec3f(.3, .5, .2)) / max(light, .001)), ws_tex(m, $marks, uv, dx, dy).b);
+    }
+  }
   let pc = w.xz * 2.1;
   let ph = ws_hash2(floor(pc));
   let pd = fract(pc) - (vec2f(fract(ph * 7.3), fract(ph * 13.7)) * .6 + .2);
