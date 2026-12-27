@@ -75,6 +75,8 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     if (many && small.length < all.length) {     // the big pieces stay, copy for copy, and the small ones get a shape with the same places
       const of = small.reduce((n, p) => n + p.tris.length, 0); if (of * copies < 400) continue;
       const cut = (from: readonly Piece[]): BufferGeometry => picked([{ geometry: g, tris: from.flatMap((p) => p.tris), to: new Matrix4(), tint: null }]), two = many.clone(false) as InstancedMesh; two.geometry = cut(small); two.name = `small ${material.shader.module.name}, copies`;
+      // Round their own middle: they shrink towards it, and at the very same places the big pieces would count as their stand-in from afar.
+      two.geometry.computeBoundingBox(); const c = two.geometry.boundingBox!.getCenter(new Vector3()); if (c.length() < .05) c.y += .1; two.geometry.translate(-c.x, -c.y, -c.z); const shift = new Matrix4().makeTranslation(c.x, c.y, c.z); for (let i = 0; i < copies; i++) { two.getMatrixAt(i, at); two.setMatrixAt(i, at.multiply(shift)); }
       undo.push(() => { mesh.parent!.add(far(two, 'none', COPIES)); mesh.geometry = cut(all.filter((p) => !small.includes(p))); }); apart += of * copies; continue;
     }
     places.forEach((to, i) => {
