@@ -697,6 +697,7 @@ it is at 1 again, and a line that says so. A swipe back stays in the world by an
 and `window.keepAwake`, where there is one, keeps the screen on. `--say` and `--wide` are the place for messages, `#hud-say`.
 
 `node tools/pages/thumbs.ts` looks at all of it in seven sizes, in Chromium and in Safari's engine, with a stand-in for the engine.
+What to know before changing any of it: `docs/touch.md`.
 
 ### Other people
 
