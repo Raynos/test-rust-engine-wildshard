@@ -1,5 +1,5 @@
 {
-  "about": "Where the Village is laid beside the trailer's. Places: metres in the zone's space, then yaw and pitch in radians; 60 degrees up and down, whatever the picture's shape. southeast and north look over the far meadow, start is where a player comes in. f0, f300 and f435 stand on the trailer's own footpath. Boxes: left, top, right, bottom in a picture of 1920 x 1080; in one of another shape they keep their distance from its middle. The way goes from f0 towards f300.",
+  "about": "Where the Village is laid beside the trailer's. Places: metres in the zone's space, then yaw and pitch in radians; 60 degrees up and down, whatever the picture's shape. southeast and north look over the far meadow, start is where a player comes in. lane, eaves and wood are dark places: between two houses, the shaded side of one, under trees. f0, f300 and f435 stand on the trailer's own footpath. Boxes: left, top, right, bottom in a picture of 1920 x 1080; in one of another shape they keep their distance from its middle. The way goes from f0 towards f300.",
   "places": {
     "f0": [-53.3157, 2.4048, 71.7732, -0.6457, -0.02],
     "f300": [-21.4715, 1.6877, 32.7842, -0.5318, -0.02],
@@ -9,7 +9,10 @@
     "bed70": [-85, 6, 120, -0.87, -0.05],
     "southeast": [125, 4.367, 150, 0.785, -0.05],
     "north": [25, 4.46, -200, 3.927, -0.05],
-    "start": [-74, 2.433, 88, -0.785, 0]
+    "start": [-74, 2.433, 88, -0.785, 0],
+    "lane": [28.5, 1.689, 23, 0, -0.03],
+    "eaves": [-23.5, 1.675, -22, -2.356, 0.05],
+    "wood": [152, 9.477, -192, -2.356, 0]
   },
   "boxes": [
     ["f0", "far grass, right of the path", 1120, 560, 1760, 800],
