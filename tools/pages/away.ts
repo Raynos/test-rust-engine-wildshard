@@ -4,7 +4,8 @@
 // while the page is hidden, does anything touch it before its answer, how long do the pictures stand still, and what comes of a card
 // that never answers? Another time the card went away 0.8 s after a return, and the browser gave the page no other: what comes of that,
 // if it refuses none, two, or every one? With the real engine, in the folders of a laid out release, with one picture under way and with more.
-//   PLAYWRIGHT=... [WEBKIT=...] [TURN=<the card's turn file>] node tools/pages/away.ts <site> <data> chrome|safari
+//   PLAYWRIGHT=... [WEBKIT=...] [TURN=<the card's turn file>] node tools/pages/away.ts <site> <data> chrome|safari [android]
+// The browser goes by an iPhone's name, or by an Android phone's: a computer's page draws on while it is hidden.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve } from './line.ts';
 
-const [site, data, engine] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const [site, data, engine, name] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('Usage: away.ts <site> <data> chrome|safari');
 /** So long the pictures may stand still after a return. So long after the page is hidden the last work may go out. */
 const BACK_MS = 500, LAST_MS = 300;
@@ -67,7 +68,7 @@ writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card
 const s = await serve(own, data, work);
 for (let said = ''; ;) { const b = takeTurn(process.env.TURN ?? join(import.meta.dirname, '../../out/flight/running'), undefined, true); if (!b) break; if (b.other !== said) console.log(`waiting for ${said = b.other}`); await sleep(2000); }
 const ctx = await pw[safari ? 'webkit' : 'chromium'].launchPersistentContext(mkdtempSync(join(work, 'profile-')), { headless: true, ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
-  userAgent: safari ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36',
+  userAgent: name !== 'android' ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36',
   ...(safari ? (process.env.WEBKIT ? { executablePath: process.env.WEBKIT } : {}) : { channel: 'chrome', args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic', s.trust] }) });
 let bad = 0;
 try {

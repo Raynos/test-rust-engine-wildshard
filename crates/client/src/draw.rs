@@ -2202,13 +2202,11 @@ async fn run(
     };
     let (page, noticed) = (shared.clone(), Rc::new(Cell::new(None)));
     let last = noticed.clone();
-    let hidden = Closure::<dyn Fn() -> bool>::new(move || {
+    gpu::device::hides(move || {
         let now = page.load(In::Hidden);
         // Back, but no beat has seen that yet: the first one asks the card.
         is_gone(now) || last.get().is_some_and(|was| was != now)
     });
-    gpu::js::set(scope, "pageHidden", hidden.as_ref());
-    hidden.forget(); // lives as long as the worker
     gpu::device::seen().await;
     let mut size;
     let mut renderer = loop {
