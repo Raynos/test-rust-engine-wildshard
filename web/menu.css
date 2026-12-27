@@ -77,6 +77,7 @@
 
 /* On a phone in the pause: what has no button on the picture. */
 #menu .moves { display: flex; gap: 1px; margin-bottom: 1px; }
+#menu .moves[hidden], #menu .moves [hidden] { display: none; }
 #menu .moves .item { flex: 1 1 0; margin: 0; padding: 8px 4px; justify-content: center; }
 #menu .item[aria-pressed=true] b { color: var(--cyan); }
 

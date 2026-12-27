@@ -19,9 +19,11 @@
 #fps:focus { outline: none; }
 #fps canvas { position: absolute; inset: 0; width: 100%; height: 100%; contain: strict; pointer-events: none; }
 html:not([data-thumbs]) :is(#fps, #numbers) { display: none; }
-/* All numbers, when one asks for them: below the buttons and the map. */
-#numbers { position: fixed; z-index: 9; left: calc(max(14px, env(safe-area-inset-left, 0px))); top: calc(var(--say) + 50px); width: min(380px, calc(100vw - 28px)); pointer-events: none; }
-@media (max-height: 500px) { #numbers { left: calc(max(14px, env(safe-area-inset-left, 0px)) + 62px); width: calc(100vw - 340px); } }
+/* All numbers, when one asks for them: under the map and a message, and over the buttons, which reach 188 pixels up; lying down
+   between the stick and the buttons. map.js makes the letters as small as that takes. */
+#numbers { position: fixed; z-index: 9; left: calc(max(14px, env(safe-area-inset-left, 0px))); top: calc(var(--say) + 50px); width: min(380px, calc(100vw - 28px)); max-height: calc(100dvh - var(--say) - 50px - max(22px, env(safe-area-inset-bottom, 0px) + 8px) - 176px); pointer-events: none; }
+@media (max-height: 560px) { #numbers { top: var(--say); max-height: calc(100dvh - var(--say) - 198px); } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { #numbers { left: calc(max(18px, env(safe-area-inset-left, 0px)) + 130px); top: 66px; width: calc(100vw - max(18px, env(safe-area-inset-left, 0px)) - max(18px, env(safe-area-inset-right, 0px)) - 290px); max-height: calc(100dvh - 124px); } }
 
 /* With two thumbs, `touch.js`: smaller, in the corner, with one line under it. */
 html[data-thumbs] { --round: 108px; }
@@ -30,7 +32,10 @@ html[data-thumbs] #fps { top: calc(max(14px, env(safe-area-inset-top, 0px) + 6px
 @media (min-width: 761px) and (min-height: 501px) { html[data-thumbs] { --round: 140px; } }
 @media (max-height: 500px), (max-width: 340px) { html[data-thumbs] { --round: 92px; } }
 /* The download's little line stands between the menu's button and the map. */
+html[data-thumbs] #sharpening:empty { display: none; }
 html[data-thumbs][data-playing] #sharpening { box-sizing: border-box; top: max(16px, calc(env(safe-area-inset-top, 0px) + 8px)); bottom: auto; left: calc(max(14px, env(safe-area-inset-left, 0px)) + 60px); right: calc(max(16px, env(safe-area-inset-right, 0px)) + var(--round) + 14px); max-width: none; width: fit-content; margin: 0 auto; font-size: 11px; text-align: center; }
+/* Lying down that place is for messages. There it stands at the lower edge, between the thumbs. */
+@media (max-height: 500px) { html[data-thumbs][data-playing] #sharpening { top: auto; bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) + 4px)); left: calc(max(18px, env(safe-area-inset-left, 0px)) + 130px); right: calc(max(18px, env(safe-area-inset-right, 0px)) + 156px); } }
 
 /* The big one. */
 #map { position: fixed; inset: 0; z-index: 22; overflow: hidden; background: #08121c; outline: none; }

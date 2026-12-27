@@ -3,8 +3,9 @@
 // what one does just now: on foot, in the air, on a mount or in the water. Everything else is in the menu. There from the first
 // touch on, while the menu is away; a computer with a mouse sees nothing of it.
 //
-// Two places here belong to others: `#fps` under the small map, one line, and `#hud-say` below it, two short lines at most.
-// Whoever has something to say writes it there and empties it again; empty it takes no room. Nothing else ever lies on them.
+// Under the small map is one line, `#fps`, and below that the place for messages, two short lines at most: `--say` is its upper edge and
+// `--wide` its width. What is said of the connection stands there as `#states`, all else as `#hud-say`: write it there, and empty it
+// again. The connection goes first. Nothing else ever lies on them; the engine's own lines stand below.
 // Over the stick is room for two small signs, one above the other, for a chat and a microphone.
 //
 // While somebody plays, this also keeps away what a browser does with fingers: zoom, magnifying glass, marked words, menus.
@@ -46,7 +47,7 @@
     #touch .stick.rest { opacity: .5; background: none; }
     #touch .stick.rest i { background: rgba(232, 244, 250, .35); }
     #touch button {
-      position: absolute; box-sizing: border-box; padding: 0; width: 56px; height: 56px; border: 1.5px solid rgba(232, 244, 250, .5); border-radius: 50%; background: rgba(6, 14, 22, .42);
+      position: absolute; box-sizing: border-box; padding: 0; width: 56px; height: 56px; border: 1.5px solid rgba(232, 244, 250, .5); border-radius: 50%; background: rgba(6, 14, 22, .5);
       color: inherit; font: inherit; letter-spacing: inherit; text-shadow: 0 1px 3px rgba(3, 8, 15, .8); touch-action: none;
     }
     #touch button.held { background: rgba(143, 227, 255, .85); border-color: #8fe3ff; color: #06101a; text-shadow: none; }
@@ -62,12 +63,15 @@
     /* What is said while one plays: under the map, over the head of whoever plays, or lying down between the menu's button and the map. */
     #hud-say, html[data-thumbs][data-playing] :is(#waits, #note, #menu-note) {
       position: fixed; left: 50% !important; top: var(--say) !important; bottom: auto !important; transform: translateX(-50%) !important; box-sizing: border-box; width: max-content !important; max-width: var(--wide) !important;
-      padding: 6px 12px !important; border-radius: 4px !important; background: rgba(6, 14, 22, .78) !important; color: #e6f2f8 !important; font: 13px/1.35 ui-monospace, Menlo, monospace !important; text-align: center; pointer-events: none;
+      padding: 6px 12px !important; border-radius: 4px !important; background: rgba(6, 14, 22, .78) !important; color: #e6f2f8 !important; font: 13px/1.35 ui-monospace, Menlo, monospace !important; text-align: center; text-wrap: balance; pointer-events: none;
     }
     #hud-say { z-index: 12; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-    #hud-say:empty, html:not([data-thumbs][data-playing]) #hud-say { display: none; }
+    #hud-say:empty, html:not([data-thumbs][data-playing]) #hud-say, html:has(#states[data-shown]) #hud-say { display: none; }
     html[data-thumbs]:has(#hud-say:not(:empty)) { --under: 54px; }
+    html[data-thumbs]:has(#states[data-shown]) { --under: calc(var(--states, 46px) + 8px); }
     html[data-thumbs][data-playing] :is(#waits, #note, #menu-note) { margin-top: var(--under, 0px); }
+    html[data-thumbs][data-playing]:has(#waits) :is(#note, #menu-note) { margin-top: calc(var(--under, 0px) + 54px); }
+    html[data-thumbs][data-playing]:has(#note) #menu-note { display: none; }
     html[data-thumbs] { --say: calc(max(14px, env(safe-area-inset-top, 0px) + 6px) + var(--round, 108px) + 38px); --wide: min(360px, 100vw - 48px); }
     @media (max-height: 500px) { html[data-thumbs] { --say: 16px; --wide: min(400px, 100vw - 330px); } }
     html[data-thumbs][data-playing] :is(#version, #overlay) { display: none !important; }

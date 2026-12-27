@@ -401,7 +401,7 @@
       wordsAt = now;
       const says = window.engine2?.says?.() ?? "", [, fps, worst] = /fps +([\d.]+) +worst +([\d.]+)/.exec(says) ?? [];
       table.hidden = !menu.numbers();
-      writeRate(fps > 0 ? `${Math.round(fps)} FPS` : "", worst > 0 ? `worst ${Math.round(worst)} ms` : "");
+      writeRate(+fps, +worst);
       if (!table.hidden) writeTable(says.split("\n"));
     }
     for (const [face, text] of [[rateFace, rateText], [table, tableText]]) {
@@ -419,25 +419,33 @@
     g.textBaseline = "middle";
     return g;
   }
+  /** After a return to the page the engine's last five seconds have a gap in them, and that is no slow frame. */
+  const WORST_MS = 5500, WELL = "#8fe3ff", SLOW = "#ffd27a", BAD = "#ff7a6b";
+  let returned = -WORST_MS;
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) returned = performance.now(); });
+  /** "62 FPS · 24 ms": how fast it draws, and how long the server's answer takes, which only `window.states` knows. */
   function writeRate(fps, worst) {
     const wide = rate.clientWidth, g = clean(rateText, wide, rate.clientHeight), HIGH = 18;
-    if (!fps) return;
-    const fonts = [`700 13px ${WIDE}`, `500 12px ${WIDE}`];
-    const [a, b] = [fps, worst].map((text, i) => { g.font = fonts[i]; return g.measureText(text).width; });
-    const long = a + (worst ? 7 + b : 0), left = Math.min(wide - (small.clientWidth || wide) / 2 - long / 2, wide - long - 7);   // in the middle under the map, if it fits
+    if (!(fps > 0)) return;
+    const net = window.states?.numbers?.(), late = net ? ` · ${net.latency == null ? "--" : `${Math.round(net.latency)} ms`}` : "", drawn = `${Math.round(fps)} FPS`;
+    const gap = performance.now() - returned > WORST_MS && worst > 100, fonts = [`700 13px ${WIDE}`, `500 13px ${WIDE}`];
+    const [a, b] = [drawn, late].map((text, i) => { g.font = fonts[i]; return g.measureText(text).width; });
+    const long = a + b, left = Math.min(wide - (small.clientWidth || wide) / 2 - long / 2, wide - long - 7);   // in the middle under the map, if it fits
     g.fillStyle = "rgba(6, 14, 22, .78)";
     g.fillRect(left - 7, 0, long + 14, HIGH);
     g.fillStyle = "#c4dce8";
-    g.fillText(worst, left + a + 7, HIGH * 0.54);
+    g.fillText(late, left + a, HIGH * 0.54);
     g.font = fonts[0];
-    g.fillStyle = "#8fe3ff";
-    g.fillText(fps, left, HIGH * 0.54);
+    g.fillStyle = fps < 30 || gap ? BAD : fps < 50 ? SLOW : WELL;
+    g.fillText(drawn, left, HIGH * 0.54);
+    rate.dataset.says = drawn + late;                        // for tests: a picture has no words
   }
   function writeTable(lines) {
     const wide = table.clientWidth, EDGE = 8, MOST = 11, face = (px) => `${px}px ui-monospace, Menlo, monospace`;
     let g = clean(tableText, wide, 1);
     g.font = face(MOST);
-    const size = Math.min(MOST, MOST * (wide - 2 * EDGE) / Math.max(1, ...lines.map((l) => g.measureText(l).width))), high = size * 1.4;
+    const room = parseFloat(getComputedStyle(table).maxHeight) || Infinity;
+    const size = Math.min(MOST, MOST * (wide - 2 * EDGE) / Math.max(1, ...lines.map((l) => g.measureText(l).width)), (room - 2 * EDGE) / lines.length / 1.4), high = size * 1.4;
     g = clean(tableText, wide, lines.length * high + 2 * EDGE);
     table.style.height = `${tableText.height / dots}px`;
     g.fillStyle = "rgba(6, 14, 22, .78)";

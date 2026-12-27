@@ -556,7 +556,7 @@ camera comes round behind it. It stops at walls, before shapes that aren't here 
 world ends. Stuck for 1.5 s with a key held, it hops back. With `?hero=0` B still shows the spirit,
 because only then the water below is known: rider and board come as soon as their file is here.
 
-**M** opens the map and closes it, as Escape does; the small round map and MAP on a phone open it too.
+**M** opens the map and closes it, as Escape does; a tap on the small round map opens it too.
 It opens on you, about seven zones wide, and later as far out as it was left; far out each zone is one plain
 colour. Drag it, zoom with the wheel or two fingers, click a place and press "Go here". In the air one arrives 25 m
 over what stands there, on foot on the ground. The small map turns with the camera, so left on it is left on
@@ -564,7 +564,7 @@ the screen. `map.js` comes with the first press, and until it is there M does no
 right away, unseen: on a computer that has never painted one, Chrome needs 0.2 s for it, and the engine's picture
 stands still meanwhile. Its pictures: `tools/map/README.md`.
 
-**V**, or WAVE on a phone, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
+**V**, or Wave in a phone's menu, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
 
 **H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
@@ -648,8 +648,9 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
-push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, offers, people } | null // where the eye is, as of the
+push(right: number, ahead: number, up?: number): void // two thumbs, each -1 to 1, as fast as they are far; stays until
+                                     // the next call
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, offers, people, rides, steed } | null // where the eye is, as of the
                                      // last frame, so it may be asked in every one; null while there is no world. x and z
                                      // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
                                      // to the left. clock is the time in seconds by which lifts, ferries and all else
@@ -657,7 +658,9 @@ place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, 
                                      // like y, some frames late; null where there is none. lifted:
                                      // how many metres the waves lift the hero as drawn, or the boat; y knows only still
                                      // water and stays. people: oneself and those in
-                                     // sight, see "Other people"
+                                     // sight, see "Other people". rides: what one rides can do, "jumps", "rises"
+                                     // (up and down) or "goes", and "" on foot. steed: the mount H would bring here,
+                                     // "" where there is none, null while that isn't known
 canFly(): boolean                    // good enough to fly, though more detail may still arrive;
                                      // false again after a pose far away, until it is so there
 ```
@@ -669,6 +672,20 @@ finished picture. `results().stream.flies_at_ms` has the first moment.
 
 With `secs` set, wait for `state()` to be `"done"`, then call `results()`. The numbers are
 written into shared memory as they happen, so asking never stops the drawing worker.
+
+### On a phone
+
+`touch.js` puts a stick at the lower left, what one can do just now at the lower right, never more than three buttons, and the menu's
+button at the upper left. It asks `place()` ten times a second and presses the same keys as a keyboard: Space, F, H, B, E and
+Escape. In flight the stick's rim is a third of the most that height allows, and all of it 1.6 rims out; the settings have
+"Flying speed". On foot one runs at the rim. Wave, the hoverboard and noclip are in the menu.
+
+On `<html>` stand `data-thumbs`, once fingers steer, and `data-playing`, while the menu is away. Then the browser's own doings with
+fingers are off: `touch-action`, marking and Safari's callout by CSS, and `touchstart`, `gesturestart` and others are refused, but
+for the page's own buttons, links and fields. In the menu one may zoom. A swipe back stays in the world by an entry in the history,
+and `window.keepAwake`, where there is one, keeps the screen on. `--say` and `--wide` are the place for messages, `#hud-say`.
+
+`node tools/pages/thumbs.ts` looks at all of it in seven sizes, in Chromium and in Safari's engine, with a stand-in for the engine.
 
 ### Other people
 

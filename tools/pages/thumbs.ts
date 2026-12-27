@@ -97,7 +97,7 @@ const NOTHING = { walking: false, riding: false, way: 0, mount: 0, swims: 0, rid
 function look(): { words: string[]; wrong: string[] } {
   const wrong: string[] = [], w = innerWidth, h = innerHeight, seen = (e: Element) => (e as any).checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const word = (e: Element) => [...e.querySelectorAll('span')].map((s) => s.textContent).join(' ') || e.textContent || e.getAttribute('aria-label') || e.id || e.className;
-  const all = [...document.querySelectorAll('#touch button, #touch .stick, #minimap, #fps, #hud-say, #version, #overlay, #sharpening, #waits, #note, #menu-note, #paused')].filter(seen), boxes = all.map((e) => e.getBoundingClientRect());
+  const all = [...document.querySelectorAll('#touch button, #touch .stick, #minimap, #fps, #hud-say, #states, #version, #overlay, #sharpening, #waits, #note, #menu-note, #paused')].filter(seen), boxes = all.map((e) => e.getBoundingClientRect());
   all.forEach((e, i) => {
     const r = boxes[i]!;
     if (r.left < 8 || r.top < 8 || r.right > w - 8 || r.bottom > h - 8) wrong.push(`${word(e)} is at the edge: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
@@ -182,6 +182,14 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await press('FLY');
     await sleep(500);
     const land = await button('LAND').boundingBox();
+    for (const is of [{ mount: 2, rides: 'jumps' }, { mount: 6, rides: 'goes' }]) {
+      await put({ walking: true, riding: true, way: 2, ...is });
+      await sleep(500);
+      const off = await button('GET OFF').boundingBox();
+      same('GET OFF is there too', [off.x, off.y], [twice.x, twice.y]);
+    }
+    await put({ way: 1 });
+    await sleep(600);
     same('LAND is where RIDE was', [land.x, land.y], [twice.x, twice.y]);
     await p.touchscreen.tap(land.x + 28, land.y + 28);
     await sleep(170);
@@ -239,17 +247,46 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     // Two lines of news, and all numbers: nothing lies on them or on the buttons, and a tap on the line under the map ends the numbers.
     for (const [name, is] of STATES.map(([n, i]) => [n, i] as const)) {
       await put(is);
-      await p.evaluate(`document.getElementById('hud-say').textContent = 'The connection is gone. Trying again in 5 s, attempt 3 of 10.'`);
+      await p.evaluate(`document.getElementById('hud-say').textContent = '${name === 'on foot' ? 'Connection lost. Next try in 5\u00a0s' : 'The server is being started anew. You go on from here in about 20\u00a0s'}'`);
       await sleep(350);
       const { wrong } = await p.evaluate(look);
-      say(`${name}, with a message`, [...wrong, ...await p.evaluate(`(() => { const e = document.getElementById('hud-say'), h = e.getBoundingClientRect().height; return h > 50 || h < 20 || e.scrollHeight > e.clientHeight + 2 ? ['the message is ' + h + ' high, its text ' + e.scrollHeight] : []; })()`)]);
+      say(`${name}, with a message`, [...wrong, ...await p.evaluate(`(() => { const e = document.getElementById('hud-say'), h = e.getBoundingClientRect().height; return h > 50 || h < 20 || ${name === 'on foot' && width > 380 ? 'h > 32' : 'false'} || e.scrollHeight > e.clientHeight + 2 ? ['the message is ' + h + ' high, its text ' + e.scrollHeight] : []; })()`)]);
       if (name === 'on foot') await photo('message');
     }
     await p.evaluate(`document.getElementById('hud-say').textContent = ''`);
     same('without words no message', await p.evaluate(`document.getElementById('hud-say').checkVisibility()`), false);
+    // The engine's own lines and the download's, the longest there are, all at once.
+    const LINES: Record<string, string> = { waits: 'The solid shapes ahead are still loading. Noclip in the menu flies on.', note: 'No mount here.', sharpening: '127.0.0.1 has asked us to slow down. 112 MB to go, and it goes on by itself.' };
+    await p.evaluate(`document.getElementById('hud-say').textContent = 'The server is being started anew. You go on from here in about 20 s'; for (const [id, text] of Object.entries(${JSON.stringify(LINES)})) { const e = document.createElement('div'); e.id = id; e.textContent = text; document.body.append(e); }`);
+    await put({ walking: true, way: 2 });
+    await sleep(500);
+    say('all lines at once', (await p.evaluate(look)).wrong);
+    await photo('all lines');
+    // The same with the connection's message in its place, as the page of the network makes it.
+    await p.evaluate(`(() => { const e = document.createElement('div'); e.id = 'states'; e.dataset.shown = ''; e.textContent = 'Connection lost. Next try in 5\u00a0s. The world stays as it is'; e.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:var(--say,14px);max-width:var(--wide);width:max-content;box-sizing:border-box;padding:6px 12px;font:13px/1.35 monospace;background:#000c;color:#fff;z-index:24'; document.body.append(e); document.documentElement.style.setProperty('--states', Math.ceil(e.getBoundingClientRect().height) + 'px'); })()`);
+    await sleep(200);
+    const under = await p.evaluate(look);
+    say("with the connection's message", [...under.wrong, ...(await p.evaluate(`document.getElementById('hud-say').checkVisibility()`) ? ['two messages at once'] : [])]);
+    await p.evaluate(`document.getElementById('states').remove(); document.documentElement.style.removeProperty('--states');`);
+    await p.evaluate(`for (const id of ${JSON.stringify(Object.keys(LINES))}) document.getElementById(id).remove(); document.getElementById('hud-say').textContent = '';`);
+
+    // The line under the map, alone and with what the network says.
+    const says = async (states: string) => { await p.evaluate(`void (window.states = ${states})`); await sleep(700); return p.evaluate(`document.getElementById('fps').dataset.says`); };
+    same('frames alone', await says('undefined'), '62 FPS');
+    same('no answer yet', await says('{ numbers: () => ({ latency: null, line: "lost" }) }'), '62 FPS · --');
+    same('frames and latency', await says('{ numbers: () => ({ latency: 24.4, line: "live" }) }'), '62 FPS · 24 ms');
     await p.locator('#fps').tap();
     same('all numbers by a tap', await until(`document.getElementById('numbers').checkVisibility()`, 3000), true);
     await sleep(600);
+    say('all numbers lie on no button', await p.evaluate(() => {
+      const t = document.getElementById('numbers')!.getBoundingClientRect(), wrong: string[] = [];
+      for (const e of document.querySelectorAll('#touch button, #touch .stick, #minimap, #fps')) {
+        const r = e.getBoundingClientRect();
+        if ((e as any).checkVisibility() && Math.min(r.right, t.right) > Math.max(r.left, t.left) && Math.min(r.bottom, t.bottom) > Math.max(r.top, t.top)) wrong.push(`on ${e.textContent || e.id || e.className}`);
+      }
+      if (t.height < 60) wrong.push(`${t.height} high`);
+      return wrong;
+    }));
     await photo('all numbers');
     await p.locator('#fps').tap();
     same('and gone again', await until(`!document.getElementById('numbers').checkVisibility()`, 3000), true);
@@ -285,7 +322,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       return wrong;
     });
     say('the menu', menu);
-    same('in the menu one may zoom, and the lamp is off', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset, lamp, document.querySelector('.moves [aria-label^=Wave]').disabled]`), ['manipulation', false, 'touch false', true]);
+    same('in the menu one may zoom, and the lamp is off', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset, lamp, [...document.querySelectorAll('.moves .item')].filter((b) => b.checkVisibility()).map((b) => b.textContent).join()]`), ['manipulation', false, 'touch false', 'Board,Noclip']);
     await p.locator('#menu .item', { hasText: 'Settings' }).tap();
     await sleep(300);
     await photo('settings');
@@ -306,6 +343,15 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await mode('flying');
     await sleep(300);
     same('Noclip from the menu', await p.evaluate(`[is.way, heard.includes('KeyN')]`), [0, true]);
+    await put({ walking: true, way: 2 });
+    await press('');
+    await mode('paused');
+    await photo('menu on foot');
+    await p.evaluate('void (heard.length = 0)');
+    await p.locator('.moves .item', { hasText: 'Wave' }).tap();
+    await mode('flying');
+    await sleep(300);
+    same('Wave from the menu closes it and waves', await p.evaluate(`heard.includes('KeyV')`), true);
     say('no errors', errors);
     await context.close();
   } catch (e) {

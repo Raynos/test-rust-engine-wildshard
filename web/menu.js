@@ -312,10 +312,12 @@
   function showMoves() {
     const { walking, riding, mount = 0, swims = 0 } = engine()?.place?.() ?? {}, off = engine()?.progress?.().way !== NOCLIP;
     moves.hidden = !touch || mode !== "paused";
-    waves.disabled = !walking;                               // nobody sees who flies
-    boards.disabled = swims === 2 || mount > 1;
+    // Only what can be done just now. Nobody sees who flies.
+    waves.hidden = !walking;
+    boards.hidden = swims === 2 || mount > 1;
     boards.setAttribute("aria-label", riding && mount < 2 ? "Get off the hoverboard" : "Onto the hoverboard");
-    noclip.disabled = !!walking;
+    noclip.hidden = !!walking;
+    moves.hidden ||= waves.hidden && boards.hidden && noclip.hidden;
     noclip.setAttribute("aria-label", "Fly through everything, or not");
     noclip.setAttribute("aria-pressed", String(!off && !walking));
   }
