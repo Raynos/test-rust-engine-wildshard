@@ -17,7 +17,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 |---|---------------------------------|-------|-----------------|
 | 1 | Release 49 online               | 100%  | 49              |
 | 2 | Faster first download           | 100%  | 49              |
-| 3 | 120 pictures a second           | 70%   | 50              |
+| 3 | 120 FPS                         | 70%   | 50              |
 | 4 | Windows and the Intel Mac       | 80%   | 47, one try     |
 | 5 | Less memory                     | 65%   | 50              |
 | 6 | A real iPhone 13                | 80%   | 49, 50          |
@@ -36,7 +36,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 - **Now:** 23.8 s in place of 27.7 until everything is sharp, on a simulated line of 66 Mbit/s. iPhones keep 48's way for now.
 - 390 MB for the ten zones is enough for now. The speed is what counts.
 
-### 3. 120 pictures a second
+### 3. 120 FPS
 
 - **Done when:** the card needs less than 8.3 ms in every place, and then a ten-minute flight in a visible Chrome window.
 - **Now:** Pine Hollow's wood is the slowest zone. Leaving out what stands hidden behind trees takes the card from 12.82 to
@@ -58,14 +58,14 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 
 ### 6. A real iPhone 13
 
-- **Done when:** three minutes of flight at 60 pictures a second, page under 900 MB, no visit that ends by itself. The last
+- **Done when:** three minutes of flight at 60 FPS, page under 900 MB, no visit that ends by itself. The last
   proof runs without the cable.
-- **Now, with low graphics:** 60 pictures a second on a rested phone (one run of one minute), 33 to 44 on one
+- **Now, with low graphics:** 60 FPS on a rested phone (one run of one minute), 33 to 44 on one
   that has worked for hours. 48 ended in four visits of four.
-  With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 pictures.
+  With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 FPS.
 - **Next for 50:** a fresh process at each load (peak 826 MB in ten loads, 1,235 with 49's way), sharp skies in time, and High
   again with half as many shaders. The cause of a rare growth (once in 166 visits) is still unknown. Pictures that wait to be shown aren't it: 392 of them piled up in a test, and the page didn't grow.
-- **Waits for Jake:** the trick that moves every second picture from the last one. An earlier build flew at 56 to 62 with it.
+- **Waits for Jake:** the trick that moves every second frame from the last one. An earlier build flew at 56 to 62 with it.
 
 ### 7. Android, low graphics
 
@@ -81,7 +81,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 
 ### 9. Nine Dragon City, from inside
 
-- **Done when:** the Night Market looks like V2 from the street and a picture takes less than 8.3 ms.
+- **Done when:** the Night Market looks like V2 from the street and a frame takes less than 8.3 ms.
 - **Now:** 17 to 25 ms in the first clean run with the faster lamps. The light agrees with V2 by the numbers, without pictures yet.
 - **Next:** see what costs the time (shapes, surfaces, lamps, sun), and try objective 3's trick there: a dense city hides a lot.
 
@@ -100,7 +100,7 @@ Jake, 27 December: first this plan to its end, then everything else that was ask
 every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the open ones, in the order they come:
 
 1. **Speed over the whole world:** the slowest corner, then all 6,561 cells, still good after 30 minutes. The Mac app without a
-   late picture for ten minutes, and at least as fast as Chrome.
+   late frame for ten minutes, and at least as fast as Chrome.
 2. **What one can see:** no jumps between models, no holes in thin things, no flicker in leaves, smoke and mist. Reflections in
    Glowfen's water, cracks in Signal Dunes' far cliffs, light in Pine Hollow's pit, shadows in Brasscap and Driftwood. Two far
    states of the same place at rest (Sky Reach, Village).
