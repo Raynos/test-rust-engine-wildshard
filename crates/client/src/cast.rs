@@ -233,6 +233,11 @@ impl Cast {
         None
     }
 
+    /// Somebody talks with the player, so E is for the next line.
+    pub fn talks(&self) -> bool {
+        self.here.as_ref().is_some_and(|h| h.actors.talk().is_some())
+    }
+
     /// What was pressed. `with`: E, at that one.
     pub fn hear(&mut self, with: Option<usize>, presses: [i32; 3], dt: f32) {
         let new: [bool; 3] = std::array::from_fn(|n| presses[n] != self.presses[n]);

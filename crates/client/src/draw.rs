@@ -1425,7 +1425,8 @@ impl App {
         }
         let on_feet = self.walking && self.feet.mounted().is_none() && !self.autopilot;
         let looks = self.camera.rotation() * Vec3::NEG_Z;
-        self.reach.begin(self.camera.at, looks, on_feet);
+        // Nobody begins a talk behind the black sheet.
+        self.reach.begin(self.camera.at, looks, on_feet && !self.doors.is_dark());
         if let Some(w) = self.world.as_ref().filter(|_| lets_in) {
             let looks = Watch {
                 sight: Sight {
@@ -1446,7 +1447,7 @@ impl App {
         }
         let doors = self.feet.doors();
         if let Some((doors, middle)) = doors {
-            self.doors.offer(doors, middle, &mut self.reach);
+            self.doors.offer(doors, middle, self.cast.talks(), &mut self.reach);
         }
         // Whoever has something for E has offered it by now, and gets the press.
         let presses = [In::Use, In::Hush, In::Answer].map(|k| self.shared.load(k));

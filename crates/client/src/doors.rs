@@ -36,8 +36,12 @@ impl Doors {
         }
     }
 
-    /// Offers the doors of the zone whose middle is `middle`.
-    pub fn offer(&self, doors: &[Door], middle: WorldPos, reach: &mut Reach) {
+    /// Offers the doors of the zone whose middle is `middle`. `talks`: somebody talks with the player, and E is for
+    /// the next line. The press that ends a talk opens no door either: it isn't new any more in the next frame.
+    pub fn offer(&self, doors: &[Door], middle: WorldPos, talks: bool, reach: &mut Reach) {
+        if talks {
+            return;
+        }
         for (i, d) in doors.iter().enumerate() {
             let what = if d.out { What::Leave } else { What::Enter };
             let over = |by: f32| middle.moved(d.at + Vec3::Y * by);
@@ -144,7 +148,7 @@ mod tests {
             (5.0, Vec3::X, None),
         ] {
             r.begin(middle().moved(Vec3::new(x, 2.0 + EYES, 0.0)), looks, true);
-            Doors::new(false).offer(&[DOOR], middle(), &mut r);
+            Doors::new(false).offer(&[DOOR], middle(), false, &mut r);
             r.choose(0);
             assert_eq!(r.word(), says);
         }

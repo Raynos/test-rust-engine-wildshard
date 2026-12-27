@@ -107,11 +107,12 @@ export function note(data: string, number: number, page: string): Before {
 }
 
 /** Which of the old files have to go up beside today's. The old page takes tables and floors only for the zone they were made
- *  for, so those of a zone that is another one now help nobody. */
+ *  for, so those of a zone that is another one now help nobody. Voices always stay: they come line by line during the whole visit, and
+ *  an open tab asks for the next one whatever the zone has become. */
 export function stay(data: string, before = BEFORE): string[] {
   const same = (n: string) => { const zone = plain(n).replace(/\.\w+$/, '.wshard'), now = join(data, zone); return existsSync(now) && sum(now) === before.zones[zone]; };
   const own = new Set(today(data, before).values());
-  return Object.keys(before.files).filter((n) => !own.has(n) && (!TABLES.test(n) || same(n)));
+  return Object.keys(before.files).filter((n) => !own.has(n) && (!TABLES.test(n) || n.endsWith('.wsvoice') || same(n)));
 }
 
 /** Puts the old files beside the new ones, out of the folder `old`. */

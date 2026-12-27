@@ -8,6 +8,7 @@ import { Chrome } from '../../shader/src/check/index.ts';
 import { pageFolder } from './kit.ts';
 import { FILES } from './limits.ts';
 import { findZone, repoRoot, slugOf } from './run.ts';
+import { voiceFault } from './voice-file.ts';
 
 const KINDS: Record<string, string> = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', webp: 'image/webp', txt: 'text/plain; charset=utf-8', m4a: 'audio/mp4',
@@ -96,6 +97,8 @@ export async function look(target: string, { port, pictures }: { port?: number; 
     const served = await serve(shown); try { await photograph(served, shown, traits, view); } finally { await served.close(); }
     return 0;
   }
+  // The zone can be looked at all the same: what they say is there to read.
+  const voices = voiceFault(join(out, `${slug}.wsvoice`), basename(folder)); if (voices) console.log(`NOT HEARD: ${voices}`);
   const served = await serve(shown, port ?? 8200);
   console.log(`${slug} is at ${addressOf(served.address, shown, traits)}\nOpen it in Chrome. After another build load the page again. Ctrl+C ends this. Nobody but this computer sees it, and the page asks nobody else.`);
   await new Promise<void>((r) => { process.once('SIGINT', r); process.once('SIGTERM', r); });

@@ -23,6 +23,7 @@ import { createZone, isOurs, otherCopy, typeFaults } from './own-repo.ts';
 import { handIn } from './send.ts';
 import { makeMap } from './make-map.ts';
 import { look } from './look.ts';
+import { voiceFault } from './voice-file.ts';
 import { toGlb } from './view.ts';
 import { hiddenFaults, readHidden } from './hidden.ts';
 import { tooNear, tooNearFaults } from './reach.ts';
@@ -201,6 +202,7 @@ function check(): number {
     if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
     if (theirs) { const fits = fitsWorld(open); faults.push(...fits.faults); print('In a world', fits.notes); }
     if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); const over = overRoads(open); print('Drawn over the roads (look at each; nothing here fails the check)', over.slice(0, 20).concat(over.length > 20 ? [`and ${over.length - 20} more`] : [])); }
+    const voices = voiceFault(join(repoRoot(folder), 'out', `${slugOf(file)}.wsvoice`), basename(folder)); if (voices) faults.push(voices);
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;
