@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { paint, surface, wgsl } from '../src/index.ts';
+import { checkSteps } from '../src/shader.ts';
 import { box, build, close, refuses } from './helpers.ts';
 
 const body = (name: string, inside = ''): string => `fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { ${inside} return Surface(p.col.rgb, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }`;
@@ -59,7 +60,10 @@ test('shaders that break the rules are stopped by name', async () => {
   await refuses(make({ code: `${body('bad')} fn helper() {}` }), /bad/, /helper could clash/);
   await refuses(make({ code: body('bad', 'let x = $speed;') }), /bad/, /\$speed is neither/);
   await refuses(make({ maxOffset: 1 }), /bad/, /moves no points/);
-  await refuses(make({ code: body('bad', `let a = 1.0${' + 1.0'.repeat(1601)};`) }), /bad/, /steps, and the most is 1600/);
+  await refuses(make({ code: body('bad', `let a = 1.0${' + 1.0'.repeat(1201)};`) }), /bad/, /steps, and the most is 1200/);
+  assert.throws(() => checkSteps('glowfen', 'land', 1300), /the most is 1200/);
+  assert.doesNotThrow(() => checkSteps('driftwood', 'land', 1600));
+  assert.throws(() => checkSteps('driftwood', 'land', 1601), /the most is 1600/);
   await refuses(make({ textures: Array.from({ length: 17 }, (_, i) => `t${i}`) }), /bad/, /17 textures, and the most is 16/);
   await refuses(make({ params: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`v${i}`, [0, 0, 0, 0]])) }), /bad/, /36 numbers/);
   const good = wgsl({ name: 'good', params: { scale: 1 }, code: body('good') });

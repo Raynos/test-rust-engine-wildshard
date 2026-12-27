@@ -42,7 +42,14 @@ const BANNED: [RegExp, string][] = [
   [/\bvar\s*<\s*(storage|uniform|workgroup)/, 'buffers belong to the engine'],
 ];
 
-/** Checks a module the way the cook will need it, whoever made it. */
+/** The most steps a shader may take. */
+export const MOST_STEPS = 1200;
+/** Those that may take more, each by its zone and name, and why. (the cook holds the same list: crates/cook/src/shader.rs) */
+export const LONGER: readonly { zone: string; shader: string; most: number; why: string }[] = [
+  { zone: 'driftwood', shader: 'land', most: 1600, why: 'its cliffs are painted stone by stone from the room\'s five drawings, on the same sheet as sand, turf and quay' },
+];
+
+/** Checks a module the way the cook will need it, whoever made it. Whose zone it is shows when the pack is written: `checkSteps`. */
 export function checkModule(module: ShaderModule): void {
   const who = `shader '${module.name}'`, code = strip(module.wgsl);
   const fail = (reason: string, fix: string): never => { throw new ZoneError(who, reason, fix); };
@@ -53,13 +60,20 @@ export function checkModule(module: ShaderModule): void {
     fail(moves ? 'it moves points but maxOffset is 0' : 'maxOffset is set but it moves no points', moves ? 'set maxOffset to the farthest move in metres' : `add fn move_${module.name}, or leave maxOffset out`);
   }
   // (the cook holds the same two numbers: crates/cook/src/shader.rs)
-  if (module.nodes > 1600) fail(`it takes ${module.nodes} steps, and the most is 1600`, 'share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture');
+  const most = LONGER.find((l) => l.shader === module.name)?.most ?? MOST_STEPS;
+  if (module.nodes > most) fail(`it takes ${module.nodes} steps, and the most is ${most}`, 'share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture');
   if (module.textures > 16) fail(`it reads ${module.textures} textures, and the most is 16`, 'put several pictures into one');
   if (module.maxOffset > 2) fail(`it moves points ${module.maxOffset} m, and the most is 2 m`, 'make the thing a mover');
   for (const [pattern, fix] of BANNED) { const hit = pattern.exec(code); if (hit) fail(`it uses ${hit[0].trim()}`, fix); }
   for (const [, fn] of code.matchAll(/\bfn\s+(\w+)/g)) {
     if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && fn !== `far_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
   }
+}
+
+/** A shader may only be longer than all others in the zone that `LONGER` names. */
+export function checkSteps(zone: string, name: string, nodes: number): void {
+  const most = LONGER.find((l) => l.zone === zone && l.shader === name)?.most ?? MOST_STEPS;
+  if (nodes > most) throw new ZoneError(`shader '${name}'`, `it takes ${nodes} steps, and the most is ${most}`, 'share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture');
 }
 
 function slotsFor(who: string, params: Record<string, ParamValue>): ParamSlot[] {

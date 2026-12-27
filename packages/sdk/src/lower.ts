@@ -17,7 +17,7 @@ import { brightest, MaterialTable } from './materials.ts';
 import { compileMotion, moverMatrix, type RunningMover } from './movers.ts';
 import { PackData, type Box, type Collider, type Far, type Field, type Kind, type Light, type Mesh, type Pack, type Space as PackSpace, type SunOffset, type Vec3 } from './pack.ts';
 import { excuse, ownMiddle, sharing, twins, type Stand } from './reach.ts';
-import type { SurfaceMaterial } from './shader.ts';
+import { checkSteps, type SurfaceMaterial } from './shader.ts';
 
 const MIRROR = new Matrix4().makeScale(-1, 1, 1);
 const PLAIN: Need = { flat: false, back: false, mirror: false, uv: null, extra: [], group: null };
@@ -344,6 +344,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   const extent = boxOf(whole);
   if (Math.max(-extent[0], -extent[2], extent[3], extent[5]) > 250) notes.push(`it reaches past its 500 m square: x ${extent[0].toFixed(1)} to ${extent[3].toFixed(1)}, z ${extent[2].toFixed(1)} to ${extent[5].toFixed(1)}`);
   if (zone.spawns.length === 0) notes.push('it has no spawn()');
+  for (const s of table.shaders) checkSteps(identity.slug, s.name, s.nodes);
   const pack: Pack = {
     zone: { slug: identity.slug, name: identity.name ?? identity.slug, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0 },
     meshes, materials: table.materials, textures: table.textures, shaders: table.shaders, instances, spaces, openings,

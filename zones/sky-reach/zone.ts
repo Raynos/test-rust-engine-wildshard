@@ -1,12 +1,12 @@
 // Sky Reach: floating islands over a cloud sea, at the end of a golden afternoon.
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, Quaternion, type Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, LatheGeometry, Mesh, Quaternion, Vector2, Vector3, type Object3D } from 'three';
 import { defineZone, solid, surface, tone, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import motions from './src/motion.json' with { type: 'json' };
 import { buildRoom } from './src/build-room.ts';
 import { convert, lamps } from './src/convert.ts';
-import { placeStamps } from './src/stamps.ts';
 import { G, type Physics } from './src/cuts/solids.ts';
+import type { TrunkCollider } from './src/room/world/flora.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
 import { applyMotions, type Motions } from './src/motion.ts';
 import { endAtBorder, layDownSills } from './src/edge.ts';
@@ -29,7 +29,6 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => zone.mover(name, moves(object), {
     seconds: loop.seconds, keys: loop.keys.map(([at, x, y, z, ...q]) => ({ at, position: [x, y, z] as const, rotation: new Quaternion(...q).normalize() })), ...(loop.spin ? { spin: loop.spin } : {}),
   }));
-  placeStamps();
   world.name = 'world';
   world.position.y = -ROAD;      // the room's roads run at y 250; the engine's run at 0
   world.add(...room.scene.children);
@@ -45,7 +44,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   }
   solids(room.solids, world);
   winds(zone.winds, room);
-  caps(world);
+  caps(room.world.trunkColliders, world);
   report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
 
   zone.sun({ towards: SUN, colour: light(3.23, 2.04, .99) });
@@ -71,13 +70,19 @@ function rides(zone: Zone, built: RoomZone): void {
 }
 
 /**
- * One lands on the caps of the giant mushrooms. They are drawn with the leaves' look, and the cook makes nothing solid of leaves, so the drawn
- * caps say it themselves.
+ * One lands on the caps of the giant mushrooms. They are drawn with the leaves' look, and the cook makes nothing solid of leaves, so each gets
+ * the drawn dome once more as a hidden solid shape (`mushroom` in room/world/flora.ts).
  */
-function caps(world: Object3D): void {
-  let n = 0;
-  world.traverse((o) => { const m = (o as Mesh).material; if (o.name === 'mushroom' && !Array.isArray(m) && m?.name === 'foliage') { solid(o, { surface: 'wood', always: true }); n++; } });
-  if (!n) throw new Error('no caps of mushrooms found: what are they called now?');
+function caps(trunks: readonly TrunkCollider[], world: Object3D): void {
+  const all = new Group(); all.name = 'caps'; world.add(all);
+  for (const { x, y, z, cap } of trunks) {
+    if (!cap) continue;
+    const R = cap.r / .8, tall = cap.y + R * .12 - y, side = (d: number): number => d / (tall * .14) * .16, rows = [[.9, -.05], [1, 0], [.96, .1], [.72, .32], [.35, .48], [.001, .52]] as const;
+    const dome = solid(new Mesh(new LatheGeometry(rows.map(([r, h]) => new Vector2(r * R, h * R)), 12)), { surface: 'wood', always: true });
+    dome.position.set(cap.x, y + tall - R * .08, cap.z); dome.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), -side(cap.x - x)).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), side(cap.z - z)));
+    dome.name = 'solid cap'; dome.visible = false; all.add(dome);
+  }
+  if (!all.children.length) throw new Error('no caps of mushrooms found: what are they called now?');
 }
 
 /** What the room's own physics stood on, as hidden shapes: one for each surface, and one for each deck that moves. */
