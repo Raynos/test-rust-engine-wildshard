@@ -136,7 +136,7 @@ export const FLOWERS: readonly C[] = [paintOf(236, 190, 36), paintOf(128, 92, 19
 
 /** The country beyond the valley, all the way round, as it looks from its middle: colour with its light and haze, and where it is. */
 export function ranges(width = 4096, height = 512): Texture {
-  const out = new Uint8Array(width * height * 4), noise = reader(G.uNoiseTex.value!, true), eye = 20, sun = DAY.sun, to = DAY.towards;
+  const out = new Uint8Array(width * height * 4), noise = reader(G.uNoiseTex.value!, true), eye = RANGE.eye, sun = DAY.sun, to = DAY.towards;
   // Far off it reads the noise averaged to about a pixel's ground, as the room does, or the snow line breaks into specks.
   let away = 0;
   const levels = [noise]; { let t = G.uNoiseTex.value!; for (let k = 1; k < 8; k++) levels.push(reader((t = halved(t)), true)); }

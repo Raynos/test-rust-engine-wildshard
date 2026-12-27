@@ -1,8 +1,10 @@
 // The sky at the zone's one hour (common.ts), with the snow ranges painted into it (the room: world/sky.ts and world/ranges.ts).
 import { CLOUDS, DAY, shader, v3 } from './common.ts';
 
-/** The ranges picture: all the way round, from this far below the horizon to this far above (as sines). */
-export const RANGE = { low: -.06, high: .42 } as const;
+/** The ranges picture: all the way round, from this far below the horizon to this far above (as sines), painted from the zone's middle at `eye` metres. It stands
+ *  `wall` metres away, so the ranges shift as one walks: of 1.3 to 3.2 km this keeps the skyline nearest to the room's. An eye further out than `out`, or higher than
+ *  `up`, counts as if it were there: then the look never runs off the picture, and from high up it doesn't sink under the horizon. */
+export const RANGE = { low: -.06, high: .42, eye: 20, wall: 2000, out: 360, up: 120 } as const;
 const lit = v3(DAY.cloudLit.map((v) => v * 1.55)), shade = v3(DAY.cloudShade), fog = v3(DAY.fog), fogSun = v3(DAY.fogSun), th = (1 - (.12 + (CLOUDS.cover - .3) * .95)).toFixed(4);
 
 export const sky = shader({
@@ -78,15 +80,22 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   }
   c = mix(c, haze, exp(-h * 9.0) * .92);
   c = select(c, haze, d.y < 0.0);
-  // The ranges, painted once with their own snow, forest, light and haze.
-  let v = (d.y - ${RANGE.low}) / ${(RANGE.high - RANGE.low).toFixed(3)};
+  // The ranges, painted once with their own snow, forest, light and haze. The clouds, the sun and the blue go by d and stand still; these go by e,
+  // the way from where they were painted to where this look meets their wall.
+  let off = p.pos.xz * min(1.0, ${RANGE.out.toFixed(1)} / max(length(p.pos.xz), 1.0));
+  let lift = min(p.pos.y, ${RANGE.up.toFixed(1)}) - ${RANGE.eye.toFixed(1)};
+  let a2 = max(dot(d.xz, d.xz), .0001);
+  let along = dot(off, d.xz);
+  let far = (sqrt(along * along + a2 * (${(RANGE.wall ** 2).toFixed(1)} - dot(off, off))) - along) / a2;
+  let e = normalize(vec3f(off.x + d.x * far, lift + d.y * far, off.y + d.z * far));
+  let v = (e.y - ${RANGE.low}) / ${(RANGE.high - RANGE.low).toFixed(3)};
   if (v > 0.0 && v < 1.0) {
     let flat = max(d.x * d.x + d.z * d.z, .01) * 6.2831853;
     let hx = vec2f((d.x * p.ddx_pos.z - d.z * p.ddx_pos.x) / flat, p.ddx_pos.y / ${(RANGE.high - RANGE.low).toFixed(3)});
     let hy = vec2f((d.x * p.ddy_pos.z - d.z * p.ddy_pos.x) / flat, p.ddy_pos.y / ${(RANGE.high - RANGE.low).toFixed(3)});
-    let r = ws_tex(m, $ranges, vec2f(atan2(d.z, d.x) / 6.2831853, v), hx, hy);
-    // (the picture repeats, so its foot would show as a thin line along its top)
-    c = mix(c, mix(r.rgb, haze, s5 * .35), r.a * (1.0 - smoothstep(.97, .985, v)));
+    let r = ws_tex(m, $ranges, vec2f(atan2(e.z, e.x) / 6.2831853, v), hx, hy);
+    // (the picture repeats, so its foot would show as a thin line along its top; its foot itself runs out into the haze under the horizon)
+    c = mix(c, mix(r.rgb, haze, s5 * .35), r.a * smoothstep(0.0, .03, v) * (1.0 - smoothstep(.97, .985, v)));
   }
   return Surface(c, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
