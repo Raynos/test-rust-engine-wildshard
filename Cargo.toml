@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 format = { path = "crates/format" }
+actors = { path = "crates/actors" }
 hero = { path = "crates/hero" }
 stand = { path = "crates/stand" }
 stream = { path = "crates/stream" }

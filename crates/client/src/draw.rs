@@ -37,6 +37,8 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::actors::Watch;
+use crate::cast::Cast;
 use crate::reach::{Reach, What};
 use crate::needs::Shaders;
 use crate::others::Other;
@@ -275,6 +277,9 @@ struct App {
     steed: &'static Steed,
     /// What E does here.
     reach: Reach,
+    cast: Cast,
+    /// What the page was told that E does here.
+    offered: Option<String>,
     doors: Doors,
     swings: f32,
     feet: Feet,
@@ -1460,23 +1465,65 @@ impl App {
         }
         let on_feet = self.walking && self.feet.mounted().is_none() && !self.autopilot;
         let looks = self.camera.rotation() * Vec3::NEG_Z;
-        self.reach.begin(self.camera.at, looks, on_feet);
-        // Whoever has something for E offers it here, and then gets the press.
+        // Nobody begins a talk behind the black sheet.
+        self.reach.begin(self.camera.at, looks, on_feet && !self.doors.is_dark());
+        if let Some(w) = self.world.as_ref().filter(|_| lets_in) {
+            let looks = Watch {
+                sight: Sight {
+                    eye: here,
+                    turn,
+                    fov_y,
+                    size: r.size().into(),
+                    follows: Vec3::ZERO,
+                },
+                eyes: self.walking.then_some(self.camera.at),
+                clock: self.clock,
+                dt,
+            };
+            let calm = w.unsettled() == 0;
+            if let Some(why) = self.cast.go(r, &self.params, w, looks, calm, &mut self.reach) {
+                tell(&self.scope, "warning", &why);
+            }
+        }
         let doors = self.feet.doors();
         if let Some((doors, middle)) = doors {
-            Doors::offer(doors, middle, &mut self.reach);
+            self.doors.offer(doors, middle, self.cast.talks(), &mut self.reach);
         }
-        match self.reach.choose(self.shared.load(In::Use)) {
-            Some(What::Enter(n) | What::Leave(n)) => {
-                if let Some((doors, middle)) = doors
-                    && let Some(door) = doors.get(n as usize)
-                {
-                    self.doors.go(door, middle, raf / 1000.0);
-                }
-            }
-            Some(What::Talk(_)) | None => {}
+        // Whoever has something for E has offered it by now, and gets the press.
+        let presses = [In::Use, In::Hush, In::Answer].map(|k| self.shared.load(k));
+        let chosen = self.reach.choose(presses[0]);
+        if let Some(What::Enter(n) | What::Leave(n)) = chosen
+            && let Some((doors, middle)) = doors
+            && let Some(door) = doors.get(n as usize)
+        {
+            self.doors.go(door, middle, raf / 1000.0);
         }
-        self.shared.put(Now::Offers, self.reach.number().into());
+        let with = match chosen {
+            Some(What::Talk(n)) => Some(n as usize),
+            _ => None,
+        };
+        self.cast.hear(with, presses, dt);
+        if let Some(l) = self.cast.sounds(self.reach.at()) {
+            let packets = js_sys::Uint8Array::from(&l.packets[..]);
+            let _ = self.scope.post_message(&obj(&[
+                ("voice", l.name.into()),
+                ("lead", l.lead.into()),
+                ("samples", l.samples.into()),
+                ("lengths", js_sys::Uint32Array::from(&l.lengths[..]).into()),
+                ("packets", packets.into()),
+            ]));
+        }
+        while let Some((name, text)) = self.cast.says() {
+            tell(&self.scope, name, &text);
+        }
+        let shown = r.bodies.as_ref().map_or([0; 2], |f| [f.many(), f.triangles()]);
+        let offers = self.reach.word();
+        if offers != self.offered {
+            tell(&self.scope, "offer", offers.as_deref().unwrap_or_default());
+            self.offered = offers;
+        }
+        self.shared.put(Now::Bodies, shown[0].into());
+        self.shared.put(Now::BodyTriangles, shown[1].into());
         let [_, high] = r.picture().map(|n| n as f32);
         // The picture may have fewer pixels than the screen.
         let less = high / self.shared.load(In::Height).max(1) as f32;
@@ -2154,6 +2201,7 @@ async fn restart(app: Rc<RefCell<App>>) {
             a.feet.forget();
             a.hero.new_card();
             a.company.new_card();
+            a.cast.new_card();
             a.over_heads.new_card();
             a.done_seen = 0; // it counts its submits from 1 again
             let loading = a.settled_at.is_none();
@@ -2386,8 +2434,10 @@ async fn run(
         horses: false,
         leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
-        reach: Reach::new(shared.load(In::Use), phone),
-        doors: Doors::default(),
+        reach: Reach::new(shared.load(In::Use)),
+        cast: Cast::new(params.folk, phone, [In::Use, In::Hush, In::Answer].map(|k| shared.load(k))),
+        offered: None,
+        doors: Doors::new(phone),
         calls: None,
         no_mount_at: f64::NEG_INFINITY,
         steed: Steed::first(),

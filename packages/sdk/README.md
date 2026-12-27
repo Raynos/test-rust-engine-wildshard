@@ -18,6 +18,7 @@ the version in `rust-toolchain.toml`.
 | `wshard new <slug>` | Makes a small working zone |
 | `wshard build <zone>` | Writes `out/<slug>.wspack`, then cooks it |
 | `wshard check <zone>` | Builds twice in fresh processes, compares |
+| `wshard life <zone>` | Puts who lives there onto its ground |
 | `wshard look <zone>` | Shows it in the engine, on this computer |
 | `wshard map <zone>` | Draws it from above for the world's map |
 | `wshard hand-in <zone>` | Makes the one file that you send |

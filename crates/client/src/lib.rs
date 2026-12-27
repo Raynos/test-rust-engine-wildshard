@@ -90,6 +90,7 @@ pub mod steps;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
 pub mod tally;
+pub mod actors;
 pub mod traits;
 pub mod under;
 pub mod ups;
@@ -137,6 +138,10 @@ mod stable;
 #[cfg(target_arch = "wasm32")]
 #[cfg_attr(not(feature = "page"), allow(dead_code))]
 mod start;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod cast;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod voices;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod winds;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

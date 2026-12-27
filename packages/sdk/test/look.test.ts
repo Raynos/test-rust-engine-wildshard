@@ -19,18 +19,20 @@ const ask = (address: string, path: string, headers: Record<string, string> = {}
   const { hostname, port } = new URL(address), q = http.request({ hostname, port, path, method, headers }, (a) => { let body = ''; a.on('data', (d) => { body += d; }); a.on('end', () => ok({ status: a.statusCode!, body, headers: a.headers })); }); q.on('error', no); q.end();
 });
 
-test('the page gets this zone, its pictures and its thanks', () => within({ 'repo/out/mill.traits': 't', 'repo/out/heroes/miller.wshero': 'h', 'repo/mill/music-mill.m4a': 'm', 'repo/mill/menu/above.webp': 'a', 'repo/mill/credits.txt': 'All mine.\n' }, (shown, top) => {
+test('the page gets this zone, its people, its pictures and its thanks', () => within({ 'repo/out/mill.wslife': 'l', 'repo/out/mill.traits': 't', 'repo/out/heroes/miller.wshero': 'h', 'repo/mill/music-mill.m4a': 'm', 'repo/mill/menu/above.webp': 'a', 'repo/mill/credits.txt': 'All mine.\n' }, (shown, top) => {
   assert.deepEqual(at('/', shown), { file: join(top, 'page/index.html') });
   assert.deepEqual(at('/data/mill.wshard', shown), { file: join(top, 'repo/out/mill.wshard') });
   assert.deepEqual(at('/data/miller.wshero', shown), { file: join(top, 'repo/out/heroes/miller.wshero') });
   assert.deepEqual(at('/data/music-mill.m4a', shown), { file: join(top, 'repo/mill/music-mill.m4a') });
   assert.deepEqual(at('/menu/above-mill.webp', shown), { file: join(top, 'repo/mill/menu/above.webp') });
+  assert.deepEqual(at('/data/mill.folk', shown), { text: 'mill\n' });
+  writeFileSync(join(top, 'repo/out/mill.wsvoice'), 'v'); assert.deepEqual(at('/data/mill.folk', shown), { text: 'mill voice\n' });
   assert.deepEqual(at('/credits.txt', shown), { text: 'All mine.\n\nCREDITS\n' });
 }));
 
 test('nothing else of this computer is given out', () => within({ 'repo/out/other.wshard': 'x', 'repo/out/mill.wspack': 'x', 'outside.txt': 'x' }, (shown, top) => {
   symlinkSync(join(top, 'outside.txt'), join(top, 'page/link.txt'));
-  for (const path of ['/data/other.wshard', '/data/mill.wspack', '/zone.ts', '/../repo/mill/zone.ts', '/data/../../mill/zone.ts', '/data/..%2fmill/zone.ts', '/menu/zone.ts', '/link.txt', '//etc/passwd', '/.git', 'index.html', '']) assert.equal(at(path, shown), undefined, path);
+  for (const path of ['/data/other.wshard', '/data/mill.wspack', '/data/mill.folk', '/zone.ts', '/../repo/mill/zone.ts', '/data/../../mill/zone.ts', '/data/..%2fmill/zone.ts', '/menu/zone.ts', '/link.txt', '//etc/passwd', '/.git', 'index.html', '']) assert.equal(at(path, shown), undefined, path);
 }));
 
 test('it answers this computer only, with what keeps the page here', () => within({}, async (shown) => {

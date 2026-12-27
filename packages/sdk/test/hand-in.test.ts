@@ -26,7 +26,7 @@ const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('he
 test('what goes in comes out, the list first, and the same twice', () => {
   const { list, files: out } = openHandIn(good());
   assert.deepEqual([...out].map(([n, b]) => [n, Buffer.from(b).toString()]), [...files()].map(([n, b]) => [n, Buffer.from(b).toString()]));
-  assert.equal(list.form, 1); assert.deepEqual(list.files.map((f) => f.path), [...files().keys()]);
+  assert.equal(list.form, 2); assert.deepEqual(list.files.map((f) => f.path), [...files().keys()]);
   assert.deepEqual(list.files.filter((f) => f.from === 'made from the pack').map((f) => f.path), ['mill.wshard']);
   assert.equal(list.files[0]!.sha256, sha(Buffer.from('pack')));
   assert.ok(good().equals(good())); assert.equal(gunzipSync(good()).toString('latin1', 0, LIST.length), LIST);
@@ -47,8 +47,8 @@ test('the files that the cook was told of go in, by their place in it', () => {
 });
 
 test('a file that this form does not know is refused in plain words, on both sides', () => {
-  assert.match(refusedName('mill.wslife', 'mill')!, /form 1 knows no file that ends in \.wslife/);
-  assert.throws(() => writeHandIn(about, files().set('mill.wslife', Buffer.from('x'))), /knows no file that ends in \.wslife/);
+  assert.match(refusedName('mill.shade', 'mill')!, /form 2 knows no file that ends in \.shade/);
+  assert.throws(() => writeHandIn(about, files().set('mill.shade', Buffer.from('x'))), /knows no file that ends in \.shade/);
   for (const name of ['menu/other.webp', 'pier.wspack', 'run.sh', 'cook/other', 'credits.txt/x']) assert.match(refusedName(name, 'mill')!, /no file of that name/);
   const extra = Buffer.from('x');
   assert.throws(() => openHandIn(forged((l, all) => { l.files.push({ path: 'mill.tables', bytes: 1, sha256: sha(extra), from: "the author's" }); all.set('mill.tables', extra); })), /knows no file that ends in \.tables/);
@@ -57,7 +57,7 @@ test('a file that this form does not know is refused in plain words, on both sid
 test('an archive that was changed on its way, or made to do harm, is refused', () => {
   assert.throws(() => openHandIn(Buffer.from('no archive')), /no \.tgz/);
   assert.throws(() => openHandIn(tar(entry('mill.wspack', 'pack'))), /has to come first/);
-  assert.throws(() => openHandIn(forged((l) => { l.form = 2; })), /form 2, and this reads form 1/);
+  assert.throws(() => openHandIn(forged((l) => { l.form = 3; })), /form 3, and this reads form 2/);
   assert.throws(() => openHandIn(forged((_, all) => { all.set('mill.wspack', Buffer.from('kcap')); })), /mill\.wspack isn't what the list says/);
   assert.throws(() => openHandIn(forged((_, all) => { all.delete('credits.txt'); })), /credits\.txt is in the list and not in the archive/);
   assert.throws(() => openHandIn(forged(() => {}, [entry('run.sh', 'x')])), /run\.sh isn't in the list/);

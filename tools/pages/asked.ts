@@ -21,7 +21,7 @@ export const MAY_LACK: Record<string, string> = {
   'page.html': 'online.ts writes it as the page goes online, and states.js asks for it only where it is',
 };
 
-const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|map|ways|loose|shade|winds|water|carries';
+const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|map|ways|folk|loose|shade|winds|water|carries';
 const without = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '');
 
@@ -45,7 +45,7 @@ export function inEngine(text: string): string[] {
   for (const m of bare.matchAll(/\bself\.ask\((?:"(\w+)"|[^",]+), "(\w+)"\)/g)) found.push(`data/${m[1] ?? '**'}.${m[2]}`);
   for (const m of bare.matchAll(/\bwith\(\w+, &[\w.]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
   // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
-  for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);
+  for (const m of bare.matchAll(/(?:Coming::text|Coming::new|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);
   return found.map(plain);
 }
 
@@ -61,7 +61,7 @@ export function zonesIn(sent: Buffer): string[] {
   throw new Error('this world file has no zones');
 }
 
-export interface Known { world: string; home: string; zones: string[]; heroes: string[]; music: string[] }
+export interface Known { world: string; home: string; zones: string[]; heroes: string[]; music: string[]; /** Those where somebody lives, and those where they speak. */ folk?: string[]; voices?: string[] }
 /** Which names there can be where one is put together. The second star of two is what `names.ts` puts there online. */
 const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
@@ -83,6 +83,9 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.*': (k) => ['wsworld', 'ways', 'traits', 'winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
+  'data/**.folk': (k) => (k.folk?.length ? [`data/${k.world}.folk`] : []),
+  'data/**.wslife': (k) => (k.folk ?? []).map((z) => `data/${z}.wslife`),
+  'data/**.wsvoice': (k) => (k.voices ?? []).map((z) => `data/${z}.wsvoice`),
   'data/**.floor': (k) => k.zones.map((z) => `data/${z}.floor`),
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
@@ -137,7 +140,10 @@ export function check(page: string, data: string, world: string, crates: string)
     const there = online ? lying(data, named(n)) : join(data, n);
     return n === named(n) || basename(there) === n ? there : join(data, `${n}-not-of-today`);
   };
-  const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music });
+  // Without the world's list the page asks for nobody, and that is no fault.
+  const list = where(`${world}.folk`), lines = existsSync(list) ? readFileSync(list, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter(([zone]) => zone) : [];
+  const folk = lines.map(([zone]) => zone!), voices = lines.filter((l) => l.slice(1).includes('voice')).map(([zone]) => zone!);
+  const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music, folk, voices });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
     if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;

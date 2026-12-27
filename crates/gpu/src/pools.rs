@@ -56,7 +56,7 @@ pub struct Pools {
     pub(crate) order: GpuBuffer,
     pub(crate) steps: Steps,
     pub(crate) instances: GpuBuffer,
-    zones: GpuBuffer,
+    pub(crate) zones: GpuBuffer,
     materials: GpuBuffer,
     live: GpuBuffer,
     tex_table: GpuBuffer,

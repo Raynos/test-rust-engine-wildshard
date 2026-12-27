@@ -8,6 +8,7 @@ import { Chrome } from '../../shader/src/check/index.ts';
 import { pageFolder } from './kit.ts';
 import { FILES } from './limits.ts';
 import { findZone, repoRoot, slugOf } from './run.ts';
+import { voiceFault } from './voice-file.ts';
 
 const KINDS: Record<string, string> = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', webp: 'image/webp', txt: 'text/plain; charset=utf-8', m4a: 'audio/mp4',
@@ -15,7 +16,7 @@ const KINDS: Record<string, string> = {
 /** What the browser itself holds the page to: nobody but this server, whatever a script tries. */
 export const ONLY_HERE = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; form-action 'none'; frame-ancestors 'none'; base-uri 'self'";
 /** What a zone has beside its pack, by its slug. The pack itself isn't asked for. */
-const BESIDE = ['wshard', 'winds', 'water', 'traits', 'map', 'carries', 'tables', 'floor'];
+const BESIDE = ['wshard', 'winds', 'water', 'traits', 'map', 'carries', 'tables', 'floor', 'wslife', 'wsvoice'];
 
 export interface Shown { /** The page's folder. */ page: string; /** The zone's own folder. */ folder: string; /** Where it was built to. */ out: string; slug: string }
 
@@ -26,6 +27,8 @@ export function at(path: string, { page, folder, out, slug }: Shown): { file: st
   if (path !== '/' && !name) return undefined;
   if (place === 'data') {
     const [, own, ending] = /^([\w-]+)\.(\w+)$/.exec(name!) ?? [];
+    // Beside a world stands who has people in it, and whether they speak. Here that is this zone or nobody.
+    if (own === slug && ending === 'folk') return existsSync(join(out, `${slug}.wslife`)) ? { text: `${slug}${existsSync(join(out, `${slug}.wsvoice`)) ? ' voice' : ''}\n` } : undefined;
     if (own === slug && BESIDE.includes(ending!)) return file(join(out, name!));
     if (ending === 'wshero') return file(join(out, 'heroes', name!), join(folder, 'heroes', name!));
     if (name === `music-${slug}.m4a`) return file(join(folder, name), join(out, name), join(out, 'music', name));
@@ -94,6 +97,8 @@ export async function look(target: string, { port, pictures }: { port?: number; 
     const served = await serve(shown); try { await photograph(served, shown, traits, view); } finally { await served.close(); }
     return 0;
   }
+  // The zone can be looked at all the same: what they say is there to read.
+  const voices = voiceFault(join(out, `${slug}.wsvoice`), basename(folder)); if (voices) console.log(`NOT HEARD: ${voices}`);
   const served = await serve(shown, port ?? 8200);
   console.log(`${slug} is at ${addressOf(served.address, shown, traits)}\nOpen it in Chrome. After another build load the page again. Ctrl+C ends this. Nobody but this computer sees it, and the page asks nobody else.`);
   await new Promise<void>((r) => { process.once('SIGINT', r); process.once('SIGTERM', r); });

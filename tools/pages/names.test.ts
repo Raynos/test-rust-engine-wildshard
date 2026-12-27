@@ -57,6 +57,14 @@ test('the old files stay, but the tables of a zone that is another one now', () 
   assert.equal(readFileSync(lying(data, 'world.wsworld'), 'utf8'), 'w43');
 });
 
+test('old voices stay with a zone that is another one now, and what else was made for it goes', () => {
+  const own = { ...PLAIN42, 'village.wslife': 'l', 'village.wsvoice': 'said' }, old = folder({ ...Object.fromEntries(Object.entries(own).map(([n, text]) => [n.replace('.', '-42.'), text])), ...ZONES42 }), was = note(old, 42, 'abc');
+  const data = folder({ ...online43({ ...PLAIN43, 'village.wslife': 'l2', 'village.wsvoice': 'said anew' }, was), ...ZONES43 });
+  assert.deepEqual(lay(old, data, was).sort(), ['village-42.wsvoice', 'world-42.kinds', 'world-42.wsworld']);
+  assert.deepEqual(wrongNames(data, 43, was), []);
+  rmSync(join(data, 'village-42.wsvoice')); assert.deepEqual(wrongNames(data, 43, was), ["village-42.wsvoice is missing, which release 42's page asks for"]);
+});
+
 test('red: an old file that is missing, changed, of no use, or stays too long', () => {
   const names = stay(laid(), before);
   assert.deepEqual(names.sort(), ['world-42.kinds', 'world-42.wsworld']);

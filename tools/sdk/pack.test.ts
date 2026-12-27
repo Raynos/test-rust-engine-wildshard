@@ -20,7 +20,7 @@ const { SDK_READY: ready, SDK_PAGE: page, SDK_KEEP: keep } = process.env, whole 
 const commands = [...readFileSync(join(import.meta.dirname, '../../docs/build-a-zone.md'), 'utf8').matchAll(/^```sh\n([\s\S]*?)^```/gm)].flatMap(([, block]) => block!.trim().split('\n'));
 
 test('the page has the commands that the test below runs', () => {
-  assert.deepEqual(commands.map((c) => (c.startsWith('npx') ? c.split(' ').slice(2).filter((w) => /^[a-z-]+$/.test(w) && w !== 'mill').join(' ') : c)), ['git init', 'npm init -y', 'npm install ./engine2-sdk-0.1.0.tgz', 'new', 'build', 'look', 'inspect --png --from --to', 'check', 'map', 'look --pictures', 'hand-in']);
+  assert.deepEqual(commands.map((c) => (c.startsWith('npx') ? c.split(' ').slice(2).filter((w) => /^[a-z-]+$/.test(w) && w !== 'mill').join(' ') : c)), ['git init', 'npm init -y', 'npm install ./engine2-sdk-0.1.0.tgz', 'new', 'build', 'life', 'look', 'inspect --png --from --to', 'check', 'map', 'look --pictures', 'hand-in']);
 });
 
 /** `wshard look` goes on until it is ended. What it prints has the address. */
@@ -29,7 +29,7 @@ async function lookAt(cwd: string, line: string, env: NodeJS.ProcessEnv): Promis
   try {
     const address = await new Promise<string>((ok, no) => { let said = ''; child.stdout.on('data', (d) => { said += d; const a = /http:\/\/127\.0\.0\.1:\d+\/\S*/.exec(said); if (a) ok(a[0]); }); child.once('exit', (c) => no(new Error(`it ended with ${c}: ${said}`))); });
     assert.equal(new URL(address).search, '?zone=mill&hero=0');
-    for (const path of ['', 'client_bg.wasm', 'data/mill.wshard', 'data/mill.traits']) assert.equal((await fetch(new URL(path, address))).status, 200, path);
+    for (const path of ['', 'client_bg.wasm', 'data/mill.wshard', 'data/mill.traits', 'data/mill.folk', 'data/mill.wslife']) assert.equal((await fetch(new URL(path, address))).status, 200, path);
     for (const path of ['data/mill.wspack', 'zone.ts', 'package.json']) assert.equal((await fetch(new URL(path, address))).status, 404, path);
   } finally { process.kill(-child.pid!, 'SIGINT'); }
 }
@@ -45,7 +45,7 @@ test('a stranger goes by the page, with the network closed', { skip }, async () 
     run(first, 'npm init -y', env); run(first, 'npm install ./engine2-sdk-0.1.0.tgz', env);
 
     for (const line of commands) {
-      if (!whole && /wshard (map|look|hand-in)/.test(line)) continue;
+      if (!whole && /wshard (life|map|look|hand-in)/.test(line)) continue;
       if (/wshard look mill$/.test(line)) { await lookAt(at, line, closed); continue; }
       // The one thing that the page has its reader do by hand.
       if (/wshard hand-in/.test(line)) { assert.throws(() => run(at, line, { ...closed, NODE_NO_WARNINGS: '1' }), 'credits.txt is not written yet'); writeFileSync(join(at, 'mill/credits.txt'), 'Everything in this zone is my own.\n'); }

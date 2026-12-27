@@ -134,6 +134,12 @@ pub enum Painter {
     Halve,
     Crowd,
     CrowdSteps,
+    /// Whatever lives in a zone, the spot under it, and it as the sun sees it.
+    Bodies,
+    /// Its shadow on what is there already.
+    BodiesShade,
+    /// `living_none` and `living_falls`: what those shadows fall on.
+    BodiesFalls,
     Names,
     /// A step of the cut.
     Cut,
@@ -190,6 +196,23 @@ impl Painter {
                 };
                 vec![with_pages(COMPUTE, &[Reads, Reads, Reads], in_two), Layout { parts: own.to_vec() }]
             }
+            Painter::Bodies => {
+                // The world and the first five of the second are the crowd's: its shaders run here too.
+                let mut all = Painter::Crowd.groups(entry, in_two);
+                all[1].parts.extend([(5, BOTH, Reads), (11, BOTH, Uniform)]);
+                all
+            }
+            Painter::BodiesShade => {
+                // The triangles it lies on are the world's, and their corners are worked out again.
+                let mut land = vec![(0, VERTEX, Uniform), (1, VERTEX, Reads), (3, VERTEX, Reads), (4, VERTEX, Reads), (5, FRAGMENT, Reads)];
+                land.extend(in_two.then_some((PAGES_ON, VERTEX, Reads)));
+                let sun = vec![(11, FRAGMENT, Uniform), (12, VERTEX, Reads), (13, FRAGMENT, Kind::Picture), (14, FRAGMENT, Kind::Sampler)];
+                vec![Layout { parts: land }, Layout { parts: sun }]
+            }
+            Painter::BodiesFalls => {
+                let own = vec![(10, COMPUTE, Writes), (11, COMPUTE, Uniform)];
+                vec![with_pages(COMPUTE, &[Reads, Reads, Reads], in_two), Layout { parts: own }]
+            }
             Painter::Names => vec![row(&[(VERTEX, Uniform)]), row(&[(VERTEX, Uniform), looks[0], looks[1]])],
             Painter::Cut => {
                 let step = CUT.iter().position(|s| s.0 == entry).expect("a step of the cut");
@@ -223,6 +246,9 @@ impl Painter {
     pub fn runs(self, entry: &str) -> bool {
         match self {
             Painter::Crowd => entry.contains("_crowd"),
+            Painter::Bodies => entry.contains("_living") && !entry.ends_with("_shade"),
+            Painter::BodiesShade => entry.ends_with("_living_shade") || entry == "fs_nothing",
+            Painter::BodiesFalls => entry.starts_with("living_"),
             Painter::Heave => entry == "heave",
             _ => true,
         }
@@ -411,6 +437,23 @@ mod tests {
                 "crowd: fs_crowd_spirit reads ws_sky_picture, Picture at 0 12, and gets None",
                 "crowd: fs_crowd_spot reads ws_linear, Sampler at 0 10, and gets None",
                 "crowd: fs_crowd_spot reads ws_sky_picture, Picture at 0 12, and gets None",
+            ]
+        );
+        // Whoever lives in a zone takes the same of the world as a crowd: 52 would have drawn nobody without these two.
+        let less = |_: &str| {
+            let mut groups = Painter::Bodies.groups("", false);
+            groups[0].parts.retain(|p| ![10, 12].contains(&p.0));
+            groups
+        };
+        let mut said = lacks("bodies", &crate::bodies::code(crate::bodies::PLAIN), Painter::Bodies, less);
+        said.sort();
+        assert_eq!(
+            said,
+            [
+                "bodies: fs_living reads ws_linear, Sampler at 0 10, and gets None",
+                "bodies: fs_living reads ws_sky_picture, Picture at 0 12, and gets None",
+                "bodies: fs_living_spot reads ws_linear, Sampler at 0 10, and gets None",
+                "bodies: fs_living_spot reads ws_sky_picture, Picture at 0 12, and gets None",
             ]
         );
         // Another stage's binding is none, nor one of another kind.

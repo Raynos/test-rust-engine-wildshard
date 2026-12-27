@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "actors"
+version = "0.1.0"
+dependencies = [
+ "format",
+ "glam 0.34.4",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -175,6 +183,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 name = "client"
 version = "0.1.0"
 dependencies = [
+ "actors",
  "bytemuck",
  "format",
  "glam 0.34.4",
@@ -226,6 +235,7 @@ dependencies = [
 name = "cook"
 version = "0.1.0"
 dependencies = [
+ "actors",
  "astc-decode",
  "blake3",
  "bytemuck",
@@ -444,6 +454,7 @@ dependencies = [
 name = "gpu"
 version = "0.1.0"
 dependencies = [
+ "actors",
  "bytemuck",
  "format",
  "glam 0.34.4",

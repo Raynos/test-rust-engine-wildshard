@@ -691,6 +691,9 @@ pub fn own() -> Vec<Own> {
     put("light of a hero".into(), crate::hero::light_code(), Painter::HeroLight);
     put("a hero's picture, halved".into(), crate::hero::HALVE.into(), Painter::Halve);
     put("crowd".into(), crate::crowd::code(), Painter::Crowd);
+    put("bodies".into(), crate::bodies::code(crate::bodies::PLAIN), Painter::Bodies);
+    put("shadows of bodies".into(), crate::bodies::code(crate::bodies::PLAIN), Painter::BodiesShade);
+    put("under the shadows of bodies".into(), crate::bodies::falls_code(), Painter::BodiesFalls);
     put("steps of the crowd".into(), crate::crowd::steps_code(), Painter::CrowdSteps);
     put("names".into(), crate::names::code(), Painter::Names);
     put("what hides".into(), cover_draw(), Painter::CoverDraw);
@@ -1095,7 +1098,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 96, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 99, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

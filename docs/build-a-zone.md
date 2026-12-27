@@ -29,15 +29,17 @@ What is built goes into `out/`.
 - End the ground in one sheet exactly on the 250 m line. The world's own roads run past it.
 - Put `zone.spawn` where somebody can stand.
 - People on foot can jump over a rail. Where the drop behind it is deadly, put a hidden wall over it: `solid(wall, { onFoot: true })`.
+- `mill/people` has somebody who walks and talks, and a dog. Change them, or delete the folder: the zone needs neither.
 - `zone.hero` is only for a body that you bring as a `.wshero`. Leave it out if you have none.
 
 ## Look
 
 ```sh
+npx wshard life mill
 npx wshard look mill
 ```
 
-This prints an address. Open it in Chrome: your zone as players will see it, on your computer only. After another build load
+`life` puts who lives there onto the ground of the last build. `look` prints an address. Open it in Chrome: your zone as players will see it, on your computer only. After another build load
 the page again; Ctrl+C ends it. A quick picture without the engine, where a shader of your own shows a stand-in colour:
 
 ```sh
@@ -72,7 +74,7 @@ npx wshard hand-in mill
 
 It checks, builds and cooks, and writes `out/mill-hand-in.tgz`. **That one file is what you send;** whoever takes it checks
 it again, cooks the zone anew from the pack in it, and runs nothing from it. It holds no source and no names of your
-folders. If something is wrong, it says what, and makes nothing.
+folders. If something is wrong, it says what, and makes nothing. People can't be handed in yet: the zone goes without them.
 
 ## Limits
 

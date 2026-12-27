@@ -36,10 +36,14 @@ try {
   const page = (path: string, text = readFileSync(join(root, path), 'utf8')): void => { mkdirSync(dirname(join(own, path)), { recursive: true }); writeFileSync(join(own, path), text.replaceAll('@engine2/shader', '@engine2/sdk/shader').replaceAll('node packages/sdk/src/cli.ts', 'npx wshard').replace(/\]\((src\/[\w-]+)\.ts\)/g, ']($1.js)')); };
   for (const path of ['packages/sdk/README.md', 'packages/shader/README.md', 'docs/build-a-zone.md', 'docs/hero-format.md']) page(path);
   // Of the engine's own plan only what a zone has to do with: units, the pack and the shaders.
-  const plan2 = readFileSync(join(root, 'docs/architecture.md'), 'utf8'), from = plan2.indexOf('\n## 3. '), until = plan2.indexOf('\n## 6. ');
-  if (from < 0 || until < from) throw new Error('docs/architecture.md has no sections 3 to 5 any more: tools/sdk/pack.ts cuts them out for authors');
-  page('docs/architecture.md', `# What a zone's file holds\n\n> Written by: Claude. Sections 3 to 5 of the engine's plan: units, the pack, and a zone's own shaders.\n${plan2.slice(from, until)}\n`);
-  writeFileSync(join(own, 'README.md'), `# ${sdk.name}\n\nZones for Wildshard Engine 2: ordinary three.js in TypeScript in, a part of the world out.\n\n- [Build a zone](docs/build-a-zone.md): one page, from nothing to a file to hand in\n- [All calls of a zone](packages/sdk/README.md)\n- [A zone's own shaders](packages/shader/README.md)\n- [Units, the pack, shaders in WGSL](docs/architecture.md)\n- [Heroes](docs/hero-format.md)\n`);
+  const cut = (path: string, first: number, last: number): string => {
+    const text = readFileSync(join(root, path), 'utf8'), from = text.indexOf(`\n## ${first}. `), until = text.indexOf(`\n## ${last + 1}. `);
+    if (from < 0 || until < from) throw new Error(`${path} has no sections ${first} to ${last} any more: tools/sdk/pack.ts cuts them out for authors`);
+    return text.slice(from, until);
+  };
+  page('docs/architecture.md', `# What a zone's file holds\n\n> Written by: Claude. Sections 3 to 5 of the engine's plan: units, the pack, and a zone's own shaders.\n${cut('docs/architecture.md', 3, 5)}\n`);
+  page('docs/life-format.md', `# Who lives in a zone\n\n> Written by: Claude. Sections 2 and 3 of the engine's own page: people, animals, talks, and how they are shaded.\n\n\`people/index.ts\` in the zone's folder says who lives there, with all that \`@engine2/sdk/life\` has, and \`npx wshard life <zone>\` makes the file.\n${cut('docs/life-format.md', 2, 3)}\n`);
+  writeFileSync(join(own, 'README.md'), `# ${sdk.name}\n\nZones for Wildshard Engine 2: ordinary three.js in TypeScript in, a part of the world out.\n\n- [Build a zone](docs/build-a-zone.md): one page, from nothing to a file to hand in\n- [All calls of a zone](packages/sdk/README.md)\n- [A zone's own shaders](packages/shader/README.md)\n- [Units, the pack, shaders in WGSL](docs/architecture.md)\n- [Who lives in a zone](docs/life-format.md)\n- [Heroes](docs/hero-format.md)\n`);
   if (ready) for (const system of readdirSync(ready).filter((s) => /^(darwin|linux|win32)-(arm64|x64)$/.test(s)).sort()) for (const name of ['cook', 'hides', 'above']) {
     const file = system.startsWith('win32') ? `${name}.exe` : name, one = join(own, 'ready', system, file);
     if (!existsSync(join(ready, system, file))) throw new Error(`${join(ready, system)} has no ${file}`);

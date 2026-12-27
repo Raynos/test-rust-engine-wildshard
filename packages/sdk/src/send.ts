@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { fitsWorld } from './fits-world.ts';
 import { bareWebp, BESIDE, foldersIn, FORM, MADE_LATER, openHandIn, PICTURES, refusedName, writeHandIn } from './hand-in.ts';
 import { HOME, isPacked, program } from './kit.ts';
-import { limits, warnings } from './limits.ts';
+import { FILES, limits, warnings } from './limits.ts';
 import { readPack } from './read.ts';
 import { findZone, repoRoot } from './run.ts';
 
@@ -28,7 +28,10 @@ export async function handIn(target: string, { check, build }: { check: () => nu
   const { faults: unfit, notes: said } = fitsWorld(open); faults.push(...unfit); notes.push(...said);
 
   // Beside the pack: all that this form knows, and nothing is left out without a word.
-  for (const e of BESIDE) if (existsSync(at(e))) files.set(`${slug}.${e}`, readFileSync(at(e)));
+  // Worlds take a kind of file once `limits.ts` says how large it may be. Until then a zone goes without it.
+  const taken = (e: string): boolean => e in FILES, waits = BESIDE.filter((e) => !taken(e) && existsSync(at(e)));
+  if (waits.length) notes.push(`People can't be handed in yet. The zone goes without them, and ${waits.map((e) => `out/${slug}.${e}`).join(' and ')} ${waits.length > 1 ? 'stay' : 'stays'} here`);
+  for (const e of BESIDE) if (taken(e) && existsSync(at(e))) files.set(`${slug}.${e}`, readFileSync(at(e)));
   for (const name of readdirSync(out).filter((n) => n.startsWith(`${slug}.`)).sort()) {
     const ending = name.slice(slug.length + 1);
     if (MADE_LATER.includes(ending)) notes.push(`out/${name} stays here: whoever puts the world together makes it anew`);

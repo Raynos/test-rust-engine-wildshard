@@ -42,6 +42,10 @@ pub enum In {
     Wave,
     /// And of E, or a tap on the button that says what E does here.
     Use,
+    /// Goes up by one when somebody has heard enough: Esc.
+    Hush,
+    /// Which answer was given, in the lowest four bits, and above them how many were given before.
+    Answer,
     /// Goes up by one when one has a new name, whose letters are in `Name` and after it, each a number, 0 for none.
     Called,
     /// Hundredths of a real pixel to a point of the screen.
@@ -117,6 +121,15 @@ impl Shared {
 
     pub fn load(&self, place: In) -> i32 {
         Atomics::load(&self.input, place as u32).unwrap_or(0)
+    }
+
+    /// The key of an answer: `Answer0` is the first of a page. False: it is another key.
+    pub fn answers(&self, code: &str) -> bool {
+        let Some(n) = code.strip_prefix("Answer").and_then(|n| n.parse::<i32>().ok()) else {
+            return false;
+        };
+        self.store(In::Answer, ((self.load(In::Answer) >> 4) + 1) << 4 | n.clamp(0, 15));
+        true
     }
 
     /// What one is called from now on.

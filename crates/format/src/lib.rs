@@ -14,6 +14,8 @@ pub mod coder;
 pub mod far;
 pub mod field;
 pub mod group;
+pub mod life;
+pub mod voice;
 pub mod lod;
 pub mod point;
 pub mod read;
