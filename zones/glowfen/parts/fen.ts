@@ -1,24 +1,25 @@
 // Everything that stands in the fen. Ported from shard-glowfen/src/generators/world.ts, with copies kept as copies.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { far, kind, pulse, solid, surface, type LiveValue, type Zone } from '@engine2/sdk';
-import { drift, rise, tree as treeShader, water as waterShader } from '../shaders/index.ts';
+import { castsShadow, far, kind, solid, surface, type Zone } from '@engine2/sdk';
+import { cage, globe, mote, shine, water as waterShader } from '../shaders/index.ts';
 import { channelX, fenHeight, LANTERNS, lerp, mangroveSpots, SHRINE, SPAWN, stream, WATER_LEVEL, WATER_RADIUS, type Land } from './land.ts';
 
 export function materials() {
   return {
     bark: new THREE.MeshStandardMaterial({ name: 'bark', color: '#2b2219', roughness: 0.9 }),
     leaf: new THREE.MeshStandardMaterial({ name: 'leaf', color: '#1f3d2a', roughness: 0.85, flatShading: true }),
-    capCyan: new THREE.MeshStandardMaterial({ name: 'cap-cyan', color: '#3ff2e0', emissive: '#3ff2e0', emissiveIntensity: 2.2, roughness: 0.5 }),
-    capPink: new THREE.MeshStandardMaterial({ name: 'cap-pink', color: '#ff4fd8', emissive: '#ff4fd8', emissiveIntensity: 2.2, roughness: 0.5 }),
+    capCyan: surface(shine, { light: '#3ff2e0', power: 2.2, paint: '#3ff2e0' }, { name: 'cap-cyan' }),
+    capPink: surface(shine, { light: '#ff4fd8', power: 2.2, paint: '#ff4fd8' }, { name: 'cap-pink' }),
     pad: new THREE.MeshStandardMaterial({ name: 'pad', color: '#2f6b3a', roughness: 0.6, side: THREE.DoubleSide }),
-    lotus: new THREE.MeshStandardMaterial({ name: 'lotus', color: '#ffe9f6', emissive: '#ff9ad8', emissiveIntensity: 1.4, roughness: 0.5 }),
+    lotus: surface(shine, { light: '#ff9ad8', power: 1.4, paint: '#ffe9f6' }, { name: 'lotus' }),
     plank: new THREE.MeshStandardMaterial({ name: 'plank', color: '#4a3826', roughness: 0.85 }),
     stone: new THREE.MeshStandardMaterial({ name: 'stone', color: '#4d5a63', roughness: 0.9, flatShading: true }),
-    rune: new THREE.MeshStandardMaterial({ name: 'rune', color: '#7fe8ff', emissive: '#5fd8ff', emissiveIntensity: 1.6, roughness: 0.4 }),
-    lantern: new THREE.MeshStandardMaterial({ name: 'lantern', color: '#ffcf7a', emissive: '#ffb347', emissiveIntensity: 4, roughness: 0.4 }),
+    rune: surface(shine, { light: '#5fd8ff', power: 1.6, paint: '#7fe8ff' }, { name: 'rune' }),
+    lantern: surface(globe, { light: '#ffb347', power: 4, paint: '#ffcf7a' }, { name: 'lantern' }),
     reed: new THREE.MeshStandardMaterial({ name: 'reed', color: '#2c4a2a', roughness: 0.8, side: THREE.DoubleSide }),
-    litBark: surface(treeShader, { colour: '#2b2219', rough: 0.9 }, { name: 'bark' }), litLeaf: surface(treeShader, {}, { name: 'leaf' }),
+    cage: surface(cage, {}, { name: 'cage' }),
+    board: new THREE.MeshStandardMaterial({ name: 'board-glow', color: '#3ff2e0', emissive: '#3ff2e0', emissiveIntensity: 2.2, roughness: 0.5 }),
   };
 }
 export type Materials = ReturnType<typeof materials>;
@@ -31,48 +32,18 @@ const hiddenSolid = (geometry: THREE.BufferGeometry, material: THREE.Material, w
   mesh.visible = false;
   return solid(mesh, { surface: what, always });
 };
-/**
- * The live engine wavers a lamp with two sines: (0.6 sin 2.1rt + 0.4 sin 5.3rt) x amount. A pulse has one, so it keeps the slow
- * one's speed and the whole swing, about the same middle brightness.
- */
-const flicker = <T extends THREE.PointLight>(lamp: T, rate: number, amount: number): T => {
-  lamp.intensity *= 1 + amount;
-  return pulse(lamp, { period: (2 * Math.PI) / (rate * 2.1), min: (1 - amount) / (1 + amount) });
-};
-
-/** The caps at the trees' feet: which tree, where, and how large. */
-function capRows(): { pink: boolean; tree: number; x: number; z: number; s: number; lift: number }[] {
+/** The caps at the trees' feet: where, and how large. */
+function capRows(): { pink: boolean; x: number; z: number; s: number; lift: number }[] {
   const rand = stream(19), spots = mangroveSpots();
   return Array.from({ length: 420 }, (_, i) => {
-    const tree = Math.floor(rand() * spots.length), [sx, sz] = spots[tree]!, a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
+    const [sx, sz] = spots[Math.floor(rand() * spots.length)]!, a = rand() * Math.PI * 2, r = 1 + rand() * 3, s = 0.5 + rand() * 1.4;
     const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r;
-    return { pink: i % 3 === 0, tree, x, z, s, lift: rand() * 0.7 };
+    return { pink: i % 3 === 0, x, z, s, lift: rand() * 0.7 };
   });
 }
-/**
- * The light of the caps on a tree, as colours of its points: each side gets what shines on it from below. Many times what so small
- * lamps would give; never more than MOST. The shader lets a trace of it through, or a crown before a bright neighbour would have no shape.
- */
-const CAPLIGHT = 0.35, MOST = 0.028;
-function litFromBelow(geometry: THREE.BufferGeometry, tree: THREE.Object3D, caps: readonly { at: THREE.Vector3; colour: THREE.Color; s: number }[], flat: boolean): THREE.BufferGeometry {
-  const g = flat && geometry.index ? geometry.toNonIndexed() : geometry; if (flat) g.computeVertexNormals(); tree.updateMatrix();
-  const pos = g.attributes.position!, nrm = g.attributes.normal!, out = new Float32Array(pos.count * 3), p = new THREE.Vector3(), n = new THREE.Vector3(), to = new THREE.Vector3(), sum = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    p.fromBufferAttribute(pos, i).applyMatrix4(tree.matrix); n.fromBufferAttribute(nrm, i); sum.setRGB(0, 0, 0);
-    for (const c of caps) {
-      const d2 = to.copy(c.at).sub(p).lengthSq(), k = Math.max(0, (to.divideScalar(Math.sqrt(d2)).dot(n) + 0.35) / 1.35);
-      sum.r += c.colour.r * k * c.s * c.s / (d2 + 4); sum.g += c.colour.g * k * c.s * c.s / (d2 + 4); sum.b += c.colour.b * k * c.s * c.s / (d2 + 4);
-    }
-    const all = CAPLIGHT / 1.35, top = Math.max(sum.r, sum.g, sum.b) * all, ease = top > 0 ? all * (1 - Math.exp(-top / MOST)) * MOST / top : 0;
-    out[i * 3] = sum.r * ease; out[i * 3 + 1] = sum.g * ease; out[i * 3 + 2] = sum.b * ease;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(out, 3));
-  return g;
-}
-
 /** Mangroves: arched stilt roots, a leaning trunk, a dark canopy. Every tree is its own shape, as in the live zone. */
 export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
-  const rand = stream(13), rows = capRows();
+  const rand = stream(13);
   kind(part, 'tree');
   mangroveSpots().forEach(([x, z, s], n) => {
     const top = new THREE.Vector3(lerp(-0.6, 0.6, rand()), 3.2, lerp(-0.6, 0.6, rand())), bark: THREE.BufferGeometry[] = [], leaf: THREE.BufferGeometry[] = [];
@@ -93,9 +64,7 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
     tree.name = `mangrove-${n + 1}`;
     tree.position.set(x, land.height(x, z) - 0.1, z);
     tree.scale.setScalar(s);
-    const mine = rows.filter((c) => c.tree === n).map((c) => ({ at: new THREE.Vector3(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z), colour: new THREE.Color(c.pink ? '#ff4fd8' : '#3ff2e0'), s: c.s }));
-    const lit = (g: THREE.BufferGeometry, flat: boolean): THREE.BufferGeometry => litFromBelow(g, tree, mine, flat);
-    const trunkMesh = new THREE.Mesh(lit(joined(bark), false), M.litBark), crown = new THREE.Mesh(lit(joined(leaf), true), M.litLeaf);
+    const trunkMesh = new THREE.Mesh(joined(bark), M.bark), crown = new THREE.Mesh(joined(leaf), M.leaf);
     trunkMesh.name = 'bark'; crown.name = 'crown';
     tree.add(trunkMesh, crown);
     const post = hiddenSolid(new THREE.CylinderGeometry(1.2 * s, 1.2 * s, 3, 8), M.bark, 'wood', true);   // else one runs in between the roots and is held there
@@ -110,11 +79,11 @@ export function caps(zone: Zone, M: Materials, land: Land): void {
   const shape = new THREE.SphereGeometry(0.22, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), rows = capRows();
   for (const [name, pink, material] of [['caps-cyan', false, M.capCyan], ['caps-pink', true, M.capPink]] as const) {
     const mine = rows.filter((c) => c.pink === pink);
-    zone.scatter(name, new THREE.Mesh(shape, material), mine.length, (at, i) => {
+    castsShadow(zone.scatter(name, new THREE.Mesh(shape, material), mine.length, (at, i) => {
       const c = mine[i];
       at.position.set(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z);
       at.scale.set(c.s, c.s * 0.7, c.s);
-    }, { kind: 'plant' });
+    }, { kind: 'plant' }), false);
   }
 }
 
@@ -125,7 +94,7 @@ export function glows(part: THREE.Group, land: Land): void {
     const lamp = new THREE.PointLight(i % 3 ? '#3ff2e0' : '#ff4fd8', 6, 14, 2);
     lamp.name = `glow-${i + 1}`;
     lamp.position.set(x + 1.5, 0.8, z + 1);
-    part.add(flicker(lamp, 0.6 + i * 0.1, 0.25));
+    part.add(lamp);
   });
 }
 
@@ -141,19 +110,19 @@ export function pads(zone: Zone, M: Materials, land: Land): void {
     reed.push({ x, z, h: 0.8 + rand() * 1.2, lean: (rand() - 0.5) * 0.4, turn: rand() * 3 });
   }
   const sheet = new THREE.CircleGeometry(0.6, 10, 0.3, Math.PI * 1.85).rotateX(-Math.PI / 2);
-  zone.scatter('lily-pads', new THREE.Mesh(sheet, M.pad), pad.length, (at, i) => {
+  castsShadow(zone.scatter('lily-pads', new THREE.Mesh(sheet, M.pad), pad.length, (at, i) => {
     const p = pad[i];
     at.position.set(p.x, WATER_LEVEL + 0.03, p.z); at.rotation.y = p.turn; at.scale.set(p.s, 1, p.s);
-  }, { kind: 'plant' });
+  }, { kind: 'plant' }), false);
   const lotus = pad.filter((_, i) => i % 9 === 0);
-  zone.scatter('lotus', new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 6, 1, true), M.lotus), lotus.length, (at, i) => { at.position.set(lotus[i].x, WATER_LEVEL + 0.14, lotus[i].z); }, { kind: 'plant' });
+  castsShadow(zone.scatter('lotus', new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 6, 1, true), M.lotus), lotus.length, (at, i) => { at.position.set(lotus[i].x, WATER_LEVEL + 0.14, lotus[i].z); }, { kind: 'plant' }), false);
   // One reed a metre tall, stretched to each height, leaned and then turned.
-  const stalk = new THREE.ConeGeometry(0.06, 1, 3, 1, true).translate(0, 0.5, 0);
-  zone.scatter('reeds', new THREE.Mesh(stalk, M.reed), reed.length, (at, i) => {
+  const stalk = new THREE.PlaneGeometry(0.08, 1).translate(0, 0.5, 0);
+  castsShadow(zone.scatter('reeds', new THREE.Mesh(stalk, M.reed), reed.length, (at, i) => {
     const r = reed[i];
     at.position.set(r.x, Math.max(WATER_LEVEL, land.height(r.x, r.z)) - 0.05, r.z);
     at.rotation.set(0, r.turn, r.lean, 'YZX'); at.scale.set(1, r.h, 1);
-  }, { kind: 'plant' });
+  }, { kind: 'plant' }), false);
 }
 
 /** The jetty by the spawn. */
@@ -187,7 +156,7 @@ export function raft(zone: Zone, M: Materials): void {
 }
 
 /** The lantern shrine: a stone ring of six posts round a rune stone with the great bowl. */
-export function shrine(part: THREE.Group, M: Materials, zone: Zone, glow: LiveValue): void {
+export function shrine(part: THREE.Group, M: Materials): void {
   const put = (geometry: THREE.BufferGeometry, material: THREE.Material, name: string, x: number, y: number, z: number): void => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name; mesh.position.set(x, y, z);
@@ -211,43 +180,40 @@ export function shrine(part: THREE.Group, M: Materials, zone: Zone, glow: LiveVa
   const core = hiddenSolid(new THREE.CylinderGeometry(1.4, 1.6, 2.6, 8), M.stone, 'stone');
   core.position.set(SHRINE.x, 2.1, SHRINE.z);
   part.add(core);
-  // The live zone brightens this lamp as lanterns are gathered: the glow is 0.2 at rest and 1 when the shrine is lit.
-  const amount = 0.15, rate = 0.4;
-  zone.light({
-    name: 'shrine-light', at: [SHRINE.x, 4.6, SHRINE.z], colour: '#7fe8ff', intensity: 70 * (1 + amount), range: 30, live: glow,
-    pulse: { period: (2 * Math.PI) / (rate * 2.1), min: (1 - amount) / (1 + amount) },
-  });
+  const lamp = new THREE.PointLight('#7fe8ff', 18, 22, 2);
+  lamp.name = 'shrine-light'; lamp.position.set(SHRINE.x, 4.6, SHRINE.z);
+  part.add(lamp);
 }
 
 /** The spirit lanterns: a glowing globe in a small cage on a reed float, each with its warm lamp. */
 export function lanterns(part: THREE.Group, M: Materials, land: Land): void {
-  const cage = joined([
+  const bars = joined([
     new THREE.TorusGeometry(0.3, 0.025, 4, 16).translate(0, 1.3, 0), new THREE.TorusGeometry(0.3, 0.025, 4, 16).rotateY(Math.PI / 2).translate(0, 1.3, 0),
     new THREE.CylinderGeometry(0.04, 0.05, 1.1, 6).translate(0, 0.55, 0), new THREE.CylinderGeometry(0.45, 0.5, 0.12, 10).translate(0, 0.02, 0)]);
-  const globe = new THREE.SphereGeometry(0.28, 16, 12).translate(0, 1.3, 0);
+  const ball = new THREE.SphereGeometry(0.28, 16, 12).translate(0, 1.3, 0);
   LANTERNS.forEach((l, i) => {
-    const one = new THREE.Group(), glass = new THREE.Mesh(globe, M.lantern), frame = new THREE.Mesh(cage, M.plank), lamp = new THREE.PointLight('#ffb347', 8, 12, 2);
+    const one = new THREE.Group(), glass = new THREE.Mesh(ball, M.lantern), frame = new THREE.Mesh(bars, M.cage), lamp = new THREE.PointLight('#ffb347', 8, 12, 2);
     one.name = `lantern-${i + 1}`; glass.name = 'globe'; frame.name = 'cage'; lamp.name = 'lamp';
     lamp.position.y = 1.5;
     one.position.set(l.x, Math.max(WATER_LEVEL, land.height(l.x, l.z)), l.z);
-    one.add(glass, frame, flicker(lamp, 1 + i * 0.13, 0.12));
+    one.add(castsShadow(glass, false), castsShadow(frame, false), lamp);
     part.add(one);
   });
 }
 
-/** Fireflies over the channel, and spores rising out of the trees. */
+/** Fireflies over the channel, and spores between the trees. */
 export function motes(zone: Zone): void {
   // The shader opens each square towards the eye, as wide as the room's dots look. three.js leaves the camera's angle out when it sizes a point: at the room's
   // 60 degrees its 0.22 m and 0.3 m are 0.127 m and 0.173 m. Out of the shader's reach they are specks and stay as they are.
   const square = new THREE.PlaneGeometry(2, 2), clouds = [
-    { name: 'fireflies', count: 900, box: [-40, 0.3, -90, 40, 6, 80], seed: 61, size: 0.1, lift: 0, material: surface(drift, {}, { alpha: 'add', side: 'double', name: 'fireflies' }) },
-    { name: 'spores', count: 300, box: [-60, 2, -120, 60, 18, 60], seed: 67, size: 0.1, lift: 1.5, material: surface(rise, {}, { alpha: 'add', side: 'double', name: 'spores' }) },
+    { name: 'fireflies', count: 900, box: [-40, 0.3, -90, 40, 6, 80], seed: 61, look: { colour: '#c6ff6a', opacity: 0.9, size: 0.0635, phase: 0 } },
+    { name: 'spores', count: 300, box: [-60, 2, -120, 60, 18, 60], seed: 67, look: { colour: '#6af0ff', opacity: 0.5, size: 0.0866, phase: 1 } },
   ];
-  for (const { name, count, box, seed, size, lift, material } of clouds) {
+  for (const { name, count, box, seed, look } of clouds) {
     const rand = stream(seed);
-    far(zone.scatter(name, new THREE.Mesh(square, material), count, (at) => {
-      at.position.set(lerp(box[0], box[3], rand()), lerp(box[1], box[4], rand()) + lift, lerp(box[2], box[5], rand()));
-      at.scale.setScalar(size);
+    far(zone.scatter(name, new THREE.Mesh(square, surface(mote, look, { alpha: 'add', side: 'double', name })), count, (at) => {
+      at.position.set(lerp(box[0], box[3], rand()), lerp(box[1], box[4], rand()), lerp(box[2], box[5], rand()));
+      at.scale.setScalar(0.1);
     }), 'none');
   }
 }
@@ -262,7 +228,7 @@ export function water(part: THREE.Group): void {
 
 /** A hoverboard. It looks to -z. */
 function hoverboard(M: Materials): THREE.Group {
-  const g = new THREE.Group(), plank = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 1.9), M.plank), glow = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 1.6).translate(0, -0.07, 0), M.capCyan);
+  const g = new THREE.Group(), plank = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 1.9), M.plank), glow = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 1.6).translate(0, -0.07, 0), M.board);
   plank.name = 'board'; glow.name = 'glow';
   g.add(plank, glow);
   return g;
