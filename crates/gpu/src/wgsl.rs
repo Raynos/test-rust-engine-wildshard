@@ -407,12 +407,15 @@ fn ws_comes(material: u32) -> f32 {
 }
 ";
 
+/// Where `there` is asked: the pixel is a hole.
+const IF_HOLE: &str = "  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
+
 /// What to change in the text of what is cut out, each with what stands there instead, so that it comes softly over the
 /// painted look that stood there before: its colours, its holes and how it moves. The page does it with its own strings.
 pub fn comes_softly() -> [(&'static str, String); 4] {
     const FAR: &str = "length(v.pos + base)), 0.0, bare);\n";
     const NEAR: &str = "let keep = select(live, 0.0, bare);\n";
-    const HOLE: &str = "  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
+    const HOLE: &str = IF_HOLE;
     const START: &str = "@fragment fn fs(packed: Packed";
     let soft = "  let comes = ws_comes(v.ids.y);\n  if (comes < 1.0) { there = mix(ws_cut_by_picture(v.ids.y, p), there, comes); }\n";
     [
@@ -430,6 +433,30 @@ pub fn cut_by_picture() -> String {
     debug_assert_eq!(code.matches(LIT).count(), 1);
     // The first of the two: the other is the shadow picture's.
     code.replacen(&whole, PICTURE_HOLE, 1).replacen(LIT, &format!("{BOTH_SIDES}{LIT}{SKY_BACK}"), 1) + PICTURE
+}
+
+/// Does a material's first picture say where its holes are? One that repeats doesn't: see [`PICTURE`]. Nor does one that is
+/// nowhere laid out: a far wood whose crowns are only shapes has the same place of the picture at all its points.
+const IS_CUT: &str = "
+fn ws_is_cut(material: u32, p: PixelIn) -> bool {
+  if (material == BAKED || p.uv.x < 0.0) { return false; }
+  if (max(dot(p.ddx_uv, p.ddx_uv), dot(p.ddy_uv, p.ddy_uv)) < 1e-14) { return false; }
+  let first = ws_materials[material].tex[0];
+  if (first == NONE) { return false; }
+  return (ws_tex_table[first].z & 2u) == 0u;
+}
+";
+
+/// The same where a zone has no seat for its own shaders: `stream::seats`. Its trees stand far off, and as whole squares they
+/// looked otherwise on arrival than after a visit. Here nothing else is coming, so what this look can't cut stays whole and as
+/// it was: gone would be worse than square.
+pub fn cut_where_it_can() -> String {
+    let code = group(&[], Alpha::Mask);
+    let whole = hole(&[]);
+    debug_assert_eq!((code.matches(LIT).count(), code.matches(&whole).count(), whole.matches(IF_HOLE).count()), (1, 1, 1));
+    let cut = whole.replacen(IF_HOLE, &format!("  let cuts = ws_is_cut(v.ids.y, p);\n  if (cuts) {{ there = ws_cut_by_picture(v.ids.y, p); }}\n{IF_HOLE}"), 1);
+    let lit = format!("  if (cuts) {{\n{BOTH_SIDES}  }}\n{LIT}  if (cuts) {{\n{SKY_BACK}  }}\n");
+    code.replacen(&whole, &cut, 1).replacen(LIT, &lit, 1) + PICTURE + IS_CUT
 }
 
 /// One text for all that the painted look draws, solid, cut out or see-through: which one a cluster is its flags say. The
@@ -759,6 +786,7 @@ pub fn own() -> Vec<Own> {
     }
     put("painted look with floors".into(), floored(), Painter::Floors);
     put("painted look, cut out by its picture".into(), cut_by_picture(), Painter::Floors);
+    put("painted look, cut out where a picture says so".into(), cut_where_it_can(), Painter::World);
     put("painted look of everything".into(), every_look(), Painter::Floors);
     put("sky".into(), sky(None), Painter::World);
     put("sky out of a small picture".into(), small_sky(), Painter::World);
@@ -1274,7 +1302,7 @@ mod tests {
         let floored = super::floored();
         check(&floored);
         assert_eq!(floored.matches("ws_floor(v, p, unlit)").count(), 1);
-        for code in [cut_by_picture(), every_look()] {
+        for code in [cut_by_picture(), cut_where_it_can(), every_look()] {
             check(&halved(&code));
             assert_eq!(check(&code).entry_points.iter().filter(|e| e.name == "fs").count(), 1);
             assert_eq!(code.matches("ws_cut_by_picture(v.ids.y, p)").count(), 1);
