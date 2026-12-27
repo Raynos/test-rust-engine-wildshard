@@ -768,11 +768,10 @@
       // A phone has no room for the old page and the new one together.
       if (!was.phone || !engine()?.leave) return go();
       cover();
-      const fresh = goesFresh().catch(() => false), next = async () => {
-        const isFresh = await fresh;
-        window.loadingScreen?.leaves?.();
-        if (isFresh) location.replace(`./fresh.html${url.search}${url.hash}`); else go();
-      };
+      // Safari may end this page while the engine stops, and loads it again by itself then: with what is picked now.
+      window.loadingScreen?.leaves?.();
+      history.replaceState(history.state, "", url);
+      const fresh = goesFresh().catch(() => false), next = async () => (await fresh ? location.replace(`./fresh.html${url.search}${url.hash}`) : location.reload());
       engine().leave().then(next, next);
     };
     const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more pictures a second.");

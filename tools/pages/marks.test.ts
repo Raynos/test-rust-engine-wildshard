@@ -20,9 +20,14 @@ for (const of of [window, document]) { const real = of.addEventListener; of.addE
 </script>`;
 const ENGINE = `export default async () => {}; export const page_main = () => {
   window.died = localStorage.getItem("engine2.starting"); localStorage.setItem("engine2.starting", "iphone");
-  window.engine2 = { state: () => "loading", canFly: () => false, overlay() {}, stop() {}, leave: async () => { localStorage.setItem("left", "1"); } }; };`;
+  window.engine2 = { state: () => "loading", canFly: () => false, overlay() {}, stop() {}, leave: async () => {
+    localStorage.setItem("left", "1");
+    // A worker that is still opening the card says only now which pools it takes.
+    setTimeout(() => localStorage.setItem("engine2.starting", "iphone"), 100);
+    await new Promise((go) => setTimeout(go, location.search.includes("never") ? 1e9 : 200));
+  } }; };`;
 
-for (const [way, alone] of [['by the page between', true], ['by loading again', false]] as const) test(`a change of graphics before all is sharp, ${way}, isn't a page that died`, async () => {
+for (const [way, alone, ends] of [['by the page between', true, true], ['by loading again', false, true], ['and Safari loads the page again before the engine has stopped', true, false]] as const) test(`a change of graphics before all is sharp, ${way}, isn't a page that died`, async () => {
   const asked: string[] = [], reports: string[] = [];
   const server = createServer((ask, answer) => {
     const url = new URL(ask.url!, 'http://x'), file = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -46,15 +51,31 @@ for (const [way, alone] of [['by the page between', true], ['by loading again', 
   };
   const click = (text: string) => until(`(() => { const b = [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === ${JSON.stringify(text)}).at(-1); b?.click(); return b; })()`);
   try {
-    await chrome.goto(`http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=1`);
+    await chrome.goto(`http://demo.localhost:${(server.address() as AddressInfo).port}/?menu=1&density=1&x=${ends ? '' : 'never'}`);
     await until('window.engine2 && window.menu && localStorage.getItem("engine2.starting") && localStorage.getItem("loading-last")');
     assert.equal(await chrome.evaluate('window.died'), null);
     await chrome.evaluate('window.old = true');
     for (const text of ['Settings', '1.5×', 'Load the page again']) await click(text);
+    if (!ends) {
+      await until('localStorage.getItem("left")');
+      await sleep(2500);                         // in flight or not, the loading screen writes its mark every second
+      assert.deepEqual(await chrome.evaluate('[localStorage.getItem("engine2.starting"), localStorage.getItem("loading-last")]'), [null, null], 'a mark came back');
+      // The next page may write its own before this one is quite gone.
+      assert.equal(await chrome.evaluate(`(() => {
+        const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
+        other.setItem("engine2.starting", "next");
+        localStorage.removeItem("engine2.starting");
+        const is = other.getItem("engine2.starting");
+        other.removeItem("engine2.starting");
+        return is;
+      })()`), 'next');
+      await chrome.evaluate('void setTimeout(() => location.reload(), 0)');
+    }
     await until('!window.old && crossOriginIsolated && window.engine2 && window.loadingScreen');
     await sleep(500);
     assert.equal(await chrome.evaluate('localStorage.getItem("left")'), '1', 'the engine was left first');
-    assert.equal(asked.filter((f) => f === `/${FRESH}`).length, alone ? 2 : 1, 'the way it went');
+    assert.equal(asked.filter((f) => f === `/${FRESH}`).length, alone && ends ? 2 : 1, 'the way it went');
+    assert.deepEqual(await chrome.evaluate('[localStorage.getItem("engine2.graphics"), window.pickedGraphics, location.search]'), ['low', 'density=1.5', `?menu=1&x=${ends ? '' : 'never'}`], 'what was picked');
     assert.equal(await chrome.evaluate('window.died'), null, 'the next page takes the start before for one that died, and smaller pools');
     assert.doesNotMatch(await chrome.evaluate<string>('document.body.innerText'), /Last time this page stopped/);
     assert.deepEqual(reports, []);
