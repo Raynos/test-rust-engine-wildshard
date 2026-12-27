@@ -103,7 +103,7 @@ impl<'a> Looks<'a> {
     pub fn from_afar(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
         self.seen_from(list, FAR)
     }
-    fn seen_from(&self, list: &[(u32, Spot)], dist: f32) -> Result<Vec<Look>> {
+    pub(crate) fn seen_from(&self, list: &[(u32, Spot)], dist: f32) -> Result<Vec<Look>> {
         let Some(e) = &self.shaders else { return self.many(list) };
         let seen = e.run_as(self.pack, list, dist, OF_LOOKS)?;
         Ok(seen.iter().zip(list).map(|(r, s)| r.look(self.unlit[s.0 as usize])).collect())

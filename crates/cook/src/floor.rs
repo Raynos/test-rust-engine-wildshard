@@ -50,30 +50,30 @@ pub fn underfoot(traits: &str) -> Vec<&str> {
 
 /// What is highest in a column, and what comes next below it.
 #[derive(Clone, Copy)]
-struct Hit {
-    y: f32,
-    below: f32,
-    set: u32,
-    place: u32,
-    tri: u32,
+pub(crate) struct Hit {
+    pub y: f32,
+    pub below: f32,
+    pub set: u32,
+    pub place: u32,
+    pub tri: u32,
 }
 const NOTHING: Hit = Hit { y: f32::NEG_INFINITY, below: f32::NEG_INFINITY, set: 0, place: 0, tri: 0 };
 
 /// A grid of columns.
 #[derive(Clone, Copy)]
-struct Plan {
-    from: Vec2,
-    step: Vec2,
-    size: [usize; 2],
+pub(crate) struct Plan {
+    pub from: Vec2,
+    pub step: Vec2,
+    pub size: [usize; 2],
 }
 impl Plan {
-    fn at(&self, x: usize, z: usize) -> Vec2 {
+    pub(crate) fn at(&self, x: usize, z: usize) -> Vec2 {
         self.from + self.step * (Vec2::new(x as f32, z as f32) + 0.5)
     }
 }
 
 /// Looks down on all copies of these materials.
-fn look_down(plan: Plan, src: &[Source], sets: &[Set], materials: &[usize]) -> Vec<Hit> {
+pub(crate) fn look_down(plan: Plan, src: &[Source], sets: &[Set], materials: &[usize]) -> Vec<Hit> {
     let mut out = vec![NOTHING; plan.size[0] * plan.size[1]];
     for (s, set) in sets.iter().enumerate().filter(|(_, s)| materials.contains(&s.material) && s.mover.is_none()) {
         let mesh = &src[set.mesh];
