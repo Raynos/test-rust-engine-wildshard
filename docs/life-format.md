@@ -133,7 +133,7 @@ packets go to the page before it is wanted: when E could be pressed at somebody,
 `web/voices.js` unpacks them with the browser's `AudioDecoder`. Where that is missing or fails, the line is only text.
 
 `wshard voice <zone> --from <folder>` makes it, beside the `.wslife` that is there. The folder has one Ogg Opus file a line,
-called as the line's page calls it. Which lines can be the first is read from the talks. A page without a file stays text and
+called as the line's page calls it. Which lines can be the first of a visit is read from the talks; `times` is 0 then. A page without a file stays text and
 is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
 
 ## 6. Not here yet

@@ -3,7 +3,7 @@
 
 use crate::wspack::Result;
 use format::NONE;
-use format::life::{Life, Page};
+use format::life::{Life, Page, named};
 use format::voice::{Spoken, write};
 use std::collections::HashSet;
 
@@ -50,16 +50,20 @@ pub fn voice(life: &[u8], recording: impl Fn(&str) -> Option<Vec<u8>>) -> Result
     Ok((file, said))
 }
 
-/// Every page, and whether a talk can begin with it: first those that can, then the others, by actor.
+/// Every page, and whether the first talk of a visit can begin with it: first those that can, then the others, by actor.
 fn in_order(life: &Life) -> Vec<(&Page, bool)> {
     let (mut first, mut others) = (Vec::new(), Vec::new());
     for a in life.actors.iter().filter(|a| a.talk != NONE) {
         let t = &life.talks[a.talk as usize];
         let own = &life.pages[t.first_page as usize..][..t.pages as usize];
-        // A talk begins with the first page whose conditions hold, so none after the first without any.
-        let last = own.iter().position(|p| p.conditions == 0).unwrap_or(own.len());
+        let conditions = |p: &Page| &life.conditions[p.first_condition as usize..][..p.conditions as usize];
+        // Nobody was spoken to before: each page that opens a visit counts that from 0.
+        let never = |p: &Page| conditions(p).iter().any(|c| c.fact == named("times") && !c.holds(0.0));
+        let always = |p: &Page| conditions(p).iter().all(|c| c.fact == named("times"));
+        // A talk begins with the first page whose conditions hold, so none after the first that surely does.
+        let last = own.iter().position(|p| !never(p) && always(p)).unwrap_or(own.len());
         for (i, p) in own.iter().enumerate() {
-            if i <= last { first.push((p, true)) } else { others.push((p, false)) }
+            if i <= last && !never(p) { first.push((p, true)) } else { others.push((p, false)) }
         }
     }
     first.append(&mut others);
@@ -126,6 +130,23 @@ mod tests {
         [page(0, &[&head]), page(0, &[b"OpusTags"]), page(312 + 960, packets)].concat()
     }
 
+    #[test]
+    fn only_what_can_open_a_visit_is_first() {
+        use format::life::{Actor, Condition, Talk, is};
+        let turn = |value| Condition { fact: named("times"), is: is::EQUAL, value, of: 3 };
+        let late = Condition { fact: named("hour"), is: is::MORE, value: 18.0, of: 0 };
+        let page = |n, first_condition, conditions| Page { sound: [n, 1], first_condition, conditions, ..Default::default() };
+        let life = Life {
+            actors: vec![Actor { talk: 0, ..Default::default() }],
+            talks: vec![Talk { pages: 6, ..Default::default() }],
+            // Second in turn, in the evening, second in turn and in the evening, first in turn, third, and one that only follows.
+            pages: vec![page(0, 1, 1), page(1, 3, 1), page(2, 3, 2), page(3, 0, 1), page(4, 2, 1), page(5, 0, 0)],
+            conditions: vec![turn(0.0), turn(1.0), turn(2.0), late, turn(1.0)],
+            ..Default::default()
+        };
+        let said: Vec<_> = in_order(&life).iter().map(|&(p, first)| (p.sound[0], first)).collect();
+        assert_eq!(said, [(1, true), (3, true), (0, false), (2, false), (4, false), (5, false)]);
+    }
     #[test]
     fn packets_come_out_as_they_went_in() {
         let long = vec![7u8; 600];

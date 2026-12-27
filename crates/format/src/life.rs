@@ -248,6 +248,18 @@ records! {
         of: u32,
     }
 }
+impl Condition {
+    /// Whether it holds while the fact is `v`.
+    pub fn holds(&self, v: f32) -> bool {
+        let v = if self.of > 0 { v.rem_euclid(self.of as f32) } else { v };
+        match self.is {
+            is::EQUAL => v == self.value,
+            is::NOT => v != self.value,
+            is::LESS => v < self.value,
+            _ => v > self.value,
+        }
+    }
+}
 
 /// All of a file but what only the card wants.
 #[derive(Clone, Debug, Default, PartialEq)]
