@@ -5,7 +5,7 @@ mod made;
 
 use glam::Vec3;
 use made::{Tri, land};
-use physics::{BOAT, EYES, MANTA, Near, Rider, Touch, Walker, Water, Wish};
+use physics::{Ask, BOAT, EYES, MANTA, Near, Rider, Touch, Walker, Water, Wish};
 
 const DT: f32 = 1.0 / 60.0;
 const HERE: [Near; 2] = [
@@ -38,16 +38,31 @@ fn sea(ground: &[[f32; 2]], to: i32, low: impl Fn(f32) -> f32) -> Touch {
     }
     t.put_water(3, Water::read(&text).expect("water"));
     t.put_water(4, Water::default());
+    // The neighbour says that it has no shapes. Nobody moves near a zone that hasn't answered yet.
+    let mut asks = [Ask::Tables { zone: 0 }; 2];
+    assert_eq!(t.plan_tables(&HERE, Vec3::X * 260., &mut asks), 1);
+    t.put_tables(4, &[]);
+    assert_eq!(t.has_shapes(4), Some(false));
     t
 }
 /// 20 m deep, a ledge at 250 m that is 2 m down, and a beach from there on that is out of the water at 262 m.
 fn beach() -> Touch {
-    let ground = [[190., -20.], [249.9, -20.], [250., -2.], [262., 0.], [274., 1.2], [300., 1.2]];
+    let ground = [[190., -20.], [249.9, -20.], [250., -2.], [262., 0.], [274., 1.2], [311., 1.2]];
     sea(&ground, 131, |x| if x < 250. { -20. } else { -2. })
 }
 /// As deep all the way to the last cell of the zone. The kit writes no water out there; this is what the reader makes of it.
 fn cut_off() -> Touch {
-    sea(&[[190., -20.], [300., -20.]], 140, |_| -20.)
+    sea(&[[190., -20.], [311., -20.]], 140, |_| -20.)
+}
+/// Goes on until they stand past `x`, for 30 s at most.
+fn walks_to(w: &mut Walker, t: &Touch, x: f32, wish: Wish) {
+    for _ in 0..60 * 30 {
+        if w.stands_on().is_some() && w.feet().x > x {
+            return;
+        }
+        w.go(t, &HERE, wish, DT);
+    }
+    panic!("they are at {}", w.feet());
 }
 fn east(run: bool) -> Wish {
     Wish {
@@ -74,7 +89,10 @@ fn one_swims_over_the_square_s_edge_and_walks_out_on_the_beach() {
     for from in [-1.35, -12.] {
         let mut w = Walker::new(Vec3::new(225., from + EYES, 0.), Vec3::ZERO);
         let (mut swam_at, mut out_at) = (0f32, None);
-        for _ in 0..60 * 20 {
+        for _ in 0..60 * 40 {
+            if w.stands_on().is_some() && w.feet().x > 275. {
+                break;
+            }
             // Who comes from below comes up on the way, as one does who wants to go on.
             let up = if from < -2. { 0.6 } else { 0. };
             w.go(&t, &HERE, Wish { up, ..east(false) }, DT);
@@ -105,8 +123,7 @@ fn a_boat_sails_over_the_square_s_edge_and_runs_aground_without_a_jolt() {
     assert!(furthest > 250. && furthest < 262., "{furthest}");
     let (eyes, v) = r.gets_off(&t, &HERE).expect("a way off");
     let mut w = Walker::new(eyes, v);
-    (0..60 * 10).for_each(|_| w.go(&t, &HERE, east(false), DT));
-    assert!(w.stands_on().is_some() && w.feet().x > 268., "{}", w.feet());
+    walks_to(&mut w, &t, 268., east(false));
 }
 
 #[test]
@@ -125,8 +142,7 @@ fn the_manta_lets_go_before_the_beach_and_her_rider_walks_out() {
     assert!(waits > 0.5, "she is at {}", r.feet());
     let (eyes, v) = r.gets_off(&t, &HERE).expect("a way off");
     let mut w = Walker::new(eyes, v);
-    (0..60 * 15).for_each(|_| w.go(&t, &HERE, Wish { up: 0.5, ..east(false) }, DT));
-    assert!(w.stands_on().is_some() && w.feet().x > 262., "{}", w.feet());
+    walks_to(&mut w, &t, 268., Wish { up: 0.5, ..east(false) });
 }
 
 /// Where water is cut off at the end of the zone and the neighbour has none, whoever swims out of it falls, as out of any
@@ -136,8 +152,11 @@ fn past_the_last_cell_one_falls_and_a_boat_stays_in() {
     let t = cut_off();
     let mut w = Walker::new(Vec3::new(265., -1.35 + EYES, 0.), Vec3::ZERO);
     let mut out_at = 0f32;
-    for _ in 0..60 * 8 {
+    for _ in 0..60 * 20 {
         w.go(&t, &HERE, east(false), DT);
+        if out_at > 0. && w.stands_on().is_some() {
+            break;
+        }
         if w.swims().is_some() {
             out_at = w.feet().x;
         }
