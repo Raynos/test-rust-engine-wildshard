@@ -88,7 +88,8 @@ const LAST = { thin: 700, gone: 1100 }, YOUNG = { thin: 250, gone: 600 }, LIMBS 
 function crowns(near: BufferGeometry, middle: BufferGeometry, reach: number, material: Material, late: Material, boughs = false, each = 4): Mesh[] {
   const full = new Mesh(leaves(outline(near, reach), { each, last: 8 }), material), rest = new Mesh(leaves(outline(middle, reach), boughs ? { islands: true } : { each, last: 6 }), late);
   full.name = near.name; rest.name = middle.name;
-  return [far(full, 'none', FULL), throwsShade(rest, false)];
+  // Nor does the later one throw a shadow in the sun's picture, where its shader would hide it pixel by pixel. The room's crowns throw none past 110 m.
+  return [far(full, 'none', FULL), castsShadow(throwsShade(rest, false), false)];
 }
 
 /**
@@ -128,7 +129,7 @@ export async function forest(zone: Zone): Promise<{ trees: number; left: number;
   await Promise.all(pending);
   const boughs = tex('tex/boughs.webp', true, false), pine = texPair('bark_pine'), fir = texPair('bark_fir'), old = texPair('bark_old'), moss = texPair('ground_moss').map;
   await Promise.all(pending);
-  const bark = [barkMaterial('bark pine', pine.map, pine.nra, moss, 27), barkMaterial('bark fir', fir.map, fir.nra, moss, 30), birchMaterial((made.kinds[4].lodMesh[0][0].material as MeshStandardMaterial).map as Texture)], leaf = [27, 30, 15].map((h) => boughMaterial(boughs, h)), last = [27, 30, 15].map((h) => boughMaterial(boughs, h, FAR_SHOWN)), late = [27, 30, 15].map((h) => boughMaterial(boughs, h, SHOWN));
+  const bark = [barkMaterial('bark pine', pine.map, pine.nra, moss, 27), barkMaterial('bark fir', fir.map, fir.nra, moss, 30), birchMaterial((made.kinds[4].lodMesh[0][0].material as MeshStandardMaterial).map as Texture)], leaf = [27, 30, 15].map((h) => boughMaterial(boughs, h)), last = [27, 30, 15].map((h) => boughMaterial(boughs, h, FAR_SHOWN)), late = [27, 30, 15].map((h) => boughMaterial(boughs, h, SHOWN)), inner = [27, 30, 15].map((h) => boughMaterial(boughs, h, SHOWN, 0, 1));
   const inside = made.all.filter((t) => Math.abs(t.x) < EDGE && Math.abs(t.z) < EDGE);
   const cells = [CELL.pine, CELL.spruce, CELL.birch], told = { trees: made.all.length, left: 0, before: 0, after: 0 }, stands: Stand[] = [];
   made.kinds.forEach((kind, k) => {
@@ -149,8 +150,8 @@ export async function forest(zone: Zone): Promise<{ trees: number; left: number;
       else {
         const spruce = sp === Species.Spruce, middle = spruce ? wideSprays(near.leaf, cells[sp]) : sp === Species.Pine ? lean(kind.model[1].leaf, name) : kind.model[1].leaf.clone(); middle.name = `${name} middle`;
         // From 30 m on the room draws and shades with the middle crown, and the sun comes through it in patches. So that one throws the shadow at any
-        // distance, and stands inside the full one from close by on: what isn't drawn throws none.
-        const [full, rest] = crowns(crown, middle, 1.15, leaf[sp], leaf[sp], spruce); castsShadow(full, false); throwsShade(rest, true);
+        // distance. Up to SHOWN, where the full one is still whole round it, the renderer leaves it out for the eye.
+        const [full, rest] = crowns(crown, middle, 1.15, leaf[sp], inner[sp], spruce); castsShadow(full, false); castsShadow(throwsShade(rest, true), true);
         one.add(full, far(rest, 'none', MIDDLE), far(crowns(crown, rings, 1.15, leaf[sp], last[sp], true)[1], 'none', LAST));
       }
       const place = (at: Pick<Object3D, 'position' | 'quaternion' | 'scale'>, i: number): void => { const t = list[i]; at.position.set(t.x, t.y, t.z); at.quaternion.copy(leaning(t)); at.scale.setScalar(t.s / near.height); };
@@ -176,7 +177,7 @@ export async function forest(zone: Zone): Promise<{ trees: number; left: number;
     for (const part of parts) { const copy = o.clone(); copy.geometry = part.geometry; copy.material = part.material; copy.name = part.name; castsShadow(copy, false); /* as in the room: sun falls through the giants' crowns */ if (part !== parts[0]) throwsShade(copy, false); group.add(parts.indexOf(part) > 1 ? copy : far(copy, 'none', part === parts[0] ? GIANT : GIANT_MIDDLE)); }
   }
   zone.add(group);
-  const distant = new Mesh(distantForest(stands, (x, z) => zone.heightAt(x, z), EDGE), boughMaterial(boughs, 30, FAR_SHOWN, 1)); distant.name = 'distant forest'; zone.add(sort(throwsShade(distant, false), 'tree'));
+  const distant = new Mesh(distantForest(stands, (x, z) => zone.heightAt(x, z), EDGE), boughMaterial(boughs, 30, FAR_SHOWN, 1)); distant.name = 'distant forest'; zone.add(sort(castsShadow(throwsShade(distant, false), false), 'tree'));
   // What a body meets is the trunk, by the room's own rule: a post. One mesh of them all, which nothing draws.
   const posts: number[] = [], index: number[] = [];
   for (const t of inside) {

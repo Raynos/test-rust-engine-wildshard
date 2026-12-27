@@ -41,7 +41,7 @@ fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
 }`;
 
 const bough: Shader = wgsl({
-  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0, plain: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
+  name: 'pine_bough', params: { tall: 30, size: 2048, through: 0.6, shown: 0, plain: 0, casts: 0 }, textures: ['map'], extra: ['aWind'], maxOffset: 2,
   code: /* wgsl */ `${sway('pine_bough', true)}${SHEEN('pine_bough')}
 fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // The distant forest (src/middle.ts) has no picture: its needles' mean colour is in its points.
@@ -67,11 +67,12 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // A bough right before the eye thins out and is gone at an arm's length and a half, as in the room.
   if (p.dist < 3.0 && fract(52.9829189 * fract(dot(p.px, vec2f(0.06711056, 0.00583715)))) > smoothstep(1.35, 3.0, p.dist)) { s.alpha = 0.0; }
   // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).
-  if (p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
+  // One that throws the shadow mustn't be hidden here, or the sun's picture would lose it too: the renderer leaves it out for the eye alone, by the mark that the cook's 'shown' writes.
+  if ($casts == 0.0 && p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
   return s;
 }`,
 });
-export const boughMaterial = (map: Texture, tall: number, shown = 0, plain = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown, plain }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
+export const boughMaterial = (map: Texture, tall: number, shown = 0, plain = 0, casts = 0): SurfaceMaterial => surface(bough, { map, tall, through: tall > 100 ? 1 : 0.35, size: (map.image as { width: number }).width, shown, plain, casts }, { name: `bough ${tall}${shown ? ` from ${shown} m` : ''}${casts ? ' with its shadow' : ''}`, alpha: 'mask', cutoff: 0.42, side: 'double' });
 
 /** Tilts a normal by a picture's red and green, in the directions the picture lies on the surface. */
 export const BUMP = (name: string): string => /* wgsl */ `
