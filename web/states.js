@@ -20,10 +20,12 @@
   const SLOW_MS = 250, SHAKES_MS = 250, LASTS_MS = 5000, HINT_MS = 5000, HINT_EVERY_MS = 60_000;
   /** A wait shorter than this isn't counted down. */
   const COUNTS_MS = 3000;
+  const KEEP = "You can keep playing";
   /** Without a picture: `page.rs` counts, asks for one after 3 s, and loads the page again after the second of these. See `asleep.rs`. */
   const STANDS_S = 5, LOADS_S = 20, CARD_MS = 1000;
 
   const inSeconds = (ms) => `${Math.max(1, Math.ceil(ms / 1000))}\u00a0s`;
+  const forHow = (ms) => (ms < 60_000 ? "" : ms < 3_600_000 ? `${Math.floor(ms / 60_000)}\u00a0min` : `${Math.floor(ms / 3_600_000)}\u00a0h`);
   const memory = () => ({ shown: null, from: 0, good: -Infinity, slow: null, shakes: null, hint: null, hinted: -Infinity, card: null, later: false });
 
   /** What to say now, or null. `see`: what the page sees, times in ms. `was`: `memory()`, which this keeps. */
@@ -33,7 +35,7 @@
     if (next?.id !== was.shown?.id) was.from = see.now;
     was.shown = next;
     const age = see.now - was.from;
-    if (next && next.small !== undefined && age > next.small) return { ...next, text: "", isSmall: true };
+    if (next && next.small !== undefined && age > next.small) return { ...next, text: next.isDown ? forHow(see.now - see.line.since) : "", keys: next.canTry ? ["now"] : [], isSmall: true };
     return next;
 
     function pick() {
@@ -72,12 +74,12 @@
       const wait = l.next - see.now, counts = l.state === 3 && wait >= 0 && l.wait >= COUNTS_MS, then = counts ? `Next try in ${inSeconds(wait)}` : null;
       if (l.why === FULL) return say("full", "info", "World is full", then ?? "You play alone", { small: SAID_MS });
       if (see.now - l.since < (l.came ? SHOW_MS : NEVER_MS)) return null;
-      const down = { isDown: true, spins: true, small: SMALL_MS };
-      if (see.offline) return say("offline", "warn", "You're offline", "You play on alone", { ...down, spins: false });
+      const down = { isDown: true, spins: true, small: SMALL_MS, canTry: !see.offline };
+      if (see.offline) return say("offline", "warn", "You're offline", KEEP, { ...down, spins: false });
       if (l.cause === SENT_AWAY) return say("away", "warn", "Server sent you away", then ?? "Trying again", down);
       if (l.cause === RESTARTS) return say("restarts", "info", "Server restarts", then ?? "Back in a moment", down);
       if (!l.came) return say("never", "warn", "Others out of reach", then ?? "Trying again", { ...down, small: SAID_MS });
-      return say("down", "warn", "Connection lost", then ?? "You play on", { ...down, keys: counts ? ["now"] : [] });
+      return say("down", "warn", "Connection lost", then ?? KEEP, { ...down, keys: counts ? ["now"] : [] });
     }
     function weak() {
       const l = see.line, there = l?.state === THERE && l.latency >= 0 && see.now - see.returned > FIRST_TRY_MS / 3;
@@ -144,14 +146,14 @@
   async function loadAgain() {
     keep(NEWEST, build());
     keepPlace();
-    // What this page has on the graphics card goes first. If nobody answers any more, it goes with the page.
-    await Promise.race([engine()?.leave?.(), new Promise((go) => setTimeout(go, 2000))]).catch(() => {});
+    // What this page has on the graphics card goes first. Whoever draws nothing isn't asked: that may never answer.
+    if (!(engine()?.stands?.() > 0)) await Promise.race([engine()?.leave?.(), new Promise((go) => setTimeout(go, 2000))]).catch(() => {});
     location.reload();
   }
   const KEYS = {
     load: { name: "Load again", code: "KeyR", key: "R", go: () => void loadAgain() },
     later: { name: "Later", code: "KeyX", key: "X", go: () => { was.later = true; look(); } },
-    now: { name: "Try now", code: "KeyT", key: "T", go: () => { call(); look(); } },
+    now: { name: "Try now", code: "KeyT", key: "T", go: () => { call(); was.from = Math.max(was.from, Date.now() - SMALL_MS + SAID_MS); look(); } },
   };
 
   const style = document.createElement("style");
@@ -174,6 +176,9 @@
       cursor: pointer; pointer-events: auto; touch-action: manipulation; position: relative;
     }
     #states button::after { content: ""; position: absolute; inset: -8px -3px; }
+    /* To try again one may press the whole line. */
+    #states button[data-what=now] { position: static; } #states button[data-what=now]::after { inset: -6px; } #states[data-small] button[data-what=now]::after { inset: -10px; }
+    #states[data-small] button { min-height: 0; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
     #states button:hover { background: rgba(143, 227, 255, .28); }
     #states button:focus-visible { outline: 2px solid #8fe3ff; outline-offset: 2px; }
     #states kbd { margin-left: 8px; padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 10.5px; opacity: .7; }
@@ -220,7 +225,7 @@
       box.toggleAttribute("data-spins", !!m.spins && !m.isSmall);
       title.textContent = m.title;
       text.textContent = m.text;
-      const wanted = m.isSmall ? [] : m.keys ?? [];
+      const wanted = m.keys ?? [];
       if (wanted.join() !== buttons.map((b) => b.dataset.what).join()) {
         for (const b of buttons) b.remove();
         buttons = wanted.map((what) => {

@@ -2461,7 +2461,6 @@ async fn run(
         }
         if get(&e.data(), "awake").is_truthy() {
             let a = asked.borrow();
-            a.put(Now::Heard, a.shared.get(Now::Heard) + 1.0);
             if now_ms() - a.beat.1 > ASLEEP_MS {
                 let n = a.shared.get(Now::Asleep);
                 a.put(Now::Asleep, n + 1.0);

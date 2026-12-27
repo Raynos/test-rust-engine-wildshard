@@ -39,13 +39,13 @@ test('a short break says nothing; a longer one what happens and when it is tried
   assert.equal(see(0.9, { line: down(0) }), null);
   assert.equal(see(1), null, 'nobody had heard of it');
   see = visit();
-  assert.equal(see(1.2, { line: down(0) }).said, 'Connection lost. You play on');
+  assert.equal(see(1.2, { line: down(0) }).said, 'Connection lost. You can keep playing');
   const waits = { state: 3, wait: 8000, next: at(20) };
   assert.equal(see(15, { line: down(0, waits) }).said, 'Connection lost. Next try in 5 s');
   assert.deepEqual([...see(15, { line: down(0, waits) }).keys], ['now']);
   assert.match(see(15, { line: down(0, waits) }).text, /5\u00a0s/);
   assert.equal(see(15, { line: down(0, waits) }).aloud, 'Connection lost. It is tried again by itself.', 'nobody wants to hear seconds count down');
-  assert.equal(see(19.9, { line: down(0, { state: 3, wait: 1000, next: at(20) }) }).said, 'Connection lost. You play on');
+  assert.equal(see(19.9, { line: down(0, { state: 3, wait: 1000, next: at(20) }) }).said, 'Connection lost. You can keep playing');
   assert.equal(see(21).said, 'Reconnected');
   assert.equal(see(23).said, 'Reconnected');
   assert.equal(see(24), null);
@@ -56,7 +56,8 @@ test('after two minutes it is only a word', () => {
   see(2, { line: down(0) });
   assert.ok(!see(120, { line: down(0) }).isSmall);
   const m = see(123, { line: down(0, { state: 3, wait: 30_000, next: at(140) }) });
-  assert.deepEqual([m.said, m.isSmall], ['Connection lost', true]);
+  assert.deepEqual([m.said, m.isSmall, m.keys.join()], ['Connection lost. 2 min', true, 'now'], 'there is always a way to try');
+  assert.equal(see(7300, { line: down(0) }).said, 'Connection lost. 2 h');
 });
 
 test('whoever comes back to the page hears nothing while it heals by itself', () => {
@@ -73,7 +74,7 @@ test('whoever comes back to the page hears nothing while it heals by itself', ()
 
 test('each reason has its words', () => {
   const says = (more: See, s = 20) => visit()(s, more)?.said;
-  assert.equal(says({ offline: true, line: down(0) }), "You're offline. You play on alone");
+  assert.equal(says({ offline: true, line: down(0) }), "You're offline. You can keep playing");
   assert.equal(says({ offline: true }), undefined, 'the line is there, whatever the browser thinks');
   assert.equal(says({ line: down(0, { cause: 3 }) }), 'Server restarts. Back in a moment');
   assert.equal(says({ line: down(0, { cause: 4, state: 3, wait: 30_000, next: at(32) }) }), 'Server sent you away. Next try in 12 s');

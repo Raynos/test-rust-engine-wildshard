@@ -81,15 +81,18 @@ try {
 
   if (steps.includes('slept')) {
     // As an iPhone does it: behind another program the drawing worker falls asleep for good, and the page comes back without it.
+    // The second time it lives on for a second and hangs only then, as in a call to the card that never comes back.
     for (const time of [1, 2, 3]) {
       seen.length = 0;
       await chrome.evaluate('window.before = 1; window.menu.goTo("village", [0, 0, 0, 60, 14, -40, 1.2, -0.2]).then(() => 1)', 40_000);
       await sleep(2500);
       const was = (await place())!;
       await chrome.evaluate(HIDE(true));
-      await chrome.evaluate('new BroadcastChannel("faults.ts").postMessage("dumb"); 1');
+      const hang = () => chrome.evaluate('new BroadcastChannel("faults.ts").postMessage("dumb"); 1');
+      if (time !== 2) await hang();
       await sleep(3000);
       await chrome.evaluate(HIDE(false));
+      if (time === 2) { await sleep(1000); await hang(); }
       const s = await until(async () => !(await chrome.evaluate<boolean>('!!window.before')), time < 3 ? 15_000 : 9_000);
       if (time === 3) {
         await photo('stuck');

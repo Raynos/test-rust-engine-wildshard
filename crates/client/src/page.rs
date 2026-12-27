@@ -59,6 +59,8 @@ struct Page {
     /// How often it came back into view, and whether the drawing worker is known not to answer any more.
     returns: Cell<u32>,
     is_dead: Cell<bool>,
+    /// How often the worker said that the graphics card gave no answer at all after a return.
+    silent: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
     worker: RefCell<Option<Worker>>,
@@ -201,6 +203,11 @@ impl Page {
         if self.loads_again(what, why, "error", MANY_AGAIN, within_ms) {
             return;
         }
+        self.stops(what, why);
+    }
+
+    /// The whole screen says why it can't go on.
+    fn stops(&self, what: &str, why: &str) {
         let text = format!(
             "{what}: {why}. Please close other programs and tabs, \
              and load the page again."
@@ -216,7 +223,12 @@ impl Page {
     /// The same for a picture that stands still. After the second time in five minutes the player decides: one line with a button, over
     /// the picture as it is. `how` is for `web/states.js`: "slept" or "stood".
     fn again_for_pictures(&self, how: &str, why: &str) {
-        if !self.loads_again("The picture stood still", why, how, MANY_STILL, STILL_MS) {
+        if self.loads_again("The picture stood still", why, how, MANY_STILL, STILL_MS) {
+            return;
+        }
+        if !self.is_in_world() {
+            self.stops("This page came to a standstill", why);
+        } else {
             web_sys::console::warn_1(&format!("The picture stands still, and it was loaded again {MANY_STILL} times already: {why}").into());
             self.warnings.borrow_mut().push(why.into());
             self.tell_states("gaveUp", "");
@@ -257,8 +269,14 @@ impl Page {
                 // The next page goes on where this one was, and says why.
                 self.tell_states("stood", how);
                 // The word has to be on the screen before the page goes.
-                let window = self.window.clone();
-                later(&self.window, SAYS_MS, move || drop(window.location().reload()));
+                // It never waits for a word of the worker: one that hangs in a call to the graphics card hears no goodbye. That one is ended
+                // first, so that its memory comes back. The new load has a timer of its own, set before that.
+                let (window, dead) = (self.window.clone(), self.is_dead.get().then(|| self.worker.take()).flatten());
+                let wait = SAYS_MS + if dead.is_some() { TAKE_BACK_MS } else { 0 };
+                later(&self.window, wait, move || drop(window.location().reload()));
+                if let Some(worker) = dead {
+                    later(&self.window, SAYS_MS, move || worker.terminate());
+                }
                 return true;
             }
         }
@@ -1252,6 +1270,7 @@ pub fn start() -> Result<(), JsValue> {
         hidden: Cell::new(document.hidden() as u32),
         returns: Cell::new(0),
         is_dead: Cell::new(false),
+        silent: Cell::new(0),
         window: window.clone(),
         gpu_errors: RefCell::default(),
         warnings: RefCell::default(),
@@ -1301,6 +1320,7 @@ pub fn start() -> Result<(), JsValue> {
         "draw",
         &[
             ("canvas", (&off).into()),
+            ("hears", (Now::Heard as u32).into()),
             ("shared", shared.to_js()),
             ("query", query.as_str().into()),
             ("steps", steps.unwrap_or_default()),
@@ -1338,6 +1358,8 @@ pub fn start() -> Result<(), JsValue> {
                 errors.push(t);
             }
         }
+        // Not `silent`: that comes for a single late report too, from a card that is well.
+        p.silent.set(p.silent.get() + text("card_silent").is_some() as u32);
         if let Some(t) = ["warning", "silent", "nobody"].into_iter().find_map(text) {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
@@ -1395,8 +1417,11 @@ pub fn start() -> Result<(), JsValue> {
     let (gone, p) = (worker.clone(), page.clone());
     listen(&window, "pagehide", move |_: web_sys::Event| {
         marks(&p.window, "removeItem", &[START_MARK]);
+        if p.is_dead.get() {
+            return gone.terminate();
+        }
         let _ = gone.post_message(&obj(&[("leave", true.into())]));
-        let until = now_ms() + if p.is_dead.get() { 0.0 } else { LEAVE_MS };
+        let until = now_ms() + LEAVE_MS;
         while p.shared.get(Now::Gone) == 0.0 && now_ms() < until {}
         gone.terminate();
     });
@@ -1514,7 +1539,12 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
             signs: seen.signs,
             heard: p.shared.get(Now::Heard),
             returns: p.returns.get(),
-            runs: p.flying(),
+            // Each only grows, or begins anew with a new card.
+            life: [Now::Beat, Now::Signs, Now::Written, Now::Asleep].map(|n| p.shared.get(n)).iter().sum(),
+            busy: p.shared.get(Now::Making) >= 0.0,
+            flew: p.shared.get(Now::FliesAt) > 0.0,
+            silent: p.silent.get(),
+            runs: p.worker.borrow().is_some() && state != crate::draw::FAILED,
             flies: p.flying() && p.is_in_world(),
             hidden: seen.hidden,
         });
@@ -1533,7 +1563,11 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
             }
             Cure::Wake => {
                 p.is_dead.set(true);
-                return p.again_for_pictures("slept", "the drawing worker didn't wake up in 5 s after a return");
+                // How often that hits a phone that was only busy, the reports have to tell.
+                let making = p.shared.get(Now::Making);
+                let when = if p.shared.get(Now::FliesAt) == 0.0 { "first load" } else if state == crate::draw::LOADING { "loading in flight" } else { "all is here" };
+                let why = format!("the drawing worker didn't wake up after a return; {when}, shader group {making}, {:.0} s after the page began", now_ms() / 1000.0);
+                return p.again_for_pictures("slept", &why);
             }
         }
         if pictures.stands() == 0.0 {

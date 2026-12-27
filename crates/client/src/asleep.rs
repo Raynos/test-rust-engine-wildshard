@@ -104,7 +104,12 @@ const PAUSE_MS: f64 = 1_000.0;
 /// while the page goes on. An iPhone 13 did it in 2 of 32 returns on 2026-12-27. So whoever comes back asks at once and each second. If
 /// nothing is heard and no picture comes for so long in view, only a new load helps.
 const WAKE_MS: f64 = 5_000.0;
+/// The same for a worker that may only be busy.
+const WAKE_BUSY_MS: f64 = 20_000.0;
 const EACH_MS: f64 = 1_000.0;
+/// It may live on for a moment and hang only then, in its first call to a card that slept too. So all this time after a return counts, and
+/// each sign of life only begins the wait anew. If the worker itself says meanwhile that the card is silent, nobody waits any longer.
+const SOON_MS: f64 = 10_000.0;
 /// So long without a look is a return too, if the browser didn't say that the page was hidden.
 const AWAY_MS: f64 = 5_000.0;
 
@@ -121,7 +126,15 @@ pub struct Flight {
     pub heard: f64,
     /// How often the page came back into view.
     pub returns: u32,
-    /// The engine draws, whether for a player or behind the menu.
+    /// Whatever only an awake worker changes: frames, finished work, bytes sent to the card.
+    pub life: f64,
+    /// It said last that a shader is under way: it may be waiting for that and hear nothing meanwhile.
+    pub busy: bool,
+    /// Somebody could fly already on this page. The first load does more at once than any flight.
+    pub flew: bool,
+    /// How often the worker has said that the card doesn't answer.
+    pub silent: u32,
+    /// There is a worker that should hear.
     pub runs: bool,
     /// Somebody can fly, and the card isn't being opened again: that has a time of its own.
     pub flies: bool,
@@ -150,8 +163,10 @@ pub struct Pictures {
     quiet: f64,
     asked: bool,
     over: bool,
-    /// Since a return: milliseconds in view, and the pictures and questions heard until then. None once it is awake.
-    wakes: Option<(f64, f64, f64)>,
+    /// Soon after a return: milliseconds in view without any sign, and the pictures, the questions heard and the signs of life until then.
+    wakes: Option<(f64, [f64; 3])>,
+    /// Milliseconds in view since the last return.
+    back: Option<f64>,
     /// Milliseconds since the worker was last asked, and whether it is to be asked now.
     since: f64,
     asks: bool,
@@ -181,6 +196,7 @@ impl Pictures {
                 well: now.drawn,
                 wakes: self.wakes,
                 since: self.since,
+                back: self.back,
                 // Behind the menu nothing else would remember that it is on its way already.
                 over: self.over && !goes_on && !is_back,
                 ..Default::default()
@@ -190,14 +206,18 @@ impl Pictures {
             self.quiet = if now.signs == last.signs { self.quiet + passed } else { 0.0 };
         }
         self.since += passed;
+        self.back = if is_back { Some(0.0) } else { self.back.map(|ms| ms + passed) };
+        let is_silent = now.silent != last.silent && now.flew && self.back.is_some_and(|ms| ms < SOON_MS);
+        let signs = [now.drawn, now.heard, now.life];
         self.wakes = if now.hidden || !now.runs {
             None
         } else if is_back {
             self.since = EACH_MS;
-            Some((0.0, now.drawn, now.heard))
+            Some((0.0, signs))
         } else {
-            let still = self.wakes.filter(|(_, drawn, heard)| now.drawn <= *drawn && now.heard <= *heard);
-            still.map(|(ms, drawn, heard)| (ms + passed, drawn, heard))
+            let is_soon = self.back.is_some_and(|ms| ms < SOON_MS);
+            let next = self.wakes.map(|(ms, then)| if then == signs { (ms + passed, then) } else { (0.0, signs) });
+            next.filter(|(ms, _)| *ms > 0.0 || is_soon)
         };
         self.asks = (self.wakes.is_some() || self.still >= ASK_MS) && self.since >= EACH_MS;
         if self.asks {
@@ -206,7 +226,8 @@ impl Pictures {
         if self.over {
             return Cure::Nothing;
         }
-        if self.wakes.is_some_and(|(ms, ..)| ms >= WAKE_MS) {
+        let patience = if now.busy || !now.flew { WAKE_BUSY_MS } else { WAKE_MS };
+        if self.wakes.is_some_and(|(ms, _)| ms >= patience) || is_silent && now.runs && !now.hidden {
             self.over = true;
             return Cure::Wake;
         }
@@ -397,6 +418,7 @@ mod tests {
             signs: s.min(10.0),
             flies: true,
             runs: true,
+            flew: true,
             ..Default::default()
         }
     }
@@ -455,12 +477,27 @@ mod tests {
             let all: Vec<_> = at_second(&cures(60, see)).into_iter().filter(|(s, c)| *s >= 13 && *c != Cure::Ask).collect();
             assert_eq!(all, [(17, Cure::Wake)], "{name}");
         }
-        // It hears a question, or draws one picture: awake, and then the other rule counts.
-        let hears = |s: f64| Flight { heard: (s >= 16.0) as u32 as f64, ..asleep(s) };
+        // It hears what it is asked: awake, and then the other rule counts.
+        let hears = |s: f64| Flight { heard: (s - 13.0).max(0.0).floor(), ..asleep(s) };
         assert!(!cures(60, hears).iter().any(|(_, c)| *c == Cure::Wake));
         assert_eq!(cures(60, hears).last().map(|c| (c.0.round() as i32, c.1)), Some((32, Cure::Anew)));
         let draws = |s: f64| Flight { drawn: 60.0 * (s - (s - 9.0).clamp(0.0, 7.0)), ..asleep(s) };
         assert!(!cures(60, draws).iter().any(|(_, c)| *c == Cure::Wake));
+        // It hears nothing, but a shader is under way, or it is the first load: then it gets 20 s. And whatever it still does says that it's awake.
+        let wakes = |more: &dyn Fn(f64) -> Flight| cures(60, more).iter().find(|c| c.1 == Cure::Wake).map(|c| c.0.round() as i32);
+        assert_eq!(wakes(&|s| Flight { busy: true, ..asleep(s) }), Some(32));
+        assert_eq!(wakes(&|s| Flight { flew: false, flies: false, ..asleep(s) }), Some(32));
+        assert_eq!(wakes(&|s| Flight { life: s.min(14.0), ..asleep(s) }), Some(19));
+        // It wakes up, but only to say that the card is silent: then at once, if that is soon after a return and not in the first load.
+        let says = |at: f64| move |s: f64| Flight { heard: s, silent: (s >= at) as u32, returns: (s >= 12.0) as u32, ..stopped(s.max(1.0)) };
+        assert_eq!(wakes(&says(14.0)), Some(14));
+        assert_eq!(wakes(&says(25.0)), None);
+        assert_eq!(wakes(&|s| Flight { flew: false, ..says(14.0)(s) }), None);
+        // It wakes up, draws or hears for a moment, and hangs then: that is a phone's card that never answers a call.
+        assert_eq!(wakes(&|s| Flight { drawn: 540.0 + 60.0 * (s.clamp(12.0, 14.0) - 12.0), ..asleep(s) }), Some(19));
+        assert_eq!(wakes(&|s| Flight { heard: (s >= 16.0) as u32 as f64, ..asleep(s) }), Some(21));
+        // Later than that it is no matter of the return any more.
+        assert_eq!(wakes(&|s| Flight { drawn: 540.0 + 60.0 * (s.clamp(12.0, 24.0) - 12.0), ..asleep(s) }), None);
         // Gone again before the five seconds are over: they begin anew at the next return.
         let twice = |s: f64| Flight { returns: (s >= 12.0) as u32 + (s >= 20.0) as u32, hidden: (15.0..20.0).contains(&s), ..asleep(s) };
         let all: Vec<_> = at_second(&cures(60, twice)).into_iter().filter(|c| c.1 == Cure::Wake).collect();

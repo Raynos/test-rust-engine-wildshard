@@ -255,7 +255,7 @@ pub enum Now {
     Beat,
     Asleep,
     Signs,
-    /// Questions the drawing worker has heard, frames or not.
+    /// Questions the drawing worker has heard, frames or not: `web/worker.js` counts them.
     Heard,
     /// Pixels that missing things are off by, near by and anywhere in view.
     NearPx,

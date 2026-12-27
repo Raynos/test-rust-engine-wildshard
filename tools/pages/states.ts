@@ -57,7 +57,7 @@ const LOOK = `(() => { const wrong = [], box = document.getElementById("states")
   if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) wrong.push("out of sight");
   if (r.height > 84) wrong.push("more than two lines: " + r.height);
   for (const e of box.querySelectorAll("b, span, button")) { const q = e.getBoundingClientRect(); if (q.width && (q.left < r.left - 1 || q.right > r.right + 1)) wrong.push("wider than its box: " + e.textContent); }
-  for (const b of box.querySelectorAll("button")) { const q = b.getBoundingClientRect(), hit = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); if (!b.contains(hit)) wrong.push("can't be pressed: " + b.textContent); if (q.height + 16 < 44) wrong.push("small for a finger: " + b.textContent); }
+  for (const b of box.querySelectorAll("button")) { const q = b.getBoundingClientRect(), hit = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); if (!b.contains(hit)) wrong.push("can't be pressed: " + b.textContent); if ((b.dataset.what === "now" ? r.height + 20 : q.height + 16) < 44) wrong.push("small for a finger: " + b.textContent); }
   for (const pick of ["#minimap", "#touch button", "#version", "#fps", "#hud-say:not(:empty)", "#menu-note", "#note", "#waits"]) for (const e of document.querySelectorAll(pick)) { const q = e.getBoundingClientRect(); if (e.checkVisibility() && q.width && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) wrong.push("lies on " + pick + " " + e.textContent.slice(0, 20)); }
   const aloud = [...document.querySelectorAll(".states-aloud")].map((e) => e.textContent).filter(Boolean);
   if (aloud.length !== 1) wrong.push("read aloud " + aloud.length + " times");
@@ -65,7 +65,7 @@ const LOOK = `(() => { const wrong = [], box = document.getElementById("states")
 
 let bad = 0;
 const rows: Record<string, unknown>[] = [];
-for (const [size, width, height, phone] of SIZES) {
+for (const [size, width, height, phone] of [...SIZES, ...(process.env.SIZE === 'narrow' ? [['narrow', 390, 640, true] as const] : [])]) {
   if (process.env.SIZE && process.env.SIZE !== size) continue;
   const chrome = await Chrome.start({ headed: false, width, height, flags: ['--disable-gpu', ...(phone ? ['--force-device-scale-factor=2'] : [])] });
   try {

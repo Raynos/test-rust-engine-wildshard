@@ -32,14 +32,32 @@ One WebSocket at `/live`, binary, little-endian. The first byte says what it is.
 | 1 | page | `Mine`: where I am, and the last tick I heard | to 28 |
 | 2 | page | the same, from one who only looks on | |
 | 3 | page | `Ask`: what time is it; my clock shows this | 9 |
+| 4, 5 | page | what I am called, as a person or a bot | |
 | 128 | server | `Welcome`: version, my number | |
 | 129 | server | `News`: a tick, and who is where | |
 | 130 | server | `Answer`: the server's time, and my clock back | 13 |
+| 131 | server | crates: where they are, and which are mine to push | |
+| 132 | server | names of those in sight | |
 
-Names, waves and crates have kinds of their own in the same file. A message that isn't as it should be
+Names are in `name.rs`, crates in `things.rs`, the rest in `say.rs`. A message that isn't as it should be
 ends the line; none is ever guessed at.
 
-**Version.** `Hello` has the number of the messages' form, and `RELEASE`: a print of all code in
+**Who does what.**
+
+| | Page | Server |
+| --- | --- | --- |
+| Opens | dials, says `Hello` first | answers `Welcome`, or ends with a code |
+| Each 50 ms | `Mine`, when it has moved | `News` to each, of those near by |
+| Nothing happens | still says so now and then | still speaks every 0.5 s |
+| Time | asks once a second | answers at once |
+| Silence | 5 s: ends it and dials again | 10 s: ends it |
+| After a loss | says it knows nothing any more | tells crates and names again |
+| Holds | its own body, place, mount | who is here, crates, the clock |
+
+Nothing of a session is kept on the server. Whoever dials again is a new number at the place that the page
+says, so a break costs no more than the seconds it lasts.
+
+**Version.** `Hello` has the number of the messages' form, `VERSION` = 7 in `crates/net/src/lib.rs`, and `RELEASE`: a print of all code in
 `crates/net` and `crates/physics`. Both must be the server's own, or the page isn't let in. So page and
 server of one release belong together, and a release brings both.
 
@@ -112,14 +130,15 @@ line. `judge` in `web/states.js` decides it alone, and `tools/pages/states.test.
 - **Quiet.** After a return to the page nothing is said for 5 s, and nothing while the first new try is
   still under way, up to 30 s. A break of under 1 s is never mentioned. "Reconnected" comes only if
   somebody was told of the loss.
-- **Calm.** It says what is and what happens next. After 2 min only the name stays, small. What nobody can
-  change, such as a full world, gets small after 10 s.
+- **Calm.** It says what is and what happens next. After 2 min it gets small and says for how long, such
+  as "Connection lost, 2 min, Try now". What nobody can change, such as a full world, gets small after 10 s.
 - **Colours.** Blue for what is planned, amber for what is worse than usual, red for a standstill, green
   for well again. Never the colour alone.
 - **Place.** Top middle. On a phone where `web/touch.js` says (`--say`). Its height is in `--states`, and
   other lines make room.
 - **Keys and thumbs.** What can be done has a button of 44 points and a key: **R** loads again, **T** tries
-  now, **X** later.
+  now, **X** later. For "Try now" the whole line may be pressed. A key counts only while its button is there,
+  and the game uses none of the three otherwise.
 - **Read aloud.** Once when it begins, and never the seconds that count down. Red is read at once.
 - **Still.** Nothing turns for those who asked their system for less motion.
 
@@ -173,7 +192,19 @@ timer, no message, no frame, no error, while the page itself goes on. So the pag
 and each second. If within 5 s in view nothing is heard and no picture has come, it says "One moment. Your
 phone put the game to sleep" and loads again, once for each return, with the place, the view and the way of
 moving kept. The word stays until one flies. Two loads in five minutes are the limit for both kinds; then
-the player decides. `states.healed()` gives the reason and the seconds it took.
+the player decides.
+
+It is 20 s and not 5 while nobody could fly yet on this page, or if the worker's last word was that a shader
+is under way. A sign of life begins the wait anew: a frame, finished work of the card, bytes sent to it. The
+worker may live for a moment and hang only then, so that holds for the first 10 s after a return. If the
+worker itself says within 10 s of a return that the card gives no answer (`card_silent`), the page loads
+again at once.
+
+The new load waits for no word of the worker, which may hang in a call to the graphics card. The page keeps
+the place itself, four times a second while pictures come. It ends the worker, gives the browser 0.2 s for
+the memory, and loads.
+
+`states.healed()` gives the reason and the seconds it took.
 
 ### Loading and files
 
