@@ -946,7 +946,7 @@ impl Brain {
             }
             let copies = away.map(|d| c.count / 3.0 * c.stand(d));
             let logs = away.map(|d| d.max(0.01).log2());
-            let curve = &costs.curves[c.curve as usize];
+            let curve = costs.curves.get(c.curve);
             // The other way round from `soften`: which error at full detail is seen as far as that.
             let at_soft = |all: f32, far: f32| {
                 let mut sum = [0.0f32; 2];

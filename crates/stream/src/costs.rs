@@ -5,6 +5,8 @@
 //! copy costs at every error allowed, and the copies in a batch are gathered into clumps, one for
 //! each model, size and patch of land.
 
+use std::collections::HashMap;
+
 use crate::pos::{V3, len};
 use crate::real::{each_segment, half_to_f32};
 use format::lod::K_OVER_LIMIT;
@@ -21,6 +23,68 @@ const PATCH: f32 = 48.0;
 
 /// Clusters and triangles of one copy at each step.
 pub type Curve = [[f32; 2]; STEPS];
+
+/// From one step of a curve on, what a copy costs, up to the next of the same curve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub struct Rise {
+    pub from: u16,
+    /// 1 for the last one of its curve.
+    pub last: u16,
+    pub costs: [f32; 2],
+}
+
+/// The curves of a zone's models. A curve is flat almost everywhere, and many models have the same one, so each is there
+/// once, and only where it changes: a zone with 20,000 models had 6.5 MB of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Curves {
+    /// By model: its first rise.
+    first: Vec<u32>,
+    rises: Vec<Rise>,
+}
+
+impl Curves {
+    pub fn of(all: &[Curve]) -> Self {
+        let (mut out, mut known) = (Self::default(), HashMap::new());
+        for c in all {
+            // Equal is what has the same bits.
+            let first = *known.entry(c.map(|v| v.map(f32::to_bits))).or_insert_with_key(|bits| {
+                let first = out.rises.len();
+                let changes = (0..STEPS).filter(|&k| k == 0 || bits[k] != bits[k - 1]);
+                out.rises.extend(changes.map(|k| Rise { from: k as u16, last: 0, costs: c[k] }));
+                if let Some(r) = out.rises.last_mut() {
+                    r.last = 1;
+                }
+                first as u32
+            });
+            out.first.push(first);
+        }
+        out.rises.shrink_to_fit();
+        out
+    }
+
+    /// How many models have one.
+    pub fn len(&self) -> usize {
+        self.first.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.first.is_empty()
+    }
+
+    /// The curve of a model, and whatever comes behind it.
+    #[inline]
+    pub fn get(&self, model: u32) -> &[Rise] {
+        &self.rises[self.first[model as usize] as usize..]
+    }
+
+    /// Every curve begins at step 0, goes up from there and ends.
+    fn holds(&self) -> bool {
+        let r = &self.rises;
+        let ends = r.last().is_none_or(|r| r.last == 1) && r.iter().all(|r| (r.from as usize) < STEPS && r.last < 2);
+        ends && r.windows(2).all(|w| w[0].last == 1 || w[0].from < w[1].from)
+            && self.first.iter().all(|&f| r.get(f as usize).is_some_and(|r| r.from == 0))
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
@@ -56,7 +120,7 @@ pub struct Clump {
 pub struct Costs {
     pub groups: Vec<GroupCost>,
     pub clumps: Vec<Clump>,
-    pub curves: Vec<Curve>,
+    pub curves: Curves,
 }
 
 pub(crate) type Rows = [[f32; 4]; 3];
@@ -103,11 +167,24 @@ fn step(error: f32) -> f32 {
 
 /// What one copy costs where an error of two to the power of `log_error` is allowed, for its own size.
 #[inline]
-pub fn cost(curve: &Curve, log_error: f32) -> [f32; 2] {
+pub fn cost(curve: &[Rise], log_error: f32) -> [f32; 2] {
     let x = ((log_error - FIRST) * PER_DOUBLING).clamp(0.0, (STEPS - 1) as f32);
     let k = (x as usize).min(STEPS - 2);
     let part = x - k as f32;
-    std::array::from_fn(|i| curve[k][i] + (curve[k + 1][i] - curve[k][i]) * part)
+    let (mut here, mut next) = ([0.0; 2], [0.0; 2]);
+    for r in curve {
+        if usize::from(r.from) > k + 1 {
+            break;
+        }
+        next = r.costs;
+        if usize::from(r.from) <= k {
+            here = next;
+        }
+        if r.last == 1 {
+            break;
+        }
+    }
+    std::array::from_fn(|i| here[i] + (next[i] - here[i]) * part)
 }
 
 impl Clump {
@@ -211,7 +288,7 @@ impl Making {
                 c[k] = [c[k][0] + c[k - 1][0], c[k][1] + c[k - 1][1]];
             }
         }
-        out.curves = curves;
+        out.curves = Curves::of(&curves);
         for (g, (&[clusters, triangles], &model)) in out.groups.iter_mut().zip(self.found.iter().zip(&self.models)) {
             g.model = u8::from(model > 0);
             g.fill = triangles.checked_div(clusters).unwrap_or(0) as u8;
@@ -266,19 +343,22 @@ impl Costs {
 
     /// As words, to pass on from a worker. [`Costs::from_words`] reads them.
     pub fn to_words(&self) -> Vec<u32> {
-        let mut out = vec![self.groups.len() as u32, self.clumps.len() as u32, self.curves.len() as u32];
+        let mut out = vec![self.groups.len() as u32, self.clumps.len() as u32, self.curves.len() as u32, self.curves.rises.len() as u32];
         out.extend_from_slice(bytemuck::cast_slice(&self.groups));
         out.extend_from_slice(bytemuck::cast_slice(&self.clumps));
-        out.extend_from_slice(bytemuck::cast_slice(&self.curves));
+        out.extend_from_slice(&self.curves.first);
+        out.extend_from_slice(bytemuck::cast_slice(&self.curves.rises));
         out
     }
 
     pub fn from_words(words: &[u32]) -> Option<Self> {
-        let [groups, clumps, curves, rest @ ..] = words else { return None };
+        let [groups, clumps, curves, rises, rest @ ..] = words else { return None };
         let (a, rest) = rest.split_at_checked(*groups as usize * size_of::<GroupCost>() / 4)?;
         let (b, rest) = rest.split_at_checked(*clumps as usize * size_of::<Clump>() / 4)?;
-        let (c, rest) = rest.split_at_checked(*curves as usize * size_of::<Curve>() / 4)?;
-        let out = Self { groups: bytemuck::cast_slice(a).to_vec(), clumps: bytemuck::cast_slice(b).to_vec(), curves: bytemuck::cast_slice(c).to_vec() };
+        let (c, rest) = rest.split_at_checked(*curves as usize)?;
+        let (d, rest) = rest.split_at_checked(*rises as usize * size_of::<Rise>() / 4)?;
+        let curves = Curves { first: c.to_vec(), rises: bytemuck::cast_slice(d).to_vec() };
+        let out = Self { groups: bytemuck::cast_slice(a).to_vec(), clumps: bytemuck::cast_slice(b).to_vec(), curves };
         rest.is_empty().then_some(out).filter(Self::holds)
     }
 
@@ -286,6 +366,7 @@ impl Costs {
     fn holds(&self) -> bool {
         self.groups.iter().all(|g| g.first_clump as usize + usize::from(g.clumps) <= self.clumps.len())
             && self.clumps.iter().all(|c| (c.curve as usize) < self.curves.len())
+            && self.curves.holds()
     }
 }
 
@@ -342,7 +423,7 @@ mod tests {
         let mut c = Costs {
             groups: vec![GroupCost { first_clump: 0, clumps: 1, model: 0, fill: 90 }, GroupCost { model: 1, ..GroupCost::default() }],
             clumps: vec![Clump { count: 4.0, curve: 0, ..Clump::default() }],
-            curves: vec![[[1.0, 2.0]; STEPS]],
+            curves: Curves::of(&[[[1.0, 2.0]; STEPS]]),
         };
         assert_eq!(Costs::from_words(&c.to_words()).as_ref(), Some(&c));
         assert!(!c.is_model(0) && c.is_model(1) && !c.is_model(9));
@@ -363,7 +444,39 @@ mod tests {
         assert_eq!(c.spread(1000.0), [994.0, 1000.0, 1006.0]);
         let mut curve = [[0.0; 2]; STEPS];
         (curve[4], curve[5]) = ([10.0, 100.0], [20.0, 300.0]);
-        assert_eq!(cost(&curve, FIRST + 2.25), [15.0, 200.0]);
-        assert_eq!(cost(&curve, 99.0), curve[STEPS - 1]);
+        let packed = Curves::of(&[curve]);
+        assert_eq!(cost(packed.get(0), FIRST + 2.25), [15.0, 200.0]);
+        assert_eq!(cost(packed.get(0), 99.0), curve[STEPS - 1]);
+    }
+
+    /// The same to the bit as from the whole curve, at every error, and equal ones are there once.
+    #[test]
+    fn packed_curves_say_what_the_whole_ones_say() {
+        let whole = |c: &Curve, log_error: f32| -> [f32; 2] {
+            let x = ((log_error - FIRST) * PER_DOUBLING).clamp(0.0, (STEPS - 1) as f32);
+            let k = (x as usize).min(STEPS - 2);
+            std::array::from_fn(|i| c[k][i] + (c[k + 1][i] - c[k][i]) * (x - k as f32))
+        };
+        let mut all = vec![[[0.0; 2]; STEPS], [[3.0, 300.0]; STEPS]];
+        for (n, steps) in [vec![1], vec![0, 39], vec![5, 6, 7, 30], vec![38], (0..STEPS).collect()].into_iter().enumerate() {
+            let mut c = [[7.0, 700.0]; STEPS];
+            for k in steps {
+                c[k..].iter_mut().for_each(|v| *v = [v[0] * 0.7, v[1] * 0.6 + n as f32]);
+            }
+            all.extend([c, c]);
+        }
+        let packed = Curves::of(&all);
+        assert!(packed.holds() && packed.len() == all.len());
+        assert!((2..all.len()).step_by(2).all(|m| packed.first[m] == packed.first[m + 1]));
+        for (m, c) in all.iter().enumerate() {
+            for i in -20..700 {
+                let e = FIRST + i as f32 / 31.0;
+                assert_eq!(cost(packed.get(m as u32), e).map(f32::to_bits), whole(c, e).map(f32::to_bits), "model {m} at {e}");
+            }
+        }
+        let mut broken = packed.clone();
+        broken.rises.last_mut().unwrap().last = 0;
+        assert!(!broken.holds(), "a curve without an end");
+        assert!(!Curves { first: vec![packed.rises.len() as u32], ..packed.clone() }.holds());
     }
 }
