@@ -333,13 +333,14 @@ impl Pools {
 
         let (v, f, vf) = (VERTEX, FRAGMENT, VERTEX | FRAGMENT);
         let ro = "read-only-storage";
+        // Of storage buffers each stage has 7. The hero's corners read one more, and no card must have more than 8.
         let world_layout = layout(
             gpu,
             &[
                 (0, vf, "uniform"),
                 (1, v, ro),
                 (2, v, ro),
-                (3, v, ro),
+                (3, vf, ro),
                 (4, vf, ro),
                 (5, vf, ro),
                 (6, vf, ro),

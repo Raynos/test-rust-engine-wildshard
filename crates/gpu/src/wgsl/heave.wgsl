@@ -1,5 +1,5 @@
 // How high water is drawn that its zone's own shader moves. The solid world and the pages know only its calm height, so
-// this is put behind the module of the group that draws it (`heave_code` in hero.rs), whose vertex stage says where three
+// this is put behind the module of the group that draws it (`heave_code` in hero.rs), whose `ws_corner` says where three
 // corners are now. Between `find` and `keep` of hero_light.wgsl, for the one cluster that `find` came upon.
 @group(1) @binding(0) var<storage, read_write> heave_found: array<atomic<u32>, 14>;   // `Found`
 @group(1) @binding(1) var<uniform> heave_hero: array<vec4f, 6>;   // the first rows of `HeroRow`: at, rel, .. place
@@ -24,7 +24,7 @@ fn heave_across(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
   let c = ws_cluster(seen.cluster);
   let tri = ws_pages[c.triangles_at + (which & 127u)];
   var p: array<vec3f, 3>;
-  for (var k = 0u; k < 3u; k++) { p[k] = -vs((id << 6u) | ((tri >> (8u * k)) & 63u)).to_eye - heave_hero[1].xyz; }
+  for (var k = 0u; k < 3u; k++) { p[k] = -ws_corner((id << 6u) | ((tri >> (8u * k)) & 63u)).to_eye - heave_hero[1].xyz; }
   let q = p[1] - p[0];
   let r = p[2] - p[0];
   let area = heave_across(q.xz, r.xz);

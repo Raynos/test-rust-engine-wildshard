@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--gate=<program>] [--old=<folder>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 #
@@ -24,7 +24,9 @@
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
 # the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
 # engine, and presses "Fly early": it needs the graphics card, and waits for its turn there.
-# `alone.ts` opens every zone alone and in the world, on the card too. Both are left out with --no-card.
+# `alone.ts` opens every zone alone and in the world, on the card too. `weight.ts` weighs the memory of the page that is online
+# now and of this one in turns, and says no if this one is heavier. All three are left out with --no-card.
+# A release that is heavier on purpose needs --heavier with the megabytes and the reason in words, and prints both.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
 #
@@ -35,9 +37,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= card=1 gate= old= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
+try= people= card=1 gate= old= heavier= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
+if [ -n "$heavier" ] && ! [[ $heavier =~ ^[1-9][0-9]*\ +[^\ ]+\ +[^\ ]+\ +[^\ ] ]]; then echo "--heavier wants the megabytes and then the reason in words."; exit 1; fi
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
 tag=online-demo
@@ -116,6 +119,20 @@ browsers > "$work/browsers.sums" 2>/dev/null || : > "$work/browsers.sums"
 git ls-tree -r HEAD -- zones crates tools/whole Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
 all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
 
+# The page that is online now, for who comes back to it, and to weigh it beside the new one.
+mkdir "$work/was" "$work/was/site"
+ln -s "$work/data" "$work/was/data"
+was=
+if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
+  tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
+  was=$work/was/site
+elif gh release view $tag >/dev/null 2>&1; then
+  echo "Not uploaded: the page that is online now doesn't come from there, so nothing can be compared with it."
+  exit 1
+fi
+# It belongs to the checks that compare with it: after the next upload that is another page.
+{ if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
+
 # From here on everything that goes online lies ready, and none of these checks changes it. So they run side by side: they take
 # as long as the longest, not as long as all together. Each writes a log of its own, and all logs stand below in the old order.
 side() {
@@ -147,15 +164,6 @@ against_source() {
 }
 who_comes_back() {
   # Whoever was here before comes back with the service worker of the page that is online now.
-  mkdir "$work/was" "$work/was/site"
-  ln -s "$work/data" "$work/was/data"
-  was=
-  if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
-    tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
-    was=$work/was/site
-  fi
-  # The page that is online now belongs to it: after the next upload somebody else comes back.
-  { if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
   once back "${all[@]}" "$work/online.sums" -- comes_back
 }
 comes_back() {
@@ -167,11 +175,12 @@ comes_back() {
 on_the_card() {
   # A first visit as a person has it: the button has to come, and the world has to go on after it.
   if [ -z "$card" ]; then
-    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine, and every zone alone and in the world (--no-card)."
+    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine, every zone alone and in the world, and whether the page got heavier (--no-card)."
     return
   fi
   once early "${all[@]}" -- first_visit
   once alone "${all[@]}" -- every_zone
+  if [ -n "$was" ]; then echo "allowed: ${heavier:-nothing}" > "$work/allowed.sums"; once weight "${all[@]}" "$work/online.sums" "$work/allowed.sums" -- no_heavier; else echo "NOT LOOKED AT: whether the page got heavier. Nothing is online to weigh it against."; fi
 }
 first_visit() {
   node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
@@ -184,6 +193,12 @@ every_zone() {
   # Every zone alone and in the whole world, with the real engine on the real card, and no error in any console.
   REPO=$root node "$work/commit/tools/pages/alone.ts" "$work/site" "$work/data" || {
     echo "Not uploaded: a zone doesn't stay well alone or in the world. What is wrong stands above."
+    exit 1
+  }
+}
+no_heavier() {
+  REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" ${heavier:+--heavier "$heavier"} || {
+    echo "Not uploaded: the page got heavier, or couldn't be weighed. Which of the two stands above."
     exit 1
   }
 }

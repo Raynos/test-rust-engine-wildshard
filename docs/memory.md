@@ -6,19 +6,89 @@ around them. No release was ever stopped for its weight. That ends with this pla
 
 ## Where it stands
 
-Release 45 in Chrome on an M5 Max, 3456 x 2234, one minute after everything had loaded. One run, 26 December.
+Release 45 in headless Chrome 159 on an M5 Max, 3456 x 2234, at the start, 21 s after everything was here, with the
+picture's scale held (`ms=0`). One run, 26 December, with other work on the Mac (load 49). The graphics process is split
+by the size of its regions in macOS's `footprint -v`: a buffer or a texture of ours is one region of just its size.
 
-| What                                     |    MB | Known how           |
-|------------------------------------------|------:|---------------------|
-| Our buffers: shapes                      |   805 | from the code       |
-| Our buffers: textures                    |   268 | from the code       |
-| Our buffers: triangle list               |   164 | from the code       |
-| Our buffers: tables, copies, plants      |   138 | from the code       |
-| Corners of triangles, kept by the chip   | 1,236 | very likely that    |
-| Other graphics memory                    |   996 | what is left over   |
-| Finished pictures for the screen         |   177 | measured            |
-| The page: Rust, loaders, physics, tables | 1,300 | 1.2 to 1.4 GB in 19 |
-| **All**                                  | 5,084 |                     |
+| What                                      |    MB | Known how              |
+|-------------------------------------------|------:|------------------------|
+| Our buffers and textures that stay: pools | 1,375 | code, and regions      |
+| Our targets, shadows, the hero's pictures |   214 | regions less pools     |
+| Corners of triangles, kept by the chip    | 1,196 | regions of 0.5 MB      |
+| The driver's blocks of 8 MB               |   604 | regions; use: a guess  |
+| Finished pictures for the screen          |   137 | regions, by name       |
+| Chrome's own in the graphics process      |   174 | regions, by name       |
+| The page: Rust of the drawing thread      |   124 | asked from the page    |
+| The page: Rust of the four loaders        |   299 | asked, in another run  |
+| The page: JavaScript, Chrome's own        |   159 | what is left over      |
+| Chrome's other processes                  |    86 | measured               |
+| **All**                                   | 4,368 |                        |
+
+- **The page weighs 0.6 GB, not 1.3.** 580 to 670 MB in every run at rest, 851 at most while loading. Where 1.2 to 1.4
+  came from is not found. A long flight through many zones has not been weighed yet.
+- **The 996 MB without a name** were the driver's blocks, our targets and Chrome's own. One region of 47 MB has no name.
+- **The driver's blocks** are most likely room for the shaders' own variables: on an empty page the process grew from
+  213 to 1,442 MB as one small shader's own array grew from 16 to 4,096 words.
+- **All of it hangs on the place, and on what was seen before.** What the corners took is seldom given back: the same
+  view of the start had 1,196 MB of them, and 2,524 after shapes were hidden and shown again.
+
+The guess about the corners holds, but the clean proof is still to come. The same views with `Varying` cut down to the
+place, two flat numbers and so many rows of four numbers; graphics process in MB, thousands of clusters seen in
+brackets:
+
+| Place          | Today       | None        | Nine        |
+|----------------|------------:|------------:|------------:|
+| Start          | 3,749 (120) | 2,526 (117) | 4,142 (120) |
+| Brasscap, far  | 3,269 (12)  | 2,551 (8)   | 3,460 (12)  |
+| Camp           | 2,925 (21)  | 2,588 (18)  | 3,558 (18)  |
+| Wood           | 4,982 (160) | 2,793 (159) | 7,462 (158) |
+| Sky reach, far | 4,126 (170) | 2,793 (167) | 7,431 (169) |
+| Cratefall, far | 4,041 (17)  | 2,787 (17)  | 7,451 (17)  |
+
+One round, one place after the other in the same page, so a place also shows what the heavier ones before it left
+behind. The page chose the picture's scale by itself (0.7 to 1). At the start the 0.5 MB regions alone went from 1,207
+to 190, in the wood from 2,545 to 422, with 1 % fewer clusters, while our own buffers stayed the same. Still to do: two
+more rounds with the scale held. The wood is the heaviest place found: 5.7 GB in all, 6.0 with the scale held at 1.
+
+### What a corner costs
+
+Measured on an empty page: 3 million triangles in one draw, 3456 x 2234 with four samples, a fresh Chrome for each case,
+26 December. MB of the 0.5 MB regions:
+
+| The triangles, 144 bytes a corner        |    MB |
+|------------------------------------------|------:|
+| None at all                              |    15 |
+| All in view, facing us                   |   762 |
+| Every second one faces away              |   419 |
+| All face away                            |    15 |
+| All outside the view                     |    15 |
+| All without area                         |    15 |
+| In view, a scissor of one pixel          |   749 |
+| In two passes                            |   767 |
+| In two, the second waits for the first   |   770 |
+| In three, each waits for the one before  |   526 |
+
+So it follows the triangles that are left after the card has thrown out those that face away, lie outside or have no
+area, and not those that are sent. Dropping them in `fill.wgsl` would save nothing here, only room in the triangle list.
+Smaller passes don't cap it. Triangles that stand hidden behind something else were not tried.
+
+What each kind of number takes, the same 3 million in view. Here all numbers differ; above half of them were constants,
+which the compiler leaves out:
+
+| Handed on besides the place           | Bytes |    MB |
+|---------------------------------------|------:|------:|
+| Nothing                               |    16 |    95 |
+| 2 flat whole numbers                  |    24 |   140 |
+| 8 flat whole numbers                  |    48 |   248 |
+| 16 floats                             |    80 |   890 |
+| 16 half floats                        |    48 |   425 |
+| 32 floats                             |   144 | 1,675 |
+| 32 floats, 8 of them read             |   144 |   489 |
+| `Varying` as release 45 has it        |   144 | 1,468 |
+| `Packed`: 6 floats, 16 halves, 2 flat |    80 |   761 |
+| `Packed` where nobody reads `extra`   |    72 |   684 |
+
+What no pixel reads takes no room already, and `centroid` costs nothing (1,864 MB with it, 1,866 without).
 
 ## Where it has to go
 
@@ -29,7 +99,8 @@ Release 45 in Chrome on an M5 Max, 3456 x 2234, one minute after everything had 
 | After step 5      | 2.5 GB       | 1.0 GB               |
 | The goal          | 1.5 GB       | under 1.0 GB         |
 
-1.5 GB is the goal of 22 December. Whether it can be reached is not known before step 1 has split the unknown lots.
+1.5 GB is the goal of 22 December. With no corners at all the start would still weigh about 3.2 GB, so step 3 alone does
+not reach it: the driver's blocks and our own 1.6 GB have to shrink too.
 
 ## The steps
 
@@ -39,13 +110,15 @@ Each is a commit of its own, weighed old against new in turns, and none may make
 1. **Split what nobody has split:** the page's 1.3 GB by thread (Rust's memory, JavaScript, buffers under way, physics)
    and the 996 MB of graphics memory (shader programs, shadows, targets, uploads, Chrome's own). `flight.ts weigh` is
    the tool. *Done when* less than 200 MB of each is without a name.
-2. **An alarm.** The release check weighs the page now online and the new one in turns, and says no if the new one is
-   heavier by more than the two runs of the same page differ. *Done when* a page made heavier on purpose is refused.
+2. **An alarm.** The release check weighs the page now online and the new one in turns (`tools/pages/weight.ts`), and
+   says no if the new one is heavier by more than chance. In six runs of one page the graphics process without the
+   corners and the finished pictures lay within 18 MB, the page itself within 33, but the corners within 384. So the
+   corners are judged by bytes times triangles, not weighed. *Done when* a page made heavier on purpose is refused.
 3. **Thin corners.** `Varying` in `entry.wgsl` hands 144 bytes from the vertex to the pixel step. First what can be had
    again in the pixel: the numbers of space, material, instance and lamps from one row number, the way to the eye from
-   the place. Then what most shaders never read. Last, if it is still worth it, two numbers only and all else fetched in
-   the pixel. An early try with 48 to 50 bytes (branch `wip/corner35`) took 113 to 868 MB less in five of six places and
-   227 more in one. *Done when* the drop is there in at least five of six places in three pairs each.
+   the place. Then what most shaders never read. Last, if it is still worth it, two numbers only and all else fetched
+   in the pixel. An early try with 48 to 50 bytes (branch `wip/corner35`) took 113 to 868 MB less in five of six places
+   and 227 more in one. *Done when* the drop is there in at least five of six places in three pairs each.
 4. **The page itself,** largest lot of step 1 first. Whatever is only needed while loading goes back afterwards.
 5. **Our buffers under 1.0 GB:** the shape pages by a third, the triangle list from what is really drawn, tables cut to
    what the fullest place needs plus a quarter. Far things may get coarser here, so pictures decide.

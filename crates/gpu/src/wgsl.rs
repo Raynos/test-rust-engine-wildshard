@@ -468,6 +468,9 @@ pub fn own() -> Vec<Own> {
     all
 }
 
+/// What stands in front of a module with half floats, and the line of entry.wgsl that they change.
+pub const HALVES: [&str; 3] = ["enable f16;\n", "alias Half4 = vec4f;", "alias Half4 = vec4<f16>;"];
+
 /// Names a group by its code (FNV-1a, 64 bits). The cook may supply a stronger hash.
 pub fn content_hash(wgsl: &str) -> u64 {
     wgsl.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
@@ -547,10 +550,30 @@ mod tests {
         }
     }
 
+    /// As `js::with_halves` does it.
+    fn halved(code: &str) -> String {
+        let [first, whole, half] = HALVES;
+        assert_eq!(code.matches(whole).count(), 1);
+        [first, &code.replace(whole, half)].concat()
+    }
+
+    /// Everything a corner hands on lies in the card's memory for millions of triangles, so nobody adds to it unseen.
+    #[test]
+    fn a_corner_hands_on_little() {
+        for (code, bytes) in [(group(&[], Alpha::Solid), 112), (halved(&group(&[], Alpha::Solid)), 80)] {
+            let module = check(&code);
+            let (_, packed) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Packed")).unwrap();
+            let naga::TypeInner::Struct { members, .. } = &packed.inner else { panic!("Packed is no struct") };
+            let size = |m: &naga::StructMember| module.types[m.ty].inner.size(module.to_ctx());
+            assert_eq!(members.iter().map(size).sum::<u32>(), bytes);
+        }
+    }
+
     #[test]
     fn engine_shaders_are_valid() {
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             check(&group(&[], alpha));
+            check(&halved(&group(&[], alpha)));
         }
         check(&sky(None));
         check(&sky(Some(&shader("dusk", false))));
@@ -595,6 +618,7 @@ mod tests {
             .into();
         let code = group(&shaders, Alpha::Mask);
         check(&code);
+        check(&halved(&code));
         for (i, s) in shaders.iter().enumerate() {
             assert!(code.contains(&format!("case {i}u: {{ s = surface_{}(", s.name)));
             assert_eq!(
