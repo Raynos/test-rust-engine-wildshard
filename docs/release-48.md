@@ -12,12 +12,14 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 - **In Brasscap small plants, stones and mine things no longer throw a shadow,** as in the original room. Far rock is made of other
   triangles, as coarse as before
 - **Pine Hollow's conifers have sprays cut to their leaf.** Half of each card was empty, and was painted and thrown away. No spray is
-  missing. The view of the wood costs 13.05 million clocks of the graphics card, and 13.48 with 47. OPEN: what one sees of it
-- **Brasscap is quicker to draw from far off:** 9.50 million clocks and not 10.59
+  missing. The wood looks as before; close up, single sprays bend a little differently in the wind. Page and zones together,
+  the view of the wood costs 12.44 million clocks of the graphics card, and 12.76 with 47 (three pairs: 0.30, 0.28 and 0.41 less)
+- **Brasscap's street costs less to draw,** seen along its length: 9.50 million clocks and not 10.59, by the new zone file alone
 - **What rides on a lift, a ferry or a train counts by where that is,** not as near all along its way. So less is loaded for things
   that are far off just now. OPEN: how much, on the card
-- **A zone's colour tables lie in the shader itself,** not in each pixel's own memory. That costs no time in the
-  wood. OPEN: the memory there, which was red in 47
+- **A zone's colour tables lie in the shader itself,** not in each pixel's own memory. By that alone the view along
+  Brasscap's street costs 9.15 million clocks and not 10.28; the wood costs the same. Nobody has measured this gain and the new zone file's together.
+  And the memory that was red in 47 is right again, see below
 - **Where not all copies of a thing find room, they stand a little less far, and none blinks.** And only copies that may show take a
   place: at most 26,000 in Sky Reach and not 97,000. It is at most about a tenth of a millisecond dearer, three runs can't tell it
   from nothing
@@ -37,14 +39,22 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 
 ## How it was checked
 
-- OPEN. The page's commit, the tests, the pictures beside 47, the walks in both zones, memory at the start and in the wood
-- `publish.sh` now also runs `tables check` with the program of the page's own commit
+- Page, server and app are of `5cbad090`. What came after it changes only notes and the tools that check a release
+- Tests on that commit: 1,187 in Rust, 56 more on the graphics card, and 85 files of them in TypeScript. None failed
+- Walks: 1,800 in each of the two new zones with the same dice as before. Neither is worse than online. OPEN: Pine Hollow's ways on foot
+- OPEN: the pictures beside 47
+- Memory at the start, beside 47 and in turns, each page with its own world: the part outside the corners is 2,261 MB and was 2,379
+- Memory in Pine Hollow's wood, in the same way: 2,201 MB and not 2,331. 46 had 2,195
+- OPEN: playing, coming back, the button, meeting, `publish.sh --try`
+- `publish.sh` now also runs `tables check` with the program of the page's own commit. And it compares with the page that is online on
+  that page's own zones: on the new ones that page leaves out Brasscap and Pine Hollow, and looks lighter than it is
+- The Mac app: both halves are in it and make the same list of the world's files; its 40 tests pass
 
 ## Known faults
 
 - Brasscap: two ledges of 2 to 3 m in the canyon's walls can no longer be climbed; one still gets down from them. They are at
   (-128, -223, 151) and (-124, -71, -66). Their slope is almost exactly the steepest one can walk, 50 degrees, and the new cook
   tilts them by about 0.1
-- Those of [release 47](release-47.md), but for `world.kinds`, which is right now. OPEN: whether the memory in the wood is, too
-- Pine Hollow is not proven to reach 120 pictures a second: its wood still costs 13.05 million clocks, and 12.4 would be the most
+- Those of [release 47](release-47.md), but for two that are cured: `world.kinds` is right, and the memory in the wood is back to 46's
+- Pine Hollow is not proven to reach 120 pictures a second: its wood costs 12.44 million clocks, and 12.4 would be the most
 - Not in: Low for phones, pages in two buffers, and the first visit that fills the line better. They come with 49
