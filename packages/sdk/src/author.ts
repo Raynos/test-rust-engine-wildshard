@@ -10,7 +10,7 @@ import { Winds } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
-import type { Box, Far, Gate, Kind, Ride, SunOffset, Variant, Vec3 } from './pack.ts';
+import type { Box, Far, Gate, Kind, Ride, SunOffset, Vec3 } from './pack.ts';
 import { Noise, Random } from './random.ts';
 import { cutGrid, layGround, Road, withRoads, type RoadOptions } from './road.ts';
 import { LiveValue, type SurfaceMaterial } from './shader.ts';
@@ -346,8 +346,6 @@ export type Swap = (material: Material, object: Object3D) => Material | null | u
 export class Zone extends Space {
   readonly slug: string;
   readonly seed: number;
-  /** 'full', or 'travel' for the easy-to-cross version (docs/crossing-zones.md). */
-  readonly variant: Variant;
   readonly spaces: Space[] = [this];
   readonly openings: OpeningOptions[] = [];
   readonly lives: LiveValue[] = [];
@@ -361,9 +359,8 @@ export class Zone extends Space {
   readonly water = new Water();
   readonly losses: string[] = [];
   swaps: Swap[] = [];
-  constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }
+  constructor(slug: string, seed: number) { super('outside', {}); this.slug = slug; this.seed = seed; }
 
-  get travel(): boolean { return this.variant === 'travel'; }
   random(name: string): Random { return new Random(this.seed, name); }
   noise(name: string): Noise { return new Noise(this.seed, name); }
 
@@ -400,7 +397,7 @@ export class Zone extends Space {
     if (from && to) this.route(name, { from, to, width, points: road.line });
     return road;
   }
-  /** The centre line of a road or crossing, for the travel checks and the map. It draws nothing. */
+  /** The centre line of a road or crossing, for the map. It draws nothing. */
   route(name: string, options: RouteOptions): void { this.routes.push({ name, options }); }
   /** Replaces materials while the scene is read. Handy for porting a room's shaders in one place. */
   swapMaterials(swap: Swap): void { this.swaps.push(swap); }

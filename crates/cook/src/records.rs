@@ -4,7 +4,7 @@ use crate::cook::corners;
 use crate::scene::{Set, Source};
 use crate::shader::group_shaders;
 use crate::texture::{Pictures, tiles};
-use crate::wspack::{Alpha, Ease, Edge, Kind, MoverKind, Pack, Result, RideKind, Screen, Side, Variant};
+use crate::wspack::{Alpha, Ease, Edge, Kind, MoverKind, Pack, Result, RideKind, Screen, Side};
 use format::types::*;
 use format::write::ShardParts;
 use format::{NONE, name_hash};
@@ -89,10 +89,6 @@ pub fn swept_boxes(pack: &Pack, sets: &[Set], src: &[Source]) -> Result<Vec<Swep
         }
     }
     Ok(out)
-}
-
-pub fn header_flags(pack: &Pack) -> u32 {
-    if pack.json.zone.variant == Variant::Travel { header_flags::TRAVEL } else { 0 }
 }
 
 fn with(v: [f32; 3], w: f32) -> [f32; 4] {

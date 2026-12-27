@@ -7,7 +7,7 @@
 //   node tools/world/world.ts over <zone.wspack>
 //     Lists what the zone puts past its own 250 m, where the roads go. Give it the pack without roads.
 //   node tools/world/world.ts layout <layout.json> --size 81 [--seed 81] [--kinds a,b,c] [--middle village] [--packs out]
-//                             [--ending .travel] [--shards .wshard] [--turn] [--no-trailer]
+//                             [--ending .ringed] [--shards .wshard] [--turn] [--no-trailer]
 //     The file that `cook world` reads. Zones are looked for as <packs>/<kind><ending>.wspack, to read their gates.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -76,7 +76,7 @@ function ring(from: string, to: string): void {
 }
 
 function layout(to: string): void {
-  const middle = flags.get('middle') ?? 'village', names = flags.get('kinds')?.split(',').filter(Boolean) ?? [...NINE], ending = flags.get('ending') ?? '.travel', packs = flags.get('packs') ?? join(ROOT, 'out'), notes: string[] = [];
+  const middle = flags.get('middle') ?? 'village', names = flags.get('kinds')?.split(',').filter(Boolean) ?? [...NINE], ending = flags.get('ending') ?? '', packs = flags.get('packs') ?? join(ROOT, 'out'), notes: string[] = [];
   const kinds = [...new Set([middle, ...names])].map((name): Kind => {
     const file = join(packs, `${name}${ending}.wspack`);
     if (!existsSync(file)) { notes.push(`${file} isn't there, so nobody checked the gates of ${name}. It won't be turned.`); return { name, gates: null }; }

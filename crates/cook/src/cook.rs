@@ -410,7 +410,7 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     shard.header = Header {
         cook_commit: BUILT.0,
         cook_changed: BUILT.1 | crate::compare::bits(options),
-        flags: records::header_flags(&pack_file),
+        flags: 0,
         zone_id: format::hash16(json.zone.slug.as_bytes()),
         bounds_min: used(min, &author[..3]),
         bounds_max: used(max, &author[3..]),

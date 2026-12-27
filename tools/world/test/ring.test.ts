@@ -27,7 +27,7 @@ function land(height: (x: number, z: number) => number, more: number[][] = []): 
   for (const t of more) { idx.push(pos.length / 3, pos.length / 3 + 1, pos.length / 3 + 2); pos.push(...t); }
   const box: Pack['zone']['bounds'] = [-SIDE, -100, -SIDE, SIDE, 100, SIDE], grey: [number, number, number] = [0.2, 0.2, 0.2];
   const pack: Pack = {
-    zone: { slug: 'land', name: 'Land', variant: 'travel', seed: 1, source: 'test', bounds: box, ground: 0 },
+    zone: { slug: 'land', name: 'Land', seed: 1, source: 'test', bounds: box, ground: 0 },
     meshes: [{ name: 'ground', pos: data.add(Float32Array.from(pos), 3), idx: data.add(Uint32Array.from(idx), 1) }], materials: [{ name: 'grey', side: 'front', alpha: 'opaque', standard: { color: grey, rough: 1, metal: 0, emissive: [0, 0, 0], vertexColor: false } }], textures: [], shaders: [],
     instances: [{ mesh: 0, material: 0, space: 0, xf: data.add(Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), 12), kind: 'static' }],
     spaces: [{ name: 'outside', sun: null, sky: { zenith: grey, horizon: grey, ground: grey }, ambient: { up: grey, down: grey }, fog: { color: grey, density: 0, start: 0 }, halo: grey, exposure: 1, box }],
@@ -197,9 +197,6 @@ test('the ground is the floor nearest the road: not a rock overhead, not a cella
   const floating = landOf(land(() => -200, [flat(80, false), flat(85, true)])).edges.north; assert.ok(floating.every((y) => y === null));
   const hill = landOf(land(() => 60)).edges.north; assert.ok(hill.every((y) => y === 60));
   const sunk = landOf(land(() => 60, [flat(40, false), flat(62, true)])).edges.north; assert.ok(sunk.every((y) => y !== null && y >= 60), 'a rock with its foot in the land is no roof');
-});
-test('the real zones\' gates are level with the road', { skip }, () => {
-  for (const f of ['village', 'glowfen', 'sky-reach', 'nine-dragon'].map((n) => `${n}.travel.wspack`).filter(has)) { const g = gatesOf(landOf(readPack(join(OUT, f)))); for (const s of SIDES) assert.ok(g[s].open, `${f}, ${s}: ${g[s].height}`); }
 });
 test('what stands on a road is told from what hangs high over it or stays on the verge', () => {
   const wall = (x: number, y0: number, y1: number, z: number): number[] => [x, y0, z, x + 4, y0, z, x, y1, z];

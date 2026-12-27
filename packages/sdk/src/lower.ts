@@ -345,7 +345,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   if (Math.max(-extent[0], -extent[2], extent[3], extent[5]) > 250) notes.push(`it reaches past its 500 m square: x ${extent[0].toFixed(1)} to ${extent[3].toFixed(1)}, z ${extent[2].toFixed(1)} to ${extent[5].toFixed(1)}`);
   if (zone.spawns.length === 0) notes.push('it has no spawn()');
   const pack: Pack = {
-    zone: { slug: identity.slug, name: identity.name ?? identity.slug, variant: zone.variant, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0 },
+    zone: { slug: identity.slug, name: identity.name ?? identity.slug, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0 },
     meshes, materials: table.materials, textures: table.textures, shaders: table.shaders, instances, spaces, openings,
     movers: movers.map((m) => ({ ...m, keys: data.add(m.keys, 8) })),
     lights, live: zone.lives.map((l) => ({ name: l.name, value: l.value })), colliders, spawns: zone.spawns, fields,
