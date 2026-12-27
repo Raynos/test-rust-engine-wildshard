@@ -87,9 +87,10 @@ fn rides(name: &str, files: [&Zone; 2], touch: &mut Touch) {
         for (i, deep) in (-7..=7).flat_map(|i| [(i, -5.0f32), (i, -40.0)]) {
             let from = side * (half - 70.0) + along * (i as f32 * 28.0) + Vec3::Y * deep;
             fetch(touch, from, Vec3::ZERO);
-            // In open water: nothing is between it and the top, seen from either.
+            // In open water: nothing is between it and the air over it, seen from either.
             let ball = physics::Body::ball(0.2);
-            let (top, down) = (from.with_y(-1.5), Vec3::Y * (deep + 1.5));
+            let (top, down) = (from.with_y(8.0), Vec3::Y * (deep - 8.0));
+            fetch(touch, top, Vec3::ZERO);
             let shut = [(from, -down), (top, down)].iter().any(|(p, way)| touch.sweep(&near, &ball, *p, *way).is_some());
             if shut || touch.inside(&near, from) || touch.inside(&near, top) {
                 continue;
@@ -98,6 +99,13 @@ fn rides(name: &str, files: [&Zone; 2], touch: &mut Touch) {
                 continue;
             };
             starts += 1;
+            // A start can still be in rock, if that is open below: seen from the sides then.
+            let faces = (0..8).filter(|i| {
+                let t = *i as f32 * std::f32::consts::TAU / 8.0;
+                touch.sweep(&near, &ball, from, Vec3::new(t.sin(), 0.0, t.cos()) * 60.0).is_some()
+            });
+            let (start, count, first) = (from, faces.count(), r.feet());
+            let start_in = [0.0, 0.5, 1.0].iter().any(|h| touch.inside(&near, first + Vec3::Y * *h));
             let wish = Wish { way: side, look: side, run: true, ..Default::default() };
             let (mut waits, mut bad, mut far) = (0.0, [false; 3], f32::MIN);
             for _ in 0..60 * 20 {
@@ -128,7 +136,8 @@ fn rides(name: &str, files: [&Zone; 2], touch: &mut Touch) {
             }
             let Some((eyes, velocity)) = r.gets_off(touch, &near) else {
                 no_off += 1;
-                println!("  {name}: no way off at {at:.1}");
+                let now_in = touch.inside(&near, at + Vec3::Y);
+                println!("  {name}: no way off at {at:.1}; from {start:.0}, {count} of 8 sides shut, in rock at the start {start_in}, now {now_in}");
                 continue;
             };
             // On alone the same way, and up.
