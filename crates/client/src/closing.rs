@@ -4,16 +4,16 @@
 //!
 //! This is only about memory. Which zones are opened, and when, is up to `openings`.
 
-/// What all loaders together may keep open, on phones and on computers. Our ten zones have 56 MB, and in one view
-/// all of them are asked about.
-pub const ROOM: [u32; 2] = [64_000_000, 96_000_000];
+/// What all loaders together may keep open, on phones and on computers. Our ten zones have 25 MB and a whole city 8, and
+/// in one view all of them are asked about.
+pub const ROOM: [u32; 2] = [40_000_000, 60_000_000];
 /// A zone that was asked about less than so many milliseconds ago is still needed. If it closed, it would open
 /// again at once, and while a zone opens nobody answers questions about it. When many are needed at once, they may
 /// take half as much room again. If even that isn't enough, they take turns, and each turn is as long as this.
 const QUIET_MS: f64 = 2_000.0;
 const TURN_MS: f64 = 500.0;
-/// What a zone is taken for until it was open once. Ours have 0.4 to 9 MB.
-const GUESS: u64 = 5_000_000;
+/// What a zone is taken for until it was open once. Ours have 0.2 to 4 MB, and a whole city 8.
+const GUESS: u64 = 3_000_000;
 
 struct Open {
     kind: u32,
@@ -169,12 +169,12 @@ mod tests {
     #[test]
     fn who_was_unused_longest_goes_first() {
         let mut c = Closing::new(10, 4, 12 * MB, vec![]);
-        assert_eq!(open(&mut c, 1, 4 * MB, 0.0), []);
-        assert_eq!(open(&mut c, 2, 4 * MB, 1.0), []);
+        assert_eq!(open(&mut c, 1, 5 * MB, 0.0), []);
+        assert_eq!(open(&mut c, 2, 5 * MB, 1.0), []);
         c.used(1, 2.0);
-        assert_eq!(open(&mut c, 3, 3 * MB, 5e3), [2], "it is taken for 5 MB");
-        assert_eq!(open(&mut c, 2, 4 * MB, 6e3), [], "it has 4 MB, as we know");
-        assert_eq!(c.bytes(), 11 * MB);
+        assert_eq!(open(&mut c, 3, 2 * MB, 5e3), [2], "it is taken for 3 MB");
+        assert_eq!(open(&mut c, 2, 5 * MB, 6e3), [], "it has 5 MB, as we know");
+        assert_eq!(c.bytes(), 12 * MB);
         assert_eq!(open(&mut c, 4, 5 * MB, 7e3), [1]);
         let gone = c.next(Some(5), Some(0), 9e3, |kind| kind == 3);
         assert_eq!(gone, Next::Close(2), "3 was asked something");
@@ -201,8 +201,8 @@ mod tests {
     /// bytes are open at the most, how often a kind opened that was open before, and how long a question had to
     /// wait at the most.
     fn run(kinds: usize, knows: bool) -> (u64, u32, f64) {
-        /// New zones, as the cook makes them since 2026-12-23.
-        const SIZES: [u64; 10] = [35, 78, 4, 53, 60, 34, 87, 42, 92, 45];
+        /// Our ten zones, in tenths of a megabyte.
+        const SIZES: [u64; 10] = [25, 37, 21, 2, 38, 31, 20, 16, 26, 34];
         const OPENS_MS: f64 = 80.0;
         let mut all = [0; 4].map(|_| Closing::new(kinds, 4, ROOM[0] as u64, vec![]));
         // By loader: the kind that opens, and when it will be open. By kind: since when somebody waits.
@@ -265,7 +265,9 @@ mod tests {
         let (most, again, longest) = run(25, true);
         let room = ROOM[0] as u64 / 2 * 3;
         assert!(most <= room + 5 * MB, "{most}");
-        assert!(again < 4 * 20 * 2 && longest < 4_000.0, "{again} {longest}");
+        // 25 are only just too many, so many of them go in turn, and none waits long.
+        assert!(again < 4 * 20 * 3 && longest < 1_000.0, "{again} {longest}");
+        assert!(run(36, true).2 < 4_000.0, "nor when far more are needed");
         assert!(run(1_000, true).0 <= room + 20 * MB, "each is a guess once");
     }
 }
