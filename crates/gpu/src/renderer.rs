@@ -52,6 +52,10 @@ pub mod part {
     pub const CUT_OUT: u32 = 256;
     /// The painted look's three texts, where there is the one that does for all: `wgsl::every_look`.
     pub const SINGLE: u32 = 512;
+    /// Of `PEOPLE`, whoever lives in the zone: all of them, all but their bones, and only the inside of their triangles.
+    pub const BODIES: u32 = 1024;
+    pub const BODIES_DRAWN: u32 = 2048;
+    pub const BODIES_FILLED: u32 = 4096;
 }
 
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
@@ -874,7 +878,7 @@ impl Renderer {
         };
         let crowds = || self.crowds.iter().chain(&self.herds).flatten();
         near().for_each(|n| n.begin(encoder));
-        let bodies = self.bodies.as_ref().filter(|f| !f.scene.is_empty());
+        let bodies = self.bodies.as_ref().filter(|f| !f.scene.is_empty() && self.skip & part::BODIES == 0);
         if near().any(HeroPainter::is_there)
             || crowds().any(CrowdPainter::is_there)
             || bodies.is_some()
@@ -1489,7 +1493,17 @@ impl Renderer {
     fn draw_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
         self.near_people().for_each(|n| n.draw(pass, &self.pools));
         self.far_people().for_each(|c| c.draw(pass, &self.pools));
-        self.bodies.iter().for_each(|f| f.draw(pass, &self.pools));
+        let without = part::BODIES | part::BODIES_DRAWN;
+        for f in self.bodies.iter().filter(|_| self.skip & without == 0) {
+            let [w, h] = self.picture();
+            if self.skip & part::BODIES_FILLED != 0 {
+                pass.set_scissor_rect(0, 0, 1, 1);
+            }
+            f.draw(pass, &self.pools);
+            if self.skip & part::BODIES_FILLED != 0 {
+                pass.set_scissor_rect(0, 0, w, h);
+            }
+        }
     }
 
     /// What of them one sees through: after the sky, or that would be missing behind it.
