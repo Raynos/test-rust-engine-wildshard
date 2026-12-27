@@ -1,0 +1,101 @@
+// Pictures of everything that the player is told in flight (`web/states.js`), on a computer and on a phone, and whether each is whole, alone and big
+// enough for a finger. In Chrome without a window and without a graphics card: a stand-in takes the engine's place, and its line says what it is told to.
+//
+//   node tools/pages/states.ts <folder for the pictures> [web folder]
+//
+// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { extname, join } from 'node:path';
+import { Chrome, sleep } from '../flight/src/chrome.ts';
+
+const [out, web = join(import.meta.dirname, '../../web')] = process.argv.slice(2), only = process.env.ONLY?.split(',');
+if (!out) throw new Error('Usage: states.ts <folder for the pictures> [web folder]');
+mkdirSync(out, { recursive: true });
+const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
+const SIZES = [['desktop', 1496, 752, false], ['phone', 402, 654, true], ['wide', 750, 341, true]] as const;
+
+/** `line` holds what `web/live.js` writes; `place` and `progress` are of somebody who walks in the village. */
+const ENGINE = `export default async () => {}; export const page_main = () => {
+  const line = new Int32Array(new SharedArrayBuffer(80)); line[8] = 2; line[0] = 9; line[13] = 42;
+  window.trial = { stands: 0, state: "running" };
+  window.engine2 = { line, state: () => trial.state, canFly: () => true, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, stands: () => trial.stands,
+    place: () => ({ x: 10, y: 2, z: 20, heading: 0, pitch: 0, cell: [0, 0], kind: "village", walking: true, eye: [10, 3, 24], people: 7 }), progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 2, frames: performance.now() * .06 | 0 }), says: () => "running\\nfps       60.0   worst  17.4 ms in 5 s", results: () => ({}) };
+  document.getElementById("view").style.background = "url(./menu/village.webp) center/cover";
+  document.getElementById("overlay")?.remove();
+  document.getElementById("loading")?.remove();
+  setTimeout(() => window.loadingScreen?.({ ready: "yes" }), 0);
+};`;
+/** Name, what the page is told, and how long until it is said. */
+const down = (cause: number, more = '') => `const l = engine2.line, now = Date.now(); l[8] = 1; l[12] = ${cause}; l[13] = -1; l[11] = now - 20000 | 0; ${more}`;
+const waits = (s: number, all: number) => `l[8] = 3; l[10] = now + ${all * 1000} | 0; await new Promise((r) => setTimeout(r, 400)); l[10] = l[10]; l[9] = 4; const jump = Date.now; Date.now = () => jump() + ${(all - s) * 1000};`;
+const STATES: [string, string, number][] = [
+  ['down', down(2), 1600], ['next-try', down(2, waits(9, 16)), 900], ['still-gone', down(2, 'l[11] = now - 130000 | 0; const jump = Date.now; await new Promise((r) => setTimeout(r, 400)); Date.now = () => jump() + 125000;'), 900],
+  ['offline', `Object.defineProperty(navigator, "onLine", { get: () => false }); ${down(2)}`, 1600], ['restarts', down(3), 1600], ['never', down(2, 'l[0] = 0;'), 1600],
+  ['again', `${down(2)} await new Promise((r) => setTimeout(r, 1500)); l[8] = 2; l[12] = 0;`, 600], ['release', down(2, 'l[7] = 1;'), 600],
+  ['updates', `${down(2, 'l[7] = 1;')} sessionStorage.setItem("engine2.newest", document.getElementById("version").textContent);`, 600], ['full', down(2, `l[7] = 2; ${waits(24, 30)}`), 900],
+  ['away', down(4, waits(24, 30)), 900], ['slow', 'engine2.line[13] = 480;', 5800], ['unstable', 'engine2.line[14] = 420;', 5800],
+  ['stands', 'trial.stands = 8;', 600], ['card', 'trial.state = "restarting";', 1800], ['wakes', 'states.stood("slept");', 200], ['stuck', 'trial.stands = 8; states.gaveUp();', 600], ['back', 'sessionStorage.setItem("engine2.stood", `slept ${Date.now()}`);', 0],
+];
+
+const server = createServer((ask, answer) => {
+  const url = new URL(ask.url!, 'http://x'), file = url.pathname === '/' ? '/index.html' : url.pathname;
+  answer.setHeader('cross-origin-opener-policy', 'same-origin').setHeader('cross-origin-embedder-policy', 'require-corp').setHeader('cache-control', 'no-store');
+  answer.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream');
+  if (file === '/client.js') return void answer.end(ENGINE);
+  if (file === '/worker.js') return void answer.end('postMessage({ here: true });');
+  if (file === '/client_bg.wasm') return void answer.end();
+  try { answer.end(readFileSync(join(web, file))); } catch { answer.writeHead(404).end(); }
+});
+await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+
+/** Runs in the page: what is wrong with the message. */
+const LOOK = `(() => { const wrong = [], box = document.getElementById("states"), r = box.getBoundingClientRect(), shown = box.hasAttribute("data-shown");
+  if (!shown) return { shown, wrong: ["nothing is said"], text: "" };
+  if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) wrong.push("out of sight");
+  if (r.height > 84) wrong.push("more than two lines: " + r.height);
+  for (const e of box.querySelectorAll("b, span, button")) { const q = e.getBoundingClientRect(); if (q.width && (q.left < r.left - 1 || q.right > r.right + 1)) wrong.push("wider than its box: " + e.textContent); }
+  for (const b of box.querySelectorAll("button")) { const q = b.getBoundingClientRect(), hit = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); if (!b.contains(hit)) wrong.push("can't be pressed: " + b.textContent); if (q.height + 16 < 44) wrong.push("small for a finger: " + b.textContent); }
+  for (const pick of ["#minimap", "#touch button", "#version", "#fps", "#hud-say:not(:empty)", "#menu-note", "#note", "#waits"]) for (const e of document.querySelectorAll(pick)) { const q = e.getBoundingClientRect(); if (e.checkVisibility() && q.width && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) wrong.push("lies on " + pick + " " + e.textContent.slice(0, 20)); }
+  const aloud = [...document.querySelectorAll(".states-aloud")].map((e) => e.textContent).filter(Boolean);
+  if (aloud.length !== 1) wrong.push("read aloud " + aloud.length + " times");
+  return { shown, wrong, text: box.innerText.replace(/\\s+/g, " "), aloud: aloud[0], box: [r.x, r.y, r.width, r.height].map(Math.round) }; })()`;
+
+let bad = 0;
+const rows: Record<string, unknown>[] = [];
+for (const [size, width, height, phone] of SIZES) {
+  if (process.env.SIZE && process.env.SIZE !== size) continue;
+  const chrome = await Chrome.start({ headed: false, width, height, flags: ['--disable-gpu', ...(phone ? ['--force-device-scale-factor=2'] : [])] });
+  try {
+    await chrome.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 2 : 1, mobile: phone }, chrome.session);
+    if (phone) {
+      await chrome.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, chrome.session);
+      await chrome.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] }, chrome.session);
+      await chrome.cdp.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' }, chrome.session);
+    }
+    for (const [name, does, ms] of STATES) {
+      if (only && !only.includes(name)) continue;
+      if (name === 'back') await chrome.evaluate(does);
+      await chrome.goto(`${address}?menu=1`);
+      for (const until = Date.now() + 15_000; Date.now() < until && !(await chrome.evaluate('window.engine2?.line && window.menu?.mode() === "title" && !!window.states').catch(() => false)); ) await sleep(50);
+      await sleep(300);
+      await chrome.evaluate('document.body.click(); 1');     // the small map comes at the first press
+      await chrome.evaluate('window.menu.fly(); 1');
+      for (const until = Date.now() + 15_000; Date.now() < until && !(await chrome.evaluate('window.menu.mode() === "flying"').catch(() => false)); ) await sleep(50);
+      if (name !== 'back') { await sleep(600); await chrome.evaluate(`(async () => { ${does} })().then(() => 1)`); }
+      await sleep(ms || 500);
+      const seen = await chrome.evaluate<{ wrong: string[]; text: string; aloud?: string }>(LOOK);
+      const { data } = await chrome.cdp.send('Page.captureScreenshot', { format: 'png' }, chrome.session) as { data: string };
+      writeFileSync(join(out, `${name}-${size}.png`), Buffer.from(data, 'base64'));
+      bad += seen.wrong.length;
+      rows.push({ name, size, ...seen });
+      console.log(`${seen.wrong.length ? 'WRONG' : 'ok   '} ${size.padEnd(7)} ${name.padEnd(10)} "${seen.text}"  aloud: "${seen.aloud ?? ''}" ${seen.wrong.join('; ')}`);
+    }
+  } finally { await chrome.close(); }
+}
+server.close();
+writeFileSync(join(out, `states${process.env.SIZE ? `-${process.env.SIZE}` : ''}.json`), JSON.stringify(rows, null, 1));
+console.log(bad ? `${bad} things are wrong` : 'All of them are well.');
+process.exit(bad ? 1 : 0);

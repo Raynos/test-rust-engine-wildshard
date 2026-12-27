@@ -15,10 +15,11 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use server::door::Door;
-use server::live::Live;
+use server::live::{ENDS, LAST_WORDS, Live};
 use server::throttle::Throttle;
 use server::{Site, http};
 
@@ -133,6 +134,31 @@ fn new_key(file: &Path) -> std::io::Result<[u8; 16]> {
     Ok(key)
 }
 
+/// What a service manager and Ctrl-C send. The standard library has no word for them, but every program is linked with this.
+const SIGNALS: [i32; 2] = [2, 15];
+unsafe extern "C" {
+    fn signal(which: i32, what: extern "C" fn(i32)) -> usize;
+}
+extern "C" fn ends(_: i32) {
+    // Nothing else is allowed in here.
+    ENDS.store(true, Ordering::Relaxed);
+}
+
+/// Told to end, the server first says so to everybody who is there.
+fn say_goodbye() {
+    for which in SIGNALS {
+        // SAFETY: `ends` only stores into an atomic, which a signal may do at any moment.
+        unsafe { signal(which, ends) };
+    }
+    std::thread::spawn(|| {
+        while !ENDS.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(LAST_WORDS);
+        std::process::exit(0);
+    });
+}
+
 fn main() {
     let o = options(std::env::args().skip(1)).unwrap_or_else(|e| {
         eprintln!("{e}");
@@ -157,6 +183,9 @@ fn main() {
         eprintln!("can't use port {}: {e}", o.port);
         std::process::exit(1);
     });
+    if !o.alone {
+        say_goodbye();
+    }
     let port = listener.local_addr().map_or(o.port, |a| a.port());
     let throttle = Throttle::new(o.mbps, Duration::from_millis(o.latency_ms));
     match o.door.hands_out {
