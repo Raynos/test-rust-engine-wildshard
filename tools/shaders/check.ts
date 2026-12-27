@@ -6,16 +6,12 @@
 // then draws nothing where that shader belongs. It needs Chrome (or CHROME=<its path>), but not the graphics card: the
 // shaders are compiled on Chrome's software adapter, and nothing is drawn. Takes shards as the cook writes them; a zone file in the new form has its shard's text.
 import { readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import { readPack } from '../../packages/sdk/src/read.ts';
-import type { groupWgsl as Together } from '../../packages/shader/src/check/index.ts';
-
-if (process.env.CHROME) process.env.REAL_CHROME = process.env.CHROME;
-process.env.CHROME = join(import.meta.dirname, 'soft-chrome.sh');
-const { Chrome, groupWgsl } = await import('../../packages/shader/src/check/index.ts');
+import { Chrome, groupWgsl, SOFTWARE } from '../../packages/shader/src/check/index.ts';
 
 interface Group { names: string[]; code: string }
-type One = Parameters<typeof Together>[0][number];
+type One = Parameters<typeof groupWgsl>[0][number];
 const one = (name: string, wgsl: string, moves: boolean): One => ({ module: { name, wgsl, maxOffset: moves ? 1 : 0 }, info: { state: { alpha: 'opaque' } } }) as unknown as One;
 
 /** The groups of a cooked shard: records SHDR (64 bytes: hash, text at, its length, first function, how many), SHFN (64: name, group, nodes, textures, flags) and the text itself. */
@@ -55,7 +51,10 @@ async function compile(list: string[]): Promise<string[][]> {
 const files = process.argv.slice(2);
 if (!files.length) throw new Error('Usage: check.ts <zone.wshard | zone.wspack> ...');
 const all = files.map((f) => ({ name: basename(f), groups: f.endsWith('.wspack') ? ofPack(f) : ofShard(f) }));
-const chrome = await Chrome.start(); let bad = 0;
+if (all.every((z) => !z.groups.length)) { for (const { name } of all) console.log(`${name}: it has no shaders of its own`); process.exit(0); }
+// Why it can't start is all that anybody needs of that: where in this program it failed helps nobody.
+const chrome = await Chrome.start(SOFTWARE).catch((e: Error): never => { console.error(e.message); process.exit(3); });
+let bad = 0;
 try {
   for (const { name, groups } of all) {
     const said = await chrome.run(compile, groups.map((g) => g.code));
