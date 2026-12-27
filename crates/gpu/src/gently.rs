@@ -9,11 +9,11 @@ use std::rc::Rc;
 
 use js_sys::{Array, Promise};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::spawn_local;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{GpuBuffer, GpuShaderModule, GpuTexture};
 
 use crate::device::{Gpu, heard};
-use crate::js::{message, now_ms, obj, piece};
+use crate::js::{message, now_ms, obj, piece, post};
 use crate::pipelines::compile_messages;
 use crate::pools::{COPY_DST, COPY_SRC, buffer};
 use crate::rows::TILES_PER_LAYER;
@@ -62,7 +62,13 @@ pub(crate) enum When {
     First,
     /// A picture lacks something until it is there.
     Rest,
+    /// Something stands in for it, so no picture lacks anything, and if this never comes, that does for good. `makers.js` never has
+    /// the card that draws make it (`SPARE`).
+    Better,
 }
+
+/// So `makers.js` knows the description of a pipeline that is [`When::Better`].
+pub(crate) const SPARE: &str = "spare";
 
 /// Has the engine's own pipelines made: all of them before `make` returns, or `aside` of everything else. Then the first
 /// picture needs only some, and the world comes in meanwhile. That is for where a helper makes them (`Setup::makers`), for
@@ -73,7 +79,7 @@ pub(crate) struct Making {
     /// Those of `When::First` that aren't there yet.
     misses: Rc<Cell<usize>>,
     firsts: usize,
-    rest: Vec<(Order<'static>, Later)>,
+    rest: Vec<(Order<'static>, Later, When)>,
     /// What went wrong aside.
     wrong: Rc<RefCell<Option<String>>>,
 }
@@ -101,20 +107,29 @@ impl Making {
                 When::First => {
                     self.firsts += 1;
                     self.misses.set(self.misses.get() + 1);
-                    self.start(order, to, true);
+                    self.start(order, to, when);
                 }
-                When::Rest => self.rest.push((order, to)),
+                When::Rest | When::Better => self.rest.push((order, to, when)),
             }
         }
         piece("pipeline", "all that a picture needs", 0, self.firsts, 0.0, 0.0);
         Ok(comes)
     }
 
-    fn start(&self, order: Order<'static>, to: Later, first: bool) {
+    fn start(&self, order: Order<'static>, to: Later, when: When) {
+        let first = when == When::First;
         let (misses, wrong, firsts) = (self.misses.clone(), self.wrong.clone(), self.firsts);
         let (promise, module) = (order.start)();
         let began = now_ms();
         spawn_local(async move {
+            if when == When::Better {
+                // It may take as long as it likes, and what goes wrong costs nobody a picture.
+                match JsFuture::from(promise).await {
+                    Ok(p) => drop(to.0.set(p)),
+                    Err(e) => post(&obj(&[("helper", format!("{} stays short: {}", order.name, message(&e)).into())])),
+                }
+                return;
+            }
             // Without a helper the later ones come one by one, with pictures in between.
             let waits = if first { COMPILE_WAITS } else { REST_WAITS };
             let made = match heard(promise, waits).await {
@@ -142,8 +157,8 @@ impl Making {
 
     /// From now on the rest is made too.
     pub fn go_on(&mut self) {
-        for (order, to) in std::mem::take(&mut self.rest) {
-            self.start(order, to, false);
+        for (order, to, when) in std::mem::take(&mut self.rest) {
+            self.start(order, to, when);
         }
     }
 

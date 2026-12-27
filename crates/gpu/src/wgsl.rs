@@ -23,6 +23,9 @@ const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
 const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
+const HIDDEN_POINTS: &str = include_str!("wgsl/hidden_points.wgsl");
+const HIDES_NOTHING: &str = include_str!("wgsl/hides_nothing.wgsl");
+const HIDES_NO_POINTS: &str = include_str!("wgsl/hides_no_points.wgsl");
 const PASSES: &str = include_str!("wgsl/passes.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
 const TRUNKS: &str = include_str!("wgsl/trunks.wgsl");
@@ -472,6 +475,19 @@ pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
 /// compute shader: pages, copies of models, their parts, plants, clusters, what to do if not all
 /// fits, sizes of the draw lists, the order in them, indices. The first five may run twice.
 pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11] {
+    steps(sizes, [HIDDEN, HIDDEN_POINTS])
+}
+
+/// Those of `cut_steps` that ask what is hidden and without which there is no picture, each with its place there, but without that
+/// question: what answers it isn't made yet when the first pictures are drawn. A phone makes them in half the time. They read and
+/// write the same as the whole ones, and where `Frame::soft` says that nothing is hidden, what they do is the same too.
+pub fn first_steps(sizes: &crate::rows::PoolSizes) -> [(usize, &'static str, String); 3] {
+    let mut all = steps(sizes, [HIDES_NOTHING, HIDES_NO_POINTS]).map(Some);
+    [0, 1, 4].map(|at| all[at].take().map(|(name, code)| (at, name, code)).expect("each once"))
+}
+
+/// `hides`: the texts that say what is hidden, for balls and for the points of a cluster.
+fn steps(sizes: &crate::rows::PoolSizes, [hidden, points]: [&str; 2]) -> [(&'static str, String); 11] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
          const SPOTS = {}u;\nconst CHORES = {}u;\n{FILL_ROW}",
@@ -480,11 +496,11 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
     [
         (
             "main",
-            format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
+            format!("{WORLD}{CUT}{hidden}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
         ),
         (
             "place",
-            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{CUT_COPIES}"),
+            format!("{WORLD}{HELPERS}{CUT}{hidden}{CELL_TABLE}{CUT_COPIES}"),
         ),
         (
             "choose",
@@ -492,9 +508,9 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
         ),
         (
             "grow",
-            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
+            format!("{WORLD}{HELPERS}{CUT}{hidden}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
         ),
-        ("cull", format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{CULL}")),
+        ("cull", format!("{WORLD}{CUT}{hidden}{points}{CELL_TABLE}{CULL}")),
         ("crowd", format!("{sizes}{WORLD}{CUT}{CROWD}")),
         ("share", format!("{sizes}{WORLD}{CUT}{SHARE}")),
         ("sheets", format!("{WORLD}{CUT}{IN_ORDER}")),
@@ -509,7 +525,7 @@ pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
     let key = "  let name = ws_key(placed.cluster, inst);\n";
     let first = format!("{key}  if ((c.flags & SEE_THROUGH) != 0u || !ws_has(ws_showed(), name)) {{ return; }}\n");
     let second = "  ws_put(ws_shows_now(), name);\n  if ((c.flags & SEE_THROUGH) == 0u && ws_has(DRAWN, name)) { return; }\n";
-    let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
+    let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{HIDDEN_POINTS}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
     [
         whole
             .replacen("const ASKS = true;", "const ASKS = false;", 1)
@@ -715,6 +731,9 @@ pub fn own() -> Vec<Own> {
     ] {
         for (step, code) in cut_steps(&sizes) {
             put(format!("{step}, {pools} pools"), code, Painter::Cut);
+        }
+        for (_, step, code) in first_steps(&sizes) {
+            put(format!("{step} of the first pictures, {pools} pools"), code, Painter::Cut);
         }
     }
     let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
@@ -1039,6 +1058,21 @@ mod tests {
         {
             assert_eq!(code.contains("fn ws_hidden("), asks, "{entry}");
         }
+        let whole = cut_steps(&crate::rows::PoolSizes::IPHONE);
+        for (at, name, code) in first_steps(&crate::rows::PoolSizes::IPHONE) {
+            // The first pictures' own are the same step, need the same, and never look at what hides.
+            assert_eq!((whole[at].0, ASKS[at]), (name, true));
+            let ([first, all], used) = ([&code, &whole[at].1].map(|c| check(c)), |module: &naga::Module| {
+                let info = module_info(module);
+                let used = |h: naga::Handle<naga::GlobalVariable>| !info.get_entry_point(0)[h].is_empty();
+                let of = |v: &naga::GlobalVariable| v.binding.as_ref().map(|b| (b.group, b.binding));
+                module.global_variables.iter().filter(|(h, _)| used(*h)).filter_map(|(_, v)| of(v)).collect::<std::collections::BTreeSet<_>>()
+            });
+            let mut all = used(&all);
+            assert!(all.remove(&(1, 0)), "{name} asks the picture of what hides");
+            assert_eq!(used(&first), all, "{name}");
+            assert_eq!(first.entry_points[0].name, name);
+        }
         for code in [cover(), cover_draw(), trunks(), PYRAMID.into()] {
             check(&code);
         }
@@ -1048,7 +1082,7 @@ mod tests {
             check(&first);
             assert!(!first.contains("ws_scaled") && first.contains("ws_edged"));
             // Neither asks the pixels beside its own for their look but where edges are mixed.
-            assert_eq!(first.contains("beside"), samples > 1);
+            assert_eq!(first.contains("const beside"), samples > 1);
             assert_eq!(first.contains("ws_nearest_look(here)"), samples > 1);
         }
         check(BLOOM);
@@ -1153,7 +1187,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 99, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 118, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

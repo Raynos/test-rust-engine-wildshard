@@ -172,7 +172,8 @@ repeats what they say.
 | `makers`        | 0        | so many helpers make every pipeline first, on  |
 |                 |          | cards of their own; 1 in Safari on phones and  |
 |                 |          | tablets. For tests: 6, all helpers fail; 7,    |
-|                 |          | they fail for the first 30 s                   |
+|                 |          | they fail for the first 30 s; 8, what has a    |
+|                 |          | stand-in comes a minute late                   |
 | `fresh`         | 0        | a number: as if this card had never seen any   |
 |                 |          | shader of ours, anew for each number           |
 | `lacks`         | none     | As if the card lacked these: `astc`, `f16`,    |
