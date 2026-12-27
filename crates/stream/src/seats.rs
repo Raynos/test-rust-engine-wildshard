@@ -431,6 +431,10 @@ impl Seats {
             if used != r.used || (0..8).any(|k| r.budget[k] > 0 && used[k] > r.budget[k]) {
                 return Err(format!("rung {rung} takes {used:?}, counts {:?}, may take {:?}", r.used, r.budget));
             }
+            // A seat and what its kind took come back with the same frame, so nobody waits for more than the card.
+            if r.leaving.len() != r.slots.waiting() {
+                return Err(format!("rung {rung}: {} kinds leave, but {} seats wait for the card", r.leaving.len(), r.slots.waiting()));
+            }
             let held = taken.iter().filter(|t| **t).count();
             if held + r.slots.free() + r.slots.waiting() != r.slots.all() {
                 return Err(format!("seats of rung {rung} leaked: {held} used, {} free, {} waiting", r.slots.free(), r.slots.waiting()));
@@ -514,6 +518,16 @@ impl Brain {
                 self.want_due.push(self.supers + self.block_of[cell]);
             }
         }
+    }
+
+    /// How many groups that are on need the tables of this kind on this rung.
+    pub fn drawn_from(&self, content: u32, rung: usize) -> u32 {
+        self.seats.sitter(rung, content).map_or(0, |s| s.on)
+    }
+
+    /// Is this kind among the nearest, and still without the seat that it should have?
+    pub fn lacks_seat(&self, content: u32, rung: usize) -> bool {
+        self.seats.sitter(rung, content).is_some_and(|s| s.chosen && s.is == Is::Out && s.not_before <= self.now)
     }
 
     /// Metres within which a node may be drawn, for want of seats.
