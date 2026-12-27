@@ -100,7 +100,7 @@
   /** Whether it was a finger that pressed last: a laptop can have both. */
   let finger = touch;
   addEventListener("pointerdown", (e) => { finger = e.pointerType === "touch"; }, true);
-  const numbers = () => !touch && (saved.numbers ?? true);
+  const numbers = () => saved.numbers ?? !touch;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
   // The first pages saved true for the only hero there was, and false for the spirit.
@@ -448,7 +448,7 @@
     root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
-    engine()?.overlay?.((next === "flying" || next === "touring") && numbers());
+    engine()?.overlay?.((next === "flying" || next === "touring") && numbers() && !touch);
     if (!open) closeSheet(false);
   }
 
@@ -729,7 +729,7 @@
       [["Left half"], "move: put a thumb down and push. To the rim you run; in the air, over the rim is fastest"], [["Right half"], "look around"],
       [["JUMP"], "on foot, on the board and on a ride; on foot, hold it in the air to glide"], [["FLY"], "into the air, and LAND down again"], [["UP", "DOWN"], "in the air, in water and on a ship: hold it"],
       [["RIDE"], "onto the zone's own mount: a horse, say, or a boat where there is water; a ship waits where you leave it, and others can stand on it"], [["BOARD"], "where a zone has none: the hoverboard"], [["GET OFF"], "off what you ride"],
-      [["Round map"], "a tap opens the world, and where to go"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["This menu"], "waves to others, brings the hoverboard, and has noclip: fly through everything, or not"],
+      [["Round map"], "a tap opens the world, and where to go; one on the line under it brings all numbers"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["This menu"], "waves to others, brings the hoverboard, and has noclip: fly through everything, or not"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"],
@@ -757,11 +757,9 @@
 
   function settingsSheet() {
     const rows = [];
-    if (touch) {
-      rows.push(choices("Pictures a second, under the map", saved.fps ?? true, [["On", true], ["Off", false]], (on) => { saved.fps = on; save(); }));
-      rows.push(choices("Flying speed", saved.flies ?? "usual", [["Slow", "slow"], ["Usual", "usual"], ["Fast", "fast"]], (to) => { saved.flies = to; save(); }));
-    } else if (!engine() || engine().overlay) {
-      rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+    if (touch) rows.push(choices("Flying speed", saved.flies ?? "usual", [["Slow", "slow"], ["Usual", "usual"], ["Fast", "fast"]], (to) => { saved.flies = to; save(); }));
+    if (!engine() || engine().overlay) {
+      rows.push(choices(touch ? "All numbers" : "Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
     }
     rows.push(...graphicsRow());
     if (!engine() || engine().mouseSpeed) {
@@ -779,7 +777,7 @@
     rows.push(musicRow());
     if (engine()?.callMe) rows.push(nameRow());
     rows.push(...heroRow());
-    return [...rows, ...savedRow(), ...detailsRow(), ...appRow(), ...numbersRow(), creditsRow()];
+    return [...rows, ...savedRow(), ...detailsRow(), ...appRow(), creditsRow()];
   }
 
   /** The page as an app, without the browser's bars. An iPhone has no button for a page to ask it with. */
@@ -787,14 +785,6 @@
     if (!touch || navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches) return [];
     const how = "standalone" in navigator ? "Share, then Add to Home Screen" : "the browser's menu, then Add to home screen";
     return [make("p", "", `The whole screen, without the browser's bars: ${how}. It downloads the world once more there.`)];
-  }
-
-  /** On a phone the table of numbers is here and not over the picture. */
-  function numbersRow() {
-    if (!touch || !engine()?.says) return [];
-    const text = make("pre"), row = make("details", "credits", make("summary", "", "All numbers"), text);
-    row.addEventListener("toggle", async () => { while (row.open && row.isConnected) { set(text, engine().says()); await sleep(500); } });
-    return [row];
   }
 
   /** What helps us with a computer on which the world is slow or looks wrong. It goes nowhere by itself. */
@@ -1176,8 +1166,13 @@
     document.getElementById("loading")?.removeAttribute("inert");  // its buttons are all there is now
   }
 
-  /** For the loading screen's own button, after PLAY was pressed too soon. */
-  window.menu = { fly: () => go(true), map, mode: () => mode, goTo: (kind, pose) => arrive(kind, null, pose) };
+  /** All numbers, or none again. On a phone `map.js` shows them, elsewhere the engine. */
+  function turnNumbers() {
+    saved.numbers = !numbers();
+    save();
+  }
+  /** For the loading screen's own button, after PLAY was pressed too soon, and for the maps. */
+  window.menu = { fly: () => go(true), map, mode: () => mode, goTo: (kind, pose) => arrive(kind, null, pose), numbers, turnNumbers };
 
   set(cardsName, "Where do you want to start?");
   set(cardsHelp, "← → to choose, Enter to play");

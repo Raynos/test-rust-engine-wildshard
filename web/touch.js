@@ -290,11 +290,11 @@
     if (e.cancelable && !e.target.closest?.(ITS_OWN)) e.preventDefault();
   };
   // Safari shows its magnifying glass and zooms at two taps unless the touch itself is refused; the pointer events above come all the
-  // same. A refused touch gives no click, so the small map hears of it here.
+  // same. A refused touch gives no click, so the small map and the line under it hear of it here.
   const tapped = (e) => {
     refuse(e);
-    const small = document.getElementById("minimap"), [touch] = e.changedTouches;
-    if (e.type === "touchend" && small?.contains(e.target) && small.contains(document.elementFromPoint(touch.clientX, touch.clientY))) small.click();
+    const its = e.target.closest?.("#minimap, #fps"), [touch] = e.changedTouches;
+    if (its?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) its.click();
   };
   const GUARDS = [["touchstart", refuse], ["touchmove", refuse], ["touchend", tapped], ["gesturestart", refuse], ["gesturechange", refuse], ["dblclick", refuse], ["contextmenu", refuse], ["selectstart", refuse], ["dragstart", refuse]];
   /** Only while somebody plays: they would make the menu slow to scroll, and there one may zoom. */

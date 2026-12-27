@@ -250,10 +250,10 @@
   const ROOM = 10, NAME = 36;
   /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
   let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null, people = 1;
-  /** On a phone there is one small line under it: how many pictures a second. A new zone's name, or what the server says of others,
-   *  takes its place for a moment. */
-  const NEWS_MS = 3500, COUNTS_MS = 500, thumbs = () => "thumbs" in document.documentElement.dataset;
-  let line = "", news = { text: "", until: 0 }, zone = null, met = 1, counted = { at: 0, frames: 0, own: 0, text: "" }, wants = true;
+  /** With two thumbs there is one small line under it: how many frames a second, `#fps`. A new zone's name, or what the server says of
+   *  others, takes its place for a moment. */
+  const NEWS_MS = 3500, thumbs = () => "thumbs" in document.documentElement.dataset;
+  let line = "", news = { text: "", until: 0 }, zone = null, met = 1;
   function lineNow(now, at) {
     const kind = kindAt(...at.cell);
     if (kind !== zone) [zone, news] = [kind, { text: kind ? nameOf(kind).toUpperCase() : "", until: now + NEWS_MS }];
@@ -262,13 +262,7 @@
       met = at.people;
       if (word) news = { text: word, until: now + NEWS_MS * (at.people < 0 ? 2 : 1) };
     }
-    counted.own++;
-    if (now - counted.at >= COUNTS_MS) {
-      const frames = window.engine2?.progress?.().frames ?? counted.own, fps = Math.round((frames - counted.frames) * 1000 / (now - counted.at));
-      const fits = counted.at && now - counted.at < COUNTS_MS * 3 && fps >= 0;
-      counted = { at: now, frames, own: counted.own, text: fits ? `${fps} FPS` : counted.text };
-    }
-    return now < news.until ? news.text : wants ? counted.text : "";
+    return now < news.until ? news.text : "";
   }
 
   /** What lies over the ground and doesn't turn: ring, arrow and name. And the N, by itself. */
@@ -349,12 +343,14 @@
   function follow(now) {
     ticking = requestAnimationFrame(follow);
     const at = world() && here();
-    if (!at) return;
-    if (thumbs()) {
-      const next = lineNow(now, at);
-      if (next !== line) { line = next; paintFrame(); }
+    if (at) {
+      if (thumbs()) {
+        const next = lineNow(now, at);
+        if (next !== line) { line = next; rate.style.visibility = line ? "hidden" : ""; paintFrame(); }
+      }
+      paintSmall(at);
     }
-    paintSmall(at);
+    if (thumbs()) paintNumbers();
   }
   function paintSmall(at) {
     if (people !== at.people) { people = at.people; paintFrame(); }
@@ -381,15 +377,83 @@
     paintSmall({ x: 0, z: 0, cell: [0, 0], heading: 0.5, onFoot: false, people: 2 });
     [middle, reach] = [null, 0];
   }
+
+  // ---- pictures a second ---------------------------------------------------------------------
+  //
+  // With two thumbs only: one short line under the map, always there. The engine's own table, drawn into its picture, lies behind
+  // the buttons on a phone and can't be read there, so it comes only when one asks for it, with a tap on the line or in the
+  // settings, and stands below the buttons. Both are painted in every frame, like the small map and for the same reason.
+
+  const rateFace = make("canvas"), rate = button("", "Frames a second. Tap for all numbers", () => { menu.turnNumbers(); wordsAt = 0; }, rateFace);
+  const table = make("canvas"), WORDS_MS = 500;
+  rate.id = "fps";
+  table.id = "numbers";
+  rate.hidden = table.hidden = true;
+  let wordsAt = 0;
+  /** What is to be seen on the two, written anew twice a second. */
+  const rateText = make("canvas"), tableText = make("canvas");
+  function paintNumbers() {
+    const now = performance.now();
+    if (now - wordsAt >= WORDS_MS) {
+      wordsAt = now;
+      const says = window.engine2?.says?.() ?? "", [, fps, worst] = /fps +([\d.]+) +worst +([\d.]+)/.exec(says) ?? [];
+      table.hidden = !menu.numbers();
+      writeRate(fps > 0 ? `${Math.round(fps)} FPS` : "", worst > 0 ? `worst ${Math.round(worst)} ms` : "");
+      if (!table.hidden) writeTable(says.split("\n"));
+    }
+    for (const [face, text] of [[rateFace, rateText], [table, tableText]]) {
+      if (face.width !== text.width || face.height !== text.height) [face.width, face.height] = [text.width, text.height];
+      const g = face.getContext("2d");
+      g.clearRect(0, 0, face.width, face.height);
+      if (text.width && text.height) g.drawImage(text, 0, 0);
+    }
+  }
+  /** Empties a canvas that is so many CSS pixels large. */
+  function clean(canvas, wide, high) {
+    [canvas.width, canvas.height] = [wide, high].map((v) => Math.round(v * dots));
+    const g = canvas.getContext("2d");
+    g.scale(dots, dots);
+    g.textBaseline = "middle";
+    return g;
+  }
+  function writeRate(fps, worst) {
+    const wide = rate.clientWidth, g = clean(rateText, wide, rate.clientHeight), HIGH = 18;
+    if (!fps) return;
+    const fonts = [`700 13px ${WIDE}`, `500 12px ${WIDE}`];
+    const [a, b] = [fps, worst].map((text, i) => { g.font = fonts[i]; return g.measureText(text).width; });
+    const long = a + (worst ? 7 + b : 0), left = Math.min(wide - (small.clientWidth || wide) / 2 - long / 2, wide - long - 7);   // in the middle under the map, if it fits
+    g.fillStyle = "rgba(6, 14, 22, .78)";
+    g.fillRect(left - 7, 0, long + 14, HIGH);
+    g.fillStyle = "#c4dce8";
+    g.fillText(worst, left + a + 7, HIGH * 0.54);
+    g.font = fonts[0];
+    g.fillStyle = "#8fe3ff";
+    g.fillText(fps, left, HIGH * 0.54);
+  }
+  function writeTable(lines) {
+    const wide = table.clientWidth, EDGE = 8, MOST = 11, face = (px) => `${px}px ui-monospace, Menlo, monospace`;
+    let g = clean(tableText, wide, 1);
+    g.font = face(MOST);
+    const size = Math.min(MOST, MOST * (wide - 2 * EDGE) / Math.max(1, ...lines.map((l) => g.measureText(l).width))), high = size * 1.4;
+    g = clean(tableText, wide, lines.length * high + 2 * EDGE);
+    table.style.height = `${tableText.height / dots}px`;
+    g.fillStyle = "rgba(6, 14, 22, .78)";
+    g.fillRect(0, 0, wide, tableText.height);
+    g.font = face(size);
+    g.fillStyle = "#e6f2f8";
+    lines.forEach((line, i) => g.fillText(line, EDGE, EDGE + (i + 0.5) * high));
+  }
+
   /** Only while somebody flies. */
   function look() {
-    const mode = menu.mode(), on = (mode === "flying" || mode === "touring") && !!world();
-    if (on === !small.hidden) return;
+    const flying = ["flying", "touring"].includes(menu.mode()), on = flying && !!world();
+    if (on === !small.hidden && flying === !!ticking) return;
     small.hidden = !on;
+    rate.hidden = !flying;
+    table.hidden = true;
     cancelAnimationFrame(ticking);
-    if (!on) return;
-    try { wants = JSON.parse(localStorage.getItem("engine2-settings"))?.fps ?? true; } catch { /* no storage */ }
-    counted.at = 0;
+    ticking = wordsAt = 0;
+    if (!flying) return;
     fit();
     ticking = requestAnimationFrame(follow);
   }
@@ -743,7 +807,7 @@
     // After an error the menu is gone for good and the page lives on. The first click there fetches this script.
     const menuBox = document.getElementById("menu");
     if (!menuBox) return;
-    document.body.append(small, root);
+    document.body.append(small, table, rate, root);
     addEventListener("resize", () => {
       if (!root.hidden) measure();
       if (!small.hidden) fit();

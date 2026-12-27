@@ -5,7 +5,7 @@
   --left: max(14px, env(safe-area-inset-left)); --right: max(14px, env(safe-area-inset-right)); --top: max(12px, env(safe-area-inset-top)); --bottom: max(24px, calc(env(safe-area-inset-bottom) + 4px));
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; font: 12px/1.55 var(--mono); color: var(--text); font-variant-numeric: tabular-nums;
 }
-#map[hidden], #map [hidden], #minimap[hidden] { display: none !important; }
+#map[hidden], #map [hidden], #minimap[hidden], #fps[hidden], #numbers[hidden] { display: none !important; }
 
 /* The small one, under the version at the upper right. */
 #minimap { position: fixed; z-index: 11; top: 44px; right: 20px; width: 172px; height: 208px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
@@ -13,9 +13,20 @@
 /* map.js gives it its size. Nothing here may clip, blur or shade what lies over the engine's picture. */
 #minimap canvas { position: absolute; contain: strict; pointer-events: none; }
 
+/* Frames a second, with two thumbs only: one short line right under the round map. A new zone's name takes its place for a moment.
+   The bar is 18 pixels high, and the rest is for the finger. */
+#fps { position: fixed; z-index: 11; width: 156px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#fps:focus { outline: none; }
+#fps canvas { position: absolute; inset: 0; width: 100%; height: 100%; contain: strict; pointer-events: none; }
+html:not([data-thumbs]) :is(#fps, #numbers) { display: none; }
+/* All numbers, when one asks for them: below the buttons and the map. */
+#numbers { position: fixed; z-index: 9; left: calc(max(14px, env(safe-area-inset-left, 0px))); top: calc(var(--say) + 50px); width: min(380px, calc(100vw - 28px)); pointer-events: none; }
+@media (max-height: 500px) { #numbers { left: calc(max(14px, env(safe-area-inset-left, 0px)) + 62px); width: calc(100vw - 340px); } }
+
 /* With two thumbs, `touch.js`: smaller, in the corner, with one line under it. */
 html[data-thumbs] { --round: 108px; }
-html[data-thumbs] #minimap { top: max(14px, calc(env(safe-area-inset-top, 0px) + 6px)); right: max(16px, env(safe-area-inset-right, 0px)); width: var(--round); height: calc(var(--round) + 28px); }
+html[data-thumbs] #minimap { top: max(14px, calc(env(safe-area-inset-top, 0px) + 6px)); right: max(16px, env(safe-area-inset-right, 0px)); width: var(--round); height: calc(var(--round) + 4px); }
+html[data-thumbs] #fps { top: calc(max(14px, env(safe-area-inset-top, 0px) + 6px) + var(--round) + 4px); right: max(16px, env(safe-area-inset-right, 0px)); }
 @media (min-width: 761px) and (min-height: 501px) { html[data-thumbs] { --round: 140px; } }
 @media (max-height: 500px), (max-width: 340px) { html[data-thumbs] { --round: 92px; } }
 /* The download's little line stands between the menu's button and the map. */

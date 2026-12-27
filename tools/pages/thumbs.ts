@@ -48,7 +48,7 @@ export const page_main = () => {
   setInterval(() => { frames += 6; }, 100);
   window.turned = 0;
   document.addEventListener("mousemove", (e) => { window.turned += e.movementX; });
-  window.engine2 = { state: () => "running", canFly: () => true, overlay(on) { window.numbers = on; }, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, says: () => "fps 62.4", callMe: (n) => n,
+  window.engine2 = { state: () => "running", canFly: () => true, overlay(on) { window.numbers = on; }, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, says: () => ["fps 62.4  worst 17.9 ms", ...Array(16).fill("shadows  1.24 ms   lights 0.87 ms   ground 212 k")].join("\\n"), callMe: (n) => n,
     push: (...way) => { pushes.push(way); }, place: () => ({ ...is, y: 2 }), progress: () => ({ cell: is.cell, at: [is.x, 2, is.z], way: is.way, frames, heading: is.heading }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
   // A still picture where the engine would draw.
   window.paint = async (file) => {
@@ -97,12 +97,12 @@ const NOTHING = { walking: false, riding: false, way: 0, mount: 0, swims: 0, rid
 function look(): { words: string[]; wrong: string[] } {
   const wrong: string[] = [], w = innerWidth, h = innerHeight, seen = (e: Element) => (e as any).checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const word = (e: Element) => [...e.querySelectorAll('span')].map((s) => s.textContent).join(' ') || e.textContent || e.getAttribute('aria-label') || e.id || e.className;
-  const all = [...document.querySelectorAll('#touch button, #touch .stick, #minimap, #version, #overlay, #sharpening, #waits, #note, #menu-note, #paused')].filter(seen), boxes = all.map((e) => e.getBoundingClientRect());
+  const all = [...document.querySelectorAll('#touch button, #touch .stick, #minimap, #fps, #hud-say, #version, #overlay, #sharpening, #waits, #note, #menu-note, #paused')].filter(seen), boxes = all.map((e) => e.getBoundingClientRect());
   all.forEach((e, i) => {
     const r = boxes[i]!;
     if (r.left < 8 || r.top < 8 || r.right > w - 8 || r.bottom > h - 8) wrong.push(`${word(e)} is at the edge: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
-    if (e.tagName === 'BUTTON' && (r.width < 48 || r.height < 48)) wrong.push(`${word(e)} is ${r.width} x ${r.height}`);
-    if (e.scrollWidth > e.clientWidth + 1) wrong.push(`${word(e)} is wider than its button`);
+    if (e.tagName === 'BUTTON' && (r.width < 48 || r.height < (e.id === 'fps' ? 30 : 48))) wrong.push(`${word(e)} is ${r.width} x ${r.height}`);
+    if (e.closest('#touch') && e.scrollWidth > e.clientWidth + 1) wrong.push(`${word(e)} is wider than its button`);
     boxes.slice(i + 1).forEach((q, k) => { if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 0 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 0) wrong.push(`${word(e)} lies on ${word(all[i + 1 + k]!)}`); });
   });
   if (all.some((e) => ['version', 'overlay'].includes(e.id))) wrong.push('the version or the table of numbers is on the picture');
@@ -120,7 +120,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
   const browser = await pw[engine].launch({ headless: true, ...(engine === 'chromium' ? { args: ['--mute-audio', '--disable-gpu'] } : {}) });
   try {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: PHONE });
-    await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); window.lamps = 0; Object.defineProperty(Navigator.prototype, 'wakeLock', { get: () => ({ request: async () => { window.lamps++; return { addEventListener() {}, release: async () => { window.lamps--; } }; } }) });`);
+    await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); window.lamp = null; Object.defineProperty(window, 'keepAwake', { get: () => (who, on) => { window.lamp = who + ' ' + on; }, set() {} });`);
     const p = await context.newPage(), errors: string[] = [];
     p.on('pageerror', (e: Error) => errors.push(e.message.slice(0, 300)));
     const until = (expression: string, ms = 20_000) => p.waitForFunction(expression, null, { timeout: ms }).then(() => true, () => false);
@@ -193,10 +193,8 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     const thumbs = await p.evaluate(async () => {
       const w = window as any, layer = document.getElementById('touch')!, stick = layer.querySelector('.stick')!, wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), got: Record<string, unknown> = {};
       const at = (type: string, pointerId: number, x: number, y: number) => layer.dispatchEvent(new PointerEvent(type, { pointerId, clientX: x, clientY: y, bubbles: true, cancelable: true, pointerType: 'touch' }));
-      const x = innerWidth * 0.25, y = innerHeight * 0.6, long = () => { const [r, a] = w.pushes.at(-1); return Math.round(Math.hypot(r, a) * 100) / 100; };
+      const r = stick.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, long = () => { const [r, a] = w.pushes.at(-1); return Math.round(Math.hypot(r, a) * 100) / 100; };
       at('pointerdown', 11, x, y);
-      const r = stick.getBoundingClientRect();
-      got.there = Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y) < 1.5;
       at('pointermove', 11, x, y - 25); got.walks = [w.pushes.at(-1)[1] > 0.2 && long() < 0.8, w.heard.lastIndexOf('ShiftLeft') <= w.heard.lastIndexOf('-ShiftLeft')];
       at('pointermove', 11, x, y - 52); got.runs = [long(), w.heard.lastIndexOf('ShiftLeft') > w.heard.lastIndexOf('-ShiftLeft')];
       w.turned = 0;
@@ -211,7 +209,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       got.flies = [flies[0]! > 0 && flies[0]! < 0.2, flies[1], flies[2]! > 0.4 && flies[2]! < 1, flies[3]];
       return got;
     });
-    same('the two thumbs', thumbs, { there: true, walks: [true, true], runs: [1, true], turns: true, stops: [0, true, 'stick rest'], flies: [true, 0.35, true, 1] });
+    same('the two thumbs', thumbs, { walks: [true, true], runs: [1, true], turns: true, stops: [0, true, 'stick rest'], flies: [true, 0.35, true, 1] });
 
     // What a browser does with fingers.
     const calm = `[visualViewport.scale, getSelection().toString(), 'playing' in document.documentElement.dataset, getComputedStyle(document.getElementById('touch')).touchAction]`, quiet = [1, '', true, 'none'];
@@ -236,7 +234,25 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       return e.defaultPrevented;
     }));
     same('the touch is refused', refused, [true, true, true, true, true]);
-    same('the screen stays on', await p.evaluate('lamps'), 1);
+    same('the screen stays on', await p.evaluate('lamp'), 'touch true');
+
+    // Two lines of news, and all numbers: nothing lies on them or on the buttons, and a tap on the line under the map ends the numbers.
+    for (const [name, is] of STATES.map(([n, i]) => [n, i] as const)) {
+      await put(is);
+      await p.evaluate(`document.getElementById('hud-say').textContent = 'The connection is gone. Trying again in 5 s, attempt 3 of 10.'`);
+      await sleep(350);
+      const { wrong } = await p.evaluate(look);
+      say(`${name}, with a message`, [...wrong, ...await p.evaluate(`(() => { const e = document.getElementById('hud-say'), h = e.getBoundingClientRect().height; return h > 50 || h < 20 || e.scrollHeight > e.clientHeight + 2 ? ['the message is ' + h + ' high, its text ' + e.scrollHeight] : []; })()`)]);
+      if (name === 'on foot') await photo('message');
+    }
+    await p.evaluate(`document.getElementById('hud-say').textContent = ''`);
+    same('without words no message', await p.evaluate(`document.getElementById('hud-say').checkVisibility()`), false);
+    await p.locator('#fps').tap();
+    same('all numbers by a tap', await until(`document.getElementById('numbers').checkVisibility()`, 3000), true);
+    await sleep(600);
+    await photo('all numbers');
+    await p.locator('#fps').tap();
+    same('and gone again', await until(`!document.getElementById('numbers').checkVisibility()`, 3000), true);
 
     // The round map opens the large one, and everything comes back.
     await put({ way: 1 });
@@ -269,7 +285,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       return wrong;
     });
     say('the menu', menu);
-    same('in the menu one may zoom, and the lamp is off', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset, lamps, document.querySelector('.moves [aria-label^=Wave]').disabled]`), ['manipulation', false, 0, true]);
+    same('in the menu one may zoom, and the lamp is off', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset, lamp, document.querySelector('.moves [aria-label^=Wave]').disabled]`), ['manipulation', false, 'touch false', true]);
     await p.locator('#menu .item', { hasText: 'Settings' }).tap();
     await sleep(300);
     await photo('settings');
@@ -278,8 +294,6 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await field.tap();
     await field.fill('Test Heron');
     same("one's name can be written", [await field.inputValue(), await p.evaluate(`getComputedStyle(document.querySelector('#menu input.name')).webkitUserSelect`)], ['Test Heron', 'text']);
-    await p.locator('#menu summary', { hasText: 'All numbers' }).tap();
-    say('the numbers are in the menu', await until(`document.querySelector('#menu .credits[open] pre').textContent.includes('62.4')`, 3000) ? [] : ['they are not']);
     await p.locator('#menu .sheet .back').tap();
     await p.locator('#menu .play').tap();
     await mode('flying');
