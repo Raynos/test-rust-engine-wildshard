@@ -42,6 +42,8 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   for (const m of land) solid(m, { surface: 'ground' });
   const top = (x: number, z: number): number => room.terrain.h(x, z), stood = solids(spaces, room.physics);
   for (const g of walls(rim(land))) zone.add(solid(Object.assign(new Mesh(g, land[0].material), { name: 'cut edge' }), { surface: 'stone' }));
+  // One trail is steeper than a walker here climbs: ground for the feet only, never drawn.
+  const { geometry: under, tell: lifted } = (await import('./src/footing.ts')).footing(room.terrain), sheet = solid(new Mesh(under), { surface: 'ground', always: true }); sheet.name = 'footing'; sheet.visible = false; zone.add(sheet);
   doors(zone.winds, top);
   // Hoverboards: one beside the road 25 m in from each border, looking along it, and one by the fountain.
   for (const [name, x, z, facing] of [['west', -225, 5.6, -Math.PI / 2], ['east', 225, -5.6, Math.PI / 2], ['north', -4.6, -226, Math.PI], ['south', 1.8, 226, 0], ['Mainspring', -29.4, 3.2, -2.2]] as const)
@@ -57,5 +59,5 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.loss('worn pale edges on what is built; streaks of lamps on wet ground in the open');
   zone.loss('the hills, firs and yards the room paints beyond its square');
   zone.spawn([-30, .1, 6], Math.PI / 2);
-  if (process.env.CRATEFALL_TELL) { console.log(moving.join('\n')); console.log(stood); console.table(report); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('triangles stored', sum[0], 'placed', sum[1]); }
+  if (process.env.CRATEFALL_TELL) { console.log(moving.join('\n')); console.log(stood); console.table(report); console.table(lifted); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('triangles stored', sum[0], 'placed', sum[1]); }
 });

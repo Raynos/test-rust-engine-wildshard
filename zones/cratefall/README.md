@@ -91,6 +91,11 @@ They stand there and nothing uses them yet. Read out of the running room; x, y, 
 the middle. One way. It starts at 5 m/s, gains 15 m/s² times the slope and loses 0.006 v², never
 goes under 4 m/s, and brakes over the last 16 m. It ends 2.9 m before the wire does.
 
+**Ground for the feet only**: the east band trail crosses a rib of rock at 110, 164 whose sides
+are 52 degrees steep. The room's hero climbs that, a walker here 50. `src/footing.ts` lays a sheet
+over it that is never drawn: 49.3 degrees at most, up to 36 cm over the land at the foot of the
+slopes and on the land everywhere else. The land itself is the room's.
+
 **Ladders and climbing walls**: 3.6 m/s up and 5.0 down on a ladder; 2.7 up, 3.4 down and 2.3
 sideways on a wall. The place is the foot of its middle; the side is the one you climb on.
 
