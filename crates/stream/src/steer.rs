@@ -814,7 +814,7 @@ impl Brain {
         let (mut tex, tex_n) = (Walk::from(a.tex), usize::from(a.tex_n));
         for i in 0..tex_n {
             let t = self.tex_lists.next_block(&mut tex);
-            let on = n.tex_on >> i & 1 == 1;
+            let on = n.tex_on.has(i);
             // Near enough and still not wanted: finer groups stand in for all of it.
             if !t.is_near() || !on && d <= self.live[1] {
                 continue;
