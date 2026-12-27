@@ -110,6 +110,9 @@ json! {
         /// Long thin strands that hang, with beads on them: `strands()` in the SDK.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         strands: Option<bool>,
+        /// Small plants of a crowd that aren't of the kind `plant`: `undergrowth()` in the SDK.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undergrowth: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         far: Option<Far>,
         /// With `far: none`: metres at which the last copy is gone.
@@ -828,6 +831,7 @@ impl PackBuilder {
             tint: None,
             kind,
             strands: None,
+            undergrowth: None,
             far: None,
             gone: None,
             thin: None,

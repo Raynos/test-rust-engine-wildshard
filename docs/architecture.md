@@ -48,8 +48,9 @@ No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
   Its pictures and whom it thanks lie in its folder, `menu/` and `credits.txt`, and `web/zones.sh` lays them out for the page. A zone
   may lie in a repository of its own: `node tools/sdk/pack.ts` packs the SDK for that (`packages/sdk/README.md`).
   `crates/format/tests/no_zone_names.rs` finds every name that is still there; its list only gets shorter.
-- Nothing guesses by English words what a thing is. The zone says it (`zone.underfoot`, `strands`, `solid`); `wshard check` only warns
-  when a name sounds as if something was forgotten. Small plants in crowds are the last such guess, `PLANTS` in the cook.
+- What a thing is, the zone says (`zone.underfoot`, `strands`, `undergrowth`, `solid`) and nobody guesses it by English words; `wshard check`
+  only warns when a name sounds as if something was forgotten. One place still guesses, `crates/cook/src/solid.rs`: where the zone says
+  nothing, a material's name tells what holds nobody up and what it is made of.
 - **The world has the list of heroes,** at the head of `world.traits`, and a hero's number in a message is the place in it. The head
   is `tools/world/world.head`, which lies beside `world.wsworld` as `world.head` when `tables` runs. New ones go behind. Page, engine,
   `world.traits` and the people's server go out together: `tools/pages/together.ts` looks.

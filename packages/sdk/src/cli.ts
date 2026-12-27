@@ -185,6 +185,9 @@ function soundsLikeGround(pack: string): void {
   if (like.length) print('WARNING: these shaders sound like ground, and the zone doesn\'t say so. On phones what wears them is painted plainly', like.map((n) => `zone.underfoot('${n}')`));
   const hang = new Set(p.instances.filter((g) => g.kind === 'plant' && !g.strands).map((g) => p.meshes[g.mesh].name).filter((n) => /vine|liana|strand/i.test(n)));
   if (hang.size) print('WARNING: these sound like hanging strands, which may vanish from afar', [...hang].map((n) => `mark '${n}' with strands()`));
+  const many = new Map<string, number>(); for (const g of p.instances) if (g.mover === undefined && g.kind !== 'plant' && !g.undergrowth) many.set(p.meshes[g.mesh].name, (many.get(p.meshes[g.mesh].name) ?? 0) + g.xf.n);
+  const low = [...many].filter(([n, all]) => all >= 500 && /grass|fern|herb|reed/i.test(n));
+  if (low.length) print('WARNING: these sound like small plants in a crowd, and stay as dear as anything else from afar', low.map(([n]) => `if '${n}' is one, mark it with undergrowth()`));
 }
 
 function difference(a: OpenPack, b: OpenPack): string {

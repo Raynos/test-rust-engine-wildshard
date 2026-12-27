@@ -59,6 +59,7 @@ pub fn fields(
                 hidden: false,
                 small: false,
                 hangs: false,
+                low: false,
                 cards: false,
                 list: vec![],
             };

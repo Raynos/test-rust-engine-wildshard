@@ -27,7 +27,7 @@ export interface SolidOptions {
   always?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; undergrowth?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
@@ -41,6 +41,9 @@ export function solid<T extends Object3D>(object: T, options: SolidOptions | fal
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
 /** Long thin strands that hang, with leaves or beads on them. Where many stand and get simpler far away, the beads go and the strands stay whole. Only for a `kind` of 'plant'. */
 export const strands = <T extends Object3D>(object: T): T => mark(object, { strands: true });
+/** Small plants that stand one by one in a crowd: 500 copies or more, 2 m tall at most. They cover one another, so from 62 m on they get simpler, as those of a field do.
+ *  What is of `kind` 'plant' gets that anyway. This is for the others, and changes nothing else about them. */
+export const undergrowth = <T extends Object3D>(object: T): T => mark(object, { undergrowth: true });
 /** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. 'keep' excludes a copy from thinning by size.
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {

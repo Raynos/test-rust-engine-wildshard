@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { castsShadow, far, kind, Random, solid, strands, takesShade, throwsShade, type Zone } from '../src/index.ts';
+import { castsShadow, far, kind, Random, solid, strands, takesShade, throwsShade, undergrowth, type Zone } from '../src/index.ts';
 import { box, build, close, faceNormal, soup } from './helpers.ts';
 
 /** What three.js itself would draw: corners in world metres, turned the right way round for mirrored objects. */
@@ -181,6 +181,12 @@ test('strands say so, and only plants can be strands', async () => {
   const { pack } = await build((zone) => { zone.add(vine('plant')); });
   assert.deepEqual(pack.instances.map((i) => [i.kind, i.strands]), [['plant', true]]);
   await assert.rejects(build((zone) => { zone.add(vine('rock')); }), /marked with strands\(\) and is a rock/);
+});
+
+test('undergrowth is said in the pack, and only where it was marked', async () => {
+  const at = (x: number): THREE.Mesh => { const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); m.position.x = x; return m; };
+  const { pack } = await build((zone) => { zone.add(undergrowth(at(0))); zone.add(at(3)); });
+  assert.deepEqual(pack.instances.map((i) => [i.kind, i.undergrowth ?? 'left out']).sort(), [['static', 'left out'], ['static', true]].sort());
 });
 
 test('what people go through says so: groups hand it on, and a part may say otherwise', async () => {
