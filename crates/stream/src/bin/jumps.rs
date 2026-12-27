@@ -6,7 +6,7 @@
 //! It stands at each place in turn (without `--at` at four corners of a square round the middle, five jumps), then for 40 s, then
 //! 1.5 m aside, and back. Prints for each: groups in view without near pages, the detail, pages and tiles needed, and what is
 //! still queued. It fails if anybody lacks near pages and nobody asks, and if after those 40 s anything is still queued that
-//! the brain doesn't know to be without room, unless the zone needs more pages than the store has. A store is pages:tiles.
+//! the brain doesn't know to be without room, but for what `KNOWN` names. A store is pages:tiles.
 //! A file in the form that is published has to go through `cook back` first.
 
 use stream::sim::{flight::Rig, host::Net, model::World};
@@ -14,6 +14,9 @@ use stream::{Config, Fill, WorldPos, check, real::RealZone};
 
 /// The sizes in crates/gpu/src/rows.rs, 13,312 tiles for computers, and what Low takes on an iPhone.
 const STORES: &str = "49152:16384,49152:13312,32000:12288,24000:8192,16384:6144,12288:6144,8192:3072";
+/// File, pages of the store, and how many stay queued there at most: Sky Reach needs 9,167 pages at its coarsest, and an iPhone has
+/// 8,192. The same in release 49. It goes once that zone is cooked leaner: nothing else may be added here.
+const KNOWN: &[(&str, u32, u32)] = &[("sky-reach.wshard", 8_192, 448)];
 const CORNERS: &str = "-120,6,-120,0,4,0;120,6,120,0,4,0;-120,6,120,0,4,0;120,6,-120,0,4,0;-120,6,-120,0,4,0";
 
 /// As the page sets it up: crates/client/src/steering.rs.
@@ -88,11 +91,10 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
             let [nobody, others, queued, coming, lost] = seen;
             good &= nobody + others + lost == 0;
             let s = &rig.brain.stats;
-            // Whoever has stood for 40 s has everything that will ever come. A zone that needs more pages at its coarsest than
-            // the store has is only told.
-            let small = s.pages_needed > rig.brain.cfg.page_slots;
+            // Whoever has stood for 40 s has everything that will ever come.
+            let known = KNOWN.iter().any(|&(file, pages, most)| path.ends_with(file) && rig.brain.cfg.page_slots == pages && s.queued + s.in_flight <= most);
             let stays = if seconds == 40 { (s.queued + s.in_flight).saturating_sub(s.no_room + s.lost_queued) } else { 0 };
-            good &= stays == 0 || small;
+            good &= stays == 0 || known;
             told.push(format!(
                 "{}{} at {:.2}, {} pages, {} tiles{}{}",
                 if nobody + others + lost > 0 { format!("NOBODY ASKS for {}", nobody + others + lost) } else { "0".to_owned() },
@@ -101,7 +103,7 @@ fn zone(path: &str, stores: &str, stand: u32, at: Option<&str>) -> Result<bool, 
                 s.pages_needed,
                 s.tiles_needed,
                 if s.queued + s.in_flight > 0 { format!(", queued {} with {} under way, no room {}", s.queued, s.in_flight, s.no_room) } else { String::new() },
-                if stays > 0 { format!(", {stays} {}", if small { "stay queued, the store is too small" } else { "STAY QUEUED" }) } else { String::new() }
+                if stays > 0 { format!(", {stays} {}", if known { "stay queued, which is known" } else { "STAY QUEUED" }) } else { String::new() }
             ));
         }
         println!("{path}, store {store}: {}", told.join(" | "));
