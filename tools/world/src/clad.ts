@@ -79,11 +79,14 @@ export function faceOf(side: Side, { pos, tris }: Sheet): (along: number, y: num
 
 /** Under this a cliff is a bank, and stays bare. */
 export const LOW = 5;
+/** A wall of the zone's own whose middle is this near to the face counts as standing on it. */
+const NEAR = 4;
 export interface Laid { piece: number; /** Row by row. */ xf: number[] }
 
 /** Where the walls stand on one side: the zone's own rule. In an order that isn't the grid's, each a good step from all that stand. No two pieces fit each other,
- *  and where they don't, one would look past them into a dark cleft: there a second lot stands behind them, half as far out. `bare`: square metres left open. */
-export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed: number, lay: Partial<Lay> = {}): { walls: Laid[]; /** Row by row. */ tufts: number[]; /** What the first lot alone left open. */ first: number; bare: number; face: number } {
+ *  and where they don't, one would look past them into a dark cleft: there a second lot stands behind them, half as far out. `bare`: square metres left open.
+ *  `own`: the middles of walls that the zone itself has there, in its own metres. They stand already. */
+export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed: number, lay: Partial<Lay> = {}, own: readonly (readonly [number, number, number])[] = []): { walls: Laid[]; /** Row by row. */ tufts: number[]; /** What the first lot alone left open. */ first: number; bare: number; face: number } {
   const { gap: GAP, out: OUT, halfway: HALFWAY, tufts: TUFTS } = { ...LAY, ...lay };
   const face = faceOf(side, sheet), wide = side === 'west' || side === 'east', sign = side === 'east' || side === 'south' ? 1 : -1, walls: Laid[] = [], tufts: number[] = [], STEP = 1.25, stood = new Map<number, [number, number, number][]>(), key = (i: number, j: number): number => i * 4096 + j;
   let bottom = Infinity, top = -Infinity; for (let i = 1; i < sheet.pos.length; i += 3) { bottom = Math.min(bottom, sheet.pos[i]!); top = Math.max(top, sheet.pos[i]!); }
@@ -95,6 +98,11 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
   // The squares of the face that no wall hides yet, by their middles.
   const open = new Map<number, [number, number]>(); for (const [, , , a, y] of spots) for (let u = -STEP / 2; u < STEP / 2; u += CELL / 2) for (let v = -STEP / 2; v < STEP / 2; v += CELL / 2) { const k = square(a + u, y + v); if (!open.has(k)) { const m: [number, number] = [(Math.floor((a + u) / CELL) + .5) * CELL, (Math.floor((y + v) / CELL) + .5) * CELL]; if (face(...m) !== null) open.set(k, m); } }
   const all = open.size; let first = 0;
+  for (const m of own) {
+    const along = m[wide ? 2 : 0], y = m[1], d = face(along, y); if (d === null || Math.abs(sign * m[wide ? 0 : 2] - d) > NEAR) continue;
+    const k = key(Math.floor(along / 8) + 64, Math.floor(y / 8) + 512), l = stood.get(k); if (l) l.push([along, y, GAP]); else stood.set(k, [[along, y, GAP]]);
+    for (const [q, [a, h]] of open) if (Math.hypot(a - along, h - y) < GAP * .7) open.delete(q);
+  }
   for (const back of [false, true]) { if (back) first = open.size * CELL * CELL; for (const [i, j, , place, y] of spots) {
     let along = place; const s = 1 + dice(i, j, seed + 1) * 0.35, gap = GAP * s, bi = Math.floor(along / 8) + 64, bj = Math.floor(y / 8) + 512; let near = false;
     // (a crack under a metre wide is a crack)
@@ -128,19 +136,19 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
   return { walls, tufts, first, bare: open.size * CELL * CELL, face: all * CELL * CELL };
 }
 
-export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; pieces: Piece[]; tuft: number | null }
+export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; /** The middles of the walls that the zone itself has. */ own?: [number, number, number][]; pieces: Piece[]; tuft: number | null }
 /** What the zone's own pack has of its rule, or nothing where there is no rule for it. */
 export function wornBy(open: OpenPack, rule = CLAD[open.pack.zone.slug]): Worn | null {
   if (!rule) return null;
   const { materials, instances, meshes } = open.pack, rock = materials.findIndex((m) => last(m.name) === rule.rock), tuft = rule.tuft ? instances.findIndex((g) => last(meshes[g.mesh]!.name) === rule.tuft) : -1;
   if (rock < 0) throw new Error(`The zone has no material ${rule.rock} for its ring's cliffs`);
   if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
-  return { rock, colour: rule.colour, extra: rule.extra, lay: rule.wall, pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft };
+  return { rock, colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft };
 }
 /** The zone's stones on one side's cliff, into its pack. Gives back how many. */
 export function clad(pack: Pack, xfs: (rows: number[]) => Pack['instances'][number]['xf'], worn: Worn, side: Side, sheet: Sheet, seed: number): number {
   if (!worn.pieces.length) return 0;
-  const { walls, tufts } = wallsOn(side, sheet, worn.pieces, seed, worn.lay); if (!walls.length) return 0;
+  const { walls, tufts } = wallsOn(side, sheet, worn.pieces, seed, worn.lay, worn.own); if (!walls.length) return 0;
   worn.pieces.forEach((p, k) => {
     const rows = walls.filter((w) => w.piece === k).flatMap((w) => w.xf); if (!rows.length) return;
     // (its far form stands at the very same places: by that the cook knows the pair)

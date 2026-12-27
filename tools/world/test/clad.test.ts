@@ -46,6 +46,11 @@ test('the corner where two cliffs meet does not stay bare', () => {
   assert.ok(Math.max(...at) > SIDE - 6 && Math.min(...at) < 6 - SIDE, `${Math.min(...at)} to ${Math.max(...at)}`);
 });
 
+test('a wall that the zone itself has there counts as standing, and one far behind the face does not', () => {
+  const near = (own: [number, number, number][]): number => Math.min(...wallsOn('north', face('north', 100, 40), [piece], 1, {}, own).walls.map(({ xf }) => { const m = put(xf, [0, 4, 0]); return Math.hypot(m[0]!, m[1]! - 20); }));
+  assert.ok(near([]) < 5 && near([[0, 20, -SIDE + 20]]) === near([]) && near([[0, 20, 1 - SIDE]]) > 5, `${near([])}, ${near([[0, 20, -SIDE + 20]])}, ${near([[0, 20, 1 - SIDE]])}`);
+});
+
 test('a low bank stays bare, and the same place gets the same walls again', () => {
   assert.equal(wallsOn('west', face('west', 100, 4), [piece], 1).walls.length, 0);
   assert.deepEqual(wallsOn('west', face('west', 60, 20), [piece], 7), wallsOn('west', face('west', 60, 20), [piece], 7));
