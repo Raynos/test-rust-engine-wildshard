@@ -26,11 +26,11 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.exposure(DAY.exposure);
   zone.halo(plain(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
-  // As the room has it: a plain light of sky and ground that nothing dims, and the dark corners of its last step, fitted to its own
-  // formula. Not decided yet: only with ?looks=1.
+  // As the room has it: a plain light of sky and ground that nothing dims, shadows that the sun throws live, and the dark corners of its
+  // last step, fitted to its own formula.
   zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
   zone.underfoot('ground');
-  zone.hero('rider'); zone.tryLook({ shade: 'undimmed', frame: { dark: .354, from: .2 } });
+  zone.hero('rider'); zone.look({ shade: 'undimmed', sunShadows: true, frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);
   const land = zone.ground(height, { step: 2, surface: 'grass', name: 'valley', material: surface(ground, { level: WATER_Y, meadow: T.meadow, cover: T.cover, lines: T.lines, soil: T.soil, relief: T.relief, stones: T.stones, noise: T.noise, clouds: T.clouds }) });
   // The way into the barrow goes through the land behind its door: four squares are left out there, under the porch.
@@ -43,7 +43,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   zone.mount('horse', { where: ['land'] });
   zone.loss('people, horse herds, beasts, archery targets, the grates in the barrow and other things the game puts in the valley');
   zone.loss(`night and weather: it is always ${clock()} on a clear ${DAY.words}, so torches, lanterns and hearths outside are unlit`);
-  zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');
+  zone.loss('glow round bright things, light shafts, contact shadows and grain');
   zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');
   zone.loss('the land mirrored in the river and lake, grass pressed down by feet, drops thrown by the waterfall, sparks');
   zone.loss('on granite the finest relief of its grain');

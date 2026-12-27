@@ -26,10 +26,10 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.exposure(1);
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
-  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  // As the room has it: shadows that the sun throws live, and the dark corners of its last step, fitted to its own formula.
   zone.view([-14, -8, 52], -1.004, -0.096); zone.music(115.2);
   zone.underfoot('ground');
-  zone.hero('lamplighter'); zone.tryLook({ frame: { dark: .037, from: .3 } });
+  zone.hero('lamplighter'); zone.look({ sunShadows: true, frame: { dark: .037, from: .3 } });
   const earth = surface(ground, land.textures as any);
   const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.
@@ -47,7 +47,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.loss('under the hills: fires that go in and out, the glowworms wheeling round the flame, and the water\'s glints');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
   zone.loss('night, rain and the sleeping grey land: it is always half past seven on a clear morning, the hour at which the room begins, with every fire lit');
-  zone.loss('the pen lines round things, glow round bright ones, and the dark frame of the picture');
+  zone.loss('the pen lines round things and glow round bright ones');
   zone.loss('the hills and woods beyond the square as solid land: the far ones are painted in the sky');
   zone.loss('the banks and the village mirrored in the ponds');
   // Up from the Updraft Hall through the chimney in the rock, high over the quarry's pit and down onto its west rim.
