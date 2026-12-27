@@ -10,6 +10,7 @@
 //!   fused multiply and add: they differ in the last bit. `+ - * /`, `sqrt` and `round` don't.
 
 pub mod astc;
+pub mod bc7;
 pub mod floor;
 pub mod linked;
 pub mod model;

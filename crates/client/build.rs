@@ -25,7 +25,7 @@ const MADE_BY: [&str; 16] = [
 
 /// The files with the first number make the same tables as those with the second, byte for byte, so they go by
 /// the second. `tables check` proved it with the ten zones of the world. Any further change ends this by itself.
-const SAME: [u64; 2] = [12056028770428928767, 7610636173589366417];
+const SAME: [u64; 2] = [2272919598365801237, 7610636173589366417];
 
 /// The same for `name.kinds`, together with all of the above.
 const KINDS_BY: [&str; 6] = [
@@ -36,6 +36,9 @@ const KINDS_BY: [&str; 6] = [
     "src/zone.rs",
     "../stream/src/seats.rs",
 ];
+
+/// As `SAME`, for `name.kinds`.
+const SAME_KINDS: [u64; 2] = [17757894285029634107, 10197082872351401648];
 
 /// The server where people see each other. None by default: then a page looks for others only on the computer that it
 /// comes from, and the page online looks for nobody. PEOPLE_SERVER=wss://<name>/live builds a page that does.
@@ -57,7 +60,9 @@ fn main() {
     let made = print(0xcbf2_9ce4_8422_2325, &MADE_BY);
     let tables = if made == SAME[0] { SAME[1] } else { made };
     println!("cargo:rustc-env=TABLES_MADE_BY={tables}");
-    println!("cargo:rustc-env=KINDS_MADE_BY={}", print(tables, &KINDS_BY));
+    let made = print(tables, &KINDS_BY);
+    let kinds = if made == SAME_KINDS[0] { SAME_KINDS[1] } else { made };
+    println!("cargo:rustc-env=KINDS_MADE_BY={kinds}");
 }
 
 /// FNV-1a.

@@ -65,7 +65,7 @@ pub struct Ready {
 impl Ready {
     pub fn new(ask: &Array, kind: usize, wants: Ask, place: u64, pages: u32) -> Ready {
         let work = match wants {
-            Ask::Tiles(_, count) => count.saturating_mul(TILE_US),
+            Ask::Tiles(_, count, _) => count.saturating_mul(TILE_US),
             _ => pages * PAGE_US,
         };
         Ready {

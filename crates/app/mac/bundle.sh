@@ -4,6 +4,9 @@
 # DATA is a folder like the `data/` of a page: world.wsworld, its zones, heroes and music.
 # APP is where the .app goes, such as ../../dist/Wildshard.app. One that is there is replaced.
 #
+# The program runs on Apple chips and on Intel, and needs Rust's part for both:
+# rustup target add aarch64-apple-darwin x86_64-apple-darwin
+#
 # If the music lies in a folder of its own, MUSIC names it.
 #
 # RELEASE says which release of the page it is like, such as "38 (3ba5dcb9)". "About Wildshard" and the credits
@@ -26,13 +29,18 @@ target=${CARGO_TARGET_DIR:-$here/../target}
 commit=$(cd "$here" && git describe --always --dirty --abbrev=7)
 release=${RELEASE:-}
 build="$commit${release:+, release $release}"
-(cd "$here/.." && WILDSHARD_VERSION=$version WILDSHARD_BUILD=$build CARGO_TARGET_DIR=$target cargo build --release)
+(cd "$here/.." && WILDSHARD_VERSION=$version WILDSHARD_BUILD=$build CARGO_TARGET_DIR=$target \
+  cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin)
 
 new=$app.new
 rm -rf "$new"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources/world"
 # Without the names of functions it is a third of the size. The build keeps them, for reports.
-strip -x -o "$new/Contents/MacOS/Wildshard" "$target/release/app"
+for kind in aarch64 x86_64; do
+  strip -x -o "$new/Contents/MacOS/$kind" "$target/$kind-apple-darwin/release/app"
+done
+lipo -create "$new"/Contents/MacOS/{aarch64,x86_64} -output "$new/Contents/MacOS/Wildshard"
+rm "$new"/Contents/MacOS/{aarch64,x86_64}
 cp "$here/icon.icns" "$new/Contents/Resources/"
 python3 -I "$here/licences.py" "$here/.." > "$new/Contents/Resources/licences.txt"
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" "$here/Info.plist" > "$new/Contents/Info.plist"

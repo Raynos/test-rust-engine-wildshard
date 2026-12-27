@@ -1,5 +1,8 @@
 # Release 46: the list
 
+> **Release 46 went ahead without this list,** on 26 December: a button to the people's page, and reports from phones
+> ([its notes](release-46.md)). What stands here comes after it.
+>
 > Written by: Claude, 25 December 2026. What comes after [release 45](release-45-list.md). The zones that don't make 45's
 > hours are listed there, under "In 46".
 
@@ -153,6 +156,27 @@
     was first sent.
   - Done when at most 2 MB come again, and never a broken file.
 
+- [ ] **A change to the engine's shaders never needs a new `world.kinds`.** The file counts the text of a zone's shaders with the
+  engine's own part in it, but `KINDS_BY` in `crates/client/build.rs` doesn't name the engine's shader files. In 47 the engine's part grew,
+  and each zone's number is 10 to 39 KB too low. Harmless there: 20.58 MB of a budget of 33.55.
+  - Count only the zone's own text, in `tables.rs` and where the page counts it itself.
+  - Done when a changed engine shader leaves `world.kinds` the same to the byte, and `tables check` agrees.
+
+- [ ] **`publish.sh` runs `tables check`** with the program of the page's own commit, from 48 on. In 47 the fault above turned up while
+  the release was being tested, not before.
+
+- [ ] **The wood gets back what the driver keeps there.** Since the thin corners in 47 the driver holds 70 blocks of 8 MB in Pine Hollow's
+  wood, 56 before: 117 MB more, in three pairs of three, and 127 MB with all of 47. Our own buffers are the same, and so is the number of
+  pipelines, 129. The old page gives blocks back there, the new one doesn't, and the reason isn't known.
+  - First to try: the colour tables as `const`. With them the page stood at 53 blocks after all 129 pipelines had drawn, in one run
+    with a triangle each. The wood itself hasn't been weighed with them yet.
+  - Done when `weight.ts`, standing in the wood, finds the part outside the corners no heavier than in 46, in two pairs.
+
+- [ ] **The tool for standing pictures waits until the detail stands still.** Today it takes its picture as soon as nothing is left to load.
+  The detail of land and models may still change then: in 47's test, Sky Reach differed from itself by up to 4.6 %.
+  - It waits until both have stood still for 2 s.
+  - Done when ten visits to Sky Reach with middle pools differ by less than 0.2 % from one another.
+
 ## Light
 
 - [ ] **At night the neighbours aren't lit like noon.** Whoever stands in Glowfen sees the other zones in bright daylight above
@@ -163,6 +187,10 @@
   - Work begins once 45 is online.
   - Done when Glowfen's two pictures have a dark horizon, when pictures from every bright zone towards its neighbours are the
     same as before, when no step shows on a walk across the border, and when no place costs more than 0.1 million clocks.
+
+- [ ] **The figure in Pine Hollow is lit by the big hall.** By the hall in the giant tree it is nearly black, on the Mac at Low and at High
+  as on a phone: light from the sky or the sap's glow doesn't reach it. Seen on a real iPhone 13 and on the Mac with
+  release 46, in the hall and at its door.
 
 - [ ] **Glowfen's mushrooms show in its water, and its haze glows as wide as the original's.** In the original every mushroom by the
   shore stands on its head in the black water, and the teal light round them reaches much further. 45 has the black water and

@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{GpuBuffer, GpuPipelineLayout, GpuRenderPipeline, GpuTexture};
 
 use crate::device::Gpu;
-use crate::js::{Answer, callback, list, message, obj};
+use crate::js::{Answer, callback, list, message, obj, with_halves};
 use crate::pools::buffer;
 use crate::rows::{FrameRow, View};
 use crate::sun::{self, STRIPS, Strips};
@@ -166,7 +166,7 @@ impl Shapes {
         if self.busy.is_some() || self.made.contains_key(&name) {
             return;
         }
-        let module = crate::device::world_module(&gpu.device, gpu.in_two, code().into());
+        let module = crate::device::world_module(&gpu.device, gpu.in_two, with_halves(gpu.has_f16, code()).into());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
         let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[

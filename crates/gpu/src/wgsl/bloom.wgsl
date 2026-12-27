@@ -12,7 +12,8 @@ fn ws_at(uv: vec2f) -> vec4f { return textureSampleLevel(ws_from, ws_linear, uv,
 // What is brighter than white in one pixel, times the strength its space asked for: alpha says
 // which look that is.
 fn ws_over(at: vec2i, size: vec2i) -> vec3f {
-  let c = textureLoad(ws_from, clamp(at, vec2i(0), size - 1), 0);
+  // One pixel that is no number, or without end, would become a dark patch of hundreds of pixels on the way back up.
+  let c = clamp(textureLoad(ws_from, clamp(at, vec2i(0), size - 1), 0), vec4f(0.0), vec4f(16384.0));
   let most = max(c.r, max(c.g, c.b));
   if (most <= 1.0) { return vec3f(0.0); }
   var number = ws_look_of(c.a);

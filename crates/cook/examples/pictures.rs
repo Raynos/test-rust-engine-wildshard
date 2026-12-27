@@ -11,6 +11,7 @@ use cook::picture::{Limit, Axes, Coder, Costs, Rounder, Tile};
 use cook::texture::{Pictures, sources};
 use cook::wspack::Pack;
 use format::coder::picture::*;
+use format::zone::Blocks;
 use format::coder::write::Written;
 use format::coder::{
     FAMILIES, OF_PICTURES, SCALE, Shares, TABLES_FILE, TOKENS, Tables, first,
@@ -129,7 +130,7 @@ fn measure(file: &[u8], test: &[Tile], count: usize, packs: Option<&String>) {
         }
         for c in good.iter().step_by(17) {
             let mut back = vec![];
-            o.open(&t, &c.pack, &mut back).expect("reads back");
+            o.open(&t, &c.pack, Blocks::Astc, &mut back).expect("reads back");
             assert!(back == c.blocks, "a tile reads back differently");
         }
     }

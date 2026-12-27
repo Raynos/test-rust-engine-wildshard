@@ -59,6 +59,8 @@ test('shaders that break the rules are stopped by name', async () => {
   await refuses(make({ code: `${body('bad')} fn helper() {}` }), /bad/, /helper could clash/);
   await refuses(make({ code: body('bad', 'let x = $speed;') }), /bad/, /\$speed is neither/);
   await refuses(make({ maxOffset: 1 }), /bad/, /moves no points/);
+  await refuses(make({ code: body('bad', `let a = 1.0${' + 1.0'.repeat(1201)};`) }), /bad/, /steps, and the most is 1200/);
+  await refuses(make({ textures: Array.from({ length: 17 }, (_, i) => `t${i}`) }), /bad/, /17 textures, and the most is 16/);
   await refuses(make({ params: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`v${i}`, [0, 0, 0, 0]])) }), /bad/, /36 numbers/);
   const good = wgsl({ name: 'good', params: { scale: 1 }, code: body('good') });
   await refuses(() => surface(good, { scael: 2 }), /good/, /no setting called 'scael'/);

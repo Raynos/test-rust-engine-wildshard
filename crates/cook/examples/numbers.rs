@@ -25,7 +25,7 @@ fn lossy(sources: &[Texels]) -> Result<(usize, Vec<Vec<u8>>), String> {
         let (n, tile) = match made {
             Made::Small(p) if p.len() < plain(tile.clone()).0 => {
                 format::coder::picture::Opener::ours()
-                    .open(format::coder::Tables::ours(), &p, &mut opener)
+                    .open(format::coder::Tables::ours(), &p, format::zone::Blocks::Astc, &mut opener)
                     .map_err(|e| e.to_string())?;
                 (p.len(), opener.clone())
             }

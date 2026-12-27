@@ -8,6 +8,7 @@
 //! compares them with its own.
 
 use format::coder::{Tables, picture, solid};
+use format::zone::Blocks;
 use format::group::Group;
 
 /// A hash for each pack.
@@ -32,7 +33,7 @@ fn open(b: &[u8]) -> Vec<[u8; 16]> {
             }
             3 => {
                 let mut tile = vec![];
-                picture::Opener::ours().open(t, pack, &mut tile).expect("a tile");
+                picture::Opener::ours().open(t, pack, Blocks::Astc, &mut tile).expect("a tile");
                 format::hash16(&tile)
             }
             _ => {

@@ -12,6 +12,7 @@
 use crate::batch::Batch;
 use crate::coder::Ways;
 use crate::coder::linked::Above;
+use crate::zone::Blocks;
 use crate::group::{self, Group, NO_AIM, NO_SOURCE, OWN, aim_parts, parts};
 use super::light::{SHOWN, falling, lamps_shown, unfinish};
 use crate::point::{TARGET_MAX, decode_channel, encode_channel, encode_glow};
@@ -544,7 +545,7 @@ impl Today {
 
     pub fn tile(&mut self, tile: u32, read: &mut Read<'_>, out: &mut [u8]) -> Done<()> {
         let pack = self.tile_pack(tile).ok_or(Error::Bad("no such texture tile"))?;
-        self.maker.tile(&pack, read, out)
+        self.maker.tile(&pack, Blocks::Astc, read, out)
     }
     /// What [`Maker::tile`] takes to make a tile.
     pub fn tile_pack(&self, tile: u32) -> Option<Pack> {
@@ -611,11 +612,11 @@ impl Today {
 }
 
 impl Maker {
-    /// Opens a texture tile.
-    pub fn tile(&mut self, pack: &Pack, read: &mut Read<'_>, out: &mut [u8]) -> Done<()> {
+    /// Opens a texture tile, with its blocks as the card reads them.
+    pub fn tile(&mut self, pack: &Pack, blocks: Blocks, read: &mut Read<'_>, out: &mut [u8]) -> Done<()> {
         self.stored.resize(pack.len as usize, 0);
         read(pack.at.get(), &mut self.stored).map_err(Trouble::Read)?;
-        let raw = self.unpacker.pack(pack.number, &pack.entry(), &self.stored).map_err(|e| Trouble::Piece(pack.number, e))?;
+        let raw = self.unpacker.tile(pack.number, &pack.entry(), &self.stored, blocks).map_err(|e| Trouble::Piece(pack.number, e))?;
         if raw.len() != PAGE_SIZE || out.len() != PAGE_SIZE {
             return Err(Trouble::Piece(pack.number, Error::Bad("length of a texture tile")));
         }

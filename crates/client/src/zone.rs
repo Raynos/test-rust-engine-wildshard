@@ -493,13 +493,13 @@ impl Zone {
     /// Everything that an answer with pages or tiles takes, but for the bytes of the file.
     pub fn plan(&self, ask: &Ask) -> Result<Plan, String> {
         let (tiles, around) = match *ask {
-            Ask::Tiles(first, count) => (Some((first, count)), None),
+            Ask::Tiles(first, count, blocks) => (Some((first, count, blocks)), None),
             Ask::Group(group) => (None, Some(self.around(group)?)),
             Ask::Near(..) => (None, None),
             Ask::Solid(_) => return Err("solid pages come as they are".into()),
         };
-        if let Some((first, count)) = tiles {
-            return self.tiles(first, count).map(Plan::Tiles);
+        if let Some((first, count, blocks)) = tiles {
+            return Ok(Plan::Tiles(self.tiles(first, count)?, blocks));
         }
         let pages = pages_of(&self.shard, ask)?;
         let pages = pages.into_iter().map(|p| self.sheet(p));
@@ -1197,6 +1197,7 @@ mod tests {
     use crate::front::{cut, front_len, mended, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
+    use format::zone::Blocks;
     use crate::plan::{self, Bench};
     use format::Model;
     use stream::ChildRef;
@@ -1429,7 +1430,7 @@ mod tests {
         // What it doesn't have is refused, and ends nothing.
         let tiles = zone.shard.root.header.tile_count;
         for g in [groups, groups + 137, NONE] {
-            let asks = [Ask::Group(g), Ask::Near(g, 1), Ask::Tiles(tiles, 1)];
+            let asks = [Ask::Group(g), Ask::Near(g, 1), Ask::Tiles(tiles, 1, Blocks::Astc)];
             assert!(asks.iter().all(|a| zone.answer(bench, a).is_err()), "{g}");
             assert!(zone.solid(g).is_err() && zone.map(g).is_err(), "{g}");
         }
@@ -1567,7 +1568,7 @@ mod tests {
         asks.extend(
             (0..tiles)
                 .step_by(20)
-                .map(|t| Ask::Tiles(t, 20.min(tiles - t))),
+                .map(|t| Ask::Tiles(t, 20.min(tiles - t), Blocks::Astc)),
         );
         for (zone, pieces) in [&new, &old].into_iter().zip(&from_pieces) {
             for a in &asks {

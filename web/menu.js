@@ -717,7 +717,15 @@
     rows.push(musicRow());
     if (engine()?.callMe) rows.push(nameRow());
     if (!engine() || engine().heroes) rows.push(...heroRow());
-    return [...rows, ...savedRow(), creditsRow()];
+    return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
+  }
+
+  /** What helps us with a computer on which the world is slow or looks wrong. It goes nowhere by itself. */
+  function detailsRow() {
+    const loading = window.loadingScreen;
+    if (!engine() || !loading?.copyDetails) return [];
+    const copy = button("choice", () => loading.copyDetails(copy), "Copy details");
+    return [make("div", "setting", make("span", "", "Something looks wrong?"), make("div", "choices", copy))];
   }
 
   /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.

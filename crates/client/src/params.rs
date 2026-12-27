@@ -1,5 +1,7 @@
 //! The options in the page's address. `web/README.md` lists them.
 
+use gpu::rows::Lacks;
+
 use crate::flight::Pose;
 use crate::share::Share;
 use crate::who::Who;
@@ -177,6 +179,8 @@ pub struct Params {
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
     pub frame: bool,
+    /// What the card counts as not having, so that any Mac shows what a lesser one would.
+    pub lacks: Lacks,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
     pub clock: bool,
     /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
@@ -271,6 +275,7 @@ impl Default for Params {
             wide: 1.0,
             sun: 1,
             frame: true,
+            lacks: Lacks::default(),
             clock: false,
             ms: 6.0,
             hide: 0,
@@ -509,6 +514,7 @@ impl Params {
             "looks" => self.looks = on()?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
+            "lacks" => self.lacks = Lacks::named(value)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
             "slice" => self.slice = between(value, 0, 100_000)?,
@@ -574,6 +580,8 @@ mod tests {
         let p = Params::parse("?mode=compile&rate=12&secs=60&live=240&cam=free&cold").unwrap();
         assert_eq!((p.mode, p.rate, p.secs), (Mode::Compile, 12.0, 60.0));
         assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));
+        let lacks = Params::parse("?lacks=astc,limits").unwrap().lacks;
+        assert!(lacks.has("texture-compression-astc") && lacks.has("limits") && !lacks.has("shader-f16"));
     }
 
     #[test]
@@ -682,6 +690,8 @@ mod tests {
             "?world=world&fbclid=1",
             "?fbclid=1&menu=0",
             "?aa=3",
+            "?lacks=",
+            "?lacks=astc,bc",
             "?aa=3&fbclid=1",
             "?rate=fast",
             "?rate=-1",

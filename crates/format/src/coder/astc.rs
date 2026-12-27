@@ -6,11 +6,14 @@
 //!
 //! Only `+ - * /` and `sqrt`, so every machine makes the same blocks.
 
+use super::BAD;
+use crate::read::Result;
+
 /// Four numbers that go through the same sum together. The page has one instruction for that; elsewhere the
 /// compiler finds one. The results are the same to the last bit.
 #[derive(Clone, Copy, Default)]
 #[repr(align(16))]
-struct V([f32; 4]);
+pub(super) struct V(pub(super) [f32; 4]);
 macro_rules! each {
     ($name:ident, $f:ident, $op:tt, $fast:ident) => {
         impl std::ops::$name for V {
@@ -51,7 +54,7 @@ impl V {
         V([v; 4])
     }
     #[inline(always)]
-    fn sum(self) -> f32 {
+    pub(super) fn sum(self) -> f32 {
         (self.0[0] + self.0[1]) + (self.0[2] + self.0[3])
     }
 }
@@ -148,6 +151,10 @@ fn fives() -> [u8; 125] {
     out
 }
 
+/// Where the bits that digits share are written: behind each number some of them, from which on and how many.
+const THREES: [(u32, u32); 5] = [(0, 2), (2, 2), (4, 1), (5, 2), (7, 1)];
+const FIVES: [(u32, u32); 5] = [(0, 3), (3, 2), (5, 2), (0, 0), (0, 0)];
+
 impl Digit {
     fn length(self, bits: u32, n: u32) -> u32 {
         n * bits
@@ -223,21 +230,62 @@ fn mode(head: u32, dual: bool, alpha: bool, digit: Digit, bits: u32, steps: &[u8
     }
 }
 
-/// What a way of writing makes of a block.
-struct Fit {
-    error: f32,
-    ends: [[u8; 4]; 2],
-    picks: [[u8; 16]; 2],
+/// A way of writing a block, in any kind of blocks: two ends, and steps between them.
+pub(super) trait Way {
+    /// One channel has ends and steps of its own.
+    fn dual(&self) -> bool;
+    fn alpha(&self) -> bool;
+    /// The steps as parts of 1, by the number that stands for each.
+    fn parts(&self) -> &[f32; 16];
+    /// The number of the step that is nearest to so many 64ths.
+    fn step(&self, at: usize) -> u8;
+    /// The nearest ends that a block can hold. `alone`: those of the channel that has its own.
+    fn round(&self, ends: [V; 2], alone: bool) -> [[u8; 4]; 2];
+    /// What such an end stands for.
+    fn value(&self, end: u8) -> f32;
+}
+impl Way for Mode {
+    #[inline(always)]
+    fn dual(&self) -> bool {
+        self.dual
+    }
+    #[inline(always)]
+    fn alpha(&self) -> bool {
+        self.alpha
+    }
+    #[inline(always)]
+    fn parts(&self) -> &[f32; 16] {
+        &self.parts
+    }
+    #[inline(always)]
+    fn step(&self, at: usize) -> u8 {
+        self.steps.near[at]
+    }
+    #[inline(always)]
+    fn round(&self, ends: [V; 2], _: bool) -> [[u8; 4]; 2] {
+        ends.map(|e| e.0.map(|v| self.ends.near[(v + 0.5) as u8 as usize]))
+    }
+    #[inline(always)]
+    fn value(&self, end: u8) -> f32 {
+        self.ends.values[end as usize] as f32
+    }
 }
 
-struct Block {
+/// What a way of writing makes of a block.
+pub(super) struct Fit {
+    pub error: f32,
+    pub ends: [[u8; 4]; 2],
+    pub picks: [[u8; 16]; 2],
+}
+
+pub(super) struct Block {
     /// By channel, then row.
     texels: [[V; 4]; 4],
-    mean: Texel,
+    pub mean: Texel,
     /// How the channels vary together, summed over the texels.
-    spread: [V; 4],
+    pub spread: [V; 4],
     /// Some texel isn't opaque, so the fourth channel counts.
-    alpha: bool,
+    pub alpha: bool,
 }
 
 impl Default for Maker {
@@ -273,33 +321,14 @@ impl Maker {
     pub fn block(&self, texels: &Texels, edges: bool) -> [u8; 16] {
         let b = Block::new(texels);
         let alpha = b.alpha;
-        let n = if alpha { 4 } else { 3 };
         if edges && alpha && b.spread[3].0[3] > 0.5 && b.ends_somewhere() {
             return self.edge(&b);
         }
-        // What one line leaves off, about; and one for all channels but `c`, with steps of its own for that one.
         let own = |i: usize| b.spread[i].0[i];
         let square = b.spread.map(|r| r * r);
-        let guess = |c: usize, coarse: f32| {
-            let (mut total, mut big) = (0f32, 0f32);
-            for i in (0..n).filter(|i| *i != c) {
-                let row = square[i].sum() - if c < 4 { square[i].0[c] } else { 0.0 };
-                total += own(i);
-                big = big.max(row / own(i).max(1e-3));
-            }
-            (total - big).max(0.0) + (if c < 4 { own(c) } else { 0.0 } + big) * coarse
-        };
-        let one = guess(4, 0.006);
-        let mut best = (0, f32::MAX);
+        let one = b.guess(&square, 4, 0.006);
         // Off by half a step a texel is good enough.
-        if one > 8.0 {
-            for c in 0..n {
-                let g = guess(c, 0.045);
-                if g < best.1 {
-                    best = (c, g);
-                }
-            }
-        }
+        let best = if one > 8.0 { b.apart(&square) } else { (0, f32::MAX) };
         // Where little changes, fine ends are worth more than a fourth step.
         let little = alpha && (0..4).map(own).sum::<f32>() < 1000.0;
         let dual = &self.modes[if alpha { 3 + little as usize } else { 2 }];
@@ -365,8 +394,8 @@ impl Maker {
                 }
                 return;
             }
-            Digit::Three => (5, 3, [(0, 2), (2, 2), (4, 1), (5, 2), (7, 1)]),
-            Digit::Five => (3, 5, [(0, 3), (3, 2), (5, 2), (0, 0), (0, 0)]),
+            Digit::Three => (5, 3, THREES),
+            Digit::Five => (3, 5, FIVES),
         };
         for part in list.chunks(many) {
             let n = part
@@ -417,7 +446,7 @@ impl Maker {
 
 impl Block {
     #[inline(always)]
-    fn new(texels: &Texels) -> Self {
+    pub fn new(texels: &Texels) -> Self {
         let texels = texels.map(|c| c.map(V));
         let total = texels.map(|c| ((c[0] + c[1]) + (c[2] + c[3])).sum());
         let alpha = total[3] < 16.0 * 254.9;
@@ -440,17 +469,43 @@ impl Block {
             alpha,
         }
     }
+    /// What one line leaves off, about; or with `c` under 4 one for all channels but that, with steps of its own for it.
+    /// `square`: the squares of `spread`. `coarse`: what the steps are off by themselves.
+    #[inline(always)]
+    fn guess(&self, square: &[V; 4], c: usize, coarse: f32) -> f32 {
+        let n = if self.alpha { 4 } else { 3 };
+        let own = |i: usize| self.spread[i].0[i];
+        let (mut total, mut big) = (0f32, 0f32);
+        for i in (0..n).filter(|i| *i != c) {
+            let row = square[i].sum() - if c < 4 { square[i].0[c] } else { 0.0 };
+            total += own(i);
+            big = big.max(row / own(i).max(1e-3));
+        }
+        (total - big).max(0.0) + (if c < 4 { own(c) } else { 0.0 } + big) * coarse
+    }
+    /// The channel that had best get 4 steps of its own, and what is left off then, about.
+    #[inline(always)]
+    pub fn apart(&self, square: &[V; 4]) -> (usize, f32) {
+        let mut best = (0, f32::MAX);
+        for c in 0..if self.alpha { 4 } else { 3 } {
+            let g = self.guess(square, c, 0.045);
+            if g < best.1 {
+                best = (c, g);
+            }
+        }
+        best
+    }
     fn opacity(&self) -> impl Iterator<Item = f32> + '_ {
         self.texels[3].iter().flat_map(|v| v.0)
     }
-    fn ends_somewhere(&self) -> bool {
+    pub fn ends_somewhere(&self) -> bool {
         self.opacity().any(|v| v == 0.0 || v == 255.0)
     }
     /// How far a fourth channel of 0 or 255 is off, at most. `plane`: the one that it is in.
-    fn edge_off(&self, m: &Mode, fit: &Fit, plane: usize) -> f32 {
-        let [a, b] = [0, 1].map(|i| m.ends.values[fit.ends[i][3] as usize] as f32);
+    pub fn edge_off(&self, m: &impl Way, fit: &Fit, plane: usize) -> f32 {
+        let [a, b] = [0, 1].map(|i| m.value(fit.ends[i][3]));
         let off = |(v, pick): (f32, &u8)| {
-            let is = a + (b - a) * m.parts[*pick as usize & 15];
+            let is = a + (b - a) * m.parts()[*pick as usize & 15];
             if v == 0.0 || v == 255.0 { (is - v).abs() } else { 0.0 }
         };
         self.opacity().zip(&fit.picks[plane]).map(off).fold(0.0, f32::max)
@@ -459,17 +514,17 @@ impl Block {
     /// The best ends and steps for a mode. In a dual one, channel `alone` has steps of its own. The plane
     /// `exact` keeps its outermost texels where they are.
     #[inline(always)]
-    fn fit(&self, m: &Mode, alone: usize, exact: usize) -> Fit {
-        let n = if m.alpha { 4 } else { 3 };
+    pub fn fit(&self, m: &impl Way, alone: usize, exact: usize) -> Fit {
+        let n = if m.alpha() { 4 } else { 3 };
         let mut out = Fit {
             error: 0.0,
             ends: [[0; 4]; 2],
             picks: [[0; 16]; 2],
         };
-        for (plane, picks) in out.picks.iter_mut().enumerate().take(1 + m.dual as usize) {
-            let has = |k: usize| k < n && (!m.dual || (k == alone) == (plane == 1));
+        for (plane, picks) in out.picks.iter_mut().enumerate().take(1 + m.dual() as usize) {
+            let has = |k: usize| k < n && (!m.dual() || (k == alone) == (plane == 1));
             let on: Texel = std::array::from_fn(|k| if has(k) { 1.0 } else { 0.0 });
-            let (error, ends, best) = self.line(m, has, on, plane == exact);
+            let (error, ends, best) = self.line(m, has, on, [plane == 1, plane == exact]);
             out.error += error;
             *picks = best;
             for k in (0..4).filter(|k| has(*k)) {
@@ -483,10 +538,10 @@ impl Block {
     #[inline(always)]
     fn line(
         &self,
-        m: &Mode,
+        m: &impl Way,
         has: impl Fn(usize) -> bool + Copy,
         on: Texel,
-        exact: bool,
+        [alone, exact]: [bool; 2],
     ) -> (f32, [[u8; 4]; 2], [u8; 16]) {
         let mut big = 4;
         for k in (0..4).filter(|k| has(*k)) {
@@ -522,18 +577,15 @@ impl Block {
             high = if v > high { v } else { high };
         }
         let mean = V(self.mean);
-        let first = self.steps(
-            m,
-            has,
-            [mean + way * V::all(low), mean + way * V::all(high)],
-        );
+        let ends = [mean + way * V::all(low), mean + way * V::all(high)];
+        let first = self.steps(m, has, ends, alone);
         if exact {
             return first;
         }
         // Given the steps, the best ends follow from least squares. Given those, steps again.
         let b: [V; 4] = std::array::from_fn(|r| {
             V(std::array::from_fn(|i| {
-                m.parts[first.2[r * 4 + i] as usize & 15]
+                m.parts()[first.2[r * 4 + i] as usize & 15]
             }))
         });
         let sum = ((b[0] + b[1]) + (b[2] + b[3])).sum();
@@ -552,7 +604,7 @@ impl Block {
             ends[0].0[k] = (ta * bb - tb * ab) * det;
             ends[1].0[k] = (tb * aa - ta * ab) * det;
         }
-        let second = self.steps(m, has, ends);
+        let second = self.steps(m, has, ends, alone);
         if second.0 < first.0 { second } else { first }
     }
 
@@ -560,12 +612,13 @@ impl Block {
     #[inline(always)]
     fn steps(
         &self,
-        m: &Mode,
+        m: &impl Way,
         has: impl Fn(usize) -> bool,
         ends: [V; 2],
+        alone: bool,
     ) -> (f32, [[u8; 4]; 2], [u8; 16]) {
-        let q = ends.map(|e| e.0.map(|v| m.ends.near[(v + 0.5) as u8 as usize]));
-        let [a, b] = q.map(|q| q.map(|q| m.ends.values[q as usize] as f32));
+        let q = m.round(ends, alone);
+        let [a, b] = q.map(|q| q.map(|q| m.value(q)));
         let mut along = [V::default(); 4];
         let mut square = V::default();
         let mut long = 0f32;
@@ -583,11 +636,107 @@ impl Block {
         let mut gain = V::default();
         for (along, picks) in along.iter().zip(picks.as_chunks_mut::<4>().0) {
             let x = *along * by + V::all(0.5);
-            *picks = x.0.map(|x| m.steps.near[(x as i32).clamp(0, 64) as usize]);
-            let w = V(picks.map(|p| m.parts[p as usize & 15]));
+            *picks = x.0.map(|x| m.step((x as i32).clamp(0, 64) as usize));
+            let w = V(picks.map(|p| m.parts()[p as usize & 15]));
             gain = gain + w * ((*along + *along) - w * V::all(long));
         }
         (square.sum() - gain.sum(), q, picks)
+    }
+}
+
+/// Steps by the number that stands for them, and the first bits of a block with that many. The first four go with two
+/// scales as well.
+const ALL_STEPS: [(u32, Digit, u32, &[u8]); 8] = [
+    (0x51, Digit::Three, 0, &[0, 32, 64]),
+    (0x42, Digit::None, 2, &[0, 21, 43, 64]),
+    (0x52, Digit::Five, 0, &[0, 16, 32, 48, 64]),
+    (0x43, Digit::Three, 1, &[0, 64, 12, 52, 25, 39]),
+    (0x53, Digit::None, 3, &[0, 9, 18, 27, 37, 46, 55, 64]),
+    (0x241, Digit::Five, 1, &[0, 64, 7, 57, 14, 50, 21, 43, 28, 36]),
+    (0x251, Digit::Three, 2, &[0, 64, 17, 47, 5, 59, 23, 41, 11, 53, 28, 36]),
+    (0x242, Digit::None, 4, &[0, 4, 8, 12, 17, 21, 25, 29, 35, 39, 43, 47, 52, 56, 60, 64]),
+];
+/// Every way that a block of one part can be written.
+fn all_modes() -> Vec<Mode> {
+    let mut all = vec![];
+    for alpha in [false, true] {
+        for (i, (head, digit, bits, steps)) in ALL_STEPS.into_iter().enumerate() {
+            all.push(mode(head, false, alpha, digit, bits, steps));
+            // Two scales leave no room for the ends with more steps.
+            if i < 4 {
+                all.push(mode(head | 0x400, true, alpha, digit, bits, steps));
+            }
+        }
+    }
+    all
+}
+
+/// Reads the blocks that the cook writes, for cards that need another kind.
+pub(super) struct Reader {
+    modes: Vec<Mode>,
+    /// Five digits of 3, or three of 5, out of the bits that stand for them.
+    threes: [u8; 256],
+    fives: [u8; 128],
+}
+impl Reader {
+    pub fn new() -> Self {
+        let mut out = Self { modes: all_modes(), threes: [0; 256], fives: [0; 128] };
+        threes().iter().enumerate().for_each(|(n, t)| out.threes[*t as usize] = n as u8);
+        fives().iter().enumerate().for_each(|(n, t)| out.fives[*t as usize] = n as u8);
+        out
+    }
+    /// The next `to.len()` numbers of `from`, each as the value that it stands for.
+    #[inline(always)]
+    fn numbers(&self, r: &Range, mut from: u128, to: &mut [f32]) {
+        let mut take = |n: u32| {
+            let v = from as usize & ((1 << n) - 1);
+            from >>= n;
+            v
+        };
+        let (many, base, places): (usize, usize, [(u32, u32); 5]) = match r.digit {
+            Digit::None => (1, 1, [(0, 0); 5]),
+            Digit::Three => (5, 3, THREES),
+            Digit::Five => (3, 5, FIVES),
+        };
+        for part in to.chunks_mut(many) {
+            let (mut low, mut shared) = ([0; 5], 0);
+            // What a short last group lacks counts as 0.
+            for (low, (at, count)) in low.iter_mut().zip(places).take(part.len()) {
+                *low = take(r.bits);
+                shared |= take(count) << at;
+            }
+            let mut digits = match many {
+                5 => self.threes[shared],
+                3 => self.fives[shared],
+                _ => 0,
+            } as usize;
+            for (to, low) in part.iter_mut().zip(low) {
+                *to = r.values[(digits % base) << r.bits | low] as f32;
+                digits /= base;
+            }
+        }
+    }
+    /// What a block holds. Refuses what no cook writes.
+    pub fn texels(&self, block: &[u8; 16]) -> Result<Texels> {
+        let v = u128::from_le_bytes(*block);
+        // One colour for all, with 16 bits a channel.
+        if v & 0x1ff == 0x1fc {
+            return Ok(std::array::from_fn(|k| [[(v >> (64 + 16 * k)) as u16 as f32 * (255.0 / 65535.0); 4]; 4]));
+        }
+        let (head, alpha) = (v as u32 & 0x7ff, v as u32 >> 13 & 15 == 12);
+        let found = self.modes.iter().find(|m| m.head == head && m.alpha == alpha);
+        let m = found.filter(|_| alpha || v as u32 >> 11 & 63 == 8 << 2).ok_or(BAD)?;
+        let (mut ends, mut steps) = ([0f32; 8], [0f32; 32]);
+        (ends[6], ends[7]) = (255.0, 255.0);
+        self.numbers(&m.ends, v >> 17, &mut ends[..if m.alpha { 8 } else { 6 }]);
+        let planes = 1 + m.dual as usize;
+        self.numbers(&m.steps, v.reverse_bits(), &mut steps[..16 * planes]);
+        let alone = if m.dual { (v >> (128 - m.step_bits - 2)) as usize & 3 } else { 4 };
+        Ok(std::array::from_fn(|k| {
+            let (a, by) = (ends[k * 2], (ends[k * 2 + 1] - ends[k * 2]) * (1.0 / 64.0));
+            let plane = (k == alone) as usize;
+            std::array::from_fn(|y| std::array::from_fn(|x| a + by * steps[(y * 4 + x) * planes + plane]))
+        }))
     }
 }
 
@@ -604,29 +753,7 @@ impl Default for Careful {
 }
 impl Careful {
     pub fn new() -> Self {
-        let (none, three, five) = (Digit::None, Digit::Three, Digit::Five);
-        // Steps by the number that stands for them, and the block's first bits for that many.
-        let all: [(u32, Digit, u32, &[u8]); 8] = [
-            (0x51, three, 0, &[0, 32, 64]),
-            (0x42, none, 2, &[0, 21, 43, 64]),
-            (0x52, five, 0, &[0, 16, 32, 48, 64]),
-            (0x43, three, 1, &[0, 64, 12, 52, 25, 39]),
-            (0x53, none, 3, &[0, 9, 18, 27, 37, 46, 55, 64]),
-            (0x241, five, 1, &[0, 64, 7, 57, 14, 50, 21, 43, 28, 36]),
-            (0x251, three, 2, &[0, 64, 17, 47, 5, 59, 23, 41, 11, 53, 28, 36]),
-            (0x242, none, 4, &[0, 4, 8, 12, 17, 21, 25, 29, 35, 39, 43, 47, 52, 56, 60, 64]),
-        ];
-        let mut more = vec![];
-        for alpha in [false, true] {
-            for (i, (head, digit, bits, steps)) in all.into_iter().enumerate() {
-                more.push(mode(head, false, alpha, digit, bits, steps));
-                // Two scales leave no room for the ends with more steps.
-                if i < 4 {
-                    more.push(mode(head | 0x400, true, alpha, digit, bits, steps));
-                }
-            }
-        }
-        Self { maker: Maker::new(), more }
+        Self { maker: Maker::new(), more: all_modes() }
     }
 
     /// The nearest block there is, and the square of what each channel is off by, summed over the texels.

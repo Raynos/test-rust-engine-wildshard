@@ -1,9 +1,11 @@
 //! What the page can find out about the machine, for the report a player can copy. It's sent
 //! before anything can go wrong, so the report also has it when the engine never starts.
 
+use format::zone::Blocks;
 use web_sys::GpuAdapter;
 
 use crate::js::{get, obj, post};
+use crate::rows::PoolSizes;
 
 /// Everything the engine asks for, may ask for, or once missed.
 const FEATURES: [&str; 6] = [
@@ -31,9 +33,18 @@ const LIMITS: [&str; 13] = [
     "maxBindingsPerBindGroup",
 ];
 
-/// Tells the page: a line for each fact, its name first. With the card go how many pages it is asked for, and whether they
-/// lie in two buffers: it may still refuse them.
-pub(crate) fn tell(card: Option<(&GpuAdapter, u32, bool)>) {
+/// What we take of a card.
+pub(crate) struct Ours<'a> {
+    pub blocks: Blocks,
+    pub sizes: &'a PoolSizes,
+    /// The pages lie in two buffers.
+    pub in_two: bool,
+    /// Features that would help and aren't there.
+    pub without: Vec<&'static str>,
+}
+
+/// Tells the page: a line for each fact, its name first. `ours` once that is known: it replaces what was said before.
+pub(crate) fn tell(adapter: Option<&GpuAdapter>, ours: Option<Ours>) {
     let scope = js_sys::global();
     let navigator = get(&scope, "navigator");
     let yes = |on: bool| if on { "yes" } else { "no" };
@@ -52,8 +63,13 @@ pub(crate) fn tell(card: Option<(&GpuAdapter, u32, bool)>) {
         format!("memory {} GB or more", number(&navigator, "deviceMemory")),
         format!("cores {}", number(&navigator, "hardwareConcurrency")),
     ];
-    if let Some((a, pages, in_two)) = card {
-        lines.push(format!("pages {pages} in {}", if in_two { "2 buffers" } else { "1 buffer" }));
+    if let Some(o) = ours {
+        let blocks = if o.blocks == Blocks::Astc { "ASTC" } else { "BC7" };
+        let without = if o.without.is_empty() { "nothing".into() } else { o.without.join(", ") };
+        lines.push(format!("uses {blocks} textures and {} MB of pools, lacks {without}", o.sizes.bytes() >> 20));
+        lines.push(format!("pages {} in {}", o.sizes.pages, if o.in_two { "2 buffers" } else { "1 buffer" }));
+    }
+    if let Some(a) = adapter {
         let info = a.info();
         let about = [
             info.vendor(),

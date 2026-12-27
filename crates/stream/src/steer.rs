@@ -98,6 +98,12 @@ const TOGETHER: f32 = 1.0 - BOTH_STEPS;
 /// The first level at which copies have given anything, and the first at which they gave all.
 const FIRST_GIVE: usize = (FIRST_STEP * PER_HALVING) as usize + 1;
 const LAST_GIVE: usize = (FLOOR * PER_HALVING) as usize + 1;
+/// While the land keeps less than this share of its distances, detail that finds room comes back by such a share in a
+/// second, twice as much in two seconds, and not by [`Config::back_px_per_s`].
+const COARSE: f32 = 0.5;
+const COARSE_BACK: f32 = 0.415;
+/// It then comes in larger steps, nine in a second, for each has everything looked at again. The card still slides evenly.
+const COARSE_SHOWN: f32 = 4.0 * SHOWN;
 /// Seconds in which the graphics card's count is believed, when it is higher and when lower.
 const UP_S: f32 = 0.5;
 const DOWN_S: f32 = 1.5;
@@ -1595,10 +1601,12 @@ impl Brain {
         }
         // What is at its distance is wrong by so many pixels, so this share of them changes in a second.
         let [land, models] = detail_at(self.glide);
+        let lumps = land < COARSE && self.cfg.back_px_per_s > 0.0;
         let q = if detail_at(self.glide + if coarser { SHOWN } else { -SHOWN })[0] == land { models } else { land };
         let share = |px: f32| px * q / self.cfg.limit_px;
         let by = if !coarser {
-            self.cfg.finer_per_s.max(share(back))
+            // Where all is lumps that would take half a minute, though the finer shapes are there. Better to see them come.
+            self.cfg.finer_per_s.max(share(back)).max(if lumps { room * COARSE_BACK } else { 0.0 })
         } else {
             let by = self.cfg.coarser_per_s + (HURRIES - self.cfg.coarser_per_s) * hurry;
             // Only what is about to overflow can't wait.
@@ -1609,7 +1617,7 @@ impl Brain {
         self.glide = if coarser { (self.glide + step).min(self.aims) } else { (self.glide - step).max(self.aims) };
         // The card gets `glide` in every frame. The brain's own cut goes in steps and always stays on the finer
         // side of it, so that what the card slides to is there.
-        let next = if coarser { self.glide } else { (self.glide - SHOWN).max(self.aims) };
+        let next = if coarser { self.glide } else { (self.glide - if lumps { COARSE_SHOWN } else { SHOWN }).max(self.aims) };
         let due = if coarser { self.glide - self.down >= SHOWN } else { self.glide <= self.down };
         if self.down != next && (due || self.glide == self.aims) {
             let glide = self.glide;
@@ -1811,6 +1819,89 @@ mod tests {
                     assert_eq!(models > own, down > models_give(own), "models, {own} at {down}");
                 }
             }
+        }
+    }
+
+    /// Zones of over a thousand pages each.
+    fn heavy() -> crate::sim::model::World {
+        use crate::sim::model::{Kind, MIDDLING, World, Zone};
+        let kind = Kind { near: true, ..MIDDLING[0] };
+        let counts = [400, 60, 300, 50, 200, 40, 100, 20, 30, 1];
+        let zones = (0..25u32).map(|c| Zone::exact(kind, crate::layout::mix(c.into()), counts, 1 + (c % 5) as u8, 650));
+        let place = |c: u32| crate::meta::Placement { origin: WorldPos::new(c as i32 % 5 - 2, c as i32 / 5 - 2, [0.0; 3]), content: c };
+        World { places: (0..25).map(place).collect(), zones: zones.collect(), real: Vec::new() }
+    }
+
+    fn visit(world: &crate::sim::model::World, limit: u32) -> crate::sim::flight::Rig<'_> {
+        use crate::sim::host::Net;
+        let cfg = Config { page_slots: 12_000, page_limit: limit, tile_slots: 6000, tile_limit: 5500, back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
+        let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
+        let mut rig = crate::sim::flight::Rig::new(cfg, net, world, 1);
+        rig.brain.line_brings(net.bytes_per_s as f32, 0.04);
+        rig
+    }
+
+    /// One frame of standing in the middle, and the land's detail in it.
+    fn stand(rig: &mut crate::sim::flight::Rig, yaw: f32, jump: bool) -> f32 {
+        rig.brain.look([yaw.cos(), 0.0, yaw.sin()]);
+        rig.frame(WorldPos::new(0, 0, [20.0, 30.0, 20.0]), [0.0; 3], jump, &mut |work| work());
+        rig.brain.stats.quality
+    }
+
+    /// Room that comes where all is lumps shows within seconds. By pixels of error alone it took half a minute.
+    #[test]
+    fn lumps_are_gone_in_seconds_where_there_is_room() {
+        let world = heavy();
+        for limit in [900, 1200] {
+            let mut rig = visit(&world, limit);
+            // Not so long that it stays as it is: `FREEZES_S`.
+            for f in 0..120 * 3 {
+                stand(&mut rig, 0.0, f == 0);
+            }
+            let was = rig.brain.stats.quality;
+            rig.brain.cfg.page_limit = 11_000;
+            let mut at = [f32::INFINITY; 2];
+            for f in 0..120 * 60 {
+                let now = stand(&mut rig, 0.0, false);
+                for (at, share) in at.iter_mut().zip([0.5, 0.99]) {
+                    if now >= share {
+                        *at = at.min(f as f32 / 120.0);
+                    }
+                }
+            }
+            println!("{limit}: {was:.3} before, 0.5 after {:.1} s, all after {:.1} s, pool {:.3}", at[0], at[1], rig.brain.stats.full[0]);
+            assert!(was < 0.05 && at[0] < 10.0 && at[1] < 16.0, "{limit}: from {was}, half after {} s and all after {} s", at[0], at[1]);
+            rig.check().unwrap();
+        }
+    }
+
+    /// Where the pool stays far too small, detail that comes back faster doesn't swing: it comes to rest and stays.
+    #[test]
+    fn lumps_stay_as_they_are_where_there_is_no_room() {
+        let world = heavy();
+        for limit in (600..2400).step_by(150) {
+            let mut rig = visit(&world, limit);
+            for f in 0..120 * 10 {
+                stand(&mut rig, 0.0, f == 0);
+            }
+            // Twice round in 4 s, and then 40 s of rest.
+            for f in 0..120 * 4 {
+                stand(&mut rig, f as f32 / 120.0 * std::f32::consts::PI, false);
+            }
+            let (mut was, mut way, mut turns, mut last) = (rig.brain.stats.quality, 0.0, 0, 0.0);
+            let down = was;
+            for f in 0..120 * 40 {
+                let now = stand(&mut rig, 0.0, false);
+                if now != was {
+                    turns += u32::from((now - was) * way < 0.0);
+                    (way, last) = (now - was, f as f32 / 120.0);
+                }
+                was = now;
+            }
+            println!("{limit}: {down:.3} after the turns, then {was:.3}, {turns} times the other way, last change after {last:.1} s, pool {:.3}", rig.brain.stats.full[0]);
+            assert!(was < COARSE, "{limit}: it had room, so this says nothing");
+            assert!(turns <= 3 && last < 15.0, "{limit}: {turns} times the other way, and still so after {last} s");
+            rig.check().unwrap();
         }
     }
 }

@@ -7,6 +7,8 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use format::coder::bc7;
+use format::zone::Blocks;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer};
@@ -21,6 +23,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
 use crate::camera::{Camera, Edge, Input, WorldPos, keys};
+use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
@@ -145,6 +148,11 @@ impl scene::Sink for ToPools<'_> {
         self.0.pools.write_page(slot, bytes);
     }
     fn tile(&mut self, slot: u32, bytes: &[u8]) {
+        if self.0.gpu.blocks == Blocks::Bc7 {
+            let mut made = Vec::new();
+            bc7::from_astc(bytes, &mut made).expect_throw("a tile of the scene");
+            return self.0.pools.write_tile(slot, &made);
+        }
         self.0.pools.write_tile(slot, bytes);
     }
     fn placed(&mut self, first: u32, rows: &[PlacedRow]) {
@@ -313,6 +321,7 @@ struct App {
     crowded: f64,
     copies_lowest: f32,
     pace: Pace,
+    canvas: Canvas,
     /// The canvas gets no more pixels than this.
     most_pixels: f64,
     /// `View::test`, and whether fields go without plants.
@@ -1028,11 +1037,24 @@ impl App {
     fn resize(&mut self) {
         let Some(r) = &mut self.renderer else { return };
         let (width, height) = r.size();
-        let fewer = self.pace.canvas(width as f64 * height as f64);
-        // With the largest share there is memory enough, and a busy Mac shouldn't cost sharpness.
-        let shrinks = fewer.is_some() && self.taken.share.pixels().is_finite();
-        if let (true, Some(fewer)) = (shrinks, fewer) {
-            self.most_pixels = fewer;
+        let now = width as f64 * height as f64;
+        let mut other = self.pace.canvas(now);
+        if r.gpu.is_apple {
+            // With the largest share there is memory enough, and a busy Mac shouldn't cost sharpness.
+            other = other.filter(|_| self.taken.share.pixels().is_finite());
+        } else {
+            let whole = |most| {
+                let (w, h) = wanted_size(&self.shared, &self.params, most);
+                w as f64 * h as f64
+            };
+            let ratio = self.shared.load(In::Ratio).max(100) as f64 / 100.0;
+            let points = whole(f64::INFINITY) / (ratio * ratio);
+            let most = whole(self.taken.share.pixels());
+            other = self.canvas.wants(now, most, points, self.pace.part, other);
+        }
+        let changes = other.is_some();
+        if let Some(pixels) = other {
+            self.most_pixels = pixels;
             self.size_held = RESIZE_AFTER;
         }
         let size = wanted_size(&self.shared, &self.params, self.most_pixels);
@@ -1040,7 +1062,7 @@ impl App {
             self.size_held = 0;
             return;
         }
-        self.size_held = if shrinks || size == self.new_size {
+        self.size_held = if changes || size == self.new_size {
             self.size_held + 1
         } else {
             0
@@ -1051,7 +1073,7 @@ impl App {
             if let Err(e) = r.resize(size.0, size.1) {
                 r.gpu.errors.borrow_mut().add(e);
             }
-            if shrinks {
+            if changes {
                 self.pace.starts_over(r.frame_number() + 1);
             }
             if let Some(w) = &mut self.world {
@@ -1325,6 +1347,7 @@ impl App {
         }
         if !self.still {
             self.pace.passed(dt, r.frame_number() + 1);
+            self.canvas.passed(dt, self.pace.part);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if r.most_in_flight > 1 {
@@ -1840,7 +1863,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1948,7 +1971,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
@@ -2129,6 +2152,7 @@ async fn run(
         crowded: 0.0,
         copies_lowest: 1.0,
         pace: if params.hold > 0.0 { Pace::held(params.hold) } else { Pace::new(params.ms) },
+        canvas: Canvas::default(),
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
         crowns: 0,

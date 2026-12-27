@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use js_sys::{Array, Function, Object};
+use js_sys::{Array, Function, JsString, Object};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
@@ -22,7 +22,7 @@ use crate::device::{ErrorLog, Gpu};
 use crate::gently::{LOT, Order, compile};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
-use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set};
+use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
 use crate::pipelines::{PipelineManager, Work, WorldDescriptor, blend_add};
 use crate::pools::{COPY_DST, Pools, STEP_BYTES, UNIFORM, buffer};
 use crate::reports::{KEPT, Reports, Silence};
@@ -1625,7 +1625,7 @@ impl Engine {
             let d = obj(&[("bindGroupLayouts", list(&[l]))]);
             device.create_pipeline_layout(d.unchecked_ref())
         };
-        let module = |code: String| {
+        let module = |code: JsString| {
             crate::device::world_module(device, gpu.in_two, code.into())
         };
         let pipeline_layout = layout_of(&pools.world_layout);
@@ -1688,7 +1688,7 @@ impl Engine {
         for (((name, code), (layout, _)), asks) in steps {
             let (module, asked) = (&module, &asked);
             orders.push(Order::new(name, move || {
-                let m = module(code);
+                let m = module(code.into());
                 let layouts = [layout, asked].map(JsValue::from);
                 let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
                 let d = obj(&[("bindGroupLayouts", list(&layouts))]);
@@ -1709,7 +1709,7 @@ impl Engine {
                 let variant = Variant::from_bits(bits);
                 let has_floors = gpu.setup.floors && variant.alpha == Alpha::Solid;
                 let code = if has_floors { wgsl::floored() } else { wgsl::group(&[], variant.alpha) };
-                let m = module(code);
+                let m = module(with_halves(gpu.has_f16, code.into()));
                 let d = WorldDescriptor::new(gpu, pipeline_layout, variant);
                 d.set_module(&m);
                 start(&d.whole, m)
@@ -1717,7 +1717,7 @@ impl Engine {
         }
 
         orders.push(Order::new("sky", || {
-            let m = module(wgsl::sky(None));
+            let m = module(wgsl::sky(None).into());
             let d = WorldDescriptor::sky(gpu, &pipeline_layout);
             d.set_module(&m);
             start(&d.whole, m)
@@ -1757,7 +1757,7 @@ impl Engine {
         let is_small = gpu.setup.sky_smaller > 1;
         if is_small {
             orders.push(Order::new("small sky", || {
-                let m = module(wgsl::small_sky());
+                let m = module(wgsl::small_sky().into());
                 let d = WorldDescriptor::sky(gpu, &pipeline_layout);
                 d.set_module(&m);
                 start(&d.whole, m)

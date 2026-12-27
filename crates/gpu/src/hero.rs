@@ -38,17 +38,10 @@ pub fn light_code() -> String {
     ]
     .concat()
 }
-/// How the vertex stage of a group of a zone's shaders begins, and as a function that others may call.
-const STAGE: [&str; 2] = [
-    "@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {",
-    "fn vs(index: u32) -> Varying {",
-];
 const HEAVE: &str = include_str!("wgsl/heave.wgsl");
-/// The step `heave`, which asks a group's own vertex stage how high it draws water. `group` is from `wgsl::group`.
+/// The step `heave`, which asks a group's own corners how high it draws water. `group` is from `wgsl::group`.
 pub fn heave_code(group: &str) -> String {
-    let code = group.replacen(STAGE[0], STAGE[1], 1);
-    assert_ne!(code, group, "it has no vertex stage");
-    code + HEAVE
+    [group, HEAVE].concat()
 }
 /// Bytes of `Found` in hero_light.wgsl, all of them 255 at first, and of `HeroLight`.
 pub const FOUND: usize = 56;

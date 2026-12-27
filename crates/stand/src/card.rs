@@ -122,7 +122,7 @@ fn stages(web: u32) -> ShaderStages {
     ShaderStages::from_bits_truncate(bits)
 }
 
-const FORMATS: [(&str, TextureFormat); 15] = [
+const FORMATS: [(&str, TextureFormat); 17] = [
     ("r8unorm", TextureFormat::R8Unorm),
     ("rg8unorm", TextureFormat::Rg8Unorm),
     ("rgba8unorm", TextureFormat::Rgba8Unorm),
@@ -136,6 +136,8 @@ const FORMATS: [(&str, TextureFormat); 15] = [
     ("rg11b10ufloat", TextureFormat::Rg11b10Ufloat),
     ("depth32float", TextureFormat::Depth32Float),
     ("depth16unorm", TextureFormat::Depth16Unorm),
+    ("bc7-rgba-unorm", TextureFormat::Bc7RgbaUnorm),
+    ("bc7-rgba-unorm-srgb", TextureFormat::Bc7RgbaUnormSrgb),
     (
         "astc-4x4-unorm",
         TextureFormat::Astc {

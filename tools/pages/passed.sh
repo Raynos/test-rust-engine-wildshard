@@ -23,13 +23,14 @@ browsers() {
 #   once <check> <file of sums>... -- <command>...     runs the command, unless this check has passed before with exactly these sums
 # `passed` is the file with all passes, one in a line: check, sum, day and time. Whoever wants a check again deletes its lines.
 once() {
-  local name=$1 mark= file; shift
-  local files=()
-  while [ "$1" != -- ]; do files+=("$1"); shift; done; shift
-  for file in "${files[@]}"; do [ -s "$file" ] || { echo "$name: ${file##*/} is empty, so a pass can't be remembered."; "$@"; return; }; done
-  mark=$(cat "${files[@]}" | shasum -a 256 | cut -d' ' -f1)
-  local was; was=$(grep "^$name $mark " "$passed" 2>/dev/null | tail -1 || true)
-  if [ ${#mark} = 64 ] && [ -n "$was" ]; then echo "$name: NOT RUN AGAIN. Exactly this page, data and tools passed it on ${was#"$name $mark "}."; return 0; fi
+  # What a check runs sees these, too. So they have names that publish.sh has none of.
+  local once_name=$1 once_mark= once_file once_was; shift
+  local once_files=()
+  while [ "$1" != -- ]; do once_files+=("$1"); shift; done; shift
+  for once_file in "${once_files[@]}"; do [ -s "$once_file" ] || { echo "$once_name: ${once_file##*/} is empty, so a pass can't be remembered."; "$@"; return; }; done
+  once_mark=$(cat "${once_files[@]}" | shasum -a 256 | cut -d' ' -f1)
+  once_was=$(grep "^$once_name $once_mark " "$passed" 2>/dev/null | tail -1 || true)
+  if [ ${#once_mark} = 64 ] && [ -n "$once_was" ]; then echo "$once_name: NOT RUN AGAIN. Exactly this page, data and tools passed it on ${once_was#"$once_name $once_mark "}."; return 0; fi
   "$@" || return
-  mkdir -p "$(dirname "$passed")" && echo "$name $mark $(date '+%Y-%m-%d %H:%M')" >> "$passed"
+  mkdir -p "$(dirname "$passed")" && echo "$once_name $once_mark $(date '+%Y-%m-%d %H:%M')" >> "$passed"
 }

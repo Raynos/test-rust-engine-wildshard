@@ -5,6 +5,7 @@
 use ::cook::wspack::{IDENTITY, Kind, PackBuilder};
 use ::cook::{Layout, Options, cook, cook_world};
 use format::world::World;
+use format::zone::Blocks;
 use format::{
     ChunkEntry, Header, NearPoint, PAGE_SIZE, Page, PageEntry, PageHeader, PageLimits, Segment, Shard,
     check_page, hash16, page_kind, tag,
@@ -623,8 +624,11 @@ fn any_worker_makes_the_same_page() {
     for (zone, file) in zones.iter_mut().zip(&files) {
         for t in 0..zone.head.tiles {
             zone.tile(t, &mut part_of(file), &mut here).expect("a tile");
-            other.tile(&zone.tile_pack(t).expect("a tile"), &mut part_of(file), &mut there).expect("a tile");
+            let pack = zone.tile_pack(t).expect("a tile");
+            other.tile(&pack, Blocks::Astc, &mut part_of(file), &mut there).expect("a tile");
             assert!(here == there, "tile {t}");
+            other.tile(&pack, Blocks::Bc7, &mut part_of(file), &mut there).expect("a tile for BC7");
+            assert!(here != there, "tile {t} is the same for both kinds of card");
         }
     }
 }

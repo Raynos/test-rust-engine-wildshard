@@ -1,7 +1,7 @@
 //! Small helpers for talking to the browser. Descriptors are built once, at the start,
 //! and reused, so per-frame code makes no Rust allocations.
 
-use js_sys::{Array, Function, Object, Reflect};
+use js_sys::{Array, Function, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 /// A plain JavaScript object: `obj(&[("size", 16.into())])`.
@@ -52,6 +52,15 @@ pub fn piece(what: &str, name: &str, n: usize, of: usize, bytes: f64, ms: f64) {
 pub fn callback(f: impl FnMut(JsValue) + 'static) -> Function {
     let f: Closure<dyn FnMut(JsValue)> = Closure::new(f);
     f.into_js_value().unchecked_into()
+}
+
+/// A world's module as the device can have it: what its corners hand on goes as half floats if it knows them.
+pub fn with_halves(known: bool, code: JsString) -> JsString {
+    if !known {
+        return code;
+    }
+    let [first, whole, half] = crate::wgsl::HALVES;
+    JsString::from(first).concat(&code.replace(whole, half))
 }
 
 /// Any thrown value as text.

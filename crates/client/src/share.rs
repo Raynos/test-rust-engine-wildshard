@@ -214,6 +214,7 @@ impl Taken {
             sky_smaller: 1,
             between: false,
             floors: false,
+            lacks: Default::default(),
         }
     }
 

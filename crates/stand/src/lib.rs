@@ -134,8 +134,27 @@ pub mod Math {
     }
 }
 
-/// The machine's memory. A browser says no more than 32.
+/// The memory of a card that has its own, as in the larger Intel MacBooks. They have a weak one beside it, which uses the
+/// machine's.
+#[cfg(target_os = "macos")]
+fn card_gb() -> Option<f64> {
+    use objc2_metal::{MTLCopyAllDevices, MTLDevice};
+    let all = MTLCopyAllDevices();
+    let own = all.iter().filter(|d| !d.hasUnifiedMemory());
+    let bytes = own.map(|d| d.recommendedMaxWorkingSetSize()).max()?;
+    // A card of 8 GB says a little less.
+    Some((bytes as f64 / f64::from(1 << 30)).round())
+}
+#[cfg(not(target_os = "macos"))]
+fn card_gb() -> Option<f64> {
+    None
+}
+
+/// What the pictures have room in: the card's own memory, or else the machine's. A browser says no more than 32.
 fn memory_gb() -> f64 {
+    if let Some(gb) = card_gb() {
+        return gb;
+    }
     let asked = std::process::Command::new("/usr/sbin/sysctl")
         .args(["-n", "hw.memsize"])
         .output();

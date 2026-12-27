@@ -25,6 +25,7 @@ use web_sys::{
 };
 
 use format::Shard;
+use format::zone::Blocks;
 
 use crate::brief;
 use crate::closing::{Closing, Next, ROOM};
@@ -1400,7 +1401,8 @@ impl Loader {
             (0, 0) => Ask::Group(what),
             (0, near) => Ask::Near(what, near),
             (SOLID, _) => Ask::Solid(what),
-            (tiles, _) => Ask::Tiles(what, tiles),
+            (tiles, 0) => Ask::Tiles(what, tiles, Blocks::Astc),
+            (tiles, _) => Ask::Tiles(what, tiles, Blocks::Bc7),
         };
         let mut zones = self.zones.borrow_mut();
         if !zones.contains_key(&kind) && kind < self.all.borrow().len() {
@@ -2165,7 +2167,7 @@ async fn open(
 /// is broken there. That can take as long as the download of a piece,
 /// and answers come in any order; the least `rank` is fetched first. `what` is a group if `tiles`
 /// is 0, and otherwise the first of so many texture tiles. If `near` isn't 0, it is the near pages
-/// of that group which are wanted, with a bit for each page that has one. With `SOLID` for
+/// of that group which are wanted, with a bit for each page that has one; for tiles 1 asks for BC7. With `SOLID` for
 /// `tiles`, `what` is what `Zone::solid` takes, and with `MAP` it is a field.
 ///
 /// What `near_out` makes says which zones stay open whatever happens. `[turn, ticket]` says that nobody waits

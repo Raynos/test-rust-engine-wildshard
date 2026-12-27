@@ -1,6 +1,6 @@
 # Next: how to go on with Engine 2
 
-> Written by: Claude, 26 December 2026, the day of release 45. For somebody who knows nothing of the work so far:
+> Written by: Claude, 26 December 2026, the day of releases 45 and 46. For somebody who knows nothing of the work so far:
 > a person, or a new Claude. Everything named here is in this repository or in its releases on GitHub.
 
 Engine 2 is a game engine in Rust that runs in the browser and as a Mac app: ten zones from the Wildshard trailer in one
@@ -11,12 +11,12 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 45, `2e485a4f`, online since 26 December, 07:09 |
+| Page | release 47, `26f33ddd`, online since 26 December, 21:25 |
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [docs/release-45.md](docs/release-45.md) |
-| Next release | [docs/release-46-list.md](docs/release-46-list.md) |
+| Notes and faults | [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| What comes after 47 | [docs/release-46-list.md](docs/release-46-list.md) |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
 
@@ -33,7 +33,7 @@ pictures a second. All at 2938 x 1670 on an M5 Max.
   9.96 ms with release 40, and nobody has measured it since at that size. In Chrome the ten-minute flight has never been done.
 - **The Mac app isn't smooth either.** Its ten minutes in full screen, 2992 x 1876, missed 2,301 beats of 74,102, 3.1%. In the
   slowest corner it takes 5.14 ms of the card and Chrome 4.65, both at 2560 x 1600 (section 2, "The Mac app").
-- **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45. The goal is 240. A first
+- **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45 and 46, whose files are the same. The goal is 240. A first
   visit doesn't wait for all of it: "Fly early" comes within 6 s at 50 Mbit/s.
 - **The phone** was only tried at a phone's size on a Mac, never on a real one. Standing still after a jump, 15 of 29,184
   views have land that is too coarse, all in Sky Reach (counted, not filmed). After stopping in full flight it is 8 of 96
@@ -84,8 +84,8 @@ people's server. The page's options stand in [web/README.md](web/README.md).
 
 - **Fetch them:** `get-world.ts` takes what is online now out of this repository's release `online-demo`, about 450 MB,
   compares every sum and gives the files their plain names. It needs no login. The page has to be built from a commit whose
-  `crates/format` still fits: right after 45 that is `main`. If the page refuses the world, build the commit that
-  `docs/release-45.md` names.
+  `crates/format` still fits: right after 45 and 46 that is `main`. If the page refuses the world, build the commit that
+  the state table above names.
 - **Cook one zone:** the README, "Build a zone of your own". It works for the ten as well: `pnpm --dir zones/village build`.
 - **Cook a zone for the world,** with its roads, and lay out the world: [tools/world/README.md](tools/world/README.md). After
   a cook come, in this order, the shade file, the pictures of far trees (3.4), the ways and the tables. What each zone still
@@ -358,7 +358,8 @@ Then, on top and each with its own tests:
 
 - **Decided by Jake on 26 December:** GitHub's page stays without people and gets a clear button, "Play with others", that
   leads to <https://rust-engine-test.wildshard.io>. The server keeps letting in only its own page and the Mac app.
-- **Built,** not yet online: the button in the menu, on GitHub's page only. It rides with the next release.
+- **Built,** and tried in Chrome and in Safari's engine at a computer's and a phone's size: the button in the menu, on GitHub's
+  page only. It comes with release 46.
 - **Seen on 26 December** at that address, from one Mac: tabs and the Mac app have each other (DONE.md, "Online for everyone").
   Missing: two people on two networks.
 - **Trap:** each release has to go to both pages, for the server only lets in a page built from the same source.
@@ -370,13 +371,13 @@ Then, on top and each with its own tests:
 - **First:** find out what takes the room in the four largest files: Sky Reach 70 MB, Cratefall 63, Brasscap 47, Signal Dunes 42.
 - **Trap:** if the 240 MB come back one day, every pair of pictures goes to Jake before the file goes in.
 
-### 3.11 Cards that can't read ASTC
+### 3.11 Windows PCs and Intel Macs
 
-The engine refuses every graphics card without ASTC (`crates/gpu/src/device.rs`). That is every Intel Mac, and as far
-as known also nearly every Windows PC with an Nvidia or AMD card. Those read BC7. A block of BC7 is as large as one of
-ASTC 4 x 4, and the reader already makes most ASTC blocks itself (`crates/format/src/coder/astc.rs`), so it could make
-BC7 there and the download would stay the same. Tiles stored as ASTC (form 0) and the ground's need a way across.
-A second hurdle is memory, see 3.12. Work on it began on 26 December, and it was not tried on any such computer yet.
+They read BC7 and not ASTC. The loaders now make BC7 from the same files, so the download stays the same
+(`crates/format/src/coder/bc7.rs`). On such cards the canvas also follows the speed (`crates/client/src/canvas.rs`),
+and the Mac app has a part for Intel. It should work, but it was only tried on an Apple chip that did as if
+(`?lacks=`). Missing: the first real try, see [docs/try-on-a-pc.md](docs/try-on-a-pc.md), and then the prices.
+A second hurdle is memory, see 3.12.
 
 ### 3.12 Five gigabytes
 
@@ -389,6 +390,14 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
   about a tenth by calculation. An early try with 48 to 50 bytes took 113 to 868 MB less in five of six places.
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
 - No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
+
+### 3.13 For release 48: Brasscap's street
+
+Dark bands lie on it, on Macs too. The shader paints no road where the height in the roads' picture is 8 m or more off,
+and that height is the green of a colour picture. In blocks 3.1 % of the picture's texels are that far off with ASTC and
+3.0 % with BC7, in other places, so the bands change with the form of the blocks. Two runs with the same form are alike.
+`c3d67bd6` makes the heights an exact picture. It is on today's main as `brass-heights`, and needs Brasscap cooked
+again: together with the cook's cure for thin lines.
 
 ## 4. Open branches
 

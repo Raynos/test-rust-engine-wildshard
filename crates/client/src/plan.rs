@@ -4,6 +4,8 @@
 
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
+use format::coder::bc7;
+use format::zone::Blocks;
 use format::zone::today::{self, Maker, Order, Pack, Trouble};
 use format::{Model, NONE, PAGE_SIZE, PageEntry, PageLimits, SEGMENT_PAGES, Segment, U64};
 
@@ -116,8 +118,8 @@ pub enum Plan {
         around: Option<Around>,
         pages: Vec<(PageEntry, Sheet)>,
     },
-    /// Texture tiles, one after another.
-    Tiles(Vec<TileFrom>),
+    /// Texture tiles, one after another, in the blocks that the card reads.
+    Tiles(Vec<TileFrom>, Blocks),
 }
 
 /// One texture tile.
@@ -158,8 +160,8 @@ impl Plan {
                     }
                 }
             }
-            Plan::Tiles(tiles) => {
-                out.extend([TILES, tiles.len() as u32]);
+            Plan::Tiles(tiles, blocks) => {
+                out.extend([TILES, (*blocks == Blocks::Bc7) as u32, tiles.len() as u32]);
                 for t in tiles {
                     match t {
                         TileFrom::Lies { number, segment } => {
@@ -185,6 +187,7 @@ impl Plan {
         }
         let what: u32 = one(from)?;
         if what == TILES {
+            let blocks = if one::<u32>(from)? == 0 { Blocks::Astc } else { Blocks::Bc7 };
             let count: u32 = one(from)?;
             let tile = |_| {
                 Some(match one::<u32>(from)? {
@@ -195,7 +198,8 @@ impl Plan {
                     _ => TileFrom::Pack(one(from)?),
                 })
             };
-            return (0..count).map(tile).collect::<Option<_>>().map(Plan::Tiles);
+            let tiles = (0..count).map(tile).collect::<Option<_>>()?;
+            return Some(Plan::Tiles(tiles, blocks));
         }
         let around = match what {
             PAGES => Some(Around {
@@ -234,7 +238,7 @@ impl Plan {
                 Sheet::Lies { segment, .. } => all(lying(segment)),
                 Sheet::Made(order) => order.packs.iter().for_each(|p| all(pack(p))),
             }),
-            Plan::Tiles(tiles) => tiles.iter().for_each(|t| match t {
+            Plan::Tiles(tiles, _) => tiles.iter().for_each(|t| match t {
                 TileFrom::Lies { segment, .. } => all(lying(segment)),
                 TileFrom::Pack(p) => all(pack(p)),
             }),
@@ -339,15 +343,20 @@ impl Bench {
                 head[WEARS_AT / 4..].copy_from_slice(&wears);
                 Ok(out)
             }
-            Plan::Tiles(tiles) => {
+            Plan::Tiles(tiles, blocks) => {
                 let mut out = vec![0u32; tiles.len() * PAGE_SIZE / 4];
                 for (t, to) in tiles.iter().zip(out.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0) {
                     match t {
                         TileFrom::Lies { number, segment } => {
                             self.unpack(zone, segment, *number, read, to)?;
+                            if *blocks == Blocks::Bc7 {
+                                let mut made = Vec::new();
+                                bc7::from_astc(cast_slice(to), &mut made).map_err(|e| e.to_string())?;
+                                cast_slice_mut(to).copy_from_slice(&made);
+                            }
                         }
                         TileFrom::Pack(pack) => {
-                            let made = self.maker.tile(pack, read, cast_slice_mut(to));
+                            let made = self.maker.tile(pack, *blocks, read, cast_slice_mut(to));
                             made.map_err(|e| wrong(e, std::slice::from_ref(pack)))?;
                         }
                     }
@@ -618,7 +627,7 @@ mod tests {
             ([1, 3], pages(None)),
             (
                 [1, 4],
-                Plan::Tiles(vec![tile, TileFrom::Pack(Pack::zeroed())]),
+                Plan::Tiles(vec![tile, TileFrom::Pack(Pack::zeroed())], Blocks::Bc7),
             ),
         ];
         let mut asked = Vec::new();

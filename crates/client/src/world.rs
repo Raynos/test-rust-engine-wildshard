@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use format::field::FieldRow;
+use format::zone::Blocks;
 use format::{ClipKey, Mover};
 use gpu::js::{get, message, now_ms};
 use gpu::pools::Pools;
@@ -1694,7 +1695,11 @@ impl World {
         self.tell_line(at);
         for a in self.brain.asks() {
             let tiles = if a.tiles { a.pages as u32 } else { 0 };
-            let near = if a.near { a.first_page } else { 0 };
+            let near = match a.tiles {
+                true => (r.gpu.blocks == Blocks::Bc7) as u32,
+                false if a.near => a.first_page,
+                false => 0,
+            };
             let ask = Array::of5(
                 &self.turn.into(),
                 &a.ticket.into(),

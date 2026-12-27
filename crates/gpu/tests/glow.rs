@@ -1,9 +1,10 @@
-//! How a painted point's glow goes across a triangle, by `shade.wgsl`, run on this machine's own card. Without one the test
-//! says so and passes.
+//! How a painted point's glow goes across a triangle, by `shade.wgsl`, and what of a broken pixel gets into the glow round
+//! bright things, by `bloom.wgsl`, run on this machine's own card. Without one the tests say so and pass.
 
 use wgpu::util::DeviceExt as _;
 
 const SHADE: &str = include_str!("../src/wgsl/shade.wgsl");
+const BLOOM: &str = include_str!("../src/wgsl/bloom.wgsl");
 
 /// From its first word to the brace that ends it, on the same line or later.
 fn part<'a>(code: &'a str, start: &str) -> &'a str {
@@ -111,4 +112,94 @@ fn glow_between_two_points_is_never_brighter_than_at_the_brighter_one() {
             assert!(near(v, a + (b - a) * t), "pair {i}, {t:.2} of the way: {v}, with {a} and {b} at its ends");
         }
     }
+}
+
+/// What `ws_over` takes of each of these pixels, given as half floats.
+fn taken(pixels: &[[u16; 4]]) -> Option<Vec<[f32; 4]>> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let code = [
+        "@group(0) @binding(0) var ws_from: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
+const LOOKS = 1u;
+const ws_looks = array(vec4f(1.0));
+fn ws_look_of(a: f32) -> u32 { return 0u; }
+fn ws_nearest_look(a: f32) -> u32 { return 0u; }",
+        part(BLOOM, "fn ws_over("),
+        "@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+  out[id.x] = vec4f(ws_over(vec2i(id.xy), vec2i(textureDimensions(ws_from))), 1.0);
+}",
+    ]
+    .join("\n");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.into()) });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let texture = device.create_texture_with_data(
+        &queue,
+        &wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: pixels.len() as u32, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        },
+        Default::default(),
+        bytemuck::cast_slice(pixels),
+    );
+    let size = (pixels.len() * 16) as u64;
+    let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
+    let out = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+    let back = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+    let view = texture.create_view(&Default::default());
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() },
+        ],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(pixels.len() as u32, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&out, 0, &back, 0, size);
+    queue.submit([encoder.finish()]);
+    back.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = back.slice(..).get_mapped_range().unwrap().to_vec();
+    Some(bytemuck::cast_slice(&bytes).to_vec())
+}
+
+/// The glow is halved and brought back up several times, so whatever isn't a number in one pixel would be a dark patch there,
+/// up to 300 pixels wide.
+#[test]
+fn a_broken_pixel_stays_one_pixel() {
+    const NOT_A_NUMBER: u16 = 0x7e00;
+    const WITHOUT_END: u16 = 0x7c00;
+    const FOUR: u16 = 0x4400;
+    let pixels = [[NOT_A_NUMBER, NOT_A_NUMBER, NOT_A_NUMBER, 0], [NOT_A_NUMBER, FOUR, 0, 0], [WITHOUT_END, WITHOUT_END, FOUR, 0], [FOUR, 0, 0, 0]];
+    let Some(all) = taken(&pixels) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    for (pixel, over) in pixels.iter().zip(&all) {
+        // More than 65,504 would be without end again in the picture it goes to.
+        assert!(over.iter().all(|v| (0.0..=65_504.0).contains(v)), "{pixel:x?} becomes {over:?}");
+    }
+    // A bright one as ever: what is over 1 of it.
+    assert!((all[3][0] - 3.0).abs() < 1e-3, "{:?}", all[3]);
 }

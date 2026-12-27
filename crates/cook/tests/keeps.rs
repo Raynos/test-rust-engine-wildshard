@@ -146,3 +146,12 @@ fn a_mark_that_cannot_hold_is_refused() {
     refused(&|b| b.json.materials[3].far = Some(Keeps { look: "grey".into(), turns: vec![] }), "two such looks already");
     refused(&|b| b.json.materials[1].far = Some(Keeps { look: "red".into(), turns: vec![1.0] }), "isn't one number");
 }
+
+/// The cook asks for this first (cook.rs): once it was said after sixteen minutes.
+#[test]
+fn a_shader_that_is_too_big_is_refused() {
+    let mut b = builder(false);
+    b.json.shaders[0].nodes = 1_201;
+    let said = cook_pack(&b.finish(), &Options::default()).err().expect("refused");
+    assert!(said.contains("(cliff): 1201 nodes"), "{said}");
+}

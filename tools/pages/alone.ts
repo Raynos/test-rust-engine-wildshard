@@ -11,16 +11,14 @@
 //
 // The place on the card is the one of the repo in REPO, or of the one that this file lies in.
 // The page is a built one or what `prepare.ts` leaves in <out>/site. Ends with 0 if all is well.
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { extname, join, normalize } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadavg } from 'node:os';
 import { zstdDecompressSync } from 'node:zlib';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
-import { mustFit } from './fits.ts';
 import { lying } from './names.ts';
+import { plain } from './plain.ts';
 
 const words = process.argv.slice(2);
 const option = (name: string) => { const at = words.indexOf(name); return at < 0 ? '' : words.splice(at, 2)[1] ?? ''; };
@@ -63,22 +61,7 @@ function cells(sent: Buffer): Map<string, number[]> {
   return found;
 }
 
-mustFit(page, data);
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webp': 'image/webp' };
-const server = createServer((ask, answer) => {
-  const path = normalize(decodeURIComponent(new URL(ask.url!, 'http://x').pathname)), file = path.startsWith('/data/') ? join(data, path.slice(6)) : join(page, path);
-  const head = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Accept-Ranges': 'bytes', 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' };
-  if (!existsSync(file) || statSync(file).isDirectory()) return void answer.writeHead(404, head).end();
-  const { size } = statSync(file), part = /^bytes=(\d+)-(\d*)$/.exec(ask.headers.range ?? '');
-  const [start, end] = part ? [+part[1]!, Math.min(part[2] ? +part[2] : size - 1, size - 1)] : [0, size - 1];
-  if (part && start >= size) return void answer.writeHead(416, { ...head, 'Content-Range': `bytes */${size}` }).end();
-  answer.writeHead(part ? 206 : 200, { ...head, 'Content-Length': size ? end - start + 1 : 0, ...(part ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
-  if (!size) return void answer.end();
-  createReadStream(file, { start, end }).on('error', () => answer.destroy()).pipe(answer);
-});
-await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
-// The site online opens through a service worker, only for the two headers that this server sends itself.
-const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${existsSync(join(page, 'page.html')) ? 'page.html' : 'index.html'}`;
+const site = await plain(page, data), base = site.url;
 
 const world = lying(data, 'world.wsworld'), places = existsSync(world) ? cells(readFileSync(world)) : null;
 const zones = readdirSync(data).filter((n) => n.endsWith('.wshard')).map((n) => n.slice(0, -7)).filter((n) => !only.length || only.includes(n));
@@ -145,6 +128,6 @@ await Promise.all([...Array(Math.min(atOnce, jobs.length))].map(async () => {
     for (let job; (job = jobs.shift());) await job(chrome);
   } finally { await chrome.close(); }
 }));
-server.close();
+site.close();
 console.log(`${bad ? `${bad} visits went wrong` : 'every zone is well, alone and in the world'}, ${seconds(began)} s, ${atOnce} at once, load ${loadavg()[0]!.toFixed(0)}`);
 process.exit(bad ? 1 : 0);
