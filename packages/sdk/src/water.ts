@@ -9,6 +9,9 @@ export interface WaterOptions {
   bed: (x: number, z: number) => number;
   /** There is no water below this, such as in a cave or a dry world under the sea. Left out, 2 m below the bed. */
   low?: (x: number, z: number) => number;
+  /** So many metres past the zone's square it goes on, at most 24: onto a beach that lies out there. No cell of it reaches further, the one on
+   * the shore included, so the road round the zone stays dry. Left out, it ends with the square. */
+  past?: number;
 }
 
 /** Where water ends in the open and is meant to: a throat, whose wall of water the zone draws. */
@@ -16,8 +19,8 @@ export interface OpenWater { x: number; z: number; /** Metres from its middle to
 
 /** Metres from one sample to the next. */
 const CELL = 2;
-/** The zone's edge, in cells from its middle. */
-const EDGE = 125;
+/** The edge of the zone's square, in cells from its middle, and how many metres past it water may go: the road's own ground begins there. */
+const SQUARE = 125, MOST_PAST = 24;
 /** Less water than this over the bed is left out. */
 const SHALLOW = 1;
 /** Cells side by side share the lowest `low` of them, if theirs differ by no more than this. */
@@ -28,7 +31,11 @@ export class Water {
   private readonly all: WaterOptions[] = [];
   private throat?: OpenWater;
   /** A sea, a lake or a river. Where two of them lie over each other, the lower one counts for who is under it. */
-  add(options: WaterOptions): void { this.all.push(options); }
+  add(options: WaterOptions): void {
+    const { past = 0 } = options;
+    if (!(past >= 0 && past <= MOST_PAST)) throw new ZoneError('zone.water.add', `it goes ${past} m past the zone's square`, `give 'past' as 0 to ${MOST_PAST} metres: further out lies the road`);
+    this.all.push(options);
+  }
   /** Says that inside this circle the water may end in the open. One in a zone, and no wider than what is drawn: `brims` in crates/physics leaves out
    * what lies in it, and tells how much that is. The engine takes no notice. */
   open(circle: OpenWater): void {
@@ -45,8 +52,8 @@ export class Water {
 
 const short = (n: number): string => `${Math.round(n * 100) / 100 || 0}`;
 
-function rows({ high, bed, low }: WaterOptions): string[] {
-  const wide = 2 * EDGE + 1, count = wide * wide, tops = new Float64Array(count).fill(-Infinity), beds = new Float64Array(count), place = (k: number): [number, number] => [(k % wide - EDGE) * CELL, (Math.floor(k / wide) - EDGE) * CELL];
+function rows({ high, bed, low, past = 0 }: WaterOptions): string[] {
+  const EDGE = SQUARE + Math.max(0, Math.floor((past - CELL / 2) / CELL)), wide = 2 * EDGE + 1, count = wide * wide, tops = new Float64Array(count).fill(-Infinity), beds = new Float64Array(count), place = (k: number): [number, number] => [(k % wide - EDGE) * CELL, (Math.floor(k / wide) - EDGE) * CELL];
   for (let k = 0; k < count; k++) {
     const [x, z] = place(k), top = high(x, z) ?? -Infinity;
     beds[k] = bed(x, z);
