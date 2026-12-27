@@ -783,12 +783,14 @@ fn response_url(scope: &DedicatedWorkerGlobalScope, url: &str) -> String {
     web_sys::Url::new_with_base(url, &base).map_or(url.into(), |u| u.href())
 }
 
-/// The `.tables` of a zone, on their way beside its front.
+/// The `.tables` of a zone, on their way beside its front, or a small file of the world.
 #[derive(Default)]
 struct Tables {
     bytes: Vec<u8>,
     /// Nobody can do without them.
     must_come: bool,
+    /// The browser isn't to give what it has: our store keeps the file, or its name doesn't say what is in it.
+    anew: bool,
 }
 
 impl Sink for Tables {
@@ -802,7 +804,7 @@ impl Sink for Tables {
         self.bytes.add(bytes)
     }
     fn is_kept_elsewhere(&self) -> bool {
-        true
+        self.anew
     }
     fn is_aside(&self) -> bool {
         true
@@ -828,22 +830,33 @@ fn near_in(data: &JsValue) -> Option<(u64, Vec<u32>)> {
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
 fn ask_for_tables(loader: &Loader, steps: &Steps, name: &str, must_come: bool) -> Promise {
     let url = crate::params::beside(&loader.made, name, "tables");
-    ask_for_help(&loader.scope, steps, url, must_come)
+    let tables = Tables {
+        must_come,
+        anew: true,
+        ..Tables::default()
+    };
+    ask_beside(&loader.scope, steps, url, tables)
 }
 
-/// The same for any file that one can do without.
-fn ask_for_help(
+/// The same for a small file of the world. Our store has no place for it: the browser and the service worker keep it. That
+/// is only safe online, where a name never has other bytes than before. In a working folder it does.
+fn ask_for_help(loader: &Loader, steps: &Steps, url: String, must_come: bool) -> Promise {
+    let file = Tables {
+        must_come,
+        anew: loader.made.is_empty(),
+        ..Tables::default()
+    };
+    ask_beside(&loader.scope, steps, url, file)
+}
+
+fn ask_beside(
     scope: &DedicatedWorkerGlobalScope,
     steps: &Steps,
     url: String,
-    must_come: bool,
+    mut file: Tables,
 ) -> Promise {
     let (scope, steps) = (scope.clone(), steps.clone());
     future_to_promise(async move {
-        let mut file = Tables {
-            must_come,
-            ..Tables::default()
-        };
         match fetch(&scope, &url, &steps, &mut file).await {
             Ok(_) => Ok(Uint8Array::from(&file.bytes[..]).into()),
             Err(e) if e.ends_with(&format!("{STATUS}404")) => Ok(JsValue::NULL),
@@ -2032,9 +2045,9 @@ async fn open(
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
-            let list = ask_for_help(scope, &steps, crate::params::with(url, &loader.made, "kinds"), false);
+            let list = ask_for_help(loader, &steps, crate::params::with(url, &loader.made, "kinds"), false);
             // What each zone says of itself. The first picture needs it.
-            said.push((None, ask_for_help(scope, &steps, crate::params::with(url, &loader.made, "traits"), true)));
+            said.push((None, ask_for_help(loader, &steps, crate::params::with(url, &loader.made, "traits"), true)));
             let mut file = InParts::default();
             fetch(scope, url, &steps, &mut file).await?;
             let (size, world_size) = (file.size, file.size as u64);
@@ -2145,11 +2158,11 @@ async fn open(
             let made = &loader.made;
             for f in files.iter().filter(|_| share == 0 && made.is_empty()) {
                 let url = format!("./data/{}.traits", f.name);
-                said.push((Some(f.name.clone()), ask_for_help(scope, &steps, url, true)));
+                said.push((Some(f.name.clone()), ask_for_help(loader, &steps, url, true)));
             }
             if share == 0 && !made.is_empty() {
                 let url = crate::params::beside(made, crate::params::WORLD, "traits");
-                said.push((None, ask_for_help(scope, &steps, url, true)));
+                said.push((None, ask_for_help(loader, &steps, url, true)));
             }
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
             let layout = layout::shuffled(side, files.len() as u32);
