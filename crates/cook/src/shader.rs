@@ -6,16 +6,29 @@ use format::types::{ShaderFunction, ShaderGroup};
 use format::write::ShardParts;
 
 pub const GROUP_FUNCTIONS: usize = 8;
-pub const GROUP_NODES: u32 = 1_200;
 pub const GROUP_BYTES: usize = 64 * 1024;
-pub const MAX_GROUPS: usize = 8;
-pub const FUNCTION_NODES: u32 = 1_200;
+/// Groups for one zone, and steps for one function and for one group: without a word from the zone, and the most it may ask for.
+pub const GROUPS: (usize, usize) = (8, 12);
+pub const STEPS: (u32, u32) = (1_200, 1_600);
 pub const FUNCTION_TEXTURES: u32 = 16;
 pub const MAX_OFFSET: f32 = 2.0;
+
+/// How many groups, and how many steps in each and in each function, this zone may have.
+fn budget(pack: &Pack) -> Result<(usize, u32)> {
+    let Some(b) = &pack.json.zone.budget else { return Ok((GROUPS.0, STEPS.0)) };
+    if !(GROUPS.0..=GROUPS.1).contains(&b.groups) || !(STEPS.0..=STEPS.1).contains(&b.steps) || b.why.trim().is_empty() {
+        return Err(format!(
+            "the zone's budget asks for {} groups and {} steps ('{}'); {} to {} and {} to {} are allowed, with a reason",
+            b.groups, b.steps, b.why, GROUPS.0, GROUPS.1, STEPS.0, STEPS.1
+        ));
+    }
+    Ok((b.groups, b.steps))
+}
 
 /// Fills the shader tables. Returns the function number of each of the pack's shaders.
 pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
     let list = &pack.json.shaders;
+    let (most, steps) = budget(pack)?;
     for (i, s) in list.iter().enumerate() {
         let what = format!("shaders[{i}] ({})", s.name);
         if s.name.is_empty()
@@ -30,9 +43,9 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
         if !s.wgsl.contains(&format!("fn surface_{}(", s.name)) {
             return Err(format!("{what}: has no function surface_{}", s.name));
         }
-        if s.nodes > FUNCTION_NODES || s.textures > FUNCTION_TEXTURES {
+        if s.nodes > steps || s.textures > FUNCTION_TEXTURES {
             return Err(format!(
-                "{what}: {} nodes and {} textures; at most {FUNCTION_NODES} and {FUNCTION_TEXTURES}",
+                "{what}: {} nodes and {} textures; at most {steps} and {FUNCTION_TEXTURES}",
                 s.nodes, s.textures
             ));
         }
@@ -52,7 +65,7 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
             .enumerate()
             .filter(|(_, g)| {
                 g.len() < GROUP_FUNCTIONS
-                    && nodes(g) + list[i].nodes <= GROUP_NODES
+                    && nodes(g) + list[i].nodes <= steps
                     && bytes(g) + list[i].wgsl.len() < GROUP_BYTES
             })
             .max_by_key(|(k, g)| (nodes(g), std::cmp::Reverse(*k)))
@@ -62,9 +75,9 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
             None => groups.push(vec![i]),
         }
     }
-    if groups.len() > MAX_GROUPS {
+    if groups.len() > most {
         return Err(format!(
-            "the zone's {} shaders need {} groups; at most {MAX_GROUPS} are allowed",
+            "the zone's {} shaders need {} groups; at most {most} are allowed",
             list.len(),
             groups.len()
         ));
@@ -106,4 +119,48 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
         });
     }
     Ok(numbers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wspack::{Budget, PackBuilder, ShaderModule};
+
+    /// A zone with this many shaders of so many steps: how many groups it gets, or what the cook says.
+    fn cooked(count: usize, nodes: u32, budget: Option<(usize, u32, &str)>) -> Result<usize> {
+        let mut b = PackBuilder::new("test", [0.0; 6]);
+        b.json.zone.budget = budget.map(|(groups, steps, why)| Budget { groups, steps, why: why.into() });
+        b.json.shaders = (0..count)
+            .map(|i| ShaderModule {
+                name: format!("s{i}"),
+                wgsl: format!("fn surface_s{i}() {{}}"),
+                hash: String::new(),
+                nodes,
+                textures: 0,
+                max_offset: 0.0,
+                uses_extra: vec![],
+                animated: false,
+            })
+            .collect();
+        let pack = Pack::read(&b.finish())?;
+        let mut out = ShardParts::default();
+        group_shaders(&pack, &mut out).map(|_| out.shader_groups.len())
+    }
+
+    #[test]
+    fn a_zone_that_says_nothing_has_8_groups_of_1200_steps() {
+        assert_eq!(cooked(8, 1_200, None), Ok(8));
+        assert!(cooked(9, 1_200, None).unwrap_err().contains("at most 8"));
+        assert!(cooked(1, 1_201, None).unwrap_err().contains("at most 1200"));
+    }
+
+    #[test]
+    fn a_zone_may_ask_for_12_groups_and_1600_steps_with_a_reason() {
+        assert_eq!(cooked(10, 1_200, Some((10, 1_200, "its ground"))), Ok(10));
+        assert!(cooked(11, 1_200, Some((10, 1_200, "its ground"))).unwrap_err().contains("at most 10"));
+        assert_eq!(cooked(12, 1_600, Some((12, 1_600, "its ground"))), Ok(12));
+        for wrong in [(13, 1_200, "x"), (7, 1_200, "x"), (8, 1_601, "x"), (8, 900, "x"), (10, 1_200, " ")] {
+            assert!(cooked(1, 10, Some(wrong)).unwrap_err().contains("budget"), "{wrong:?}");
+        }
+    }
 }

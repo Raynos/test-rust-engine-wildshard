@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { paint, surface, wgsl } from '../src/index.ts';
+import { defineZone, paint, surface, wgsl, type Zone } from '../src/index.ts';
 import { box, build, close, refuses } from './helpers.ts';
 
 const body = (name: string, inside = ''): string => `fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { ${inside} return Surface(p.col.rgb, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }`;
@@ -59,7 +59,7 @@ test('shaders that break the rules are stopped by name', async () => {
   await refuses(make({ code: `${body('bad')} fn helper() {}` }), /bad/, /helper could clash/);
   await refuses(make({ code: body('bad', 'let x = $speed;') }), /bad/, /\$speed is neither/);
   await refuses(make({ maxOffset: 1 }), /bad/, /moves no points/);
-  await refuses(make({ code: body('bad', `let a = 1.0${' + 1.0'.repeat(1201)};`) }), /bad/, /steps, and the most is 1200/);
+  await refuses(make({ code: body('bad', `let a = 1.0${' + 1.0'.repeat(1601)};`) }), /bad/, /steps, and the most is 1600/);
   await refuses(make({ textures: Array.from({ length: 17 }, (_, i) => `t${i}`) }), /bad/, /17 textures, and the most is 16/);
   await refuses(make({ params: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`v${i}`, [0, 0, 0, 0]])) }), /bad/, /36 numbers/);
   const good = wgsl({ name: 'good', params: { scale: 1 }, code: body('good') });
@@ -99,4 +99,13 @@ test('fog can be left off, on a shader and on an ordinary material', async () =>
   const open = await build((zone) => zone.add(box('a', surface(own, {}, { fog: false })), box('b', new THREE.MeshStandardMaterial({ fog: false })), box('c', new THREE.MeshStandardMaterial())));
   assert.deepEqual(open.pack.materials.map((m) => m.fog), [false, false, undefined]);
   assert.deepEqual(open.pack.losses, []);
+});
+
+test('a zone asks for more shader groups and steps by itself, with a reason', async () => {
+  const long = wgsl({ name: 'long', code: `fn surface_long(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface { let a = 1.0${' + 1.0'.repeat(1300)}; return Surface(vec3f(a), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 0.0); }` });
+  const make = (zone: Zone): void => { zone.add(new THREE.Mesh(new THREE.BoxGeometry(), surface(long) as unknown as THREE.Material)); };
+  await refuses(make, /shader 'long'/, /1\d\d\d steps, and the most is 1200/);
+  assert.deepEqual((await build(make, {}, { steps: 1600, why: ' its ground ' })).pack.zone.budget, { groups: 8, steps: 1600, why: 'its ground' });
+  assert.equal((await build(() => {})).pack.zone.budget, undefined);
+  for (const budget of [{ groups: 13, why: 'x' }, { groups: 7, why: 'x' }, { steps: 1601, why: 'x' }, { steps: 1300.5, why: 'x' }, { groups: 10, why: ' ' }]) assert.throws(() => defineZone({ slug: 'test', budget }, () => {}), /its budget is/);
 });
