@@ -16,7 +16,7 @@ const outward = (side: Side, p: readonly number[]): number => (side === 'east' ?
 
 test('walls stand upright on every side, their faces to the road and their backs in the sheet', () => {
   for (const side of SIDES) {
-    const { walls, tufts } = wallsOn(side, face(side, 100, 40), [piece], 1); assert.ok(walls.length > 100, `${side}: ${walls.length}`); assert.equal(tufts.length, walls.length * 24);
+    const { walls, tufts } = wallsOn(side, face(side, 100, 40), [piece], 1); assert.ok(walls.length > 100, `${side}: ${walls.length}`); assert.ok(tufts.length > walls.length * 12 && tufts.length <= walls.length * 24, 'two on each of the first lot');
     for (const { xf } of walls) {
       const foot = put(xf, [0, 0, 0]), top = put(xf, [0, 8, 0]), front = put(xf, [0, 4, .4]), back = put(xf, [0, 4, -2.4]);
       assert.ok(top[1]! - foot[1]! > 7.9, 'upright'); assert.ok(outward(side, front) > SIDE + .5, 'its front is out of the sheet'); assert.ok(outward(side, back) < SIDE, 'and its back in it');
@@ -31,6 +31,19 @@ test('they cover the face, and none stands over the brink or past its ends', () 
   // every place of the face lies behind a wall, but for a few gaps between them
   let bare = 0, all = 0; for (let s = -90; s <= 90; s += 2) for (let y = 3; y <= 37; y += 2) { all++; if (!walls.some(({ xf }) => { const [x, h] = put(xf, [0, 0, 0]) as [number, number]; const k = Math.hypot(xf[0]!, xf[4]!, xf[8]!); return Math.abs(s - x) < 4 * k && y > h - .5 && y < h + 10 * k; })) bare++; }
   assert.ok(bare / all < .02, `${bare} of ${all}`);
+});
+
+test('where a piece has holes, a second lot stands behind the first and hides most of them', () => {
+  // A piece of which only every other half is there.
+  const cover = new Set<number>(); for (let x = -3.75; x < 0; x += .5) for (let y = -.25; y < 10; y += .5) cover.add((Math.floor(x / .5) + 4096) * 8192 + Math.floor(y / .5) + 4096);
+  const sheet = face('north', 100, 40), full = wallsOn('north', sheet, [piece], 1), half = wallsOn('north', sheet, [{ ...piece, cover }], 1);
+  assert.ok(half.first > full.first && half.bare < half.first * .6, `${full.first}, ${half.first} and then ${half.bare} of ${half.face}`);
+  const out = new Set(half.walls.map(({ xf }) => (outward('north', put(xf, [0, 0, 0])) - SIDE > .95 ? 'before' : 'behind'))); assert.equal(out.size, 2);
+});
+
+test('the corner where two cliffs meet does not stay bare', () => {
+  const { walls } = wallsOn('west', face('west', SIDE, 40), [piece], 1), at = walls.map(({ xf }) => put(xf, [0, 4, 0])[2]!);
+  assert.ok(Math.max(...at) > SIDE - 6 && Math.min(...at) < 6 - SIDE, `${Math.min(...at)} to ${Math.max(...at)}`);
 });
 
 test('a low bank stays bare, and the same place gets the same walls again', () => {

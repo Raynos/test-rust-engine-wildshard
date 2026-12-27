@@ -262,6 +262,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       const own = name === 'cliff' ? worn : null, i = pack.instances.push({ mesh: m, material: own ? own.rock : material, space: 0, xf: data.add(whole, 12), ...(own ? {} : { tint: data.add(Float32Array.of(...colours[s], 1), 4) }), kind: verge.kind }) - 1;
       if (own) {
         if (own.colour) pack.meshes[m]!.col = data.add(Float32Array.from({ length: sheet.pos.length / 3 * 4 }, (_, k) => own.colour![k % 4]!), 4);
+        if (own.extra) pack.meshes[m]!.extra = Object.entries(own.extra).map(([name, v]) => ({ name, size: v.length, data: data.add(Float32Array.from({ length: sheet.pos.length / 3 * v.length }, (_, k) => v[k % v.length]!), v.length) }));
         const n = clad(pack, (rows) => data.add(Float32Array.from(rows), 12), own, s, sheet, SIDES.indexOf(s) * 100); if (n) stones.push(`${s} ${n}`);
       }
       if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
