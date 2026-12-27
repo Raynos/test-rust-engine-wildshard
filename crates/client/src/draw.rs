@@ -2196,6 +2196,11 @@ async fn run(
     let word = |name| get(data, name).as_string().unwrap_or_default();
     let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    if let Ok(pose) = Pose::try_from(numbers_in(data, "at"))
+        && pose.iter().all(|n| n.abs() < 1e6)
+    {
+        params.at = Some(pose);
+    }
     let navigator = get(scope, "navigator");
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
     let phone = get(data, "phone").is_truthy();

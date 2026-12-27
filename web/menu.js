@@ -1209,6 +1209,8 @@
     back = JSON.parse(sessionStorage.getItem("engine2.back"));
     if (crossOriginIsolated) sessionStorage.removeItem("engine2.back");
   } catch { /* no storage */ }
+  // The engine begins there, `page.rs`: else it would load the first view of the start, and then that of this place.
+  if (back?.pose) window.startsAt = back.pose;
   if (before) chosen = before;
   void still(chosen);
   choose(chosen);

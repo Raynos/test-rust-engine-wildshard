@@ -1378,6 +1378,9 @@ pub fn start() -> Result<(), JsValue> {
     // What the names of the world's files end in, if they have the release in them.
     let made = document.query_selector("meta[name=made]")?;
     let made = made.and_then(|m| m.get_attribute("content"));
+    // Where the page before stood, if this one loaded itself again: `web/menu.js` says it.
+    let at = get(&window, "startsAt");
+    let at = Array::is_array(&at).then(|| Float64Array::new(&at));
     let passed = Array::of1(&off);
     if let Some(port) = &steps {
         passed.push(port);
@@ -1397,6 +1400,7 @@ pub fn start() -> Result<(), JsValue> {
             ("picked", get(&window, "pickedGraphics")),
             ("begin", begin.into()),
             ("made", made.into()),
+            ("at", at.into()),
         ],
         &passed,
     )?;
