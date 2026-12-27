@@ -118,12 +118,16 @@ is stored, and move no point by more than the distance given.
 - **The sea ends in a hard line** at the zone's edge in pictures of the zone alone,
   with plain sky colour beyond. That is expected: neighbours stand there in the grid.
 - Left out of the Deep's newer parts: what the story switches (the ring round the Throne, the great
-  lanterns that lift the sky, the crown), the rainbow and the small lights under the ceiling, and
-  the ramps out of the Throne's bowl. The room has them since `e07dcadb`.
+  lanterns that lift the sky, the crown) and the small lights under the ceiling. The room has them
+  since `e07dcadb`. The ceiling hangs over the three unlit lanterns as there, but it doesn't
+  breathe (in the room 1.6 m up and down).
+- The zone needs two kit files of the room. If the room's folder isn't found, the build only warns
+  ("kit set port not loaded, the sites draw their primitives") and draws plain blocks. So read the
+  build's text before a cook.
 - Left out: people, beasts, enemies, quest things, small moored boats, bubbles and embers.
 - Left out because they need zone code: storm fronts, waterspouts, rain.
 - The net of light doesn't fall on built things in the Deep, only on its floor. It would need a
-  ninth group of shaders, and the cook takes eight.
+  ninth group of shaders. A zone can ask for up to twelve now (`budget`); this one doesn't yet.
 - The Deep's ceiling lacks the room's finest white threads.
 - Far swell streaks and trains of foam are smaller and fainter than in the room.
 - Cables of the zip lines don't fade when they get thinner than a pixel.
