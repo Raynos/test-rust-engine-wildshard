@@ -116,8 +116,11 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   /* A phone neither zooms, nor marks words, nor pulls the page down to load it again. `touch.js` has the way out for a picture that is
-     zoomed all the same. */
-  body { touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+     zoomed all the same. It is said to every element: what scrolls by itself doesn't take it from the body, and there Safari zoomed,
+     whatever the page answered to the gesture. So `manipulation`, which lets two fingers through, is for no button either. */
+  * { touch-action: pan-x pan-y; }
+  input[type=range] { touch-action: pan-y; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #view { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
   #overlay {
     position: fixed; left: 8px; top: 8px; margin: 0; padding: 8px 10px;

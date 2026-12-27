@@ -13,7 +13,7 @@
 }
 #menu { position: fixed; inset: 0; z-index: 20; overflow: hidden; }
 #menu[hidden], #menu [hidden] { display: none !important; }
-#menu button, #menu-report button { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+#menu button, #menu-report button { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; cursor: pointer; }
 #menu button:focus, #menu-report button:focus { outline: none; }
 
 /* The still pictures, one over the other, until the engine's own picture is whole. While the world

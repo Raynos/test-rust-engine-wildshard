@@ -134,6 +134,8 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     same('two fingers may only scroll the menu', await p.evaluate(`[getComputedStyle(document.body).touchAction, 'playing' in document.documentElement.dataset]`), ['pan-x pan-y', false]);
     const cdp = engine === 'chromium' ? await context.newCDPSession(p) : null, touch = (type: string, ...points: number[][]) => cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     const scale = () => p.evaluate('visualViewport.scale');
+    /** Whatever lets two fingers zoom. What scrolls by itself doesn't take it from the page around it: an iPhone zoomed in the sheets. */
+    const zooms = () => p.evaluate(() => [...document.querySelectorAll('html, body, body *')].filter((e) => !(e instanceof SVGElement) && /auto|manipulation|pinch-zoom/.test(getComputedStyle(e).touchAction)).map((e) => `${e.tagName} ${e.id || e.className}`));
     /** Two fingers, so far from the middle of what is seen, and then so far. */
     const pinch = async (from: number, to: number) => {
       const at = (d: number) => [[width / 2 - d, height / 2], [width / 2 + d, height / 2]];
@@ -142,6 +144,7 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       await touch('touchEnd');
       await sleep(500);
     };
+    same('nothing in the menu lets two fingers zoom', await zooms(), []);
     if (cdp) {
       await pinch(30, 120);
       same('two fingers apart in the menu', await scale(), 1);
@@ -354,8 +357,10 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await put({ way: 1 });
     await sleep(500);
     const before = await p.evaluate(look);
+    same('nothing in the game lets two fingers zoom', await zooms(), []);
     await p.locator('#minimap').tap();
     await mode('map');
+    same('nothing on the map lets two fingers zoom', await zooms(), []);
     await sleep(700);
     same('under the map no buttons', (await p.evaluate(look)).words, []);
     await photo('large map');
@@ -385,11 +390,50 @@ async function visit(engine: string, [width, height]: readonly [number, number])
     await p.locator('#menu .item', { hasText: 'Settings' }).tap();
     await sleep(300);
     await photo('settings');
+    // Each sheet, also scrolled down, and the sliders in it go with one finger.
+    const sheet = async (name: string) => {
+      await p.evaluate(`for (const e of document.querySelectorAll('#menu details')) e.open = true`);
+      await sleep(100);
+      same(`nothing in ${name} lets two fingers zoom`, await zooms(), []);
+      if (!cdp) return;
+      for (const end of [0, 1e6]) {
+        await p.evaluate(`document.querySelector('#menu .sheet').scrollTop = ${end}`);
+        await pinch(30, 120);
+        same(`two fingers apart in ${name}${end ? ', scrolled down' : ''}`, await scale(), 1);
+      }
+      await p.evaluate(`document.querySelector('#menu .sheet').scrollTop = 0`);
+      if (!await p.evaluate(`(() => { const e = document.querySelector('#menu .sheet'); return e.scrollHeight > e.clientHeight + 60; })()`)) return;
+      await touch('touchStart', [width / 2, height * 0.7]);
+      for (let i = 1; i <= 10; i++) { await touch('touchMove', [width / 2, height * (0.7 - 0.04 * i)]); await sleep(16); }
+      await touch('touchEnd');
+      await sleep(400);
+      same(`one finger scrolls ${name}`, await p.evaluate(`document.querySelector('#menu .sheet').scrollTop > 20`), true);
+    };
+    await sheet('settings');
+    for (const slider of await p.locator('#menu .sheet input[type=range]').all()) {
+      const name = await slider.getAttribute('aria-label') ?? 'speed';
+      same(`${name}: up and down scrolls, along it is the slider's`, await slider.evaluate((e: Element) => getComputedStyle(e).touchAction), 'pan-y');
+      if (!cdp) continue;
+      await slider.scrollIntoViewIfNeeded();
+      const box = (await slider.boundingBox())!, y = box.y + box.height / 2, value = () => slider.evaluate((e: any) => (e.value - e.min) / (e.max - e.min));
+      for (const [from, to] of [[0.5, 0.95], [0.95, 0.1]]) {
+        await touch('touchStart', [box.x + box.width * from, y]);
+        for (let i = 1; i <= 12; i++) { await touch('touchMove', [box.x + box.width * (from + (to - from) * i / 12), y]); await sleep(16); }
+        await touch('touchEnd');
+        await sleep(200);
+        const now = await value();
+        same(`${name}: a finger draws it to ${to}`, Math.abs(now - to) < 0.12 || now, true);
+      }
+    }
     const field = p.locator('#menu input.name');
     await field.scrollIntoViewIfNeeded();
     await field.tap();
     await field.fill('Test Heron');
     same("one's name can be written", [await field.inputValue(), await p.evaluate(`getComputedStyle(document.querySelector('#menu input.name')).webkitUserSelect`)], ['Test Heron', 'text']);
+    await p.locator('#menu .sheet .back').tap();
+    await p.locator('#menu .item', { hasText: 'Controls' }).tap();
+    await sleep(300);
+    await sheet('controls');
     await p.locator('#menu .sheet .back').tap();
     await p.locator('#menu .play').tap();
     await mode('flying');

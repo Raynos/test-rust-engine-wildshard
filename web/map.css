@@ -8,14 +8,14 @@
 #map[hidden], #map [hidden], #minimap[hidden], #fps[hidden], #numbers[hidden] { display: none !important; }
 
 /* The small one, under the version at the upper right. */
-#minimap { position: fixed; z-index: 11; top: 44px; right: 20px; width: 172px; height: 208px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+#minimap { position: fixed; z-index: 11; top: 44px; right: 20px; width: 172px; height: 208px; padding: 0; border: 0; background: none; cursor: pointer; }
 #minimap:focus { outline: none; }
 /* map.js gives it its size. Nothing here may clip, blur or shade what lies over the engine's picture. */
 #minimap canvas { position: absolute; contain: strict; pointer-events: none; }
 
 /* Frames a second, with two thumbs only: one short line right under the round map. A new zone's name takes its place for a moment.
    The bar is 18 pixels high, and the rest is for the finger. */
-#fps { position: fixed; z-index: 11; width: 156px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#fps { position: fixed; z-index: 11; width: 156px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #fps:focus { outline: none; }
 #fps canvas { position: absolute; inset: 0; width: 100%; height: 100%; contain: strict; pointer-events: none; }
 html:not([data-thumbs]) :is(#fps, #numbers) { display: none; }
@@ -42,7 +42,7 @@ html[data-thumbs][data-playing] #sharpening { box-sizing: border-box; top: max(1
 #map { position: fixed; inset: 0; z-index: 22; overflow: hidden; background: #08121c; outline: none; }
 #map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 #map canvas.held { cursor: grabbing; }
-#map button { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+#map button { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; cursor: pointer; }
 #map button:focus { outline: none; }
 #map button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #map header { position: absolute; left: 36px; right: 36px; top: 34px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
