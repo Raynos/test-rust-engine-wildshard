@@ -112,11 +112,16 @@
   let steered = false;
   /** Somebody flies, or did: early, or because all is here. */
   let entered = false;
-  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. */
-  const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
+  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. On a phone in
+   *  low graphics the first view is enough, `light`: the rest comes in flight, and there is no second button. */
+  const allHere = () => {
+    const now = window.loadingScreen?.progress?.();
+    return !!engine() && (now?.enough || (now?.ready ?? steers()));
+  };
+  const light = () => !!window.loadingScreen?.progress?.().light;
   /** Every zone is there in simple form, and the rest is still coming: enough to fly early. A place away
    *  from the start only if the engine takes a camera already. */
-  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (chosen === HOME || steers());
+  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !light() && !allHere() && (chosen === HOME || steers());
   const canFly = () => entered || allHere();
 
   /** Which zones the world has, and which one stands in each cell: -1 is an empty one. Online the page says it
@@ -340,7 +345,7 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
+  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : light() ? "Starts with the first view" : "Starts once everything is here");
   function choose(kind) {
     const other = kind !== chosen;
     chosen = kind;
@@ -508,7 +513,7 @@
     set(cardsHelp, "Enter goes there, Esc resumes");
     // It would count the download as well.
     items.Benchmark.button.disabled = !allHere();
-    set(items.Benchmark.fact, allHere() ? "one minute" : "when all is here");
+    set(items.Benchmark.fact, allHere() ? "one minute" : light() ? "with the first view" : "when all is here");
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
@@ -1017,10 +1022,10 @@
     const now = window.loadingScreen?.progress?.();
     if (!now) return;
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
-    set(comeText, now.trouble || now.moving || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    set(comeText, now.trouble || now.moving || (now.light ? now.near || "Loading" : null) || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
     // Before it works it says what it waits for, where the loading screen knows that.
-    const can = early(), waits = can || !now.near ? "" : now.near;
+    const can = early(), waits = can || now.light || !now.near ? "" : now.near;
     soon.hidden = !can && !waits;
     soon.disabled = !can;
     soon.children[1].hidden = !!waits;
@@ -1031,6 +1036,7 @@
     const loading = window.loadingScreen;
     // It may have an error to tell already, and its buttons must work then.
     if (loading?.progress?.().fault) return leave();
+    if (mode === "title" && !window.held) set(playFact, startFact());   // what it waits for, the loading screen knows
     if (loading) {
       // An error is the loading screen's to tell, and nothing may lie over it.
       const fail = loading.fail;
