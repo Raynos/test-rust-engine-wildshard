@@ -134,8 +134,8 @@ export async function lives(page: string, data: string, world: string): Promise<
     const bind = new Function('self', `${readFileSync(join(page, 'folk.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
     const sent = readFileSync(lying(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(lying(data, `${world}.ways`));
-    const texts = ['winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
-    const folk = new bind.Folk(new Uint8Array(sent), 0, 1);
+    const [traits, ...texts] = ['traits', 'winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
+    const folk = new bind.Folk(new Uint8Array(sent), traits, 0, 1);
     for (const zone of zones) {
       // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
       const none = new Uint8Array(), root = read(join(data, `${zone}.wshard`)).subarray(224, 240);
