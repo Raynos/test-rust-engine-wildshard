@@ -96,6 +96,7 @@ if (!card) {
   writeFileSync(join(page, 'client_bg.wasm'), '');
   writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
+  writeFileSync(join(data, 'world.traits'), 'world 1\nhome village\nhero spirit\nhero rook\n');
   writeFileSync(join(data, 'world.wsworld'), world(['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'], 9));
 }
 /** A port that nobody uses just now. */
