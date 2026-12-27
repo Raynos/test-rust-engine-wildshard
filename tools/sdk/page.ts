@@ -12,8 +12,8 @@ const CUTS: [string, RegExp, string][] = [
   ['index.html', /\n *if \([^\n]+a\.href = `https:\/\/github\.com\/[^\n]+/, ''],
   ['menu.js', /\(\) => location\.assign\("https:[^"]+"\)/, '() => {}'],
 ];
-/** Addresses that stay: names of a format, which nobody asks for. */
-const NAMES = /^https?:\/\/(?:www\.w3\.org|pieces\.invalid)\//;
+/** Addresses that stay, since nobody asks for them: names of a format, and the manual that wasm-bindgen names in its comments. */
+const NAMES = /^https?:\/\/(?:www\.w3\.org|pieces\.invalid|developer\.mozilla\.org\/en-US\/docs)\//;
 
 /** `from`: the built page. `credits`: the engine's own thanks, without any zone's. */
 export function pageForAuthors(from: string, to: string, credits: string): void {

@@ -14,6 +14,7 @@ function within(look: (from: string, to: string) => void): void {
 
 test("an author's page knows no address, and has nothing of our zones", () => within((from, to) => {
   assert.ok(foreign(from).length >= 4, 'our own page has some');
+  writeFileSync(join(from, 'client.js'), '// See https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/typeof#description\n');
   pageForAuthors(from, to, 'CREDITS\n');
   assert.deepEqual(foreign(to), []);
   assert.ok(!existsSync(join(to, 'menu'))); assert.equal(readFileSync(join(to, 'credits.txt'), 'utf8'), 'CREDITS\n');
