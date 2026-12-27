@@ -52,6 +52,13 @@ pub mod part {
     pub const CUT_OUT: u32 = 256;
     /// The painted look's three texts, where there is the one that does for all: `wgsl::every_look`.
     pub const SINGLE: u32 = 512;
+    /// Of `PEOPLE`, whoever lives in the zone: all of them, all but their bones, and only the inside of their triangles.
+    pub const BODIES: u32 = 1024;
+    pub const BODIES_DRAWN: u32 = 2048;
+    pub const BODIES_FILLED: u32 = 4096;
+    /// From this bit on, four with how many times more they are worked out and drawn, each further to the side and
+    /// narrower by a 24th, so that none hides another: a picture's time wavers by more than what a street of them costs.
+    pub const BODIES_MORE: u32 = 16;
 }
 
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
@@ -222,6 +229,8 @@ pub struct Renderer {
     /// Everybody else, by the same seats: the nearest few, and all others in one. Empty until somebody is there.
     pub others: [Vec<HeroPainter>; SEATS],
     pub crowds: [Option<CrowdPainter>; SEATS],
+    /// The people who live in the zone that one is in.
+    pub bodies: Option<crate::bodies::BodyPainter>,
     /// What the nearest few ride: by kind, and for each of them in the order of `others`. Empty until somebody does.
     pub steeds: Vec<Vec<HeroPainter>>,
     /// And what all others ride, by kind.
@@ -469,6 +478,7 @@ impl Renderer {
             ridden: false,
             others: Default::default(),
             crowds: Default::default(),
+            bodies: None,
             steeds: Vec::new(),
             herds: Vec::new(),
             names: None,
@@ -901,7 +911,11 @@ impl Renderer {
         };
         let crowds = || self.crowds.iter().chain(&self.herds).flatten();
         near().for_each(|n| n.begin(encoder));
-        if near().any(HeroPainter::is_there) || crowds().any(CrowdPainter::is_there) {
+        let bodies = self.bodies.as_ref().filter(|f| !f.scene.is_empty() && self.skip & part::BODIES == 0);
+        if near().any(HeroPainter::is_there)
+            || crowds().any(CrowdPainter::is_there)
+            || bodies.is_some()
+        {
             let pass = encoder.begin_compute_pass();
             // One's own mount goes by who sits on it. Everybody else is asked for their water: `HeroPainter::water`.
             let still = self.mount.iter();
@@ -912,6 +926,9 @@ impl Renderer {
                 n.find(&pass, &self.pools, self.heave_of(n));
             });
             crowds().for_each(|c| c.prepare(&pass, &self.pools));
+            if let Some(f) = bodies {
+                (0..self.bodies_times()).for_each(|_| f.prepare(&pass, &self.pools));
+            }
             pass.end();
         }
         people().for_each(|p| p.lay(encoder, &self.pools, []));
@@ -1571,10 +1588,30 @@ impl Renderer {
         self.crowds.iter().chain(&self.herds).flatten()
     }
 
+    fn bodies_times(&self) -> u32 {
+        1 + (self.skip >> part::BODIES_MORE & 15)
+    }
     /// Everybody's shadow, and what of them is solid.
     fn draw_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
         self.near_people().for_each(|n| n.draw(pass, &self.pools));
         self.far_people().for_each(|c| c.draw(pass, &self.pools));
+        let without = part::BODIES | part::BODIES_DRAWN;
+        for f in self.bodies.iter().filter(|_| self.skip & without == 0) {
+            let [w, h] = self.picture();
+            if self.skip & part::BODIES_FILLED != 0 {
+                pass.set_scissor_rect(0, 0, 1, 1);
+            }
+            f.draw(pass, &self.pools);
+            for i in 1..self.bodies_times() {
+                let aside = (i * w / 24) as f32;
+                pass.set_viewport(aside, 0.0, w as f32 - aside, h as f32, 0.0, 1.0);
+                f.draw(pass, &self.pools);
+                pass.set_viewport(0.0, 0.0, w as f32, h as f32, 0.0, 1.0);
+            }
+            if self.skip & part::BODIES_FILLED != 0 {
+                pass.set_scissor_rect(0, 0, w, h);
+            }
+        }
     }
 
     /// What of them one sees through: after the sky, or that would be missing behind it.

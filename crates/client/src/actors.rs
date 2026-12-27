@@ -1,0 +1,566 @@
+//! Whatever lives in a zone: where each actor is, how fine they are drawn, and who is spoken to. Where they are
+//! follows from the world's clock, so everybody sees them at the same place and no server has to say it. Only whom one
+//! talks to waits for a moment, on this page alone, and then catches up.
+
+use crate::camera::WorldPos;
+use crate::crowd::Sight;
+use crate::reach::{Reach, What};
+use actors::talk::{self, Facts};
+use actors::{Does, Moment, Now, Rounds, mix, short};
+use format::life::{LEVELS, Life};
+use glam::Vec3;
+use gpu::crowd::{ASKED, Share};
+use gpu::bodies::{Draw, ROWS, Scene, Stands};
+use net::Name;
+
+/// Nobody is drawn: the level after all others.
+const GONE: usize = LEVELS;
+/// Whoever has a level keeps it a little longer: metres as a part more.
+const STAYS: f32 = 1.08;
+/// Seconds in which one level grows over into the next.
+const GROWS: f32 = 0.25;
+/// Smaller than so many pixels nobody is drawn.
+const PIXELS: f32 = 2.0;
+/// The usual lens: half of what it sees, up and down, one metre ahead.
+const LENS: f32 = 0.5774;
+/// Whoever is so many metres higher or lower is on another floor, and nobody looks at them.
+const FLOOR: f32 = 3.0;
+
+#[derive(Clone, Copy, Debug)]
+struct One {
+    level: usize,
+    /// The level that comes, and how much of it is there.
+    next: Option<(usize, f32)>,
+    /// The light of the ground under them is known.
+    lit: bool,
+    now: Now,
+    /// Seconds that they are behind the clock.
+    late: f64,
+    /// Radians that they have turned from where they would look, and how much they talk or listen.
+    turned: f32,
+    talks: f32,
+    from_eye: Vec3,
+    /// Metres from the eye with the usual lens.
+    off: f32,
+}
+
+/// A talk that goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Talk {
+    pub with: usize,
+    /// A page of what they say, and the how many-th it is.
+    pub page: u32,
+    pub line: u32,
+}
+
+/// Who looks, in this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Watch {
+    pub sight: Sight,
+    /// The player's own eyes. None: nobody is there on foot, so nobody turns to them.
+    pub eyes: Option<WorldPos>,
+    /// Seconds of the world's clock.
+    pub clock: f64,
+    pub dt: f32,
+}
+
+#[derive(Debug)]
+pub struct Actors {
+    rounds: Rounds,
+    all: Vec<One>,
+    /// By manner: what stands over somebody whom one can press E at.
+    hints: Vec<Option<Name>>,
+    /// How often each was spoken to since the page was opened.
+    times: Vec<u32>,
+    hour: f32,
+    order: Vec<u16>,
+    moments: Vec<Moment>,
+    talk: Option<Talk>,
+    /// Whose light is next, and whether it is looked for in this frame.
+    turn: usize,
+    looks: bool,
+    /// Their voices are on the way, so nobody can be spoken to yet.
+    pub waits: bool,
+}
+
+impl Actors {
+    /// `phone`: it has a button, and no E.
+    pub fn new(life: &Life, phone: bool) -> Self {
+        let many = life.actors.len();
+        let one = One {
+            level: GONE,
+            next: None,
+            lit: false,
+            now: Now::NOWHERE,
+            late: 0.0,
+            turned: 0.0,
+            talks: 0.0,
+            from_eye: Vec3::ZERO,
+            off: 0.0,
+        };
+        let hints = life.manners.iter().map(|m| Reach::hint_of(life.word(m.word), phone));
+        Self {
+            rounds: Rounds::new(life),
+            all: vec![one; many],
+            hints: hints.collect(),
+            times: vec![0; many],
+            hour: 0.0,
+            order: Vec::with_capacity(many),
+            moments: Vec::with_capacity(8),
+            talk: None,
+            turn: 0,
+            looks: false,
+            waits: false,
+        }
+    }
+
+    pub fn talk(&self) -> Option<Talk> {
+        self.talk
+    }
+    fn facts(&self, with: usize) -> Facts {
+        Facts { hour: self.hour, times: self.times[with] as f32 }
+    }
+    /// What they would say first.
+    pub fn first(&self, life: &Life, with: usize) -> Option<Talk> {
+        let page = talk::first(life, life.actors.get(with)?.talk, &self.facts(with))?;
+        Some(Talk { with, page, line: 0 })
+    }
+    /// E was pressed at somebody: they say their first page.
+    pub fn speak(&mut self, life: &Life, with: usize) {
+        self.talk = self.first(life, with);
+        if self.talk.is_some() {
+            self.times[with] += 1;
+        }
+    }
+    /// What this talk goes by: they count as spoken to only for the next one.
+    fn known(&self, t: Talk) -> Facts {
+        let facts = self.facts(t.with);
+        Facts { times: facts.times - 1.0, ..facts }
+    }
+    /// The nth of the answers that one can give now, counted among all of the page's.
+    pub fn answer(&self, life: &Life, t: Talk, nth: usize) -> Option<u32> {
+        let page = talk::page(life, life.actors[t.with].talk, t.page);
+        talk::answers(life, page, &self.known(t)).nth(nth)
+    }
+    /// The page after this one, or after that answer. None: it was the last.
+    pub fn next(&self, life: &Life, t: Talk, answer: Option<u32>) -> Option<Talk> {
+        let page = talk::after(life, life.actors[t.with].talk, t.page, answer, &self.known(t))?;
+        Some(Talk { page, line: t.line + 1, ..t })
+    }
+    /// The next page, or it is over. A question waits for one of its answers.
+    pub fn go_on(&mut self, life: &Life) {
+        self.talk = self.talk.and_then(|t| match self.answer(life, t, 0) {
+            Some(_) => Some(t),
+            None => self.next(life, t, None),
+        });
+    }
+    /// One gives that answer, if it is one of those that can be given.
+    pub fn reply(&mut self, life: &Life, answer: u32) {
+        let Some(t) = self.talk else { return };
+        if (0..).map_while(|n| self.answer(life, t, n)).any(|n| n == answer) {
+            self.talk = self.next(life, t, Some(answer));
+        }
+    }
+    pub fn stop(&mut self) {
+        self.talk = None;
+    }
+
+    /// Where everybody is now, and who can be spoken to. `cell` is the one that they live in.
+    pub fn step(&mut self, life: &Life, cell: [i32; 2], l: &Watch, reach: &mut Reach) {
+        let half = (l.sight.fov_y / 2.0).tan();
+        self.hour = (l.clock / 3600.0).rem_euclid(24.0) as f32;
+        self.order.clear();
+        for (i, one) in self.all.iter_mut().enumerate() {
+            let actor = &life.actors[i];
+            let manner = &life.manners[actor.manner as usize];
+            let part = 1.0 - (-l.dt * manner.ease).exp();
+            let spoken_to = self.talk.is_some_and(|t| t.with == i);
+            if spoken_to {
+                one.late += l.dt as f64;
+            } else if one.level == GONE && one.next.is_none() {
+                // Nobody sees them jump.
+                one.late = 0.0;
+            } else {
+                one.late = (one.late - l.dt as f64 * manner.hurries as f64).max(0.0);
+            }
+            one.now = self.rounds.at(life, i, l.clock - one.late);
+            let at = WorldPos::new(cell, one.now.at);
+            one.from_eye = at.from(l.sight.eye);
+            one.off = one.from_eye.length().max(0.1) * half / LENS;
+            let to_player = l.eyes.map(|e| e.from(at)).filter(|to| to.y.abs() < FLOOR);
+            let far = to_player.map_or(f32::MAX, |to| to.with_y(0.0).length());
+            if spoken_to && far > manner.leaves {
+                self.talk = None;
+            }
+            let turns = !one.now.on_way && !one.now.stays && far < manner.notices;
+            let wanted = match to_player {
+                Some(to) if spoken_to || turns => short(to.x.atan2(to.z) - one.now.yaw),
+                _ => 0.0,
+            };
+            one.turned = short(one.turned + short(wanted - one.turned) * part);
+            one.talks += (spoken_to as u8 as f32 - one.talks) * part;
+            if !spoken_to && one.talks < 0.01 {
+                one.talks = 0.0;
+            }
+            let can = self.talk.is_none() && !self.waits && !one.now.hidden && actor.talk != format::NONE;
+            if can && let Some(word) = self.hints[actor.manner as usize] {
+                let over = |metres: f32| at.moved(Vec3::Y * metres * actor.size);
+                let (eyes, hint) = (over(manner.eyes), over(manner.hint));
+                reach.offer(What::Talk(i as u32), word, manner.reach, eyes, hint);
+            }
+            self.order.push(i as u16);
+        }
+        let all = &self.all;
+        let off = |i: u16| all[i as usize].off;
+        self.order
+            .sort_unstable_by(|&a, &b| off(a).total_cmp(&off(b)));
+    }
+
+    /// Everybody who can be seen comes into the picture. `space` is the light of their cell.
+    pub fn show(&mut self, life: &Life, l: &Watch, space: u32, scene: &mut Scene) {
+        scene.clear();
+        let cone = l.sight.cone();
+        let half = (l.sight.fov_y / 2.0).tan();
+        let pixels = l.sight.size[1] as f32 / (2.0 * LENS) * (LENS / half).min(1.0);
+        self.looks = !self.looks;
+        let mut asked = 0;
+        for rank in 0..self.order.len() {
+            let i = self.order[rank] as usize;
+            let (one, actor) = (&mut self.all[i], &life.actors[i]);
+            let form = &life.forms[actor.form as usize];
+            let tall = form.tall * actor.size;
+            let to = match one.now.hidden {
+                true => GONE,
+                false => level_for(one.level, one.off, pixels * tall / one.off, &form.until, rank),
+            };
+            one.grow(to, l.dt);
+            if !cone.sees(one.from_eye + Vec3::Y * (tall / 2.0), form.round * actor.size) || one.is_gone() {
+                continue;
+            }
+            self.moments.clear();
+            // Whoever goes must have their feet where their way is, also if they are late.
+            let mut add = |does: Does, weight: f32| {
+                let which = does.which as usize;
+                let of = &life.moves[which];
+                let late = if of.speed > 0.0 { one.late } else { 0.0 };
+                let own = l.clock - late + own_time(i);
+                let time = does.since.map_or(own, f64::from);
+                mix(of, life.firsts[which], time, weight, &mut self.moments);
+            };
+            let was = one.now.did.map_or(0.0, |d| d.1);
+            add(one.now.does, (1.0 - was) * (1.0 - one.talks));
+            if let Some((did, part)) = one.now.did {
+                add(did, part * (1.0 - one.talks));
+            }
+            add(Does { which: actor.talks, since: None }, one.talks);
+            let row = scene.add(&Stands {
+                look: actor.look,
+                size: actor.size,
+                feet: one.now.at,
+                from_camera: one.from_eye,
+                yaw: one.now.yaw + one.turned,
+                space,
+                own: own_part(i),
+                talks: one.talks,
+                mouth: 0.0,
+                moments: &self.moments,
+            });
+            let Some(row) = row else { break };
+            for (level, share) in one.shares() {
+                if level != GONE {
+                    let (form, level) = (actor.form, level as u32);
+                    scene.draw(row, i as u32, Draw { form, level }, share);
+                }
+            }
+            let [begins, gone] = form.shade;
+            let dark = 1.0 - ((one.off - begins) / (gone - begins).max(1e-3)).clamp(0.0, 1.0);
+            if dark > 0.0 {
+                scene.spot(row, i as u32, dark * one.there());
+            }
+            // Everybody whose light isn't known yet, and then in turns.
+            let ask = !one.lit || (self.looks && i / ASKED == self.turn);
+            if ask && asked < ASKED && scene.ask(row, i as u32, !one.lit) {
+                asked += 1;
+                one.lit = true;
+            }
+        }
+        if self.looks {
+            self.turn = (self.turn + 1) % self.all.len().div_ceil(ASKED).max(1);
+        }
+    }
+
+    /// The card was lost, and the light with it.
+    pub fn in_the_dark(&mut self) {
+        self.all.iter_mut().for_each(|one| one.lit = false);
+    }
+}
+
+/// From 0 to 1, another one for everybody.
+fn own_part(i: usize) -> f32 {
+    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
+    (mixed >> 16) as f32 / 65536.0
+}
+/// Not everybody begins with the same foot, or breathes at the same time.
+fn own_time(i: usize) -> f64 {
+    own_part(i) as f64 * 40.0
+}
+
+/// The level for somebody so far away, with so many nearer than them.
+fn level_for(now: usize, off: f32, pixels: f32, until: &[f32; LEVELS - 1], rank: usize) -> usize {
+    let more = |stays: bool| if stays { STAYS } else { 1.0 };
+    if rank >= ROWS || pixels * more(now != GONE) < PIXELS {
+        return GONE;
+    }
+    let fits = |l: &usize| off < until[*l] * more(now <= *l);
+    (0..until.len()).find(fits).unwrap_or(until.len())
+}
+
+impl One {
+    fn is_gone(&self) -> bool {
+        self.level == GONE && self.next.is_none()
+    }
+    /// How much of them is there, while they come or go.
+    fn there(&self) -> f32 {
+        match self.next {
+            Some((GONE, part)) => 1.0 - part,
+            Some((_, part)) if self.level == GONE => part,
+            _ => 1.0,
+        }
+    }
+    fn grow(&mut self, to: usize, dt: f32) {
+        if let Some((next, there)) = &mut self.next {
+            *there += dt / GROWS;
+            if *there >= 1.0 {
+                (self.level, self.next) = (*next, None);
+            }
+        } else if to != self.level {
+            self.next = Some((to, 0.0));
+        }
+    }
+    /// How much of a pattern each of its levels has: the finer one always has the first part.
+    fn shares(&self) -> [(usize, Share); 2] {
+        let Some((next, there)) = self.next else {
+            return [(self.level, Share::ALL), (GONE, Share::ALL)];
+        };
+        let (fine, coarse, part) = if next < self.level {
+            (next, self.level, there)
+        } else {
+            (self.level, next, 1.0 - there)
+        };
+        let share = |from, to| Share { from, to };
+        [(fine, share(0.0, part)), (coarse, share(part, 1.0))]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use format::NONE;
+    use format::life::{Actor, Form, Leg, Manner, Move, Page, Spot, Way, WayPoint, move_flags};
+    use glam::Quat;
+
+    const CELL: [i32; 2] = [2, 5];
+    /// No zone's own, only so that something has to be read from the file.
+    const MANNER: Manner = Manner {
+        word: [0, 4],
+        reach: 2.6,
+        notices: 6.0,
+        leaves: 4.5,
+        ease: 5.0,
+        turns: 0.45,
+        hurries: 0.35,
+        eyes: 1.6,
+        hint: 2.0,
+        reserved: [0; 2],
+    };
+    /// Somebody who stands, somebody who goes to and fro, and somebody without a word.
+    fn life() -> Life {
+        let act = |speed| Move { moments: 4, flags: move_flags::LOOPS, seconds: 1.0, speed, ..Default::default() };
+        let spot = |z| Spot { at: [0.0, 0.0, z], seats: 1, ..Default::default() };
+        let point = |x, part| WayPoint { at: [x, 0.0, 0.0], yaw: 0.0, part };
+        let stands = |place| Leg { place, seconds: 1.0, ..Default::default() };
+        let goes = |flags| Leg { on_way: 1, does: 1, seconds: 10.0, flags, ..Default::default() };
+        let actor = |first_leg, legs, talk| Actor { size: 1.0, first_leg, legs, talk, talks: 2, ..Default::default() };
+        let talk = |first_page, pages| format::life::Talk { first_page, pages, ..Default::default() };
+        let page = |next| Page { next, ..Default::default() };
+        Life {
+            forms: vec![Form { levels: [0, 1, 2, 3], until: [4.5, 9.0, 17.0], tall: 1.75, round: 1.6, ..Default::default() }],
+            moves: vec![act(0.0), act(1.0), act(0.0)],
+            firsts: vec![0, 4, 8],
+            spots: vec![spot(-2.0), spot(2.0)],
+            ways: vec![Way { points: 2, ..Default::default() }],
+            points: vec![point(20.0, 0.0), point(30.0, 1.0)],
+            legs: vec![stands(0), goes(0), goes(format::life::leg_flags::BACK), stands(1)],
+            actors: vec![actor(0, 1, 0), actor(1, 2, 1), actor(3, 1, NONE)],
+            manners: vec![MANNER],
+            talks: vec![talk(0, 2), talk(2, 1)],
+            pages: vec![page(1), page(NONE), page(NONE)],
+            words: "Hail".into(),
+            ..Default::default()
+        }
+    }
+    fn looks(at: Vec3, clock: f64) -> Watch {
+        let eye = WorldPos::new(CELL, at);
+        Watch {
+            sight: Sight {
+                eye,
+                turn: Quat::IDENTITY,
+                fov_y: 1.0472,
+                size: [1600, 1000],
+                follows: Vec3::ZERO,
+            },
+            eyes: Some(eye),
+            clock,
+            dt: 1.0 / 60.0,
+        }
+    }
+    struct Stage {
+        life: Life,
+        actors: Actors,
+        reach: Reach,
+        scene: Scene,
+        clock: f64,
+    }
+    impl Stage {
+        fn new() -> Self {
+            let life = life();
+            Self {
+                actors: Actors::new(&life, false),
+                life,
+                reach: Reach::new(0),
+                scene: Scene::default(),
+                clock: 0.0,
+            }
+        }
+        fn frames(&mut self, many: usize, at: Vec3) {
+            for _ in 0..many {
+                self.clock += 1.0 / 60.0;
+                let l = looks(at, self.clock);
+                self.reach.begin(l.sight.eye, Vec3::NEG_Z, true);
+                self.actors.step(&self.life, CELL, &l, &mut self.reach);
+                self.reach.choose(0);
+                self.actors.show(&self.life, &l, 0, &mut self.scene);
+            }
+        }
+    }
+    const EYE: Vec3 = Vec3::new(0.0, 1.6, 0.0);
+
+    #[test]
+    fn whoever_is_in_front_can_be_spoken_to_until_all_is_said() {
+        let mut s = Stage::new();
+        s.frames(1, EYE);
+        assert_eq!(s.reach.word().as_deref(), Some("E Hail"));
+        s.actors.speak(&s.life, 0);
+        s.frames(30, EYE);
+        assert_eq!(s.actors.talk(), Some(Talk { with: 0, page: 0, line: 0 }));
+        // One doesn't talk to two at once.
+        assert_eq!(s.reach.word(), None);
+        s.actors.go_on(&s.life);
+        assert_eq!(s.actors.talk().unwrap().line, 1);
+        s.actors.go_on(&s.life);
+        assert_eq!(s.actors.talk(), None);
+        // A question waits: neither E nor an answer that isn't there gets one past it.
+        s.life.answers = vec![
+            format::life::Answer { next: 1, ..Default::default() },
+            format::life::Answer { next: format::NONE, ..Default::default() },
+        ];
+        s.life.pages[0].answers = 2;
+        s.actors.speak(&s.life, 0);
+        s.actors.go_on(&s.life);
+        s.actors.reply(&s.life, 2);
+        assert_eq!(s.actors.talk().unwrap().page, 0);
+        s.actors.reply(&s.life, 0);
+        assert_eq!(s.actors.talk().unwrap().page, 1);
+        s.actors.speak(&s.life, 0);
+        s.actors.reply(&s.life, 1);
+        assert_eq!(s.actors.talk(), None);
+        // Who has nothing to say isn't asked.
+        s.actors.speak(&s.life, 2);
+        assert_eq!(s.actors.talk(), None);
+    }
+    #[test]
+    fn walking_away_ends_it() {
+        let mut s = Stage::new();
+        s.actors.speak(&s.life, 0);
+        s.frames(1, EYE + Vec3::Z * 2.0);
+        assert!(s.actors.talk().is_some());
+        s.frames(1, EYE + Vec3::Z * 2.7);
+        assert_eq!(s.actors.talk(), None);
+    }
+    #[test]
+    fn whoever_was_held_up_walks_on_from_there_and_catches_up() {
+        let mut s = Stage::new();
+        let beside = Vec3::new(21.0, 1.6, 2.0);
+        s.frames(60, beside);
+        s.actors.speak(&s.life, 1);
+        let there = s.actors.all[1].now.at;
+        s.frames(180, beside);
+        assert!(s.actors.all[1].now.at.distance(there) < 0.02);
+        assert!((s.actors.all[1].late - 3.0).abs() < 0.02);
+        s.actors.stop();
+        let mut last = s.actors.all[1].now.at;
+        for _ in 0..600 {
+            s.frames(1, beside);
+            let now = s.actors.all[1].now.at;
+            assert!(now.distance(last) < 1.4 / 60.0);
+            last = now;
+        }
+        assert_eq!(s.actors.all[1].late, 0.0);
+        let clock = s.actors.rounds.at(&s.life, 1, s.clock);
+        assert_eq!(clock.at, last);
+    }
+    #[test]
+    fn nobody_pops_in_or_changes_at_once() {
+        let mut s = Stage::new();
+        s.frames(1, EYE);
+        assert!(s.actors.all[0].there() < 0.01);
+        let mut last = 0.0;
+        for _ in 0..40 {
+            s.frames(1, EYE);
+            let there = s.actors.all[0].there();
+            assert!(there - last < 0.08);
+            last = there;
+        }
+        assert_eq!((last, s.actors.all[0].level), (1.0, 0));
+        // Two levels at most, and both together are the whole body.
+        for z in 0..200 {
+            s.frames(1, EYE + Vec3::Z * z as f32 * 0.1);
+            let [a, b] = s.actors.all[0].shares();
+            assert!(b.0 == GONE && a.1 == Share::ALL || a.1.to == b.1.from && b.1.to == 1.0);
+        }
+        assert_eq!(s.actors.all[0].level, 3);
+    }
+    #[test]
+    fn a_level_is_kept_a_little_longer() {
+        const FOUR: [f32; 3] = [4.5, 9.0, 17.0];
+        // Who has only a near one and a far one.
+        const TWO: [f32; 3] = [14.0; 3];
+        assert_eq!(level_for(0, 4.6, 99.0, &FOUR, 0), 0);
+        assert_eq!(level_for(1, 4.6, 99.0, &FOUR, 0), 1);
+        assert_eq!(level_for(3, 13.0, 99.0, &TWO, 0), 0);
+        assert_eq!(level_for(0, 16.0, 99.0, &TWO, 0), 3);
+        assert_eq!(level_for(3, 700.0, 1.9, &FOUR, 0), 3);
+        assert_eq!(level_for(GONE, 700.0, 1.9, &FOUR, 0), GONE);
+        assert_eq!(level_for(0, 1.0, 99.0, &FOUR, ROWS), GONE);
+    }
+    #[test]
+    fn they_turn_to_whoever_comes_near() {
+        let mut s = Stage::new();
+        // They look to +z, and the player stands to the right of that.
+        s.frames(240, Vec3::new(3.0, 1.6, -2.0));
+        let turned = s.actors.all[0].turned;
+        assert!(
+            (turned - std::f32::consts::FRAC_PI_2).abs() < 0.05,
+            "{turned}"
+        );
+        s.frames(240, Vec3::new(9.0, 1.6, -2.0));
+        assert!(s.actors.all[0].turned.abs() < 0.05);
+        // Whoever sits stays as they sit until somebody speaks to them.
+        s.life.legs[0].flags = format::life::leg_flags::STAYS;
+        s.frames(240, Vec3::new(2.0, 1.6, -2.0));
+        assert!(s.actors.all[0].turned.abs() < 0.05);
+        s.actors.speak(&s.life, 0);
+        s.frames(240, Vec3::new(2.0, 1.6, -2.0));
+        assert!((s.actors.all[0].turned - std::f32::consts::FRAC_PI_2).abs() < 0.05);
+    }
+}

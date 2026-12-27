@@ -385,6 +385,9 @@ comes with the first press, because the first sound holds the page still for up 
 then. It fetches its first piece once the picture is sharp, or half a minute after PLAY could be pressed.
 Nothing waits for it.
 
+`voices.js` says aloud what somebody of a zone says, from the packets that the engine sends ahead: `docs/life-format.md`,
+section 5. `voices.now()` tells which line is on, how long it was waited for and what failed.
+
 - **When it changes:** a zone's piece comes 244 m from its middle and goes at 257 m, after a second and a
   half at the new place, and the two fade into each other for 2 s. Whoever crosses zones faster than
   110 m/s hears the roads.
@@ -638,7 +641,7 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, people } | null // where the eye is, as of the
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, offers, people } | null // where the eye is, as of the
                                      // last frame, so it may be asked in every one; null while there is no world. x and z
                                      // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
                                      // to the left. clock is the time in seconds by which lifts, ferries and all else

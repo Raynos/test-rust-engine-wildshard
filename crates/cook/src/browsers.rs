@@ -54,9 +54,9 @@ fn part(s: &ShaderModule) -> ZoneShader {
 }
 
 /// What naga says, and where in the text.
-struct Refused {
-    says: String,
-    at: Option<naga::SourceLocation>,
+pub(crate) struct Refused {
+    pub says: String,
+    pub at: Option<naga::SourceLocation>,
 }
 
 impl Refused {
@@ -79,7 +79,7 @@ impl Refused {
 
 /// What wgpu does with a module for each of its pipelines: read, check, work out the constants, check again, write it for the
 /// card. Some faults show only in the last steps.
-fn pipelines(code: &str) -> std::result::Result<(), Refused> {
+pub(crate) fn pipelines(code: &str) -> std::result::Result<(), Refused> {
     /// An error and all that caused it: naga puts the cause itself last.
     fn whole(e: &dyn std::error::Error) -> String {
         let mut says = e.to_string();

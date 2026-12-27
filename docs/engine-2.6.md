@@ -90,12 +90,13 @@ memory goal grew on 27 December.
 
 ## The order
 
-1. **Release 49:** online today.
-2. **Release 50:** the hidden trees, less memory when a zone opens, a fresh process on iPhones at each load, sharp skies in time,
-   High on iPhones if the phone agrees. Each part rides only with its proof.
+1. **Release 49:** online since 27 December, 09:05.
+2. **Release 50:** online since 27 December, 11:15. [What is in it](release-50.md). The hidden trees and High on iPhones aren't in it.
 3. **Release 51, the original zones:** the travel versions of 22 December, with roads and thinner land, are deleted. Every zone is its
    clean room again, in one version, at the room's newest commit. Five of eight rooms had not changed since 22 December. Brasscap,
    Driftwood and Pine Hollow are at V3.1 now and follow one by one. Cratefall stays at V3 until its V4 is done.
+   51 takes the zones that are ready, the rest and Driftwood come with 52. Beyond each room, 274 to 281 m from its middle, runs the
+   world's own ring road, so that neighbours fit. No road of ours leads into a room.
 4. **Under water in Driftwood:** a camera that stays, the Deep open to explore, the manta. The mount button never brings a stand-in:
    the zone's own mount that fits the place, or nothing.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).

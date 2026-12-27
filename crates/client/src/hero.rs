@@ -8,7 +8,7 @@ use std::rc::Rc;
 use glam::{Quat, Vec2, Vec3};
 use gpu::device::Gpu;
 use gpu::hero::{DIPS, HeroPainter, Part, Stand, Tools};
-use gpu::js::{message, obj};
+use gpu::js::{message, obj, set};
 use gpu::pools::Pools;
 use gpu::renderer::Renderer;
 use hero::{Climb, Follow, Hero, Holds, LENS, Look, Motion, Player};
@@ -769,9 +769,16 @@ fn read(file: &[u8]) -> Result<Hero, String> {
 /// After everything that the world still wants, unless the player waits for it. While the line is gone, or the server has
 /// a fault, it asks again now and then: an error means that the file can't be had at all.
 pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
+    again(url, soon, None).await
+}
+/// The same for a part of it, or as much of that as there is.
+pub async fn fetch_part(url: &str, part: std::ops::Range<u64>) -> Result<Vec<u8>, String> {
+    again(url, false, Some(part)).await
+}
+async fn again(url: &str, soon: bool, part: Option<std::ops::Range<u64>>) -> Result<Vec<u8>, String> {
     let mut breaks = 0;
     loop {
-        if let Some(file) = once(url, soon).await? {
+        if let Some(file) = once(url, soon, part.as_ref()).await? {
             return Ok(file);
         }
         let wait = after_break(breaks, js_sys::Math::random());
@@ -781,10 +788,14 @@ pub async fn fetch(url: &str, soon: bool) -> Result<Vec<u8>, String> {
 }
 
 /// None: the line broke, or the server had a fault.
-async fn once(url: &str, soon: bool) -> Result<Option<Vec<u8>>, String> {
+async fn once(url: &str, soon: bool, part: Option<&std::ops::Range<u64>>) -> Result<Option<Vec<u8>>, String> {
     let text = |e: JsValue| message(&e);
     let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
     let ask = obj(&[("priority", if soon { "high" } else { "low" }.into())]);
+    if let Some(p) = part {
+        let range = format!("bytes={}-{}", p.start, p.end - 1);
+        set(&ask, "headers", &obj(&[("Range", range.into())]));
+    }
     let mut pause = Pause::default();
     let response: Response = loop {
         while PAUSED.get() {
@@ -809,7 +820,12 @@ async fn once(url: &str, soon: bool) -> Result<Option<Vec<u8>>, String> {
     }
     let bytes = response.array_buffer().map_err(text)?;
     let bytes = JsFuture::from(bytes).await.ok();
-    Ok(bytes.map(|b| Uint8Array::new(&b).to_vec()))
+    // Some servers send all of it whatever they are asked.
+    let (whole, all) = (response.status() != 206, bytes.map(|b| Uint8Array::new(&b)));
+    Ok(all.map(|b| match part.filter(|_| whole) {
+        Some(p) => b.subarray(p.start as u32, p.end.min(b.length().into()) as u32).to_vec(),
+        None => b.to_vec(),
+    }))
 }
 
 #[cfg(test)]

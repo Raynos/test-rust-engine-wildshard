@@ -53,6 +53,8 @@ struct Page {
     hidden: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
+    /// What E does where one stands. Empty: nothing.
+    offers: RefCell<String>,
     worker: RefCell<Option<Worker>>,
     /// Promises we gave out: a number, the scenario's name, and how to settle it. Number 0
     /// is `ready`.
@@ -339,6 +341,10 @@ impl Page {
                 Some(now(Now::WaterHere)).filter(|h| *h > -1e5).into(),
             ),
             ("lifted", now(Now::Lifted).into()),
+            (
+                "offers",
+                Some(self.offers.borrow().as_str()).filter(|w| !w.is_empty()).into(),
+            ),
             ("eye", {
                 let [x, y, z] = [Now::EyeX, Now::EyeY, Now::EyeZ].map(|n| now(n).into());
                 Array::of3(&x, &y, &z).into()
@@ -506,7 +512,8 @@ fn key_bit(code: &str) -> i32 {
         "KeyA" => keys::LEFT,
         "KeyD" => keys::RIGHT,
         "KeyQ" => keys::DOWN,
-        "KeyE" => keys::UP,
+        // `Up` is a button on a phone, which has another one for what E does.
+        "KeyE" | "Up" => keys::UP,
         "ShiftLeft" | "ShiftRight" => keys::RUN,
         "Space" => keys::JUMP,
         _ => 0,
@@ -669,6 +676,10 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
                 say_why(&w, &s);
             }
             "KeyV" => s.add(In::Wave, 1),
+            "KeyE" => s.add(In::Use, 1),
+            // From talk.js: whoever listens has heard enough.
+            "Hush" => s.add(In::Hush, 1),
+            code if s.answers(code) => {}
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();
@@ -1137,6 +1148,7 @@ pub fn start() -> Result<(), JsValue> {
         window: window.clone(),
         gpu_errors: RefCell::default(),
         warnings: RefCell::default(),
+        offers: RefCell::default(),
         worker: RefCell::default(),
         open: RefCell::default(),
         next_id: Cell::new(0),
@@ -1221,6 +1233,21 @@ pub fn start() -> Result<(), JsValue> {
         // `ready` with `sharp: false` is for the player: scripts wait until all is there.
         if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) {
             p.answered(0, &JsValue::UNDEFINED);
+        }
+        if let Some(word) = text("offer") {
+            p.offers.replace(word);
+        }
+        if text("voice").is_some() {
+            let voices = get(&p.window, "voices");
+            if let Ok(hear) = get(&voices, "hear").dyn_into::<Function>() {
+                let _ = hear.call1(&voices, &e.data());
+            }
+        }
+        for name in ["talk_look", "talk"] {
+            let talking = get(&p.window, "talking");
+            if let (Some(t), Ok(hear)) = (text(name), get(&talking, "hear").dyn_into::<Function>()) {
+                let _ = hear.call2(&talking, &name.into(), &t.into());
+            }
         }
         if let Some(name) = text("known") {
             marks(&p.window, "setItem", &[KNOWN_MARK, &name]);

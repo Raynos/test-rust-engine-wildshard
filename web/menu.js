@@ -705,7 +705,7 @@
       [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["WAVE"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["RIDE"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
-      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"],
+      [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["E"], "on foot: talk to who is in front of you; Esc ends it"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"],
       [["Shift"], "run, on foot; gallop; sail or fly faster"], [["Space"], "jump, on foot, on the board and on a ride; on foot, hold it in the air to glide"], [["Space", "Q"], "in water: up or out of it, and dive; on the flying ship: up and down"], [["M"], "the map: click a place to go there"], ...(tour() ? [[["P"], "let the camera fly by itself"]] : []), [["Esc"], "this menu"],
     ];
     const list = make("dl", "keys");
@@ -746,7 +746,7 @@
       });
       rows.push(make("div", "setting", make("span", "", speed), make("div", "slide", range, now)));
     }
-    rows.push(musicRow());
+    rows.push(soundRow("Music", "music", 0.7), soundRow("Voices", "voices", 0.9));
     if (engine()?.callMe) rows.push(nameRow());
     rows.push(...heroRow());
     return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
@@ -823,10 +823,12 @@
     return [box];
   }
 
+  /** What a licence wants to be seen without opening anything: `zones/brasscap/people/voices.md`. As in the Mac app. */
+  const BUILT_WITH = "Built with Fish Audio: the people's voices are machine-made. Their shapes are from MHR by Meta.";
   /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
    *  visit with the engine's page. */
   function creditsRow() {
-    const text = make("pre", "", "…"), row = make("details", "credits", make("summary", "", "Credits"), text);
+    const text = make("pre", "", "…"), row = make("details", "credits", make("summary", "", "Credits", make("small", "", BUILT_WITH)), text);
     text.tabIndex = 0;
     let asked = false;
     row.addEventListener("toggle", () => {
@@ -861,19 +863,19 @@
     return make("div", "setting", make("span", "", "Your name, over your head"), field);
   }
 
-  /** How loud `web/music.js` plays. It comes with the first press and then reads what is saved here. */
-  function musicRow() {
+  /** How loud `web/music.js` and `web/voices.js` are. They come with the first press and then read what is saved here. */
+  function soundRow(name, key, first) {
     const says = () => (range.value > 0 ? `${Math.round(range.value * 100)}%` : "off"), range = make("input"), now = make("output");
-    Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved.music ?? 0.7 });
-    range.setAttribute("aria-label", "Music");
+    Object.assign(range, { type: "range", min: 0, max: 1, step: 0.1, value: saved[key] ?? first });
+    range.setAttribute("aria-label", name);
     set(now, says());
     range.addEventListener("input", () => {
-      saved.music = Number(range.value);
+      saved[key] = Number(range.value);
       set(now, says());
-      window.music?.volume(saved.music);
+      window[key]?.volume(saved[key]);
       save();
     });
-    return make("div", "setting", make("span", "", "Music"), make("div", "slide", range, now));
+    return make("div", "setting", make("span", "", name), make("div", "slide", range, now));
   }
 
   /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The world says who there is: `heroes()`. */

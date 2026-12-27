@@ -98,6 +98,17 @@ impl CrowdRow {
             moments,
         }
     }
+    /// One of `bodies.rs`, who has no board: so tall, with that look, and with three numbers from 0 to 1 for its shading.
+    pub(crate) fn looks_like(mut self, tall: f32, look: f32, small: [f32; 3]) -> Self {
+        // A whole number below 2^24, which an f32 holds as it is.
+        let bits = small.map(|v| (v.clamp(0.0, 1.0) * 255.0).round());
+        self.board = [tall, look, bits[0] + bits[1] * 256.0 + bits[2] * 65536.0, DEEP];
+        self
+    }
+    /// The light under it is looked for. `first`: nothing is known there yet.
+    pub(crate) fn asks(&mut self, first: bool) {
+        self.place[3] = first as u32;
+    }
 }
 
 /// `CrowdKind` in hero_crowd_row.wgsl.
@@ -114,6 +125,20 @@ pub struct CrowdKind {
     paints: [[f32; 4]; PAINTS],
 }
 impl CrowdKind {
+    /// Of bodies that are nothing but bodies: no light, and no board.
+    pub(crate) fn plain(low: Vec3, size: Vec3, bones: usize) -> Self {
+        let none = [0.0, 0.0, 0.0, -1.0];
+        Self {
+            low: low.extend(bones as f32).into(),
+            size: size.extend(0.0).into(),
+            heart: [0.0; 4],
+            face: none,
+            wheel: none,
+            axle: [0.0; 4],
+            on: [-1.0, -1.0, 0.0, 0.0],
+            paints: [[0.0; 4]; PAINTS],
+        }
+    }
     pub fn new(hero: &Hero) -> Self {
         let bone = |name: &str| hero.bones.iter().position(|b| b.name == name);
         let rest = |i: Option<usize>| i.map(|i| hero.bones[i].inverse.inverse());
@@ -150,6 +175,22 @@ pub struct Asks {
     rows: [u32; ASKED],
     lights: [u32; ASKED],
 }
+impl Asks {
+    #[cfg(any(target_arch = "wasm32", feature = "native"))]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.many[0] == 0
+    }
+    /// False: there are enough for this frame.
+    pub(crate) fn add(&mut self, row: u32, light: u32) -> bool {
+        let n = self.many[0] as usize;
+        if n == ASKED {
+            return false;
+        }
+        (self.rows[n], self.lights[n]) = (row, light);
+        self.many[0] += 1;
+        true
+    }
+}
 /// Bytes of `CrowdFound` for all of them, 255 at first, and of what is kept for everybody.
 pub const FOUND: usize = 24 * ASKED;
 pub const KEPT: usize = crate::hero::KEPT * LIGHTS;
@@ -168,6 +209,10 @@ impl Share {
             from: self.from * shows,
             to: self.to * shows,
         }
+    }
+    /// Who is drawn, as `crowd_order` in hero_crowd.wgsl has it.
+    pub(crate) fn word(self, row: u32, light: u32) -> u32 {
+        row | (light << 9) | self.bits()
     }
     fn bits(self) -> u32 {
         let part = |v: f32| (v.clamp(0.0, 1.0) * 127.0 + 0.5) as u32;

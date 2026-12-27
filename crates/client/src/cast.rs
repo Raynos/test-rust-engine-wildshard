@@ -1,0 +1,305 @@
+//! Gets whatever lives in a zone to the card and has it talk. `world.folk` beside the world names the zones that have
+//! such a file, a line for each, and `name.wslife` is that file: it comes when one is in the zone and nothing nearer is
+//! waited for. One zone's life is here at a time. A zone with `voice` behind its name has a `name.wsvoice` too.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use format::life::Life;
+use gpu::bodies::{BodyPainter, Parts, Read};
+use gpu::renderer::Renderer;
+use wasm_bindgen_futures::spawn_local;
+
+use crate::actors::{Actors, Talk, Watch};
+use crate::params::Params;
+use crate::reach::{Reach, What};
+use crate::voices::{Line, Voices};
+use crate::winds::Coming;
+use crate::world::World;
+
+pub(crate) type Inbox<T> = Rc<RefCell<Option<Result<T, String>>>>;
+
+struct Here {
+    zone: String,
+    life: Rc<Life>,
+    actors: Actors,
+    voices: Option<Voices>,
+    /// For whom lines were last looked up: who talks, who could, and which lines were here.
+    heard: (Option<Talk>, Option<What>, u32),
+}
+
+/// A line of `world.folk`.
+struct Listed {
+    zone: String,
+    speaks: bool,
+}
+impl Listed {
+    fn read(line: &str) -> Option<Self> {
+        let mut words = line.split_whitespace();
+        let zone = words.next()?.to_owned();
+        Some(Self { zone, speaks: words.any(|w| w == "voice") })
+    }
+}
+
+/// How far a zone's file has come.
+enum Stage {
+    Fetched(Inbox<Read>),
+    Filled(Box<Parts>),
+    Made(Inbox<BodyPainter>),
+}
+
+pub struct Cast {
+    /// False: nobody is wanted.
+    on: bool,
+    phone: bool,
+    list: Coming<Vec<Listed>>,
+    zones: Vec<Listed>,
+    /// Those whose file can't be had.
+    failed: Vec<String>,
+    comes: Option<(String, Stage)>,
+    /// Whose life is here, and where they were last seen.
+    here: Option<Here>,
+    cell: [i32; 2],
+    /// Presses of E and Esc, and the answers: `In::Answer`.
+    presses: [i32; 3],
+    /// What the page was last told, and that it doesn't know the look of this zone's talks yet.
+    told: Option<Talk>,
+    new_look: bool,
+}
+
+/// Does it over some frames, and puts there what came of it.
+pub(crate) fn later<T: 'static>(job: impl Future<Output = Result<T, String>> + 'static) -> Inbox<T> {
+    let inbox = Inbox::default();
+    let there = inbox.clone();
+    spawn_local(async move {
+        let done = job.await;
+        *there.borrow_mut() = Some(done);
+    });
+    inbox
+}
+
+impl Cast {
+    pub fn new(on: bool, phone: bool, presses: [i32; 3]) -> Self {
+        let read = |text: &str| {
+            Ok(text.lines().filter_map(Listed::read).collect())
+        };
+        Self {
+            on,
+            phone,
+            list: Coming::new("folk", read),
+            zones: Vec::new(),
+            failed: Vec::new(),
+            comes: None,
+            here: None,
+            cell: [0; 2],
+            presses,
+            told: None,
+            new_look: false,
+        }
+    }
+
+    /// The card was lost, and all that was on it.
+    pub fn new_card(&mut self) {
+        (self.comes, self.here) = (None, None);
+    }
+
+    /// Before each picture. `calm`: nothing nearer is waited for. Returns what went wrong, once.
+    pub fn go(
+        &mut self,
+        r: &mut Renderer,
+        p: &Params,
+        world: &World,
+        looks: Watch,
+        calm: bool,
+        reach: &mut Reach,
+    ) -> Option<String> {
+        if !self.on {
+            return None;
+        }
+        if calm && let Some(Ok(zones)) = self.list.come(p) {
+            self.zones = zones;
+        }
+        let wrong = self.come(r, p, world, looks, calm);
+        let Some(Here { zone, life, actors, voices, .. }) = &mut self.here else {
+            return wrong;
+        };
+        let hoarse = voices.as_mut().and_then(|v| v.come(looks.dt));
+        actors.waits = voices.as_ref().is_some_and(|v| !v.are_ready());
+        let lives = |cell| world.name_at(cell).is_some_and(|n| n == zone);
+        let eye = looks.sight.eye.cell;
+        // Whoever has just left the zone still sees them over its edge.
+        if lives(eye) {
+            self.cell = eye;
+        }
+        let is_near = (0..2).all(|i| (eye[i] - self.cell[i]).abs() <= 1);
+        if let Some(painter) = &mut r.bodies {
+            if is_near && lives(self.cell) {
+                actors.step(life, self.cell, &looks, reach);
+                let space = world.light_at(self.cell).0;
+                actors.show(life, &looks, space, &mut painter.scene);
+            } else {
+                actors.stop();
+                painter.scene.clear();
+            }
+            painter.write(&r.pools);
+        }
+        wrong.or(hoarse)
+    }
+
+    /// The next step towards having whatever lives in the zone one is in.
+    fn come(
+        &mut self,
+        r: &mut Renderer,
+        p: &Params,
+        world: &World,
+        looks: Watch,
+        calm: bool,
+    ) -> Option<String> {
+        let zone = world.name_at(looks.sight.eye.cell).unwrap_or_default();
+        if let Some((name, stage)) = &mut self.comes {
+            let next = match stage {
+                Stage::Fetched(inbox) => {
+                    let parts = inbox.borrow_mut().take()?.and_then(|read| {
+                        // Two zones' life never lies on the card together.
+                        (r.bodies, self.here) = (None, None);
+                        Parts::new(&r.gpu, &r.pools, read)
+                    });
+                    parts.map(|p| Some(Stage::Filled(Box::new(p))))
+                }
+                Stage::Filled(parts) => {
+                    if !parts.fill(&r.pools) {
+                        return None;
+                    }
+                    let name = std::mem::take(name);
+                    if let Some((_, Stage::Filled(parts))) = self.comes.take() {
+                        let made = later(BodyPainter::new(*parts));
+                        self.comes = Some((name, Stage::Made(made)));
+                    }
+                    return None;
+                }
+                Stage::Made(inbox) => inbox.borrow_mut().take()?.map(|painter| {
+                    let speaks = self.zones.iter().any(|z| z.zone == *name && z.speaks);
+                    self.here = Some(Here {
+                        voices: speaks.then(|| Voices::new(p.beside(name, "wsvoice"))),
+                        heard: Default::default(),
+                        zone: name.clone(),
+                        life: painter.life.clone(),
+                        actors: Actors::new(&painter.life, self.phone),
+                    });
+                    self.new_look = true;
+                    r.bodies = Some(painter);
+                    None
+                }),
+            };
+            return match next {
+                Ok(Some(next)) => {
+                    *stage = next;
+                    None
+                }
+                Ok(None) => {
+                    self.comes = None;
+                    None
+                }
+                Err(why) => {
+                    let why = format!("nobody lives in {name}: {why}");
+                    self.failed.push(std::mem::take(name));
+                    self.comes = None;
+                    Some(why)
+                }
+            };
+        }
+        let is_here = self.here.as_ref().is_some_and(|h| h.zone == zone);
+        let has_life = self.zones.iter().any(|z| z.zone == zone);
+        let has_failed = self.failed.iter().any(|n| n == zone);
+        if calm && !is_here && has_life && !has_failed {
+            let url = p.beside(zone, "wslife");
+            let read = later(async move {
+                let file = crate::hero::fetch(&url, false).await?;
+                crate::ready::aside(move || Read::new(&file)).await
+            });
+            self.comes = Some((zone.to_owned(), Stage::Fetched(read)));
+        }
+        None
+    }
+
+    /// What was pressed. `with`: E, at that one.
+    pub fn hear(&mut self, with: Option<usize>, presses: [i32; 3]) {
+        let new: [bool; 3] = std::array::from_fn(|n| presses[n] != self.presses[n]);
+        self.presses = presses;
+        let Some(Here { life, actors, .. }) = &mut self.here else {
+            return;
+        };
+        match with {
+            _ if new[1] => actors.stop(),
+            _ if new[2] => actors.reply(life, presses[2] as u32 & 15),
+            _ if new[0] && actors.talk().is_some() => actors.go_on(life),
+            Some(with) => actors.speak(life, with),
+            None => {}
+        }
+    }
+
+    /// A line that the page will want: what is said now, what comes after it, or what the one says whom E would be
+    /// pressed at.
+    pub fn sounds(&mut self, near: Option<What>) -> Option<Line> {
+        let Here { life, actors, voices, heard, .. } = self.here.as_mut()?;
+        let voices = voices.as_mut()?;
+        let (talk, now) = (actors.talk(), voices.stage());
+        if *heard == (talk, near, now) {
+            return None;
+        }
+        let could = match near {
+            Some(What::Talk(n)) if talk.is_none() => actors.first(life, n as usize),
+            _ => None,
+        };
+        // After a question comes what follows any of its answers.
+        let answers = (0..).map_while(|n| talk.and_then(|t| actors.answer(life, t, n)));
+        let ways = [None].into_iter().chain(answers.map(Some));
+        let after = ways.filter_map(|a| talk.and_then(|t| actors.next(life, t, a)));
+        for t in talk.into_iter().chain(after).chain(could) {
+            let page = ::actors::talk::page(life, life.actors[t.with].talk, t.page);
+            if let Some(line) = voices.line(life.word(page.sound)) {
+                return Some(line);
+            }
+        }
+        *heard = (talk, near, now);
+        None
+    }
+
+    /// What the page has to show from now on, if that has changed: the look of this zone's talks, one name and value
+    /// in each line; or who speaks and what they say. Nothing in it: the talk is over.
+    pub fn says(&mut self) -> Option<(&'static str, String)> {
+        let Some(Here { life, actors, .. }) = &self.here else {
+            // They went in the middle of a word.
+            return self.told.take().map(|_| ("talk", String::new()));
+        };
+        if std::mem::take(&mut self.new_look) {
+            return Some(("talk_look", life.theme.clone()));
+        }
+        let talk = actors.talk();
+        if talk == self.told {
+            return None;
+        }
+        self.told = talk;
+        let text = talk.map_or(String::new(), |t| {
+            let a = &life.actors[t.with];
+            let line = t.line + 1;
+            let page = ::actors::talk::page(life, a.talk, t.page);
+            let (mut answers, mut asks) = (String::new(), 0);
+            for n in (0..).map_while(|n| actors.answer(life, t, n)) {
+                let own = &life.answers[(page.first_answer + n) as usize];
+                answers += &format!("{n} {}\n", life.word(own.says));
+                asks += 1;
+            }
+            // The page only asks whether it is the last.
+            let many = line + u32::from(asks > 0 || actors.next(life, t, None).is_some());
+            let (says, sound) = (life.word(page.says), life.word(page.sound));
+            let (name, role) = match life.word(page.by) {
+                "" => (life.word(a.name), life.word(a.role)),
+                by => (by, ""),
+            };
+            // How many answers there are, and then each in a line of its own, before what is said.
+            format!("{name}\n{role}\n{line} {many} {sound} {asks}\n{answers}{says}")
+        });
+        Some(("talk", text))
+    }
+}
