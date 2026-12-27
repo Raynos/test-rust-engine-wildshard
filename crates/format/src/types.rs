@@ -387,11 +387,7 @@ records! {
         grade: u32,
         /// What the fog's colour turns to towards the sun, and how fast: the power. 0 for one colour all round.
         sun_fog: [f32; 4],
-        /// Metres over y 0 to which the fog stands. 0, or less than the zone's things reach: it ends with those.
-        fog_height: f32,
-        /// The share of the fog that also lies on what stands past the zone's border, seen from inside. 0: none.
-        fog_beyond: f32,
-        reserved: [f32; 13],
+        reserved: [f32; 15],
     }
 
     Opening = 64 {

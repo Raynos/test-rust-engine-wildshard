@@ -219,7 +219,7 @@ fn ws_haze_below(y: f32, top: f32) -> f32 {
   let up = clamp(y - top * 0.5, 0.0, top * 0.5);
   return min(y, top * 0.5) + up - up * up / top;
 }
-// A zone may say that its haze also lies on what stands past its border: `Space::fog_beyond`. So many metres of it as the
+// A zone may say that its haze also lies on what stands past its border: `zone.fog({ beyond })`. So many metres of it as the
 // line of sight has inside the zone's square turn that pixel into the sky behind it. On the border that is none.
 fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   if (ws_frame.up.w == 0.0) { return color; }

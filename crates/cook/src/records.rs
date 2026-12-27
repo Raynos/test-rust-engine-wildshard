@@ -182,6 +182,9 @@ pub fn fill(
                 out.grades.push(t);
             }
         }
+        // `air_of` in crates/client/src/zone.rs reads them. They have no names in types.rs, or everybody would load all tables again.
+        let mut reserved = [0.0; 15];
+        [reserved[0], reserved[1]] = [s.fog.height, s.fog.beyond].map(|v| v.unwrap_or(0.0));
         out.spaces.push(Space {
             sun_dir: r[0],
             sun_col: r[1],
@@ -198,9 +201,7 @@ pub fn fill(
             sky_material: opt(s.sky.material),
             grade,
             sun_fog: s.fog.sun.as_ref().map_or([0.0; 4], |f| with(f.color, f.power)),
-            fog_height: s.fog.height.unwrap_or(0.0),
-            fog_beyond: s.fog.beyond.unwrap_or(0.0),
-            reserved: [0.0; 13],
+            reserved,
         });
     }
     for o in &j.openings {

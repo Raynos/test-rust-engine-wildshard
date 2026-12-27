@@ -32,7 +32,7 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 | Tag | Record | Bytes | Holds |
 | --- | --- | ---: | --- |
 | `WRLD` | `FarRecord` | 4096 | the zone's far shape |
-| `SPAC` | `Space` | 256 | sun, sky, fog, its colour to the sun, height and reach; starts with `ZoneRow` |
+| `SPAC` | `Space` | 256 | sun, sky, fog and its colour to the sun; starts with `ZoneRow` |
 | `MODL` | `Model` | 64 | model 0 is the zone itself |
 | `GRUP` | `Group` | 64 | detail groups, in two parts |
 | `EDGE` | u32 | 4 | group numbers, in two parts |
@@ -68,6 +68,10 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 **Two parts.** `GRUP`, `EDGE`, `PTAB` and `SEGS` are each cut in two. Part 0 has tiers 5
 and up, which is all a cell more than 500 m away needs; part 1 has the rest. Numbering
 runs on from part 0 into part 1. A far cell keeps only the root and part 0.
+
+**The fog's height and reach** lie in the first two of `Space.reserved`: metres over y 0 to which it stands, and the
+share of it, 0 to 1, that also lies on what stands past the zone's border, seen from inside. 0 is as it was before either
+existed: it ends with the zone's highest thing, and with its border.
 
 ## 2. The detail tree
 
