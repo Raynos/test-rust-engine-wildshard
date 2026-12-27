@@ -225,6 +225,8 @@ export class Room {
     }
     return most;
   }
+  /** Whether a place lies under the zone's land, or where the land has no height. */
+  buried(x: number, y: number, z: number): boolean { const h = this.ground(x, z); return h === null || h <= VOID || y < h - 0.02; }
   private lies(shapes: readonly Shape[], xf: ArrayLike<number> | null): { cube: string; l: Lies }[] {
     this.own ??= new Own(this.open, this.open.pack.instances.length);
     const out: { cube: string; l: Lies }[] = []; for (const s of shapes) for (const t of trianglesOf(s.name, s.pos, s.idx, xf, s.both)) for (const l of this.own.near(t)) out.push({ cube: cubeOf(s.name, l), l });
