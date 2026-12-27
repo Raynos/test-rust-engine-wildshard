@@ -20,14 +20,14 @@
 //      all are the same may it stay, and then there are no old names. The check compares them.
 //
 //   node tools/pages/names.ts check <data that goes online> <its release>      ends with 1 if an old name isn't right
-//   node tools/pages/names.ts zones <data>      the zones that are another file now than with the release before, one in each line
+//   node tools/pages/names.ts others <data>     what the release before had and this folder hasn't, or has with other bytes, one in each line
 //   node tools/pages/names.ts list                                             the old names that may have to stay, one in each line
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The release that these very files first came with. A small release between two others, 44.1, is `-441` here: a dot would end the name. */
-export const MADE = '-48';
+export const MADE = '-49';
 /** The number of the release in such an ending: 44 in "-44", 44.1 in "-441". */
 const numberOf = (made: string) => Number(made.slice(1, 3)) + Number(made.slice(3) || 0) / 10;
 /** After 44 comes 44.1 or 45, and after 44.1 comes 45. */
@@ -90,9 +90,10 @@ export function lay(old: string | undefined, data: string, before = BEFORE, made
   return names;
 }
 
-/** The zones that are another file now than with the release before. Its page takes only its own ones. */
-export const otherZones = (data: string, before = BEFORE): string[] =>
-  Object.keys(before.zones).filter((n) => !existsSync(join(data, n)) || sum(join(data, n)) !== before.zones[n]);
+/** What the release before had and this folder hasn't, or has with other bytes: zones, and what was made for them. Its page works like
+ *  itself only with all of it: without a zone's tables it works them out, and is lighter meanwhile. */
+export const otherFiles = (data: string, before = BEFORE): string[] =>
+  Object.entries({ ...before.zones, ...before.files }).filter(([n, was]) => !existsSync(join(data, n)) || sum(join(data, n)) !== was).map(([n]) => n);
 
 /** What is wrong with the names in a folder that goes online. `number` is its release, if somebody knows it. */
 export function wrongNames(data: string, number?: number, before = BEFORE, made = MADE): string[] {
@@ -116,7 +117,7 @@ export function wrongNames(data: string, number?: number, before = BEFORE, made 
 if (import.meta.main) {
   const [what, data, number, page, made] = process.argv.slice(2);
   if (what === 'list') { if (BEFORE.made !== MADE) for (const n of Object.keys(BEFORE.files)) console.log(n); }
-  else if (what === 'zones' && data) { for (const n of otherZones(data)) console.log(n); }
+  else if (what === 'others' && data) { for (const n of otherFiles(data)) console.log(n); }
   else if (what === 'note' && data && Number(number) && page) {
     const list = note(data, Number(number), page, made);
     writeFileSync(LIST, JSON.stringify(list, null, 1) + '\n');
@@ -126,5 +127,5 @@ if (import.meta.main) {
     for (const w of wrong) console.log(`WRONG ${w}`);
     if (!wrong.length) console.log(`the names are right: today's end in "${MADE}"; of release ${BEFORE.release} ${old.length} files stay${old.length ? `: ${old.join(' ')}` : ''}`);
     process.exitCode = wrong.length ? 1 : 0;
-  } else throw new Error('Usage: names.ts note <data online now> <release> <page> [ending], names.ts check <data> [release], names.ts zones <data>, or names.ts list');
+  } else throw new Error('Usage: names.ts note <data online now> <release> <page> [ending], names.ts check <data> [release], names.ts others <data>, or names.ts list');
 }

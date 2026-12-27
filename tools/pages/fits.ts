@@ -64,6 +64,14 @@ export function strangeKinds(page: string, data: string, world = 'world'): strin
   return fits ? '' : `${list} was made by other code than the page in ${page}`;
 }
 
+/** The zones of a world whose tables aren't there. A page works those out itself, and until then it's another page to weigh or time. */
+export function withoutTables(page: string, data: string): string[] {
+  const all = readdirSync(data), made = madeOf(page) || MADE, own = (n: string) => existsSync(join(data, `${n}${made}.tables`)) || existsSync(join(data, `${n}.tables`));
+  const mine = all.filter((n) => n.endsWith(`${made}.wsworld`)), worlds = mine.length ? mine : all.filter((n) => n.endsWith('.wsworld') && !RELEASE.test(n));
+  const zones = new Set(worlds.flatMap((w) => [...sums(readFileSync(join(data, w)))].map(([zone]) => zone)));
+  return [...zones].filter((n) => existsSync(join(data, `${n}.wshard`)) && !own(n)).map((n) => `${n} has no tables for the page in ${page}`);
+}
+
 /** For a server, before it opens. */
 export function mustFit(page: string, data: string): void {
   const wrong = misfits(data, madeOf(page) || MADE);

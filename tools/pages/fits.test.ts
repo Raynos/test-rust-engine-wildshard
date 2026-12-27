@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
-import { inCode, misfits, strangeKinds, sums } from './fits.ts';
+import { inCode, misfits, strangeKinds, sums, withoutTables } from './fits.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'fits-')), page = join(import.meta.dirname, '../../web');
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -57,4 +57,14 @@ test('a list of kinds is only for a page that was built with its number', () => 
   assert.equal(strangeKinds(built, folder({ 'world.kinds': kinds(is) })), '');
   assert.match(strangeKinds(built, folder({ 'world.kinds': kinds(was) })), /made by other code/);
   assert.match(strangeKinds(built, folder({})), /isn't there/);
+});
+
+test('zones without their tables are named, and a page looks for them under its own names', () => {
+  const zones = { 'village.wshard': zone(2), 'glowfen.wshard': zone(7) }, none = Buffer.alloc(0), at = folder({ 'page.html': Buffer.from('<meta name="made" content="-45">') });
+  const names = (files: Record<string, Buffer>) => withoutTables(at, folder(files)).map((w) => w.split(' ')[0]);
+  assert.deepEqual(names({ 'world.wsworld': NEW, ...zones, 'village.tables': none, 'glowfen.tables': none }), []);
+  // As 47 was weighed beside 48: its world and its zones, and of one zone only the tables of the next release.
+  const both = { 'world-45.wsworld': NEW, 'world-48.wsworld': NEW, ...zones, 'glowfen-45.tables': none, 'glowfen-48.tables': none, 'village-48.tables': none };
+  assert.deepEqual(names(both), ['village']);
+  assert.deepEqual(names({ ...both, 'village-45.tables': none }), []);
 });

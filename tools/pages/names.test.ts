@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { BEFORE, MADE, givenOut, lay, lying, madeOf, named, note, stay, wrongNames, otherZones } from './names.ts';
+import { BEFORE, MADE, givenOut, lay, lying, madeOf, named, note, stay, wrongNames, otherFiles } from './names.ts';
 import { online } from './online.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'names-'));
@@ -52,10 +52,13 @@ test('red: an old file that is missing, changed, of no use, or stays too long', 
   assert.match(wrong(laid(), 44).join(), /lists release 42, and this is 44/);
 });
 
-test('the page online is compared with its own zones: those that are another file now are named', () => {
+test('the page online is compared with all of its own files: those that are missing or others now are named', () => {
   const online = note(folder(NEW), 43, 'def', '-43'), zone = Object.keys(online.zones)[0]!;
-  assert.deepEqual(otherZones(folder(NEW), online), []);
-  assert.deepEqual(otherZones(folder({ ...NEW, [zone]: 'one byte' }), online), [zone]);
+  assert.deepEqual(otherFiles(folder(NEW), online), []);
+  assert.deepEqual(otherFiles(folder({ ...NEW, [zone]: 'one byte' }), online), [zone]);
+  const { 'glowfen-43.tables': gone, ...rest } = NEW as Record<string, string>;
+  assert.ok(gone);
+  assert.deepEqual(otherFiles(folder({ ...rest, [zone]: 'one byte' }), online).sort(), [zone, 'glowfen-43.tables'].sort());
 });
 
 test('a name stays only for the very same bytes', () => {

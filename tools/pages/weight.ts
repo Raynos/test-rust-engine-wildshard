@@ -10,7 +10,7 @@
 // a page to the next. So that lot is told by its size and only shown, and judged by what makes it: the bytes that a corner hands
 // on, times the triangles. All else stands still, and is weighed. docs/memory.md has the numbers.
 //
-// Each page needs a world whose `world.kinds` it takes, and the zones which that world was made with. It opens others later or never,
+// Each page needs a world whose `world.kinds` it takes, the zones which that world was made with, and their tables. It opens others later or never,
 // and is lighter than it is:
 // then nothing is weighed. If the folder of the new page has none for the one online, give that one a folder of its own.
 //
@@ -23,7 +23,7 @@ import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { Chrome, SHARP, sleep } from '../flight/src/chrome.ts';
 import { takeTurn } from '../flight/src/steps.ts';
-import { misfits, strangeKinds } from './fits.ts';
+import { misfits, strangeKinds, withoutTables } from './fits.ts';
 import { madeOf } from './names.ts';
 import { plain } from './plain.ts';
 
@@ -119,7 +119,7 @@ async function weigh(url: string): Promise<{ weight: Weight; corners: number; pi
 if (import.meta.main) {
   const words = process.argv.slice(2), at = words.indexOf('--heavier'), may = at < 0 ? null : meant(words.splice(at, 2)[1] ?? ''), [now, old, data, before = data] = words;
   if (!now || !old || !data) throw new Error("Usage: weight.ts <new page> <page online now> <shard files> [<shard files of the page online>] [--heavier '<MB> <why>']");
-  const sides = { new: [now, data], old: [old, before] } as const, strange = [...new Set(Object.values(sides).flatMap(([page, files]) => [strangeKinds(page, files), ...misfits(files, madeOf(page) || undefined)]))].filter(Boolean);
+  const sides = { new: [now, data], old: [old, before] } as const, strange = [...new Set(Object.values(sides).flatMap(([page, files]) => [strangeKinds(page, files), ...misfits(files, madeOf(page) || undefined), ...withoutTables(page, files)]))].filter(Boolean);
   if (strange.length) { console.log(`NOT WEIGHED: ${strange.join('\n')}`); process.exit(2); }
   for (let said = ''; ;) {
     const first = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'));

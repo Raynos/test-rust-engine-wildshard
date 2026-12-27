@@ -127,8 +127,8 @@ was=
 if gh release download $tag --pattern site.tar.gz --dir "$work/was" 2>/dev/null; then
   tar -xzf "$work/was/site.tar.gz" -C "$work/was/site"
   was=$work/was/site
-  # With the zones it was made for. It refuses others, and without the two beside the start it would look lighter than it is.
-  for name in $(names zones "$work/data"); do
+  # With every file it had. It refuses other zones, and without their tables it works them out: both make it lighter than it is.
+  for name in $(names others "$work/data"); do
     rm -f "$work/was/data/$name"
     if [ -n "$old" ] && [ -e "$old/$name" ]; then ln -s "$old/$name" "$work/was/data/$name"
     else gh release download $tag --pattern "$name" --dir "$work/was/data" || { echo "Not uploaded: $name, as it is online now, doesn't come from there, so the page that is online can't be compared."; exit 1; }; fi
