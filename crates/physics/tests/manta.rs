@@ -195,3 +195,29 @@ fn a_beach_is_ground_that_comes_up_through_the_water() {
     assert!(steep(0.4) > 60, "{}", steep(0.4));
     assert_eq!(steep(8.0), 0, "a cliff");
 }
+
+/// Where a sea ends in a hollow under the land, nobody is let go deep down for the ground that is high over them.
+#[test]
+fn deep_down_at_the_end_of_the_water_she_keeps_her_rider() {
+    let mut all = floor(0.0);
+    // The land, a little higher than the water, from where that ends.
+    let at = |x: f32, z: f32| Vec3::new(x, 24.5, z);
+    let [a, b, c, d] = [at(21., -90.), at(21., 90.), at(90., -90.), at(90., 90.)];
+    all.extend([[a, b, d], [a, d, c]]);
+    let mut t = land(&all, false);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -45..=45 {
+        text += &format!("row -45 {z} 0 24*56\n");
+    }
+    t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+    let on = to(Vec3::X, 0.0);
+    let beached = |deep: f32| {
+        let mut r = call(&t, Vec3::new(-20., deep, 0.)).unwrap();
+        let mut beached = 0;
+        go(&t, &mut r, on, 10.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+        assert!(r.feet().x > 15.0 && r.feet().x < 22.0, "{}", r.feet());
+        beached
+    };
+    assert_eq!(beached(5.0), 0, "deep down");
+    assert!(beached(20.0) > 60, "just under the top");
+}
