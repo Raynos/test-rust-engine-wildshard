@@ -227,7 +227,7 @@ fn main() {
         .iter()
         .map(|f| {
             let costs = stream::Costs::read(f).expect("its costs");
-            let stands = stream::nearest::Stands::of(&format::Shard::parse(f).expect("a good shard"), &costs);
+            let stands = stream::nearest::Stands::of(&format::Shard::parse(f).expect("a good shard"), &costs, &|_, _| None);
             if args.has("--owners") {
                 let shard = format::Shard::parse(f).expect("a good shard");
                 println!("parts, by the nearest copy, movers: {:?}, clumps {}", stands.told(&shard), costs.clumps.len());

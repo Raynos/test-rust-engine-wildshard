@@ -798,6 +798,38 @@ pub fn off(b: &Brain, px: f32) -> (u32, f32) {
     (count, most)
 }
 
+/// The same for what moves by itself, by where it really is: `away` gives the metres from a place in a zone of a kind to the
+/// nearest copy of the model that a group is a part of, if it moves. What [`off`] says rests on the streamer's own guess.
+pub fn riders_off(b: &Brain, px: f32, away: &dyn Fn(u32, u32, crate::pos::V3) -> Option<f32>) -> (u32, f32) {
+    let (mut count, mut most) = (0, 0.0f32);
+    let mut found = |by: f32| (count, most) = (count + u32::from(by > px), by.max(most));
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED)) {
+        let (at, content) = (b.local(n.cell), b.places[n.cell as usize].content);
+        if b.sees(n.cell, &n.bx)
+            && let Some(d) = away(content, n.group, at).map(|d| d.max(box_dist(at, &n.bx)))
+            && d < b.far(&b.soft, [n.reach, n.cap], true).min(b.held(n)) * 0.9
+        {
+            let by = if n.is(ON) { 1.0 - n.w } else { 1.0 } * b.cfg.limit_px * b.whole(n.reach) / d.max(1.0);
+            found(by);
+        }
+        let a = &b.pages.assets[n.asset as usize];
+        let mut list = a.kids;
+        for bit in 0..if n.is(ON) && a.has_record { usize::from(a.kids_n) } else { 0 } {
+            let k = b.kid_lists.step(&mut list, bit);
+            if n.kids >> bit & 1 == 1 || b.by_key.get(key(n.cell, k.group)).is_some() || !b.sees(n.cell, &k.bounds()) {
+                continue;
+            }
+            let Some(d) = away(content, k.group, at).map(|d| d.max(box_dist(at, &k.bounds()))) else { continue };
+            let (reach, cap) = b.reach_of(&k, n.reach, n.cap);
+            let held = b.seats.held(content, Needing::of(&k), tighter(n.tight));
+            if d < b.far(&b.soft, [reach, cap], true).min(held) * 0.9 {
+                found(b.cfg.limit_px * b.whole(reach) / d.max(1.0));
+            }
+        }
+    }
+    (count, most)
+}
+
 /// Groups in view for which something is loaded too late: it stands behind what is only half as wrong. First their shape,
 /// because another copy of their zone that needs it less speaks for it; then the near pages that a loaded shape waits for.
 pub fn stand_behind(b: &Brain) -> [u32; 2] {

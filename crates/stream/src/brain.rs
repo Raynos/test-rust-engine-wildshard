@@ -227,6 +227,8 @@ pub struct FrameInput {
     /// Metres to the nearest surface.
     pub surface: f32,
     pub now: f64,
+    /// The clock by which things move in the world, in seconds.
+    pub clock: f64,
     /// The last frame (as numbered by `Brain::frame`) the GPU has finished.
     pub gpu_done: u32,
     /// Bytes of mover poses the renderer will copy this frame.
@@ -412,6 +414,8 @@ pub(crate) struct Node {
     /// Places copies that leave one by one with distance. Nothing coarser stands for those, even if it hangs
     /// from a model: that is only so that it waits for the model's pages.
     pub thins: bool,
+    /// Something carries it, or what it places: `Stands::wakes`.
+    pub wakes: bool,
     pub tex_on: u64,
     /// Finer groups that the card named, in the epoch `epoch` and in the one before.
     pub won: u32,
@@ -453,6 +457,7 @@ impl Node {
         shader: 255,
         pages: 0,
         thins: false,
+        wakes: false,
         tex_on: 0,
         won: 0,
         was: 0,
@@ -682,6 +687,9 @@ pub struct Brain {
     pub(crate) costs: Vec<Costs>,
     pub(crate) stands: Vec<Stands>,
     pub(crate) nearest: Nearest,
+    /// [`FrameInput::clock`], and its whole seconds.
+    pub(crate) clock: f64,
+    pub(crate) beat: u32,
     pub(crate) seats: Seats,
     pub(crate) entries: Vec<DrawEntry>,
     pub(crate) entry_next: Vec<u32>,
@@ -1020,6 +1028,8 @@ impl Brain {
             soft_least: Soft::NONE,
             stands: vec![Stands::default(); costs.len()],
             nearest: Nearest::new(),
+            clock: 0.0,
+            beat: 0,
             costs,
             seats,
             shifted: NONE,
@@ -1227,6 +1237,7 @@ impl Brain {
         self.pages.slots.reclaim(done);
         self.tiles.slots.reclaim(done);
         self.sit(done);
+        self.go_with_the_clock(i.clock);
         // Each part leaves the later ones their share, if they have that much to do.
         let slice = self.slice();
         let sweep = slice / 100 * SWEEP_PART;

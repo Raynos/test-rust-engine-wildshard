@@ -582,6 +582,9 @@ impl Brain {
                         let thins = self.costs[content as usize].thins(n.group);
                         self.nodes[id].thins = thins;
                     }
+                    if rung == MODELS {
+                        self.nodes[id].wakes = self.stands[content as usize].wakes(self.nodes[id].group);
+                    }
                     self.cut_due.push(id as u32);
                     self.want_due.push(id as u32);
                 }

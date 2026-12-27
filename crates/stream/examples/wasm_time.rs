@@ -25,6 +25,7 @@ fn frame(r: &mut Run) {
         vel: r.cam.vel,
         surface,
         now: r.now,
+        clock: r.now,
         gpu_done: r.host.gpu_done(r.brain.frame + 1),
         pose_bytes: 24_000,
         jump: r.cam.jumped,

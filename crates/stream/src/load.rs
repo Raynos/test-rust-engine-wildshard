@@ -698,6 +698,7 @@ impl Brain {
             shader: k.shader,
             pages: k.pages,
             thins: k.tier & meta::COPIES != 0 && self.costs[content as usize].thins(k.group),
+            wakes: self.stands[content as usize].wakes(k.group),
             ..Node::EMPTY
         };
         self.by_key.insert(key(cell, k.group), id);

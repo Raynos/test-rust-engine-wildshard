@@ -404,7 +404,7 @@ impl Zone {
         facts.field_blocks = links.field_blocks.clone();
         facts.costs = links.costs.clone();
         let costs = Costs::from_words(&facts.costs);
-        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c).to_words());
+        facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -621,6 +621,13 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
         facts.field_tiles.extend(plants::tiles(row, &map));
     }
     Ok(())
+}
+
+/// Where a mover is in the frame of what carries it, if that goes by the clock alone. A craft goes where somebody steers it.
+pub fn path(shard: &Shard<'_>, mover: usize, seconds: f64) -> Option<stream::nearest::Rows> {
+    let m = shard.movers.get(mover).filter(|m| m.kind == 0)?;
+    let r = crate::mover::pose(&[Mover { parent: -1, ..*m }], shard.clip_keys, 0, seconds).rows();
+    Some([[r[0], r[1], r[2], r[3]], [r[4], r[5], r[6], r[7]], [r[8], r[9], r[10], r[11]]])
 }
 
 /// Changes a page so that it stands on its own:

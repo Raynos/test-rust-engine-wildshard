@@ -49,6 +49,10 @@ mod native {
         ups: Ups,
         costs: Costs,
         stands: Stands,
+        /// By group, the balls that ride: the mover, and the ball in its frame.
+        riders: Vec<Vec<(usize, glam::Vec3, f32)>>,
+        movers: Vec<format::Mover>,
+        keys: Vec<format::ClipKey>,
     }
 
     pub struct World {
@@ -100,10 +104,29 @@ mod native {
                     .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();
+                let (mut riders, mut movers, mut keys) = (Vec::new(), Vec::new(), Vec::new());
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
+                    let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
                     stands = Stands::from_words(&facts.stands).ok_or("no stands")?;
+                    let (words, front, _) = start.into_parts();
+                    let shard = format::Shard::parse_front(&bytemuck::cast_slice(&words)[..front]).map_err(|e| format!("{e:?}"))?;
+                    (movers, keys) = (shard.movers.to_vec(), shard.clip_keys.to_vec());
+                    let mut by_model = vec![Vec::new(); shard.tables.models.len()];
+                    for c in costs.clumps.iter().filter(|c| c.rides > 0) {
+                        let m = c.rides as usize - 1;
+                        // Counted where its carriers start: at their first keys, whatever the clock says.
+                        let mut at = glam::Vec3::from(c.at);
+                        let mut chain = vec![m];
+                        while let Ok(p) = usize::try_from(movers[chain[chain.len() - 1]].parent) { chain.push(p); }
+                        for &m in chain.iter().rev() {
+                            let k = keys[movers[m].first_key as usize];
+                            at = glam::Quat::from_array(k.rot).inverse() * (at - glam::Vec3::from(k.pos));
+                        }
+                        by_model[c.curve as usize].push((m, at, c.radius));
+                    }
+                    riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
                 }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
@@ -112,6 +135,9 @@ mod native {
                     ups,
                     costs,
                     stands,
+                    riders,
+                    movers,
+                    keys,
                 });
             }
             let place = |p: &layout::Place| Placement {
@@ -186,6 +212,8 @@ mod native {
         behind_most: Option<f32>,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
+        /// Seconds that the movers' clock is ahead.
+        clock: f64,
     }
 
     pub struct Try<'w> {
@@ -196,6 +224,7 @@ mod native {
         vel: [f32; 3],
         /// The card counts this part of what the streamer reckons with. Without it there is no card that answers.
         card: Option<f32>,
+        clock: f64,
     }
 
     impl<'w> Try<'w> {
@@ -230,6 +259,7 @@ mod native {
                 },
                 now: 1.0,
                 vel: [0.0; 3],
+                clock: tries.clock,
                 card: None,
             })
         }
@@ -290,6 +320,7 @@ mod native {
                 vel: self.vel,
                 surface: (at.m[1] - ground).abs().max(2.0),
                 now: self.now,
+                clock: self.now + self.clock,
                 gpu_done: self.brain.frame.saturating_sub(2),
                 pose_bytes: 24_000,
                 jump,
@@ -318,6 +349,21 @@ mod native {
                 self.brain.shaders.started(w.id, w.turn);
                 self.line.shaders.push((self.now + 0.3, w.id, w.turn));
             }
+        }
+
+        /// What moves and isn't as fine as where it is now asks for: groups, and the most pixels.
+        fn riders_off(&self) -> (u32, f32) {
+            let clock = self.now + self.clock;
+            let known = std::cell::RefCell::new(std::collections::HashMap::new());
+            check::riders_off(&self.brain, WRONG_PX, &|content, group, at| {
+                let z = &self.world.zones[content as usize];
+                let balls = z.riders.get(group as usize).filter(|b| !b.is_empty())?;
+                let away = balls.iter().map(|&(m, ball, r)| {
+                    let p = *known.borrow_mut().entry((content, m)).or_insert_with(|| client::mover::pose(&z.movers, &z.keys, m, clock));
+                    ((p.pos + p.turn * ball).distance(glam::Vec3::from(at)) - r).max(0.0)
+                });
+                Some(away.fold(f32::MAX, f32::min))
+            })
         }
 
         /// Stands still until nothing more comes. How long that took, or None after `most` seconds.
@@ -439,6 +485,7 @@ mod native {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
             fill: given("--fill")?,
+            clock: num("--clock", 0.0)?,
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
@@ -489,6 +536,48 @@ mod native {
                         println!("REST {name} {place} {}: land {:.4} models {:.4} pool {:.3} tiles {:.3} list {:.3}; after {after:.3}, coarser at rest by {least:.4}; missing {} by {:.1} px; left {}, still after {long:.1} s",
                             way.replace(' ', "-"), s.quality, s.models, s.full[0], s.full[1], s.full[6], gone.0, gone.1, s.queued + s.in_flight);
                     }
+                }
+            }
+            return Ok(());
+        }
+        // Stands in one place, or flies, while everything that moves goes its way: `--rides <seconds>`.
+        if let Some(seconds) = given("--rides")? {
+            let only = text("--zones");
+            for kind in 0..world.names.len() {
+                let name = &world.names[kind];
+                if only.is_some_and(|o| !o.split(',').any(|z| z == name)) {
+                    continue;
+                }
+                let h = &world.briefs[kind].head;
+                let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
+                let start = WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] };
+                for (place, fast) in [("stands", 0.0f32), ("flies", 60.0)] {
+                    let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+                    let up = if fast > 0.0 { start.moved([0.0, 60.0, 0.0]) } else { start };
+                    t.settle(up, dir(0.8, 0.0), 30.0, true);
+                    let (mut held, mut least, mut most, mut px, mut wrong) = (0u64, u32::MAX, 0, 0.0f32, 0);
+                    let (mut land, mut models, mut restless, mut behind) = ([1.0f32, 0.0], [1.0f32, 0.0], 0, 0.0);
+                    let frames = (f64::from(seconds) / FRAME) as u32;
+                    for k in 0..frames {
+                        // Round and round over the zone.
+                        let a = k as f32 * FRAME as f32 * fast / 150.0;
+                        let at = if fast > 0.0 { up.moved([150.0 * a.sin(), 0.0, 150.0 * (1.0 - a.cos())]) } else { up };
+                        t.vel = if fast > 0.0 { [fast * a.cos(), 0.0, fast * a.sin()] } else { [0.0; 3] };
+                        let yaw = if fast > 0.0 { (-a.cos()).atan2(-a.sin()) } else { 0.8 };
+                        t.frame(at, dir(yaw, 0.0), false);
+                        let s = t.brain.stats;
+                        let (many, by) = t.riders_off();
+                        (px, wrong) = (px.max(by), wrong + u32::from(many > 0));
+                        held += u64::from(s.pages_needed);
+                        (least, most) = (least.min(s.pages_needed), most.max(s.pages_needed));
+                        for (x, now) in [(&mut land, s.quality), (&mut models, s.models)] {
+                            *x = [x[0].min(now), x[1] + now / frames as f32];
+                        }
+                        behind += s.behind / frames as f32;
+                        restless += u32::from(s.queued + s.in_flight + s.easing > 0);
+                    }
+                    println!("RIDES {name} {place}: land {:.2} mean {:.2}, models {:.2} mean {:.2}; pages {least} to {most}, mean {}; movers wrong by {px:.1} px at most, in {wrong} of {frames} frames; busy in {restless}; {behind:.2} halvings coarser behind",
+                        land[0], land[1], models[0], models[1], held / u64::from(frames.max(1)));
                 }
             }
             return Ok(());

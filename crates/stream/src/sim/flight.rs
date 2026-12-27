@@ -204,6 +204,7 @@ impl<'w> Rig<'w> {
             vel,
             surface: self.world.surface(&pos),
             now: self.now,
+            clock: self.now,
             gpu_done: self.host.gpu_done(self.brain.frame + 1),
             pose_bytes: self.pose_bytes,
             jump,

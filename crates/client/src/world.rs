@@ -1470,6 +1470,7 @@ impl World {
             vel: vel.into(),
             surface: self.surface(eye),
             now,
+            clock,
             gpu_done: done,
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
