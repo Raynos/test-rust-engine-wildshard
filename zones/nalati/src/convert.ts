@@ -324,7 +324,8 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
   for (const ring of RINGS) for (const tall of [false, true]) {
     const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1, m = material(plants.grass, { kind: tall ? 2 : 1, from: ring.from }, { side: 'double' });
     zone.field(`${ring.name}${tall ? 'tall grass' : 'grass'}`, [0, 1, 2, 3].map(() => clump(ring, tall ? 1 : .42, tall, m)), {
-      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, size: [LOW, HIGH], step: 1, upright: .7, tint,
+      // (the far ring's tall grass has a map each 2 m, as the seed stalks below)
+      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, size: [LOW, HIGH], step: tall && ring.from ? 2 : 1, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
@@ -352,7 +353,7 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
     return f.mesh(head[0], 'seed stalk', 'aPart');
   };
   zone.field('seed stalks', stalk(), {
-    // (a map each 2 m: with 1 m four zones at one corner need more room for such maps than the card has)
+    // (a map each 2 m: with 1 m here and for the far tall grass, Cratefall, Nalati, Village and Mossgate need 739 blocks of such maps at their corner, and 704 fit; so it is 691)
     perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.42, 1.2], step: 2, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
   });
 }
