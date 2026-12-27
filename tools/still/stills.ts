@@ -1,6 +1,7 @@
 // The same path on several pages: a load each, clock and wind held, one still for every pose.
 //   SHOTS=path.json node stills.ts FOLDER old=page:data new=page:data again=page:data
 // SHOTS holds [{ "name": "walk", "poses": [[0,0,-1,150,50,150,0.785,-0.15], ...] }]. Q_new='&trunks=0' goes behind the address of `new`, SIZE_new=3456x2234 is its picture's size.
+// `at` in a path is the second at which its time stands, for what goes a round: a train, a lift.
 // FRESH=1 loads the page anew for every path: after other views some zones don't come out as on a fresh page. PORT is Chrome's, for runs side by side.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, ...sides] = process.argv.slice(2) as [string, ...string[]];
-const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; poses: (number[] | null)[] }[], sizeOf = (side = '') => (process.env['SIZE_' + side] ?? process.env.SIZE ?? '2938x1670').split('x').map(Number) as [number, number], sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; at?: number; poses: (number[] | null)[] }[], sizeOf = (side = '') => (process.env['SIZE_' + side] ?? process.env.SIZE ?? '2938x1670').split('x').map(Number) as [number, number], sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN)) await sleep(1000);
 const running = new Set<ChildProcess>(), t0 = Date.now(); process.on('exit', () => { for (const c of running) c.kill('SIGKILL'); }); for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => process.exit(143));
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.env.LIMIT ?? 290) * 1000).unref();
@@ -48,6 +49,7 @@ try {
     };
     for (const [k, s] of shots.entries()) {
       if (k && process.env.FRESH) await open();
+      if (s.at !== undefined) await ev(`void engine2.testMode({ size: 1, still: true, stillAt: ${s.at} })`);
       let rough = 0, lost = 0; const tri: string[] = [];
       for (const [i, p] of s.poses.entries()) {
         if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
