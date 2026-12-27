@@ -60,6 +60,9 @@ const LEAST: f32 = 4.2;
 const SHALLOW: [f32; 2] = [3.0, 5.0];
 const STOPS: f32 = 3.0;
 const BEACH: f32 = 3.0;
+/// Ground that is so far over her, in metres under the top, is no beach for her rider: a sea can end in a hollow under
+/// the land.
+const DOWN: f32 = 8.0;
 /// How far up the ground of a beach looks, at the least.
 const STANDS: f32 = 0.5;
 /// She comes so far to the side at most.
@@ -165,7 +168,8 @@ impl Rider {
             }
             // A sea's own bed may be the ground in it, higher than the water itself is known to end.
             let (from, down) = (there.with_y(top + BEACH), Vec3::NEG_Y * (BEACH + LEAST));
-            !touch.inside(near, from)
+            self.at.y > top - DOWN
+                && !touch.inside(near, from)
                 && (touch.sweep(near, &crate::Body::ball(0.3), from, down))
                     .is_some_and(|hit| hit.normal.y > STANDS)
         })

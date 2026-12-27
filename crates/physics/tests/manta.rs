@@ -195,3 +195,51 @@ fn a_beach_is_ground_that_comes_up_through_the_water() {
     assert!(steep(0.4) > 60, "{}", steep(0.4));
     assert_eq!(steep(8.0), 0, "a cliff");
 }
+
+/// Where a sea ends in a hollow under the land, nobody is let go deep down for the ground that is high over them.
+#[test]
+fn deep_down_at_the_end_of_the_water_she_keeps_her_rider() {
+    let mut all = floor(0.0);
+    // The land, a little higher than the water, from where that ends.
+    let at = |x: f32, z: f32| Vec3::new(x, 24.5, z);
+    let [a, b, c, d] = [at(21., -90.), at(21., 90.), at(90., -90.), at(90., 90.)];
+    all.extend([[a, b, d], [a, d, c]]);
+    let mut t = land(&all, false);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -45..=45 {
+        text += &format!("row -45 {z} 0 24*56\n");
+    }
+    t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+    let on = to(Vec3::X, 0.0);
+    let beached = |deep: f32| {
+        let mut r = call(&t, Vec3::new(-20., deep, 0.)).unwrap();
+        let mut beached = 0;
+        go(&t, &mut r, on, 10.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+        assert!(r.feet().x > 15.0 && r.feet().x < 22.0, "{}", r.feet());
+        beached
+    };
+    assert_eq!(beached(5.0), 0, "deep down");
+    assert!(beached(20.0) > 60, "just under the top");
+}
+
+/// She fits under a ledge that is too low for somebody upright on her back. They get off all the same.
+#[test]
+fn under_a_low_ledge_one_gets_off_too() {
+    let mut all = floor(0.0);
+    all.extend(block(Vec3::new(0., 3.2, -90.), Vec3::new(40., 6., 90.)));
+    let mut t = land(&all, false);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -45..=45 {
+        text += &format!("row -45 {z} 0 24*91\n");
+    }
+    t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+    let mut r = call(&t, Vec3::new(-20., 1.6, 0.)).unwrap();
+    let on = to(Vec3::X, 0.0);
+    let mut under = 0;
+    go(&t, &mut r, on, 4.0, |r| {
+        under += u32::from(r.feet().x > 4.0 && r.feet().x < 36.0);
+        let (eyes, _) = r.gets_off(&t, &HERE).unwrap_or_else(|| panic!("no way off at {}", r.feet()));
+        assert!(!t.inside(&HERE, eyes) && eyes.y > 0.0, "{eyes}");
+    });
+    assert!(under > 20, "she was under it {under} times, and is at {}", r.feet());
+}
