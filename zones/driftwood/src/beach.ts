@@ -1,7 +1,8 @@
 // Where the sea ends. The room's goes on to the horizon; a zone's has to stop before the road round it. So past the room's own ground, which ends at
 // 250 m, a beach of its own sand climbs out of the water to the road's verge. All of it lies outside those 250 m.
-import { Color, Matrix4, Quaternion, Vector3 } from 'three';
+import { Color, Matrix4, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { ashore, cornerOf, edgeAt, GAP, readEdge, SIDE, slope, vergeAt, type Edge } from '../../roads/bend.ts';
+import { uneven } from '../../roads/parts/shape.ts';
 import { CEIL, SEA } from '../shaders/common.ts';
 import { rng } from './chance.ts';
 import { upperColor } from './room/render/terrainMesh.ts';
@@ -13,11 +14,11 @@ import type { Terrain } from './room/world/terrain.ts';
 export const SHORE = -3.2;
 /** The sea is drawn this far past the edge, where the sand is over the highest wave, and one can swim in it so far. */
 export const SEA_PAST = 14;
-/** The sand lies this much over the verge at the least, so the two never flicker, and in low swells up to so much more. */
-const OVER = .35, SWELLS = .25;
-/** Under water the sand and the top of the rock lean over the zone's edge by so much, over the rock's last `BROW` metres: whoever stands under them close to
- * the wall and looks straight up would else see past them. */
-export const LEANS = .012, BROW = .9;
+/** The sand lies this much over the verge's line and over its humps at the least, and in low swells up to so much more. Closer than 20 cm the two flicker from afar. */
+const OVER = .35, HUMPS = .3, SWELLS = .25;
+/** Under water the sand and the rock's last `BROW` metres stand right on the zone's edge: whoever stands under them close to the wall and looks straight up
+ * would see past them if they stood only 2 cm further out. */
+export const BROW = .9;
 /** It ends where the verge is this high, in a small brim that dips under the grass, up to so many metres sooner here and there. */
 const END = -.15, UNEVEN = 2.6, BRIM = .4;
 /** Metres: from the room's own bed the sand gets to its full height within this. */
@@ -32,9 +33,11 @@ const smooth = (a: number, b: number, v: number): number => { const t = Math.min
 const held = (v: number): number => Math.max(-SIDE, Math.min(SIDE, v));
 /** How far outside the room's ground a place is. */
 export const past = (x: number, z: number): number => Math.max(Math.abs(x), Math.abs(z)) - SIDE;
+/** Whether all of a shape stands outside the room's square, and so may be ours. */
+export function outside(g: BufferGeometry, m?: Matrix4): boolean { const P = g.attributes.position, v = new Vector3(); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); if (m) v.applyMatrix4(m); if (past(v.x, v.z) < 0) return false; } return true; }
 
 /** Something that grows or lies on the beach: a copy of what the room has on its own shores. */
-export interface Sown { type: string; variant: number; m: Matrix4; c: Color }
+export interface Sown { type: string; variant: number; m: Matrix4; c: Color; ours: true }
 type Lists = Iterable<{ m: Matrix4[]; c: Color[]; type: string; variant: number; layer: string }>;
 /** What lies where: so many metres of shore to one, how far from the brim (0) towards the water (1), how high its likes stand in the room, and how many stand together. */
 const SOWS: readonly { type: string; every: number; from: number; to: number; likes: [number, number]; group?: number }[] = [
@@ -70,7 +73,9 @@ export function beachOf(land: Terrain): Beach {
     if (ax > SIDE && az > SIDE) return (z < 0 ? (x < 0 ? nw : ne) : x < 0 ? sw : se) * slope(far - ax) * slope(far - az);
     return ax > az ? along(x < 0 ? 'west' : 'east', z) * slope(far - ax) : along(z < 0 ? 'north' : 'south', x) * slope(far - az);
   };
-  const over = (x: number, z: number): number => OVER + SWELLS * smooth(-.2, .9, vnoise(x / 9, z / 9, 611));
+  // (the road's pieces lie as in tools/world/src/ring.ts STRIPS; their corners have no humps)
+  const MID = SIDE + GAP, humps = (x: number, z: number): number => { const ax = Math.abs(x), az = Math.abs(z); return ax > SIDE && az > SIDE ? 0 : ax > az ? uneven(x - Math.sign(x) * MID, z) : uneven(z - Math.sign(z) * MID, -x); };
+  const over = (x: number, z: number): number => Math.max(OVER, humps(x, z) + HUMPS) + SWELLS * smooth(-.2, .9, vnoise(x / 9, z / 9, 611));
   /** The room's bed comes up to the sand here, so the sand starts in it. */
   const flush = (x: number, z: number): boolean => raw(held(x), held(z)) > SHORE - .5;
   const start = (x: number, z: number): number => { const own = raw(held(x), held(z)), top = verge(held(x), held(z)) + over(held(x), held(z)); return flush(x, z) ? Math.min(own, top) : top; };
@@ -94,9 +99,9 @@ export function beachOf(land: Terrain): Beach {
       type P = [number, number, number];
       const line = ({ x, z, dx, dz, end }: typeof round[number]): P[] => {
         const at = (d: number, y?: number): P => { const px = x + dx * d, pz = z + dz * d; return [px, y ?? bed(px, pz), pz]; }, first = start(x, z), full = Math.max(RISE, end - BRIM);
-        // (it goes in under the room's bed only where that comes up to the sand from below: under higher land the road's ring would take it for the land's edge)
-        const rises = flush(x, z) && raw(held(x), held(z)) <= first + 1e-6, under = rises ? at(-.3, first - .15) : at(-LEANS, first - .4); if (!end) return Array.from({ length: ROWS + 4 }, () => at(.02, first - .1));
-        const last = at(end); last[1] = verge(last[0], last[2]) - .15; return [under, at(rises ? .02 : -LEANS, first), ...Array.from({ length: ROWS + 1 }, (_, j) => at(mix(RISE, full, j / ROWS))), last];
+        // (none of it goes in under the room's land: the road's ring would take it for the land's edge)
+        const rises = flush(x, z) && raw(held(x), held(z)) <= first + 1e-6, under = at(0, first - (rises ? .15 : .4)); if (!end) return Array.from({ length: ROWS + 4 }, () => at(.02, first - .1));
+        const last = at(end); last[1] = verge(last[0], last[2]) + Math.min(0, humps(last[0], last[2])) - .15; return [under, at(0, first), ...Array.from({ length: ROWS + 1 }, (_, j) => at(mix(RISE, full, j / ROWS))), last];
       };
       const corner = ([x, y, z]: P): number[] => {
         const e = .6, gx = (bed(x + e, z) - bed(x - e, z)) / (2 * e), gz = (bed(x, z + e) - bed(x, z - e)) / (2 * e), near = past(x, z) < 1 || Math.hypot(gx, gz) > .6, l = Math.hypot(gx, 1, gz), up = near ? [0, 1, 0] : [-gx / l, 1 / l, -gz / l];
@@ -114,7 +119,7 @@ export function beachOf(land: Terrain): Beach {
           const o = round[Math.floor(chance() * round.length)], t = mix(s.from, s.to, chance()), spread = chance() * 6; if (o.end < 9 || (o.mouth && s.type !== 'shell')) continue;
           for (let g = 0; g < (s.group ?? 1); g++) {
             const d = o.end - (o.end - 2) * t - (g ? chance() * 1.6 : 0), a = g ? (chance() - .5) * (4 + spread) : 0, x = o.x + o.dx * d - o.dz * a, z = o.z + o.dz * d + o.dx * a, like = likes[Math.floor(chance() * likes.length)], at = new Vector3(), q = new Quaternion(), size = new Vector3();
-            if (past(x, z) < 2) continue; like.m.decompose(at, q, size); q.premultiply(new Quaternion().setFromAxisAngle(up, chance() * Math.PI * 2)); out.push({ type: s.type, variant: like.variant, m: new Matrix4().compose(at.set(x, bed(x, z) - .02, z), q, size), c: like.c });
+            if (past(x, z) < 2) continue; like.m.decompose(at, q, size); q.premultiply(new Quaternion().setFromAxisAngle(up, chance() * Math.PI * 2)); out.push({ type: s.type, variant: like.variant, m: new Matrix4().compose(at.set(x, bed(x, z) - .02, z), q, size), c: like.c, ours: true });
           }
         }
       }

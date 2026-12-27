@@ -14,7 +14,7 @@ import type { buildRoom } from './build-room.ts';
 import { kitPlace, type Shore } from './pictures.ts';
 import { noiseTex } from './room/render/noiseTex.ts';
 import { TILE } from './room/render/tiles.ts';
-import { beachOf } from './beach.ts';
+import { beachOf, outside } from './beach.ts';
 import { sides } from './edge.ts';
 import { hem } from './hem.ts';
 import { apart, tiles, trunkAndCrown } from './small.ts';
@@ -259,8 +259,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   }
 
   // ---- what is ours past the room's edge: the beach the sea ends in, and the rock under it
-  const beach = beachOf(room.world.terrain);
+  const beach = beachOf(room.world.terrain), ours = (what: string, part: Soup): void => { if (part.n && !outside(part.geometry())) throw new Error(`driftwood: ${what} of ours stands inside the room's 250 m`); };
   { const sand = new Soup(GROUND), sea = new Soup(GROUND), deep = new Soup(GROUND); beach.sand((r) => sand.row(r)); sides(room.world.terrain, beach, (r) => sea.row(r), (r) => deep.row(r));
+    ours('sand', sand); ours('rock in the sea', sea); ours('rock in the Deep', deep);
     for (const [w, part] of Object.entries(deal(sand, false, true)) as [Where, Soup][]) { const o = add('ground of the beach', w, part.geometry(), ground[w], true); if (o && w === 'air') dry.push(o.geometry); }
     add('ground at the edge of the sea', 'sea', sea.geometry(), ground.sea, true); add('edge of the zone', 'deep', deep.geometry(), ground.deep, true); }
 
@@ -281,7 +282,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
     // (one more boulder: it fills a corner between two of Mossback's cliff rocks that a walker could squeeze into)
     if (!plugged && key.startsWith('shore-boulder-b ') && w === 'air') plugged = !!by.get(p.at[0].where)!.push(new Matrix4().makeRotationY(.7).multiply(new Matrix4().makeScale(1.7, 1.7, 1.7)).setPosition(ISLES.mossback.x + 45.1, 1.9, ISLES.mossback.z + 1.6));
-    if (key.startsWith('shore-boulder-') && w === 'air') { const mine = boulders.filter((_, i) => i % 3 === 'abc'.indexOf(key[14])); if (mine.length && !strewn.has(key[14])) { strewn.add(key[14]); const l = by.get('air') ?? []; by.set('air', l); l.push(...mine); } }
+    if (key.startsWith('shore-boulder-') && w === 'air') { const mine = boulders.filter((_, i) => i % 3 === 'abc'.indexOf(key[14]) && outside(g, boulders[i])); if (mine.length && !strewn.has(key[14])) { strewn.add(key[14]); const l = by.get('air') ?? []; by.set('air', l); l.push(...mine); } }
     // (what is small on a big prop, such as the ironwork of a lantern, leaves by itself; a prop made of small pieces only, such as a lantern post, leaves as a whole)
     const { rest, blocks } = apart(g, BITS), loose = !rest.index!.count, bits = blocks.length && !loose ? mergeGeometries(blocks) : null;
     for (const [where, list] of by) { for (const [shape, leaves] of bits ? [[rest, false], [bits, true]] as const : [[g, loose]] as const) { const many = new InstancedMesh(shape, look, list.length); many.name = `kit/${key.split(' ')[0]}${leaves ? ' small' : ''}`; list.forEach((m, i) => many.setMatrixAt(i, m)); if (leaves || reach(shape, list) < SMALL) far(many, 'none'); spaces[where].add(many); solids.push(many); } tell(`props of the kit, ${where}`, g.index!.count / 3, list.length); }
@@ -305,7 +306,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (const [w, part] of Object.entries(deal(rock, false)) as [Where, Soup][]) if (part.n && w !== 'deep') add(o.castShadow ? 'the sea arch' : 'skin of the cliffs', w, part.geometry(), make(SKIN[w === 'air' ? 'air' : 'sea'], {}, BOTH), o.castShadow);
     const { air } = deal(turf, false); if (air?.n) for (const b of apart(air.geometry(), Infinity, false, 48).blocks) add('fringe of the cliffs', 'air', b, make(fringe, {}, { ...BOTH, alpha: 'mask', cutoff: .5 }), false, true);
   }
-  { const strips = new Soup(GROUND), shown = (['air', 'sea'] as const).flatMap((w) => (spaces[w].scene.children as Mesh[]).filter((o) => /^(ground|ground in deep water|skin of the cliffs)$/.test(o.name)).map((o) => o.geometry)), { metres, strips: many } = hem(shown, room.world.terrain, beach, (r) => strips.row(r));
+  { const strips = new Soup(GROUND), shown = (['air', 'sea'] as const).flatMap((w) => (spaces[w].scene.children as Mesh[]).filter((o) => /^(ground|ground in deep water|skin of the cliffs)$/.test(o.name)).map((o) => o.geometry)), { metres, strips: many } = hem(shown, room.world.terrain, beach, (r) => strips.row(r)); ours('stone under the peaks', strips);
     add('ground under the peaks at the edge', 'air', strips.geometry(), ground.air, true); report['stone hung under peaks at the edge, metres'] = { shapes: many, copies: Math.round(metres), stored: 0, placed: 0 }; }
   for (const [what, g] of [['the land under the cliffs', landUnder(room)], ['walls of the coast', room.walls]] as const) { const m = new Mesh(g); m.name = what; m.visible = false; spaces.air.add(m); solids.push(m); }
   room.shore.traverse((o: any) => {
@@ -314,7 +315,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   });
 
   // ---- what the room sows: each shape once, its copies by the space they stand in
-  const bins = new Map<string, { type: string; variant: number; where: Where; land: boolean; at: { m: Matrix4; c: { r: number; g: number; b: number } }[] }>();
+  const bins = new Map<string, { type: string; variant: number; where: Where; land: boolean; at: { m: Matrix4; c: { r: number; g: number; b: number }; ours?: true }[] }>();
   for (const L of room.scatter.lists.values()) L.m.forEach((m, i) => {
     const x = m.elements[12], y = m.elements[13], z = m.elements[14]; if (Math.abs(x) > HALF || Math.abs(z) > HALF) return;
     const where: Where = L.layer === 'upper' ? (y > SEA - .3 ? 'air' : y < CEIL && inTrench(x, z) ? 'trench' : 'sea') : L.layer === 'root' ? 'deep' : y > CEIL ? 'sea' : whereOf(x, y, z), key = `${L.type} ${L.variant} ${where}`; let b = bins.get(key);
@@ -330,6 +331,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   for (const b of bins.values()) {
     const td = room.scatter.types[b.type], how = PLANTS[td.mat], p = lit(b.where), id = `${b.type} ${b.variant} ${how.shader === 'built' ? p : ''}`; let g = shapes.get(id);
     if (!g) shapes.set(id, (g = rowsOf(td.geos[b.variant], how.shader, p, kitHigh).geometry()));
+    // (what we sow on the beach stands wholly outside the room, to the last leaf)
+    b.at = b.at.filter((a) => !a.ours || outside(g!, a.m)); if (!b.at.length) continue;
     const shader = how.shader === 'built' ? things.BUILT[p] : how.shader === 'plant' ? things.PLANT[p] : things.LEAF[p === 'deep' ? 'deep' : 'air'], look = make(shader, how.set, { ...BOTH, ...(how.shader === 'leaf' ? { alpha: 'mask', cutoff: .5 } : {}) });
     const options: ScatterOptions = TREES.test(b.type) ? { kind: 'tree' } : ROCKS.test(b.type) ? { kind: 'rock' } : how.shader === 'built' ? {} : { kind: 'plant' };
     const as = (m: Mesh): Mesh => (b.type === 'hangVine' ? strands(m) : m);

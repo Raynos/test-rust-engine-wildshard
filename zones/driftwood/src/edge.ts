@@ -1,7 +1,7 @@
 // Closes the zone's sides under water: one wall of rock from the sand of the beach (beach.ts) down through the sea and the Dry Deep, seen from inside.
 // All of it stands outside the room's 250 m. So there is no gap behind it that somebody could sink into, and nothing of ours stands in the room.
 import { CEIL, sagAt } from '../shaders/common.ts';
-import { BROW, LEANS, SHORE, type Beach } from './beach.ts';
+import { BROW, SHORE, type Beach } from './beach.ts';
 import type { Terrain } from './room/world/terrain.ts';
 import { HALF } from './sea-mesh.ts';
 
@@ -42,8 +42,8 @@ export function sides(land: Terrain, beach: Beach, sea: Row, deep: Row): void {
     const wall = (to: Row, tone: (y: number) => number[], rows: number, back: number, ends: (i: number) => [number, number], ease: (y: number, low: number, top: number, sag: number) => number, brow = false): void => {
       const column = (i: number): P3[] => {
         const s = i * STEP - HALF, [low, top] = ends(i), [x, z] = at(s), sag = sagAt(x, z), along = (x + 1.37 * z) * .7, high = brow ? Math.max(mix(low - .3, top, .5), top - BROW) : top;
-        // (a toe goes in under the ground, so nobody looks down behind it: no further, for the road's ring reads the land's edge 5 cm inside the line)
-        return [low === JOINS ? put(s, CEIL, OFF) : put(s, low - .9, -LEANS), ...Array.from({ length: brow ? rows : rows + 1 }, (_, k) => { const y = mix(low - .3, high, k / rows); return put(s, y, OFF + back * wave(along, y * .8 + 40) * ease(y, low, top, sag)); }), ...(brow ? [put(s, high, -LEANS), put(s, top, -LEANS)] : [])];
+        // (its toe stands on the line, under the ground's edge, so nobody looks down behind it)
+        return [low === JOINS ? put(s, CEIL, OFF) : put(s, low - .9, 0), ...Array.from({ length: brow ? rows : rows + 1 }, (_, k) => { const y = mix(low - .3, high, k / rows); return put(s, y, OFF + back * wave(along, y * .8 + 40) * ease(y, low, top, sag)); }), ...(brow ? [put(s, high, 0), put(s, top, 0)] : [])];
       };
       let last = column(0); for (let i = 1; i <= columns; i++) { const next = column(i); if (ends(i - 1)[1] - ends(i - 1)[0] > .1 || ends(i)[1] - ends(i)[0] > .1) for (let k = 0; k + 1 < next.length; k++) { lay(to, tone, [last[k], next[k], next[k + 1]]); lay(to, tone, [last[k], next[k + 1], last[k + 1]]); } last = next; }
     };
