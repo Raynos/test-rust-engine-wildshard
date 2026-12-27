@@ -202,7 +202,9 @@ impl Rider {
         (feet, velocity): (Vec3, Vec3),
         yaw: f32,
     ) -> Option<Rider> {
-        if on.flies.is_some() {
+        if on.water == OnWater::Under {
+            Rider::beneath(on, touch, near, (feet, velocity), yaw)
+        } else if on.flies.is_some() {
             Rider::aloft(on, touch, near, (feet, velocity), yaw)
         } else {
             Rider::afloat(on, touch, near, feet, yaw)

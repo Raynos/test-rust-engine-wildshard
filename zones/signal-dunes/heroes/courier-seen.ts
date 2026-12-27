@@ -1,7 +1,7 @@
 // Which triangles anybody ever sees. The courier wears one layer over the other, and what lies below for good only costs.
 import type { Matrix4 } from 'three';
 import { Vector3 } from 'three';
-import { skin, type HeroSurface } from '../src/hero.ts';
+import { skin, type HeroSurface } from '@engine2/sdk/hero';
 
 /** From so many sides, in a picture of so many pixels for so many metres. What is no deeper than this counts as seen: seams and thin layers. */
 const SIDES = 32, WIDE = 700, METRES = 2.3, DEEP = 0.006;

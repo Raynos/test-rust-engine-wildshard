@@ -54,6 +54,7 @@ pub fn fields(
                 mover: None,
                 shade: false,
                 casts: f.casts.unwrap_or(true),
+                soft: false,
                 full_sun: false,
                 hidden: false,
                 small: false,

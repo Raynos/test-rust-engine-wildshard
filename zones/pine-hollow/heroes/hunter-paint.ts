@@ -1,7 +1,7 @@
 // The hunter's colours as a picture. Pine Hollow has none: its shader works each pixel out from where that pixel lies
 // on the resting body (its src/chars/material.ts). This lays the body out flat and does the same sums for each place.
 import { Vector3 } from 'three';
-import type { Pixels } from '../src/png.ts';
+import type { Pixels } from '@engine2/sdk/png';
 
 /** What the room's shader is told about each corner. */
 export interface Raw {

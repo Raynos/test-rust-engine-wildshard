@@ -92,6 +92,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.water.add({ high, bed, low? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
+| `zone.mount(name, { where })` | What H calls here, such as a horse |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
@@ -178,6 +179,10 @@ not these shapes: they serve the checks here and trunks of trees. It leaves out 
 what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
 bridge of light, say `solid(object, { always: true })`: then this very shape holds people, from the
 side it faces. The cook warns of floors that you made solid and that people fall through.
+
+`solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
+a curtain of water. The cook still takes it from the word water in a material's name too, with a warning.
+That ends once every zone says it itself.
 
 `throwsShade(object, false)` is for a solid sheet that light comes through, such
 as the sea seen from below: it is lit, but it darkens nothing. `takesShade(object, false)` is the other

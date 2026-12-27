@@ -1,17 +1,17 @@
 // The windrider from Sky Reach, posed by that game's own animator, on that game's first hoverboard.
 //
-//   node packages/sdk/src/cli.ts hero windrider --room <Sky Reach's folder>
+//   node packages/sdk/src/cli.ts hero zones/sky-reach/heroes/windrider.ts --room <Sky Reach's folder>
 //
 // They are what a player sees there from the start: `HERO_LOOK` in the outfit `road`. The game builds them out of code,
 // so there is no model and no picture to copy. The cape on two of its bones belongs to a coat that is bought later.
 import type { BufferAttribute, DataTexture, Object3D as Thing, SkinnedMesh, Vector3 as Vector } from 'three';
 import { Euler, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import type { HeroLevel } from '../src/hero.ts';
-import { poseHero, skin } from '../src/hero.ts';
-import { fromAfar } from '../src/hero-far.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, soften, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, type BoardRoom } from './rook-board.ts';
+import type { HeroLevel } from '@engine2/sdk/hero';
+import { poseHero, skin } from '@engine2/sdk/hero';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, soften, tallOf, tidy, usedPaints, writeWebp } from '@engine2/sdk/hero-kit';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '@engine2/sdk/hero-kit';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, type BoardRoom } from '@engine2/sdk/hero-board';
 import { finishOf, paint, pieces } from './windrider-paint.ts';
 import { lookAt } from './windrider-seen.ts';
 

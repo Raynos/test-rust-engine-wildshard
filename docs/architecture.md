@@ -99,6 +99,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
                                                 // starts to thin out (0.8 of gone at most)
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
+  solid?: false;                                // people go through it; without it the cook decides
   mover?: number }                              // moves with this mover; xf is relative to it
 interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "mask" | "blend" | "add";
   cutoff?: number;
@@ -174,6 +175,10 @@ and the report counts it as `numbers_lost`. A reader refuses a form or a packing
 doesn't, and bit 15 of each of its clusters' flags (`NO_SHADOW`) tells the page to leave it out of the
 picture of what the sun sees. Without the mark a thing throws a shadow. `throwsShade(object, false)` is
 about the bake alone, for stand-ins.
+
+**Not solid.** What people go through though it looks whole, such as the lower end of a sea, is marked
+with `solid(object, false)`. The cook still leaves out what has water, river, waterfall or foam in its
+material's name, and warns of it; that ends once every zone has the mark.
 
 ### Loose leaves
 

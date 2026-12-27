@@ -1,7 +1,7 @@
 // The courier's surface as a picture. Signal Dunes has none: its shader paints linen, hide, brass and skin by code, over
 // one colour a corner. This lays every piece of her clothes flat, runs the same recipe over it, and keeps what comes out.
 import type { BufferAttribute, BufferGeometry, DataTexture } from 'three';
-import type { Pixels } from '../src/png.ts';
+import type { Pixels } from '@engine2/sdk/png';
 
 /** What the game's `MeshBuilder` writes down of itself. Its tubes end in caps, and its panels are plain grids. */
 export interface Tube { first: number; end: number; radial: number }

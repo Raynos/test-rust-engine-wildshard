@@ -1,15 +1,15 @@
 // The lamplighter of Mossgate: that game's own body, which it builds in code, moved by its own `poseHuman`.
 //
-//   node packages/sdk/src/cli.ts hero lamplighter --room <that game's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/mossgate/heroes/lamplighter.ts --room <that game's folder> --also <Sky Reach's folder, for the board>
 import type { Bone, Group, ShaderMaterial, SkinnedMesh } from 'three';
 import { Color, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import { poseHero, skin, type HeroLevel } from '../src/hero.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot } from '../src/hero-kit.ts';
-import { fromAfar } from '../src/hero-far.ts';
-import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
+import { poseHero, skin, type HeroLevel } from '@engine2/sdk/hero';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, HeroSurface, Joint, Shot } from '@engine2/sdk/hero-kit';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, tallOf, tidy, usedPaints, writeWebp } from '@engine2/sdk/hero-kit';
 import { HEADROOM, paint, type Brush } from './lamplighter-paint.ts';
-import { bounce, jointOf, places, reach, Sole, step, Tailor, type Flap, type Gait, type Limb, type Side, type Step } from './lamplighter-walk.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from './rook-board.ts';
+import { bounce, jointOf, places, reach, Sole, step, Tailor, type Flap, type Gait, type Limb, type Side, type Step } from '@engine2/sdk/hero-walk';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
 
 interface Anim { time: number; phase: number; speed: number; air: number; vy: number; landed: number; [more: string]: unknown }
 interface Rig { root: Group; bones: Bone[]; mesh: SkinnedMesh; mat: ShaderMaterial; apply(dt: number, rate: number): void; snap(): void }

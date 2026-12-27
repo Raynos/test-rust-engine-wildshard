@@ -10,6 +10,7 @@ use touch::{Ask, Wish};
 use super::{Feet, Leaves, Way, ask_of, ticket, waits_for};
 use crate::camera::WorldPos;
 use crate::layout::Place;
+use crate::steeds::Spot;
 
 const ZONE: u32 = 3;
 const HOME: [Place; 1] = [Place {
@@ -798,4 +799,118 @@ fn who_waits_for_the_ground_reads_why_while_the_server_refuses() {
             assert_eq!(named, [1, 2, 3, 4].map(|n| way as u32 != 0 && n == way as u32 + 2 * u32::from(glass)));
         }
     }
+}
+
+/// 24 m of water over the ground of `zone`, from x = -40 to 4.
+fn sea() -> touch::Water {
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -20..=20 {
+        text += &format!("row -20 {z} 0 24*23\n");
+    }
+    touch::Water::read(&text).expect("water")
+}
+fn at_sea(eyes: Vec3) -> Game {
+    let mut g = Game::new(&zone(), eyes, |_, _| (0.0, true));
+    g.feet.look(&HOME, g.at);
+    g.feet.put_water(ZONE, sea());
+    g
+}
+
+#[test]
+fn nobody_falls_before_it_is_known_where_water_is() {
+    let from = Vec3::new(-10.0, 12.0, 0.0);
+    let mut g = Game::new(&zone(), from, |_, _| (0.0, true));
+    g.feet.knows_water(false);
+    g.press(Way::Walking);
+    for _ in 0..200 {
+        g.feet.knows_water(false);
+        g.frame(Vec3::ZERO, false);
+        assert_eq!(g.at.pos, from);
+    }
+    g.feet.put_water(ZONE, sea());
+    g.feet.knows_water(true);
+    let [low, high] = g.go(Vec3::ZERO, 10.0);
+    assert!(low > 11.7 && high < 12.3, "{low} {high}");
+    assert!(g.feet.dives());
+    // If it never comes they go on without it.
+    let mut g = Game::new(&zone(), from, |_, _| (0.0, true));
+    g.press(Way::Walking);
+    for _ in 0..1200 {
+        g.feet.knows_water(false);
+        g.frame(Vec3::ZERO, false);
+    }
+    assert!(g.feet.stands(), "{:?}", g.at);
+}
+
+#[test]
+fn it_knows_where_somebody_is_for_what_they_may_ride() {
+    for (at, spot) in [
+        (Vec3::new(-10.0, 12.0, 0.0), Spot::Under),
+        (Vec3::new(-10.0, 24.3, 0.0), Spot::Water),
+        (Vec3::new(-10.0, 27.0, 0.0), Spot::Water),
+        (Vec3::new(-10.0, 60.0, 0.0), Spot::Air),
+        (Vec3::new(9.0, 5.0, 60.0), Spot::Land),
+        (Vec3::new(9.0, 40.0, 60.0), Spot::Air),
+    ] {
+        let mut g = at_sea(at);
+        // Nobody knows yet what is under them, but where water is they are in it.
+        assert_eq!(g.feet.spot(g.at).is_none(), !(20.0..30.0).contains(&at.y) && spot != Spot::Under);
+        g.press(Way::Walking);
+        while g.feet.waits() || g.now < 0.05 {
+            g.frame(Vec3::ZERO, false);
+        }
+        assert_eq!(g.feet.spot(WorldPos::new([0, 0], at)), Some(spot), "{at}");
+    }
+    // On a hill one is on land, however high that is.
+    let mut g = at_sea(Vec3::new(9.0, 1.7, 60.0));
+    g.press(Way::Walking);
+    g.go(Vec3::ZERO, 1.0);
+    assert!(g.feet.stands() && g.feet.spot(g.at) == Some(Spot::Land));
+}
+
+#[test]
+fn under_water_the_board_does_not_come_and_the_manta_does() {
+    let mut g = at_sea(Vec3::new(-10.0, 12.0, 0.0));
+    g.press(Way::Walking);
+    g.go(Vec3::ZERO, 1.0);
+    g.feet.mount(Some(&touch::BOARD));
+    let [low, high] = g.go(Vec3::ZERO, 2.0);
+    assert!(g.feet.strands() && g.feet.mounted().is_none());
+    assert!(low > 11.7 && high < 12.3, "{low} {high}");
+    g.feet.mount(Some(&touch::MANTA));
+    let [low, high] = g.go(Vec3::ZERO, 10.0);
+    assert!(!g.feet.strands() && g.feet.mounted() == Some(&touch::MANTA));
+    assert!(g.feet.dives() && low > 11.0 && high < 14.0, "{low} {high}");
+    // She leaves nothing behind, and who gets off swims where they are.
+    g.feet.mount(None);
+    let [low, high] = g.go(Vec3::ZERO, 10.0);
+    assert!(g.feet.left_ship().is_none() && g.feet.mounted().is_none() && g.feet.dives());
+    assert!(high - low < 0.6, "{low} {high}");
+}
+
+#[test]
+fn a_wind_that_carries_a_board_up_into_a_sea_leaves_a_swimmer_there() {
+    // Dry below, and water from 10 to 24 m, with a wind up into it.
+    let eyes = Vec3::new(-10.0, 1.7, 0.0);
+    let mut g = Game::new(&zone(), eyes, |_, _| (0.0, true));
+    g.feet.look(&HOME, g.at);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -20..=20 {
+        text += &format!("row -20 {z} 10 24*23\n");
+    }
+    g.feet.put_water(ZONE, touch::Water::read(&text).expect("water"));
+    let wind = "winds 1\nlift riser -10 0 0 20 2.5 22\n";
+    g.feet.put_winds(ZONE, touch::Winds::read(wind).expect("a wind"));
+    g.press(Way::Walking);
+    let mut on = Some(&touch::BOARD);
+    let mut rode = false;
+    for _ in 0..(6.0 / g.dt) as u32 {
+        // As the page does it.
+        on = on.filter(|_| !g.feet.strands());
+        g.feet.mount(on);
+        g.frame(Vec3::ZERO, false);
+        rode |= g.feet.mounted() == Some(&touch::BOARD) && g.at.pos.y > 5.0;
+    }
+    assert!(rode && on.is_none() && g.feet.mounted().is_none());
+    assert!(g.at.pos.y > 11.0 && !g.feet.stands(), "{:?}", g.at);
 }

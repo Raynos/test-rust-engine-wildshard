@@ -44,7 +44,9 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
+use crate::looks::{light_of_all, takes_shadows};
+use crate::traits::{Told, Traits};
+use crate::who::Who;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
@@ -149,6 +151,10 @@ struct Kind {
     name: String,
     /// What is known of it from the start.
     brief: Brief,
+    /// What it says of itself, from the start too.
+    traits: Traits,
+    /// Who lives there, by the world's list.
+    hero: Option<Who>,
     /// Its file is open. Until then `facts` has only the head, there are no shaders, and its far shape
     /// stands wherever it is.
     is_open: bool,
@@ -450,8 +456,8 @@ impl World {
     }
 
     /// The hero that the zone at a cell has.
-    pub fn hero_of(&self, cell: [i32; 2]) -> Option<crate::who::Who> {
-        crate::who::Who::of_zone(&self.kinds[self.kind_at(cell)? as usize].name)
+    pub fn hero_of(&self, cell: [i32; 2]) -> Option<Who> {
+        self.kinds[self.kind_at(cell)? as usize].hero
     }
 
     /// Goes on from [`Loading::start`] once the graphics card is there.
@@ -465,6 +471,7 @@ impl World {
         let mut briefs = None;
         let mut names = Vec::new();
         let mut found = Vec::new();
+        let mut traits = Told::default();
         let odd = "a loader sent something odd";
         // All at once: one that fails must not wait for one that is still loading.
         let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
@@ -476,6 +483,16 @@ impl World {
                 briefs = brief::read(&list.to_vec());
                 let list: Array = get(&first, "names").unchecked_into();
                 names = list.iter().filter_map(|n| n.as_string()).collect();
+            }
+            if let Some(text) = get(&first, "traits").as_string() {
+                match Told::read(&text) {
+                    Ok(all) => {
+                        crate::who::meet(&all);
+                        traits = all;
+                    }
+                    // Loud, because everything still works, only that no zone looks like itself.
+                    Err(e) => web_sys::console::error_1(&format!("no zone has light of its own: {e}").into()),
+                }
             }
             for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
                 found.push(Opened::from(&k).ok_or(odd)?);
@@ -496,6 +513,10 @@ impl World {
         };
         let mut jobs = 0;
         for k in &mut kinds {
+            if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
+                k.traits = own.clone();
+                k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
+            }
             k.first_job = jobs;
             jobs += k.brief.jobs;
         }
@@ -730,7 +751,7 @@ impl World {
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
     fn stand_whole(&mut self) {
         for k in &mut self.kinds {
-            plants::stand_whole(&k.name, self.tables.near_only(), &mut k.facts.fields);
+            plants::stand_whole(&k.traits.fields, self.tables.near_only(), &mut k.facts.fields);
         }
     }
 
@@ -960,7 +981,7 @@ impl World {
         let shut = kinds.map(|k| {
             let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
-            row.light = light_of(&k.name, 0);
+            row.light = k.traits.looks.light_of(0);
             row
         });
         r.pools
@@ -1031,7 +1052,7 @@ impl World {
         let [x, y, z, w] = row.sun_dir;
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
-        row.light = light_of_all(self.kinds.iter().map(|k| k.name.as_str()));
+        row.light = light_of_all(self.kinds.iter().map(|k| &k.traits.looks));
         row.amb_down[3] = 0.0;
         row.sun_fog[3] *= self.kinds.len() as f32 / f32::max(warm, 1.0);
         for k in [0, 2] {
@@ -1282,14 +1303,14 @@ impl World {
                 None => self.looks.code(0, other.sky_ground[3]),
             };
             let row = k.spaces.first().unwrap_or(other);
-            if takes_shadows(light_of(&k.name, 0)) && s.share > self.sun_share {
+            if takes_shadows(k.traits.looks.light_of(0)) && s.share > self.sun_share {
                 let [x, y, z, _] = row.sun_dir;
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
             }
             looks[i] = (look, s.share);
-            let frame = if self.frames { frame_of(&k.name) } else { [0.0; 2] };
+            let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
-            wide += wide_of(&k.name) * s.share;
+            wide += k.traits.looks.wide() * s.share;
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -2383,6 +2404,8 @@ impl Kind {
         Kind {
             name,
             brief,
+            traits: Traits::default(),
+            hero: None,
             is_open: false,
             is_bare: false,
             wears_own: None,

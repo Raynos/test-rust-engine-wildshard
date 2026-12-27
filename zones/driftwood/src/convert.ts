@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
 import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { castsShadow, leaves, far, keepShade, shareRepeats, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { castsShadow, leaves, far, keepShade, shareRepeats, solid, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -164,6 +164,18 @@ function rowsOf(g: BufferGeometry, as: 'built' | 'plant' | 'leaf', p: Place, kit
   return out;
 }
 
+/** The triangles whose three corners all pass, and the others. */
+function apartBy(all: Soup, passes: (x: number, y: number, z: number) => boolean): [Soup, Soup] {
+  const yes = new Soup(all.parts), no = new Soup(all.parts), W = all.width;
+  for (let t = 0; t < all.n; t += 3) { const c = [0, 1, 2].map((k) => all.data.subarray((t + k) * W, (t + k + 1) * W)), to = c.every((r) => passes(r[0], r[1], r[2])) ? yes : no; for (const r of c) to.row(r); }
+  return [yes, no];
+}
+/** Whether a point is on the rope of a line, which the room hangs 12 cm over the way of its handle and 6 cm thick. */
+function onCable(zips: readonly { cable: readonly Vector3[] }[]): (x: number, y: number, z: number) => boolean {
+  const spans = zips.flatMap((z) => z.cable.slice(1).map((b, i) => [z.cable[i], b.clone().sub(z.cable[i])] as const)), p = new Vector3();
+  return (x, y, z) => spans.some(([a, by]) => { p.set(x, y - .12, z).sub(a); const k = Math.min(1, Math.max(0, p.dot(by) / by.lengthSq())); return p.addScaledVector(by, -k).length() < .1; });
+}
+
 /** What is left of the molten seam from 500 m on: the channel alone, as wide as its shader draws it (shaders/water.ts), in one hot colour, just behind the ribbon that covers it from near by. The see-through ribbon itself doesn't get simpler, and held up the land round it. */
 function seamBed(ribbon: BufferGeometry): Soup {
   const { data, width: S } = noiseTex().image as unknown as { data: Uint8Array; width: number }, P = ribbon.attributes.position, U = ribbon.attributes.uv, E = ribbon.attributes.aEnd, I = ribbon.index!, out = new Soup(BUILT);
@@ -317,7 +329,11 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (let i = 0; i < P.count; i++) all.row([P.getX(i), P.getY(i), P.getZ(i), 0, 1, 0, 1, 1, 1, U.getX(i), U.getY(i), E.getX(i)]);
     all.backs(); add('molten seam', 'air', all.inside().geometry(), make(sheets.seam, {}, { alpha: 'blend' }), false, true);
     const bed = add('bed of the molten seam', 'air', seamBed(room.ways.seam).geometry(), make(things.BUILT.air, {}, BOTH)); if (bed) throwsShade(bed, false); }
-  for (const [w, part] of Object.entries(through(rowsOf(room.ways.timber, 'built', 'air', kitHigh, undefined, gone.get(room.ways.timber)))) as [Where, Soup][]) if (part.n) { retile(part, 'air', lit(w)); add('lifts and lines', w, part.geometry(), make(things.BUILT[lit(w)], {}, BOTH)); }
+  for (const [w, part] of Object.entries(through(rowsOf(room.ways.timber, 'built', 'air', kitHigh, undefined, gone.get(room.ways.timber)))) as [Where, Soup][]) if (part.n) {
+    retile(part, 'air', lit(w)); const [cables, rest] = apartBy(part, onCable(room.ways.travel.zips)); add('lifts and lines', w, rest.geometry(), make(things.BUILT[lit(w)], {}, BOTH));
+    // (one hangs from a cable and doesn't walk along it, as in the room)
+    const lines = add('cables of the lines', w, cables.geometry(), make(things.BUILT[lit(w)], {}, BOTH)); if (lines) solid(lines, false);
+  }
 
   // ---- the water. (Only the sea from above is seen through. The other sheets must be solid, or they would be drawn over what stands before them;
   // they and the roots throw no shade, as in the room: the light of the Deep comes through them.)
@@ -325,7 +341,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   add('sea', 'air', w.above, make(sheets.sea, {}, { alpha: 'blend' })); add('sea from below', 'sea', w.below, make(sheets.under));
   const throat = (place: number): SurfaceMaterial => make(sheets.throat, { place }, { ...BOTH, alpha: 'mask' });
   if (w.throat) { add('the Maelstrom', 'air', w.throat.inside, throat(0)); add('the Maelstrom from the sea', 'sea', w.throat.sea, throat(1)); add('the Maelstrom from the Deep', 'deep', w.throat.deep, throat(2)); }
-  add('open sea floor', 'sea', w.floor, make(sheets.abyss)); add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling));
+  // One swims through the lower end of the sea and falls out of the Deep's ceiling.
+  for (const sheet of [add('open sea floor', 'sea', w.floor, make(sheets.abyss)), add('ceiling of the Deep', 'deep', w.ceiling, make(sheets.ceiling))]) if (sheet) solid(sheet, false);
   const gull = new Mesh(lighter(rowsOf(room.ways.gull, 'built', 'air', kitHigh).geometry()), make(things.BUILT.air, {}, BOTH)); gull.name = 'the Grinning Gull'; tell('the pirate ship', gull.geometry.index!.count / 3, 1);
   // what the code built plank by plank, and the parts inside a prop: whole things that stand in three places or more are stored once
   // (the cliffs' kit rocks throw no shade in the room either: the land behind them does)

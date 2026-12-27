@@ -333,7 +333,7 @@ impl Bot {
     }
     /// As whom others see it, if they have that body.
     pub fn figure(&self, world: &World) -> Who {
-        let own = |k: usize| Who::of_zone(&world.kinds[k].name);
+        let own = |k: usize| world.kinds[k].hero;
         match self.choice() {
             Choice::Always(who) => who,
             _ => world
@@ -1354,11 +1354,14 @@ mod tests {
             let all: Vec<Choice> = all.collect();
             let own = all.iter().filter(|c| **c == Choice::Zones).count();
             assert_eq!(own, people / 2);
-            let mut far: Vec<usize> = all.iter().map(|c| c.number()).collect();
+            let mut far: Vec<usize> = all.iter().filter_map(|c| match c {
+                Choice::Always(who) => Some(who.number()),
+                _ => None,
+            }).collect();
             far.sort_unstable();
             far.dedup();
-            // Whoever lives there, and more than any place needs of those who don't.
-            assert!(far.len() > 3, "{all:?}");
+            // As many as any place needs of those who don't live there.
+            assert!(far.len() >= 3, "{all:?}");
         }
     }
 

@@ -94,7 +94,7 @@ impl GetsOff {
         } else {
             let spot = match self.from.mount() {
                 on if on.water == OnWater::Floats => self.ashore(touch, near),
-                on if on.flies.is_some() => self.on_deck(touch, near),
+                on if on.has_deck() => self.on_deck(touch, near),
                 _ => self.on_land(touch, near),
             };
             self.next += 1;

@@ -13,7 +13,7 @@ const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0 }, async (zone) => {
   travel.on = zone.travel;
-  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }, { swimming, OPENING }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts'), import('./src/sea-mesh.ts')]);
+  const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { headroom }, { swimming, OPENING }, { air }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/causeway.ts'), import('./src/sea-mesh.ts'), import('./src/air.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise } as any);
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
@@ -24,6 +24,8 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.fog({ colour: plain(DAY.fog), density: HAZE.air.density * clear, most: HAZE.air.most });
   zone.loose(/^kit\/crate small$/, { shape: 'box', kg: 40 }); zone.loose(/^kit\/barrel small$/, { shape: 'drum', kg: 35 }); zone.loose(/^kit\/sack small$/, { shape: 'box', kg: 30 });
   zone.exposure(1); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade((c) => roomGrade(c));
+  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.hero('castaway'); zone.tryLook({ frame: { dark: .13, from: .15 } });
 
   // the sea and the Trench are one water; the Dry Deep under them has air, and a sky of water
   const wet = (name: string, box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: 1, glow: .27, grade: (c) => roomGrade(c) }, (s) => {
@@ -60,6 +62,10 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.water.add(swimming(room.world));
   // Its throat is open on purpose, with a wall of water drawn round it.
   zone.water.open(OPENING);
+  // To the shore, too, if there is water near.
+  zone.mount('boat', { where: ['water', 'land'] });
+  zone.mount('manta', { where: ['under'] });
+  air(zone.winds, room.ways.travel, zone.travel);
   zone.spawn([-70, room.world.terrain.upperAt(-70, 103) + .1, 103], 0);
   zone.loss('people, beasts, enemies and quest things the game puts in the zone');
   zone.loss('storm fronts, waterspouts and rain: they need zone code');

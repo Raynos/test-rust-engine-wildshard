@@ -34,7 +34,8 @@ function release() {
   for (const f of ['worker.js', 'menu/village.webp', 'menu/dunes.webp', 'menu/dunes-wide.webp']) put(join(page, f), '');
   put(join(data, 'world.wsworld'), world(['village', 'dunes']));
   for (const f of ['village.wshard', 'dunes.wshard', 'rook.wshero', 'horse.wshero', 'moves.wshero', 'music-roads.m4a']) put(join(data, f), '');
-  put(join(crates, 'client/src/who.rs'), 'const HEROES: [Known; 1] = [\n    hero("rook", "Rook", ["", ""]),\n];\nfn url() { format!("./data/{}.wshero", self.name()) }\n');
+  put(join(data, 'world.traits'), 'world 1\nhero rook\nzone dunes\ntraits 1\nhero other Other\n');
+  put(join(crates, 'client/src/who.rs'), 'fn url() { format!("./data/{}.wshero", self.name()) }\n');
   put(join(crates, 'client/src/loader.rs'), '//! `"./data/{name}.old"`\nlet url = format!("./data/{name}.wshard");\n#[cfg(test)]\nmod tests { const A: &str = "./data/made-up.wshero"; }\n');
   for (const c of ['life', 'bots']) mkdirSync(join(crates, c, 'src'), { recursive: true });
   return { page, data, crates, wrong: () => check(page, data, 'world', crates).wrong };
@@ -74,7 +75,7 @@ test('a new way to put a name together is an error until somebody says which nam
 
 test('an empty list of heroes, zones or music is no pass', () => {
   const r = release();
-  put(join(r.crates, 'client/src/who.rs'), '');
+  put(join(r.data, 'world.traits'), 'zone dunes\ntraits 1\nhero rook Rook\n');
   put(join(r.page, 'music.js'), 'const path = `data/music-${name}.m4a`;');
   assert.deepEqual(r.wrong().map((w) => w.split(':')[0]), ['no heroes found', 'no music found']);
 });

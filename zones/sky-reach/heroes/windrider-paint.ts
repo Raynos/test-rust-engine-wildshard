@@ -5,7 +5,7 @@
 // the picture as a rectangle. Small pieces of one colour, such as studs and stitches, share a spot of that colour.
 import type { BufferAttribute, BufferGeometry, DataTexture } from 'three';
 import { Vector3 } from 'three';
-import type { Pixels } from '../src/png.ts';
+import type { Pixels } from '@engine2/sdk/png';
 
 /** The game's names for its surfaces (its shape.ts and meshBuilder.ts). */
 const CLOTH = 16, SKIN = 17, HAIR = 18, EYE = 19, LEATHER = 20, LIP = 21, CORNEA = 22, LENS = 23, SCARF = 29, METAL = 7;

@@ -1,6 +1,6 @@
 // The rider from Nalati, on foot, moved by that game's own animator, and on Sky Reach's hoverboard.
 //
-//   node packages/sdk/src/cli.ts hero rider --room <Nalati's folder> --also <Sky Reach's folder, for the board>
+//   node packages/sdk/src/cli.ts hero zones/nalati/heroes/rider.ts --room <Nalati's folder> --also <Sky Reach's folder, for the board>
 //
 // He is what a player sees there every day: `public/bodies/rider.glb`, in the blue quilted coat that he starts in. That
 // game's team built him in Blender with scripts of their own, without any model from elsewhere.
@@ -8,13 +8,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BufferGeometry, Object3D, SkinnedMesh } from 'three';
 import { Quaternion, Vector3 } from 'three';
-import { poseHero, type HeroLevel } from '../src/hero.ts';
-import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '../src/hero-kit.ts';
-import { fromAfar } from '../src/hero-far.ts';
-import { beyond, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '../src/hero-kit.ts';
-import type { Pixels } from '../src/png.ts';
-import { bounce, jointOf, reach, Sole, step, type Gait } from './lamplighter-walk.ts';
-import { BOARD_IMPORTS, boardBones, boardSurface, offPads, places, ride, type BoardRoom, type Riding } from './rook-board.ts';
+import { poseHero, type HeroLevel } from '@engine2/sdk/hero';
+import type { Hero, HeroBone, HeroClip, HeroPaint, HeroRecipe, Joint, Shot, Watched } from '@engine2/sdk/hero-kit';
+import { fromAfar } from '@engine2/sdk/hero-far';
+import { beyond, clipOf, joinSurfaces, lighter, loop, offBy, readWebp, Recorder, surfaceOf, tallOf, tidy, usedPaints, writeWebp } from '@engine2/sdk/hero-kit';
+import type { Pixels } from '@engine2/sdk/png';
+import { bounce, jointOf, reach, Sole, step, type Gait } from '@engine2/sdk/hero-walk';
+import { BOARD_IMPORTS, boardBones, boardSurface, offPads, places, ride, type BoardRoom, type Riding } from '@engine2/sdk/hero-board';
 
 interface Figure {
   root: Object3D; mesh: SkinnedMesh; bones: Object3D[];

@@ -3,7 +3,7 @@
 // Mossgate swings the legs from the hip by a sine, a stride of 6 m on legs of half a metre, so there the feet glide.
 // Here they come down, stay where they are and roll off over the toes; the rest of the body moves as in the game.
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import type { HeroBone, HeroSurface, Joint, Shot } from '../src/hero-kit.ts';
+import type { HeroBone, HeroSurface, Joint, Shot } from './hero-kit.ts';
 
 export type Side = 'left' | 'right';
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0);
