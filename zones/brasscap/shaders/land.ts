@@ -37,7 +37,7 @@ fn @block(m: MaterialRow, along: f32, y: f32, ga: vec2f) -> vec3f {
 
 /** Everything under the sky: strata on the faces, sand on the flats, roads, stones, the river's bed. */
 export const land = shader({
-  name: 'land', uses: ['fall', 'clouds', 'ambient', 'sun', 'end'], textures: [...TEX, 'strata', 'roads', 'roadHeight'], extra: EXTRA,
+  name: 'land', uses: ['fall', 'clouds', 'ambient', 'sun', 'end'], textures: [...TEX, 'strata', 'roads', 'roadHeight', 'roadMiddle'], extra: EXTRA,
   code: READ + BLOCK + /* wgsl */ `
 fn @stone(m: MaterialRow, q: vec2f, gx: vec2f, gy: vec2f, s: f32, o: f32, reach: f32) -> vec4f {
   let here = @D(m, q, gx, gy, vec2f(s), vec2f(o)).b - .5;
@@ -203,14 +203,16 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     alb = mix(alb, ${rgb(190, 142, 110)} * (scuff * .34 + .8), w * .72);
   }
   let near = @fall(14.0, 60.0, d);
-  if (w * rd.b > .01 && d < 240.0) {
+  var across = 0.0;
+  if (w > .01 && d < 240.0) { across = ws_tex(m, $roadMiddle, ruv, rx, ry).r; }
+  if (w * across > .01) {
     let e = .0016;
-    let r1 = ws_tex(m, $roads, ruv + vec2f(e, 0.0), rx, ry).b;
-    let r2 = ws_tex(m, $roads, ruv - vec2f(e, 0.0), rx, ry).b;
-    let r3 = ws_tex(m, $roads, ruv + vec2f(0.0, e), rx, ry).b;
-    let r4 = ws_tex(m, $roads, ruv - vec2f(0.0, e), rx, ry).b;
-    let on = w * step(.03, rd.b) * step(.03, min(min(r1, r2), min(r3, r4))) * @fall(1.3, 2.2, length(vec2f(r1 - r2, r3 - r4)) * 7.5);
-    let off = (rd.b - .5) * 12.0 + (@N(m, xz, gx, gy, .03448276, 0.0).r - .5) * .5;
+    let r1 = ws_tex(m, $roadMiddle, ruv + vec2f(e, 0.0), rx, ry).r;
+    let r2 = ws_tex(m, $roadMiddle, ruv - vec2f(e, 0.0), rx, ry).r;
+    let r3 = ws_tex(m, $roadMiddle, ruv + vec2f(0.0, e), rx, ry).r;
+    let r4 = ws_tex(m, $roadMiddle, ruv - vec2f(0.0, e), rx, ry).r;
+    let on = w * step(.03, across) * step(.03, min(min(r1, r2), min(r3, r4))) * @fall(1.3, 2.2, length(vec2f(r1 - r2, r3 - r4)) * 7.5);
+    let off = (across - .5) * 12.0 + (@N(m, xz, gx, gy, .03448276, 0.0).r - .5) * .5;
     let small = @N(m, xz, gx, gy, .58823529, 0.0).b * .3;
     let worn = smoothstep(.3, .62, @N(m, xz, gx, gy, .16393443, 0.0).g + small);
     let track = abs(abs(off) - .74);

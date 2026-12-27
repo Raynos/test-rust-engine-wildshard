@@ -111,12 +111,17 @@ function blocks(g: BufferGeometry, rock: boolean, near: number): (t: number) => 
     return size ? [0, 1, 2].map((k) => Math.floor((b[k] + b[k + 3]) / 2 / size)).join(' ') + ` ${size}` : '';
   };
 }
-/** The room keeps a road's height in the green of a picture. It is a number, which the shader takes to the metre, so it gets a picture of its own that nothing rounds. */
-function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture } {
+/** The room keeps a road's height in the green of a picture, and in its blue how far it is to the road's middle, 12 m from black to white. Both are numbers, which the shader takes to the metre and to the hand, so each gets a picture of its own that nothing rounds. */
+function roadPictures(roads: Texture): { roads: Texture; roadHeight: Texture; roadMiddle: Texture } {
   const canvas = roads.image as { width: number; height: number; getContext(kind: '2d'): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } } }, { width, height } = canvas;
-  const look = new Uint8Array(canvas.getContext('2d').getImageData(0, 0, width, height).data), high = new Uint8Array(look.length);
-  for (let i = 0; i < look.length; i += 4) { high.fill(look[i + 1], i, i + 3); high[i + 3] = 255; look[i + 1] = 0; }
-  return { roads: table(look, width, height, 'roads'), roadHeight: exact(table(high, width, height, 'how high the roads lie')) };
+  const look = new Uint8Array(canvas.getContext('2d').getImageData(0, 0, width, height).data);
+  const alone = (channel: number, name: string): Texture => {
+    const out = new Uint8Array(look.length);
+    for (let i = 0; i < look.length; i += 4) { out.fill(look[i + channel], i, i + 3); out[i + 3] = 255; look[i + channel] = 0; }
+    return exact(table(out, width, height, name));
+  };
+  const roadHeight = alone(1, 'how high the roads lie'), roadMiddle = alone(2, "how far it is to the road's middle");
+  return { roads: table(look, width, height, 'roads'), roadHeight, roadMiddle };
 }
 const near = (v: number, by = 1000): number => Math.round(v * by);
 
