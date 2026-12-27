@@ -16,6 +16,7 @@ use crate::scene::{Set, Source, shade, sets, sources};
 use crate::texture::{Pictures, to_srgb};
 use crate::wspack::{Alpha, Field, Pack, Result};
 use format::coder::floor::{MIPS, PLAIN, Row, SIZE};
+use format::zone::ZoneFile;
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
 
@@ -208,8 +209,23 @@ impl<'a> Meadow<'a> {
 /// Nobody looks straight down, and at a slant each leaf hides more of the ground.
 const LEAVES_SEEN: f32 = 4.0;
 
-/// What a zone's floors look like, or None if it has none. `of`: the `root_hash` of the zone file that was cooked from it.
-pub fn floor(pack: &[u8], of: &[u8; 32]) -> Result<Option<Vec<u8>>> {
+/// The `root_hash` of a zone file, if it has the pack's `floors` under the same numbers: the page goes by those.
+fn sum_of(pack: &Pack, floors: &[usize], zone: &[u8]) -> Result<[u8; 32]> {
+    let zone = ZoneFile::read(zone).map_err(|e| format!("not a zone file as pages load it: {e}"))?;
+    let there = zone.things().map_err(|e| e.to_string())?.materials;
+    let ours = &pack.json.materials;
+    let is_other = |m: usize| there.get(m).is_none_or(|t| t.name != format::name_hash(&ours[m].name));
+    if let Some(&m) = floors.iter().find(|m| is_other(**m)) {
+        return Err(format!("its material {m} isn't the pack's {}, so it was cooked from another pack", ours[m].name));
+    }
+    if let Some(m) = (0..ours.len()).find(|m| is_other(*m)) {
+        eprintln!("cook: the floors are the zone's, but {} isn't, so this pack isn't quite the one it was cooked from", ours[m].name);
+    }
+    Ok(zone.front.head.root_hash)
+}
+
+/// What a zone's floors look like, or None if it has none. `zone`: the file that was cooked from it, as pages load it.
+pub fn floor(pack: &[u8], zone: &[u8]) -> Result<Option<Vec<u8>>> {
     // For a trial 1 is enough, and takes seconds.
     let fine = std::env::var("FLOOR_LOOKS").ok().and_then(|n| n.parse().ok()).unwrap_or(FINE);
     let pack = &Pack::read(pack)?;
@@ -220,6 +236,8 @@ pub fn floor(pack: &[u8], of: &[u8; 32]) -> Result<Option<Vec<u8>>> {
     if parts.is_empty() {
         return Ok(None);
     }
+    let floors: Vec<usize> = parts.iter().flat_map(|p| p.materials.iter().copied()).collect();
+    let of = sum_of(pack, &floors, zone)?;
     let dark = shade(pack, &src, &sets);
     let meadows = Meadow::all(pack, &src)?;
     let mut picture = vec![Texel::default(); SIZE[0] * SIZE[1]];
@@ -308,7 +326,7 @@ pub fn floor(pack: &[u8], of: &[u8; 32]) -> Result<Option<Vec<u8>>> {
         }));
     }
     let all: Vec<u8> = mips(picture).into_iter().flat_map(|(size, texels)| blocks(size, &texels)).collect();
-    Ok(Some(format::coder::floor::write(of, &rows, &all)))
+    Ok(Some(format::coder::floor::write(&of, &rows, &all)))
 }
 
 /// All mips as bytes. Texels without floor take the colours round them, for the edge must not get dark.

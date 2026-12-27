@@ -109,8 +109,8 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         // The picture of its floors, for the low graphics: `cook::floor`. From the pack, for the zone file that was cooked from it.
         [cmd, input, zone, output] if cmd == "floor" => {
-            let of = format::zone::Front::parse(&read(zone)?).map_err(|e| format!("{zone}, which has to be as pages load it: {e}"))?.head.root_hash;
-            match cook::floor::floor(&read(input)?, &of)? {
+            let made = cook::floor::floor(&read(input)?, &read(zone)?);
+            match made.map_err(|e| format!("{input} for {zone}: {e}"))? {
                 Some(file) => write(output, &file),
                 None => Err(format!("{input}: no material of it is a floor")),
             }
