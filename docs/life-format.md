@@ -75,7 +75,7 @@ the file's picture. Lamps, sun, fog and shade come from the engine.
 ## 4. The file
 
 The container is the zone's own (`docs/format.md`, section 1) with the magic `WSLIFE1\n`: a root, a
-table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED` is deflated.
+table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED` is packed with zstd.
 
 | Tag | Bytes | What |
 | --- | ---: | --- |
@@ -103,8 +103,23 @@ table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED`
 Names of facts and bones are FNV-1a numbers. A file is refused as a whole if any number in it points
 nowhere, so the engine needn't ask again while it draws.
 
-## 5. Not here yet
+## 5. The `.wsvoice` file
 
-- Voices: `PAGE` has a recording's name, the file with the recordings comes next.
+What is said aloud stands beside it, so that a changed word loads no recording again. It is the same container with the
+magic `WSVOICE1`. A line is found by the name that its page has.
+
+| Tag | Bytes | What |
+| --- | ---: | --- |
+| `LINE` | 32 | Its name's number, packets, bytes, samples |
+| `PLEN` | 2 | The length of each packet |
+| `FRNT` | | Opus packets of everybody's first lines |
+| `REST` | | Those of all other lines |
+
+The chunks lie in this order, so one request for the beginning of the file, up to `REST`, brings all that somebody can say
+at the first press of E. The rest comes by itself afterwards. Packets are bare, one channel at 48 kHz.
+
+## 6. Not here yet
+
+- Voices are in a file of their own, section 5. Nobody plays them yet.
 - Levels made for each distance, movements in layers, more than 64 bones, a packed picture.
 - Light of a place written down when the file is made. The page still asks the ground for it.

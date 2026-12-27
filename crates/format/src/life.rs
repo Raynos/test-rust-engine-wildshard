@@ -278,7 +278,7 @@ pub struct Shown {
 }
 
 /// A chunk's records, unpacked.
-fn list<T: Pod>(root: &Root, tag: [u8; 4], file: &[u8]) -> Result<Vec<T>> {
+pub(crate) fn list<T: Pod>(root: &Root, tag: [u8; 4], file: &[u8]) -> Result<Vec<T>> {
     let Some(c) = root.find(tag, 0) else {
         return Ok(Vec::new());
     };
@@ -310,11 +310,11 @@ fn text(root: &Root, tag: [u8; 4], file: &[u8]) -> Result<String> {
 }
 
 /// `many` from `first` on, if there are so many.
-fn run(first: u32, many: u32, all: usize, what: &'static str) -> Result<Range<usize>> {
+pub(crate) fn run(first: u32, many: u32, all: usize, what: &'static str) -> Result<Range<usize>> {
     let end = first.checked_add(many).filter(|&e| e as usize <= all);
     end.map(|e| first as usize..e as usize).ok_or(Error::Bad(what))
 }
-fn sound(is: bool, what: &'static str) -> Result<()> {
+pub(crate) fn sound(is: bool, what: &'static str) -> Result<()> {
     is.then_some(()).ok_or(Error::Bad(what))
 }
 fn finite(v: &[f32]) -> bool {
@@ -472,6 +472,12 @@ pub struct Part {
 }
 /// The whole file. It is read again before anybody gets it.
 pub fn write(parts: &[Part]) -> Result<Vec<u8>> {
+    let out = container(MAGIC, MAJOR, KNOWN, parts)?;
+    Life::read(&out)?;
+    Ok(out)
+}
+/// Header, table and chunks, one after another as they are given. Those with nothing in them are left out.
+pub(crate) fn container(magic: [u8; 8], major: u16, known: &Known, parts: &[Part]) -> Result<Vec<u8>> {
     use crate::types::{ChunkEntry, U64};
     let parts: Vec<_> = parts.iter().filter(|p| p.count > 0).collect();
     let root_len = size_of::<Header>() + parts.len() * size_of::<ChunkEntry>();
@@ -479,22 +485,22 @@ pub fn write(parts: &[Part]) -> Result<Vec<u8>> {
     let mut table = Vec::new();
     for p in &parts {
         at = at.next_multiple_of(16);
-        let known = KNOWN.iter().find(|k| k.0 == p.tag);
+        let is = known.iter().find(|k| k.0 == p.tag);
         table.push(ChunkEntry {
             tag: p.tag,
             flags: chunk_flags::REQUIRED | if p.packed { chunk_flags::PACKED } else { 0 },
             offset: U64::new(at),
             len: p.bytes.len() as u32,
             count: p.count,
-            stride: known.ok_or(Error::UnknownChunk(p.tag))?.1 as u32,
+            stride: is.ok_or(Error::UnknownChunk(p.tag))?.1 as u32,
             hash: hash16(&p.bytes),
             ..Default::default()
         });
         at += p.bytes.len() as u64;
     }
     let mut head = Header {
-        magic: MAGIC,
-        major: MAJOR,
+        magic,
+        major,
         root_len: root_len as u32,
         file_len: U64::new(at),
         chunk_count: parts.len() as u32,
@@ -507,7 +513,6 @@ pub fn write(parts: &[Part]) -> Result<Vec<u8>> {
         out.resize(out.len().next_multiple_of(16), 0);
         out.extend(&p.bytes);
     }
-    Life::read(&out)?;
     Ok(out)
 }
 
