@@ -68,7 +68,7 @@ fn the_mark_comes_with_the_seat() {
     }
     let world = World { places, zones, real: Vec::new() };
     let clump = Clump { radius: 10.0, count: 9.0, thin_from: 100.0, gone_at: 200.0, ..Clump::default() };
-    let costs = Costs { groups: vec![GroupCost { clumps: 1, ..GroupCost::default() }; 200_000], clumps: vec![clump], curves: Curves::of(&[[[1.0, 90.0]; STEPS]]) };
+    let costs = Costs { groups: vec![GroupCost { clumps: 1, ..GroupCost::default() }; 200_000], clumps: vec![clump], curves: Curves::of(&[[[1.0, 90.0]; STEPS]]), ..Costs::default() };
     let truth = vec![costs; 9];
     let net = Net { latency_s: 0.1, ..Net::local() };
     let mut rig = Rig::new(Config { seats: [9, 6, 4, 3, 2], ..Config::laptop() }, net, &world, 7);

@@ -3,7 +3,8 @@
 //   node tools/world/world.ts ring <zone.wspack> <out.wspack> [--look zone.wshard]
 //     The zone with its own half of the roads round it. `--look` takes the colour of its sides from an earlier cook.
 //     It fails, and leaves the pack at <out.wspack>.faulty, if one can see under the land from the road, or if the ring lies in
-//     the same plane as the zone's own surfaces. `--anyway` lists such places and goes on.
+//     the same plane as the zone's own surfaces. `--anyway` lists such places and goes on, but never past an open border: a place
+//     between verge and land that one sees through, from the road or from the land, longer than 0.5 m and higher than 5 cm.
 //     `--hollow 12`: bridges of the zone's own hang out of its four gates over the strip. The verge lies that deep under them, the
 //     bridges end in the road's bank, and no road turns in.
 //   node tools/world/world.ts over <zone.wspack>
@@ -70,8 +71,8 @@ function ring(from: string, to: string): void {
   for (const n of notes) console.log(`  ${n}`);
   const faults = checkPack(made);
   if (faults.length) throw new Error(`The pack it made has faults:\n  ${faults.join('\n  ')}`);
-  const gaps = sayFaults(holes(made, first, land.ground, verge), overlaps(made, first));
-  if (gaps.length) { console.log(`${pack.zone.name}: ${gaps.length} places where the ring and the zone don't fit. Left at ${to}.faulty\n  ${gaps.join('\n  ')}`); if (!flags.has('anyway')) { process.exitCode = 1; return; } }
+  const open = holes(made, first, land.ground, verge), gaps = sayFaults(open, overlaps(made, first));
+  if (gaps.length) { console.log(`${pack.zone.name}: ${gaps.length} places where the ring and the zone don't fit. Left at ${to}.faulty\n  ${gaps.join('\n  ')}`); if (!flags.has('anyway') || open.some((h) => h.seen)) { process.exitCode = 1; return; } }
   renameSync(`${to}.faulty`, to);
   writeFileSync(`${to}.from.json`, `${JSON.stringify({ source: from, sha256: hash }, null, 2)}\n`);
   console.log(`${to}: ${(bytes / 1e6).toFixed(1)} MB, ${pack.zone.name} with its roads, from ${from}, sha256 ${hash.slice(0, 16)}`);

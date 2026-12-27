@@ -50,6 +50,8 @@ pub fn fields(
                 kind: Kind::Plant,
                 far: Far::Auto,
                 leave: None,
+                loads: None,
+                starts: None,
                 diameter: 0.,
                 mover: None,
                 shade: false,

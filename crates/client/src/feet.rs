@@ -1122,8 +1122,8 @@ impl Feet {
             // H is let go of for them: `strands` until the page has seen it.
             (self.rider, self.strands, self.sinks) = (None, true, 0.0);
         }
-        // A wind can carry somebody up into a sea from below.
-        let deep = (self.rider).filter(|r| !r.mount().needs_room()).is_some_and(|r| {
+        // A wind can carry somebody up into a sea from below. One that takes them on through it keeps them.
+        let deep = (self.rider).filter(|r| !r.mount().needs_room() && !r.is_carried()).is_some_and(|r| {
             touch.under_water(near, r.feet()).is_some_and(|d| d > DEEP[1])
         });
         self.dips = if deep { self.dips + dt } else { 0.0 };

@@ -64,8 +64,9 @@ mod card {
     use super::*;
     use crate::device::Gpu;
     use crate::gently::Order;
-    use crate::hero::{FRAGMENT, Maker, VERTEX, whole};
+    use crate::hero::{Maker, whole};
     use crate::js::{FrameQueue, list, message, obj};
+    use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
     use crate::pools::{COPY_DST, Pools, UNIFORM, buffer};
     use js_sys::{Array, Object, Uint8Array};
@@ -109,7 +110,7 @@ mod card {
     impl NamesPainter {
         /// Compiles its pipeline. It takes some frames, and holds none of them up.
         pub async fn new(tools: Tools) -> Result<Self, String> {
-            let (t, plain) = (&tools.make, Object::new);
+            let t = &tools.make;
             let d = obj(&[
                 ("label", "names".into()),
                 (
@@ -126,12 +127,8 @@ mod card {
                 .map_err(|e| message(&e))?;
             let seen = picture.create_view().map_err(|e| message(&e))?;
             let smooth = t.sampler(&[("mipmapFilter", "linear".into())]);
-            let world = t.layout(&[(VERTEX, "buffer", plain())])?;
-            let own = t.layout(&[
-                (VERTEX, "buffer", plain()),
-                (FRAGMENT, "texture", plain()),
-                (FRAGMENT, "sampler", plain()),
-            ])?;
+            let [world, own] = [0, 1].map(|n| t.layout(&Painter::Names.group("", false, n)));
+            let (world, own) = (world?, own?);
             let groups = [
                 t.bind(&world, &[whole(&tools.frame)]),
                 t.bind(&own, &[whole(&tools.rows), seen.into(), smooth]),

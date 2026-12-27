@@ -20,6 +20,12 @@ fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&part, path).map_err(|e| format!("{path}: {e}"))
 }
 
+/// What the zone says of itself: the `.traits` beside its file.
+fn traits_of(zone: &str) -> Result<String, String> {
+    let path = std::path::Path::new(zone).with_extension("traits");
+    std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}. `wshard traits` writes it", path.display()))
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let read = |p: &str| std::fs::read(p).map_err(|e| format!("{p}: {e}"));
     match args {
@@ -109,13 +115,16 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         // The picture of its floors, for the low graphics: `cook::floor`. From the pack, for the zone file that was cooked from it.
         [cmd, input, zone, output] if cmd == "floor" => {
-            let traits = std::path::Path::new(zone).with_extension("traits");
-            let traits = std::fs::read_to_string(&traits).map_err(|e| format!("{}: {e}. `wshard traits` writes it", traits.display()))?;
-            let made = cook::floor::floor(&read(input)?, &read(zone)?, &cook::floor::underfoot(&traits));
+            let made = cook::floor::floor(&read(input)?, &read(zone)?, &cook::floor::underfoot(&traits_of(zone)?));
             match made.map_err(|e| format!("{input} for {zone}: {e}"))? {
                 Some(file) => write(output, &file),
                 None => Err(format!("{input}: no material of it is a floor. The zone says which shaders its ground wears: zone.underfoot('...')")),
             }
+        }
+        // How the grounds of all zones look from close by, for the low graphics: `cook::grain`. `grain OUT PACK ZONE PACK ZONE ...`
+        [cmd, output, zones @ ..] if cmd == "grain" && !zones.is_empty() && zones.len() % 2 == 0 => {
+            let zones: Result<Vec<_>, _> = zones.chunks(2).map(|z| Ok::<_, String>((read(&z[0])?, read(&z[1])?, traits_of(&z[1])?))).collect();
+            write(output, &cook::grain::grain(&zones?)?)
         }
         [cmd, input, output] if cmd == "relink" => write(output, &cook::renew::relink(&read(input)?)?),
         // For files that are there already. The zone file says how fine its steps are.
