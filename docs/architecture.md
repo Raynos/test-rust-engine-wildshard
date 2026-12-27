@@ -79,7 +79,8 @@ so nothing is dropped quietly.
 interface Pack {
   zone: { slug: string; name: string; variant: "full" | "travel"; seed: number; source: string;   // source = git commit or hash
           bounds: [number, number, number, number, number, number];   // min xyz, max xyz, everything solid
-          ground: number };                                           // height of the main ground
+          ground: number;                                             // height of the main ground
+          budget?: { groups: number; steps: number; why: string } };  // more room for shaders; left out: 8 and 1,200
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
@@ -255,7 +256,9 @@ the same ones:
 ## 5. A zone's shader functions, in WGSL
 
 A module supplies `surface_<name>`, and `move_<name>` if it moves points. The engine
-supplies everything around them and packs up to eight into a group.
+supplies everything around them and packs up to eight into a group. A zone has 8 groups, and a shader or a group 1,200 steps. A zone that
+needs more says so in `defineZone`: `budget: { groups: 10, steps: 1200, why: '…' }`, at most 12 and
+1,600. The cook prints the reason in its report; the client only sees how many groups a file has.
 
 ```wgsl
 struct ZoneRow {            // one for each space

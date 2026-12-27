@@ -79,7 +79,11 @@ json! {
         source: String,
         bounds: [f32; 6],
         ground: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<Budget>,
     }
+    /// What the zone asks for its shaders, when the usual isn't enough, and what for.
+    Budget { groups: usize, steps: u32, why: String, }
     Mesh {
         name: String,
         pos: Ref,
@@ -720,6 +724,7 @@ impl PackBuilder {
                 source: "test".into(),
                 bounds,
                 ground: 0.0,
+                budget: None,
             },
             meshes: vec![],
             materials: vec![Material {
