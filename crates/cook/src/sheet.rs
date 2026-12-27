@@ -412,7 +412,7 @@ fn things(z: &Zone) -> (Vec<Thing>, Whole) {
     z.copies.iter().for_each(|c| of.entry(c.model).or_default().push(c));
     let mut same = FxHashMap::<(usize, IVec3), u32>::default();
     // As the cook tells a tree's wood: it stands wherever loose leaves stand. A thing that stands only once doesn't
-    // count, or a whole village would pair up with its leaves.
+    // count, or a whole town would pair up with its leaves.
     let place = |c: &Copy| c.to.translation.to_array().map(f32::to_bits);
     let mut crowns: FxHashMap<[u32; 3], Vec<&Copy>> = FxHashMap::default();
     let leafy: Vec<bool> = z.models.iter().map(|m| finest(m).3).collect();

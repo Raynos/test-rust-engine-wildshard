@@ -72,7 +72,7 @@ fn cpu() -> f64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let files = args.first().map_or("out/play/village.wshard,out/play/pine-hollow.wshard,out/play/cratefall.wshard", |s| s);
+    let files = args.first().expect("the zones' files, with commas between them");
     let number = |k: usize, or: usize| args.get(k).map_or(or, |n| n.parse().expect("a number"));
     let (count, steps) = (number(1, 1000), number(2, 600));
     let threads: Vec<usize> = args.get(3).map_or("1,2,4,8", |s| s).split(',').map(|n| n.parse().expect("a number")).collect();

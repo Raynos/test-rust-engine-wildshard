@@ -16,8 +16,9 @@ fn median(mut f: impl FnMut()) -> f64 {
     samples[10]
 }
 fn main() {
-    for name in ["village", "pine-hollow", "cratefall"] {
-        let bytes = std::fs::read(format!("out/play/{name}.wshard")).unwrap();
+    // Which zones' files: `cargo run --example compare -- one.wshard two.wshard`.
+    for name in std::env::args().skip(1) {
+        let bytes = std::fs::read(&name).unwrap();
         let shard = format::Shard::parse(&bytes).unwrap();
         let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).unwrap();
         macro_rules! load {

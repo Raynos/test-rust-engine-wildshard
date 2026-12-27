@@ -51,11 +51,12 @@ fn main() {
     let (names, kinds) = server::yards::plan(&file).expect("a world");
     let names: Vec<String> = names
         .iter()
-        .map(|n| n.trim_end_matches(".wshard").to_string())
+        .map(|n| format::world::zone_name(n).to_string())
         .collect();
     let files = World::open(&data, "world", [0, 0], 1).expect("zones");
     let texts = texts(&data, "world");
     let mut life = Life::new(&names, kinds, 1.7e12, seed);
+    life.meet(&bots::data::text(&data, "world", "traits"));
     for (number, name) in names.iter().enumerate() {
         let shard = std::fs::read(data.join(format!("{name}.wshard")));
         let own = std::fs::read(ways.join(format!("{name}.wsways")));
@@ -103,7 +104,7 @@ fn main() {
         let (mut ticks, mut spent, mut longest) = (0u32, 0.0f64, 0.0f64);
         let (mut company, mut near) = (0u32, 0usize);
         // As the page does it: there are three bodies, and whoever has none is drawn as the spirit.
-        let own = Who::of_zone(kind).unwrap_or(Who::SPIRIT);
+        let own = files.kind(cell).and_then(|k| files.kinds[k].hero).unwrap_or(Who::SPIRIT);
         let mut seated = vec![own];
         if own != Who::SPIRIT {
             seated.push(Who::SPIRIT);

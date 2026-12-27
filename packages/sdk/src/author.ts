@@ -6,7 +6,8 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
-import { Winds } from './winds.ts';
+import { Traits, type HeroOptions, type LookOptions, type Needed } from './traits.ts';
+import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
@@ -26,17 +27,23 @@ export interface SolidOptions {
   always?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; undergrowth?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
 
-/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. */
-export function solid<T extends Object3D>(object: T, options: SolidOptions = {}): T {
+/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. With `false` they go through it, however whole it looks: the lower end of a sea, a curtain of water. */
+export function solid<T extends Object3D>(object: T, options: SolidOptions | false = {}): T {
+  if (options === false) return mark(object, { solid: false });
   return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? false } });
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });
+/** Long thin strands that hang, with leaves or beads on them. Where many stand and get simpler far away, the beads go and the strands stay whole. Only for a `kind` of 'plant'. */
+export const strands = <T extends Object3D>(object: T): T => mark(object, { strands: true });
+/** Small plants that stand one by one in a crowd: 500 copies or more, 2 m tall at most. They cover one another, so from 62 m on they get simpler, as those of a field do.
+ *  What is of `kind` 'plant' gets that anyway. This is for the others, and changes nothing else about them. */
+export const undergrowth = <T extends Object3D>(object: T): T => mark(object, { undergrowth: true });
 /** How it looks from afar: 'auto' simplifies it, 'none' drops it, 'card' uses flat pictures. 'keep' excludes a copy from thinning by size.
  *  With 'none' it is gone by 80 to 500 m, by its size, unless `leaving` says where. */
 export function far<T extends Object3D>(object: T, how: Far, leaving?: Leaving): T {
@@ -103,6 +110,11 @@ export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ de
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
   /** The haze never hides more than this share, 0 to 1, so far lights still show. */ most?: number;
   /** Its colour towards the sun. The higher the power, the closer round the sun: at 8 half of it is left 24 degrees away. */ sun?: { colour: ColorRepresentation; power: number };
+  /**
+   * Lies only over what is painted, as all solid things are in Low graphics: 1 - exp(-density x metres). For a space whose own shaders lay a
+   * veil of their own, such as water: without it the sand of a sea is as dry as a beach. Not together with `sun`.
+   */
+  veil?: { colour: ColorRepresentation; density: number };
 }
 export interface LightOptions {
   at: Point; colour?: ColorRepresentation; /** Candela, as in three.js. */ intensity?: number; /** Metres it reaches. */ range: number;
@@ -148,6 +160,15 @@ export interface FieldOptions {
   upright?: number;
   /** Metres at which the last plant is gone. */
   reach: number;
+  // The rest is written into `name.traits`, so a zone needn't be cooked again for it.
+  /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
+   *  phones, it is always that. */
+  whole?: number;
+  /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
+  shapes?: number;
+  /** What the painted look of the plant, all that is known of it far off, loses of its light where no sun comes, 0 to 1: `sunny` for red, green and blue on what looks at the sun,
+   *  and `turned` for the part of that which is lost on what looks away from it. Left out, a far plant is as bright in shade as in the sun. */
+  inShade?: { sunny: readonly [number, number, number]; turned: number };
 }
 
 export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
@@ -357,6 +378,8 @@ export class Zone extends Space {
   readonly looseRules: LooseRule[] = [];
   /** Water that somebody can swim in. `wshard water` writes it into a file of its own, without a cook. */
   readonly water = new Water();
+  /** What the zone says of itself beside its shapes. `wshard traits` writes it into a file of its own, without a cook. */
+  readonly traits = new Traits();
   readonly losses: string[] = [];
   swaps: Swap[] = [];
   constructor(slug: string, seed: number) { super('outside', {}); this.slug = slug; this.seed = seed; }
@@ -391,6 +414,26 @@ export class Zone extends Space {
     }
     this.rides.push({ name, options });
   }
+  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
+  mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
+  /** Who lives in the zone: one is them here, unless one chose somebody else. Their body is the file `name.wshero` beside the zone's. Without a hero one stays the spirit.
+   *  `wshard traits` writes it, without a cook. */
+  hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
+  /** A good view of the zone: the menu begins there, and its picture is taken there. Metres in the zone, then radians: 0 looks north, and further goes left; up is positive. */
+  view(at: Point, yaw: number, pitch: number): void { this.traits.view(triple(at), yaw, pitch); }
+  /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
+  music(seconds: number): void { this.traits.music(seconds); }
+  /** The shaders that the ground wears, by name. The low graphics paint everything plainly but these, and make one picture of these floors: one stands
+   *  on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
+  underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
+  /** How one says that somebody is there: "in the village". Without it, "in" and the zone's name. */
+  inside(words: string): void { this.traits.inside(words); }
+  /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
+  look(options: LookOptions): void { this.traits.look(options, false); }
+  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */
+  tryLook(options: LookOptions): void { this.traits.look(options, true); }
+  /** What this zone's files must hold. Without it a zone would go online too bright or too costly, and nothing would say so: `tables` and `prepare.ts` stop then. */
+  mustHave(...what: Needed[]): void { this.traits.mustHave(...what); }
   /** As in any space; with `from` and `to` it is a route between gates as well. */
   override road(name: string, options: RoadOptions): Road {
     const road = super.road(name, options), { from, to, width } = options;

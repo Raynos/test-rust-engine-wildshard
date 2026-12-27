@@ -25,6 +25,8 @@ const USUAL: f64 = 4e6;
 const FURTHEST: f32 = 6.0;
 /// Whoever begins a flight needs the zones within so many metres. Those further off may be their far shapes.
 pub const BESIDE: f32 = 150.0;
+/// A zone that isn't open after so many seconds is named in the report.
+const LONG: f64 = 10.0;
 /// Slower than this, in metres a second, nobody can say where the flight goes.
 const FLIES: f32 = 5.0;
 
@@ -34,6 +36,17 @@ enum Is {
     Shut(f64),
     Coming,
     Open,
+}
+
+/// What a zone that isn't open waits for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum For {
+    /// Its loader was told to open it, and hasn't said yet that it did.
+    Opening,
+    /// The first picture: until then only what it shows opens.
+    Flight,
+    /// A loader that is free.
+    Loader,
 }
 
 /// From a place, in metres east and south, to the nearest edge of a cell.
@@ -65,6 +78,8 @@ pub struct Openings {
     within: Option<f32>,
     /// And these, however far they are: the first picture shows them large.
     shown: Vec<u32>,
+    /// By kind: what it waits for, and since when, as far as `late` has seen it.
+    waited: Vec<Option<(For, f64)>>,
 }
 
 impl Openings {
@@ -80,6 +95,7 @@ impl Openings {
             is,
             soon: near.clone(),
             waits: vec![false; places.len()],
+            waited: vec![None; places.len()],
             waits_ahead: false,
             loaders: loaders.max(1),
             near,
@@ -143,6 +159,25 @@ impl Openings {
         let is_shown = |k: usize| self.holds() && self.shown.contains(&(k as u32));
         all.filter(|&k| is_shown(k) || self.cells[k].iter().any(is_beside))
             .count()
+    }
+
+    /// The kinds that have waited for the same thing for long, and for how many seconds. To be asked every few seconds.
+    pub fn late(&mut self, now: f64) -> Vec<(u32, For, f64)> {
+        let mut late = Vec::new();
+        for kind in 0..self.is.len() {
+            let what = match self.is[kind] {
+                Is::Coming => Some(For::Opening),
+                _ if !self.waits[kind] => None,
+                _ if self.holds() => Some(For::Flight),
+                _ => Some(For::Loader),
+            };
+            let before = self.waited[kind].filter(|b| Some(b.0) == what);
+            self.waited[kind] = before.or(what.map(|what| (what, now)));
+            if let Some((what, since)) = self.waited[kind].filter(|w| now - w.1 >= LONG) {
+                late.push((kind as u32, what, now - since));
+            }
+        }
+        late
     }
 
     /// Kinds of the 5 x 5 or of what lies ahead are being opened, or will be.
@@ -493,6 +528,46 @@ mod tests {
         assert!(!bare(&o, kind(1, 0)));
         assert_eq!(o.look(here, [0.0; 2], 0.0, 0.0).len(), 23);
         assert!(!o.holds());
+    }
+
+    /// Ten zones round the player and one loader, as on a phone. Returns after how many answers of the loader all are open.
+    fn opens_ten(o: &mut Openings) -> usize {
+        for step in 0..100 {
+            let next = o.look([0.0, 2.0, 0.0], [0.0; 2], 40.0 + step as f64, 0.0);
+            assert!(next.len() < 2, "one after another");
+            match next.first() {
+                Some(&kind) => o.opened(kind as usize),
+                None => return step,
+            }
+        }
+        panic!("{} never opened", o.coming());
+    }
+
+    #[test]
+    fn one_loader_opens_ten_zones_in_ten_steps_and_who_waits_is_named() {
+        let at = |i: i32| {
+            let [x, z] = [i % 4 - 1, i / 4 - 1].map(|c| c as f32 * CELL_METRES);
+            vec![[x, 0.0, z]]
+        };
+        let mut o = Openings::new(&(0..10).map(at).collect::<Vec<_>>(), &[5], 1);
+        o.alone();
+        assert_eq!(o.late(0.0), []);
+        assert_eq!(o.late(12.0), [(5, For::Opening, 12.0)]);
+        o.opened(5);
+        o.begins(&[]);
+        // Until one can fly nothing else opens, however often the loader is free.
+        for now in 13..30 {
+            assert_eq!(o.look([0.0, 2.0, 0.0], [0.0; 2], now as f64, 0.0), []);
+            let late = o.late(now as f64);
+            assert_eq!(late.len(), if now < 23 { 0 } else { 9 }, "{now}: {late:?}");
+            assert!(late.iter().all(|l| l.1 == For::Flight && l.0 != 5));
+        }
+        assert_eq!(o.coming(), 9);
+        o.go_on();
+        assert_eq!(opens_ten(&mut o), 9);
+        // So the first `rest` is told.
+        assert_eq!((o.coming(), o.is_all()), (0, true));
+        assert_eq!(o.late(200.0), []);
     }
 
     #[test]

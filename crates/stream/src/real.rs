@@ -520,7 +520,7 @@ const PLANT_TEXELS: u16 = 256;
 /// without its clouds. Those are there in the 3 x 3 cells round the camera, and the sharper ones near
 /// their own cell.
 const SKY_TEXELS: u16 = 256;
-const SKY_REACH: [f32; 2] = [1.5 * PITCH, 0.5 * PITCH + 300.0];
+const SKY_WITHIN: [f32; 2] = [1.5 * PITCH, 0.5 * PITCH + 300.0];
 
 /// How far a look that keeps its picture is worn, in metres: `FAR_LOOK_ENDS.y` in shade.wgsl.
 const FAR_LOOK_END: f32 = 1100.0;
@@ -547,7 +547,7 @@ fn skies_wear(shard: &Shard<'_>) -> Vec<TexRef> {
     for t in skies.flat_map(|m| m.textures).filter_map(|t| shard.textures.get(t as usize)) {
         for k in 0..u32::from(t.mips) {
             let Some(m) = shard.texture_mips.get((t.first_mip + k) as usize) else { continue };
-            let reach = SKY_REACH[usize::from(m.width.max(m.height) > SKY_TEXELS)];
+            let reach = SKY_WITHIN[usize::from(m.width.max(m.height) > SKY_TEXELS)];
             let n = u32::from(m.tiles_x) * u32::from(m.tiles_y);
             for first in (0..n).step_by(MAX_PAGES) {
                 list.push(TexRef { block: m.first_tile + first, reach, tiles: (n - first).min(MAX_PAGES as u32) | SKY });

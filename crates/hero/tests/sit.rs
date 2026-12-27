@@ -113,3 +113,29 @@ fn all_sit_on(mount: &Hero, all: &[(String, Hero)]) -> u32 {
     }
     seen
 }
+
+/// A saddle may bend its rider ahead by itself, as on a manta, and turn a sole. Then speed bends them no further.
+#[test]
+fn whom_the_saddle_bends_ahead_speed_bends_no_further() {
+    let (mount, hero) = (files::read("horse"), files::read("castaway"));
+    let heads = |bends: f32, fast: f32| {
+        let (mut under, mut over) = (Player::new(&mount, 0.0), Player::new(&hero, 0.0));
+        for _ in 0..120 {
+            let motion = Motion {
+                on_ground: true,
+                ..Default::default()
+            };
+            under.go(&mount, motion, 1.0 / 60.0);
+            let mut on = under.saddle(&mount, Quat::IDENTITY, fast).unwrap();
+            on.seat.matrix3 *= glam::Mat3A::from_rotation_x(bends);
+            over.go(&hero, Motion { sits: Some(on), ..motion }, 1.0 / 60.0);
+        }
+        let places = over.pose().places(&hero);
+        let at = |j| Vec3::from(places[hero.joint(j).unwrap()].translation);
+        (at(hero::Joint::Head) - at(hero::Joint::Hips)).z
+    };
+    let [slow, fast] = [0.0, 1.0].map(|f| heads(0.0, f));
+    assert!(fast > slow + 0.1, "on a horse they lean with speed: {slow} {fast}");
+    let [slow, fast] = [0.0, 1.0].map(|f| heads(1.3, f));
+    assert!(slow > 0.2 && (fast - slow).abs() < 0.03, "{slow} {fast}");
+}

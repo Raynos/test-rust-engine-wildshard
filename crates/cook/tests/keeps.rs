@@ -3,7 +3,7 @@
 use ::cook::wspack::{IDENTITY, Keeps, Kind, Material, Pack, PackBuilder, ShaderModule, SurfaceUse};
 use ::cook::{Options, cook as cook_pack};
 use format::far::{WHOLE, split};
-use format::types::material_flags::KEEPS;
+use format::types::material_flags::{KEEPS, NEVER_PAINTED};
 use format::{BAKED, PAGE_SIZE, Page, Shard, cluster_flags};
 
 const HALF: f32 = 250.0;
@@ -109,6 +109,21 @@ fn far_points_say_which_look_they_keep() {
     let made = ::cook::back::back(&new).expect("pages");
     ::cook::back::same_pages(&file, &made).expect("the same shares in its pages");
     assert_eq!(count(&made, true), (whole, mixed));
+}
+
+/// Without a word, Low graphics paint a solid thing. A material without a shader has nothing else to wear.
+#[test]
+fn what_is_never_painted_says_so() {
+    let mut b = builder(false);
+    for (m, painted) in b.json.materials.iter_mut().zip([Some(false), None, Some(false), Some(true)]) {
+        m.painted = painted;
+    }
+    let file = cook_pack(&b.finish(), &Options { rounded: true, ..Default::default() }).expect("cook").file;
+    let says = |s: &Shard| s.materials.iter().map(|m| m.flags & NEVER_PAINTED != 0).collect::<Vec<_>>();
+    assert_eq!(says(&Shard::parse(&file).expect("shard")), [false, false, true, false]);
+    let (new, _) = ::cook::renew::renew(&file).expect("new form");
+    let made = ::cook::back::back(&new).expect("pages");
+    assert_eq!(says(&Shard::parse(&made).expect("shard")), [false, false, true, false], "and in the form that goes over the line");
 }
 
 fn sum(bytes: &[u8]) -> u64 {

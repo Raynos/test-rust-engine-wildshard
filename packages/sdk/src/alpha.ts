@@ -6,7 +6,7 @@ import { Build, type N } from '../../shader/src/ir.ts';
 import { Exec, type Val } from '../../shader/src/lang/exec.ts';
 import { parse } from '../../shader/src/lang/parse.ts';
 import { CODE, evaluator, INPUT_LANES, INPUTS, tape, ZONE_ROWS } from '../../shader/src/tape.ts';
-import type { Material, Pack, Ref } from './pack.ts';
+import type { Material, Pack, Ref, ShaderModule } from './pack.ts';
 
 export interface Reader { f32(ref: Ref, per: number): Float32Array; u32(ref: Ref): Uint32Array; u8(ref: Ref, per: number): Uint8Array }
 
@@ -69,6 +69,55 @@ export interface Cutout {
   lanes: ReadonlySet<number>;
 }
 
+/** The reader knows no pointers. A `ptr<function, T>` that a helper is lent is the same as a value that goes in and comes back out, which it does know. */
+function pointers(wgsl: string): { text: string; lent: Set<string> } {
+  const lent = new Set<string>(); if (!wgsl.includes('ptr<')) return { text: wgsl, lent };
+  const text = wgsl.split(/(?=\bfn\s)/).map((part) => {
+    const fn = /^fn\s+(\w+)/.exec(part)?.[1], names: string[] = [];
+    let out = part.replace(/(\w+)\s*:\s*ptr<\s*function\s*,\s*([\w<>]+?)\s*>(?=\s*[,)])/g, (_all, name: string, type: string) => { names.push(name); lent.add(`${fn} ${name}`); return `${name}: ${type}`; });
+    for (const name of names) out = out.replace(new RegExp(`\\*\\s*${name}\\b`, 'g'), name);
+    return out.replace(/([(,]\s*)&(?=\w)/g, '$1');
+  }).join('');
+  return { text, lent };
+}
+
+/** What a zone's own surface shader works out, as graph nodes: the fields of its Surface that are asked for. Throws if it can't be run here.
+ *  `whole`: also shaders with structs, pointers and 3 x 2 matrices. Cards are cut without it, as they always were. */
+function surfaceOf(module: ShaderModule, wanted: readonly string[], whole = false): N[] {
+  const name = `surface_${module.name}`;
+  if (/\bmat4x4\b|\bmat4x4f\b/.test(module.wgsl)) throw new Error('it uses a 4 x 4 matrix');
+  const B = new Build(), { text, lent } = whole ? pointers(module.wgsl) : { text: module.wgsl, lent: new Set<string>() }, sky = SKY();
+  // (`Far`, what a far look answers with, is the engine's own type)
+  const unit = parse((whole && text.includes('Far') ? 'struct Far { bend: vec3f, tone: vec3f, sun: f32 }\n' : '') + text.replace(/\b(PixelIn|VertexIn|MaterialRow|ZoneRow|Surface)\b(?!\s*\()/g, STAND_IN), 'wgsl', module.name, false, whole);
+  for (const f of unit.fns) for (const q of f.params) if (lent.has(`${f.name} ${q.name}`)) q.dir = 'inout';
+  unit.structs.set('Surface', SURFACE.map(([key, type]) => ({ name: key, ty: { name: type } })));
+  const restore = (x: unknown): void => { // a `var s: Surface;` starts as a Surface of zeros
+    if (Array.isArray(x)) x.forEach(restore);
+    else if (x && typeof x === 'object') for (const [key, v] of Object.entries(x)) if (key === 'ty' && (v as { name?: string } | undefined)?.name === 'mat4') (v as { name: string }).name = 'Surface'; else restore(v);
+  };
+  unit.fns.forEach((f) => restore(f.body));
+  const exec: Exec = new Exec({
+    glsl: false, B, unit, where: module.name, global: () => undefined, lent: new Map([...ENGINE(), ['ws_sky', sky]]),
+    call: (fn, args, line): Val | undefined => {
+      if (fn === 'ws_screen') return B.fill('vec3', 0);
+      if (fn === 'ws_live') return B.f(0);
+      if (fn === 'Surface') return exec.construct({ name: 'Surface' }, args, line);
+      if (fn !== 'ws_tex') return undefined;
+      const slot = exec.n(args[1], line);
+      if (slot.op !== 'const') throw new Error('it chooses its picture while it runs');
+      return B.node('tex', 'vec4', args.slice(2).map((a) => exec.n(a, line)), { name: String(slot.k[0]) });
+    },
+  });
+  const p: Val = { st: new Map(Object.entries(PIXEL).map(([key, type]) => [key, B.node('input', type, [], key)])) };
+  const m: Val = { st: new Map<string, Val>([['p', { arr: Array.from({ length: 8 }, (_, i) => B.node('param', 'vec4', [], { name: String(i) })) }]]) };
+  const z: Val = { st: new Map(ZONE_ROWS.map((k) => [k, B.node('zone', 'vec4', [], k)])) };
+  const decl = unit.fns.find((f) => f.name === name);
+  if (!decl) throw new Error(`there is no ${name}`);
+  const out = exec.run(decl, [p, m, z]);
+  if (!('st' in out)) throw new Error('it returns no Surface');
+  return wanted.map((key) => exec.as(out.st.get(key)!, 'f', decl.at));
+}
+
 /** Works out a material's alpha, or says in words why it can't be known. */
 export function cutout(pack: Pack, material: Material, picture: (index: number) => Mips): Cutout | string {
   const row = material.surface;
@@ -78,36 +127,10 @@ export function cutout(pack: Pack, material: Material, picture: (index: number) 
     const tex = picture(map), out = new Float64Array(4), [u, x, y, c] = [INPUTS.uv[0], INPUTS.ddx_uv[0], INPUTS.ddy_uv[0], INPUTS.col[0] + 3], tinted = material.standard!.vertexColor;
     return { size: tex.size, reads: new Set(['uv', ...(tinted ? ['col'] : [])]), lanes: new Set(tinted ? [c] : []), alpha: (l) => { tex.read(l[u], l[u + 1], l[x], l[x + 1], l[y], l[y + 1], out); return out[3] * (tinted ? l[c] : 1); } };
   }
-  const module = pack.shaders[row.shader], name = `surface_${module.name}`, used = new Set<number>();
+  const module = pack.shaders[row.shader], used = new Set<number>();
   try {
-    if (/\bmat4x4\b|\bmat4x4f\b/.test(module.wgsl)) return 'its shader uses a 4 x 4 matrix';
-    const B = new Build(), unit = parse(module.wgsl.replace(/\b(PixelIn|VertexIn|MaterialRow|ZoneRow|Surface)\b(?!\s*\()/g, STAND_IN), 'wgsl', module.name), sky = SKY();
-    unit.structs.set('Surface', SURFACE.map(([key, type]) => ({ name: key, ty: { name: type } })));
-    const restore = (x: unknown): void => { // a `var s: Surface;` starts as a Surface of zeros
-      if (Array.isArray(x)) x.forEach(restore);
-      else if (x && typeof x === 'object') for (const [key, v] of Object.entries(x)) if (key === 'ty' && (v as { name?: string } | undefined)?.name === 'mat4') (v as { name: string }).name = 'Surface'; else restore(v);
-    };
-    unit.fns.forEach((f) => restore(f.body));
-    const exec: Exec = new Exec({
-      glsl: false, B, unit, where: module.name, global: () => undefined, lent: new Map([...ENGINE(), ['ws_sky', sky]]),
-      call: (fn, args, line): Val | undefined => {
-        if (fn === 'ws_screen') return B.fill('vec3', 0);
-        if (fn === 'ws_live') return B.f(0);
-        if (fn === 'Surface') return exec.construct({ name: 'Surface' }, args, line);
-        if (fn !== 'ws_tex') return undefined;
-        const slot = exec.n(args[1], line);
-        if (slot.op !== 'const') throw new Error('it chooses its picture while it runs');
-        return B.node('tex', 'vec4', args.slice(2).map((a) => exec.n(a, line)), { name: String(slot.k[0]) });
-      },
-    });
-    const p: Val = { st: new Map(Object.entries(PIXEL).map(([key, type]) => [key, B.node('input', type, [], key)])) };
-    const m: Val = { st: new Map<string, Val>([['p', { arr: Array.from({ length: 8 }, (_, i) => B.node('param', 'vec4', [], { name: String(i) })) }]]) };
-    const z: Val = { st: new Map(ZONE_ROWS.map((k) => [k, B.node('zone', 'vec4', [], k)])) };
-    const decl = unit.fns.find((f) => f.name === name);
-    if (!decl) return `there is no ${name}`;
-    const out = exec.run(decl, [p, m, z]), alpha = 'st' in out ? out.st.get('alpha') : undefined;
-    if (!alpha) return 'it returns no Surface';
-    const t = tape([exec.as(alpha, 'f', decl.at)], { param: (n) => Number(n) * 4, live: () => 0, attr: () => 0, tex: (n) => { used.add(Number(n)); return Number(n); } });
+    const alpha = surfaceOf(module, ['alpha']);
+    const t = tape(alpha, { param: (n) => Number(n) * 4, live: () => 0, attr: () => 0, tex: (n) => { used.add(Number(n)); return Number(n); } });
     const reads = new Set<string>(), read = new Set<number>();
     for (let i = 0; i < t.steps; i++) {
       const [code, a] = [t.words[i * 4], t.words[i * 4 + 1]];
@@ -121,4 +144,16 @@ export function cutout(pack: Pack, material: Material, picture: (index: number) 
     const size = here.reduce<[number, number] | null>((big, t) => (!big || t.size[0] * t.size[1] > big[0] * big[1] ? t.size : big), null);
     return { size, reads, lanes: read, alpha: (l) => { context.input = l; run(context, value); return value[0]; } };
   } catch (error) { return `its shader can't be run here: ${(error as Error).message}`; }
+}
+
+/** What a surface shader hands over, in this order: colour, alpha, normal, roughness, glow, metal, and whether it is lit already. */
+export const SEEN = 13;
+/**
+ * A zone's own surface shader, run here in Node. `zone` holds the numbers of `ZONE_ROWS`, four for each row. Throws if it can't be run.
+ * What it reads through ws_screen is black, and its live values are 0.
+ */
+export function looker(module: ShaderModule, params: readonly number[], pictures: readonly Mips[], zone: ArrayLike<number>): (at: Lanes, out: number[]) => void {
+  const run = evaluator(tape(surfaceOf(module, SURFACE.map(([key]) => key), true), { param: (n) => Number(n) * 4, live: () => 0, attr: () => 0, tex: Number })), own = new Float64Array(32); own.set(params);
+  const context = { input: new Float64Array(0) as Lanes, params: own, zone, live: [0], tex: (slot: number, u: number, v: number, a: number, b: number, c: number, d: number, to: Float64Array): void => { const t = pictures[slot]; if (t) t.read(u, v, a, b, c, d, to); else to.fill(1); } };
+  return (at, out) => { context.input = at; run(context, out); };
 }

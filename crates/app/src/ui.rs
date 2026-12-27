@@ -292,7 +292,7 @@ impl Front {
             None => menu.chosen = menu::first_card(&menu.row),
         }
         menu.open();
-        let kind = kind.or(menu.chosen.clone()).unwrap_or(lands::HOME.into());
+        let kind = kind.or(menu.chosen.clone()).unwrap_or(lands::home().into());
         Front {
             began: now,
             over: Sheet::new(1, glass),
@@ -585,7 +585,7 @@ impl Front {
         }
         let pose = self.lands.spot(kind, [0, 0]);
         // Nothing to wait for: the engine drew this view before it let anybody fly.
-        if self.at_start && kind == lands::HOME {
+        if self.at_start && kind == lands::home() {
             self.drift(s, &pose);
             self.art.go_live(true, now);
         } else {
@@ -630,7 +630,7 @@ impl Front {
         let mut from = f.poses[0];
         from[0] = 0.0;
         let kind = self.lands.at([from[1] as i32, from[2] as i32]);
-        let kind = kind.unwrap_or(lands::HOME).to_string();
+        let kind = kind.unwrap_or(lands::home()).to_string();
         self.flight = Some(f);
         self.arrive(&kind, from, Then::Tour, None);
     }
@@ -664,7 +664,7 @@ impl Front {
         (self.is_whole, self.came) = (false, (0.0, now));
         self.arrival = None;
         let at = saved.at.map(|a| [a[0] as i32, a[1] as i32]);
-        let kind = at.and_then(|c| self.lands.at(c)).unwrap_or(lands::HOME);
+        let kind = at.and_then(|c| self.lands.at(c)).unwrap_or(lands::home());
         self.art.still(kind, now);
         self.art.live = (false, now.checked_sub(SWAP).unwrap_or(now));
         if self.mode == Mode::Title {
@@ -828,7 +828,7 @@ impl Front {
         }
     }
     fn at_home(&self) -> bool {
-        self.at_start && self.menu.chosen.as_deref() == Some(lands::HOME)
+        self.at_start && self.menu.chosen.as_deref() == Some(lands::home())
     }
 
     /// The next step on the way to a place.

@@ -24,7 +24,7 @@ pub const SLOW_PX: f32 = 13.6;
 /// Halvings from `Config::limit_px` to that.
 const MOST: f32 = 3.0;
 /// So much of the picture's height may be wrong anywhere in view when flying begins, but never more than
-/// [`SLOW_PX`]: 6.8 pixels of 1117. With twice as much, a tree in the village was a green box and a far crystal a
+/// [`SLOW_PX`]: 6.8 pixels of 1117. With twice as much, a tree in the next street was a green box and a far crystal a
 /// yellow tent. By height, because a phone has many more pixels on each millimetre.
 const FLY_SHARE: f32 = 0.0061;
 /// Bytes on the line for each byte of a page or a tile, about.

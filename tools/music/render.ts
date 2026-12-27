@@ -1,10 +1,11 @@
-// Makes the music files of the page, and tells `web/music.js` how long each loop is. Never makes a sound: a browser
+// Makes the music files of the page, and says how long each loop is. Never makes a sound: a browser
 // without a window plays each piece into memory.
 //
 //   PLAYWRIGHT=/path/to/playwright-core node tools/music/render.ts [out] [--rooms <folder>] [--only a,b] [--pictures <folder>]
 //
 // `out`, by default out/music, gets `music-<name>.m4a` for each piece. `--rooms` is the folder with the rooms (`<zone>-clean-room`),
 // by default the one that this repo is in. Needs ffmpeg with Apple's AAC encoder, so a Mac.
+import { lengths } from './lengths.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,7 +16,7 @@ import { join, normalize } from 'node:path';
 import { parseArgs } from 'node:util';
 import { rooms } from './rooms.ts';
 
-const HERE = import.meta.dirname, PAGE = join(HERE, '../../web/music.js');
+const HERE = import.meta.dirname;
 const { values: opt, positionals: [out = join(HERE, '../../out/music')] } = parseArgs({
   allowPositionals: true,
   options: { rooms: { type: 'string', default: join(HERE, '../../..') }, only: { type: 'string' }, pictures: { type: 'string' } },
@@ -147,9 +148,9 @@ try {
   rmSync(tmp, { recursive: true, force: true });
 }
 
-const text = readFileSync(PAGE, 'utf8'), TABLE = /(\/\/ \[tools\/music\/render\.ts\n)([\s\S]*?)(\s*\/\/ \])/;
-const lines = TABLE.exec(text);
-if (!lines) throw new Error(`${PAGE} has no place for the lengths`);
-const now = Object.fromEntries([...lines[2]!.matchAll(/^\s*'?([a-z-]+)'?: ([\d.]+),$/gm)].map((m) => [m[1]!, m[2]!]));
-const written = Object.entries({ ...now, ...table }).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `    '${k}': ${v},`).join('\n');
-writeFileSync(PAGE, text.replace(TABLE, (_, a) => `${a}${written}\n    // ]`));
+// The lengths stand with the zones, by hand, so that a zone of somebody else's works the same way.
+const said = new Map(lengths());
+for (const [name, seconds] of Object.entries(table)) if (said.get(name) !== Number(seconds)) {
+  console.log(name === 'roads' ? `write into tools/world/world.head: music roads ${seconds}` : `write into zones/${name}/zone.ts: zone.music(${seconds});`);
+  process.exitCode = 1;
+}
