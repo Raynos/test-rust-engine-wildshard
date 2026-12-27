@@ -36,7 +36,7 @@ type Shape = 'string' | 'number' | 'whole' | 'boolean' | 'ref' | 'vec3' | 'box' 
 const list = (of: Shape): { list: Shape } => ({ list: of });
 const GATES = ['north', 'south', 'east', 'west', 'middle'] as const;
 const PACK: Shape = {
-  zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number' },
+  zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' } },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) } }),
   materials: list({
     name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'takesShade?': 'boolean',
