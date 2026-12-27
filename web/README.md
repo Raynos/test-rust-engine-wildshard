@@ -91,7 +91,8 @@ repeats what they say.
 |                 |          | speed is 100 m/s, however slowly one goes      |
 | `early`         | 0        | 1: a picture is sent first, and pages for the  |
 |                 |          | next are chosen while the card draws it. For   |
-|                 |          | Safari, whose worker waits for the card        |
+|                 |          | Safari, whose worker waits for the card; 1 in  |
+|                 |          | the low graphics                               |
 | `between`       | 0        | 2: draws the world for every second picture    |
 |                 |          | only, and shows that one once more, moved to   |
 |                 |          | where the camera is then. A trial, for `aa=1`  |

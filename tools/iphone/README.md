@@ -23,6 +23,8 @@ node tools/iphone/serve.ts --stop
 | `inspector.ts` | opens addresses and runs scripts in Safari |
 | `phone-memory.ts` | memory of the page and the graphics process |
 | `run.ts` | one run; `run.txt` and `run.json` in `out/iphone/` |
+| `thread.*` | a small page: what single calls cost, and when the chip slows down |
+| `weigh.*` | a small page: what Safari holds before any of the world is there |
 | `loop.sh` | build and run |
 
 **Rules**
