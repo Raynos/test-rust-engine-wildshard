@@ -35,7 +35,9 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   zone.ambient(light(AMB_SKY), light(AMB_GROUND), Math.PI);
   const clouds = makeNoiseTexture(512, true);
   zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG), shader: surface(sky, { cloud: clouds }) });
-  zone.fog({ colour: light(HORIZON.map((v, i) => v * 0.5 + FOG[i] * 0.5)), density: MOOD.fogDensity * 0.3, low: { density: MOOD.fogDensity * 0.9, height: 46 }, most: 0.86 });
+  // The room's air (src/render/air.ts) is bluer up high, warmer in the basin and bright towards the sun; the engine's takes two colours. Fitted on lit and
+  // shaded sand and rock from 60 to 420 m, all round and up to 110 m high: off by 2.4 steps of 255 in the mean, where one colour halfway between was off by 7.
+  zone.fog({ colour: light([0.504, 0.564, 0.679]), density: 0.000444, low: { density: 0.000477, height: 51.6 }, most: 0.86, sun: { colour: light([0.744, 0.713, 0.623]), power: 3 } });
   zone.exposure(MOOD.exposure); zone.glow(0.09); zone.grade(grade);
 
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
