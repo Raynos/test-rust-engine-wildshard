@@ -7,7 +7,7 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 ## In
 
 - **Brasscap's street has no dark bands any more.** How high the road lies and how far it is to its middle stood in an ordinary
-  colour picture, and packing blurred them. Both are exact pictures now, and the ruts run straight. OPEN: seen in the final file
+  colour picture, and packing blurred them. Both are exact pictures now, and the ruts run straight. OPEN: seen in the final file, and that all its exact tiles find room, 242 of 256 by reckoning
 - **Pine Hollow:** OPEN, from whoever cooks it
 - **What rides on a lift, a ferry or a train counts by where that is,** not as near all along its way. So less is loaded for things
   that are far off just now. OPEN: how much, on the card
