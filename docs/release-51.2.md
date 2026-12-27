@@ -39,7 +39,9 @@ GATES-OPEN
 - After a sleep, in Safari's engine and in Chrome on a Mac: ten silent returns in a row fly on in the same page after 5 to 6 s. Without a card
   the page loads anew, and one flies after 3.9 s in Safari's engine and 3.1 s in Chrome, the middle one of three each. The ground is there in
   the first picture, and nobody on foot falls
-- Fingers, buttons and messages in seven sizes and two engines: 945 looks right, none wrong
+- Fingers, buttons and messages in seven sizes and two engines: 1,113 looks, 2 of them red. Both were at 1180 x 745 in Chromium, where the
+  test's finger came down below the menu's sheet, so nothing scrolled. With the finger inside the sheet all 87 looks at that size are right.
+  The mended test comes with 52
 - Its weight on the graphics card is that of 51.1
 
 ## On an iPhone 13
