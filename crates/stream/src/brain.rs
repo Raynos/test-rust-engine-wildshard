@@ -108,9 +108,9 @@ pub struct Config {
     /// How much of a loss of quality far detail takes before near detail does, 0 to 1.
     pub far_first: f32,
     pub want_budget: u32,
-    /// What a frame of 1/120 s may take of the processor, in nanoseconds of a laptop's fast core. A longer
-    /// frame may take up to twice that. What is left over goes on in the next one. It is reckoned from
-    /// how much there is to do, not timed. 0: only the budgets above hold.
+    /// A try with another ceiling than [`CEILING_NS`]: what a frame of 1/120 s may take of the processor, in
+    /// nanoseconds of a laptop's fast core. A longer frame may take up to twice that. It is reckoned from how much
+    /// there is to do, not timed. 0: the ceiling holds.
     pub slice_ns: u32,
     /// The most that `quality` loses and gains in a second of flight, as a share of itself.
     /// Nobody should see detail change by itself.
@@ -629,6 +629,26 @@ const SHIFT: f32 = 0.06;
 pub(crate) const GROW_WAY: f32 = 100.0;
 /// A change of so few pixels may come in one frame.
 const EASY_PX: f32 = 0.25;
+/// What the choice of pages may take of one frame, in nanoseconds of the machine it runs on, whatever machine that is.
+/// Without it a slow one got up to four times the work of a quick one in each frame, because its frames are longer,
+/// and so they stayed long. An iPhone 13 needs 4 to 6 ms for the rest of a frame's work on this thread, and 60 frames
+/// a second leave 16.7 for that, this, and what other threads take of the same few cores. In flight there it draws 39
+/// frames a second in place of 30 with this, and no more of the picture comes late. What is left over goes on in the
+/// next frame.
+pub const CEILING_NS: f32 = 3.0e6;
+/// What a frame takes on a laptop's fast core however little there is to do, and what it may do at least, though a
+/// machine is so slow that this takes longer than the ceiling. With 30,000 12 to 18 % of the picture stayed coarse in
+/// flight on a machine 20 times slower than a laptop, with this 4 to 11 %.
+const OWN_NS: f32 = 50_000.0;
+const LEAST_NS: f32 = 80_000.0;
+/// Whoever draws a frame in so many seconds keeps up, and has only the budgets of [`Config`].
+const KEEPS_UP_S: f32 = 1.0 / 100.0;
+/// So many times the ceiling while much is missing in view, or when the camera has just come to rest, but only for so many
+/// seconds. Then it must have ended first.
+const HURRY: f32 = 3.0;
+const HURRY_S: f32 = 1.0;
+/// How much is much: shares of the picture that aren't as fine as they should be, to begin and to have ended.
+const MUCH_IS_MISSING: [f32; 2] = [0.15, 0.05];
 /// The most that a long frame does at once, in frames of a 120th of a second.
 pub(crate) const MOST_PACE: f32 = 4.0;
 /// What each step takes, in nanoseconds: measured over a tour of the online world with many quick turns,
@@ -754,6 +774,13 @@ pub struct Brain {
     /// For a moment after a jump nothing slides. The new place would else take a slide for
     /// each step of detail to appear.
     pub(crate) snap: bool,
+    /// Seconds that are left of [`HURRY`], and whether its reason has ended since.
+    hurry_s: f32,
+    calmed: bool,
+    /// What the last frame's work should have taken on a laptop's fast core, in nanoseconds, and how many times longer
+    /// it takes here: see [`Brain::took`].
+    reckoned_ns: f32,
+    slowness: f32,
     snap_until: f64,
     /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
     pub(crate) settling: bool,
@@ -1012,6 +1039,10 @@ impl Brain {
             still_s: 0.0,
             jump: false,
             snap: false,
+            hurry_s: 0.0,
+            calmed: true,
+            reckoned_ns: 0.0,
+            slowness: 1.0,
             snap_until: 0.0,
             reach: cfg.reach(),
             soft: Soft::NONE,
@@ -1275,6 +1306,9 @@ impl Brain {
         self.ask();
         left_ns = left_ns.saturating_sub(wants * WANT_NS + self.kids_looked * KID_NS);
         self.measure(left_ns.max(sweep) / COUNT_NS);
+        let [_, _, looks, counts, _] = self.stats.work;
+        self.reckoned_ns = [(self.queued.len() as u32, QUEUED_NS), (looks, LOOK_NS), (cuts, CUT_NS), (self.changed.len() as u32, CHANGED_NS), (wants, WANT_NS), (self.kids_looked, KID_NS), (counts, COUNT_NS)]
+            .iter().map(|&(n, ns)| n as f32 * ns as f32).sum();
         self.shaders.update(&ShaderInput {
             frame: self.frame,
             now: self.now,
@@ -1290,11 +1324,41 @@ impl Brain {
         self.report(cuts, wants);
     }
 
-    /// What this frame may take, in nanoseconds. Right after a jump nothing is there yet, and a longer
-    /// frame shows less than a coarse picture.
-    fn slice(&self) -> u32 {
+    /// How long the last [`Brain::update`] took, in nanoseconds. Who never says so has a laptop's fast core.
+    pub fn took(&mut self, ns: f32) {
+        let times = ns / (self.reckoned_ns + OWN_NS);
+        // Now and then the thread is put aside for a while, which says nothing.
+        self.slowness += (times.clamp(self.slowness / 4.0, self.slowness * 4.0) - self.slowness) * 0.05;
+    }
+
+    /// See [`Brain::took`].
+    pub fn slowness(&self) -> f32 {
+        self.slowness
+    }
+
+    /// See [`HURRY`].
+    fn may_hurry(&mut self) -> bool {
+        let still = self.moved < 0.001;
+        let rough = self.stats.rough;
+        if self.jump || self.calmed && (still || rough > MUCH_IS_MISSING[0]) {
+            (self.hurry_s, self.calmed) = (HURRY_S, false);
+        } else if !still && rough < MUCH_IS_MISSING[1] {
+            self.calmed = true;
+        }
+        self.hurry_s -= self.dt;
+        self.hurry_s > 0.0
+    }
+
+    /// What this frame may take, in nanoseconds of a laptop's fast core. Right after a jump nothing is there yet, and a
+    /// longer frame shows less than a coarse picture.
+    fn slice(&mut self) -> u32 {
+        let hurry = self.may_hurry();
         if self.cfg.slice_ns == 0 {
-            return u32::MAX;
+            if self.dt < KEEPS_UP_S {
+                return u32::MAX;
+            }
+            let all = CEILING_NS / self.slowness * if hurry { HURRY } else { 1.0 };
+            return (all - OWN_NS).max(LEAST_NS) as u32;
         }
         let pace = (self.dt * 120.0).clamp(1.0, 2.0) * if self.snap { 4.0 } else { 1.0 };
         (self.cfg.slice_ns as f32 * pace) as u32

@@ -83,7 +83,9 @@ repeats what they say.
 |                 |          | more than the screen has; 0: all that it has.  |
 |                 |          | `scale` in the address goes before it          |
 | `slice`         | 0        | microseconds of a laptop's core that the choice|
-|                 |          | of pages may take of a picture; 0: all at once |
+|                 |          | of pages may take of a picture. 0: 3 ms of the |
+|                 |          | machine's own, but as long as it likes where   |
+|                 |          | 100 pictures a second are drawn                |
 | `stop`          | 0        | to find out what costs what: 1 only clears the |
 |                 |          | picture, 2 chooses pages too and draws nothing |
 | `reads`         | 1        | the card's counts are read once in so many     |

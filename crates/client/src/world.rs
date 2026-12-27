@@ -1477,6 +1477,7 @@ impl World {
         }
         (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
+        let began = now_ms();
         self.brain.update(&FrameInput {
             cam: stream_pos(eye),
             vel: vel.into(),
@@ -1486,6 +1487,7 @@ impl World {
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
+        self.brain.took(((now_ms() - began) * 1.0e6) as f32);
         parts.was(part::STREAM, now_ms());
         let s = &self.brain.stats;
         let under_way = s.in_flight.saturating_sub(s.lost_pages);
