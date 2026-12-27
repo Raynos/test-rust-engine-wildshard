@@ -56,7 +56,7 @@ function site(names: string[]): Map<string, string | Buffer> {
 }
 
 /** One visit: opens the page and asks for these files, one after another. Returns what came over the network. */
-async function visit(files: Map<string, string | Buffer>, kept: Map<string, Response>, names: string[]): Promise<string[]> {
+async function visit(files: Map<string, string | Buffer>, kept: Map<string, Response>, names: string[], worker = String(files.get('isolate.js'))): Promise<string[]> {
   const heard = new Map<string, (e: any) => void>(), over: string[] = [], late: Promise<unknown>[] = [];
   const fetch = async (what: string | { url: string }) => {
     const name = String(typeof what === 'string' ? what : what.url).slice(scope.length).replace(/\?.*/, '');
@@ -68,7 +68,7 @@ async function visit(files: Map<string, string | Buffer>, kept: Map<string, Resp
     keys: async () => [...kept.keys()].map((url) => ({ url })), delete: async (r: { url: string }) => kept.delete(r.url),
   };
   const self = { registration: { scope, active: null }, clients: { matchAll: async () => [], claim: async () => {} }, addEventListener: (what: string, f: (e: any) => void) => heard.set(what, f), skipWaiting() {} };
-  vm.runInNewContext(String(files.get('isolate.js')), { self, caches: { open: async () => cache }, fetch, setTimeout, Response, Headers, URL, Math, Date, Promise, AbortController, crypto, Blob, Uint8Array, console, ReadableStream });
+  vm.runInNewContext(worker, { self, caches: { open: async () => cache }, fetch, setTimeout, Response, Headers, URL, Math, Date, Promise, AbortController, crypto, Blob, Uint8Array, console, ReadableStream });
   const ask = async (name: string, mode: string) => {
     let answer: Promise<Response> | null = null;
     const request = { url: scope + name, method: 'GET', mode, cache: 'default', headers: new Headers(), destination: '' };
@@ -107,6 +107,23 @@ test('the world of the next release is fetched once, and nothing of the old one 
   assert.equal([...kept.keys()].filter((k) => k.endsWith('.floor')).length, 1);
   assert.ok(!(await visit(files, kept, [next])).includes(next));
   assert.ok(existsSync(join(work, 'data/village.floor')));
+});
+
+test('the worker of the last release keeps what the next one goes with, also files of a kind that it has never heard of', async () => {
+  const names = ofWorld(), files = site(names), kept = new Map<string, Response>(), old = String(files.get('isolate.js'));
+  await visit(files, kept, [`data/${named('village.floor')}`]);
+  // Each of its files has other bytes and so another name, and there is a new one.
+  for (const n of ['world.wsworld', 'world.kinds', 'world.ways', 'village.floor']) writeFileSync(join(work, 'data', n), Buffer.concat([readFileSync(join(work, 'data', n)), Buffer.from('more')]));
+  for (const [n, text] of Object.entries(online(join(work, 'page'), join(work, 'data')))) files.set(n, text);
+  const asks = names.filter((n) => !ENGINES.test(n)).map((n) => [`data/${named(n.slice(5))}`, n] as const);
+  for (const [at, n] of asks) files.set(at, readFileSync(join(work, 'data', n.slice(5))));
+  const paths = 'data/world-123456789.paths', body = 'where they walk', hash = createHash('sha256').update(body).digest('hex').slice(0, 16);
+  files.set(paths, body);
+  files.set('page.html', String(files.get('page.html')).replace('id="files">{', `id="files">{"${paths}":"${hash}",`));
+  const all = [...asks.map(([at]) => at), paths], first = await visit(files, kept, all, old);
+  for (const n of [named('village.floor'), named('world.wsworld'), 'world-123456789.paths']) assert.ok(first.includes(`data/${n}`), `${n} is new`);
+  // The next worker takes over, or the old one is still there: neither fetches any of it again.
+  for (const worker of [old, undefined]) assert.deepEqual((await visit(files, kept, all, worker)).filter((n) => n.startsWith('data/')), []);
 });
 
 /** Answers for one zone's file: from which byte to which, and when the last one came. */
