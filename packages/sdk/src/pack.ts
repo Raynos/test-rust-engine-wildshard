@@ -28,7 +28,7 @@ export interface Mesh {
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
 export type Far = 'auto' | 'none' | 'card' | 'keep';
-export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; /** Marked with `strands()`. */ strands?: true; /** Marked with `undergrowth()`. */ undergrowth?: true; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; /** Marked with `strands()`. */ strands?: true; /** Marked with `undergrowth()`. */ undergrowth?: true; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Metres up to which it is loaded at full detail, if further than `gone`. */ loads?: number; /** Of what stands in for something that leaves: metres nearer than which it isn't drawn. */ starts?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
@@ -62,7 +62,7 @@ export interface Light {
   mover?: number; live?: number;
 }
 export interface Live { name: string; value: number }
-export interface Collider { mesh: number; instances?: number; mover?: number; surface: string; /** It holds people as it is, whatever is drawn there. */ always?: true }
+export interface Collider { mesh: number; instances?: number; mover?: number; surface: string; /** It holds people as it is, whatever is drawn there. */ always?: true; /** Only whoever is on foot. */ onFoot?: true }
 export interface Spawn { pos: Vec3; facing: number }
 export interface Field {
   name: string; meshes: number[]; material: number; space: number;

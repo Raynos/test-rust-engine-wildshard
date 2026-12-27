@@ -23,6 +23,11 @@ export const TABLES = { materials: 834, lamps: 834, live: 69 } as const;
 /** Fields of plants: how many, samples along a side of a map, plants in a square metre, and blocks of 128 x 64 samples for all maps
  *  together. Of blocks a zone may take half of what there is, so that two such zones can stand side by side. */
 export const FIELDS = { many: 32, side: 2048, perM2: 256, blocks: 352, block: [128, 64] } as const;
+/** What picks the lamps of a cluster looks at so many of a zone, in all its spaces together (`cull.wgsl`). One after that would never shine,
+ *  and nothing would say so. */
+export const LAMPS = 255;
+/** What to say when there are more. */
+export const tooManyLamps = (n: number): string => `The zone has ${n} lamps, and only the first ${LAMPS} shine: ${n - LAMPS} too many. Join lamps that hang close together into one, as bright as all of them and in their middle, and leave out those that nobody sees.`;
 export const SPACES = 255, TEXTURE = 8192, SLUG = 32;
 
 const size = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 100) / 10} KB`);
@@ -87,7 +92,7 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
   if (says('music').length && !kinds.has('m4a')) out.push('The music is missing: the zone says how long its loop is, and there is no .m4a. Put it in, or take zone.music() out.');
 
   most('Materials', p.materials.length, TABLES.materials, 'Let things share a material, and put what differs into their colours.');
-  most('Lamps', p.lights.length, TABLES.lamps, 'Leave out lamps that nobody sees, or let one stand for several.');
+  if (p.lights.length > LAMPS) out.push(tooManyLamps(p.lights.length));
   most('Live values', p.live.length, TABLES.live, 'Put several into one, or leave some out.');
   most('Spaces', p.spaces.length, SPACES, 'Join rooms that have the same light.');
   for (const t of p.textures) if (Math.max(t.w, t.h) > TEXTURE) out.push(`The picture "${t.name}" is ${t.w} x ${t.h}, and ${TEXTURE} is the longest side. Make it smaller.`);

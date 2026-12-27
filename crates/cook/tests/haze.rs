@@ -9,6 +9,15 @@ fn zone(sun: Option<Sun>, warm: Option<SunFog>) -> Vec<u8> {
 }
 
 fn veiled(sun: Option<Sun>, warm: Option<SunFog>, veil: Option<Veil>) -> Vec<u8> {
+    on_land(|space| {
+        space.sun = sun.clone();
+        space.fog.sun = warm.clone();
+        space.fog.veil = veil.clone();
+    })
+}
+
+/// A pack with uneven land, whose space says this.
+fn on_land(says: impl Fn(&mut ::cook::wspack::Space)) -> Vec<u8> {
     let mut b = PackBuilder::new("haze", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
     let n = 12u32;
     let (mut pos, mut tris) = (Vec::new(), Vec::new());
@@ -22,9 +31,7 @@ fn veiled(sun: Option<Sun>, warm: Option<SunFog>, veil: Option<Veil>) -> Vec<u8>
     }
     let land = b.mesh("land", &pos, &tris, &vec![[0.3, 0.5, 0.2, 1.0]; pos.len()]);
     b.place(land, 0, Kind::Static, &[IDENTITY]);
-    b.json.spaces[0].sun = sun;
-    b.json.spaces[0].fog.sun = warm;
-    b.json.spaces[0].fog.veil = veil;
+    says(&mut b.json.spaces[0]);
     b.finish()
 }
 
@@ -75,13 +82,8 @@ fn it_needs_a_power_and_a_sun() {
 #[test]
 fn how_high_and_how_far_it_reaches_gets_into_the_file() {
     let with = |height: Option<f32>, beyond: Option<f32>| {
-        let mut b = PackBuilder::new("haze", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
-        let corners = [[-250.0, 0.0, -250.0], [-250.0, 0.0, 250.0], [250.0, 0.0, 250.0], [250.0, 0.0, -250.0]];
-        let land = b.mesh("land", &corners, &[[0, 1, 2], [0, 2, 3]], &[[0.3, 0.5, 0.2, 1.0]; 4]);
-        b.place(land, 0, Kind::Static, &[IDENTITY]);
-        b.json.spaces[0].fog.height = height;
-        b.json.spaces[0].fog.beyond = beyond;
-        let file = cook(&b.finish(), &Options::default()).map_err(|e| e.to_string())?.file;
+        let pack = on_land(|space| (space.fog.height, space.fog.beyond) = (height, beyond));
+        let file = cook(&pack, &Options::default()).map_err(|e| e.to_string())?.file;
         Ok::<_, String>(bytemuck::bytes_of(&Shard::parse(&file).unwrap().spaces[0]).to_vec())
     };
     let (high, plain) = (with(Some(120.0), Some(0.75)).unwrap(), with(None, None).unwrap());

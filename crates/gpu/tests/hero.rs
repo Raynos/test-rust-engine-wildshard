@@ -12,7 +12,7 @@ use gpu::hero::{
 };
 use gpu::names::NameRow;
 use gpu::wgsl::{Alpha, ZoneShader, group};
-use gpu::rows::{InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
+use gpu::rows::{CELL_METRES, InstanceRow, LampRow, SeenRow, SkyView, View, ZoneRow};
 use hero::{Hero, MOST_BONES, Matrix, Motion, Player};
 use wgpu::util::DeviceExt as _;
 
@@ -65,6 +65,7 @@ fn view(rotation: Quat) -> View {
         names: false,
         detail_from: Vec3::ZERO,
         copies_to: 1.0,
+        whole_to: 0.0,
         hiding: false,
         two_passes: false,
         trunks: None,
@@ -73,6 +74,29 @@ fn view(rotation: Quat) -> View {
         sun_edge: 4096,
         high: 0.0,
         blades: 0.0,
+    }
+}
+
+/// The sky's own picture, which has one colour here, and the code of its look.
+const SKY: [u8; 4] = [40, 230, 90, 255];
+const SKY_LOOK: f32 = 0.25;
+/// Seen from a zone whose haze lies on what stands past its border, which is 3 m ahead of the eye: nothing shows through
+/// there, only the sky.
+fn from_a_haze(mut view: View) -> View {
+    view.sky_look = SKY_LOOK;
+    view.skies[1] = SkyView {
+        from: [0.0, CELL_METRES * 0.5 - 3.0],
+        beyond: [1.0, 5.0, 0.0, 120.0],
+        ..Default::default()
+    };
+    view
+}
+/// The zone with that haze, for `ws_zones[0]`.
+fn hazy() -> ZoneRow {
+    ZoneRow {
+        sun_col: [0.0, 0.0, 0.0, 1.0],
+        fog: [0.1, 0.2, 0.4, 0.02],
+        ..Default::default()
     }
 }
 
@@ -133,6 +157,10 @@ fn shoot(s: &Shot) -> Option<Vec<[u8; 4]>> {
 }
 /// More than one body at the same place, on the squares of the first.
 fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
+    shoot_from(shots, false)
+}
+/// `haze`: from another zone, as in `from_a_haze`.
+fn shoot_from(shots: &[&Shot], haze: bool) -> Option<Vec<[u8; 4]>> {
     let s = shots[0];
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
@@ -231,7 +259,7 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
         if is_spirit(hero) {
             let depth = Some(("fs_spirit_depth", Does::Nothing));
             let light = Some(("fs_spirit", Does::LiesOver));
-            let lit: Reads = [&[0, 5], &[0, 1], &[0, 1]];
+            let lit: Reads = [&[0, 5, 10, 12], &[0, 1], &[0, 1]];
             vec![
                 (
                     pipeline("vs_spirit", depth, Greater),
@@ -243,12 +271,12 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
             ]
         } else {
             let all = Some(("fs_body", Does::Covers));
-            let reads: Reads = [&[0, 5, 7, 14], &[0, 1], &[0, 1, 2, 3]];
+            let reads: Reads = [&[0, 5, 7, 10, 12, 14], &[0, 1], &[0, 1, 2, 3]];
             vec![
                 (pipeline("vs_body", all, Greater), reads, false),
                 (
                     edge("vs_body", "fs_body_edge"),
-                    [&[0, 5], &[0, 1], &[0, 1]],
+                    [&[0, 5, 10, 12], &[0, 1], &[0, 1]],
                     true,
                 ),
             ]
@@ -266,8 +294,12 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
     };
     let (uniform, storage) = (wgpu::BufferUsages::UNIFORM, wgpu::BufferUsages::STORAGE);
     let view = view(s.turn);
+    let (view, first) = match haze {
+        true => (from_a_haze(view), hazy()),
+        false => (view, ZoneRow::default()),
+    };
     let frame = buffer(bytemuck::bytes_of(&view.row(s.size[0], s.size[1])), uniform);
-    let zones = buffer(bytemuck::cast_slice(&[ZoneRow::default(), s.zone]), storage);
+    let zones = buffer(bytemuck::cast_slice(&[first, s.zone]), storage);
     let live = buffer(&[0; 16], storage);
     let lamps = buffer(bytemuck::bytes_of(&LampRow::zeroed()), storage);
     let texture = |[width, height]: [u32; 2], format, usage, samples| {
@@ -292,6 +324,18 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
     let samples = texture(s.size, LIGHT, U::RENDER_ATTACHMENT, SAMPLES);
     let far = texture(s.size, DEPTH, U::RENDER_ATTACHMENT, SAMPLES);
     let [mixed, seen, far] = [&light, &samples, &far].map(|t| t.create_view(&Default::default()));
+    let sky = texture([4, 4], LIGHT, U::TEXTURE_BINDING | U::COPY_DST, 1);
+    queue.write_texture(
+        sky.as_image_copy(),
+        &SKY.repeat(16),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(16),
+            rows_per_image: None,
+        },
+        sky.size(),
+    );
+    let sky = sky.create_view(&Default::default());
     let linear = wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
@@ -368,6 +412,8 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
                         (0, 4) => copy.as_entire_binding(),
                         (0, 5) => zones.as_entire_binding(),
                         (0, 7) => live.as_entire_binding(),
+                        (0, 10) => wgpu::BindingResource::Sampler(&smooth),
+                        (0, 12) => wgpu::BindingResource::TextureView(&sky),
                         (0, 14) => lamps.as_entire_binding(),
                         (1, 0) => row.as_entire_binding(),
                         (1, 1) => kept.as_entire_binding(),
@@ -414,7 +460,7 @@ fn shoot_all(shots: &[&Shot]) -> Option<Vec<[u8; 4]>> {
             (under, groups(under, &[&[0, 1, 3, 4], &[0, 2]])),
             (
                 ground,
-                groups(ground, &[&[0, 1, 3, 4, 5], &[0, 2], &[2, 3]]),
+                groups(ground, &[&[0, 1, 3, 4, 5, 10, 12], &[0, 2], &[2, 3]]),
             ),
         ];
         let body: Vec<_> = body(s.hero)
@@ -911,6 +957,62 @@ fn a_body_stands_where_it_should_and_lays_its_shadow() {
     // The view turns with the body's place, so the post itself must have moved up.
     let top = |p: &[[u8; 4]]| p.iter().position(|p| p[..3] != grey[..3]).unwrap() / 160;
     assert!(top(&shot(1.0, 0.3).unwrap()) < top(&there));
+}
+
+/// Past the border of a zone whose haze lies on all that stands there, a body has the colour of the sky behind it and its
+/// look, and no shadow of it is left on the ground.
+#[test]
+fn past_the_border_of_a_hazy_zone_a_body_is_sky_and_has_no_shadow() {
+    let lit = Hero::read(POST).unwrap();
+    let mut spirit = lit.clone();
+    spirit.paints.iter_mut().for_each(|p| p.spirit = 1);
+    let mut bones = [[[0.0; 4]; 3]; MOST_BONES];
+    Player::new(&lit, 0.0).matrices(&lit, &mut bones);
+    let (stand, turn) = stand(0.0, 1.0);
+    let shot = |hero, haze| {
+        let shot = Shot {
+            // Haze and sky have their exposure already, and must not get this one too.
+            zone: ZoneRow {
+                sun_col: [3.0, 2.8, 2.4, 1.5],
+                ..morning()
+            },
+            hero,
+            file: POST,
+            picture: (&[255; 16], [2, 2]),
+            bones,
+            stand,
+            size: [160, 120],
+            turn,
+            levels: &[(stand.from_camera.y, 255)],
+            grey: 0.5,
+        };
+        shoot_from(&[&shot], haze)
+    };
+    let Some(clear) = shot(&lit, false) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let hazy = shot(&lit, true).unwrap();
+    let grey = clear[0];
+    let near = |a: &[u8; 4], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+    let [r, g, b, _] = SKY;
+    let has = |p: &[u8; 4], look: f32| p[3].abs_diff((look * 255.0).round() as u8) <= 1;
+    let own = morning().sky_ground[3];
+    let mut body = 0;
+    for (c, h) in clear.iter().zip(&hazy) {
+        if has(c, own) {
+            body += 1;
+            assert!(near(h, [r, g, b]) && has(h, SKY_LOOK), "{h:?} where the body is");
+        } else if c[3] == 255 {
+            assert!(near(h, [grey[0], grey[1], grey[2]]), "{h:?} on the ground");
+        }
+    }
+    assert!(body > 100, "only {body} pixels");
+    let dark = |p: &[[u8; 4]]| p.iter().filter(|p| p[3] == 255 && p[1] + 25 < grey[1]).count();
+    assert!(dark(&clear) > 20, "no shadow without the haze either");
+    // One sees the sky through a spirit, and it adds nothing to that.
+    let spirit = shot(&spirit, true).unwrap();
+    let between = |p: &[u8; 4]| (0..3).all(|k| p[k] + 1 >= grey[k].min(SKY[k]) && p[k] <= grey[k].max(SKY[k]) + 1);
+    assert!(spirit.iter().all(between), "a spirit still shines");
 }
 
 /// The ground in view ends where no light gets to, and a pixel on that edge must not take what lies beyond for light

@@ -10,7 +10,7 @@ use gpu::crowd::{
     level_of,
 };
 use gpu::hero::{CORNER, HeroLight, Part, is_spirit};
-use gpu::rows::{LampRow, SkyView, View, ZoneRow};
+use gpu::rows::{CELL_METRES, LampRow, SkyView, View, ZoneRow};
 use hero::{Hero, Library, MOST_BONES, Motion, Player, Ride, Steps, Walker};
 use wgpu::util::DeviceExt as _;
 
@@ -69,6 +69,7 @@ fn view(rotation: Quat) -> View {
         names: false,
         detail_from: Vec3::ZERO,
         copies_to: 1.0,
+        whole_to: 0.0,
         hiding: false,
         two_passes: false,
         trunks: None,
@@ -77,6 +78,29 @@ fn view(rotation: Quat) -> View {
         sun_edge: 4096,
         high: 0.0,
         blades: 0.0,
+    }
+}
+
+/// The sky's own picture, which has one colour here, and the code of its look.
+const SKY: [u8; 4] = [40, 230, 90, 255];
+const SKY_LOOK: f32 = 0.25;
+/// Seen from a zone whose haze lies on what stands past its border, which is 3 m ahead of the eye: nothing shows through
+/// there, only the sky.
+fn from_a_haze(mut view: View) -> View {
+    view.sky_look = SKY_LOOK;
+    view.skies[1] = SkyView {
+        from: [0.0, CELL_METRES * 0.5 - 3.0],
+        beyond: [1.0, 5.0, 0.0, 120.0],
+        ..Default::default()
+    };
+    view
+}
+/// The zone with that haze, for `ws_zones[0]`.
+fn hazy() -> ZoneRow {
+    ZoneRow {
+        sun_col: [0.0, 0.0, 0.0, 1.0],
+        fog: [0.1, 0.2, 0.4, 0.02],
+        ..Default::default()
     }
 }
 
@@ -93,6 +117,8 @@ struct Scene {
     turn: Quat,
     ground: f32,
     grey: f64,
+    /// Seen from another zone, as in `from_a_haze`.
+    haze: bool,
 }
 
 /// The picture, and the milliseconds that the card took for the bones and for drawing.
@@ -221,10 +247,15 @@ fn shoot(scene: &Scene, groups: &[Group]) -> Option<(Vec<[u8; 4]>, [f32; 2])> {
         })
     };
     let (uniform, storage) = (wgpu::BufferUsages::UNIFORM, wgpu::BufferUsages::STORAGE);
-    let row = view(scene.turn).row(scene.size[0], scene.size[1]);
+    let view = view(scene.turn);
+    let (view, first) = match scene.haze {
+        true => (from_a_haze(view), hazy()),
+        false => (view, ZoneRow::default()),
+    };
+    let row = view.row(scene.size[0], scene.size[1]);
     let frame = buffer(bytemuck::bytes_of(&row), uniform);
     let zones = buffer(
-        bytemuck::cast_slice(&[ZoneRow::default(), scene.zone]),
+        bytemuck::cast_slice(&[first, scene.zone]),
         storage,
     );
     let (live, lamps) = (
@@ -257,6 +288,18 @@ fn shoot(scene: &Scene, groups: &[Group]) -> Option<(Vec<[u8; 4]>, [f32; 2])> {
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
+    let sky = texture([4, 4], LIGHT, U::TEXTURE_BINDING | U::COPY_DST, 1);
+    queue.write_texture(
+        sky.as_image_copy(),
+        &SKY.repeat(16),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(16),
+            rows_per_image: None,
+        },
+        sky.size(),
+    );
+    let sky = sky.create_view(&Default::default());
     let clock = device.features().contains(clock).then(|| {
         device.create_query_set(&wgpu::QuerySetDescriptor {
             label: None,
@@ -346,6 +389,8 @@ fn shoot(scene: &Scene, groups: &[Group]) -> Option<(Vec<[u8; 4]>, [f32; 2])> {
                                     (0, 0) => frame.as_entire_binding(),
                                     (0, 5) => zones.as_entire_binding(),
                                     (0, 7) => live.as_entire_binding(),
+                                    (0, 10) => wgpu::BindingResource::Sampler(&smooth),
+                                    (0, 12) => wgpu::BindingResource::TextureView(&sky),
                                     (0, 14) => lamps.as_entire_binding(),
                                     (1, 0) => kind.as_entire_binding(),
                                     (1, 1) => rows.as_entire_binding(),
@@ -368,18 +413,18 @@ fn shoot(scene: &Scene, groups: &[Group]) -> Option<(Vec<[u8; 4]>, [f32; 2])> {
         // What draws which lists, and whether that comes after the sky.
         let mut parts = vec![(
             &spot,
-            groups(&spot, [&[0, 5], &[0, 1, 3, 4], &[]]),
+            groups(&spot, [&[0, 5, 10, 12], &[0, 1, 3, 4], &[]]),
             None,
             false,
         )];
-        let lit = || groups(&solid, [&[0, 5, 7, 14], BODY, &[0, 1]]);
+        let lit = || groups(&solid, [&[0, 5, 7, 10, 12, 14], BODY, &[0, 1]]);
         parts.push((&solid, lit(), Some(true), false));
         if spirit {
             let reads: [&[u32]; 3] = [&[0, 5], &[0, 1, 2, 4], &[0, 1]];
             parts.push((&depth, groups(&depth, reads), Some(false), true));
             parts.push((
                 &light,
-                groups(&light, [&[0, 5], BODY, &[0, 1]]),
+                groups(&light, [&[0, 5, 10, 12], BODY, &[0, 1]]),
                 Some(false),
                 true,
             ));
@@ -568,6 +613,7 @@ fn small() -> Scene {
         turn: Quat::IDENTITY,
         ground: 0.0,
         grey: 0.0,
+        haze: false,
     }
 }
 fn post<'a>(hero: &'a Hero, crowd: &'a Crowd) -> Group<'a> {
@@ -633,6 +679,46 @@ fn one_of_a_crowd_is_where_the_near_one_would_be() {
     let (low, high) = (covers(&split(&[(0.0, 0.4)])), covers(&split(&[(0.4, 1.0)])));
     assert!(low > 0 && high > low, "{low} and {high}");
     assert!(split(&[(0.0, 0.4), (0.4, 1.0)]) == picture);
+}
+
+/// Past the border of a zone whose haze lies on all that stands there, somebody in a crowd has the colour of the sky too.
+#[test]
+fn past_the_border_of_a_hazy_zone_a_crowd_is_sky() {
+    let hero = Hero::read(POST).unwrap();
+    let library = Library::new(&hero);
+    let motion = Motion {
+        on_ground: true,
+        ..Default::default()
+    };
+    let w = walked(&hero, &library, motion, 1, 0.0);
+    let mut crowd = Crowd::default();
+    let row = crowd
+        .add(&stands(&w, Vec3::new(0.0, -1.0, -8.0), Part::ALL))
+        .unwrap();
+    crowd.draw(row, 0, 0, Share::ALL, false);
+    let shot = |haze| {
+        // Haze and sky have their exposure already, and must not get this one too.
+        let zone = ZoneRow {
+            sun_col: [3.0, 2.8, 2.4, 1.5],
+            ..morning()
+        };
+        let scene = Scene { zone, haze, ..small() };
+        shoot(&scene, &[post(&hero, &crowd)]).map(|s| s.0)
+    };
+    let Some(clear) = shot(false) else {
+        return eprintln!("no graphics card here: nothing checked");
+    };
+    let hazy = shot(true).unwrap();
+    let has = |p: &[u8; 4], look: f32| p[3].abs_diff((look * 255.0).round() as u8) <= 1;
+    let mut body = 0;
+    for (c, h) in clear.iter().zip(&hazy) {
+        if has(c, morning().sky_ground[3]) {
+            body += 1;
+            let sky = h.iter().zip(SKY).take(3).all(|(a, b)| a.abs_diff(b) <= 1);
+            assert!(sky && has(h, SKY_LOOK), "{h:?} where the body is");
+        }
+    }
+    assert!(body > 100, "only {body} pixels");
 }
 
 /// The one in light rises over the other: no hole at any height.
@@ -709,7 +795,7 @@ fn a_soft_spot_is_under_the_feet() {
         0.0,
     );
     let turn = Quat::from_rotation_x(-0.5);
-    let dark = |high: f32| {
+    let dark = |high: f32, haze| {
         let mut crowd = Crowd::default();
         let row = crowd
             .add(&stands(&w, Vec3::new(0.0, -5.0 + high, -9.0), Part::ALL))
@@ -719,6 +805,7 @@ fn a_soft_spot_is_under_the_feet() {
             turn,
             ground: -5.0,
             grey: 0.5,
+            haze,
             ..small()
         };
         let group = Group {
@@ -730,14 +817,17 @@ fn a_soft_spot_is_under_the_feet() {
         let (p, _) = shoot(&scene, &[group])?;
         Some((p.iter().map(|p| p[0]).min().unwrap(), p[0][0]))
     };
-    let Some((standing, around)) = dark(0.0) else {
+    let Some((standing, around)) = dark(0.0, false) else {
         return;
     };
-    let jumping = dark(1.0).unwrap().0;
+    let jumping = dark(1.0, false).unwrap().0;
     assert!(
         standing + 30 < around && standing + 10 < jumping && jumping < around,
         "{standing} {jumping} {around}"
     );
+    // The ground is sky past the border of a hazy zone, and a spot would stay on that.
+    let (past, around) = dark(0.0, true).unwrap();
+    assert_eq!(past, around, "a spot in the sky");
 }
 
 #[test]
@@ -820,6 +910,7 @@ fn look() {
             turn: Quat::from_rotation_x(-0.12),
             ground: -2.2,
             grey,
+            haze: false,
         };
         let sizes = [[1024, 1280], [512, 512]];
         let groups: Vec<_> = (0..2)
@@ -885,6 +976,7 @@ fn look_at_the_steps() {
                 turn: Quat::IDENTITY,
                 ground: -2.2,
                 grey,
+                haze: false,
             };
             let sizes = [[1024, 1280], [512, 512]];
             let groups: Vec<_> = (0..2)

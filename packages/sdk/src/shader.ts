@@ -29,6 +29,16 @@ export interface WgslOptions {
   extra?: readonly string[];
   /** The farthest `move_` ever moves a point, in metres. */
   maxOffset?: number;
+  /**
+   * The engine gives it no highlight, so sun, lamps and sky light it as they light a MeshLambertMaterial. Without this even
+   * `rough: 1.0` has a dull sheen towards a low sun. Its `rough` and `metal` then do nothing. It holds for all its materials.
+   *
+   * `true` for what has no shine at all, near or far. A shader that has a shine of its own, in `glow`, loses it where the
+   * painted look takes over, since a stored colour is the same from every side. `{ far: 1.2 }` gives that look a dull one of
+   * so much roughness instead, 0.06 to 1.88 in 16ths: compare it with the original towards the sun and beside it. Not for loose leaves,
+   * nor with alpha 'mask'.
+   */
+  matt?: true | { far: number };
   /** Rough count of steps; counted from the code if left out. */
   nodes?: number;
 }
@@ -41,6 +51,9 @@ const BANNED: [RegExp, string][] = [
   [/\btexture(Sample|Load|Store)\w*\s*\(/, 'read textures with ws_tex(m, $name, uv, p.ddx_uv, p.ddy_uv)'],
   [/\bvar\s*<\s*(storage|uniform|workgroup)/, 'buffers belong to the engine'],
 ];
+
+/** What says in a shader's own text that it is matt, and how its painted look is finished: crates/format/src/far.rs. */
+const mattText = (name: string, finish: number): string => `const ws_matt_${name} = ${finish}u;`;
 
 /** Checks a module the way the cook will need it, whoever made it. */
 export function checkModule(module: ShaderModule): void {
@@ -57,6 +70,8 @@ export function checkModule(module: ShaderModule): void {
   if (module.textures > 16) fail(`it reads ${module.textures} textures, and the most is 16`, 'put several pictures into one');
   if (module.maxOffset > 2) fail(`it moves points ${module.maxOffset} m, and the most is 2 m`, 'make the thing a mover');
   for (const [pattern, fix] of BANNED) { const hit = pattern.exec(code); if (hit) fail(`it uses ${hit[0].trim()}`, fix); }
+  const taken = /\b(?:const|let|var|struct|alias)\s+(ws_\w+)/.exec(code.replace(new RegExp(`\\bconst ws_matt_${module.name} = \\d+u;`), ''));
+  if (taken) fail(`it calls something ${taken[1]}, and names with ws_ belong to the engine`, `call it ${module.name}_${taken[1].slice(3)}`);
   for (const [, fn] of code.matchAll(/\bfn\s+(\w+)/g)) {
     if (fn !== `surface_${module.name}` && fn !== `move_${module.name}` && fn !== `far_${module.name}` && !fn.startsWith(`${module.name}_`)) fail(`its helper ${fn} could clash with another shader's`, `call it ${module.name}_${fn}`);
   }
@@ -106,6 +121,13 @@ function near(name: string, code: string): string {
   return rest + code.slice(at) + [...parts].filter(([fn]) => used.has(fn)).map(([, text]) => text).join('\n');
 }
 
+/** 31 for no highlight, or how rough in 16ths. */
+function finishOf(who: string, matt: true | { far: number }): number {
+  if (matt === true) return 31;
+  if (!(matt.far >= 0.06 && matt.far <= 1.88)) throw new ZoneError(who, `matt.far is ${matt.far}`, 'give a roughness from 0.06 to 1.88, or matt: true for no highlight at all');
+  return Math.max(1, Math.round(matt.far * 16));
+}
+
 /** Makes a shader from hand-written WGSL. */
 export function wgsl(options: WgslOptions): Shader {
   const who = `shader '${options.name}'`, params = slotsFor(who, options.params ?? {}), textures = [...(options.textures ?? [])];
@@ -115,7 +137,7 @@ export function wgsl(options: WgslOptions): Shader {
     const index = textures.indexOf(name);
     if (index >= 0) return `${index}u`;
     throw new ZoneError(who, `$${name} is neither one of its settings nor one of its textures`, `add ${name} to params or textures`);
-  }).trim();
+  }).trim() + (options.matt ? `\n// It gets no highlight, and its painted look is finished so: crates/format/src/far.rs.\n${mattText(options.name, finishOf(who, options.matt))}` : '');
   const plain = strip(code);
   const module: ShaderModule = {
     name: options.name, wgsl: code, hash: createHash('sha256').update(code).digest('hex'),

@@ -9,7 +9,9 @@ use crate::walk::{Line, Tri, copies, land};
 use crate::water::{Water, Waters};
 use crate::wind::{Air, Door, Winds};
 use bytemuck::{cast_slice, cast_slice_mut};
-use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
+use format::solid::{
+    COPIES, LAND, MAX_PAGES, MAX_TABLES, ON_FOOT, SHAPES, SLOT, Solid, SolidView,
+};
 use glam::Vec3;
 use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
@@ -779,8 +781,23 @@ impl Pages {
         }
     }
 
-    /// Every triangle that `line` may meet, moved to where `line` counts from.
+    /// Every triangle that `line` may meet, moved to where `line` counts from. Without those that hold only whoever is
+    /// on foot.
     pub(crate) fn triangles(
+        &self,
+        near: &[Near],
+        close: &Close,
+        line: &Line,
+        f: &mut dyn FnMut(Tri, &mut f32),
+    ) {
+        self.triangles_on_foot(near, close, line, &mut |t, most| {
+            if t.2 & ON_FOOT == 0 {
+                f(t, most);
+            }
+        });
+    }
+    /// The same with those.
+    pub(crate) fn triangles_on_foot(
         &self,
         near: &[Near],
         close: &Close,

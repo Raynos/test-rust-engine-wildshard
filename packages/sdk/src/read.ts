@@ -1,5 +1,6 @@
 // Reads a scene pack back and checks it as strictly as the cook will.
 import { readFileSync } from 'node:fs';
+import { LAMPS, tooManyLamps } from './limits.ts';
 import { MAGIC, type Pack, type Ref } from './pack.ts';
 
 export interface OpenPack {
@@ -46,7 +47,7 @@ const PACK: Shape = {
   }),
   textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean' }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
-  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
+  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'loads?': 'number', 'starts?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
     ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' }, 'veil?': { color: 'vec3', density: 'number' }, 'height?': 'number', 'beyond?': 'number' }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
@@ -58,7 +59,7 @@ const PACK: Shape = {
   }),
   lights: list({ space: 'whole', pos: 'vec3', color: 'vec3', range: 'number', 'cone?': { dir: 'vec3', inner: 'number', outer: 'number' }, 'pulse?': { period: 'number', min: 'number' }, 'mover?': 'whole', 'live?': 'whole' }),
   live: list({ name: 'string', value: 'number' }),
-  colliders: list({ mesh: 'whole', 'instances?': 'whole', 'mover?': 'whole', surface: 'string', 'always?': 'boolean' }),
+  colliders: list({ mesh: 'whole', 'instances?': 'whole', 'mover?': 'whole', surface: 'string', 'always?': 'boolean', 'onFoot?': 'boolean' }),
   spawns: list({ pos: 'vec3', facing: 'number' }),
   fields: list({
     name: 'string', meshes: list('whole'), material: 'whole', space: 'whole', origin: list('number'), step: 'number', w: 'whole', h: 'whole', height: 'ref', density: 'ref', 'tint?': 'ref', 'tall?': 'ref',
@@ -170,6 +171,7 @@ export function checkPack(open: OpenPack): string[] {
         if (Math.abs(Math.hypot(k[j + 4], k[j + 5], k[j + 6], k[j + 7]) - 1) > 1e-3) { say(`${at} key ${j / 8} has a turn that is not a unit quaternion`); break; }
       }
     });
+    if (p.lights.length > LAMPS) say(tooManyLamps(p.lights.length));
     p.lights.forEach((l, i) => { link(`lights[${i}] space`, l.space, p.spaces); link(`lights[${i}] mover`, l.mover, p.movers); link(`lights[${i}] live`, l.live, p.live); if (!(l.range > 0)) say(`lights[${i}] reaches ${l.range} m`); });
     p.colliders.forEach((c, i) => {
       link(`colliders[${i}] mesh`, c.mesh, p.meshes); link(`colliders[${i}] instances`, c.instances, p.instances); link(`colliders[${i}] mover`, c.mover, p.movers);

@@ -50,6 +50,7 @@ pub struct FrameRow {
     pub sun: [[f32; 4]; 4],
     pub strips: [[f32; 4]; STRIPS],
     pub beyond: [[f32; 4]; SKIES],
+    pub copies: [f32; 4],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -605,8 +606,8 @@ impl PoolSizes {
         pages: 49_152,
         // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
         tiles: 13_312,
-        // 4 MiB. a town's roads have 121.
-        numbers: 256,
+        // 7 MiB. Any two zones have to fit side by side, and `tables check` counts them.
+        numbers: 448,
         placed: 393_216,
         seen: 393_216,
         // The list of the streamer, and one for each zone and block of zones.
@@ -646,6 +647,7 @@ impl PoolSizes {
     pub const SMALL: PoolSizes = PoolSizes {
         pages: 24_000,
         tiles: 8_192,
+        numbers: 256,
         indices: 14 * 1024 * 1024,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
@@ -804,6 +806,9 @@ pub struct View {
     /// The share of their distances to which copies stand that nothing coarser replaces: 1, or less where not all of them
     /// find room. See thin.rs of the client.
     pub copies_to: f32,
+    /// Metres up to which every thing in view is wholly there that a plain shape stands in for from afar: nearer than that, and
+    /// than its author says, such a shape isn't drawn. 0 draws them all. `stream::Brain::whole_to`.
+    pub whole_to: f32,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
     /// Where `Setup::passes` allows it, and only with `hiding`: draw this world in two passes. The picture is the same.
@@ -897,6 +902,7 @@ impl View {
             sun: [[0.0; 4]; 4],
             strips: [[0.0; 4]; STRIPS],
             beyond: self.skies.map(|s| s.beyond),
+            copies: [self.whole_to, 0.0, 0.0, 0.0],
         }
     }
 
@@ -949,6 +955,7 @@ pub(crate) mod tests {
             lose_near: false,
             detail_from: Vec3::ZERO,
             copies_to: 1.0,
+            whole_to: 0.0,
             hiding: true,
             two_passes: false,
             trunks: None,

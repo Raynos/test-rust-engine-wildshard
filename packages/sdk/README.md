@@ -69,10 +69,11 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
 | `zone.grade((light) => ...)` | The last colour step; also per space |
-| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value |
+| `zone.light({ at, range, ... })` | A lamp; may pulse, or follow a live value. At most 255 in a zone |
 | `zone.space(name, options, build)` | An interior or level with its own light |
 | `zone.opening({ from, to, at, size })` | A hole from one space to another |
 | `zone.mover(name, object, motion)` | Something that moves |
+| `flock(space, name, random, { shape, ... })` | Fish or birds on their round |
 | `zone.live(name, value)` | A number the game can change |
 | `zone.spawn(at, facing)` | Where people start |
 | `zone.ride(name, { kind, at, craft })` | Something to ride |
@@ -94,7 +95,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
 | `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
-| `zone.water.add({ high, bed, low? })` | Water to swim in |
+| `zone.water.add({ high, bed, low?, past? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
 | `zone.mount(name, { where })` | What H calls here, such as a horse |
@@ -164,7 +165,8 @@ zone.light({ at: [0, 12, 0], range: 25, intensity: 80, cone: { to: [0, 0, 0], ou
 
 **Water.** `zone.water.add` is for swimming only, and draws nothing. `high` and `bed` are functions of x and z:
 how high the water stands, or `undefined` where there is none, and the ground under it. Water less than 1 m deep
-is left out, so dig the bowl into your ground first. If all of it is too shallow, `build` writes no
+is left out, so dig the bowl into your ground first. It ends with the zone's square, 250 m from the middle, unless `past` says
+by how many metres it goes on, at most 24: a sea whose beach lies out there. The road round the zone stays dry. If all of it is too shallow, `build` writes no
 `<zone>.water` and doesn't say so. With `?zone=` alone people swim there too. The surface that one sees is a mesh of your own, see-through or with a shader:
 
 ```ts
@@ -485,8 +487,12 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Small phones:** they load a thing less far than a computer does, and what isn't loaded isn't drawn. `loads` says up to where it is
+  loaded at full detail, if that should be further than `gone`: `{ gone: 128, thin: 95, loads: 430 }`. It costs memory, no drawing.
 - **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
   hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
+  With `far(shape, 'auto', { starts: 95 })` it isn't drawn nearer than 95 m, as long as all the things it stands for are really
+  there. Give the thing's `thin`, or up to a tenth less; the build and the cook refuse anything else.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
   puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
   its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its

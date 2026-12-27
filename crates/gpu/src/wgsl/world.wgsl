@@ -33,6 +33,7 @@ struct Frame {
   // it there?
   strips: array<vec4f, 11>,
   beyond: array<vec4f, 4>,   // of each of `skies`: how its zone's haze lies on what stands past the border: `ws_beyond`
+  copies: vec4f,             // x = metres up to which every thing is wholly there that a plain shape stands in for: `ws_starts`
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,
@@ -54,7 +55,8 @@ struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, 
 // record starts. `material` has the weight of its detail << 16, 65535 being its own shape.
 struct PlacedRow { cluster: u32, instance: u32, material: u32, bits: u32 }
 // bits: 0-2 function in the group, 3 moves, 4-13 draw list, 14 no fog, 15 mirror, 16-23 cut-out level,
-//   27 has the numbers of a standard material, 28 and 29 KEEPS. FROM_TABLE: `material` is a zone's row in the cells
+//   27 has the numbers of a standard material, 28 and 29 KEEPS. 24-26, 30 and 31 are set once it is seen: how its
+//   painted look is finished, `format::far::finish`. FROM_TABLE: `material` is a zone's row in the cells
 //   table instead, and the cluster's own record names its material.
 const FROM_TABLE = 0xffffffffu;
 const STANDARD = 0x8000000u;

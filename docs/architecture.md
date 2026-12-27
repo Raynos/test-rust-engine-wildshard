@@ -110,6 +110,8 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   far?: "auto" | "none" | "card";
   gone?: number; thin?: number;                 // with far "none": metres by which it is gone, and where it
                                                 // starts to thin out (0.8 of gone at most)
+  loads?: number;                               // metres up to which it is loaded at full detail, if further
+  starts?: number;                              // of what stands in for such a thing: nearer than this it isn't drawn
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
   solid?: false;                                // people go through it; without it the cook decides
@@ -233,6 +235,21 @@ the same ones:
   the ground there.
 - The graphics card grows them each frame into the same lists as copies of models. The rule
   lives in `crates/format/src/field.rs`, and a test compares the shader's version with it.
+
+### Plain shapes that stand in from afar
+
+A tree that leaves with distance has a plain shape at its place, which stays and hides inside it near by. With `starts` that shape
+isn't drawn at all while the tree is there. In the file it is the `thin_from` of a run without `gone_at` (`format::batch::starts`).
+
+- `cut_copies.wgsl` draws it from `min(starts * View::copies_to, View::whole_to)` on. Over the last 5 m before that it grows out of
+  its axis, so it is whole where the tree begins to thin out: there is never a place with neither.
+- `whole_to` is one number for each picture, from `Brain::whole_to` in `crates/stream/src/fulls.rs`: no tree in view that has such a
+  shape is missing, or only partly there, nearer than this. It falls at once and rises by 10 m a second. That file lists all
+  that can leave out a tree, also what only the client knows: no room for its model, or room that came only just now.
+- The sun's shadow picture gets 0 and so draws all such shapes, whatever is loaded.
+- Nobody writes down which tree belongs to which shape. The cook refuses a `starts` that isn't where the things at its place begin
+  to thin out, or up to a tenth before. So the streamer finds them by their distance and place (`Costs::mark`).
+- Where copies have become part of the land's shape, from some distance on, `starts` can't hold. The cook refuses it there.
 
 ### What the numbers mean
 
@@ -409,7 +426,8 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    thin out towards it unseen.
 4. **Five rungs, each with a line of its own:**
    - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong), its light, its ground's picture.
-   - *1, the seat,* 24 kinds: all that isn't named elsewhere, and own skies.
+   - *1, the seat,* 24 kinds: all that isn't named elsewhere, own skies, and own looks from afar. So every zone near
+     enough has its look from afar before any has its near shaders. On phones the look from afar comes with those.
    - *2, round the camera,* the 3 x 3 cells at any speed: plants.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
    - *4, own shaders,* within 1,000 m if one stays (under 150 m/s, or 3 s).
@@ -506,7 +524,8 @@ still downloaded ahead at full speed, seen or not.
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
-| *4:* own pipelines with a draw list; skies | 80; 24 | 20; 1 |
+| *4:* own pipelines with a draw list | 80 | 20 |
+| Skies; looks from afar, with a draw list | 24; 24 | 1; 1 |
 | *0 and 1:* what stays of fronts, links; all loaders | 40 MB, 60 on computers | 3.8 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is
