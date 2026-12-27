@@ -28,11 +28,23 @@ try {
     await send('Page.navigate', { url: `${at}/?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + name] ?? ''}` });
     let state = ''; for (let i = 0; i < 400; i++) { await sleep(100); state = await ev('window.engine2?.state()').catch(() => ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${name} does not run: ${state}`);
     await ev('engine2.overlay(false)'); await ev('void engine2.testMode({ size: 1, still: true })');
-    const calm = async (need: number, most: number) => { let ok = 0; for (let i = 0; i < most && ok < need; i++) { await sleep(120); const b = JSON.parse(await ev('JSON.stringify(engine2.results(true))')).stream.brain; ok = b.queued + b.in_flight + b.easing < 20 ? ok + 1 : 0; } return ok >= need; };
+    // At rest: nothing waits, and neither the ground's detail nor the copies' has moved for a while. A full pool gives
+    // up some detail, and it comes back over seconds after the last page has come.
+    const calm = async (need: number, most: number) => {
+      let ok = 0, was = '';
+      for (let i = 0; i < most && ok < need; i++) {
+        await sleep(120);
+        const { stream } = JSON.parse(await ev('JSON.stringify(engine2.results(true))')), b = stream.brain;
+        const now = [stream.detail, stream.copy_detail].map((n) => Number(n).toFixed(3)).join(' ');
+        ok = b.queued + b.in_flight + b.easing < 20 && now === was ? ok + 1 : 0;
+        was = now;
+      }
+      return ok >= need;
+    };
     for (const s of shots) {
       let rough = 0; const tri: string[] = [];
       for (const [i, p] of s.poses.entries()) {
-        if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 3 : 10, i ? 15 : 90)) rough++;
+        if (p) await ev(`void engine2.pose(${JSON.stringify(p)})`); if (!await calm(i ? 5 : 17, i ? 40 : 170)) rough++; // the first of a walk stands for 2 s, the others for 0.6
         const r = JSON.parse(await ev('JSON.stringify(engine2.results(true))')); if (i === 0 || i === s.poses.length - 1) tri.push((r.frames.triangles?.p50 / 1e6).toFixed(2));
         writeFileSync(`${out}/${s.name}-${String(i).padStart(3, '0')}-${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
       }
