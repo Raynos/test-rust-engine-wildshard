@@ -6,7 +6,7 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
-import { Traits, type HeroOptions, type LookOptions } from './traits.ts';
+import { Traits, type HeroOptions, type LookOptions, type Needed } from './traits.ts';
 import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
@@ -416,6 +416,8 @@ export class Zone extends Space {
   look(options: LookOptions): void { this.traits.look(options, false); }
   /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */
   tryLook(options: LookOptions): void { this.traits.look(options, true); }
+  /** What this zone's files must hold. Without it a zone would go online too bright or too costly, and nothing would say so: `tables` and `prepare.ts` stop then. */
+  mustHave(...what: Needed[]): void { this.traits.mustHave(...what); }
   /** As in any space; with `from` and `to` it is a route between gates as well. */
   override road(name: string, options: RoadOptions): Road {
     const road = super.road(name, options), { from, to, width } = options;

@@ -1141,8 +1141,8 @@ impl World {
     }
 
     /// The same for the page's own inhabitants, so that both get their answers.
-    pub fn ask_solid_for_village(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE, 0.0);
+    pub fn ask_solid_for_folk(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::FOLK, 0.0);
     }
 
     fn ask_solid_by(&self, ask: touch::Ask, ticket: u32, rank: f32) {

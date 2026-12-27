@@ -1,10 +1,10 @@
 //! One picture of a zone's floors, seen from above, for cards that can't draw the ground with the zone's own shader:
 //! `name.floor` beside the zone's file, `cook floor <pack> <zone file> <out>`. Only the low graphics load it.
 //!
-//! In the painted look a ground knows only the colours at its points, which are up to metres apart: Pine Hollow lost the
-//! rings in its wood. Its own shader costs an iPhone 13 three quarters of its pictures. This one costs a single read.
+//! In the painted look a ground knows only the colours at its points, which are up to metres apart: a floor of cut wood
+//! lost its rings. Its own shader costs an iPhone 13 three quarters of its pictures. This one costs a single read.
 //!
-//! Materials that lie over each other get a part of the picture each: Pine Hollow's crown is a floor of its own, 220 m
+//! Materials that lie over each other get a part of the picture each: a giant tree's crown is a floor of its own, 220 m
 //! over the forest's. Where one lies over itself, the part holds from a height up. Whatever it can't say for sure it
 //! leaves out, and there the points keep their colours.
 //!
@@ -24,7 +24,7 @@ use rayon::prelude::*;
 const PARTS: [([usize; 2], usize); 3] = [([0, 0], 1024), ([1024, 0], 512), ([1024, 512], 512)];
 /// Texels round each part, so that no mip mixes two of them.
 const RIM: usize = 1 << (MIPS - 1);
-/// Looks for each texel, each way. The rings in Pine Hollow's wood are thinner than a texel, and two gave them teeth.
+/// Looks for each texel, each way. The rings of cut wood are thinner than a texel, and two gave them teeth.
 const FINE: usize = 4;
 /// So many looks at once, for each takes some hundred bytes on its way.
 const AT_ONCE: usize = 1 << 21;

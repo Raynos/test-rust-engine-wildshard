@@ -57,7 +57,7 @@ const NEAR: f32 = 0.5;
 /// them a zone alone took up to 43 % more clusters from 1 km than release 37, and nobody could tell what they were.
 const FAR_CARE: f32 = 0.5;
 /// The same for a model that stands once or a few times, and whether what lies side by side counts as one there. With 1.0 and
-/// `true` Pine Hollow's rings of beams stay, 26 m wide and made of faces of 0.4 m, but a fan of beams went but for its hub and
+/// `true` a hall's rings of beams stay, 26 m wide and made of faces of 0.4 m, but a fan of beams went but for its hub and
 /// six bent ones came apart from 257 m on. So both are off until nothing breaks by them: see `docs/next-cook.md`, number 36.
 const FEW_CARE: f64 = 2.0;
 const FEW_TOGETHER: bool = false;
@@ -293,7 +293,7 @@ pub struct Builder<'a> {
     pub lamps: Option<&'a crate::records::Lamps>,
 }
 
-/// An author's colour above this is a light: Driftwood has one at 27. The small form packs the colours of a group
+/// An author's colour above this is a light: one zone has one at 27. The small form packs the colours of a group
 /// between its darkest and its brightest, in 255 steps of the root, so what is dark beside a light would be stored
 /// too coarsely. Lights get groups of their own, as long as their shader runs.
 pub const BRIGHT: f32 = 4.0;

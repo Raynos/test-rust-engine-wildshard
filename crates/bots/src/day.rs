@@ -1,4 +1,4 @@
-//! What a bot does with its day: it leaves the village on a mount, on its board or on foot, goes to a zone that it
+//! What a bot does with its day: it leaves the place where people meet on a mount, on its board or on foot, goes to a zone that it
 //! was least in, does a few things there that belong to the zone, comes back, and rests with the others.
 
 use crate::bot::{Bot, Now, Pace, SIDES, Todo, gate, level};
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use touch::{BOARD, OnWater};
 
-/// So long it rests in the village, in seconds.
+/// So long it rests where people meet, in seconds.
 const RESTS: [f32; 2] = [20.0, 60.0];
 /// It tries so many things in a zone at most.
 const TURNS: u8 = 6;
@@ -390,7 +390,7 @@ impl Bot {
         self.says(now, &format!("{} {n}: {why}", thing.name()));
     }
 
-    /// Into the ring in the village, and when it has rested on the way to another zone.
+    /// Into the ring where people meet, and when it has rested on the way to another zone.
     fn rests_and_leaves(&mut self, now: &Now, kind: usize) {
         let cell = self.body.cell;
         let turn = self.number as f32 * 2.4;

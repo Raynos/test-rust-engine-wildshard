@@ -131,6 +131,7 @@ fn run(
         let began = Instant::now();
         let ms = start.elapsed().as_millis() as u32;
         if let Ok(Ok(yards)) = yards.try_recv() {
+            yards.left_out.iter().for_each(|l| println!("{l}"));
             room.yards = Some(yards);
         }
         for wire in comes.try_iter() {

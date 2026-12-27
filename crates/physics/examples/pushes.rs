@@ -33,7 +33,7 @@ const HOWS: [&str; 3] = ["stands", "walks", "jumps"];
 /// A mover, when it comes, one of `PAUSES`, one of `HOWS`, where they start, and which way they look in radians.
 type Case = (&'static str, f64, usize, usize, [f32; 3], f32);
 
-/// In Brasscap. Without a pause they dropped 0.6 to 2.1 m through the track bed in one step.
+/// In a town with trains. Without a pause they dropped 0.6 to 2.1 m through the track bed in one step.
 const CURED: &[Case] = &[
     (
         "train-5-coach",
@@ -220,7 +220,7 @@ const CURED: &[Case] = &[
         3.1085317,
     ),
 ];
-/// In Brasscap too. Nobody has cured these yet.
+/// In the same town. Nobody has cured these yet.
 const KNOWN: &[Case] = &[
     (
         "train-8-caboose",

@@ -1,6 +1,7 @@
 //! The world as far as bots need it: what is solid in each kind of zone, and what there is to do there.
 
 use format::solid::{SLOT, Solid};
+use format::world::zone_name;
 use format::worldfile::{WORLD_MAJOR, WorldFront};
 use format::zone::{SOLIDS, Unpacker, ZONE_MAJOR, ZoneFile};
 use format::{ClipKey, Mover};
@@ -371,7 +372,7 @@ pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String>
     let home = |(kind, zone): (usize, &String)| {
         let i = cells.iter().position(|c| *c as usize == kind)? as i32;
         let cell = [i % side - side / 2, i / side - side / 2];
-        Some((zone.trim_end_matches(".wshard").to_string(), cell))
+        Some((zone_name(zone).to_string(), cell))
     };
     Ok(names.iter().enumerate().filter_map(home).collect())
 }
@@ -408,7 +409,7 @@ impl World {
         let mut world = World::of(
             names
                 .iter()
-                .map(|n| Kind::empty(n.trim_end_matches(".wshard")))
+                .map(|n| Kind::empty(zone_name(n)))
                 .collect(),
             cells,
         );

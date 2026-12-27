@@ -3,7 +3,7 @@
 
 use crate::rider::{Mount, OnWater};
 
-/// Nalati's horse.
+/// The horse.
 pub static HORSE: Mount = Mount {
     // Grass is as good to him as a road.
     fastest: 14.8,
@@ -31,7 +31,7 @@ pub static HORSE: Mount = Mount {
     flies: None,
 };
 
-/// The camel of Signal Dunes: slower than the horse, and wide in its curves.
+/// The camel: slower than the horse, and wide in its curves.
 pub static CAMEL: Mount = Mount {
     fastest: 11.5,
     off_road: 11.5,
@@ -56,7 +56,7 @@ pub static CAMEL: Mount = Mount {
     flies: None,
 };
 
-/// The boar of Mossgate: quick off the mark, quick round a corner, and he leaps like no other.
+/// The boar: quick off the mark, quick round a corner, and he leaps like no other.
 pub static BOAR: Mount = Mount {
     fastest: 16.5,
     off_road: 16.5,
@@ -82,7 +82,7 @@ pub static BOAR: Mount = Mount {
     flies: None,
 };
 
-/// The canopy elk of Pine Hollow: no faster than a horse's canter, but he turns on the spot and clears a high gate.
+/// The canopy elk: no faster than a horse's canter, but he turns on the spot and clears a high gate.
 pub static ELK: Mount = Mount {
     fastest: 9.5,
     off_road: 9.5,

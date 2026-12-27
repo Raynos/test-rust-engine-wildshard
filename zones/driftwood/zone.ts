@@ -26,6 +26,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.exposure(1); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade((c) => roomGrade(c));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.hero('castaway'); zone.tryLook({ frame: { dark: .13, from: .15 } });
+  zone.mustHave('shade');
 
   // the sea and the Trench are one water; the Dry Deep under them has air, and a sky of water
   const wet = (name: string, box: [number, number, number, number, number, number]): Space => zone.space(name, { box, exposure: 1, glow: .27, grade: (c) => roomGrade(c) }, (s) => {

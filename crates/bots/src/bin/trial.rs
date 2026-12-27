@@ -51,7 +51,7 @@ fn main() {
     let (names, kinds) = server::yards::plan(&file).expect("a world");
     let names: Vec<String> = names
         .iter()
-        .map(|n| n.trim_end_matches(".wshard").to_string())
+        .map(|n| format::world::zone_name(n).to_string())
         .collect();
     let files = World::open(&data, "world", [0, 0], 1).expect("zones");
     let texts = texts(&data, "world");

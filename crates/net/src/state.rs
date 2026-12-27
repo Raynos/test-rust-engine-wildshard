@@ -30,7 +30,7 @@ use std::f32::consts::TAU;
 /// Metres of the lowest place that can be told. The highest is 655 m above it.
 const LOW: f32 = -300.0;
 const SPEEDS: f32 = 16.0;
-/// Steps in a metre on a deck, and the most of them to each side: 102 m. Sky Reach's whale is 94 m to its tail.
+/// Steps in a metre on a deck, and the most of them to each side: 102 m. the longest, a whale, is 94 m to its tail.
 const ON_DECK: f32 = 40.0;
 const DECK_ENDS: f32 = 4095.0;
 /// Up to here an age is told to the millisecond, and beyond in steps, up to `OLDEST`.

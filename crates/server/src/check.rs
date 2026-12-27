@@ -3,7 +3,7 @@
 
 use net::State;
 
-/// Metres a second that a word may tell of: a board does 40 level, a fall 60, and the blasts of Sky Reach throw
+/// Metres a second that a word may tell of: a board does 40 level, a fall 60, and the blasts among floating islands throw
 /// one 43.5 level and 46 up.
 const LEVEL: f32 = 45.0;
 const UP: f32 = 50.0;

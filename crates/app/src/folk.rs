@@ -1,4 +1,4 @@
-//! Who lives in the world when there is no server: what `web/life/village.js` is for the page. The engine starts it by
+//! Who lives in the world when there is no server: what `web/life/folk.js` is for the page. The engine starts it by
 //! that name once the picture is whole. It plays the server for `crates/client/src/live.rs`, on a thread of its own and
 //! without any network.
 //!
@@ -31,7 +31,7 @@ const AGAIN: f64 = 10_000.0;
 
 /// Before the engine starts.
 pub fn use_it() {
-    stand::use_script("./village.js", |first| {
+    stand::use_script("./folk.js", |first| {
         Box::pin(async move { begin(&first) })
     });
 }
@@ -63,7 +63,7 @@ fn begin(first: &JsValue) {
     let hears = callback(move |e| to.borrow_mut().push(get(&e, "data")));
     scope.set_onmessage(Some(&hears));
 
-    let mut village = match Village::new(first, news, scope.clone()) {
+    let mut folk = match Folk::new(first, news, scope.clone()) {
         Ok(v) => v,
         Err(why) => {
             // The engine tells it to whoever writes a report.
@@ -75,10 +75,10 @@ fn begin(first: &JsValue) {
     let timer = Rc::new(RefCell::new(None));
     let (own, its) = (timer.clone(), scope.clone());
     let ticks = callback(move |_| {
-        if village.tick(every) {
+        if folk.tick(every) {
             return;
         }
-        village.line.set(THERE, -1);
+        folk.line.set(THERE, -1);
         if let Some(id) = own.borrow_mut().take() {
             its.clear_timeout_with_handle(id);
         }
@@ -87,7 +87,7 @@ fn begin(first: &JsValue) {
     *timer.borrow_mut() = id.ok();
 }
 
-struct Village {
+struct Folk {
     life: Life,
     line: Line,
     news: Rc<RefCell<Vec<JsValue>>>,
@@ -115,12 +115,12 @@ struct Village {
     drawn: (i32, f64),
 }
 
-impl Village {
+impl Folk {
     fn new(
         first: &JsValue,
         news: Rc<RefCell<Vec<JsValue>>>,
         scope: DedicatedWorkerGlobalScope,
-    ) -> Result<Village, String> {
+    ) -> Result<Folk, String> {
         let line = Line::of(first);
         let world = get(first, "world").as_string().unwrap_or_default();
         // As they go online, most of them are packed.
@@ -132,13 +132,13 @@ impl Village {
         };
         let text = |end| String::from_utf8(read(end).unwrap_or_default()).unwrap_or_default();
         let (names, cells) = server::yards::plan(&read("wsworld")?).map_err(|e| e.to_string())?;
-        let of = |n: &String| n.trim_end_matches(".wshard").to_string();
+        let of = |n: &String| format::world::zone_name(n).to_string();
         let names: Vec<String> = names.iter().map(of).collect();
         let (began, seed) = (number(first, "began"), number(first, "seed") as u32);
         let mut life = Life::new(&names, cells, began, seed);
         life.meet(&text("traits"));
         life.hear(&line.hello).map_err(|_| "it ended at once")?;
-        Ok(Village {
+        Ok(Folk {
             life,
             news,
             scope,

@@ -68,7 +68,7 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
   'data/**.carries': (k) => [`data/${k.world}.carries`],
-  // In `village.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
+  // In `folk.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
   'data/**.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/world*.wsworld': (k) => [`data/${k.world}.wsworld`],
@@ -82,7 +82,7 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   // The first zone's wide picture is loading.webp.
   'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === 'village' ? [] : [`menu/${z}-wide.webp`])]),
   // `live.rs` starts one of these two.
-  '*.js': () => ['live.js', 'village.js'],
+  '*.js': () => ['live.js', 'folk.js'],
 };
 
 /** Every file name that `found` stands for, and those ways to put one together that nobody has told this check. */
@@ -131,24 +131,24 @@ export function check(page: string, data: string, world: string, crates: string)
 export async function lives(page: string, data: string, world: string): Promise<string[]> {
   const read = (path: string) => new Uint8Array(readFileSync(path)), wrong: string[] = [];
   try {
-    const bind = new Function('self', `${readFileSync(join(page, 'village.js'), 'utf8')}\n;return wasm_bindgen;`)({});
+    const bind = new Function('self', `${readFileSync(join(page, 'folk.js'), 'utf8')}\n;return wasm_bindgen;`)({});
     await bind({ module_or_path: read(join(page, 'life_bg.wasm')) });
     const sent = readFileSync(lying(data, `${world}.wsworld`)), zones = zonesIn(sent).map((z) => z.replace(/\.wshard$/, '')), ways = read(lying(data, `${world}.ways`));
     const texts = ['winds', 'water', 'carries'].map((e) => lying(data, `${world}.${e}`)).map((f) => existsSync(f) ? readFileSync(f, 'utf8') : '');
-    const village = new bind.Village(new Uint8Array(sent), 0, 1);
+    const folk = new bind.Folk(new Uint8Array(sent), 0, 1);
     for (const zone of zones) {
       // Bytes 224 to 240 of a zone's file are the first half of its `root_hash`. Without its movers nobody rides here.
       const none = new Uint8Array(), root = read(join(data, `${zone}.wshard`)).subarray(224, 240);
-      if (village.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${village.notes().join(', ') || `${world}.ways has none for it`}`);
+      if (folk.open(zone, root, ...texts, none, none, ways) < 0) wrong.push(`nobody would live in ${zone}: ${folk.notes().join(', ') || `${world}.ways has none for it`}`);
     }
-    village.should_be(20);
+    folk.should_be(20);
     // Half a minute, in steps of 50 ms. What is solid can't be had here, so they only stand and walk on their ways.
     for (let n = 1; n <= 600; n++) {
-      village.go(n * 50, new Int32Array([0, 0]), new Float32Array([20, 3, 30, 0, 0, -1]));
-      for (let want; (want = village.wants()); ) village.bring(want[0], want[1], undefined);
-      while (village.tell());
+      folk.go(n * 50, new Int32Array([0, 0]), new Float32Array([20, 3, 30, 0, 0, -1]));
+      for (let want; (want = folk.wants()); ) folk.bring(want[0], want[1], undefined);
+      while (folk.tell());
     }
-    if (!(village.people() > 0)) wrong.push(`nobody is alive half a minute after the start`);
+    if (!(folk.people() > 0)) wrong.push(`nobody is alive half a minute after the start`);
   } catch (e) {
     wrong.push(`the inhabitants' program ends, so nobody would live in the world: ${e}`);
   }

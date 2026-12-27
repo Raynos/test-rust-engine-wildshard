@@ -117,7 +117,7 @@ mod native {
                 .ok_or("world.kinds was made by other code: run `tables` first")?;
             let (mut names, mut zones) = (Vec::new(), Vec::new());
             for (k, b) in kinds.iter().zip(&briefs) {
-                let name = k.name.trim_end_matches(".wshard").to_string();
+                let name = format::world::zone_name(&k.name).to_string();
                 let tables = file(&format!("{name}.tables"))?;
                 // Behind the hash and the head stands the length of a list with eight numbers for each group.
                 let at = 8 + 8 + 32 + 4 + 12 * 4;
@@ -904,10 +904,15 @@ mod native {
                 }
                 let h = &world.briefs[kind].head;
                 let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
-                let mut places = vec![("start", WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
-                if name == "pine-hollow" {
-                    // Where the card's list is what is full.
-                    places.push(("wood", WorldPos { cell: [0, -1], m: [150.0, 50.0, 150.0] }, 0.785));
+                let mut places = vec![("start".to_string(), WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
+                // `--more "zone,cellx,cellz,x,y,z,yaw;…"`: places where the card's list is what is full.
+                for more in text("--more").unwrap_or_default().split(';').filter(|m| !m.is_empty()) {
+                    let (zone, at) = more.split_once(',').ok_or("--more has a zone and seven numbers")?;
+                    let n: Vec<f64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+                    let [cx, cz, x, y, z, yaw] = n[..] else { return Err("--more has a zone, a cell, a place and a turn".into()) };
+                    if zone == name {
+                        places.push(("more".into(), WorldPos { cell: [cx as i32, cz as i32], m: [x as f32, y as f32, z as f32] }, yaw as f32));
+                    }
                 }
                 for (place, at, yaw) in places {
                     println!("PLACE {name} {place} {:?} {:?} {yaw}", at.cell, at.m);

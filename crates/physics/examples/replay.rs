@@ -138,9 +138,7 @@ fn main() {}
 fn main() {
     use format::solid::Solid;
     use std::{fs, time::Instant};
-    let name = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "village".to_string());
+    let name = std::env::args().nth(1).expect("the name of a zone in out/play");
     let bytes = fs::read(format!("out/play/{name}.wshard")).unwrap();
     let shard = format::Shard::parse(&bytes).unwrap();
     let solid = Solid::parse(shard.solid, shard.solid_pages.len() as u64).unwrap();

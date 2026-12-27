@@ -31,6 +31,13 @@ test('what a field needs is said at the field, and goes by its seed', () => {
   for (const odd of [{ whole: 0 }, { whole: 161 }, { shapes: 0 }, { shapes: 1.5 }, { inShade: { sunny: [2, 0, 0], turned: 0 } }]) assert.throws(() => traits.text(1, [field('x', odd)]));
 });
 
+test('a zone says what its files must hold', () => {
+  const { traits } = zone();
+  traits.mustHave('shade'); traits.mustHave('hides', 'shade');
+  assert.equal(traits.text(), 'traits 1\nmust hides shade\n');
+  assert.throws(() => traits.mustHave('gold' as 'shade'), /choose from shade, hides/);
+});
+
 test('numbers that mean nothing stop the build', () => {
   assert.throws(() => zone().look({ crowns: 1 }), /crowns is 1/);
   assert.throws(() => zone().look({ back: 1 }), /undimmed/);

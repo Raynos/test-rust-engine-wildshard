@@ -676,7 +676,7 @@ Whoever flies looks on, and nobody sees them.
   clock counts. Waves, wind and clouds always go by the page's own.
 - **On a lift** one is told of by the place on it, and each page puts them on its own. That needs the same
   zone files on both pages, and a page that has been on foot once: before that it doesn't know what carries.
-- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `village.js` (from
+- **Without a server** the page has inhabitants of its own: 20, and 6 on a phone. `folk.js` (from
   `web/life/` and `crates/life`) is a worker that plays the server for them, by the same messages. It comes
   once nothing else is on its way, and opens no connection. They walk on the real ground near the player and
   glide along known ways further off, come and go only where the player doesn't see it, and have a small house

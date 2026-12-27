@@ -401,13 +401,13 @@ impl Params {
         if parts.any(known) { query } else { "" }
     }
 
-    /// What the low graphics are. Measured on an iPhone 13, on which the Village's own shaders alone gave 8 pictures a
+    /// What the low graphics are. Measured on an iPhone 13, on which one zone's own shaders alone gave 8 pictures a
     /// second.
     fn go_low(&mut self) {
         self.low = true;
         self.painted = 1;
         self.floors = true;
-        // Four samples took three quarters of the time there: Pine Hollow went from 14 pictures a second to 58.
+        // Four samples took three quarters of the time there: a wood went from 14 pictures a second to 58.
         self.aa = 1;
         self.edges = true;
         self.blades = 1.0;

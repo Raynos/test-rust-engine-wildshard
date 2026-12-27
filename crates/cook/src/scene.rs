@@ -136,7 +136,7 @@ pub struct Set {
 pub const THIN_FROM: f32 = 0.35;
 
 /// Whatever stands in the same places as a crown of loose leaves is a tree's wood. A thing that stands only once doesn't
-/// count: a whole village may be one mesh at zero, and its leaves another.
+/// count: a whole town may be one mesh at zero, and its leaves another.
 pub fn mark_wood(sets: &mut [Set], leaves: impl Fn(&Set) -> bool) {
     let places = |s: &Set| s.list.iter().map(|p| p.to.translation.to_array().map(f32::to_bits)).collect::<Vec<_>>();
     let crowns: FxHashSet<[u32; 3]> = sets.iter().filter(|s| leaves(s) && s.list.len() > 1).flat_map(places).collect();
@@ -154,8 +154,8 @@ const PLANTS: [&str; 4] = ["grass", "fern", "herb", "reed"];
 
 /// Small plants that stand one by one in a crowd: what its author calls a plant, or has the name of one, `CROWD` times
 /// or more in all its shapes together, and `SMALL` tall at most. They cover one another like those of a field, and get its rule from 62 m on.
-/// Nalati's shrubs aren't among them: there are fewer, and each is seen alone.
-/// Nor are Driftwood's hanging vines, `hangVine`: 7,500 of them, but 3 to 7 m long. They only lose the beads on their strands.
+/// Shrubs aren't among them: there are fewer, and each is seen alone.
+/// Nor are hanging vines, `hangVine`: 7,500 of them, but 3 to 7 m long. They only lose the beads on their strands.
 pub fn mark_small(sets: &mut [Set], src: &[Source], pack: &Pack) {
     let mut crowds: FxHashMap<&str, usize> = FxHashMap::default();
     for s in sets.iter().filter(|s| s.mover.is_none()) {
