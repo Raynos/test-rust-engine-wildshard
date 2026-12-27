@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SIDE } from '../../../zones/roads/bend.ts';
-import { faceOf, wallsOn, type Piece, type Sheet } from '../src/clad.ts';
+import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
+import { faceOf, mayStand, wallsOn, type Piece, type Sheet } from '../src/clad.ts';
 import { SIDES, type Side } from '../src/solid.ts';
 
 /** A flat face `tall` metres high on one side, `long` metres along it from the middle. */
@@ -58,4 +58,25 @@ test('a low bank stays bare, and the same place gets the same walls again', () =
 
 test('the face is found where it stands, and nowhere else', () => {
   const at = faceOf('east', face('east', 10, 5)); assert.equal(at(0, 2), SIDE); assert.equal(at(11, 2), null); assert.equal(at(0, 6), null);
+});
+
+test('a wall that may not stand steps out of the way, and one that finds no place is left out', () => {
+  const sheet = face('north', 100, 40), plain = wallsOn('north', sheet, [piece], 1), out = ({ xf }: { xf: number[] }): number => outward('north', put(xf, [0, 0, 0]));
+  // Nothing may stand as far out as the rule wants it: all go a quarter of a metre farther.
+  const least = Math.min(...plain.walls.map(out)), moved = wallsOn('north', sheet, [piece], 1, {}, [], (_, xf) => out({ xf: [...xf] }) > least + 1.8); assert.ok(moved.walls.length > 50 && moved.walls.every((w) => out(w) > least + 1.8));
+  const none = wallsOn('north', sheet, [piece], 1, {}, [], () => false); assert.equal(none.walls.length, 0); assert.ok(none.gone.length > 100);
+});
+
+test('a wall steps aside only as far as nobody can look in behind it, and never over the border or into the zone', () => {
+  const wall = { low: [-4, -.7, -2.4], high: [4.2, 11, .45] };
+  assert.equal(mayStand(wall, SIDE + 2, SIDE + 2 + 1.3, 1), true);
+  // (its open back would stand before the sheet)
+  assert.equal(mayStand(wall, SIDE + 2, SIDE + 2 + 2.3, 1), false);
+  assert.equal(mayStand(wall, PITCH / 2 - .5, PITCH / 2 - .2, 1), false);
+  assert.equal(mayStand(wall, SIDE, SIDE - .5, 1), false);
+});
+
+test('a wall whose back would look out over the zone goes down by as much', () => {
+  const sheet = face('north', 100, 40), plain = wallsOn('north', sheet, [piece], 1), sunk = wallsOn('north', sheet, [piece], 1, {}, [], () => true, (_, xf) => Math.max(0, xf[7]! - 20));
+  assert.ok(plain.walls.some((w) => w.xf[7]! > 25)); assert.ok(sunk.walls.length > 50 && sunk.walls.every((w) => w.xf[7]! <= 20.05)); assert.ok(sunk.walls.length < plain.walls.length * 1.2, `${sunk.walls.length} for ${plain.walls.length}`);
 });
