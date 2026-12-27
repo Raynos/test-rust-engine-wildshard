@@ -18,6 +18,7 @@ struct Scene {
     pitch: f32,
     aspect: f32,
     water: Option<f32>,
+    within: Option<[f32; 2]>,
 }
 impl Scene {
     fn new(list: &[Tri], at: Vec3) -> Self {
@@ -29,6 +30,7 @@ impl Scene {
             pitch: -0.2,
             aspect: 16.0 / 9.0,
             water: None,
+            within: None,
         }
     }
     fn feet(&self) -> Vec3 {
@@ -52,6 +54,7 @@ impl Scene {
             turn: Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch),
             aspect: self.aspect,
             water: self.water,
+            within: self.within,
             fast: 0.0,
         };
         let touch = &self.touch;
@@ -86,6 +89,29 @@ fn it_stands_behind_and_turns_round_them() {
     s.aspect = 0.5;
     let shot = (0..60).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
     assert!((s.far(&shot) - 5.4).abs() < 0.01 && (shot.fov.to_degrees() - 64.0).abs() < 0.1);
+}
+
+#[test]
+fn it_stays_in_the_water_with_whoever_dives() {
+    let mut s = Scene::new(&floor(0.0), Vec3::ZERO);
+    // Steeply down, so the camera would be over the top of water 3 m deep, and steeply up, so it would be under its end.
+    for (pitch, water) in [(-1.2, [-1.0, 3.0]), (1.2, [0.5, 9.0])] {
+        s.pitch = pitch;
+        s.within = None;
+        let was = (0..90).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
+        s.within = Some(water);
+        let mut before = was.eye;
+        for i in 0..90 {
+            let shot = s.go(Vec3::ZERO, false);
+            assert!(shot.eye.distance(before) < 0.12, "it jumps: {before} {shot:?}");
+            before = shot.eye;
+            let inside = shot.eye.y > water[0] + 0.39 && shot.eye.y < water[1] - 0.39;
+            assert!(i < 60 || inside, "{shot:?}");
+        }
+        s.within = None;
+        let shot = (0..120).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
+        assert!(shot.eye.distance(was.eye) < 0.02, "and back: {shot:?}");
+    }
 }
 
 #[test]

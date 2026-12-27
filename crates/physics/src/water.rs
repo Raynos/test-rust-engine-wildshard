@@ -105,6 +105,16 @@ impl Water {
         here.filter_map(at).reduce(f32::min)
     }
 
+    /// Where the water at a place ends below, and its top: of several the nearest.
+    pub fn column(&self, p: Vec3) -> Option<[f32; 2]> {
+        let [x, z] = [p.x, p.z].map(|v| (v / self.cell).round() as i32);
+        let first = self.rows.partition_point(|r| r.z < z);
+        let here = self.rows[first..].iter().take_while(|r| r.z == z);
+        let all = here.filter_map(|r| Some([r.low, *r.high.get(usize::try_from(x - r.x).ok()?)?]));
+        let off = |[low, high]: [f32; 2]| (low - p.y).max(p.y - high).max(0.0);
+        all.min_by(|a, b| off(*a).total_cmp(&off(*b)))
+    }
+
     /// The height of the water at a place, over it or under it: of several the nearest.
     pub fn level(&self, p: Vec3) -> Option<f32> {
         let [x, z] = [p.x, p.z].map(|v| (v / self.cell).round() as i32);
@@ -130,6 +140,11 @@ impl Waters {
     pub fn over(&self, near: &[Near], at: Vec3) -> Option<f32> {
         let (near, water) = self.of(near, at)?;
         Some(water.over(at - near.at)? + near.at.y)
+    }
+    /// Where the water at a place ends below, and its top.
+    pub fn column(&self, near: &[Near], at: Vec3) -> Option<[f32; 2]> {
+        let (near, water) = self.of(near, at)?;
+        Some(water.column(at - near.at)?.map(|h| h + near.at.y))
     }
     /// Whether the water of a kind of zone is known.
     pub fn has(&self, zone: u32) -> bool {
