@@ -73,6 +73,16 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
   return { name: "round", poses, laps: 50, lapSeconds: lap };
 }
 
+/** Straight through the middle of the world from one corner towards the other, at 40 m/s and 40 m up: three minutes are 7.2 km. */
+function straight(seconds: number) {
+  const CELL = 562.5, side = (40 * seconds) / Math.SQRT2;
+  const poses = Array.from({ length: seconds + 1 }, (_, t) => {
+    const at = (t / seconds - 0.5) * side, cell = Math.round(at / CELL);
+    return [t, cell, cell, at - cell * CELL, 40, at - cell * CELL, -0.75 * Math.PI, -0.15];
+  });
+  return { name: "straight", poses, laps: 1, lapSeconds: seconds };
+}
+
 /** `results()` of web/README.md, as far as `say` reads it. */
 interface Numbers { frames: Record<string, any>; stream: Record<string, any>; memory: Record<string, number>; pools: string; width: number; height: number; device_losses: number; gpu_errors: number }
 /** `kbEach` and `writesEach`: what went to the card for each picture, and in how many calls. */
@@ -199,6 +209,17 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
       await page.ask(`engine2.play(${JSON.stringify(round(cell, spot))}).catch(() => {}), 1`);
       await measure(`${zone}: fly`, secs * 1000);
       await shoot(`${zone}-fly`);
+      await page.ask("engine2.stop(), 1");
+    }
+    if (does.includes("line")) {
+      // Half a minute more than is measured, so that it never ends too early.
+      const line = straight(secs + 30);
+      await page.ask(`engine2.pose(${JSON.stringify(line.poses[0])}).catch(() => {}), 1`);
+      await sleep(8000);
+      await page.ask(`engine2.play(${JSON.stringify(line)}).catch(() => {}), 1`);
+      await sleep(1000);
+      await measure(`${zone}: line fly`, secs * 1000);
+      await shoot(`${zone}-line`);
       await page.ask("engine2.stop(), 1");
     }
     // The same flight again and again in the same page, each time with something else: `engine2.testMode`. One whose name begins
