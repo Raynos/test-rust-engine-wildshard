@@ -50,7 +50,7 @@ pub fn read(file: &[u8]) -> Option<Grain<'_>> {
     let (rows, rest) = rest.split_at_checked(rows * size_of::<Row>())?;
     let rows: Vec<Row> = rows.as_chunks::<{ size_of::<Row>() }>().0.iter().map(|r| bytemuck::pod_read_unaligned(r)).collect();
     let is_whole = rest.len() == tiles * SIDE * SIDE && rows.iter().all(|r| (r.tile as usize) < tiles);
-    is_whole.then(|| Grain { rows, tiles: rest.chunks_exact(SIDE * SIDE).collect() })
+    is_whole.then(|| Grain { rows, tiles: rest.as_chunks::<{ SIDE * SIDE }>().0.iter().map(|t| &t[..]).collect() })
 }
 
 /// A tile and the smaller ones of it, down to one texel.
