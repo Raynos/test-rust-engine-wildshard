@@ -221,3 +221,25 @@ fn deep_down_at_the_end_of_the_water_she_keeps_her_rider() {
     assert_eq!(beached(5.0), 0, "deep down");
     assert!(beached(20.0) > 60, "just under the top");
 }
+
+/// She fits under a ledge that is too low for somebody upright on her back. They get off all the same.
+#[test]
+fn under_a_low_ledge_one_gets_off_too() {
+    let mut all = floor(0.0);
+    all.extend(block(Vec3::new(0., 3.2, -90.), Vec3::new(40., 6., 90.)));
+    let mut t = land(&all, false);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -45..=45 {
+        text += &format!("row -45 {z} 0 24*91\n");
+    }
+    t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+    let mut r = call(&t, Vec3::new(-20., 1.6, 0.)).unwrap();
+    let on = to(Vec3::X, 0.0);
+    let mut under = 0;
+    go(&t, &mut r, on, 4.0, |r| {
+        under += u32::from(r.feet().x > 4.0 && r.feet().x < 36.0);
+        let (eyes, _) = r.gets_off(&t, &HERE).unwrap_or_else(|| panic!("no way off at {}", r.feet()));
+        assert!(!t.inside(&HERE, eyes) && eyes.y > 0.0, "{eyes}");
+    });
+    assert!(under > 20, "she was under it {under} times, and is at {}", r.feet());
+}
