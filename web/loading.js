@@ -372,7 +372,7 @@
   /** Some browsers empty the store by themselves, and then all of the world comes again. So each visit writes down how much of it
    *  is kept, and the next one compares. It stands in two places: Safari empties `localStorage` along with the store, but not
    *  what the tab has in its history. `{world, bytes, touched, lost}`: `lost` is how often it was emptied. */
-  let kept = null, compared = false, keeps = true, writtenAt = -Infinity, askedToKeep = false, emptied = "";
+  let kept = null, compared = false, keeps = true, writtenAt = -Infinity, askedToKeep = false, emptied = "", isEmptied = false;
   /** What the browser says: whether it promises to keep it, how much it allows and how much there is. */
   let room = null, promise = "not asked";
   try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch { /* no storage, or not ours */ }
@@ -423,10 +423,18 @@
    *  shouldn't be surprised by that. */
   function wasEmptied() {
     emptied = `The browser deleted all that this page keeps, ${took(clock())} after its start. Touched before: ${navigator.userActivation?.hasBeenActive ? "yes" : "no"}`;
-    keeps = false;
+    [keeps, isEmptied] = [false, true];
     write({ world: worldHash(), touched: !!kept?.touched, bytes: 0, lost: (kept?.lost || 0) + 1 });
     note(emptied);
     void askRoom().catch(() => {}).then(() => send("emptied", `build ${build}, engine ${engine}\n${emptied}\n${storeSaid()}\nbrowser  ${browser}`));
+  }
+  /** Once somebody has touched the page, Safari keeps things. So all that is still open here goes into a new store, for the next visit:
+   *  see `keep_again` in fetcher.rs. */
+  async function keepAgain() {
+    if (!isEmptied || !navigator.userActivation?.hasBeenActive) return;
+    isEmptied = false;
+    await askToKeep().catch(() => {});
+    channel.port1.postMessage("afresh");
   }
   /** The player has removed the world by hand, so nobody has lost it. */
   hear.removed = () => write(null);
@@ -456,6 +464,12 @@
     size(bytes, zone) { if (zone) zone.size = lengths.get(zone.file) ?? bytes; },
     /** The whole world goes to the disk, or as much as the browser gives room for. */
     short(bytes) { keeps = false; hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
+    /** The answer to `keepAgain`. */
+    afresh([blocks, seconds, why]) {
+      keeps = !why;
+      note(why ? `No new store: ${why}` : `A new store, ${count(blocks)} blocks copied in ${took(seconds * 1000)}`);
+      guard += why ? `; no new store: ${why}` : `; a new store, ${count(blocks)} blocks in ${took(seconds * 1000)}`;
+    },
     not_kept(why) {
       keeps = false;
       note(`The browser's store said no: ${why}`);
@@ -804,7 +818,7 @@
   let layFrom = 0;
   channel.port1.onmessage = ({ data }) => {
     if (data.step === "reopened") return void (reopened.times++, reopened.ms += data.value);
-    if (data.step === "late") {
+    if (data.step === "waited") {
       layFrom ||= performance.now();
       return data.value.forEach((n, i) => { lay[i] += n; });
     }
@@ -819,7 +833,7 @@
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed", "unread", "back", "left", "replaced", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "unread", "back", "left", "replaced", "afresh", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   // The service worker waits for the page's own files (`tools/pages/isolate.js`).
@@ -857,10 +871,10 @@
     if (!navigator.serviceWorker || !crossOriginIsolated || !document.getElementById("files") || window.held) return;
     const [way] = performance.getEntriesByType("navigation");
     guard = `${navigator.serviceWorker.controller ? "in control" : "none in control"}${way ? `, the page came as ${way.type}, ${way.workerStart > 0 ? "from a service worker" : "from none"}, with ${count(way.transferSize)} bytes` : ""}`;
-    const look = () => void looksAfter();
+    const look = () => (void looksAfter(), void keepAgain());
     look();
     setInterval(look, GUARD_LOOK_MS);
-    for (const touch of ["pointerdown", "keydown"]) addEventListener(touch, () => { look(); askToKeep().catch(() => {}); }, { capture: true, once: true, passive: true });
+    for (const touch of ["pointerdown", "keydown"]) addEventListener(touch, () => { askToKeep().catch(() => {}); look(); }, { capture: true, once: true, passive: true });
   }
   function goOn() {
     if (slower) return;                      // it would end what is under way, and ask for it once more
@@ -1623,7 +1637,8 @@
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
     [/no room on disk for whole zone files/, "This page needs room on the disk", ["A private window doesn't give it. Open this page in a normal window.", "In a normal window: close other tabs with this page, make about 1 GB of room on the disk, and open this page again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
-    [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
+    [/wsworld.*status 404/, "The world file is missing", /[?&]world=/.test(location.search) ? ["Look at the world's name in the address."] : [
+      "The server doesn't have the file that this world begins with. A new version may be coming online just now: wait a minute.", RELOAD, "If it says the same again, copy the details and send them to us."]],
     [/loader \d+ broke: not a word/, "A part of the engine stopped answering", [`The browser may have ended it, often for lack of memory. Close other tabs and ${apps}.`, RELOAD, "If it happens again, copy the details and send them to us."]],
     [/loader \d+ broke|\.js didn't start/, "A part of the engine didn't arrive", ["The line may have broken off just then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],

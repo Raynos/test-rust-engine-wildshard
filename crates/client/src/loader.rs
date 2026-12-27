@@ -1906,7 +1906,7 @@ impl Loader {
             };
             at[place] += 1;
         }
-        self.steps.tell("late", js_sys::Float64Array::from(&at.map(f64::from)[..]).into());
+        self.steps.tell("waited", js_sys::Float64Array::from(&at.map(f64::from)[..]).into());
     }
 
     pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {

@@ -62,28 +62,33 @@ mod browser {
         asked: Rc<RefCell<Vec<Function>>>,
         /// How often the player has asked.
         times: Rc<Cell<u32>>,
-        more: More,
+        /// Once the player allows one more time the world's size.
+        more: ToDo,
+        /// Once the browser keeps things again.
+        afresh: ToDo,
     }
 
-    /// The button "Keep going" says this. Anything else means: ask again for what broke off.
+    /// The button "Keep going" says this. Anything else but `AFRESH` means: ask again for what broke off.
     const MORE: &str = "more";
+    /// The browser has deleted all that the page kept, and the player has touched the page since.
+    const AFRESH: &str = "afresh";
     /// What a pause ends with that the player cut short.
     const AGAIN: &str = "again";
 
-    /// What to do once the player allows one more time the world's size.
-    type More = Rc<RefCell<Option<Box<dyn Fn()>>>>;
+    type ToDo = Rc<RefCell<Option<Box<dyn Fn()>>>>;
 
     impl Steps {
         pub fn new(port: JsValue, loader: usize) -> Steps {
             let asked: Rc<RefCell<Vec<Function>>> = Rc::default();
             let times: Rc<Cell<u32>> = Rc::default();
-            let more: More = Rc::default();
+            let (more, afresh) = (ToDo::default(), ToDo::default());
             let port: Option<MessagePort> = port.dyn_into().ok();
             if let Some(port) = &port {
-                let (ask, count, more) = (asked.clone(), times.clone(), more.clone());
+                let (ask, count) = (asked.clone(), times.clone());
+                let words = [(MORE, more.clone()), (AFRESH, afresh.clone())];
                 let heard = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-                    if e.data() == MORE {
-                        return more.borrow().iter().for_each(|go| go());
+                    if let Some((_, go)) = words.iter().find(|w| e.data() == w.0) {
+                        return go.borrow().iter().for_each(|go| go());
                     }
                     count.set(count.get() + 1);
                     for go in ask.take() {
@@ -100,11 +105,16 @@ mod browser {
                 asked,
                 times,
                 more,
+                afresh,
             }
         }
 
         pub fn when_more(&self, go: impl Fn() + 'static) {
             *self.more.borrow_mut() = Some(Box::new(go));
+        }
+
+        pub fn when_afresh(&self, go: impl Fn() + 'static) {
+            *self.afresh.borrow_mut() = Some(Box::new(go));
         }
 
         /// What follows is about this zone.

@@ -50,6 +50,8 @@ const TURN_TRIES: usize = 10;
 pub const FRONT: u32 = 1 << 31;
 pub const TABLES: u32 = FRONT | 1 << 30;
 const PART: usize = 256 << 10;
+/// Bytes at once that a block's copy takes, see `Keeper::copy_block`.
+const COPIED: usize = 1 << 20;
 
 /// `bytes` in parts that say themselves whether they are right, one after the other.
 pub fn sealed(first: u32, bytes: &[u8]) -> impl Iterator<Item = (u32, Vec<u8>)> {
@@ -90,9 +92,19 @@ pub fn unsealed(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Vec
 /// Where the blocks lie.
 enum Ground {
     /// The file, and the one that says whose turn it is. That only has to stay open.
-    Disk(Disk, #[allow(dead_code)] Disk),
+    Disk(Disk, #[allow(dead_code)] Disk, Option<Twin>),
     /// Each block takes its memory when something is first written there.
     Memory(Vec<Vec<u8>>),
+}
+
+/// The files that the next visit finds. The browser may delete the store while a page has it open. What is open can
+/// still be read and written until the page ends, in every worker. So nothing changes for them, and all goes here too.
+pub struct Twin {
+    disk: Disk,
+    #[allow(dead_code)]
+    turn: Disk,
+    /// Of the blocks before this one, what was there before is here.
+    next: usize,
 }
 
 impl Ground {
@@ -104,7 +116,7 @@ impl Ground {
 
     fn read(&self, at: u64, out: &mut [u8]) -> bool {
         let blocks = match self {
-            Ground::Disk(disk, _) => return disk.read(at, out).is_ok(),
+            Ground::Disk(disk, ..) => return disk.read(at, out).is_ok(),
             Ground::Memory(blocks) => blocks,
         };
         let (block, from) = Ground::within(at);
@@ -118,7 +130,11 @@ impl Ground {
 
     fn write(&mut self, at: u64, bytes: &[u8]) -> bool {
         let blocks = match self {
-            Ground::Disk(disk, _) => return disk.write(at, bytes),
+            Ground::Disk(disk, _, twin) => {
+                // One with a hole is no use. The next visit then loads what it lacks.
+                twin.take_if(|t| !t.disk.write(at, bytes));
+                return disk.write(at, bytes);
+            }
             Ground::Memory(blocks) => blocks,
         };
         let (block, from) = Ground::within(at);
@@ -161,17 +177,7 @@ impl Keeper {
         if bytes < LEAST * BLOCK as u64 {
             return Err("there is too little room on disk".into());
         }
-        let mut tries = 0;
-        let turn = loop {
-            match open_in(FOLDER, TURN, "readwrite").await {
-                Ok(turn) => break turn,
-                Err(e) if tries == TURN_TRIES => return Err(message(&e)),
-                Err(_) => tries += 1,
-            }
-            let _ = JsFuture::from(sleep(100)).await;
-        };
-        let disk = open_in(FOLDER, FILE, "readwrite-unsafe").await;
-        let disk = disk.map_err(|e| message(&e))?;
+        let (disk, turn) = Keeper::files().await?;
         let mut shelf = Shelf::new(bytes, BLOCK, zones);
         let grows = moving && disk.size() < shelf.size();
         if disk.size() != shelf.size() && !grows && !disk.cut(shelf.size()) {
@@ -191,11 +197,78 @@ impl Keeper {
         shelf.go_on();
         let keeper = Keeper {
             shelf,
-            ground: Ground::Disk(disk, turn),
+            ground: Ground::Disk(disk, turn, None),
             waiting: (0, Vec::new()),
             full: false,
         };
         Ok((keeper, (bytes < most).then_some(bytes)))
+    }
+
+    /// The file for the pieces, and the one that only one page can have open.
+    async fn files() -> Result<(Disk, Disk), String> {
+        let mut tries = 0;
+        let turn = loop {
+            match open_in(FOLDER, TURN, "readwrite").await {
+                Ok(turn) => break turn,
+                Err(e) if tries == TURN_TRIES => return Err(message(&e)),
+                Err(_) => tries += 1,
+            }
+            let _ = JsFuture::from(sleep(100)).await;
+        };
+        let disk = open_in(FOLDER, FILE, "readwrite-unsafe").await;
+        Ok((disk.map_err(|e| message(&e))?, turn))
+    }
+
+    /// New files in place of those that the browser has deleted. If it hasn't, this page has the turn itself, and this
+    /// fails.
+    pub async fn twin() -> Result<Twin, String> {
+        let (disk, turn) = Keeper::files().await?;
+        Ok(Twin {
+            disk,
+            turn,
+            next: 0,
+        })
+    }
+
+    /// From now on all is written there too. What is here already comes with `copy_block`.
+    pub fn take_twin(&mut self, new: Twin) -> Result<(), String> {
+        let Ground::Disk(_, _, twin) = &mut self.ground else {
+            return Err("there was no store".into());
+        };
+        if !new.disk.cut(self.shelf.size()) {
+            return Err("the disk is full".into());
+        }
+        *twin = Some(new);
+        Ok(())
+    }
+
+    pub fn has_twin(&self) -> bool {
+        matches!(self.ground, Ground::Disk(_, _, Some(_)))
+    }
+
+    /// Copies the next block that has anything in it. False: there is none left, or no twin.
+    pub fn copy_block(&mut self) -> bool {
+        self.write_down();
+        let Ground::Disk(disk, _, twin) = &mut self.ground else {
+            return false;
+        };
+        let Some(t) = twin else { return false };
+        let size = BLOCK as u64;
+        let used = self.shelf.all().map(|(_, at)| (at / size) as usize);
+        let Some(block) = used.filter(|&b| b >= t.next).min() else {
+            t.disk.flush();
+            return false;
+        };
+        let start = self.shelf.start(block);
+        let mut bytes = vec![0; COPIED];
+        let copied = (start..start + size).step_by(COPIED).all(|at| {
+            disk.read(at, &mut bytes).is_ok() && t.disk.write(at, &bytes)
+        });
+        t.next = block + 1;
+        if !copied {
+            *twin = None;
+        }
+        copied
     }
 
     /// Without a disk. What it holds is gone with the page.
@@ -230,14 +303,14 @@ impl Keeper {
     }
     /// Its full length, before anybody else opens it.
     pub fn is_moved(&mut self) {
-        if let Ground::Disk(disk, _) = &self.ground {
+        if let Ground::Disk(disk, ..) = &self.ground {
             self.full |= disk.size() < self.shelf.size() && !disk.cut(self.shelf.size());
         }
     }
     /// Bytes the file has now.
     pub fn length(&self) -> u64 {
         match &self.ground {
-            Ground::Disk(disk, _) => disk.size(),
+            Ground::Disk(disk, ..) => disk.size(),
             Ground::Memory(_) => 0,
         }
     }
@@ -318,21 +391,22 @@ impl Keeper {
     /// Writes down what is there, for the next visit. It finds that also if this page ends right afterwards. Only a
     /// computer that goes out needs `save`.
     pub fn write_down(&mut self) {
-        if !self.flush() {
+        if !self.flush() || !self.is_on_disk() {
             return;
         }
-        let Ground::Disk(disk, _) = &self.ground else {
-            return;
-        };
+        let ground = &mut self.ground;
         for (start, head, end, list) in self.shelf.unsaved() {
-            self.full |= !disk.write(end, &list) || !disk.write(start, &head);
+            self.full |= !ground.write(end, &list) || !ground.write(start, &head);
         }
     }
 
     pub fn save(&mut self) {
         self.write_down();
-        if let Ground::Disk(disk, _) = &self.ground {
+        if let Ground::Disk(disk, _, twin) = &self.ground {
             disk.flush();
+            if let Some(t) = twin {
+                t.disk.flush();
+            }
         }
     }
 

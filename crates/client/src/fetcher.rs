@@ -101,6 +101,8 @@ const LATELY: f64 = 10.0;
 /// the page again. And every so often the disk is told to hold it for good, which takes longer.
 const SAVE_MS: i32 = 500;
 const FOR_GOOD: u32 = 6;
+/// Between two blocks that are copied into a new store, in milliseconds: nobody should wait for that.
+const COPY_MS: i32 = 100;
 /// Bytes of pieces that wait in memory for a free block.
 const HOMELESS: usize = 8 << 20;
 /// Numbers for a piece on its way between workers.
@@ -214,6 +216,8 @@ pub struct Fetcher {
     saved: Cell<f64>,
     /// The page was told of zones that wait for long.
     is_late: Cell<bool>,
+    /// See `keep_again`.
+    is_copying: Cell<bool>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
@@ -300,6 +304,7 @@ impl Fetcher {
             saves: Cell::new(0),
             saved: Cell::new(now_ms()),
             is_late: Cell::new(false),
+            is_copying: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
             sharp_until: Cell::new(None),
@@ -338,6 +343,10 @@ impl Fetcher {
             f.aimed.set(None);
             f.pump();
         });
+        let f = fetcher.clone();
+        fetcher
+            .steps
+            .when_afresh(move || spawn_local(f.clone().keep_again()));
         let f = fetcher.clone();
         let online = Closure::<dyn FnMut()>::new(move || {
             f.line.borrow_mut().try_now();
@@ -459,6 +468,31 @@ impl Fetcher {
         }
         self.open_far();
         self.tell_late();
+    }
+
+    /// The browser has deleted the store while it is open here. What is in it goes into a new one, for the next visit. Tells
+    /// the page how many blocks that were, how many seconds it took, and why it failed if it did.
+    async fn keep_again(self: Rc<Self>) {
+        if self.is_copying.replace(true) {
+            return;
+        }
+        let from = now_ms();
+        let twin = Keeper::twin().await;
+        let taken = twin.and_then(|twin| self.keeper.borrow_mut().take_twin(twin));
+        let mut blocks = 0;
+        while taken.is_ok() && self.keeper.borrow_mut().copy_block() {
+            blocks += 1;
+            let _ = JsFuture::from(sleep(COPY_MS)).await;
+        }
+        let why = match taken {
+            Err(why) => why,
+            Ok(()) if !self.keeper.borrow().has_twin() => "it takes no more".into(),
+            Ok(()) => String::new(),
+        };
+        let took = (now_ms() - from) / 1000.0;
+        let said = Array::of3(&blocks.into(), &took.into(), &why.into());
+        self.steps.tell("afresh", said.into());
+        self.is_copying.set(false);
     }
 
     /// Tells the page which zones have waited for long to be open, and for what, for its report.
