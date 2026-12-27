@@ -1155,20 +1155,26 @@ impl World {
         [s.all, s.far, s.start]
     }
 
-    /// The skies of all kinds with a seat stay on the card, though nobody sees most of them, and what belongs to the
-    /// camera's place is made first.
+    /// The skies of all kinds with a seat stay on the card, though nobody sees most of them. And of all shaders that are
+    /// still to be made, those of the nearest zone go first.
     fn keep_skies(&mut self, r: &mut Renderer) {
         let frame = r.frame_number();
         for i in 0..self.tables.sits(TABLES).len() {
             let n = self.tables.sits(TABLES)[i];
-            let is_here = self.kind_away(n) <= BESIDE;
+            let away = self.kind_away(n);
             let k = &mut self.kinds[n as usize];
             if let Some(h) = k.sky_job() {
                 r.pipelines.draw_with(h, frame);
             }
-            if is_here {
-                k.hurry_sky(r, self.own_shaders);
+            if away <= BESIDE {
+                k.keep_sky(r, self.own_shaders, away);
             }
+        }
+        if r.pipelines.scheduler().counts().queued == 0 {
+            return;
+        }
+        for (n, k) in self.kinds.iter().enumerate().filter(|(_, k)| !k.jobs.is_empty()) {
+            k.hurry(r, self.kind_away(n as u32));
         }
     }
 
@@ -1424,9 +1430,10 @@ impl World {
     }
 
     /// The same for the zones beside the camera. Those further away show their baked look until their own shaders
-    /// are ready, as all do that have no seat.
+    /// are ready, as all do that have no seat. Where the painted look is all that most things have, only for the zone that
+    /// the camera is in: a phone makes one after another, each in 1 to 3 s.
     fn has_near_shaders(&self, r: &Renderer) -> bool {
-        self.has_shaders_within(r, BESIDE)
+        self.has_shaders_within(r, if self.own_shaders == Shaders::All { BESIDE } else { 0.0 })
     }
 
     fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {

@@ -32,8 +32,10 @@ const FIRST_THROUGH: u32 = 8 + OWN_LISTS[0];
 const BLOCKS_A_FRAME: usize = 32;
 /// With more zones to write than this, all are written at once.
 const FEW: usize = 256;
-/// The shader of a sky that one sees goes before others, as if it had been wanted so many seconds ago.
-const FIRST: f64 = 3_600.0;
+/// Metres in a second of who flies fast. A zone's shaders are wanted when that one could be there, so the nearest are made first.
+const FLIES: f64 = 40.0;
+/// Its sky a little before all else, in seconds.
+const SKY_FIRST: f64 = 0.5;
 /// The streamer needs four frames to look at all places, and may be in the middle.
 const QUIET: u32 = 8;
 
@@ -437,7 +439,7 @@ impl World {
     }
 
     fn open_tables(&mut self, r: &mut Renderer, s: Seat) -> Option<()> {
-        let is_here = self.kind_away(s.content) <= BESIDE;
+        let away = self.kind_away(s.content);
         let k = &mut self.kinds[s.content as usize];
         let (f, pools) = (&k.facts, &r.pools);
         let n = needs::of(f, 0)[TABLES];
@@ -484,7 +486,7 @@ impl World {
             tiles,
         });
         k.write_materials(pools);
-        k.request(r, self.own_shaders, TABLES, is_here);
+        k.request(r, self.own_shaders, TABLES, away);
         k.light();
         k.write_bits(r, &self.tables.baked);
         self.tables.change(s.content, true);
@@ -659,6 +661,7 @@ impl World {
     }
 
     fn open_shaders(&mut self, r: &mut Renderer, n: usize) -> Option<()> {
+        let away = self.kind_away(n as u32);
         let k = &mut self.kinds[n];
         let through = |kind: u32| !solid(Variant::from_bits(kind as u8)) as usize;
         let mut count = [0; 2];
@@ -668,7 +671,7 @@ impl World {
         if (0..2).any(|i| lists[i].len() < count[i]) {
             return None;
         }
-        k.request(r, self.own_shaders, SHADERS, false);
+        k.request(r, self.own_shaders, SHADERS, away);
         let sheets = k.facts.looks.iter().enumerate();
         let sheets = sheets.filter(|(_, l)| through(l.variant) == 1);
         // When there are too few for that, those with one shader share a list.
@@ -1007,9 +1010,9 @@ impl Kind {
     }
 
     /// Asks for those of its shaders that go with this seat. One that is refused, because it was blamed for a lost
-    /// card or because the list is full, draws as baked. `first`: before all that nobody sees yet.
-    fn request(&mut self, r: &mut Renderer, own: Shaders, rung: usize, first: bool) {
-        let now = gpu::js::now_ms() / 1000.0 - if first { FIRST } else { 0.0 };
+    /// card or because the list is full, draws as baked. `away`: metres to the nearest zone of this kind.
+    fn request(&mut self, r: &mut Renderer, own: Shaders, rung: usize, away: f32) {
+        let now = wanted_at(away, rung);
         let uses = Uses {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
         };
@@ -1052,11 +1055,19 @@ impl Kind {
         job.filter(|&h| h != Handle::NONE)
     }
 
-    /// The camera sees its sky, or should: its shader goes before all others, and one that was thrown out is made again.
-    pub(super) fn hurry_sky(&mut self, r: &mut Renderer, own: Shaders) {
-        let state = self.sky_job().map(|h| r.pipelines.state(h));
-        if matches!(state, Some(State::Queued | State::Dropped)) {
-            self.request(r, own, TABLES, true);
+    /// The camera sees its sky, or should, so one that was thrown out is made again.
+    pub(super) fn keep_sky(&mut self, r: &mut Renderer, own: Shaders, away: f32) {
+        if self.sky_job().is_some_and(|h| r.pipelines.state(h) == State::Dropped) {
+            self.request(r, own, TABLES, away);
+        }
+    }
+
+    /// Those of its shaders that still wait for their turn get it by how far the camera is now.
+    pub(super) fn hurry(&self, r: &mut Renderer, away: f32) {
+        for (job, &h) in self.facts.jobs.iter().zip(&self.jobs) {
+            if h != Handle::NONE && r.pipelines.state(h) == State::Queued {
+                r.pipelines.set_deadline(h, wanted_at(away, needs::rung_of(job)));
+            }
         }
     }
 
@@ -1067,6 +1078,12 @@ impl Kind {
         let known = (sky as usize) < self.facts.materials.len();
         Some((file.spaces, tables.materials + if known { sky } else { 0 }))
     }
+}
+
+/// When the shaders of this rung are wanted, in seconds, of a zone so many metres away.
+fn wanted_at(away: f32, rung: usize) -> f64 {
+    let sky = if rung == TABLES { SKY_FIRST } else { 0.0 };
+    gpu::js::now_ms() / 1000.0 + f64::from(away) / FLIES - sky
 }
 
 /// One field, for `wgsl/grow.wgsl`.

@@ -1961,7 +1961,8 @@ async fn run(
     }
     let limits = Limits {
         live: params.cap,
-        outstanding: params.compiles,
+        // A helper makes them one after another, and which is next is better said as late as can be.
+        outstanding: if params.makers > 0 { 1 } else { params.compiles },
         ..Limits::default()
     };
     let mut size;
