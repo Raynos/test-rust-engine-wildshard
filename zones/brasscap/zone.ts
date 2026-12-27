@@ -16,7 +16,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
-export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 10, steps: 1320, why: "its rock and ground wear the room's own shader code, one group for each of eight kinds" } }, async (zone) => {
+export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 10, steps: 1560, why: "its rock and ground wear the room's own shader code, one group for each of eight kinds" } }, async (zone) => {
   const room = await buildRoom(), T = pictures(), world = new Group();
   world.name = 'world';
   zone.sun({ towards: SKY.towards, colour: light(SKY.sun) });

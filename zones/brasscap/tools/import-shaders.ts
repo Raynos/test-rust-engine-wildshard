@@ -96,16 +96,16 @@ function ground(p: Place): Made {
 air.air.time.value = 0; const clock = input('p.time', 1); air.air.time.holder = undefined; (air.air.time as any).op = 'slot'; bind(air.air.time, clock);
 const steps = (s: Made): number => T.steps(s.body) + T.steps(s.helpers.replaceAll('@', 'x'));
 
-// ---- the kinds of ground. A zone has eight groups of 1,200 steps for all its shaders, and five of them are the rock's ----
+// ---- the kinds of ground. zone.ts asks for ten groups of 1,560 steps, and eight of them are the rock's; the head in shaders/land.ts takes some 55 more ----
 const ALL = ['stage', 'graves', 'slick', 'corral', 'sand', 'cap', 'clay'], HIGH: T.Range = [-60, 560], WALL = ['road', 'hooves', 'scree', 'stones', 'boots', 'scrub', 'ripples'];
-const MOST = 1200, tell = process.argv[3] === 'tell', FLAT = { up: [.75, 1] as T.Range, steep: [.55, 1] as T.Range, high: HIGH };
+const MOST = 1480, tell = process.argv[3] === 'tell', FLAT = { up: [.75, 1] as T.Range, steep: [.55, 1] as T.Range, high: HIGH };
 const places: (Place & { first?: string[] })[] = [
   { name: 'wall', up: [-1, .3], steep: [-1, .4], high: HIGH, mat: [0, 0], no: [...WALL, 'leaves'], first: ['joints'] },
   { name: 'slope', up: [-.2, 1], steep: [-.2, 1], high: HIGH, mat: [0, 1], no: ['road', 'hooves', 'joints', 'stones', 'scrub', 'ripples', 'leaves', 'scree'], first: ['boots', 'chips', 'broken'] },
   { name: 'flat', ...FLAT, mat: [0, 1], no: ['joints', 'broken', 'scree', 'chips', 'hooves', 'scrub'], first: ['leaves', 'ripples', 'boots'] },
   { name: 'soils', ...FLAT, mat: [0, 1], soils: ['stage', 'graves', 'sand'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'ripples', 'boots'], first: ['stones'] },
-  { name: 'slabs', ...FLAT, mat: [0, 1], soils: ['slick', 'cap', 'corral', 'clay'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'pocks', 'ripples', 'boots', 'road'], first: ['stones'] },
-  { name: 'street', ...FLAT, high: [150, 560], mat: [0, 1], street: true, no: ['joints', 'broken', 'leaves', 'chips', 'scrub', 'ripples', 'scree', 'boots', 'hooves', 'road', 'stones'] },
+  { name: 'slabs', ...FLAT, mat: [0, 1], soils: ['slick', 'cap', 'corral', 'clay'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'ripples', 'boots', 'road'], first: ['pocks', 'stones'] },
+  { name: 'street', ...FLAT, high: [150, 560], mat: [0, 1], street: true, no: ['joints', 'broken', 'leaves', 'chips', 'scrub', 'ripples', 'scree'], first: ['stones', 'boots', 'hooves'] },
   { name: 'under', up: [-1, 1], steep: [-1, 1], high: HIGH, sky: [0, .3], mat: [2, 4], no: ['road', 'hooves', 'scrub', 'ripples', 'boots', 'clouds'], first: ['leaves', 'joints', 'chips', 'broken'] },
   { name: 'channel', up: [-1, 1], steep: [-1, 1], high: HIGH, mat: [5, 5], no: ['road', 'hooves', 'chips', 'scrub', 'ripples', 'boots'], first: ['leaves', 'joints', 'broken'] },
 ];
