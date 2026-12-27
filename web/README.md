@@ -95,6 +95,8 @@ repeats what they say.
 | `between`       | 0        | 2: draws the world for every second picture    |
 |                 |          | only, and shows that one once more, moved to   |
 |                 |          | where the camera is then. A trial, for `aa=1`  |
+| `worn`          | 0        | with `painted`: 1 loads no picture that no     |
+|                 |          | shader reads, 2 no near page either            |
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
 |                 |          | what it measured                               |
 | `stop`          | 0        | to find out what costs what: 1 only clears the |

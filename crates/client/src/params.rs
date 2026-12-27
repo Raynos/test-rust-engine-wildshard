@@ -148,6 +148,8 @@ pub struct Params {
     pub early: bool,
     /// Of so many pictures one is drawn, and the others are that one, moved to where the camera is then: `Renderer::draw_between`.
     pub between: u32,
+    /// Where only few of the zones' own shaders are made: 1 loads no picture that nothing reads, 2 no near page either.
+    pub worn: u32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
@@ -250,6 +252,7 @@ impl Default for Params {
             lead: 1.0,
             early: false,
             between: 0,
+            worn: 0,
             view: true,
             low: false,
             painted: 0,
@@ -436,6 +439,7 @@ impl Params {
                     _ => return None,
                 }
             }
+            "worn" => self.worn = between(value, 0, 2)?,
             "loaders" => self.loaders = between(value, 1, 4)?,
             "ahead" => self.ahead = between(value, 1, 4)?,
             "hold" => self.hold = between(value, 0.0, 240.0)?,

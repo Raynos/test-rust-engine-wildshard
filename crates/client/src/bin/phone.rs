@@ -2,7 +2,7 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--quick] [--zones A,B] [--holds]
+//! [--behind-most HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
 //! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
@@ -25,7 +25,7 @@
 //! second: 100 m/s, straight on and up to 25 m. It prints how much of the picture wasn't as fine as it should be in the 5 s after
 //! that, and how far off, and how many pages were copied while walking and while flying.
 //!
-//! `--spread [--zones A,B]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
+//! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -69,6 +69,8 @@ mod native {
         ups: Ups,
         costs: Costs,
         stands: Stands,
+        /// `Shaders::tiles_read` for the few shaders of low graphics.
+        read: Vec<u8>,
     }
 
     pub struct World {
@@ -120,10 +122,12 @@ mod native {
                     .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();
+                let mut read = Vec::new();
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
                     costs = Costs::from_words(&facts.costs).ok_or("no costs")?;
                     stands = Stands::from_words(&facts.stands).ok_or("no stands")?;
+                    read = client::needs::Shaders::Few.tiles_read(&facts);
                 }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
@@ -132,6 +136,7 @@ mod native {
                     ups,
                     costs,
                     stands,
+                    read,
                 });
             }
             let place = |p: &layout::Place| Placement {
@@ -238,6 +243,10 @@ mod native {
         lead: Option<f32>,
         /// `Config::least_pace`.
         least_pace: Option<f32>,
+        /// `Config::finest`.
+        finest: f32,
+        /// 1: only tiles that low graphics read; 2: and only the near pages.
+        worn: u32,
     }
 
     pub struct Try<'w> {
@@ -277,8 +286,14 @@ mod native {
             if let Some(s) = tries.lead {
                 (config.lead_s, config.tile_lead_s) = (s, s);
             }
+            config.finest = tries.finest;
             config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
             let mut brain = Brain::new(config, world)?;
+            if tries.worn > 0 {
+                for (k, zone) in world.zones.iter().enumerate() {
+                    brain.read_only(k as u32, zone.read.clone(), tries.worn == 1);
+                }
+            }
             brain.set_picture(rows, aspect);
             Ok(Try {
                 world,
@@ -561,7 +576,7 @@ mod native {
     }
 
     /// `--spread`: see above.
-    fn spread(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
+    fn spread(t: &mut Try, kinds: &[usize], up: f32) -> Result<(), String> {
         const AWAY: [f32; 9] = [4.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, f32::INFINITY];
         const ERROR: [f32; 8] = [0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.64, f32::INFINITY];
         println!("SPREAD zone | pages needed, of them in view | by metres away: 4 16 32 64 128 256 512 1024 more | by metres of error: .005 .01 .02 .04 .08 .16 .64 more");
@@ -569,15 +584,30 @@ mod native {
             let h = &t.world.briefs[kind].head;
             let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
             t.vel = [0.0; 3];
-            t.settle(WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 26.7, h.spawn[2]] }, dir(0.0, -0.15), 30.0, true);
+            t.settle(WorldPos { cell, m: [h.spawn[0], h.spawn[1] + up, h.spawn[2]] }, dir(0.0, -0.15), 30.0, true);
             let (mut away, mut error, mut sums) = ([0u32; 9], [0u32; 8], [0u32; 2]);
-            for (m, e, pages, seen) in t.brain.spread() {
+            let mut kinds_of = [[0u32; 2]; 4];
+            for s in t.brain.spread() {
+                let (m, e, pages, seen) = (s.away, s.error, s.pages, s.seen);
+                let of = &mut kinds_of[usize::from(s.model) * 2 + usize::from(s.drawn)];
+                *of = [of[0] + pages, of[1] + s.triangles];
                 away[AWAY.iter().position(|&a| m < a).unwrap_or(8)] += pages;
                 error[ERROR.iter().position(|&a| e < a).unwrap_or(7)] += pages;
                 sums = [sums[0] + pages, sums[1] + if seen { pages } else { 0 }];
             }
             let list = |all: &[u32]| all.iter().map(|n| format!("{n:5}")).collect::<Vec<_>>().join("");
             println!("SPREAD {:13} | {:5} {:5} |{} |{}", t.world.names[kind], sums[0], sums[1], list(&away), list(&error));
+            let named = ["land, replaced", "land, drawn", "models, replaced", "models, drawn"];
+            for (name, [pages, triangles]) in named.iter().zip(kinds_of) {
+                println!("  FILL {name:16} {pages:5} pages, {:7} triangles, {:4} a page", triangles, triangles / pages.max(1));
+            }
+            let (near, tiles) = t.brain.spread_worn();
+            let mut by = [0u32; 5];
+            for [content, block, n, _] in tiles {
+                let read = t.world.zones[content as usize].read.get(block as usize).copied().unwrap_or(0);
+                by[[1, 2, 4, 8].iter().position(|bit| read & bit != 0).unwrap_or(4)] += n;
+            }
+            println!("  WORN near pages {near:5}; tiles: skies {}, own shaders {}, far looks {}, ground {}, READ BY NOBODY {}", by[0], by[1], by[2], by[3], by[4]);
         }
         Ok(())
     }
@@ -701,6 +731,8 @@ mod native {
             fill: given("--fill")?,
             lead: given("--lead")?,
             least_pace: given("--least-pace")?,
+            finest: given("--finest")?.unwrap_or(0.0),
+            worn: num("--worn", 0.0)? as u32,
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
@@ -720,7 +752,7 @@ mod native {
             t.brain.cfg.slice_ns = num("--slice", 0.0)? as u32 * 1000;
             t.step = 1.0 / num("--fps", 45.0)?;
             if args.iter().any(|a| a == "--spread") {
-                return spread(&mut t, &kinds);
+                return spread(&mut t, &kinds, num("--up", 26.7)? as f32);
             }
             if args.iter().any(|a| a == "--starts") {
                 return starts(&mut t, &kinds);

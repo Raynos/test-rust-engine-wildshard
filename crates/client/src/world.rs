@@ -190,6 +190,8 @@ struct Step {
 
 pub struct World {
     pub own_shaders: Shaders,
+    /// `Params::worn`.
+    worn: u32,
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
@@ -563,6 +565,7 @@ impl World {
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             own_shaders,
+            worn: p.worn,
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
             was_near: vec![false; zones_of.len()],
@@ -712,6 +715,10 @@ impl World {
         let kind = o.kind;
         let _piece = budget::piece("facts of a zone");
         self.kinds[kind].open(o);
+        if self.worn > 0 && self.own_shaders != Shaders::All {
+            let read = self.own_shaders.tiles_read(&self.kinds[kind].facts);
+            self.brain.read_only(kind as u32, read, self.worn == 1);
+        }
         self.stand_whole();
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);

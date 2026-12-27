@@ -66,6 +66,7 @@ pub mod plan;
 pub mod plants;
 pub mod pushed;
 pub mod ready;
+pub mod reads;
 pub mod report;
 pub mod rooms;
 pub mod scene;

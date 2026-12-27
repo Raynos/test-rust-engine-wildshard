@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, OWN, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -282,6 +282,9 @@ impl Brain {
             Payload::Pages(s) => h & TILE == 0 && s.len() == expected
                 && s.iter().all(|&n| (1..=crate::blocks::FULL as u8).contains(&n)),
         });
+        let content = (self.asset(h).key >> 32) as usize;
+        let mut read = [TexRef::default(); MAX_TEX];
+        let record = record.map(|r| Record { tex: self.only_read(content, r.tex, &mut read), ..r });
         let Some((kids, tex, ups, [kids_n, tex_n, ups_n])) = record.and_then(|r| self.store_record(&r, if self.winners.on { ups } else { &[] })) else {
             self.stats.retries += 1;
             self.ask_again(h);
@@ -310,6 +313,23 @@ impl Brain {
             user = self.nodes[user as usize].same_next;
         }
         true
+    }
+
+    /// Those of a group's textures that anything reads: see `Brain::read_only`.
+    fn only_read<'a>(&self, content: usize, all: &'a [TexRef], room: &'a mut [TexRef; MAX_TEX]) -> &'a [TexRef] {
+        let Some(reads) = self.reads.get(content).filter(|r| !r.is_empty() && all.len() <= MAX_TEX) else { return all };
+        let why = |t: &TexRef| {
+            let tiles = t.block as usize..t.block as usize + t.count() as usize;
+            // What nobody knows is loaded.
+            reads.get(tiles).map_or(u8::MAX, |r| r.iter().fold(0, |a, b| a | b))
+        };
+        let own = self.reads_near || all.iter().any(|t| !t.is_near() && why(t) & OWN != 0);
+        let mut n = 0;
+        for t in all.iter().filter(|t| if t.is_near() { own } else { why(t) != 0 }) {
+            room[n] = *t;
+            n += 1;
+        }
+        &room[..n]
     }
 
     fn store_record(&mut self, r: &Record, ups: &[ChildRef]) -> Option<(u32, u32, u32, [u8; 3])> {
@@ -570,6 +590,9 @@ impl Brain {
 
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
     fn consider(&mut self, parent: u32, bit: u32, cell: u32, at: V3, k: &ChildRef, sure: bool) -> f32 {
+        if k.error < self.cfg.finest {
+            return LONG;
+        }
         let bx = k.bounds();
         // Most are far off, whoever sees them.
         let far = k.error * self.reach;
@@ -606,6 +629,9 @@ impl Brain {
     /// Most aren't wanted even if they are in the view, and what is outside is wanted within less. So where
     /// something lies matters only for the few whose distance could shorten the sleep.
     fn consider_round(&mut self, [parent, bit, cell]: [u32; 3], at: V3, k: &ChildRef, page: f32, slack: f32) -> f32 {
+        if k.error < self.cfg.finest {
+            return slack;
+        }
         let bx = k.bounds();
         let eye = box_dist(at, &bx);
         let gap = eye - (k.error * self.reach + page);

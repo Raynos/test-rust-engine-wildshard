@@ -58,6 +58,9 @@ pub enum Sabotage {
     MissingLooksCheap,
 }
 
+/// In `Brain::read_only`: a shader of the zone's own draws something with this tile.
+pub const OWN: u8 = 2;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     pub page_slots: u32,
@@ -90,6 +93,8 @@ pub struct Config {
     /// Metres a second. Above 0 both leads go by the speed really flown, but no less than this, and not by top speed: near
     /// the ground that is 100 m/s, also for somebody who walks. It grows at once and goes slowly, by `PACE_GOES`.
     pub least_pace: f32,
+    /// A trial: no group is loaded whose error is smaller than so many metres, as if the cook had left it out. 0: all are.
+    pub finest: f32,
     /// And for near pages, at the speed flown and not at top speed: they fill more of the pool than
     /// anything else at eye height.
     pub near_lead_s: f32,
@@ -189,6 +194,7 @@ impl Config {
             lead_s: 1.0,
             tile_lead_s: 1.0,
             least_pace: 0.0,
+            finest: 0.0,
             near_lead_s: 1.0,
             // The queue (56 groups at 11 a second) plus the last compile's own 1.6 s.
             ahead_s: 6.5,
@@ -381,6 +387,21 @@ pub(crate) const UNSEEN: u8 = 128;
 pub(crate) const MAX_PARENTS_BITS: u32 = 5;
 /// Marks a tile's asset: `load::TILE`.
 pub(crate) const TILE_MARK: u32 = crate::load::TILE;
+
+/// A group of pages that is needed: see `Brain::spread`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spread {
+    /// Metres to the nearest place that needs it.
+    pub away: f32,
+    /// Metres that it is wrong by.
+    pub error: f32,
+    pub pages: u32,
+    pub triangles: u32,
+    /// In view from any of those places. Drawn at any of them: finer ones don't replace all of it. Part of a model.
+    pub seen: bool,
+    pub drawn: bool,
+    pub model: bool,
+}
 
 /// One group of pages in one placed zone, wanted now.
 #[derive(Clone, Copy)]
@@ -710,6 +731,9 @@ pub struct Brain {
     pub(crate) tiles: Pool,
     pub(crate) kid_lists: Chunks<ChildRef>,
     pub(crate) tex_lists: Chunks<TexRef>,
+    /// For each kind of zone, what reads each of its tiles: see `Brain::read_only`. Empty: all of them are read.
+    pub(crate) reads: Vec<Vec<u8>>,
+    pub(crate) reads_near: bool,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
     pub(crate) stands: Vec<Stands>,
@@ -1015,6 +1039,8 @@ impl Brain {
             easing: Vec::with_capacity(count),
             ease_at: 0,
             live: [0.0; 2],
+            reads: Vec::new(),
+            reads_near: true,
             live_lead: 0.0,
             kids_looked: 0,
             cut_wheel: Wheel::new(count),
@@ -1192,6 +1218,16 @@ impl Brain {
     }
     pub fn far_shape_pages(&self) -> u32 {
         self.fixed_pages
+    }
+    /// Where few of a zone's own shaders are made, most of its pictures are read by nobody. `reads` has a byte for each of
+    /// its tiles: 0 and it isn't asked for. With `near` off, neither are the near pages of a group that wears nothing which
+    /// a shader of its zone draws (`OWN`). For groups that come from now on.
+    pub fn read_only(&mut self, content: u32, reads: Vec<u8>, near: bool) {
+        let at = content as usize;
+        if self.reads.len() <= at {
+            self.reads.resize(at + 1, Vec::new());
+        }
+        (self.reads[at], self.reads_near) = (reads, near);
     }
     /// The slots of a loaded texture block and how sharp it is, for the texture table.
     pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[u16], f32)> {
@@ -1416,21 +1452,41 @@ impl Brain {
         None
     }
 
-    /// For tools: every group of pages that is needed, once: metres to the nearest place that needs it, metres of error that
-    /// it takes away, its pages, and whether any of those places is in view.
-    pub fn spread(&self) -> Vec<(f32, f32, u32, bool)> {
-        let mut all: std::collections::HashMap<u32, (f32, f32, u32, bool)> = std::collections::HashMap::new();
+    /// For tools: every group of pages that is needed, once.
+    pub fn spread(&self) -> Vec<Spread> {
+        let mut all: std::collections::HashMap<u32, Spread> = std::collections::HashMap::new();
         for id in self.supers..self.nodes.len() as u32 {
             let n = self.nodes[id as usize];
             if !n.is(USED) || n.is(FIXED) || n.pages == 0 {
                 continue;
             }
             let away = box_dist(self.local(n.cell), &n.bx);
-            let one = all.entry(n.asset).or_insert((away, n.reach / self.reach, u32::from(n.pages), false));
-            one.0 = one.0.min(away);
-            one.3 |= !n.is(UNSEEN);
+            let new = Spread { away, error: n.reach / self.reach, pages: u32::from(n.pages), triangles: u32::from(n.tris), ..Default::default() };
+            let one = all.entry(n.asset).or_insert(new);
+            one.away = one.away.min(away);
+            one.seen |= !n.is(UNSEEN);
+            one.drawn |= n.is(ON) && n.net > 0.0;
+            one.model |= n.tier & crate::meta::MODEL != 0;
         }
         all.into_values().collect()
+    }
+
+    /// For tools: near pages in use, and every block of tiles in use: its zone, its first tile, how many, and what `TexRef::tiles` says.
+    pub fn spread_worn(&self) -> (u32, Vec<[u32; 4]>) {
+        let mut near = std::collections::HashMap::new();
+        let mut tiles = std::collections::HashMap::new();
+        for n in self.nodes.iter().filter(|n| n.is(USED) && n.tex_on != 0) {
+            let a = &self.pages.assets[n.asset as usize];
+            let content = self.places[n.cell as usize].content;
+            let mut at = a.tex;
+            for i in 0..usize::from(a.tex_n) {
+                let t = self.tex_lists.step(&mut at, i);
+                if n.tex_on >> i & 1 == 1 {
+                    if t.is_near() { near.insert((content, t.block), t.count()); } else { tiles.insert((content, t.block), t); }
+                }
+            }
+        }
+        (near.values().sum(), tiles.iter().map(|(k, t)| [k.0, k.1, t.count(), t.tiles]).collect())
     }
 
     fn begin(&mut self, i: &FrameInput) {
