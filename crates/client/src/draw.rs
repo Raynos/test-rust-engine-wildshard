@@ -42,7 +42,7 @@ use crate::needs::Shaders;
 use crate::others::Other;
 use crate::params::{Asked, Choice, Mode, Params};
 use crate::people::Me;
-use crate::report::{Now, Parts, flag, frame, job, part};
+use crate::report::{Now, Parts, flag, frame, job, part, pass};
 use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
@@ -1098,6 +1098,9 @@ impl App {
             if r.can_draw() && (fit || self.world.is_none()) {
                 r.make_rest();
             }
+            if fit || all_ready {
+                r.pipelines.hold(false);
+            }
             if let Some(why) = r.wrong() {
                 fail(&self.scope, &self.shared, &why);
             }
@@ -1270,7 +1273,9 @@ impl App {
         self.resize();
         self.fly(raf, dt);
         self.wave();
+        self.put(Now::Pass, pass::SHADERS);
         let first_use = self.shaders(start);
+        self.put(Now::Pass, pass::MOVE);
         let choice = self.choice();
         let me = self.me(choice);
         self.take_solids();
@@ -1305,6 +1310,7 @@ impl App {
         let refused = f64::from(self.live.refused());
         let began = now_ms();
         self.parts.was(part::MOVE, began);
+        self.shared.put(Now::Pass, pass::OTHERS);
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
@@ -1344,6 +1350,7 @@ impl App {
         let heard = now_ms();
         self.others_ms = self.others_ms.max(heard - began);
         self.parts.was(part::OTHERS, heard);
+        self.shared.put(Now::Pass, pass::WORLD);
         self.feet.put_ships(others);
         // Only people: nobody who is played by the computer is told of as one.
         let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());
@@ -1589,6 +1596,7 @@ impl App {
         }
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
+        self.shared.put(Now::Pass, pass::DRAW);
         r.pools.write_for_nothing(&r.gpu, self.writes);
         // Pictures for comparing are of one moment. And what one sees through leaves no depth, so the water that somebody is in
         // would lie under them: then each picture is drawn with its world.
@@ -1623,6 +1631,7 @@ impl App {
         self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
         let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
         self.parts.was(part::DRAW, now_ms());
+        self.shared.put(Now::Pass, pass::REST);
         self.sent += report.drawn as u32;
         if report.drawn {
             self.drawn_raf = raf;
@@ -2225,6 +2234,9 @@ async fn run(
         }
     };
     renderer.most_in_flight = 1; // until everything is in, see `progress`
+    // Where nearly all is painted, the first picture needs no zone's own shaders. A phone makes one in 1 to 5 s, eight of them
+    // came before that picture, and where no helper makes them everything stood still for each.
+    renderer.pipelines.hold(renderer.makes_aside() && Shaders::of(taken.own_shaders(), params.painted) != Shaders::All);
     (renderer.stop, renderer.reads) = (params.stop, u64::from(params.reads));
     renderer.edges = params.edges;
     renderer.shares_cuts = params.shared && params.floors;
@@ -2475,7 +2487,9 @@ async fn run(
             a.params.lose_at.remove(0);
             a.lose_card();
         }
-        if !a.frame(raf, start) {
+        let goes = a.frame(raf, start);
+        a.put(Now::Pass, 0.0);
+        if !goes {
             drop(a);
             wasm_bindgen_futures::spawn_local(restart(again.clone()));
         }
@@ -2487,6 +2501,9 @@ async fn run(
         }
         if get(&e.data(), "seen").is_truthy() {
             return asked.borrow_mut().goes_on();
+        }
+        if get(&e.data(), "woke").is_truthy() {
+            return asked.borrow().renderer.iter().for_each(|r| r.gpu.woke());
         }
         if get(&e.data(), "awake").is_truthy() {
             let a = asked.borrow();

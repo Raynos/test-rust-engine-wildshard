@@ -65,6 +65,16 @@ pub mod part {
     pub const OTHERS: usize = 8;
 }
 
+/// The steps of one pass, for `Now::Pass`. 0 is between two. `web/loading.js` has their names, in this order.
+pub mod pass {
+    pub const SHADERS: f64 = 1.0;
+    pub const MOVE: f64 = 2.0;
+    pub const OTHERS: f64 = 3.0;
+    pub const WORLD: f64 = 4.0;
+    pub const DRAW: f64 = 5.0;
+    pub const REST: f64 = 6.0;
+}
+
 /// What is done for everybody else in a picture, in order.
 pub mod heard {
     /// `shapes`: handing one on to the page's own inhabitants.
@@ -255,6 +265,8 @@ pub enum Now {
     Beat,
     Asleep,
     Signs,
+    /// Where the drawing worker is in its pass, see `pass`. Written before each step, so it also says where one hangs.
+    Pass,
     /// Pixels that missing things are off by, near by and anywhere in view.
     NearPx,
     SeenPx,

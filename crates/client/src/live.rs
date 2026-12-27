@@ -194,7 +194,7 @@ fn nobody(why: &str) {
 fn anyway(script: &str) -> Result<String, JsValue> {
     let page = get(&get(&js_sys::global(), "location"), "href");
     let own = web_sys::Url::new_with_base(script, &page.as_string().unwrap_or_default())?.href();
-    let text = format!("const address = {own:?};\n{}", include_str!("anyway.js"));
+    let text = format!("const address = {own:?};\n{}", gpu::js::ANYWAY);
     let how = web_sys::BlobPropertyBag::new();
     how.set_type("text/javascript");
     let parts = js_sys::Array::of1(&text.into());

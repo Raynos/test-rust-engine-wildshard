@@ -411,6 +411,9 @@ impl Page {
                 ("poolBytes", Now::PoolBytes),
                 ("targetBytes", Now::TargetBytes),
                 ("wasmBytes", Now::WasmBytes),
+                ("passes", Now::Frames),
+                ("beats", Now::Beat),
+                ("pass", Now::Pass),
                 ("sentBytes", Now::Written),
                 ("cardWait", Now::LongestWait),
                 ("listsFull", Now::ListsFull),
@@ -1207,6 +1210,15 @@ pub fn start() -> Result<(), JsValue> {
         rests_unseen(&window, &document, &page);
     }
 
+    // Awake again, says `phone.js`: what the card was asked for before may never be answered.
+    let p = page.clone();
+    listen(&window, "woke", move |_: web_sys::Event| {
+        // Not with `send`: that keeps what is said while the page loads until all is there.
+        if let Some(w) = &*p.worker.borrow() {
+            let _ = w.post_message(&obj(&[("woke", true.into())]));
+        }
+    });
+
     // Still there: the last visit ended before its picture was finished, and not by being left.
     let died = marks(&window, "getItem", &[START_MARK]);
     let known = marks(&window, "getItem", &[KNOWN_MARK]);
@@ -1351,7 +1363,12 @@ pub fn start() -> Result<(), JsValue> {
         // How often the picture is still told to lose them. Once isn't enough: what is said before
         // the engine draws, or while it starts again, is lost.
         let tell_off = Cell::new(TELL_OFF);
+        let seen = document.clone();
         let tick = Closure::<dyn FnMut()>::new(move || {
+            // Nobody reads them then, and Safari may lose a picture on its way to the worker.
+            if seen.hidden() {
+                return;
+            }
             let on = page.numbers.get();
             if !on {
                 overlay.set_hidden(true);

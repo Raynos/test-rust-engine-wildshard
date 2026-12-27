@@ -1,0 +1,188 @@
+// The helper that makes shaders for a phone (`crates/gpu/src/makers.js`): what if the browser refuses its script, or an answer never
+// comes because the phone slept? With a stand-in for the card and for the worker, and a clock that runs as fast as it can.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const code = readFileSync(join(import.meta.dirname, '../../crates/gpu/src/makers.js'), 'utf8');
+
+/** `refuses`: this script can't be a worker. `mute`: so many answers of the card, and of helpers, get lost. */
+/** `takes`: milliseconds in which the card makes one. `number`: that of `makers=`. */
+function world({ refuses = (_: string): boolean => false, muteCard = 0, muteHelper = 0, takes = 0, number = 1 } = {}) {
+  const started: string[] = [], told: string[] = [], left: number[] = [], timers: { at: number; run: () => void }[] = [];
+  let now = 0, made = 0, away = false;
+  const begun: number[] = [];
+  const device: any = {
+    features: new Set(['x']), limits: {},
+    createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createShaderModule: () => ({}),
+    createRenderPipelineAsync: () => (made++, begun.push(now), new Promise((ok) => { if (muteCard-- <= 0) takes ? setTimeout(ok, takes, 'pipeline') : ok('pipeline'); })),
+    looks: () => { device.rests = away; },
+    createComputePipelineAsync: async () => 'compute',
+  };
+  class Worker {
+    onmessage: any; onerror: any; dead = false; bad: boolean; script: string;
+    constructor(script: string) {
+      this.script = script;
+      started.push(script);
+      this.bad = refuses(script);
+      if (this.bad) queueMicrotask(() => this.onerror({ preventDefault() {} }));
+    }
+    postMessage(m: any) {
+      if (this.bad) return;
+      queueMicrotask(() => {
+        if (this.dead) return;
+        if (m.features) return this.onmessage({ data: { here: true } });
+        if (muteHelper-- <= 0) this.onmessage({ data: { id: m.id, why: '' } });
+      });
+    }
+    terminate() { this.dead = true; }
+  }
+  const setTimeout = (run: any, ms: number, ...more: any[]) => { const t = { at: now + ms, run: () => run(...more) }; timers.push(t); return t; };
+  const clearTimeout = (t: any) => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); };
+  new Function('device', 'number', 'anyway', 'Worker', 'setTimeout', 'clearTimeout', 'URL', 'location', 'self', 'performance', code)(device, number, '// the other way', Worker, setTimeout, clearTimeout,
+    class { href: string; constructor(name: string) { this.href = `https://x/${name}`; } static createObjectURL() { return 'blob:1'; } }, { href: 'https://x/' }, { postMessage: (m: any) => { if (m.helper) told.push(m.helper); else left.push(m.own_left); } }, { now: () => now });
+  const settle = async () => { for (let i = 0; i < 20; i++) await null; };
+  const passes = async (ms: number) => {
+    const end = now + ms;
+    await settle();
+    for (let t; (t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]);) { clearTimeout(t); now = t.at; t.run(); await settle(); }
+    now = end;
+  };
+  const layout = device.createPipelineLayout({ bindGroupLayouts: [device.createBindGroupLayout({ entries: [] })] });
+  const got: string[] = [];
+  const asks = (name: string) => { void device.createRenderPipelineAsync({ layout, vertex: { module: device.createShaderModule({ code: name }) } }).then(() => got.push(name)); };
+  return { device, started, told, left, begun, got, asks, passes, made: () => made, puts: (on: boolean) => { away = on; } };
+}
+
+test('a helper makes them one after another', async () => {
+  const w = world();
+  for (const name of ['a', 'b', 'c']) w.asks(name);
+  await w.passes(100);
+  assert.deepEqual(w.got, ['a', 'b', 'c']);
+  assert.deepEqual(w.started, ['./maker.js']);
+  assert.equal(w.told.at(-1), 'there');
+});
+
+test('a script that the browser refuses runs the other way, and nothing is lost', async () => {
+  const w = world({ refuses: (script) => !script.startsWith('blob:') });
+  for (const name of ['a', 'b']) w.asks(name);
+  await w.passes(100);
+  assert.deepEqual(w.got, ['a', 'b']);
+  assert.deepEqual(w.started, ['./maker.js', 'blob:1']);
+  assert.match(w.told.at(-1)!, /^there, though refused/);
+});
+
+test('refused in both ways, the card that draws makes them itself', async () => {
+  const w = world({ refuses: () => true });
+  for (const name of ['a', 'b', 'c']) w.asks(name);
+  await w.passes(100);
+  assert.deepEqual(w.got, ['a', 'b', 'c']);
+  assert.match(w.told.at(-1)!, /^given up/);
+});
+
+test('given up, it says so to the engine, and tries a new one after half a minute', async () => {
+  let down = true;
+  const w = world({ refuses: () => down });
+  for (const name of ['a', 'b']) w.asks(name);
+  await w.passes(100);
+  assert.equal(w.device.alone, true);
+  down = false;
+  await w.passes(30_000);
+  assert.equal(w.device.alone, false);
+  w.asks('c');
+  await w.passes(100);
+  assert.deepEqual(w.got, ['a', 'b', 'c']);
+  assert.match(w.told.at(-1)!, /^there/);
+});
+
+test('an answer of the card that got lost while the phone slept is asked for again', async () => {
+  const w = world({ muteCard: 1 });
+  for (const name of ['a', 'b']) w.asks(name);
+  await w.passes(60_000);
+  assert.deepEqual(w.got, [], 'without a word from the page nobody asks again');
+  w.device.woke();
+  await w.passes(2900);
+  assert.deepEqual(w.got, [], 'it may still come by itself');
+  await w.passes(200);
+  assert.deepEqual(w.got, ['a', 'b']);
+});
+
+test('one of the helper too, and that is no failure', async () => {
+  const w = world({ muteHelper: 1 });
+  for (const name of ['a', 'b']) w.asks(name);
+  await w.passes(1000);
+  w.device.woke();
+  await w.passes(3100);
+  assert.deepEqual(w.got, ['a', 'b']);
+  assert.deepEqual(w.started, ['./maker.js', './maker.js']);
+  assert.ok(!w.told.some((t) => /fail|given up/.test(t)), w.told.join());
+});
+
+test('what is answered after all is not made twice', async () => {
+  const w = world();
+  w.asks('a');
+  w.device.woke();
+  await w.passes(5000);
+  assert.deepEqual([w.got, w.made()], [['a'], 1]);
+});
+
+test('without a helper the card makes one at a time, and pictures are drawn in between for as long as it took', async () => {
+  const w = world({ number: 6, takes: 2200 });
+  for (const name of ['a', 'b']) w.asks(name);
+  await w.passes(4400);
+  assert.deepEqual([w.got, w.begun], [['a', 'b'], [0, 2200]], 'before anybody flies nothing waits');
+  w.device.flies = true;
+  for (const name of ['c', 'd', 'e']) w.asks(name);
+  await w.passes(60_000);
+  assert.deepEqual(w.got, ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(w.begun.slice(2), [4400, 8800, 13_200]);
+  assert.deepEqual([w.left.at(-1), w.started], [0, []]);
+});
+
+test('and for a second at least', async () => {
+  const w = world({ number: 6, takes: 40 });
+  w.device.flies = true;
+  for (const name of ['a', 'b', 'c']) w.asks(name);
+  await w.passes(10_000);
+  assert.deepEqual(w.begun, [0, 1040, 2080]);
+});
+
+test('what has a painted look waits for the second helper, and if that fails too it waits no more', async () => {
+  const w = world({ refuses: () => true });
+  for (const name of ['a', 'b']) w.asks(name);
+  await w.passes(100);
+  assert.equal(w.device.alone, true);
+  await w.passes(30_000);
+  w.asks('c');
+  await w.passes(100);
+  assert.equal(w.device.alone, false);
+  assert.deepEqual(w.got, ['a', 'b', 'c']);
+  assert.match(w.told.at(-1)!, /^given up/);
+});
+
+test('a helper that comes back takes over what the card has not begun', async () => {
+  const w = world({ number: 7, takes: 9000 });
+  w.device.flies = true;
+  for (const name of ['a', 'b', 'c', 'd']) w.asks(name);
+  assert.equal(w.device.alone, true);
+  await w.passes(29_000);
+  assert.deepEqual([w.begun, w.started], [[0, 18_000], []]);
+  await w.passes(30_000);
+  assert.deepEqual(w.started, ['./maker.js']);
+  assert.deepEqual([...w.got].sort(), ['a', 'b', 'c', 'd']);
+});
+
+test('while the page is hidden, or the card has not answered since, nothing goes to it', async () => {
+  for (const number of [1, 6]) {
+    const w = world({ number });
+    w.puts(true);
+    for (const name of ['a', 'b']) w.asks(name);
+    await w.passes(20_000);
+    assert.deepEqual([w.made(), w.started], [0, []]);
+    w.puts(false);
+    await w.passes(1000);
+    assert.deepEqual(w.got, ['a', 'b']);
+    assert.ok(!w.told.some((t) => /failed|fell/.test(t)), w.told.join());
+  }
+});

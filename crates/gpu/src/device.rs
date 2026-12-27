@@ -356,9 +356,17 @@ impl Gpu {
         // `fresh` comes last, so the helpers get its changed texts.
         let around = [(setup.makers, include_str!("makers.js")), (setup.fresh, include_str!("fresh.js"))];
         for (number, code) in around.into_iter().filter(|a| a.0 > 0) {
-            js_sys::Function::new_with_args("device, number", code)
-                .call2(&JsValue::NULL, &device, &number.into())
+            js_sys::Function::new_with_args("device, number, anyway", code)
+                .call3(&JsValue::NULL, &device, &number.into(), &crate::js::ANYWAY.into())
                 .map_err(|e| message(&e))?;
+        }
+
+        if setup.makers > 0 {
+            // For `makers.js`, which asks and then reads `rests`.
+            let to = device.clone();
+            let looks = Closure::<dyn FnMut()>::new(move || set(&to, "rests", &(!may_go()).into()));
+            set(&device, "looks", looks.as_ref());
+            looks.forget(); // lives as long as the device
         }
 
         let lost = Rc::new(Cell::new(false));
@@ -456,6 +464,13 @@ impl Gpu {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
             None if silent >= MOST_SILENT => Err(no_answer(silent)),
             None => Ok(ms),
+        }
+    }
+
+    /// The phone slept, so whatever is under way may never be answered: `makers.js` asks for it again. Without helpers nobody does.
+    pub fn woke(&self) {
+        if let Some(again) = get(&self.device, "woke").dyn_ref::<js_sys::Function>() {
+            let _ = again.call0(&JsValue::NULL);
         }
     }
 

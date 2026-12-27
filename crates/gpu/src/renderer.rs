@@ -401,6 +401,7 @@ impl Renderer {
         })
         .await?;
         fresh.frame = frame;
+        fresh.pipelines.says_flies();
         fresh.most_in_flight = ahead;
         (fresh.stop, fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts) = (stop, reads, edges, skip, shares);
         if gently {
