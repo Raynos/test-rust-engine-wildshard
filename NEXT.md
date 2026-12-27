@@ -16,7 +16,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
-| What comes after 49 | 3.14 below, and [docs/release-46-list.md](docs/release-46-list.md) |
+| **The plan** | [docs/engine-2.6.md](docs/engine-2.6.md): goal, nine objectives, and all that comes after |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
 

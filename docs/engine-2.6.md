@@ -60,7 +60,8 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 
 - **Done when:** three minutes of flight at 60 pictures a second, page under 900 MB, no visit that ends by itself. The last
   proof runs without the cable.
-- **Now, with low graphics:** about 40 pictures a second on a phone that has worked for hours. 48 ended in four visits of four.
+- **Now, with low graphics:** 60 pictures a second on a rested phone (one run of one minute), 33 to 44 on one
+  that has worked for hours. 48 ended in four visits of four.
   With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 pictures.
 - **Next for 50:** a fresh process at each load (peak 826 MB in ten loads, 1,235 with 49's way), sharp skies in time, and High
   again with half as many shaders. The cause of a rare growth (once in 166 visits) is still unknown. Pictures that wait to be shown aren't it: 392 of them piled up in a test, and the page didn't grow.
