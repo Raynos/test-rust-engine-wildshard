@@ -136,6 +136,7 @@ impl Village {
         let names: Vec<String> = names.iter().map(of).collect();
         let (began, seed) = (number(first, "began"), number(first, "seed") as u32);
         let mut life = Life::new(&names, cells, began, seed);
+        life.meet(&text("traits"));
         life.hear(&line.hello).map_err(|_| "it ended at once")?;
         Ok(Village {
             life,
@@ -144,7 +145,7 @@ impl Village {
             eyes: get(first, "eyes").unchecked_into(),
             began,
             names,
-            texts: ["winds", "water", "carries"].map(text),
+            texts: ["winds", "water", "carries"].map(&text),
             ways: read("ways")?,
             zones: Vec::new(),
             kinds: HashMap::new(),

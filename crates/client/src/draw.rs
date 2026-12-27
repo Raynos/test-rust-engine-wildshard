@@ -38,7 +38,7 @@ use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
 use crate::needs::Shaders;
 use crate::others::Other;
-use crate::params::{Choice, Mode, Params};
+use crate::params::{Choice, Mode, Params, Wish};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Machine, Share, Taken};
@@ -800,8 +800,8 @@ impl App {
 
     /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
     fn choice(&self) -> Choice {
-        let said = Choice::numbered(self.shared.load(In::Hero) as usize);
-        let choice = said.unwrap_or(self.params.hero);
+        let said = Wish::numbered(self.shared.load(In::Hero) as usize);
+        let choice = said.unwrap_or(self.params.hero).choice();
         match choice {
             Choice::Nobody if (self.boards || self.horses) && self.walking => {
                 Choice::Always(Who::SPIRIT)
@@ -1378,7 +1378,7 @@ impl App {
                     _ => hero_of(o.at.cell),
                 };
                 let who = who.filter(|w| seated.contains(&Some(*w))).unwrap_or(Who::SPIRIT);
-                figures |= 1 << who.number();
+                figures |= 1 << who.number().min(31);
             }
             self.shared.put(Now::BotFigures, f64::from(figures));
             let wrong = world.and_then(|w| {

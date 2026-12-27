@@ -17,6 +17,7 @@ export interface RunOptions { variant?: Variant; /** Shaders that aren't ported 
 /** Builds a zone that is already loaded. */
 export async function runZone(zone: ZoneDefinition, options: RunOptions = {}): Promise<Lowering> {
   const { identity } = zone, author = new Zone(identity.slug, identity.seed ?? 1, options.variant ?? 'full'), restore = installGuards(), unwatch = watchFiles();
+  author.traits.called = identity.name ?? '';
   try {
     await zone.build(author);
     author.losses.push(...checkMissed(author.absent));

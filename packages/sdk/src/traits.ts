@@ -1,4 +1,4 @@
-// What a zone says of itself beside its shapes: how its light and picture are finished. It goes into a small text file of its own beside
+// What a zone says of itself beside its shapes: what it is called, who lives there, and how its light and picture are finished. It goes into a small text file of its own beside
 // the zone's, `name.traits`, so a zone needn't be cooked again for it. What the lines mean is said at `Traits::read` in crates/client/src/traits.rs.
 import { ZoneError } from './errors.ts';
 
@@ -22,11 +22,26 @@ export interface LookOptions {
   wideGlow?: number;
 }
 
+/** Who lives in a zone. */
+export interface HeroOptions { /** What the menu calls them. Left out, their name with a capital letter. */ called?: string }
+
 const SHADES = { undimmed: 1, sky: 2 } as const;
 
 /** What a zone says of itself. `zone.traits` is one. */
 export class Traits {
   private readonly looks = new Map<string, string[]>();
+  private lives: string | undefined;
+  /** What people call the zone, as the menu shows it. */
+  called = '';
+  /** See `Zone.hero`. */
+  hero(name: string, options: HeroOptions = {}): void {
+    const who = `zone.hero('${name}')`, called = options.called ?? name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    if (this.lives) throw new ZoneError(who, 'the zone has a hero already', 'a zone has one');
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new ZoneError(who, 'it is the name of a file', 'use small letters, digits and dashes');
+    if (name === 'spirit') throw new ZoneError(who, 'the spirit is on the roads and in every zone without a hero', 'leave the line out');
+    if (!called.trim() || /[\n\t]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
+    this.lives = `hero ${name} ${called.trim()}`;
+  }
   /** See `Zone.look` and `Zone.tryLook`. */
   look(options: LookOptions, isTrial: boolean): void {
     const who = isTrial ? 'zone.tryLook()' : 'zone.look()', before = isTrial ? 'trial ' : '', lines: string[] = [];
@@ -56,5 +71,5 @@ export class Traits {
     this.looks.set(before, lines);
   }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(): string { return ['traits 1', ...[...this.looks.values()].flat(), ''].join('\n'); }
+  text(): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...[...this.looks.values()].flat(), ''].join('\n'); }
 }

@@ -4,8 +4,7 @@
 2 crates/app/src/main.rs
 11 crates/app/src/village.rs
 4 crates/bots/src/bot.rs
-2 crates/bots/src/data.rs
-4 crates/bots/src/day.rs
+3 crates/bots/src/day.rs
 1 crates/client/src/bin/phone.rs
 1 crates/client/src/bin/tables.rs
 1 crates/client/src/draw.rs
@@ -16,7 +15,6 @@
 1 crates/client/src/plan.rs
 2 crates/client/src/plants.rs
 1 crates/client/src/steering.rs
-18 crates/client/src/who.rs
 2 crates/client/src/world.rs
 1 crates/client/src/zone.rs
 1 crates/cook/examples/numbers.rs

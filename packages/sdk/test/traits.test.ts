@@ -15,6 +15,15 @@ test('a look becomes lines of text, and what is only a trial says so', () => {
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'trial frame 0.118 0.3']);
 });
 
+test('a zone says what it is called and who lives there', () => {
+  const z = zone(); z.traits.called = 'The Meadow'; z.hero('barn-owl');
+  assert.equal(z.traits.text(), 'traits 1\ncalled The Meadow\nhero barn-owl Barn Owl\n');
+  assert.throws(() => z.hero('fox'), /has a hero already/);
+  const other = zone(); other.hero('fox', { called: 'Reynard' });
+  assert.equal(other.traits.text(), 'traits 1\nhero fox Reynard\n');
+  for (const name of ['spirit', 'Fox', 'a b', '']) assert.throws(() => zone().hero(name));
+});
+
 test('numbers that mean nothing stop the build', () => {
   assert.throws(() => zone().look({ crowns: 1 }), /crowns is 1/);
   assert.throws(() => zone().look({ back: 1 }), /undimmed/);

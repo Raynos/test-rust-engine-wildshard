@@ -853,7 +853,7 @@ fn ask_for_help(
     })
 }
 
-/// What zones say of themselves, as `Traits::read_all` takes it. Each text comes with the name of its zone, or without if
+/// What zones say of themselves, as `Told::read` takes it. Each text comes with the name of its zone, or without if
 /// it has those of a whole world.
 async fn traits_of(said: Vec<(Option<String>, Promise)>) -> String {
     let mut all = String::new();

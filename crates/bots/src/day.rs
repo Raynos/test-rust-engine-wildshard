@@ -268,7 +268,7 @@ impl Bot {
                 return;
             }
         }
-        match world.village() {
+        match world.home() {
             Some(home) if home != cell => {
                 (self.day.to, self.day.tries) = (home, 0);
                 self.travels(now, kind);

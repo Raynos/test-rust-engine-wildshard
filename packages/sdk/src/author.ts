@@ -6,7 +6,7 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
-import { Traits, type LookOptions } from './traits.ts';
+import { Traits, type HeroOptions, type LookOptions } from './traits.ts';
 import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
@@ -400,6 +400,9 @@ export class Zone extends Space {
   }
   /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
   mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
+  /** Who lives in the zone: one is them here, unless one chose somebody else. Their body is the file `name.wshero` beside the zone's. Without a hero one stays the spirit.
+   *  `wshard traits` writes it, without a cook. */
+  hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
   look(options: LookOptions): void { this.traits.look(options, false); }
   /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */

@@ -630,8 +630,9 @@ impl Menu {
         }
 
         // Whom one walks as.
-        let all: Vec<[&str; 3]> = HEROES
-            .get_or_init(Who::list)
+        // Once the world has said whom it has.
+        let list = Who::list();
+        let all: Vec<[&str; 3]> = list
             .lines()
             .filter_map(|l| {
                 let parts: Vec<&str> = l.split('\t').collect();
@@ -766,7 +767,6 @@ impl Menu {
         act
     }
 }
-static HEROES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn controls(ui: &Ui, room: Rect, f: &Facts) -> f32 {
     let p = ui.painter();

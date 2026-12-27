@@ -225,11 +225,55 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
 type Fault = fn(&str) -> Option<String>;
 /// Texts that a world has in one file, those of all its zones.
 const TEXTS: [(&str, Fault); 4] = [
-    ("traits", |t| client::traits::Traits::read(t).err()),
+    ("traits", |t| Traits::read(t).err()),
     ("winds", |t| touch::Winds::read(t).err()),
     ("water", |t| touch::Water::read(t).err()),
     ("carries", |t| touch::Carries::read(t).err()),
 ];
+
+/// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
+/// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
+/// the order of the zones changes nothing.
+fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
+    let from = world.with_extension("head");
+    let said = std::fs::read_to_string(&from).unwrap_or_else(|_| {
+        println!("no {}: nobody meets anywhere, and the heroes are in the order of their names", from.display());
+        "world 1\nhero spirit\n".into()
+    });
+    let odd = |e: String| format!("{}: {e}", from.display());
+    let told = Told::read(&said).map_err(odd)?;
+    let mut all = told.heroes;
+    if all.first().is_none_or(|h| h != "spirit") {
+        return Err(odd("its first hero has to be the spirit".into()));
+    }
+    if let Some(twice) = all.iter().enumerate().find(|(i, h)| all[..*i].contains(h)) {
+        return Err(odd(format!("{} is in it twice", twice.1)));
+    }
+    if let Some(home) = told.home.as_ref().filter(|h| !zones.contains(&&h[..])) {
+        return Err(odd(format!("people meet in {home}, and the world has no such zone")));
+    }
+    let mut lives: Vec<(String, &str)> = Vec::new();
+    for zone in zones {
+        let own = std::fs::read_to_string(world.with_file_name(format!("{zone}.traits")));
+        // What is wrong with it is said where all of it is read.
+        let Some(hero) = own.ok().and_then(|t| Traits::read(&t).ok()?.hero) else { continue };
+        if let Some((_, other)) = lives.iter().find(|l| l.0 == hero.name) {
+            return Err(format!("{zone} and {other} both have a hero called {}: their files would be one", hero.name));
+        }
+        lives.push((hero.name, zone));
+    }
+    let mut new: Vec<String> = lives.into_iter().map(|l| l.0).filter(|n| !all.contains(n)).collect();
+    new.sort();
+    if !new.is_empty() {
+        println!("not in {}, so they come last: {}", from.display(), new.join(" "));
+    }
+    all.extend(new);
+    if all.len() > net::heroes::MOST_HEROES {
+        return Err(odd(format!("{} heroes, and {} are the most", all.len(), net::heroes::MOST_HEROES)));
+    }
+    let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
+    Ok(format!("world 1\n{home}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
+}
 
 /// Writes or checks `name.traits`, `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
 /// name before it. The winds have the loose things too.
@@ -239,7 +283,11 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
     let to = path.with_extension(what);
     let mut out = String::new();
     let mut silent = Vec::new();
-    for f in layout::from_world(&file)?.0 {
+    let zones = layout::from_world(&file)?.0;
+    if what == "traits" {
+        out = head(path, &zones.iter().map(|f| &f.name[..]).collect::<Vec<_>>())?;
+    }
+    for f in zones {
         let from = |end: &str| path.with_file_name(format!("{}.{end}", f.name));
         let said = |end: &str, e: String| format!("{}: {e}", from(end).display());
         let own = std::fs::read_to_string(from(what)).ok();
@@ -261,7 +309,9 @@ fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Re
             out += &found.map_err(|e| said("loose", e))?;
         }
     }
-    touch::Loose::read_all(&out)?;
+    if what == "winds" {
+        touch::Loose::read_all(&out)?;
+    }
     // The page asks for this one at the start, whatever is in it, and `wshard` writes one for every zone.
     let is_needed = what == "traits";
     if is_needed && !silent.is_empty() {

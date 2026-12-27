@@ -7,6 +7,8 @@ use format::{ClipKey, Mover};
 use glam::Vec3;
 use std::path::Path;
 use std::sync::Mutex;
+use client::traits::Told;
+use client::who::Who;
 use touch::mover::Pose;
 use touch::{Ask, AtHome, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
 
@@ -90,6 +92,8 @@ pub struct Kind {
     asks: bool,
     /// The first half of its file's `root_hash`.
     pub root: Option<[u8; 16]>,
+    /// Who lives there: `World::meet`.
+    pub hero: Option<Who>,
 }
 
 /// What is solid, as somebody may ask for it.
@@ -104,6 +108,8 @@ pub struct World {
     half: i32,
     /// The cells that bots go to.
     pub allowed: Vec<[i32; 2]>,
+    /// The zone where all of them come together, by name.
+    home: Option<String>,
     /// What went wrong and doesn't matter much.
     pub notes: Vec<String>,
     /// Nobody has a mount, since each kind of it would have to be loaded for that.
@@ -150,6 +156,7 @@ impl Kind {
             loose: None,
             asks: false,
             root: None,
+            hero: None,
         }
     }
 
@@ -371,10 +378,12 @@ pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String>
 
 /// The world's texts, `name.winds`, `name.water` and `name.carries`: empty where there is none.
 pub fn texts(data: &Path, name: &str) -> [String; 3] {
-    ["winds", "water", "carries"].map(|ending| {
-        let bytes = plain(&data.join(format!("{name}.{ending}")));
-        bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
-    })
+    ["winds", "water", "carries"].map(|ending| text(data, name, ending))
+}
+/// One of a world's texts, also `traits`. Empty if there is none.
+pub fn text(data: &Path, name: &str, ending: &str) -> String {
+    let bytes = plain(&data.join(format!("{name}.{ending}")));
+    bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// `hash16` of what those say of a zone.
@@ -404,6 +413,7 @@ impl World {
             cells,
         );
         world.stay(home, wide);
+        world.meet(&text(data, name, "traits"));
         let [winds, water, carries] = texts(data, name);
         let used: Vec<usize> = world
             .allowed
@@ -449,6 +459,7 @@ impl World {
             cells,
             half: side / 2,
             allowed: Vec::new(),
+            home: None,
             notes: Vec::new(),
             only_boards: false,
             wants: Mutex::default(),
@@ -497,12 +508,24 @@ impl World {
         (k < self.kinds.len()).then_some(k)
     }
 
+    /// What the world's traits say: who lives where, and where people meet.
+    pub fn meet(&mut self, traits: &str) {
+        let told = Told::read(traits).unwrap_or_else(|e| {
+            self.notes.push(format!("the world's traits: {e}"));
+            Told::default()
+        });
+        client::who::meet(&told);
+        for k in &mut self.kinds {
+            let own = told.zones.iter().find(|z| z.0 == k.name).and_then(|z| z.1.hero.as_ref());
+            k.hero = own.and_then(|h| Who::named(&h.name));
+        }
+        self.home = told.home;
+    }
+
     /// The cell where all of them come together.
-    pub fn village(&self) -> Option<[i32; 2]> {
-        let is_one = |c: &&[i32; 2]| {
-            let k = self.kind(**c);
-            k.is_some_and(|k| self.kinds[k].name.starts_with("village"))
-        };
+    pub fn home(&self) -> Option<[i32; 2]> {
+        let home = self.home.as_ref()?;
+        let is_one = |c: &&[i32; 2]| self.kind(**c).is_some_and(|k| self.kinds[k].name == *home);
         self.allowed.iter().find(is_one).copied()
     }
 

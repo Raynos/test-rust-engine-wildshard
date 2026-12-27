@@ -59,7 +59,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.ambient(light(.244, .263, .456), light(.296, .161, .239));
   zone.grade((light) => tone.srgb(tone.aces(roomGrade(light))));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
-  zone.tryLook({ frame: { dark: .118, from: .3 } });
+  zone.hero('windrider'); zone.tryLook({ frame: { dark: .118, from: .3 } });
   // The room's own air, fitted. Travel has 0.6 of it, so the far gate shows from the near one.
   const thick = zone.travel ? 1 : 1 / .6;
   zone.fog({ colour: new Color(.476, .335, .53), density: .000145 * thick, low: { density: .000842 * thick, height: 325 }, most: .913 });

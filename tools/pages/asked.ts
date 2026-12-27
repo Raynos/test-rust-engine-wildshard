@@ -62,6 +62,8 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/**.kinds': (k) => [`data/${k.world}.kinds`],
   'data/**.traits': (k) => [`data/${k.world}.traits`],
+  // `menu.js` asks for a single zone's only where the address names one, never online.
+  'data/*.traits': (k) => [`data/${k.world}.traits`],
   'data/*.ways': (k) => [`data/${k.world}.ways`],
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
@@ -103,7 +105,9 @@ export function check(page: string, data: string, world: string, crates: string)
   for (const c of ['client', 'life', 'bots']) for (const f of all(join(crates, c, 'src'), /\.rs$/)) if (!/(^|[/_])tests?\.rs$/.test(f)) add(inEngine(readFileSync(f, 'utf8')), f.slice(crates.length + 1));
   for (const f of all(page, /\.wasm$/)) add([...readFileSync(f).toString('latin1').matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:${ENDS}))(?![\\w])`, 'g'))].map((m) => m[1]!), f.slice(page.length + 1));
 
-  const heroes = [...readFileSync(join(crates, 'client/src/who.rs'), 'utf8').matchAll(/^\s*hero\("([\w-]+)"/gm)].map((m) => m[1]!);
+  // The head of the world's traits has all whom one can be, the spirit too: crates/net/src/heroes.rs.
+  const told = lying(data, `${world}.traits`), head = existsSync(told) ? readFileSync(told, 'utf8').split(/^zone /m)[0]! : '';
+  const heroes = [...head.matchAll(/^hero ([\w-]+)$/gm)].map((m) => m[1]!);
   const script = existsSync(join(page, 'music.js')) ? readFileSync(join(page, 'music.js'), 'utf8') : '';
   const music = [...(/const LOOPS = \{([\s\S]*?)\};/.exec(script)?.[1] ?? '').matchAll(/["']?([a-z-]+)["']?: [\d.]+/g)].map((m) => m[1]!);
   const zones = zonesIn(readFileSync(lying(data, `${world}.wsworld`)));

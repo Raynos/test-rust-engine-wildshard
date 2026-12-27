@@ -4,7 +4,16 @@ use gpu::rows::Lacks;
 
 use crate::flight::Pose;
 use crate::share::Share;
-use crate::who::Who;
+use crate::who::{Called, Who};
+
+/// Whom the page or its address wants to be, by name: they don't know whom the world has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wish {
+    Nobody,
+    Always(Called),
+    #[default]
+    Zones,
+}
 
 /// Whom one wants to be on foot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,22 +25,30 @@ pub enum Choice {
     #[default]
     Zones,
 }
-impl Choice {
+impl Wish {
+    /// Whoever the world doesn't have is the zone's own.
+    pub fn choice(self) -> Choice {
+        match self {
+            Wish::Nobody => Choice::Nobody,
+            Wish::Zones => Choice::Zones,
+            Wish::Always(called) => called.who().map_or(Choice::Zones, Choice::Always),
+        }
+    }
     /// As a number, above 0, by which the page tells its worker.
     pub fn number(self) -> usize {
         match self {
-            Choice::Nobody => 1,
-            Choice::Zones => 2,
-            Choice::Always(who) => 3 + who.number(),
+            Wish::Nobody => 1,
+            Wish::Zones => 2,
+            Wish::Always(called) => 3 + called.number() as usize,
         }
     }
     /// None: nobody has said anything.
-    pub fn numbered(n: usize) -> Option<Choice> {
+    pub fn numbered(n: usize) -> Option<Wish> {
         match n {
             0 => None,
-            1 => Some(Choice::Nobody),
-            2 => Some(Choice::Zones),
-            n => Who::nth(n - 3).map(Choice::Always),
+            1 => Some(Wish::Nobody),
+            2 => Some(Wish::Zones),
+            n => Some(Wish::Always(Called::numbered(n as u32 - 3))),
         }
     }
 }
@@ -124,7 +141,7 @@ pub struct Params {
     /// takes it, no address of the page can.
     pub at: Option<Pose>,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
-    pub hero: Choice,
+    pub hero: Wish,
     /// Seconds in which one body turns into another.
     pub change: f32,
     /// A made-up crowd, to look at and to measure: `made_up.rs`.
@@ -542,10 +559,10 @@ impl Params {
             }
             "hero" => {
                 self.hero = match value {
-                    "0" => Choice::Nobody,
-                    "1" => Choice::Always(Who::ROOK),
-                    "auto" => Choice::Zones,
-                    name => Choice::Always(Who::named(name)?),
+                    "0" => Wish::Nobody,
+                    // Links of the first pages have 1 for the only hero there was. It isn't anybody's name.
+                    "1" | "auto" => Wish::Zones,
+                    name => Wish::Always(Called::of(name)?),
                 }
             }
             "change" => self.change = between(value, 0.0, 60.0)?,
@@ -830,16 +847,17 @@ mod tests {
     #[test]
     fn the_zones_say_who_one_is_unless_the_address_does() {
         let who = |s: &str| Params::parse(s).unwrap().hero;
-        assert_eq!(who(""), Choice::Zones);
-        assert_eq!(who("?hero=auto"), Choice::Zones);
-        assert_eq!(who("?hero=spirit"), Choice::Always(Who::SPIRIT));
-        assert_eq!(who("?hero=1"), Choice::Always(Who::ROOK));
-        assert_eq!(who("?hero=0"), Choice::Nobody);
-        assert_eq!(Choice::numbered(0), None);
+        assert_eq!(who(""), Wish::Zones);
+        assert_eq!(who("?hero=auto"), Wish::Zones);
+        assert_eq!(who("?hero=spirit"), Wish::Always(Called::SPIRIT));
+        assert_eq!(who("?hero=spirit").choice(), Choice::Always(Who::SPIRIT));
+        assert_eq!(who("?hero=king").choice(), Choice::Zones, "this world has none");
+        assert_eq!(who("?hero=0"), Wish::Nobody);
+        assert_eq!(Wish::numbered(0), None);
         for s in ["?hero=0", "?hero=auto", "?hero=spirit", "?hero=rook"] {
-            assert_eq!(Choice::numbered(who(s).number()), Some(who(s)));
+            assert_eq!(Wish::numbered(who(s).number()), Some(who(s)));
         }
-        assert!(Params::parse("?hero=king").is_err());
+        assert!(Params::parse("?hero=King").is_err());
     }
 
     #[test]

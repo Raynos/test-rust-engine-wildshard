@@ -333,7 +333,7 @@ impl Bot {
     }
     /// As whom others see it, if they have that body.
     pub fn figure(&self, world: &World) -> Who {
-        let own = |k: usize| Who::of_zone(&world.kinds[k].name);
+        let own = |k: usize| world.kinds[k].hero;
         match self.choice() {
             Choice::Always(who) => who,
             _ => world

@@ -7,7 +7,29 @@ use crate::looks::Looks;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Traits {
+    /// What people call it.
+    pub called: String,
+    /// Who lives there.
+    pub hero: Option<Lives>,
     pub looks: Looks,
+}
+
+/// The hero of a zone: their file is `name.wshero`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lives {
+    pub name: String,
+    /// In the menu.
+    pub text: String,
+}
+
+/// Those of all zones, and whom one can be in their world.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+    /// `net::heroes::names`: the places in here are what pages tell each other.
+    pub heroes: Vec<String>,
+    /// The zone where people meet.
+    pub home: Option<String>,
+    pub zones: Vec<(String, Traits)>,
 }
 
 impl Traits {
@@ -16,6 +38,7 @@ impl Traits {
     /// - `shade n`: how things in the shade are lit, `Look::shade`
     /// - `back share`, `crowns share`, `wide strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`: `Look::shadows` and `Look::even`
+    /// - `called What People Say`, `hero name What The Menu Says`
     /// - `trial ...`: one of these that shows only with `?looks=1`
     pub fn read(text: &str) -> Result<Traits, String> {
         let mut lines = text.lines();
@@ -30,16 +53,38 @@ impl Traits {
                 words.remove(0);
             }
             let Some((what, rest)) = words.split_first() else { continue };
+            match (*what, rest) {
+                ("called", rest) => {
+                    all.called = rest.join(" ");
+                    continue;
+                }
+                ("hero", [name, text @ ..]) => {
+                    all.hero = Some(Lives { name: name.to_string(), text: text.join(" ") });
+                    continue;
+                }
+                _ => {}
+            }
             let to = if is_trial { &mut all.looks.trial } else { &mut all.looks.own };
             to.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
         }
         Ok(all)
     }
 
-    /// Those of all zones in one file: `zone name` before each, and then its own text.
-    pub fn read_all(text: &str) -> Result<Vec<(String, Traits)>, String> {
-        let Some(first) = text.strip_prefix("zone ") else {
-            return if text.trim().is_empty() { Ok(Vec::new()) } else { Err("it doesn't begin with a zone".into()) };
+}
+
+impl Told {
+    /// Those of all zones in one file: `zone name` before each, and then its own text. A world has a head before them,
+    /// see `net::heroes`; single zones have none.
+    pub fn read(text: &str) -> Result<Told, String> {
+        let heroes = net::heroes::names(text).into_iter().map(String::from).collect();
+        let home = net::heroes::home(text).map(String::from);
+        let at = if text.starts_with("zone ") { Some(0) } else { text.find("\nzone ").map(|at| at + 1) };
+        let head = &text[..at.unwrap_or(text.len())];
+        if !head.trim().is_empty() && head.lines().next() != Some("world 1") {
+            return Err("it doesn't begin with `world 1` or a zone".into());
+        }
+        let Some(first) = at.and_then(|at| text[at..].strip_prefix("zone ")) else {
+            return Ok(Told { heroes, home, zones: Vec::new() });
         };
         let one = |part: &str| {
             let (name, own) = part.split_once('\n').unwrap_or((part, ""));
@@ -47,7 +92,8 @@ impl Traits {
             let own = Traits::read(own).map_err(|e| format!("{name}: {e}"))?;
             Ok((name, own))
         };
-        first.split("\nzone ").map(one).collect()
+        let zones = first.split("\nzone ").map(one).collect::<Result<_, String>>()?;
+        Ok(Told { heroes, home, zones })
     }
 }
 
@@ -84,10 +130,18 @@ mod tests {
 
     #[test]
     fn a_world_has_those_of_all_its_zones() {
-        let all = Traits::read_all("zone a\ntraits 1\nback 0.5\nzone b-c\ntraits 1\n").unwrap();
-        assert_eq!(all.iter().map(|a| (&a.0[..], a.1.looks.own.back)).collect::<Vec<_>>(), [("a", 0.5), ("b-c", 0.0)]);
-        assert_eq!(Traits::read_all(""), Ok(Vec::new()));
-        assert!(Traits::read_all("traits 1\n").is_err());
-        assert!(Traits::read_all("zone a\ntraits 1\nback x\n").unwrap_err().starts_with("a: "));
+        let zones = "zone a\ntraits 1\nback 0.5\ncalled An  A\nhero elf Wood Elf\nzone b-c\ntraits 1\n";
+        let all = Told::read(zones).unwrap();
+        assert!(all.heroes.is_empty());
+        let a = &all.zones[0].1;
+        let elf = Lives { name: "elf".into(), text: "Wood Elf".into() };
+        assert_eq!((&a.called[..], a.hero.clone()), ("An A", Some(elf)));
+        let headed = Told::read(&format!("world 1\nhome a\nhero spirit\nhero elf\n{zones}")).unwrap();
+        assert_eq!(headed.home.as_deref(), Some("a"));
+        assert_eq!((headed.heroes, &headed.zones), (vec!["spirit".to_string(), "elf".into()], &all.zones));
+        assert_eq!(all.zones.iter().map(|a| (&a.0[..], a.1.looks.own.back)).collect::<Vec<_>>(), [("a", 0.5), ("b-c", 0.0)]);
+        assert_eq!(Told::read(""), Ok(Told::default()));
+        assert!(Told::read("traits 1\n").is_err());
+        assert!(Told::read("zone a\ntraits 1\nback x\n").unwrap_err().starts_with("a: "));
     }
 }

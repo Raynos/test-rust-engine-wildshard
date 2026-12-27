@@ -45,7 +45,8 @@ use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
 use crate::looks::{light_of_all, takes_shadows};
-use crate::traits::Traits;
+use crate::traits::{Told, Traits};
+use crate::who::Who;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
@@ -152,6 +153,8 @@ struct Kind {
     brief: Brief,
     /// What it says of itself, from the start too.
     traits: Traits,
+    /// Who lives there, by the world's list.
+    hero: Option<Who>,
     /// Its file is open. Until then `facts` has only the head, there are no shaders, and its far shape
     /// stands wherever it is.
     is_open: bool,
@@ -453,8 +456,8 @@ impl World {
     }
 
     /// The hero that the zone at a cell has.
-    pub fn hero_of(&self, cell: [i32; 2]) -> Option<crate::who::Who> {
-        crate::who::Who::of_zone(&self.kinds[self.kind_at(cell)? as usize].name)
+    pub fn hero_of(&self, cell: [i32; 2]) -> Option<Who> {
+        self.kinds[self.kind_at(cell)? as usize].hero
     }
 
     /// Goes on from [`Loading::start`] once the graphics card is there.
@@ -468,7 +471,7 @@ impl World {
         let mut briefs = None;
         let mut names = Vec::new();
         let mut found = Vec::new();
-        let mut traits = Vec::new();
+        let mut traits = Told::default();
         let odd = "a loader sent something odd";
         // All at once: one that fails must not wait for one that is still loading.
         let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
@@ -482,8 +485,11 @@ impl World {
                 names = list.iter().filter_map(|n| n.as_string()).collect();
             }
             if let Some(text) = get(&first, "traits").as_string() {
-                match Traits::read_all(&text) {
-                    Ok(all) => traits.extend(all),
+                match Told::read(&text) {
+                    Ok(all) => {
+                        crate::who::meet(&all);
+                        traits = all;
+                    }
                     // Loud, because everything still works, only that no zone looks like itself.
                     Err(e) => web_sys::console::error_1(&format!("no zone has light of its own: {e}").into()),
                 }
@@ -507,8 +513,9 @@ impl World {
         };
         let mut jobs = 0;
         for k in &mut kinds {
-            if let Some((_, own)) = traits.iter().find(|t| t.0 == k.name) {
+            if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
                 k.traits = own.clone();
+                k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
             }
             k.first_job = jobs;
             jobs += k.brief.jobs;
@@ -2397,6 +2404,7 @@ impl Kind {
             name,
             brief,
             traits: Traits::default(),
+            hero: None,
             is_open: false,
             is_bare: false,
             wears_own: None,
