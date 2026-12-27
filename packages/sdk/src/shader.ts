@@ -53,7 +53,7 @@ export function checkModule(module: ShaderModule): void {
     fail(moves ? 'it moves points but maxOffset is 0' : 'maxOffset is set but it moves no points', moves ? 'set maxOffset to the farthest move in metres' : `add fn move_${module.name}, or leave maxOffset out`);
   }
   // (the cook holds the same two numbers: crates/cook/src/shader.rs)
-  if (module.nodes > 1200) fail(`it takes ${module.nodes} steps, and the most is 1200`, 'share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture');
+  if (module.nodes > 1600) fail(`it takes ${module.nodes} steps, and the most is 1600`, 'share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture');
   if (module.textures > 16) fail(`it reads ${module.textures} textures, and the most is 16`, 'put several pictures into one');
   if (module.maxOffset > 2) fail(`it moves points ${module.maxOffset} m, and the most is 2 m`, 'make the thing a mover');
   for (const [pattern, fix] of BANNED) { const hit = pattern.exec(code); if (hit) fail(`it uses ${hit[0].trim()}`, fix); }

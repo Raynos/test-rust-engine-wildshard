@@ -4,7 +4,7 @@
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
-import { ashore, cornerOf, edgeAt, GAP, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
+import { ashore, cornerOf, edgeAt, GAP, hollowed, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
 import { bankFor, GATE, IN, LEAN } from './bank.ts';
 import { cutLand, Rim, type Seg } from './rim.ts';
 import { Border, gateHeight, SIDES, type Side } from './solid.ts';
@@ -12,13 +12,14 @@ import { Curtain } from './curtain.ts';
 
 export const HALF = PITCH / 2;
 export interface Pieces { strip: OpenPack; round: OpenPack; cliff: OpenPack }
-export interface Land { edges: Record<Side, Edge>; /** The same for the verges, which go no lower than the shore. */ verges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground']; curtain: Curtain; rim: Rim }
+export interface Land { edges: Record<Side, Edge>; /** The same for the verges, which go no lower than the shore. */ verges: Record<Side, Edge>; corners: { nw: number; ne: number; sw: number; se: number }; ground: Border['ground']; curtain: Curtain; rim: Rim; /** Bridges hang out of its gates: nothing drives in, and the verge lies under them. */ barred: boolean }
 export type Colours = Record<Side, Vec3>;
 
-/** What a zone's sides look like to a road. `shore`: how far down a verge runs where the zone ends in water. */
-export function landOf(open: OpenPack, shore?: number): Land {
-  const border = new Border(open), edges = Object.fromEntries(SIDES.map((s) => [s, border.edge(s)])) as Record<Side, Edge>, verges = Object.fromEntries(SIDES.map((s) => [s, ashore(edges[s], shore)])) as Record<Side, Edge>, { north, east, south, west } = verges;
-  return { edges, verges, ground: border.ground, curtain: new Curtain(open), rim: new Rim(open), corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
+/** What a zone's sides look like to a road. `shore`: how far down a verge runs where the zone ends in water. `hollow`: how
+ * deep the verge lies at the gates of a zone whose own bridges hang out of them over the strip. */
+export function landOf(open: OpenPack, shore?: number, hollow?: number): Land {
+  const border = new Border(open), edges = Object.fromEntries(SIDES.map((s) => [s, border.edge(s)])) as Record<Side, Edge>, verges = Object.fromEntries(SIDES.map((s) => [s, hollowed(ashore(edges[s], shore), hollow)])) as Record<Side, Edge>, { north, east, south, west } = verges;
+  return { barred: hollow !== undefined, edges, verges, ground: border.ground, curtain: new Curtain(open), rim: new Rim(open), corners: { nw: cornerOf(west, -1, north, -1), ne: cornerOf(east, -1, north, 1), sw: cornerOf(west, 1, south, -1), se: cornerOf(east, 1, south, 1) } };
 }
 /** The gates, by side: how high the land is there, and whether a road can go in. */
 export const gatesOf = (land: Land): Record<Side, { height: number | null; open: boolean }> => Object.fromEntries(SIDES.map((s) => [s, gateHeight(land.edges[s])])) as Record<Side, { height: number | null; open: boolean }>;
@@ -98,6 +99,14 @@ function clip(poly: P[], axis: 0 | 2, sign: 1 | -1): P[] {
 }
 /** The verge takes over the land's edge where the two are no further apart than this. */
 const MEET = 0.6;
+/** Where the road ends and its kerb begins, how broad a kerb is, and half of what turns in at a gate (zones/roads/parts/shape.ts). */
+const ROAD = 7.5, KERB = .28, TURN = 4;
+/** The part of a ground with only these triangles, and only the points they use. */
+function only(points: readonly number[], uvs: readonly number[], tris: readonly number[], turned: readonly number[] = []): { points: number[]; uvs: number[]; turned: number[]; tris: number[] } {
+  const known = new Map<number, number>(), out = { points: [] as number[], uvs: [] as number[], turned: [] as number[], tris: [] as number[] };
+  for (const i of tris) { let k = known.get(i); if (k === undefined) { known.set(i, (k = known.size)); out.points.push(...points.slice(i * 3, i * 3 + 3)); out.uvs.push(...uvs.slice(i * 2, i * 2 + 2)); if (turned.length) out.turned.push(...turned.slice(i * 3, i * 3 + 3)); } out.tris.push(k); }
+  return out;
+}
 /** Room between a whole copy and the edge of the cell. */
 const CLEAR = 0.01;
 /** A zone whose land has a material of this name wants it on its verges and cliffs too: a mist of its own must not end at the land's edge. It has to use the points' colours. */
@@ -105,7 +114,7 @@ export const DRESS = 'land-and-verges';
 
 /** The zone with its roads, as one pack. `colours` are the land's own, linear, for its verges and cliffs. */
 export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Colours): { pack: Pack; data: PackData; notes: string[]; first: number; verge: ReturnType<typeof vergeOf> } {
-  const data = new PackData(), pack = structuredClone(zone.pack), first = pack.instances.length, notes: string[] = [];
+  const whole = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), data = new PackData(), pack = structuredClone(zone.pack), first = pack.instances.length, notes: string[] = [];
   copyArrays(pack, zone, data);
   const stand = Object.fromEntries(SIDES.map((s) => [s, cliffsOf(land, s)])) as Record<Side, ReturnType<typeof cliffsOf>>, cliffs = SIDES.filter((s) => stand[s].some(Boolean)), walled = SIDES.filter((s) => !stand[s].some(Boolean) && needsCliff(land.edges[s], endsOf(land, s), land.verges[s]));
   let low = Infinity, high = -Infinity;
@@ -159,6 +168,16 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       if (!tris.length) return;
       let colour = tint && Float32Array.from(tint);
       if (/verge/.test(mesh.name)) { const [x, , z] = middle(points, tris), sides: Side[] = Math.min(Math.abs(x), Math.abs(z)) > SIDE ? [x < 0 ? 'west' : 'east', z < 0 ? 'north' : 'south'] : [sideAt(x, z)]; colour = Float32Array.from([0, 1, 2].map((k) => sides.reduce((a, s) => a + colours[s][k], 0) / sides.length).concat(1)); }
+      // No road turns in where a bridge hangs: that piece of it is grass like the rest, and has no kerbs.
+      if (land.barred && /^(asphalt|kerb)$/.test(mesh.name)) {
+        const mouth: number[] = [], road: number[] = [], inside = (i: number): boolean => { const ax = Math.abs(points[i * 3]), az = Math.abs(points[i * 3 + 2]); return HALF - Math.max(ax, az) > ROAD + (mesh.name === 'kerb' ? 0 : KERB) - 1e-3 && Math.min(ax, az) < TURN + KERB + 1e-3; };
+        for (let t = 0; t < tris.length; t += 3) { const tri = tris.slice(t, t + 3); (tri.every(inside) ? mouth : road).push(...tri); }
+        if (mouth.length && mesh.name === 'asphalt') {
+          const green = p.instances.findIndex((v) => p.meshes[v.mesh].name.startsWith('verge')), m = middle(points, mouth), { points: P2, uvs: U2, tris: T2 } = only(points, uvs, mouth);
+          grounds.push({ mesh: `verge mouth, ${name}`, points: P2, uvs: U2, turned: [], tris: T2, put: (k) => { const i = pack.instances.push({ mesh: k, material: materials[p.instances[green].material], space: 0, xf: data.add(whole, 12), tint: data.add(Float32Array.of(...colours[sideAt(m[0], m[2])], 1), 4), kind: p.instances[green].kind }) - 1; pack.colliders.push({ mesh: k, instances: i, surface: 'grass' }); } });
+        }
+        if (mouth.length) { const left = only(points, uvs, road, turned); grounds.push({ mesh: `${mesh.name}, ${name}`, points: left.points, uvs: left.uvs, turned: left.turned, tris: left.tris, put: (k) => put(k, whole, colour) }); return; }
+      }
       grounds.push({ mesh: `${mesh.name}, ${name}`, points, uvs, turned, tris, put: (m) => put(m, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0), colour) });
     });
     return materials;
@@ -166,7 +185,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
   const looks = lay(pieces.strip, SIDES.map((s) => ({ place: STRIPS[s], name: s })));
   lay(pieces.round, ROUNDS.map((place) => ({ place, name: `${place.z < 0 ? 'north' : 'south'}-${place.x < 0 ? 'west' : 'east'} corner` })));
 
-  const strip = pieces.strip.pack, verge = strip.instances.find((g) => strip.meshes[g.mesh].name.startsWith('verge')), whole = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0);
+  const strip = pieces.strip.pack, verge = strip.instances.find((g) => strip.meshes[g.mesh].name.startsWith('verge'));
   if (!verge) throw new Error('The strip has no verge');
   // Of the cliff piece only the rock's look is used: every bank makes its own shape.
   const rocks = pieces.cliff.pack, rock = cliffs.length ? lay(pieces.cliff, [])[rocks.instances[0].material] : -1;

@@ -44,6 +44,9 @@ export function readEdge(ground: (x: number, z: number) => number | null, side: 
 const bank = (y: number): number => Math.min(BANK, Math.max(-BANK, y));
 /** An edge for the verge of a zone that ends in water: it runs out as a beach at `shore`, just under the still water, and what is deeper is a cliff's. */
 export const ashore = (edge: Edge, shore: number | undefined): Edge => (shore === undefined ? edge : edge.map((y) => Math.max(shore, y ?? VOID)));
+/** An edge for the verge under a bridge that hangs out of the gate: a hollow this deep, as wide as a gate's island, that climbs to the land's own edge on both sides. */
+export const HOLLOW = { wide: 14, out: 24 } as const;
+export const hollowed = (edge: Edge, deep: number | undefined): Edge => (deep === undefined ? edge : edge.map((y, i) => { const s = Math.abs((i / (edge.length - 1)) * 2 * SIDE - SIDE); return s >= HOLLOW.out ? y : Math.min(y ?? VOID, mix(-deep, Math.max(-BANK, y ?? VOID), smooth(HOLLOW.wide, HOLLOW.out, s))); }));
 /** The height all pieces share where four squares meet: the middle of the two edges that end at this corner. */
 export const cornerOf = (a: Edge, aEnd: -1 | 1, b: Edge, bEnd: -1 | 1): number => (bank(edgeAt(a, aEnd * SIDE)) + bank(edgeAt(b, bEnd * SIDE))) / 2;
 /** The height of the verge at the border. `corners`: the heights at s = -250 and at s = 250. */

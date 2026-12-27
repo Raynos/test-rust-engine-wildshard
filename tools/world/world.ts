@@ -4,6 +4,8 @@
 //     The zone with its own half of the roads round it. `--look` takes the colour of its sides from an earlier cook.
 //     It fails, and leaves the pack at <out.wspack>.faulty, if one can see under the land from the road, or if the ring lies in
 //     the same plane as the zone's own surfaces. `--anyway` lists such places and goes on.
+//     `--hollow 12`: bridges of the zone's own hang out of its four gates over the strip. The verge lies that deep under them, the
+//     bridges end in the road's bank, and no road turns in.
 //   node tools/world/world.ts over <zone.wspack>
 //     Lists what the zone puts past its own 250 m, where the roads go. Give it the pack without roads.
 //   node tools/world/world.ts layout <layout.json> --size 81 [--seed 81] [--kinds a,b,c] [--middle village] [--packs out]
@@ -23,7 +25,7 @@ import { SIDES } from './src/solid.ts';
 import { overRing, sayOver } from './src/over.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'shore', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
+const words: string[] = [], flags = new Map<string, string>(), alone = new Set(['turn', 'no-trailer', 'anyway']), known = new Set([...alone, 'look', 'shore', 'hollow', 'pieces', 'audit', 'size', 'seed', 'kinds', 'middle', 'packs', 'ending', 'shards']);
 for (let i = 2; i < process.argv.length; i++) {
   const w = process.argv[i], name = w.slice(2);
   if (!w.startsWith('--')) { words.push(w); continue; }
@@ -61,7 +63,7 @@ function sayStale(from: string, slug: string): void {
 function ring(from: string, to: string): void {
   const at = flags.get('pieces') ?? join(ROOT, 'out'), pieces: Pieces = { strip: readPack(join(at, 'road-strip.wspack')), round: readPack(join(at, 'road-round.wspack')), cliff: readPack(join(at, 'road-cliff.wspack')) };
   // Read once: a pack may be rebuilt at any moment, and the hash must be of what was used.
-  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone, flags.has('shore') ? Number(flags.get('shore')) : undefined), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look'), zone.pack.spaces[0]));
+  const file = new Uint8Array(readFileSync(from)), hash = createHash('sha256').update(file).digest('hex'), zone = openPack(file), land = landOf(zone, flags.has('shore') ? Number(flags.get('shore')) : undefined, flags.has('hollow') ? Number(flags.get('hollow')) : undefined), { pack, data, notes, first, verge } = addRing(zone, pieces, land, coloursFrom(flags.get('look'), zone.pack.spaces[0]));
   sayStale(from, zone.pack.zone.slug);
   // Under another name until it has been looked at, so nobody cooks one with faults by mistake.
   const { bytes } = writePack(`${to}.faulty`, pack, data), made = readPack(`${to}.faulty`);

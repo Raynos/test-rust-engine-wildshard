@@ -9,7 +9,8 @@ pub const GROUP_FUNCTIONS: usize = 8;
 pub const GROUP_NODES: u32 = 1_200;
 pub const GROUP_BYTES: usize = 64 * 1024;
 pub const MAX_GROUPS: usize = 8;
-pub const FUNCTION_NODES: u32 = 1_200;
+/// (A function with more steps than a group holds gets a group of its own.)
+pub const FUNCTION_NODES: u32 = 1_600;
 pub const FUNCTION_TEXTURES: u32 = 16;
 pub const MAX_OFFSET: f32 = 2.0;
 
