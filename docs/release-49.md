@@ -1,6 +1,6 @@
 # Release 49
 
-**Not online yet.** What still has to be measured stands as OPEN.
+Built and checked on 27 December 2026, not yet online.
 
 Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [48's](release-48.md), byte for byte.
 
@@ -73,7 +73,9 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 - **Walks:** 600 in each zone, nine the same as in 48. In Pine Hollow one walk was held, in 1,800 one in either release
 - **From 48 to 49 and back** with 48's service worker, in both engines, as at GitHub and as on the people's page
 - **An iPhone 13:** Low, High and the change between them. **No Android phone**
-- OPEN: coming back on the last bytes, weight, the trial of publishing
+- **Coming back, in Chrome, Firefox and Safari's engine:** right, also from 48's page and back to it
+- **Memory beside 48, in turns, the part outside the corners:** at the start 2,261 MB and 48 had 2,259, in Pine Hollow's wood 2,207 and 2,206
+- **The trial of publishing** went through whole. The one before it found the start picture coming twice, and that is mended
 
 ## Known faults
 
