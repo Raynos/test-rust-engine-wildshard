@@ -109,6 +109,25 @@ The card is no slower: in the wood, the Village and Brasscap the main step took 
 middle of three turns each. In pictures of all ten zones about 0.01 % of the dots differ at most, except on Mossgate's
 wood: its fine grain hangs on the last digits of the normal, which is a half float now, so there 0.7 to 1 % differ.
 
+### What the tables as `const` brought
+
+The driver sets blocks of 8.4 MB aside for the largest array that a shader keeps for itself, times all the pixels it can
+work on at once. An empty page has 39 of them. Brasscap's 56 lamp colours in a `let` alone cost 17 more, about 142 MB; as
+a `const` they cost nothing. Blocks in the graphics process, 3456 x 2234, on 26 and 27 December, three runs of each page:
+
+| Place         | Tables as `let` | As `const`  |   Less |
+|---------------|----------------:|------------:|-------:|
+| Start         |     70 = 587 MB | 53 = 445 MB | 142 MB |
+| Brasscap, far |     70 = 587 MB | 53 = 445 MB | 142 MB |
+| Camp          |     70 = 587 MB | 59 = 495 MB |  92 MB |
+| Wood          |     70 = 587 MB | 59 = 495 MB |  92 MB |
+
+All three runs gave the same numbers. The picture costs the card 1.0 to 1.2 M clocks less in Brasscap from afar, and the
+same in the wood. In 21 views of all ten zones two pages differ by no more than one page from itself.
+
+Whoever compares two builds: `world.kinds` has to be made by the code of each. A page leaves another one aside without a
+word and opens some zones later. The first numbers for these tables were wrong for that.
+
 ### Middle against large buffers in motion
 
 `pools=middle` has 32,000 shape pages instead of 49,152, 12,288 tiles instead of 16,384 and 24 instead of 39 Mi
@@ -130,9 +149,13 @@ December, other work on the machine. The middle of three; detail 1 is as fine as
 | Brasscap, rest    |          1.00 / 1.00 | 1.00 / 1.00 |   3581 / 2155 |
 | Brasscap, turn    |          1.00 / 1.00 | 1.00 / 1.00 |    1664 / 289 |
 
-Nothing was left out in any of them. Wherever detail falls, the shape pages are what is full, never the tiles. Large
+Nothing was left out in any of them. Wherever detail falls, the shape pages are what is full. Large
 has more late pages because it asks for finer ones. So a smaller buffer costs nothing in the wood and in Brasscap, and
 a third of the land's detail in Sky Reach and Cratefall: there the shapes must take fewer pages first.
+
+Tiles are another matter. The wood needs 9,850 of them now, by `full.tiles` times the 13,926 that may be asked for, and
+Nine Dragon about 12,700. 8,192 tiles would allow 6,963. When they run short only the textures get less sharp, so that is
+a choice for step 5: 134 MB against textures that stay sharp to about 80 % of the distance.
 
 ## Where it has to go
 
