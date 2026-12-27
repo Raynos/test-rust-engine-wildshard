@@ -1,0 +1,19 @@
+// What leaves by distance shrinks towards its own origin, so that has to lie in the middle of its shape. On 27 December it lay in the
+// middle of the zone, 80 m off, and the market's awnings flew apart.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BoxGeometry, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { split } from '../src/split.ts';
+
+test('every piece has its origin in its own middle, and stays where it was', () => {
+  const material = new MeshStandardMaterial(), thin = new Mesh(new BoxGeometry(0.1, 3, 0.1).translate(58, -54, -14), material), wide = new Mesh(new BoxGeometry(4, 4, 4).translate(70, -50, -30), material);
+  const pieces = split([thin, wide], { cell: 40, fine: [{ wide: 0.3, gone: 105, thin: 75 }], name: 'trial' });
+  assert.ok(pieces.length >= 2);
+  const all = { low: new Vector3(Infinity, Infinity, Infinity), high: new Vector3(-Infinity, -Infinity, -Infinity) };
+  for (const m of pieces) {
+    m.geometry.computeBoundingBox(); m.updateMatrixWorld(true); const box = m.geometry.boundingBox!;
+    assert.ok(box.getCenter(new Vector3()).length() < 0.05, `${m.name} has its origin ${box.getCenter(new Vector3()).length().toFixed(1)} m from its middle`);
+    const there = box.clone().applyMatrix4(m.matrixWorld); all.low.min(there.min); all.high.max(there.max);
+  }
+  assert.ok(all.low.distanceTo(new Vector3(57.95, -55.5, -32)) < 0.05 && all.high.distanceTo(new Vector3(72, -48, -13.95)) < 0.05);
+});

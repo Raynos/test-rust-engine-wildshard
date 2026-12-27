@@ -68,7 +68,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   console.log(`cover: ${floor.rocks} rocks, ${floor.wood} stumps, logs, branches and roots, ${floor.cliffs} cliff pieces, ${floor.ferns} ferns, ${floor.grass} tufts; ${floor.past} pieces left out for reaching past the edge; nothing grows on ${Math.round(bare.spots / 4)} m2 that are built on or open`);
 
   for (const text of [
-    'haze: one colour in all directions; in the room it warms towards the sun',
+    'haze: in the room its colour also grows up to a third brighter with height',
     'light shafts, vignette, grain and lens fringes: they depend on the place on screen',
     'bloom: here only light brighter than white glows; in the room it starts below that',
     'the soft second sun from behind became part of the light from above',
