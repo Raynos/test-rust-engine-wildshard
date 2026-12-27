@@ -4,6 +4,9 @@
 //              from the road where the land stands higher, from the land where it lies lower
 //   overlaps   places where a surface of the ring lies within 20 cm of one of the zone's that faces the same way: near by
 //              the two flicker, and far away, once both are simpler, one cuts through the other
+//
+// A pack counts as shut only when this AND the cook's own reader (crates/cook, `holes`) say so. That one also looks at a slant, and judges by itself the part of a zone that
+// stays from afar; this one looks finer along the line, names what is cut open there, and is over in seconds. So every job that makes a pack with its ring ends with both.
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { SIDE, VOID } from '../../../zones/roads/bend.ts';
 import { Curtain, goesAfar, OUTSIDE, type Stretch } from './curtain.ts';
