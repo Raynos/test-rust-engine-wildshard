@@ -48,6 +48,12 @@ test('a release that has everything passes, with a packed world file too', () =>
   assert.deepEqual(r.wrong(), []);
 });
 
+test('a page may ask for page.html before it is laid out to go online', () => {
+  const r = release();
+  put(join(r.page, 'states.js'), 'made("page.html")');
+  assert.deepEqual(r.wrong(), []);
+});
+
 test('each file that is taken away is missed, and nothing else', () => {
   for (const [where, name] of [
     ['data', 'horse.wshero'], ['data', 'moves.wshero'], ['data', 'rook.wshero'], ['data', 'dunes.wshard'], ['data', 'music-roads.m4a'],

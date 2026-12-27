@@ -23,7 +23,12 @@ if [ "$have" != "$want" ]; then
 fi
 command -v wasm-opt >/dev/null || { echo "web/build.sh needs wasm-opt (brew install binaryen)." >&2; exit 1; }
 
-cargo build --release --target wasm32-unknown-unknown -p client ${FEATURES:+--features "$FEATURES"}
+# Where an error can happen the compiler writes the file's name into the page, and for the parts from others that is a folder of
+# whoever builds. The last that fits counts. Given this way it comes on top of the flags in .cargo/config.toml, as RUSTFLAGS would not.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}" rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+names="target.wasm32-unknown-unknown.rustflags=['--remap-path-prefix=$HOME=/home', '--remap-path-prefix=$PWD=/engine', '--remap-path-prefix=$rustup_home=/rustup', '--remap-path-prefix=$cargo_home=/cargo']"
+
+cargo build --config "$names" --release --target wasm32-unknown-unknown -p client ${FEATURES:+--features "$FEATURES"}
 out="$CARGO_TARGET_DIR/web"
 rm -rf "$out"
 mkdir -p "$out" "$dist"
@@ -34,7 +39,7 @@ wasm-opt "${WASM_OPT:--O3}" --enable-simd --enable-bulk-memory --enable-bulk-mem
   --enable-reference-types --enable-multivalue \
   "$out/client_bg.wasm" -o "$dist/client_bg.wasm"
 # The inhabitants of a page without a server, in a small file that comes after the player can fly.
-cargo build --release --target wasm32-unknown-unknown -p life
+cargo build --config "$names" --release --target wasm32-unknown-unknown -p life
 wasm-bindgen --target no-modules --no-typescript --out-dir "$out" --out-name life \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/life.wasm"
 wasm-opt "${WASM_OPT:--Oz}" --enable-simd --enable-bulk-memory --enable-bulk-memory-opt \
@@ -42,7 +47,7 @@ wasm-opt "${WASM_OPT:--Oz}" --enable-simd --enable-bulk-memory --enable-bulk-mem
   --enable-reference-types --enable-multivalue \
   "$out/life_bg.wasm" -o "$dist/life_bg.wasm"
 cat "$out/life.js" web/life/folk.js > "$dist/folk.js"
-cp web/*.js web/*.css web/*.webp web/*.txt web/fresh.html "$out/client.js" "$dist/"
+cp web/*.js web/*.css web/*.webp web/*.txt web/*.png web/*.webmanifest web/fresh.html "$out/client.js" "$dist/"
 python3 web/one-worker.py "$out/client.js" web/worker.js "$dist/worker.js"
 # A zone from another repository: MORE_ZONES="/path/to/mill /path/to/pier".
 # A zone that goes out in an older state for one release has the pictures of that state: tools/world/src/old.ts. Most often there is none.
@@ -56,3 +61,8 @@ commit=${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)} chan
 sed "s/@build@/$commit, $(date '+%Y-%m-%d %H:%M')/; s/@engine@/$commit$changed/" web/index.html > "$dist/index.html"
 [ -z "${PEOPLE_SERVER:-}" ] || echo "This page connects everybody who opens it to $PEOPLE_SERVER"
 echo "$dist/client_bg.wasm is $(($(wc -c < "$dist/client_bg.wasm") / 1024)) KB"
+if grep -rqaF -e "$HOME/" -e "$PWD/" "$dist"; then
+  echo "web/build.sh: a folder of this computer stands in the page:" >&2
+  grep -rlaF -e "$HOME/" -e "$PWD/" "$dist" >&2
+  exit 1
+fi

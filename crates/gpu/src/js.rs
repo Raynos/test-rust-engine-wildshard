@@ -4,6 +4,10 @@
 use js_sys::{Array, Function, JsString, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+/// A small script that fetches another one and runs it, for a browser that refuses that one as a worker. In front of it goes
+/// `const address = "...";`.
+pub const ANYWAY: &str = include_str!("anyway.js");
+
 /// A plain JavaScript object: `obj(&[("size", 16.into())])`.
 pub fn obj(fields: &[(&str, JsValue)]) -> Object {
     let o = Object::new();

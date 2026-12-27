@@ -1,7 +1,7 @@
 // Starts a worker whose script the browser refuses to start as a worker. Safari deletes the service worker of a page that nobody has
 // touched, some 5 s after its first start. Without it GitHub's server sends no headers for shared memory, and such a page may only
 // start workers that have them. A worker from a blob has those of the page, and it may read the script as any other file.
-// `live.rs` puts `address`, the script's own, in front of this.
+// `live.rs` and `makers.js` put `address`, the script's own, in front of this.
 const early = [], real = self.fetch;
 // A blob's address leads nowhere, so what the script asks for goes out from its own.
 self.fetch = (what, ...more) => real(typeof what === "string" ? new URL(what, address) : what, ...more);

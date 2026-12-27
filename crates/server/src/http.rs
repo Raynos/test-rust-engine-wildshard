@@ -301,6 +301,7 @@ fn mime(path: &Path) -> &'static str {
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "json" | "map" => "application/json",
+        "webmanifest" => "application/manifest+json",
         "wasm" => "application/wasm",
         "wgsl" | "txt" | "md" => "text/plain; charset=utf-8",
         "png" => "image/png",

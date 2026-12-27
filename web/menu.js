@@ -302,12 +302,33 @@
     items[name] = { button: b, fact };
     return b;
   };
+  /** On a phone, in the pause: what has no button on the picture. Each goes back into the world and does it there. */
+  const move = (text, code) => button("item", () => {
+    fly();
+    for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+  }, make("b", "", text));
+  const waves = move("Wave", "KeyV"), boards = move("Board", "KeyB"), noclip = move("Noclip", "KeyN"), moves = make("div", "moves", waves, boards, noclip);
+  waves.setAttribute("aria-label", "Wave to others");
+  moves.hidden = true;
+  function showMoves() {
+    const { walking, riding, mount = 0, swims = 0 } = engine()?.place?.() ?? {}, off = engine()?.progress?.().way !== NOCLIP;
+    moves.hidden = !touch || mode !== "paused";
+    // Only what can be done just now. Nobody sees who flies.
+    waves.hidden = !walking;
+    boards.hidden = swims === 2 || mount > 1;
+    boards.setAttribute("aria-label", riding && mount < 2 ? "Get off the hoverboard" : "Onto the hoverboard");
+    noclip.hidden = !!walking;
+    moves.hidden ||= waves.hidden && boards.hidden && noclip.hidden;
+    noclip.setAttribute("aria-label", "Fly through everything, or not");
+    noclip.setAttribute("aria-pressed", String(!off && !walking));
+  }
+
   // Real people meet on the page that the people's server hands out itself. It lets no other page in, so GitHub's leads there.
   const withOthers = item("Play with others", null, () => location.assign("https://rust-engine-test.wildshard.io/"));
   withOthers.classList.add("others");
   withOthers.hidden = !location.hostname.endsWith(".github.io");
   set(items["Play with others"].fact, "online");
-  const nav = make("nav", "", play, come, soon, withOthers, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  const nav = make("nav", "", play, come, soon, withOthers, moves, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
   set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
   const board = make("section", "sheet");
@@ -388,11 +409,12 @@
   }
 
   /** Sends the camera to a place and waits until it looks right there, but never long. While the world
-   *  is still arriving, the ground near by comes later than that. */
-  async function stand(pose) {
+   *  is still arriving, the ground near by comes later than that. `soon`: only until one can fly there, as PLAY does with
+   *  the first view. The detail comes in flight. */
+  async function stand(pose, soon = false) {
     atStart = false;
     const mine = turn, most = whole() ? COVER_MOST_MS : COARSE_MOST_MS, settled = engine().pose(pose).then(() => true, () => true);
-    let coming = false, note = null;
+    let coming = false, note = null, from = null;
     const began = performance.now(), since = () => performance.now() - began;
     // The engine says when the ground there is missing, and when it has come. If it never says so,
     // the time alone decides.
@@ -402,6 +424,11 @@
       if (!there) coming = true;
       else if (coming) break;
       if (coming && since() > most) note ??= say("The ground here is still arriving.");
+      if (!soon) continue;
+      // The engine has the camera there, and has drawn from there: what it says now is about that place.
+      const { cell, at, frames } = engine().progress(), isThere = there && cell[0] === pose[1] && cell[1] === pose[2] && Math.hypot(...at.map((x, i) => x - pose[3 + i])) < 1;
+      from = isThere ? from ?? frames : null;
+      if (isThere && frames - from >= 3) break;
     }
     note?.remove();
   }
@@ -430,7 +457,7 @@
     root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
-    engine()?.overlay?.((next === "flying" || next === "touring") && numbers());
+    engine()?.overlay?.((next === "flying" || next === "touring") && numbers() && !touch);
     if (!open) closeSheet(false);
   }
 
@@ -459,6 +486,7 @@
     if (entered) return;
     entered = true;
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
+    engine().short?.(!saved.long);
     if (saved.hero !== undefined) engine().hero?.(saved.hero);
     engine().callMe?.(myName());
   }
@@ -504,7 +532,7 @@
   }
 
   /** Puts the camera into a zone, behind its still picture until the zone is all there. */
-  async function arrive(kind, from, pose = spot(kind, from)) {
+  async function arrive(kind, from, pose = spot(kind, from), soon = false) {
     const mine = ++turn;
     setMode("arriving");
     root.classList.remove("live");
@@ -513,7 +541,7 @@
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    await stand(pose);
+    await stand(pose, soon);
     if (mine !== turn) return;
     root.classList.add("live");
     await fade();
@@ -550,6 +578,7 @@
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
+    showMoves();
     if (world) fillCards();
     mark(kind);
     play.focus({ preventScroll: true });
@@ -707,8 +736,10 @@
   function controlsSheet() {
     // What `web/touch.js` puts on the picture, by the names it has there.
     const keys = touch && document.querySelector('script[src*="touch.js"]') ? [
-      [["Left half"], "move: put a thumb down and push"], [["Right half"], "look around"], [["UP", "DOWN"], "higher, lower: hold it"], [["+", "−"], "faster, slower"],
-      [["NOCLIP"], "on or off: fly through everything, or not"], [["WALK"], "walk, or fly again"], [["BOARD"], "onto the hoverboard, or off it"], [["WAVE"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["RIDE"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"], [["MAP"], "the world, and where to go"], [["UP"], "on foot and on the board: jump; on foot, hold it in the air to glide"], [["UP", "DOWN"], "in water: up or out of it, and dive"], [["MENU"], "this menu"],
+      [["Stick"], "move; at the rim you run, and in the air it is fastest over the rim"], [["Picture"], "look around: draw a finger over it"],
+      [["JUMP"], "on foot, on the board and on a ride; on foot, hold it in the air to glide"], [["FLY"], "into the air, and LAND down again"], [["UP", "DOWN"], "in the air, in water and on a ship: hold it"],
+      [["RIDE"], "onto the zone's own mount: a horse, say, or a boat where there is water; a ship waits where you leave it, and others can stand on it"], [["BOARD"], "where a zone has none: the hoverboard"], [["GET OFF"], "off what you ride"],
+      [["Round map"], "a tap opens the world, and where to go; one on the line under it brings all numbers"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["This menu"], "Wave on foot, Board, and in the air Noclip: fly through everything, or not"],
     ] : [
       [["Mouse"], "look; click the picture first"], [["W", "A", "S", "D"], "fly"], [["Q", "E"], "down, up"],
       [["Wheel"], "how fast"], [["N"], "noclip on or off: fly through everything, or not"], [["F"], "walk, or fly again"], [["B"], "onto the hoverboard, or off it"], [["V"], "wave to others, on foot or on a ride"], [["⌂"], "at a name: somebody who lives here, played by the computer"], [["H"], "onto the zone's own mount, or off it: a horse, say, or a boat where there is water; where a zone has none, nothing comes; a ship waits where you leave it, and others can stand on it"],
@@ -736,8 +767,14 @@
 
   function settingsSheet() {
     const rows = [];
+    if (touch) rows.push(choices("Flying speed", saved.flies ?? "usual", [["Slow", "slow"], ["Usual", "usual"], ["Fast", "fast"]], (to) => { saved.flies = to; save(); }));
     if (!engine() || engine().overlay) {
-      rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+      if (touch) rows.push(choices("All numbers", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
+      else rows.push(choices("Numbers in the corner", numbers() && (saved.long ? "all" : "short"), [["Short", "short"], ["All", "all"], ["Off", false]], (on) => {
+        Object.assign(saved, { numbers: !!on, long: on === "all" });
+        save();
+        engine()?.short?.(!saved.long);
+      }));
     }
     rows.push(...graphicsRow());
     if (!engine() || engine().mouseSpeed) {
@@ -755,7 +792,14 @@
     rows.push(musicRow());
     if (engine()?.callMe) rows.push(nameRow());
     rows.push(...heroRow());
-    return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
+    return [...rows, ...savedRow(), ...detailsRow(), ...appRow(), creditsRow()];
+  }
+
+  /** The page as an app, without the browser's bars. An iPhone has no button for a page to ask it with. */
+  function appRow() {
+    if (!touch || navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches) return [];
+    const how = "standalone" in navigator ? "Share, then Add to Home Screen" : "the browser's menu, then Add to home screen";
+    return [make("p", "", `The whole screen, without the browser's bars: ${how}. It downloads the world once more there.`)];
   }
 
   /** What helps us with a computer on which the world is slow or looks wrong. It goes nowhere by itself. */
@@ -1026,7 +1070,7 @@
       e.stopImmediatePropagation();
       if (!e.repeat) void flyByItself();
     } else if (mode === "flying" && (e.code === "KeyN" || e.code === "KeyF")) {
-      if (!e.repeat) void sayWay();                          // and the engine hears it too
+      if (!e.repeat && !(touch && e.code === "KeyF")) void sayWay();                          // and the engine hears it too
     } else if (mode === "title" || mode === "paused") {
       e.stopImmediatePropagation();                          // the camera hears none of it
       if (e.target.classList?.contains("name") && e.code !== "Escape") return;
@@ -1055,7 +1099,7 @@
     const now = window.loadingScreen?.progress?.();
     if (!now) return;
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
-    set(comeText, now.trouble || now.moving || (now.light ? now.near || "Loading" : null) || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    set(comeText, now.trouble || now.moving || now.prepares || (now.light ? now.near || "Loading" : null) || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
     // Before it works it says what it waits for, where the loading screen knows that.
     const can = early(), waits = can || now.light || !now.near ? "" : now.near;
@@ -1126,8 +1170,16 @@
     } else if (mode === "title") {
       engine().overlay?.(false);
       void show();
-    } else if (isHome(chosen) || numberOf(chosen) < 0) fly();
+    } else if (back?.pose) void goBack(back);
+    else if (isHome(chosen) || numberOf(chosen) < 0) fly();
     else void arrive(chosen);
+  }
+  /** As before the page loaded itself again: the same place, and on foot or on the board if it was so. */
+  async function goBack({ kind, pose, way, rides }) {
+    await arrive(kind ?? chosen, null, pose, true);
+    if (mode !== "flying" || !(way > 0)) return;
+    const code = rides ? "KeyB" : way === WALKING ? "KeyF" : "KeyN";
+    for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
   }
   /** For good: the page goes on without a menu. */
   function leave() {
@@ -1137,8 +1189,13 @@
     document.getElementById("loading")?.removeAttribute("inert");  // its buttons are all there is now
   }
 
-  /** For the loading screen's own button, after PLAY was pressed too soon. */
-  window.menu = { fly: () => go(true), map, mode: () => mode, goTo: (kind, pose) => arrive(kind, null, pose) };
+  /** All numbers, or none again. On a phone `map.js` shows them, elsewhere the engine. */
+  function turnNumbers() {
+    saved.numbers = !numbers();
+    save();
+  }
+  /** For the loading screen's own button, after PLAY was pressed too soon, and for the maps. */
+  window.menu = { fly: () => go(true), map, mode: () => mode, sheet: () => sheet, goTo: (kind, pose) => arrive(kind, null, pose), numbers, turnNumbers };
 
   set(cardsName, "Where do you want to start?");
   set(cardsHelp, "← → to choose, Enter to play");
@@ -1146,6 +1203,12 @@
   try {
     before = sessionStorage.getItem(PLAYED);
     if (crossOriginIsolated) sessionStorage.removeItem(PLAYED);
+  } catch { /* no storage */ }
+  /** Where the player was when the page loaded itself again: `states.js` has written it. */
+  let back = null;
+  try {
+    back = JSON.parse(sessionStorage.getItem("engine2.back"));
+    if (crossOriginIsolated) sessionStorage.removeItem("engine2.back");
   } catch { /* no storage */ }
   if (before) chosen = before;
   void still(chosen);

@@ -114,7 +114,8 @@ rest.
 
 What is new in each release: `docs/release-51.1.md` and the ones before it. How to go on
 with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
-[docs/DONE.md](docs/DONE.md).
+[docs/DONE.md](docs/DONE.md). The line to the other players, and what the player is told when
+something goes wrong: [docs/network.md](docs/network.md).
 
 **Where it runs:**
 

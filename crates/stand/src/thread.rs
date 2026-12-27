@@ -862,6 +862,11 @@ impl DedicatedWorkerGlobalScope {
         HOME.with(|h| h.frame.replace(Some(f.clone())));
         Ok(0)
     }
+    /// Only one is ever open, so its number says nothing.
+    pub fn cancel_animation_frame(&self, _: i32) -> Result<(), JsValue> {
+        HOME.with(|h| h.frame.replace(None));
+        Ok(())
+    }
     pub fn location(&self) -> WorkerLocation {
         WorkerLocation
     }

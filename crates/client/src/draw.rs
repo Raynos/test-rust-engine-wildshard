@@ -42,7 +42,7 @@ use crate::needs::Shaders;
 use crate::others::Other;
 use crate::params::{Asked, Choice, Mode, Params};
 use crate::people::Me;
-use crate::report::{Now, Parts, flag, frame, job, part};
+use crate::report::{Now, Parts, flag, frame, job, part, pass};
 use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
 use crate::shown::Shown;
@@ -408,6 +408,8 @@ struct App {
     on_frame: Option<Closure<dyn FnMut(f64)>>,
     /// Frames from the browser so far, and when the last one came.
     beat: (f64, f64),
+    /// The browser's number of the frame that it was asked for last.
+    asked_frame: Cell<i32>,
 }
 
 /// A scenario being flown for a test tool.
@@ -821,6 +823,24 @@ impl App {
         }
     }
 
+    /// What H would bring, for the button on a phone: as `Now::Steed`.
+    fn offered(&self) -> f64 {
+        let Some(w) = &self.world else { return -1.0 };
+        let at = self.camera.at;
+        let is_road = at.pos.x.abs().max(at.pos.z.abs()) > crate::change::EDGE;
+        let Some(zone) = w.kind_at(at.cell).filter(|_| !is_road) else {
+            return 0.0;
+        };
+        let own = self.feet.own_mounts(zone);
+        if own.is_empty() {
+            return if self.winds.is_over() { 0.0 } else { -1.0 };
+        }
+        let spot = self.feet.spot(at).unwrap_or(Spot::Land);
+        let ahead = self.camera.yaw + std::f32::consts::PI;
+        let can = |s: &Steed| self.feet.can_have(s.mount, ahead);
+        Steed::of(own, spot, can).map_or(0.0, |s| s.told.into())
+    }
+
     /// Who is seen on foot. Whoever rides wants to see it, so then there is always somebody.
     fn choice(&self) -> Choice {
         let said = Asked::numbered(self.shared.load(In::Hero) as usize);
@@ -1098,6 +1118,9 @@ impl App {
             if r.can_draw() && (fit || self.world.is_none()) {
                 r.make_rest();
             }
+            if fit || all_ready {
+                r.pipelines.hold(false);
+            }
             if let Some(why) = r.wrong() {
                 fail(&self.scope, &self.shared, &why);
             }
@@ -1270,7 +1293,9 @@ impl App {
         self.resize();
         self.fly(raf, dt);
         self.wave();
+        self.put(Now::Pass, pass::SHADERS);
         let first_use = self.shaders(start);
+        self.put(Now::Pass, pass::MOVE);
         let choice = self.choice();
         let me = self.me(choice);
         self.take_solids();
@@ -1305,6 +1330,7 @@ impl App {
         let refused = f64::from(self.live.refused());
         let began = now_ms();
         self.parts.was(part::MOVE, began);
+        self.shared.put(Now::Pass, pass::OTHERS);
         let others: &[Other] = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
@@ -1344,6 +1370,7 @@ impl App {
         let heard = now_ms();
         self.others_ms = self.others_ms.max(heard - began);
         self.parts.was(part::OTHERS, heard);
+        self.shared.put(Now::Pass, pass::WORLD);
         self.feet.put_ships(others);
         // Only people: nobody who is played by the computer is told of as one.
         let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());
@@ -1590,6 +1617,7 @@ impl App {
         }
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
+        self.shared.put(Now::Pass, pass::DRAW);
         r.pools.write_for_nothing(&r.gpu, self.writes);
         // Pictures for comparing are of one moment. And what one sees through leaves no depth, so the water that somebody is in
         // would lie under them: then each picture is drawn with its world.
@@ -1624,6 +1652,7 @@ impl App {
         self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
         let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
         self.parts.was(part::DRAW, now_ms());
+        self.shared.put(Now::Pass, pass::REST);
         self.sent += report.drawn as u32;
         if report.drawn {
             self.drawn_raf = raf;
@@ -1815,6 +1844,10 @@ impl App {
         let mount = self.feet.mounted();
         let mount = mount.map_or(0, |m| Steed::on(m).map_or(1, |s| s.told));
         self.put(Now::Mount, mount.into());
+        // Only whoever is on foot can call one by a button. Water for a boat is looked for further round, so not in each frame.
+        if self.walking && self.rows.is_multiple_of(32) {
+            self.put(Now::Steed, self.offered());
+        }
         self.put(Now::Clock, self.clock);
         let kind = w.kind_at(at.cell).map_or(0, |k| k + 1);
         self.put(Now::KindHere, kind as f64);
@@ -2226,6 +2259,9 @@ async fn run(
         }
     };
     renderer.most_in_flight = 1; // until everything is in, see `progress`
+    // Where nearly all is painted, the first picture needs no zone's own shaders. A phone makes one in 1 to 5 s, eight of them
+    // came before that picture, and where no helper makes them everything stood still for each.
+    renderer.pipelines.hold(renderer.makes_aside() && Shaders::of(taken.own_shaders(), params.painted) != Shaders::All);
     (renderer.stop, renderer.reads) = (params.stop, u64::from(params.reads));
     renderer.edges = params.edges;
     renderer.shares_cuts = params.shared && params.floors;
@@ -2438,6 +2474,7 @@ async fn run(
         most_pipelines: 0,
         on_frame: None,
         beat: (0.0, 0.0),
+        asked_frame: Cell::default(),
         params,
     }));
 
@@ -2476,7 +2513,9 @@ async fn run(
             a.params.lose_at.remove(0);
             a.lose_card();
         }
-        if !a.frame(raf, start) {
+        let goes = a.frame(raf, start);
+        a.put(Now::Pass, 0.0);
+        if !goes {
             drop(a);
             wasm_bindgen_futures::spawn_local(restart(again.clone()));
         }
@@ -2488,6 +2527,18 @@ async fn run(
         }
         if get(&e.data(), "seen").is_truthy() {
             return asked.borrow_mut().goes_on();
+        }
+        if get(&e.data(), "woke").is_truthy() {
+            return asked.borrow().renderer.iter().for_each(|r| r.gpu.woke());
+        }
+        if get(&e.data(), "draw").is_truthy() {
+            // Pictures don't come, says the page: perhaps the browser has forgotten that it was asked for a frame.
+            // Its clock may have gone back while a phone slept, and then no picture would ever be due.
+            asked.borrow_mut().drawn_raf = 0.0;
+            let on_frame = asked.borrow().on_frame.as_ref().map(|f| f.as_ref().unchecked_ref::<js_sys::Function>().clone());
+            let drawn = on_frame.map(|f| f.call1(&JsValue::NULL, &now_ms().into()));
+            // What went wrong in there has to reach the page as any other error.
+            return if let Some(Err(e)) = drawn { wasm_bindgen::throw_val(e) };
         }
         if get(&e.data(), "awake").is_truthy() {
             let a = asked.borrow();
@@ -2527,11 +2578,12 @@ impl App {
         }
     }
 
+    /// Only one at a time is open, or every picture would be drawn twice.
     fn ask_for_frame(&self) {
         if let Some(f) = &self.on_frame {
-            let _ = self
-                .scope
-                .request_animation_frame(f.as_ref().unchecked_ref());
+            let _ = self.scope.cancel_animation_frame(self.asked_frame.get());
+            let asked = self.scope.request_animation_frame(f.as_ref().unchecked_ref());
+            self.asked_frame.set(asked.unwrap_or_default());
         }
     }
 }

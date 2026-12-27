@@ -213,6 +213,11 @@ async function onFoot(zone: string, z: Zone, a: Tab, b: Tab) {
   await Promise.all([a.pose(z.cell, up(pa), yawTo(pa, pb)), b.pose(z.cell, up(pb), yawTo(pb, pa) + .15, -.05)]); await Promise.all([a.lands(), b.lands()]); await sleep(1500);
   await sees(zone, 'on foot', a, b); await b.shot(zone, 'on foot, at rest'); await a.shot(zone, 'on foot, at rest');
   const all = cands.get('b')!; if (all.length) { const w = await b.look('words', all.slice(0, 4)); writeFileSync(`${dir}/words-foot.json`, JSON.stringify({ a: await a.now(), all, w })); }
+  // A few steps: B has to have A where A is now.
+  const was = (await a.now()).at; await a.key('KeyW', true); await sleep(900); await a.key('KeyW', false); await sleep(1500);
+  const went = Math.hypot(...(await a.now()).at.map((x, i) => x - was[i]!)); is(zone, 'A walks', went > 1, `${went.toFixed(1)} m`); await sees(zone, 'after those steps', a, b);
+  // Since release 51 a zone names its own mounts, and the village has none.
+  if (await a.ev('engine2.place()?.steed === ""')) { is(zone, 'a mount', null); return void await wave(zone, a, b, EYES, 2.6, 'on foot', () => a.key('KeyV')); }
   await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); await sleep(2500);
   const on = (await a.now()).horse === 1; if (!on) return is(zone, 'a mount', false, 'nobody got on it');
   await sees(zone, 'on a mount', a, b, EYES + .45); await b.shot(zone, 'on a mount, at rest');
@@ -424,10 +429,12 @@ async function third(zone: string, z: Zone, a: Tab, b: Tab, crate: V | null) {
   const pc = eye(EYES + .6); await t.pose(z.cell, pc, look, 0, 3000); await t.lands(80); const came = Date.now();
   for (let i = 0; i < 12; i++) { const at = Date.now(); await a.shot(zone, `${((at - came) / 1000).toFixed(2)} s after C landed`, at); await sleep(Math.max(0, 250 - (Date.now() - at))); }
   await sleep(500); const all = await finds(a, t); is(zone, 'A has C, who came later', all.length > 0, { places: all.length });
-  const box = await t.ev('(() => { const b = [...document.querySelectorAll("#touch button")].find((b) => b.textContent === "WAVE"); if (!b) return null; const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, document.getElementById("touch").hidden]; })()');
   const tap = async (x: number, y: number) => { await t.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await sleep(80); await t.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
-  if (box[2]) { await tap(500, 200); await sleep(300); } const now = await t.ev('(() => { const b = [...document.querySelectorAll("#touch button")].find((b) => b.textContent === "WAVE"), r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()');
-  await t.shot(zone, 'C and its buttons'); await b.key('KeyF'); await wave(zone, t, a, EYES, 2.6, 'with the button at phone size', () => tap(now[0], now[1]));
+  // WAVE is in the menu: one tap opens it, the next goes back and waves.
+  const press = async (what: string) => { const at = await t.ev(`(() => { const b = ${what}; if (!b?.checkVisibility()) return null; const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`); if (!at) throw Error(`not to be seen: ${what}`); await tap(at[0], at[1]); };
+  if (await t.ev('document.getElementById("touch").hidden')) { await tap(500, 200); await sleep(300); }
+  const waves = async () => { await press('document.querySelector("#touch .menu")'); await sleep(600); await press('document.querySelector("#menu .moves [aria-label^=Wave]")'); };
+  await t.shot(zone, 'C and its buttons'); await b.key('KeyF'); await wave(zone, t, a, EYES, 2.6, 'from the menu at phone size', waves);
   if (crate) {
     const [x, y, zz] = crate, v: V = [x + 2.6, y + 2.2, zz + 2.6]; await t.pose(z.cell, v, yawTo(v, crate), -.4); await sleep(2500);
     const [mc, mb] = [await away(t, z), await away(b, z)]; say('crates that are away, for C and B', mc, mb); await t.shot(zone, 'the crate, for C, who came later');

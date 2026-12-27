@@ -597,7 +597,7 @@ impl Params {
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
-            "makers" => self.makers = Some(between(value, 0, 6)?),
+            "makers" => self.makers = Some(between(value, 0, 7)?),
             "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,

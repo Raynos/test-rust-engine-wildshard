@@ -49,6 +49,9 @@ if (self.name === "draw") {
 
 self.onmessage = ({ data }) => {
   self.onmessage = null;
+  // The page asks whether this worker is awake, also while the engine is still loading. So it is counted here, beside the engine's own ear,
+  // and in the shared memory: `Shared::now`.
+  if (data.hears) self.addEventListener("message", (e) => { if (e.data?.awake) data.shared[1][data.hears]++; });
   initSync({ module: data.module });
   worker_main(data);
 };
