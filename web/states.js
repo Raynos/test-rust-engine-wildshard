@@ -201,11 +201,13 @@
     #states kbd { margin-left: 8px; padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 10.5px; opacity: .7; }
     #states[data-small] { min-height: 26px; padding: 2px 10px; opacity: .85; } #states[data-small] b { font-size: 13px; }
     .states-aloud { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    html:not([data-thumbs]):has(#states[data-shown]) #menu-note { top: calc(24px + var(--states, 0px)); }
+    html:not([data-thumbs]):has(#states[data-shown]) #menu-note { top: calc(var(--say, 14px) + var(--states, 0px) + 10px); }
     html:has(#states[data-shown]) #panels { top: max(72px, calc(var(--say, 14px) + var(--states, 0px) + 10px)); }
     @keyframes states-turn { to { transform: rotate(1turn); } }
     @media (hover: none) { #states kbd { display: none; } }
     @media (max-width: 760px), (max-height: 500px) { #states { padding: 5px 11px 5px 10px; font-size: 11.5px; } #states b { font-size: 14.5px; letter-spacing: .04em; } }
+    /* In a smaller window on a computer it would lie on the numbers at the left and on the version at the right: so under both, beside the small map. */
+    @media (min-width: 761px) and (max-width: 1400px) and (min-height: 501px) { html:not([data-thumbs]) { --say: 44px; --wide: min(720px, 100vw - 412px); } }
     /* Under the buttons and the small map, unless \`touch.js\` knows a better place. */
     @media (max-width: 760px) and (max-aspect-ratio: 1/1) { #states { --say-else: calc(env(safe-area-inset-top, 0px) + 204px); } }
     @media (max-height: 500px) and (min-aspect-ratio: 1/1) { #states { max-width: var(--wide, min(400px, 100vw - 330px)); } }
