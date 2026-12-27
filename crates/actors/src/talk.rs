@@ -1,7 +1,7 @@
 //! What is said, and what comes after it. A talk is pages of data: this only finds the next one.
 
 use format::NONE;
-use format::life::{Condition, Life, Page, Talk, is, named};
+use format::life::{Life, Page, Talk, named};
 
 /// What conditions ask for. What the engine doesn't know is 0, and so never happened.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,18 +22,7 @@ impl Facts {
         }
     }
     fn hold(&self, life: &Life, first: u32, many: u32) -> bool {
-        life.conditions[first as usize..][..many as usize].iter().all(|c: &Condition| {
-            let mut v = self.value(c.fact);
-            if c.of > 0 {
-                v = v.rem_euclid(c.of as f32);
-            }
-            match c.is {
-                is::EQUAL => v == c.value,
-                is::NOT => v != c.value,
-                is::LESS => v < c.value,
-                _ => v > c.value,
-            }
-        })
+        life.conditions[first as usize..][..many as usize].iter().all(|c| c.holds(self.value(c.fact)))
     }
 }
 
@@ -81,7 +70,7 @@ pub fn after(life: &Life, talk: u32, now: u32, answer: Option<u32>, facts: &Fact
 #[cfg(test)]
 mod tests {
     use super::*;
-    use format::life::Answer;
+    use format::life::{Answer, Condition, is};
 
     /// Good evening, or else good day; then a question with an answer that only those have who come again.
     fn life() -> Life {
