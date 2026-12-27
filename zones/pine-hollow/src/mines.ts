@@ -1,5 +1,5 @@
 // Brakkenhold: the dwarves' halls, market, forge, foundry and deep mines under the hollow, and the caves between them. All of it is the
-// room's own building code; ways.ts opens it to the surface. It is a space of its own: no sun, no sky, only lamps baked into the stone.
+// room's own building code; ways.ts opens it to the surface. It is a space of its own: no sun, no sky, only lamps.
 import { BufferAttribute, Color, Group, Mesh, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, type Material, type Object3D, MeshStandardMaterial, type ShaderMaterial, type Texture } from 'three';
 import { exact, far, solid, throwsShade, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import { behindMaterial, caveMaterial, crystalMaterial, lamplitMaterial, moltenMaterial, webMaterial } from '../shaders/mines.ts';
@@ -10,9 +10,9 @@ import { Physics } from './cuts/solids.ts';
 import { flames, type Fire } from './flames.ts';
 import { slim } from './slim.ts';
 import { split } from './split.ts';
-import { meshesIn } from './town.ts';
+import { lampsOf, meshesIn } from './town.ts';
 import { MAW, SHAFT } from './ways.ts';
-import { Kit } from './room/world/kit.ts';
+import { Kit, type Lamp } from './room/world/kit.ts';
 import { marketLight } from './room/world/marketlight.ts';
 import { Y_MKT } from './room/world/mineplan.ts';
 import { CART_PATH, DEEP_LIFT_PATH, buildMines } from './room/world/mines.ts';
@@ -34,7 +34,8 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   under.ambient(light(0.36, 0.44, 0.58), light(0.26, 0.19, 0.12), 1.5);
   under.fog({ colour: light(0.018, 0.026, 0.038), density: 0.006 });
 
-  const fires: Fire[] = [], made = await buildMines(new Physics() as never, { add: (_l: unknown, f: Fire[] = []) => fires.push(...f) } as never); await Promise.all(pending);
+  // Its lamps are baked into the stone, and the room lights the five nearest once more as real ones: they make the pools on the floors and the shine under them. Here every lamp is one.
+  const fires: Fire[] = [], lamps: Lamp[] = [], made = await buildMines(new Physics() as never, { add: (l: Lamp[], f: Fire[] = []) => { lamps.push(...l); fires.push(...f); } } as never); await Promise.all(pending);
   // The great forge burns: its fires, coals and lamps are at their full heat.
   (made.getObjectByName('forgeGlow')!.userData as { heat(t: number): void }).heat(1);
   const all = meshesIn(made), rocks = all.filter((m) => m.name.startsWith('mines:chunk:')), rest = all.filter((m) => !rocks.includes(m) && !(m.material as ShaderMaterial).isShaderMaterial);
@@ -47,7 +48,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }));
   under.add(solid(group, { surface: 'stone' }));
   under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
-  flames(under as never, fires, 120);
+  lampsOf(under as never, lamps.filter((l) => !l.only)); flames(under as never, fires, 120);
   await rides(under as never);
   return { rock: left, props: told.props, pieces: group.children.length };
 }

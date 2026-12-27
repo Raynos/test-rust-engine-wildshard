@@ -9,6 +9,8 @@ import { askedOf, pending } from './cuts/gfx.ts';
 import { Physics } from './cuts/solids.ts';
 import { buildHeartwood } from './room/world/heartwood.ts';
 import { slim } from './slim.ts';
+import type { Lamp } from './room/world/kit.ts';
+import { lampsOf } from './town.ts';
 import { split } from './split.ts';
 
 /** Nothing of it shows from outside but through its two doors. The highest view, up the hall, is about 90 m. */
@@ -20,7 +22,9 @@ export async function hollow(zone: Zone): Promise<{ triangles: number; pieces: n
   inside.sun(null); inside.sky({ zenith: '#000000', horizon: '#000000', ground: '#000000' });
   inside.ambient(light(0.4, 0.3, 0.2), light(0.3, 0.18, 0.09), 1.7); inside.fog({ colour: light(0.05, 0.03, 0.015), density: 0.004 });
 
-  const made = await buildHeartwood(new Physics() as never, { add: () => {} } as never, undefined, 'inner'), { heart, sap } = await heartMaterials(); await Promise.all(pending);
+  // Its lamps shine as real ones as well as from the wood they are baked on, as in the mines.
+  const lamps: Lamp[] = [], made = await buildHeartwood(new Physics() as never, { add: (l: Lamp[]) => lamps.push(...l) } as never, undefined, 'inner'), { heart, sap } = await heartMaterials(); await Promise.all(pending);
+  lampsOf(inside as never, lamps.filter((l) => !l.only));
   const inner = made.getObjectByName('heartwood:inner')!, group = new Group(), loose: Mesh[] = []; group.name = 'hollow'; let triangles = 0;
   const count = (g: BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
   for (const o of [...inner.children] as Mesh[]) {

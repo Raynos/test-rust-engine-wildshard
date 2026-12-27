@@ -21,7 +21,7 @@ test('every piece has its origin in its own middle, and stays where it was', () 
 
 test('a heap begins to shrink so far from its outermost piece, and is no higher than it is wide', () => {
   const material = new MeshStandardMaterial(), post = (x: number, y: number): Mesh => new Mesh(new BoxGeometry(0.1, 3, 0.1).translate(x, y, 5), material);
-  const pieces = split([post(22, -54), post(58, -54), post(40, -190)], { cell: 40, fine: [{ wide: 0.3, gone: 100, thin: 70 }], name: 'trial' });
+  const pieces = split([post(2, -54), post(38, -54), post(20, -190)], { cell: 40, fine: [{ wide: 0.3, gone: 100, thin: 70 }], name: 'trial' });
   assert.equal(pieces.length, 2, 'the deep one lies in a heap of its own');
   for (const m of pieces) {
     const box = m.geometry.boundingBox ?? (m.geometry.computeBoundingBox(), m.geometry.boundingBox!), reach = box.max.length(), { gone, thin } = marksOf(m).leaving as { gone: number; thin: number };

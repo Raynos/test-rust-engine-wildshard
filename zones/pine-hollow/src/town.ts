@@ -1,6 +1,6 @@
 // Silverbough, the elven town in the crowns: its decks round nine giants, the bridges between them, the plaza and the stair round
 // the great tree, and the Whisper Lift that takes you up. All of it is the room's own building code.
-import { Group, Mesh, Vector3, type Material, type MeshStandardMaterial } from 'three';
+import { Color, Group, Mesh, Vector3, type Material, type MeshStandardMaterial } from 'three';
 import { apart, solid, type Zone } from '@engine2/sdk';
 import { convert } from './convert.ts';
 import { askedOf, pending } from './cuts/gfx.ts';
@@ -17,7 +17,11 @@ const WAIT = 7, SPEED = 7;
 
 export const meshesIn = (g: Group): Mesh[] => { const out: Mesh[] = []; g.traverse((o) => { if ((o as Mesh).isMesh) out.push(o as Mesh); }); return out; };
 export function lampsOf(zone: Pick<Zone, 'light'>, lamps: readonly Lamp[]): void {
-  for (const l of lamps) zone.light({ at: [l.x, l.y, l.z], colour: l.color, intensity: l.intensity, range: l.dist });
+  for (const l of lamps) {
+    // Firelight is pulled towards gold, as in the room's src/world/lamps.ts.
+    const c = new Color(l.color), most = Math.max(c.r, c.g, c.b); c.setRGB(c.r + (most - c.r) * 0.3, c.g + (most * 0.86 - c.g) * 0.42, c.b + (most * 0.62 - c.b) * 0.42);
+    zone.light({ at: [l.x, l.y, l.z], colour: c, intensity: l.intensity, range: l.dist });
+  }
 }
 
 const ropeLike = (m: Material): boolean => askedOf(m)?.key === 'kitrope';
