@@ -175,5 +175,23 @@ export function levelsOf(s: Soup, paint: Paint, brim: number, most: readonly num
   const up = hoses(s, split(whole, (t) => t.some((v) => s.limb[v] === 1))[0], HEAD_HOSE);
   out.push([...up, ...fewer(s, trunk, most[2]! - up.length / 3, null, true)], hoses(s, whole));
   if (process.env.TELL) console.log(`  far ${s.far.length / 3}, seen ${all.length / 3}, face ${mask.length / 3} to ${front.length / 3}, eyes ${between.length / 3}, head ${up.length / 3}, ${out.map((l) => l.length / 3).join(' ')}`);
-  return out;
+  return mended(s, out);
+}
+
+/** Thinned across a seam of the picture, a triangle would show all that lies between its two parts there. It keeps to one of them: the corner on the other takes its neighbour's place in the picture. */
+function mended(s: Soup, levels: number[][]): number[][] {
+  const above = new Map<string, string>(), dot = (v: number): string => `${s.uv[v * 2]!.toFixed(5)} ${s.uv[v * 2 + 1]!.toFixed(5)}`;
+  const part = (from: string): string => { let a = from; for (let b = above.get(a); b !== undefined; b = above.get(a)) a = b; if (a !== from) above.set(from, a); return a; };
+  for (let i = 0; i < s.near.length; i += 3) { const first = part(dot(s.near[i]!)); for (const v of [s.near[i + 1]!, s.near[i + 2]!]) { const other = part(dot(v)); if (other !== first) above.set(other, first); } }
+  const made = new Map<string, number>(), like = (v: number, w: number): number => {
+    const key = `${v} ${w}`, had = made.get(key); if (had !== undefined) return had; const n = s.kind.length; made.set(key, n);
+    for (const [list, wide] of [[s.position, 3], [s.normal, 3], [s.bones, 4], [s.weights, 4], [s.colour, 4], [s.stuff, 3]] as const) list.push(...list.slice(v * wide, v * wide + wide));
+    s.uv.push(s.uv[w * 2]!, s.uv[w * 2 + 1]!); s.kind.push(s.kind[v]!); s.skin.push(s.skin[v]!); s.limb.push(s.limb[v]!); s.low.push(s.low[v]!); return n;
+  };
+  return levels.map((l) => {
+    const out: number[] = []; for (let i = 0; i < l.length; i += 3) {
+      const t = l.slice(i, i + 3); if (!(s.kind[t[0]!]! & PICTURED)) { out.push(...t); continue; }
+      const p = t.map((v) => part(dot(v))), k = p[1] === p[2] ? 1 : 0; out.push(...t.map((v, j) => (p[j] === p[k] ? v : like(v, t[k]!))));
+    } return out;
+  });
 }

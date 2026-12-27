@@ -7,6 +7,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 // @ts-expect-error three.js ships this one without types.
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { person, readWebp, writeWebp, type Actor, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type Page, type Place, type Step } from '@engine2/sdk/life';
+import { type Dots, type Region, repack } from './repack.ts';
 import { foldBones, foldMoment, foldPulls } from './bones.ts';
 import { CARRIED, FACE, HAIR, HEAD, levelsOf, PICTURED, type Paint, type Soup } from './thin.ts';
 
@@ -76,6 +77,11 @@ function pictureOf(room: Room, folder: string): { bytes: Uint8Array; paint: Pain
     },
   };
 }
+
+/** Where the old picture has more than one can see. Hair is strands at half their dots; of a head's chart the face stays whole. */
+const REGIONS: Region[] = [{ x0: 0, y0: 0, x1: HALF, y1: 768, across: [[0, 0.45]], down: [[0, 0.45]] },
+  ...[0, 1, 2, 3].map((k): Region => ({ x0: HALF, y0: k * ROW, x1: HALF + 786, y1: (k + 1) * ROW, across: [[0, 0.3], [205, 0.5], [270, 1], [520, 0.5], [585, 0.3]], down: [[0, 0.35], [165, 1], [360, 0.5]] })),
+  ...[0, 1, 2, 3].map((k): Region => ({ x0: HALF + 786, y0: k * ROW, x1: WIDE, y1: (k + 1) * ROW, across: [[0, 0.3]], down: [[0, 0.3]] }))];
 
 // ---- bodies
 
@@ -234,7 +240,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     const own = (n.folk ? n.folk.lines : greets[n.id]) as string[], says = own.filter((l) => { const no = NOT_HERE.find(([begins]) => l.startsWith(begins)); if (no) left.push(`${n.name}: “${l}” needs a ${no[1]}`); return !no; }); used.push(...says.map((l) => `${n.name}: ${l}`));
     // One of them for each talk, one after another, and each a breath at a time: first the beginnings, then what follows them.
     const pages: Page[] = [], after: Page[] = []; says.forEach((l, k) => { const b = beats(l); pages.push({ says: b[0]!, next: b.length > 1 ? says.length + after.length : -1, ...(says.length > 1 ? { when: [['times', '=', k, says.length]] } : {}) }); b.slice(1).forEach((t, j) => after.push({ says: t, next: j + 2 < b.length ? says.length + after.length + 1 : -1 })); });
-    const text = says.length ? says.join(' ') : own[0]!, firm = n.id.startsWith('quest'), hands = film('talks', firm ? 2.3 * 3 : 3.1 * 2, {
+    const text = says.length ? says.join(' ') : own[0]!, firm = n.id.startsWith('quest'), hands = !says.length ? plan[0]!.does : film('talks', firm ? 2.3 * 3 : 3.1 * 2, {
       fps: 15, near: [Math.sin(n.baseYaw) * 2.2, 0, Math.cos(n.baseYaw) * 2.2], before: () => { npcs.talking = n; n.mode = 'dialog'; npcs.nodT = -1; eye.set(n.x + Math.sin(n.yaw) * 2.2, n.y + n.height * 0.9 - (n.idle === 'sit' ? 0.5 : 0), n.z + Math.cos(n.yaw) * 2.2); },
       each: (t, dt) => { const s = ((t * 30) % text.length + text.length) % text.length; room.speech.speaking = true; room.speech.text = text; room.speech.shown = s; npcs.perform(dt); },
     });
@@ -260,8 +266,10 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   for (const l of used) console.log(`  says: ${l}`);
   console.log(`  ${actors.length} people, ${actors.filter((a) => a.says?.length).length} of them can be spoken to, ${used.length} lines; without a line: ${actors.filter((a) => !a.says?.length).map((a) => a.name).join(', ')}`);
   console.log(`  triangles by level: ${MOST.map((_, l) => `${Math.min(...counts.map((c) => c[l]!))} to ${Math.max(...counts.map((c) => c[l]!))}`).join(', ')}; bones: ${Math.min(...many)} to ${Math.max(...many)}`);
+  // Everything the 38 wear and carry keeps its dots; so does a face from brow to chin and from ear to ear. The back of a head, hair and mouths have more than one can see.
+  const corners = sheet.done(), big = process.env.BIG, less = big ? null : repack(picture.paint as Dots, corners.uv, (v) => (corners.kind[v]! & PICTURED) !== 0, forms.flatMap((f) => f.levels), REGIONS, 1024), small = new Uint8Array(writeWebp(less?.picture ?? picture.paint as any, 82).bytes); if (less) console.log(`  ${less.said}; ${(small.length / 1000).toFixed(0)} kB`);
   return {
-    zone: 'cratefall', skeletons, corners: sheet.done(), forms, looks, moves, actors, shading: readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), picture: picture.bytes,
+    zone: 'cratefall', skeletons, corners, forms, looks, moves, actors, shading: readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), picture: small,
     // As panels.css there has a conversation, in the words of `web/talk.js`: no box, only the darkened foot of the picture.
     box: {
       font: '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", system-ui, sans-serif', wide: '560 0.92', foot: '0.04', pad: '6 8 8', round: '0', box: '#00000000 #00000000', shade: '0.82', edge: '0 solid #00000000', side: '0 solid #00000000',
