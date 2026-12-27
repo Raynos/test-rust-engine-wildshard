@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import type { ZoneIdentity } from '../src/author.ts';
 import { defineZone, type Zone, type ZoneError } from '../src/index.ts';
 import { checkPack, type OpenPack } from '../src/read.ts';
 import { reopen, runZone, type RunOptions } from '../src/run.ts';
 
 /** Builds a zone in memory and insists the pack keeps the contract. */
-export async function build(make: (zone: Zone) => void | Promise<void>, options: RunOptions = {}): Promise<OpenPack> {
-  const open = reopen(await runZone(defineZone({ slug: 'test', seed: 5 }, make), options));
+export async function build(make: (zone: Zone) => void | Promise<void>, options: RunOptions = {}, budget?: ZoneIdentity['budget']): Promise<OpenPack> {
+  const open = reopen(await runZone(defineZone({ slug: 'test', seed: 5, budget }, make), options));
   assert.deepEqual(checkPack(open), []);
   return open;
 }
