@@ -52,10 +52,12 @@ then peaked at 962 MB there, and at 1,296 to 1,409 before (measured with a trial
 with a service worker that doesn't know it, the page loads again as before.
 
 **Loading the page again** leaves 80 to 90 MB in the same process each time: settled 800, 877 and 970 MB, and at the start
-865, 1,060 and 1,251, of 1,536 (measured on an iPhone 13 in Low). So on iPhones and iPads each tab counts, and the third time
-that it loads again it goes by `fresh.html` as well (`RENEW` in `web/index.html`, `renew=` in the address). It does so before
-anything begins. A page before has asked whether that way is open, once one could fly, and the yes holds for that version of the
-page. Without storage or that file the page simply starts.
+865, 1,060 and 1,251, of 1,536 (measured on an iPhone 13 in Low). So on iPhones and iPads each tab counts, and each time that
+it loads again it goes by `fresh.html` as well (`RENEW` in `web/index.html`, `renew=` in the address). Ten loads in one tab then
+peaked at 826 MB. Every third time it was 1,235, and without it 1,594, and the page ended at the eighth. The loading picture
+comes 2.3 s later that way, 6.2 s after the click, and one can fly 2.9 s sooner, after 14.4 (medians, all measured, and before
+`fresh.html` waited for its own picture). It goes there before anything begins. A page before has asked whether that way is open,
+once one could fly, and the yes holds for that version of the page. Without storage or that file the page simply starts.
 
 **A page that iOS ends** says nothing, and Safari tells no page how much it holds. So a phone keeps the last minute of a flight in its
 report, which the next visit sends: for each 5 s the pictures a second, the MB to the card, the worker's memory, the longest wait for

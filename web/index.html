@@ -9,11 +9,11 @@
 <link rel="icon" href="data:,">
 <script>
   // Safari goes on in the same process when a page loads again, and 80 to 90 MB of each page before stay in it: measured on an
-  // iPhone 13, which ends the page at 1,536. So on iPhones and iPads each tab counts, and the third time that it loads again it
+  // iPhone 13, which ends the page at 1,536. So on iPhones and iPads each tab counts, and each time that it loads again it
   // goes by `fresh.html` first, where Safari takes a new process. This comes before all else: no worker, no mark, no download of
   // the engine. A page before has asked whether that way is open, so nobody waits for the answer here.
   (() => {
-    const RENEW = 3, LOADS = "engine2.loads", OPEN = "engine2.fresh";
+    const RENEW = 1, LOADS = "engine2.loads", OPEN = "engine2.fresh";
     // An iPad calls itself a Mac.
     const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     /** Whether the way to the next page may go by `fresh.html`. Not without that file, nor where it would come with the headers of
