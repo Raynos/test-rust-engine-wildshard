@@ -279,7 +279,7 @@ async function life(): Promise<number> {
   if (!flags.room) throw new Error('They come out of a game.\n  Fix: add --room and the folder of the game');
   const pack = resolve(flags.from ?? join(root, 'out', `${basename(folder)}.wspack`)); if (!existsSync(pack)) throw new Error(`They need ground to stand on, and there is no ${pack}.\n  Fix: build the zone first, or name its pack with --from`);
   const [{ openRoom }, { groundOf }, { writeLife }] = await Promise.all([import('./hero-room.ts'), import('./ground.ts'), import('./life.ts')]), recipe = ((await import(file)) as { default: LifeRecipe }).default;
-  const made = await recipe.make(await openRoom(flags.room, recipe.imports, flags.tools && resolve(flags.tools)), resolve(flags.room), groundOf(readPack(pack))), chunks = writeLife(made, (s) => console.log(`  ${s}`)), out = resolve(flags.out ?? join(root, 'out', `${made.zone}.wslife`));
+  const open = readPack(pack), made = await recipe.make(await openRoom(flags.room, recipe.imports, flags.tools && resolve(flags.tools)), resolve(flags.room), groundOf(open), open), chunks = writeLife(made, (s) => console.log(`  ${s}`)), out = resolve(flags.out ?? join(root, 'out', `${made.zone}.wslife`));
   mkdirSync(dirname(out), { recursive: true });
   const between = join(mkdtempSync(join(tmpdir(), 'wslife-')), 'chunks'); writeFileSync(between, chunks);
   try { return cook(root, 'life', between, out); } finally { rmSync(dirname(between), { recursive: true }); console.log(`  in ${((now() - start) / 1000).toFixed(1)} s`); }
