@@ -55,16 +55,16 @@ const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
   col *= mix(vec3f(1.0), vec3f(1.03, 1.06, 1.35), k.b * smoothstep(90.0, 220.0, p.dist));
 `;
 
-/** Nothing in the trailer mirrors the sun: its three.js sets the strength of a highlight only where the scene has a light of its own, and the trailer's sun is not one. But the share that would be mirrored is missing from the matt light there.
- * The engine adds a highlight to all that is lit. So this gives back what it is going to add, ws_light_from at rough = 1, and that share. */
+/** Nothing in the trailer mirrors the sun: its three.js sets the strength of a highlight only where the scene has a light of its own, and the trailer's sun is not one. So every shader here is `matt`.
+ * But the share that would be mirrored is missing from the matt light there, little from above and more at a flat angle, and the engine doesn't know that. This takes it out. */
 const MATT = `  let to_sun = dot(s.nrm, z.sun_dir.xyz); s.rough = 1.0;
   if (to_sun > 0.0) {
     let mirrored = 0.04 + 0.96 * pow(1.0 - max(dot(p.view, normalize(z.sun_dir.xyz + p.view)), 0.0), 5.0);
-    s.glow -= z.sun_col.rgb * p.sun * (to_sun * mirrored * 0.3183) * (0.5 / (to_sun + max(dot(s.nrm, p.view), 1e-3)) + s.color);
+    s.glow -= z.sun_col.rgb * p.sun * (to_sun * mirrored * 0.3183) * s.color;
   }
 `;
 const ground = wgsl({
-  name: 'village_ground', textures: ['colour', 'mask', 'grain'],
+  name: 'village_ground', matt: true, textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
 // Ears of corn seen from the air: one in each cell of 36 cm. They stand, so each is long in the direction that runs up the screen.
 fn village_ground_ears(at: vec2f, up: vec2f, pixel: f32) -> f32 {
@@ -164,12 +164,12 @@ ${last}${SHADED}  var s: Surface;
 ${MATT}  return s;
 }`;
 const matterParams = { kind: 0, moss: 0 };
-const matter = wgsl({ name: 'village_matter', params: matterParams, code: matterCode('village_matter') });
+const matter = wgsl({ name: 'village_matter', matt: true, params: matterParams, code: matterCode('village_matter') });
 /** The same under an eave. The straws that hang from it are thinner than a pixel of the shadow picture, so their shade is drawn here: thin stripes from where the
  * shade of the solid straw ends, `eave` in parts/eaves.ts. Counted across the sun's rays, so that they go on over a shutter and a door as real ones do. Before a
  * stripe is less than two pixels wide it has gone over into the mean of all. */
 const eaves = wgsl({
-  name: 'village_eaves', params: matterParams, extra: ['eave'],
+  name: 'village_eaves', matt: true, params: matterParams, extra: ['eave'],
   code: `// How much light the straws of one layer leave at r, v metres below the edge: each its own width, blur (1.5 to 3.5 cm), length and strength; a third fade out before their end, a quarter are broken in the middle.
 fn village_eaves_straws(r: f32, v: f32, gap: f32, wide: f32, short: f32, long: f32, soft: f32, own: f32) -> f32 {
   let first = floor(r / gap - 0.5); var light = 1.0;
@@ -201,7 +201,7 @@ ${matterCode('village_eaves', `  let below = p.extra.x;
 /** A roof's straw. The picture says how each straw differs from the roof's own colour, up to `STRAW_MOST` times as bright. */
 export const STRAW_MOST = 4;
 const thatch = wgsl({
-  name: 'village_thatch', textures: ['straw'],
+  name: 'village_thatch', matt: true, textures: ['straw'],
   code: /* wgsl */ `
 fn surface_village_thatch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var col = p.col.rgb * ws_tex(m, $straw, p.uv, p.ddx_uv, p.ddy_uv).rgb * ${STRAW_MOST.toFixed(1)}; let left = p.col.a;
@@ -219,7 +219,7 @@ export const eavesMaterial = (is: 'plaster' | 'wood' | 'glass'): SurfaceMaterial
 
 /** A hen looks about and pecks, each in its own time, as the trailer turns its hens: the whole body tips forward over its feet. */
 const hen = wgsl({
-  name: 'village_hen', params: matterParams, extra: ['body'], maxOffset: 0.6,
+  name: 'village_hen', matt: true, params: matterParams, extra: ['body'], maxOffset: 0.6,
   code: `fn move_village_hen(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // A point's place in the body and in the zone say together which way the hen looks and how large it is.
   let own = v.extra.xy; let to = v.pos - v.origin; let n = dot(own, own); if (n < 1e-6) { return vec3f(0.0); }
@@ -279,7 +279,7 @@ ${MATT}  return s;
 }`;
 /** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
 const plant = wgsl({
-  name: 'village_plant', params: { through: 0.5, lift: 0, sway: 1, grown: 0, tip: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
+  name: 'village_plant', matt: true, params: { through: 0.5, lift: 0, sway: 1, grown: 0, tip: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_plant')}${tufts('village_plant')}
 fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // A plant of a field bends by so many of its own heights. Counted in metres, short grass would lie flat.
@@ -299,7 +299,7 @@ export const plantMaterial = (name: string, o: { through: number; lift?: number;
 export const WIDEN = { by: 0.0042, from: 4, to: 20 } as const;
 /** A blade of grass: `blade` is how freely a point moves, and which side of the blade it is on, times how wide the blade is there. */
 const blade = wgsl({
-  name: 'village_blade', params: { through: 0.8, lift: 0.62, sway: 1, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
+  name: 'village_blade', matt: true, params: { through: 0.8, lift: 0.62, sway: 1, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_blade')}${tufts('village_blade')}
 fn move_village_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // It bends by so many of its own heights. Counted in metres, short grass would lie flat. A steady wind leans all blades one way.
@@ -321,7 +321,7 @@ export const bladeMaterial = (name: string, air: readonly [number, number, numbe
  * Nearer it is narrower by as much as it is nearer, so on the screen it stays as wide. That is the trailer's own rule, `fat` in hub/modules/grass, at two and a half times its least width. */
 export const SWELL = { perM2: 8, reach: 400, half: 0.18, full: 140, least: 0.05 } as const;
 const swell = wgsl({
-  name: 'village_swell', params: { through: 0.8, lift: 0.62, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
+  name: 'village_swell', matt: true, params: { through: 0.8, lift: 0.62, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_swell')}${tufts('village_swell')}
 fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let tall = max(v.pos.y - v.origin.y, 0.0); let g = village_swell_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);
