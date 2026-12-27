@@ -68,6 +68,12 @@ impl WorldDescriptor {
         set(&self.fragment, "module", module);
     }
 
+    /// Lets go of the last module. Safari keeps all that it read of one for as long as anybody holds it.
+    fn forget_module(&self) {
+        set(&self.vertex, "module", &JsValue::UNDEFINED);
+        set(&self.fragment, "module", &JsValue::UNDEFINED);
+    }
+
     pub fn new(gpu: &Gpu, layout: &GpuPipelineLayout, variant: Variant) -> Self {
         let mut target = vec![("format", JsValue::from(gpu.light_format))];
         // See-through things keep the alpha of what is behind them, which is `ZoneRow::look`.
@@ -466,6 +472,7 @@ impl PipelineManager {
         let promise = b
             .device
             .create_render_pipeline_async(d.whole.unchecked_ref());
+        d.forget_module();
         let answer: Answer = promise.unchecked_into();
         answer.tell(&b.jobs[job].on_ok, &b.jobs[job].on_err);
         b.jobs[job].ticket = Some(start.ticket);

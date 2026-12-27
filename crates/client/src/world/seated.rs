@@ -817,7 +817,8 @@ impl World {
         }
     }
 
-    /// Shaders that nobody has begun needn't be made, unless another kind waits for the same one.
+    /// Shaders that nobody has begun needn't be made, unless another kind waits for the same one. Where few may sit, those
+    /// that are made go too: `Params::own`.
     fn forget_shaders(&mut self, r: &mut Renderer, n: usize, rung: usize) {
         for i in 0..self.kinds[n].jobs.len() {
             if needs::rung_of(&self.kinds[n].facts.jobs[i]) != rung {
@@ -825,8 +826,11 @@ impl World {
             }
             let h = std::mem::replace(&mut self.kinds[n].jobs[i], Handle::NONE);
             let mut all = self.kinds.iter().flat_map(|k| &k.jobs);
-            if r.pipelines.state(h) == State::Queued && !all.any(|&other| other == h) {
+            let state = r.pipelines.state(h);
+            let goes = state == State::Queued || self.own_most.is_some() && state != State::Dropped;
+            if goes && !all.any(|&other| other == h) {
                 r.pipelines.cancel(h);
+                self.dropped += u64::from(state != State::Queued);
             }
         }
     }
