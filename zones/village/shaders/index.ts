@@ -315,28 +315,61 @@ fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 });
 export const swellMaterial = (air: readonly [number, number, number]): SurfaceMaterial => surface(swell, { air: new Color(...air) }, { name: 'swell', side: 'double' });
 
-/** Smoke: an upright ribbon that turns to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 at the top. `puff`: half the width here in metres, and a number of its own. */
+/** Smoke: a ribbon along the way that the film's puffs take, turned to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 after 13 seconds. `puff`: half the width here in metres, and a number of its own. */
 const smoke = wgsl({
   name: 'village_smoke', params: { thick: 0.85 }, extra: ['puff'], maxOffset: 2,
   code: /* wgsl */ `
 fn move_village_smoke(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
-  let to = v.eye.xz - v.pos.xz; let side = vec2f(to.y, -to.x) / max(length(to), 0.01); let up = v.uv.y;
-  let sway = vec2f(sin(v.time * 0.5 + v.extra.y * 6.3 - up * 7.0), cos(v.time * 0.4 + v.extra.y * 9.1 - up * 6.0)) * up * 0.4;
-  let out = side * v.uv.x * v.extra.x + sway;
-  return vec3f(out.x, 0.0, out.y);
+  let age = v.uv.y * 13.0; let q = min(age * 0.1, 1.0); let blown = 0.1 + 0.62 * q * q * (3.0 - 2.0 * q) + 0.372 * q * (1.0 - q) * age * 0.1;
+  let on = normalize(vec3f(0.9 * blown, 0.95 - 0.04 * age, -0.42 * blown)); let side = cross(on, v.eye - v.pos);
+  let swing = vec2f(sin(age * 0.55 + v.extra.y * 6.3 + v.time * 0.12), cos(age * 0.45 + v.extra.y * 9.1 + v.time * 0.1)) * 0.25 * smoothstep(0.0, 9.0, age);
+  return side / max(length(side), 0.01) * (v.uv.x * v.extra.x) + vec3f(swing.x, 0.0, swing.y);
 }
 fn surface_village_smoke(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let q = vec2f(p.uv.x * p.extra.x * 1.3 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.6);
+  // Lumps as large as the puffs, going up as fast as they do.
+  let q = vec2f(p.uv.x * p.extra.x * 0.8 + p.extra.y * 37.0, p.uv.y * 9.0 - p.time * 0.4);
   let puff = ws_noise2(q) * 0.6 + ws_noise2(q * 2.3 + 4.0) * 0.4;
   let edge = 1.0 - smoothstep(0.1, 1.0, abs(p.uv.x) + (puff - 0.5) * 1.1);
-  let fade = smoothstep(0.0, 0.04, p.uv.y) * pow(1.0 - p.uv.y, 1.5);
+  let fade = smoothstep(0.0, 0.04, p.uv.y) * pow(max(1.0 - p.uv.y, 0.0), 1.15);
   var s: Surface;
-  s.color = (z.sun_col.rgb * 0.16 * (0.75 + 0.5 * puff) + z.amb_up.rgb * 0.3183) * p.col.rgb;
-  s.alpha = edge * fade * (0.45 + 0.8 * puff) * $thick; s.nrm = vec3f(0.0, 1.0, 0.0); s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
+  s.color = z.sun_col.rgb * 0.16 * (0.75 + 0.5 * puff) + z.amb_up.rgb * 0.3183;
+  s.alpha = edge * fade * (0.45 + 0.8 * puff) * $thick * p.col.r; s.nrm = vec3f(0.0, 1.0, 0.0); s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
   return s;
 }`,
 });
 export const smokeMaterial = (): SurfaceMaterial => surface(smoke, {}, { name: 'smoke', alpha: 'blend', side: 'double' });
+
+/** Birds beat their wings now and then, each at its own pace, and rise and fall a little. */
+const bird = wgsl({
+  name: 'village_bird', params: { colour: '#000000' }, maxOffset: 2,
+  code: /* wgsl */ `
+fn move_village_bird(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let a = v.seed; let b = fract(v.seed * 61.7); let c = fract(v.seed * 317.3); let own = v.pos - v.origin;
+  // How far out on a wing a point is: the body is no wider than 4 cm on each side.
+  let out = max(length(own.xz) - 0.2, 0.0); let beat = sin(v.time * (13.0 + a * 4.0) + b * 40.0) * smoothstep(-0.4, 0.3, sin(v.time * 0.9 + c * 20.0));
+  return vec3f(0.0, out * 1.5 * (beat * 0.75 + 0.37) + sin(v.time * 0.42 + a * 6.0) * 1.2, 0.0);
+}
+fn surface_village_bird(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  var s: Surface; s.color = $colour; s.alpha = 1.0; s.nrm = vec3f(0.0, 1.0, 0.0); s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0); return s;
+}`,
+});
+export const birdMaterial = (): SurfaceMaterial => surface(bird, { colour: new Color(...(gradeLight([0.06, 0.055, 0.06]) as [number, number, number])) }, { name: 'bird', side: 'double' });
+/** Butterflies flutter about one spot each, in the film's three colours. */
+const fly = wgsl({
+  name: 'village_fly', maxOffset: 2,
+  code: /* wgsl */ `
+fn move_village_fly(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let t = v.time * 0.5 + v.seed * 50.0; let b = fract(v.seed * 61.7); let own = v.pos - v.origin;
+  let way = vec3f(sin(t * 1.3) + 0.5 * sin(t * 3.1), 0.35 * sin(t * 2.7) + 0.12 * sin(t * 9.0), cos(t * 1.1) + 0.5 * cos(t * 2.6)) * 0.8;
+  return way + vec3f(0.0, length(own.xz) * sin(v.time * (38.0 + b * 10.0) + v.seed * 9.0) * 1.3, 0.0);
+}
+fn surface_village_fly(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let kind = fract(p.seed * 61.7); var s: Surface;
+  s.color = select(select(vec3f(0.25, 0.4, 0.95), vec3f(0.95, 0.55, 0.1), kind < 0.7), vec3f(0.95, 0.9, 0.8), kind < 0.4) * (z.sun_col.rgb * 0.22 + 0.25);
+  s.alpha = 1.0; s.nrm = vec3f(0.0, 1.0, 0.0); s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0); return s;
+}`,
+});
+export const flyMaterial = (): SurfaceMaterial => surface(fly, {}, { name: 'butterfly', side: 'double' });
 
 export const SKY = { zenith: gradeLight([0.075, 0.205, 0.56]), horizon: gradeLight([0.5, 0.7, 0.95]), warm: gradeLight([1.28, 1.14, 0.9]), glow: [1.5, 1.2, 0.76], below: gradeLight([0.6, 0.72, 0.88]) };
 const v = (c: readonly number[]): string => `vec3f(${c.map((x) => x.toFixed(4)).join(', ')})`;

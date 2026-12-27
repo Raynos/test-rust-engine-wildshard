@@ -39,8 +39,8 @@ export default defineZone({
   for (const text of [
     'people: left out, as asked; so are the elder and the spirit',
     'the broken rim, the floating rocks and the mist below: left out, as asked; the land runs smooth to its edge',
-    'birds, butterflies and drifting seeds: left out; the smoke is one ribbon over each chimney, not puffs',
-    'animals: hens and sheep stand still; in the trailer hens peck and sheep shift their weight',
+    'drifting seeds: left out; the smoke is one ribbon from each chimney, not puffs; the birds fly in circles, not ovals',
+    'animals: sheep stand still; in the trailer they shift their weight',
     'houses: a tenth of the triangles; most straws of a roof are painted, the loose ones are fewer and gone from 60 m on; walls and roofs coarser',
     'trees: about a third of the leaves near to, each bigger by the same measure; the apples are gone',
     'grass: a blade no longer leans with its neighbours; tufts share a height instead, and a steady wind leans them all',

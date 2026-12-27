@@ -12,6 +12,7 @@ import { eavesMaterial, henMaterial, matterMaterial, plantMaterial, thatchMateri
 import { hayPicture, strawPicture, wrapped } from './straw.ts';
 import { HENS, SHEAVES, SHEEP } from './herd.ts';
 import { height } from './land.ts';
+import { life } from './life.ts';
 import { smoke } from './smoke.ts';
 import { swing } from './trees.ts';
 import { eaveShade, type Eave } from './eaves.ts';
@@ -104,13 +105,13 @@ export function village(zone: Zone): void {
     zone.scatter(name, thing, places.length, (at, i) => { const p = places[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); const [r, g, b] = standLight(p.x, p.z); at.tint.setRGB(r, g, b); }, of ? { kind: of } : {});
   };
 
-  const mouths: [number, number, number][] = [];
+  const mouths: [number, number, number, number][] = [];
   (HOUSES as unknown as { at: [number, number]; to: [number, number]; d: number; door?: number }[]).forEach((o, i) => roofed(`house ${i}`, (m) => {
     const [x, z] = o.at, own = rng('house' + i) as any, hr = thrown('house' + i, THROWS[i]); let box = 0;
     const turn = Math.atan2(o.to[0] - x, o.to[1] - z);
     m.turn(x, height(x, z), z, turn, () => {
       const [cx, cy, cz] = house(m, own, { ...o, bloom: () => thrown('house' + i, BOXES[i][box++]) }) as unknown as [number, number, number], s = Math.sin(turn), c = Math.cos(turn);
-      if (i % 5 !== 3) mouths.push([x + cx * c + cz * s, height(x, z) + cy, z - cx * s + cz * c]);     // one house in five has no fire
+      if (i % 5 !== 3) mouths.push([x + cx * c + cz * s, height(x, z) + cy, z - cx * s + cz * c, i]);     // one house in five has no fire
       const dx = (o.door ?? 0) + (hr() < 0.5 ? 1.5 : -1.6), dz = o.d / 2 + 0.55;
       if (hr() < 0.75) barrel(m, hr, dx, dz, hr.range(0.8, 1));
       if (hr() < 0.8) basket(m, hr, dx + 0.75, 0, dz + 0.1, 1, [0xb5281a, 0xd9a03a, 0x7a9a3a]);
@@ -122,6 +123,7 @@ export function village(zone: Zone): void {
   }));
 
   smoke(zone, mouths);
+  life(zone, HOUSES.length);
   stand('well', 9.6, 8.4, 0.5, (m) => well(m, r));
   stand('signpost', -6.4, -6.2, 0, (m) => signpost(m, r));
   copies('cart', heaped(shapes('cart', (m) => cart(m, r)), LOAD), [{ x: -27, z: 33, turn: 2.3 }, { x: 13, z: -7.4, turn: -0.25 }]);
