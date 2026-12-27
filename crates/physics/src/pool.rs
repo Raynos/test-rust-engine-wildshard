@@ -92,6 +92,8 @@ struct Slot {
     table: u8,
     page: u16,
     used: u32,
+    /// Something in it holds only whoever is on foot.
+    on_foot: bool,
 }
 
 /// All that is solid near the camera, and the last few triangles that a body met there.
@@ -173,6 +175,8 @@ pub struct Pages {
     given_up: Box<[bool]>,
     slots: Box<[Slot]>,
     used: usize,
+    /// Something in any of them holds only whoever is on foot.
+    on_foot: bool,
     /// No more slots than this are begun.
     most: usize,
     /// Goes up with each `plan` and `plan_tables`.
@@ -240,12 +244,14 @@ impl Pages {
                 Slot {
                     table: 0,
                     page: NONE,
-                    used: 0
+                    used: 0,
+                    on_foot: false,
                 };
                 SLOTS
             ]
             .into_boxed_slice(),
             used: 0,
+            on_foot: false,
             most: SLOTS,
             clock: 0,
             short: 0,
@@ -688,8 +694,11 @@ impl Pages {
             table: t as u8,
             page: page as u16,
             used: self.clock,
+            on_foot: false,
         };
         (self.slot_of[at], self.given_up[at]) = (s as u16, false);
+        self.slots[s].on_foot = (self.view(t, page)).is_some_and(|v| v.kinds.iter().any(|k| k & ON_FOOT != 0));
+        self.on_foot = self.slots[..self.used].iter().any(|s| s.on_foot);
         self.changed();
         self.came = self.came.wrapping_add(1);
     }
@@ -821,6 +830,13 @@ impl Pages {
         }
     }
 
+    /// What holds only whoever is on foot, and all else in the same pages. Nothing where no page has any.
+    pub(crate) fn with_on_foot(&self, near: &[Near], line: &Line, f: &mut dyn FnMut(Tri, &mut f32)) {
+        if self.on_foot {
+            self.in_pages(near, &self.close(near, line), line, true, f);
+        }
+    }
+
     /// The same without loose things that somebody has come close to.
     pub(crate) fn still(
         &self,
@@ -829,6 +845,20 @@ impl Pages {
         line: &Line,
         f: &mut dyn FnMut(Tri, &mut f32),
     ) {
+        self.in_pages(near, close, line, false, f);
+    }
+    fn in_pages(
+        &self,
+        near: &[Near],
+        close: &Close,
+        line: &Line,
+        only_with_on_foot: bool,
+        f: &mut dyn FnMut(Tri, &mut f32),
+    ) {
+        let counts = |t: usize, page: u32| {
+            let slot = self.slot_of[t * MAX_PAGES + page as usize];
+            !only_with_on_foot || slot < BROKEN && self.slots[slot as usize].on_foot
+        };
         let mut most = 1.0f32;
         let mut page = |n: usize, t: usize, page: u32| {
             let Some(v) = self.view(t, page) else { return };
@@ -844,12 +874,17 @@ impl Pages {
                 }
             };
             if v.head.kind == LAND {
-                land(&v, &own, &mut most, &mut moved);
+                if counts(t, page) {
+                    land(&v, &own, &mut most, &mut moved);
+                }
             } else if v.head.kind == COPIES {
                 let Some(solid) = self.solid(t) else { return };
                 let mut shape = |s: u32| {
                     let s = solid.shapes.get(s as usize)?;
                     let page = self.view(t, s.page);
+                    if !counts(t, s.page) {
+                        return None;
+                    }
                     if page.is_none() {
                         self.missed.fetch_add(1, Relaxed);
                     }
@@ -919,38 +954,71 @@ impl Pages {
     /// Whether a place is inside something: most lines from it meet the back of a surface
     /// first.
     pub fn inside(&self, near: &[Near], at: Vec3) -> bool {
-        const LONG: f32 = 150.0;
-        let up = [[0.3, 1.0, 0.2], [-0.5, 1.0, 0.4], [0.1, 1.0, -0.6]];
-        let level = [
-            [1.0, 0.1, 0.2],
-            [-0.3, 0.12, 1.0],
-            [-1.0, 0.08, -0.25],
-            [0.2, 0.15, -1.0],
-        ];
-        let down = [[0.4, -1.0, 0.1], [-0.3, -1.0, 0.5], [-0.2, -1.0, -0.4]];
-        let (mut backs, mut fronts) = (0, 0);
-        for d in up.iter().chain(&level).chain(&down) {
-            let way = Vec3::from(*d).normalize() * LONG;
-            let line = Line {
-                from: at,
-                way,
-                wide: Vec3::splat(0.001),
-            };
-            let close = self.close(near, &line);
-            let mut back = None;
-            self.triangles(near, &close, &line, &mut |(tri, ..), most| {
-                if let Some((t, b)) = ray(at, way, tri).filter(|h| h.0 < *most) {
-                    *most = t;
-                    back = Some(b);
-                }
-            });
-            match back {
-                Some(true) => backs += 1,
-                Some(false) => fronts += 1,
-                None => {}
+        let mut lines = Lines::new(at);
+        loop {
+            if let Some(inside) = lines.next(self, near).0 {
+                return inside;
             }
         }
-        // Under open land the lines downwards meet nothing.
-        backs >= 6 && backs + fronts >= 9
+    }
+}
+
+/// Lines from a place to all sides, one after the other, until it is known whether that is inside something.
+#[derive(Clone, Copy)]
+pub(crate) struct Lines {
+    at: Vec3,
+    done: usize,
+    backs: usize,
+    hits: usize,
+}
+impl Lines {
+    const LONG: f32 = 150.0;
+    const WAYS: [[f32; 3]; 10] = [
+        // Up,
+        [0.3, 1.0, 0.2],
+        [-0.5, 1.0, 0.4],
+        [0.1, 1.0, -0.6],
+        // level,
+        [1.0, 0.1, 0.2],
+        [-0.3, 0.12, 1.0],
+        [-1.0, 0.08, -0.25],
+        [0.2, 0.15, -1.0],
+        // and down. Under open land those meet nothing.
+        [0.4, -1.0, 0.1],
+        [-0.3, -1.0, 0.5],
+        [-0.2, -1.0, -0.4],
+    ];
+    /// So many of them must meet a surface, and so many its back.
+    const HITS: usize = 9;
+    const BACKS: usize = 6;
+
+    pub fn new(at: Vec3) -> Lines {
+        Lines { at, done: 0, backs: 0, hits: 0 }
+    }
+    /// One line more. Whether it is inside, once that is known, and how many triangles it was near to.
+    pub fn next(&mut self, pages: &Pages, near: &[Near]) -> (Option<bool>, u32) {
+        let way = Vec3::from(Self::WAYS[self.done]).normalize() * Self::LONG;
+        let line = Line { from: self.at, way, wide: Vec3::splat(0.001) };
+        let close = pages.close(near, &line);
+        let (mut back, mut many) = (None, 0);
+        pages.triangles(near, &close, &line, &mut |(tri, ..), most| {
+            many += 1;
+            if let Some((t, b)) = ray(self.at, way, tri).filter(|h| h.0 < *most) {
+                *most = t;
+                back = Some(b);
+            }
+        });
+        self.done += 1;
+        self.hits += usize::from(back.is_some());
+        self.backs += usize::from(back == Some(true));
+        let left = Self::WAYS.len() - self.done;
+        let known = if self.hits >= Self::HITS && self.backs >= Self::BACKS {
+            Some(true)
+        } else if self.hits + left < Self::HITS || self.backs + left < Self::BACKS {
+            Some(false)
+        } else {
+            None
+        };
+        (known, many)
     }
 }
