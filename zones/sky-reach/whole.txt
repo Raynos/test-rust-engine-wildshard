@@ -24,35 +24,35 @@ mover Vent • rootvault_g2
 mover Vent • rootvault_g3
 mover Chime of Depths
 mover Fishers • dipping tackle
-mover mover 78
+mover mover 79
 mover Vent • driftwood
 mover Vent • lowmere
 mover Vent • rootfall
 mover Gale • wheel
 mover Gale • signal vane
-mover mover 108/2
+mover mover 109/2
 mover Echo • bell
 mover Echo • clapper
 mover Echo • echoes
-mover mover 157
+mover mover 158
 mover Mossback • lap hand
-mover mover 158/1
+mover mover 159/1
 mover Ember • mast light
 mover Gale • mast light
 mover Echo • mast light
-mover mover 166
+mover mover 167
 mover Gull • main sail
 mover Gull • aft sail
 mover Gull • fore sail
 mover Chime of Gales
-mover mover 192
+mover mover 193
 mover The crossing bell • clapper
 mover Kestrel
-mover mover 248/2
-mover mover 248/3
+mover mover 258/2
+mover mover 258/3
 mover Tidewing
-mover mover 249/2
-mover mover 249/3
+mover mover 259/2
+mover mover 259/3
 mover Vent • belfry_west_net
 mover Windskiff • west gate
 mover Windskiff • east gate

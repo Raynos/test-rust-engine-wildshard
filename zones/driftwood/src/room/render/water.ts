@@ -2,12 +2,14 @@
 // Maelstrom and the Throne (both built in seaSurface.ts, lane W), the water ceiling over the Dry Deep
 // and the shafts of sun under it (here, lane V).
 
+import { CEIL_AIR, CEIL_LANTERNS, LANTERN_PARS } from './deep/lanternGlsl.ts';
 import * as THREE from 'three';
 import { CEIL, MAELSTROM, THRONE } from '../world/layout.ts';
 import { HEIGHT_UV_GLSL } from './terrainMesh.ts';
 import { TOON_PARS, U } from './toon.ts';
 import { noiseTex } from './noiseTex.ts';
 import { LOOK_NEW, lk } from './look.ts';
+import { pageTier } from './tier.ts';
 import { SEA_GRID_SNAP, makeSeaSurface, makeWaterWall } from './seaSurface.ts';
 
 export const SEA_U = {
@@ -76,7 +78,7 @@ function makeShafts(): THREE.Mesh {
         float n = texture2D(uNoiseTex, vec2(vUv.x * 0.11 + vUv.z, uSeaTime * 0.006 + vUv.z * 0.37)).r;
         float beam = smoothstep(mix(0.5, 0.42, uDeep), mix(0.58, 0.62, uDeep), n) * smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
         float a = beam * smoothstep(0.0, 0.06, vUv.y) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), mix(1.4, 1.0, uDeep)) * vFade * (1.0 - uNight);
-        gl_FragColor = vec4(mix(vec3(0.75, 1.0, 0.95), uSunColor, 0.5) * a * mix(0.34, 0.44, uDeep), 1.0);
+        gl_FragColor = vec4(mix(vec3(0.75, 1.0, 0.95), uSunColor * mix(1.0, 1.3, uDeep), mix(0.5, 0.85, uDeep)) * a * mix(0.34, 0.44, uDeep), 1.0);
         #include <colorspace_fragment>
       }`,
   }));
@@ -100,7 +102,7 @@ export class Water {
     this.group.add(this.sea);
 
     // ---- the water ceiling over the Dry Deep: a slow, faceted underside of the sea
-    const cg = new THREE.PlaneGeometry(640, 640, 64, 64);
+    const cg = new THREE.PlaneGeometry(640, 640, ...(pageTier().name === 'phone' ? [40, 40] : [64, 64]));
     cg.rotateX(-Math.PI / 2);
     const ceilMat = new THREE.ShaderMaterial({
       uniforms: { ...U, ...SEA_U },
@@ -110,9 +112,11 @@ export class Water {
       vertexShader: /* glsl */ `
         uniform float uSeaTime;
         varying vec3 vWPos;
+        ${LANTERN_PARS}
         void main() {
           vec3 wp = position;
           wp.y = ${CEIL.toFixed(1)} + 0.9 * sin(wp.x * 0.071 + uSeaTime * 0.5) * cos(wp.z * 0.063 - uSeaTime * 0.37) + 0.5 * sin((wp.x + wp.z) * 0.13 + uSeaTime * 0.8);
+          wp.y -= skySag(wp.xz, uSeaTime); // (deep/lanternGlsl.ts: it hangs until its lantern is lit)
           vWPos = wp;
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }`,
@@ -190,6 +194,7 @@ export class Water {
             float net = core * 0.8;
             colB = dC * (0.35 + 0.65 * day) + (lightC * (net * mix(0.16, 0.3, gat) + sunGlow * 0.4) + vec3(0.92, 1.0, 1.0) * (core * mix(0.06, 0.42, gat) + hot * 0.3 + xKnot * mix(0.3, 0.6, gat) + xLine * s1 * 0.25)) * day + vec3(0.1, 0.2, 0.45) * uNight * (0.4 + net);
           }`)}
+${CEIL_AIR}${CEIL_LANTERNS}
           // from above (diving): a shimmer far below
           vec3 colA = mix(uWaterDeep, vec3(0.3, 0.8, 0.85), ca * 0.8 + 0.1);
           vec3 col = mix(colA, colB, below);

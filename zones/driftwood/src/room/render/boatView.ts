@@ -115,7 +115,7 @@ export class BoatView {
   private tack = 1; private swing = 0; private fill = 0;
   /** the sails on damped springs (bible §8.4 secondary motion): the boom's swing, the belly's breath, the flag's throw */
   private swingV = 0; private belly = 0; private bellyV = 0; private flagA = 0; private flagV = 0; private lastSpeed = 0; private lastYaw = 0;
-  private t = 0; private wakeT = 0;
+  private t = 0;
   private a = new THREE.Vector3(); private b = new THREE.Vector3();
   /** the helm: the rudder blade swings on its post, and the tiller reaches to the helmsman's hand */
   private helm = new THREE.Group(); private rudder: THREE.Mesh; private tiller: THREE.Mesh; private helmYaw = 0; private helmPitch = 0; private helmLen = 1;
@@ -127,7 +127,7 @@ export class BoatView {
 
   private vfx: Vfx;
   constructor(vfx: Vfx, scene?: THREE.Scene, surface?: (x: number, z: number) => number) { this.vfx = vfx;
-    if (scene && surface) this.wake = new Wake(scene, surface, 0.7);
+    if (scene && surface) this.wake = new Wake(scene, surface, 0.7, 3.8, 1.75, 5);
     const kit = kitGeometry('sandpiper-hull');
     const hull = this.hull = new THREE.Mesh(kit ?? hullGeo(), this.mat); this.kitHull = !!kit;
     hull.castShadow = true; hull.receiveShadow = true;
@@ -200,26 +200,21 @@ export class BoatView {
     // ---- wake and spray
     const sp = Math.abs(boat.speed);
     if (sp > 1.5 && !boat.airborne) {
-      this.wakeT -= dt * sp;
       const k = Math.min(1, sp / 13);
-      // bow spray, both sides
+      // spray thrown off each shoulder of the bow in beats, as she shoulders into the water: small drawn flecks that fly out and
+      // back along the hull (the curl of white under them is the wake's own)
+      const beat = 0.35 + 0.65 * Math.max(0, Math.sin(this.t * 3.1 + Math.sin(this.t * 1.3)));
       for (const side of [1, -1]) {
-        if (Math.random() < dt * 60 * k) {
-          boat.local(2.3, side * 0.35, 0.05, this.a);
-          boat.local(1.2, side * 3.2, 1.6, this.b).sub(boat.pos);
-          const s = (1.2 + Math.random() * 1.8) * k;
-          this.vfx.p(PT.drop, this.a.x, this.a.y, this.a.z, this.b.x * s * 0.6, this.b.y * s + 1, this.b.z * s * 0.6, 0.5 + Math.random() * 0.3, 0xffffff, 0.14 + Math.random() * 0.12, 0.03, 12, 0.5, false);
+        if (Math.random() < dt * 34 * k * k * beat) {
+          boat.local(1.9 - Math.random() * 0.8, side * (0.5 + Math.random() * 0.3), 0.12, this.a);
+          boat.local(-0.6, side * 2.2, 1.7, this.b).sub(boat.pos);
+          const s = (0.8 + Math.random() * 1.1) * k;
+          this.vfx.p(PT.fleck, this.a.x, this.a.y, this.a.z, this.b.x * s, this.b.y * s * 0.8 + 0.8, this.b.z * s, 0.35 + Math.random() * 0.25, Math.random() < 0.6 ? 0xf4fcff : 0xb8ecf2, 0.07 + Math.random() * 0.07, 0.02, 11, 0.8, false);
         }
-      }
-      // a few sparkles off the stern
-      if (this.wakeT <= 0) {
-        this.wakeT = 1.1;
-        boat.local(-2.6, (Math.random() - 0.5) * 1.2, 0.1, this.a);
-        this.vfx.p(PT.drop, this.a.x, this.a.y, this.a.z, (Math.random() - 0.5) * 1.5, 1.6 + Math.random() * 1.5, (Math.random() - 0.5) * 1.5, 0.45, 0xffffff, 0.09 + Math.random() * 0.06, 0.02, 10, 0.5, false);
       }
     }
     if (this.wake) {
-      boat.local(-2.2, 0, 0, this.a);
+      boat.local(-2.5, 0, 0, this.a);
       this.wake.update(dt, this.a.x, this.a.z, boat.yaw, Math.min(1, Math.max(0, (sp - 1.2) / 9)), !boat.airborne && !boat.grounded);
     }
   }

@@ -30,8 +30,8 @@ export function winds(to: Winds, { flows, zone, world, solids }: ReturnType<type
     if (way && !way.open() || way?.from.place === 'mossback') continue;      // the whale carries that one about
     to.blast(way?.id ?? `vent-${v.pos.toArray().map(Math.round).join('-')}`, { from: at(v.pos), to: at(v.to), high: v.h, seconds: v.dur, ...(v.bend ? { round: at(v.bend) } : {}) });
   }
-  // From these one gets to a road, or goes round for ever between the islands high up.
-  const roads = [...world.islands.filter((i) => i.def.tier === 'road' && /gate$|^way_/.test(i.def.id)).map((i) => i.def.id), 'anchorhold', 'heights_dock'];
+  // From these one gets on to the next zone, or goes round for ever between the islands high up.
+  const roads = [...world.islands.filter((i) => i.def.tier === 'road' && /gate$/.test(i.def.id)).map((i) => i.def.id), 'anchorhold', 'heights_dock'];
   const chains = stones(world.layout), ways = [...zone.ways.ways.filter((w) => WORKS.has(w.kind) && w.open()).map((w) => ({ a: w.from.place, b: w.to.place, oneWay: !!w.oneWay })), ...chains];
   // Whoever falls to an island that only the stones lead away from is put back as well: they are hard jumps.
   const home = leadHome(roads, ways), easy = leadHome(roads, ways.slice(0, ways.length - chains.length));

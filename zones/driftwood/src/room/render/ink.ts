@@ -61,8 +61,8 @@ export const INK_PARS = (wide: boolean): string => /* glsl */ `
         // isle), and lightly. A dune before a dune, a leaf before a leaf: colour parts them, not ink
         float outline = smoothstep(0.03, 0.09, gap) * (1.0 - soft) + 0.4 * soft * smoothstep(0.45, 0.9, gap);
         // a rope or a rail far off is thinner than the pen: inked all over it broke into dashes, so it keeps its own colour
-        float thin = smoothstep(0.02, 0.06, max(min(wc - xa, wc - xb), min(wc - ya, wc - yb)) / wc) * smoothstep(22.0, 60.0, z);
-        fade *= 1.0 - 0.8 * thin;${wide ? /* glsl */ `
+        float thin = smoothstep(0.02, 0.06, max(min(wc - xa, wc - xb), min(wc - ya, wc - yb)) / wc) * (uInkK.z < 40.0 ? smoothstep(3.0, 12.0, z) : 0.8 * smoothstep(22.0, 60.0, z)); // (under the sea sooner: a wood of kelp was a wood of black hairs)
+        fade *= 1.0 - thin;${wide ? /* glsl */ `
         vec4 va = vec4(texture2D(tScene, uv - dx).a, texture2D(tScene, uv + dx).a, texture2D(tScene, uv - dy).a, texture2D(tScene, uv + dy).a);
         va = clamp(1.25 - abs(va - 1.0), 0.0, 1.0);
         fade *= min(min(va.x, va.y), min(va.z, va.w));
@@ -91,11 +91,14 @@ export function inkUniforms(): Record<string, THREE.IUniform> {
 }
 
 /** each frame, before the final pass. `deep`: 0..1 the camera is in the Dry Deep, where the air is water-thick and the line goes sooner */
-export function inkUpdate(u: Record<string, THREE.IUniform>, camera: THREE.PerspectiveCamera, rt: THREE.WebGLRenderTarget, haze: number, deep: number): void {
+export function inkUpdate(u: Record<string, THREE.IUniform>, camera: THREE.PerspectiveCamera, rt: THREE.WebGLRenderTarget, haze: number, deep: number, wet = 0): void {
   u.tDepth.value = rt.depthTexture;
   (u.uInk.value as THREE.Vector4).set(camera.near, camera.far, 1 / rt.width, 1 / rt.height);
   // the line keeps its weight beside the forms it draws: one unit is a pixel of a canvas 900 high (the lens is set by height)
-  (u.uInkK.value as THREE.Vector4).set(haze, rt.height / 900, 110 + (70 - 110) * deep, 340 + (200 - 340) * deep);
+  // under the sea (`wet`) things sink into the water within 60 m, and so does their line: it stood on alone, black
+  // stalks of kelp with no kelp in them
+  const near = 110 + (70 - 110) * deep, far = 340 + (200 - 340) * deep;
+  (u.uInkK.value as THREE.Vector4).set(haze, rt.height / 900, near + (9 - near) * wet, far + (44 - far) * wet);
 }
 
 /**
@@ -129,8 +132,8 @@ export function veilBlend(ctx: WebGLRenderingContext | WebGL2RenderingContext): 
  * `reach` metres, where its hull is drawn, the world's line leaves it alone (alpha 2 is "veiled, not
  * glowing"); past that the hull is gone and the world's line takes over. A glowing pixel keeps its mark.
  */
-export const inkOwnLine = (reach: number): string => (INK ? /* glsl */ `
-  if (gl_FragColor.a > 0.999) gl_FragColor.a = 2.0 - smoothstep(${(reach * 0.75).toFixed(1)}, ${(reach * 1.1).toFixed(1)}, 1.0 / gl_FragCoord.w);` : '');
+export const inkOwnLine = (reach: number | string): string => (INK ? /* glsl */ `
+  if (gl_FragColor.a > 0.999) gl_FragColor.a = 2.0 - smoothstep(${typeof reach === 'string' ? `${reach} * 0.75, ${reach} * 1.1` : `${(reach * 0.75).toFixed(1)}, ${(reach * 1.1).toFixed(1)}`}, 1.0 / gl_FragCoord.w);` : '');
 
 /** Last in the fragment shader of open ground and foliage: no line within it (alpha 1.25). `keep`: GLSL, 0..1, where it takes the line after all (rock) */
 export const inkGround = (keep: string): string => (INK ? /* glsl */ `
