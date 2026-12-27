@@ -20,11 +20,13 @@ commit in `source.json`; the room's code is in `src/room`.
 
 | Thing | Full one gone by | Then |
 | --- | ---: | --- |
-| Trees | spruce 128, poplar 122, elm 203 m, from where the room does it (95, 90, 150) | the room's own far cards; the cook closes them to four triangles, for good |
-| Cliffs | 95 m, from 60 on | the room's own far build of 140 triangles at the same places, for good |
+| Trees | 122 to 203 m | the room's own far cards, for good |
+| Cliffs | 95 m | the room's own far build, for good |
 | Loose rocks | 300 m | a plain rock of about 50 points, to 1.1 km |
 | Ferns, herbs, reeds, ledge grass, fallen blocks | 500 m | nothing |
 
+Each tree changes over where the room does it, at 95 m for a spruce, 90 for a poplar, 150 for an elm, and is gone at 1.35 times
+that. The cook closes the cards to four triangles. A wall changes over from 60 m on, the room does at 55.
 Shrubs and junipers have no mark, since the cook makes those cheap itself. The engine always draws a stand-in, near by too. The
 room's far cards have a trunk and boughs painted in, so inside a full tree they showed as brown boards. The shader hides them as
 far as the full tree stands. That holds where the engine runs a zone's shaders so far out: 240 m on a large screen, 132 m at 1080
