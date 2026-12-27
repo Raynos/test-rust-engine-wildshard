@@ -13,13 +13,14 @@ const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multi
 const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert }, { landMaps }, { heavens }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
+  const [{ buildRoom }, { convert }, { landMaps }, { heavens, ranges }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
   const { sameHour } = await import('./src/hour.ts'), room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
   // The room's gates stand at 250 m, the zone's at 0.
   const world = new Group(); world.name = 'world'; world.position.y = -UP;
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.sky), light(DAY.ground));
-  zone.sky({ zenith: colour(DAY.zenith), horizon: colour(DAY.horizon), ground: colour(DAY.fog), shader: surface(sky, { heavens: heavens() }) });
+  const { picture: far, wall, tall } = ranges(zone);
+  zone.sky({ zenith: colour(DAY.zenith), horizon: colour(DAY.horizon), ground: colour(DAY.fog), shader: surface(sky, { heavens: heavens(), ranges: far, wall, tall }) });
   // The room thins its air by a third as the eye climbs to the ridge; here the air itself thins with height.
   zone.fog({ colour: colour(AIR), density: 0, low: { density: HAZE, height: 330 }, most: MOST });
   zone.exposure(1);
