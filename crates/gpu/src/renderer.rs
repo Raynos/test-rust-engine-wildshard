@@ -995,6 +995,14 @@ impl Renderer {
         report
     }
 
+    /// Sends by itself what was written since the last submit. Safari would copy it on the card only with the next one, which
+    /// is a picture, and that would wait for it.
+    pub fn send_written(&mut self) {
+        let encoder = self.gpu.device.create_command_encoder();
+        self.submit_list.set(0, encoder.finish().into());
+        self.frame_queue.submit_array(&self.submit_list);
+    }
+
     /// Is the world drawn by itself, and everybody in it only into the picture that is shown?
     fn is_apart(&self, view: &View) -> bool {
         self.apart && self.stop == 0 && self.part >= 1.0 && !view.names && self.engine.warp.as_ref().is_some_and(Later::is_there)

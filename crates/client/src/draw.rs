@@ -1324,6 +1324,8 @@ impl App {
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.shown_time, self.clock];
             if !moves {
+                // Else that was for a picture that isn't between two worlds after all.
+                w.update_rest(r, &mut self.parts);
                 w.update(r, [here, eye], times, &mut self.parts, self.early);
             }
         }
@@ -1444,8 +1446,14 @@ impl App {
             self.drawn_raf = raf;
         }
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r));
-        if let Some(w) = &mut self.world {
+        // The picture after a new world has time for it: that draws none.
+        let later = r.apart && report.drawn && self.whole_ago == 0;
+        if let Some(w) = self.world.as_mut().filter(|_| !later) {
+            let before = r.pools.written();
             w.update_rest(r, &mut self.parts);
+            if r.apart && r.pools.written() > before {
+                r.send_written();
+            }
         }
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
