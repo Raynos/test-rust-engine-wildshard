@@ -33,43 +33,53 @@ export class Sheet {
     }
     return Uint32Array.from(out);
   }
-  /** The same corner once more, so far in. It keeps its place in the picture's own order by standing in `like`. */
-  deeper(v: number, by: number): number {
+  /** The same corner once more, a little aside. It keeps its place in the picture's own order by standing in `like`. */
+  deeper(v: number, by: readonly number[]): number {
     const n = this.length; this.kind.push(this.kind[v]!); this.uv.push(this.uv[v * 2]!, this.uv[v * 2 + 1]!); this.like.set(n, v);
-    for (let k = 0; k < 3; k++) { this.position.push(this.position[v * 3 + k]! - this.normal[v * 3 + k]! * by); this.normal.push(this.normal[v * 3 + k]!); }
+    for (let k = 0; k < 3; k++) { this.position.push(this.position[v * 3 + k]! + by[k]!); this.normal.push(this.normal[v * 3 + k]!); }
     for (let k = 0; k < 4; k++) { this.bones.push(this.bones[v * 4 + k]!); this.weights.push(this.weights[v * 4 + k]!); } return n;
   }
   /** Corners that have the picture of another one. */
   readonly like = new Map<number, number>();
 }
 
-/** How far a layer goes in that lies under another one, and how near that one must be, in metres. */
-const SINKS = 0.022, UNDER = 0.08;
+/** Which places nobody sees who goes round the resting body, a little below and above it: under a coat, inside a sleeve, behind the lips. */
+export function hidden(sheet: Sheet, index: Uint32Array): (corner: number) => boolean {
+  const P = sheet.position, STEP = 0.004, N = 640, WAYS = 56, some = new Set<string>(), place = (v: number): string => `${Math.round(P[v * 3]! * 5000)},${Math.round(P[v * 3 + 1]! * 5000)},${Math.round(P[v * 3 + 2]! * 5000)}`;
+  for (let w = 0; w < WAYS; w++) {
+    const y = 1 - 1.4 * (w + 0.5) / WAYS, r = Math.sqrt(1 - y * y), a = w * 2.39996, d = [Math.cos(a) * r, y, Math.sin(a) * r], l = Math.hypot(d[0]!, d[2]!), e = [d[2]! / l, 0, -d[0]! / l], f = [d[1]! * e[2]!, d[2]! * e[0]! - d[0]! * e[2]!, -d[1]! * e[0]!], deep = new Float32Array(N * N).fill(-1e9), of = new Int32Array(N * N).fill(-1);
+    const at = (v: number): [number, number, number] => { const p = [P[v * 3]!, P[v * 3 + 1]! - 0.95, P[v * 3 + 2]!], dot = (q: number[]): number => p[0]! * q[0]! + p[1]! * q[1]! + p[2]! * q[2]!; return [dot(e) / STEP + N / 2, dot(f) / STEP + N / 2, dot(d)]; };
+    for (let i = 0; i < index.length; i += 3) {
+      const [p, q, t] = [at(index[i]!), at(index[i + 1]!), at(index[i + 2]!)], area = (q[0] - p[0]) * (t[1] - p[1]) - (t[0] - p[0]) * (q[1] - p[1]); if (Math.abs(area) < 1e-9) continue;
+      const put = (x: number, y: number, z: number): void => { const j = y * N + x; if (x >= 0 && y >= 0 && x < N && y < N && z > deep[j]!) { deep[j] = z; of[j] = i; } };
+      // One that is smaller than a step counts at its middle.
+      put(Math.floor((p[0] + q[0] + t[0]) / 3), Math.floor((p[1] + q[1] + t[1]) / 3), (p[2] + q[2] + t[2]) / 3);
+      for (let y = Math.ceil(Math.min(p[1], q[1], t[1]) - 0.5); y + 0.5 <= Math.max(p[1], q[1], t[1]); y++) for (let x = Math.ceil(Math.min(p[0], q[0], t[0]) - 0.5); x + 0.5 <= Math.max(p[0], q[0], t[0]); x++) {
+        const X = x + 0.5, Y = y + 0.5, u = ((q[0] - X) * (t[1] - Y) - (t[0] - X) * (q[1] - Y)) / area, v = ((t[0] - X) * (p[1] - Y) - (p[0] - X) * (t[1] - Y)) / area, k = 1 - u - v; if (u >= 0 && v >= 0 && k >= 0) put(x, y, u * p[2] + v * q[2] + k * t[2]);
+      }
+    }
+    for (const i of of) if (i >= 0) for (let k = 0; k < 3; k++) some.add(place(index[i + k]!));
+  }
+  return (v) => !some.has(place(v));
+}
+
+/** How far in goes what is under something else, and what is behind the lips, in metres. */
+const SINKS = 0.022, LIPS = 0.012, MOUTH = [1.5, 1.635] as const, BROW = 1.71;
 /**
  * With fewer triangles a coat goes in here and there, and what is worn under it would look out. So from further off
- * whatever has cloth close over it lies a little deeper, on corners of its own. Nothing is taken away.
+ * whatever is hidden lies a little nearer to the middle of its limb, on corners of its own. Nothing is taken away.
+ * `middle`: the middle of the body or limb beside a corner.
  */
-export function sunk(sheet: Sheet, layers: readonly Uint32Array[], cloth: Uint32Array, skirt: (bone: number) => boolean): Uint32Array[] {
-  const P = sheet.position, N = sheet.normal, cells = new Map<string, number[]>(), wide = 0.1, cell = (v: number): number => Math.floor(v / wide);
-  for (let t = 0; t < cloth.length; t += 3) {
-    const lo = [0, 1, 2].map((k) => cell(Math.min(...[0, 1, 2].map((c) => P[cloth[t + c]! * 3 + k]!)))), hi = [0, 1, 2].map((k) => cell(Math.max(...[0, 1, 2].map((c) => P[cloth[t + c]! * 3 + k]!))));
-    for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) { const key = `${x},${y},${z}`; let l = cells.get(key); if (!l) cells.set(key, l = []); l.push(t); }
-  }
-  /** Whether cloth lies over a corner within `far`, seen along its own way or against it, that looks the same way or the other. */
-  const near = (v: number, way: 1 | -1, most: number): boolean => {
-    const [n0, n1, n2] = [N[v * 3]! * way, N[v * 3 + 1]! * way, N[v * 3 + 2]! * way], [o0, o1, o2] = [P[v * 3]! + n0 * 0.003, P[v * 3 + 1]! + n1 * 0.003, P[v * 3 + 2]! + n2 * 0.003], tried = new Set<number>();
-    for (const far of [0, most / 2, most]) for (const t of cells.get(`${cell(o0 + n0 * far)},${cell(o1 + n1 * far)},${cell(o2 + n2 * far)}`) ?? []) {
-      if (tried.has(t)) continue; tried.add(t); const [a, b, c] = [cloth[t]! * 3, cloth[t + 1]! * 3, cloth[t + 2]! * 3], e = [0, 1, 2].map((k) => P[b + k]! - P[a + k]!), f = [0, 1, 2].map((k) => P[c + k]! - P[a + k]!);
-      const h = [n1 * f[2]! - n2 * f[1]!, n2 * f[0]! - n0 * f[2]!, n0 * f[1]! - n1 * f[0]!], det = e[0]! * h[0]! + e[1]! * h[1]! + e[2]! * h[2]!; if (Math.abs(det) < 1e-10) continue;
-      const s = [o0 - P[a]!, o1 - P[a + 1]!, o2 - P[a + 2]!], u = (s[0]! * h[0]! + s[1]! * h[1]! + s[2]! * h[2]!) / det; if (u < 0 || u > 1) continue;
-      const q = [s[1]! * e[2]! - s[2]! * e[1]!, s[2]! * e[0]! - s[0]! * e[2]!, s[0]! * e[1]! - s[1]! * e[0]!], w = (n0 * q[0]! + n1 * q[1]! + n2 * q[2]!) / det; if (w < 0 || u + w > 1) continue;
-      const d = (f[0]! * q[0]! + f[1]! * q[1]! + f[2]! * q[2]!) / det; if (d > 0 && d < most && N[a]! * n0 + N[a + 1]! * n1 + N[a + 2]! * n2 > 0.3) return true;
-    }
-    return false;
+export function sunk(sheet: Sheet, layers: readonly Uint32Array[], under: (corner: number) => boolean, middle: (corner: number) => readonly [number, number, number], face: (corner: number) => boolean): Uint32Array[] {
+  const P = sheet.position, N = sheet.normal, down = new Map<number, number>();
+  const deep = (v: number): number => {
+    if (!under(v)) return v; const y = P[v * 3 + 1]!;
+    if (face(v) && P[v * 3 + 2]! > 0.03 && y > MOUTH[0] && y < MOUTH[1]) return sheet.deeper(v, [0, 0, -LIPS]);
+    if (face(v) && y < BROW && P[v * 3 + 2]! > 0) return v;
+    // A lining looks to the middle and goes in along its own way; what looks out goes in against it.
+    const m = middle(v), n = [N[v * 3]!, N[v * 3 + 1]!, N[v * 3 + 2]!], out = n.reduce((s, c, k) => s + c * (P[v * 3 + k]! - m[k]!), 0) > 0 ? -SINKS : SINKS; return sheet.deeper(v, n.map((c) => c * out));
   };
-  // The inside of a skirt looks to the middle of the body, and has its outside close behind it.
-  const inside = (v: number): boolean => skirt(sheet.bones[v * 4]!) && P[v * 3 + 1]! < 1.2 && N[v * 3]! * P[v * 3]! + N[v * 3 + 2]! * P[v * 3 + 2]! < -0.02 && near(v, -1, 0.035);
-  const down = new Map<number, number>(); return layers.map((l) => l.map((v) => { let n = down.get(v); if (n === undefined) down.set(v, n = near(v, 1, UNDER) ? sheet.deeper(v, SINKS) : inside(v) ? sheet.deeper(v, -SINKS) : v); return n; }));
+  return layers.map((l) => l.map((v) => { let n = down.get(v); if (n === undefined) down.set(v, n = deep(v)); return n; }));
 }
 
 /** Fewer triangles over the same corners. `stare`: how much more a face counts. */
@@ -166,6 +176,17 @@ export class Frame {
     this.#parents = this.kept.map((i) => (up[i]! < 0 ? -1 : this.kept.indexOf(up[i]!))); this.#inverse = this.kept.map((i) => mesh.skeleton.boneInverses[i]!);
   }
   name(bone: number): string { return this.mesh.skeleton.bones[this.kept[bone]!]!.name; }
+  /** The middle of the trunk, or of the limb that a corner is on: the line from a bone's joint through the middle of what it carries. */
+  middles(sheet: Sheet, index: Uint32Array): (corner: number) => readonly [number, number, number] {
+    const sum = this.kept.map(() => [0, 0, 0, 0]); for (const v of new Set(index)) { const s = sum[sheet.bones[v * 4]!]!; for (let k = 0; k < 3; k++) s[k]! += sheet.position[v * 3 + k]!; s[3]!++; }
+    const joints = this.joints().map((b) => b.joint);
+    return (v) => {
+      const b = sheet.bones[v * 4]!, p = [0, 1, 2].map((k) => sheet.position[v * 3 + k]!) as [number, number, number];
+      if (/^(head|jaw|corner|brow|lid|eye)/.test(this.name(b))) return [0, 1.64, 0];
+      if (!/^(arm|fore|hand|fing|thumb|idx|mid|rng|pnk|shin|foot)/i.test(this.name(b))) return [0, Math.min(p[1], 1.3), 0];
+      const a = joints[b]!, s = sum[b]!, d = [0, 1, 2].map((k) => s[k]! / s[3]! - a[k]!), t = d.reduce((n, c, k) => n + c * (p[k]! - a[k]!), 0) / Math.max(1e-9, d.reduce((n, c) => n + c * c, 0)); return [a[0]! + d[0]! * t, a[1]! + d[1]! * t, a[2]! + d[2]! * t];
+    };
+  }
   joints(): Bone[] { return this.#parents.map((parent, i): Bone => { const p = new Vector3().setFromMatrixPosition(this.#inverse[i]!.clone().invert()); return { joint: [p.x, p.y, p.z], ...(parent >= 0 ? { parent } : {}), name: this.mesh.skeleton.bones[this.kept[i]!]!.name }; }); }
   /** Seen from `root`: where the engine has them, as big as they are. A bone of ours has one size, so a skirt that lies on a thigh is drawn in alike all round. */
   take(root: Matrix4): Shot {
