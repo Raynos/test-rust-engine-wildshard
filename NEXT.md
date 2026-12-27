@@ -12,7 +12,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | What | State |
 |---|---|
 | Page | release 50, `194668ba`, online since 27 December, 11:15 |
-| Mac app | 0.50.0, 471 MB, both chips, not offered for download (section 2) |
+| Mac app | 0.51.0, 471 MB, both chips, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
