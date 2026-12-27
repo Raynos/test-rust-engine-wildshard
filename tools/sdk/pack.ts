@@ -1,18 +1,24 @@
 // Packs the SDK for somebody whose zone lies in a repository of its own, with nothing of this one:
 //
-//   node tools/sdk/pack.ts <folder>
+//   node tools/sdk/pack.ts <folder> [--ready <folder of programs>] [--page <built page>]
 //
-// It leaves `engine2-sdk-<version>.tgz` there. In the other repository: `npm install <that file> three`, then
-// `npx wshard new mill`, `npx wshard build mill`, `npx wshard check mill`.
+// It leaves `engine2-sdk-<version>.tgz` there. What to do with it in the other repository is in `docs/build-a-zone.md`, which goes along.
+// The folder of programs has one folder for each system, called as Node calls it, such as `darwin-arm64/`, with `cook`, `hides` and `above` in it.
+// Without them the kit makes packs, and cooks nothing. The page is what `web/build.sh` made: without it there is no `wshard look`.
+// Build both with rustc's `--remap-path-prefix`, or packing refuses them: Rust writes the folders of its sources into what it builds.
 //
 // Node runs TypeScript, but not inside `node_modules`, so what is packed is JavaScript with its types. The folders stay as they
 // are here, for the SDK reads the engine's own shaders, `crates/gpu/src/wgsl`, by their place. Nothing is published.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { deadLinks, privateThings } from './clean.ts';
+import { pageForAuthors } from './page.ts';
 
-const root = join(import.meta.dirname, '../..'), to = resolve(process.argv[2] ?? '.'), work = mkdtempSync(join(tmpdir(), 'sdk-')), own = join(work, 'package');
+const { values: { ready, page: built }, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: 'string' }, page: { type: 'string' } } });
+const root = join(import.meta.dirname, '../..'), to = resolve(positionals[0] ?? '.'), work = mkdtempSync(join(tmpdir(), 'sdk-')), own = join(work, 'package');
 const run = (tool: string, args: string[], cwd: string): string => {
   const r = spawnSync(tool, args, { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`${tool} ${args.join(' ')}\n${r.error?.message ?? ''}${r.stdout}${r.stderr}`);
@@ -25,14 +31,33 @@ try {
   const plan = join(root, 'packages/sdk', `tsconfig.pack-${process.pid}.json`);
   writeFileSync(plan, JSON.stringify({ compilerOptions: { ...compilerOptions, noEmit: false, declaration: true, rewriteRelativeImportExtensions: true, allowImportingTsExtensions: false, rootDir: root, outDir: own }, include: ['src', '../shader/src', '../../tools/shaders/check.ts'] }));
   try { run(join(root, 'packages/sdk/node_modules/.bin/tsc'), ['-p', plan], root); } finally { rmSync(plan); }
-  for (const path of ['packages/sdk/template', 'packages/sdk/README.md', 'packages/shader/prelude', 'crates/gpu/src/wgsl', 'tools/shaders/soft-chrome.sh']) cpSync(join(root, path), join(own, path), { recursive: true });
+  for (const path of ['packages/sdk/template', 'packages/sdk/README.md', 'packages/shader/prelude', 'crates/gpu/src/wgsl']) cpSync(join(root, path), join(own, path), { recursive: true });
+  // Pages for an author. They speak of files as they lie in the package, and of the programs as an author calls them.
+  const page = (path: string, text = readFileSync(join(root, path), 'utf8')): void => { mkdirSync(dirname(join(own, path)), { recursive: true }); writeFileSync(join(own, path), text.replaceAll('@engine2/shader', '@engine2/sdk/shader').replaceAll('node packages/sdk/src/cli.ts', 'npx wshard').replace(/\]\((src\/[\w-]+)\.ts\)/g, ']($1.js)')); };
+  for (const path of ['packages/sdk/README.md', 'packages/shader/README.md', 'docs/build-a-zone.md', 'docs/hero-format.md']) page(path);
+  // Of the engine's own plan only what a zone has to do with: units, the pack and the shaders.
+  const plan2 = readFileSync(join(root, 'docs/architecture.md'), 'utf8'), from = plan2.indexOf('\n## 3. '), until = plan2.indexOf('\n## 6. ');
+  if (from < 0 || until < from) throw new Error('docs/architecture.md has no sections 3 to 5 any more: tools/sdk/pack.ts cuts them out for authors');
+  page('docs/architecture.md', `# What a zone's file holds\n\n> Written by: Claude. Sections 3 to 5 of the engine's plan: units, the pack, and a zone's own shaders.\n${plan2.slice(from, until)}\n`);
+  writeFileSync(join(own, 'README.md'), `# ${sdk.name}\n\nZones for Wildshard Engine 2: ordinary three.js in TypeScript in, a part of the world out.\n\n- [Build a zone](docs/build-a-zone.md): one page, from nothing to a file to hand in\n- [All calls of a zone](packages/sdk/README.md)\n- [A zone's own shaders](packages/shader/README.md)\n- [Units, the pack, shaders in WGSL](docs/architecture.md)\n- [Heroes](docs/hero-format.md)\n`);
+  if (ready) for (const system of readdirSync(ready).filter((s) => /^(darwin|linux|win32)-(arm64|x64)$/.test(s)).sort()) for (const name of ['cook', 'hides', 'above']) {
+    const file = system.startsWith('win32') ? `${name}.exe` : name, one = join(own, 'ready', system, file);
+    if (!existsSync(join(ready, system, file))) throw new Error(`${join(ready, system)} has no ${file}`);
+    mkdirSync(dirname(one), { recursive: true }); cpSync(join(ready, system, file), one); chmodSync(one, 0o755);
+  }
+  if (built) { mkdirSync(join(own, 'page')); pageForAuthors(built, join(own, 'page'), readFileSync(join(root, 'web/credits.txt'), 'utf8')); }
   const both = (path: string): object => ({ types: path.replace(/\.ts$/, '.d.ts'), default: js(path) });
   const exported = (from: Record<string, string>, folder: string, before: string): [string, unknown][] => Object.entries(from).map(([name, path]) => [before + name.slice(1), path.endsWith('.ts') ? both(`./${folder}/${path.slice(2)}`) : `./${folder}/${path.slice(2)}`]);
   writeFileSync(join(own, 'package.json'), JSON.stringify({
-    name: sdk.name, version: sdk.version, type: 'module', description: sdk.description, engines: sdk.engines, bin: { wshard: `./packages/sdk/${js(sdk.bin.wshard).slice(2)}` },
+    name: sdk.name, version: sdk.version, private: true, type: 'module', description: sdk.description, engines: sdk.engines, bin: { wshard: `./packages/sdk/${js(sdk.bin.wshard).slice(2)}` },
     exports: Object.fromEntries([...exported(sdk.exports, 'packages/sdk', '.'), ...exported(shader.exports, 'packages/shader', './shader')]),
-    dependencies: sdk.dependencies,
+    // One three.js for the zone and the SDK, or an object made by one is none for the other. The types and the compiler are for the zone's author:
+    // an option that doesn't exist is only found by them.
+    dependencies: { ...Object.fromEntries(Object.entries(sdk.dependencies).filter(([name]) => name !== 'three')), ...Object.fromEntries(['@types/node', '@types/three', 'typescript'].map((name) => [name, sdk.devDependencies[name]])) },
+    peerDependencies: { three: sdk.dependencies.three },
   }, null, 2));
+  const wrong = [...deadLinks(own), ...privateThings(own, { folders: [root, homedir()] })];
+  if (wrong.length) throw new Error(`This may not go out:\n${wrong.map((w) => `  - ${w}`).join('\n')}`);
   mkdirSync(to, { recursive: true });
   console.log(join(to, run('npm', ['pack', '--silent', '--pack-destination', to], own)));
 } finally { rmSync(work, { recursive: true, force: true }); }

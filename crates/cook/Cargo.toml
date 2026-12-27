@@ -28,6 +28,12 @@ pollster = "1.0.3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The cook runs a zone's own shaders on the graphics card. Zones are made on other systems than ours, too.
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["dx12", "wgsl"] }
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["vulkan", "wgsl"] }
+
 [dev-dependencies]
 # Reads BC7 blocks, to hold ours against.
 texture2ddecoder = "0.1.2"
