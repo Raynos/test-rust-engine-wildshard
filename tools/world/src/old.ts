@@ -57,6 +57,8 @@ if (import.meta.main) {
   if (what === 'lay') {
     for (const z of Object.keys(marks)) for (const name of ['map.txt', 'menu/card.webp', 'menu/wide.webp', 'menu/above.webp']) {
       const bytes = beside(z, name, marks), to = join(folder, z, name);
+      // The home zone has none: what stands behind the menu there is the page's own.
+      if (!bytes && name === 'menu/wide.webp' && !existsSync(join(HERE, 'zones', z, name))) continue;
       if (!bytes) throw new Error(`zones/${z}/${name} isn't in ${marks[z]!.from}: "from" has to name a commit that has the old zone's map and pictures too`);
       mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, bytes);
     }

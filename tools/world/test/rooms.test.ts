@@ -114,7 +114,7 @@ test('a marked zone with another file than the marked one is refused', () => {
 
 test('the marks that stand now are whole, and the world here has the marked files', () => {
   const marks = oldZones();
-  for (const z of Object.keys(marks)) for (const name of ['whole.txt', 'map.txt', 'menu/card.webp', 'menu/wide.webp', 'menu/above.webp']) assert.ok(beside(z, name, marks), `${z}: ${name} isn't in ${marks[z]!.from}`);
+  for (const z of Object.keys(marks)) for (const name of ['whole.txt', 'map.txt', 'menu/card.webp', 'menu/wide.webp', 'menu/above.webp']) assert.ok(beside(z, name, marks) || (name === 'menu/wide.webp' && !existsSync(join(ZONES, z, name))), `${z}: ${name} isn't in ${marks[z]!.from}`);
   const folders = process.env.DATA ? [process.env.DATA] : ['out', 'out/play'].map((f) => resolve(MARKS, '../../..', f)).filter((f) => Object.keys(marks).some((z) => existsSync(join(f, `${z}.wshard`))));
   assert.deepEqual(folders.flatMap((f) => strangers(f, marks)), []);
 });
