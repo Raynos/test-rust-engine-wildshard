@@ -93,4 +93,7 @@ Pine Hollow, the view over the wood, as above. Middle of the runs, one pass and 
 - [ ] What the whole process weighs in the end, with fewer corners: see [memory.md](memory.md).
 - [ ] With 4 bytes of colour the kept targets would take 157 MB in place of 235. But the alpha says which zone's look a
       pixel has, and that would need a byte a sample of its own: 176 MB in all, and every pipeline another target.
-- [ ] A flight picture by picture: `tools/passes/fly.ts`.
+- [ ] Flights picture by picture: `tools/passes/fly.ts`. A fast turn in the wood had no fault in 46 places, at most 7 pixels
+      off, as between two whole pictures. That was before the rebase onto release 49 and has to be done again.
+- [ ] **Not tested: jumps between zones.** The try was no good, because plants still loaded between the pictures it compared.
+      What stands in for it are the 15 views above, where the first half only knew the names of another place.
