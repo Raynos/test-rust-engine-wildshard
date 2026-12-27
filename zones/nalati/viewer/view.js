@@ -254,15 +254,15 @@ function grow(e) {
   const out = new Float32Array(GROWN * 20); let n = 0;
   fields.forEach(({ f, height, density, tint, tall }, number) => {
     const read = (a, k, c, x, z) => { const i = Math.min(f.w - 2, Math.floor(x)), j = Math.min(f.h - 2, Math.floor(z)), u = x - i, v = z - j, at = (I, J) => a[(J * f.w + I) * k + c]; return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v; };
-    const each = Math.round(f.perM2 * 64), near = f.reach / 8, lists = f.meshes.map(() => []);
+    const each = Math.round(f.perM2 * 64), near = f.whole ?? { 11: 8, 60: 48 }[f.reach] ?? f.reach / 8, lists = f.meshes.map(() => []);
     const tiles = []; for (let tz = Math.floor((e[2] - f.reach) / 8); tz <= (e[2] + f.reach) / 8; tz++) for (let tx = Math.floor((e[0] - f.reach) / 8); tx <= (e[0] + f.reach) / 8; tx++) tiles.push([tx, tz]);
     for (const [tx, tz] of tiles) for (let i = 0; i < each; i++) {
       let h = Math.imul(number * 7919 + tx * 1973 + tz * 9277 + i * 26699 + 77, 0x9e3779b1) | 0; const roll = () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
       const rank = roll(), x = tx * 8 + roll() * 8, z = tz * 8 + roll() * 8, flat = Math.hypot(x - e[0], z - e[2]);
       const u = (x - f.origin[0]) / f.step, v = (z - f.origin[1]) / f.step; if (u < 0 || v < 0 || u > f.w - 1 || v > f.h - 1) continue;
-      const y = read(height, 1, 0, u, v), d = Math.hypot(flat, y - e[1]), stay = d <= near ? 1 : (near / d) ** 1.5 * Math.min(1, (f.reach - d) / (f.reach * .2));
-      if (rank > stay || roll() * 255 >= read(density, 1, 0, u, v)) continue;
-      const shrink = Math.min(1, (stay - rank) / (.2 * stay)), wide = Math.min(3, Math.sqrt(1 / Math.max(.05, stay))), share = tall ? read(tall, 1, 0, u, v) / 255 : roll(), big = (f.size[0] + (f.size[1] - f.size[0]) * share) * shrink, turn = roll() * 6.2832, c = Math.cos(turn) * big * wide, s = Math.sin(turn) * big * wide;
+      const y = read(height, 1, 0, u, v), d = Math.hypot(flat, y - e[1]), stay = d <= near ? 1 : (near / d) ** 2 * Math.min(1, (f.reach - d) / (f.reach * .2));
+      if (rank >= stay * 1.1 || roll() * 255 >= read(density, 1, 0, u, v)) continue;
+      const shrink = Math.min(1, (stay * 1.1 - rank) * 10), wide = Math.min(1.65, .615 / Math.sqrt(rank)), share = tall ? read(tall, 1, 0, u, v) / 255 : roll(), big = (f.size[0] + (f.size[1] - f.size[0]) * share) * shrink, turn = roll() * 6.2832, c = Math.cos(turn) * big * wide, s = Math.sin(turn) * big * wide;
       lists[Math.floor(roll() * lists.length)].push([c, 0, s, x, 0, big, 0, y, -s, 0, c, z, ...(tint ? [0, 1, 2].map((q) => read(tint, 4, q, u, v) / 255) : [1, 1, 1]), 1, -1, roll(), 0, 0]);
     }
     lists.forEach((l, k) => { const first = n; for (const r of l) { if (n >= GROWN) break; out.set(r, n * 20); n++; } const g = { ...meshes[f.meshes[k]], copies: n - first, firstCopy: copies + first, material: pack.materials[f.material], mover: -1, plant: false, field: true, centre: e, radius: 1e6 }; g.pipes = pipelineFor(g.material); g.bind = bindFor(g.material); if (g.copies) groups.push(g); });

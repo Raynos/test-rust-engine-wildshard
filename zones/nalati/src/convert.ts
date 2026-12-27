@@ -133,6 +133,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   function tuft(g: BufferGeometry): BufferGeometry {
     const c = g.attributes.color as BufferAttribute;
     for (let i = 0; i < c.count; i++) { const t = c.getY(i), k = Math.min(1, t / .9); c.setXYZW(i, 3 * (.025 + .12 * k), 3 * (.036 + .16 * k), 3 * (.012 + .03 * k), t); }
+    g.setAttribute('aBlade', new BufferAttribute(f32(c.count * 4), 4));   // (its shader is the meadow's, which reads these there only)
     return g;
   }
   // ---- bushes ----
@@ -229,7 +230,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   }
 
   vapours(zone, barrow, room, material, (g, m) => tell('smoke and fire', g.index!.count / 3, 1));
-  meadowPlants(zone, maps, material(plants.grass, {}, { side: 'double' }));
+  meadowPlants(zone, maps, material);
   return report;
 }
 const fract = (v: number): number => v - Math.floor(v);
@@ -277,55 +278,75 @@ function unburied(g: BufferGeometry, at: Matrix4[], groups: number, height: (x: 
 
 // ---- grass and flowers, as fields ----
 
-/** One plant from curved strips: every point has a colour (three times too bright, for the field's dark tint) and how far up it is. */
+/** One plant from strips. `own` are the four numbers its shader reads at each point, `up` how far up it is. */
 class Plant {
-  private p: number[] = []; private n: number[] = []; private c: number[] = []; private i: number[] = [];
-  blade(x: number, z: number, tall: number, wide: number, lean: number, turn: number, tone: readonly number[], tip: readonly number[], parts = 3): void {
-    const dx = Math.cos(turn), dz = Math.sin(turn), base = this.p.length / 3;
-    for (let k = 0; k <= parts; k++) {
-      const t = k / parts, w = wide * (.1 + .9 * Math.min(1, t / .3)) * (1 - Math.max(0, (t - .4) / .6) ** 1.5), out = lean * tall * t * t, y = tall * (t - .35 * Math.min(1, lean * lean) * t * t), col = tone.map((v, q) => v + (tip[q] - v) * t);
-      for (const s of k === parts ? [0] : [-1, 1]) { this.p.push(x + dx * out - dz * w * s, y, z + dz * out + dx * w * s); this.n.push(-dx * .6, .8, -dz * .6); this.c.push(...col, t); }
-      if (k) { const a = base + (k - 1) * 2; if (k === parts) this.i.push(a, a + 1, a + 2); else this.i.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    }
-  }
-  /** A round head of petals, a little domed, so it shows from the side too. */
-  head(x: number, y: number, z: number, r: number, petals: number, tone: readonly number[], heart: readonly number[]): void {
-    const mid = this.p.length / 3; this.p.push(x, y, z); this.n.push(0, 1, 0); this.c.push(...heart, 1);
-    for (let k = 0; k < petals * 2; k++) { const a = k / petals * Math.PI, q = k % 2 ? r * .55 : r; this.p.push(x + Math.cos(a) * q, y - q * .45, z + Math.sin(a) * q); this.n.push(0, 1, 0); this.c.push(...tone, 1); this.i.push(mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k); }
-  }
-  mesh(m: Material, name: string): Mesh {
+  private p: number[] = []; private n: number[] = []; private c: number[] = []; private e: number[] = []; private i: number[] = [];
+  point(x: number, y: number, z: number, n: readonly number[], up: number, own: readonly number[]): number { this.p.push(x, y, z); this.n.push(...n); this.c.push(1, 1, 1, up); this.e.push(...own); return this.p.length / 3 - 1; }
+  /** Two sides, point by point from the foot up; one point at the end closes it. */
+  strip(rows: readonly (readonly number[])[]): void { for (let k = 1; k < rows.length; k++) { const [a, b] = rows[k - 1], [c, d] = rows[k]; this.i.push(a, b, c); if (d !== undefined) this.i.push(b, d, c); } }
+  fan(mid: number, rim: readonly number[]): void { rim.forEach((v, k) => this.i.push(mid, v, rim[(k + 1) % rim.length])); }
+  mesh(m: Material, name: string, extra: string): Mesh {
     const g = new BufferGeometry(), put = (k: string, a: number[], n: number): void => void g.setAttribute(k, new BufferAttribute(Float32Array.from(a), n));
-    put('position', this.p, 3); put('normal', this.n, 3); put('color', this.c, 4); g.setIndex(this.i); g.name = name;
+    put('position', this.p, 3); put('normal', this.n, 3); put('color', this.c, 4); put(extra, this.e, 4); g.setIndex(this.i); g.name = name;
     const mesh = new Mesh(g, m); mesh.name = name; return mesh;
   }
 }
-/** Blades to a clump, and clumps to a square metre: the room has 150 blades a square metre near the eye. */
-const BLADES = 9, CLUMPS = 18, REACH = 120;
-function meadowPlants(zone: Zone, maps: Meadow, m: Material): void {
-  const r = rng('meadow'), pick = (a: number, b: number): number => a + r() * (b - a);
-  // A plant is drawn at its height, its width with it, so short grass and tall grass are two plants: `real` is the height each is made for.
-  const clump = (k: number, real: number, tall: boolean): Mesh => {
-    const plant = new Plant(), way = pick(0, 6.28), hue = (k + .5) / 5;
-    for (let i = 0; i < BLADES; i++) {
-      // A fan: each blade is rooted on the side it leans to, the long ones outermost. Yellow-green to blue-green by the clump, a few gone to straw.
-      const out = r(), a = i / BLADES * 6.28 + pick(-.4, .4), d = .19 / real * Math.sqrt(out), straw = r() < (tall ? .16 : .05), v = pick(.8, 1.15), broad = r() ** 3;
-      const tone = (straw ? [1.5, 1.1, 1.0] : [1.1 - .26 * hue, 1.02 - .04 * hue, .74 + .36 * hue]).map((x) => x * v), tip = straw ? tone.map((x) => x * 1.2) : [tone[0] * 1.3 + .1, tone[1] * 1.24 + .1, tone[2] * .92];
-      plant.blade(Math.cos(a) * d, Math.sin(a) * d, tall ? 1.16 - out * .46 : .85 + out * .7, .019 * (.7 + 1.0 * broad) * (tall ? .75 : 1) / real, (tall ? .3 : .45) + out * (tall ? .4 : .65), r() < .75 ? a + pick(-.3, .3) : way, tone, tip, tall ? 4 : 3);
+/**
+ * The room's two rings (world/grass.ts, GRASS_LODS): fine blades thick to 7 to 11 m, then a few broad ones to 44 to 60 m, where the ground's own colour takes over. Both grow
+ * wider with distance, which the shader does. `near` is thinned out by the engine; the far ring's plants hide in the near one by themselves.
+ */
+const RINGS = [{ name: '', perM2: 150 / 8, whole: 8, reach: 11, wide: .012, spread: .19, blades: 8, parts: 4, from: 0 }, { name: 'far ', perM2: 22 / 7, whole: 48, reach: 60, wide: .03, spread: .22, blades: 7, parts: 2, from: 1 }];
+/** Flowers to a square metre in the near ring, and the far ring's share of them. */
+const HEADS = 12;
+function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?: Settings, look?: object) => SurfaceMaterial): void {
+  const r = rng('meadow'), pick = (a: number, b: number): number => a + r() * (b - a), smooth = (a: number, b: number, x: number): number => { const v = Math.min(1, Math.max(0, (x - a) / (b - a))); return v * v * (3 - 2 * v); };
+  // A plant is drawn at its height, its spread with it, so short grass and tall grass are two plants: `real` is the height each is made for.
+  const clump = (ring: typeof RINGS[number], real: number, tall: boolean, m: Material): Mesh => {
+    const plant = new Plant();
+    for (let i = 0; i < ring.blades; i++) {
+      // A fan: each blade is rooted on the side it leans to, the long ones outermost and lowest.
+      const out = (i * .618 + r() * .3) % 1, a = i / ring.blades * 6.283 + pick(-.4, .4), dx = Math.cos(a), dz = Math.sin(a), root = ring.spread / real * (.25 + .75 * out) * pick(.8, 1.2), high = tall ? 1.16 - out * .46 : .68 + out * .64, own = r();
+      const lean = (.12 + out * .4) * (tall ? .62 : 1), half = ring.wide * (.75 + own * .6) * (tall ? .93 : 1) * (.65 + .95 * r() ** 3), rows: number[][] = [];
+      for (let k = 0; k <= ring.parts; k++) {
+        const t = k / ring.parts, w = half * (.03 + .97 * smooth(0, .3, t)) * (1 - smooth(.4, 1, t) ** 1.5), go = root + lean * high * t ** (1.7 + .6 * out) * (1 + .28 * out), y = high * (t - .5 * lean * lean * t * t - .2 * out * t ** 3);
+        rows.push((k === ring.parts ? [0] : [-1, 1]).map((s) => plant.point(dx * go - dz * w * s / real, y, dz * go + dx * w * s / real, [-dx * .6, .8, -dz * .6], t, [w * s, y, own, out])));
+      }
+      plant.strip(rows);
     }
-    return plant.mesh(m, `${tall ? 'tall ' : ''}grass ${k}`);
+    return plant.mesh(m, `${ring.name}${tall ? 'tall ' : ''}grass`, 'aBlade');
   };
-  const share = (x: number, z: number): number => { const v = Math.min(1, Math.max(0, (maps.wild(x, z) - .35) / .3)); return v * v * (3 - 2 * v); }, tint = (x: number, z: number): [number, number, number] => maps.blade(x, z).map((v) => v * 3) as [number, number, number];
-  for (const tall of [false, true]) {
-    const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1;
-    zone.field(tall ? 'tall grass' : 'grass', [0, 1, 2, 3].map((k) => clump(k, tall ? 1 : .42, tall)), {
-      perM2: CLUMPS, reach: REACH, size: [LOW, HIGH], step: 1, upright: .7, tint,
+  const share = (x: number, z: number): number => smooth(.35, .65, maps.wild(x, z)), tint = (x: number, z: number): [number, number, number] => maps.blade(x, z).map((v) => v * 3) as [number, number, number];
+  for (const ring of RINGS) for (const tall of [false, true]) {
+    const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1, m = material(plants.grass, { kind: tall ? 2 : 1, from: ring.from }, { side: 'double' });
+    zone.field(`${ring.name}${tall ? 'tall grass' : 'grass'}`, [0, 1, 2, 3].map(() => clump(ring, tall ? 1 : .42, tall, m)), {
+      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, size: [LOW, HIGH], step: 1, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
-  // Heads this wide in metres, on a stalk made for .5 m.
-  const SIZE = [.036, .042, .046, .056, .04, .038], PETALS = [5, 5, 9, 4, 5, 3];
-  FLOWERS.forEach((colour, k) => {
-    const plant = (): Mesh => { const f = new Plant(), h = pick(.95, 1.15), t = colour.map((v) => v * 3); f.blade(0, 0, h, .006, .15, pick(0, 6.28), [.2, .45, .12], [.3, .6, .2], 2); f.head(.13, h * .95, 0, SIZE[k] * 2, PETALS[k], t, k === 3 ? [.15, .12, .1] : [2.4, 1.1, .1]); return f.mesh(m, `flower ${k}`); };
-    zone.field(`flowers ${k}`, [plant(), plant()], { perM2: 12, reach: 110, size: [.25, 1.3], step: 1, density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return kindOf === k ? thick * 1.2 : 0; }, tall: (x, z) => (maps.tall(x, z) * 1.15 + .06 - .25) / 1.05 });
+  // Flowers and stalks gone to seed: flat shapes that the shader stands up before the eye, each on its bent stalk, as the room does. aPart: across, up, which part (0 stalk, 1 head,
+  // 2 seed stalk, 3 seed head), the point's height in the shape.
+  const PETALS = [5, 5, 13, 4, 5, 3], S = .06, up = [0, 1, 0], head = [1, 1.5].map((big) => material(plants.flower, { big }, { side: 'double' }));
+  const flower = (k: number): Mesh => {
+    const f = new Plant(), n = PETALS[k] * 4, at = (u: number, v: number): number => f.point(u * S, 1 + v * S, 0, up, 1, [u, v, 1, 1 + v * S]);
+    f.strip([[-1, 1].map((s) => f.point(s * S * .14, 0, 0, up, 0, [s * .14, 0, 0, 0])), [-1, 1].map((s) => f.point(s * S * .14, 1 - S * .6, 0, up, 1 - S, [s * .14, 1, 0, 1 - S * .6]))]);
+    f.fan(at(0, 0), Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832, q = .98 * (.5 + .5 * Math.abs(Math.cos(a * PETALS[k] * .5)) ** (k === 2 ? .6 : 2)); return at(Math.cos(a) * q, Math.sin(a) * q); }));
+    return f.mesh(head[k === 3 ? 1 : 0], `flower ${k}`, 'aPart');
+  };
+  // Where the grass is tall, a third of the flowers' places are stalks gone to seed.
+  const seeds = (x: number, z: number): number => (maps.wild(x, z) > .55 ? .35 : 0);
+  FLOWERS.forEach((colour, k) => zone.field(`flowers ${k}`, flower(k), {
+    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.1, 1.7], step: 1, tint: () => colour as [number, number, number],
+    // (one flower in ten of a drift is of another kind)
+    density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return thick * 1.2 * (kindOf === k ? .9 : .02) * (1 - seeds(x, z)); }, tall: (x, z) => (maps.tall(x, z) - .1) / 1.6,
+  }));
+  const stalk = (): Mesh => {
+    const f = new Plant(), W = .15, bow = (y: number): number => -.75 + .2 * y + .6 * smooth(.35, 1, y) ** 2, at = (x: number, y: number, part: number): number => f.point(x * W, y, 0, up, y, [x, y, part, y]);
+    f.strip([0, .3, .55, .75, .9, .945].map((y) => [at(bow(y) - .024, y, 2), at(bow(y) + .024, y, 2)]));
+    // the head hangs from the bowed tip, in steps
+    f.strip([0, .32, .36, .66, .7, 1].map((u) => { const x = .01 + .44 * u ** .7, y = .945 - .15 * u, o = .1 * (1 - .27 * Math.floor(u * 2.99)) * (1 - smooth(.86, 1, u)) * smooth(-.02, .1, u) + .02; return [at(x - .04 - .05 * (1 - u), y, 3), at(x + o, y, 3)]; }));
+    return f.mesh(head[0], 'seed stalk', 'aPart');
+  };
+  zone.field('seed stalks', stalk(), {
+    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.42, 1.2], step: 1, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
   });
 }
