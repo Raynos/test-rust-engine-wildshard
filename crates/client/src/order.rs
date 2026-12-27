@@ -35,6 +35,9 @@ const AHEAD: [f64; 2] = [0.5, 4.0];
 /// took at most so many times as long says that it's still true.
 const KNOWN: f64 = 10.0;
 const AS_LONG: f64 = 1.25;
+/// Where somebody has to go gently, see `Line::gently`: requests at once for what nobody sees missing, bytes of a request that
+/// goes ahead at most, and seconds that it lasts.
+const GENTLY: (usize, u64, f64) = (8, 4 << 20, 1.0);
 /// So many for what is wanted while zones open that the first picture shows. All requests share the line alike, and a
 /// zone's front is only two or three of them.
 const BESIDE_FRONTS: usize = 6;
@@ -290,6 +293,8 @@ pub struct Line {
     room: u64,
     /// `GAPS`, or what a test asks for.
     gaps: [u64; 3],
+    /// See `gently`.
+    gently: bool,
     /// The visit has downloaded too much.
     limit: Limit,
     /// Requests made so far.
@@ -445,6 +450,12 @@ impl Line {
     /// Fetches at most so many bytes that nobody wants between two pieces.
     pub fn set_gap(&mut self, bytes: u64) {
         self.gaps = [bytes; 3];
+    }
+
+    /// Four requests go ahead at once at most, of 4 MB, and none beside what is wanted. A line that is always full brings all
+    /// sooner, but a hot phone draws its pictures late while files stream in.
+    pub fn gently(&mut self, gently: bool) {
+        self.gently = gently;
     }
 
     /// How much of what is loaded ahead has room on disk.
@@ -725,7 +736,11 @@ impl Line {
         if now < self.open_until {
             return None;
         }
-        if self.somebody_waits() && (self.is_filled() || self.is_looking()) {
+        let is_enough = match self.gently {
+            true => now < self.view_until && self.running != [0, 0],
+            false => self.somebody_waits() && (self.is_filled() || self.is_looking()),
+        };
+        if is_enough {
             return None;
         }
         self.ask_ahead(now, &looked)
@@ -735,7 +750,7 @@ impl Line {
     /// whoever loads just these waits for the server more than for the line: at 50 Mbit/s and 0.1 s it stood
     /// three quarters empty for 20 s. So what comes in any case fills the rest, in large requests.
     fn fill(&mut self, now: f64, looked: &Looked) -> Option<Fetch> {
-        if now < self.open_until || self.is_filled() || self.is_looking() {
+        if self.gently || now < self.open_until || self.is_filled() || self.is_looking() {
             return None;
         }
         self.ask_ahead(now, looked)
@@ -878,13 +893,14 @@ impl Line {
             .iter()
             .filter(|c| c.wanted && !c.is_seen)
             .count();
-        let too_many = !self.is_urgent() && unseen >= UNSEEN;
+        let most_unseen = if self.gently { GENTLY.0 } else { UNSEEN };
+        let too_many = !self.is_urgent() && unseen >= most_unseen;
         let is_full = may_wait && (coming >= self.enough() || too_many);
         let enough = match self.somebody_waits() {
             true => self.fills(),
             false => (self.rate * (self.first_byte * AHEAD[1]).max(AHEAD[0])) as u64,
         };
-        let is_short = !wanted && self.under_way(false) < enough;
+        let is_short = !wanted && !self.gently && self.under_way(false) < enough;
         let most = if is_short { MORE_AHEAD } else { most };
         self.running[!wanted as usize] < most && !is_full
     }
@@ -896,7 +912,7 @@ impl Line {
         let stashed = f.stashed[piece];
         let is_urgent = self.is_urgent();
         // Then the nearest come first, and nothing from far away goes with them.
-        let nearest = !wanted && self.somebody_waits();
+        let nearest = !wanted && if self.gently { is_urgent } else { self.somebody_waits() };
         // All answers under way share the line alike, so what comes along would hold up the ground.
         let is_ground = wanted && f.wanted[piece] <= GROUND_SOON;
         let gap = match (stashed, is_urgent, wanted) {
@@ -1017,11 +1033,13 @@ impl Line {
         let k = !wanted as usize;
         let lasts = match self.is_urgent() {
             true => self.first_byte * WAITS[k] / REQUESTS[k] as f64,
+            false if self.gently && !wanted => GENTLY.2,
             false => LASTS[k],
         };
-        let most = match !wanted && self.somebody_waits() {
-            true => self.fills(),
-            false => MOST[k],
+        let most = match !wanted {
+            true if self.gently => GENTLY.1,
+            true if self.somebody_waits() => self.fills(),
+            _ => MOST[k],
         };
         ((self.rate * lasts) as u64).clamp(LEAST, most)
     }
@@ -2214,6 +2232,24 @@ mod tests {
         // The next one that gets free is for what is wanted.
         finish(&mut l, &b);
         assert!(l.next(0.0).unwrap().wanted);
+    }
+
+    #[test]
+    fn gently_little_goes_ahead_and_nothing_beside_what_is_wanted() {
+        let mut l = alike(4_000, false);
+        l.gently(true);
+        l.is_like(1e8, 0.3);
+        l.aim([0.0; 3], 100.0);
+        l.set_gap(0);
+        let all = |l: &mut Line| -> Vec<Fetch> { std::iter::from_fn(|| l.next(0.0)).collect() };
+        let ahead = all(&mut l);
+        assert_eq!(ahead.len(), REQUESTS[1]);
+        let is_small = |f: &Fetch| !f.wanted && f.bytes.end - f.bytes.start <= GENTLY.1;
+        assert!(ahead.iter().all(is_small));
+        ahead.iter().for_each(|f| finish(&mut l, f));
+        (0..100).for_each(|i| l.want(0, 2_000 + 10 * i, 1.0));
+        let wanted = all(&mut l);
+        assert!(wanted.len() == GENTLY.0 && wanted.iter().all(|f| f.wanted));
     }
 
     #[test]

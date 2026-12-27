@@ -53,6 +53,7 @@ struct Start {
     copies: i32,
     packs: Option<u32>,
     gap: Option<u32>,
+    gently: bool,
     shares: u32,
     /// Where they leave work for each other.
     board: JsValue,
@@ -82,6 +83,7 @@ impl Start {
             ("copies", self.copies.into()),
             ("packs", self.packs.into()),
             ("gap", self.gap.into()),
+            ("gently", self.gently.into()),
             ("share", share.into()),
             ("shares", self.shares.into()),
             ("steps", port.into()),
@@ -107,6 +109,7 @@ impl Loading {
             copies: p.copies,
             packs: p.packs,
             gap: p.gap,
+            gently: p.gently.unwrap_or(false),
             shares: shares.clamp(1, p.loaders.unwrap_or(LOADERS)),
             board: crate::jobs::board(),
             steps: steps.dyn_ref::<MessagePort>().map(split),

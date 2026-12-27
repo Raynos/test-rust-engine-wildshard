@@ -250,7 +250,7 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
-        (first, files, gap): (&[u32], JsValue, Option<f64>),
+        (first, files, gap, gently): (&[u32], JsValue, Option<f64>, bool),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
@@ -258,6 +258,7 @@ impl Fetcher {
         // Beside the fronts only coarse looks come: see `has_opened`.
         line.open_first(f64::INFINITY);
         line.sharpens(true);
+        line.gently(gently);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         if let Some(kb) = gap {
