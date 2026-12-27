@@ -4,6 +4,8 @@
 //   node tools/flight/turn.ts picture|timing [options] -- <command> <words ...>
 //
 //   --limit 300        seconds for the command. Then it is ended with everything it started: exit 124
+//   --long <why>       a picture may ask for more than 300 s only with this, and only with the chief's word: a timing waits until
+//                      every running picture has ended. The reason stands in the line, for all to read
 //   --wait 0           minutes to stand in the line, 0: for ever. Then: exit 75
 //   --in <folder>      where the command runs
 //   --file <file>      the place; otherwise RUNNING, or out/flight/running of the repo in REPO or of this one
@@ -22,13 +24,19 @@ import { kindOf, lives, lockOfOurs, stand } from "./src/card.ts";
 import { takeTurn } from "./src/steps.ts";
 
 const words = process.argv.slice(2), cut = words.indexOf("--"), command = cut < 0 ? [] : words.slice(cut + 1);
-const { values: o, positionals: [said] } = parseArgs({ args: cut < 0 ? words : words.slice(0, cut), allowPositionals: true, options: { limit: { type: "string", default: "300" }, wait: { type: "string", default: "0" }, in: { type: "string" }, file: { type: "string" }, since: { type: "string" } } });
+const { values: o, positionals: [said] } = parseArgs({ args: cut < 0 ? words : words.slice(0, cut), allowPositionals: true, options: { limit: { type: "string", default: "300" }, wait: { type: "string", default: "0" }, in: { type: "string" }, file: { type: "string" }, since: { type: "string" }, long: { type: "string" } } });
 const limit = Number(o.limit), wait = Number(o.wait), since = o.since === undefined ? undefined : Number(o.since);
 if ((said !== "picture" && said !== "timing") || !command.length || !(limit > 0) || !(wait >= 0) || (since !== undefined && !(since > 0))) {
-  console.error("Usage: turn.ts picture|timing [--limit 300] [--wait 0] [--in <folder>] [--file <place>] [--since <number>] -- <command> <words ...>");
+  console.error("Usage: turn.ts picture|timing [--limit 300] [--long <why>] [--wait 0] [--in <folder>] [--file <place>] [--since <number>] -- <command> <words ...>");
   process.exit(2);
 }
 const kind = kindOf(said), file = resolve(o.file ?? process.env.RUNNING ?? join(process.env.REPO ?? join(import.meta.dirname, "../.."), "out/flight/running"));
+/** Seconds that a picture may take, as a timing waits for all of them. */
+const MOST_SECONDS = 300;
+if (kind === "picture" && limit > MOST_SECONDS && !o.long?.trim()) {
+  console.error(`turn.ts: a picture gets ${MOST_SECONDS} s at most, not ${limit}, because every timing waits for it. Cut it into several turns. With the chief's word: --long "why".`);
+  process.exit(2);
+}
 const say = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)} ${text}`), asked = Date.now();
 
 if (since !== undefined) stand(file, kind, since);

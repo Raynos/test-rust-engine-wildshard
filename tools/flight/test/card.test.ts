@@ -211,6 +211,18 @@ test("the wrapper: hands on the result, ends what takes too long with all it sta
   writeFileSync(y.file, `${process.pid} this test`);
   assert.equal(turn("timing", "--file", y.file, "--wait", "0.01", "--", "true").status, 75);
 });
+test("a picture gets five minutes at most, unless it says why, and a timing as much as it asks for", () => {
+  const y = yard(), turn = (env: object, ...w: string[]) => spawnSync(process.execPath, ["--no-warnings", TURN, ...w, "--file", y.file, "--", "true"], { encoding: "utf8", env: { ...process.env, ...env } });
+  const no = turn({}, "picture", "--limit", "301");
+  assert.equal(no.status, 2);
+  assert.match(no.stderr, /300 s at most, not 301/);
+  assert.equal(existsSync(`${y.file}.line`), false, "it never stood in the line");
+  assert.equal(turn({}, "picture", "--limit", "1200", "--long", " ").status, 2);
+  assert.equal(turn({}, "picture", "--limit", "300").status, 0);
+  assert.equal(turn({}, "picture", "--limit", "301", "--long", "the test").status, 0);
+  assert.equal(turn({}, "timing", "--limit", "1200").status, 0);
+  assert.equal(turn({ CARD_KIND: "timing" }, "picture", "--limit", "1200").status, 0); // what runs is a timing
+});
 test("a wrapper that is killed keeps its picture's place until the command has ended", async () => {
   const y = yard(), p = spawn(process.execPath, ["--no-warnings", TURN, "picture", "--file", y.file, "--", "/bin/sh", "-c", `sleep 1.2; echo x >'${y.folder}/done'`], { stdio: "ignore" });
   await until("its turn", () => existsSync(y.file)); await wait(200);

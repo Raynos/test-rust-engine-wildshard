@@ -534,6 +534,9 @@ For any command, with a time limit:
     node tools/flight/turn.ts picture --limit 300 -- node my-pictures.mjs old new
     node tools/flight/turn.ts timing --wait 45 -- bash my-prices.sh
 
+A picture gets 300 s at most, because every timing waits until all running pictures have ended. `--long "why"` allows more, with
+the chief's word only.
+
 A tool started by that command directly (`exec` in a script) flies in its turn, because `FLIGHT_TURN` names the holder.
 
 `out/flight/running` has the process number and command of a timing. While pictures run it says `1 keeps the place for pictures
