@@ -31,7 +31,9 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   process of its own 1 of 3 such pages ended, and 2 of 5 before it took less. For about half a minute after the first visit that follows
   48, the change still goes without it
 - **An old page that ends while it stops its engine no longer counts as one that died,** which gave the next one smaller buffers. On the
-  phone it ended so once, before this was in, and in none of the five changes since. So only a page test shows that it works
+  phone it ended so once, before this was in, and in none of the five changes since. So that a page which crashes there is forgiven
+  stands on a page test alone. In Chrome with the real engine, where no page crashed, the same change made smaller buffers before and
+  doesn't now
 - **At rest the page writes and asks less.** Plants and lamps that haven't changed aren't sent to the card again: in the Village that
   were 87 KB and 71 writes in each picture
 - **The zones' tables are leaner:** 12.1 MB for all ten, and 16.7 before
