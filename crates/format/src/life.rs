@@ -80,6 +80,8 @@ pub mod leg_flags {
     pub const BACK: u32 = 2;
     /// The movement begins with the leg. Otherwise everybody is at a moment of their own.
     pub const TOGETHER: u32 = 4;
+    /// They keep looking where they look, whoever comes near: they sit, or their hands are at something.
+    pub const STAYS: u32 = 8;
 }
 pub mod move_flags {
     pub const LOOPS: u32 = 1;

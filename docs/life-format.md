@@ -54,6 +54,7 @@ person({
 - **What goes round must end where it began.** `writeLife` refuses a plan whose next leg begins
   elsewhere, a step three times as fast as the rest, and a movement whose last moment is far from
   its first. It names the actor and the movement. Behind a door, with `hidden`, anything goes.
+- **Whoever sits** has `stays` on that leg: they can be spoken to, and don't turn round on their seat.
 - **Conditions** compare a fact with a number. The engine knows `hour` and `times`, how often one
   spoke to them. What it doesn't know is 0.
 - **Answers** are in the file and in `crates/actors`. The box doesn't show them yet.

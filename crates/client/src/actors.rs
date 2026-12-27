@@ -177,7 +177,7 @@ impl Actors {
             }
             let stands = !one.now.on_way && far < manner.notices;
             let wanted = match to_player {
-                Some(to) if spoken_to || stands => short(to.x.atan2(to.z) - one.now.yaw),
+                Some(to) if !one.now.stays && (spoken_to || stands) => short(to.x.atan2(to.z) - one.now.yaw),
                 _ => 0.0,
             };
             one.turned = short(one.turned + short(wanted - one.turned) * part);
@@ -523,5 +523,10 @@ mod tests {
         );
         s.frames(240, Vec3::new(9.0, 1.6, -2.0));
         assert!(s.actors.all[0].turned.abs() < 0.05);
+        // Whoever sits stays as they sit, also while they talk.
+        s.life.legs[0].flags = format::life::leg_flags::STAYS;
+        s.actors.speak(&s.life, 0);
+        s.frames(60, Vec3::new(2.0, 1.6, -2.0));
+        assert!(s.actors.talk().is_some() && s.actors.all[0].turned.abs() < 0.05);
     }
 }
