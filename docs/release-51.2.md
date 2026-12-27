@@ -1,6 +1,6 @@
 # Release 51.2
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 18:53.
 
 A second small release for phones, on top of [51.1](release-51.1.md). The page and its engine are new, and the server says a word before it
 starts again. World, zones, heroes and music are
