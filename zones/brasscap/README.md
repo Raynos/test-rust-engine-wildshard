@@ -38,6 +38,6 @@ pack. `SOFT=1` draws the pack without the graphics card, about a minute for the 
 ## Not as in the room
 
 - One haze for the zone. The room lays fourteen, gold and violet, by the place.
-- Hoof pocks in the corral, straw lying three ways, the glow of the vault on polished things.
+- The glow of the vault on polished things.
 - The longhorns stand still, and lamps don't flicker.
 - Shade of clouds on the ground pales between 150 and 240 m.

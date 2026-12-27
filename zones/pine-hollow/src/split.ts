@@ -38,7 +38,7 @@ export function split(meshes: readonly Mesh[], { cell, fine, name, sort }: Split
   return [...heaps.values()].map((h, i) => {
     const g = gather(h.from), one = new Mesh(g, h.material); one.name = g.name = `${name} ${h.material.name || h.material.type} ${i}`;
     // Its own middle, or its distance would be measured from the middle of the zone.
-    g.computeBoundingBox(); const m = g.boundingBox!.getCenter(new Vector3()); g.translate(-m.x, -m.y, -m.z); one.position.copy(m);
+    g.computeBoundingBox(); const m = g.boundingBox!.getCenter(new Vector3()); m.x += h.grade * .01; // (with one middle, the cook takes the wide pieces for what stands there once the fine ones are gone, and lights them so) g.translate(-m.x, -m.y, -m.z); one.position.copy(m);
     return h.grade < fine.length ? far(one, 'none', leaving(fine[h.grade], m.distanceTo(g.boundingBox!.max.clone().add(m)))) : one;
   });
 }
