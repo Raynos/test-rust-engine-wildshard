@@ -129,7 +129,7 @@ not explained yet: 851 MB after only the first MB was written.
 
 ### 4. The driver's blocks: 495 to 330
 
-The driver sets blocks of 8.4 MB aside for the shaders. An empty page has 39, which is 328 MB, and we have 59 in the wood. **So mark 2 is
+The driver sets blocks of 8.4 MB aside for the shaders. An empty page has 39, which is 328 MB, and we have up to 59. **So mark 2 is
 an empty page: nothing of ours may add a block. It stays the mark, but it is open whether it can be reached.**
 
 One large cost is found and gone: Brasscap's lamp colours as a `let` cost 17 blocks, as a `const` none ([memory.md](memory.md)). What is
@@ -142,18 +142,19 @@ left, from the runs of 26 and 27 December with that cure in:
 | With the painted look             |     52 | 436 | the same           |
 | With leaves, rock and all others  |     53 | 445 | the same           |
 | Start and Brasscap's street       |     53 | 445 | wood-table-1, 2, 3 |
-| Signal Dunes' camp, then the wood |     59 | 495 | wood-table-1, 2, 3 |
+| Driftwood's camp, then the wood   |     59 | 495 | wood-table-1, 2, 3 |
 
 - **The 11 before anything is drawn are the largest piece.** No counting step has a large array, the most that its threads share is 2.3
   KB. The pipelines for drawing are made at the same time, so the blocks may belong to the making and not to the steps.
-- **The last 6 came at the camp in all three visits.** Drawn one by one on an otherwise empty page, the same shaders added nothing in
-  most runs. In one run they came with the shader of Signal Dunes' rock. Whether the wood has them without a visit to the camp
-  isn't measured.
+- **The last 4 to 6 don't belong to the wood.** In three visits by way of Driftwood's camp they came at the camp and stayed. In nine visits
+  of a later build that went straight to the wood it had 55, the same as the start, and 59 came at Cratefall afterwards. So they come with the
+  shaders of other zones. Which one isn't known: drawn one by one, a triangle each, they added nothing in most runs.
+- **So the 495 MB at the top hold a visit to other zones.** A wood without one has 445 to 461.
 
 After release 52:
 
 1. Each counting step alone, on a page that makes everything one after the other and on one that makes it all at once.
-2. The wood with and without a visit to the camp before it, and the camp with its rock drawn plainly.
+2. At Driftwood's camp the shaders come in one after the other with all their pixels, once forwards and once backwards.
 
 Until then no shader is rewritten for this, and there is no release check for blocks. If none of it can go, mark 2 lacks 115 MB here, or 165
 with the last 6, and they have to come from another row.
