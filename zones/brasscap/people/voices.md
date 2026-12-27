@@ -1,18 +1,61 @@
 # Brasscap's recorded lines
 
-The 35 recordings that its people use, 0.89 MB as MP3. None is in this repo, and none is online yet.
+The 35 recordings that its people use. None is in this repo, and none is online yet. Nobody has listened to them yet.
 
 **Source, the same for each file:** spoken by Fish Audio Drama 3, on a computer of our own. Each voice was first made by
 VoxCPM2 (OpenBMB) from a description in words, so none is a real person's. The words are the room's own.
 
-**Licence, the same for each file:** Fish Audio Community License 1.0 for what Drama 3 made, Apache 2.0 for VoxCPM2.
-As the clean room's licence paper reads them (not a lawyer's reading):
+## Licences
 
-- Free while the game isn't primarily commercial. With ads, sales or a company to promote it has to be read again.
-- "Built with Fish Audio" has to stand on the page or in the credits **before** the first of these lines is online.
-- Players must not be able to make speech of their own with it, and the recordings may train no other voice.
-- VoxCPM2 asks that machine speech is called that. The room's credit says both:
-  "Voices are machine-made, from written descriptions. Built with Fish Audio. First sketches with VoxCPM2 by OpenBMB."
+Read on 27 December 2026, each at its address, and by no lawyer.
+
+**Fish Audio Community License 1.0** (13 October 2026), for Drama 3: https://huggingface.co/fishaudio/drama-3/blob/main/LICENSE
+
+What has to be seen, section IV a:
+
+> If You distribute or make available the Fish Audio Materials or a Derivative Work, or a product or service that uses any
+> portion of them, You shall prominently display "Built with Fish Audio" on a related website, user interface, blogpost,
+> about page, or product documentation.
+
+What it may be used for free of charge, section II:
+
+> "Non-Commercial Purpose" means any purpose other than a Research Purpose that is not primarily intended for commercial
+> advantage or monetary compensation to You or others, such as personal use (i.e., hobbyist) or evaluation and testing.
+
+And section III a, "but only while" that holds:
+
+> Fish Audio grants You a non-exclusive, worldwide, non-transferable, non-sublicensable, revocable and royalty-free limited
+> license under Fish Audio's intellectual property or other rights owned by Fish Audio embodied in the Fish Audio Materials
+> to use, reproduce, distribute, and create Derivative Works of, and make modifications to, the Fish Audio Materials for a
+> Commercial Purpose, but only while Your Annual Revenue is less than USD 500,000 (the "Revenue Threshold").
+
+> "Annual Revenue" means, as of any date, the total gross revenue of You and Your Affiliates, in aggregate, from all sources
+> (whether or not derived from the Fish Audio Materials or Derivative Works) for the twelve (12) months ending on that date
+> ...
+
+Section IV c iii: "As between You and Fish Audio, You own any outputs generated from the Models or Derivative Works to the extent permitted by applicable law." Section IV b: no output may imitate a real person without their consent, nor train
+another model that makes speech.
+
+So: free for a hobby game, and also for a commercial one while everything its owner earns stays under 500,000 dollars a year.
+Past that it needs a contract. "Built with Fish Audio" has to be there before the first line is online: it stands in the menu,
+above the credits, and in `web/credits.txt`.
+
+**VoxCPM2**, Apache 2.0: https://github.com/OpenBMB/VoxCPM/blob/main/LICENSE. Its page, https://huggingface.co/openbmb/VoxCPM2, adds:
+"AI-generated content should be clearly labeled." The menu's line and the credits call the voices machine-made.
+
+**MHR** (Meta), Apache 2.0, for the people's bodies: https://github.com/facebookresearch/MHR/blob/main/LICENSE. Section 4:
+
+> 4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or
+> without modifications, and in Source or Object form, provided that You meet the following conditions: (a) You must give
+> any other recipients of the Work or Derivative Works a copy of this License; and (b) You must cause any modified files to
+> carry prominent notices stating that You changed the files; and (c) You must retain, in the Source form of any Derivative
+> Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work,
+> excluding those notices that do not pertain to any part of the Derivative Works; and
+
+It asks for no line on the screen, and MHR has no `NOTICE` file, which would have to come along by 4 d. The licence and what was
+changed stand in `web/credits.txt`.
+
+## Files
 
 | File       | Who               | Bytes | SHA-256 begins |
 |------------|-------------------|------:|----------------|

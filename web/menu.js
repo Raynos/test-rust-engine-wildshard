@@ -791,10 +791,12 @@
     return [box];
   }
 
+  /** What a licence wants to be seen without opening anything: `zones/brasscap/people/voices.md`. As in the Mac app. */
+  const BUILT_WITH = "Built with Fish Audio: the people's voices are machine-made. Their shapes are from MHR by Meta.";
   /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
    *  visit with the engine's page. */
   function creditsRow() {
-    const text = make("pre", "", "…"), row = make("details", "credits", make("summary", "", "Credits"), text);
+    const text = make("pre", "", "…"), row = make("details", "credits", make("summary", "", "Credits", make("small", "", BUILT_WITH)), text);
     text.tabIndex = 0;
     let asked = false;
     row.addEventListener("toggle", () => {

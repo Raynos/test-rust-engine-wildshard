@@ -135,6 +135,8 @@ const MENU_KEY: (&[&str], &str) = (&["Esc"], "this menu");
 const FULL_KEY: (&[&str], &str) = (&["Ctrl", "Cmd", "F"], "full screen, or a window again");
 
 const CREDITS: &str = include_str!("../../../web/credits.txt");
+/// What a licence wants to be seen without opening anything, as in the page.
+const BUILT_WITH: &str = "Built with Fish Audio: the people's voices are machine-made. Their shapes are from MHR by Meta.";
 const OWN_CREDITS: &str = "\n\nThis app is also made of parts by others. Their licences lie in it: \
                            Contents/Resources/licences.txt.\n";
 
@@ -691,6 +693,11 @@ impl Menu {
         if b.clicked() {
             self.shows_credits = !self.shows_credits;
         }
+        let t = Type(Face::Mono, 10.5, 0.0);
+        let g = look::laid(rows.ui.painter(), BUILT_WITH, t, dim(), room.width());
+        let tall = g.size().y;
+        rows.ui.painter().galley(pos2(room.left(), y), g, dim());
+        y += tall + 12.0;
         if self.shows_credits {
             let own = format!("Wildshard {}\n\n", crate::window::build());
             for part in [&own, CREDITS, OWN_CREDITS] {
