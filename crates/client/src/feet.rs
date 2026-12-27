@@ -148,6 +148,8 @@ const DEEP: [f32; 2] = [1.25, 2.55];
 /// Who is so many metres over water, on a board or in the air, is on it. And over the ground, no higher than so many.
 const OVER_WATER: f32 = 3.0;
 const HIGH: f32 = 12.0;
+/// Seconds under water after which what goes over land and water lets its rider swim. Coming down hard it only dips in.
+const DIPS: f32 = 0.25;
 /// And nobody waits longer than so many seconds to know whether they are in water.
 const NO_LONGER: f32 = 6.0;
 /// Seconds of holding down at the sea's lower end before a mount under water lets its rider through.
@@ -255,6 +257,8 @@ pub struct Feet {
     strands: bool,
     /// Seconds that they have held down where their mount lets them through the sea's lower end.
     sinks: f32,
+    /// What has no place under water has been there for so many seconds.
+    dips: f32,
     /// It isn't known yet where water is, for so many seconds. None: it is, or nobody has said.
     dry_for: Option<f32>,
     /// They look for a place to get off, and how that stands after the last step.
@@ -1091,6 +1095,12 @@ impl Feet {
             // H is let go of for them: `strands` until the page has seen it.
             (self.rider, self.strands, self.sinks) = (None, true, 0.0);
         }
+        // A wind can carry somebody up into a sea from below.
+        let deep = (self.rider).filter(|r| !r.mount().needs_room()).is_some_and(|r| {
+            touch.under_water(near, r.feet()).is_some_and(|d| d > DEEP[1])
+        });
+        self.dips = if deep { self.dips + dt } else { 0.0 };
+        self.strands |= self.dips > DIPS;
         self.ended = false;
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;
