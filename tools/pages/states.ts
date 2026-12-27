@@ -3,7 +3,7 @@
 //
 //   node tools/pages/states.ts <folder for the pictures> [web folder]
 //
-// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one. Only when asked: narrow (390 points) and small (320). BEHIND=<picture of the engine> stands behind, else the menu's of the village.
+// ONLY=<state,state> takes these alone, SIZE=<desktop, phone or wide> this one. Only when asked: narrow (390 points) and small (320), and on a computer the smaller windows laptop (1280), window (960) and slim (780). BEHIND=<picture of the engine> stands behind, else the menu's of the village.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -25,6 +25,9 @@ const ENGINE = `export default async () => {}; export const page_main = () => {
     place: () => ({ x: 10, y: 2, z: 20, heading: 0, pitch: 0, cell: [0, 0], kind: "village", walking: true, eye: [10, 3, 24], people: 7 }), progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 2, frames: performance.now() * .06 | 0 }), says: () => "running\\nfps       60.0   worst  17.4 ms in 5 s", results: () => ({}) };
   document.getElementById("view").style.background = "url(./behind) center/cover";
   document.getElementById("overlay")?.remove();
+  document.getElementById("version").textContent = "page 01234567, engine 01234567, 27 Dec 16:05, large pools";
+  // On a computer the engine paints its numbers into the picture, at the upper left: 250 points wide in short.
+  if (!matchMedia("(hover: none)").matches) document.body.insertAdjacentHTML("beforeend", '<div id="painted" style="position:fixed;left:8px;top:8px;width:250px;height:27px;background:#000a;color:#fff;font:12px/27px monospace">60 fps   longest 17 ms   line 42 ms</div>');
   document.getElementById("loading")?.remove();
   setTimeout(() => window.loadingScreen?.({ ready: "yes" }), 0);
 };`;
@@ -62,7 +65,11 @@ const LOOK = `(() => { const wrong = [], box = document.getElementById("states")
   if (r.height > 84) wrong.push("more than two lines: " + r.height);
   for (const e of box.querySelectorAll("b, span, button")) { const q = e.getBoundingClientRect(); if (q.width && (q.left < r.left - 1 || q.right > r.right + 1)) wrong.push("wider than its box: " + e.textContent); }
   for (const b of box.querySelectorAll("button")) { const q = b.getBoundingClientRect(), hit = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); if (!b.contains(hit)) wrong.push("can't be pressed: " + b.textContent); if ((b.dataset.what === "now" ? r.height + 20 : q.height + 16) < 44) wrong.push("small for a finger: " + b.textContent); }
-  for (const pick of ["#minimap", "#touch button", "#version", "#fps", "#hud-say:not(:empty)", "#menu-note", "#note", "#waits"]) for (const e of document.querySelectorAll(pick)) { const q = e.getBoundingClientRect(); if (e.checkVisibility() && q.width && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) wrong.push("lies on " + pick + " " + e.textContent.slice(0, 20)); }
+  const map = document.getElementById("minimap"), hid = map?.hidden;      // the stand-in has no world, so no map is drawn: its place counts all the same
+  if (map) map.hidden = false; else wrong.push("no small map");
+  if (!map?.getBoundingClientRect().width) wrong.push("the small map has no place");
+  for (const pick of ["#minimap", "#touch button", "#version", "#painted", "#fps", "#hud-say:not(:empty)", "#menu-note", "#note", "#waits"]) for (const e of document.querySelectorAll(pick)) { const q = e.getBoundingClientRect(); if (e.checkVisibility() && q.width && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) wrong.push("lies on " + pick + " " + e.textContent.slice(0, 20)); }
+  if (map) map.hidden = hid;
   if (new Set([...box.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().y))).size > 1) wrong.push("its buttons aren't side by side");
   const aloud = [...document.querySelectorAll(".states-aloud")].map((e) => e.textContent).filter(Boolean);
   if (aloud.length !== 1) wrong.push("read aloud " + aloud.length + " times");
@@ -70,7 +77,7 @@ const LOOK = `(() => { const wrong = [], box = document.getElementById("states")
 
 let bad = 0;
 const rows: Record<string, unknown>[] = [];
-for (const [size, width, height, phone] of [...SIZES, ...([['narrow', 390, 640, true], ['small', 320, 480, true]] as const).filter(([name]) => name === process.env.SIZE)]) {
+for (const [size, width, height, phone] of [...SIZES, ...([['narrow', 390, 640, true], ['small', 320, 480, true], ['laptop', 1280, 720, false], ['window', 960, 600, false], ['slim', 780, 600, false]] as const).filter(([name]) => name === process.env.SIZE)]) {
   if (process.env.SIZE && process.env.SIZE !== size) continue;
   const chrome = await Chrome.start({ headed: false, width, height, flags: ['--disable-gpu', ...(phone ? ['--force-device-scale-factor=2'] : [])] });
   try {
