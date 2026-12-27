@@ -8,7 +8,7 @@ use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    ADRIFT, Ask, Body, Carries, Climbing, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On, OnWater,
+    ADRIFT, Ask, AtHome, Body, Carries, Climbing, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On, OnWater,
     Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
@@ -247,6 +247,8 @@ pub struct Feet {
     looks: f32,
     /// The time last set.
     clock: f64,
+    /// The mounts that are at home in a kind of zone.
+    own: Vec<(u32, Vec<AtHome>)>,
     /// What was called finds no water or no room here any more.
     strands: bool,
     /// It isn't known yet where water is, for so many seconds. None: it is, or nobody has said.
@@ -480,9 +482,17 @@ impl Feet {
 
     /// The winds of a kind of zone, which stay from then on. Only once `idle` was false.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
+        self.own.retain(|o| o.0 != zone);
+        self.own.push((zone, winds.mounts().to_vec()));
         if let Some(touch) = &mut self.touch {
             touch.put_winds(zone, winds);
         }
+    }
+
+    /// The mounts of a kind of zone's own, known once its winds have come.
+    pub fn own_mounts(&self, zone: u32) -> &[AtHome] {
+        let own = self.own.iter().find(|o| o.0 == zone);
+        own.map_or(&[], |o| &o.1)
     }
 
     /// The same for things that can be pushed over.

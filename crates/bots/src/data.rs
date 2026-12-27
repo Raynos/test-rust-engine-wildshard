@@ -8,7 +8,7 @@ use glam::Vec3;
 use std::path::Path;
 use std::sync::Mutex;
 use touch::mover::Pose;
-use touch::{Ask, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
+use touch::{Ask, AtHome, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
 
 /// Metres between the middles of two cells.
 pub const PITCH: f32 = format::GROUND_CELL;
@@ -237,6 +237,10 @@ impl Kind {
         }
     }
 
+    /// The mounts of its own.
+    pub fn mounts(&self) -> &[AtHome] {
+        self.winds.as_ref().map_or(&[], |w| w.mounts())
+    }
     pub fn is_solid(&self) -> bool {
         self.asks || !self.packs.is_empty()
     }

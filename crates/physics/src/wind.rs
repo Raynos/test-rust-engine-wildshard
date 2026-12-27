@@ -120,6 +120,16 @@ pub struct Winds {
     dark: Vec<(Vec3, f32, f32)>,
     /// What can be climbed hand over hand. It isn't air, but it comes in the same file.
     faces: Vec<Face>,
+    /// Which mounts are at home here.
+    mounts: Vec<AtHome>,
+}
+
+/// A mount of the zone's own, that comes when it is called.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AtHome {
+    pub name: String,
+    /// Where it comes to somebody: on land, on top of water, under it, high in the air.
+    pub comes: [bool; 4],
 }
 
 impl Winds {
@@ -136,6 +146,8 @@ impl Winds {
     /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
     /// - `ladder name x y z x y z nx nz half`: its foot and its head, the way out of it, half its width
     /// - `wall name ...`, the same: a wall that can be climbed, along it too
+    /// - `mount name land water under air`: a mount of the zone's own, 1 where it comes to somebody and 0 where not. The
+    ///   first that fits is the one
     pub fn read(text: &str) -> Result<Winds, String> {
         let mut lines = text.lines();
         if lines.next().map(str::trim) != Some("winds 1") {
@@ -178,7 +190,11 @@ impl Winds {
                 ("ladder" | "wall", 9) => {
                     all.faces.push(Face::read(&n, what == "wall").ok_or_else(odd)?);
                 }
-                ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark", _)
+                ("mount", 4) => all.mounts.push(AtHome {
+                    name: name.to_string(),
+                    comes: [n[0], n[1], n[2], n[3]].map(|n| n != 0.0),
+                }),
+                ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark" | "mount", _)
                 | ("ladder" | "wall", _) => return Err(odd()),
                 _ => {}
             }
@@ -201,6 +217,10 @@ impl Winds {
             Ok((name.trim().to_string(), winds))
         };
         first.split("\nzone ").map(one).collect()
+    }
+
+    pub fn mounts(&self) -> &[AtHome] {
+        &self.mounts
     }
 
     /// So many streams, lifts and blasts.

@@ -1,15 +1,14 @@
-//! What H calls: the zone's own mount for the place where one is, and nothing where it has none: no other one stands in. A new one is
-//! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs`, `boat.rs` or
-//! `ship.rs`, and its file in the data folder.
+//! What H calls: the zone's own mount for the place where one is, and nothing where it has none: no other one stands in.
+//! Each zone says itself which are its own, and where they come: `zone.mount` in its TypeScript. A new kind of mount is
+//! one line in `STEEDS`, its numbers in `crates/physics/src/horse.rs`, `boat.rs` or `ship.rs`, and its file in the data
+//! folder.
 
 use glam::{Quat, Vec3};
 use hero::Ride;
 use touch::mover::Pose;
-use touch::{BOAR, BOAT, CAMEL, ELK, HORSE, Mount, OnWater, SHIP};
+use touch::{AtHome, BOAR, BOAT, CAMEL, ELK, HORSE, Mount, OnWater, SHIP};
 
-use crate::who::Who;
-
-/// Where somebody is who calls one.
+/// Where somebody is who calls one, in the order of `AtHome::comes`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
     /// On the ground, or a few metres over it.
@@ -24,10 +23,8 @@ pub enum Spot {
 
 #[derive(Debug, PartialEq)]
 pub struct Steed {
-    /// The files of the zones that have one.
-    zones: &'static [&'static str],
-    /// Where it comes to somebody.
-    spots: &'static [Spot],
+    /// What a zone calls it that has one: `mount` in `touch::Winds::read`.
+    pub name: &'static str,
     pub mount: &'static Mount,
     /// Its number for other pages, from 2 to 15; 1 is the board. It stays the same for ever.
     pub told: u8,
@@ -51,9 +48,7 @@ pub const LIKE_A_HORSE: f32 = 3.6;
 
 static STEEDS: [Steed; 6] = [
     Steed {
-        // The bay of Brasscap and the loaner of Cratefall are horses too, and look like this one for now.
-        zones: &["nalati", "brasscap", "cratefall"],
-        spots: &[Spot::Land],
+        name: "horse",
         mount: &HORSE,
         told: 2,
         url: "./data/horse.wshero",
@@ -64,8 +59,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zones: &["signal-dunes"],
-        spots: &[Spot::Land],
+        name: "camel",
         mount: &CAMEL,
         told: 3,
         url: "./data/camel.wshero",
@@ -76,9 +70,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zones: &["driftwood"],
-        // To the shore, too, if there is water near.
-        spots: &[Spot::Water, Spot::Land],
+        name: "boat",
         mount: &BOAT,
         told: 6,
         url: "./data/boat.wshero",
@@ -90,8 +82,7 @@ static STEEDS: [Steed; 6] = [
         clears: 1.0,
     },
     Steed {
-        zones: &["mossgate"],
-        spots: &[Spot::Land],
+        name: "boar",
         mount: &BOAR,
         told: 4,
         url: "./data/boar.wshero",
@@ -102,8 +93,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zones: &["pine-hollow"],
-        spots: &[Spot::Land],
+        name: "elk",
         mount: &ELK,
         told: 5,
         url: "./data/elk.wshero",
@@ -115,8 +105,7 @@ static STEEDS: [Steed; 6] = [
         clears: 0.0,
     },
     Steed {
-        zones: &["sky-reach"],
-        spots: &[Spot::Land, Spot::Air],
+        name: "ship",
         mount: &SHIP,
         told: 7,
         url: "./data/ship.wshero",
@@ -158,23 +147,17 @@ impl Steed {
     pub fn first() -> &'static Steed {
         &STEEDS[0]
     }
-    fn lives_with(&self, who: Who) -> bool {
-        self.zones.iter().any(|z| Who::of_zone(z) == Some(who))
-    }
-    /// Whether the zone has any of its own.
-    pub fn has(who: Option<Who>) -> bool {
-        who.is_some_and(|w| STEEDS.iter().any(|s| s.lives_with(w)))
-    }
-    /// By who lives in the zone, and where one is in it. `can` says whether it can come there. None: this zone has none
-    /// for that place.
+    /// The one of a zone's own that comes where somebody is. `can` says whether it can come there. None: this zone has
+    /// none for that place. One that this page doesn't know is left out.
     pub fn of(
-        who: Option<Who>,
+        own: &[AtHome],
         spot: Spot,
         can: impl Fn(&Steed) -> bool,
     ) -> Option<&'static Steed> {
-        let who = who?;
-        let own = |s: &&Steed| s.lives_with(who) && s.spots.contains(&spot);
-        STEEDS.iter().filter(own).find(|s| can(s))
+        own.iter()
+            .filter(|h| h.comes[spot as usize])
+            .filter_map(|h| STEEDS.iter().find(|s| s.name == h.name))
+            .find(|s| can(s))
     }
     /// How it is turned, but for the way it looks. `sail`: as in `Motion::trim`. `nods`: radians that the waves turn a
     /// boat's bow up.
@@ -218,43 +201,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_zone_gives_its_own_for_the_place_or_nothing() {
-        use Spot::*;
-        let table: [(&str, [Option<&Mount>; 4]); 10] = [
-            // On land, on the water, under it, in the air.
-            ("nalati", [Some(&HORSE), None, None, None]),
-            ("signal-dunes", [Some(&CAMEL), None, None, None]),
-            ("mossgate", [Some(&BOAR), None, None, None]),
-            ("pine-hollow", [Some(&ELK), None, None, None]),
-            ("sky-reach", [Some(&SHIP), None, None, Some(&SHIP)]),
-            ("driftwood", [Some(&BOAT), Some(&BOAT), None, None]),
-            ("village", [None; 4]),
-            ("brasscap", [Some(&HORSE), None, None, None]),
-            ("cratefall", [Some(&HORSE), None, None, None]),
-            ("glowfen", [None; 4]),
-        ];
-        for (zone, has) in table {
-            for (spot, has) in [Land, Water, Under, Air].into_iter().zip(has) {
-                for name in [zone.to_string(), format!("{zone}.travel")] {
-                    let who = Who::of_zone(&name);
-                    let got = Steed::of(who, spot, |_| true).map(|s| s.mount);
-                    assert_eq!(got, has, "{name} {spot:?}");
-                    assert_eq!(Steed::of(who, spot, |_| false), None, "no other stands in");
-                }
-            }
-        }
-        for spot in [Land, Water, Under, Air] {
-            assert_eq!(Steed::of(None, spot, |_| true), None);
-        }
+    fn a_zone_gives_its_own_for_the_place_or_nothing() {
+        let said = "winds 1\nmount boat 1 1 0 0\nmount dragon 1 1 1 1\nmount horse 1 0 0 0\n";
+        let winds = touch::Winds::read(said).unwrap();
+        let of = |spot, can: fn(&Steed) -> bool| Steed::of(winds.mounts(), spot, can).map(|s| s.name);
+        assert_eq!(of(Land, |_| true), Some("boat"), "the first");
+        assert_eq!(of(Land, |s| s.name != "boat"), Some("horse"), "there is no water near");
+        assert_eq!(of(Water, |_| true), Some("boat"));
+        assert_eq!(of(Water, |_| false), None, "no other stands in");
+        assert_eq!((of(Under, |_| true), of(Air, |_| true)), (None, None), "this page knows no dragon");
+        assert_eq!(Steed::of(&[], Land, |_| true), None);
+    }
+
+    #[test]
+    fn each_has_a_name_and_a_number_of_its_own() {
         for s in &STEEDS {
-            assert!(
-                s.zones.iter().all(|z| Who::of_zone(z).is_some()),
-                "{:?}",
-                s.zones
-            );
-            assert!((2..16).contains(&s.told), "{:?}", s.zones);
+            assert!((2..16).contains(&s.told), "{}", s.name);
             assert_eq!(Steed::told(s.told), Some(s), "two have this number");
             assert_eq!(Steed::on(s.mount), Some(s));
+            assert_eq!(STEEDS.iter().filter(|o| o.name == s.name).count(), 1);
+            assert_eq!(s.url, format!("./data/{}.wshero", s.name));
         }
     }
 

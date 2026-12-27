@@ -6,7 +6,7 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
-import { Winds } from './winds.ts';
+import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
@@ -394,6 +394,8 @@ export class Zone extends Space {
     }
     this.rides.push({ name, options });
   }
+  /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
+  mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
   /** As in any space; with `from` and `to` it is a route between gates as well. */
   override road(name: string, options: RoadOptions): Road {
     const road = super.road(name, options), { from, to, width } = options;
