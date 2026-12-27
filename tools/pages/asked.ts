@@ -10,9 +10,9 @@
 // once more out of the built engine itself. Where a name is put together, `NAMES` says which ones there can be. A new
 // way to put one together is an error until it stands there. What may be missing stands in `MAY_LACK`, with the reason.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
-import { lying } from './names.ts';
+import { lying, plain as named } from './names.ts';
 
 /** No files, or files that this release may do without, and why. */
 export const MAY_LACK: Record<string, string> = {
@@ -99,6 +99,8 @@ export function spelled(found: Iterable<string>, known: Known): { files: Set<str
   return { files, unknown };
 }
 
+/** The names in a built engine. Its texts lie there without anything between them, so `horse.wshero` may stand right before `camel`: our own endings end by themselves. */
+export const inBytes = (text: string): string[] => [...text.matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:ws(?:hero|hard|world)|(?:${ENDS})(?![\\w])))`, 'g'))].map((m) => m[1]!);
 const all = (folder: string, end: RegExp): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((n) => end.test(n)).map((n) => join(folder, n));
 /** What is wrong, and how many files were asked for. `crates` is the source that the engine was built from. */
 export function check(page: string, data: string, world: string, crates: string): { wrong: string[]; files: number } {
@@ -106,7 +108,7 @@ export function check(page: string, data: string, world: string, crates: string)
   const add = (names: string[], where: string) => { for (const n of names) if (!found.has(n)) found.set(n, where); };
   for (const f of all(page, /\.(js|css|html)$/)) add(inPage(readFileSync(f, 'utf8')), f.slice(page.length + 1));
   for (const c of ['client', 'life', 'bots']) for (const f of all(join(crates, c, 'src'), /\.rs$/)) if (!/(^|[/_])tests?\.rs$/.test(f)) add(inEngine(readFileSync(f, 'utf8')), f.slice(crates.length + 1));
-  for (const f of all(page, /\.wasm$/)) add([...readFileSync(f).toString('latin1').matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:${ENDS}))(?![\\w])`, 'g'))].map((m) => m[1]!), f.slice(page.length + 1));
+  for (const f of all(page, /\.wasm$/)) add(inBytes(readFileSync(f).toString('latin1')), f.slice(page.length + 1));
 
   // The head of the world's traits has all whom one can be, the spirit too: crates/net/src/heroes.rs.
   const told = lying(data, `${world}.traits`), head = existsSync(told) ? readFileSync(told, 'utf8').split(/^zone /m)[0]! : '';
@@ -118,7 +120,11 @@ export function check(page: string, data: string, world: string, crates: string)
   for (const [what, list] of Object.entries({ heroes, zones, ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
 
   // In a folder that goes online only today's own names count: one of the release before is another file.
-  const online = existsSync(join(page, 'page.html')), where = (n: string) => (online ? lying(data, n) : join(data, n));
+  const online = existsSync(join(page, 'page.html')), where = (n: string): string => {
+    // The page itself may say a file's whole name, as in its list of files. That has to be today's.
+    const there = online ? lying(data, named(n)) : join(data, n);
+    return n === named(n) || basename(there) === n ? there : join(data, `${n}-not-of-today`);
+  };
   const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
