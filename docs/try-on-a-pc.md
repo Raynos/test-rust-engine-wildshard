@@ -36,7 +36,7 @@ changes the `adapter` line, tell us.
 |-----------------|-----------------------------------------------------|
 | `?pools=small`  | Whether memory is what is short                     |
 | `?lacks=f16`    | Whether the short numbers in shaders are at fault   |
-| `?lacks=limits` | Whether the card promises more than it can do       |
+| `?lacks=light`  | Whether the small form for bright light is at fault |
 
 **The Mac app** has a part for Intel, also never tried. If it stops, press
 **Copy report** and send that.
