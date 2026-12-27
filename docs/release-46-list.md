@@ -156,14 +156,17 @@
     was first sent.
   - Done when at most 2 MB come again, and never a broken file.
 
-- [ ] **A change to the engine's shaders never needs a new `world.kinds`.** The file counts the text of a zone's shaders with the
+- [x] **A change to the engine's shaders never needs a new `world.kinds`.** The file counts the text of a zone's shaders with the
   engine's own part in it, but `KINDS_BY` in `crates/client/build.rs` doesn't name the engine's shader files. In 47 the engine's part grew,
   and each zone's number is 10 to 39 KB too low. Harmless there: 20.58 MB of a budget of 33.55.
   - Count only the zone's own text, in `tables.rs` and where the page counts it itself.
   - Done when a changed engine shader leaves `world.kinds` the same to the byte, and `tables check` agrees.
+  - In 48. The length of the zone's own text stands in `Head`, which the program and the page both read. The budget is less by
+    64 KB for each shader that may sit; the engine's part is 26 to 38 KB, and `tables` stops if it grows beyond 64.
 
-- [ ] **`publish.sh` runs `tables check`** with the program of the page's own commit, from 48 on. In 47 the fault above turned up while
+- [x] **`publish.sh` runs `tables check`** with the program of the page's own commit, from 48 on. In 47 the fault above turned up while
   the release was being tested, not before.
+  - In 48. It runs beside the other checks, builds the program from the last commit and remembers a pass as they do.
 
 - [ ] **The wood gets back what the driver keeps there.** Since the thin corners in 47 the driver holds 70 blocks of 8 MB in Pine Hollow's
   wood, 56 before: 117 MB more, in three pairs of three, and 127 MB with all of 47. Our own buffers are the same, and so is the number of
@@ -176,6 +179,7 @@
   The detail of land and models may still change then: in 47's test, Sky Reach differed from itself by up to 4.6 %.
   - It waits until both have stood still for 2 s.
   - Done when ten visits to Sky Reach with middle pools differ by less than 0.2 % from one another.
+  - It waits so since 48 (`tools/still`). The ten visits are still to be made.
 
 ## Light
 

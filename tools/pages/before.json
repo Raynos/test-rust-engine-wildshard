@@ -1,8 +1,7 @@
 {
- "release": 46,
- "page": "c92130f5",
+ "release": 47,
+ "page": "eacdbe6d",
  "made": "-45",
- "release 47": "built as 26f33ddd; commit 62eb0a0a has the same files",
  "files": {
   "brasscap-45.tables": "5c72983b95dc894c2ad510a1b9956c1fdafa8f4a4f361d8e0956c59ccfd8f6c5",
   "cratefall-45.tables": "9d3441529ffd61cdc328b32b875af89643d9538943c7029d908d7de0cac68ab5",
