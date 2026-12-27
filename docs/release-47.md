@@ -57,8 +57,13 @@ again within seconds. It takes less graphics memory. The ten zones, all heroes a
 - "Play with others" was seen and pressed at a computer's and at a phone's size, in Chrome and in Safari's engine
 - Two browsers on the new server, on one Mac, see each other with their names, and each sees the other walk. So do a page of 46 and one
   of 47 together: whoever still has 46 open doesn't lose the others
+- Memory at the start, beside 46 and in turns: not heavier. The part outside the corners is 2,372 MB and was 2,392, and the whole is 0.3 to 1.1 GB
+  less
 - **Memory in Pine Hollow's wood: red.** Beside 46, in turns, the whole is 0.9 to 1.9 GB less. But the part outside the corners is 127 MB more,
   2,323 MB and not 2,195, and at most 40 may be chance. We publish anyway, because the whole counts. See the faults
+- `publish.sh` with all its checks, uploading nothing: "Fly early" in Chrome and in Safari's engine, every zone alone and in the world, the
+  menu in three browsers, and who comes back from 46. That last check never had the old page since 25 December, because of a
+  fault in the script. It's mended
 - The Mac app: both halves are in it and make the same list of the world's files; its 40 tests pass
 
 ## Known faults
@@ -66,9 +71,11 @@ again within seconds. It takes less graphics memory. The ten zones, all heroes a
 - Those of [release 46](release-46.md). Land that stays too coarse in Sky Reach after a stop in full flight is still among them: whether
   the quicker return helps there wasn't tried
 - No Windows PC, no Intel Mac and no real phone has drawn this release
+- Two people on the real address: not done. Our one try, with 46, ended before the world was there, and later the line from here was too
+  slow, never more than 4 MB a second. It was only tested on one Mac
 - **For us: in some places the graphics card's driver keeps more room for the shaders.** In Pine Hollow's wood it is 70 blocks of 8 MB, and 56 with
   46. At the start it is 70 and not 72. It comes with the thin corners alone, in three pairs of three. The most is no higher than
-  before, but 47 gives none back in the wood. Why it doesn't, we don't know
+  before, but 47 gives none back in the wood. Why it doesn't, we don't know. For 48 we try the colour tables as constants
 - **For us: `world.kinds` is 10 to 39 KB too low for each zone.** It says how much main memory a zone keeps, with the text of its shaders,
   and the thinner corners make that text longer. All ten zones keep 20.58 MB, the file says 20.34, the budget is 33.55, so no zone
   is turned away for it. The cause: `KINDS_BY` in `crates/client/build.rs` doesn't name the engine's shader files, so the fingerprint
