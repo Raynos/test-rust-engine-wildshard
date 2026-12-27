@@ -20,6 +20,7 @@ pub mod gaps;
 pub mod ground;
 pub mod levels;
 pub mod life;
+pub mod voice;
 pub mod light;
 pub mod lit;
 pub mod look;

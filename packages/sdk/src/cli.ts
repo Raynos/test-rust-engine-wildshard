@@ -34,6 +34,8 @@ wshard places <old pack> <new pack> <places.json>   finds named places that move
 wshard hero <name> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md)
 wshard life <zone> --room <folder>   the people, animals and talks of a zone out of its game, by the zone's own people/index.ts:
                         out/<slug>.wslife (docs/life-format.md)
+wshard voice <zone> --from <folder>   what they say aloud, for the .wslife that is there: one Ogg Opus file a line, of one
+                        channel, called as the line's page calls it: out/<slug>.wsvoice
 wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
 build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
@@ -283,6 +285,14 @@ async function life(): Promise<number> {
   try { return cook(root, 'life', between, out); } finally { rmSync(dirname(between), { recursive: true }); console.log(`  in ${((now() - start) / 1000).toFixed(1)} s`); }
 }
 
+/** What they say aloud, beside the finished `.wslife`. */
+function voice(): number {
+  const { folder } = findZone(target), root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${basename(folder)}.wsvoice`)), life = out.replace(/\.wsvoice$/, '') + '.wslife';
+  if (!flags.from || !existsSync(flags.from)) throw new Error('The recordings are missing.\n  Fix: add --from and the folder with one Ogg Opus file a line, called as the line\'s page calls it');
+  if (!existsSync(life)) throw new Error(`There is no ${life}.\n  Fix: make it first, with wshard life`);
+  return cook(root, 'voice', life, resolve(flags.from), out);
+}
+
 /** The movements that heroes teach each other, out of a folder of finished heroes. */
 async function moves(): Promise<number> {
   const folder = resolve(target), { file, heroes } = (await import('./hero-moves.ts')).movesOf(folder), out = resolve(flags.out ?? join(folder, 'moves.wshero'));
@@ -293,7 +303,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, life, moves, carries, winds: only('winds'), water: only('water'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, life, voice, moves, carries, winds: only('winds'), water: only('water'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

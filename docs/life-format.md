@@ -118,6 +118,10 @@ magic `WSVOICE1`. A line is found by the name that its page has.
 The chunks lie in this order, so one request for the beginning of the file, up to `REST`, brings all that somebody can say
 at the first press of E. The rest comes by itself afterwards. Packets are bare, one channel at 48 kHz.
 
+`wshard voice <zone> --from <folder>` makes it, beside the `.wslife` that is there. The folder has one Ogg Opus file a line,
+called as the line's page calls it. Which lines can be the first is read from the talks. A page without a file stays text and
+is named. No recording goes into git: a zone keeps a list with source and licence, as `zones/brasscap/people/voices.md`.
+
 ## 6. Not here yet
 
 - Voices are in a file of their own, section 5. Nobody plays them yet.

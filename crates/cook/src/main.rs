@@ -57,6 +57,12 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{said}");
             write(output, &file)
         }
+        [cmd, life, folder, output] if cmd == "voice" => {
+            let one = |name: &str| std::fs::read(std::path::Path::new(folder).join(format!("{name}.opus"))).ok();
+            let (file, said) = cook::voice::voice(&read(life)?, one)?;
+            println!("{said}");
+            write(output, &file)
+        }
         [cmd, path] if cmd == "border" => {
             println!("{}", cook::prove::Prover::new(&read(path)?)?.run(0, 1)?);
             Ok(())
