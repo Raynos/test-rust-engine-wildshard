@@ -33,6 +33,8 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   sameHour();
   const { report, boar, dress } = convert(room, zone, land, earth, world);
   solids();
+  // Two pitches of its roads are steeper than a walker here climbs: ground for the feet only, never drawn.
+  const { geometry: footing, tell: lifted } = (await import('./src/footing.ts')).footing(H), sheet = solid(new Mesh(footing.translate(0, -UP, 0)), { surface: 'grass', always: true }); sheet.name = 'footing'; sheet.visible = false; zone.add(sheet);
   const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
   for (const { name, mesh, poses } of hill.parts) zone.mover(`walking hill, ${name}`, dress(`walking hill ${name}`, mesh), { seconds: hill.lap, samples: hill.steps, pose: (t, o) => { const { p, q } = poses[Math.min(hill.steps, Math.round(t * hill.steps))]; o.position.set(p.x, p.y - UP, p.z); o.quaternion.copy(q); } });
   if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
@@ -54,7 +56,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   // Boars to ride: beside the road near each border, and one by the village's south gap. [name, x, z, facing]
   const spots = [['south', 4.5, 224, 0], ['north', -4.5, -224, Math.PI], ['east', 224, 4.5, Math.PI / 2], ['west', -224, -4.5, -Math.PI / 2], ['middle', -6, 41, .5]] as const;
   for (const [name, x, z, facing] of spots) { const craft = new Group(); craft.add(boar()); zone.ride(`boar ${name}`, { kind: 'animal', at: [x, H.h(x, z) - UP, z], facing, cruise: 25, boost: 40, craft }); }
-  if (process.env.MOSSGATE_TELL) console.table(report);
+  if (process.env.MOSSGATE_TELL) { console.table(report); console.table(lifted); }
 
   /** What the room's people stand on and walk into, as hidden shapes: boxes, posts and slopes. */
   function solids(): void {

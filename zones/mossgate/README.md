@@ -45,6 +45,10 @@ it can be walked both ways, but the shafts only downwards. Two pitches of 53 deg
 climbs and the engine's walker can't, have a few steps that the room doesn't have: at the foot of the Long Stair
 and at the Updraft Hall.
 
+Two of its roads are too steep for a walker here as well: 53 degrees over 8 m of the north road's pass, 51 over a metre of the
+ridge trail. There `src/footing.ts` lays ground for the feet only over the land. It is never drawn, lifts them 40 cm at most, and
+is nowhere steeper than 49.4 degrees. The land itself is the room's.
+
 - **Light:** no fire down there goes out here, so the light is worked out while the zone is built and
   stored in the points' colours (`src/caves.ts`). A colour's alpha says how much of it is cave light and
   not the sun of an opening.
