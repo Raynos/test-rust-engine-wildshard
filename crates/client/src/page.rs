@@ -679,6 +679,7 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
             "KeyE" => s.add(In::Use, 1),
             // From talk.js: whoever listens has heard enough.
             "Hush" => s.add(In::Hush, 1),
+            code if s.answers(code) => {}
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();

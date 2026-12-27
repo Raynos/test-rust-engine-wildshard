@@ -284,6 +284,9 @@ impl Engine {
         self.held
             .set(if is_down { held | bit } else { held & !bit });
         self.shared.store(In::Keys, self.held.get());
+        if is_down && self.shared.answers(code) {
+            return;
+        }
         let counts = match code {
             "KeyN" => In::Noclip,
             "KeyF" => In::Walk,

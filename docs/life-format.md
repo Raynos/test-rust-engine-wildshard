@@ -49,6 +49,9 @@ person({
 | Manner | The word on the key, and how somebody takes notice of a player |
 | Page | One thing that is said, who says it, its recording, answers, conditions |
 
+A page with answers waits for one of them: the number keys, a click or a tap give it, and E does nothing there. Only answers
+whose conditions hold are shown.
+
 - **The world's clock moves everybody.** The plan goes round and round, so nobody has to send where
   anyone is. Only whom one talks to waits, on that page alone, and then hurries after the clock.
 - **What goes round must end where it began.** `writeLife` refuses a plan whose next leg begins

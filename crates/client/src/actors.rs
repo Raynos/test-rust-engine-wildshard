@@ -132,17 +132,34 @@ impl Actors {
             self.times[with] += 1;
         }
     }
-    /// The page after this one. None: it was the last.
-    pub fn next(&self, life: &Life, t: Talk) -> Option<Talk> {
-        // They count as spoken to only for the next talk.
-        let mut facts = self.facts(t.with);
-        facts.times -= 1.0;
-        let page = talk::after(life, life.actors[t.with].talk, t.page, None, &facts)?;
+    /// What this talk goes by: they count as spoken to only for the next one.
+    fn known(&self, t: Talk) -> Facts {
+        let facts = self.facts(t.with);
+        Facts { times: facts.times - 1.0, ..facts }
+    }
+    /// The nth of the answers that one can give now, counted among all of the page's.
+    pub fn answer(&self, life: &Life, t: Talk, nth: usize) -> Option<u32> {
+        let page = talk::page(life, life.actors[t.with].talk, t.page);
+        talk::answers(life, page, &self.known(t)).nth(nth)
+    }
+    /// The page after this one, or after that answer. None: it was the last.
+    pub fn next(&self, life: &Life, t: Talk, answer: Option<u32>) -> Option<Talk> {
+        let page = talk::after(life, life.actors[t.with].talk, t.page, answer, &self.known(t))?;
         Some(Talk { page, line: t.line + 1, ..t })
     }
-    /// The next page, or it is over.
+    /// The next page, or it is over. A question waits for one of its answers.
     pub fn go_on(&mut self, life: &Life) {
-        self.talk = self.talk.and_then(|t| self.next(life, t));
+        self.talk = self.talk.and_then(|t| match self.answer(life, t, 0) {
+            Some(_) => Some(t),
+            None => self.next(life, t, None),
+        });
+    }
+    /// One gives that answer, if it is one of those that can be given.
+    pub fn reply(&mut self, life: &Life, answer: u32) {
+        let Some(t) = self.talk else { return };
+        if (0..).map_while(|n| self.answer(life, t, n)).any(|n| n == answer) {
+            self.talk = self.next(life, t, Some(answer));
+        }
     }
     pub fn stop(&mut self) {
         self.talk = None;
@@ -441,6 +458,21 @@ mod tests {
         s.actors.go_on(&s.life);
         assert_eq!(s.actors.talk().unwrap().line, 1);
         s.actors.go_on(&s.life);
+        assert_eq!(s.actors.talk(), None);
+        // A question waits: neither E nor an answer that isn't there gets one past it.
+        s.life.answers = vec![
+            format::life::Answer { next: 1, ..Default::default() },
+            format::life::Answer { next: format::NONE, ..Default::default() },
+        ];
+        s.life.pages[0].answers = 2;
+        s.actors.speak(&s.life, 0);
+        s.actors.go_on(&s.life);
+        s.actors.reply(&s.life, 2);
+        assert_eq!(s.actors.talk().unwrap().page, 0);
+        s.actors.reply(&s.life, 0);
+        assert_eq!(s.actors.talk().unwrap().page, 1);
+        s.actors.speak(&s.life, 0);
+        s.actors.reply(&s.life, 1);
         assert_eq!(s.actors.talk(), None);
         // Who has nothing to say isn't asked.
         s.actors.speak(&s.life, 2);
