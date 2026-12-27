@@ -10,5 +10,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
 export MACOSX_DEPLOYMENT_TARGET=14.0 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target-app}
+# rustup picks the compiler by the folder one stands in, and only this one's has both chips.
+cd "$root"
 cargo check -q --release --locked --manifest-path "$root/crates/app/Cargo.toml" --target aarch64-apple-darwin --target x86_64-apple-darwin
 echo "The Mac app compiles for both chips."
