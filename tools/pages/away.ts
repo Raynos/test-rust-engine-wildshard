@@ -145,7 +145,7 @@ try {
       if (!flies) break;
     } else if (ends === 'anew') {
       const anew = await until('window.stays === undefined && document.readyState !== "loading"', 40_000), when = after(), flies = anew && await until('window.engine2?.canFly?.()', 240_000);
-      says(anew && flies, `${what}: ${anew ? `the page loads itself anew after ${when}` : 'the page stays as it is'}, ${flies ? `and one can fly after ${after()}` : 'and nobody can fly'}`);
+      says(anew && flies, `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one can fly after ${after()}` : 'and nobody can fly'}`);
       if (!flies) break;
     } else {
       const told = await until('window.stays === true && document.querySelector(".fault button")', 40_000);
