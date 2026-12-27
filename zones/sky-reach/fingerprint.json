@@ -3,7 +3,7 @@
     "outside": [6.97, 1.47, 1.75]
   },
   "lamps": {
-    "outside": [487, 3415]
+    "outside": [2, 10.9]
   },
   "ways": {
     "ride Windskiff • Anchorhold": [1],
@@ -30,10 +30,10 @@
     "world/mover #/solid wood ferry (solid), wood": [1, 472],
     "world/solid cloth (solid), cloth": [1, 1059],
     "world/solid glow (solid), glow": [1, 1217],
-    "world/solid grass (solid), grass": [1, 1324285],
+    "world/solid grass (solid), grass": [1, 1323345],
     "world/solid stone (solid), stone": [1, 79499],
     "world/solid water (solid), water": [1, 4494],
-    "world/solid wood (solid), wood": [1, 23736]
+    "world/solid wood (solid), wood": [1, 23590]
   },
   "movers": {
     "Chime of Depths": [1],
@@ -109,7 +109,7 @@
     "water": [4158],
     "whale": [18732],
     "wind": [49028],
-    "wood": [1265713]
+    "wood": [1265861]
   },
   "meshes": {
     "boats/Windskiff • west gate/windskiff/metal": [1090, 5],
@@ -345,14 +345,14 @@
     "world/small hide that stays": [8494, 8],
     "world/small metal": [562627, 198],
     "world/small stone": [155301, 59],
-    "world/small wood": [544645, 194],
+    "world/small wood": [544693, 194],
     "world/small wood that stays": [1446, 8],
     "world/soft light": [666, 4],
     "world/stone": [164890, 29],
     "world/storm": [2304, 3],
     "world/wind": [1742, 39],
     "world/wind up close": [46410, 85],
-    "world/wood": [184253, 84],
+    "world/wood": [184353, 84],
     "world/world copies": [408181, 3407]
   }
 }
