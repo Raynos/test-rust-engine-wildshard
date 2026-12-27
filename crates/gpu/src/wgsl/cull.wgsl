@@ -12,6 +12,10 @@
 const CUT_OUT = 8u;
 const ASKS = true;   // what hides it
 const FAR_LOOK = 256u;
+// How rough a cluster's painted look is: `format::far::finish`. Loose leaves only say matt.
+fn ws_finish_of(flags: u32) -> u32 {
+  return select((flags >> 9u) & 31u, select(0u, 31u, (flags & 0x4000u) != 0u), (flags & LOOSE) != 0u);
+}
 const FAR_LOOK_END = 1100.0;   // FAR_LOOK_ENDS.y in shade.wgsl
 fn ws_baked_list(flags: u32) -> u32 {
   var variant = select(0u, 1u, (flags & CUT_OUT) != 0u);
@@ -182,6 +186,10 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   let mine = WARM_CLUSTERS + atomicAdd(&ws_lists.seen, 1u);
   if (mine >= arrayLength(&ws_seen)) { atomicAdd(&ws_lists.lost, 1u); return; }
   if ((c.flags & SEE_THROUGH) == 0u) { bits |= ws_list_step(length(at) - radius) << 12u; }
+  // How it is finished goes in the bits that nothing else has, and `ws_bits` puts them together again. Only here, since the
+  // far looks above write the whole row anew. The step for trunks doesn't write it: what it draws is depth, without a colour.
+  let finish = ws_finish_of(c.flags);
+  bits |= ((finish & 7u) << 24u) | ((finish >> 3u) << 30u);
   let list = (bits >> 4u) & 0xffu;
   atomicAdd(&ws_lists.rows[list], triangles * 3u);
   atomicAdd(&ws_lists.steps[ws_step_of(bits)], triangles * 3u);

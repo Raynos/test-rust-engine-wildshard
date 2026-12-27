@@ -34,7 +34,7 @@ struct Varying {
   extra: vec4f,
   baked: vec4f,    // the baked colour x tint, and glow
   light: vec2f,    // baked sun, baked sky
-  ids: vec4u,      // space, material, bits | cluster flags << 24, instance
+  ids: vec4u,      // space, material, bits | finish << 8 | cluster flags << 24, instance
   lamps: vec3u,    // as in SeenRow
 }
 
@@ -56,8 +56,10 @@ fn ws_base(inst: InstanceRow) -> vec3f {
   return vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
 }
 // The draw list isn't needed any more; bit 4 now says the material has standard numbers, and 6 and 7 are KEEPS.
+// 8 to 12 are the finish, whose bits lie apart in the row.
 fn ws_bits(placed: u32, bare: bool) -> u32 {
-  return (placed & 0xffc00fu) | select(0u, 16u, (placed & STANDARD) != 0u) | select(0u, BARE, bare) | ((placed & KEEPS) >> 22u);
+  return (placed & 0xffc00fu) | select(0u, 16u, (placed & STANDARD) != 0u) | select(0u, BARE, bare) | ((placed & KEEPS) >> 22u)
+    | (((placed >> 24u) & 7u) << 8u) | ((placed >> 30u) << 11u);
 }
 
 fn ws_oct(e: vec2f) -> vec3f {
@@ -104,7 +106,7 @@ fn ws_corner(index: u32) -> Varying {
     let to = ws_point(c.page_points + (ws_pages[at + 1u] >> 22u) * 5u);
     let k = 1.0 - f32(weight) / 65535.0;
     var slide = k;
-    let stride = (c.flags >> 8u) & 127u;
+    let stride = (c.flags >> 8u) & 63u;
     if ((c.flags & LOOSE) != 0u && stride >= 3u) {
       // Dropped leaves send every corner to one point. Kept ones scale
       // about their centre. Interpolate area, then recover the width.
@@ -310,7 +312,8 @@ fn ws_in_light(v: Varying, seen: PixelIn) -> PixelIn {
   if (ws_frame.cam_cell.z != 0) { return vec4f(v.baked.rgb, 1.0); }
   // For test tools: the tone pass turns this into cyan.
   if (bare && live > 0.0 && (ws_frame.cam_cell.w & 2) != 0) { return vec4f(0.0, 60000.0, 60000.0, 1.0); }
-  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
+  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); } else { light = ws_beyond(light, p, z); }
+//@LOOK
   light *= z.sun_col.w;
   if (ws_frame.mist_from.z != 0) {
     let mist = ws_mist(ws_home(ws_instances[v.ids.w]), p);

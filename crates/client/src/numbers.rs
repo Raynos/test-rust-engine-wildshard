@@ -57,9 +57,32 @@ impl Numbers {
     }
 }
 
+/// Do any two of these zones find places for all their tiles of numbers at once, as neighbours do? If not, one of them
+/// gets a coarser mip of a table: edges and tracks of its roads go soft, and only the page's report says why.
+pub fn fit(zones: &[(String, u32)], places: u32) -> Result<String, String> {
+    let mut most: Vec<_> = zones.iter().filter(|z| z.1 > 0).collect();
+    most.sort_by_key(|z| std::cmp::Reverse(z.1));
+    most.truncate(2);
+    let sum: u32 = most.iter().map(|z| z.1).sum();
+    let who: Vec<String> = most.iter().map(|z| format!("{} has {}", z.0, z.1)).collect();
+    let said = format!("tiles of numbers: two neighbours have {sum} at most, for {places} places; {}", who.join(", "));
+    if sum > places { Err(format!("{said}. Raise `PoolSizes::numbers`, or make a table smaller")) } else { Ok(said) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_neighbours_fit_or_it_says_who_does_not() {
+        let zones = |n: &[u32]| -> Vec<_> { n.iter().map(|&n| (format!("zone {n}"), n)).collect() };
+        let places = gpu::rows::PoolSizes::LAPTOP.numbers;
+        assert!(fit(&[], places).is_ok() && fit(&zones(&[0, places, 0]), places).is_ok());
+        // Three at once needn't fit: the two greatest count, wherever they stand in the list.
+        assert!(fit(&zones(&[187, 40, places - 187, 40]), places).is_ok());
+        let e = fit(&zones(&[187, 40, places - 186]), places).unwrap_err();
+        assert!(e.contains("zone 187 has 187") && !e.contains("zone 40"), "{e}");
+    }
 
     #[test]
     fn a_place_has_one_tile_and_comes_back() {

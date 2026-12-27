@@ -315,18 +315,19 @@ mod card {
     use crate::device::Gpu;
     use crate::gently::Order;
     use crate::hero::{
-        COMPUTE, FRAGMENT, HeroPainter, Kind, Maker, VERTEX, all, corner, filled, whole,
+        HeroPainter, Kind, Maker, all, corner, filled,
     };
-    use crate::js::{list, message, obj, set};
+    use crate::js::{list, obj, set};
+    use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
-    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
+    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer, in_order};
     use hero::Saddle;
     use js_sys::Object;
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use web_sys::{
-        GpuBindGroup, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline, GpuIndexFormat,
-        GpuRenderPassEncoder, GpuRenderPipeline,
+        GpuBindGroup, GpuBindGroupLayout, GpuBuffer, GpuComputePassEncoder, GpuComputePipeline,
+        GpuIndexFormat, GpuRenderPassEncoder, GpuRenderPipeline,
     };
 
     /// All bodies of one kind on the card.
@@ -344,8 +345,8 @@ mod card {
         lights: Rc<Lights>,
         /// Of nobody else: they go with it.
         own: [GpuBuffer; 3],
-        /// The world, all of one kind, and their picture, as drawing wants them. And for the steps before.
-        groups: [GpuBindGroup; 3],
+        /// All of one kind, and their picture, as drawing wants them after the world. And for the steps before.
+        groups: [GpuBindGroup; 2],
         scene: GpuBindGroup,
         steps: [GpuBindGroup; 2],
         /// `crowd_bones`, `crowd_find` and `crowd_keep`.
@@ -378,7 +379,8 @@ mod card {
     pub struct Parts {
         make: Maker,
         kind: Rc<Kind>,
-        world: [GpuBuffer; 8],
+        world: [GpuBuffer; 5],
+        drawn_in: GpuBindGroupLayout,
         pages_on: Option<GpuBuffer>,
         lights: Rc<Lights>,
         own: [GpuBuffer; 7],
@@ -422,6 +424,7 @@ mod card {
                 make: Maker::new(gpu),
                 kind,
                 world: pools.for_a_crowd(),
+                drawn_in: pools.crowd_layout.clone(),
                 pages_on: pools.pages_on.clone(),
                 lights,
                 own,
@@ -442,83 +445,35 @@ mod card {
                         seen_lists,
                         seen,
                         instances,
-                        zones,
-                        live,
-                        lamps,
                     ],
+                drawn_in,
                 pages_on,
                 lights,
                 own: [what, rows, moments, bones, found, asks, orders],
             } = parts;
-            let reads = || obj(&[("type", "read-only-storage".into())]);
-            let writes = || obj(&[("type", "storage".into())]);
-            let plain = Object::new;
-            let both = VERTEX | FRAGMENT;
-            // The number in the group, who reads it, what it is, and the buffer.
-            type Part<'a> = (u32, u32, Object, &'a GpuBuffer);
-            let group = |parts: &[Part]| {
-                let one = |(n, stages, kind, _): &Part| {
-                    obj(&[
-                        ("binding", (*n).into()),
-                        ("visibility", (*stages).into()),
-                        ("buffer", kind.into()),
-                    ])
-                };
-                let entries: Vec<Object> = parts.iter().map(one).collect();
-                let d = obj(&[("entries", all(&entries))]);
-                let layout = t
-                    .device
-                    .create_bind_group_layout(d.unchecked_ref())
-                    .map_err(|e| message(&e))?;
-                let one =
-                    |(n, _, _, b): &Part| obj(&[("binding", (*n).into()), ("resource", whole(b))]);
-                let entries: Vec<Object> = parts.iter().map(one).collect();
+            let on = pages_on.is_some();
+            let group = |who: Painter, entry: &str, n: usize, buffers: &[&GpuBuffer]| {
+                let what = who.group(entry, on, n);
+                let layout = t.layout(&what)?;
+                let entries = in_order(&what, buffers).into_iter();
+                let entries: Vec<Object> = entries
+                    .map(|(n, b)| obj(&[("binding", n.into()), ("resource", b)]))
+                    .collect();
                 let d = obj(&[("layout", (&layout).into()), ("entries", all(&entries))]);
                 Ok::<_, String>((layout, t.device.create_bind_group(d.unchecked_ref())))
             };
-            // Only what a body reads of the world: all of it would be more buffers than a card allows.
-            let world = group(&[
-                (0, both, plain(), &frame),
-                (5, both, reads(), &zones),
-                (7, FRAGMENT, reads(), &live),
-                (14, FRAGMENT, reads(), &lamps),
-            ])?;
-            let place = group(&[
-                (0, both, plain(), &what),
-                (1, both, reads(), &rows),
-                (2, both, reads(), &bones),
-                (3, both, reads(), &lights.0),
-                (4, VERTEX, reads(), &orders),
-            ])?;
-            let mut scene = vec![
-                (0, COMPUTE, plain(), &frame),
-                (1, COMPUTE, reads(), &pages),
-                (3, COMPUTE, reads(), &seen_lists),
-                (4, COMPUTE, reads(), &seen),
-                (5, COMPUTE, reads(), &instances),
-            ];
-            scene.extend(pages_on.iter().map(|b| (crate::wgsl::PAGES_ON, COMPUTE, reads(), b)));
-            let scene = group(&scene)?;
-            let bones_group = group(&[
-                (0, COMPUTE, plain(), &what),
-                (1, COMPUTE, reads(), &rows),
-                (2, COMPUTE, reads(), &moments),
-                (3, COMPUTE, writes(), &bones),
-            ])?;
-            let light_group = group(&[
-                (1, COMPUTE, reads(), &rows),
-                (4, COMPUTE, writes(), &lights.0),
-                (5, COMPUTE, writes(), &found),
-                (6, COMPUTE, plain(), &asks),
-            ])?;
-            let looks_layout = t.layout(&[
-                (FRAGMENT, "texture", plain()),
-                (FRAGMENT, "sampler", plain()),
-            ])?;
+            let (draws, steps) = (Painter::Crowd, Painter::CrowdSteps);
+            let place = group(draws, "", 1, &[&what, &rows, &bones, &lights.0, &orders])?;
+            let first = [&frame, &pages, &seen_lists, &seen, &instances];
+            let first: Vec<_> = first.into_iter().chain(&pages_on).collect();
+            let scene = group(steps, "crowd_bones", 0, &first)?;
+            let bones_group = group(steps, "crowd_bones", 1, &[&what, &rows, &moments, &bones])?;
+            let light_group = group(steps, "crowd_find", 1, &[&rows, &lights.0, &found, &asks])?;
+            let looks_layout = t.layout(&draws.group("", on, 2))?;
             let looks = t.bind(&looks_layout, &kind.seen);
 
             let (code, corner) = (code(), corner());
-            let draws = [&world.0, &place.0, &looks_layout];
+            let draws = [&drawn_in, &place.0, &looks_layout];
             let order = |name: &'static str, [vertex, entry]: [&str; 2], depth, target: Object| {
                 let v = obj(&[("entryPoint", vertex.into())]);
                 if vertex != "vs_crowd_spot" {
@@ -608,7 +563,7 @@ mod card {
                 asks,
                 lights,
                 own: [what, bones, found],
-                groups: [world.1, place.1, looks],
+                groups: [place.1, looks],
                 scene: scene.1,
                 steps: [bones_group.1, light_group.1],
                 works,
@@ -718,7 +673,9 @@ mod card {
         }
         /// Sets its groups and buffers, and then the world's again.
         fn with(&self, main: &GpuRenderPassEncoder, pools: &Pools, draw: impl FnOnce()) {
-            for (n, group) in (0..).zip(&self.groups) {
+            // Not kept here: the picture of the sky in it comes and goes.
+            main.set_bind_group(0, Some(&pools.crowd_world));
+            for (n, group) in (1..).zip(&self.groups) {
                 main.set_bind_group(n, Some(group));
             }
             main.set_vertex_buffer(0, Some(&self.kind.corners));

@@ -243,7 +243,7 @@ pub const HALVE: &str = "
 }";
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
-pub(crate) use card::{COMPUTE, FRAGMENT, Maker, VERTEX, all, corner, filled, whole};
+pub(crate) use card::{Maker, all, corner, filled, whole};
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{HeroPainter, Kind, Tools};
 
@@ -253,9 +253,11 @@ mod card {
     use crate::device::Gpu;
     use crate::gently::Order;
     use crate::js::{Answer, FrameQueue, callback, get, list, message, obj, set};
+    use crate::layouts::{Layout, Painter};
     use crate::pipelines::{blend_add, compile_messages, depth_state};
     use crate::pools::{
-        COPY_DST, COPY_SRC, INDIRECT, MAP_READ, Pools, STORAGE, UNIFORM, bind, buffer, layout,
+        COPY_DST, COPY_SRC, INDIRECT, MAP_READ, Pools, STORAGE, UNIFORM, bind, buffer, in_order,
+        layout,
     };
     use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
     use std::cell::Cell;
@@ -268,9 +270,6 @@ mod card {
         GpuShaderModule, GpuTexture,
     };
 
-    pub(crate) const VERTEX: u32 = 1;
-    pub(crate) const FRAGMENT: u32 = 2;
-    pub(crate) const COMPUTE: u32 = 4;
     // GPUBufferUsage and GPUTextureUsage values, from the WebGPU specification.
     const INDEX: u32 = 0x10;
     const CORNERS: u32 = 0x20;
@@ -444,24 +443,12 @@ mod card {
             )?;
             let room = (size_of_val(&FALLS) + FALLS_ON * 4) as u64;
             let falls_on = buffer(gpu, "under the shadow", room, STORAGE | INDIRECT | COPY_DST)?;
-            let (ro, rw) = ("read-only-storage", "storage");
-            let parts = [
-                (0, &pools.frame, "uniform"),
-                (1, &pools.pages, ro),
-                (3, &pools.lists, ro),
-                (4, &pools.seen, ro),
-                (5, &pools.instances, ro),
-                (6, &found, rw),
-                (7, &kept, rw),
-                (8, &rows, "uniform"),
-                (9, &falls_on, rw),
-            ];
-            let on = pools.pages_on.as_ref().map(|b| (crate::wgsl::PAGES_ON, b, ro));
-            let parts: Vec<_> = parts.into_iter().chain(on).collect();
-            let kinds: Vec<_> = parts.iter().map(|p| (p.0, COMPUTE, p.2)).collect();
-            let light_layout = layout(gpu, &kinds);
-            let buffers: Vec<_> = parts.iter().map(|p| (p.0, whole(p.1))).collect();
-            let ground_light = bind(gpu, &light_layout, &buffers);
+            let what = Painter::HeroLight.group("find", pools.pages_on.is_some(), 0);
+            let light_layout = layout(gpu, &what);
+            let world = [&pools.frame, &pools.pages, &pools.lists, &pools.seen, &pools.instances];
+            let own = [&found, &kept, &rows, &falls_on];
+            let all: Vec<_> = world.into_iter().chain(own).chain(&pools.pages_on).collect();
+            let ground_light = bind(gpu, &light_layout, &in_order(&what, &all));
             Ok(Self {
                 heave: crate::heaves::own(gpu, &found, &rows),
                 rows,
@@ -542,20 +529,8 @@ mod card {
             }
             Ok(done)
         }
-        pub fn layout(&self, parts: &[(u32, &str, Object)]) -> Result<GpuBindGroupLayout, String> {
-            let parts: Vec<Object> = (0u32..)
-                .zip(parts)
-                .map(|(i, (stages, kind, what))| {
-                    obj(&[
-                        ("binding", i.into()),
-                        ("visibility", (*stages).into()),
-                        (kind, what.into()),
-                    ])
-                })
-                .collect();
-            self.device
-                .create_bind_group_layout(obj(&[("entries", all(&parts))]).unchecked_ref())
-                .map_err(text)
+        pub fn layout(&self, what: &Layout) -> Result<GpuBindGroupLayout, String> {
+            crate::layouts::made(&self.device, what)
         }
         pub fn layouts(&self, parts: &[&GpuBindGroupLayout]) -> JsValue {
             let parts: Vec<&JsValue> = parts.iter().map(|p| p.as_ref()).collect();
@@ -590,25 +565,9 @@ mod card {
         /// Decodes the picture and compiles its pipelines. It takes some frames, and holds none of them up.
         pub async fn new(tools: Tools, hero: Hero, file: &[u8]) -> Result<Self, String> {
             let (t, world) = (&tools.make, &tools.world);
-            let plain = Object::new;
-            let read = obj(&[("type", "read-only-storage".into())]);
-            let place_layout = t.layout(&[
-                (VERTEX | FRAGMENT, "buffer", plain()),
-                (FRAGMENT, "buffer", plain()),
-                (VERTEX, "buffer", read),
-            ])?;
-            let depth = obj(&[("sampleType", "depth".into())]);
-            let compares = obj(&[("type", "comparison".into())]);
-            let looks_layout = t.layout(&[
-                (FRAGMENT, "texture", plain()),
-                (FRAGMENT, "sampler", plain()),
-                (FRAGMENT, "texture", depth),
-                (FRAGMENT, "sampler", compares),
-            ])?;
-            let halve_layout = t.layout(&[
-                (FRAGMENT, "texture", plain()),
-                (FRAGMENT, "sampler", plain()),
-            ])?;
+            let place_layout = t.layout(&Painter::Hero.group("", false, 1))?;
+            let looks_layout = t.layout(&Painter::Hero.group("", false, 2))?;
+            let halve_layout = t.layout(&Painter::Halve.group("", false, 0))?;
 
             let corner = corner();
             let code = code();

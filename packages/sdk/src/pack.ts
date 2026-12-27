@@ -28,7 +28,7 @@ export interface Mesh {
 }
 export type Kind = 'static' | 'plant' | 'tree' | 'rock';
 export type Far = 'auto' | 'none' | 'card' | 'keep';
-export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; /** Marked with `strands()`. */ strands?: true; /** Marked with `undergrowth()`. */ undergrowth?: true; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
+export interface Instances { mesh: number; material: number; space: number; xf: Ref; tint?: Ref; kind: Kind; /** Marked with `strands()`. */ strands?: true; /** Marked with `undergrowth()`. */ undergrowth?: true; far?: Far; /** Metres by which a `far: 'none'` is gone, and where it starts to thin out. */ gone?: number; thin?: number; /** Metres up to which it is loaded at full detail, if further than `gone`. */ loads?: number; /** Of what stands in for something that leaves: metres nearer than which it isn't drawn. */ starts?: number; /** Throws no shade; left out, it does. */ shade?: false; /** Throws no shadow in the sun, baked or moving; left out, it does. */ casts?: false; /** People go through it; left out, the cook decides. */ solid?: false; mover?: number }
 export interface Standard { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean }
 export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
@@ -47,7 +47,7 @@ export interface SunOffset { normal: number; along: number }
 export interface Space {
   name: string; sun: { dir: Vec3; color: Vec3; /** Where the test for its shade starts, in metres: out along the surface's normal, and on towards the sun. */ offset?: SunOffset } | null;
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number };
-  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number; /** Its colour towards the sun: mix(color, sun.color, max(0, cos of the angle to the sun) ^ power). */ sun?: { color: Vec3; power: number }; /** Over what is painted: 1 - exp(-density x metres). Not together with `sun`. */ veil?: { color: Vec3; density: number } };
+  ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number }; most?: number; /** Its colour towards the sun: mix(color, sun.color, max(0, cos of the angle to the sun) ^ power). */ sun?: { color: Vec3; power: number }; /** Over what is painted: 1 - exp(-density x metres). Not together with `sun`. */ veil?: { color: Vec3; density: number }; /** Metres over y 0 to which it stands, if that is more than the zone's things reach. */ height?: number; /** The share of it that lies on what stands past the border, seen from inside. */ beyond?: number };
   halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; /** The cook gives corners the light that suits the faces around them. */ faceLight?: true; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }
@@ -62,7 +62,7 @@ export interface Light {
   mover?: number; live?: number;
 }
 export interface Live { name: string; value: number }
-export interface Collider { mesh: number; instances?: number; mover?: number; surface: string; /** It holds people as it is, whatever is drawn there. */ always?: true }
+export interface Collider { mesh: number; instances?: number; mover?: number; surface: string; /** It holds people as it is, whatever is drawn there. */ always?: true; /** Only whoever is on foot. */ onFoot?: true }
 export interface Spawn { pos: Vec3; facing: number }
 export interface Field {
   name: string; meshes: number[]; material: number; space: number;
