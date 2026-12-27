@@ -87,6 +87,8 @@
   let sheet = null, turn = 0;
   /** The camera still stands where the engine put it at the start. */
   let atStart = true;
+  /** `bench=180`: the benchmark flies three minutes, and begins by itself. */
+  const IS_LONG = new URLSearchParams(location.search).get("bench") === "180";
   /** What was asked for before the world was there: the benchmark or the tour. */
   let later = null;
   /** For `web/benchmark.js`, and `place()` for whatever goes with the place where the player is. */
@@ -268,7 +270,7 @@
   set(items["Play with others"].fact, "online");
   const nav = make("nav", "", play, come, soon, withOthers, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
-  set(items.Benchmark.fact, "one minute");
+  set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
   const board = make("section", "sheet");
   board.hidden = true;
 
@@ -582,7 +584,7 @@
     setMode("measuring");
     engine().stop();
     engine().overlay?.(false);
-    const report = await window.benchmark.start({ onProgress: ({ text }) => { if (text) set(note, howToStop(text)); else note.remove(); } })
+    const report = await window.benchmark.start({ isLong: IS_LONG, onProgress: ({ text }) => { if (text) set(note, howToStop(text)); else note.remove(); } })
       .catch((error) => window.benchmark.facts(error));
     note.remove();
     if (mode === "gone") return;
@@ -1035,7 +1037,7 @@
     if (document.activeElement === soon) play.focus({ preventScroll: true });
     soon.hidden = true;
     items.Benchmark.button.disabled = false;
-    set(items.Benchmark.fact, "one minute");
+    set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
     root.dataset.flies = "";
@@ -1084,6 +1086,7 @@
   const named = option("world") ?? WORLD, onPage = option("zone") ? null : zonesOnPage(named);
   if (onPage) useZones(onPage, named);
   if (before) setMode("waiting");
+  else if (IS_LONG) void measure();
   else play.focus({ preventScroll: true });
   // `loading.js` runs before this.
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });

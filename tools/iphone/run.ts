@@ -70,7 +70,7 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
 /** `results()` of web/README.md, as far as `say` reads it. */
 interface Numbers { frames: Record<string, any>; stream: Record<string, any>; memory: Record<string, number>; pools: string; width: number; height: number; device_losses: number; gpu_errors: number }
 /** `kbEach` and `writesEach`: what went to the card for each picture, and in how many calls. */
-interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers; kbEach?: number; writesEach?: number }
+interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers; kbEach?: number; writesEach?: number; series?: Record<string, number[]>; yard?: { page: number[][]; worker: number[][] } | null }
 /** What the loading screen counts: pictures sent, shaders made, bytes sent to the card and more. */
 interface Counts { frames: number; shaders: number; warming: number; compiling: number; waiting: number; pages: number; sentBytes: number;
   /** On foot: held for want of ground. And where, in metres of the world. */
@@ -80,6 +80,17 @@ let opened = 0;
 
 /** The page's numbers since the last reset. Of the frames that came late only the worst five. */
 const READ = "(() => { const r = engine2.results(true); r.gaps = r.gaps.sort((a, b) => b.gap_ms - a.gap_ms).slice(0, 5); return r; })()";
+/** The times of the last pictures, each by itself: when its frame began, when it was sent, when the card was done. */
+const SERIES = "(() => { const s = engine2.results().series, out = {}; for (const k of ['raf_ms', 'start_ms', 'cpu_ms', 'submit_ms', 'done_ms', 'in_flight']) out[k] = s[k].slice(-200); return out; })()";
+/** The same bit of work once a second, on the page's thread and in a worker of its own: a slow phone looks different from a
+ *  slow engine. Each takes about a millisecond on an iPhone 13 that has rested. */
+const YARD = `(() => {
+  const work = () => { const t = performance.now(); let x = 1; for (let i = 0; i < 400000; i++) x = Math.imul(x ^ i, 16777619); return [performance.now() - t, x]; };
+  const yard = window.yard = { page: [], worker: [] };
+  setInterval(() => yard.page.push([performance.timeOrigin + performance.now(), work()[0]]), 1000);
+  const w = new Worker(URL.createObjectURL(new Blob(["const work = " + work + "; setInterval(() => postMessage(work()[0]), 1000);"], { type: "text/javascript" })));
+  w.onmessage = (e) => yard.worker.push([performance.timeOrigin + performance.now(), e.data]);
+})(), 1`;
 
 async function tour(page: Page, origin: string, at: Record<string, [number, number]>) {
   await page.before(BEFORE);
@@ -117,7 +128,9 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
     await step(what, () => wait(ms));
     const b = await page.ask<number[]>(count), n = await page.ask<Numbers>(READ, 30_000);
     const drawn = Math.max(1, b[0]! - a[0]!);
-    Object.assign(steps.at(-1)!, { fps: drawn / (b[1]! - a[1]!) * 1000, numbers: n, kbEach: (b[2]! - a[2]!) / drawn / 1024, writesEach: (b[3]! - a[3]!) / drawn });
+    const series = await page.ask<Record<string, number[]>>(SERIES, 30_000).catch(() => undefined);
+    const yard = await page.ask<{ page: number[][]; worker: number[][] }>("window.yard ? { page: yard.page.slice(-40), worker: yard.worker.slice(-40) } : null").catch(() => null);
+    Object.assign(steps.at(-1)!, { series, yard, fps: drawn / (b[1]! - a[1]!) * 1000, numbers: n, kbEach: (b[2]! - a[2]!) / drawn / 1024, writesEach: (b[3]! - a[3]!) / drawn });
   };
   /** Taken by the phone itself, so the page does nothing for it. Apple's own tool loses its line now and then; the one
    *  that reads the memory doesn't, but it takes longer. */
@@ -153,6 +166,7 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
   await step("open", () => page.open(url));
   await page.ask("window.sameVisit = true");
   const flies = await step("start", () => until("window.engine2?.canFly?.()", Number(o.start) * 1000));
+  await page.ask(YARD);
   if (o.empty && flies) {
     await page.ask("engine2.ready.then(() => { window.isSharp = true; }, () => {}), 1");
     if (!await step("sharp", () => until("window.isSharp", 120_000))) notes.push("not all was there after another 120 s");
@@ -207,13 +221,19 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
 
 const most = (rows: Sample[], from: number, to: number) => Math.round(rows.filter((r) => r.at >= from && r.at <= to).reduce((m, r) => Math.max(m, r.mb), 0));
 
+function mean(all: (number | undefined)[]): number | undefined {
+  const some = all.filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+  return some.length ? some.reduce((a, b) => a + b, 0) / some.length : undefined;
+}
+
 function say(memory: Memory, end: string): string {
-  const heads = ["at s", "takes", "fps", "gap95", "cpu50", "M tri", " page", " card"];
-  const lines = [`${o.name}: ${end || "to its end"}`, `${"".padEnd(20)}${heads.map((h) => h.padStart(7)).join("")}   (ms; most MB in the step)`];
+  const heads = ["at s", "takes", "fps", "gap95", "cpu50", "M tri", "page", "card", "page%", "card%", "chip%", "yard"];
+  const lines = [`${o.name}: ${end || "to its end"}`, `${"".padEnd(20)}${heads.map((h) => h.padStart(7)).join("")}   (ms; most MB in the step; percent of a core, of the graphics chip; the yardstick's ms in its worker)`];
   const f = (v: number | undefined, d = 1) => (typeof v === "number" ? v.toFixed(d) : "").padStart(7);
   for (const s of steps) {
     const n = s.numbers?.frames;
-    lines.push(`${s.what.padEnd(20)}${f((s.from - opened) / 1000)}${f((s.to - s.from) / 1000)}${f(s.fps)}${f(n?.gap_ms.p95)}${f(n?.cpu_ms.p50)}${f(n && n.triangles.p50 / 1e6, 2)}${f(most(memory.page, s.from, s.to + 500), 0)}${f(most(memory.card, s.from, s.to + 500), 0)}`);
+    const during = <T extends { at: number }>(rows: T[], of: (r: T) => number | undefined) => mean(rows.filter((r) => r.at > s.from + 1000 && r.at <= s.to).map(of));
+    lines.push(`${s.what.padEnd(20)}${f((s.from - opened) / 1000)}${f((s.to - s.from) / 1000)}${f(s.fps)}${f(n?.gap_ms.p95)}${f(n?.cpu_ms.p50)}${f(n && n.triangles.p50 / 1e6, 2)}${f(most(memory.page, s.from, s.to + 500), 0)}${f(most(memory.card, s.from, s.to + 500), 0)}${f(during(memory.page, (r) => r.cpu), 0)}${f(during(memory.card, (r) => r.cpu), 0)}${f(during(memory.busy, (r) => r.chip), 0)}${f(mean((s.yard?.worker ?? []).filter((y) => y[0]! > s.from).map((y) => y[1])), 2)}`);
   }
   const measured = steps.filter((s) => s.numbers), last = measured.at(-1)?.numbers;
   if (last) {
@@ -223,6 +243,9 @@ function say(memory: Memory, end: string): string {
     // Where a frame's time on our own thread goes, in the slowest step.
     const slow = measured.sort((a, b) => b.numbers!.frames.cpu_ms.p50 - a.numbers!.frames.cpu_ms.p50)[0]!;
     lines.push(`${slow.what}, ms of a frame: ${Object.entries<any>(slow.numbers!.frames.cpu_parts_ms).map(([part, v]) => `${part} ${v.p50?.toFixed(1)}`).join(", ")}`);
+  }
+  if (memory.power.length) {
+    lines.push(`the whole phone, at s: W, W into its battery, s of charging less for heat: ${memory.power.map((p) => `${((p.at - opened) / 1000).toFixed(0)}: ${p.load.toFixed(1)}, ${p.battery.toFixed(1)}, ${p.hot}`).join("; ")}; charge ${memory.power.at(-1)!.charge} %`);
   }
   for (const s of steps.filter((s) => s.what.endsWith(": walk"))) {
     const seen = line.filter((n) => n.at >= s.from && n.at <= s.to && n.x !== undefined), held = seen.filter((n) => n.waits).length;
