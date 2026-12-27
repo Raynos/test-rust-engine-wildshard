@@ -1,0 +1,140 @@
+{
+ "about": "What the people of the market say to one another, heard by whoever stands near. The engine has no such words yet, so nothing reads this file. The words and the rules are that game's own (src/world/kitewick/overheard.ts, marketDay.ts, breakfast.ts, plums.ts).",
+ "rule": {
+  "metres": 10.75,
+  "comes": "one voice at a time, the nearest that can be seen, over the head of who speaks, and not during a talk",
+  "pauseSeconds": 0.43
+ },
+ "counters": [
+  {
+   "shop": "Orchard",
+   "seller": "Bera",
+   "visits": [
+    {
+     "buyer": "One with a bruise, please.",
+     "seller": "Going to eat it right here, then?"
+    },
+    {
+     "buyer": "This one’s still warm.",
+     "seller": "Sun on the north wall."
+    },
+    {
+     "buyer": "Where’s the big basket?",
+     "seller": "The little ones made a boat of it."
+    },
+    {
+     "buyer": "Do you take honey?",
+     "seller": "Set it here. Try a plum."
+    }
+   ]
+  },
+  {
+   "shop": "Post",
+   "seller": "Nelo",
+   "visits": [
+    {
+     "buyer": "Letter for the lower isles.",
+     "seller": "Can it swim?"
+    },
+    {
+     "buyer": "I’ve got two for Brisa.",
+     "seller": "Then I owe you a stamp."
+    },
+    {
+     "buyer": "The usual. No address.",
+     "seller": "Off to sleepy Corwin it goes."
+    },
+    {
+     "buyer": "Has the post gone?",
+     "seller": "She’s tying her boots. Hurry."
+    }
+   ]
+  },
+  {
+   "shop": "Silk",
+   "seller": "Lin",
+   "visits": [
+    {
+     "buyer": "How much for the blue?",
+     "seller": "A story from the ferry."
+    },
+    {
+     "buyer": "That’s my sister’s writing!",
+     "seller": "She sent the pattern too."
+    },
+    {
+     "buyer": "Will this hold a sail?",
+     "seller": "Half your town hangs by it."
+    },
+    {
+     "buyer": "I broke another string.",
+     "seller": "Try a knot this time."
+    }
+   ]
+  },
+  {
+   "shop": "Pell’s",
+   "seller": "Mal",
+   "visits": [
+    {
+     "buyer": "Do you have anything for heights?",
+     "seller": "Keep both feet in your boots."
+    },
+    {
+     "buyer": "A jar for the night watch.",
+     "seller": "Don’t wake them."
+    },
+    {
+     "buyer": "What’s that green one for?",
+     "seller": "Keeping flies off the yellow one."
+    },
+    {
+     "buyer": "Can you use this silk?",
+     "seller": "Just what I needed for the jars."
+    }
+   ]
+  }
+ ],
+ "timing": {
+  "buyer": "from 0.38 to 3.27 s after a customer stands at the counter",
+  "seller": "from 3.51 to 6.74 s",
+  "order": "visit n of a counter says number (n + floor(n / 4)) mod 4",
+  "customers": [
+   "Pipit",
+   "Arde",
+   "Vivi",
+   "Ellis"
+  ]
+ },
+ "breakfast": {
+  "every": 24.6,
+  "cress": "from 1.39 to 4.2 s of the round",
+  "adit": "from 4.62 to 7.8 s",
+  "says": [
+   {
+    "cress": "They go in the little oven.",
+    "adit": "And come out THIS big?"
+   },
+   {
+    "cress": "Breakfast for the west gate!",
+    "adit": "I’ll go the long way."
+   },
+   {
+    "cress": "Two buns for the watch.",
+    "adit": "We’ve only got one guard."
+   },
+   {
+    "cress": "Tea with that?",
+    "adit": "They asked for plum butter."
+   }
+  ]
+ },
+ "children": [
+  {
+   "who": "the first of the two with the plum",
+   "says": "Room for one more!",
+   "when": "nobody plays with them, 3.3 s of every 21"
+  }
+ ],
+ "leftOut": "what is said when the town flies, on the lantern tide, and after Zephra is freed"
+}
