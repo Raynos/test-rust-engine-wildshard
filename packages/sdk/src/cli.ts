@@ -11,8 +11,8 @@ import { carriesOf, type CarryList } from './carries.ts';
 import { compareWithLast } from './fingerprint.ts';
 import { comparePlaces, compareThings, GROUND, type Change, type Most, type Place } from './places.ts';
 import type { HeroRecipe } from './hero-kit.ts';
-import { writePack, type Variant, type Vec3 } from './pack.ts';
-import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
+import { writePack, type Vec3 } from './pack.ts';
+import { checkPack, closeSheets, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
 import { drawPicture } from './picture.ts';
 import { toGlb } from './view.ts';
@@ -21,7 +21,7 @@ import { tooNear, tooNearFaults } from './reach.ts';
 
 const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
-wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
+wshard check <zone>     builds twice in fresh processes and compares
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
 wshard water <zone>     the same for out/<slug>.water, the water that somebody can swim in
@@ -35,8 +35,7 @@ wshard hero <recipe.ts> --room <folder>   records a body of a game with its move
                         A zone's hero has its recipe in heroes/<name>.ts of the zone's folder; the name alone does for the SDK's own
 wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
-build, check   --variant travel   the easy-to-cross version, out/<slug>.travel.wspack
-               --rough            draw shaders that aren't ported yet in grey
+build, check   --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
 hero           --out <file>  --png <file>  --also <folder of a second game>  --from <folder that the recipe asks for>  --like <another recipe>
@@ -55,7 +54,7 @@ const { values: flags, positionals } = parseArgs({
   args: given,
   allowPositionals: true,
   options: {
-    variant: { type: 'string', default: 'full' }, rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
+    rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
     png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, like: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
@@ -65,7 +64,7 @@ const print = (title: string, lines: readonly string[]): void => { if (lines.len
 
 function describe(open: OpenPack): void {
   const { pack: p, bytes } = open, c = countPack(p);
-  console.log(`${p.zone.name} (${p.zone.slug}, ${p.zone.variant}), from ${p.zone.source}, ${mb(bytes)}`);
+  console.log(`${p.zone.name} (${p.zone.slug}), from ${p.zone.source}, ${mb(bytes)}`);
   console.log(`  ${thousands(c.triangles)} triangles in ${p.meshes.length} meshes; ${thousands(c.placed)} placed in ${thousands(c.copies)} copies, ${p.instances.length} groups`);
   console.log(`  ${p.materials.length} materials, ${p.shaders.length} shaders, ${p.textures.length} textures, ${p.lights.length} lamps, ${p.movers.length} movers, ${p.colliders.length} solids`);
   console.log(`  ${p.spaces.length} spaces, ${p.openings.length} openings, ${p.live.length} live values, ${p.spawns.length} spawns, ${p.rides.length} rides, ${p.routes.length} routes`);
@@ -75,8 +74,8 @@ function describe(open: OpenPack): void {
 }
 
 async function build(): Promise<number> {
-  const { folder, file } = findZone(target), start = now(), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough }), ran = now();
-  const { pack, data, notes } = built, root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.wspack`));
+  const { folder, file } = findZone(target), start = now(), built = await buildZone(file, { rough: flags.rough }), ran = now();
+  const { pack, data, notes } = built, root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${pack.zone.slug}.wspack`));
   const faults = checkPack(reopen(built));
   if (faults.length) { print('The SDK made a pack that breaks the contract. This is a fault in the SDK:', faults); return 1; }
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
@@ -125,8 +124,8 @@ async function carries(): Promise<number> {
   return 0;
 }
 const only = (what: Beside) => async (): Promise<number> => {
-  const { folder, file } = findZone(target), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough });
-  const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.${what}`)); mkdirSync(dirname(out), { recursive: true });
+  const { folder, file } = findZone(target), built = await buildZone(file, { rough: flags.rough });
+  const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}.${what}`)); mkdirSync(dirname(out), { recursive: true });
   save(what, built[what], out.replace(/\.(winds|water|traits|loose)$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
   return 0;
 };
@@ -154,7 +153,7 @@ function check(): number {
   try {
     // Fresh processes in different time zones and folders, one after the other, so nothing is carried over.
     const hashes = [['a', 'UTC', folder], ['b', 'Asia/Tokyo', dir]].map(([name, TZ, cwd]) => {
-      const out = join(dir, `${name}.wspack`), args = [fileURLToPath(import.meta.url), 'build', file, '--no-cook', '--out', out, '--variant', flags.variant!, ...(flags.rough ? ['--rough'] : [])];
+      const out = join(dir, `${name}.wspack`), args = [fileURLToPath(import.meta.url), 'build', file, '--no-cook', '--out', out, ...(flags.rough ? ['--rough'] : [])];
       const run = spawnSync(process.execPath, args, { cwd, env: { ...process.env, TZ, WSHARD_FINGERPRINT: 'off' }, encoding: 'utf8' });
       if (run.status !== 0) throw new Error(`The build failed:\n${run.stdout}${run.stderr}`);
       if (name === 'a') console.log(run.stdout.trimEnd());
@@ -165,7 +164,6 @@ function check(): number {
     const open = readPack(join(dir, 'a.wspack'));
     faults.push(...checkPack(open), ...tooNearFaults(tooNear(open)), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
     if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
-    if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); const over = overRoads(open); print('Drawn over the roads (look at each; nothing here fails the check)', over.slice(0, 20).concat(over.length > 20 ? [`and ${over.length - 20} more`] : [])); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;
@@ -286,7 +284,6 @@ const commands: Record<string, () => number | Promise<number>> = { new: create, 
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
-  else if (flags.variant !== 'full' && flags.variant !== 'travel') throw new Error(`There is no variant '${flags.variant}'.\n  Fix: use full or travel`);
   else process.exitCode = await run();
 } catch (error) {
   // Mistakes in the zone read as plain sentences; anything unexpected keeps its stack.

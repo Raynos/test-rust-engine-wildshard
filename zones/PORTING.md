@@ -50,8 +50,7 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
    1 to 3 cm. `record-motion.ts check` runs it all again and compares 400 times in each first round.
 8. **Take the solids from the room's own physics.** The stand-in for its physics keeps every shape
    the room registers. They become hidden meshes, one for each surface and one for each moving deck.
-9. **Match the colour,** then slim, then write the travel version. In that order: colour hides
-   behind geometry changes, and the travel version changes everything.
+9. **Match the colour,** then slim. In that order: colour hides behind geometry changes.
 10. **Check:** `wshard check`, `compare-room` with `SKY_REACH_SLIM=0`, `record-motion check`, and all
     12 pictures by eye, at full size.
 
@@ -140,7 +139,6 @@ showed. What the room does, and what we had missed:
 - Round quaternions and they stop being whole: normalise each key.
 - A mover can't change size. A rope that stretches has to be frozen or made of sliding parts.
 - Objects are found by their place in the scene, so record again after any change in what is built.
-  The travel version needs its own recording.
 
 **Light and colour**
 
@@ -260,23 +258,21 @@ Dragon had 22.3 M triangles and almost no copies. Now it has 2.06 M of its own a
 9. **Leaving out hidden faces needs proof.** Add a switch that puts them all back, photograph every
    camera both ways, and count the pixels that differ. Nine Dragon had missed the backs of shops that
    stand free of their wall: 115,936 pixels in one view, now 143. See its `tools/faces.py`.
-10. **To leave things out of the travel version, mute the builder** instead of skipping the code. The
+10. **To leave something out, mute the builder** instead of skipping the code. The
     dice still fall the same, so everything else stays where it was.
 11. **Compare with the whole original loaded.** Nine Dragon draws cheap stand-ins for levels that
     aren't loaded, and for a while the port was compared with those.
 
 **When the props are already merged,** call `shareRepeats(root)` from the SDK. It finds things that were
 merged again and again and stores each once. We first left Sky Reach's repeats merged because they
-looked too few to matter. That was wrong: it cooked to 224 MB, about three times too heavy. Four
+looked too few to matter. That was wrong: it cooked to 224 MB, about three times too heavy. Three
 steps, in order of effort:
 
 1. **`shareRepeats`** for exact repeats. Sky Reach's props went from 3.22 to 1.98 million triangles.
 2. **Stamps** for things that grow at random (trees, roots, bushes, boulders). No two are alike, so
    nothing can find them. Build 2 to 4 of each kind and place those: `zones/sky-reach/src/stamps.ts`.
    Keep lengths that the room gives in metres out of the scaling. Our roots swung 4 m off their cliff.
-3. **The room's own detail levels.** Many rooms mark what to draw only up close. In the travel version,
-   use the level the room would show from the nearest point of a road. See `settleArt` in Sky Reach.
-4. **Land:** lawns need care, cliffs far from a road don't. Simplify the two apart, with the edge
+3. **Land:** lawns need care, cliffs that nobody comes near don't. Simplify the two apart, with the edge
    between them locked.
 
 **What took Mossgate from 4.4 times too heavy to 1.3** (from 400 m, measured), with the same look from the ground:
@@ -326,61 +322,23 @@ Most wanted first.
 7. **Finding repeats in merged scenery.** Done: `shareRepeats` in the SDK. A build could call it by
    itself, and warn when a zone stores the same thing many times.
 8. **A shader step counter** in `wshard build`, with the limit beside it.
-9. **A road finder** for travel versions. `road-map.ts` draws what blocks the way at road height and
-   `road-find.ts` finds a line through it. Both only need a scene and a height.
 
-## The travel version
+## The zone is its room
 
-It is a setting in the same code (`zone.travel`), never a copy. In Sky Reach it is `src/travel.ts`
-(where the roads run, what steps aside, what is thinned out) and `src/sky-roads.ts` (what the roads
-are built of). The room's own code asks `travel.on` in a few marked places.
+There is one form of a zone: the room's own ground, water, buildings and plants, where the room has them. Nothing is widened,
+moved or thinned so that somebody can cross it. A ride may be free and stand where the original has space for it. What an original
+needs to meet its neighbours lies outside its 250 m, in the ring (`tools/world`).
 
-1. Draw the map at road height (`tools/road-map.ts`), then find lines (`tools/road-find.ts`). Trees
-   don't count as obstacles: reserve the road before the green grows and none will stand on it.
-2. Bend the road round what people built. Where a gate island has no room, the things on it step to
-   the side by one rule, so they keep their order and nobody places them again by hand.
-3. Small bridges that would cut across a road at its height are left out: the road replaces them.
-4. Record the movement again, build with `--variant travel`, run `wshard check --variant travel`.
-5. Look from each gate and from the air. One glance has to say where to go.
+A first form with two wide roads through each zone was built on 22 December 2026 and taken out again on the 27th.
 
-What made Sky Reach calm, in order of effect:
+**At the border:**
 
-- **Roads in one strong colour each,** on a pale deck. Brown boards with a gold stripe looked fine from
-  the gate and vanished from the air. Cream with a red or a teal stripe reads from 500 m.
-- **Open sky over the crossing.** Four designed islands hung above it, so they moved aside. Thinning
-  the small stuff helped less than moving those four.
-- **Fewer moving bright things.** The wind ribbons shine half as strongly, so they no longer pull the
-  eye away from the roads.
-- **Clearer air:** about 40% less fog, so the far gate shows from the near one.
-- **Check what flies.** After moving islands, compare each long flight path with them. The whale went
-  through one of ours.
-- **Leave the ride where the player looks,** about 27 m in from the gate, facing along the road.
-
-What Nalati added:
-
-- **If the room already has roads to the middle, widen those.** Change the road's own width and let the
-  room lay the land, paint and plants round it. Make the paint fit too: a wide road is two cart tracks
-  side by side, not one stretched track.
-- **Lay the main roads into the land last,** or a side path tilts them where it joins.
-- **Read the list after the travel rules.** `wshard check --variant travel` also lists what is *drawn* over
-  a road. It never fails the check, but in Nalati tents and a fire stood on the road with nothing solid
-  in them.
 - **Look at your zone from its ring road.** Run `node tools/world/world.ts ring <pack> <out>` and put
   cameras at 275 m. The ring closes high edges with cliffs, so an open edge is fine and rocks that lean
   out past 250 m are hidden in them.
 - **End land that reaches the border exactly at 250 m, as one sheet.** The ring then uses the same points
-  and no slit opens from afar. Land that runs on past the line lies in the ring's verge and may flicker:
-  Sky Reach's north gate island still does, over 15 m². Walls are different: put their
+  and no slit opens from afar. Land that runs on past the line lies in the ring's verge and may flicker.
+  Walls are different: put their
   top row on the land's own points on the line, and all rows below it 2 cm inside, as one joined surface.
   A top row 2 cm inside comes apart from the land when detail changes (Cratefall was open along 257 m).
   The lower rows stay off the line because a sheet that lies flat on it keeps all its points far away.
-- **When the middle is full, go round it.** Mossgate's pond and cottages leave 8 m free, so its two roads
-  meet in a wide ring outside the village wall and the village stays as it is. Let the ring's bank give
-  way where a road leaves it, or each road starts with a bump.
-- **Change the road's grade with its width.** The room lets walkers climb 37 degrees. Give the wide roads
-  their own limit (18 here), hold them only at the gates and the ring, and let side paths start from the
-  wide road's height.
-- **One rule for what stands beside the road.** The room's prop placer asks `aside(x, z)`, so a signpost
-  steps out to the wide road's edge with everything in it. Nobody moves things by hand.
-- **Set the switch before the room's modules load** if they lay out roads as they load: set it in
-  `zone.ts`, then `await import(...)` the room.

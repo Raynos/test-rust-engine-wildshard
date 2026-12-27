@@ -6,13 +6,13 @@
 ## 1. Give a zone its roads
 
 ```bash
-node tools/world/world.ts ring out/glowfen.travel.wspack out/v2/roads/glowfen.wspack \
-  --look out/v2/glowfen.travel.wshard
+node tools/world/world.ts ring out/glowfen.wspack out/v2/roads/glowfen.wspack \
+  --look out/v2/glowfen.wshard
 ```
 
 The result is the zone and its own half of the roads round it, as one ordinary pack: half of
 four strips, a quarter of four roundabouts, and cliffs where the land is too high or missing.
-Cook it like any other. Use the travel version, which has four gates.
+Cook it like any other.
 
 - **Why halves work:** `zones/roads/bend.ts` bends a verge, a corner and a cliff by the edge of
   one square alone, and the middle of every road is level at 0. So any two halves meet, and
@@ -58,7 +58,7 @@ Nothing may reach past 281.25 m: the cook refuses it.
 
 ### A new ring, step by step
 
-1. **Build** the zone's travel pack. Its hash is what counts: `shasum -a 256 out/<zone>.travel.wspack`.
+1. **Build** the zone's pack. Its hash is what counts: `shasum -a 256 out/<zone>.wspack`.
 2. **Ring it** with the command above, and read what it prints. "Stale" is a warning about commits, and
    harmless if the builder just made the pack. Each line with "within 20 cm" is a place that may flicker.
 3. **Cook it and run the height test.** It looks at both lines, 250 m and 281.25 m, at every step of detail.
@@ -96,7 +96,7 @@ target-cook/release/cook world out/v2/roads/world-5.json out/v2/roads/world-5.ws
 | `--seed` | Another number, another world | 81 |
 | `--kinds` | Zones to shuffle | The first demo's nine |
 | `--middle` | The zone in the middle | `village` |
-| `--packs`, `--ending` | Where to look at the gates | `out`, `.travel` |
+| `--packs`, `--ending` | Where to look at the gates | `out`, none |
 | `--shards` | Ending of the cooked files | `.wshard` |
 | `--turn` | Turn zones by quarter turns | Off |
 | `--no-trailer` | Don't put the trailer's eight round the middle | |

@@ -36,10 +36,6 @@ pub const MAJOR: u16 = 2;
 /// Newer minor versions only add chunks.
 pub const MINOR: u16 = 0;
 
-pub mod header_flags {
-    /// The zone's "travel" variant.
-    pub const TRAVEL: u32 = 1;
-}
 pub mod chunk_flags {
     /// A reader that doesn't know this chunk must refuse the file.
     pub const REQUIRED: u16 = 1;

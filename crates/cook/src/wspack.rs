@@ -38,7 +38,6 @@ macro_rules! words {
 }
 
 words! {
-    Variant { Full, Travel, }
     Kind { Static, Plant, Tree, Rock, }
     Far { Auto, None, Card, Keep, }
     Side { Front, Double, }
@@ -74,7 +73,6 @@ json! {
     Zone {
         slug: String,
         name: String,
-        variant: Variant,
         seed: f64,
         source: String,
         bounds: [f32; 6],
@@ -719,7 +717,6 @@ impl PackBuilder {
             zone: Zone {
                 slug: slug.into(),
                 name: slug.into(),
-                variant: Variant::Full,
                 seed: 1.0,
                 source: "test".into(),
                 bounds,

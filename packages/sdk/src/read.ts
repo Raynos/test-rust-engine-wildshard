@@ -1,6 +1,6 @@
 // Reads a scene pack back and checks it as strictly as the cook will.
 import { readFileSync } from 'node:fs';
-import { MAGIC, type Gate, type Pack, type Ref } from './pack.ts';
+import { MAGIC, type Pack, type Ref } from './pack.ts';
 
 export interface OpenPack {
   pack: Pack;
@@ -36,7 +36,7 @@ type Shape = 'string' | 'number' | 'whole' | 'boolean' | 'ref' | 'vec3' | 'box' 
 const list = (of: Shape): { list: Shape } => ({ list: of });
 const GATES = ['north', 'south', 'east', 'west', 'middle'] as const;
 const PACK: Shape = {
-  zone: { slug: 'string', name: 'string', variant: ['full', 'travel'], seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' } },
+  zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' } },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) } }),
   materials: list({
     name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'takesShade?': 'boolean',
@@ -248,155 +248,6 @@ export function closeSheets(open: OpenPack): string[] {
     const [over, under] = JSON.parse(key) as [string, string], x = Math.round(r.at / 65536), z = r.at - x * 65536;
     return `'${over}' lies ${(r.least * 100).toFixed(0)} to ${(r.most * 100).toFixed(0)} cm over '${under}' on ${(r.squares * STEP * STEP).toLocaleString('en')} m2, first at x ${x * STEP}, z ${z * STEP}. Far away the lower one can come through: cut it away underneath, or make both one sheet with apart()`;
   });
-}
-
-// ---- Travel rules (docs/crossing-zones.md) that shapes alone can show ----
-const GATE_AT: Record<Exclude<Gate, 'middle'>, [number, number]> = { north: [0, -250], south: [0, 250], east: [250, 0], west: [-250, 0] };
-
-/** Solid triangles of the still world, sorted into squares, for asking what is under or in front of a point. */
-class Solids {
-  #cells = new Map<number, number[]>();
-  #t: number[] = [];
-  constructor(open: OpenPack) {
-    const { pack } = open;
-    for (const c of pack.colliders) {
-      if (c.mover !== undefined) continue;
-      const group = c.instances === undefined ? null : pack.instances[c.instances];
-      if (group?.mover !== undefined) continue;
-      const m = pack.meshes[c.mesh], pos = open.f32(m.pos, 3), idx = open.u32(m.idx), xf = group ? open.f32(group.xf, 12) : Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0);
-      for (let k = 0; k < xf.length; k += 12) {
-        const world = new Float64Array(pos.length);
-        for (let i = 0; i < pos.length; i += 3) for (let r = 0; r < 3; r++) world[i + r] = xf[k + r * 4] * pos[i] + xf[k + r * 4 + 1] * pos[i + 1] + xf[k + r * 4 + 2] * pos[i + 2] + xf[k + r * 4 + 3];
-        for (let t = 0; t < idx.length; t += 3) this.#add([0, 1, 2].flatMap((j) => [...world.subarray(idx[t + j] * 3, idx[t + j] * 3 + 3)]));
-      }
-    }
-  }
-  #add(v: number[]): void {
-    const id = this.#t.length;
-    this.#t.push(...v);
-    const cell = (a: number): number => Math.floor(a / 4);
-    for (let x = cell(Math.min(v[0], v[3], v[6])); x <= cell(Math.max(v[0], v[3], v[6])); x++) for (let z = cell(Math.min(v[2], v[5], v[8])); z <= cell(Math.max(v[2], v[5], v[8])); z++) {
-      const key = x * 65536 + z, list = this.#cells.get(key);
-      if (list) list.push(id); else this.#cells.set(key, [id]);
-    }
-  }
-  /** Points about 0.4 m apart on every steep solid face, for finding walls that a vertical line would slip past. */
-  *walls(): Generator<[number, number, number]> {
-    const t = this.#t;
-    for (let i = 0; i < t.length; i += 9) {
-      const ux = t[i + 3] - t[i], uy = t[i + 4] - t[i + 1], uz = t[i + 5] - t[i + 2], vx = t[i + 6] - t[i], vy = t[i + 7] - t[i + 1], vz = t[i + 8] - t[i + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      if (Math.abs(ny) > 0.5 * Math.hypot(nx, ny, nz)) continue;
-      const n = Math.min(600, Math.ceil(Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz)) / 0.4));
-      for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) yield [t[i] + (ux * a + vx * b) / n, t[i + 1] + (uy * a + vy * b) / n, t[i + 2] + (uz * a + vz * b) / n];
-    }
-  }
-  /** Heights of every solid surface on the vertical line through x, z. */
-  heights(x: number, z: number): number[] {
-    const out: number[] = [], t = this.#t;
-    for (const i of this.#cells.get(Math.floor(x / 4) * 65536 + Math.floor(z / 4)) ?? []) {
-      const ax = t[i], az = t[i + 2], bx = t[i + 3] - ax, bz = t[i + 5] - az, cx = t[i + 6] - ax, cz = t[i + 8] - az, d = bx * cz - cx * bz;
-      if (Math.abs(d) < 1e-12) continue;
-      const u = ((x - ax) * cz - (z - az) * cx) / d, v = ((z - az) * bx - (x - ax) * bz) / d;
-      if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) out.push(t[i + 1] + u * (t[i + 4] - t[i + 1]) + v * (t[i + 7] - t[i + 1]));
-    }
-    return out;
-  }
-}
-
-export function checkTravel(open: OpenPack): string[] {
-  const { pack: p } = open, out: string[] = [], solids = new Solids(open);
-  const lines = p.routes.map((r) => ({ ...r, pts: open.f32(r.pts, 3) }));
-  const near = (a: ArrayLike<number>, x: number, z: number, d: number): boolean => Math.hypot(a[0] - x, a[2] - z) <= d;
-  for (const [gate, [x, z]] of Object.entries(GATE_AT)) {
-    const ends = lines.flatMap((r) => [...(r.from === gate ? [r.pts.subarray(0, 3)] : []), ...(r.to === gate ? [r.pts.subarray(-3)] : [])]);
-    if (ends.length === 0) out.push(`no route reaches the ${gate} gate`);
-    for (const e of ends) if (!near(e, x, z, 2) || Math.abs(e[1]) > 0.5) out.push(`a route ends at ${[...e].map((v) => v.toFixed(1)).join(', ')}, not at the ${gate} gate (${x}, 0, ${z})`);
-    if (!p.rides.some((r) => near(r.pos, x, z, 30))) out.push(`no ride waits within 30 m of the ${gate} gate`);
-  }
-  if (!p.rides.some((r) => near(r.pos, 0, 0, 60))) out.push('no ride waits within 60 m of the middle');
-  // Which gates can be reached from the north one by following routes?
-  const seen = new Set<string>(['north']);
-  for (let grew = true; grew;) { grew = false; for (const r of lines) for (const [a, b] of [[r.from, r.to], [r.to, r.from]]) if (seen.has(a) && !seen.has(b)) { seen.add(b); grew = true; } }
-  const cross = lines.some((r) => new Set([r.from, r.to]).size === 2 && ['north', 'south'].includes(r.from) && ['north', 'south'].includes(r.to))
-    && lines.some((r) => ['east', 'west'].includes(r.from) && ['east', 'west'].includes(r.to));
-  if (!cross) for (const gate of Object.keys(GATE_AT)) if (!seen.has(gate)) out.push(`the ${gate} gate is not joined to the others`);
-
-  for (const r of lines) {
-    const gaps: string[] = [], blocks: string[] = [], steep: string[] = [], road = new Map<number, number>(), square = (x: number, z: number): number => Math.floor(x * 2) * 65536 + Math.floor(z * 2);
-    if (r.width < 12) out.push(`route ${r.name} is ${r.width} m wide; at least 12 m is needed`);
-    for (let i = 3; i < r.pts.length; i += 3) {
-      const [ax, ay, az, bx, by, bz] = r.pts.subarray(i - 3, i + 3), run = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(run * 2)), lanes = Math.ceil(r.width);
-      if (Math.abs(by - ay) > run * Math.tan((20 * Math.PI) / 180) + 1e-6) steep.push(`x ${ax.toFixed(0)}, z ${az.toFixed(0)}`);
-      const sx = run > 0 ? -(bz - az) / run : 0, sz = run > 0 ? (bx - ax) / run : 0, half = Math.max(0, r.width / 2 - 0.25);
-      for (let k = 0; k <= steps; k++) for (let lane = -lanes; lane <= lanes; lane++) {
-        const side = lane / lanes, f = k / steps, x = Math.min(249.99, Math.max(-249.99, ax + (bx - ax) * f + sx * half * side)), z = Math.min(249.99, Math.max(-249.99, az + (bz - az) * f + sz * half * side));
-        const y = ay + (by - ay) * f, hits = solids.heights(x, z), where = `x ${x.toFixed(0)}, z ${z.toFixed(0)}`;
-        road.set(square(x, z), y);
-        if (!hits.some((h) => Math.abs(h - y) <= 0.6)) gaps.push(where);
-        if (hits.some((h) => h > y + 0.6 && h < y + 3)) blocks.push(where);
-      }
-    }
-    for (const [x, h, z] of solids.walls()) { const y = road.get(square(x, z)); if (y !== undefined && h > y + 0.6 && h < y + 3) blocks.push(`x ${x.toFixed(0)}, z ${z.toFixed(0)}`); }
-    const some = (l: string[]): string => `${l.length} places, first at ${l[0]}`;
-    if (steep.length) out.push(`route ${r.name} is steeper than 20 degrees: ${some(steep)}`);
-    if (gaps.length) out.push(`route ${r.name} has no solid ground within 0.6 m of its line: ${some(gaps)}`);
-    if (blocks.length) out.push(`route ${r.name} has something solid in the way below 3 m: ${some(blocks)}`);
-  }
-  return out;
-}
-
-/**
- * What is drawn on the roads of a travel version, solid or not: a tent or a camp fire that nobody bumps into still
- * stands in the way. Things that move, and fields, are left out. Gates and flags are meant to be there from 3 m up.
- */
-export function overRoads(open: OpenPack): string[] {
-  const { pack: p } = open, solids = new Solids(open), square = (x: number, z: number): number => Math.floor(x * 2) * 65536 + Math.floor(z * 2), cell = (v: number): number => Math.floor(v / 4);
-  const floor = new Map<number, [y: number, least: number]>(), cells = new Map<number, [low: number, high: number]>();
-  for (const r of p.routes) {
-    const pts = open.f32(r.pts, 3), lanes = Math.ceil(r.width * 1.5);
-    for (let i = 3; i < pts.length; i += 3) {
-      const [ax, ay, az, bx, by, bz] = pts.subarray(i - 3, i + 3), run = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(run * 3));
-      if (!(run > 0)) continue;
-      for (let k = 0; k <= steps; k++) for (let lane = -lanes; lane <= lanes; lane++) {
-        const f = k / steps, side = (lane / lanes) * (r.width / 2 - 0.25), x = ax + (bx - ax) * f - ((bz - az) / run) * side, z = az + (bz - az) * f + ((bx - ax) / run) * side, line = ay + (by - ay) * f;
-        if (floor.has(square(x, z))) continue;
-        // What carries the road is not on it: measure from the solid ground, allowing for its slope within half a metre.
-        const y = Math.max(...solids.heights(x, z).filter((h) => Math.abs(h - line) <= 0.6), -Infinity), base = y === -Infinity ? line : y, key = cell(x) * 65536 + cell(z), box = cells.get(key);
-        floor.set(square(x, z), [base, 0.15 + (0.6 * Math.abs(by - ay)) / run]);
-        if (box) { box[0] = Math.min(box[0], base); box[1] = Math.max(box[1], base + 3); } else cells.set(key, [base, base + 3]);
-      }
-    }
-  }
-  const meets = (lx: number, ly: number, lz: number, hx: number, hy: number, hz: number): boolean => {
-    for (let x = cell(lx); x <= cell(hx); x++) for (let z = cell(lz); z <= cell(hz); z++) { const c = cells.get(x * 65536 + z); if (c && ly < c[1] && hy > c[0]) return true; }
-    return false;
-  };
-  const found = new Map<string, { places: Map<number, string>; high: number }>();
-  for (const g of p.instances) {
-    if (g.mover !== undefined) continue;
-    const m = p.meshes[g.mesh], pos = open.f32(m.pos, 3), idx = open.u32(m.idx), xf = open.f32(g.xf, 12), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], w = new Float64Array(pos.length);
-    for (let i = 0; i < pos.length; i++) { low[i % 3] = Math.min(low[i % 3], pos[i]); high[i % 3] = Math.max(high[i % 3], pos[i]); }
-    for (let k = 0; k < xf.length; k += 12) {
-      const mid = [0, 1, 2].map((r) => xf[k + r * 4 + 3] + [0, 1, 2].reduce((s, a) => s + (xf[k + r * 4 + a] * (low[a] + high[a])) / 2, 0)), half = [0, 1, 2].map((r) => [0, 1, 2].reduce((s, a) => s + (Math.abs(xf[k + r * 4 + a]) * (high[a] - low[a])) / 2, 0));
-      if (!meets(mid[0] - half[0], mid[1] - half[1], mid[2] - half[2], mid[0] + half[0], mid[1] + half[1], mid[2] + half[2])) continue;
-      for (let i = 0; i < pos.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * pos[i] + xf[k + r * 4 + 1] * pos[i + 1] + xf[k + r * 4 + 2] * pos[i + 2] + xf[k + r * 4 + 3];
-      for (let t = 0; t < idx.length; t += 3) {
-        const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
-        if (!meets(Math.min(w[a], w[b], w[c]), Math.min(w[a + 1], w[b + 1], w[c + 1]), Math.min(w[a + 2], w[b + 2], w[c + 2]), Math.max(w[a], w[b], w[c]), Math.max(w[a + 1], w[b + 1], w[c + 1]), Math.max(w[a + 2], w[b + 2], w[c + 2]))) continue;
-        const u = [0, 1, 2].map((r) => w[b + r] - w[a + r]), v = [0, 1, 2].map((r) => w[c + r] - w[a + r]), n = Math.min(600, Math.max(1, Math.ceil(Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2])) / 0.4)));
-        for (let i = 0; i <= n; i++) for (let j = 0; i + j <= n; j++) {
-          const x = w[a] + (u[0] * i + v[0] * j) / n, z = w[a + 2] + (u[2] * i + v[2] * j) / n, on = floor.get(square(x, z)); if (!on) continue;
-          const up = w[a + 1] + (u[1] * i + v[1] * j) / n - on[0];
-          if (up <= on[1] || up >= 3) continue;
-          const name = `'${m.name}' (${p.materials[g.material].name})`, place = cell(x) * 65536 + cell(z);
-          let row = found.get(name); if (!row) found.set(name, (row = { places: new Map(), high: 0 }));
-          row.high = Math.max(row.high, up); if (!row.places.has(place)) row.places.set(place, `x ${x.toFixed(0)} z ${z.toFixed(0)}`);
-        }
-      }
-    }
-  }
-  return [...found].sort((a, b) => b[1].places.size - a[1].places.size).map(([name, r]) => `${name} stands on a road or hangs under 3 m over it, up to ${r.high.toFixed(1)} m, in ${r.places.size} ${r.places.size === 1 ? 'square' : 'squares'} of 4 m: ${[...r.places.values()].slice(0, 4).join('; ')}${r.places.size > 4 ? '; ...' : ''}`);
 }
 
 /** How many plants a field grows, before any thin out: density adds up over the squares between samples. */
