@@ -48,7 +48,7 @@ function madeUp(): Life {
   const alone = { ...PERSON, word: '', reach: 0, notices: 0 };
   const dog: Actor = { id: 'dog', name: 'Moss', form: 1, look: 0, talks: 1, manner: { ...alone, notices: 3 }, plan: [{ way: road, does: 1 }, { way: road, does: 1, back: true }] };
   return {
-    zone: 'nowhere-yet', skeletons, picture: undefined, shading: 'fn body_look(b: BodyIn) -> BodyOut { return BodyOut(b.colour.rgb * body_number(0u).rgb, 0.0, 0.8, 1.0, vec3f(0.0), true); }',
+    zone: 'nowhere-yet', skeletons, picture: undefined, shading: 'fn body_look(b: BodyIn) -> BodyOut { return BodyOut(b.colour.rgb * body_number(0u).rgb, 0.0, 0.8, 1.0, vec3f(0.0), true, 1.0); }',
     corners: { position: join3('position'), normal: join3('normal'), uv: join3('uv'), weights: join3('weights'), colour: join3('colour'), stuff: join3('stuff'), bones: Uint8Array.from(all.flatMap((b) => [...b.bones])), kind: Uint16Array.from(all.flatMap((b) => [...b.kind])) },
     forms: all.map((b, i) => ({ levels: [b.index.map((v) => v + starts[i]!)], until: [10, 20, 30] as const, tall: [1.8, 0.8, 0.2][i]!, round: 1, skeleton: i })), looks: [[[1, 0.9, 0.8]], [[0.2, 0.2, 0.3]]],
     moves: [sways('stands', 2, 0, 0, 0.01), sways('trots', 4, 1, 1.4, 0.03), sways('flaps', 3, 2, 5, 0.1), sways('strolls', 2, 0, 1.2, 0.03)],

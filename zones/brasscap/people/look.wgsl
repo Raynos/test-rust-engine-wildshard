@@ -57,7 +57,8 @@ fn body_look(b: BodyIn) -> BodyOut { return in_that_light(b, body_made(b), b.kin
 fn body_made(b: BodyIn) -> BodyOut {
   let kind = b.kind & 7u;
   let dye = (b.kind >> 3u) & 7u;
-  var o = BodyOut(vec3f(0.0), 0.0, 1.0, 1.0, vec3f(0.0), true);
+  // The gloss of each is what that game calls its specularIntensity: less where little of the sky is seen.
+  var o = BodyOut(vec3f(0.0), 0.0, 1.0, 1.0, vec3f(0.0), true, 1.0);
   if (kind == CLOTH) {
     var c = b.colour;
     if (dye > 0u) { c = vec4f(c.rgb * body_number(dye).rgb, c.a); }
@@ -71,6 +72,7 @@ fn body_made(b: BodyIn) -> BodyOut {
     o.metal = b.stuff.x;
     o.rough = clamp(b.stuff.y, 0.12, 1.0);
     o.sky = c.a;
+    o.gloss = mix(0.5 * c.a, 1.0, b.stuff.x);
     return o;
   }
   let c = clamp(b.colour, vec4f(0.0), vec4f(1.0));
@@ -80,11 +82,13 @@ fn body_made(b: BodyIn) -> BodyOut {
     if (c.b > 0.5) {
       o.color = vec3f(0.3, 0.075, 0.06) * (0.3 + 0.5 * c.a);
       o.rough = 0.4;
+      o.gloss = 0.8 * max(c.a, 0.1);
       return o;
     }
     o.color = body_picture(b, b.uv, body_number(10u), vec2f(1.0)).rgb * mix(vec3f(0.46, 0.58, 0.8), vec3f(0.62, 0.7, 0.75), c.r);
     o.rough = 0.55;
     o.sky = max(c.a, 0.1);
+    o.gloss = 0.8 * o.sky;
     return o;
   }
   if (kind == EYE) {
@@ -105,6 +109,7 @@ fn body_made(b: BodyIn) -> BodyOut {
   let hue = mix(body_number(1u).rgb, body_number(2u).rgb, clamp(0.6 * smoothstep(0.05, 0.9, b.uv.y) + 0.4 * c.g, 0.0, 1.0));
   o.color = hue * (lock.r * lock.r * 1.2 + 0.18) * (0.4 + 0.6 * lock.g);
   o.rough = 0.62;
+  o.gloss = 0.2;
   o.sky = c.a;
   // What lies under the locks is whole.
   o.there = column > 7.0 || lock.a > 0.24;

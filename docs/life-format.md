@@ -49,6 +49,9 @@ person({
 | Manner | The word on the key, and how somebody takes notice of a player |
 | Page | One thing that is said, who says it, its recording, answers, conditions |
 
+A talk begins with the first of its pages whose conditions hold. A page that only follows another therefore stands after
+all that can begin, or it begins a talk itself.
+
 A page with answers waits for one of them: the number keys, a click or a tap give it, and E does nothing there. Only answers
 whose conditions hold are shown.
 
@@ -75,8 +78,8 @@ fn body_look(b: BodyIn) -> BodyOut
 `BodyIn` has the corner's own numbers, its place in the resting body, which way it looks, the way to
 the eye and to the sun, and how much of sun and sky gets there. Then the clock in seconds, and three numbers from 0 to 1:
 one of their own, how much they talk, and how loud their voice is, which is 0 for now. `BodyOut` is a colour, how metallic
-and rough it is, how many times the zone's sky light it takes, light on top, and whether anything is
-there. `body_number(i)` gives one of the look's twelve, `body_picture(b, uv, tile, wide)` a part of
+and rough it is, how many times the zone's sky light it takes, light on top, whether anything is
+there, and how much of the usual gloss it has (three.js' `specularIntensity`). `body_number(i)` gives one of the look's twelve, `body_picture(b, uv, tile, wide)` a part of
 the file's picture. Lamps, sun, fog and shade come from the engine.
 
 ## 4. The file

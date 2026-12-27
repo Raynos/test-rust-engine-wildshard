@@ -28,7 +28,7 @@ const ABOVE = 0.6;       // the ground may be this far above the feet, and
 const DEEP = 8.0;        // is looked for so many metres down from there
 const SEEN_BITS = 19u;
 const OTHER = 1u << SEEN_BITS;
-const NOT_SOLID = 60u;   // unlit, cut out, blended or added: ws_cluster's flags
+const NOT_SOLID = 56u;   // cut out, blended or added: ws_cluster's flags. Ground that lights itself is ground
 const DOUBLE_SIDED = 1u;
 // Water is a mirror, or blended. As deep as this the second may be water; more, and it is mist or a roof.
 const BLENDED = 16u;
