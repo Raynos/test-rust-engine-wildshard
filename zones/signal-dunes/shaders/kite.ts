@@ -1,7 +1,7 @@
 // Dyed silk and the tails that ripple behind it, from the room's src/world/dressing/saltKites.ts.
 import type { Texture } from 'three';
 import { surface, wgsl, type SurfaceMaterial } from '@engine2/sdk';
-import { AMBS, SUNC, WIND, f } from './common.ts';
+import { SUNC, WIND, f } from './common.ts';
 
 /** `aTail`: how far down a tail (0 at the kite, 1 at its end), which one (0: not a tail), its length, and where its wave starts. */
 export const kite = wgsl({
@@ -14,8 +14,8 @@ fn move_dunes_kite(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 }
 fn surface_dunes_kite(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let c = p.col.rgb * ws_tex(m, $print, p.uv, p.ddx_uv, p.ddy_uv).rgb; let L = z.sun_dir.xyz; let n = p.nrm;
-  let rim = pow(1.0 - max(dot(n, p.view), 0.0), 3.0) * 0.21; let through = max(dot(-n, L), 0.0) * 0.32;
-  var s: Surface; s.color = c; s.alpha = 1.0; s.nrm = n; s.rough = 1.0; s.glow = c * (${SUNC} * through * p.sun + ${AMBS} * rim); s.metal = 0.0; s.lit = 0.0; return s;
+  let rim = pow(1.0 - max(dot(n, p.view), 0.0), 4.0) * max(dot(-p.view, L) * 0.5 + 0.5, 0.0) * 0.21;
+  var s: Surface; s.color = c; s.alpha = 1.0; s.nrm = n; s.rough = 1.0; s.glow = ${SUNC} * mix(vec3f(0.35), c * 2.2, 0.75) * rim * (0.13 + 0.87 * p.sun); s.metal = 0.0; s.lit = 0.0; return s;
 }`,
 });
 export const kiteMaterial = (print: Texture, name = 'silk'): SurfaceMaterial => surface(kite, { print } as any, { name, side: 'double' });
