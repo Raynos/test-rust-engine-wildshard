@@ -30,7 +30,9 @@ const light = (r: number, g: number, b: number): Color => new Color(r, g, b);
 
 export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026, source: `pine-hollow-clean-room@${source.commit}`, ground: 0 }, async (zone) => {
   // The room's forest mood: a low sun, blue sky light, and a second soft light from behind the sun, added to the sky's here.
-  zone.sun({ towards: SUN_DIR.toArray(), colour: SUN_COLOR, intensity: 5.6 });
+  // Its weather stands still at the little cloud its day begins with, as in the sky: that takes a tenth of the sun and opens the eye by a hundredth.
+  const cloud = 0.18 * 0.81;
+  zone.sun({ towards: SUN_DIR.toArray(), colour: SUN_COLOR, intensity: 5.6 * (1 - 0.62 * cloud) });
   zone.ambient(light(0.57, 0.66, 0.72), light(0.24, 0.2, 0.1), 1.6);
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
@@ -38,7 +40,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // Towards the sun it turns warm. The room adds two lobes there, s^8 * 0.5 + s^32 * 0.8; this one lies within a tenth of their sum.
   zone.fog({ colour: light(...HAZE), density: 0.0024, low: { density: 0.00426, height: 50 }, sun: { colour: light(1.89, 1.44, 1), power: 15 } });
   zone.halo(light(0.6, 0.62, 0.55));
-  zone.exposure(1.36);
+  zone.exposure(1.36 * (1 + 0.08 * cloud));
   zone.glow(0.085);
   zone.grade(grade(0.96));
 
