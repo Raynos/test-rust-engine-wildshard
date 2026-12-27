@@ -618,6 +618,18 @@ the roads and some places picked by hand had all looked right.
 - `zone.scatter` lost the marks of its parts (`far`, `kind`, `solid`, `throwsShade`) until 30a2199. A
   zone that marks parts of a scattered thing gives a different pack since then: build it again.
 
+## A zone in a repository of its own
+
+Nothing has to be in this repository. `node tools/sdk/pack.ts <folder>` packs the SDK into one file, and there:
+
+    npm install <that file> three
+    npx wshard new mill
+    npx wshard build mill
+
+`check`, `traits` and the others work the same. The cook is a program of its own: say where it is with
+`WSHARD_COOK=<path>`, and with `WSHARD_HIDES=<path>` for the check of what shaders hide. Whoever puts a world together
+takes `mill.wshard` and the small files beside it, and for the pictures `MORE_ZONES=<path to mill> web/build.sh`.
+
 ## What the page takes from a zone's folder
 
 Beside `zone.ts` a zone may have pictures and texts of its own. Without them the menu shows its name, and the map a

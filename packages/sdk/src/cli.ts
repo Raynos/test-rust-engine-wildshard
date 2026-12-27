@@ -98,12 +98,14 @@ async function build(): Promise<number> {
 /** What Chrome's own compiler refuses of the pack's shaders. naga, which the cook uses, lets some of it through, and a browser then draws nothing there. */
 function shaders(pack: string): string | undefined {
   if (process.env.WSHARD_SHADERS === 'off') { console.log('  NOT CHECKED: whether Chrome takes the shaders (WSHARD_SHADERS=off)'); return undefined; }
-  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../../../tools/shaders/check.ts', import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL(`../../../tools/shaders/check${SELF}`, import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (run.status === 0) { console.log(`  shaders: ${run.stdout.trim().replace(/^.*?: /, '')}`); return undefined; }
   return run.stdout.includes('Chrome refuses') ? `The pack is no good, a browser would draw nothing with these shaders:\n${run.stdout.trimEnd()}`
     : `Whether Chrome takes the shaders couldn't be checked: ${run.error?.message ?? run.stderr.trim()}\nSet CHROME to its path, or WSHARD_SHADERS=off to build without this check.`;
 }
 
+/** The ending of this program's own files: packed for others it is JavaScript. */
+const SELF = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
 /** The small text files beside the pack, or away with an old one if the zone has nothing to say there any more. */
 const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', traits: 'things that the zone says of itself', loose: 'things that can be pushed over', map: 'lines of how it looks from above' } as const;
 type Beside = keyof typeof besides;
@@ -123,7 +125,9 @@ async function saveCarries(open: OpenPack, folder: string, pack: string): Promis
 }
 async function carries(): Promise<number> {
   const open = readPack(resolve(target));
-  await saveCarries(open, join(fileURLToPath(new URL('../../../zones', import.meta.url)), open.pack.zone.slug), resolve(flags.out ?? target));
+  // The zone of that name, or the one whose folder this is.
+  const { slug } = open.pack.zone, here = existsSync('zone.ts') && basename(process.cwd()) === slug ? '.' : slug;
+  await saveCarries(open, findZone(here).folder, resolve(flags.out ?? target));
   return 0;
 }
 const only = (what: Exclude<Beside, 'map'>) => async (): Promise<number> => {
@@ -254,11 +258,12 @@ function places(): number {
 
 function create(): number {
   if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
-  const root = repoRoot(process.cwd()), folder = join(root, 'zones', target), template = fileURLToPath(new URL('../template/', import.meta.url));
+  // In this repository it goes to the others. Anywhere else a zone is a folder of its own, right here.
+  const root = repoRoot(process.cwd()), isOurs = existsSync(join(root, 'zones')) && existsSync(join(root, 'packages', 'sdk')), folder = isOurs ? join(root, 'zones', target) : resolve(target), template = fileURLToPath(new URL('../template/', import.meta.url));
   if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
   mkdirSync(folder, { recursive: true });
-  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
-  console.log(`Made ${folder}\nNext: pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build`);
+  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)).replace('workspace:*', isOurs ? 'workspace:*' : '*'));
+  console.log(`Made ${folder}\nNext: ${isOurs ? `pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build` : `npx wshard build ${target}`}`);
   return 0;
 }
 

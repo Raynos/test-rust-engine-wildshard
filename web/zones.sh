@@ -1,23 +1,26 @@
 #!/bin/bash
-# zones.sh <zones> <page>: puts into a page what each zone has for it in its own folder. Its pictures, `menu/`, get the names that
+# zones.sh <page> <zone folder> ...: puts into a page what each zone has for it in its own folder. Its pictures, `menu/`, get the names that
 # the page asks for: on a zone's card, wide behind the menu, and from above for the map. Whom it thanks, `credits.txt`, goes
 # into the page's credits, before the line. `crates/app/build.rs` does the same for the Mac app.
 set -euo pipefail
-mkdir -p "$2/menu"
-for picture in "$1"/*/menu/*.webp; do
+page=$1; shift
+mkdir -p "$page/menu"
+for own in "$@"; do for picture in "$own"/menu/*.webp; do
+  [ -e "$picture" ] || continue
   zone=$(basename "$(dirname "$(dirname "$picture")")")
   case $(basename "$picture" .webp) in
-    card) cp "$picture" "$2/menu/$zone.webp" ;;
-    wide) cp "$picture" "$2/menu/$zone-wide.webp" ;;
-    above) cp "$picture" "$2/menu/above-$zone.webp" ;;
+    card) cp "$picture" "$page/menu/$zone.webp" ;;
+    wide) cp "$picture" "$page/menu/$zone-wide.webp" ;;
+    above) cp "$picture" "$page/menu/above-$zone.webp" ;;
   esac
-done
-all=$(cat "$2/credits.txt" && echo .)
+done; done
+all=$(cat "$page/credits.txt" && echo .)
 {
   echo "CREDITS"
   echo
-  for thanks in "$1"/*/credits.txt; do
+  for own in "$@"; do
+    thanks=$own/credits.txt
     [ ! -e "$thanks" ] || { cat "$thanks"; echo; }
   done
   printf %s "${all%.}" | tail -n +3
-} > "$2/credits.txt"
+} > "$page/credits.txt"

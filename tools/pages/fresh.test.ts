@@ -29,7 +29,7 @@ const work = mkdtempSync(join(tmpdir(), 'fresh-')), dist = join(work, 'dist'), d
 after(() => rmSync(work, { recursive: true, force: true }));
 mkdirSync(data);
 cpSync(WEB, dist, { recursive: true });
-execFileSync(join(WEB, 'zones.sh'), [join(WEB, '../zones'), dist]);
+execFileSync(join(WEB, 'zones.sh'), [dist, join(WEB, '../zones/village')]);
 writeFileSync(join(dist, 'client.js'), ENGINE);
 // These tests pick High, also when iPhones aren't offered it.
 writeFileSync(join(dist, 'phone.js'), readFileSync(join(WEB, 'phone.js'), 'utf8').replace(/HIGH_ON_IPHONES = \w+/, 'HIGH_ON_IPHONES = true'));
