@@ -23,16 +23,6 @@ const LISTS: usize = 2 * LEVELS + 1;
 const ORDERS: usize = ROWS * 4;
 /// Metres below the feet in which the ground is looked for.
 const DEEP: f32 = 9.0;
-/// What drawing them reads of the world: the binding, the stages (1 for corners, 2 for pixels) and what it is, as
-/// `Pools` wants it. All of the world would be more buffers than a card allows.
-pub const OF_WORLD: [(u32, u32, &str); 6] = [
-    (0, 3, "uniform"),
-    (5, 3, "read-only-storage"),
-    (7, 2, "read-only-storage"),
-    (10, 2, "sampler"),
-    (12, 2, "picture"),
-    (14, 2, "read-only-storage"),
-];
 
 /// What works out the bones and the light: `crowd_bones`, `crowd_find` and `crowd_keep`.
 pub fn steps_code() -> String {
@@ -325,11 +315,12 @@ mod card {
     use crate::device::Gpu;
     use crate::gently::Order;
     use crate::hero::{
-        COMPUTE, FRAGMENT, HeroPainter, Kind, Maker, VERTEX, all, corner, filled, whole,
+        HeroPainter, Kind, Maker, all, corner, filled,
     };
-    use crate::js::{list, message, obj, set};
+    use crate::js::{list, obj, set};
+    use crate::layouts::Painter;
     use crate::pipelines::{blend_add, depth_state};
-    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer};
+    use crate::pools::{COPY_DST, Pools, STORAGE, UNIFORM, buffer, in_order};
     use hero::Saddle;
     use js_sys::Object;
     use std::rc::Rc;
@@ -460,64 +451,25 @@ mod card {
                 lights,
                 own: [what, rows, moments, bones, found, asks, orders],
             } = parts;
-            let reads = || obj(&[("type", "read-only-storage".into())]);
-            let writes = || obj(&[("type", "storage".into())]);
-            let plain = Object::new;
-            let both = VERTEX | FRAGMENT;
-            // The number in the group, who reads it, what it is, and the buffer.
-            type Part<'a> = (u32, u32, Object, &'a GpuBuffer);
-            let group = |parts: &[Part]| {
-                let one = |(n, stages, kind, _): &Part| {
-                    obj(&[
-                        ("binding", (*n).into()),
-                        ("visibility", (*stages).into()),
-                        ("buffer", kind.into()),
-                    ])
-                };
-                let entries: Vec<Object> = parts.iter().map(one).collect();
-                let d = obj(&[("entries", all(&entries))]);
-                let layout = t
-                    .device
-                    .create_bind_group_layout(d.unchecked_ref())
-                    .map_err(|e| message(&e))?;
-                let one =
-                    |(n, _, _, b): &Part| obj(&[("binding", (*n).into()), ("resource", whole(b))]);
-                let entries: Vec<Object> = parts.iter().map(one).collect();
+            let on = pages_on.is_some();
+            let group = |who: Painter, entry: &str, n: usize, buffers: &[&GpuBuffer]| {
+                let what = who.group(entry, on, n);
+                let layout = t.layout(&what)?;
+                let entries = in_order(&what, buffers).into_iter();
+                let entries: Vec<Object> = entries
+                    .map(|(n, b)| obj(&[("binding", n.into()), ("resource", b)]))
+                    .collect();
                 let d = obj(&[("layout", (&layout).into()), ("entries", all(&entries))]);
                 Ok::<_, String>((layout, t.device.create_bind_group(d.unchecked_ref())))
             };
-            let place = group(&[
-                (0, both, plain(), &what),
-                (1, both, reads(), &rows),
-                (2, both, reads(), &bones),
-                (3, both, reads(), &lights.0),
-                (4, VERTEX, reads(), &orders),
-            ])?;
-            let mut scene = vec![
-                (0, COMPUTE, plain(), &frame),
-                (1, COMPUTE, reads(), &pages),
-                (3, COMPUTE, reads(), &seen_lists),
-                (4, COMPUTE, reads(), &seen),
-                (5, COMPUTE, reads(), &instances),
-            ];
-            scene.extend(pages_on.iter().map(|b| (crate::wgsl::PAGES_ON, COMPUTE, reads(), b)));
-            let scene = group(&scene)?;
-            let bones_group = group(&[
-                (0, COMPUTE, plain(), &what),
-                (1, COMPUTE, reads(), &rows),
-                (2, COMPUTE, reads(), &moments),
-                (3, COMPUTE, writes(), &bones),
-            ])?;
-            let light_group = group(&[
-                (1, COMPUTE, reads(), &rows),
-                (4, COMPUTE, writes(), &lights.0),
-                (5, COMPUTE, writes(), &found),
-                (6, COMPUTE, plain(), &asks),
-            ])?;
-            let looks_layout = t.layout(&[
-                (FRAGMENT, "texture", plain()),
-                (FRAGMENT, "sampler", plain()),
-            ])?;
+            let (draws, steps) = (Painter::Crowd, Painter::CrowdSteps);
+            let place = group(draws, "", 1, &[&what, &rows, &bones, &lights.0, &orders])?;
+            let first = [&frame, &pages, &seen_lists, &seen, &instances];
+            let first: Vec<_> = first.into_iter().chain(&pages_on).collect();
+            let scene = group(steps, "crowd_bones", 0, &first)?;
+            let bones_group = group(steps, "crowd_bones", 1, &[&what, &rows, &moments, &bones])?;
+            let light_group = group(steps, "crowd_find", 1, &[&rows, &lights.0, &found, &asks])?;
+            let looks_layout = t.layout(&draws.group("", on, 2))?;
             let looks = t.bind(&looks_layout, &kind.seen);
 
             let (code, corner) = (code(), corner());

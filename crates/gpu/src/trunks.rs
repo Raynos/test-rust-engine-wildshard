@@ -14,6 +14,7 @@ use crate::cover::{Screen, world_group};
 use crate::device::Gpu;
 use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, obj};
+use crate::layouts::Painter;
 use crate::pools::{COPY_DST, COPY_SRC, INDEX, INDIRECT, Pools, STORAGE, buffer};
 use crate::rows::{HIDE_ROOM, HIDE_SLOTS, PoolSizes, SeenRow, WARM_CLUSTERS};
 use crate::sun_picture::{SOLID, Shapes, code};
@@ -72,17 +73,16 @@ impl Trunks {
             draw.copy_from_slice(&[0, 1, (slot * ROOM * INDICES) as u32, 0, 0]);
         }
         pools.write(&fresh, 0, &words);
-        let (ro, rw) = ("read-only-storage", "storage");
         let parts = [
-            (&pools.placed, ro),
-            (&pools.tables, ro),
-            (&pools.instances, ro),
-            (&pools.steps.clusters, ro),
-            (&rows, rw),
-            (&indices, rw),
-            (&args, rw),
+            &pools.placed,
+            &pools.tables,
+            &pools.instances,
+            &pools.steps.clusters,
+            &rows,
+            &indices,
+            &args,
         ];
-        let (layout, group) = world_group(gpu, pools, crate::cover::COMPUTE, &parts);
+        let (layout, group) = world_group(gpu, pools, &Painter::Trunks.group("", pools.pages_on.is_some(), 0), &parts);
         let (device, in_two) = (gpu.device.clone(), gpu.in_two);
         let make = move || {
             let module = crate::device::world_module(&device, in_two, wgsl::trunks().into());

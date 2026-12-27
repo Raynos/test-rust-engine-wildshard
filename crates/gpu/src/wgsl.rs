@@ -5,6 +5,8 @@
 
 use std::fmt::Write;
 
+use crate::layouts::Painter;
+
 const WORLD: &str = include_str!("wgsl/world.wgsl");
 const SHADE: &str = include_str!("wgsl/shade.wgsl");
 const SCREEN: &str = include_str!("wgsl/screen.wgsl");
@@ -662,6 +664,8 @@ pub fn in_two(code: &str) -> String {
 pub struct Own {
     pub name: String,
     pub code: String,
+    /// Who runs it, and so what it gets to read.
+    pub painter: Painter,
     /// Values for the constants that the page works out from the card.
     pub given: &'static [(&'static str, f64)],
 }
@@ -671,28 +675,30 @@ pub struct Own {
 pub fn own() -> Vec<Own> {
     use crate::rows::PoolSizes;
     let mut all = Vec::new();
-    let mut put = |name, code| all.push(Own { name, code, given: &[] });
+    let mut put = |name, code, painter| all.push(Own { name, code, painter, given: &[] });
     for bits in 0..Uses::ALL_BITS as u8 {
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
-            put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)));
+            put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)), Painter::World);
         }
     }
-    put("painted look with floors".into(), floored());
-    put("painted look, cut out by its picture".into(), cut_by_picture());
-    put("painted look of everything".into(), every_look());
-    put("sky".into(), sky(None));
-    put("heroes".into(), crate::hero::code());
-    put("light of a hero".into(), crate::hero::light_code());
-    put("a hero's picture, halved".into(), crate::hero::HALVE.into());
-    put("crowd".into(), crate::crowd::code());
-    put("steps of the crowd".into(), crate::crowd::steps_code());
-    put("names".into(), crate::names::code());
-    put("what hides".into(), cover_draw());
-    put("trunks that hide".into(), trunks());
-    put("pyramid".into(), PYRAMID.into());
-    put("bloom".into(), BLOOM.into());
-    put("tone".into(), TONE.into());
-    put("tone of the first pictures".into(), first_tone());
+    put("painted look with floors".into(), floored(), Painter::Floors);
+    put("painted look, cut out by its picture".into(), cut_by_picture(), Painter::Floors);
+    put("painted look of everything".into(), every_look(), Painter::Floors);
+    put("sky".into(), sky(None), Painter::World);
+    put("sky out of a small picture".into(), small_sky(), Painter::World);
+    put("the last picture, moved".into(), WARP.into(), Painter::Warp);
+    put("heroes".into(), crate::hero::code(), Painter::Hero);
+    put("light of a hero".into(), crate::hero::light_code(), Painter::HeroLight);
+    put("a hero's picture, halved".into(), crate::hero::HALVE.into(), Painter::Halve);
+    put("crowd".into(), crate::crowd::code(), Painter::Crowd);
+    put("steps of the crowd".into(), crate::crowd::steps_code(), Painter::CrowdSteps);
+    put("names".into(), crate::names::code(), Painter::Names);
+    put("what hides".into(), cover_draw(), Painter::CoverDraw);
+    put("trunks that hide".into(), trunks(), Painter::Trunks);
+    put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
+    put("bloom".into(), BLOOM.into(), Painter::Glow);
+    put("tone".into(), TONE.into(), Painter::Tone);
+    put("tone of the first pictures".into(), first_tone(), Painter::Tone);
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
@@ -702,16 +708,16 @@ pub fn own() -> Vec<Own> {
         ("tiny", PoolSizes::TINY),
     ] {
         for (step, code) in cut_steps(&sizes) {
-            put(format!("{step}, {pools} pools"), code);
+            put(format!("{step}, {pools} pools"), code, Painter::Cut);
         }
     }
     let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
-    let own = |name: &str, code: String| Own { name: name.into(), code, given: &[] };
-    all.extend([own("cull, first pass", first), own("cull, second pass", second), own("whole pyramid", whole_pyramid())]);
-    all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
+    let own = |name: &str, code: String, painter| Own { name: name.into(), code, painter, given: &[] };
+    all.extend([own("cull, first pass", first, Painter::Cut), own("cull, second pass", second, Painter::Cut), own("whole pyramid", whole_pyramid(), Painter::Pyramid)]);
+    all.push(Own { name: "cover".into(), code: cover(), painter: Painter::Cover, given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
     let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
-    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), given: o.given });
+    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), painter: o.painter, given: o.given });
     let two: Vec<_> = two.collect();
     all.extend(two);
     all
@@ -1089,8 +1095,8 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 94, "a text more or less than before: is every one that the engine makes a module of in `own`?");
-        for Own { name, code, given } in all {
+        assert_eq!(one, 96, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
         // And it sees the fault that naga has with a constant and part of a vector: four looks of one zone had it.

@@ -14,6 +14,7 @@ use crate::device::Gpu;
 use crate::floors::Floors;
 use crate::gently::{first_use, first_use_of_tiles};
 use crate::js::{message, obj, set};
+use crate::layouts::{Layout, Painter};
 use crate::sun_picture::{all_strips, depth_texture};
 use crate::rows::*;
 use crate::wgsl::PAGES_ON;
@@ -27,9 +28,6 @@ pub(crate) const UNIFORM: u32 = 0x40;
 pub(crate) const STORAGE: u32 = 0x80;
 pub(crate) const INDIRECT: u32 = 0x100;
 pub(crate) const QUERY_RESOLVE: u32 = 0x200;
-const VERTEX: u32 = 1;
-const FRAGMENT: u32 = 2;
-const COMPUTE: u32 = 4;
 
 pub struct Pools {
     pub sizes: PoolSizes,
@@ -117,28 +115,14 @@ pub(crate) fn buffer(gpu: &Gpu, label: &str, bytes: u64, usage: u32) -> Result<G
         .map_err(|e| message(&e))
 }
 
-pub(crate) fn layout(gpu: &Gpu, entries: &[(u32, u32, &str)]) -> GpuBindGroupLayout {
-    let all = Array::new();
-    for &(binding, stages, kind) in entries {
-        let what = match kind {
-            "tiles" => ("texture", obj(&[("viewDimension", "2d-array".into())])),
-            "picture" => ("texture", obj(&[])),
-            "sampler" => ("sampler", obj(&[])),
-            "depth" => ("texture", obj(&[("sampleType", "depth".into()), ("viewDimension", "2d-array".into())])),
-            "nearer" => ("sampler", obj(&[("type", "comparison".into())])),
-            "uniform" => ("buffer", obj(&[])),
-            _ => ("buffer", obj(&[("type", kind.into())])),
-        };
-        all.push(&obj(&[
-            ("binding", binding.into()),
-            ("visibility", stages.into()),
-            (what.0, what.1.into()),
-        ]));
-    }
-    let d = obj(&[("entries", all.into())]);
-    gpu.device
-        .create_bind_group_layout(d.unchecked_ref())
-        .expect_throw("bind group layout")
+pub(crate) fn layout(gpu: &Gpu, what: &Layout) -> GpuBindGroupLayout {
+    crate::layouts::made(&gpu.device, what).expect_throw("bind group layout")
+}
+/// These buffers, one for each of the layout's bindings.
+pub(crate) fn in_order(what: &Layout, buffers: &[&GpuBuffer]) -> Vec<(u32, JsValue)> {
+    assert_eq!(what.parts().len(), buffers.len(), "a buffer for each binding");
+    let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
+    what.parts().iter().zip(buffers).map(|(p, b)| (p.0, whole(b))).collect()
 }
 
 pub(crate) fn bind(
@@ -174,10 +158,11 @@ fn with_pictures(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)
     parts.extend([SKY_PICTURE, SUN_PICTURE].into_iter().zip(pictures.clone()));
     bind(gpu, layout, &parts)
 }
-/// What a crowd is drawn with, `crowd::OF_WORLD`, with this picture of the sky.
+/// What a crowd is drawn with, with this picture of the sky.
 fn crowd_with(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[(u32, JsValue)], sky: &JsValue) -> GpuBindGroup {
+    let of_world = Painter::Crowd.group("", false, 0);
     let all = parts.iter().cloned().chain([(SKY_PICTURE, sky.clone())]);
-    let parts: Vec<_> = all.filter(|p| crate::crowd::OF_WORLD.iter().any(|w| w.0 == p.0)).collect();
+    let parts: Vec<_> = all.filter(|p| of_world.has(p.0)).collect();
     bind(gpu, layout, &parts)
 }
 /// A pool for tiles of numbers, and how shaders see it.
@@ -354,35 +339,9 @@ impl Pools {
             .map_err(|e| message(&e))?;
         let empty_picture = JsValue::from(empty.create_view().map_err(|e| message(&e))?);
 
-        let (v, f, vf) = (VERTEX, FRAGMENT, VERTEX | FRAGMENT);
-        let ro = "read-only-storage";
-        // Of storage buffers each stage has 7. The hero's corners read one more, and no card must have more than 8, or 9 where
-        // the pages lie in two.
-        let mut kinds = vec![
-                (0, vf, "uniform"),
-                (1, v, ro),
-                (2, v, ro),
-                (3, vf, ro),
-                (4, vf, ro),
-                (5, vf, ro),
-                (6, vf, ro),
-                (7, vf, ro),
-                (8, f, ro),
-                (9, f, "tiles"),
-                (10, f, "sampler"),
-                (11, f, "tiles"),
-                (12, f, "picture"),
-                (13, f, "picture"),
-                (14, f, ro),
-                (SUN_PICTURE, f, "depth"),
-                (16, f, "nearer"),
-                (NUMBERS, f, "tiles"),
-        ];
-        if floors.is_some() {
-            kinds.extend([(FLOORS, f, "tiles"), (GRAINS[0], f, "tiles"), (GRAINS[1], f, "sampler")]);
-        }
-        kinds.extend(pages_on.iter().map(|_| (PAGES_ON, v, ro)));
-        let world_layout = layout(gpu, &kinds);
+        let in_two = pages_on.is_some();
+        let what = if floors.is_some() { Painter::Floors } else { Painter::World };
+        let world_layout = layout(gpu, &what.group("", in_two, 0));
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -415,90 +374,28 @@ impl Pools {
         let none = all_strips(&depth_texture(gpu, [1, 1], 1)?)?;
         let empty_views = [empty_picture, none];
         let world_plain = with_pictures(gpu, &world_layout, &world_parts, &empty_views);
-        let crowd_layout = layout(gpu, &crate::crowd::OF_WORLD);
+        let crowd_layout = layout(gpu, &Painter::Crowd.group("", in_two, 0));
         let crowd_world = crowd_with(gpu, &crowd_layout, &world_parts, &empty_views[0]);
-        // What each step reads (`ro`) and writes, from binding 3 on; 0 and 1 are the frame
-        // and the pages. The buffer that says how much work a step has may only be read by it.
-        let rw = "storage";
-        let step = |parts: &[(&GpuBuffer, &str)]| {
-            let mut kinds = vec![(0, COMPUTE, "uniform"), (1, COMPUTE, ro)];
-            let mut buffers = vec![(0, whole(&frame)), (1, whole(&pages))];
-            for (i, &(b, kind)) in parts.iter().enumerate() {
-                kinds.push((i as u32 + 3, COMPUTE, kind));
-                buffers.push((i as u32 + 3, whole(b)));
-            }
-            if let Some(b) = &pages_on {
-                kinds.push((PAGES_ON, COMPUTE, ro));
-                buffers.push((PAGES_ON, whole(b)));
-            }
-            let l = layout(gpu, &kinds);
-            let b = bind(gpu, &l, &buffers);
+        // From binding 3 on; 0 and 1 are the frame and the pages. What each step reads and writes of them: `layouts`.
+        let step = |name: &str, parts: &[&GpuBuffer]| {
+            let what = Painter::Cut.group(name, in_two, 0);
+            let all: Vec<_> = [&frame, &pages].into_iter().chain(parts.iter().copied()).chain(&pages_on).collect();
+            let l = layout(gpu, &what);
+            let b = bind(gpu, &l, &in_order(&what, &all));
             (l, b)
         };
         let cut = vec![
-            step(&[
-                (&entries, ro),
-                (&tables, ro),
-                (&parts, rw),
-                (&placed, rw),
-                (&spots, rw),
-                (&steps.clusters, rw),
-                (&steps.spots, rw),
-            ]),
-            step(&[
-                (&spots, ro),
-                (&tables, ro),
-                (&chores, rw),
-                (&instances, rw),
-                (&steps.chores, rw),
-                (&steps.spots, ro),
-            ]),
-            step(&[
-                (&chores, ro),
-                (&tables, ro),
-                (&parts, ro),
-                (&placed, rw),
-                (&instances, ro),
-                (&steps.clusters, rw),
-                (&steps.chores, ro),
-            ]),
-            step(&[
-                (&jobs, ro),
-                (&tables, ro),
-                (&fields, ro),
-                (&placed, rw),
-                (&instances, rw),
-                (&steps.clusters, rw),
-                (&steps.chores, rw),
-            ]),
-            step(&[
-                (&placed, ro),
-                (&tables, ro),
-                (&instances, ro),
-                (&lamps, ro),
-                (&steps.clusters, ro),
-                (&seen, rw),
-                (&lists, rw),
-            ]),
-            step(&[
-                (&lists, rw),
-                (&steps.again, rw),
-                (&steps.spots, rw),
-                (&steps.chores, rw),
-                (&steps.clusters, rw),
-            ]),
-            step(&[
-                (&lists, rw),
-                (&args, rw),
-                (&steps.fill, rw),
-                (&steps.clusters, ro),
-                (&steps.spots, ro),
-                (&steps.chores, ro),
-            ]),
-            step(&[(&lists, rw), (&args, ro)]),
-            step(&[(&lists, rw), (&seen, ro), (&order, rw)]),
-            step(&[(&order, rw)]),
-            step(&[(&lists, rw), (&seen, ro), (&indices, rw), (&order, ro), (&instances, ro)]),
+            step("main", &[&entries, &tables, &parts, &placed, &spots, &steps.clusters, &steps.spots]),
+            step("place", &[&spots, &tables, &chores, &instances, &steps.chores, &steps.spots]),
+            step("choose", &[&chores, &tables, &parts, &placed, &instances, &steps.clusters, &steps.chores]),
+            step("grow", &[&jobs, &tables, &fields, &placed, &instances, &steps.clusters, &steps.chores]),
+            step("cull", &[&placed, &tables, &instances, &lamps, &steps.clusters, &seen, &lists]),
+            step("crowd", &[&lists, &steps.again, &steps.spots, &steps.chores, &steps.clusters]),
+            step("share", &[&lists, &args, &steps.fill, &steps.clusters, &steps.spots, &steps.chores]),
+            step("sheets", &[&lists, &args]),
+            step("order", &[&lists, &seen, &order]),
+            step("sums", &[&order]),
+            step("fill", &[&lists, &seen, &indices, &order, &instances]),
         ];
         let tile_origin = obj(&[("x", 0.into()), ("y", 0.into()), ("z", 0.into())]);
         let tile_to = obj(&[
