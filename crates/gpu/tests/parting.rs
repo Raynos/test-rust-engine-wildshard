@@ -434,11 +434,11 @@ fn a_stand_in_starts_where_its_thing_begins_to_leave() {
             };
             let shots: Vec<Shot> = list.iter().map(shot).collect();
             let Some(all) = shoot_to(&shots, whole_to, copies_to) else { return };
-            for ((far, want), (drawn, stands)) in list.iter().zip(&all) {
+            for ((far, want), (_, stands)) in list.iter().zip(&all) {
                 let [wide, high, told] = stands.unwrap_or([0.0, 1.0, 0.0]);
                 assert!((wide - want).abs() < 0.01, "{far} m, whole to {whole_to}, share {copies_to}: {wide} and not {want}");
                 assert!((high - 1.0).abs() < 1e-3 && (told - wide).abs() < 1e-3, "{far} m: {high} high, told {told}");
-                assert_eq!(drawn.is_empty(), *want == 0.0, "{far} m, whole to {whole_to}");
+                assert_eq!(stands.is_none(), *want == 0.0, "{far} m, whole to {whole_to}");
             }
         }
     }
