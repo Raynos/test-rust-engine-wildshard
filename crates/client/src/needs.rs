@@ -30,16 +30,20 @@ pub const MAP_BLOCKS: usize = 3;
 pub const MODEL_ROWS: usize = 0;
 pub const PART_SHAPES: usize = 1;
 
+/// Bytes of the engine's own text in a job's shader, at most. `KEPT` has only the zone's part, so its budget is less by this
+/// for every job that may sit.
+pub const ENGINE_TEXT: u32 = 64 << 10;
+const JOBS: u32 = 80 + 24;
+
 pub const BUDGETS: Needs = [
     [4_096, 0, 0, 0, 0, 0, 0, 0],
-    [8_192, 8_192, 680, 131_072, 32 << 20, 24, 0, 0],
+    [8_192, 8_192, 680, 131_072, (32 << 20) - JOBS * ENGINE_TEXT, 24, 0, 0],
     [128, 2_048, 128, 767, 0, 0, 0, 0],
     [65_536, 98_304, 0, 0, 0, 0, 0, 0],
     [80, 0, 0, 0, 0, 0, 0, 0],
 ];
 
-/// `code`: bytes of the zone's own shaders.
-pub fn of(f: &Facts, code: usize) -> Needs {
+pub fn of(f: &Facts) -> Needs {
     let n = |len: usize| len as u32;
     let mut needs = Needs::default();
     needs[FILE][SPACES] = n(f.spaces.len());
@@ -49,7 +53,7 @@ pub fn of(f: &Facts, code: usize) -> Needs {
     t[LIVE] = n(f.live.len());
     // In fours, as textures are counted in rows of four words.
     t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles.next_multiple_of(4);
-    t[KEPT] = n(kept(f) + code);
+    t[KEPT] = n(kept(f) + f.head.text as usize);
     t[SKIES] = n(f.jobs.iter().filter(|j| rung_of(j) == TABLES).count());
     let p = &mut needs[PLANTS];
     p[FIELDS] = n(f.fields.len());
@@ -135,7 +139,7 @@ mod tests {
             jobs: vec![job(0), job(SKY), job(1)],
             ..Default::default()
         };
-        let needs = of(&f, 0);
+        let needs = of(&f);
         assert_eq!((needs[TABLES][SKIES], needs[SHADERS][0]), (1, 2));
         assert_eq!(needs[PLANTS], [0; 8], "plants only sit in the 3 x 3 cells");
         // All that have a seat for their tables can have their skies.
@@ -155,7 +159,11 @@ mod tests {
         };
         f.materials.resize(136, bytemuck::Zeroable::zeroed());
         f.lamps.resize(550, bytemuck::Zeroable::zeroed());
-        let needs = of(&f, 500_000);
+        f.head.text = 500_000;
+        let needs = of(&f);
+        // The zone's own text counts, and nothing else that isn't in its tables.
+        f.head.text = 0;
+        assert_eq!(needs[TABLES][KEPT] - of(&f)[TABLES][KEPT], 500_000);
         assert_eq!(needs[PLANTS][MAP_BLOCKS], 256);
         for (rung, needs) in needs.iter().enumerate() {
             for (what, &need) in needs.iter().enumerate() {

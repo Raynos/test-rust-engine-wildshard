@@ -2145,8 +2145,7 @@ impl Opened {
     }
 
     fn brief(&self) -> Brief {
-        let code = self.codes.iter().map(|c| c.length() as usize).sum();
-        Brief::of([0; 32], &self.facts, code)
+        Brief::of([0; 32], &self.facts)
     }
 }
 

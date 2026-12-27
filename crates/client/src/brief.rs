@@ -39,12 +39,11 @@ fn made_by() -> u64 {
 }
 
 impl Brief {
-    /// `code`: bytes of the zone's own shaders.
-    pub fn of(hash: [u8; 32], f: &Facts, code: usize) -> Brief {
+    pub fn of(hash: [u8; 32], f: &Facts) -> Brief {
         Brief {
             hash,
             head: f.head,
-            needs: needs::of(f, code),
+            needs: needs::of(f),
             space: f.spaces.first().copied().unwrap_or(Space::zeroed()),
             spaces: f.spaces.len() as u32,
             parts: f.parts.len() as u32,
@@ -98,7 +97,7 @@ mod tests {
             grades: vec![0; 2 * GRADE_WORDS],
             ..Facts::default()
         };
-        let all = [1, 2].map(|n| Brief::of([n; 32], &facts, 1000));
+        let all = [1, 2].map(|n| Brief::of([n; 32], &facts));
         assert_eq!(
             (all[0].spaces, all[0].grades, all[0].space.grade),
             (3, 2, 7)

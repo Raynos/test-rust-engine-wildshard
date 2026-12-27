@@ -25,6 +25,7 @@ use client::fits;
 use client::front::Start;
 use client::layout;
 use client::links::{Links, WANTED};
+use client::needs::ENGINE_TEXT;
 use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
@@ -121,7 +122,13 @@ fn brief_of(path: &Path, hash: [u8; 32]) -> Result<Brief, String> {
     if zone.hash() != hash {
         return Err("the world was made with another version of it".into());
     }
-    Ok(Brief::of(hash, &facts, codes.iter().map(String::len).sum()))
+    let all: usize = codes.iter().map(String::len).sum();
+    let engine = all.saturating_sub(facts.head.text as usize);
+    if engine > codes.len() * ENGINE_TEXT as usize {
+        let each = engine / codes.len();
+        return Err(format!("the engine's own text in a shader is {each} bytes long: raise needs::ENGINE_TEXT"));
+    }
+    Ok(Brief::of(hash, &facts))
 }
 
 /// Writes or checks `name.kinds` for a world.

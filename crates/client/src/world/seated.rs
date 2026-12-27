@@ -438,7 +438,7 @@ impl World {
         let is_here = self.kind_away(s.content) <= BESIDE;
         let k = &mut self.kinds[s.content as usize];
         let (f, pools) = (&k.facts, &r.pools);
-        let n = needs::of(f, 0)[TABLES];
+        let n = needs::of(f)[TABLES];
         let needs = [
             n[needs::MATERIALS],
             n[needs::LAMPS],
@@ -501,7 +501,7 @@ impl World {
         let eyes = self.eyes_in(s.content);
         let k = &mut self.kinds[s.content as usize];
         let f = &k.facts;
-        let n = needs::of(f, 0)[PLANTS];
+        let n = needs::of(f)[PLANTS];
         let blocks = n[needs::MAP_BLOCKS];
         let none = vec![AWAY; blocks as usize];
         let which: Vec<u32> = if self.tables.near {

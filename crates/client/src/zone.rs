@@ -203,6 +203,9 @@ pub struct Head {
     pub picture_row: [u32; 4],
     /// See [`part_steps`].
     pub part_steps: [u32; PART_STEPS],
+    /// Bytes of the zone's own text in the shaders of all its jobs, as they stand in its file. Without the engine's
+    /// part: that changes with the engine, and `name.kinds`, which has this number, would no longer be right.
+    pub text: u32,
 }
 
 impl Head {
@@ -380,6 +383,7 @@ impl Zone {
             picture: links.picture,
             picture_row: ground_row(&shard)?.unwrap_or_default(),
             part_steps,
+            text: facts.head.text,
         };
         facts.spaces = shard.spaces.to_vec();
         facts.grades = self::words(cast_slice(shard.grades));
@@ -922,6 +926,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
     let sky = facts.skies.first().and_then(|&j| plans.get(j as usize));
     let sky = sky.map(|p| (p.group, p.functions[0]));
     let mut codes = Vec::new();
+    let own = |s: &[ZoneShader]| s.iter().map(|s| s.wgsl.len() as u32).sum::<u32>();
     for p in &plans {
         let g = shard
             .shader_groups
@@ -935,6 +940,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
             // The text of the whole group goes in once.
             .map(|(i, &f)| part(f, if i == 0 { text } else { "" }))
             .collect();
+        facts.head.text += own(&shaders);
         let code = if p.kind == SKY {
             wgsl::sky(shaders.first())
         } else if p.kind == FAR {
@@ -945,6 +951,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
                 if group != p.group {
                     let g = shard.shader_groups.get(group as usize).ok_or("no such shader group")?;
                     s.wgsl = group_text(shard, g)?.into();
+                    facts.head.text += s.wgsl.len() as u32;
                 }
             }
             wgsl::far(&looks)
@@ -957,6 +964,7 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
                 Some((_, f)) => Some(part(f, "")), // its text is here already
                 None => None,
             };
+            facts.head.text += own(sky.as_slice());
             let alpha = Variant::from_bits(p.kind as u8).alpha;
             wgsl::group_under(sky.as_ref(), &shaders, alpha)
         };
