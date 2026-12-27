@@ -7,7 +7,7 @@ import { person, steps, Walker, type Bone, type Form, type Ground, type Leg, typ
 import { SEA } from '../shaders/common.ts';
 import { thing, type Body, type Room, type Sheet, type Stays } from './index.ts';
 
-const SAILS = 7.5, WALKS = 1.7;
+const SAILS = 7.5, WALKS = 1.7, CLIMBS = 3.5;
 /** Seconds from one stop to the next, all told, and how much later each leaves than the one behind them. */
 const ROUND = 170, LATER = 9;
 /** The boat and who sits in it turn so slowly, in seconds: it is one boat. */
@@ -24,6 +24,9 @@ export interface With {
   bring(id: string, deep: boolean, speaks: number, add?: (b: Body) => Uint32Array[]): Promise<Body>;
   actors: Life['actors']; posts: { id: string; at: P3 }[]; forms: Form[]; looks: Look[]; moves: Move[]; skeletons: Bone[][]; left: string[];
 }
+
+/** Their legs go as fast as they get on over the ground, also up the steep way from the boat to a dock, as in that game. Only up a wall they are slower. */
+const level = (way: Step[]): Step[] => way.map((p, i) => { const q = way[i + 1]; return q ? { ...p, seconds: Math.max(0.05, Math.hypot(q.x - p.x, q.z - p.z) / WALKS, Math.abs(q.y - p.y) / CLIMBS) } : p; });
 
 export async function sailing(w: With): Promise<void> {
   const { room, sheet, ground, walker, left } = w, terrain = room.getTerrain(), height = (x: number, z: number): number => terrain.upperAt(x, z), sim = new room.Sailors(height), view = new room.SailorView(sim, null, null), stop = (id: string): any => room.stopById(id);
@@ -80,7 +83,7 @@ export async function sailing(w: With): Promise<void> {
     const s = stop(id), moor = moors[here]!, yaw = Math.atan2(s.landing[0] - moor[0], s.landing[1] - moor[1]), land = ground.under(s.landing[0], s.landing[1], SEA + 6, 9); if (land === undefined) return `nothing to land on at ${s.name}`;
     const goal = s.walk.at(-1) as V2, face = s.face as number, spot: V2 = [goal[0] + Math.cos(face) * aside, goal[1] - Math.sin(face) * aside], first: P3 = [s.landing[0], land, s.landing[1]], path: P3[] = [];
     let from: P3 = first; for (const v of [...(s.walk as V2[]).slice(1, -1), spot]) { const part = Math.hypot(v[0] - from[0], v[1] - from[2]) < 0.05 ? [] : walker.way(from, v); if (!part) return `no way from the landing to ${s.name}`; path.push(...part); from = part.at(-1) ?? from; }
-    const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(steep(s.landing, land, yaw) ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS), way = path.length ? steps(first, path, WALKS) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
+    const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = level(steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(steep(s.landing, land, yaw) ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS)), way = path.length ? level(steps(first, path, WALKS)) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
     const wide = steep(s.landing, land, yaw) ? gap(moor, s.landing, land) : 0, aboard = wide > STEP; if (aboard) left.push(`the way ashore at ${s.name}: ${wide.toFixed(1)} m of open water lie there, so whoever comes stays aboard`);
     const sailed = long(sea), rests = ROUND - sailed - (aboard ? 0 : 2 * (long(ashore) + long(way))); if (rests < 30) throw new Error(`Only ${rests.toFixed(0)} s are left at ${s.name}`);
     return { aboard, id, kind: s.kind as string, moor, yaw, face, from, ashore, way, sea, sailed, rests };
