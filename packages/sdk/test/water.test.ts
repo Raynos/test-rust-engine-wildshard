@@ -64,6 +64,21 @@ test('water goes on past the square as far as it is told, and is the same inside
   assert.deepEqual(rows(near).get(0), ['row -125 0 -9 0*251']);
 });
 
+test('past the square a cell over a step is as deep as its deepest place', () => {
+  // The step lies in the seaward half of a cell, whose middle is on the ledge: at 251.5 m, and the other way round at a corner.
+  const step = 251.5, bed = (x: number, z: number): number => (Math.max(Math.abs(x), Math.abs(z)) < step ? -20 : -2);
+  for (const low of [bed, undefined]) {
+    const zone = new Zone('step', 1); zone.water.add({ high: () => 0, bed, ...(low ? { low } : {}), past: 14 });
+    const lows = new Map<string, number>();
+    for (const l of zone.water.text()!.split('\n')) { const w = l.split(' '); if (w[0] !== 'row') continue; let x = +w[1]!; for (const h of w.slice(4)) for (let n = +(h.split('*')[1] ?? 1); n > 0; n--) lows.set(`${x++} ${w[2]}`, +w[3]!); }
+    const least = low ? -20 : -22;
+    for (const [x, z] of [[126, 0], [-126, 7], [3, 126], [-9, -126], [126, 126], [-126, 126]]) assert.equal(lows.get(`${x} ${z}`), least, `${x} ${z}`);
+    for (const [x, z] of [[127, 0], [0, -127], [128, 128]]) assert.equal(lows.get(`${x} ${z}`), low ? -2 : -4, `${x} ${z}`);
+    // Wherever somebody may be over the bed, they are in the water: every half metre along a way out.
+    for (let x = 245; x < 262; x += .5) assert.ok(lows.get(`${Math.round(x / 2)} 0`)! <= bed(x, 0), `${x}`);
+  }
+});
+
 test('no water reaches the road round the zone, however far it is told to go', () => {
   for (let past = 0; past <= 24; past += .5) {
     const zone = new Zone('far', 1); zone.water.add({ high: () => 0, bed: () => -9, past });
