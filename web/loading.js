@@ -405,6 +405,7 @@
       if (!all.total) return onlyNeeded();
       [rest, restTold] = [all, true];
       news = clock();
+      if (all.rate) grewAt = clock();         // bytes come, though perhaps none of those that are counted
       if (all.rate && !much?.stopped) goesAt(all.rate);
       zones.forEach((z, i) => {
         if (!all.zones[2 * i + 1]) return;
