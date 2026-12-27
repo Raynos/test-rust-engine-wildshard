@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn smaller_tiles_are_as_bright() {
-        let tile: Vec<u8> = (0..SIDE * SIDE).map(|i| if (i / 4 + i / SIDE / 4) % 2 == 0 { 100 } else { 156 }).collect();
+        let tile: Vec<u8> = (0..SIDE * SIDE).map(|i| if (i / 4 + i / SIDE / 4).is_multiple_of(2) { 100 } else { 156 }).collect();
         let all = mips(&tile);
         assert_eq!(all.iter().map(Vec::len).collect::<Vec<_>>(), (0..8).map(|m| (SIDE >> m) * (SIDE >> m)).collect::<Vec<_>>());
         assert_eq!(all[7], [128]);
