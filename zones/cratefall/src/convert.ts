@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
-import { WIDE, sift, type Goes } from './petty.ts';
+import { WIDE, rows, sift, type Goes } from './petty.ts';
 import { SQUARES, trimmed } from './firs.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
@@ -108,13 +108,15 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     // (A way down is seen from the air as well, straight down its open shaft: it stays in one piece at every distance, and gets coarser as the yard does.)
     if (way === '1') { const mesh = own.children[0] as Mesh; if (at !== 'arena') shadeless(mesh); worlds[at].add(mesh); tell(`${at} ${name}`, h.I.length / 3, 1); continue; }
     const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], shade: .16, error: .01 });
-    for (const mesh of [...own.children] as Mesh[]) {
+    const open = at === 'outside' && s !== '1' && layer < 64, stood = ([...own.children] as Mesh[]).map((mesh) => {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
       if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
-      if (!mesh.geometry.index!.count) continue;
+      return { mesh, many, places };
+    }).filter(({ mesh }) => mesh.geometry.index!.count), held = open ? rows(stood.map(({ mesh, places }) => ({ g: mesh.geometry, places }))) : [];
+    for (const [n, { mesh, many, places }] of stood.entries()) {
       if (s === '1') kind(mesh, 'static'); const what = `${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`;
       // Of what is built in the open, small and thin pieces go their own way: by 500 m they are gone.
-      const { stays, goes } = at === 'outside' && s !== '1' && layer < 64 ? sift(mesh.geometry, many ? places.length : 0) : { stays: mesh.geometry, goes: [] as Goes[] };
+      const { stays, goes } = open ? sift(mesh.geometry, many ? places.length : 0, held[n]) : { stays: mesh.geometry, goes: [] as Goes[] };
       for (const { g, wide } of goes) {
         let small: Mesh; if (many) { const set = new InstancedMesh(g, mesh.material, many.count); set.instanceMatrix.copy(many.instanceMatrix); set.instanceColor = many.instanceColor; small = set; }
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
