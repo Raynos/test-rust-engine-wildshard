@@ -111,13 +111,12 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
     let before = NOW.load(Relaxed);
     MOST.store(before, Relaxed);
     let bytes = front_comes(&whole)?;
-    let start = Start::of(&front::mended(bytes.clone()))?;
+    let start = Start::of_cut(&bytes)?;
     let pieces = Pieces::cut(&start, PACKS)?;
-    drop(sealed(bytes.clone()));
     drop(bytes);
     let came = tables.clone();
     let links = Links::for_start(&unpacked(came.clone())?, &start)?;
-    drop(sealed(came));
+    drop(came);
     let (zone, facts, codes) = Zone::from_start(start, body, links)?;
     let mut sent = 0;
     facts.pack(&mut |bytes| sent += bytes.len());
@@ -145,11 +144,6 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
 
 fn mb(bytes: usize) -> f64 {
     bytes as f64 / 1e6
-}
-
-/// Goes to disk: the parts stand beside the whole.
-fn sealed(bytes: Vec<u8>) -> Vec<Vec<u8>> {
-    bytes.chunks(256 << 10).map(<[u8]>::to_vec).collect()
 }
 
 /// Phones may have one loader for all zones. The most is there when the one that takes most opens last.

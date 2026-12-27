@@ -376,7 +376,7 @@ impl Front<'_> {
                 return Ok(());
             }
             self.bytes.truncate(all);
-            let start = Start::of(&front::mended(self.bytes.clone()))?;
+            let start = Start::of_cut(&self.bytes)?;
             let pieces = Pieces::cut(&start, self.packs)?;
             (self.front, self.wanted) = (all, *end as u64);
             self.steps.tell("size", (start.size as f64).into());
@@ -956,7 +956,7 @@ async fn open_front(
     // From an earlier visit.
     let old = unsealed(FRONT, on_disk).and_then(|cut| {
         let len = cut.len() as u64;
-        let start = Start::of(&front::mended(cut)).ok()?;
+        let start = Start::of_cut(&cut).ok()?;
         let pieces = Pieces::cut(&start, loader.packs.get()).ok()?;
         (start.hash == *hash).then_some((start, pieces, len))
     });
@@ -1000,15 +1000,10 @@ async fn open_front(
                 return Err(changed(&url));
             }
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
-            let cut = match file.way {
-                Some(_) => file.bytes.clone(),
-                None => front::cut(&file.bytes[..file.front]),
-            };
-            if start.lacks_plants() {
-                // On disk goes only a whole one.
-                rest = Some(cut);
-            } else {
-                for (number, part) in sealed(FRONT, &cut) {
+            let mut bytes = file.bytes.len() as u64;
+            if !start.lacks_plants() {
+                // Only a zone file has something to cut out, and that one came without it.
+                for (number, part) in sealed(FRONT, &file.bytes[..file.front]) {
                     loader.keep(kind, number, &part);
                 }
             }
@@ -1025,7 +1020,6 @@ async fn open_front(
                 loader.keep(kind, i, piece);
                 loader.remember(kind, i, piece.to_vec());
             }
-            let mut bytes = file.bytes.len() as u64;
             if let Some(way) = &file.way {
                 let from = way.hole.start as u64;
                 let mut cutter = Cutter::from(from, &kept.pieces.list);
@@ -1036,6 +1030,8 @@ async fn open_front(
                 });
                 ahead = cutter.begun();
             }
+            // On disk goes only a whole one.
+            rest = start.lacks_plants().then_some(file.bytes);
             (start, kept, bytes)
         }
     };

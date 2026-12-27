@@ -21,7 +21,7 @@ use super::light::{SHOWN, falling, lamps_shown, unfinish};
 use crate::point::{TARGET_MAX, decode_channel, encode_channel, encode_glow};
 use crate::read::{Bundle, Error, Result, Split, Things};
 use crate::types::*;
-use crate::write::{PackedSegment, ShardParts, segment_runs};
+use crate::write::{Lists, PackedSegment, segment_runs};
 use crate::zone::{
     Entries, Entry, FIRST_BLOCK, Front, Groups, Look, NO_NEAR, SOLIDS, STEPS, TILES, Unpacker, ZoneHead,
     fields_of, packing, part, record_flags,
@@ -554,7 +554,7 @@ impl Today {
         let solid_len: u64 = solid_len.map(|p| p.entry.len as u64).sum();
         let (briefs, coarser) = briefs(&groups)?;
         drop(groups);
-        let words = Arc::new(made.front(front.head, far, &things, more, solid_len)?);
+        let words = Arc::new(made.front(front.head, &far, &things, more, solid_len)?);
         let bytes: &[u8] = cast_slice(&words);
         let table = crate::Shard::parse_front(bytes)?.tables.pages;
         let pages = [table.far, table.near].map(|rows| place(bytes, rows));
@@ -1649,7 +1649,8 @@ fn tables_of(head: &ZoneHead, groups: &Groups, rows: &[Row], ball: &dyn Fn(usize
     if next as usize != n {
         return Err(Error::Bad("page rows"));
     }
-    let (mut pages, mut first_cluster): (Vec<PageEntry>, Vec<u16>) = (Vec::new(), Vec::new());
+    let all = plain.len() + plain.iter().filter(|p| p.1).count();
+    let (mut pages, mut first_cluster): (Vec<PageEntry>, Vec<u16>) = (Vec::with_capacity(all), Vec::with_capacity(all));
     for run in plain.chunk_by(|a, b| (a.0.tier, a.0.flags) == (b.0.tier, b.0.flags)) {
         let first = pages.len() as u32;
         let mut near = first + run.len() as u32;
@@ -1707,11 +1708,11 @@ fn around(list: impl Iterator<Item = [f32; 4]>) -> [f32; 4] {
 
 impl Made {
     /// The first bytes of a shard with these tables. Its segments are only there for their numbers.
-    fn front(&self, h: &ZoneHead, far: crate::world::FarRecord, t: &Things<'_>, more: Bundle<'_>, solid: u64) -> Result<Vec<u32>> {
+    fn front(&self, h: &ZoneHead, far: &crate::world::FarRecord, t: &Things<'_>, more: Bundle<'_>, solid: u64) -> Result<Vec<u32>> {
         let empty = |n: usize, tier: u8| PackedSegment { stored: vec![], codec: codec_id::FILTER_ZSTD, page_count: n as u16, tier };
-        let segments = segment_runs(&self.pages).into_iter().map(|r| empty(r.len(), self.pages[r.start].tier)).collect();
-        let tiles = (0..h.tiles as usize).step_by(4).map(|i| empty((h.tiles as usize - i).min(4), 0)).collect();
-        let parts = ShardParts {
+        let segments: Vec<_> = segment_runs(&self.pages).into_iter().map(|r| empty(r.len(), self.pages[r.start].tier)).collect();
+        let tiles: Vec<_> = (0..h.tiles as usize).step_by(4).map(|i| empty((h.tiles as usize - i).min(4), 0)).collect();
+        let parts = Lists {
             header: Header {
                 flags: h.flags,
                 zone_id: h.zone_id,
@@ -1724,38 +1725,38 @@ impl Made {
                 cook_changed: h.cook_changed,
                 ..Default::default()
             },
-            far: Some(Box::new(far)),
-            models: self.models.clone(),
-            groups: self.groups.clone(),
-            edges: self.edges.clone(),
+            far: Some(far),
+            models: &self.models,
+            groups: &self.groups,
+            edges: &self.edges,
             far_edges: self.far_edges,
-            pages: self.pages.clone(),
-            segments,
-            tile_segments: tiles,
-            spaces: t.spaces.to_vec(),
-            grades: t.grades.to_vec(),
-            openings: t.openings.to_vec(),
-            materials: t.materials.to_vec(),
-            shader_groups: t.shader_groups.to_vec(),
-            shader_functions: t.shader_functions.to_vec(),
-            wgsl: t.wgsl.to_owned(),
-            textures: t.textures.to_vec(),
-            texture_mips: t.texture_mips.to_vec(),
-            ground: t.ground.copied(),
-            movers: t.movers.to_vec(),
-            clip_keys: t.clip_keys.to_vec(),
-            lights: t.lights.to_vec(),
-            live: t.live.to_vec(),
-            spawns: t.spawns.to_vec(),
-            rides: t.rides.to_vec(),
-            routes: t.routes.to_vec(),
-            route_points: t.route_points.to_vec(),
-            colliders: more.get(tag::COLL)?.to_vec(),
-            collider_points: more.get(tag::COLP)?.to_vec(),
-            collider_indices: more.get(tag::COLI)?.to_vec(),
-            fields: t.fields.to_vec(),
-            solid: t.solid.to_vec(),
-            solid_pages: vec![],
+            pages: &self.pages,
+            segments: &segments,
+            tile_segments: &tiles,
+            spaces: t.spaces,
+            grades: t.grades,
+            openings: t.openings,
+            materials: t.materials,
+            shader_groups: t.shader_groups,
+            shader_functions: t.shader_functions,
+            wgsl: t.wgsl,
+            textures: t.textures,
+            texture_mips: t.texture_mips,
+            ground: t.ground,
+            movers: t.movers,
+            clip_keys: t.clip_keys,
+            lights: t.lights,
+            live: t.live,
+            spawns: t.spawns,
+            rides: t.rides,
+            routes: t.routes,
+            route_points: t.route_points,
+            colliders: more.get(tag::COLL)?,
+            collider_points: more.get(tag::COLP)?,
+            collider_indices: more.get(tag::COLI)?,
+            fields: t.fields,
+            solid: t.solid,
+            solid_pages: &[],
         };
         parts.write_front(solid)
     }

@@ -1226,7 +1226,7 @@ mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::front::{cut, front_len, mended, way};
+    use crate::front::{cut, front_len, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
     use format::zone::Blocks;
@@ -1698,8 +1698,8 @@ mod tests {
             assert_eq!(w.end, len);
             assert!([&file[..w.hole.start], &file[w.hole.end..w.end]].concat() == stored);
         }
-        for front in [front.to_vec(), mended(stored.clone())] {
-            let s = Start::of(&front).unwrap();
+        for s in [Start::of(front), Start::of_cut(&stored)] {
+            let s = s.unwrap();
             assert!(
                 (s.hash, s.size, s.bytes().len()) == (whole.hash, whole.size, whole.bytes().len())
             );
