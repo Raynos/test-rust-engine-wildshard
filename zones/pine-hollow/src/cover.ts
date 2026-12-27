@@ -8,6 +8,7 @@ import { askedOf, pending, tex, texPair } from './cuts/gfx.ts';
 import { fit } from './pictures.ts';
 import { groundHeight } from './room/world/layout.ts';
 import { plainRock } from './middle.ts';
+import { rubble } from './rubble.ts';
 import { Scatter, type Solid } from './room/world/scatter.ts';
 import { solidHulls } from './room/world/solids.ts';
 
@@ -95,6 +96,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     }
     told[cliff ? 'cliffs' : model.startsWith('rock') ? 'rocks' : 'wood'] += list.length;
   }
+  zone.add(...rubble(rockMaterial(rock.map, rock.nra, moss.map, 0.3)));
   told.ferns = ferns.length; told.grass = tufts.length;
   const height = (x: number, z: number): number => groundHeight(x, z) + lift(x, z), off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (clear(x, z, 0.2) || bare?.near(x, z) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
   zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });
