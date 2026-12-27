@@ -10,7 +10,8 @@ import { Physics } from './cuts/solids.ts';
 import { flames, type Fire } from './flames.ts';
 import { slim } from './slim.ts';
 import { split } from './split.ts';
-import { lampsOf, meshesIn } from './town.ts';
+import { lampsOf, underLand } from './lamps.ts';
+import { meshesIn } from './town.ts';
 import { MAW, SHAFT } from './ways.ts';
 import { Kit, type Lamp } from './room/world/kit.ts';
 import { marketLight } from './room/world/marketlight.ts';
@@ -34,7 +35,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   under.ambient(light(0.36, 0.44, 0.58), light(0.26, 0.19, 0.12), 1.5);
   under.fog({ colour: light(0.018, 0.026, 0.038), density: 0.006 });
 
-  // Its lamps are baked into the stone, and the room lights the five nearest once more as real ones: they make the pools on the floors and the shine under them. Here every lamp is one.
+  // Its lamps are baked into the stone, and the room lights the five nearest once more as real ones: they make the pools on the floors and the shine under them. Here the strong ones are.
   const fires: Fire[] = [], lamps: Lamp[] = [], made = await buildMines(new Physics() as never, { add: (l: Lamp[], f: Fire[] = []) => { lamps.push(...l); fires.push(...f); } } as never); await Promise.all(pending);
   // The great forge burns: its fires, coals and lamps are at their full heat.
   (made.getObjectByName('forgeGlow')!.userData as { heat(t: number): void }).heat(1);
@@ -48,7 +49,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }));
   under.add(solid(group, { surface: 'stone' }));
   under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
-  lampsOf(under as never, lamps.filter((l) => !l.only)); flames(under as never, fires, 120);
+  lampsOf(under as never, lamps, { join: 6, least: 40, reach: underLand }); flames(under as never, fires, 120);
   await rides(under as never);
   return { rock: left, props: told.props, pieces: group.children.length };
 }

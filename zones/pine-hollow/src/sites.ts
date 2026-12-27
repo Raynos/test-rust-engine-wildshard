@@ -26,7 +26,8 @@ import { SWING } from './room/world/swing.ts';
 import { trackSketch } from './room/world/warden.ts';
 import { WorldWorks } from './room/world/works.ts';
 import { split, type Fineness } from './split.ts';
-import { lampsOf, meshesIn } from './town.ts';
+import { lampsOf } from './lamps.ts';
+import { meshesIn } from './town.ts';
 import { CRAG_HOLES, cutHoles, lineHoles } from './ways.ts';
 
 type P3 = [number, number, number];
@@ -89,7 +90,7 @@ export async function sites(zone: Zone): Promise<{ triangles: number; pieces: nu
 
   owls(zone, works.owls, scene);
   await wash(zone);
-  const live = lamps.filter((l) => !l.only); lampsOf(zone, live);
+  const live = lamps.filter((l) => !l.only); lampsOf(zone, live, { join: 3, least: 8.1 });
   const y = groundHeight(SHORE_TORCH.x, SHORE_TORCH.z); zone.light({ at: [SHORE_TORCH.x, y + 0.674, SHORE_TORCH.z], colour: '#ff8033', intensity: 4.9, range: 4 });
   flames(zone, [...fires.filter((f) => f.size > 0), { x: SHORE_TORCH.x, y: y + 0.72, z: SHORE_TORCH.z, size: 0.36 }], 150);
   const puff = new Group(), look = smokeMaterial(), high = smokes.filter((f) => f.size > 0); for (const turn of [0, Math.PI / 2]) puff.add(new Mesh(new PlaneGeometry(SMOKE.wide, SMOKE.tall).translate(0, SMOKE.tall / 2, 0).rotateY(turn), look));
