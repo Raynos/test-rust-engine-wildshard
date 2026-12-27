@@ -146,6 +146,7 @@ repeats what they say.
 | `tiles`         |          | the same for tiles of pictures                 |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4; 1 in low graphics   |
+|                 |          | in Safari's engine, so on every iPhone         |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |

@@ -87,7 +87,7 @@ pub struct Params {
     /// So many tiles in place of what the pools' size has.
     pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
-    pub loaders: u32,
+    pub loaders: Option<u32>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
     /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides.
@@ -241,7 +241,7 @@ impl Default for Params {
             pools: None,
             pages: None,
             tiles: None,
-            loaders: 4,
+            loaders: None,
             ahead: 4,
             fps: 0.0,
             hold: 0.0,
@@ -365,9 +365,9 @@ impl Params {
         // Safari begins a picture only when the card is done with the last. A chip that has to wait in between slows its clock.
         self.early = true;
         self.worn = 2;
-        // What takes a hot phone its pictures in flight is the loading. So less is asked for ahead, one loader does it, and plants
-        // stand as far out as one can tell them apart.
-        (self.lead, self.loaders, self.plants) = (0.25, 1, 0.35);
+        // What takes a hot phone its pictures in flight is the loading. So less is asked for ahead, and plants stand as far out as
+        // one can tell them apart. For how many loaders do it see `loaders_of`.
+        (self.lead, self.plants) = (0.25, 0.35);
     }
 
     /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before
@@ -483,7 +483,7 @@ impl Params {
                 }
             }
             "worn" => self.worn = between(value, 0, 2)?,
-            "loaders" => self.loaders = between(value, 1, 4)?,
+            "loaders" => self.loaders = Some(between(value, 1, 4)?),
             "ahead" => self.ahead = between(value, 1, 4)?,
             "hold" => self.hold = between(value, 0.0, 240.0)?,
             "fps" => self.fps = between(value, 0.0, 240.0)?,
@@ -581,11 +581,21 @@ fn file_name(s: &str) -> Option<String> {
     good.then(|| s.into())
 }
 
+/// How many workers load in the browser that calls itself `name`. What takes a hot iPhone 13 its pictures in flight is the
+/// loading, so with low graphics one does it there. The browser's name decides, because they start before the card is known.
+pub fn loaders_of(name: &str, low: bool) -> u32 {
+    if low && is_safaris(name) { 1 } else { 4 }
+}
+
 /// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
 /// while its card makes one, on a Mac as on a phone: an iPhone 13 flew 57 s after a first visit began, and with a helper
 /// after 9. Every browser on an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
 pub fn makers_of(name: &str) -> u32 {
-    (name.contains("AppleWebKit/") && !name.contains("Chrome/")) as u32
+    is_safaris(name) as u32
+}
+
+fn is_safaris(name: &str) -> bool {
+    name.contains("AppleWebKit/") && !name.contains("Chrome/")
 }
 
 #[cfg(test)]
@@ -636,12 +646,13 @@ mod tests {
         let pages = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).pages;
         assert_eq!([pages("", "iphone"), pages("?low=1", "iphone"), pages("?low=1&pages=12288", "iphone")], [12_288, 8_192, 12_288]);
         assert_eq!([pages("?low=1", "tiny"), pages("?low=1", "small") - pages("", "small")], [4_096, 0]);
+        assert_eq!([pages("", "phone"), pages("?low=1", "phone")], [16_384; 2]);
         let of_loading = |query: &str| {
             let p = Params::on_page(query, false, "").unwrap();
             (p.lead, p.loaders, p.plants)
         };
-        assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, 4, 1.0), (0.25, 1, 0.35)]);
-        assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, 2, 1.0));
+        assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, None, 1.0), (0.25, None, 0.35)]);
+        assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, Some(2), 1.0));
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
     }
@@ -657,13 +668,14 @@ mod tests {
             format!("{phone} Mobile/15E148"), // a page inside an app
             format!("{mac} {KIT} Version/27.2 Safari/605.1.15"),
         ];
-        assert!(safari.iter().all(|name| makers_of(name) == 1));
+        assert!(safari.iter().all(|name| makers_of(name) == 1 && loaders_of(name, true) == 1 && loaders_of(name, false) == 4));
         let others = [
             format!("{mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36".into(),
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) Gecko/20100101 Firefox/148.0".into(),
         ];
-        assert!(others.iter().all(|name| makers_of(name) == 0));
+        // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
+        assert!(others.iter().all(|name| makers_of(name) == 0 && loaders_of(name, true) == 4));
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }

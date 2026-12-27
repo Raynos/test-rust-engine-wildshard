@@ -38,7 +38,7 @@ use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
 use crate::needs::Shaders;
 use crate::others::Other;
-use crate::params::{Choice, Mode, Params, makers_of};
+use crate::params::{Choice, Mode, Params, loaders_of, makers_of};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Machine, Share, Taken};
@@ -1999,6 +1999,7 @@ async fn run(
     let navigator = get(scope, "navigator");
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
     params.makers.get_or_insert(makers_of(&browser));
+    params.loaders.get_or_insert(loaders_of(&browser, params.low));
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
