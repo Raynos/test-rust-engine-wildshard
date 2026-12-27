@@ -141,6 +141,7 @@ fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()>
                 "text/plain",
                 0,
                 &format!("Content-Range: bytes */{size}\r\n"),
+                true,
             )?;
             return out.flush();
         }
@@ -150,7 +151,7 @@ fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()>
     if site.live.is_some() && path.extension().is_some_and(|e| e == "html") {
         extra += "Server-Timing: live\r\n";
     }
-    head(out, status, mime(&path), length, &extra)?;
+    head(out, status, mime(&path), length, &extra, path != site.dir.join(FRESH))?;
     if r.method == "GET" {
         file.seek(SeekFrom::Start(from))?;
         let mut left = length;
@@ -167,23 +168,30 @@ fn answer(r: &Request, site: &Site, out: &mut impl Write) -> std::io::Result<()>
     out.flush()
 }
 
+/// The page that is there to be without isolation: between it and the others Safari takes a new process.
+const FRESH: &str = "fresh.html";
+
 fn head(
     out: &mut impl Write,
     status: &str,
     kind: &str,
     length: u64,
     extra: &str,
+    isolated: bool,
 ) -> std::io::Result<()> {
-    // The two Cross-Origin policies isolate the page, which gives it shared memory and
-    // finer clocks.
+    // These two isolate the page, which gives it shared memory and finer clocks.
+    let policies = if isolated {
+        "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"
+    } else {
+        ""
+    };
     let text = format!(
         "HTTP/1.1 {status}\r\n\
          Content-Type: {kind}\r\n\
          Content-Length: {length}\r\n\
          Accept-Ranges: bytes\r\n\
          Cache-Control: no-store\r\n\
-         Cross-Origin-Opener-Policy: same-origin\r\n\
-         Cross-Origin-Embedder-Policy: require-corp\r\n\
+         {policies}\
          Cross-Origin-Resource-Policy: same-origin\r\n\
          X-Content-Type-Options: nosniff\r\n\
          {extra}\r\n"
@@ -220,7 +228,7 @@ fn plain(out: &mut impl Write, status: &str, what: &str) -> std::io::Result<()> 
 }
 
 fn text(out: &mut impl Write, status: &str, kind: &str, text: &str) -> std::io::Result<()> {
-    head(out, status, kind, text.len() as u64, "")?;
+    head(out, status, kind, text.len() as u64, "", true)?;
     out.write_all(text.as_bytes())?;
     out.flush()
 }
@@ -335,6 +343,8 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
         std::fs::write(dir.join("client_bg.wasm"), b"\0asm").unwrap();
+        std::fs::write(dir.join(FRESH), "<p>on</p>").unwrap();
+        std::fs::write(data.join(FRESH), "<p>no</p>").unwrap();
         std::fs::write(data.join("zone.wshard"), b"0123456789").unwrap();
         std::fs::write(root.join("secret.txt"), "no").unwrap();
         let _ = std::os::unix::fs::symlink(root.join("secret.txt"), dir.join("link.txt"));
@@ -359,6 +369,25 @@ mod tests {
             site,
             &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:8200\r\n{more}\r\n"),
         )
+    }
+
+    #[test]
+    fn one_file_alone_comes_without_isolation() {
+        let s = site("fresh");
+        let isolated = |path: &str, more: &str| {
+            let text = get(&s, path, more);
+            let has = |h: &str| text.contains(&format!("{h}\r\n"));
+            [has("Cross-Origin-Opener-Policy: same-origin"), has("Cross-Origin-Embedder-Policy: require-corp")]
+        };
+        for path in ["/fresh.html", "/fresh.html?own=22", "/fresh.html?/index.html"] {
+            assert!(get(&s, path, "").ends_with("\r\n\r\n<p>on</p>"), "{path}");
+            assert_eq!(isolated(path, ""), [false; 2], "{path}");
+        }
+        for path in ["/", "/index.html", "/?fresh.html", "/client_bg.wasm", "/data/zone.wshard", "/data/fresh.html", "/nothing", "/x/fresh.html"] {
+            assert_eq!(isolated(path, ""), [true; 2], "{path}");
+        }
+        assert_eq!(isolated("/data/zone.wshard", "Range: bytes=2-4\r\n"), [true; 2]);
+        assert_eq!(isolated("/data/zone.wshard", "Range: bytes=20-\r\n"), [true; 2]);
     }
 
     #[test]
