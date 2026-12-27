@@ -26,7 +26,7 @@ const MADE_BY: [&str; 17] = [
 
 /// The files with the first number make the same tables as those with the second, byte for byte, so they go by
 /// the second. `tables check` proved it with the ten zones of the world. Any further change ends this by itself.
-const SAME: [u64; 2] = [2272919598365801237, 7610636173589366417];
+const SAME: [u64; 2] = [15356122920081152801, 7610636173589366417];
 
 /// The same for `name.kinds`, together with all of the above.
 const KINDS_BY: [&str; 6] = [
@@ -39,7 +39,7 @@ const KINDS_BY: [&str; 6] = [
 ];
 
 /// As `SAME`, for `name.kinds`.
-const SAME_KINDS: [u64; 2] = [17757894285029634107, 10197082872351401648];
+const SAME_KINDS: [u64; 2] = [1527823269662098340, 10197082872351401648];
 
 /// The server where people see each other. None by default: then a page looks for others only on the computer that it
 /// comes from, and the page online looks for nobody. PEOPLE_SERVER=wss://<name>/live builds a page that does.

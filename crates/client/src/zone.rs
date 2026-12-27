@@ -810,7 +810,7 @@ fn part_steps(ends: &[u32]) -> [u32; PART_STEPS] {
 }
 
 /// What the zone calls a tree, and what else stands as high as one on its own foot: the crowns and
-/// limbs of Pine Hollow's giants are only `static` in its file.
+/// limbs of the largest are only `static` in some zone's file.
 fn is_tree(m: &format::Model) -> bool {
     let [x, y, z, r] = m.sphere;
     let high = r > 10.0 && y > 0.8 * r && x.hypot(z) < 0.35 * r;

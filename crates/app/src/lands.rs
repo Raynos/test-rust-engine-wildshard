@@ -526,23 +526,22 @@ pub fn tour(lands: &Lands, kinds: &[String]) -> Option<Flight> {
 }
 
 #[cfg(test)]
-pub fn made_up() -> Lands {
-    let kinds = ["village", "glowfen", "nalati", "cratefall"];
-    Lands {
-        names: kinds.map(String::from).to_vec(),
-        // 5 x 5 cells, the village in the middle, nothing in one corner.
-        stands: (0..25)
-            .map(|i| (i > 0).then_some((i + 4) % 4 % 4))
-            .collect(),
-        turns: vec![0; 25],
-        side: 5,
-        half: 2,
-    }
-}
-
-#[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    pub fn made_up() -> Lands {
+        let kinds = ["village", "glowfen", "nalati", "cratefall"];
+        Lands {
+            names: kinds.map(String::from).to_vec(),
+            // 5 x 5 cells, the village in the middle, nothing in one corner.
+            stands: (0..25)
+                .map(|i| (i > 0).then_some((i + 4) % 4 % 4))
+                .collect(),
+            turns: vec![0; 25],
+            side: 5,
+            half: 2,
+        }
+    }
 
     /// The zones of this repository, as `wshard` and `tables` would write them: from each `zone.ts` the lines that matter here.
     pub fn known() -> &'static Known {
