@@ -115,7 +115,9 @@ impl Making {
         let (promise, module) = (order.start)();
         let began = now_ms();
         spawn_local(async move {
-            let made = match heard(promise, COMPILE_WAITS).await {
+            // Without a helper the later ones come one by one, with pictures in between.
+            let waits = if first { COMPILE_WAITS } else { REST_WAITS };
+            let made = match heard(promise, waits).await {
                 Ok(Ok(p)) => {
                     let _ = to.0.set(p);
                     Ok(())
@@ -152,6 +154,7 @@ impl Making {
 
 /// A shader may take long on a slow machine: 90 s, and then the card won't answer any more.
 const COMPILE_WAITS: u32 = 9;
+const REST_WAITS: u32 = 60;
 
 /// Compiles them a few at a time. `before` have been compiled already, of `all`.
 pub(crate) async fn compile(
@@ -184,6 +187,7 @@ pub(crate) async fn compile(
 /// all of them at once, and their memory would have to be found while Chrome's window waits.
 pub(crate) async fn first_use(gpu: &Gpu, buffers: &[(&str, &GpuBuffer)]) -> Result<(), String> {
     for (i, (name, b)) in buffers.iter().enumerate() {
+        crate::device::free().await;
         let encoder = gpu.device.create_command_encoder();
         encoder.clear_buffer(b);
         gpu.queue.submit(&[encoder.finish()]);
@@ -214,6 +218,7 @@ pub(crate) async fn first_use_of_tiles(
         ]);
         let to = obj(&[("texture", tiles.into()), ("origin", origin.into())]);
         let size = Array::of3(&tiles.width().into(), &tiles.height().into(), &count.into());
+        crate::device::free().await;
         let encoder = gpu.device.create_command_encoder();
         encoder
             .copy_buffer_to_texture_with_gpu_extent_3d_dict(

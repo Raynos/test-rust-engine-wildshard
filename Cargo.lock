@@ -214,6 +214,7 @@ dependencies = [
  "format",
  "glam 0.34.4",
  "gpu",
+ "libc",
  "naga",
  "pollster",
  "rayon",

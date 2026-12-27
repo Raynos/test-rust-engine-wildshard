@@ -795,7 +795,7 @@ fn who_waits_for_the_ground_reads_why_while_the_server_refuses() {
             // The way out of it stays the same, and on a phone it's a button and no key.
             let end = |s: &str| s.rsplit(". ").next().unwrap().to_string();
             assert_eq!(end(loads), end(refused));
-            let named = ["N flies", "F flies", "NOCLIP flies", "WALK flies"].map(|w| end(loads).starts_with(w));
+            let named = ["N flies", "F flies", "Noclip in the menu flies", "FLY flies"].map(|w| end(loads).starts_with(w));
             assert_eq!(named, [1, 2, 3, 4].map(|n| way as u32 != 0 && n == way as u32 + 2 * u32::from(glass)));
         }
     }

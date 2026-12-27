@@ -137,8 +137,8 @@ pub struct Params {
     pub noclip: bool,
     /// Starts on foot. Key F.
     pub walk: bool,
-    /// Where one starts, if not in the middle: seven numbers, as they stand in a pose behind its time. Only the app
-    /// takes it, no address of the page can.
+    /// Where one starts, if not in the middle: seven numbers, as they stand in a pose behind its time. The app takes it as an
+    /// option. No address of the page can: there it is where the page before stood, when it loaded itself again.
     pub at: Option<Pose>,
     /// Whom one sees from behind on foot, if one doesn't look through their eyes.
     pub hero: Asked,
@@ -597,7 +597,7 @@ impl Params {
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
-            "makers" => self.makers = Some(between(value, 0, 6)?),
+            "makers" => self.makers = Some(between(value, 0, 7)?),
             "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,

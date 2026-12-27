@@ -217,6 +217,7 @@ impl Taken {
             floors: false,
             lacks: Default::default(),
             fresh: 0,
+            slept: false,
             makers: 0,
         }
     }

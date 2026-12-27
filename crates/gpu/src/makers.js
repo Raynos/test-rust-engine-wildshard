@@ -8,7 +8,8 @@
 // taken in under 0.1 s, and the others ended to the millisecond with the helper's next one, up to 3.7 s later.
 //
 // They get all of a pipeline as plain data: its text, its layouts and the rest. If a helper fails or falls silent, this card
-// makes that one alone, and after the second time all of them.
+// makes that one alone, and after the second time all of them: one at a time, with pictures in between. Asked for in one go, 13 of
+// them stopped the picture of an iPhone 13 for 8.7 s, and all of them for 23.
 const layouts = new WeakMap(), groups = new WeakMap(), texts = new WeakMap();
 const remember = (name, map, what) => {
   const make = device[name];
@@ -28,8 +29,59 @@ for (const name of ["maxBufferSize", "maxStorageBufferBindingSize", "maxTextureA
 const RESTS_MS = 4000;
 /** A helper says when its card is open, which takes 0.2 s on an iPhone 13. The slowest shader took 4 s there. */
 const COMES_MS = 8000, SILENT_MS = 15_000;
-const helpers = [], queue = [];
-let next = 0, fails = 0, broken = false;
+/** So long after they were given up one is tried again. */
+const ANEW_MS = 30_000;
+/** So long after a phone woke up, whatever was asked for before it slept and has no answer yet is asked for again. */
+const LOST_MS = 3000;
+/** While somebody flies (`device.flies`), pictures are drawn for as long as the last one took that this card made, and for so long at least. */
+const DRAWS_MS = 1000;
+/** `waiting`: all jobs that nobody has the pipeline of yet. `own`: those that this card makes without a helper. */
+const helpers = [], queue = [], waiting = new Set(), own = [];
+/** 6 and 7 are for tests: as if every helper failed, and as if only the first ones did. */
+const most = number > 5 ? 1 : number;
+/** Nothing goes to the card now, says device.rs: a phone's page is hidden, or back without a word from the card yet. */
+const RESTS_LOOK_MS = 100;
+const rests = () => (device.looks?.(), Boolean(device.rests));
+/** For the page's report. */
+const tell = (text) => self.postMessage?.({ helper: text });
+let next = 0, fails = 0, broken = false, times = 0;
+/** From here on this card makes all of them itself, until a new helper is tried. `device.alone` is for `pipelines.rs`: what has a
+ *  painted look waits for that one. If that fails too, nothing waits any more. */
+const alone = () => {
+  broken = true;
+  device.alone = ++times < 2;
+  setTimeout(() => {
+    fails = 1; // so the next failure is enough
+    device.alone = false;
+    if (number === 6) return;
+    broken = false;
+    queue.push(...own.splice(0));
+    give();
+  }, ANEW_MS);
+};
+
+/** The one that this card makes now. */
+let turn = null;
+const makeOwn = () => {
+  if (turn || !own.length) return;
+  if (rests()) return void setTimeout(makeOwn, RESTS_LOOK_MS);
+  const job = turn = own.shift(), from = performance.now();
+  job.make("no helper").then(() => {
+    if (turn !== job) return; // the phone slept, and it was asked for again
+    const goOn = () => {
+      if (turn === job) turn = null;
+      if (!own.length && !turn) self.postMessage?.({ own_left: 0 });
+      makeOwn();
+    };
+    if (device.flies) setTimeout(goOn, Math.max(performance.now() - from, DRAWS_MS));
+    else goOn();
+  });
+};
+const alsoOwn = (job) => {
+  own.push(job);
+  self.postMessage?.({ own_left: own.length });
+  makeOwn();
+};
 
 const fire = (helper) => {
   clearTimeout(helper.rest);
@@ -39,16 +91,31 @@ const fire = (helper) => {
 };
 const failed = (helper, why) => {
   fire(helper);
-  broken = ++fails > 1;
+  if (++fails > 1) alone();
+  tell(`${broken ? "given up" : "failed once"}: ${why}`);
   const { job } = helper;
-  if (job) (job.taken = give), job.ok(why);
+  if (job) (job.taken = give), alsoOwn(job);
   else give();
 };
+/** The browser refuses the script as a worker, because the page has lost its service worker: then it goes the other way, `anyway.js`. */
+let refused = false;
+const script = () => {
+  if (!refused) return "./maker.js";
+  const address = `const address = ${JSON.stringify(new URL("./maker.js", location.href).href)};\n`;
+  return URL.createObjectURL(new Blob([address, anyway], { type: "text/javascript" }));
+};
 const hire = () => {
-  const helper = { worker: new Worker("./maker.js"), job: null, rest: 0, silent: 0, here: false };
+  const helper = { worker: new Worker(script()), job: null, rest: 0, silent: 0, here: false };
   helper.worker.onmessage = ({ data }) => done(helper, data);
   helper.worker.onerror = (e) => {
     e.preventDefault(); // else it would be an error of the whole page
+    if (!helper.here && !refused) {
+      refused = true;
+      tell("refused as a worker, so it starts the other way");
+      fire(helper);
+      if (helper.job) queue.unshift(helper.job);
+      return give();
+    }
     failed(helper, "the helper failed");
   };
   helper.worker.postMessage({ features, limits });
@@ -57,11 +124,13 @@ const hire = () => {
 };
 const listen = (helper) => {
   clearTimeout(helper.silent);
-  helper.silent = setTimeout(failed, helper.here ? SILENT_MS : COMES_MS, helper, "the helper fell silent");
+  // A phone that slept meanwhile says nothing about the helper.
+  helper.silent = setTimeout(() => (rests() ? listen(helper) : failed(helper, "the helper fell silent")), helper.here ? SILENT_MS : COMES_MS);
 };
 const done = (helper, data) => {
   if (data.here) {
     helper.here = true;
+    tell(`there${refused ? ", though refused as a worker at first" : ""}${fails ? ", after it had failed once" : ""}`);
     if (helper.job) listen(helper);
     return;
   }
@@ -72,12 +141,20 @@ const done = (helper, data) => {
     helper.job = null;
     give();
   };
+  if (data.why) return alsoOwn(job);
+  times = 0;
   job.ok(data.why);
 };
+let looks = 0;
 const give = () => {
-  if (broken) for (const job of queue.splice(0)) (job.taken = () => {}), job.ok("no helper");
+  if (broken) for (const job of queue.splice(0)) (job.taken = () => {}), alsoOwn(job);
+  if (queue.length && rests()) {
+    clearTimeout(looks);
+    looks = setTimeout(give, RESTS_LOOK_MS);
+    return;
+  }
   while (queue.length) {
-    const helper = helpers.find((h) => !h.job) ?? (helpers.length < number ? hire() : null);
+    const helper = helpers.find((h) => !h.job) ?? (helpers.length < most ? hire() : null);
     if (!helper) break;
     clearTimeout(helper.rest);
     helper.job = queue.shift();
@@ -110,18 +187,53 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
     // As it is now: whoever asks may write the next shader into the same description while this one waits.
     const d = { ...given };
     for (const stage of ["vertex", "fragment", "compute"]) if (d[stage]) d[stage] = { ...d[stage] };
-    const what = broken ? null : plain(kind, d);
-    if (!what) return make.call(this, d);
-    const from = performance.now(), job = { what };
-    return new Promise((ok) => {
-      job.ok = ok;
-      queue.push(job);
-      give();
-    }).then((why) => {
-      const helped = performance.now(), made = make.call(this, d);
-      // Only `fresh.js` listens.
-      made.then(() => device.says?.postMessage({ helper_ms: helped - from, own_ms: performance.now() - helped, at: helped, why }), () => {}).then(() => job.taken());
-      return made;
+    const from = performance.now(), job = { what: plain(kind, d), own: 0, taken: () => {} };
+    const made = new Promise((ok, no) => {
+      const end = (what, why) => {
+        if (!waiting.delete(job)) return; // asked for twice, and this is the second answer
+        // Only `fresh.js` listens.
+        if (job.what && what === ok) device.says?.postMessage({ helper_ms: job.own - from, own_ms: performance.now() - job.own, at: job.own, why });
+        job.taken();
+      };
+      /** Settles when the card has answered, whatever it said. */
+      job.make = (why) => {
+        job.own = performance.now();
+        return make.call(this, d).then((pipeline) => (ok(pipeline), end(ok, why)), (error) => (no(error), end(no)));
+      };
+      job.ok = (why) => {
+        if (rests()) return void setTimeout(job.ok, RESTS_LOOK_MS, why);
+        job.make(why);
+      };
     });
+    waiting.add(job);
+    if (job.what) queue.push(job), give();
+    else alsoOwn(job); // a helper couldn't make it
+    return made;
   };
 }
+/** The page says that the phone slept. The answer to what was under way may be lost, and nobody else would ever ask again: the first
+ *  answer counts, should both come. It is no failure of the helper's. */
+device.woke = () => {
+  const before = [...waiting];
+  setTimeout(() => {
+    for (const job of before) {
+      if (!waiting.has(job) || queue.includes(job) || own.includes(job)) continue;
+      if (turn === job) {
+        turn = null;
+        own.unshift(job);
+        makeOwn();
+        continue;
+      }
+      if (job.own) {
+        job.ok("asked again");
+        continue;
+      }
+      const helper = helpers.find((h) => h.job === job);
+      if (!helper) continue;
+      fire(helper);
+      queue.unshift(job);
+    }
+    give();
+  }, LOST_MS);
+};
+if (number > 5) alone();

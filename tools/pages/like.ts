@@ -19,7 +19,7 @@ import { online } from './online.ts';
 
 const [port, dist, data] = process.argv.slice(2);
 if (!port || !dist || !data) throw new Error('Usage: like.ts <port> <built page> <shard files>');
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.webp': 'image/webp', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json' };
 const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'];
 
 /** By address: the file, the same packed, or a page that was changed on the way. */

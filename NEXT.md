@@ -11,11 +11,11 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 51, `dad473ff`, online since 27 December, 15:55 |
-| Mac app | 0.51.0, 471 MB, both chips, not offered for download (section 2) |
+| Page | release 51.1, `1874895c`, online since 27 December, 17:34 |
+| Mac app | 0.51.1, 471 MB, both chips, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [51](docs/release-51.md), [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| Notes and faults | [51.1](docs/release-51.1.md), [51](docs/release-51.md), [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
 | **The plan** | [docs/engine-2.6.md](docs/engine-2.6.md): goal, nine objectives, and all that comes after |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
@@ -100,7 +100,8 @@ people's server. The page's options stand in [web/README.md](web/README.md).
 machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; then that machine's owner starts it.
 
 - The server lets in only pages with the same `crates/net` and `crates/physics`. So page, app and server always come from
-  one commit, and the server goes up right before the page.
+  one commit, and the server goes up right before the page. Only if `node tools/people/release.ts <the release before>` says that
+  they fit, the page may go out alone. `publish.sh` asks it too, and wants `--server` if they don't.
 - A folder laid out for a release has names like `world-45.ways`. The server looks for `world.ways` and says "no shared
   crates" otherwise: put the four `world.*` files there under both names (46's list has the cure).
 - **The public one** is <https://rust-engine-test.wildshard.io>, with its line at `wss://rust-engine-test.wildshard.io/live`. It

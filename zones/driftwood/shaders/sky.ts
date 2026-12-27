@@ -9,6 +9,8 @@ const EVEN = PANORAMA.high / 1024, BOW = 1 - EVEN;
 /** How far up the picture an even height of 0 to 1 is, and back. */
 export const rowAt = (s: number): number => (Math.sqrt(EVEN * EVEN + 4 * BOW * s) - EVEN) / (2 * BOW), heightAt = (v: number): number => v * (EVEN + BOW * v);
 
+/** How far the sky over the islands goes to each place's own (Emberpeak's is rust): 1 as in the room, 0 one blue sky everywhere. The haze stays blue. */
+const SKY_BY_PLACE = 1;
 export const sky = raw({
   name: 'sky', textures: ['panorama', 'noise', 'mood'],
   code: /* wgsl */ `
@@ -37,7 +39,7 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     // brightness over 1 is kept in the picture as its square root over 2
     let sd = max(dot(d, ${v3(DAY.towards)}), 0.0);
     // each place has a sky of its own (the room: render/palettes.ts): where the picture shows plain sky, its colours make way for theirs
-    c = max(t.rgb * t.rgb * 2.0 + t.a * (@blue(@place(m, eye.xz, ${MOOD.zenith}.0), @place(m, eye.xz, ${MOOD.mid}.0), @place(m, eye.xz, ${MOOD.horizon}.0), d.y) - @blue(${v3(DAY.zenith)}, ${v3(DAY.mid)}, ${v3(DAY.horizon)}, d.y)), vec3f(0.0)) + ${v3(DAY.glow)} * (pow(sd, 420.0) * .55 + pow(sd, 36.0) * .22 + pow(sd, 6.0) * .1) * smoothstep(-.02, .02, d.y);
+    c = max(t.rgb * t.rgb * 2.0${SKY_BY_PLACE ? ` + t.a * ${n(SKY_BY_PLACE)} * (@blue(@place(m, eye.xz, ${MOOD.zenith}.0), @place(m, eye.xz, ${MOOD.mid}.0), @place(m, eye.xz, ${MOOD.horizon}.0), d.y) - @blue(${v3(DAY.zenith)}, ${v3(DAY.mid)}, ${v3(DAY.horizon)}, d.y))` : ''}, vec3f(0.0)) + ${v3(DAY.glow)} * (pow(sd, 420.0) * .55 + pow(sd, 36.0) * .22 + pow(sd, 6.0) * .1) * smoothstep(-.02, .02, d.y);
     c = mix(c, ${v3(DAY.disc)}, smoothstep(.99905, .99935, sd));
   } else if (eye.y > ${n(CEIL)}) {
     // in the sea every way ends in water, lighter toward the surface

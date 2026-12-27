@@ -18,6 +18,9 @@ const KEPT_ERRORS: usize = 8;
 /// How long to wait before each try for a card, in milliseconds. After its graphics process died
 /// the browser needs a moment to start another.
 const PAUSES: [i32; 5] = [0, 500, 1_000, 2_000, 4_000];
+/// An iPhone's graphics process may die as the page comes back. A worker that had a card then never gets another: asked for up to 60 s,
+/// each time it was refused within 1 ms, while a new page had one after 2 to 5 ms. So two refusals as quick as that are enough.
+const AT_ONCE_MS: f64 = 50.0;
 
 /// What helps when the browser gives us no card, although it knows WebGPU.
 pub const NO_CARD: &str = "no graphics card is available. Either the browser's graphics process \
@@ -33,6 +36,13 @@ const NEED: &str = "the pools need ";
 /// Whether smaller pools may help against this error.
 pub fn too_large(error: &str) -> bool {
     error.contains(NO_ROOM) || error.contains(NEED)
+}
+
+const REFUSED: &str = "the graphics card refused to open";
+
+/// This page gets no card, or no answer from one. Another page may.
+pub fn is_refused(error: &str) -> bool {
+    [NO_CARD, REFUSED, NO_ANSWER].iter().any(|e| error.contains(e))
 }
 
 /// Errors the browser reported, newest dropped once a few are kept.
@@ -74,6 +84,47 @@ pub async fn sleep(ms: i32) {
     }
 }
 
+/// Is the page hidden, and is it on a phone, so that nothing should go to the card? iOS stops the drawing worker in the middle of
+/// whatever it does there, and an iPhone 13 never woke it again. Whoever draws knows it, see `hides`. It holds on until they
+/// have noticed themselves that the page is back, and asked the card.
+pub fn is_hidden() -> bool {
+    HIDDEN.with_borrow(|hidden| hidden.as_ref().is_some_and(|f| f()))
+}
+
+/// From now on `hidden` says so.
+pub fn hides(hidden: impl Fn() -> bool + 'static) {
+    HIDDEN.set(Some(Box::new(hidden)));
+}
+
+/// Settles once the page isn't hidden, see `is_hidden`.
+pub async fn seen() {
+    while is_hidden() {
+        sleep(HIDDEN_MS).await;
+    }
+}
+const HIDDEN_MS: i32 = 100;
+
+thread_local! {
+    /// The page is back, and the card hasn't answered yet: see `Renderer::is_back`.
+    static WAKING: Cell<bool> = const { Cell::new(false) };
+    static HIDDEN: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+}
+pub(crate) fn wakes(on: bool) {
+    WAKING.set(on);
+}
+
+/// May anything go to the card now?
+pub fn may_go() -> bool {
+    !WAKING.get() && !is_hidden()
+}
+
+/// Settles once something may go to the card. For whatever is sent between the pictures.
+pub async fn free() {
+    while !may_go() {
+        sleep(HIDDEN_MS).await;
+    }
+}
+
 /// How the message begins when the card says nothing for too long: a new page may help.
 pub const NO_ANSWER: &str = "the graphics card hasn't answered";
 
@@ -93,6 +144,22 @@ pub(crate) async fn heard(
     }
     Err(no_answer(waits))
 }
+
+/// Does a new device do what it was sent? While the page is hidden that time doesn't count.
+async fn answers(done: js_sys::Promise) -> bool {
+    for _ in 0..NEW_LOOKS {
+        let (began, both) = (now_ms(), js_sys::Array::of2(&done, &after(NEW_LOOK_MS)));
+        let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
+        // Both say `undefined`, so only the time tells which it was.
+        if now_ms() - began < NEW_LOOK_MS as f64 * 0.9 {
+            return true;
+        }
+        seen().await;
+    }
+    false
+}
+const NEW_LOOKS: u32 = 10;
+const NEW_LOOK_MS: i32 = 500;
 
 fn no_answer(waits: u32) -> String {
     format!("{NO_ANSWER} for {} seconds", waits * REST_MS as u32 / 1000)
@@ -121,6 +188,8 @@ pub struct Gpu {
     pub(crate) small_format: &'static str,
     pub canvas_format: String,
     pub setup: Setup,
+    /// So often the browser was asked for a card until this one came.
+    pub tries: u32,
     /// The pages lie in two buffers, since this card binds too little at once.
     pub(crate) in_two: bool,
     lost: Rc<Cell<bool>>,
@@ -192,11 +261,27 @@ impl Gpu {
         }
         let gpu: web_sys::Gpu = gpu.unchecked_into();
         let mut found = Err(NO_CARD.into());
-        for pause in PAUSES {
+        let mut at_once = 0;
+        for (n, pause) in PAUSES.into_iter().enumerate() {
             sleep(pause).await;
+            let asked = now_ms();
             found = Self::try_open(&gpu, sizes, &errors, alpha, setup).await;
+            at_once += (now_ms() - asked < AT_ONCE_MS && matches!(&found, Err(e) if e == NO_CARD)) as u32;
+            if setup.slept && at_once == 2 {
+                break;
+            }
+            if let Ok(gpu) = &mut found {
+                gpu.tries = n as u32 + 1;
+            }
+            // After a sleep a new one may be as silent as the last, and then only a new page helps.
+            if let (true, Ok(gpu)) = (setup.slept, &found)
+                && !answers(gpu.queue.on_submitted_work_done().unchecked_into()).await
+            {
+                gpu.device.destroy();
+                return Err(format!("{NO_ANSWER} after a sleep, and neither has a new device"));
+            }
             // Nothing but a missing card gets better by waiting.
-            if !matches!(&found, Err(e) if e == NO_CARD) {
+            if !matches!(&found, Err(e) if e == NO_CARD || setup.slept && e.contains(REFUSED)) {
                 break;
             }
         }
@@ -298,14 +383,22 @@ impl Gpu {
         let asked = adapter.request_device_with_descriptor(ask.unchecked_ref());
         let device = heard(asked.unchecked_into(), MOST_SILENT)
             .await?
-            .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
+            .map_err(|e| format!("{REFUSED}: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
         // `fresh` comes last, so the helpers get its changed texts.
         let around = [(setup.makers, include_str!("makers.js")), (setup.fresh, include_str!("fresh.js"))];
         for (number, code) in around.into_iter().filter(|a| a.0 > 0) {
-            js_sys::Function::new_with_args("device, number", code)
-                .call2(&JsValue::NULL, &device, &number.into())
+            js_sys::Function::new_with_args("device, number, anyway", code)
+                .call3(&JsValue::NULL, &device, &number.into(), &crate::js::ANYWAY.into())
                 .map_err(|e| message(&e))?;
+        }
+
+        if setup.makers > 0 {
+            // For `makers.js`, which asks and then reads `rests`.
+            let to = device.clone();
+            let looks = Closure::<dyn FnMut()>::new(move || set(&to, "rests", &(!may_go()).into()));
+            set(&device, "looks", looks.as_ref());
+            looks.forget(); // lives as long as the device
         }
 
         let lost = Rc::new(Cell::new(false));
@@ -348,6 +441,7 @@ impl Gpu {
             .and_then(|f| f.as_string())
             .unwrap_or_else(|| "bgra8unorm".into());
         Ok(Gpu {
+            tries: 1,
             queue: device.queue(),
             device,
             name,
@@ -402,6 +496,13 @@ impl Gpu {
             Some(why) => Err(format!("the graphics card was lost: {why}")),
             None if silent >= MOST_SILENT => Err(no_answer(silent)),
             None => Ok(ms),
+        }
+    }
+
+    /// The phone slept, so whatever is under way may never be answered: `makers.js` asks for it again. Without helpers nobody does.
+    pub fn woke(&self) {
+        if let Some(again) = get(&self.device, "woke").dyn_ref::<js_sys::Function>() {
+            let _ = again.call0(&JsValue::NULL);
         }
     }
 

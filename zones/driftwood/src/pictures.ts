@@ -4,6 +4,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Texture } from 'three';
 import { pixels } from '@engine2/sdk';
 import { DAY, MOOD, SEA } from '../shaders/common.ts';
+import { beachOf, past } from './beach.ts';
 import type { buildRoom } from './build-room.ts';
 import { roomFile } from './cuts/files.ts';
 import { cliffDrawing } from './room/render/cliffDraw.ts';
@@ -46,9 +47,9 @@ const SOFT = new Set<string>(['sand', 'sandwet', 'path', 'mushcap']);
 
 export interface Shore { picture: Texture; /** How steeply the beach nearest to a place falls, metres a metre. */ fall(x: number, z: number): number }
 /** What the sea's paint asks of the bed: how deep, how far out from the waterline, how near to what stands in it and on which side. */
-export function shore(room: Room): Shore {
+function shoreline(room: Room, beyond: boolean): { data: Uint8Array; slope: Float32Array; N: number; HALF: number; cell: number } {
   const N = 1120, HALF = 280, cell = 2 * HALF / N, land = room.world.terrain, bed = new Float32Array(N * N);
-  const raw = (x: number, z: number): number => Math.max(land.upperRawAt(x, z), -80);
+  const beach = beachOf(land), raw = beyond ? beach.bed : (x: number, z: number): number => Math.max(land.upperRawAt(x, z), -80);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + .5) * cell - HALF, z = (j + .5) * cell - HALF; bed[j * N + i] = (raw(x - .6, z) + raw(x + .6, z) + raw(x, z - .6) + raw(x, z + .6)) / 4; }
   // the waterline as points between the samples, and from every place the nearest of them
   const px = new Float32Array(N * N).fill(1e6), pz = new Float32Array(N * N), slope = new Float32Array(N * N), at = (i: number, j: number): number => bed[Math.min(N - 1, Math.max(0, j)) * N + Math.min(N - 1, Math.max(0, i))];
@@ -68,6 +69,15 @@ export function shore(room: Room): Shore {
     const o = j * N + i, deep = SEA - bed[o], out = Math.hypot(px[o] - i, pz[o] - j) * cell * (deep >= 0 ? 1 : -1);
     data[o * 4] = clamp(Math.sqrt(Math.max(0, deep) / 24)); data[o * 4 + 1] = clamp((out + 4) / 14); data[o * 4 + 2] = Math.round(read(i, j, 1)); data[o * 4 + 3] = Math.round(read(i, j, 3));
   }
+  return { data, slope, N, HALF, cell };
+}
+/** The room's own to its edge, to the last bit, and past it the beach the sea ends in. */
+export function shore(room: Room): Shore {
+  const { data, slope, N, HALF, cell } = shoreline(room, false), ours = shoreline(room, true), beach = beachOf(room.world.terrain);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = (i + .5) * cell - HALF, z = (j + .5) * cell - HALF, o = j * N + i; if (past(x, z) <= 0) continue;
+    for (let k = 1; k < 4; k++) data[o * 4 + k] = ours.data[o * 4 + k]; slope[o] = ours.slope[o]; data[o * 4] = Math.round(Math.sqrt(Math.min(1, Math.max(0, beach.looks(x, z, 24)) / 24)) * 255);
+  }
   return { picture: half(table(data, N, N, 'shore'), 'clamp'), fall: (x, z) => { const i = Math.min(N - 1, Math.max(0, Math.floor((x + HALF) / cell))), j = Math.min(N - 1, Math.max(0, Math.floor((z + HALF) / cell))); return Math.min(1.5, Math.max(.06, slope[j * N + i] || .06)); } };
 }
 
@@ -75,6 +85,8 @@ export function shore(room: Room): Shore {
 function shade(room: Room): Texture {
   const N = 1024, open = bakeGroundShadeData(room.world.terrain, room.scatter.shade, room.sites.map((s) => ({ position: s.mesh.geometry.getAttribute('position').array, index: s.mesh.geometry.index?.array ?? null, layer: s.layer })), N), data = new Uint8Array(N * 2 * N * 4).fill(255);
   for (let i = 0; i < open.length; i++) data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = open[i];
+  // (past the room's edge lies a beach that it knows nothing of, under the open sky)
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (past((i + .5) / N * 560 - 280, (j + .5) / N * 560 - 280) > 0) data.fill(255, (j * N * 2 + i) * 4, (j * N * 2 + i) * 4 + 3);
   return table(data, N * 2, N, 'shade');
 }
 

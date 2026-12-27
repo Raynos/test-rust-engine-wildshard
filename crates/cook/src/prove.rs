@@ -148,7 +148,7 @@ type Tri = [Corner; 3];
 
 /// Starts at its smallest corner, so that equal triangles look equal. None if it has no
 /// area because two corners are in one place.
-fn canonical(t: Tri) -> Option<Tri> {
+pub(crate) fn canonical(t: Tri) -> Option<Tri> {
     let [a, b, c] = t;
     if a == b || b == c || c == a {
         return None;
@@ -160,6 +160,39 @@ fn canonical(t: Tri) -> Option<Tri> {
     } else {
         [c, a, b]
     })
+}
+
+/// Whether what is drawn is what should be: each triangle, as often as it should be there. In the zone's `last` shape many
+/// small ones may have become the same one, facing the same way: it's in the file once, which looks the same. A front and a
+/// back that lie on one another are two. All of that shape is of one baked material, so a material can't be told here:
+/// the simplifier looks after that, see `drop_twins`.
+fn same_triangles(want: &mut Vec<Tri>, have: &mut Vec<Tri>, last: bool) -> bool {
+    want.sort_unstable();
+    have.sort_unstable();
+    if last {
+        want.dedup();
+        have.dedup();
+    }
+    want == have
+}
+
+type Full = [(Corner, [u32; 2]); 3];
+
+/// The same for a group that has gone all the way to its coarser form, with looks. In the `last` shape each place has a
+/// triangle in both or in neither, and what the coarser form keeps there looks like one of those that came together.
+fn same_ends(fine: &mut [Full], coarse: &mut [Full], last: bool) -> bool {
+    fine.sort_unstable();
+    coarse.sort_unstable();
+    if !last {
+        return fine == coarse;
+    }
+    let places = |list: &[Full]| {
+        let mut p: Vec<Tri> = list.iter().map(|t| t.map(|v| v.0)).collect();
+        p.sort_unstable();
+        p.dedup();
+        p
+    };
+    places(fine) == places(coarse) && coarse.iter().all(|t| fine.binary_search(t).is_ok())
 }
 
 /// The card leaves out a cluster whose ball is out of view or behind something. So the ball has to hold each of its points,
@@ -320,7 +353,6 @@ impl Prover {
     /// the same places, colours, normals and light. Without `looks` only places count.
     fn check_ends(&self, looks: bool) -> Result<(), String> {
         for tree in &self.trees {
-            type Full = [(Corner, [u32; 2]); 3];
             let mut ends: FxHashMap<u32, (Vec<Full>, Vec<Full>)> = FxHashMap::default();
             let turn = |t: Full| -> Option<Full> {
                 let k = canonical(t.map(|v| v.0))?;
@@ -348,8 +380,6 @@ impl Prover {
                 }
             }
             for (g, (mut fine, mut coarse)) in ends {
-                fine.sort_unstable();
-                coarse.sort_unstable();
                 if g == NONE || tree.model > 0 && self.groups[g as usize].error == NEVER {
                     continue;
                 }
@@ -358,11 +388,10 @@ impl Prover {
                     for p in v.iter_mut().flatten() {
                         p.1 = if looks { [p.1[0], p.1[1] & 0xffff_0000] } else { [0; 2] };
                     }
-                    v.sort_unstable();
                 };
                 strip(&mut fine);
                 strip(&mut coarse);
-                if fine != coarse {
+                if !same_ends(&mut fine, &mut coarse, tree.model == 0 && g == tree.top) {
                     return Err(format!(
                         "model {}: group {g} at weight 0 ({} triangles) isn't its coarser form ({})",
                         tree.model,
@@ -826,7 +855,7 @@ pub fn outline(drawn: &[Drawn], half: f32) -> Result<(), String> {
 }
 
 /// Metres between the places along a border where the two sides are compared.
-const SPOTS: f32 = 0.5;
+pub(crate) const SPOTS: f32 = 0.5;
 /// How far before the line something may stand and close a gap in it, for who looks across it.
 const NEAR_LINE: f32 = 1.5;
 /// How far behind it, for steep faces: a rock whose top edge lies on the line has its face
@@ -842,7 +871,7 @@ const KERB: f32 = 0.2;
 pub struct Outline {
     /// The highest edge on the line, of what lies inside the square and of what lies outside.
     /// A crease of a wall counts only where no ground of the same side meets the line.
-    tops: Vec<[f32; 2]>,
+    pub(crate) tops: Vec<[f32; 2]>,
     /// The edges on the line of all that lies inside and faces up.
     floors: Vec<Vec<f32>>,
     /// From where to where a face is seen that closes the line, looking level across it from
@@ -963,6 +992,13 @@ impl Outline {
         }
     }
     all
+    }
+
+    /// Whether this spot of the line can be judged at all: something ends on both sides of it. Where nothing of the zone comes near,
+    /// as round islands in the sky, a wall that hangs from the outer edge itself and is seen from inside does as well.
+    pub(crate) fn judged(&self, k: usize) -> bool {
+        let [inner, outer] = self.tops[k];
+        outer.is_finite() && (inner.is_finite() || self.closed[1][k].iter().any(|&(low, high)| low < outer - 0.05 && high >= outer - 0.05))
     }
 
     /// Metres of height between `a` and `b` that nothing closes.
@@ -1288,9 +1324,8 @@ impl Tree {
                 }
             }
         }
-        want.sort_unstable();
-        have.sort_unstable();
-        if want != have {
+        let last = self.model == 0 && (self.top == NONE || !drawn(self.top));
+        if !same_triangles(&mut want, &mut have, last) {
             let extra = have.len() as i64 - want.len() as i64;
             return Err(format!(
                 "model {}: {} triangles drawn, {} expected ({extra:+}): a hole or a double surface",
@@ -1351,6 +1386,37 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_may_be_missing_and_a_back_isnt_a_front() {
+        let at = |x: f32, z: f32| [x, 1.0, z].map(f32::to_bits);
+        let [a, b, c, d] = [at(1.0, 1.0), at(2.0, 1.0), at(1.0, 2.0), at(2.0, 2.0)];
+        let list = |l: &[Tri]| -> Vec<Tri> { l.iter().filter_map(|t| canonical(*t)).collect() };
+        let same = |want: &[Tri], have: &[Tri], last| same_triangles(&mut list(want), &mut list(have), last);
+        let (front, back, next) = ([a, b, c], [a, c, b], [b, d, c]);
+        for last in [false, true] {
+            assert!(same(&[front, back, next], &[next, [b, c, a], back], last), "the same, from another corner on");
+            assert!(!same(&[front, back, next], &[front, next], last), "the back is gone");
+            assert!(!same(&[front, back, next], &[back, next], last), "the front is gone");
+            assert!(!same(&[front, back, next], &[front, front, next], last), "a front for a back");
+            assert!(!same(&[front, back, next], &[front, back], last), "a hole");
+            assert!(!same(&[front, back], &[front, back, next], last), "one too many");
+        }
+        assert!(same(&[front, front, next], &[front, next], true));
+        assert!(!same(&[front, front, next], &[front, next], false), "nearer by each of them counts");
+        // The same where a group has gone all the way, and there looks count too.
+        let look = |l: &[(Tri, u32)]| -> Vec<Full> { l.iter().map(|(t, n)| canonical(*t).expect("a triangle").map(|v| (v, [*n, 0]))).collect() };
+        let ends = |fine: &[(Tri, u32)], coarse: &[(Tri, u32)], last| same_ends(&mut look(fine), &mut look(coarse), last);
+        for last in [false, true] {
+            assert!(ends(&[(front, 1), (back, 1), (next, 2)], &[(next, 2), (back, 1), (front, 1)], last));
+            assert!(!ends(&[(front, 1), (back, 1), (next, 2)], &[(front, 1), (next, 2)], last), "the back is gone");
+            assert!(!ends(&[(front, 1), (next, 2)], &[(front, 1)], last), "a hole");
+            assert!(!ends(&[(front, 1)], &[(front, 1), (next, 2)], last), "one too many");
+            assert!(!ends(&[(front, 1), (next, 2)], &[(front, 3), (next, 2)], last), "a look that none of them had");
+        }
+        assert!(ends(&[(front, 1), (front, 3), (next, 2)], &[(front, 3), (next, 2)], true));
+        assert!(!ends(&[(front, 1), (front, 1), (next, 2)], &[(front, 1), (next, 2)], false), "nearer by each of them counts");
+    }
 
     /// One group whose coarser form is in groups 1 and 2, which share the place `P`. Group 1
     /// moves it on in its next step. Group 2 may have a triangle left there by then, or not.

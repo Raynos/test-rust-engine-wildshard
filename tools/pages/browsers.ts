@@ -69,7 +69,7 @@ export const page_main = () => {
   let flies = false;
   window.heard = [];
   addEventListener("keydown", (e) => window.heard.push(e.code));
-  window.engine2 = { state: () => (flies ? "running" : "loading"), canFly: () => flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {},
+  window.engine2 = { state: () => (flies ? "running" : "loading"), canFly: () => flies, overlay() {}, stop() {}, mouseSpeed() {}, play: () => new Promise(() => {}), pose: async () => {}, push() {}, place: () => ({ x: 10, y: 2, z: 20, cell: [0, 0], heading: 0, walking: false, riding: false, mount: 0, swims: 0, people: 1 }),
     progress: () => ({ cell: [0, 0], at: [10, 2, 20], way: 0 }), results: () => ({ view_to: { pose: [0, 0, 0, 0, 2, 0, 0, 0] } }) };
   // The line: it breaks and waits for the page to ask again, and then goes on.
   const say = (step, value) => window.loadingScreen.port.postMessage({ step, value });
@@ -96,6 +96,7 @@ if (!card) {
   writeFileSync(join(page, 'client_bg.wasm'), '');
   writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
+  writeFileSync(join(data, 'world.traits'), 'world 1\nhome village\nhero spirit\nhero rook\n');
   writeFileSync(join(data, 'world.wsworld'), world(['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'], 9));
   cpSync(join(root, 'tools/world/world.head'), join(data, 'world.traits'));   // whom one can be there: the menu reads it
 }
@@ -195,20 +196,20 @@ async function fly(v: Visit) {
     await v.check('flying', [], ['#touch button']);
     if (await p.evaluate('!!document.pointerLockElement')) v.say('PLAY by finger', ['it takes the mouse, and then a touch has no place']);
     const heard = await p.evaluate(async () => {
-      const layer = document.getElementById('touch')!, heard: string[] = [], hear = (e: KeyboardEvent) => heard.push(e.code);
+      const layer = document.getElementById('touch')!, engine = (window as any).engine2, push = engine.push, pushes: number[][] = [];
       let turned = 0;
       const turn = (e: MouseEvent) => { turned += e.movementX; };
-      addEventListener('keydown', hear);
+      engine.push = (...way: number[]) => { pushes.push(way); push.call(engine, ...way); };
       document.addEventListener('mousemove', turn);
       const at = (type: string, pointerId: number, x: number, y: number) => layer.dispatchEvent(new PointerEvent(type, { pointerId, clientX: x * innerWidth, clientY: y * innerHeight, bubbles: true, cancelable: true, pointerType: 'touch' }));
-      at('pointerdown', 11, 0.2, 0.7); at('pointermove', 11, 0.2, 0.5); at('pointerdown', 12, 0.6, 0.4); // 1 is the mouse
+      at('pointerdown', 11, 0.2, 0.85); at('pointermove', 11, 0.2, 0.6); at('pointerdown', 12, 0.6, 0.4); // 1 is the mouse
       for (let i = 1; i <= 8; i++) { at('pointermove', 12, 0.6 + i / 100, 0.4); await new Promise((r) => setTimeout(r, 40)); }
-      at('pointerup', 11, 0.2, 0.5); at('pointerup', 12, 0.68, 0.4);
-      removeEventListener('keydown', hear);
+      at('pointerup', 11, 0.2, 0.6); at('pointerup', 12, 0.68, 0.4);
+      engine.push = push;
       document.removeEventListener('mousemove', turn);
-      return { ahead: heard.includes('KeyW'), turned };
+      return { ahead: pushes.some((w) => w[1]! > 0.2) && !pushes.at(-1)![1], turned };
     });
-    v.say('two thumbs', [...(heard.ahead ? [] : ['pushing the left one gives no KeyW']), ...(heard.turned > 0 ? [] : ["the right one doesn't turn the camera"])]);
+    v.say('two thumbs', [...(heard.ahead ? [] : ["pushing the left one ahead doesn't fly there, or never stops"]), ...(heard.turned > 0 ? [] : ["the right one doesn't turn the camera"])]);
     await p.locator('#touch button[aria-label=Menu]').tap();
   } else await p.keyboard.press('Escape');
   v.say('back to the menu', (await v.until(`${MODE} === 'paused'`, 3000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
@@ -416,7 +417,7 @@ async function early(v: Visit, base: string) {
   if (v.phone) await p.locator(EARLY).tap();
   else {
     await p.locator('#menu .play').focus();
-    await p.keyboard.press('ArrowDown');
+    await p.keyboard.press('ArrowUp');
     await p.keyboard.press('Enter');
   }
   v.say('Fly early from the title', (await v.until(`${MODE} === 'flying'`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);

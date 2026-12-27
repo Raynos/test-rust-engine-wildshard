@@ -103,9 +103,9 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       await ends();
       await opens();
       await until(() => of('died').length === 3, 'no report of the end after a while');
-      const { text } = of('died')[2]!, rows = text.split('\n').filter((l) => l.includes('pictures a second'));
+      const { text } = of('died')[2]!, rows = text.split('\n').filter((l) => l.includes(' FPS, '));
       assert.match(text, /\ngraphics Low\n/);
-      assert.match(rows[0]!, /^ +\d+ s +(29|30|31)\.\d pictures a second, \d+(\.\d)? MB to the card, 61(\.0)? MB in the drawing worker, the card 35 ms at most so far, the page [\d,]+ ms late, another size$/);
+      assert.match(rows[0]!, /^ +\d+ s +(29|30|31)\.\d FPS, \d+(\.\d)? MB to the card, 61(\.0)? MB in the drawing worker, the card 35 ms at most so far, the page [\d,]+ ms late, another size$/);
       assert.ok(rows.length <= 12 && rows.every((r) => r.length < 220), 'the collector takes 64 KB, and this has to stay far below');
       assert.doesNotMatch(text, /somebody|SM-S921B/);
     });
@@ -126,6 +126,21 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       assert.doesNotMatch(text, /somebody|SM-S921B/);
       assert.match(await shown(), /Browsers can't use this phone's graphics chip yet/i);
       assert.doesNotMatch(await shown(), /chrome:\/\/|every Chrome window/);
+    });
+    await t.test('nothing new for 30 s: only time in view counts, and the report says where the drawing worker is', async () => {
+      await opens();
+      // Ten times as fast, and hidden. In `at` is when it was shown again, on the same clock. It has started anew after a sleep once
+      // already, so it doesn't do that again, 8 s after it is shown: `woke.test.ts`.
+      await chrome.evaluate(`{ window.name = "loading-woke"; const was = performance.now.bind(performance), from = was(); performance.now = () => from + (was() - from) * 10;
+        window.hides = true; Object.defineProperty(document, "hidden", { get: () => window.hides }); document.dispatchEvent(new Event("visibilitychange"));
+        loadingScreen.counts = () => ({ frames: 0, beats: 1, passes: 0, pass: 5 }); } 1`);
+      await sleep(6000);
+      assert.equal(of('silent').length, 0, 'a hidden page gets no pictures, so its silence says nothing');
+      await chrome.evaluate('window.hides = false; document.dispatchEvent(new Event("visibilitychange")); 1');
+      await until(() => of('silent').length === 1, 'no report of the silence in view');
+      const { text } = of('silent')[0]!, [, hidden] = text.match(/\nseen     in view now, hidden once, ([\d.]+) s in all, woke up once, screen kept on: .+\n/) ?? assert.fail(text);
+      assert.ok(Number(hidden) >= 55, `${hidden} s hidden`);
+      assert.match(text, /\npasses   0 done, of 1 frames that the browser gave, now drawing\n/);
     });
     await t.test("scripts that the browser can't read", async () => {
       broken = true;

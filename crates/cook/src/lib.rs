@@ -3,12 +3,14 @@
 pub mod across;
 pub mod astc;
 pub mod back;
+pub mod book;
 pub mod browsers;
 pub mod bvh;
 /// Unfinished, and nothing calls it: here for its own tests alone.
 #[cfg(test)]
 #[allow(dead_code)]
 mod chart;
+pub mod clock;
 pub mod cluster;
 pub mod compare;
 pub mod cook;
@@ -19,12 +21,14 @@ pub mod floor;
 pub mod gaps;
 pub mod grain;
 pub mod ground;
+pub mod holes;
 pub mod levels;
 pub mod light;
 pub mod lit;
 pub mod look;
 pub mod marks;
 pub mod mesh;
+pub mod near;
 pub mod needs;
 pub mod numbers;
 pub mod pages;
@@ -47,6 +51,7 @@ pub mod simplify;
 pub mod size;
 pub mod solid;
 pub mod stand_ins;
+pub mod store;
 pub mod tables;
 pub mod texture;
 pub mod thin;

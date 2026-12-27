@@ -18,6 +18,7 @@ import { lying, plain as named } from './names.ts';
 export const MAY_LACK: Record<string, string> = {
   'client_bg.js': 'the name by which the built engine asks for its functions, and no file',
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
+  'page.html': 'online.ts writes it as the page goes online, and states.js asks for it only where it is',
 };
 
 const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|map|ways|loose|shade|winds|water|carries';
@@ -40,6 +41,8 @@ export function inEngine(text: string): string[] {
   for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
   // `p.beside(name, "wsworld")`, `beside(&made, name, "tables")` and, beside the world's file, `with(url, &made, "kinds")`: all in `params.rs`.
   for (const m of bare.matchAll(/\bbeside\((?:&?[\w.]+, )?[\w:]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
+  // `self.ask(&about(kind).0, "floor")` and `self.ask("world", "grain")` in `floors.rs`, which hands both on to `beside`.
+  for (const m of bare.matchAll(/\bself\.ask\((?:"(\w+)"|[^",]+), "(\w+)"\)/g)) found.push(`data/${m[1] ?? '**'}.${m[2]}`);
   for (const m of bare.matchAll(/\bwith\(\w+, &[\w.]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
   // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
   for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);

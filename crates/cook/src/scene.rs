@@ -1178,7 +1178,7 @@ pub fn shade(pack: &Pack, sources: &[Source], sets: &[Set]) -> Shade {
         }
     }
     let offset = |s: &crate::wspack::Space| s.sun.as_ref()?.offset.as_ref().map(|o| [o.normal, o.along]);
-    Shade::new(trees, &casters, pack.json.spaces.iter().map(|s| offset(s).unwrap_or_default()).collect())
+    Shade::with_book(trees, &casters, pack.json.spaces.iter().map(|s| offset(s).unwrap_or_default()).collect(), &pack.json.zone.slug)
 }
 
 #[cfg(test)]

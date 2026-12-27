@@ -229,6 +229,19 @@
   const ROOM = 10, NAME = 36;
   /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
   let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null, people = 1;
+  /** With two thumbs there is one small line under it: how many frames a second, `#fps`. A new zone's name, or how many
+   *  others are here, takes its place for a moment. */
+  const NEWS_MS = 3500, thumbs = () => "thumbs" in document.documentElement.dataset;
+  let line = "", news = { text: "", until: 0 }, zone = null, met = 1;
+  function lineNow(now, at) {
+    const kind = kindAt(...at.cell);
+    if (kind !== zone) [zone, news] = [kind, { text: kind ? nameOf(kind).toUpperCase() : "", until: now + NEWS_MS }];
+    if (at.people !== met) {
+      if (met <= 1 && at.people > 1) news = { text: `${at.people} PEOPLE HERE`, until: now + NEWS_MS };
+      met = at.people;
+    }
+    return now < news.until ? news.text : "";
+  }
 
   /** What lies over the ground and doesn't turn: ring, arrow and name. And the N, by itself. */
   function paintFrame() {
@@ -242,7 +255,9 @@
       g.stroke();
     }
     arrow(g, c, c, 0, 10 * dots);
-    if (kind) {
+    // With two thumbs the name stands in the line below, and nothing is ever painted outside the ring: on an iPhone two corners of its dark
+    // ground stayed there after it had gone.
+    if (kind && !thumbs()) {
       const text = nameOf(kind).toUpperCase(), size = (narrow ? 12 : 14) * dots, high = (narrow ? 18 : 21) * dots, top = (ROOM * 1.8 + radius * 2) * dots;
       g.font = `700 ${size}px ${WIDE}`;
       if ("letterSpacing" in g) g.letterSpacing = `${(narrow ? 0.05 : 0.1) * size}px`;
@@ -253,10 +268,9 @@
       g.fillRect(Math.round(c - wide / 2), Math.round(top), Math.round(wide), high);
       g.fillStyle = "#e6f2f8";
       g.fillText(text, c, top + high * 0.54, frame.width - 8 * dots);
-      // The server's word that this page can't come in: another release, or it is full.
-      const word = { "-1": "load again to see others", "-2": "too many people" }[people];
-      if (people > 1 || word) {
-        const who = word ?? `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
+      // Why nobody else is here is `states.js`'s to say.
+      if (!thumbs() && people > 1) {
+        const who = `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
         g.font = `600 ${(narrow ? 11 : 12.5) * dots}px ${WIDE}`;
         if ("letterSpacing" in g) g.letterSpacing = "0px";
         const wide = Math.min(frame.width, g.measureText(who).width + 12 * dots);
@@ -305,10 +319,17 @@
     soil = pen.createPattern(ground, "no-repeat");
     paintFrame();
   }
-  function follow() {
+  function follow(now) {
     ticking = requestAnimationFrame(follow);
     const at = world() && here();
-    if (at) paintSmall(at);
+    if (at) {
+      if (thumbs()) {
+        const next = lineNow(now, at);
+        if (next !== line) { line = next; wordsAt = 0; }
+      }
+      paintSmall(at);
+    }
+    if (thumbs()) paintNumbers();
   }
   function paintSmall(at) {
     if (people !== at.people) { people = at.people; paintFrame(); }
@@ -317,12 +338,15 @@
     reach = !reach || calm || Math.abs(wanted - reach) < 1 ? wanted : reach + (wanted - reach) * 0.1;
     const tile = ground.width / 3, c = (ROOM + radius) * dots, scale = radius * dots / reach * CELL / tile;
     pen.clearRect(0, 0, face.width, face.height);
-    soil.setTransform(new DOMMatrix().translateSelf(c, c).rotateSelf(at.heading * 180 / Math.PI).scaleSelf(scale)
-      .translateSelf(-(at.x / CELL - middle[0] + 1.5) * tile, -(at.z / CELL - middle[1] + 1.5) * tile));
+    // The brush is moved, not the pattern: Safari takes a pattern's own transform only the first time it is painted with,
+    // so on an iPhone the ground stood still under the turning N until one came into another zone (2026-12-27).
+    const [x, z] = [at.x / CELL - middle[0] + 1.5, at.z / CELL - middle[1] + 1.5].map((v) => v * tile);
+    pen.setTransform(new DOMMatrix().translateSelf(c, c).rotateSelf(at.heading * 180 / Math.PI).scaleSelf(scale).translateSelf(-x, -z));
     pen.fillStyle = soil;
     pen.beginPath();
-    pen.arc(c, c, radius * dots, 0, 7);
+    pen.arc(x, z, radius * dots / scale, 0, 7);
     pen.fill();
+    pen.resetTransform();
     pen.drawImage(frame, 0, 0);
     pen.drawImage(north, c + Math.sin(at.heading) * radius * dots - north.width / 2, c - Math.cos(at.heading) * radius * dots - north.width / 2);
   }
@@ -335,15 +359,102 @@
     paintSmall({ x: 0, z: 0, cell: [0, 0], heading: 0.5, onFoot: false, people: 2 });
     [middle, reach] = [null, 0];
   }
+
+  // ---- pictures a second ---------------------------------------------------------------------
+  //
+  // With two thumbs only: one short line under the map, always there. The engine's own table, drawn into its picture, lies behind
+  // the buttons on a phone and can't be read there, so it comes only when one asks for it, with a tap on the line or in the
+  // settings, and stands below the buttons. Both are painted in every frame, like the small map and for the same reason.
+
+  const rateFace = make("canvas"), rate = button("", "FPS. Tap for all numbers", () => { menu.turnNumbers(); wordsAt = 0; }, rateFace);
+  const table = make("canvas"), WORDS_MS = 500;
+  rate.id = "fps";
+  table.id = "numbers";
+  rate.hidden = table.hidden = true;
+  let wordsAt = 0;
+  /** What is to be seen on the two, written anew twice a second. */
+  const rateText = make("canvas"), tableText = make("canvas");
+  function paintNumbers() {
+    const now = performance.now();
+    if (now - wordsAt >= WORDS_MS) {
+      wordsAt = now;
+      const says = window.engine2?.says?.() ?? "", [, fps, worst] = /fps +([\d.]+) +worst +([\d.]+)/.exec(says) ?? [];
+      table.hidden = !menu.numbers();
+      writeRate(+fps, +worst);
+      if (!table.hidden) writeTable(says.split("\n"));
+    }
+    for (const [face, text] of [[rateFace, rateText], [table, tableText]]) {
+      if (face.width !== text.width || face.height !== text.height) [face.width, face.height] = [text.width, text.height];
+      const g = face.getContext("2d");
+      g.clearRect(0, 0, face.width, face.height);
+      if (text.width && text.height) g.drawImage(text, 0, 0);
+    }
+  }
+  /** Empties a canvas that is so many CSS pixels large. */
+  function clean(canvas, wide, high) {
+    [canvas.width, canvas.height] = [wide, high].map((v) => Math.round(v * dots));
+    const g = canvas.getContext("2d");
+    g.scale(dots, dots);
+    g.textBaseline = "middle";
+    return g;
+  }
+  /** After a return to the page the engine's last five seconds have a gap in them, and that is no slow frame. */
+  const WORST_MS = 5500, WELL = "#8fe3ff", SLOW = "#ffd27a", BAD = "#ff7a6b";
+  let returned = -WORST_MS;
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) returned = performance.now(); });
+  /** "62 FPS · 24 ms": how fast it draws, and how long the server's answer takes, which only `window.states` knows. */
+  function writeRate(fps, worst) {
+    const wide = rate.clientWidth, g = clean(rateText, wide, rate.clientHeight), HIGH = 18;
+    if (line) {
+      g.font = `700 13px ${WIDE}`;
+      const long = Math.min(wide - 14, g.measureText(line).width), left = Math.min(wide - (small.clientWidth || wide) / 2 - long / 2, wide - long - 7);
+      g.fillStyle = "rgba(6, 14, 22, .78)";
+      g.fillRect(left - 7, 0, long + 14, HIGH);
+      g.fillStyle = "#e6f2f8";
+      g.fillText(line, left, HIGH * 0.54, long);
+      return void (rate.dataset.says = line);
+    }
+    if (!(fps > 0)) return;
+    const net = window.states?.numbers?.(), late = net ? ` · ${net.latency == null ? "--" : `${Math.round(net.latency)} ms`}` : "", drawn = `${Math.round(fps)} FPS`;
+    const gap = performance.now() - returned > WORST_MS && worst > 100, fonts = [`700 13px ${WIDE}`, `500 13px ${WIDE}`];
+    const [a, b] = [drawn, late].map((text, i) => { g.font = fonts[i]; return g.measureText(text).width; });
+    const long = a + b, left = Math.min(wide - (small.clientWidth || wide) / 2 - long / 2, wide - long - 7);   // in the middle under the map, if it fits
+    g.fillStyle = "rgba(6, 14, 22, .78)";
+    g.fillRect(left - 7, 0, long + 14, HIGH);
+    g.fillStyle = "#c4dce8";
+    g.fillText(late, left + a, HIGH * 0.54);
+    g.font = fonts[0];
+    g.fillStyle = fps < 30 || gap ? BAD : fps < 50 ? SLOW : WELL;
+    g.fillText(drawn, left, HIGH * 0.54);
+    rate.dataset.says = drawn + late;                        // for tests: a picture has no words
+  }
+  function writeTable(lines) {
+    const wide = table.clientWidth, EDGE = 8, MOST = 11, face = (px) => `${px}px ui-monospace, Menlo, monospace`;
+    let g = clean(tableText, wide, 1);
+    g.font = face(MOST);
+    const room = parseFloat(getComputedStyle(table).maxHeight) || Infinity;
+    const size = Math.min(MOST, MOST * (wide - 2 * EDGE) / Math.max(1, ...lines.map((l) => g.measureText(l).width)), (room - 2 * EDGE) / lines.length / 1.4), high = size * 1.4;
+    g = clean(tableText, wide, lines.length * high + 2 * EDGE);
+    table.style.height = `${tableText.height / dots}px`;
+    g.fillStyle = "rgba(6, 14, 22, .78)";
+    g.fillRect(0, 0, wide, tableText.height);
+    g.font = face(size);
+    g.fillStyle = "#e6f2f8";
+    lines.forEach((line, i) => g.fillText(line, EDGE, EDGE + (i + 0.5) * high));
+  }
+
   /** Only while somebody flies. */
   function look() {
-    const mode = menu.mode(), on = (mode === "flying" || mode === "touring") && !!world();
-    if (on === !small.hidden) return;
+    const flying = ["flying", "touring"].includes(menu.mode()), on = flying && !!world();
+    if (on === !small.hidden && flying === !!ticking) return;
     small.hidden = !on;
+    rate.hidden = !flying;
+    table.hidden = true;
     cancelAnimationFrame(ticking);
-    if (!on) return;
+    ticking = wordsAt = 0;
+    if (!flying) return;
     fit();
-    follow();
+    ticking = requestAnimationFrame(follow);
   }
 
   // ---- the big map ---------------------------------------------------------------------------
@@ -695,17 +806,18 @@
     // After an error the menu is gone for good and the page lives on. The first click there fetches this script.
     const menuBox = document.getElementById("menu");
     if (!menuBox) return;
-    document.body.append(small, root);
+    document.body.append(small, table, rate, root);
     addEventListener("resize", () => {
       if (!root.hidden) measure();
       if (!small.hidden) fit();
     });
+    // A finger, or the mouse again: the size and the line below are others.
+    new MutationObserver(() => { if (!small.hidden) fit(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-thumbs"] });
     new MutationObserver(look).observe(menuBox, { attributes: true, attributeFilter: ["data-mode"] });
     // The list of zones may come later than this script.
     void (async () => {
       for (const since = performance.now(); !world() && performance.now() - since < NEVER_COMES;) await sleep(500);
       if (!world()) return;
-      document.body.dataset.map = "";                        // for the button in touch.js
       look();
       if (small.hidden) rehearse();
       void whenQuiet();

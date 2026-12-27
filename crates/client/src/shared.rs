@@ -30,6 +30,8 @@ pub enum In {
     /// A thumb's push to the right and ahead, in thousandths.
     PushRight,
     PushAhead,
+    /// And its button's up, or down below 0.
+    PushUp,
     /// Whom to show on foot: 1 nobody, 2 the spirit, 3 Rook, 4 whom the zone says. 0: as the address says.
     Hero,
     /// Goes up by one with a press of B.
@@ -46,6 +48,9 @@ pub enum In {
     Ratio,
     /// Goes up by one when a finger or the mouse goes down: a turn may be about to begin.
     Touched,
+    /// On phones: goes up by one when the page is hidden, and by one when it is seen again. So while it is odd nothing goes to the
+    /// card, and whoever finds it changed knows that the page was away, even if nobody ran meanwhile. See `gpu::device::is_hidden`.
+    Hidden,
     Name,
     Count = In::Name as isize + MOST_LETTERS as isize,
 }
@@ -154,6 +159,7 @@ impl Shared {
         Input {
             keys: self.load(In::Keys),
             push: [In::PushRight, In::PushAhead].map(|i| self.load(i) as f32 / 1000.0),
+            rise: self.load(In::PushUp) as f32 / 1000.0,
             look: [In::LookX, In::LookY].map(|i| self.take(i) as f32 * speed),
             wheel: self.take(In::Wheel) as f32 / 100.0,
         }

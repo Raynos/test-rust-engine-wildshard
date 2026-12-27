@@ -65,6 +65,16 @@ pub mod part {
     pub const OTHERS: usize = 8;
 }
 
+/// The steps of one pass, for `Now::Pass`. 0 is between two. `web/loading.js` has their names, in this order.
+pub mod pass {
+    pub const SHADERS: f64 = 1.0;
+    pub const MOVE: f64 = 2.0;
+    pub const OTHERS: f64 = 3.0;
+    pub const WORLD: f64 = 4.0;
+    pub const DRAW: f64 = 5.0;
+    pub const REST: f64 = 6.0;
+}
+
 /// What is done for everybody else in a picture, in order.
 pub mod heard {
     /// `shapes`: handing one on to the page's own inhabitants.
@@ -255,6 +265,10 @@ pub enum Now {
     Beat,
     Asleep,
     Signs,
+    /// Where the drawing worker is in its pass, see `pass`. Written before each step, so it also says where one hangs.
+    Pass,
+    /// Questions the drawing worker has heard, frames or not: `web/worker.js` counts them.
+    Heard,
     /// Pixels that missing things are off by, near by and anywhere in view.
     NearPx,
     SeenPx,
@@ -335,6 +349,8 @@ pub enum Now {
     Swims,
     /// 1: the board; else `Steed::told`.
     Mount,
+    /// What H would bring here: `Steed::told`. 0: this place has none. -1: nobody knows yet.
+    Steed,
     /// Metres that the waves lift the hero as drawn, or what the hero rides.
     Lifted,
     Stands,
@@ -404,6 +420,28 @@ pub enum Now {
 pub const STREAM_LIMITS: [&str; 7] = [
     "pages", "tiles", "nodes", "entries", "finer", "textures", "view",
 ];
+/// White is well, amber is slow, red is what one feels: the same limits as the line under the small map on a phone.
+const WELL: &str = "#fff";
+const SLOW: &str = "#ffd27a";
+const BAD: &str = "#ff7a6b";
+
+/// `pace`: pictures a second, and the longest wait for one in milliseconds.
+pub fn pace_colour(pace: Option<(f64, f64)>) -> &'static str {
+    match pace {
+        Some((fps, longest)) if fps < 30.0 || longest > 100.0 => BAD,
+        Some((fps, _)) if fps < 50.0 => SLOW,
+        _ => WELL,
+    }
+}
+
+/// `ms`: to the server and back.
+pub fn line_colour(ms: Option<i32>) -> &'static str {
+    match ms {
+        Some(251..) => SLOW,
+        _ => WELL,
+    }
+}
+
 pub const STATES: [&str; 5] = ["loading", "running", "done", "error", "restarting"];
 
 /// `p` from 0 to 1. Sorts `values`.
@@ -996,6 +1034,15 @@ mod tests {
             row
         };
         times.iter().map(row).collect()
+    }
+
+    #[test]
+    fn the_numbers_turn_amber_and_red_where_it_is_felt() {
+        let of = |fps, longest| pace_colour(Some((fps, longest)));
+        assert_eq!([of(60.0, 17.0), of(50.0, 100.0), of(49.0, 30.0)], [WELL, WELL, SLOW]);
+        assert_eq!([of(29.0, 40.0), of(60.0, 101.0)], [BAD, BAD]);
+        assert_eq!([None, Some(250), Some(251)].map(line_colour), [WELL, WELL, SLOW]);
+        assert_eq!(pace_colour(None), WELL);
     }
 
     #[test]

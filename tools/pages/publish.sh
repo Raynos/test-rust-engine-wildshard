@@ -1,9 +1,11 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--server] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
+# If its code or its list of heroes isn't the one of the page online, the server of now would turn it away (docs/network.md): then it
+# only goes up with --server, which says that the new server is started right before it.
 #
 # With --try it does everything but upload. With --gate it does all its checks and then waits, before it uploads anything, until
 # that program, given the folder that goes online, ends with 0.
@@ -43,8 +45,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= card=1 gate= old= heavier= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
+try= people= newserver= card=1 gate= old= heavier= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --server ]; then newserver=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 if [ -n "$heavier" ] && ! [[ $heavier =~ ^[1-9][0-9]*\ +[^\ ]+\ +[^\ ]+\ +[^\ ] ]]; then echo "--heavier wants the megabytes and then the reason in words."; exit 1; fi
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
@@ -61,14 +63,18 @@ cp -R "$dist" "$work/page"
 
 # Is the page made of these page files? Only the name of the build may differ.
 web=$work/commit/web
-"$web/zones.sh" "$web" "$work/commit"/zones/*/ ${MORE_ZONES:-}
+# A zone that goes out in an older state (tools/world/old-zones.json) has to be exactly the file that was marked, with its old pictures.
+old_zones() { REPO=$root node --no-warnings "$work/commit/tools/world/src/old.ts" "$@"; }
+old_zones check "$data" || { echo "Not uploaded: a zone is marked as old, and its file isn't the marked one. Which one stands above."; exit 1; }
+old_zones lay "$work/old-zones" > /dev/null
+"$web/zones.sh" "$web" "$work/commit"/zones/*/ "$work/old-zones"/*/ ${MORE_ZONES:-}
 python3 "$web/one-worker.py" "$work/page/client.js" "$web/worker.js" "$work/worker.js"
 mv "$work/worker.js" "$web/worker.js"
 plain() { sed -E 's/<meta name="(build|engine)" content="[^"]*">//' "$1" > "$2"; }
 plain "$web/index.html" "$work/index-commit" && mv "$work/index-commit" "$web/index.html"
 plain "$work/page/index.html" "$work/index-page"
 wrong=
-for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.txt "$web"/*.html "$web"/menu/*.webp; do
+for file in "$web"/*.js "$web"/*.css "$web"/*.webp "$web"/*.txt "$web"/*.png "$web"/*.webmanifest "$web"/*.html "$web"/menu/*.webp; do
   name=${file#"$web/"} there=$work/page/${file#"$web/"}
   [ "$name" != index.html ] || there=$work/index-page
   cmp -s "$file" "$there" || wrong="$wrong $name"
@@ -97,6 +103,10 @@ echo "page and tools: commit $commit; engine: $engine"
 # The check of the zones' shaders has to know the engine that goes online, or no zone passes at the next cook.
 (cd "$work/commit" && node --test tools/shaders/check.test.ts) || exit 1
 
+# No zone goes online with leftovers of its travel version or a map of another build. The tests allow both for a while.
+going=(); for f in "$data"/*.wshard; do going+=("$(basename "$f" .wshard)"); done
+node --no-warnings "$work/commit/tools/world/src/ready.ts" "${going[@]}" || { echo "Not uploaded: a zone isn't ready. What is left stands above."; exit 1; }
+
 # The world's folder, and the music beside it if the page plays any. Music is never in git: tools/music makes it.
 mkdir "$work/in"
 ln -s "$data"/* "$work/in/"
@@ -123,7 +133,7 @@ passed=$root/out/passed.txt
 . "$work/commit/tools/pages/passed.sh"
 things "$work/commit" "$work/page" "$work/index-page" "$work/data" "$world" "$work" || { echo "Not uploaded: what the checks depend on can't be read."; exit 1; }
 browsers > "$work/browsers.sums" 2>/dev/null || : > "$work/browsers.sums"
-git ls-tree -r HEAD -- zones crates tools/whole Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
+git ls-tree -r HEAD -- zones crates tools/whole tools/world/old-zones.json tools/world/src/old.ts Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
 all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
 
 # The start keeps what it has reached: when the download begins, and that nothing comes twice.
@@ -171,6 +181,23 @@ elif gh release view $tag >/dev/null 2>&1; then
 fi
 # It belongs to the checks that compare with it: after the next upload that is another page.
 { if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
+
+# Does the server that runs now let this page in? release.ts ends with 0 if so, and with 3 if not.
+if [ -n "$people" ] && [ -n "$was" ]; then
+  # The engine's commit as the page online says it: "1b13043d", or with what was added behind it.
+  before=$(sed -nE 's/.*<meta name="engine" content="([0-9a-f]+).*/\1/p' "$was/index.html" | head -1)
+  traits=$(names list | grep -E '^world(-[0-9]+)?\.traits$' | head -1 || true)
+  for from in "$work/was/data" "$old" "$work/data"; do [ -z "$traits" ] || [ -z "$from" ] || [ ! -e "$from/$traits" ] || { traits=$from/$traits; break; }; done
+  [ -e "$traits" ] && [ -e "$work/in/$world.traits" ] || { echo "Not uploaded: the list of heroes online and the new one can't be compared."; exit 1; }
+  fits=0
+  # In the repository, since both commits are read out of it.
+  node "$root/tools/people/release.ts" "$before" HEAD --heroes "$traits" "$work/in/$world.traits" || fits=$?
+  case $fits in
+  0) ;;
+  3) [ -n "$newserver" ] || { echo "Not uploaded: the server that runs now would turn this page away. If the new one goes up right before it, say --server."; exit 1; } ;;
+  *) echo "Not uploaded: whether the server that runs now lets this page in can't be said. Why stands above."; exit 1 ;;
+  esac
+fi
 
 # Do the zones' textures fit into the pools? Before the others: some of them measure times.
 textures_fit() {
@@ -232,7 +259,7 @@ made_by_this_code() {
 the_app() { once app "$work/page.sums" "$work/source.sums" -- app_compiles; }
 app_compiles() {
   # The Mac app is made of the same crates and lies outside the workspace.
-  CARGO_TARGET_DIR=$root/target-app "$work/commit/tools/app/builds.sh" || {
+  REPO=$root CARGO_TARGET_DIR=$root/target-app "$work/commit/tools/app/builds.sh" || {
     echo "Not uploaded: the Mac app doesn't compile from this commit. Why stands above."
     exit 1
   }

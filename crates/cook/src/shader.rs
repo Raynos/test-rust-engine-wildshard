@@ -1,6 +1,6 @@
 //! Packs a zone's shader functions into groups that are compiled as one job each.
 
-use crate::wspack::{Pack, Result, Side};
+use crate::wspack::{Pack, Result, ShaderModule, Side};
 use format::hash16;
 use format::types::{ShaderFunction, ShaderGroup};
 use format::write::ShardParts;
@@ -87,6 +87,17 @@ fn grouped(pack: &Pack, most: usize, steps: u32) -> Vec<Vec<usize>> {
         .unwrap_or_else(|| pack_up(&heavy, false))
 }
 
+/// The first mark in a shader's text that this cook doesn't know. The kit writes marks as constants that begin with `ws_`, and one
+/// that is only passed on would be lost without a word: the page reads them where the cook has put them, not from the text.
+fn unknown_mark(s: &ShaderModule) -> Option<&str> {
+    let known = format::far::matt_of(&s.wgsl, &s.name).map(|_| format!("ws_matt_{}", s.name));
+    let marks = s.wgsl.match_indices("const ws_").map(|(at, _)| {
+        let rest = &s.wgsl[at + 6..];
+        &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len())]
+    });
+    marks.into_iter().find(|m| Some(*m) != known.as_deref())
+}
+
 /// Fills the shader tables. Returns the function number of each of the pack's shaders.
 pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
     let list = &pack.json.shaders;
@@ -110,6 +121,9 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
                 "{what}: {} nodes and {} textures; at most {steps} and {FUNCTION_TEXTURES}",
                 s.nodes, s.textures
             ));
+        }
+        if let Some(mark) = unknown_mark(s) {
+            return Err(format!("{what}: this cook doesn't know its mark '{mark}', or what it says there. Take a cook as new as the kit that built the pack"));
         }
         if s.max_offset > MAX_OFFSET {
             return Err(format!("{what}: moves points {} m; more than {MAX_OFFSET} is a mover", s.max_offset));
@@ -165,7 +179,7 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wspack::{Alpha, Budget, PackBuilder, ShaderModule, SurfaceUse};
+    use crate::wspack::{Alpha, Budget, PackBuilder, SurfaceUse};
 
     /// A zone with this many shaders of so many steps: how many groups it gets, or what the cook says.
     fn cooked(count: usize, nodes: u32, budget: Option<(usize, u32, &str)>) -> Result<usize> {
@@ -186,6 +200,29 @@ mod tests {
         let pack = Pack::read(&b.finish())?;
         let mut out = ShardParts::default();
         group_shaders(&pack, &mut out).map(|_| out.shader_groups.len())
+    }
+
+    #[test]
+    fn a_mark_that_this_cook_does_not_know_is_no_silent_loss() {
+        let says = |mark: &str| {
+            let mut b = PackBuilder::new("test", [0.0; 6]);
+            b.json.shaders = vec![ShaderModule {
+                name: "sand".into(),
+                wgsl: format!("{mark}\nfn surface_sand() {{}}"),
+                hash: String::new(),
+                nodes: 1,
+                textures: 0,
+                max_offset: 0.0,
+                uses_extra: vec![],
+                animated: false,
+            }];
+            group_shaders(&Pack::read(&b.finish())?, &mut ShardParts::default()).map(|_| ())
+        };
+        assert_eq!(says(""), Ok(()));
+        assert_eq!(says("const ws_matt_sand = 31u;"), Ok(()));
+        for (mark, named) in [("const ws_glint_sand = 3u;", "ws_glint_sand"), ("const ws_matt_sand = 40u;", "ws_matt_sand"), ("const ws_matt_rock = 3u;", "ws_matt_rock")] {
+            assert!(says(mark).unwrap_err().contains(&format!("doesn't know its mark '{named}'")), "{mark}");
+        }
     }
 
     #[test]

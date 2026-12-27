@@ -1,9 +1,9 @@
 {
   "light": {
-    "outside": [0.298, 0.211, 1.03]
+    "outside": [0.298, 0.106, 1.03]
   },
   "lamps": {
-    "outside": [15, 2493]
+    "outside": [15, 960]
   },
   "ways": {
     "ride board-east": [1],
@@ -15,7 +15,7 @@
     "spawns": [1]
   },
   "solids": {
-    "ground, mud": [1, 251353],
+    "ground, mud": [1, 251333],
     "jetty/Mesh# (solid), wood": [1, 26],
     "mangroves/mangrove-#-post (solid), wood": [70, 2747],
     "raft/Mesh# (solid), wood": [1, 16.1],
@@ -31,23 +31,23 @@
     "board-west": [1],
     "raft": [1]
   },
-  "water": {
-    "water": [96]
-  },
+  "water": {},
   "textures": {},
   "plants": {},
   "materials": {
     "bark": [31920],
-    "cap-cyan": [15752],
+    "board-glow": [72],
+    "cage": [1920],
+    "cap-cyan": [15680],
     "cap-pink": [7840],
     "fireflies": [1800],
-    "land-and-verges": [131072],
+    "land-and-verges": [80000],
     "lantern": [2112],
     "leaf": [28000],
     "lotus": [150],
     "pad": [2200],
-    "plank": [2424],
-    "reed": [780],
+    "plank": [504],
+    "reed": [520],
     "rune": [1536],
     "spores": [600],
     "stone": [354],
@@ -58,7 +58,7 @@
     "board-north/glow": [72, 6],
     "caps-cyan/Mesh#": [23520, 420],
     "fireflies/Mesh#": [2400, 1200],
-    "ground": [131072, 1],
+    "ground": [80000, 1],
     "jetty/pile": [96, 4],
     "jetty/plank": [144, 12],
     "lanterns/lantern-#/cage": [1920, 6],
@@ -68,7 +68,7 @@
     "mangroves/mangrove-#/bark": [31920, 70],
     "mangroves/mangrove-#/crown": [28000, 70],
     "raft/log": [192, 6],
-    "reeds/Mesh#": [780, 260],
+    "reeds/Mesh#": [520, 260],
     "shrine/bowl": [154, 1],
     "shrine/bowl-rune": [384, 1],
     "shrine/platform": [96, 1],

@@ -2,6 +2,8 @@
 space outside
 space mines
 space heartwood
+mover mill wheel
+mover owl over Dawnward
 mover whisper lift
 mover elk-north
 mover elk-south

@@ -3,6 +3,9 @@
 //! that proof alone: every step by itself, and where the zone's edges are open. `cook pieces <in.wspack>` lists the props that
 //! a zone holds many times over without saying that they are copies.
 //! `cook <in.wspack> <out.wshard> rounded` keeps places only as fine as they can be seen, for the new form.
+//! `cook <in.wspack> <out.wshard> near=x,z,60` makes a trial file of what lies within 60 m of a place, for a quick look.
+//! `cook holes <in.wspack>...` reads packs before they are cooked: whether the zone's own shape is shut at the line where the
+//! road ring begins. It ends with 1 if one has a hole, and with 3 if none has but one can't be judged.
 //! `cook compare <old.wshard> <new.wshard>` sets their sizes and costs side by side. It refuses files that were cooked with other
 //! switches, unless one adds `anyway`.
 //! `cook renew <in.wshard> <out.wshard>` writes a finished file in the new form and compares the two.
@@ -32,6 +35,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, path] if cmd == "check" => {
             let file = read(path)?;
             println!("{}", cook::cooked_by(&file)?);
+            cook::near::refuse_file(&file, "No release takes it: cook the zone without `near`.")?;
             // The proof runs whatever the streamer says, so that both are known.
             let fits = cook::streamable(&file);
             let needs = cook::needs::needs(&format::Shard::parse(&file).map_err(|e| e.to_string())?)?;
@@ -91,6 +95,10 @@ fn run(args: &[String]) -> Result<(), String> {
         // colour of steps 0 to 2, `--frozen`: finished light from afar, see `renew::Form`.
         [cmd, input, output, more @ ..] if cmd == "renew" && more.iter().filter(|m| !m.starts_with("--")).count() < 2 => {
             let old = read(input)?;
+            // The page takes the new form only, so a trial may be written in it, if one says so.
+            if !more.iter().any(|m| m == "--trial") {
+                cook::near::refuse_file(&old, "No release takes it: cook the zone without `near`, or add --trial to look at it.")?;
+            }
             let form = cook::renew::Form { near_first: more.iter().any(|m| m == "--near-first"), frozen: more.iter().any(|m| m == "--frozen"), linked: more.iter().any(|m| m == "--linked"), ..Default::default() };
             let sources = match more.iter().find(|m| !m.starts_with("--")) {
                 Some(pack) => Some(cook::texture::sources_of(&read(pack)?)?),
@@ -188,9 +196,11 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
             let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, ..Default::default() };
+            // `near=x,z,60`: a quick look at what lies round that place, see `near`. The borders of so little don't matter.
+            options.near = how.iter().find_map(|h| h.strip_prefix("near=")).map(cook::near::Near::read).transpose()?;
             // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
             if let Some(h) = how.iter().find_map(|h| h.strip_prefix("held=")) {
                 options.open = cook::rim::named(&String::from_utf8_lossy(&read(h)?))?;
@@ -198,7 +208,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let pack = read(input)?;
             // `shut`: cooks again where a border opens, with the outline held there. As many cooks more as that takes.
             // `shut=<file>`: that file is what this cook made of the pack before, so the first one is done.
-            let (file, report) = match how.iter().find(|h| h.starts_with("shut")) {
+            let (file, report) = match how.iter().find(|h| h.starts_with("shut") && options.near.is_none()) {
                 Some(h) => cook::rim::cook_shut(&pack, &options, h.strip_prefix("shut=").map(read).transpose()?)?,
                 None => cook::cook(&pack, &options).map(|c| (c.file, c.report.text))?,
             };
@@ -206,7 +216,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] | cook check <file.wshard> | cook border <file.wshard> \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
@@ -218,10 +228,37 @@ fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
+/// Reads every pack. The worst verdict counts.
+fn holes(paths: &[String]) -> Result<ExitCode, String> {
+    use cook::holes::Verdict;
+    let mut worst = 0;
+    for p in paths {
+        let told = std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| cook::holes::read(&b)).map_err(|e| format!("{p}: {e}"))?;
+        println!("{}", told.text());
+        worst = match told.verdict() {
+            Verdict::Hole => 1,
+            Verdict::NotJudged if worst != 1 => 3,
+            _ => worst,
+        };
+    }
+    Ok(ExitCode::from(worst))
+}
+
 fn main() -> ExitCode {
     cook::set_threads();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
+    if let [cmd, paths @ ..] = &args[..]
+        && cmd == "holes"
+        && !paths.is_empty()
+    {
+        return holes(paths).unwrap_or_else(|e| {
+            eprintln!("cook: {e}");
+            ExitCode::FAILURE
+        });
+    }
+    let done = run(&args);
+    cook::store::close();
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("cook: {e}");

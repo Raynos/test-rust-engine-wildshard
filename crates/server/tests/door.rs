@@ -2,6 +2,7 @@
 //! what they hear.
 
 use net::{Hello, Mine, News, State, Welcome, Why};
+use server::live::RESTARTS;
 use server::wire::{Gone, WebSocket, Wire};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -252,4 +253,23 @@ fn a_page_that_talks_as_pages_do_is_never_cut_off() {
         }
     }
     assert!(is_in && news > 5, "{is_in} {news}");
+}
+
+#[test]
+fn told_to_end_it_says_to_everybody_that_it_starts_again() {
+    let mut s = Server::alone();
+    let mut pages: Vec<TcpStream> = (1..4).map(|i| s.enter(&format!("192.0.2.{i}"))).collect();
+    for page in &mut pages {
+        page.write_all(&frame(&Hello::OURS.write())).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // As systemd does it.
+    let kill = Command::new("kill").args(["-TERM", &s.0.id().to_string()]).status();
+    assert!(kill.unwrap().success());
+    let since = Instant::now();
+    for page in &mut pages {
+        assert_eq!(last_word(page), is(RESTARTS));
+    }
+    assert!(s.0.wait().unwrap().success());
+    assert!(since.elapsed() < Duration::from_secs(3), "{:?}", since.elapsed());
 }

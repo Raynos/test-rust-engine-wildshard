@@ -84,7 +84,7 @@ impl Input {
         let [right, ahead] = self.push;
         Vec3::new(
             axis(keys::RIGHT, keys::LEFT) + right,
-            axis(keys::UP, keys::DOWN),
+            axis(keys::UP, keys::DOWN) + self.rise,
             axis(keys::BACK, keys::FORWARD) - ahead,
         )
     }
@@ -96,6 +96,8 @@ pub struct Input {
     pub keys: i32,
     /// A thumb's push to the right and ahead, each from -1 to 1.
     pub push: [f32; 2],
+    /// How much a thumb on a button wants to go up, from -1 to 1.
+    pub rise: f32,
     /// Mouse movement in pixels.
     pub look: [f32; 2],
     /// Wheel steps; up is faster.
@@ -263,7 +265,7 @@ impl Camera {
         let way = input.way();
         let push = self.rotation() * way.with_y(0.0) + Vec3::Y * way.y;
         let top = top_speed(height);
-        let push = if input.push == [0.0; 2] {
+        let push = if input.push == [0.0; 2] && input.rise == 0.0 {
             push.normalize_or_zero()
         } else {
             push.clamp_length_max(1.0)
@@ -338,6 +340,15 @@ mod tests {
         // Not faster aslant, nor with a key as well.
         assert!(speed([1.0, 1.0], 0).length() < 1.01 * whole.length());
         assert!(speed([0.0, 1.0], keys::FORWARD).distance(whole) < 0.01 * whole.length());
+        // A button's up is as gentle, alone and beside the stick.
+        for push in [[0.0; 2], [0.0, 0.2]] {
+            let input = Input { push, rise: 0.3, ..Input::default() };
+            let mut c = Camera::new(WorldPos::default(), 0.4, 0.0);
+            for _ in 0..600 {
+                c.step(input, 1.0 / 120.0, 100.0);
+            }
+            assert!((c.velocity.y - 0.3 * whole.length()).abs() < 0.01 * whole.length());
+        }
     }
 
     fn fly(c: &mut Camera, held: i32, seconds: f32, height: f32) {
@@ -388,6 +399,7 @@ mod tests {
             let input = Input {
                 keys: some(64) as i32,
                 push: [0.0; 2],
+                rise: 0.0,
                 look: [some(41) - 20.0, some(41) - 20.0],
                 wheel: (some(9) - 4.0) * 0.25,
             };

@@ -178,7 +178,7 @@ window.benchmark = (() => {
   function longResult({ rows, data }, r, pieces, m) {
     const ms = (x) => (x === null ? "not known" : `${x.toFixed(1)} ms`), own = [];
     for (const p of pieces) {
-      own.push({ name: `${p.from} to ${p.to} s`, value: `${p.fps.toFixed(1)} pictures a second, ${p.late} late; 99 of 100 within ${ms(p.gap.p99)}, longest ${ms(p.gap.max)}; yardstick ${ms(p.yard)}`, ...(p.fps >= AS_GOOD_AS_60 ? {} : { bad: true }) });
+      own.push({ name: `${p.from} to ${p.to} s`, value: `${p.fps.toFixed(1)} FPS, ${p.late} late; 99 of 100 within ${ms(p.gap.p99)}, longest ${ms(p.gap.max)}; yardstick ${ms(p.yard)}`, ...(p.fps >= AS_GOOD_AS_60 ? {} : { bad: true }) });
     }
     own.push({ name: "Picture", value: `${r.width} x ${r.height}` });
     if (r.memory) own.push({ name: "Memory the engine asked for", value: `${mb(r.memory.pool_bytes + r.memory.target_bytes)} on the card, ${mb(r.memory.wasm_bytes)} beside it`, note: "the browser takes more, which no page can see" });
@@ -190,7 +190,7 @@ window.benchmark = (() => {
     if (m.stopped) [good, verdict] = [null, "Stopped. The numbers are from what was flown."];
     else if (m.hidden) [good, verdict] = [null, "The page was hidden for a while, so these numbers say nothing. Please run it again."];
     else if (!whole) [good, verdict] = [false, "It didn't fly to its end."];
-    else verdict = `${good ? "Steady" : "Not steady"}: ${worst.fps.toFixed(1)} pictures a second in the worst half minute, ${pieces.at(-1).fps.toFixed(1)} in the last.`;
+    else verdict = `${good ? "Steady" : "Not steady"}: ${worst.fps.toFixed(1)} FPS in the worst half minute, ${pieces.at(-1).fps.toFixed(1)} in the last.`;
     if (slower !== null) verdict += ` At the end the same work took this device ${slower.toFixed(1)} times as long as at the start.`;
     return report("three minutes", verdict, good, [...own, ...rows], { ...data, pieces, stopped: m.stopped, hidden: m.hidden, engine: r.memory ?? null, width: r.width, height: r.height });
   }
@@ -245,10 +245,10 @@ window.benchmark = (() => {
     const hz = Math.round(1000 / m.period), share = (x) => `${(100 * x).toFixed(x > 0.99 ? 2 : 1)}%`, ms = (x) => (x === null ? "not known" : `${x.toFixed(1)} ms`);
     const own = [];
     const row = (name, value, more = {}) => own.push({ name, value, ...more });
-    row("On time", `${share(onTime)} of the pictures, at ${hz} a second`, onTime >= 0.999 ? {} : { bad: true });
+    row("On time", `${share(onTime)} of the frames, at ${hz} FPS`, onTime >= 0.999 ? {} : { bad: true });
     for (const l of legs) {
-      row(`At ${l.name}`, `${l.fps.toFixed(0)} pictures a second drawn, ${share(l.onTime)} on time, ${l.late} late, ${l.skipped} skipped because the card was behind`, l.onTime >= 0.999 ? {} : { bad: true });
-      row("  from one picture to the next", `half within ${ms(l.gap.p50)}, 99 of 100 within ${ms(l.gap.p99)}, longest ${ms(l.gap.max)}`);
+      row(`At ${l.name}`, `${l.fps.toFixed(0)} FPS, ${share(l.onTime)} on time, ${l.late} late, ${l.skipped} skipped because the card was behind`, l.onTime >= 0.999 ? {} : { bad: true });
+      row("  from frame to frame", `half within ${ms(l.gap.p50)}, 99 of 100 within ${ms(l.gap.p99)}, longest ${ms(l.gap.max)}`);
       row("  work of the card", l.card.n ? `half within ${ms(l.card.p50)}, 99 of 100 within ${ms(l.card.p99)}` : "not measured");
       row("  detail held", `land ${l.detail ?? "?"}, models ${l.copies ?? "?"}, picture ${l.picture ?? "?"}`, { note: "1 is all of it" });
     }
@@ -262,9 +262,9 @@ window.benchmark = (() => {
     let good = onTime >= 0.999 && legs.length === 3 && !r.device_losses && !r.gpu_errors, verdict;
     if (m.stopped) [good, verdict] = [null, `Stopped after ${m.lasted.toFixed(0)} s. The numbers are from what was flown.`];
     else if (m.hidden) [good, verdict] = [null, "The page was hidden for a while, so these numbers say nothing. Please run it again."];
-    else if (!pictures) [good, verdict] = [false, "No picture was drawn."];
-    else if (good) verdict = `Smooth: ${share(onTime)} of the pictures on time, at ${hz} a second.`;
-    else verdict = `Not smooth: ${share(onTime)} of the pictures on time, at ${hz} a second. Worst at ${slowest.name}.`;
+    else if (!pictures) [good, verdict] = [false, "No frame was drawn."];
+    else if (good) verdict = `Smooth: ${share(onTime)} of the frames on time, at ${hz} FPS.`;
+    else verdict = `Not smooth: ${share(onTime)} of the frames on time, at ${hz} FPS. Worst at ${slowest.name}.`;
     Object.assign(data, { hz, period: round(m.period, 3), onTime, legs, settled_ms: Math.round(m.settled), seconds: round(m.lasted, 1), stopped: m.stopped, hidden: m.hidden, engine: r.memory ?? null, width: r.width, height: r.height, build: r.build ?? null });
     return report("benchmark", verdict, good, [...own, ...rows], data);
   }

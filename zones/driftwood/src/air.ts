@@ -3,7 +3,7 @@
 import type { Winds } from '@engine2/sdk';
 import { CEIL } from '../shaders/common.ts';
 import { CURRENTS } from './currents.ts';
-import type { Travels } from './ways.ts';
+import { KEEP_RISER, type Travels } from './ways.ts';
 
 /** Metres a second on a root lift, how wide it is, and what it lets go with. (The room does 28 to 34, on rails. Air loses somebody in the bends at that.) */
 const LIFT = { speed: 20, wide: 2, lets: 3 } as const;
@@ -27,6 +27,8 @@ export function air(winds: Winds, travel: Travels): void {
   for (const c of CURRENTS) winds.stream(`${c.id} river`, { along: c.round ? [...c.points, c.points[0]!] : c.points, radius: c.radius, speed: c.speed });
   // (one that would run up into an island's root ends under it, and leads nowhere)
   for (const r of travel.risers) if (r.water || r.topY > CEIL) winds.lift(r.id, { at: [r.x, r.floorY, r.z], top: r.topY, radius: r.r, speed: r.speed });
+  // The Keep's own lets nobody go over the hole they came up through: the room flings them out over its wall, 18 m a second, into the bowl's water.
+  { const { x, z, r, y0, speed } = KEEP_RISER; winds.stream('riser_keep_eye', { along: rounded([[x, y0 - 1, z], [x, 3, z], [x - 36, 1, z]], 12), radius: r, speed, lets: 14 }); }
   for (const v of travel.vents) winds.lift(v.id, { at: [v.x, v.y0, v.z], top: v.y1, radius: v.r, speed: v.speed });
   for (const l of travel.lifts) {
     const up = rounded(l.path.map(p3));
