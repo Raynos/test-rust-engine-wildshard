@@ -10,7 +10,7 @@ import { leftovers } from '../src/ready.ts';
 
 const ZONES = resolve(import.meta.dirname, '../../../zones'), list = JSON.parse(readFileSync(LIST, 'utf8')) as Record<string, Room>;
 /** These still have a travel version. The list only gets shorter: a zone that has lost it must leave the list. */
-const STILL = ['brasscap', 'nine-dragon', 'pine-hollow', 'village'];
+const STILL = ['brasscap', 'nine-dragon', 'pine-hollow'];
 const again = (z: string): string => `If ${z} was taken anew on purpose: node tools/world/src/rooms.ts --write ${z}`;
 
 test('every zone is the room it was taken from, at the commit that the list names', () => {

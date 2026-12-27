@@ -1,11 +1,10 @@
-// From the trailer: hub/core/mesh.js at shard-showcase@65485a9eae81. Changed: a mesh may have places in a picture, small boxes have no worn edges, stones are one step coarser, surface() is gone, and hex() fits colours to the engine's curve.
+// From the trailer: hub/core/mesh.js at shard-showcase@65485a9eae81. Changed: a mesh may have places in a picture, small boxes have no worn edges, stones are one step coarser, and surface() is gone.
 // Building shapes in code: points, faces and a colour on each point, merged
 // into one mesh per material.
 import * as THREE from 'three';
-import { grade } from './grade.js';
 import { noise2 } from './rng.js';
 
-export const hex = (h, k = 1) => { const c = new THREE.Color(h); return grade([c.r * k, c.g * k, c.b * k]); };
+export const hex = (h, k = 1) => { const c = new THREE.Color(h); return [c.r * k, c.g * k, c.b * k]; };
 export const tint = (c, k, warm = 0) => [c[0] * k * (1 + warm), c[1] * k, c[2] * k * (1 - warm)];
 
 export class Mesher {
