@@ -181,8 +181,9 @@ pub struct Params {
     pub frame: bool,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
-    /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone.
-    pub makers: u32,
+    /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone. Without a word
+    /// about it the browser's engine decides: `makers_of`.
+    pub makers: Option<u32>,
     /// Every shader is new to this card, another time for each number but 0.
     pub fresh: u32,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
@@ -281,7 +282,7 @@ impl Default for Params {
             frame: true,
             lacks: Lacks::default(),
             fresh: 0,
-            makers: 0,
+            makers: None,
             clock: false,
             ms: 6.0,
             hide: 0,
@@ -521,7 +522,7 @@ impl Params {
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
-            "makers" => self.makers = between(value, 0, 6)?,
+            "makers" => self.makers = Some(between(value, 0, 6)?),
             "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
@@ -563,6 +564,13 @@ fn file_name(s: &str) -> Option<String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
     let good = !s.is_empty() && !s.starts_with('.') && s.chars().all(plain);
     good.then(|| s.into())
+}
+
+/// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
+/// while its card makes one, on a Mac as on a phone: an iPhone 13 flew 57 s after a first visit began, and with a helper
+/// after 9. Every browser on an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
+pub fn makers_of(name: &str) -> u32 {
+    (name.contains("AppleWebKit/") && !name.contains("Chrome/")) as u32
 }
 
 #[cfg(test)]
@@ -611,6 +619,28 @@ mod tests {
         assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    #[test]
+    fn a_helper_makes_the_shaders_in_safaris_engine_only() {
+        const KIT: &str = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+        let phone = format!("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) {KIT}");
+        let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+        let safari = [
+            format!("{phone} Version/27.2 Mobile/15E148 Safari/604.1"),
+            format!("{phone} CriOS/159.0.0.0 Mobile/15E148 Safari/604.1"),
+            format!("{phone} Mobile/15E148"), // a page inside an app
+            format!("{mac} {KIT} Version/27.2 Safari/605.1.15"),
+        ];
+        assert!(safari.iter().all(|name| makers_of(name) == 1));
+        let others = [
+            format!("{mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36".into(),
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) Gecko/20100101 Firefox/148.0".into(),
+        ];
+        assert!(others.iter().all(|name| makers_of(name) == 0));
+        // The address goes before it.
+        assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }
 
     #[test]

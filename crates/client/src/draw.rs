@@ -37,7 +37,7 @@ use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
 use crate::needs::Shaders;
 use crate::others::Other;
-use crate::params::{Choice, Mode, Params};
+use crate::params::{Choice, Mode, Params, makers_of};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Machine, Share, Taken};
@@ -1871,7 +1871,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers, ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1939,6 +1939,9 @@ async fn run(
     let word = |name| get(data, name).as_string().unwrap_or_default();
     let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    let navigator = get(scope, "navigator");
+    let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
+    params.makers.get_or_insert(makers_of(&browser));
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
@@ -1949,7 +1952,7 @@ async fn run(
         .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
     tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
-    let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
+    let memory = get(&navigator, "deviceMemory").as_f64();
     let phone = get(data, "phone").is_truthy();
     // The files come in while the card gets ready.
     let loading = params
@@ -1970,7 +1973,7 @@ async fn run(
     let limits = Limits {
         live: params.cap,
         // A helper makes them one after another, and which is next is better said as late as can be.
-        outstanding: if params.makers > 0 { 1 } else { params.compiles },
+        outstanding: if params.makers > Some(0) { 1 } else { params.compiles },
         ..Limits::default()
     };
     let mut size;
@@ -1980,7 +1983,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers, ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
