@@ -43,7 +43,7 @@ const NOT_HERE: [string, string][] = [
   ['Your pack looks full', 'shop'], ['Bounty board', 'fight'], ['Shiny things for Tuft', 'shop'], ['Lanterns! Lovely', 'shop'], ['Buy two', 'shop'], ['Ferry’s a penny', 'price'],
 ];
 /** Lines from before that morning that are as true on it: no gloom, no errand and no shop in them. They come after the morning's own, so that who talks again hears more. */
-const STILL_TRUE = ['You look peaky.', 'Wipe your feet, dear.', 'Hm.', 'The stones speak to those who listen.', 'What has a face but no mouth', 'I read the stones.', 'Hobb sees you.', 'The crag is Hobb’s.', 'Last quarryman, that’s me.',
+const STILL_TRUE = ['You look peaky.', 'Wipe your feet, dear.', 'Hm.', 'The stones speak to those who listen.', 'What has a face but no mouth', 'I read the stones.', 'Hobb sees you.', 'The crag is Hobb’s.', 'Bog’s quiet today.', 'Last quarryman, that’s me.',
   'Flour everywhere!', 'Wheel turns, stones grind', 'Hm-hm. Up-top walks down.', 'Sit, sprout.', 'A lantern tells where you are.', 'Up or down? Lift goes both.', 'Hold the rail.'];
 /** What they are, without what the player gets from them. */
 const trade = (role: string): string => role.split(' · ').filter((w) => !/^(quests|levels .*|weapons|upgrades|packs|trinkets)$/i.test(w)).join(' · ');
