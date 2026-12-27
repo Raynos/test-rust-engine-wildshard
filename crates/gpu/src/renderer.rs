@@ -179,8 +179,8 @@ pub struct Renderer {
     /// Pages in the cut, or 0 while somebody else has placed the clusters.
     entries: u32,
     first_copy: u32,
-    /// Blocks of plants in the next frame.
-    jobs: u32,
+    /// Blocks of plants in the next frame, as they lie on the card.
+    jobs: Vec<FieldJob>,
     /// The camera is where bright things have the wide glow.
     wide: Cell<bool>,
     // Reused every frame.
@@ -360,7 +360,7 @@ impl Renderer {
             sun: None,
             entries: 0,
             first_copy: 0,
-            jobs: 0,
+            jobs: Vec::with_capacity(sizes.jobs as usize),
             wide: Cell::new(false),
             cover,
             trunks,
@@ -489,8 +489,12 @@ impl Renderer {
 
     /// Plants of fields near the camera, for the next frame. Only with `show_cut`.
     pub fn grow(&mut self, jobs: &[FieldJob]) {
-        self.pools.write_jobs(jobs);
-        self.jobs = jobs.len() as u32;
+        // At rest they are the same in every picture.
+        if self.jobs != jobs {
+            self.pools.write_jobs(jobs);
+            self.jobs.clear();
+            self.jobs.extend_from_slice(jobs);
+        }
     }
 
     pub fn set_skies(&mut self, skies: [Option<Handle>; SKIES]) {
@@ -799,7 +803,7 @@ impl Renderer {
             self.pools.write(&self.engine.looks, after, &[scaled]);
             self.scaled = scaled;
         }
-        row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
+        row.counts = [frame as u32, self.entries, self.first_copy, self.jobs.len() as u32];
         let hiding = view.hiding && self.entries > 0;
         row.soft[3] = hiding as u32 as f32;
         let sun = self.sun_due(view, &mut row, frame);
@@ -901,7 +905,7 @@ impl Renderer {
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
             let unasked = sun && (again || matches!(step, 3 | 5 | 7 | 8 | 9));
-            if placed || unasked || step == 3 && self.jobs == 0 {
+            if placed || unasked || step == 3 && self.jobs.is_empty() {
                 continue; // the clusters are already placed, or nothing grows here
             }
             if let (Some((trunks, groups)), 4, false) = (trunks, step, again) {
@@ -921,7 +925,7 @@ impl Renderer {
                 0 => pass.dispatch_workgroups(self.entries.div_ceil(64)),
                 1 => pass.dispatch_workgroups_indirect_with_u32(&steps.spots, 0),
                 2 => pass.dispatch_workgroups_indirect_with_u32(&steps.chores, 0),
-                3 => pass.dispatch_workgroups(self.jobs),
+                3 => pass.dispatch_workgroups(self.jobs.len() as u32),
                 4 => pass.dispatch_workgroups_indirect_with_u32(&steps.clusters, 0),
                 5 | 6 | 9 => pass.dispatch_workgroups(1),
                 7 => pass.dispatch_workgroups(SHEETS / 64),
