@@ -223,6 +223,36 @@ test("a picture gets five minutes at most, unless it says why, and a timing as m
   assert.equal(turn({}, "timing", "--limit", "1200").status, 0);
   assert.equal(turn({ CARD_KIND: "timing" }, "picture", "--limit", "1200").status, 0); // what runs is a timing
 });
+test("a program that just asks flies in its parent's turn and leaves the turn to it, and a timing refuses a picture's", async () => {
+  const y = yard(), log = join(y.folder, "log"), turn = (kind: Kind, said: string) => spawnSync(process.execPath, ["--no-warnings", TURN, kind, "--limit", "20", "--file", y.file, "--", "/bin/sh", "-c",
+    `exec "$0" --no-warnings "$1" "$2" "$3" ${said} "$4" 30 20`, process.execPath, JOB, NEW, y.file, log], { encoding: "utf8" });
+  for (const [kind, said] of [["picture", "picture"], ["timing", "timing"], ["timing", "picture"], ["timing", "silent"], ["picture", "silent"]] as const) assert.equal(turn(kind, said).status, 0, `${said} in a ${kind}'s turn`);
+  assert.equal(y.runs().filter((r) => r.ends).length, 5);
+  const no = turn("picture", "timing");
+  assert.notEqual(no.status, 0);
+  assert.match(no.stderr, /started in a picture's turn/);
+  await until("a free place", () => !existsSync(y.file));
+});
+test("a command that waits for its own turn is ended soon: an old copy, and a tool behind a script", async () => {
+  const y = yard(), log = join(y.folder, "log"), turn = (kind: Kind, steps: string, script: string) => new Promise<[number | null, string]>((r) => {
+    const p = spawn(process.execPath, ["--no-warnings", TURN, kind, "--limit", "20", "--file", y.file, "--", "/bin/sh", "-c", script, process.execPath, JOB, steps, y.file, log], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, CARD_TEST_LOOKS_MS: "150" } });
+    let said = ""; p.stdout!.on("data", (d) => { said += d; }); p.on("exit", (c) => r([c, said]));
+  });
+  const tool = '"$0" --no-warnings "$1" "$2" "$3" silent "$4" 30 20';
+  for (const [kind, steps, script] of [["timing", OLD, `exec ${tool}`], ["picture", OLD, `exec ${tool}`], ["timing", NEW, `${tool}; true`]] as const) {
+    const [status, said] = await turn(kind, steps, script);
+    assert.equal(status, 70, `${kind}: ${said}`);
+    assert.match(said, /waits for this one/);
+  }
+  // A picture's tool behind a script takes a second place among the pictures, and waits for nobody.
+  assert.equal((await turn("picture", NEW, `${tool}; true`))[0], 0);
+  // Somebody else in the line is none of its business.
+  const mine = turn("timing", NEW, "sleep 1.5"); await until("its turn", () => existsSync(y.file));
+  const other = y.job("old", 20);
+  assert.equal((await mine)[0], 0);
+  await other.gone;
+  assert.equal(y.runs().filter((r) => r.ends).length, 2);
+});
 test("a wrapper that is killed keeps its picture's place until the command has ended", async () => {
   const y = yard(), p = spawn(process.execPath, ["--no-warnings", TURN, "picture", "--file", y.file, "--", "/bin/sh", "-c", `sleep 1.2; echo x >'${y.folder}/done'`], { stdio: "ignore" });
   await until("its turn", () => existsSync(y.file)); await wait(200);

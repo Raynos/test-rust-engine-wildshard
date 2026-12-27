@@ -537,7 +537,9 @@ For any command, with a time limit:
 A picture gets 300 s at most, because every timing waits until all running pictures have ended. `--long "why"` allows more, with
 the chief's word only.
 
-A tool started by that command directly (`exec` in a script) flies in its turn, because `FLIGHT_TURN` names the holder.
+A tool started by that command directly (`exec` in a script) flies in its turn, because `FLIGHT_TURN` names the holder and
+`takeTurn` looks for it. A timing refuses to fly in a picture's turn. Whatever the command started and stands in the line all the
+same, behind a script or with an old copy of this code, waits for its own parent: after a few seconds `turn.ts` ends it, exit 70.
 
 `out/flight/running` has the process number and command of a timing. While pictures run it says `1 keeps the place for pictures
 side by side: ...`, and `running.pictures/` has one file for each, which the kernel keeps locked until that picture's process ends. Copies

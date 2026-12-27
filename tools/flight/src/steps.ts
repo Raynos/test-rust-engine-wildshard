@@ -1,6 +1,6 @@
 // Says what the tool is doing, and puts a time limit on every wait, so that a run can
 // never sit silently. Also hands out the graphics card (card.ts): pictures side by side, timings alone.
-import { ask, giveBack, holds, type Kind, kindOf, lives } from "./card.ts";
+import { ask, giveBack, hasAlone, holds, type Kind, kindOf, lives } from "./card.ts";
 
 export type { Kind };
 
@@ -55,9 +55,17 @@ const given = new Set<string>();
  *
  *  A "picture" runs beside two others; that is only right for runs whose result doesn't depend on how long anything takes
  *  or how much memory there is. A "timing" has the card alone. Who says nothing is a timing, unless CARD_KIND says picture; and
- *  CARD_KIND=timing makes a timing of a picture. (`true` and `false` are what this was called before: shares the card or not.) */
+ *  CARD_KIND=timing makes a timing of a picture.
+ *
+ *  A direct child of the one that has the turn flies in that turn, and gives nothing back: it would wait for its own parent, and
+ *  its parent for it. A timing can't do that in a picture's turn, where others draw beside it, so that is an error. (`true` and `false` are what this was called before: shares the card or not.) */
 export function takeTurn(file: string, alive: (pid: number) => boolean = lives, kind?: Kind | boolean): { other: string } | null {
-  const busy = ask(file, alive, kindOf(kind));
+  const own = kindOf(kind);
+  if (heldByParent(file)) {
+    if (own === "timing" && (process.env.CARD_KIND === "picture" || !hasAlone(file, process.ppid))) throw new Error("this is a timing, but it was started in a picture's turn, where others draw beside it: start it with turn.ts timing");
+    return null;
+  }
+  const busy = ask(file, alive, own);
   if (busy) return busy;
   if (!given.has(file)) { given.add(file); process.on("exit", () => giveBack(file)); }
   try { for (const check of checks) check(); } catch (e) { giveBack(file); throw e; }

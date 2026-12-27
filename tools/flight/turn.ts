@@ -16,8 +16,10 @@
 //
 // The command may be a tool that asks for the card itself: as a direct child it flies in this turn (FLIGHT_TURN). For copies of
 // those tools from before the two kinds, a picture also names its own place in RUNNING and TURN: there they find this program's number.
-// If a script stands between, call the tool with `exec`, or it isn't a direct child and waits for its own parent.
+// If a script stands between, call the tool with `exec`, or it isn't a direct child and waits for its own parent. That, and a
+// program with an old copy that doesn't look for its parent, would hold the card for nothing: it is ended with exit 70.
 import { execFileSync, spawn } from "node:child_process";
+import { readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { kindOf, lives, lockOfOurs, stand } from "./src/card.ts";
@@ -72,10 +74,25 @@ async function end(result: number, why?: string) {
     send(left, signal);
     for (let i = 0; i < 60 && left.some(lives); i++) await new Promise((r) => setTimeout(r, 50));
   }
+  if (place) rmSync(`${place.path}.line`, { recursive: true, force: true }); // an old copy may have stood in a line there
   say(`TOOK ${((Date.now() - from) / 1000).toFixed(1)} s, exit ${result}`);
   process.exit(result);
 }
 child.on("error", (e) => void end(127, String(e)));
 child.on("exit", (status, signal) => void end(status ?? 1, signal ? `ended by ${signal}` : undefined));
+// Whoever of the command stands in the line for longer than a moment waits for this very turn. `ps` only for those who came since.
+const lines = [file, ...(place ? [place.path] : [])].map((f) => `${f}.line`), stands = () => new Set(lines.flatMap((l) => { try { return readdirSync(l).map(Number); } catch { return []; } }));
+const strangers = stands(), seen = new Map<number, number>();
+setInterval(() => {
+  const now = [...stands()].filter((p) => p > 0 && !strangers.has(p));
+  for (const p of seen.keys()) if (!now.includes(p)) seen.delete(p);
+  if (!now.length || over) return;
+  const own = new Set(family());
+  for (const p of now) {
+    if (!own.has(p)) { strangers.add(p); continue; }
+    seen.set(p, (seen.get(p) ?? 0) + 1);
+    if (seen.get(p)! >= 3) return void end(70, `RED: ${p}, started by this command, asks for a turn of its own and waits for this one. Start it directly (exec in a script), with today's steps.ts, or without turn.ts`);
+  }
+}, Number(process.env.CARD_TEST_LOOKS_MS || 2000)).unref();
 setTimeout(() => void end(124, `RED: the turn is over after ${limit} s, everything of it is ended`), limit * 1000).unref();
 for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, () => void end(143, `ended by ${s}`));

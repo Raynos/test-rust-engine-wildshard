@@ -253,6 +253,8 @@ export function holds(file: string, holder: number): boolean {
   }
   return false;
 }
+/** Whether it has the card to itself: a timing. */
+export const hasAlone = (file: string, holder: number) => !!read(file)?.startsWith(`${holder} `);
 
 if (process.argv[1] === import.meta.filename && process.argv[2] === "keep") {
   for (const s of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(s, () => {});
