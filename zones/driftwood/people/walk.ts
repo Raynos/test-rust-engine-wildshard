@@ -1,6 +1,6 @@
 // Where feet can go over whatever is solid in a zone: whether somebody has room to stand, and a way round what stands in
 // between. Nothing here is of one zone.
-import type { Ground, OpenPack } from '@engine2/sdk/life';
+import type { Ground, OpenPack, Step } from '@engine2/sdk/life';
 
 export type P3 = readonly [x: number, y: number, z: number];
 /** Metres: the highest step up or down, a body's half width, the heights between which it needs that room, how far apart the places are that a
@@ -119,4 +119,18 @@ export class Walker {
     while (k < all.length - 1) { let to = all.length - 1, steps: P3[] | undefined; for (; to > k + 1; to--) if ((steps = this.straight(at, [all[to]![0], all[to]![2]], k === 0 || to === all.length - 1 ? NEAR : 0))) break; steps ??= this.straight(at, [all[to]![0], all[to]![2]], 9, true); if (!steps) return undefined; out.push(...steps); at = steps.at(-1)!; k = to; }
     return out;
   }
+}
+
+/** Where one looks who goes from one place to another. */
+export const yawTo = (a: readonly number[], b: readonly number[]): number => Math.atan2(b[0]! - a[0]!, b[2]! - a[2]!);
+/** A way from one place through others in few steps, at so many metres a second. */
+export function steps(a: P3, all: readonly P3[], pace: number): Step[] {
+  const keep: P3[] = [a]; let from = 0; const pts = [a, ...all];
+  for (let i = 2; i < pts.length; i++) {
+    // As long as nothing between lies more than 2 cm beside the straight line, or 5 over or under it, one step is enough.
+    const [p, q] = [pts[from]!, pts[i]!], long = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1;
+    if (pts.slice(from + 1, i).some((m) => { const f = ((m[0] - p[0]) * (q[0] - p[0]) + (m[2] - p[2]) * (q[2] - p[2])) / long / long; return Math.hypot(p[0] + (q[0] - p[0]) * f - m[0], (p[1] + (q[1] - p[1]) * f - m[1]) * 0.4, p[2] + (q[2] - p[2]) * f - m[2]) > 0.02; })) { keep.push(pts[i - 1]!); from = i - 1; }
+  }
+  keep.push(pts.at(-1)!);
+  return keep.map((p, i) => { const q = keep[i + 1]; return { x: p[0], y: p[1], z: p[2], yaw: q ? yawTo(p, q) : yawTo(keep[i - 1]!, p), seconds: q ? Math.max(0.05, Math.hypot(q[0] - p[0], q[2] - p[2], (q[1] - p[1]) / 1.5) / pace) : 0 }; });
 }

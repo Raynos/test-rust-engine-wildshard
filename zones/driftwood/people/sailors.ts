@@ -6,7 +6,7 @@ import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { person, type Bone, type Form, type Ground, type Leg, type Life, type Look, type Move, type Place, type Step } from '@engine2/sdk/life';
 import { SEA } from '../shaders/common.ts';
 import { thing, type Body, type Room, type Sheet, type Stays } from './index.ts';
-import { Walker, type P3 } from './walk.ts';
+import { steps, Walker, type P3 } from './walk.ts';
 
 const SAILS = 7.5, WALKS = 1.7;
 /** Seconds from one stop to the next, all told, and how much later each leaves than the one behind them. */
@@ -23,7 +23,6 @@ type V2 = readonly [number, number];
 export interface With {
   room: Room; sheet: Sheet; ground: Ground; walker: Walker; stays: Stays;
   bring(id: string, deep: boolean, speaks: number, add?: (b: Body) => Uint32Array[]): Promise<Body>;
-  steps(a: P3, all: readonly P3[], pace: number): Step[];
   actors: Life['actors']; posts: { id: string; at: P3 }[]; forms: Form[]; looks: Look[]; moves: Move[]; skeletons: Bone[][]; left: string[];
 }
 
@@ -82,7 +81,7 @@ export async function sailing(w: With): Promise<void> {
     const s = stop(id), moor = moors[here]!, yaw = Math.atan2(s.landing[0] - moor[0], s.landing[1] - moor[1]), land = ground.under(s.landing[0], s.landing[1], SEA + 6, 9); if (land === undefined) return `nothing to land on at ${s.name}`;
     const goal = s.walk.at(-1) as V2, face = s.face as number, spot: V2 = [goal[0] + Math.cos(face) * aside, goal[1] - Math.sin(face) * aside], first: P3 = [s.landing[0], land, s.landing[1]], path: P3[] = [];
     let from: P3 = first; for (const v of [...(s.walk as V2[]).slice(1, -1), spot]) { const part = Math.hypot(v[0] - from[0], v[1] - from[2]) < 0.05 ? [] : walker.way(from, v); if (!part) return `no way from the landing to ${s.name}`; path.push(...part); from = part.at(-1) ?? from; }
-    const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = w.steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(steep(s.landing, land, yaw) ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS), way = path.length ? w.steps(first, path, WALKS) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
+    const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(steep(s.landing, land, yaw) ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS), way = path.length ? steps(first, path, WALKS) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
     const wide = steep(s.landing, land, yaw) ? gap(moor, s.landing, land) : 0, aboard = wide > STEP; if (aboard) left.push(`the way ashore at ${s.name}: ${wide.toFixed(1)} m of open water lie there, so whoever comes stays aboard`);
     const sailed = long(sea), rests = ROUND - sailed - (aboard ? 0 : 2 * (long(ashore) + long(way))); if (rests < 30) throw new Error(`Only ${rests.toFixed(0)} s are left at ${s.name}`);
     return { aboard, id, kind: s.kind as string, moor, yaw, face, from, ashore, way, sea, sailed, rests };
@@ -120,6 +119,6 @@ export async function sailing(w: With): Promise<void> {
   function lane(a: V2, b: V2, k: number): Step[] {
     const path = sim.lanes.path(a, b) as V2[], points: P3[] = []; let from: P3 = [a[0], SEA, a[1]];
     for (const p of path.slice(1)) { const part: P3[] | undefined = water[0]!.way(from, p, 4000) ?? water[1]!.way(from, p, 60_000); if (!part) throw new Error(`No boat gets from ${ring[k]![0]} to the next stop: ${from.map((v) => v.toFixed(0)).join(', ')} to ${p.map((v) => v.toFixed(0)).join(', ')}`); points.push(...part); from = part.at(-1)!; }
-    return w.steps([a[0], SEA, a[1]], points, SAILS);
+    return steps([a[0], SEA, a[1]], points, SAILS);
   }
 }

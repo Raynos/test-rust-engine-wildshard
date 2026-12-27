@@ -11,7 +11,7 @@ import { person, readWebp, writeWebp, type Bone, type Corners, type Form, type G
 import { DAY, DEEP, SEA, v3 } from '../shaders/common.ts';
 import { together, type Skin } from './charts.ts';
 import { sailing } from './sailors.ts';
-import { Walker, wallsOf, type P3 } from './walk.ts';
+import { steps, Walker, wallsOf, type P3 } from './walk.ts';
 
 /** Their pace on their rounds (rounds.ts), and metres from which the far body is drawn (folk.ts). */
 const WALK = 1.35, FAR_FROM = 14;
@@ -132,18 +132,6 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
     return me;
   };
 
-  const yawTo = (a: readonly number[], b: readonly number[]): number => Math.atan2(b[0]! - a[0]!, b[2]! - a[2]!);
-  /** A way from one place to another in few steps. */
-  const steps = (a: P3, all: readonly P3[], pace: number): Step[] => {
-    const keep: P3[] = [a]; let from = 0; const pts = [a, ...all];
-    for (let i = 2; i < pts.length; i++) {
-      // As long as nothing between lies more than 2 cm beside the straight line, or 5 over or under it, one step is enough.
-      const [p, q] = [pts[from]!, pts[i]!], long = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1;
-      if (pts.slice(from + 1, i).some((m) => { const f = ((m[0] - p[0]) * (q[0] - p[0]) + (m[2] - p[2]) * (q[2] - p[2])) / long / long; return Math.hypot(p[0] + (q[0] - p[0]) * f - m[0], (p[1] + (q[1] - p[1]) * f - m[1]) * 0.4, p[2] + (q[2] - p[2]) * f - m[2]) > 0.02; })) { keep.push(pts[i - 1]!); from = i - 1; }
-    }
-    keep.push(pts.at(-1)!);
-    return keep.map((p, i) => { const q = keep[i + 1]; return { x: p[0], y: p[1], z: p[2], yaw: q ? yawTo(p, q) : yawTo(keep[i - 1]!, p), seconds: q ? Math.max(0.05, Math.hypot(q[0] - p[0], q[2] - p[2], (q[1] - p[1]) / 1.5) / pace) : 0 }; });
-  };
   /** What somebody does at a place for so long, as folk.ts has it: now and then they look about, and they sit down and get up. */
   const stays: Stays = (b, pose, at, seconds, only = false, back = 0) => {
     const has = (n: string): boolean => b.kit.bank.clips.has(n), as = has(pose) ? pose : pose === 'cheer' ? 'talk' : 'idle', once = (n: string): Leg => ({ at, seconds: b.kit.bank.clips.get(n).dur, does: b.move(n), together: true });
@@ -201,7 +189,7 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
   }
 
   // ---- and those who sail from one island to the next
-  await sailing({ room, sheet, ground, walker, bring, steps, stays, actors, posts, forms, looks, moves, skeletons, left });
+  await sailing({ room, sheet, ground, walker, bring, stays, actors, posts, forms, looks, moves, skeletons, left });
 
   // ---- one picture for all of them. A place in it is kept as a short float, which is finest round 0
   const { picture, uv, used } = together(skins, SHEET); skins.forEach((s, k) => { for (let v = 0; v < s.uv.length / 2; v++) { sheet.uv[(s.base + v) * 2] = uv[k]![v * 2]! * 8 - 4; sheet.uv[(s.base + v) * 2 + 1] = uv[k]![v * 2 + 1]! * 8 - 4; } });
