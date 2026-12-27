@@ -152,6 +152,7 @@ const done = (helper, data) => {
     helper.job = null;
     give();
   };
+  if (data.note) tell(`made, but it did not run for a trial: ${data.note}`);
   if (data.why && job.spare) {
     waiting.delete(job);
     tell(`one stays short: ${data.why}`);
@@ -186,7 +187,7 @@ const give = () => {
 };
 
 /** Everything of a pipeline without the card's own things, or null if one of them is unknown here. */
-const plain = (kind, d) => {
+const plain = (kind, d, spare) => {
   const layout = layouts.get(d.layout);
   if (!layout || layout.includes(undefined)) return null;
   const what = { ...d, layout };
@@ -196,7 +197,7 @@ const plain = (kind, d) => {
     if (module === undefined) return null;
     what[stage] = { ...d[stage], module };
   }
-  return { id: ++next, kind, what };
+  return { id: ++next, kind, what, ...(spare && { spare }) };
 };
 for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) {
   const make = device[kind];
@@ -204,7 +205,7 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
     // As it is now: whoever asks may write the next shader into the same description while this one waits.
     const { spare, ...d } = given;
     for (const stage of ["vertex", "fragment", "compute"]) if (d[stage]) d[stage] = { ...d[stage] };
-    const from = performance.now(), job = { what: plain(kind, d), own: 0, tries: 0, spare, taken: () => {} };
+    const from = performance.now(), job = { what: plain(kind, d, spare), own: 0, tries: 0, spare, taken: () => {} };
     const made = new Promise((ok, no) => {
       const end = (what, why) => {
         if (!waiting.delete(job)) return; // asked for twice, and this is the second answer

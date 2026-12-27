@@ -249,3 +249,35 @@ test('for a test they come a minute late, and all else at once', async () => {
   await w.passes(2000);
   assert.deepEqual(w.got, ['a', 'whole']);
 });
+
+/** The helper itself (`web/maker.js`) with a card that only writes down what it is asked. `wrong`: what it says of anything that runs. */
+async function helper(jobs: { spare?: true }[], wrong?: string) {
+  const did: string[] = [], said: any[] = [], sizes: number[] = [], self: any = { postMessage: (m: any) => said.push(m) };
+  const pass = { setPipeline() {}, setBindGroup: (i: number) => did.push(`bind ${i}`), dispatchWorkgroups: (n: number) => did.push(`run ${n}`), end() {} };
+  const device = {
+    lost: new Promise(() => {}), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createShaderModule: () => ({}), createBindGroup: () => ({}),
+    createBuffer: (b: { size: number }) => (sizes.push(b.size), {}), createComputePipelineAsync: async () => (did.push('make'), 'step'), createCommandEncoder: () => ({ beginComputePass: () => pass, finish: () => ({}) }),
+    pushErrorScope() {}, popErrorScope: async () => (wrong ? { message: wrong } : null), queue: { submit() {}, onSubmittedWorkDone: async () => {} },
+  };
+  const gpu = { requestAdapter: async () => ({ requestDevice: async () => device }) }, usage = { STORAGE: 1, UNIFORM: 2 };
+  new Function('self', 'navigator', 'GPUBufferUsage', 'GPUTextureUsage', readFileSync(join(import.meta.dirname, '../../web/maker.js'), 'utf8'))(self, { gpu }, usage, {});
+  await self.onmessage({ data: { features: [], limits: {} } });
+  const layout = [JSON.stringify([{ binding: 0, buffer: {} }]), JSON.stringify([{ binding: 0, buffer: { type: 'storage' } }])];
+  for (const [id, job] of jobs.entries()) await self.onmessage({ data: { id, kind: 'createComputePipelineAsync', what: { layout, compute: { module: 'text' } }, ...job } });
+  return { did, sizes, said: said.filter((m) => !m.here) };
+}
+
+test('a step that takes over while somebody flies runs once in the helper first, and no other does', async () => {
+  const { did, said, sizes } = await helper([{}, { spare: true }]);
+  assert.deepEqual(did, ['make', 'make', 'bind 0', 'bind 1', 'run 1']);
+  assert.deepEqual(said, [{ id: 0, why: '' }, { id: 1, why: '' }]);
+  // The lists that `cull` writes have a fixed size, and the card refuses a run with less.
+  const rows = readFileSync(join(import.meta.dirname, '../../crates/gpu/src/rows.rs'), 'utf8'), sheets = Number(rows.match(/pub const SHEETS: u32 = (\d+);/)![1]);
+  const words = rows.match(/pub const LIST_WORDS: u32 = (\d+) \+ (\d+) \+ 4 \* SHEETS \+ LIST_STEPS;/)!, steps = rows.match(/const LIST_STEPS: u32 = (\d+) \* (\d+);/)!;
+  assert.ok(sizes[1]! >= 4 * (Number(words[1]) + Number(words[2]) + 4 * sheets + Number(steps[1]) * Number(steps[2])), `${sizes}`);
+});
+
+test('if that trial goes wrong the step is taken all the same', async () => {
+  const { said } = await helper([{ spare: true }], 'too small');
+  assert.deepEqual(said, [{ id: 0, why: '', note: 'too small' }]);
+});
