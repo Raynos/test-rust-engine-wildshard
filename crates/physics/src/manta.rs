@@ -48,11 +48,12 @@ pub static MANTA: Mount = Mount {
     }),
 };
 
-/// Metres that she keeps under the top, so that her rider's head is in the water too, and over the end of the water below.
-const TOP: f32 = 1.1;
+/// Metres that she keeps under the still top, and over the end of the water below. Her rider's eyes are 2 m over her middle,
+/// and stay in the water in all but the deepest troughs of the waves.
+const TOP: f32 = 3.4;
 const BED: f32 = 1.5;
 /// Water that is less deep than this is not for her.
-const LEAST: f32 = 3.6;
+const LEAST: f32 = 5.5;
 /// She comes so far to the side at most.
 const COMES: f32 = 6.0;
 /// Radians that she goes up or down at most for where her rider looks.

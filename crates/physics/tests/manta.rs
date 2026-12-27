@@ -74,7 +74,8 @@ fn she_goes_where_one_looks_and_never_out_of_the_water() {
     assert!(r.velocity().x > 20.0, "{}", r.velocity());
     let inside = |r: &Rider| {
         let y = r.feet().y;
-        assert!((0.8..24.0 - 0.8).contains(&y), "{}", r.feet());
+        // Under the troughs of the waves too, with her rider.
+        assert!((0.8..24.0 - 2.8).contains(&y), "{}", r.feet());
         assert!(r.feet().x < 30.0 && r.feet().z < 60.5, "{}", r.feet());
     };
     // Up, down, against the wall, and to the shallow.
