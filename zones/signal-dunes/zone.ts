@@ -59,6 +59,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
     deep.fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `brazier ${i + 1}`; m.position.set(x, y, z); m.scale.setScalar(0.75); under.add(far(castsShadow(m, false), 'none', { gone: 85, thin: 60 })); });
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(zone.travel ? far(m, 'none', { gone: 85, thin: 60 }) : m); });
   kites(zone, height);
+  zone.mount('camel', { where: ['land'] });
   console.log(`${fires.length} fires`);
   for (const lost of [
     'far mountains and dunes beyond the square as solid land: two faint ranks are painted in the sky',

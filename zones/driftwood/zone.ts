@@ -60,6 +60,8 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.water.add(swimming(room.world));
   // Its throat is open on purpose, with a wall of water drawn round it.
   zone.water.open(OPENING);
+  // To the shore, too, if there is water near.
+  zone.mount('boat', { where: ['water', 'land'] });
   air(zone.winds, room.ways.travel, zone.travel);
   zone.spawn([-70, room.world.terrain.upperAt(-70, 103) + .1, 103], 0);
   zone.loss('people, beasts, enemies and quest things the game puts in the zone');
