@@ -33,13 +33,13 @@ const FURTHEST: f32 = 1000.0;
 const STEP: f32 = 1.05;
 /// Hidden is what shows less than this share of the most it ever shows.
 const HIDDEN: f32 = 0.25;
-/// Rows of the screen, and where their shaders end at full detail: `live_until` in crates/stream.
+/// What is looked at, and where shaders end there at full detail: `live_until` in crates/stream and `rows` in crates/client/src/steering.rs.
 /// With less detail that falls to 40 m on any screen.
-const SCREENS: [(&str, f32); 4] = [("least detail", 40.0), ("720 rows", 88.0), ("1330 rows", 163.0), ("1964 rows", 240.0)];
+const SCREENS: [(&str, f32); 4] = [("least detail", 40.0), ("phones and low graphics", 60.0), ("720 rows", 160.0), ("1080 rows", 240.0)];
 /// `entry.wgsl` never moves a point further.
 const FURTHEST_MOVE: f32 = 2.0;
 
-/// Where shaders end on the three screens, and where the cook paints from.
+/// Where a material's mean colour is looked at, and where the cook paints from.
 const ENDS: [f32; 3] = [88.0, 163.0, 240.0];
 const PAINTED_FROM: f32 = cook::evaluate::FAR;
 /// Steps of 255 by which a material's mean may change between the two.
