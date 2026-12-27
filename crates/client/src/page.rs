@@ -61,8 +61,6 @@ struct Page {
     is_dead: Cell<bool>,
     /// The pictures there were when the card was last opened anew, until more have come.
     remade: Cell<Option<f64>>,
-    /// How often the worker said that the graphics card gave no answer after a return, and a new device neither.
-    silent: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
     worker: RefCell<Option<Worker>>,
@@ -211,7 +209,7 @@ impl Page {
     /// `fresh.html` the next page gets a new process.
     fn no_card(&self, why: &str) {
         let what = "After a sleep this page got no graphics card any more";
-        if !self.loads_again(what, why, "slept", SLEPT_MARK, MANY_STILL, STILL_MS) {
+        if !self.loads_again(what, why, "slept", STILL_MARK, MANY_STILL, STILL_MS) {
             self.gives_up(why);
         }
     }
@@ -236,8 +234,7 @@ impl Page {
     /// The same for a picture that stands still. After the second time in five minutes the player decides: one line with a button, over
     /// the picture as it is. `how` is for `web/states.js`: "slept" or "stood".
     fn again_for_pictures(&self, how: &str, why: &str) {
-        let mark = if how == "slept" { SLEPT_MARK } else { AGAIN_MARK };
-        if self.loads_again("The picture stood still", why, how, mark, MANY_STILL, STILL_MS) {
+        if self.loads_again("The picture stood still", why, how, STILL_MARK, MANY_STILL, STILL_MS) {
             return;
         }
         if !self.is_in_world() {
@@ -1275,9 +1272,8 @@ const KNOWN_MARK: &str = "engine2.pools";
 const AGAIN_MARK: &str = "engine2.again";
 const MANY_AGAIN: usize = 3;
 const AGAIN_MS: f64 = 60_000.0;
-/// Its own count for all that a phone's sleep breaks, whoever finds it.
-const SLEPT_MARK: &str = "engine2.slept";
-/// The same for a picture that stands still.
+/// The same for a picture that stands still, and for a card that is gone after a sleep: one count for both, whoever finds it.
+const STILL_MARK: &str = "engine2.still";
 const MANY_STILL: usize = 2;
 const STILL_MS: f64 = 300_000.0;
 const SAYS_MS: i32 = 50;
@@ -1328,7 +1324,6 @@ pub fn start() -> Result<(), JsValue> {
         hidden: Cell::new(document.hidden() as u32),
         returns: Cell::new(0),
         is_dead: Cell::new(false),
-        silent: Cell::new(0),
         remade: Cell::new(None),
         window: window.clone(),
         gpu_errors: RefCell::default(),
@@ -1429,8 +1424,6 @@ pub fn start() -> Result<(), JsValue> {
                 errors.push(t);
             }
         }
-        // Not `silent`: that comes for a single late report too, from a card that is well.
-        p.silent.set(p.silent.get() + text("card_silent").is_some() as u32);
         if let Some(t) = ["warning", "silent", "nobody"].into_iter().find_map(text) {
             web_sys::console::warn_1(&(&t).into());
             p.warnings.borrow_mut().push(t);
@@ -1649,7 +1642,6 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
             life: [Now::Beat, Now::Signs, Now::Written, Now::Asleep].map(|n| p.shared.get(n)).iter().sum(),
             busy: p.shared.get(Now::Making) >= 0.0,
             flew: p.shared.get(Now::FliesAt) > 0.0,
-            silent: p.silent.get(),
             remakes,
             runs: p.worker.borrow().is_some() && state != crate::draw::FAILED,
             flies: p.flying() && p.is_in_world(),

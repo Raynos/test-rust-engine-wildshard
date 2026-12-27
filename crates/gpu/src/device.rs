@@ -142,6 +142,22 @@ pub(crate) async fn heard(
     Err(no_answer(waits))
 }
 
+/// Does a new device do what it was sent? While the page is hidden that time doesn't count.
+async fn answers(done: js_sys::Promise) -> bool {
+    for _ in 0..NEW_LOOKS {
+        let (began, both) = (now_ms(), js_sys::Array::of2(&done, &after(NEW_LOOK_MS)));
+        let _ = JsFuture::from(js_sys::Promise::race(&both)).await;
+        // Both say `undefined`, so only the time tells which it was.
+        if now_ms() - began < NEW_LOOK_MS as f64 * 0.9 {
+            return true;
+        }
+        seen().await;
+    }
+    false
+}
+const NEW_LOOKS: u32 = 10;
+const NEW_LOOK_MS: i32 = 500;
+
 fn no_answer(waits: u32) -> String {
     format!("{NO_ANSWER} for {} seconds", waits * REST_MS as u32 / 1000)
 }
@@ -247,6 +263,13 @@ impl Gpu {
             found = Self::try_open(&gpu, sizes, &errors, alpha, setup).await;
             if let Ok(gpu) = &mut found {
                 gpu.tries = n as u32 + 1;
+            }
+            // After a sleep a new one may be as silent as the last, and then only a new page helps.
+            if let (true, Ok(gpu)) = (setup.slept, &found)
+                && !answers(gpu.queue.on_submitted_work_done().unchecked_into()).await
+            {
+                gpu.device.destroy();
+                return Err(format!("{NO_ANSWER} after a sleep, and neither has a new device"));
             }
             // Nothing but a missing card gets better by waiting.
             if !matches!(&found, Err(e) if e == NO_CARD || setup.slept && e.contains(REFUSED)) {

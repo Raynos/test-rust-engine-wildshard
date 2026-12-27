@@ -136,8 +136,6 @@ pub struct Flight {
     pub flew: bool,
     /// The card is being opened anew, or was and hasn't drawn since. That is a cure already under way, which nobody should cut short.
     pub remakes: bool,
-    /// How often the worker has said that after a return neither the card nor a new device draws. Then nobody waits any longer.
-    pub silent: u32,
     /// There is a worker that should hear.
     pub runs: bool,
     /// Somebody can fly, and the card isn't being opened again: that has a time of its own.
@@ -211,7 +209,6 @@ impl Pictures {
         }
         self.since += passed;
         self.back = if is_back { Some(0.0) } else { self.back.map(|ms| ms + passed) };
-        let is_silent = now.silent != last.silent && now.flew && self.back.is_some();
         let signs = [now.drawn, now.heard, now.life];
         self.wakes = if now.hidden || !now.runs {
             None
@@ -231,7 +228,7 @@ impl Pictures {
             return Cure::Nothing;
         }
         let patience = if now.busy || now.remakes || !now.flew { WAKE_BUSY_MS } else { WAKE_MS };
-        if self.wakes.is_some_and(|(ms, _)| ms >= patience) || is_silent && now.runs && !now.hidden {
+        if self.wakes.is_some_and(|(ms, _)| ms >= patience) {
             self.over = true;
             return Cure::Wake;
         }
@@ -493,12 +490,6 @@ mod tests {
         assert_eq!(wakes(&|s| Flight { busy: true, ..asleep(s) }), Some(32));
         assert_eq!(wakes(&|s| Flight { flew: false, flies: false, ..asleep(s) }), Some(32));
         assert_eq!(wakes(&|s| Flight { life: s.min(14.0), ..asleep(s) }), Some(19));
-        // It wakes up, but only to say that the card gives no answer: then at once, unless nobody could fly yet or nobody was away.
-        let says = |at: f64| move |s: f64| Flight { heard: s, silent: (s >= at) as u32, returns: (s >= 12.0) as u32, ..stopped(s.max(1.0)) };
-        assert_eq!(wakes(&says(14.0)), Some(14));
-        assert_eq!(wakes(&says(25.0)), Some(25));
-        assert_eq!(wakes(&|s| Flight { returns: 0, ..says(14.0)(s) }), None);
-        assert_eq!(wakes(&|s| Flight { flew: false, ..says(14.0)(s) }), None);
         // It wakes up, draws or hears for a moment, and hangs then: that is a phone's card that never answers a call.
         assert_eq!(wakes(&|s| Flight { drawn: 540.0 + 60.0 * (s.clamp(12.0, 14.0) - 12.0), ..asleep(s) }), Some(19));
         assert_eq!(wakes(&|s| Flight { heard: (s >= 16.0) as u32 as f64, ..asleep(s) }), Some(21));
@@ -540,8 +531,6 @@ mod tests {
         let after = |see: &dyn Fn(f64) -> Flight| at_second(&cures(90, see)).into_iter().filter(|c| c.0 > 14 && c.1 != Cure::Ask).collect::<Vec<_>>();
         assert_eq!(after(&anew(40.0)), []);
         assert_eq!(after(&anew(1e9)), [(49, Cure::Anew)], "but not for ever");
-        // The new device draws nothing either, says the worker.
-        assert_eq!(after(&|s| Flight { silent: (s >= 24.0) as u32, ..anew(1e9)(s) }), [(24, Cure::Wake)]);
         // The worker may be blocked for a while meanwhile. After 20 s without a sign it hangs in there.
         let blocked = |until: f64| move |s: f64| Flight { heard: if s < until { s.min(15.0).floor() } else { s.floor() }, ..anew(38.0)(s) };
         assert_eq!(after(&blocked(30.0)), []);

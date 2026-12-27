@@ -22,20 +22,20 @@ const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
 cpSync(site, own, { recursive: true });
 writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card"), owed = { reports: 0, numbers: 0 };
-  let sent = 0, kept = 0, maps = 0, hung = 0, early = 0, stands = false, answers = 0, asked = 0, dead = new WeakSet(), old = new WeakSet(), away = [], refuses = 0, device = null;
+  let sent = 0, kept = 0, maps = 0, hung = 0, early = 0, stands = false, answers = 0, asked = 0, dead = new WeakSet(), old = new WeakSet(), away = [], refuses = 0, mutes = 0, device = null;
   const B = GPUBuffer.prototype, Q = GPUQueue.prototype;
   card.onmessage = ({ data }) => {
     if (data.lose) Object.assign(owed, data.lose), kept = 0;
     // The loaders are made of the same file, and send nothing.
     else if (data === "?") sent > 0 && card.postMessage({ sent, kept, maps, hung, early, asked });
-    // The card goes away, and the next so many requests get none.
-    else if (data.dies !== undefined) { refuses = data.dies; device?.destroy(); }
+    // The card goes away, and the next so many requests get none, or one that never answers.
+    else if (data.dies !== undefined) { refuses = data.dies; mutes = data.mutes; device?.destroy(); }
     // The phone sleeps now, and the card will answer so many ms after the first question that follows, or never.
     else if (data.sleeps !== undefined) { Object.assign(owed, { reports: 0, numbers: 0 }); for (const b of away) old.add(b); away = []; stands = true; answers = data.sleeps; hung = early = asked = 0; }
   };
   const G = GPU.prototype, A = GPUAdapter.prototype, adapter = G.requestAdapter, opens = A.requestDevice;
   G.requestAdapter = function (...all) { return refuses > 0 ? (refuses--, Promise.resolve(null)) : adapter.apply(this, all); };
-  A.requestDevice = function (...all) { return opens.apply(this, all).then((d) => device = d); };
+  A.requestDevice = function (...all) { return opens.apply(this, all).then((d) => { if (mutes > 0) mutes--, dead.add(d.queue); return device = d; }); };
   const real = { report: Q.onSubmittedWorkDone, map: B.mapAsync, submit: Q.submit };
   Q.onSubmittedWorkDone = function () {
     const said = real.report.call(this);
@@ -130,15 +130,15 @@ try {
   await sleep(1000);
   }
   says(big !== null && await pools() === big, `after them the pools are ${await pools()} bytes, before them ${big}`);
-  // The card dies after a return. A new one may come at once, at the third try, or never: then the page loads itself anew, twice, and
-  // the third time it says what is wrong.
-  for (const [refuses, ends] of [[0, 'stays'], [2, 'stays'], [99, 'anew'], [99, 'anew'], [99, 'says so']] as const) {
+  // The card dies after a return. A new one may come at once, at the third try, or never, or it may never answer: then the page loads
+  // itself anew, twice, and the third time it says what is wrong.
+  for (const [refuses, ends, mutes] of [[0, 'stays', 0], [2, 'stays', 0], [0, 'anew', 1], [99, 'anew', 0], [99, 'says so', 0]] as const) {
     await ask('(window.stays = true, away(true), 0)');
     await sleep(LAST_MS);
     await ask('(away(false), 0)');
     await sleep(800);
-    await ask(`(window.drew = window.loadingScreen.counts().frames, card.postMessage({ dies: ${refuses} }), 0)`);
-    const from = Date.now(), what = `the card goes away after a return, and ${refuses === 99 ? 'the page gets no other' : `${refuses} requests get none`}`, after = () => `${((Date.now() - from) / 1000).toFixed(1)} s`;
+    await ask(`(window.drew = window.loadingScreen.counts().frames, card.postMessage({ dies: ${refuses}, mutes: ${mutes} }), 0)`);
+    const from = Date.now(), what = `the card goes away after a return, and ${mutes ? 'the new one never answers' : refuses === 99 ? 'the page gets no other' : `${refuses} requests get none`}`, after = () => `${((Date.now() - from) / 1000).toFixed(1)} s`;
     if (ends === 'stays') {
       const flies = await until('["running", "loading"].includes(window.engine2.state()) && window.loadingScreen.counts().frames > window.drew + 30', 60_000);
       says(flies && await ask('window.stays') === true && await pools() === big, `${what}: ${flies ? `it flies again after ${after()}, in the same page, with ${await pools()} bytes of pools` : 'it never flies again'}`);

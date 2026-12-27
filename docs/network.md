@@ -199,9 +199,11 @@ is under way. A sign of life begins the wait anew: a frame, finished work of the
 worker may live for a moment and hang only then, so that holds for the first 10 s after a return.
 
 A card that is opened anew is a cure already under way. After a return the worker tries that first, if the card says
-nothing. Until it has drawn again nobody is told of a standstill, and a worker without a sign has 20 s. If the
-worker says that the new device draws nothing either (`card_silent`), the page loads again at once, else when
-it is open and has drawn nothing for 30 s.
+nothing for 3 s. If it gets no new one, or the new one doesn't answer within 5 s either, it says so
+(`no_card`), and the page loads again: the worker decides that by itself. The page steps in only where the
+worker doesn't. One without a sign has 20 s then, and a card that is open and has drawn nothing has 30 s.
+Until it has drawn again nobody is told of a standstill. All these loads go by one count, and those after a
+return by `fresh.html`, for a new process of the browser's.
 
 The new load waits for no word of the worker, which may hang in a call to the graphics card. The page keeps
 the place itself, four times a second while pictures come. It ends the worker, gives the browser 0.2 s for
