@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { zstdCompressSync } from 'node:zlib';
-import { misfits, sums } from './fits.ts';
+import { inCode, misfits, strangeKinds, sums } from './fits.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'fits-')), page = join(import.meta.dirname, '../../web');
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -48,4 +48,13 @@ test('red: like.ts ends with the zone in its words, and never listens', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /the page would refuse them:\n {2}village.wshard is 02020202/);
   assert.doesNotMatch(r.stdout, /serves/);
+});
+
+test('a list of kinds is only for a page that was built with its number', () => {
+  const kinds = (by: bigint) => { const b = Buffer.alloc(32); b.writeBigUInt64LE(by, 8); return b; };
+  // The two lists between which a page was weighed wrongly on 26 December 2026. The second is below zero in wasm.
+  const [was, is] = [8714351552216239483n, 15244618815021549379n], built = folder({ 'client_bg.wasm': Buffer.concat([Buffer.from([1, 0x42]), inCode(is), Buffer.from([2])]) });
+  assert.equal(strangeKinds(built, folder({ 'world.kinds': kinds(is) })), '');
+  assert.match(strangeKinds(built, folder({ 'world.kinds': kinds(was) })), /made by other code/);
+  assert.match(strangeKinds(built, folder({})), /isn't there/);
 });
