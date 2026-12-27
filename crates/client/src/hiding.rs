@@ -117,6 +117,8 @@ impl Trial {
         if let Some((before, then)) = self.last.replace((frame, clusters))
             && frame.saturating_sub(before) <= NEAR_BY
             && self.was_on(frame) != self.was_on(before)
+            // What needs more than one frame to show what it can do is judged by its last one, not by its first.
+            && (self.tries == 1 || !self.was_on(frame))
         {
             let saved = if self.was_on(frame) { then.saturating_sub(clusters) } else { clusters.saturating_sub(then) };
             self.pays = saved > self.worth[self.pays as usize];
