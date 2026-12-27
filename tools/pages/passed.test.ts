@@ -94,3 +94,12 @@ test('the browsers are known by the numbers of their builds, and without PLAYWRI
   assert.match(a.stdout, /webkit-1\n[^]*1\.65\.0[^]*Google Chrome \d/); assert.notEqual(a.stdout, b.stdout); assert.equal(a.status, 0);
   assert.notEqual(names({ PLAYWRIGHT: join(at, 'nothing here') }).status, 0);
 });
+
+test('with `lately` a pass counts for so many minutes and no longer', () => {
+  const at = mkdtempSync(join(work, 'lately-')), sums = join(at, 'page.sums'), passed = join(at, 'passed.txt'); writeFileSync(sums, 'one\n');
+  const run = () => spawnSync('/bin/bash', ['-c', `set -euo pipefail; . "${import.meta.dirname}/passed.sh"; passed="${passed}"; lately=60 once start "${sums}" -- echo ran`], { encoding: 'utf8' }).stdout;
+  assert.equal(run(), 'ran\n'); assert.match(run(), /NOT RUN AGAIN/);
+  const old = (minutes: number) => { const t = new Date(Date.now() - minutes * 60_000), two = (n: number) => String(n).padStart(2, '0'); writeFileSync(passed, readFileSync(passed, 'utf8').replace(/\S+ \S+\n$/, `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())}\n`)); };
+  old(50); assert.match(run(), /NOT RUN AGAIN/);
+  old(70); assert.equal(run(), 'ran\n'); assert.match(run(), /NOT RUN AGAIN/);
+});

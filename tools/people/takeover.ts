@@ -5,9 +5,10 @@
 //   between   a new page while the old server still runs: it goes on flying, and is in by itself once the new server stands
 //   too soon  the server changes first, and somebody loads the page again before the new page is there: refused once more, and still no loop
 //
-//   OLD_PAGE=<built page> OLD_SERVER=<its server> NEW_PAGE=<..> NEW_SERVER=<..> DATA=<the zones' files> OUT=<folder for the pictures> \
-//     TURN=<file that says who has the graphics card> [HERO=name NUMBER=its choice in a message] node tools/people/takeover.ts
+//   OLD_PAGE=<built page> OLD_SERVER=<its server> NEW_PAGE=<..> NEW_SERVER=<..> OLD_DATA=<the old page's world> DATA=<the new one's> \
+//     OUT=<folder for the pictures> TURN=<file that says who has the graphics card> [HERO=name NUMBER=its choice in a message] node tools/people/takeover.ts
 //
+// Both pages as they go online, laid out by `prepare.ts`: one that isn't has no menu. Each with its own world, since a page may not read the next one's.
 // Exit 1: something was WRONG. Exit 4: not valid, it says nothing for or against the page.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -16,8 +17,8 @@ import { join } from 'node:path';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 
-const { OLD_PAGE, OLD_SERVER, NEW_PAGE, NEW_SERVER, DATA, OUT, TURN, HERO = 'windrider', NUMBER = '8' } = process.env as Record<string, string>;
-for (const [name, v] of Object.entries({ OLD_PAGE, OLD_SERVER, NEW_PAGE, NEW_SERVER, DATA, OUT, TURN })) if (!v) throw new Error(`${name} is missing: see the head of this file`);
+const { OLD_PAGE, OLD_SERVER, NEW_PAGE, NEW_SERVER, DATA, OLD_DATA, OUT, TURN, HERO = 'windrider', NUMBER = '8' } = process.env as Record<string, string>;
+for (const [name, v] of Object.entries({ OLD_PAGE, OLD_SERVER, NEW_PAGE, NEW_SERVER, DATA, OLD_DATA, OUT, TURN })) if (!v) throw new Error(`${name} is missing: see the head of this file`);
 mkdirSync(OUT!, { recursive: true });
 if (!heldByParent(TURN!)) for (let said = ''; ;) { const o = takeTurn(TURN!, undefined, 'timing'); if (!o) break; if (o.other !== said) console.log(new Date().toTimeString().slice(0, 8), 'waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
 const t0 = Date.now(), say = (...a: unknown[]) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6), ...a);
@@ -32,7 +33,7 @@ process.on('exit', () => server?.kill());
 /** Another server, at the same address as the one before. */
 async function change(to: 'old' | 'new', page: 'old' | 'new' = to) {
   if (server) { const gone = new Promise((r) => server!.once('exit', r)); server.kill(); await gone; }
-  server = spawn(to === 'old' ? OLD_SERVER! : NEW_SERVER!, ['--dir', page === 'old' ? OLD_PAGE! : NEW_PAGE!, '--data', DATA!, '--port', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(to === 'old' ? OLD_SERVER! : NEW_SERVER!, ['--dir', page === 'old' ? OLD_PAGE! : NEW_PAGE!, '--data', page === 'old' ? OLD_DATA! : DATA!, '--port', String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
   server.stdout!.on('data', () => {});
   for (let i = 0; !(await stats()); i++) { if (i > 100) over(`the ${to} server doesn't answer`); await sleep(100); }
   say(`--- the ${to} server, with the ${page} page`);
@@ -45,7 +46,14 @@ if (!/^Chrome|^Headless/.test(c.version)) over(`which browser is this: ${c.versi
 interface Line { at: number; hello?: string; ended?: string; last?: string }
 const lines = new Map<string, Line>(); let loads = 0;
 c.cdp.on('Page.frameNavigated', (p: any) => { if (!p.frame.parentId && p.frame.url.startsWith('http')) loads++; });
-c.cdp.on('Target.attachedToTarget', (p: any) => { if (/worker/.test(p.targetInfo.type)) c.cdp.send('Network.enable', {}, p.sessionId).catch(() => {}); });
+// The engine is a worker, and starts live.js, which holds the line, as a worker of its own. So whoever comes is asked for its own workers too, and waits
+// until it is heard: else the first word is gone.
+c.cdp.on('Target.attachedToTarget', (p: any) => {
+  if (!/worker/.test(p.targetInfo.type)) return;
+  const ask = (how: string, more = {}) => c.cdp.send(how, more, p.sessionId).catch(() => {});
+  void ask('Network.enable'); void ask('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }); void ask('Runtime.runIfWaitingForDebugger');
+});
+await c.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
 const line = (id: string): Line => { let l = lines.get(id); if (!l) lines.set(id, l = { at: Date.now() }); return l; };
 c.cdp.on('Network.webSocketCreated', (p: any) => { line(p.requestId); });
 c.cdp.on('Network.webSocketFrameSent', (p: any) => {
@@ -66,12 +74,12 @@ async function plays(how: () => Promise<unknown>) {
   await how();
   if (!(await c.waitFor(`window.engine2?.canFly?.()`, 120_000, 250).catch(() => null))) over('the page never flies');
   for (let i = 0; i < 40 && (await c.evaluate(MODE)) !== 'flying'; i++) { await c.evaluate(`document.querySelector('#menu .play')?.click()`, undefined, true); await sleep(500); }
-  if ((await c.evaluate(MODE)) !== 'flying') over(`after PLAY it is ${await c.evaluate(MODE)}`);
+  if ((await c.evaluate(MODE)) !== 'flying') over(`after PLAY it is ${await c.evaluate(MODE)}, the engine says ${await c.evaluate('engine2.state?.()')}`);
 }
 /** Until it is so, or the time is up. */
 const until = async (ms: number, so: () => Promise<boolean>) => { const from = Date.now(); while (Date.now() - from < ms) { if (await so().catch(() => false)) return (Date.now() - from) / 1000; await sleep(250); } return null; };
 const isIn = async () => (await stats())?.people === 1 && ((await now()).people ?? 0) >= 1;
-const url = `http://127.0.0.1:${port}/`;
+const url = `http://127.0.0.1:${port}/?menu=1`;   // on this computer the page has a menu only if it is asked for
 
 // ---- before: the old page is open
 await change('old');
