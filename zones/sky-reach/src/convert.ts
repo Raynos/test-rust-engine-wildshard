@@ -1,7 +1,7 @@
 // Turns the room's three.js scene into one the engine can carry: the room's GLSL materials become
 // this zone's shaders, and each mesh keeps only the point data its shader reads.
 import {
-  BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, PointLight, Vector3,
+  BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Vector3,
   type DataTexture, type Object3D, type ShaderMaterial, type SkinnedMesh, type Texture,
 } from 'three';
 import { far, kind, leaves as looseLeaves, pixels, shareRepeats, surface, throwsShade, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
@@ -22,12 +22,12 @@ const SHADOW_ONLY = 2;
 const f32 = (n: number): Float32Array => new Float32Array(n);
 const linear = (byte: number): number => Math.pow(byte / 255, 2.2);     // the room's own decode
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-export interface Report { meshes: number; dropped: Map<string, number>; byShader: Map<string, number>; tufts: number; lamps: number }
+export interface Report { meshes: number; dropped: Map<string, number>; byShader: Map<string, number>; tufts: number; lamps?: { given: number; left: number; hidden: number } }
 
 export function convert(root: Object3D, zone: Zone): Report {
   const plate = detailPlate(), shoots = leaves();
   const none = pixels(new Uint8Array([0, 0, 0, 255]), 1, 1, { srgb: false, wrap: 'clamp', name: 'no wheel marks' });
-  const report: Report = { meshes: 0, dropped: new Map(), byShader: new Map(), tufts: 0, lamps: 0 };
+  const report: Report = { meshes: 0, dropped: new Map(), byShader: new Map(), tufts: 0 };
   const count = (name: string, triangles: number): void => { report.byShader.set(name, (report.byShader.get(name) ?? 0) + triangles); };
   const drop = (why: string): void => { report.dropped.set(why, (report.dropped.get(why) ?? 0) + 1); };
 
@@ -381,15 +381,4 @@ function flameShape(g: Geo): Geo {
   out.setAttribute('position', new BufferAttribute(pos, 3)); out.setIndex(g.index); out.computeVertexNormals();
   out.setAttribute('uv', new BufferAttribute(uv, 2)); out.setAttribute('aFlame', new BufferAttribute(extra, 4));
   return simplified(out, .008, ['uv', 'aFlame']);
-}
-
-/** The room lights only the four lamps nearest the player. The engine can hold them all. */
-export function lamps(all: any[], root: Object3D): number {
-  let n = 0;
-  for (const l of all) {
-    const c = l.color as Color, peak = Math.max(c.r, c.g, c.b), lamp = new PointLight(new Color(c.r / peak, c.g / peak, c.b / peak), (peak * Math.PI) / 1.16, l.radius, 2);
-    lamp.position.copy(l.local); lamp.name = l.fire ? 'fire' : 'lamp';
-    (l.anchor ?? root).add(lamp); n++;
-  }
-  return n;
 }

@@ -26,6 +26,11 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
   turns in. Whoever wants across flies.
 - **It looks different on purpose:** the haze is the engine's own now (`zone.fog`, fitted to the room's formula), so near and far
   shapes get the same air, and grass throws no shade, as in the room.
+- **Lamps** (`src/lamps.ts`): the room has 499 and lights the ground with the four nearest to the player. Here 2 go in, by a rule:
+  those whose reach touches the road's ring. The zone's shaders hand over finished light, and the engine gives such surfaces, and
+  whoever stands on them, no lamps; so the other 485 would light nothing, and more than 255 stop the build. (12 hang on things that
+  are hidden.) Lanterns, halos and pools of light glow by themselves and are all there. **What is missing is the warm light round a
+  lantern in the shade.** When the engine lights finished surfaces, `FINISHED_TAKES_LAMPS` in that file lets every lamp in.
 - `src/mist.ts` can close the square below the roads with walls of mist. They are off: from outside one saw their straight
   edges against the clouds. `SKY_REACH_MIST=walls` or `outside` shows them.
 - Known blemishes: a hard straight edge in the shade on Harrowmere, a rectangular darker patch on Goatfell. The one sill

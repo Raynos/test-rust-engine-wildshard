@@ -4,11 +4,12 @@ import { defineZone, solid, surface, tone, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import motions from './src/motion.json' with { type: 'json' };
 import { buildRoom } from './src/build-room.ts';
-import { convert, lamps } from './src/convert.ts';
+import { convert } from './src/convert.ts';
+import { lamps } from './src/lamps.ts';
 import { G, type Physics } from './src/cuts/solids.ts';
 import type { TrunkCollider } from './src/room/world/flora.ts';
 import type { Zone as RoomZone } from './src/room/world/zone.ts';
-import { applyMotions, type Motions } from './src/motion.ts';
+import { applyMotions, type Loop, type Motions } from './src/motion.ts';
 import { endBehindWalls } from './src/edge.ts';
 import * as air from './shaders/air.ts';
 import { mistFloor, mistWalls } from './src/mist.ts';
@@ -24,11 +25,11 @@ const SUN = [1, .25, -.185] as const;
 const light = (r: number, g: number, b: number): Color => new Color(r, g, b).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, source: source.commit, ground: 0 }, (zone) => {
-  const room = buildRoom(Number(process.env.SKY_REACH_GRASS ?? 1)), world = new Group();
+  const room = buildRoom(Number(process.env.SKY_REACH_GRASS ?? 1)), world = new Group(), loops = new Map<Object3D, Loop>();
   // Movers first: they are found by their place in the room's own scene.
-  applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => zone.mover(name, moves(object), {
+  applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => { loops.set(object, loop); zone.mover(name, moves(object), {
     seconds: loop.seconds, keys: loop.keys.map(([at, x, y, z, ...q]) => ({ at, position: [x, y, z] as const, rotation: new Quaternion(...q).normalize() })), ...(loop.spin ? { spin: loop.spin } : {}),
-  }));
+  }); });
   world.name = 'world';
   world.position.y = -ROAD;      // the room's roads run at y 250; the engine's run at 0
   world.add(...room.scene.children);
@@ -46,7 +47,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.mount('ship', { where: ['land', 'air'] });
   winds(zone.winds, room);
   caps(room.world.trunkColliders, world);
-  report.lamps = lamps((room.zone as any).lamps?.all ?? [], world);
+  report.lamps = lamps((room.zone as any).lamps.all, world, loops);
 
   zone.sun({ towards: SUN, colour: light(3.23, 2.04, .99) });
   zone.sky({ zenith: '#5a7fc8', horizon: '#f0b48c', ground: '#c08a9c', shader: surface(sky) });
@@ -62,6 +63,7 @@ export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, so
   zone.spawn([-227, 1, 0], -Math.PI / 2);
   for (const [why, n] of report.dropped) zone.loss(`${n} meshes left out: ${why}`);
   for (const l of motions.losses) zone.loss(l);
+  zone.loss(`${report.lamps.left} of ${report.lamps.left + report.lamps.given} lamps stay out: all they reach is finished light, which takes none (src/lamps.ts)`);
   if (process.env.SKY_REACH_TELL) console.log(report);
 });
 
