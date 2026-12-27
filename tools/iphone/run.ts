@@ -181,10 +181,13 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
       await shoot(`${zone}-fly`);
       await page.ask("engine2.stop(), 1");
     }
-    // The same flight again and again in the same page, each time with something else: `engine2.testMode`.
+    // The same flight again and again in the same page, each time with something else: `engine2.testMode`. One whose name begins
+    // with `stand` stays where it is.
     for (const trial of o.trials ? o.trials.split(";") : []) {
       const [name, what] = [trial.replace(/=.*/, ""), trial.replace(/^[^=]*=?/, "") || "{}"];
-      await page.ask(`engine2.testMode(${what}), engine2.play(${JSON.stringify(round(cell, spot))}).catch(() => {}), 1`);
+      const flight = name!.startsWith("stand") ? go : `engine2.play(${JSON.stringify(round(cell, spot))}).catch(() => {}), 1`;
+      await page.ask(`engine2.testMode(${what}), ${flight}`);
+      await sleep(500);
       await measure(`${zone}: ${name}`, secs * 1000);
       await page.ask("engine2.stop(), engine2.testMode({}), 1");
     }
