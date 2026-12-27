@@ -19,16 +19,31 @@ function ask(code) {
   for (const m of code.matchAll(/@(compute|fragment)\b[^{]*?\bfn\s+\w+\s*\(/g)) {
     const open = m.index + m[0].length - 1, shut = end(code, open), body = code.indexOf("{", shut) + 1;
     const given = code.slice(open, shut);
-    // Before a barrier all threads of a group have to go the same way.
-    const ids = code.includes("workgroupBarrier(") ? "workgroup_id" : "global_invocation_id|workgroup_id";
-    const id = given.match(new RegExp(`@builtin\\((?:${ids})\\)\\s*(\\w+)\\s*:\\s*vec3`));
-    const place = given.match(/@builtin\(position\)\s*(\w+)\s*:/);
-    const says = m[1] === "compute" ? id && `if (${id[1]}.x == ${never}) { return; }` : place && `if (${place[1]}.x == -${number}.0) { discard; }`;
+    let says = "", more = "";
+    if (m[1] === "compute") {
+      // Before a barrier all threads of a group have to go the same way.
+      const ids = code.includes("workgroupBarrier(") ? "workgroup_id" : "global_invocation_id|workgroup_id";
+      let id = given.match(new RegExp(`@builtin\\((?:${ids})\\)\\s*(\\w+)\\s*:\\s*vec3`))?.[1];
+      // Whoever has no such number gets one: else `share`, `crowd` and `sums` came out as in the visit before.
+      if (!id) [id, more] = ["ws_fresh", `${given.trim() === "(" ? "" : ", "}@builtin(workgroup_id) ws_fresh: vec3u`];
+      says = `if (${id}.x == ${never}) { return; }`;
+    } else {
+      const place = given.match(/@builtin\(position\)\s*(\w+)\s*:/)?.[1] ?? inside(code, given);
+      if (place) says = `if (${place}.x == -${number}.0) { discard; }`;
+    }
     if (!says) continue;
-    out += code.slice(from, body) + says;
+    out += code.slice(from, shut) + more + code.slice(shut, body) + says;
     from = body;
   }
   return out + code.slice(from);
+}
+/** The place on the screen in what the corners hand on, as the sky has it. Not for what has a front and a back: whoever may throw a
+ *  pixel away is no longer left out for its depth, and the land and the people say 0.5 themselves. */
+function inside(code, given) {
+  if (given.includes("front_facing")) return;
+  const one = given.match(/^\(\s*(\w+)\s*:\s*(\w+)\s*$/), what = one && code.match(new RegExp(`\\bstruct\\s+${one[2]}\\s*\\{([^}]*)\\}`))?.[1];
+  const place = what?.match(/@builtin\(position\)\s*(?:@\w+\s*)*(\w+)\s*:/)?.[1];
+  return place && `${one[1]}.${place}`;
 }
 
 device.createShaderModule = function (d) {
