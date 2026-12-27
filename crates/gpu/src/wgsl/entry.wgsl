@@ -4,20 +4,60 @@
 @group(0) @binding(15) var ws_sun_picture: texture_depth_2d_array;
 @group(0) @binding(16) var ws_sun_nearer: sampler_comparison;
 
-struct Varying {
+// What a corner hands on to its pixels. The card keeps all of it, for every triangle that is in view and faces us, until
+// the picture is done, and there are millions. So whatever is the same all over a cluster is fetched again by the pixel,
+// and what needs no more goes as half floats. A number that a shader never reads takes no room. docs/memory.md.
+struct Packed {
   @builtin(position) clip: vec4f,
   // With several samples the middle of a pixel may lie outside the triangle, and what is read
   // there is no colour or normal of it: stray pixels on far things. `centroid` stays inside.
-  @location(0) @interpolate(perspective, centroid) pos: vec3f,           // zone metres
-  @location(1) @interpolate(perspective, centroid) to_eye: vec3f,
-  @location(2) @interpolate(perspective, centroid) nrm: vec3f,
-  @location(3) @interpolate(perspective, centroid) uv: vec2f,
-  @location(4) @interpolate(perspective, centroid) col: vec4f,           // the author's point colour x tint
-  @location(5) @interpolate(perspective, centroid) extra: vec4f,
-  @location(6) @interpolate(perspective, centroid) baked: vec4f,         // the baked colour x tint, and glow
-  @location(7) @interpolate(perspective, centroid) light: vec2f,         // baked sun, baked sky
-  @location(8) @interpolate(flat) ids: vec4u,   // space, material, bits | cluster flags << 24, instance
-  @location(9) @interpolate(flat) lamps: vec3u, // as in SeenRow
+  @location(0) @interpolate(perspective, centroid) to_eye: vec4f,   // and baked sky
+  @location(1) @interpolate(perspective, centroid) uv: vec2f,
+  @location(2) @interpolate(perspective, centroid) nrm: Half4,      // and baked sun
+  @location(3) @interpolate(perspective, centroid) col: Half4,
+  @location(4) @interpolate(perspective, centroid) extra: Half4,
+  @location(5) @interpolate(perspective, centroid) baked: Half4,
+  @location(6) @interpolate(flat) ids: vec2u,   // its row in `ws_seen`; space | cluster flags << 16 | PACKED_BARE | PACKED_GROUND
+}
+alias Half4 = vec4f;   // half floats where the device has them: `wgsl::HALVES`
+const PACKED_BARE = 0x1000000u;
+const PACKED_GROUND = 0x2000000u;   // it wears the picture of the ground, so its material is `BAKED`
+
+// The same as all else here uses it.
+struct Varying {
+  clip: vec4f,
+  pos: vec3f,      // zone metres
+  to_eye: vec3f,
+  nrm: vec3f,
+  uv: vec2f,
+  col: vec4f,      // the author's point colour x tint
+  extra: vec4f,
+  baked: vec4f,    // the baked colour x tint, and glow
+  light: vec2f,    // baked sun, baked sky
+  ids: vec4u,      // space, material, bits | cluster flags << 24, instance
+  lamps: vec3u,    // as in SeenRow
+}
+
+fn ws_pack(v: Varying, row: u32) -> Packed {
+  let ids = v.ids.x | ((v.ids.z >> 24u) << 16u) | select(0u, PACKED_BARE, (v.ids.z & BARE) != 0u) | select(0u, PACKED_GROUND, v.ids.y == BAKED);
+  return Packed(v.clip, vec4f(v.to_eye, v.light.y), v.uv, Half4(vec4f(v.nrm, v.light.x)), Half4(v.col), Half4(v.extra), Half4(v.baked), vec2u(row, ids));
+}
+fn ws_unpack(p: Packed) -> Varying {
+  let seen = ws_seen[p.ids.x];
+  let inst = ws_instances[seen.instance];
+  let look = select(seen.material & 0xffffu, BAKED, (p.ids.y & PACKED_GROUND) != 0u);
+  let bits = ws_bits(seen.bits, (p.ids.y & PACKED_BARE) != 0u) | ((p.ids.y & 0xff0000u) << 8u);
+  return Varying(p.clip, -p.to_eye.xyz - ws_base(inst), p.to_eye.xyz, vec3f(p.nrm.xyz), p.uv, vec4f(p.col), vec4f(p.extra), vec4f(p.baked),
+                 vec2f(f32(p.nrm.w), p.to_eye.w), vec4u(p.ids.y & 0xffffu, look, bits, seen.instance), vec3u(seen.lamps, seen.lamp_base));
+}
+// From the eye to the corner of the zone that a copy belongs to.
+fn ws_base(inst: InstanceRow) -> vec3f {
+  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
+  return vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+}
+// The draw list isn't needed any more; bit 4 now says the material has standard numbers.
+fn ws_bits(placed: u32, bare: bool) -> u32 {
+  return (placed & 0xffc00fu) | select(0u, 16u, (placed & STANDARD) != 0u) | select(0u, BARE, bare);
 }
 
 fn ws_oct(e: vec2f) -> vec3f {
@@ -44,7 +84,9 @@ fn ws_point(at: u32) -> Stored {
                 vec4f(root.rgb * root.rgb, root.a * root.a * 16.0), unpack4x8unorm(w3).zw);
 }
 
-@vertex fn vs(@builtin(vertex_index) index: u32) -> Varying {
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Packed { return ws_pack(ws_corner(index), index >> 6u); }
+
+fn ws_corner(index: u32) -> Varying {
   let placed = ws_seen[index >> 6u];
   let c = ws_cluster(placed.cluster);
   let inst = ws_instances[placed.instance];
@@ -110,8 +152,7 @@ fn ws_point(at: u32) -> Stored {
   v.origin = vec3f(inst.r0.w, inst.r1.w, inst.r2.w);
   v.seed = fract(inst.seed);
   v.time = ws_frame.cam_pos.w;
-  let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
-  let base = vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
+  let base = ws_base(inst);
   v.eye = -base;
 
   if ((placed.bits & 8u) != 0u) {
@@ -154,9 +195,7 @@ fn ws_point(at: u32) -> Stored {
     o.uv = local.xz / CELL + 0.5;
   }
 //@KEPT
-  // The draw list isn't needed any more; bit 4 now says the material has standard numbers.
-  let bits = (placed.bits & 0xffc00fu) | select(0u, 16u, (placed.bits & STANDARD) != 0u) | select(0u, BARE, bare);
-  o.ids = vec4u(space, look, bits | (c.flags << 24u), placed.instance);
+  o.ids = vec4u(space, look, ws_bits(placed.bits, bare) | (c.flags << 24u), placed.instance);
   o.lamps = vec3u(placed.lamps, placed.lamp_base);
   if (ws_frame.cam_cell.z != 0) {
     // For test tools: a colour for this cluster of this copy, the same in every frame.
@@ -249,7 +288,8 @@ fn ws_in_light(v: Varying, seen: PixelIn) -> PixelIn {
   return p;
 }
 
-@fragment fn fs(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+@fragment fn fs(packed: Packed, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let v = ws_unpack(packed);
   var p = ws_pixel(v, front, dpdx(v.uv), dpdy(v.uv), -dpdx(v.to_eye), -dpdy(v.to_eye));
   let unlit = ((v.ids.z >> 24u) & UNLIT) != 0u;
   let z = ws_zones[v.ids.x];

@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::{GpuPipelineLayout, GpuRenderPipeline};
 
 use crate::device::Gpu;
-use crate::js::{Answer, callback, get, list, message, now_ms, obj, set};
+use crate::js::{Answer, callback, get, list, message, now_ms, obj, set, with_halves};
 use crate::scheduler::*;
 use crate::wgsl::{Alpha, Uses, Variant};
 
@@ -159,6 +159,7 @@ struct Browser {
     /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
     module_descriptor: js_sys::Object,
+    halves: bool,
     jobs: Vec<Job>,
     inbox: Inbox,
 }
@@ -195,6 +196,7 @@ impl Browser {
                 .chain([WorldDescriptor::sky(gpu, layout)])
                 .collect(),
             module_descriptor: obj(&[]),
+            halves: gpu.has_f16,
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
         }
@@ -450,7 +452,7 @@ impl PipelineManager {
             .changes()
             .fold(code.clone(), |code, (from, to)| code.replace(from, to));
         let b = &mut self.browser;
-        set(&b.module_descriptor, "code", &code);
+        set(&b.module_descriptor, "code", &with_halves(b.halves, code));
         let module = b
             .device
             .create_shader_module(b.module_descriptor.unchecked_ref());

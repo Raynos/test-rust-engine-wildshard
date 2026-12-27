@@ -508,6 +508,10 @@ impl JsString {
         debug_assert!(!to.contains('$'));
         self.0.text().map_or_else(|| self.clone(), |s| s.replacen(from, to, 1).into())
     }
+
+    pub fn concat(&self, more: &JsValue) -> JsString {
+        [self, more].map(|s: &JsValue| s.as_string().unwrap_or_default()).concat().into()
+    }
 }
 impl From<&str> for JsString {
     fn from(s: &str) -> JsString {
