@@ -44,11 +44,11 @@ fn rides(name: &str, files: [&Zone; 2], touch: &mut Touch) {
     let mut page = Box::new([0u32; SLOT]);
     let mut fetch = |touch: &mut Touch, at: Vec3, velocity: Vec3| {
         let mut asks = [Ask::Tables { zone: 0 }; 8];
-        loop {
+        // Each call looks at one zone: done once all of them in turn miss nothing.
+        let mut none = 0;
+        while none < near.len() {
             let count = touch.plan(&near, at, velocity, &mut asks);
-            if count == 0 {
-                break;
-            }
+            none = if count == 0 { none + 1 } else { 0 };
             for a in &asks[..count] {
                 match *a {
                     Ask::Tables { zone } => touch.put_tables(zone, files[zone as usize].tables()),
