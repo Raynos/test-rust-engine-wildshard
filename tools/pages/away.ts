@@ -175,11 +175,13 @@ try {
       says(flies && await ask('window.stays') === true && await pools() === big, `${what}: ${flies ? `it flies again after ${after()}, in the same page, with ${await pools()} bytes of pools` : 'it never flies again'}`);
       if (!flies) break;
     } else if (ends === 'anew') {
-      const anew = await until('window.stays === undefined && document.readyState !== "loading"', 40_000), when = after(), flies = anew && await until(FLYING, 240_000), at: Place | null = flies ? await ask('window.engine2.place()') : null;
+      const anew = await until('window.stays === undefined && document.readyState !== "loading"', 40_000), when = after(), flies = anew && await until(FLYING, 240_000), flew = Date.now() - from, at: Place | null = flies ? await ask('window.engine2.place()') : null;
       const off = at?.cell?.join() === stood.cell?.join() && at ? Math.hypot(at.x - stood.x, at.y - stood.y, at.z - stood.z) : Infinity, turned = at ? Math.abs(at.heading - stood.heading) : Infinity;
       says(heard !== null && heard < 1600, `${what}: ${heard === null ? 'the player hears nothing of it' : `the player hears of it after ${heard} ms`}`);
-      says(off < 1 && turned < 0.1, `${what}: the next page goes on ${off.toFixed(2)} m from there, turned by ${turned.toFixed(2)}, and says ${JSON.stringify(await ask('window.states?.healed() ?? null'))}`);
-      says(anew && flies && (mutes > 0 || Date.now() - from < ANEW_MS), `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one flies after ${after()}` : 'and nobody can fly'}`);
+      // The page looks for that a few times in a second.
+      const healed = flies && await until('window.states?.healed()?.how === "slept"', 2000);
+      says(off < 1 && turned < 0.1 && healed, `${what}: the next page goes on ${off.toFixed(2)} m from there, turned by ${turned.toFixed(2)}, and ${healed ? 'knows' : "doesn't know"} why it was loaded`);
+      says(anew && flies && (mutes > 0 || flew < ANEW_MS), `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one flies after ${(flew / 1000).toFixed(1)} s` : 'and nobody can fly'}`);
       if (!flies) break;
       const goes = !walks || await until('window.engine2.place().walking', 10_000);
       let low = Infinity;
