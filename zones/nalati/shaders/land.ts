@@ -135,8 +135,8 @@ fn @line(x: f32, s: f32) -> f32 {
 fn @bed(k: f32) -> f32 { return k * .5 + (@h(vec2f(k, 4.13)) - .5) * .28; }
 /** The stone's second joints on one plane of a face, u across and v up: beds split again into blocks of 0.4 to 1.1 m, each leaning its own way, their edges
  *  worn round where a joint is open. The lean in u and v, how dark a joint is here, the block's tone; and whether a corner has broken off. */
-struct @Joint { lean: vec2f, dark: f32, tone: f32, spall: f32 }
-fn @joints(at: vec2f, fw: f32) -> @Joint {
+struct @joint_row { lean: vec2f, dark: f32, tone: f32, spall: f32 }
+fn @joints(at: vec2f, fw: f32) -> @joint_row {
   var p = at;
   let sg = floor(p.x + @line(p.y * .7, 3.3) * .8);
   p.y += .09 * sin(p.x * .9 + p.y * 1.3) + .04 * sin(p.x * 3.3 - p.y * 2.1) + (@h(vec2f(sg, 7.7)) - .5) * .22;
@@ -182,7 +182,7 @@ fn @joints(at: vec2f, fw: f32) -> @Joint {
   let size = .1 + .16 * c3;
   let spall = step(c2, .25) * step(.5, sx * csx) * step(.5, sy * csy) * (1.0 - smoothstep(size - aa, size + aa, ex + ey * 1.3));
   g = mix(g, vec2f(sx, sy) * .45 + (vec2f(c2, c1) - .5) * .3, spall);
-  return @Joint(g, max(dx, dy), c1 * .6 + c2 * .4, spall);
+  return @joint_row(g, max(dx, dy), c1 * .6 + c2 * .4, spall);
 }
 fn @tri(m: MaterialRow, q: vec3f, dx: vec3f, dy: vec3f, w: vec3f, tile: f32) -> vec4f {
   let a = q / tile;

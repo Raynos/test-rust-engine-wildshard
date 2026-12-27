@@ -138,7 +138,7 @@ fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 /** Meadow flowers, as fields. The field's tint is the petal. aPart: petal, heart, tone, a spike's bells (src/convert.ts). */
 export const flower = shader({
-  name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: 2.2, params: { close: 0 },
+  name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: 2, params: { close: 0 },
   code: /* wgsl */ `
 // the blue spikes of the downs, which the room keeps small and dark for longer
 fn @corn(c: vec3f) -> f32 { return step(c.r, .25) * step(.8, c.b); }
