@@ -24,16 +24,16 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   transfers disturbed those runs. Low graphics in Safari's engine load as in 48
 - **In Pine Hollow nobody is held behind the cliff at the pond any more.** Rubble lies in the cleft there. 29 places held whoever
   fell in, now none does. On foot 608,422 places are reached, before 608,222
-- **High on an iPhone takes less memory.** It has as many pages of land as Low, one worker loads there, and when the menu changes the graphics
-  the old page first gives its memory back and the next one starts in a process of its own. An iPhone 13 changed to High twice on a build
-  shortly before this one, and five times on this one before all was sharp. All seven pages lived: they took 896 to 934 MB of the 1,536 a
-  page may have, and Safari's graphics process 192 to 241 of 300. The loading picture came 2.1 to 4.2 s after the click. Without the
-  process of its own 1 of 3 such pages ended, and 2 of 5 before it took less. For about half a minute after the first visit that follows
-  48, the change still goes without it
-- **An old page that ends while it stops its engine no longer counts as one that died,** which gave the next one smaller buffers. On the
-  phone it ended so once, before this was in, and in none of the five changes since. So that a page which crashes there is forgiven
-  stands on a page test alone. In Chrome with the real engine, where no page crashed, the same change made smaller buffers before and
-  doesn't now
+- **On iPhones and iPads the menu offers Low and Custom, and not High.** Custom goes without the zones' own shaders there. In one of nine
+  visits in High an iPhone 13's page grew by 25 to 40 MB a second until iOS ended it. High is to come back in 50. What was made for it is
+  in, and helps every change of graphics on a phone:
+  - The old page first gives its memory back, and the next one starts in a process of its own. Without that, 1 of 3 pages ended while
+    High was starting, and 2 of 5 before High took less. For about half a minute after the first visit that follows 48, the change
+    still goes without it
+  - An old page that ends while it stops its engine no longer counts as one that died, which gave the next one smaller buffers. On the
+    phone it ended so once, before this was in, and in none of five changes since. So that a page which crashes there is forgiven stands
+    on a page test alone. In Chrome with the real engine, where no page crashed, the same change made smaller buffers before and doesn't
+    now
 - **At rest the page writes and asks less.** Plants and lamps that haven't changed aren't sent to the card again: in the Village that
   were 87 KB and 71 writes in each picture
 - **The zones' tables are leaner:** 12.1 MB for all ten, and 16.7 before
@@ -59,5 +59,5 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 ## Known faults
 
 - Those of release 48, but for two: the cleft in Pine Hollow is closed, and the page online is weighed with all of its own files now
-- On iPhones each visit in High sends one report, "stuck": questions to the loader stay open for 3 s and more. Nothing of it was seen in
-  the picture
+- In High on an iPhone the page once grew until iOS ended it. Nobody knows why yet. It was seen in High only; whether it can happen in
+  Low is being looked at

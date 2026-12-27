@@ -414,6 +414,9 @@ since the file stores half floats, which skip some from there on.
   early, so it isn't in. The new page did get a process of its own, but the old one drew on for 8 to 12 s after the click while its
   loaders went on. Which of the two holds the change up isn't known. To try: the loaders stop at the click, `fresh.html` may be kept for
   a minute, and the shaders' helper ends itself first. Branch `noleave49`
+- **High back on iPhones and iPads.** 49 doesn't offer it: in one of nine visits the page grew by 25 to 40 MB a second until iOS ended it,
+  and the cause isn't known. Seven others that were weighed took 896 to 934 MB of the
+  1,536 a page may have
 - **One report "stuck" from each visit in High on an iPhone.** Questions to the loader stay open for 3 s and more. Nothing of it was seen
   in the picture, and nobody knows yet why
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
