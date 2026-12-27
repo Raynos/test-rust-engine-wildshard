@@ -326,7 +326,8 @@ function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?:
   for (const ring of RINGS) for (const tall of [false, true]) {
     const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1, m = material(plants.grass, { kind: tall ? 2 : 1, from: ring.from }, { side: 'double' });
     zone.field(`${ring.name}${tall ? 'tall grass' : 'grass'}`, [0, 1, 2, 3].map(() => clump(ring, tall ? 1 : .42, tall, m)), {
-      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, size: [LOW, HIGH], step: 1, upright: .7, tint,
+      // (two steps: the cook's last one has four triangles, one blade of a clump's eight, and came in a few metres from the eye)
+      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, shapes: 2, size: [LOW, HIGH], step: 1, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
