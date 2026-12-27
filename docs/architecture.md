@@ -232,6 +232,10 @@ the same ones:
   With `sun` the fog's colour is `mix(color, sun.color, max(0, dot(look, sun.dir))^power)`, where
   `look` goes from the eye to the surface. How much fog there is stays the same. A zone's shaders
   don't get these four numbers: `ZoneRow` below is unchanged.
+  A `veil` stands in the same four numbers, its colour and minus its density, so a space has one or the
+  other. It lies over what is painted (Low graphics, `painted`), `1 - exp(-density * air)`, before the fog,
+  and it is for water: under it a zone's own shaders tint by depth, and what is painted has lost that. It
+  costs nothing in a space without one, and no byte in the file.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
