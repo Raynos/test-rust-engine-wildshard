@@ -55,9 +55,9 @@ fn ws_base(inst: InstanceRow) -> vec3f {
   let cell = vec2f(ws_home(inst) - ws_frame.cam_cell.xy) * CELL;
   return vec3f(cell.x, 0.0, cell.y) - ws_frame.cam_pos.xyz;
 }
-// The draw list isn't needed any more; bit 4 now says the material has standard numbers.
+// The draw list isn't needed any more; bit 4 now says the material has standard numbers, and 6 and 7 are KEEPS.
 fn ws_bits(placed: u32, bare: bool) -> u32 {
-  return (placed & 0xffc00fu) | select(0u, 16u, (placed & STANDARD) != 0u) | select(0u, BARE, bare);
+  return (placed & 0xffc00fu) | select(0u, 16u, (placed & STANDARD) != 0u) | select(0u, BARE, bare) | ((placed & KEEPS) >> 22u);
 }
 
 fn ws_oct(e: vec2f) -> vec3f {

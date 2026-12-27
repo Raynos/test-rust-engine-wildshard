@@ -111,6 +111,8 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     } else {
       material = cell.materials + c.material;
       bits = ws_tables[8u + material];
+      // Past the blend this one goes there too, though its own file has not made it painted yet.
+      if ((bits & KEEPS) != 0u && (c.flags & (LOOSE | DOUBLE_SIDED | SEE_THROUGH | CUT_OUT)) == 0u) { far_list = cell.open >> 8u; }
     }
   }
 
@@ -157,10 +159,11 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   if (placed.bits == FROM_TABLE && !baked && length(at) - radius > ws_frame.blend.y && (c.flags & CUT_OUT) == 0u
       && !(beside && (c.flags & SEE_THROUGH) != 0u)) {
     bits = (bits & ~0x3ff0u) | (ws_baked_list(c.flags) << 4u);
+    baked = true;
   }
 
   // For the picture of what the sun sees the shape is enough.
-  if (far_list != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END) { bits = far_list << 4u; }
+  if (baked && far_list != 0u && ws_frame.soft.w >= 0.0 && length(at) - radius < FAR_LOOK_END) { bits = (bits & KEEPS) | (far_list << 4u); }
 
   var near = vec2u(0u);
   if ((c.flags & UNLIT) == 0u && ws_frame.soft.w >= 0.0) {   // the shadow picture has no use for lamps
