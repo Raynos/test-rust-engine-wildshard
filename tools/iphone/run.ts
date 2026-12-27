@@ -23,7 +23,7 @@ import { served } from "./serve.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 const { values: o } = parseArgs({ options: {
   zones: { type: "string", default: "village" }, query: { type: "string", default: "" }, name: { type: "string", default: "run" },
-  out: { type: "string" }, seconds: { type: "string", default: "8" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" }, trials: { type: "string" },
+  out: { type: "string" }, seconds: { type: "string", default: "8" }, radius: { type: "string", default: "90" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" }, trials: { type: "string" },
   wait: { type: "string", default: "10" }, empty: { type: "boolean", default: false },
 } });
 const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
@@ -60,9 +60,10 @@ const BEFORE = `
   // The page tells our collector what went wrong. A test's troubles aren't a visitor's, so they stay here.
   { const real = window.fetch; window.fetch = (to, ...more) => String(to?.url ?? to).includes("-reports.") ? Promise.reject(new Error("a test")) : real.call(window, to, ...more); }`;
 
-/** A round of ${secs} s and more at 40 m/s, 25 m over the spot, always looking ahead. */
+/** A round of ${secs} s and more at 40 m/s, 25 m over the spot, always looking ahead. In one of 90 m the same places come back after
+ *  14 s, so a page that is kept is never loaded twice; with `--radius 400` nearly all that one comes to is new, as in a real flight. */
 function round([cx, cz]: [number, number], [x, y, z]: number[]) {
-  const r = 90, lap = (2 * Math.PI * r) / 40, steps = 48;
+  const r = Number(o.radius), lap = (2 * Math.PI * r) / 40, steps = 48;
   const poses = Array.from({ length: steps + 1 }, (_, i) => {
     const a = (i / steps) * 2 * Math.PI;
     return [(i / steps) * lap, cx, cz, x! + r * (Math.cos(a) - 1), y! + 25, z! - r * Math.sin(a), a, -0.15];

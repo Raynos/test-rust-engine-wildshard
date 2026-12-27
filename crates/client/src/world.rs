@@ -324,6 +324,7 @@ pub struct World {
     back: f32,
     view: bool,
     /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
+    /// Whoever knows the pools sets it.
     pub swift: f32,
     is_swift: bool,
     /// When detail has slid to where it belongs since that changed. 0: it has.
@@ -657,7 +658,7 @@ impl World {
             slice: p.slice,
             lead: p.lead,
             behind: p.behind,
-            swift: p.swift,
+            swift: 1.0,
             is_swift: false,
             slides_until: 0.0,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],

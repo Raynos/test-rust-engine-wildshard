@@ -17,7 +17,7 @@
 //! long as the choice of pages does on a processor so many times slower, and 10 ms more, but never less than `--fps` says.
 //! With `--trace` it prints a hash of everything chosen: two programs that print the same one chose the same.
 //!
-//! `--rounds [N] [--fps N] [--slice US] [--zones A,B]` flies the round of tools/iphone/run.ts N times at each kind's start, a circle
+//! `--rounds [N] [--radius METRES] [--fps N] [--slice US] [--zones A,B]` flies the round of tools/iphone/run.ts N times at each kind's start, a circle
 //! of 90 m at 40 m/s, looking ahead. For each round it prints how many pages were copied, how many of those had been thrown out
 //! before, and what the pool held on the way: needed, spare, and what of it was in view.
 //!
@@ -705,12 +705,12 @@ mod native {
     }
 
     /// `--rounds`: see above.
-    fn rounds(t: &mut Try, kinds: &[usize], many: u32) -> Result<(), String> {
+    fn rounds(t: &mut Try, kinds: &[usize], many: u32, r: f32) -> Result<(), String> {
         println!("ROUND zone | copied pages, tiles | of them again | needed, mean | spare, mean | in view, mean | limit | not fine %, mean and worst | margin | quality");
         for &kind in kinds {
             let h = &t.world.briefs[kind].head;
             let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
-            let (r, speed) = (90.0f32, 40.0f32);
+            let speed = 40.0f32;
             let [x, y, z] = [h.spawn[0], h.spawn[1] + 26.7, h.spawn[2]];
             t.vel = [0.0; 3];
             t.settle(WorldPos { cell, m: [x, y, z] }, dir(0.0, -0.15), 30.0, true);
@@ -814,7 +814,7 @@ mod native {
             if args.iter().any(|a| a == "--starts") {
                 return starts(&mut t, &kinds);
             }
-            return rounds(&mut t, &kinds, num("--rounds", 3.0)? as u32);
+            return rounds(&mut t, &kinds, num("--rounds", 3.0)? as u32, num("--radius", 90.0)? as f32);
         }
         println!(
             "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",

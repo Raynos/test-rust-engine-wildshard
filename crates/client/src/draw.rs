@@ -43,6 +43,7 @@ use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
+use crate::strain::Strain;
 use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::Steed;
@@ -68,6 +69,10 @@ const NEAR: f32 = 0.1;
 const PLANT_ERROR: f32 = 6.0;
 /// Seconds from one picture to the next on most screens.
 const BEAT: f32 = 1.0 / 60.0;
+/// Nobody knows of a turn before its first picture, and the world for that is drawn already. But a finger goes down a moment
+/// before it moves: for so many milliseconds the world looks further, by these radians across and up.
+const TOUCHED_MS: f64 = 500.0;
+const TOUCHED: [f32; 2] = [0.045, 0.02];
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
@@ -282,6 +287,7 @@ struct App {
     ahead: Follows,
     route_time: f64,
     last_raf: f64,
+    strain: Strain,
     /// The beat of the last picture that was sent to the card.
     drawn_raf: f64,
     /// Where the time of this frame went.
@@ -355,6 +361,8 @@ struct App {
     whole_ago: u32,
     /// The camera of the frame before.
     was_at: Option<(WorldPos, Quat)>,
+    /// `In::Touched` as it was, and when it last went up.
+    touched: (i32, f64),
     /// Where the lift or ferry was that carried them in the frame before.
     was_on: Option<Vec3>,
     /// `Params::early`, or what a test says.
@@ -453,7 +461,7 @@ impl App {
             if let Some(w) = &mut self.world {
                 // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
                 w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024), n("lead").map(|s| s.clamp(0.0, 4.0) as f32), n("behind").map(|h| h.clamp(0.0, 2.0) as f32));
-                w.swift = n("swift").map_or(self.params.swift, |s| s.clamp(0.25, 1.0) as f32);
+                w.swift = n("swift").map_or(self.params.swift_on(self.taken.share), |s| s.clamp(0.25, 1.0) as f32);
             }
             if let Some(r) = &mut self.renderer {
                 r.skip = n("skip").map_or(0, |bits| bits as u32);
@@ -1112,6 +1120,11 @@ impl App {
         let gap = (raf - self.last_raf) / 1000.0;
         let dt = gap.clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
+        let due = if self.params.fps > 0.0 { 1.0 / self.params.fps as f32 } else { BEAT };
+        let is_late = self.strain.took(gap as f32, due.max(BEAT));
+        if let Some(r) = &mut self.renderer {
+            r.pipelines.is_late = is_late;
+        }
         self.parts.begin(start);
         self.time = if self.still {
             self.still_at
@@ -1458,6 +1471,12 @@ impl App {
         let off = (self.between as f32 - 1.0) / (self.between as f32 + 1.0) * 1.5;
         let [ahead, step] = [rotation * Vec3::NEG_Z, at.from(here)].map(|v| turn.inverse() * v);
         let beside = [(ahead.x.abs(), step.x), (ahead.y.abs(), step.y)].map(|(a, s)| (a + s.abs() / 3.0) * off);
+        let touched = self.shared.load(In::Touched);
+        if touched != self.touched.0 {
+            self.touched = (touched, raf);
+        }
+        let least = if raf - self.touched.1 < TOUCHED_MS { TOUCHED } else { [0.0; 2] };
+        let beside = [beside[0].max(least[0]), beside[1].max(least[1])];
         let fov_y = wider(view.fov_y, width as f32 / height as f32, beside);
         let next = View { cell: at.cell, pos: at.pos, rotation, fov_y, ..view };
         let moved = if moves { r.draw_between(&view) } else { None };
@@ -1941,6 +1960,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         let filled = match &mut world {
             Some(w) => {
                 w.own_shaders = Shaders::of(taken.own_shaders(), params.painted);
+                w.swift = params.swift_on(taken.share); // the pools may be smaller now
                 w.refill(&mut r).await
             }
             None => fill(&mut r, &params, &groups).map(|_| ()),
@@ -2058,7 +2078,10 @@ async fn run(
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
         let world = match World::open(&params, &mut renderer, loading, Shaders::of(taken.own_shaders(), params.painted)).await {
-            Ok(w) => w,
+            Ok(mut w) => {
+                w.swift = params.swift_on(taken.share);
+                w
+            }
             Err(e) => {
                 let Some(why) = renderer.gpu.lost() else {
                     return Err(e);
@@ -2194,6 +2217,7 @@ async fn run(
         ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
+        strain: Strain::default(),
         drawn_raf: 0.0,
         parts: Parts::default(),
         rows: 0,
@@ -2242,6 +2266,7 @@ async fn run(
         between: params.between,
         whole_ago: 0,
         was_at: None,
+        touched: (0, f64::NEG_INFINITY),
         was_on: None,
         early: params.early,
         detail_from: None,

@@ -94,7 +94,8 @@ repeats what they say.
 | `swift`         | 1        | in fast flight (over 25 m/s) detail is chosen  |
 |                 |          | for a picture of only this part of its height, |
 |                 |          | 0.25 to 1, so that less is loaded. It slides   |
-|                 |          | there and back in 6 s. 1: as when one stands   |
+|                 |          | there and back in 6 s. 1: as when one stands;  |
+|                 |          | 0.5 in the low graphics with an iPhone's pools |
 | `early`         | 0        | 1: a picture is sent first, and pages for the  |
 |                 |          | next are chosen while the card draws it. For   |
 |                 |          | Safari, whose worker waits for the card; 1 in  |

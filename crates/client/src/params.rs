@@ -152,7 +152,8 @@ pub struct Params {
     pub behind: f32,
     /// In fast flight detail is chosen for a picture of only this part of its height: `World::swift`. What is near flies past
     /// before anybody could look at it, and loading it takes a hot phone the power that its pictures need. 1 is off.
-    pub swift: f32,
+    /// Where the address says nothing the pools decide: `swift_on`.
+    pub swift: Option<f32>,
     /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
     /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
     pub early: bool,
@@ -271,7 +272,7 @@ impl Default for Params {
             slice: 0,
             lead: 1.0,
             behind: 0.0,
-            swift: 1.0,
+            swift: None,
             early: false,
             between: 0,
             worn: 0,
@@ -320,9 +321,15 @@ impl Params {
             false => tiles,
         };
         // An iPhone 13 has 60 pictures a second with so many, and its page stays under 900 MB.
-        let few = self.low && sizes.pages <= gpu::rows::PoolSizes::IPHONE.pages;
-        let pages = if few { sizes.pages.min(8_192) } else { sizes.pages };
+        let pages = if self.low && has_few(sizes) { sizes.pages.min(8_192) } else { sizes.pages };
         gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), tiles, ..sizes }
+    }
+
+    /// `swift` with these pools. In low graphics an iPhone's take half: hot and with `between=2`, one had 60 pictures a second in
+    /// fast flight then, and 54 to 59 without. Only over 25 m/s: whoever stands, walks or rides sees all of it.
+    pub fn swift_on(&self, share: Share) -> f32 {
+        let less = self.low && has_few(share.sizes());
+        self.swift.unwrap_or(if less { 0.5 } else { 1.0 })
     }
 
     /// Real zones, and not the made-up test world.
@@ -542,7 +549,7 @@ impl Params {
             "slice" => self.slice = between(value, 0, 100_000)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
             "behind" => self.behind = between(value, 0.0, 2.0)?,
-            "swift" => self.swift = between(value, 0.25, 1.0)?,
+            "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
             "early" => self.early = on()?,
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
@@ -579,6 +586,11 @@ fn file_name(s: &str) -> Option<String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
     let good = !s.is_empty() && !s.starts_with('.') && s.chars().all(plain);
     good.then(|| s.into())
+}
+
+/// As many pages as an iPhone gets, or fewer.
+fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
+    sizes.pages <= gpu::rows::PoolSizes::IPHONE.pages
 }
 
 /// How many workers load in the browser that calls itself `name`. What takes a hot iPhone 13 its pictures in flight is the
@@ -653,6 +665,10 @@ mod tests {
         };
         assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, None, 1.0), (0.25, None, 0.35)]);
         assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, Some(2), 1.0));
+        // A phone with more room flies fast with all detail.
+        let swift = |query: &str, size| Params::on_page(query, false, "").unwrap().swift_on(Share::named(size).unwrap());
+        assert_eq!([swift("", "iphone"), swift("?low=1", "iphone"), swift("?low=1", "tiny"), swift("?low=1", "phone")], [1.0, 0.5, 0.5, 1.0]);
+        assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
     }
