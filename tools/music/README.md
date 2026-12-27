@@ -10,7 +10,7 @@ PLAYWRIGHT=... node tools/pages/music.ts                                    # do
 ```
 
 The files go to `out/music/music-<kind>.m4a` and never into git. `publish.sh` puts them online with the
-zones' data. `render.ts` also writes the length of each loop into `web/music.js`, so commit that file
+zones' data. `render.ts` also says how long each loop is, for `zone.music(...)` in the zone's `zone.ts`: commit that
 after a render. **Nothing here ever makes a sound:** pieces are played into memory, and what comes out is
 judged by its numbers.
 

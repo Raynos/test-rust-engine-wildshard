@@ -75,7 +75,7 @@ pub(crate) enum Todo {
     /// Over the edge of the cell, through the gate on that side.
     Cross([i32; 2], Pace),
     Wait(f32, Option<Vec3>),
-    /// With the others in the village.
+    /// With the others where people meet.
     Rest(f32),
     /// As near to there as one gets, and it is no matter how near that is.
     View(Goal, Pace, usize),
@@ -118,7 +118,7 @@ pub struct Tally {
     /// How often it did each `Thing`, and couldn't.
     pub did: [u32; 6],
     pub failed: [u32; 6],
-    /// Rests in the village.
+    /// Rests where people meet.
     pub rested: u32,
     pub waved: u32,
     pub stuck: u32,
@@ -133,7 +133,7 @@ pub struct Tally {
     /// The longest time in one place while it wanted to get on, and for which it waited for a way.
     pub longest: f32,
     pub waited: f32,
-    /// The longest time in one place, whatever for, but for rests in the village.
+    /// The longest time in one place, whatever for, but for rests where people meet.
     pub stood: f32,
 }
 
@@ -333,7 +333,7 @@ impl Bot {
     }
     /// As whom others see it, if they have that body.
     pub fn figure(&self, world: &World) -> Who {
-        let own = |k: usize| Who::of_zone(&world.kinds[k].name);
+        let own = |k: usize| world.kinds[k].hero;
         match self.choice() {
             Choice::Always(who) => who,
             _ => world
@@ -356,7 +356,7 @@ impl Bot {
         self.waves.is_some()
     }
 
-    /// Whether it is among the others in the village just now.
+    /// Whether it is among the others where people meet just now.
     pub fn rests(&self) -> bool {
         matches!(self.script.front(), Some(Todo::Rest(_)))
     }
@@ -1354,11 +1354,14 @@ mod tests {
             let all: Vec<Choice> = all.collect();
             let own = all.iter().filter(|c| **c == Choice::Zones).count();
             assert_eq!(own, people / 2);
-            let mut far: Vec<usize> = all.iter().map(|c| c.number()).collect();
+            let mut far: Vec<usize> = all.iter().filter_map(|c| match c {
+                Choice::Always(who) => Some(who.number()),
+                _ => None,
+            }).collect();
             far.sort_unstable();
             far.dedup();
-            // Whoever lives there, and more than any place needs of those who don't.
-            assert!(far.len() > 3, "{all:?}");
+            // As many as any place needs of those who don't live there.
+            assert!(far.len() >= 3, "{all:?}");
         }
     }
 

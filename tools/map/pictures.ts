@@ -4,18 +4,19 @@
 //   node tools/map/pictures.ts <folder> [--big <other folder>]
 //
 // The first line looks at the zones' files, without a graphics card. This one lights what that found, writes
-// `web/menu/above-<zone>.webp`, 512 x 512, and puts into `web/map.js` what the map has to know before the pictures are
-// there: a colour, the roads inside how high things stand and where one can stand. `--big` leaves 1024 x 1024 PNGs for looking at.
+// `menu/above.webp` in the zone's folder, 512 x 512, and `map.txt` beside it, which has what the map has to know before the pictures are
+// there: a colour, the roads inside, how high things stand and where one can stand. `wshard traits` takes that along, and `tables` puts those of all zones together. `--big` leaves 1024 x 1024 PNGs for looking at.
 // It needs `cwebp` (brew install webp).
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodePng } from '../../packages/sdk/src/png.ts';
 
 const [folder, ...more] = process.argv.slice(2), big = more[0] === '--big' ? more[1] : undefined;
 if (!folder) throw new Error('Usage: pictures.ts <folder with *.above> [--big <folder>]');
-const web = join(import.meta.dirname, '../../web'), SIDE = 2048, CELL = 562.5, STEP = CELL / SIDE, SIZE = 512, QUALITY = 88, TOPS = 32;
+const zones = process.env.ZONES ?? join(import.meta.dirname, '../../zones'), SIDE = 2048, CELL = 562.5, STEP = CELL / SIDE, SIZE = 512, QUALITY = 88, TOPS = 32;
 /** Towards the sun: from the north-west, 40 degrees up. North is -z. */
 const SUN = [-0.542, 0.643, -0.542] as const;
 /** What the sun and the open sky give, linear. */
@@ -122,14 +123,15 @@ function ground(stands: Stand[]): Stand[] {
 }
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-const work = mkdtempSync(join(tmpdir(), 'above-')), facts: string[] = [];
+const work = mkdtempSync(join(tmpdir(), 'above-'));
 let bytes = 0;
 try {
   if (big) mkdirSync(big, { recursive: true });
   for (const file of readdirSync(folder).filter((f) => f.endsWith('.above')).sort()) {
     const name = file.slice(0, -'.above'.length), raw = readFileSync(join(folder, file)), told = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8')) as { routes: { width: number; points: [number, number][] }[]; tops: (number | null)[]; stands: Stand[] };
     if (raw.length !== SIDE * SIDE * 24) throw new Error(`${file} isn't ${SIDE} x ${SIDE} columns in two layers`);
-    const whole = light(layer(raw, 0), layer(raw, SIDE * SIDE * 12)), { data, mean } = print(smaller(whole, SIDE, SIDE / SIZE)), png = join(work, `${name}.png`), out = join(web, 'menu', `above-${name}.webp`);
+    const whole = light(layer(raw, 0), layer(raw, SIDE * SIDE * 12)), { data, mean } = print(smaller(whole, SIDE, SIDE / SIZE)), png = join(work, `${name}.png`), out = join(zones, name, 'menu', 'above.webp');
+    mkdirSync(join(zones, name, 'menu'), { recursive: true });
     writeFileSync(png, encodePng({ data, width: SIZE, height: SIZE }));
     if (big) writeFileSync(join(big, `${name}.png`), encodePng({ data: print(smaller(whole, SIDE, 2)).data, width: 1024, height: 1024 }));
     const run = spawnSync('cwebp', ['-quiet', '-m', '6', '-sharp_yuv', '-q', String(QUALITY), png, '-o', out], { stdio: 'inherit' });
@@ -139,14 +141,12 @@ try {
     if (told.tops.length !== TOPS * TOPS || told.stands.length !== TOPS * TOPS) throw new Error(`${name}.json has ${told.tops.length} heights`);
     const digit = (t: number): string => DIGITS[Math.min(63, Math.max(0, Math.ceil((t - low) / step)))]!, tops = told.tops.map((t) => (t === null ? '.' : digit(t))).join('');
     const stands = ground(told.stands).map((s) => (s === null ? '..' : digit(s[0]) + DIGITS[s[1]]!)).join('');
-    facts.push(`    ${JSON.stringify(name)}: { colour: "#${mean.map((v) => srgb(v).toString(16).padStart(2, '0')).join('')}", wide: ${Math.max(...told.routes.map((r) => r.width), 0)}, roads: "${roads}", low: ${low}, step: ${step},\n      tops: "${tops}",\n      stands: "${stands}" },`);
+    // Which build it shows: tools/world/test/rooms.test.ts compares it, so a map of an older zone doesn't go out.
+    const print = join(zones, name, 'fingerprint.json'), build = existsSync(print) ? `build ${createHash('sha256').update(readFileSync(print)).digest('hex').slice(0, 16)}\n` : '';
+    writeFileSync(join(zones, name, 'map.txt'), `map 1\ncolour #${mean.map((v) => srgb(v).toString(16).padStart(2, '0')).join('')}\nwide ${Math.max(...told.routes.map((r) => r.width), 0)}\nroads ${roads}\nlow ${low}\nstep ${step}\ntops ${tops}\nstands ${stands}\n${build}`);
     bytes += statSync(out).size;
     console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, road ${roads.length} letters, ${low} m to ${Math.max(...there)} m`);
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 console.log(`all: ${(bytes / 1024).toFixed(0)} KB`);
 if (bytes > 1e6) throw new Error('The pictures are over 1 MB together. Lower QUALITY');
-const script = join(web, 'map.js'), old = readFileSync(script, 'utf8'), [from, to] = ['  // <made by tools/map/pictures.ts>\n', '  // </made by tools/map/pictures.ts>\n'].map((m) => old.indexOf(m));
-if (from! < 0 || to! < from!) throw new Error('web/map.js has no place for the zones');
-const start = from! + '  // <made by tools/map/pictures.ts>\n'.length;
-writeFileSync(script, `${old.slice(0, start)}  const KINDS = {\n${facts.join('\n')}\n  };\n${old.slice(to!)}`);

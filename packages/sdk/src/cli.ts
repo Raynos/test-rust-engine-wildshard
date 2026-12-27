@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparePacks, touching, type Look, type Move, type Spot } from './compare.ts';
 import { carriesOf, type CarryList } from './carries.ts';
@@ -26,18 +26,20 @@ wshard check <zone>     builds twice in fresh processes and compares
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
 wshard water <zone>     the same for out/<slug>.water, the water that somebody can swim in
+wshard traits <zone>    the same for out/<slug>.traits, what the zone says of itself: how its light is finished
 wshard carries <pack>   writes only the .carries beside a pack: the solid shapes of its lifts and ferries, as
                         zones/<slug>/src/carries.ts (or beside zone.ts) names them. build writes it too
 wshard inspect <pack>   lists what a pack holds
 wshard compare <old pack> <new pack>   finds surface that is gone, new or moved, for a zone that was made lighter
 wshard places <old pack> <new pack> <places.json>   finds named places that moved or were covered, and what went from where
-wshard hero <name> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md)
+wshard hero <recipe.ts> --room <folder>   records a body of a game with its movements, out/heroes/<name>.wshero (docs/hero-format.md).
+                        A zone's hero has its recipe in heroes/<name>.ts of the zone's folder; the name alone does for the SDK's own
 wshard moves <folder>   what heroes teach each other, such as swimming, out of the finished ones in out/heroes: moves.wshero
 
 build, check   --rough            draw shaders that aren't ported yet in grey
 build          --out <file>  --no-cook
 build, check   --accept           what is gone since the last good build is meant to be gone
-hero           --out <file>  --png <file>  --also <folder of a second game>  --from <folder that the recipe asks for>
+hero           --out <file>  --png <file>  --also <folder of a second game>  --from <folder that the recipe asks for>  --like <another recipe>
 inspect        --png <file> [--from x,y,z --to x,y,z --size 960x540 --seconds 0 --exposure 1]  --glb <file>
 compare        --within .1        metres a surface may be off (places: .2)
                --spot .5          square metres a spot may have before the run fails
@@ -54,7 +56,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     rough: { type: 'boolean', default: false }, out: { type: 'string' }, 'no-cook': { type: 'boolean', default: false }, accept: { type: 'boolean', default: false },
-    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    png: { type: 'string' }, glb: { type: 'string' }, within: { type: 'string' }, spot: { type: 'string' }, only: { type: 'string' }, room: { type: 'string' }, ground: { type: 'string' }, like: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, size: { type: 'string' }, seconds: { type: 'string' }, exposure: { type: 'string' }, also: { type: 'string' }, help: { type: 'boolean', short: 'h' },
   },
 });
 const [command, target] = positionals, now = performance.now.bind(performance);
@@ -82,7 +84,8 @@ async function build(): Promise<number> {
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
-  const { hash } = writePack(out, pack, data); for (const what of ['winds', 'water', 'loose'] as const) save(what, built[what], out);
+  const { hash } = writePack(out, pack, data); for (const what of ['winds', 'water', 'traits', 'loose'] as const) save(what, built[what], out);
+  saveMap(folder, out);
   await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
@@ -98,20 +101,24 @@ async function build(): Promise<number> {
 /** What Chrome's own compiler refuses of the pack's shaders. naga, which the cook uses, lets some of it through, and a browser then draws nothing there. */
 function shaders(pack: string): string | undefined {
   if (process.env.WSHARD_SHADERS === 'off') { console.log('  NOT CHECKED: whether Chrome takes the shaders (WSHARD_SHADERS=off)'); return undefined; }
-  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL('../../../tools/shaders/check.ts', import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL(`../../../tools/shaders/check${SELF}`, import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (run.status === 0) { console.log(`  shaders: ${run.stdout.trim().replace(/^.*?: /, '')}`); return undefined; }
   return run.stdout.includes('Chrome refuses') ? `The pack is no good, a browser would draw nothing with these shaders:\n${run.stdout.trimEnd()}`
     : `Whether Chrome takes the shaders couldn't be checked: ${run.error?.message ?? run.stderr.trim()}\nSet CHROME to its path, or WSHARD_SHADERS=off to build without this check.`;
 }
 
+/** The ending of this program's own files: packed for others it is JavaScript. */
+const SELF = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
 /** The small text files beside the pack, or away with an old one if the zone has nothing to say there any more. */
-const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', loose: 'things that can be pushed over' } as const;
+const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', traits: 'things that the zone says of itself', loose: 'things that can be pushed over', map: 'lines of how it looks from above' } as const;
 type Beside = keyof typeof besides;
 function save(what: Beside, text: string | undefined, pack: string): void {
   const to = `${pack.replace(/\.wspack$/, '')}.${what}`;
   if (!text) { rmSync(to, { force: true }); return; }
-  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose) \S+$|box |drum |open )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
+  writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose|traits) \S+$|box |drum |open )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
 }
+/** How the zone looks from above, for the map: `tools/map/pictures.ts` writes `map.txt` in the zone's folder. */
+const saveMap = (folder: string, pack: string): void => { const from = join(folder, 'map.txt'); save('map', existsSync(from) ? readFileSync(from, 'utf8') : undefined, pack); };
 /** Beside the pack, or away with an old one if nothing carries people there. */
 async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {
   const to = pack.replace(/\.wspack$/, '') + '.carries', from = [join(folder, 'src', 'carries.ts'), join(folder, 'carries.ts')].find((f) => existsSync(f));
@@ -121,13 +128,15 @@ async function saveCarries(open: OpenPack, folder: string, pack: string): Promis
 }
 async function carries(): Promise<number> {
   const open = readPack(resolve(target));
-  await saveCarries(open, join(fileURLToPath(new URL('../../../zones', import.meta.url)), open.pack.zone.slug), resolve(flags.out ?? target));
+  // The zone of that name, or the one whose folder this is.
+  const { slug } = open.pack.zone, here = existsSync('zone.ts') && basename(process.cwd()) === slug ? '.' : slug;
+  await saveCarries(open, findZone(here).folder, resolve(flags.out ?? target));
   return 0;
 }
-const only = (what: Beside) => async (): Promise<number> => {
+const only = (what: Exclude<Beside, 'map'>) => async (): Promise<number> => {
   const { folder, file } = findZone(target), built = await buildZone(file, { rough: flags.rough });
   const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}.${what}`)); mkdirSync(dirname(out), { recursive: true });
-  save(what, built[what], out.replace(/\.(winds|water|loose)$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
+  save(what, built[what], out.replace(/\.(winds|water|traits|loose)$/, '.wspack')); if (what === 'traits') saveMap(folder, out.replace(/\.traits$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
   return 0;
 };
 
@@ -160,6 +169,7 @@ function check(): number {
       if (name === 'a') console.log(run.stdout.trimEnd());
       return createHash('sha256').update(readFileSync(out)).digest('hex');
     });
+    soundsLikeGround(join(dir, 'a.wspack'));
     if (hashes[0] === hashes[1]) console.log(`Same bytes twice: ${hashes[0].slice(0, 16)}`);
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
@@ -168,6 +178,18 @@ function check(): number {
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;
+}
+
+/** Names only make a guess, so this is no fault: the zone alone decides what its ground wears and which plants are strands. */
+function soundsLikeGround(pack: string): void {
+  const { pack: p } = readPack(pack), said = readFileSync(pack.replace(/\.wspack$/, '.traits'), 'utf8').match(/^underfoot (.*)$/m)?.[1]?.split(' ') ?? [];
+  const like = p.shaders.map((s) => s.name).filter((n) => !said.includes(n) && n.split('_').some((w) => ['ground', 'land', 'floor', 'bed', 'terrain'].includes(w)));
+  if (like.length) print('WARNING: these shaders sound like ground, and the zone doesn\'t say so. On phones what wears them is painted plainly', like.map((n) => `zone.underfoot('${n}')`));
+  const hang = new Set(p.instances.filter((g) => g.kind === 'plant' && !g.strands).map((g) => p.meshes[g.mesh].name).filter((n) => /vine|liana|strand/i.test(n)));
+  if (hang.size) print('WARNING: these sound like hanging strands, which may vanish from afar', [...hang].map((n) => `mark '${n}' with strands()`));
+  const many = new Map<string, number>(); for (const g of p.instances) if (g.mover === undefined && g.kind !== 'plant' && !g.undergrowth) many.set(p.meshes[g.mesh].name, (many.get(p.meshes[g.mesh].name) ?? 0) + g.xf.n);
+  const low = [...many].filter(([n, all]) => all >= 500 && /grass|fern|herb|reed/i.test(n));
+  if (low.length) print('WARNING: these sound like small plants in a crowd, and stay as dear as anything else from afar', low.map(([n]) => `if '${n}' is one, mark it with undergrowth()`));
 }
 
 function difference(a: OpenPack, b: OpenPack): string {
@@ -241,24 +263,28 @@ function places(): number {
 
 function create(): number {
   if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
-  const root = repoRoot(process.cwd()), folder = join(root, 'zones', target), template = fileURLToPath(new URL('../template/', import.meta.url));
+  // In this repository it goes to the others. Anywhere else a zone is a folder of its own, right here.
+  const root = repoRoot(process.cwd()), isOurs = existsSync(join(root, 'zones')) && existsSync(join(root, 'packages', 'sdk')), folder = isOurs ? join(root, 'zones', target) : resolve(target), template = fileURLToPath(new URL('../template/', import.meta.url));
   if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
   mkdirSync(folder, { recursive: true });
-  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
-  console.log(`Made ${folder}\nNext: pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build`);
+  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)).replace('workspace:*', isOurs ? 'workspace:*' : '*'));
+  console.log(`Made ${folder}\nNext: ${isOurs ? `pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build` : `npx wshard build ${target}`}`);
   return 0;
 }
 
 async function hero(): Promise<number> {
-  const file = fileURLToPath(new URL(`../heroes/${target}.ts`, import.meta.url));
-  if (!/^[a-z][a-z0-9-]*$/.test(target) || !existsSync(file)) throw new Error(`There is no recipe for '${target}'.\n  Fix: write packages/sdk/heroes/${target}.ts, as rook.ts does it`);
+  const name = basename(target ?? '', '.ts'), file = target?.endsWith('.ts') ? resolve(target) : fileURLToPath(new URL(`../heroes/${name}.ts`, import.meta.url));
+  if (!/^[a-z][a-z0-9-]*$/.test(name) || !existsSync(file)) throw new Error(`There is no recipe '${target}'.\n  Fix: name its file, such as heroes/${name || 'fox'}.ts in the zone's folder`);
   if (!flags.room) throw new Error('A hero comes out of a game.\n  Fix: add --room and the folder of the game');
-  const [{ openRoom }, { encodeHero, decodeHero }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts')]), recipe = ((await import(file)) as { default: HeroRecipe }).default, start = now();
-  if (recipe.also && !flags.also) throw new Error(`Part of '${target}' comes out of a second game.\n  Fix: add --also and the folder of that game`);
-  if (recipe.from && !flags.from) throw new Error(`Part of '${target}' comes from somewhere else.\n  Fix: add --from and ${recipe.from}`);
+  const [{ openRoom }, { encodeHero, decodeHero }] = await Promise.all([import('./hero-room.ts'), import('./hero.ts')]), start = now(), of = async (path: string): Promise<HeroRecipe | ((like: HeroRecipe) => HeroRecipe)> => ((await import(pathToFileURL(path).href)) as { default: HeroRecipe }).default;
+  const own = await of(file), like = flags.like && (await of(resolve(flags.like)));
+  if (typeof own === 'function' && (!like || typeof like === 'function')) throw new Error(`'${name}' is made like somebody else.\n  Fix: add --like and the file of their recipe`);
+  const recipe = typeof own === 'function' ? own(like as HeroRecipe) : own;
+  if (recipe.also && !flags.also) throw new Error(`Part of '${name}' comes out of a second game.\n  Fix: add --also and the folder of that game`);
+  if (recipe.from && !flags.from) throw new Error(`Part of '${name}' comes from somewhere else.\n  Fix: add --from and ${recipe.from}`);
   // The hero's own game last: files are asked for from the one that was opened last.
   const also = recipe.also ? await openRoom(flags.also!, recipe.also, flags.room) : undefined, room = await openRoom(flags.room, recipe.imports);
-  const made = await recipe.make(room, resolve(flags.room), also, flags.from && resolve(flags.from)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${target}.wshero`));
+  const made = await recipe.make(room, resolve(flags.room), also, flags.from && resolve(flags.from)), bytes = encodeHero(made), out = resolve(flags.out ?? join(repoRoot(process.cwd()), 'out', 'heroes', `${name}.wshero`));
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, bytes);
   console.log(`${made.name}: ${mb(bytes.length)}, ${made.levels.map((l) => thousands(l.index.length / 3)).join(' and ')} triangles, ${thousands(made.surface.paint.length)} corners, ${made.bones.length} bones, ${made.tall.toFixed(2)} m tall`);
@@ -278,7 +304,7 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }

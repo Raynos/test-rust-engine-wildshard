@@ -44,6 +44,14 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.exposure(1.36 * (1 + 0.08 * cloud));
   zone.glow(0.085);
   zone.grade(grade(0.96));
+  // Its own shaders give what stands in the shade this part of the sky's light back: the cook dims it more than the room does. In what it paints
+  // the cook has that too, but for plants: it can't know what they will stand under.
+  zone.view([-14, 225.5, -10], -2.313, -0.077); zone.music(112.9411875);
+  zone.underfoot('pine_ground', 'pine_heartwood');
+  zone.hero('hunter'); zone.look({ back: 0.75 });
+  zone.mustHave('shade', 'hides');
+  // The room's plain light that nothing dims, and the dark corners of its last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.tryLook({ shade: 'undimmed', frame: { dark: 0.288, from: 0.15 } });
 
   const maps = { need: texPair('ground_needles'), moss: texPair('ground_moss'), dirt: texPair('ground_dirt'), rock: texPair('rock_mossy') };
   await Promise.all(pending);
@@ -55,6 +63,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // The two ways down into the mines are holes in the land.
   zone.scene.traverse((o) => { const m = o as Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) cutHoles(m.geometry, LAND_HOLES); });
   await water(zone);
+  zone.mount('elk', { where: ['land'] });
   // The river and its pond. The mines go under them.
   zone.water.add({ high: waterLevel, bed: groundHeight });
   const giant = await heart(zone) + await crown(zone);

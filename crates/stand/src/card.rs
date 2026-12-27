@@ -835,7 +835,7 @@ impl Module {
 }
 
 /// The code with each `override` as a `const`: with the value it is given, or else its own. wgpu 31 can do that
-/// itself, but it refuses some correct shaders then ("ExpressionAlreadyInScope"), four of Signal Dunes among them.
+/// itself, but it refuses some correct shaders then ("ExpressionAlreadyInScope"), four of one zone among them.
 /// An `override` has to begin its line. One without any value stays, and wgpu says so.
 fn settled(code: &str, constants: &Constants) -> String {
     let line = |line: &str| -> Option<String> {

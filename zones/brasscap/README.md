@@ -43,3 +43,9 @@ pack. `SOFT=1` draws the pack without the graphics card, about a minute for the 
 - The glow of the vault on polished things.
 - The longhorns stand still, and lamps don't flicker.
 - Shade of clouds on the ground pales between 150 and 240 m.
+
+## Its hero
+
+`heroes/drifter.ts` is the recipe of the file that is online, and **it no longer makes that file**: the room has moved on
+since. Today it stops with "That is too far". The file online stays as it is. Whoever brings this zone to the room's
+next version mends the recipe, makes the hero anew and shows both, old and new, as a pair of pictures.

@@ -168,8 +168,11 @@ fn look(repo: &Path, path: &str, slugs: &[String], how: &mut Looks) -> Result<Ve
     let zone = zone.ok_or(format!("no zone on main is called {stem}"))?;
     let text = source(repo, &format!("zones/{zone}/whole.txt"), here);
     let list = List::read(&text.ok_or(format!("zones/{zone}/whole.txt isn't there"))?)?;
-    let print = source(repo, &format!("zones/{zone}/fingerprint.json"), here);
-    let print = print.ok_or(format!("zones/{zone}/fingerprint.json isn't there"))?;
+    // (the zones that still have a travel version have their print under that name, until it goes)
+    let print = ["fingerprint.json", "fingerprint.travel.json"];
+    let print = print.iter().find_map(|name| source(repo, &format!("zones/{zone}/{name}"), here));
+    let print =
+        print.ok_or(format!("zones/{zone}/fingerprint.json isn't there: build the zone and commit it"))?;
     let file = Zone::open(path)?;
     let mut faults = vec![];
     kept_up(&list, &print, &mut faults)?;

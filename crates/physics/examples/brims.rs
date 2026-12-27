@@ -21,7 +21,7 @@ const CELL: f32 = 2.0;
 /// Cells from the middle to the zone's edge. What lies beyond is the neighbour's.
 const EDGE: i32 = 125;
 const OPEN: f32 = 1.0;
-/// No circle may be wider: that of the Maelstrom in Driftwood, the one throat that is drawn.
+/// No circle may be wider: that of a maelstrom, the one throat that is drawn.
 const WIDEST: f32 = 32.0;
 /// A cell beside the water, the water's height, and how far below it the ground is.
 type Open = ((i32, i32), f32, f32);

@@ -1,0 +1,4 @@
+# How often each file still names a zone, its own name counted too. This list only gets shorter: see no_zone_names.rs.
+1 crates/gpu/src/wgsl/small_sky.wgsl
+3 crates/physics/src/boat.rs
+2 crates/stream/src/bin/jumps.rs

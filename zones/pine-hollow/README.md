@@ -103,3 +103,9 @@ The dwarves' town, forge, foundry and caves, from 34 m to 222 m below zero. No p
 4. Smoke from the chimneys, the motes in the air and the hoist at Maw's mouth are missing.
 5. **The lamps' colours** are the raw ones; the room takes part of the colour out as it runs. So the
    elven cloth looks teal here and grey-green there, and firelight is a little redder.
+
+## Its hero
+
+`heroes/hunter.ts` is the recipe of the file that is online, and **it no longer makes that file**: the room has moved on
+since. Today it stops with "Cannot read properties of undefined (reading 'length')". The file online stays as it is. Whoever brings this zone to the room's
+next version mends the recipe, makes the hero anew and shows both, old and new, as a pair of pictures.

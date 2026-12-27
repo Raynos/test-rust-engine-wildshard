@@ -1,7 +1,7 @@
 // The camel's colours at one place of its resting body. Signal Dunes has no picture of it: its shader works each pixel
 // out from where that lies (its src/render/creatures/beastKit.ts and tackFinish.ts). These are the same sums, as they
 // are from a few metres, where the threads of the cloth have run together.
-import { clamp, mix, smooth } from './drifter-paint.ts';
+import { clamp, mix, smooth } from '../src/hero-cloth.ts';
 
 /** The room's picture of noise, four numbers for each pixel. */
 export interface Noise { data: Uint8Array; size: number }

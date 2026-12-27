@@ -166,3 +166,9 @@ it runs straight across any flat surface. `a` and `b` are two neighbours on one 
 - **No line** on what glows. See-through things hide the lines under them by their own opacity.
 
 Also not imitated: the frame's darker corners (.28), and a diver's dark rim and slow wobble.
+
+## Its hero
+
+`heroes/castaway.ts` is the recipe of the file that is online, and **it no longer makes the same file**: the room has moved on
+since, so its bytes are others now. The file online stays as it is. Whoever brings this zone to the room's next version makes
+the hero anew and shows both, old and new, as a pair of pictures.

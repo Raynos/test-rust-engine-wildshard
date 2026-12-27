@@ -452,6 +452,7 @@ impl Walker {
         Some(Saddle {
             seat: Affine3A::from_rotation_translation(tilt * turn, tilt * at),
             stirrups: [Vec3::ZERO; 2],
+            soles: [Quat::IDENTITY; 2],
             reins: [Vec3::ZERO; 2],
             helm: false,
             yaw,

@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, warnings, type HandedIn } from '../src/limits.ts';
+import type { OpenPack } from '../src/read.ts';
+
+/** Only what `limits` looks at. */
+const zone = (more: object = {}, slug = 'mill'): OpenPack => ({ pack: { zone: { slug }, materials: [], lights: [], live: [], spaces: [{}], textures: [], meshes: [], fields: [], ...more } }) as unknown as OpenPack;
+const parcel = (more: Record<string, number> = {}): HandedIn[] => Object.entries({
+  'hand-in.json': 900, 'mill.wspack': 5e6, 'mill.wshard': 1e6, 'mill.traits': 40, 'mill.map': 3000, 'menu/card.webp': 4e4, 'menu/wide.webp': 1e5, 'menu/above.webp': 5e4, ...more,
+}).filter(([, bytes]) => bytes >= 0).map(([path, bytes]) => ({ path, bytes }));
+const field = (more: object = {}): object => ({ name: 'grass', w: 501, h: 501, step: 1, perM2: 45, ...more });
+
+test('a zone that brings all and costs little hears nothing', () => {
+  assert.deepEqual(limits(parcel(), zone()), []);
+  assert.deepEqual(limits(parcel({ 'credits.txt': 300, 'mill.winds': 700, 'heroes/miller.wshero': 2e6, 'mill.m4a': 1.4e6, 'cook/held.txt': 50 }), zone({ fields: Array(8).fill(field()) }), 'traits 1\nhero miller Miller\nmusic 96.5\n'), []);
+});
+
+test('what is too big says by how much, and what to do', () => {
+  assert.deepEqual(limits(parcel({ 'mill.wshard': 84.2e6 }), zone()), ['mill.wshard has 84.2 MB, and 80.0 MB is the most, so it has to lose 4.2 MB. `wshard inspect` lists what the pack holds. Triangles and points cost the most: place copies, and give fine detail to shaders.']);
+  assert.deepEqual(limits(parcel({ 'mill.wshard': FILES.wshard }), zone()), [], 'exactly the most is allowed');
+  assert.deepEqual(limits(parcel(), zone({ materials: Array(900).fill({}) })), ['Materials: 900, and 834 is the most, so 66 too many. Let things share a material, and put what differs into their colours.']);
+});
+
+test('from 40 MB on a zone is warned of, with its largest things, and not refused', () => {
+  const mesh = (name: string, triangles: number): object => ({ name, idx: { at: 0, n: triangles * 3 } });
+  const open = zone({ meshes: [mesh('wall', 2000), mesh('roof', 5000), mesh('cup', 10), mesh('oak', 1990), mesh('wall', 1000)] }), at = (mb: number): HandedIn[] => parcel({ 'mill.wshard': mb * 1e6 });
+  assert.deepEqual(warnings(at(52), open), ['Players load 52 MB for this zone. 24 is what we aim for. Most of its triangles are in: roof (5,000, 50%), wall (3,000, 30%), oak (1,990, 20%).']);
+  assert.deepEqual(limits(at(52), open), []); assert.deepEqual(warnings(at(39.9), open), []); assert.equal(warnings(at(40), open).length, 1);
+});
+
+test('only the world\'s layout gives a zone more than 80 MB, and never more than 150', () => {
+  const said = (mb: number, wshard?: number): string[] => limits(parcel({ 'mill.wshard': mb * 1e6 }), zone(), '', wshard);
+  assert.equal(said(120).length, 1); assert.deepEqual(said(120, 150e6), []);
+  assert.match(said(120, 100e6)[0]!, /100\.0 MB is the most, so it has to lose 20\.0 MB/);
+  assert.match(said(160, 900e6)[0]!, /150\.0 MB is the most/);
+  assert.deepEqual(said(79, 10e6), [], 'a small number takes nothing away');
+});
+
+test('what is missing is named, also what the zone itself speaks of', () => {
+  assert.deepEqual(limits(parcel({ 'mill.map': -1, 'menu/card.webp': -1 }), zone()).map((s) => s.split('. ')[0]), ['mill.map is missing', 'menu/card.webp is missing']);
+  const said = limits(parcel(), zone(), 'traits 1\nhero miller Miller\nmusic 96.5\n');
+  assert.equal(said.length, 2); assert.match(said[0]!, /^miller\.wshero is missing, and the zone says that miller lives there/); assert.match(said[1]!, /^The music is missing/);
+});
+
+test('music and heroes need a line in credits.txt', () => {
+  const said = (more: Record<string, number>): string[] => limits(parcel(more), zone());
+  const both = said({ 'mill.m4a': 1e6, 'heroes/miller.wshero': 2e6 });
+  assert.equal(both.length, 1); assert.match(both[0]!, /^credits\.txt is missing, and mill\.m4a, heroes\/miller\.wshero need a source and a licence there\. .* such as: mill\.m4a: "Name of the work" by its maker, https:.*CC BY 4\.0\.$/);
+  const empty = said({ 'heroes/miller.wshero': 2e6, 'credits.txt': 0 });
+  assert.equal(empty.length, 1); assert.match(empty[0]!, /^credits\.txt is empty, and heroes\/miller\.wshero needs a source/);
+  assert.deepEqual(said({ 'mill.m4a': 1e6, 'credits.txt': 80 }), []);
+  assert.deepEqual(said({ 'credits.txt': 0 }), ['credits.txt is empty. Write whom the zone thanks, or leave the file out.']);
+});
+
+test('what no zone brings is refused, and so is another zone\'s file, an empty one and one that is there twice', () => {
+  const first = (more: Record<string, number>): string => limits(parcel(more), zone())[0]!;
+  assert.match(first({ 'zone.ts': 10 }), /^zone\.ts is no file that a zone brings/);
+  assert.match(first({ 'barn.winds': 10 }), /own files are called mill/);
+  assert.match(first({ 'mill.tables': 10 }), /^mill\.tables is no file/);
+  assert.equal(first({ wspack: 10 }), 'wspack is no file that a zone brings. Leave it out.');
+  assert.match(first({ 'mill.winds': 0 }), /^mill\.winds is empty/);
+  assert.match(limits([...parcel(), { path: 'mill.map', bytes: 5 }], zone())[0]!, /^mill\.map is there twice/);
+  assert.match(limits(parcel(), zone({}, 'm'.repeat(33)))[0]!, /has 33 letters, and 32 is the most/);
+});
+
+test('meadows: how many, how fine, how dense, and all of their maps together', () => {
+  const of = (...fields: object[]): string[] => limits(parcel(), zone({ fields }));
+  assert.match(of(field({ w: 4096, h: 100, step: .5 }))[0]!, /is 4096 x 100 samples, and 2,048 is the longest side\. Set its samples 1\.00 m apart instead of 0\.5 m/);
+  assert.match(of(field({ perM2: 300 }))[0]!, /300 plants in a square metre, and 256/);
+  assert.deepEqual(of(...Array(11).fill(field())), [], '32 blocks each');
+  assert.match(of(...Array(12).fill(field()))[0]!, /384, and 352 is the most, so 32 too many/);
+  assert.match(of(...Array(33).fill(field({ w: 2, h: 2 })))[0]!, /^Fields of plants: 33/);
+  assert.match(limits(parcel(), zone({ textures: [{ name: 'bark', w: 9000, h: 10 }] }))[0]!, /"bark" is 9000 x 10/);
+});
+
+test('the numbers are the engine\'s own', () => {
+  const rust = (path: string): string => readFileSync(join(import.meta.dirname, '../../../crates', path), 'utf8'), number = (text: string, what: RegExp): number => Number(what.exec(text)?.[1]?.replaceAll('_', ''));
+  const needs = rust('client/src/needs.rs'), field = rust('format/src/field.rs'), free = number(rust('stream/src/seats.rs'), /const FREE: u32 = (\d+)/), usable = (n: number): number => n - Math.floor(n / free);
+  const rows = /BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(needs)![1]!.trim().split('\n').map((l) => l.replace(/[[\]\s]/g, '').split(',')), [materials, lamps, live] = rows[1]!.map((n) => Number(n.replaceAll('_', '')));
+  const share = (n: number): number => Math.floor(usable(n) / 9);
+  assert.deepEqual(TABLES, { materials: share(materials!), lamps: share(lamps!), live: share(live!) });
+  assert.equal(FIELDS.blocks, Math.floor(usable(Number(rows[2]![3])) / 2));
+  assert.equal(FIELDS.many, number(field, /MAX_FIELDS: usize = (\d+)/)); assert.equal(FIELDS.side, number(field, /MAX_SIDE: u32 = (\d+)/));
+  assert.equal(FIELDS.perM2, number(field, /MAX_PLANTS: u32 = ([\d_]+)/) / number(field, /TILE: f32 = ([\d.]+)/) ** 2);
+  assert.deepEqual([...FIELDS.block], /FIELD_BLOCK: \[u32; 2\] = \[(\d+), (\d+)\]/.exec(rust('gpu/src/rows.rs'))!.slice(1).map(Number));
+  const pack = rust('cook/src/wspack.rs'); assert.equal(TEXTURE, number(pack, /t\.w > (\d+)/)); assert.equal(SPACES, number(pack, /of them; 1 to (\d+) allowed/));
+  assert.equal(SLUG, number(rust('format/src/world.rs'), /name: \[u8; (\d+)\]/) - 1 - '.wshard'.length);
+});

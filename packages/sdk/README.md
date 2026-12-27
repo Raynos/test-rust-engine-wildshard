@@ -77,6 +77,15 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.spawn(at, facing)` | Where people start |
 | `zone.ride(name, { kind, at, craft })` | Something to ride |
 | `zone.route(name, { from, to, ... })` | A road's centre line |
+| `zone.hero(name, { called })` | Whom one is here on foot |
+| `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
+| `zone.music(seconds)` | How long the loop of its piece is |
+| `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
+| `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
+| `strands(object)` | Hanging plants: beads go before strands |
+| `undergrowth(object)` | Small plants in a crowd, not of `kind` 'plant' |
+| `zone.look({ shade, frame, ... })` | How its light and picture are finished |
+| `zone.tryLook({ ... })` | The same, only shown with `?looks=1` |
 | `zone.winds.stream(name, { along, ... })` | Air that carries along a line |
 | `zone.winds.lift(name, { at, top, ... })` | A column of air that lifts |
 | `zone.winds.blast(name, { from, to, ... })` | Throws people in an arc |
@@ -88,6 +97,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.water.add({ high, bed, low? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
+| `zone.mount(name, { where })` | What H calls here, such as a horse |
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
@@ -173,6 +183,10 @@ not these shapes: they serve the checks here and trunks of trees. It leaves out 
 what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
 bridge of light, say `solid(object, { always: true })`: then this very shape holds people, from the
 side it faces. The cook warns of floors that you made solid and that people fall through.
+
+`solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
+a curtain of water. The cook still takes it from the word water in a material's name too, with a warning.
+That ends once every zone says it itself.
 
 `throwsShade(object, false)` is for a solid sheet that light comes through, such
 as the sea seen from below: it is lit, but it darkens nothing. `takesShade(object, false)` is the other
@@ -439,11 +453,13 @@ Beyond some distance the engine no longer runs a zone's shaders. It draws the co
 cook painted onto the points. Paint has the point's own alpha and doesn't move, so a shape that
 its shader hides, with alpha or by shrinking its points together, is there again.
 
-| Screen, full detail | Change begins | Shaders end |
-| ------------------- | ------------: | ----------: |
-| 720 rows            |          59 m |        88 m |
-| 1,330 rows          |         108 m |       163 m |
-| 1,964 rows and more |         160 m |       240 m |
+| Screen, full detail            | Change begins | Shaders end |
+| ------------------------------ | ------------: | ----------: |
+| Computer, 1,080 rows and more  |         160 m |       240 m |
+| Computer, 720 rows             |         107 m |       160 m |
+| Phone and low graphics         |          40 m |        60 m |
+
+A material with the mark `far` keeps its picture beyond that: docs/architecture.md, `far_NAME`.
 
 With less detail it can be as near as 27 to 40 m, so there is no safe distance to hide at.
 `wshard check` runs every shader from 20 m to 1 km and names each mesh that this happens to.
@@ -600,3 +616,28 @@ the roads and some places picked by hand had all looked right.
   listed as losses.
 - `zone.scatter` lost the marks of its parts (`far`, `kind`, `solid`, `throwsShade`) until 30a2199. A
   zone that marks parts of a scattered thing gives a different pack since then: build it again.
+
+## A zone in a repository of its own
+
+Nothing has to be in this repository. `node tools/sdk/pack.ts <folder>` packs the SDK into one file, and there:
+
+    npm install <that file> three
+    npx wshard new mill
+    npx wshard build mill
+
+`check`, `traits` and the others work the same. The cook is a program of its own: say where it is with
+`WSHARD_COOK=<path>`, and with `WSHARD_HIDES=<path>` for the check of what shaders hide. Whoever puts a world together
+takes `mill.wshard` and the small files beside it, and for the pictures `MORE_ZONES=<path to mill> web/build.sh`.
+
+## What the page takes from a zone's folder
+
+Beside `zone.ts` a zone may have pictures and texts of its own. Without them the menu shows its name, and the map a
+plain square.
+
+| file | what for |
+| --- | --- |
+| `menu/card.webp` | its card in the menu |
+| `menu/wide.webp` | behind the menu |
+| `menu/above.webp` | the map, from `tools/map/pictures.ts` |
+| `map.txt` | roads and heights for the map, from the same tool |
+| `credits.txt` | whom the zone thanks, for the page's credits |
