@@ -11,7 +11,7 @@ const school = (more: Partial<FlockOptions> = {}): FlockOptions => ({ shape: fis
 
 test('each of a flock looks where it goes, on either way round, and stays with the others', () => {
   for (const speed of [3.2, -3.2]) {
-    const zone = new Zone('sea', 1, 'full'); flock(zone, 'herring', zone.random('fish'), school({ speed }));
+    const zone = new Zone('sea', 1); flock(zone, 'herring', zone.random('fish'), school({ speed }));
     const all = zone.scene.getObjectByProperty('isInstancedMesh', true) as InstancedMesh, m = new Matrix4(), turn = speed > 0 ? .01 : -.01;
     for (let i = 0; i < all.count; i++) {
       all.getMatrixAt(i, m);
@@ -30,7 +30,7 @@ test('a flock is one mover, the same in every build', async () => {
 });
 
 test('a flock keeps to what is over or under it, and leans with it', () => {
-  const high = (x: number, z: number): number => .2 * x + 6 * Math.sin(z * .02), zone = new Zone('sea', 1, 'full'), seen: Motion[] = [];
+  const high = (x: number, z: number): number => .2 * x + 6 * Math.sin(z * .02), zone = new Zone('sea', 1), seen: Motion[] = [];
   const space = { mover: (_: string, object: Object3D, motion: Motion) => { zone.scene.add(object); seen.push(motion); } } as unknown as Zone;
   for (const speed of [3.2, -3.2]) {
     flock(space, 'herring', zone.random('fish'), school({ speed, height: high, strays: 14, spread: [6, 4, 0] }));
@@ -44,7 +44,16 @@ test('a flock keeps to what is over or under it, and leans with it', () => {
   }
 });
 
+test('each of a flock with places is where it was put', () => {
+  for (const speed of [3, -3]) {
+    const zone = new Zone('sea', 1); flock(zone, 'whale', zone.random('whale'), { shape: fish, at: [0, 0, 0], radius: 80, speed, places: [[0, 0, 0, 17], [-15, 9, -1, 7]] });
+    const all = zone.scene.getObjectByProperty('isInstancedMesh', true) as InstancedMesh, [a, b] = [new Matrix4(), new Matrix4()]; all.getMatrixAt(0, a); all.getMatrixAt(1, b);
+    const seen = new Vector3().setFromMatrixPosition(b).applyMatrix4(a.clone().invert()).multiplyScalar(17);
+    assert.equal(all.count, 2); assert.ok(seen.z > 14 && seen.z < 18 && Math.abs(Math.abs(seen.x) - 7.4) < .6 && Math.abs(seen.y + 1) < .01, `${seen.toArray()}`); assert.ok(Math.abs(new Vector3().setFromMatrixScale(b).x - 7) < 1e-4);
+  }
+});
+
 test('a flock that cannot be is refused with a way out', () => {
-  const zone = new Zone('sea', 1, 'full'), bad = (more: Partial<FlockOptions>, why: RegExp): void => { assert.throws(() => flock(zone, 'x', zone.random('x'), school(more)), why); };
+  const zone = new Zone('sea', 1), bad = (more: Partial<FlockOptions>, why: RegExp): void => { assert.throws(() => flock(zone, 'x', zone.random('x'), school(more)), why); };
   bad({ count: 0 }, /count is 0/); bad({ speed: 0 }, /speed 0/); bad({ spread: [1, 40, 0] }, /wider than its round/);
 });
