@@ -366,7 +366,7 @@
   // the buttons on a phone and can't be read there, so it comes only when one asks for it, with a tap on the line or in the
   // settings, and stands below the buttons. Both are painted in every frame, like the small map and for the same reason.
 
-  const rateFace = make("canvas"), rate = button("", "Frames a second. Tap for all numbers", () => { menu.turnNumbers(); wordsAt = 0; }, rateFace);
+  const rateFace = make("canvas"), rate = button("", "FPS. Tap for all numbers", () => { menu.turnNumbers(); wordsAt = 0; }, rateFace);
   const table = make("canvas"), WORDS_MS = 500;
   rate.id = "fps";
   table.id = "numbers";

@@ -13,6 +13,9 @@
 }
 #menu { position: fixed; inset: 0; z-index: 20; overflow: hidden; }
 #menu[hidden], #menu [hidden] { display: none !important; }
+/* Its room stays, so that nothing else moves when it comes. */
+#menu .away { visibility: hidden; }
+#menu[data-mode=paused] .away { display: none; }
 #menu button, #menu-report button { font: inherit; color: inherit; border: 0; border-radius: 0; background: none; padding: 0; cursor: pointer; }
 #menu button:focus, #menu-report button:focus { outline: none; }
 
@@ -58,7 +61,7 @@
 #menu .play:active { filter: brightness(.92); }
 #menu .come { height: 28px; padding: 4px 14px 0 26px; margin-bottom: 8px; box-sizing: border-box; background: rgba(4, 10, 18, .74); }
 #menu .come span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(3, 8, 15, .95); }
-/* The way in before that. */
+/* The way in before that, over PLAY: it comes and goes, and PLAY stays where it is. */
 #menu .early { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 58px; padding: 8px 14px 9px 26px; margin-bottom: 8px; box-sizing: border-box; text-align: left; color: var(--navy); background: linear-gradient(180deg, #c8f2ff, #9be6ff); }
 #menu .early:disabled { background: rgba(10, 22, 34, .82); color: #e6f2f8; cursor: default; filter: none; box-shadow: none; }
 #menu .early b { font: 700 22px/1 var(--wide); letter-spacing: .12em; text-transform: uppercase; }
@@ -173,12 +176,12 @@
   #menu .middle { padding-bottom: 14px; }
   #menu .cards { height: 120px; }
 }
-/* With "Fly early" there is one button more, so on a low screen all of them step closer together. */
+/* Where "Fly early" can come there is one button more, so on a low screen all of them step closer together. */
 @media (max-height: 900px) and (min-height: 501px) and (min-width: 761px) {
-  #menu nav:has(.early:not([hidden])) .play { height: 70px; }
-  #menu nav:has(.early:not([hidden])) .play b { font-size: 32px; }
-  #menu nav:has(.early:not([hidden])) .come { height: 26px; padding-top: 3px; margin-bottom: 5px; }
-  #menu nav:has(.early:not([hidden])) .item { min-height: 38px; padding-top: 5px; padding-bottom: 5px; }
+  #menu[data-two]:not([data-mode=paused]) nav .play { height: 70px; }
+  #menu[data-two]:not([data-mode=paused]) nav .play b { font-size: 32px; }
+  #menu[data-two]:not([data-mode=paused]) nav .come { height: 26px; padding-top: 3px; margin-bottom: 5px; }
+  #menu[data-two]:not([data-mode=paused]) nav .item { min-height: 38px; padding-top: 5px; padding-bottom: 5px; }
   #menu .early { min-height: 52px; margin-bottom: 5px; }
 }
 /* A phone upright, or a narrow window. */
@@ -208,14 +211,14 @@
   #menu .setting { flex-wrap: wrap; padding: 8px 0; gap: 8px 14px; }
   #menu .choice { min-width: 62px; padding: 11px 12px; }
 }
-/* With "Fly early" there is one button more, so on a low screen upright they step closer together, and never up over the title. */
+/* Where "Fly early" can come there is one button more, so on a low screen upright they step closer together, and never up over the title. */
 @media (max-width: 760px) and (min-height: 661px) and (max-height: 780px) and (max-aspect-ratio: 1/1) {
-  #menu nav:has(.early:not([hidden])) .play { height: 62px; }
-  #menu nav:has(.early:not([hidden])) .play b { font-size: 28px; }
-  #menu nav:has(.early:not([hidden])) .come { height: 24px; padding-top: 3px; margin-bottom: 4px; }
-  #menu nav:has(.early:not([hidden])) .early { min-height: 48px; padding-top: 5px; padding-bottom: 6px; margin-bottom: 4px; }
-  #menu nav:has(.early:not([hidden])) .early span { display: none; }
-  #menu .page:has(.early:not([hidden])) .cards { height: 120px; }
+  #menu[data-two]:not([data-mode=paused]) nav .play { height: 62px; }
+  #menu[data-two]:not([data-mode=paused]) nav .play b { font-size: 28px; }
+  #menu[data-two]:not([data-mode=paused]) nav .come { height: 24px; padding-top: 3px; margin-bottom: 4px; }
+  #menu[data-two]:not([data-mode=paused]) nav .early { min-height: 48px; padding-top: 5px; padding-bottom: 6px; margin-bottom: 4px; }
+  #menu[data-two]:not([data-mode=paused]) nav .early span { display: none; }
+  #menu[data-two]:not([data-mode=paused]) .cards { height: 120px; }
 }
 /* Upright and short: the four entries stand two by two, so that PLAY and the cards both show. */
 @media (max-width: 760px) and (max-height: 660px) and (max-aspect-ratio: 1/1) {
