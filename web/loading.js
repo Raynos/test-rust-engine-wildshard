@@ -352,7 +352,8 @@
 
   /** Which world this page has. What is kept of another one says nothing about this one. */
   const worldHash = () => {
-    try { return JSON.parse(document.getElementById("files").textContent)[`data/world${document.querySelector("meta[name=made]")?.content ?? ""}.wsworld`] ?? ""; } catch { return ""; }
+    // Its name there says what is in it: `tools/pages/names.ts`.
+    try { return Object.entries(JSON.parse(document.getElementById("files").textContent)).find(([name]) => /^data\/world(-\w+)?\.wsworld$/.test(name))?.[1] ?? ""; } catch { return ""; }
   };
   /** Some browsers empty the store by themselves, and then all of the world comes again. So each visit writes down how much of it
    *  is kept, and the next one compares. It stands in two places: Safari empties `localStorage` along with the store, but not
@@ -1444,8 +1445,7 @@
    *  world, or a server that goes on giving the old page would keep it loading for ever. */
   function newer() {
     try {
-      const made = document.querySelector("meta[name=made]")?.content ?? "";
-      const world = JSON.parse(document.getElementById("files").textContent)[`data/world${made}.wsworld`], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
+      const world = worldHash(), done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
       if (!world || done.includes(world)) return false;
       sessionStorage.setItem(NEWER, JSON.stringify([...done, world]));
     } catch { return false; }                // on a page that isn't online, or without storage

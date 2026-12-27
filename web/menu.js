@@ -20,8 +20,9 @@
   };
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
   const HOME = "village";
-  /** What the world's files end in online, such as "-43": `tools/pages/names.ts`. */
-  const MADE = document.querySelector("meta[name=made]")?.content ?? "";
+  /** What a file of the world is called: online its name says what is in it, and the page has the list. `tools/pages/names.ts`. */
+  const fileOf = (name, ending) => (document.querySelector("meta[name=made]")?.content ?? "").split(" ")
+    .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
@@ -139,7 +140,7 @@
   /** Online the page has it, and else it lies beside the world, or beside each zone in the address. */
   async function traitsOf(file) {
     const zones = option("zone")?.split(","), get = async (url) => { const answer = await fetch(url); return answer.ok ? answer.text() : ""; };
-    const all = zones ? (await Promise.all(zones.map(async (z) => `zone ${z}\n${await get(`./data/${z}.traits`)}`))).join("\n") : await get(`./data/${file}${MADE}.traits`);
+    const all = zones ? (await Promise.all(zones.map(async (z) => `zone ${z}\n${await get(`./data/${z}.traits`)}`))).join("\n") : await get(`./data/${fileOf(file, "traits")}`);
     if (all) traits = readTraits(all);
   }
   /** Whom one can be in this world: name, text and the zone where they live. The spirit is everywhere the first. */
@@ -166,7 +167,7 @@
   /** The same from the start of the world's own file, `crates/format/src/world.rs`. */
   async function zonesInFile(file) {
     // Not through the cache: the engine asks for the same file, and one would wait for the other.
-    const answer = await fetch(`./data/${file}${MADE}.wsworld`, { cache: "no-store" });
+    const answer = await fetch(`./data/${fileOf(file, "wsworld")}`, { cache: "no-store" });
     if (!answer.ok) return null;
     const reader = answer.body.getReader();
     let bytes = new Uint8Array(0);

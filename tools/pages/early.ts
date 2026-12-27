@@ -34,7 +34,7 @@ import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
 import { serve, type Site } from './line.ts';
-import { madeOf } from './names.ts';
+import { asked, madeOf } from './names.ts';
 import { askerOf, pausesIn, silentIn, wholeOnes } from './pauses.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -114,7 +114,7 @@ function pageToTry(): [page: string, data: string] {
   cpSync(built!, page, { recursive: true });
   if (standIn) {
     mkdirSync(data);
-    writeFileSync(join(data, `world${madeOf(built!)}.wsworld`), world());
+    writeFileSync(join(data, asked(madeOf(built!), 'world.wsworld')), world());
     writeFileSync(join(data, 'village.wshard'), Buffer.alloc(1000));
     writeFileSync(join(page, 'client.js'), STAND_IN(o.break ?? ''));
     writeFileSync(join(page, 'client_bg.wasm'), '');

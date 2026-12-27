@@ -827,8 +827,7 @@ fn near_in(data: &JsValue) -> Option<(u64, Vec<u32>)> {
 
 /// Begins to load what the `tables` program wrote for a zone. Null if there is no such file.
 fn ask_for_tables(loader: &Loader, steps: &Steps, name: &str, must_come: bool) -> Promise {
-    let made = &loader.made;
-    let url = format!("./data/{name}{made}.tables");
+    let url = crate::params::beside(&loader.made, name, "tables");
     ask_for_help(&loader.scope, steps, url, must_come)
 }
 
@@ -2033,9 +2032,9 @@ async fn open(
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
-            let list = ask_for_help(scope, &steps, url.replace(".wsworld", ".kinds"), false);
+            let list = ask_for_help(scope, &steps, crate::params::with(url, &loader.made, "kinds"), false);
             // What each zone says of itself. The first picture needs it.
-            said.push((None, ask_for_help(scope, &steps, url.replace(".wsworld", ".traits"), true)));
+            said.push((None, ask_for_help(scope, &steps, crate::params::with(url, &loader.made, "traits"), true)));
             let mut file = InParts::default();
             fetch(scope, url, &steps, &mut file).await?;
             let (size, world_size) = (file.size, file.size as u64);
@@ -2059,7 +2058,7 @@ async fn open(
                 let text = format!(
                     "SLOW START: {} is missing, or was made by another build or for other zones. All {} zones \
                      open at the start. Make it anew with this build's program `tables`.",
-                    url.replace(".wsworld", ".kinds"),
+                    crate::params::with(url, &loader.made, "kinds"),
                     files.len()
                 );
                 web_sys::console::error_1(&text.into());
@@ -2149,7 +2148,7 @@ async fn open(
                 said.push((Some(f.name.clone()), ask_for_help(scope, &steps, url, true)));
             }
             if share == 0 && !made.is_empty() {
-                let url = format!("./data/{}{made}.traits", crate::params::WORLD);
+                let url = crate::params::beside(made, crate::params::WORLD, "traits");
                 said.push((None, ask_for_help(scope, &steps, url, true)));
             }
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;

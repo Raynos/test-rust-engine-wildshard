@@ -385,8 +385,7 @@ impl Params {
 
     /// The address of a file that goes with the world as a whole.
     pub fn beside(&self, name: &str, ending: &str) -> String {
-        let made = &self.made;
-        format!("./data/{name}{made}.{ending}")
+        beside(&self.made, name, ending)
     }
 
     /// The options in an address, or nothing if none of them is ours: Facebook, mail programs and others
@@ -685,6 +684,33 @@ fn is_safaris(name: &str) -> bool {
     name.contains("AppleWebKit/") && !name.contains("Chrome/")
 }
 
+/// The address of a file by what a page says of its names in `<meta name="made">`: all that go with it, with a space between.
+/// Online each name says what is in the file, `world-1f0c93ab.kinds`: `tools/pages/names.ts`. Nothing is said for a page on this
+/// computer, and the names are plain.
+pub fn beside(made: &str, name: &str, ending: &str) -> String {
+    let own = |n: &&str| {
+        let end = n.strip_prefix(name).and_then(|n| n.strip_prefix('-'));
+        let end = end.and_then(|n| n.strip_suffix(ending)?.strip_suffix('.'));
+        end.is_some_and(|e| !e.contains('-'))
+    };
+    match made.split(' ').find(own) {
+        // Not as one text: `tools/pages/asked.ts` looks for whole names, and this can be any.
+        Some(file) => [".", "data", file].join("/"),
+        None => format!("./data/{name}.{ending}"),
+    }
+}
+
+/// The same for what goes with the world file at this address.
+pub fn with(world: &str, made: &str, ending: &str) -> String {
+    let file = world.rsplit('/').next().unwrap_or(world);
+    let stem = file.strip_suffix(".wsworld").unwrap_or(file);
+    let name = match made.split(' ').any(|n| n == file) {
+        true => stem.rsplit_once('-').map_or(stem, |(name, _)| name),
+        false => stem,
+    };
+    beside(made, name, ending)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,8 +719,18 @@ mod tests {
     fn names_of_a_release() {
         let mut p = Params::default();
         assert_eq!(p.beside("world", "kinds"), "./data/world.kinds");
-        p.made = "-43".into();
-        assert_eq!(p.beside("world", "wsworld"), "./data/world-43.wsworld");
+        p.made = "sky-1f0c93ab.floor sky-reach-50.floor sky-reach-0a0b0c0d.tables world-50.ways world-9be1a2f3.wsworld world-2.kinds".into();
+        assert_eq!(p.beside("world", "wsworld"), "./data/world-9be1a2f3.wsworld");
+        assert_eq!(p.beside("world", "ways"), "./data/world-50.ways");
+        // Of two zones one name may begin with the other's.
+        assert_eq!(p.beside("sky", "floor"), "./data/sky-1f0c93ab.floor");
+        assert_eq!(p.beside("sky-reach", "floor"), "./data/sky-reach-50.floor");
+        assert_eq!(p.beside("sky", "tables"), "./data/sky.tables", "nobody has made that one");
+        // What lies beside a file whose address one has.
+        assert_eq!(with("./data/world-9be1a2f3.wsworld", &p.made, "kinds"), "./data/world-2.kinds");
+        assert_eq!(with("./data/world-9be1a2f3.wsworld", &p.made, "traits"), "./data/world.traits");
+        assert_eq!(with("./data/81-four.wsworld", &p.made, "kinds"), "./data/81-four.kinds");
+        assert_eq!(with("./data/world.wsworld", "", "kinds"), "./data/world.kinds");
         assert_eq!(Params::parse("?zone=a&made=-42").unwrap_err(), "can't use made=…");
     }
 

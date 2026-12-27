@@ -149,8 +149,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
 ### A release
 
 1. Everything is committed. Page, tables, app and server come from that one commit.
-2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. Then raise `MADE` in
-   `tools/pages/names.ts`, if a single byte of the world's files changed.
+2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. The names of the world's files
+   follow from it: whatever has the bytes of the release online keeps its name, and all else is called after what is in it.
    After a change in `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file, and the page
    tests alone don't see when the two disagree. In 50 one test was red for it.
    Before the page is built, run `tools/app/builds.sh`: the Mac app has to compile from the same commit. 50 went online without its

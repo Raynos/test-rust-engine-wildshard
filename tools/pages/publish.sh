@@ -207,7 +207,7 @@ made_by_this_code() {
   }
   # The zones first: a world's kinds are read out of their tables.
   "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "$work"/in/*.wshard "$work/in/$world.wsworld" || {
-    echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them, and then tools/pages/names.ts wants a new name for them."
+    echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them."
     exit 1
   }
 }

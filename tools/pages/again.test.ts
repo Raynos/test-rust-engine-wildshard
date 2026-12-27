@@ -4,6 +4,7 @@
 // Runs `online.ts` on a small page and `isolate.js` with a stand-in for the network and for the browser's cache.
 //
 //   node --test tools/pages/again.test.ts
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,11 +12,13 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import vm from 'node:vm';
 import { inEngine, inPage, spelled } from './asked.ts';
-import { named } from './names.ts';
+import { called } from './names.ts';
 import { online } from './online.ts';
 
 const repo = join(import.meta.dirname, '../..'), work = mkdtempSync(join(tmpdir(), 'again-')), scope = 'https://x.test/demo/';
 after(() => rmSync(work, { recursive: true, force: true }));
+/** What `site` has laid out is called so online. */
+const named = (name: string) => called(name, createHash('sha256').update(readFileSync(join(work, 'data', name))).digest('hex'));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What the engine keeps by itself. */
 const ENGINES = /\.(wshard|tables)$/;
@@ -96,9 +99,11 @@ test('the world of the next release is fetched once, and nothing of the old one 
   assert.equal([...kept.keys()].filter((k) => k.endsWith('.floor')).length, 1);
   writeFileSync(join(work, 'data/village.floor'), 'another floor');
   for (const [n, text] of Object.entries(online(join(work, 'page'), join(work, 'data')))) files.set(n, text);
-  files.set(floor, 'another floor');
-  assert.ok((await visit(files, kept, [floor])).includes(floor));
+  const next = `data/${named('village.floor')}`;
+  assert.notEqual(next, floor, 'other bytes have another name');
+  files.set(next, 'another floor');
+  assert.ok((await visit(files, kept, [next])).includes(next));
   assert.equal([...kept.keys()].filter((k) => k.endsWith('.floor')).length, 1);
-  assert.ok(!(await visit(files, kept, [floor])).includes(floor));
+  assert.ok(!(await visit(files, kept, [next])).includes(next));
   assert.ok(existsSync(join(work, 'data/village.floor')));
 });
