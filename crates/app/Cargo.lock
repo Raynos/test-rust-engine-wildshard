@@ -271,6 +271,7 @@ name = "client"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "folk",
  "format",
  "glam 0.34.4",
  "gpu",
@@ -592,6 +593,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "folk"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.4",
+]
+
+[[package]]
 name = "font-types"
 version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -744,6 +752,7 @@ name = "gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "folk",
  "format",
  "glam 0.34.4",
  "hero",

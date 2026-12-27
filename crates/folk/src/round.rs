@@ -172,11 +172,7 @@ mod tests {
             stops,
             people: vec![person],
             theme: Vec::new(),
-            corners: 0..0,
-            indexes: 0..0,
-            looks: 0..0,
-            moments: 0..0,
-            pictures: Vec::new(),
+            looks: Vec::new(),
         }
     }
 
@@ -245,6 +241,11 @@ mod tests {
         let mut head = vec![0; 400];
         head[..4].copy_from_slice(&0x4b4c_4f46u32.to_le_bytes());
         head[4] = 1;
+        assert_eq!(Folk::read(&head).unwrap_err(), Error::Version(1));
+        head[4] = 2;
         assert_eq!(Folk::read(&head).unwrap_err(), Error::CutShort);
+        head[8..10].copy_from_slice(&400u16.to_le_bytes());
+        head[12..14].copy_from_slice(&376u16.to_le_bytes());
+        assert!(matches!(Folk::read(&head), Err(Error::Wrong(_))));
     }
 }

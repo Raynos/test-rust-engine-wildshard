@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Group, Mesh, Object3D, SkinnedMesh } from 'three';
-import { Matrix4, Vector3 } from 'three';
-import { DYES, KIND, sheetOf, type Corners, type Figure, type Folk, type Ground, type Move, type Person, type Shape, type Stop } from '../src/folk.ts';
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { DYES, KIND, sheetOf, type Corners, type Figure, type Folk, type Ground, type Line, type Move, type Person, type Shape, type Stop } from '../src/folk.ts';
 import { readWebp, writeWebp } from '../src/hero-kit.ts';
 import type { Pixels } from '../src/png.ts';
 
@@ -38,7 +38,8 @@ export { occupation } from './src/chars/townWork';
 export { clothes } from './src/story/passengers';
 export { ROSTER } from './src/story/roster';
 export { WALK_HOME } from './src/game/rpg/townlife';
-export { homeTalk, ownTalk } from './src/story/small-talk';
+export { homeTalk, ownTalk, SMALL_TALK, HOME_TALK, GROWN_TALK } from './src/story/small-talk';
+export { VOICED } from './src/story/voices';
 export { POIS } from './src/world/pois';
 export { inHand } from './src/game/rpg/in-hand';
 export { Texture, MeshBasicMaterial } from 'three';`;
@@ -100,6 +101,11 @@ function things(of: Object3D, root: Object3D): { mesh: Mesh; at: Matrix4 }[] {
 }
 
 export async function make(room: Room, folder: string, ground: Ground): Promise<Folk> {
+  // Every line has a number there, and its recording is named by it. One without a number has no recording.
+  const spoken = [...room.SMALL_TALK, ...room.HOME_TALK, ...room.GROWN_TALK] as string[][], voiced = (says: string): Line => {
+    const sound = spoken.filter((s) => s[3] === says).map((s) => s[0]!.replace('.', '_')).find((n) => room.VOICED[n]?.text === says) ?? '';
+    return { says, sound };
+  };
   const file = (n: string): ArrayBuffer => { const b = readFileSync(join(folder, 'public/people', n)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
   const sheet = new Sheet(), shapes: Shape[] = [], figures: Figure[] = [], moves: Move[] = [], people: Person[] = [], skins: Pixels[] = [], left: string[] = [];
   const paint = new room.MeshBasicMaterial();
@@ -115,6 +121,22 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     set(TOOL, tool ? m.copy(back).multiply(tool.tool.matrixWorld) : m.identity()); set(EXTRA, tool ? m.copy(back).multiply(tool.extra.matrixWorld) : m.identity()); set(ROOT, m.identity());
     return out;
   };
+  /** Between two moments: every bone turns about its own joint, and the joint stays where its parent has it. */
+  const between = ({ h }: Doer, a: Float32Array, b: Float32Array, w: number): Float32Array => {
+    const out = new Float32Array(a.length), done: Matrix4[] = [], bones = h.rig.bones as Object3D[], { boneInverses } = h.rig.skeleton;
+    const get = (of: Float32Array, i: number): Matrix4 => { const e = of.subarray(i * 12, i * 12 + 12); return new Matrix4().set(e[0]!, e[1]!, e[2]!, e[3]!, e[4]!, e[5]!, e[6]!, e[7]!, e[8]!, e[9]!, e[10]!, e[11]!, 0, 0, 0, 1); };
+    const parentOf = (i: number): number => (i === TOOL ? 10 : i >= 28 ? -1 : i === HAT ? HEAD : bones.indexOf(bones[i]!.parent!));
+    const blend = (i: number): Matrix4 => {
+      if (done[i]) return done[i]!; if (i === HAT) return (done[i] = blend(HEAD));
+      const p = parentOf(i), joint = i < 28 ? new Vector3().setFromMatrixPosition(boneInverses[i].clone().invert()) : new Vector3(), [A, B] = [get(a, i), get(b, i)], turn = [new Quaternion(), new Quaternion()] as const, size = [new Vector3(), new Vector3()] as const, none = new Vector3();
+      A.decompose(none, turn[0], size[0]); B.decompose(none, turn[1], size[1]);
+      const from = (m: Matrix4, all: Float32Array): Vector3 => { const v = joint.clone().applyMatrix4(m); return p < 0 ? v : v.applyMatrix4(get(all, p).invert()); };
+      const at = from(A, a).lerp(from(B, b), w); if (p >= 0) at.applyMatrix4(blend(p));
+      const m = new Matrix4().compose(none.set(0, 0, 0), turn[0].slerp(turn[1], w), size[0].lerp(size[1], w)); return (done[i] = m.setPosition(at.sub(joint.clone().applyMatrix4(m))));
+    };
+    for (let i = 0; i < BONES; i++) { const e = blend(i).elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = e[c * 4 + r]!; }
+    return out;
+  };
   /** One round of something, once it has settled in. Where its end doesn't meet its beginning, the last part goes over into it. */
   const record = (key: string, d: Doer, seconds: number, loops: boolean, begin: () => void, o: { speed?: number; settle?: number; soft?: number; angle?: number; tool?: boolean } = {}): number => {
     const had = known.get(key); if (had !== undefined) return had;
@@ -123,7 +145,7 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     const settle = o.settle ?? 1.5; for (let t = 0; t < settle; t += 1 / 60) anim.update(1 / 60);
     const soft = loops ? Math.round((o.soft ?? 0.5) / dt) : 0;
     for (let i = 0; i < many + soft; i++) { shots.push(moment(d, o.tool ? anim.work : undefined)); for (let k = 0; k < sub; k++) anim.update(dt / sub); }
-    for (let i = 0; i < soft; i++) { const w = (i + 1) / (soft + 1), a = shots[i]!, b = shots[many + i]!; for (let k = 0; k < a.length; k++) a[k] = b[k]! * (1 - w) + a[k]! * w; }
+    for (let i = 0; i < soft; i++) { shots[i] = between(d, shots[many + i]!, shots[i]!, (i + 1) / (soft + 1)); }
     shots.length = many;
     moves.push({ name: key, seconds, loops, speed: o.speed ?? 0, moments: shots }); known.set(key, moves.length - 1);
     return moves.length - 1;
@@ -145,6 +167,9 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     for (let i = 0; i < n; i++) { const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n, h = floor(x, high - HERE.y, z, 0.7, 1.4); if (h === undefined) return undefined; high = h; out.push(stop(x, h, z, Math.atan2(b.x - a.x, b.z - a.z), long / n / speed, move, 1)); }
     return out;
   };
+
+  /** How high the end of a way is, from its last step. */
+  const ends = (way: Stop[], to: { x: number; z: number }): number | undefined => floor(to.x, way.at(-1)!.y - HERE.y, to.z, 0.7, 1.4);
 
   // ---- the people with a body of their own
   const poi = new Map(room.POIS.map((p: any) => [p.id, p])), state = (): string => 'done', placeOf = (n: any): string => room.npcPlace(n, undefined, state);
@@ -188,13 +213,13 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     const does = (s: any, first: boolean): number => (job && (first || s.act === 'work' || s.act === 'interact') ? works : s.act === 'lean' ? record(`${n.id} lean`, d, 4, true, () => anim.play('lean', { exclusive: false })) : s.act === 'talk' ? talks : idle);
     stops.push(stop(from.x, stand, from.z, from.yaw, (from.dwell[0] + from.dwell[1]) / 2, does(from, true)));
     for (const s of round.slice(1)) {
-      const way = along(from, s, high, walks, WALK), home = way && along(s, round[0], floor(s.x, high - HERE.y, s.z, 0.7, 1.4) ?? high, walks, WALK), y = floor(s.x, high - HERE.y, s.z, 0.7, 1.4);
+      const way = along(from, s, high, walks, WALK), y = way && ends(way, s), home = y !== undefined && along(s, round[0], y, walks, WALK);
       if (!way || !home || y === undefined) { short++; continue; }
       stops.push(...way, stop(s.x, y, s.z, s.yaw, (s.dwell[0] + s.dwell[1]) / 2, does(s, false))); from = s; high = y;
     }
     if (from !== round[0]) stops.push(...along(from, round[0], high, walks, WALK)!);
     if (short) left.push(`${n.name}: ${short} of ${round.length} places of the round can't be walked to in this build of the zone`);
-    people.push({ id: n.id, name: n.name, role: n.role ?? n.title ?? '', figure, stops, ahead: index * 7.3, talks, waits: idle, lines: (room.idleOf(n, () => true) as string[]).filter((l) => !NOT_HERE.some((no) => l.startsWith(no))), child: false });
+    people.push({ id: n.id, name: n.name, role: n.role ?? n.title ?? '', figure, stops, ahead: index * 7.3, talks, waits: idle, lines: (room.idleOf(n, () => true) as string[]).filter((l) => !NOT_HERE.some((no) => l.startsWith(no))).map(voiced), child: false });
   }
 
   // ---- the street: everybody dressed from one wardrobe
@@ -239,13 +264,13 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
     }
     const { figure, d, skirt } = wearing(look, seed, { vary: !p.child && !who }, held);
     const y = p.y ?? room.PLACE_Y[p.place ?? 'street'], idle = shared(skirt, d, undefined), talks = shared(skirt, d, 'talk'), name = p.who ?? room.ownTalk(p.id, STAGE)?.name ?? '';
-    const said = room.ownTalk(p.id, STAGE)?.text ?? (p.who && room.homeTalk(p.who)?.text), lines = said ? [said] : [], stops: Stop[] = [];
+    const said = room.ownTalk(p.id, STAGE)?.text ?? (p.who && room.homeTalk(p.who)?.text), lines = said ? [voiced(said)] : [], stops: Stop[] = [];
     const none = (why: string): void => { left.push(`${name || p.id} (${p.place ?? 'street'}): ${why}`); };
     if (p.way) {
       const pace = p.pace ?? 1.3, full = p.load === 'board' ? 'shoulder' : 'carry', way = p.way as { x: number; z: number }[], go = walk(`${skirt} walk ${pace}`, d, pace), loaded = p.load ? walk(`${skirt} ${full} ${pace}`, d, pace, full) : go;
       let high = floor(way[0]!.x, y, way[0]!.z, p.y ? 1.6 : 3, 6); if (high === undefined) { none('nothing to walk on'); continue; }
       const path = p.round ? [...way, way[0]!] : [...way, ...way.slice(0, -1).reverse()]; let bad = false;
-      for (let k = 1; k < path.length && !bad; k++) { const back = !p.round && k >= way.length, steps = along(path[k - 1]!, path[k]!, high!, back && p.load !== 'trunk' ? go : loaded, pace); if (!steps) { bad = true; break; } stops.push(...steps); high = floor(path[k]!.x, high! - HERE.y, path[k]!.z, 0.7, 1.4) ?? high; if (!p.round && (k === way.length - 1 || k === path.length - 1)) stops.push(stop(path[k]!.x, high!, path[k]!.z, steps.at(-1)!.yaw, 2.2, idle)); }
+      for (let k = 1; k < path.length && !bad; k++) { const back = !p.round && k >= way.length, steps = along(path[k - 1]!, path[k]!, high!, back && p.load !== 'trunk' ? go : loaded, pace); if (!steps) { bad = true; break; } stops.push(...steps); high = ends(steps, path[k]!) ?? steps.at(-1)!.y; if (!p.round && (k === way.length - 1 || k === path.length - 1)) stops.push(stop(path[k]!.x, high!, path[k]!.z, steps.at(-1)!.yaw, 2.2, idle)); }
       if (bad) { none('the way leaves the ground in this build of the zone'); continue; }
     } else if (p.dance) {
       // Round each other and round the middle: so many steps that both come out even.
@@ -274,28 +299,42 @@ export async function make(room: Room, folder: string, ground: Ground): Promise<
       const to = k === 4 ? first : room.pickDoor(doors, at, rand); if (to === at) break;
       const path = room.streetPath(doors[at], doors[to]) as { x: number; z: number }[], begins = floor(path[0]!.x, 0, path[0]!.z, 3 - HERE.y, 6 - HERE.y); if (begins === undefined) { bad = true; break; }
       let high = begins; const out: Stop[] = [];
-      for (let j = 1; j < path.length && !bad; j++) { const steps = along(path[j - 1]!, path[j]!, high, move, pace); if (!steps) { bad = true; break; } out.push(...steps); high = floor(path[j]!.x, high - HERE.y, path[j]!.z, 0.7, 1.4) ?? high; }
+      for (let j = 1; j < path.length && !bad; j++) { const steps = along(path[j - 1]!, path[j]!, high, move, pace); if (!steps) { bad = true; break; } out.push(...steps); high = ends(steps, path[j]!) ?? steps.at(-1)!.y; }
       const gone = out.reduce((n, o) => n + o.seconds, 0);
       // As long inside as leaves no more in the street than there.
       stops.push(inside(doors[at], begins, gone * Math.max(0.15, homes.length / room.TOWNSFOLK_OUT - 1) + 4 + 8 * rand()), stop(path[0]!.x, begins, path[0]!.z, doors[at].yaw, 0.6, idle), ...out, stop(path.at(-1)!.x, high, path.at(-1)!.z, out.at(-1)?.yaw ?? 0, 0.5, idle)); at = to;
     }
     if (bad || !stops.length) { left.push(`${name} (door to door): the way leaves the ground in this build of the zone`); continue; }
-    people.push({ id: `home-${i + 1}`, name, role: '', figure, stops, ahead: rand() * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), waits: idle, lines: [room.homeTalk(name).text], child: false });
+    people.push({ id: `home-${i + 1}`, name, role: '', figure, stops, ahead: rand() * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), waits: idle, lines: [voiced(room.homeTalk(name).text)], child: false });
   }
 
   // ---- and those on the roads outside the town
+  const EDGE = 246, inZone = (road: { x: number; z: number }[]): { x: number; z: number }[] => {
+    const isIn = (p: { x: number; z: number }): boolean => Math.abs(p.x + HERE.x) <= EDGE && Math.abs(p.z + HERE.z) <= EDGE; if (road.every(isIn)) return road;
+    const out: { x: number; z: number }[] = [];
+    road.forEach((b, i) => {
+      const a = road[i - 1];
+      if (a && isIn(a) !== isIn(b)) { let [lo, hi] = isIn(a) ? [a, b] : [b, a]; for (let k = 0; k < 24; k++) { const m = { x: (lo.x + hi.x) / 2, z: (lo.z + hi.z) / 2 }; if (isIn(m)) lo = m; else hi = m; } out.push(lo); }
+      if (isIn(b)) out.push(b);
+    });
+    return out;
+  };
   for (const [i, def] of (room.DRIFTERS as any[]).entries()) {
     if (def.ride) { left.push(`${def.name} (rides): there are no horses yet`); continue; }
-    const { figure, d, skirt } = wearing(room.lookFor(def.look), 701 + i * 41, { vary: true }), move = styled(skirt, d, def.look, def.speed), idle = shared(skirt, d, undefined), line = room.lineFor(def, room.ROADS) as { x: number; z: number }[];
-    const path = [...line, ...line.slice(0, -1).reverse()], stops: Stop[] = []; let high = floor(path[0]!.x, 0, path[0]!.z, 40 - HERE.y, 80 - HERE.y), bad = high === undefined;
-    for (let k = 1; k < path.length && !bad; k++) { const steps = along(path[k - 1]!, path[k]!, high!, move, def.speed); if (!steps) { bad = true; left.push(`${def.name} (on the road): the way leaves the ground at ${path[k - 1]!.x.toFixed(0)}, ${path[k - 1]!.z.toFixed(0)} in this build of the zone`); break; } stops.push(...steps); high = floor(path[k]!.x, high! - HERE.y, path[k]!.z, 0.7, 1.4) ?? high; }
+    const { figure, d, skirt } = wearing(room.lookFor(def.look), 701 + i * 41, { vary: true }), move = styled(skirt, d, def.look, def.speed), idle = shared(skirt, d, undefined), road = room.lineFor(def, room.ROADS) as { x: number; z: number }[];
+    // That game's land goes on past our zone's edge. They turn round where ours ends.
+    const line = inZone(road); if (line.length < 2) { left.push(`${def.name} (on the road): the road is outside the zone`); continue; }
+    if (line !== road) left.push(`${def.name} is here, but turns round at the zone's edge`);
+    const path = [...line, ...line.slice(0, -1).reverse()], stops: Stop[] = []; let high = floor(path[0]!.x, 0, path[0]!.z, 40 - HERE.y, 80 - HERE.y), bad = high === undefined; if (bad) left.push(`${def.name} (on the road): nothing to walk on where the road begins`);
+    for (let k = 1; k < path.length && !bad; k++) { const steps = along(path[k - 1]!, path[k]!, high!, move, def.speed); if (!steps) { bad = true; left.push(`${def.name} (on the road): the way leaves the ground at ${path[k - 1]!.x.toFixed(0)}, ${path[k - 1]!.z.toFixed(0)} in this build of the zone`); break; } stops.push(...steps); high = ends(steps, path[k]!) ?? steps.at(-1)!.y; }
     if (bad) continue;
-    people.push({ id: def.id, name: def.name, role: def.role, figure, stops, ahead: def.phase * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), waits: idle, lines: def.idle, child: false });
+    people.push({ id: def.id, name: def.name, role: def.role, figure, stops, ahead: def.phase * stops.reduce((n, o) => n + o.seconds, 0), talks: shared(skirt, d, 'talk'), waits: idle, lines: (def.idle as string[]).map(voiced), child: false });
   }
   const laid = sheetOf(readWebp(join(folder, 'public/people/locks.webp'), [1024, 512]), skins), drawn = figures.map((f) => (f.skin ? { ...f, skin: laid.skins[f.skin[0]]! } : f));
   const mute = people.filter((p) => !p.lines.length);
   console.log(`  ${people.length} people, ${figures.length} figures, ${shapes.length} shapes, ${sheet.length} corners, ${moves.length} movements with ${moves.reduce((k, m) => k + m.moments.length, 0)} moments`);
   for (const l of left) console.log(`  left out: ${l}`);
+  const lines = people.flatMap((p) => p.lines); console.log(`  ${lines.length} lines, ${lines.filter((l) => l.sound).length} of them spoken; without a voice: ${lines.filter((l) => !l.sound).map((l) => l.says).join(' | ')}`);
   console.log(`  without a line of their own: ${mute.map((p) => p.name || p.id).join(', ')}`);
   return { zone: 'brasscap', bones: BONES, corners: sheet.done(), shapes, figures: drawn, moves, people, sheet: new Uint8Array(writeWebp(laid.sheet, 88).bytes), locks: laid.locks, theme: {
     // As `talk.css`, `signs.css` and `panels.css` there have it for a wide screen, in the words of `web/talk.js`.

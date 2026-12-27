@@ -338,6 +338,10 @@ mod tests {
     const CELL: [i32; 2] = [2, 5];
 
     fn person(stops: std::ops::Range<usize>, lines: usize) -> Person {
+        let good_day = folk::Line {
+            says: "Good day.".into(),
+            sound: String::new(),
+        };
         Person {
             id: String::new(),
             name: "Somebody".into(),
@@ -347,7 +351,7 @@ mod tests {
             ahead: 0.0,
             talks: 2,
             waits: 2,
-            lines: vec!["Good day.".into(); lines],
+            lines: vec![good_day; lines],
             child: false,
         }
     }
@@ -392,11 +396,7 @@ mod tests {
             ],
             people: vec![person(0..1, 2), person(1..3, 1), person(3..4, 0)],
             theme: Vec::new(),
-            corners: 0..0,
-            indexes: 0..0,
-            looks: 0..0,
-            moments: 0..0,
-            pictures: Vec::new(),
+            looks: Vec::new(),
         }
     }
     fn looks(at: Vec3, clock: f64) -> Watch {

@@ -238,7 +238,7 @@ impl Townsfolk {
         let text = talk.map_or(String::new(), |t| {
             let p = &folk.people[t.with];
             let (line, many) = (t.line + 1, p.lines.len());
-            format!("{}\n{}\n{line} {many}\n{}", p.name, p.role, p.lines[t.line])
+            format!("{}\n{}\n{line} {many}\n{}", p.name, p.role, p.lines[t.line].says)
         });
         Some(("talk", text))
     }

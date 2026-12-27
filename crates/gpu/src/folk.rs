@@ -10,8 +10,8 @@ use glam::Vec3;
 
 /// Bodies in the picture at the most.
 pub const ROWS: usize = 96;
-/// Bytes of a file of people at the most.
-pub const MOST: usize = 24 << 20;
+/// Bytes of a file of people at the most, packed as it comes.
+pub const MOST: usize = 8 << 20;
 /// Bytes that say how somebody looks: `FolkLook` in folk.wgsl.
 pub const LOOK: usize = folk::LOOK * 4;
 /// Everybody is in the list once, and twice while they go from one level into the next.
@@ -133,41 +133,24 @@ pub fn kind(folk: &Folk) -> CrowdKind {
 /// What was read of a file. It takes longer than a picture may, so nobody does it between two.
 pub struct Read {
     folk: Folk,
-    file: Vec<u8>,
-    moments: Vec<f32>,
+    body: folk::Body,
+    /// A WebP.
+    picture: Vec<u8>,
 }
 impl Read {
     pub fn new(file: Vec<u8>) -> Result<Self, String> {
         if file.len() > MOST {
             return Err(format!("{} bytes of people are too many", file.len()));
         }
-        let folk = Folk::read(&file).map_err(|e| e.to_string())?;
-        let moments = moments(&folk, &file);
+        let (folk, body, picture) = Folk::read(&file).map_err(|e| e.to_string())?;
+        let picture = file[picture].to_vec();
         Ok(Self {
             folk,
-            file,
-            moments,
+            body,
+            picture,
         })
     }
 }
-/// The moments as the card adds them up: three rows of four for each bone.
-fn moments(folk: &Folk, file: &[u8]) -> Vec<f32> {
-    let short = file[folk.moments.clone()].as_chunks::<2>().0;
-    short.iter().map(|b| half(u16::from_le_bytes(*b))).collect()
-}
-fn half(h: u16) -> f32 {
-    let (sign, exp, man) = (
-        (h as u32 & 0x8000) << 16,
-        (h as u32 >> 10) & 31,
-        h as u32 & 1023,
-    );
-    let size = match exp {
-        0 => man as f32 / 16_777_216.0,
-        _ => f32::from_bits((exp + 112) << 23 | man << 13),
-    };
-    f32::from_bits(size.to_bits() | sign)
-}
-
 /// What draws them.
 pub fn code() -> String {
     [
@@ -259,11 +242,7 @@ mod card {
     const AT_ONCE: usize = 1 << 20;
     impl Parts {
         pub fn new(gpu: &Gpu, pools: &Pools, read: Read) -> Result<Self, String> {
-            let Read {
-                folk,
-                file,
-                moments,
-            } = &read;
+            let Read { folk, body, .. } = &read;
             let empty = |name, bytes: usize, usage| {
                 buffer(
                     gpu,
@@ -274,8 +253,12 @@ mod card {
             };
             let full = |name, b: &[u8], usage| filled(gpu, pools, name, b, usage);
             let own = [
-                empty("corners of people", folk.corners.len(), VERTEX_BUFFER)?,
-                empty("indexes of people", folk.indexes.len(), INDEX_BUFFER)?,
+                empty("corners of people", body.corners.len(), VERTEX_BUFFER)?,
+                empty(
+                    "indexes of people",
+                    size_of_val(&body.indexes[..]),
+                    INDEX_BUFFER,
+                )?,
                 full("kind of people", bytemuck::bytes_of(&kind(folk)), UNIFORM)?,
                 empty("people", ROWS * size_of::<CrowdRow>(), STORAGE)?,
                 empty("order of people", (ORDERS + ROWS) * 4, STORAGE)?,
@@ -284,11 +267,15 @@ mod card {
                     size_of::<crate::crowd::Asks>(),
                     UNIFORM,
                 )?,
-                empty("moments of people", size_of_val(&moments[..]), STORAGE)?,
+                empty("moments of people", size_of_val(&body.moments[..]), STORAGE)?,
                 empty("bones of people", ROWS * (folk.bones * 3 + 2) * 16, STORAGE)?,
                 empty("light of people", KEPT, STORAGE)?,
                 full("ground under people", &[255; FOUND], STORAGE)?,
-                full("looks of people", &file[folk.looks.clone()], STORAGE)?,
+                full(
+                    "looks of people",
+                    bytemuck::cast_slice(&folk.looks),
+                    STORAGE,
+                )?,
             ];
             Ok(Self {
                 make: Maker::new(gpu),
@@ -303,15 +290,11 @@ mod card {
         }
         /// What comes in pieces: the number of the buffer, and what belongs in it.
         fn large(&self) -> [(usize, &[u8]); 3] {
-            let Read {
-                folk,
-                file,
-                moments,
-            } = &self.read;
+            let body = &self.read.body;
             [
-                (0, &file[folk.corners.clone()]),
-                (1, &file[folk.indexes.clone()]),
-                (MOMENTS_AT, bytemuck::cast_slice(moments)),
+                (0, &body.corners[..]),
+                (1, bytemuck::cast_slice(&body.indexes)),
+                (MOMENTS_AT, bytemuck::cast_slice(&body.moments)),
             ]
         }
         /// Brings the next piece to the card. True once all is there: then it is time for `FolkPainter::new`.
@@ -352,9 +335,9 @@ mod card {
                 read,
                 ..
             } = parts;
-            let sheet = folk.pictures.first().ok_or("people without a picture")?;
-            let sheet = read.file[sheet.clone()].to_vec();
-            drop(read);
+            // What is on the card by now needn't be here too.
+            let sheet = read.picture;
+            drop(read.body);
             let [
                 frame,
                 pages,
@@ -646,19 +629,6 @@ mod card {
 mod tests {
     use super::*;
 
-    #[test]
-    fn short_numbers_are_read_as_they_were_meant() {
-        for (h, v) in [
-            (0x3c00, 1.0),
-            (0xc000, -2.0),
-            (0x0000, 0.0),
-            (0x3555, 0.333_251_95),
-            (0x0001, 5.960_464_5e-8),
-            (0x7bff, 65504.0),
-        ] {
-            assert_eq!(half(h), v);
-        }
-    }
     #[test]
     fn no_more_than_there_is_room_for() {
         let mut scene = Scene::default();

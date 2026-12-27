@@ -809,6 +809,8 @@ pub fn results(f: &Facts) -> String {
         ("left_out", Now::LeftOut),
         ("crowded", Now::Crowded),
         ("crowded_from", Now::CrowdedFrom),
+        ("folk", Now::Folk),
+        ("folk_triangles", Now::FolkTriangles),
         ("late_after", Now::LateAfter),
         ("near_lacks", Now::NearLacks),
         ("near_flips", Now::NearFlips),

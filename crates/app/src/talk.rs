@@ -255,7 +255,7 @@ impl Talk {
         p.add(shadow.as_shape(r, l.round));
         look::shade_down(p, r, l.cloth);
         let (thick, is_double, c) = l.edge;
-        let mut across = |y: f32, thick: f32| {
+        let across = |y: f32, thick: f32| {
             p.rect_filled(
                 Rect::from_min_size(pos2(r.left(), y), vec2(wide, thick)),
                 0.0,
