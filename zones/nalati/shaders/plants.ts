@@ -1,24 +1,112 @@
 // Everything that grows: grass and flowers, leaves, bark, bushes.
 import { hex, shader } from './common.ts';
 
-/** Blades, flowers and ledge tufts. Point colour times the field's tint; alpha is how far up the plant. Fields carry the greens dark, so they are kept three times brighter. */
+/**
+ * Blades and ledge tufts. Point colour times the field's tint; alpha is how far up the plant. Fields carry the greens dark, so they are kept three times brighter.
+ * kind: 0 a ledge's tuft, a copy like any other; 1 the meadow's low clumps, 2 its tall ones (the room: world/grass.ts). from: 1 for the far ring, which hides in the near one.
+ * aBlade: half its width in metres, with its side; the point's height in the shape; the blade's own number; how far out in the clump it stands.
+ */
 export const grass = shader({
-  name: 'grass', uses: ['shade', 'gust', 'lit', 'end'], maxOffset: .9,
+  name: 'grass', uses: ['shade', 'gust', 'lit', 'end'], extra: ['aBlade'], maxOffset: 2, params: { kind: 0, from: 0 },
   code: /* wgsl */ `
 fn move_grass(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let up = v.pos.y - v.origin.y;
   let t = v.col.a;
   let g = @gust(v.origin.xz, v.time);
-  let lean = (.1 + g * .5) * .5 + sin(v.time * (2.6 + v.seed * 2.4) + v.seed * 37.0 + v.pos.x * .7) * .03;
-  let k = lean * t * up;
-  return vec3f(k, -.4 * lean * k, k * .12);
+  let shiver = sin(v.time * (2.6 + v.seed * 2.4) + v.seed * 37.0 + v.pos.x * .7);
+  if ($kind < .5) {
+    let lean = (.1 + g * .5) * .5 + shiver * .03;
+    let k = lean * t * up;
+    return vec3f(k, -.4 * lean * k, k * .12);
+  }
+  let far = distance(v.origin, v.eye);
+  let here = mix(1.0, smoothstep(6.0, 10.5, far + (v.seed - .5) * 4.5), $from);
+  let size = up / max(v.extra.y, .02);
+  // each clump has its own height, and none stands across the lens
+  var k = (.62 + .76 * v.seed) * here;
+  k *= max(smoothstep(.45, 1.5, distance(v.origin.xz, v.eye.xz)), smoothstep(size * k + .25, size * k + .9, v.eye.y - v.origin.y));
+  // a gust lays the whole clump over
+  let blow = min((.7 + g * 1.3) * .5 + (shiver * .5 + .5) * .03, 1.0);
+  let own = v.seed * 43.0;
+  let bend = vec2f(blow, 0.0) + vec2f(cos(own), sin(own)) * select(.18, .08, $kind > 1.5);
+  let high = up * k;
+  let go = bend * min(high * t, 1.3);
+  // drawn wider with distance, so that far off a clump is still one mark; near the lens a blade is a leaf's width
+  let wide = (1.0 + far * .012) * (1.0 + far * .022) * mix(.6, 1.0, smoothstep(.6, 3.5, far));
+  let side = normalize(vec2f(v.nrm.z, -v.nrm.x) + vec2f(.00001)) * (v.extra.x * (wide - 1.0) * here);
+  return (v.pos - v.origin) * (k - 1.0) + vec3f(go.x + side.x, -.5 * blow * blow * t * high, go.y + side.y);
 }
 fn surface_grass(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = p.col.a;
   let n = normalize(vec3f(p.nrm.x * .5, abs(p.nrm.y) + .75, p.nrm.z * .5));
   let shadow = p.sun * @clouds(p, m) * mix(.5, 1.0, smoothstep(.05, .8, t));
-  let c = @lit(p.col.rgb * .3333333, n, .6, .7, .2, mix(.26, 1.0, smoothstep(0.0, .85, t)), shadow, 0.0, p, z);
+  var alb = p.col.rgb * .3333333;
+  if ($kind > .5) {
+    // each clump its own hue, from yellow-green to blue-green, and its own value; a few blades gone to straw, more in the tall grass
+    let tall = $kind - 1.0;
+    let own = p.extra.z;
+    let g = alb * mix(vec3f(1.1, 1.02, .74), vec3f(.84, .98, 1.1), fract(p.seed * 7.31)) * (.7 + p.seed * .42);
+    let dry = step(.94 - .14 * tall, fract(own * 17.3 + p.seed * 3.7));
+    let straw = mix(${hex(146, 140, 80)}, ${hex(192, 180, 112)}, fract(own * 5.1));
+    alb = mix(mix(g, straw * .75, dry), mix(g * vec3f(1.3, 1.24, .92) + vec3f(.02, .02, 0.0), straw, max(dry, tall * .4 * fract(own * 3.3))), smoothstep(.1, 1.0, t));
+  }
+  var c = @lit(alb, n, .6, .7, .2, mix(.26, 1.0, smoothstep(0.0, .85, t)), shadow, 0.0, p, z);
+  // a gust lays the blades over and their sides catch the sun: a band of light that travels across the valley
+  let key = clamp((dot(n, z.sun_dir.xyz) + .42) / 1.42, 0.0, 1.0) * shadow;
+  c += alb * z.sun_col.rgb * (.3183099 * .14 * smoothstep(.35, .9, @gust(p.origin.xz, p.time)) * t * t * key * step(.5, $kind));
   return @end(c, 1.0, n, p, z);
+}`,
+});
+
+/**
+ * Flowers and stalks gone to seed: flat shapes that stand up before the eye (the room: world/grass.ts). big: how much larger this kind's head is, over 1 with a dark eye.
+ * aPart: across, up, which part (0 stalk, 1 head, 2 seed stalk, 3 seed head), the point's height in the shape. The tint is the head's colour, or for seeds the grass's.
+ */
+export const flower = shader({
+  name: 'flower', uses: ['shade', 'gust', 'lit', 'end'], extra: ['aPart'], maxOffset: 2, params: { big: 1 },
+  code: /* wgsl */ `
+fn move_flower(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  let far = distance(v.origin, v.eye);
+  // thick by the feet, and from 6 to 11 m on a third of them
+  let vis = clamp((mix(1.0, .317, smoothstep(6.0, 11.0, far)) - fract(v.seed * 57.3)) * 10.0 + 1.0, 0.0, 1.0);
+  let two = fract(v.seed * 5.37);
+  let size = (v.pos.y - v.origin.y) / max(v.extra.w, .02);
+  let own = v.seed * 43.0;
+  let face = normalize(mix(vec2f(cos(own), sin(own)), normalize(v.eye.xz - v.origin.xz + vec2f(.0001)), .62));
+  let right = vec3f(-face.y, 0.0, face.x);
+  let blow = min((.7 + @gust(v.origin.xz, v.time) * 1.3) * .5 + sin(v.time * (2.6 + two * 2.4) + own) * .015 + .015, 1.0);
+  let bend = vec3f(blow, 0.0, 0.0) + vec3f(cos(own), 0.0, sin(own)) * .14;
+  let open = max(smoothstep(.45, 1.5, distance(v.origin.xz, v.eye.xz)), smoothstep(size + .25, size + .9, v.eye.y - v.origin.y));
+  var to = vec3f(0.0);
+  if (v.extra.z < 1.5) {
+    let high = ((size * (.62 + .76 * v.seed) * .75 + .11) * 1.08 + .04) * clamp(size * 10.0, 0.0, 1.0) * vis * open;
+    let half = (.017 + two * .015) * $big * (1.0 + far * .028) * vis;
+    let top = bend * (high * .4) + vec3f(0.0, high * (1.0 - .15 * blow * blow), 0.0);
+    to = right * (v.extra.x * half) + select(top * v.extra.y, top + vec3f(0.0, v.extra.y * half, 0.0), v.extra.z > .5);
+  } else {
+    let high = size * (1.02 + .3 * v.seed) * vis * open;
+    let half = (.027 + two * .018) * 5.4 * (1.0 + far * .035) * vis * select(1.0, -1.0, fract(v.seed * 7.0) < .5);
+    to = right * (v.extra.x * half) + (bend * (high * .5) + vec3f(0.0, high * (1.0 - .2 * blow * blow), 0.0)) * v.extra.y;
+  }
+  return v.origin + to - v.pos;
+}
+fn surface_flower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let part = p.extra.z;
+  let r = length(p.extra.xy);
+  var alb = vec3f(.066, .092, .026);
+  var ao = mix(.3, 1.0, p.extra.y);
+  var thin = .7;
+  var sheen = .2;
+  if (part > 2.5) { alb = mix(${hex(176, 164, 104)}, ${hex(150, 128, 84)}, step(.5, fract(p.seed * 3.7))); ao = 1.0; sheen = .5; }
+  else if (part > 1.5) { alb = p.col.rgb * vec3f(.3667, .35, .2667); ao = mix(.45, 1.0, p.extra.y); }
+  else if (part > .5) {
+    alb = mix(select(vec3f(.9, .62, .08), vec3f(.05, .04, .03), $big > 1.0), p.col.rgb * (.85 + .3 * p.seed) * (.78 + .3 * r), smoothstep(.22, .32, r));
+    ao = 1.0;
+    thin = .5;
+  }
+  let n = normalize(p.nrm);
+  let shadow = p.sun * @clouds(p, m) * mix(.5, 1.0, smoothstep(.05, .8, p.col.a));
+  return @end(@lit(alb, n, .6, thin, sheen, ao, shadow, 0.0, p, z), 1.0, n, p, z);
 }`,
 });
 
@@ -32,12 +120,21 @@ fn @sway(v: VertexIn, bend: f32, limb: f32, flutter: f32) -> vec3f {
   let fl = sin(v.time * 5.1 + v.pos.y * 2.0 + lp * 3.0) * v.extra.y * v.extra.y * flutter * (.3 + blow);
   return vec3f(whole.x, 0.0, whole.y) + rock + fl;
 }`;
+const NEAR = `  // As in the room: leaf cards go within 3 m of the lens, wood within a hand of it, and a card seen on its edge, a smear of stretched leaves, thins out within 16 m.
+  if (p.dist < 16.0) {
+    let grain = fract(52.9829189 * fract(dot(p.px, vec2f(.06711056, .00583715))));
+    let gone = max((1.0 - smoothstep(mix(1.2, 1.6, $snowy), mix(3.0, 2.8, $snowy), p.dist)) * leafy, 1.0 - smoothstep(.35, .8, p.dist));
+    let open = abs(dot(normalize(cross(p.ddx_pos, p.ddy_pos)), p.view));
+    let edge = (1.0 - smoothstep(.1, .32, open)) * (1.0 - smoothstep(9.0, 16.0, p.dist)) * leafy;
+    if (gone > grain || edge > grain * .98 + .01) { alpha = 0.0; }
+  }
+`;
 /** Leaves and needles, cards cut from a picture. aTree: the tree's bend, the limb's sway, its phase, how open to the sky. Point alpha 0 is wood. */
-export const leaf = shader({
-  name: 'leaf', uses: ['shade', 'gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { thin: .3, wrap: .45, bend: .5, limb: .05, flutter: .012, snowy: 0, shown: 0 },
+const leaves = (name: string, near: boolean) => shader({
+  name, uses: ['shade', 'gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { thin: .3, wrap: .45, bend: .5, limb: .05, flutter: .012, snowy: 0, shown: 0 },
   code: SWAY + /* wgsl */ `
-fn move_leaf(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v, $bend, $limb, $flutter); }
-fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v, $bend, $limb, $flutter); }
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let s = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
   let leafy = p.col.a;
   let dx = p.ddx_uv * 2048.0;
@@ -46,7 +143,7 @@ fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var alpha = mix(1.0, s.a * (1.0 + .3 * clamp(lod - 1.0, 0.0, 4.0)), leafy);
   // What stands for a tree far away hides near by. Each tree changes over at its own distance.
   if (p.dist < $shown * (1.0 + .1 * p.seed)) { alpha = 0.0; }
-  let d = ws_tex(m, $detail, p.uv, p.ddx_uv, p.ddy_uv);
+${near ? NEAR : ''}  let d = ws_tex(m, $detail, p.uv, p.ddx_uv, p.ddy_uv);
   var c = p.col.rgb * mix(vec3f(1.0), s.rgb, leafy);
   var n = normalize(p.nrm * select(-1.0, 1.0, p.front));
   let tilt = (d.rg - .5) * (1.2 * leafy * (1.0 - smoothstep(1.0, 3.0, lod)));
@@ -62,6 +159,9 @@ fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return @end(@lit(c, n, $wrap * leafy, $thin * leafy * d.a, 0.0, ao, shadow, 1.0, p, z), alpha, n, p, z);
 }`,
 });
+export const leaf = leaves('leaf', true);
+/** The far tree's cards. The kit cuts them along what they show, and a look that hangs on the pixel, as the thinning near the lens does, has no outline to cut along. */
+export const far_leaf = leaves('far_leaf', false);
 
 export const bark = shader({
   name: 'bark', uses: ['gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { bend: .5, limb: .05 },

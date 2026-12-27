@@ -1,7 +1,7 @@
 // What helps the cook with far shapes: trees in two halves, and the small loose pieces of merged scenery in blocks that leave with distance.
 // (`part` and `apart` are driftwood's.) The engine thins such blocks out one by one from 175 m on, and they are gone at 500 m, where a piece is a
 // pixel or two.
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 
 /** Metres across a block. Blocks this wide stay whole until they go. */
 const BLOCK = 24;
@@ -80,8 +80,8 @@ export function apart(g: BufferGeometry, size: number, block = BLOCK): { rest: B
   return blocks.size ? { rest: part(g, rest), blocks: [...blocks.values()].map((l) => part(g, l)) } : { rest: g, blocks: [] };
 }
 
-/** Rings of points round a far crown, and points in each: with the two poles 56 points and 108 triangles, which fits one cluster. */
-const RINGS = 6, ROUND = 9;
+/** Rings of points round a far crown, and points in each: with the two poles 338 points and 672 triangles. With fewer, a skin that hides wholly in the leaves is too small to stand for them. */
+const RINGS = 14, ROUND = 24;
 /** A shape seen from a middle and scaled to a ball: how far out its surface lies in LOOKS directions, and the nearest corner there. */
 function looked(g: BufferGeometry, mid: readonly number[], half: readonly number[]): { w: number[]; far: number; i: number }[] {
   const P = g.attributes.position, ix = g.index!.array;
@@ -112,15 +112,15 @@ const ASIDE = Math.cos(.3), BARE = .3, UNDER = .97, LOOKS = 700;
  * So it goes by the crown's outer surface, looked for from the middle in all directions, and not by its corners, which are the tips of the masses.
  * The cook simplifies each mass by itself, so a heap of thirty stayed at 575 triangles 1 km away.
  */
-export function crownSkin(g: BufferGeometry, bare = BARE, under = UNDER): BufferGeometry {
+export function crownSkin(g: BufferGeometry, bare = BARE, under = UNDER, rings = RINGS, round = ROUND): BufferGeometry {
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!, mid = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2], half = [(max.x - min.x) / 2, (max.y - min.y) / 2, (max.z - min.z) / 2];
   const looks = looked(g, mid, half);
-  const ways = [[0, -1, 0]]; for (let j = 0; j < RINGS; j++) for (let k = 0; k < ROUND; k++) { const a = Math.PI * ((j + 1) / (RINGS + 1) - .5), b = 2 * Math.PI * (k + (j % 2) / 2) / ROUND; ways.push([Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b)]); } ways.push([0, 1, 0]);
-  const index: number[] = [], top = ways.length - 1, id = (j: number, k: number): number => 1 + j * ROUND + (k + ROUND) % ROUND;
-  for (let k = 0; k < ROUND; k++) {
-    index.push(0, id(0, k), id(0, k + 1), top, id(RINGS - 1, k + 1), id(RINGS - 1, k));
-    for (let j = 0; j + 1 < RINGS; j++) { const o = j % 2; index.push(id(j, k), id(j + 1, k + o), id(j, k + 1), id(j, k + 1), id(j + 1, k + o), id(j + 1, k + o + 1)); }
+  const ways = [[0, -1, 0]]; for (let j = 0; j < rings; j++) for (let k = 0; k < round; k++) { const a = Math.PI * ((j + 1) / (rings + 1) - .5), b = 2 * Math.PI * (k + (j % 2) / 2) / round; ways.push([Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b)]); } ways.push([0, 1, 0]);
+  const index: number[] = [], top = ways.length - 1, id = (j: number, k: number): number => 1 + j * round + (k + round) % round;
+  for (let k = 0; k < round; k++) {
+    index.push(0, id(0, k), id(0, k + 1), top, id(rings - 1, k + 1), id(rings - 1, k));
+    for (let j = 0; j + 1 < rings; j++) { const o = j % 2; index.push(id(j, k), id(j + 1, k + o), id(j, k + 1), id(j, k + 1), id(j + 1, k + o), id(j + 1, k + o + 1)); }
   }
   const from: number[] = [], pos: number[] = [];
   for (const w of ways) {
@@ -130,4 +130,47 @@ export function crownSkin(g: BufferGeometry, bare = BARE, under = UNDER): Buffer
   const out = new BufferGeometry(); out.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); out.setIndex(index); out.computeVertexNormals();
   for (const [name, a] of Object.entries(g.attributes)) if (name !== 'position' && name !== 'normal') { const v = new Float32Array(from.length * a.itemSize); from.forEach((i, k) => { for (let c = 0; c < a.itemSize; c++) v[k * a.itemSize + c] = a.getComponent(i, c); }); out.setAttribute(name, new BufferAttribute(v, a.itemSize)); }
   return out;
+}
+
+/** Sides a crown is looked at from, how many looks a side has across, and how far before the leaves the skin may lie, in metres. */
+const SIDES = 60, FINE = 72, BEFORE = .005;
+interface View { ax: number[][]; low: number[]; step: number; depth: Float32Array }
+/** What a solid shape shows from one side: how near each look finds it, and which triangle that is. */
+function drawn(p: ArrayLike<number>, idx: ArrayLike<number>, { ax, low, step }: Pick<View, 'ax' | 'low' | 'step'>, which?: Int32Array): Float32Array {
+  const out = new Float32Array(FINE * FINE).fill(-Infinity), q = new Float64Array(p.length); which?.fill(-1);
+  for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { const v = ax[k][0] * p[i] + ax[k][1] * p[i + 1] + ax[k][2] * p[i + 2]; q[i + k] = k < 2 ? (v - low[k]) / step : v; }
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3], ux = q[b] - q[a], uy = q[b + 1] - q[a + 1], vx = q[c] - q[a], vy = q[c + 1] - q[a + 1], det = ux * vy - vx * uy; if (Math.abs(det) < 1e-9) continue;
+    const x0 = Math.max(0, Math.ceil(Math.min(q[a], q[b], q[c]) - .5)), x1 = Math.min(FINE - 1, Math.floor(Math.max(q[a], q[b], q[c]) - .5)), y0 = Math.max(0, Math.ceil(Math.min(q[a + 1], q[b + 1], q[c + 1]) - .5)), y1 = Math.min(FINE - 1, Math.floor(Math.max(q[a + 1], q[b + 1], q[c + 1]) - .5));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dx = x + .5 - q[a], dy = y + .5 - q[a + 1], m = (dx * vy - vx * dy) / det, n = (ux * dy - dx * uy) / det; if (m < 0 || n < 0 || m + n > 1) continue;
+      const d = q[a + 2] + m * (q[b + 2] - q[a + 2]) + n * (q[c + 2] - q[a + 2]), o = y * FINE + x; if (d > out[o]) { out[o] = d; if (which) which[o] = t; }
+    }
+  }
+  return out;
+}
+function viewsOf(g: BufferGeometry): View[] {
+  const p = g.attributes.position.array, idx = g.index!.array;
+  return Array.from({ length: SIDES }, (_, i) => {
+    const y = 1 - 2 * (i + .5) / SIDES, r = Math.sqrt(1 - y * y), a = i * 2.39996323, w = [r * Math.cos(a), y, r * Math.sin(a)], l = Math.hypot(w[0], w[2]) || 1, u = [-w[2] / l, 0, w[0] / l], v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
+    const low = [Infinity, Infinity], high = [-Infinity, -Infinity]; for (let k = 0; k < p.length; k += 3) [u, v].forEach((e, c) => { const d = e[0] * p[k] + e[1] * p[k + 1] + e[2] * p[k + 2]; low[c] = Math.min(low[c], d); high[c] = Math.max(high[c], d); });
+    const view = { ax: [u, v, w], low, step: Math.max(high[0] - low[0], high[1] - low[1]) / FINE }; return { ...view, depth: drawn(p, idx, view) };
+  });
+}
+/** The share of a crown's picture in which its skin stands before the leaves: on the whole, and from the worst side. */
+export function before(skin: BufferGeometry, crown: BufferGeometry, views = viewsOf(crown)): { all: number; worst: number; covers: number } {
+  let sum = 0, of = 0, worst = 0, both = 0, full = 0;
+  for (const v of views) { const d = drawn(skin.attributes.position.array, skin.index!.array, v); let bad = 0, n = 0; d.forEach((x, i) => { if (x > -Infinity || v.depth[i] > -Infinity) n++; if (v.depth[i] > -Infinity) { full++; if (x > -Infinity) both++; } if (x > v.depth[i] + BEFORE) bad++; }); sum += bad; of += n; worst = Math.max(worst, bad / n); }
+  return { all: sum / of, worst, covers: both / full };
+}
+/** Pulls a skin's points in towards the crown's middle, a little at a time, wherever a face of it still stands before the leaves from any side. */
+export function tucked(skin: BufferGeometry, crown: BufferGeometry, rounds = 120): BufferGeometry {
+  crown.computeBoundingBox(); const mid = crown.boundingBox!.getCenter(new Vector3()).toArray(), views = viewsOf(crown), out = skin.clone(), P = out.attributes.position.array as Float32Array, idx = out.index!.array, which = new Int32Array(FINE * FINE);
+  for (let round = 0; round < rounds; round++) {
+    const pull = new Float32Array(P.length / 3); let any = false;
+    for (const v of views) { const d = drawn(P, idx, v, which); for (let i = 0; i < d.length; i++) if (which[i] >= 0 && d[i] > v.depth[i] + BEFORE) { any = true; const deep = Math.min(.05, d[i] - v.depth[i]); for (let k = 0; k < 3; k++) { const q = idx[which[i] + k]; pull[q] = Math.max(pull[q], deep); } } }
+    if (!any) break;
+    pull.forEach((by, q) => { if (!by) return; const r = [0, 1, 2].map((k) => P[q * 3 + k] - mid[k]), l = Math.hypot(...r) || 1; for (let k = 0; k < 3; k++) P[q * 3 + k] -= r[k] / l * Math.min(by, l * .5); });
+  }
+  out.attributes.position.needsUpdate = true; out.computeVertexNormals(); return out;
 }
