@@ -24,9 +24,12 @@ try {
   for (const side of sides) {
     const [name, rest] = side.split('=') as [string, string], [page, data] = rest.split(':') as [string, string];
     const server = spawn(SERVER, ['--port', '0', '--dir', page, '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] }); running.add(server);
-    const at = (await new Promise<string>((up) => server.stdout!.once('data', (d) => up(String(d).split('\n')[0]!.trim())))).replace(/\/$/, '');
+    // Server and page have 60 s in all to come up. Two folders that don't belong together must not keep the card for nothing.
+    const until = Date.now() + 60_000, late = async <T>(then: T) => { await sleep(Math.max(0, until - Date.now())); return then; };
+    const at = (await Promise.race([late(''), new Promise<string>((up) => { server.stdout!.once('data', (d) => up(String(d).split('\n')[0]!.trim())); server.once('error', () => up('')); server.once('exit', () => up('')); })])).replace(/\/$/, '');
+    if (!at) throw new Error(`${name}: the server ${SERVER} doesn't run`);
     await send('Page.navigate', { url: `${at}/?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + name] ?? ''}` });
-    let state = ''; for (let i = 0; i < 400; i++) { await sleep(100); state = await ev('window.engine2?.state()').catch(() => ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${name} does not run: ${state}`);
+    let state = ''; while (Date.now() < until) { await sleep(100); state = String(await Promise.race([ev('window.engine2?.state()').catch(() => ''), late('no answer')]) ?? ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${name} does not run after ${((Date.now() - until + 60_000) / 1000).toFixed(0)} s: ${state || 'no engine there'}`);
     await ev('engine2.overlay(false)'); await ev('void engine2.testMode({ size: 1, still: true })');
     // At rest: nothing waits, and neither the ground's detail nor the copies' has moved for a while. A full pool gives
     // up some detail, and it comes back over seconds after the last page has come.

@@ -53,7 +53,7 @@ const port = await new Promise<string>((g) => server.stdout.on('data', (d) => { 
 const stats = () => fetch(`http://127.0.0.1:${port}/live/stats`).then((r) => r.json() as any);
 if (process.env.FLIGHT_TURN && existsSync(join(tmpdir(), `two-tabs-${process.env.FLIGHT_TURN}.gave-up`))) { console.log('NOT BEGUN: a run before it in this turn had no two tabs at the server'); process.exit(4); }
 const c = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...SOFT ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu', '--use-angle=swiftshader'] : []] }), workers = new Map<string, string[]>();
-c.cdp.on('Target.attachedToTarget', (p: any, from: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from, [...(workers.get(from) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
+c.cdp.on('Target.attachedToTarget', (p: any, from?: string) => { if (/worker/.test(p.targetInfo.type)) { workers.set(from!, [...(workers.get(from!) ?? []), p.sessionId]); c.cdp.send('Runtime.enable', {}, p.sessionId).catch(() => {}); c.cdp.send('Runtime.evaluate', { expression: MADE }, p.sessionId).catch(() => {}); } });
 
 /** In every worker: for each picture and each body with bones, where its feet are drawn, and how high the card found the drawn water round it in that
  *  same picture. Rows of `HeroRow` and `HeroLight` (crates/gpu/src/hero.rs): time, body, x, y, z, metres that waves lift it, the water, its draw list + 1. */
