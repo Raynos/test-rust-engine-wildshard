@@ -319,7 +319,10 @@ impl Params {
             true => (tiles / 2).max(tiles.min(3_072)),
             false => tiles,
         };
-        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(sizes.pages), tiles, ..sizes }
+        // An iPhone 13 has 60 pictures a second with so many, and its page stays under 900 MB.
+        let few = self.low && sizes.pages <= gpu::rows::PoolSizes::IPHONE.pages;
+        let pages = if few { sizes.pages.min(8_192) } else { sizes.pages };
+        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(pages), tiles, ..sizes }
     }
 
     /// Real zones, and not the made-up test world.
@@ -362,6 +365,9 @@ impl Params {
         // Safari begins a picture only when the card is done with the last. A chip that has to wait in between slows its clock.
         self.early = true;
         self.worn = 2;
+        // What takes a hot phone its pictures in flight is the loading. So less is asked for ahead, one loader does it, and plants
+        // stand as far out as one can tell them apart.
+        (self.lead, self.loaders, self.plants) = (0.25, 1, 0.35);
     }
 
     /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before
@@ -626,6 +632,16 @@ mod tests {
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
         assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1&worn=0", "iphone")], [6_144, 3_072, 6_144]);
         assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
+        // Only the iPhone's share has fewer pages then, unless the address says how many.
+        let pages = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).pages;
+        assert_eq!([pages("", "iphone"), pages("?low=1", "iphone"), pages("?low=1&pages=12288", "iphone")], [12_288, 8_192, 12_288]);
+        assert_eq!([pages("?low=1", "tiny"), pages("?low=1", "small") - pages("", "small")], [4_096, 0]);
+        let of_loading = |query: &str| {
+            let p = Params::on_page(query, false, "").unwrap();
+            (p.lead, p.loaders, p.plants)
+        };
+        assert_eq!([of_loading(""), of_loading("?low=1")], [(1.0, 4, 1.0), (0.25, 1, 0.35)]);
+        assert_eq!(of_loading("?low=1&loaders=2&plants=1&lead=1"), (1.0, 2, 1.0));
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
     }

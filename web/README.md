@@ -68,7 +68,8 @@ repeats what they say.
 | `riders`        | 0        | so many of the crowd ride a mount, close by    |
 | `names`         | 0        | `1`: the made-up crowd has names over them     |
 | `aa`            | 4        | samples a pixel: 1, or 4 for smooth edges      |
-| `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them |
+| `plants`        | 1        | how far fields stay full, 0 to 4; 0 hides them;|
+|                 |          | 0.35 in the low graphics                       |
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
@@ -88,7 +89,8 @@ repeats what they say.
 |                 |          | 100 pictures a second are drawn                |
 | `lead`          | 1        | seconds at top speed that things are asked for |
 |                 |          | before they are needed. Near the ground top    |
-|                 |          | speed is 100 m/s, however slowly one goes      |
+|                 |          | speed is 100 m/s, however slowly one goes;     |
+|                 |          | 0.25 in the low graphics                       |
 | `swift`         | 1        | in fast flight (over 25 m/s) detail is chosen  |
 |                 |          | for a picture of only this part of its height, |
 |                 |          | 0.25 to 1, so that less is loaded. It slides   |
@@ -139,10 +141,11 @@ repeats what they say.
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
 | `pools`         | fits     | one of the sizes in the table below            |
-| `pages`         |          | so many pages in place of what that size has   |
+| `pages`         |          | so many pages in place of what that size has;  |
+|                 |          | iPhones have 8192 in the low graphics          |
 | `tiles`         |          | the same for tiles of pictures                 |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
-| `loaders`       | 4        | Workers that load, 1 to 4                      |
+| `loaders`       | 4        | Workers that load, 1 to 4; 1 in low graphics   |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |
