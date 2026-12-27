@@ -84,6 +84,11 @@ there, and how much of the usual gloss it has (three.js' `specularIntensity`). `
 the file's picture. Lamps, sun, fog and shade come from the engine. If a `BodyOut` made of nothing but plain numbers is
 refused for "abstract types", write one of them as `0.0f`.
 
+**Shadows** need nothing from the zone. The nearest 32 people throw the sun's shadow onto whatever of the zone it falls on, out
+to 40 m, and it fades over the last third of the way. Where more than 32 are near, the end moves in to the 33rd, so nobody's
+shadow goes in one step. Ground in the shade gets none. Everybody has a soft spot under their feet as well; in Low, and beyond
+the reach, that is all there is.
+
 ## 4. The file
 
 The container is the zone's own (`docs/format.md`, section 1) with the magic `WSLIFE1\n`: a root, a
