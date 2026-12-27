@@ -4,7 +4,7 @@
 //
 //   PAGE=<built page>[:<another, to compare>] DATA=<the zones' files> SERVER=<target/release/server> TURN=<file that says who has the graphics card> node tools/people/back.ts [zone,zone]
 //
-// OUT=<folder> keeps one picture from the middle of the load and one of the flight. TIMES=<n> loads each place so often (2).
+// OUT=<folder> keeps one picture from the middle of the load and one of the flight. TIMES=<n> loads each place so often (2). FLAGS=<more for the browser>.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { Chrome, sleep } from '../flight/src/chrome.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 
-const { PAGE, DATA, SERVER, TURN, OUT, TIMES = '2' } = process.env as Record<string, string>, places = (process.argv[2] ?? 'nalati,cratefall').split(',');
+const { PAGE, DATA, SERVER, TURN, OUT, TIMES = '2', FLAGS } = process.env as Record<string, string>, places = (process.argv[2] ?? 'nalati,cratefall').split(',');
 if (!PAGE || !DATA || !SERVER || !TURN) throw new Error('PAGE, DATA, SERVER and TURN are needed');
 if (!heldByParent(TURN)) for (let said = ''; ;) { const o = takeTurn(TURN); if (!o) break; if (o.other !== said) console.log('waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
 if (OUT) mkdirSync(OUT, { recursive: true });
@@ -60,7 +60,7 @@ for (const [n, page] of PAGE.split(':').entries()) {
   const ends = () => server.kill('SIGKILL');
   process.on('exit', ends);
   await new Promise<void>((up) => server.stdout.once('data', () => up()));
-  const chrome = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+  const chrome = await Chrome.start({ headed: false, width: 960, height: 600, flags: ['--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(FLAGS?.split(' ') ?? [])] });
   const until = async (what: string, most: number) => { for (const from = Date.now(); Date.now() - from < most; await sleep(50)) if (await chrome.evaluate<boolean>(what).catch(() => false)) return true; return false; };
   try {
     console.log(`\n=== ${page}`);
@@ -88,7 +88,7 @@ for (const [n, page] of PAGE.split(':').entries()) {
         // The first page is the one in question. If it doesn't even draw there, the card's time is for others.
         if (n === 0 && !(flies && seen.length > 0 && far(now, was) < 1)) throw new Error('the first page doesn\'t draw, or doesn\'t stand at the kept place: the rest is left out');
         const done = await chrome.evaluate<{ ms?: number; steps: number[][] }>('finished()');
-        console.log(`       ${name}: first picture after ${s(seen[0]?.ms)}, the picture is finished after ${s(done.ms)}, one can fly after ${s(seen.find((x) => x.can)?.ms)}, flies after ${s(flight?.ms)}`);
+        console.log(`       ${name}: first picture after ${s(seen[0]?.ms)}, the picture is finished after ${s(done.ms)}, one can fly after ${s(seen.find((x) => x.can)?.ms)}, nothing lies over it after ${s(seen.find((x) => x.bare)?.ms)}, flies after ${s(flight?.ms)}`);
         // Seconds, how far from the last picture, groups to come, shaders made, and those that wait.
         if (time === 1) console.log(`       ${done.steps.map((x) => x.map((v) => (Number.isInteger(v) ? v : v?.toFixed(1))).join('/')).join('  ')}`);
         if (OUT && time === 1) writeFileSync(join(OUT, `back-${n + 1}-${zone}.png`), await chrome.screenshot());
