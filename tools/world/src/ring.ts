@@ -2,6 +2,7 @@
 //
 // zones/roads/bend.ts makes a verge, a corner and a cliff from the edge of one square alone, and the middle of every road
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
+import { underpass } from './underpass.ts';
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { ashore, cornerOf, edgeAt, GAP, hollowed, needsCliff, PITCH, SIDE, slope, STEP, vergeAt, type Edge } from '../../../zones/roads/bend.ts';
@@ -258,6 +259,15 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, name === 'lip' ? Float32Array.from(sheet.pos, (_, i) => (i % 3 === 1 ? 1 : 0)) : normals(Float32Array.from(sheet.pos), sheet.tris));
       const i = pack.instances.push({ mesh: m, material, space: 0, xf: data.add(whole, 12), tint: data.add(Float32Array.of(...colours[s], 1), 4), kind: verge.kind }) - 1;
       if (name === 'cliff') pack.colliders.push({ mesh: m, instances: i, surface: 'rock' });
+    }
+  }
+  // A bridge that hangs out of a gate runs on into the bank: there it opens.
+  if (land.barred && rock >= 0) for (const s of SIDES) {
+    const g = grounds.find((o) => o.mesh === `verge mouth, ${s}`); if (!g) continue;
+    const wide = s === 'west' || s === 'east', sign = s === 'east' || s === 'south' ? 1 : -1, open = underpass(g, (x, z) => sign * (wide ? x : z), (x, z) => (wide ? z : x), (u, a, y) => (wide ? [sign * u, y, a] : [a, y, sign * u]));
+    for (const [name, sheet, material, tint, surface] of [['under the road', open.stone, rock, colours[s], 'rock'], ['verge under the bridge', open.floor, looks[verge.material], colours[s], 'grass'], ['dark under the road', open.dark, rock, [.004, .004, .005], 'rock']] as const) {
+      const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, Float32Array.from(sheet.nrm)), i = pack.instances.push({ mesh: m, material, space: 0, xf: data.add(whole, 12), tint: data.add(Float32Array.of(...tint, 1), 4), kind: verge.kind }) - 1;
+      pack.colliders.push({ mesh: m, instances: i, surface });
     }
   }
   const cut = cutLand(data, zone, wanted); zone.pack.meshes.forEach((m, i) => { pack.meshes[i] = cut.get(i) ?? copyMesh(m, zone, data); });
