@@ -83,6 +83,18 @@ fn surface_pine_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.color = mix(a * p.col.rgb, green, moss) * mix(1.0, k.a, 0.5); s.nrm = n; s.rough = mix(k.b, 0.95, moss); s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   ${SKYLIGHT}
   return s;
+}
+// What the pictures do to the colour and the lie of a cliff far away. The numbers are the pictures' means.
+fn far_pine_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let gn = p.nrm; var b = pow(abs(gn), vec3f(4.0)); b *= step(vec3f(0.02 * (b.x + b.y + b.z)), b); b /= b.x + b.y + b.z;
+  let w = p.pos * $scale; let dx = p.ddx_pos * $scale; let dy = p.ddy_pos * $scale;
+  var a = vec3f(0.0); var hollow = 0.0; var bend = vec3f(0.0);
+  if (b.x > 0.0) { a += ws_tex(m, $rockA, w.zy, dx.zy, dy.zy).rgb * b.x; let k = ws_tex(m, $rockN, w.zy, dx.zy, dy.zy); hollow += k.a * b.x; bend += vec3f(0.0, k.y, k.x) * b.x; }
+  if (b.y > 0.0) { a += ws_tex(m, $rockA, w.xz, dx.xz, dy.xz).rgb * b.y; let k = ws_tex(m, $rockN, w.xz, dx.xz, dy.xz); hollow += k.a * b.y; bend += vec3f(k.x, 0.0, k.y) * b.y; }
+  if (b.z > 0.0) { a += ws_tex(m, $rockA, w.xy, dx.xy, dy.xy).rgb * b.z; let k = ws_tex(m, $rockN, w.xy, dx.xy, dy.xy); hollow += k.a * b.z; bend += vec3f(k.x, k.y, 0.0) * b.z; }
+  bend = (bend - 0.522 * (vec3f(1.0) - b)) * -3.0;
+  let moss = smoothstep(0.55, 0.85, normalize(gn - bend).y + (a.g - 0.35) * 0.5) * $moss;
+  return Far(bend, mix(a / vec3f(0.1643, 0.1577, 0.1031), vec3f(1.0), moss) * mix(1.0, hollow, 0.5) / 0.9255, 0.5);
 }`,
 });
-export const rockMaterial = (rockA: Texture, rockN: Texture, mossA: Texture, moss = 1, scale = 0.15, side: 'front' | 'double' = 'front'): SurfaceMaterial => surface(rock, { rockA, rockN, mossA, moss, scale }, { name: `granite ${moss}${side === 'double' ? ' both sides' : ''}`, side });
+export const rockMaterial = (rockA: Texture, rockN: Texture, mossA: Texture, moss = 1, scale = 0.15, side: 'front' | 'double' = 'front'): SurfaceMaterial => surface(rock, { rockA, rockN, mossA, moss, scale }, { name: `granite ${moss}${side === 'double' ? ' both sides' : ''}`, side, ...(side === 'front' ? { far: { look: 'granite', turns: { rockA: scale, rockN: scale } } } : {}) });

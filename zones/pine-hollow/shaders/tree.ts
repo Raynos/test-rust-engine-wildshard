@@ -26,15 +26,18 @@ fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   return open + vec3f(lean, lift, 0.0);` : 'return vec3f(lean, lift, 0.0);'}
 }`;
 
-/** The room's soft second light, from above and behind the sun. Its even part is in the zone's ambient; this is its cool sheen on what it grazes, by three.js's own formula. */
+/** What a light from `l` leaves as gloss, by three.js's own formula. And the room's soft second light, from above and behind the sun: its even part is in the zone's ambient, this is its cool sheen on what it grazes. */
 export const SHEEN = (name: string): string => /* wgsl */ `
-fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
-  let l = normalize(vec3f(-0.6 * z.sun_dir.x, 1.0, -0.6 * z.sun_dir.z)); let h = normalize(l + p.view + vec3f(1e-5));
+fn ${name}_gloss(p: PixelIn, n: vec3f, rough: f32, l: vec3f) -> f32 {
+  let h = normalize(l + p.view + vec3f(1e-5));
   let nl = clamp(dot(n, l), 0.0, 1.0); let nv = clamp(dot(n, p.view), 0.0, 1.0); let nh = clamp(dot(n, h), 0.0, 1.0); let vh = clamp(dot(p.view, h), 0.0, 1.0);
   let a2 = pow(rough, 4.0); let k = nh * nh * (a2 - 1.0) + 1.0;
   let v = 0.5 / max(nl * sqrt(a2 + (1.0 - a2) * nv * nv) + nv * sqrt(a2 + (1.0 - a2) * nl * nl), 1e-4);
   let f = 0.04 + 0.96 * exp2((-5.55473 * vh - 6.98316) * vh);
-  return vec3f(0.62, 0.7, 0.84) * 0.975 * nl * f * v * a2 / (3.14159 * k * k);
+  return nl * f * v * a2 / (3.14159 * k * k);
+}
+fn ${name}_sheen(p: PixelIn, n: vec3f, rough: f32, z: ZoneRow) -> vec3f {
+  return vec3f(0.62, 0.7, 0.84) * 0.975 * ${name}_gloss(p, n, rough, normalize(vec3f(-0.6 * z.sun_dir.x, 1.0, -0.6 * z.sun_dir.z)));
 }`;
 
 const bough: Shader = wgsl({
@@ -50,15 +53,16 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Smaller copies of the picture blur needles into gaps: give the cover back, or far crowns go bald.
   let step = max(dot(p.ddx_uv, p.ddx_uv), dot(p.ddy_uv, p.ddy_uv)) * $size * $size;
   var s: Surface;
-  // It lights itself: needles are so dark that the engine's gloss would turn sunlit boughs beige, and light coming
-  // through has none. The room keeps most boughs in each other's shade; the bake gives nearly all of them full sun.
+  // It lights itself: light coming through has no gloss, and on needles, dark as they are, the sun's gloss is half
+  // of what one sees. It makes them pale olive in the sun, and with all of the sun they turn beige. The room keeps most boughs in each other's shade; the bake gives nearly all of them full sun.
   // Past 110 m the room casts no crown shadows, so its far crowns stay bright: here more light comes through them.
   let direct = p.sun * 0.45; let through = smoothstep(70.0, 170.0, p.dist) * $through;
-  let light = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * mix(1.0, p.sky, ${DIM}) + z.sun_col.rgb * max(dot(n, sun), 0.0) * (direct + (1.0 - direct) * through);
+  let sunny = z.sun_col.rgb * (direct + (1.0 - direct) * through);
+  let light = mix(z.amb_down.rgb, z.amb_up.rgb, n.y * 0.5 + 0.5) * mix(1.0, p.sky, ${DIM}) + sunny * max(dot(n, sun), 0.0);
   s.color = vec3f(0.0); s.alpha = t.a * (1.0 + 0.16 * clamp(0.5 * log2(max(step, 1.0)), 0.0, 6.0)); s.nrm = n; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0;
   // New growth at the sunny ends, older inside; and no two trees are the same green.
   col *= mix(vec3f(0.9, 0.96, 1.05), vec3f(1.19, 1.08, 0.88), pine_bough_habit(p.origin).x) * mix(vec3f(0.85, 0.92, 0.88), vec3f(1.1, 1.07, 1.0), clamp((p.pos.y - p.origin.y) * 0.028, 0.0, 1.0));
-  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z);
+  s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z) + sunny * pine_bough_gloss(p, n, 0.82, sun);
   // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).
   if (p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
   return s;
@@ -95,9 +99,22 @@ fn surface_pine_bark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.color = c * mix(1.0, k.a, 0.5); s.nrm = pine_bark_bump(p, (k.xy * 2.0 - 1.0) * $bump); s.alpha = 1.0; s.rough = rough; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
   ${SKYLIGHT}
   return s;
+}
+// A giant's furrows from far away, where a point has no place in the picture any more: laid on from two sides in zone
+// metres, as big as they are on its trunk. The numbers are the pictures' means.
+fn far_pine_bark(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let on = vec2f(0.207, 0.192); let turn = smoothstep(-0.3, 0.3, abs(p.nrm.x) - abs(p.nrm.z)); var tone = vec3f(0.0); var bend = vec3f(0.0);
+  for (var i = 0; i < 2; i++) {
+    let w = select(turn, 1.0 - turn, i == 0); if (w <= 0.0) { continue; }
+    let q = select(p.pos.zy, p.pos.xy, i == 0) * on; let dx = select(p.ddx_pos.zy, p.ddx_pos.xy, i == 0) * on; let dy = select(p.ddy_pos.zy, p.ddy_pos.xy, i == 0) * on;
+    let a = ws_tex(m, $map, q, dx, dy).rgb; let k = ws_tex(m, $nra, q, dx, dy); let xy = k.xy - vec2f(0.486, 0.49);
+    tone += w * a * mix(0.49, 1.23, smoothstep(0.66, 0.93, k.a)) * (0.78 + 2.2 * min(dot(a, vec3f(0.3, 0.59, 0.11)), 0.25)) * mix(1.0, k.a, 0.5) / vec3f(0.1567, 0.1391, 0.0862);
+    bend -= w * 2.0 * $bump * select(vec3f(0.0, xy.y, xy.x), vec3f(xy, 0.0), i == 0);
+  }
+  return Far(bend, tone, 0.5);
 }`,
 });
-export const barkMaterial = (name: string, map: Texture, nra: Texture, moss: Texture, tall: number): SurfaceMaterial => surface(bark, { map, nra, moss, tall }, { name });
+export const barkMaterial = (name: string, map: Texture, nra: Texture, moss: Texture, tall: number): SurfaceMaterial => surface(bark, { map, nra, moss, tall }, { name, ...(tall > 100 ? { far: { look: 'bark', turns: { map: 0.192, nra: 0.192 } } } : {}) });
 
 const birch: Shader = wgsl({
   name: 'pine_birch', params: { tall: 15 }, textures: ['map'], extra: ['aWind'], maxOffset: 1.2,

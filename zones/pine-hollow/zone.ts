@@ -35,7 +35,8 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
   // The room's haze thins with height by e every 50 m and never quite ends; this is its density split the same way.
-  zone.fog({ colour: light(...HAZE), density: 0.0024, low: { density: 0.00426, height: 50 } });
+  // Towards the sun it turns warm. The room adds two lobes there, s^8 * 0.5 + s^32 * 0.8; this one lies within a tenth of their sum.
+  zone.fog({ colour: light(...HAZE), density: 0.0024, low: { density: 0.00426, height: 50 }, sun: { colour: light(1.89, 1.44, 1), power: 15 } });
   zone.halo(light(0.6, 0.62, 0.55));
   zone.exposure(1.36);
   zone.glow(0.085);
