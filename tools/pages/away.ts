@@ -24,6 +24,8 @@ const ANEW_MS = 5000;
 /** Where nothing lies under the camera one sees the sky. So the lower half of the first picture after a new load is held against the same
  *  view some seconds later: 16 by 16 fields, and so far may a field's colours be off, of 255, in so many fields of 256. */
 const FAR_OFF = 60, FIELDS = 12;
+/** On foot one's own body steps into the picture after half a second, into the middle columns. */
+const BODY = [6, 7, 8, 9];
 /** At the fourth silence in one visit the engine used to give up, and at the second it took smaller pools. */
 const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
@@ -200,7 +202,7 @@ try {
       }
       const mean = (all: number[]) => [0, 1, 2].map((c) => Math.round(all.filter((_, i) => i % 3 === c).reduce((a, b) => a + b, 0) / 256)).join(' ');
       const { first, now } = await ask('({ first: window.first, now: window.view() })'), empty = (all: number[]) => Math.max(...all) - Math.min(...all) <= 20, field = (all: number[], i: number) => all.slice(i * 3, i * 3 + 3);
-      const other = Array.from({ length: 256 }, (_, i) => Math.max(...field(first.view, i).map((c, k) => Math.abs(c - field(now, i)[k]!)))).filter((d) => d > FAR_OFF).length;
+      const other = Array.from({ length: 256 }, (_, i) => Math.max(...field(first.view, i).map((c, k) => Math.abs(c - field(now, i)[k]!)))).filter((d, i) => d > FAR_OFF && !(walks && BODY.includes(i % 16))).length;
       if (empty(first.view) || empty(now)) says(false, `${what}: no picture to judge, ${first.ms} ms after one flies it is ${mean(first.view)} all over, and 6 s later ${empty(now) ? 'too' : 'not'}`);
       else
       says(first.fits && other <= FIELDS, `${what}: ${first.ms} ms after one flies again ${other} of 256 fields of the lower half look other than 6 s later, on average ${mean(first.view)} and then ${mean(now)}${first.fits ? '' : ', and the engine did not say yet that one can fly there'}`);
