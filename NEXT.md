@@ -15,8 +15,8 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
-| What comes after 47 | [docs/release-46-list.md](docs/release-46-list.md) |
+| Notes and faults | [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| What comes after 48 | 3.14 below, and [docs/release-46-list.md](docs/release-46-list.md) |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
 
@@ -391,19 +391,19 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
 - No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
 
-### 3.13 For release 48: pictures that hold numbers
+### 3.13 Pictures that hold numbers
 
-**Brasscap's street.** Dark bands lie on it, on Macs too. The cause is `cook renew`: a file straight from the cook has
-none, the same file after `renew` has them. It stores each picture as a photo would be stored. But the roads' picture holds
-numbers: green is a height over 512 m, blue the way to the road's middle over 12 m. The shader paints no road where the
-height is 8 m or more off, and that is 4 of 255 steps. `numbers-48` keeps both as exact pictures. It needs Brasscap cooked
-again, and nobody has looked at the pair yet.
+**A rule for all zones,** since release 48. The cook follows each picture through the shaders. It names every one whose texels are
+multiplied into metres, compared or subtracted, and that isn't marked `exact`. Brasscap's street had such a picture: a photo's
+packing blurred the road's height, and dark bands lay on it. Brasscap's river bed, Cratefall, Driftwood, Nalati and Signal Dunes
+still have some; there they do no harm that we have seen. The kit refuses whole numbers over 2,048 at the corners of triangles,
+since the file stores half floats, which skip some from there on.
 
-**A rule for all zones.** On `numbers-48` the cook follows each picture through the shaders. It warns where a texel is
-multiplied into metres, compared or subtracted, and isn't marked `exact`. Brasscap's river bed, Cratefall, Driftwood,
-Nalati and Signal Dunes have such pictures; the other five have none. The kit refuses whole numbers over 2,048 at the
-corners of triangles, and the cook warns of them: they are stored as half floats, which skip some from there on. No zone
-online has any.
+### 3.14 For release 49
+
+- **A first visit that fills the line better.** The brain asks for more at once when the line is long. It waits for its test at night
+- **Low for phones, and pages in two buffers,** ten commits. They clash with 48's in six files of `crates/gpu`, so somebody has to
+  merge them by hand, and every picture is to be compared again
 
 ## 4. Open branches
 
