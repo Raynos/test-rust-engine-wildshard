@@ -4,7 +4,7 @@
 //
 //   node packages/sdk/src/cli.ts hero horse --room <Nalati's folder>
 //
-// The game made its body and its bones itself, in Blender. Nothing here comes from anybody else.
+// The game made its body and its bones itself, in Blender. Its steps are fitted from "Horse" by Quaternius (CC0): https://poly.pizza/m/qvTrSG9pZF
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Object3D, SkinnedMesh } from 'three';
