@@ -10,9 +10,11 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   the edges smoothed afterwards, no shadow of the sun, plainer ground, plants full only a third as far out, and at most 60 pictures a second.
   The world's buffers have sizes of their own there, and where a card binds less than all of them take, they lie in two.
   [How it works, and what stops which phone](low.md)
-  - An iPhone 13, hot, flew for three minutes with 57 to 61 pictures a second in Pine Hollow, Sky Reach and Brasscap and 46 to 57
-    over the Village, and its page took at most 840 MB. That was with the world drawn for every second picture only, which is NOT in.
-    In fast flight detail is coarser since then, which brought the Village on a lap from 59 to 62
+  - An iPhone 13, hot, flew for three minutes. Straight ahead it had 45, 49 and 57 pictures a second, minute by minute, and over
+    Brasscap 42, 46 and 48
+  - What the next step may bring: with the world drawn for every second picture only, which is NOT in, the same phone had 57 to 61 in
+    Pine Hollow, Sky Reach and Brasscap and 46 to 57 over the Village, and its page took at most 840 MB. In fast flight detail is
+    coarser since then, which brought the Village on a lap from 59 to 62
   - **No Android phone has drawn it yet**
 - **On iPhones and iPads a helper makes the shaders,** so the picture no longer stands still for them. An iPhone 13 flew 9 s after
   a first visit began, and 57 s without the helper. When it is hot it still stutters on a first visit. Safari on a Mac makes its shaders
@@ -24,7 +26,10 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 - **In Pine Hollow nobody is held behind the cliff at the pond any more.** Rubble lies in the cleft there. 29 places held whoever
   fell in, now none does. On foot 608,422 places are reached, before 608,222
 - **High on an iPhone takes less memory.** It has as many pages of land as Low, one worker loads there, and when the menu changes the graphics
-  the old page first gives its memory back. Before that, an iPhone 13 ended the page while High was starting. OPEN: how it does now
+  the old page first gives its memory back and the next one starts in a process of its own. An iPhone 13 changed to High twice so far, on
+  `ab0ce743`, and the page lived both times: it took 897 and 934 MB of the 1,536 it may have, and Safari's graphics process 227 and 241
+  of 300. Without the process of its own 1 of 3 such pages ended, and 2 of 5 before it took less. For about half a minute after the first
+  visit that follows 48, the change still goes without it
 - **At rest the page writes and asks less.** Plants and lamps that haven't changed aren't sent to the card again: in the Village that
   were 87 KB and 71 writes in each picture
 - **The zones' tables are leaner:** 12.1 MB for all ten, and 16.7 before
@@ -35,12 +40,11 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 
 ## In the world
 
-- Loaded again by whoever comes back: 42.6 MB of the world and the page itself. Pine Hollow is 38.6 MB of it, the tables of all ten
-  zones are 3.3 MB, and the world file, the list of kinds and the ways 0.7 MB
+- Loaded again by whoever comes back: 43.0 MB of the world and the page itself. Pine Hollow is 38.6 MB of it, the tables of all ten
+  zones are 3.3 MB, and six small files of the world 1.0 MB. Three of those six have the same bytes as before, 0.4 MB, but a new name
 - New are ten pictures of floors, 2.1 MB each. Only the low graphics load them, once one can fly, and only for the four nearest zones.
   Each knows the zone file it was made for, and the page refuses another's
 - The files' names end in `-49`. 48's names stay online for this one release, so a page of 48 that is still open goes on
-- Five small files of the world, 1.0 MB, come under the new name though nothing in them changed. OPEN: whether anybody loads them again
 
 ## How it was checked
 
