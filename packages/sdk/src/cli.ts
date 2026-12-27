@@ -162,6 +162,7 @@ function check(): number {
       if (name === 'a') console.log(run.stdout.trimEnd());
       return createHash('sha256').update(readFileSync(out)).digest('hex');
     });
+    soundsLikeGround(join(dir, 'a.wspack'));
     if (hashes[0] === hashes[1]) console.log(`Same bytes twice: ${hashes[0].slice(0, 16)}`);
     else faults.push(`Two builds differ. ${difference(readPack(join(dir, 'a.wspack')), readPack(join(dir, 'b.wspack')))}`);
     const open = readPack(join(dir, 'a.wspack'));
@@ -171,6 +172,15 @@ function check(): number {
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;
+}
+
+/** Names only make a guess, so this is no fault: the zone alone decides what its ground wears and which plants are strands. */
+function soundsLikeGround(pack: string): void {
+  const { pack: p } = readPack(pack), said = readFileSync(pack.replace(/\.wspack$/, '.traits'), 'utf8').match(/^underfoot (.*)$/m)?.[1]?.split(' ') ?? [];
+  const like = p.shaders.map((s) => s.name).filter((n) => !said.includes(n) && n.split('_').some((w) => ['ground', 'land', 'floor', 'bed', 'terrain'].includes(w)));
+  if (like.length) print('WARNING: these shaders sound like ground, and the zone doesn\'t say so. On phones what wears them is painted plainly', like.map((n) => `zone.underfoot('${n}')`));
+  const hang = new Set(p.instances.filter((g) => g.kind === 'plant' && !g.strands).map((g) => p.meshes[g.mesh].name).filter((n) => /vine|liana|strand/i.test(n)));
+  if (hang.size) print('WARNING: these sound like hanging strands, which may vanish from afar', [...hang].map((n) => `mark '${n}' with strands()`));
 }
 
 function difference(a: OpenPack, b: OpenPack): string {

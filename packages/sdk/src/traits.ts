@@ -67,6 +67,15 @@ export class Traits {
     if (!words.trim() || /[\n\t]/.test(words)) throw new ZoneError('zone.inside()', `it is '${words}'`, 'give one line of text');
     this.once('zone.inside()', 'inside', words.trim());
   }
+  /** The names of the shaders that the ground wears. */
+  readonly under = new Set<string>();
+  /** See `Zone.underfoot`. */
+  underfoot(...shaders: string[]): void {
+    for (const s of shaders) {
+      if (!/^[a-z][a-z0-9_]*$/.test(s)) throw new ZoneError('zone.underfoot()', `it says '${s}'`, "give the names of shaders, as in wgsl({ name: 'mill_ground' })");
+      this.under.add(s);
+    }
+  }
   private readonly must = new Set<Needed>();
   /** See `Zone.mustHave`. */
   mustHave(...what: Needed[]): void {
@@ -123,5 +132,5 @@ export class Traits {
     });
   }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.said.values(), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
+  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.said.values(), ...(this.under.size ? [`underfoot ${[...this.under].sort().join(' ')}`] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
 }

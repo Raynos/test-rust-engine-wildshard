@@ -26,6 +26,7 @@ export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, so
   zone.exposure(1); zone.glow(.27); zone.halo(plain(DAY.horizon)); zone.grade((c) => roomGrade(c));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-62, 4.5, 122], 0.49, -0.015); zone.music(110.76925);
+  zone.underfoot('land', 'bed', 'floor');
   zone.hero('castaway'); zone.tryLook({ frame: { dark: .13, from: .15 } });
   zone.mustHave('shade');
 

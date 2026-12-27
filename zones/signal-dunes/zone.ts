@@ -40,6 +40,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   zone.exposure(MOOD.exposure); zone.glow(0.09); zone.grade(grade);
   // The room lights with a plain light of sky and ground that nothing dims. The corners are those of its last step, fitted to its own formula.
   zone.view([-32, -4, 50], -0.484, -0.116); zone.music(118.153875);
+  zone.underfoot('dunes_ground');
   zone.hero('courier'); zone.look({ shade: 'undimmed', sunShadows: true, evenGlow: true, frame: { dark: 0.246, from: 0 } });
 
   if (zone.travel) widen();

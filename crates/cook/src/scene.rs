@@ -125,7 +125,7 @@ pub struct Set {
     pub hidden: bool,
     /// A small plant of a crowd, see `mark_small`.
     pub small: bool,
-    /// A hanging plant of a crowd that is too tall to be a small one, see `mark_small`.
+    /// Strands, `Instances::strands`, of a crowd that is too tall to be a small one, see `mark_small`.
     pub hangs: bool,
     /// A bush of loose cards, see `mark_cards`.
     pub cards: bool,
@@ -155,18 +155,22 @@ const PLANTS: [&str; 4] = ["grass", "fern", "herb", "reed"];
 /// Small plants that stand one by one in a crowd: what its author calls a plant, or has the name of one, `CROWD` times
 /// or more in all its shapes together, and `SMALL` tall at most. They cover one another like those of a field, and get its rule from 62 m on.
 /// Shrubs aren't among them: there are fewer, and each is seen alone.
-/// Nor are hanging vines, `hangVine`: 7,500 of them, but 3 to 7 m long. They only lose the beads on their strands.
+/// Nor are strands, as their author calls them: thousands of them, but metres long. They only lose their beads.
 pub fn mark_small(sets: &mut [Set], src: &[Source], pack: &Pack) {
     let mut crowds: FxHashMap<&str, usize> = FxHashMap::default();
     for s in sets.iter().filter(|s| s.mover.is_none()) {
         *crowds.entry(&pack.json.meshes[s.mesh].name).or_default() += s.list.len();
     }
-    for s in sets.iter_mut().filter(|s| s.mover.is_none() && crowds[pack.json.meshes[s.mesh].name.as_str()] >= CROWD) {
+    for s in sets.iter_mut() {
+        if s.mover.is_some() || crowds[pack.json.meshes[s.mesh].name.as_str()] < CROWD {
+            s.hangs = false;
+            continue;
+        }
         let name = pack.json.meshes[s.mesh].name.to_lowercase();
         let tall = s.list.iter().map(|p| p.to.matrix3.y_axis.length()).sum::<f32>() / s.list.len() as f32;
         let plant = s.kind == Kind::Plant || PLANTS.iter().any(|n| name.contains(n));
         s.small = plant && (src[s.mesh].max.y - src[s.mesh].min.y) * tall <= SMALL;
-        s.hangs = !s.small && s.kind == Kind::Plant && name.contains("hangvine");
+        s.hangs &= !s.small;
     }
 }
 
@@ -210,7 +214,8 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let soft = i.solid == Some(false);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
-        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts, soft);
+        let hangs = i.strands == Some(true) && i.kind == Kind::Plant;
+        let key = (i.mesh, i.material, i.space, i.kind, hangs, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts, soft);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -227,7 +232,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 full_sun,
                 hidden: false,
                 small: false,
-                hangs: false,
+                hangs,
                 cards: false,
                 list: vec![],
             });

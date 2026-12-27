@@ -85,6 +85,8 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
 | `zone.music(seconds)` | How long the loop of its piece is |
 | `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
+| `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
+| `strands(object)` | Hanging plants: beads go before strands |
 | `zone.look({ shade, frame, ... })` | How its light and picture are finished |
 | `zone.tryLook({ ... })` | The same, only shown with `?looks=1` |
 | `zone.winds.stream(name, { along, ... })` | Air that carries along a line |

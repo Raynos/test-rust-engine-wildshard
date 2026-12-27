@@ -166,7 +166,9 @@ pub struct Facts {
     pub skies: Vec<u32>,
     /// The first material of each look that keeps its picture far away: `material_flags::KEEPS`.
     pub keeps: Vec<u32>,
-    /// The materials that its ground wears: `is_ground`.
+    /// The name of each material's own shader as a number, 0 for none.
+    pub shaders: Vec<u32>,
+    /// The materials that its ground wears: `stand_on`. The file doesn't say it, the zone's `.traits` do.
     pub grounds: Vec<u32>,
     pub materials: Vec<MaterialRow>,
     pub looks: Vec<Look>,
@@ -254,6 +256,13 @@ impl Facts {
         self.plant_pages = from.plant_pages;
     }
 
+    /// Takes in which shaders the ground wears, by their names.
+    pub fn stand_on(&mut self, underfoot: &[String]) {
+        let ours: Vec<u32> = underfoot.iter().map(|n| number_of(n)).collect();
+        let all = self.shaders.iter().enumerate().filter(|(_, s)| ours.contains(s));
+        self.grounds = all.map(|(i, _)| i as u32).collect();
+    }
+
     /// Hands over each part as its length in bytes and then its bytes.
     pub fn pack(&self, out: &mut dyn FnMut(&[u8])) {
         let mut put = |bytes: &[u8]| {
@@ -265,7 +274,7 @@ impl Facts {
         put(cast_slice(&self.grades));
         put(cast_slice(&self.skies));
         put(cast_slice(&self.keeps));
-        put(cast_slice(&self.grounds));
+        put(cast_slice(&self.shaders));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
         put(cast_slice(&self.jobs));
@@ -302,7 +311,8 @@ impl Facts {
             grades: take(b)?,
             skies: take(b)?,
             keeps: take(b)?,
-            grounds: take(b)?,
+            shaders: take(b)?,
+            grounds: Vec::new(),
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
@@ -889,10 +899,10 @@ fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
     )
 }
 
-/// TRIAL: does the ground wear a shader with this name? The files don't say it yet, only authors do.
-fn is_ground(name: &str) -> bool {
-    let mut words = name.split('_');
-    words.any(|w| matches!(w, "ground" | "land" | "floor" | "bed" | "heartwood"))
+/// A shader's name as a number, FNV-1a. Never 0, which stands for none.
+fn number_of(name: &str) -> u32 {
+    let put = |h: u32, b: u8| (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    name.bytes().fold(0x811c_9dc5, put).max(1)
 }
 
 /// Materials, and the pipelines they need. A group of shaders in the file can hold solid and
@@ -986,12 +996,11 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         plans.push(Plan { group, kind: FAR, functions });
     }
     facts.keeps = keeps;
-    let wears = |m: &format::Material| {
+    let named = |m: &format::Material| {
         let f = shard.shader_functions.get(m.shader as usize);
-        f.is_some_and(|f| is_ground(String::from_utf8_lossy(&f.name).trim_end_matches('\0')))
+        f.map_or(0, |f| number_of(String::from_utf8_lossy(&f.name).trim_end_matches('\0')))
     };
-    let grounds = shard.materials.iter().enumerate().filter(|(_, m)| wears(m));
-    facts.grounds = grounds.map(|(i, _)| i as u32).collect();
+    facts.shaders = shard.materials.iter().map(named).collect();
     let part = |f: u32, wgsl: &str| -> ZoneShader {
         let f = &shard.shader_functions[f as usize];
         let name = String::from_utf8_lossy(&f.name);
@@ -1380,6 +1389,16 @@ mod tests {
         assert_eq!(Facts::from_packed(&mut &bytes[..]), Some(facts));
         let short = &mut &bytes[..bytes.len() - 1];
         assert_eq!(Facts::from_packed(short), None);
+    }
+
+    #[test]
+    fn the_ground_is_what_the_zone_calls_so_whatever_its_shaders_are_called() {
+        let shaders = ["mill_wall", "bog", "", "bog"].map(|n| if n.is_empty() { 0 } else { number_of(n) });
+        let mut facts = Facts { shaders: shaders.to_vec(), ..Default::default() };
+        facts.stand_on(&["bog".into(), "elsewhere".into()]);
+        assert_eq!(facts.grounds, [1, 3]);
+        facts.stand_on(&[]);
+        assert_eq!(facts.grounds, [0; 0]);
     }
 
     pub fn page_with(clusters: &[Cluster]) -> Vec<u32> {

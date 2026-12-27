@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix3, Mesh, Quaternion, Vector3, Matrix4, type Material, type Object3D, type Texture } from 'three';
 import { ISLES } from './room/world/layout.ts';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { castsShadow, leaves, far, keepShade, shareRepeats, solid, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
+import { castsShadow, leaves, far, keepShade, shareRepeats, solid, strands, surface, throwsShade, type Leaving, type ScatterOptions, type Shader, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { CEIL, SEA, TRENCH, type Place } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -306,10 +306,11 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     if (!g) shapes.set(id, (g = rowsOf(td.geos[b.variant], how.shader, p, kitHigh).geometry()));
     const shader = how.shader === 'built' ? things.BUILT[p] : how.shader === 'plant' ? things.PLANT[p] : things.LEAF[p === 'deep' ? 'deep' : 'air'], look = make(shader, how.set, { ...BOTH, ...(how.shader === 'leaf' ? { alpha: 'mask', cutoff: .5 } : {}) });
     const options: ScatterOptions = TREES.test(b.type) ? { kind: 'tree' } : ROCKS.test(b.type) ? { kind: 'rock' } : how.shader === 'built' ? {} : { kind: 'plant' };
+    const as = (m: Mesh): Mesh => (b.type === 'hangVine' ? strands(m) : m);
     const big = b.at.filter(({ m }) => td.cull >= NEAR && reach(g!, [m]) >= SMALL), little = td.cull < NEAR ? b.at : b.at.filter((a) => !big.includes(a));
     // (a tree seen from afar is a trunk and a crown, which the cook makes one simple shape of; a palm is one piece and gets simpler as it is)
     const halves = how.shader === 'leaf' && b.type !== 'palm' && big.length ? trunkAndCrown(g) : null; if (halves) leaves(halves.crown, { islands: true });
-    for (const [all, how2, shape, part] of [...halves ? [[big, options, halves.trunk, ' trunk'], [big, options, halves.crown, ' crown']] as const : [[big, options, g, '']] as const, [little, { ...options, far: 'none' }, g, '']] as const) for (const [list, casts] of byShadow(all, td, b.land)) if (list.length && shape.index!.count) castsShadow(spaces[b.where].scatter(`${b.type}${part}`, b.type === 'palm' && all === big ? far(named(new Mesh(shape, look), b.type), 'none', PALMS) : named(new Mesh(shape, look), `${b.type}${part}`), list.length, (at, i) => {
+    for (const [all, how2, shape, part] of [...halves ? [[big, options, halves.trunk, ' trunk'], [big, options, halves.crown, ' crown']] as const : [[big, options, g, '']] as const, [little, { ...options, far: 'none' }, g, '']] as const) for (const [list, casts] of byShadow(all, td, b.land)) if (list.length && shape.index!.count) castsShadow(spaces[b.where].scatter(`${b.type}${part}`, b.type === 'palm' && all === big ? far(named(new Mesh(shape, look), b.type), 'none', PALMS) : as(named(new Mesh(shape, look), `${b.type}${part}`)), list.length, (at, i) => {
       list[i].m.decompose(v, q, s); at.position.copy(v); at.quaternion.copy(q); at.scale.copy(s); const c = list[i].c; at.tint.setRGB(c.r, c.g, c.b); at.alpha = how.shader === 'leaf' ? s.x : how.shader === 'plant' ? s.x / s.y : 1;
     }, how2), casts);
     tell(`${how.shader === 'built' ? 'stones and coral' : how.shader === 'leaf' ? 'trees and bushes' : 'grass and weeds'}, ${b.where}`, g.index!.count / 3, b.at.length);

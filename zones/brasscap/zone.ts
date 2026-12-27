@@ -33,6 +33,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.grade((c) => roomGrade(c));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-21, 3.4, -196], 3.088, 0.011); zone.music(101.052625);
+  zone.underfoot('land');
   zone.hero('drifter'); zone.tryLook({ frame: { dark: .18, from: 0 } });
   zone.add(world);
   const { report, rock } = convert(room, world, T);

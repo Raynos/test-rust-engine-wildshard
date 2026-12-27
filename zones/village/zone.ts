@@ -31,6 +31,7 @@ export default defineZone({
   zone.exposure(1);
   // The crowns' number is calculated from the trailer's oaks and lindens, with the leaves they have there.
   zone.view([-74, 2.433, 88], -0.785, 0); zone.music(115.2);
+  zone.underfoot('village_ground');
   zone.inside('in the village');
   zone.look({ shade: 'sky', sunShadows: true, crowns: 0.8 });
 

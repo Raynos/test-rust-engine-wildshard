@@ -38,6 +38,14 @@ test('a zone says what its files must hold', () => {
   assert.throws(() => traits.mustHave('gold' as 'shade'), /choose from shade, hides/);
 });
 
+test('a zone says what its ground wears, where it looks good and how long its music is', () => {
+  const z = zone();
+  z.view([1, 2.5, -3], .5, -.1); z.music(112.5); z.inside('on the meadow'); z.underfoot('meadow_ground', 'bog'); z.underfoot('bog');
+  assert.equal(z.traits.text(), 'traits 1\nview 1 2.5 -3 0.5 -0.1\nmusic 112.5\ninside on the meadow\nunderfoot bog meadow_ground\n');
+  assert.throws(() => z.underfoot('Meadow Ground'), /names of shaders/);
+  assert.throws(() => z.music(0)); assert.throws(() => zone().inside(' '));
+});
+
 test('numbers that mean nothing stop the build', () => {
   assert.throws(() => zone().look({ crowns: 1 }), /crowns is 1/);
   assert.throws(() => zone().look({ back: 1 }), /undimmed/);

@@ -15,6 +15,8 @@ pub struct Traits {
     pub looks: Looks,
     /// What its fields of plants need, each by `FieldRow::seed`.
     pub fields: Vec<(u32, Needs)>,
+    /// The shaders that its ground wears, by name: `Facts::stand_on`.
+    pub underfoot: Vec<String>,
     /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
     pub must: Vec<String>,
 }
@@ -45,6 +47,7 @@ impl Traits {
     /// - `shadows 1`, `even 1`: `Look::shadows` and `Look::even`
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `shapes count`, `dark hexadecimal`: see `Needs`
+    /// - `underfoot shader shader`: see `underfoot`
     /// - `must shade hides`: see `must`
     /// - `trial ...`: one of these that shows only with `?looks=1`
     pub fn read(text: &str) -> Result<Traits, String> {
@@ -63,6 +66,10 @@ impl Traits {
             match (*what, rest) {
                 ("called", rest) => {
                     all.called = rest.join(" ");
+                    continue;
+                }
+                ("underfoot", names) => {
+                    all.underfoot.extend(names.iter().map(|w| w.to_string()));
                     continue;
                 }
                 ("must", what) => {
@@ -143,6 +150,15 @@ mod tests {
         for odd in ["x grass", "1 grass whole", "1 grass whole x", "1 grass dark z", "1 grass shapes -1"] {
             assert!(Traits::read(&format!("traits 1\nfield {odd}\n")).is_err(), "{odd}");
         }
+    }
+
+    #[test]
+    fn a_zone_says_what_its_ground_wears() {
+        let said = Traits::read("traits 1\nunderfoot mill_ground bog\n").unwrap();
+        assert_eq!(said.underfoot, ["mill_ground", "bog"]);
+        // What the page alone reads spoils nothing here.
+        let more = "traits 1\nview 1 2 3 0.5 -0.1\nmusic 120\ninside in the mill\n";
+        assert_eq!(Traits::read(more), Ok(Traits::default()));
     }
 
     #[test]

@@ -107,6 +107,9 @@ json! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tint: Option<Ref>,
         kind: Kind,
+        /// Long thin strands that hang, with beads on them: `strands()` in the SDK.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        strands: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         far: Option<Far>,
         /// With `far: none`: metres at which the last copy is gone.
@@ -824,6 +827,7 @@ impl PackBuilder {
             xf,
             tint: None,
             kind,
+            strands: None,
             far: None,
             gone: None,
             thin: None,
