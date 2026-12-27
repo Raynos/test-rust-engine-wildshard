@@ -58,7 +58,7 @@ repeats what they say.
 | `noclip`        | 1        | 0: the camera can't fly through things. Key N  |
 | `walk`          | 0        | 1 starts on foot. Key F                        |
 | `hero`          | `auto`   | Whom one sees from behind on foot: a name from |
-|                 |          | `crates/client/src/who.rs`, as `spirit`, or 0  |
+|                 |          | the head of `world.traits`: `spirit`, or 0     |
 |                 |          | for one's own eyes. With `auto` the spirit,    |
 |                 |          | and in a zone its hero. At most three are on   |
 |                 |          | the card: the spirit, and the nearest two.     |

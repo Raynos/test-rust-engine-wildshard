@@ -326,8 +326,9 @@ Then, on top and each with its own tests:
 ### 3.7 Light in the other zones
 
 - **Why:** Nalati's light is ready and only came too late for 45, and at night the neighbours of Glowfen are as bright as at noon.
-- **Branch:** `wip/nalati45`, `82e2eaa543d1f88fb719baad3de02522473e40b5`. A zone gets the light by an entry in `GOES` in
-  `crates/client/src/looks.rs`; `?looks=1` turns it on everywhere on a page that is built here.
+- **Branch:** `wip/nalati45`, `82e2eaa543d1f88fb719baad3de02522473e40b5`. A zone gets the light by `zone.look({ ... })` in
+  its own `zone.ts`; what stands in `zone.tryLook({ ... })` only shows with `?looks=1`, on a page that is built here. Then `wshard traits`
+  and `tables`: no zone has to be cooked or loaded again for it.
 - **Proven:** Nalati on 45's files: 0.17 M more at the start, 0.29 M in the west (0.3 are allowed), no more late pictures.
 - **Missing:** the same on 46's page. Brasscap and Driftwood look right with it, but on foot too many pictures come late.
 - **First:** `git cherry-pick eefa28757b39c480e644221ef0f3b8dd9abb4af8`

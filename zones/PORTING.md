@@ -55,6 +55,9 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
 10. **Check:** `wshard check`, `compare-room` with `SKY_REACH_SLIM=0`, `record-motion check`, and all
     12 pictures by eye, at full size.
 
+**A new version of the room is a new hero, too.** Its recipe is in the zone's `heroes/`, and takes the body out of the room. Run
+`wshard hero` on it, and show the old and the new one as a pair before the new file goes out.
+
 ## How long it took
 
 One Opus 5.6 agent, from the timestamps of its own log on 22 December 2026. The Mac was shared, with

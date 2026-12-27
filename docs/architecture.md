@@ -41,7 +41,13 @@ No TypeScript and no JSON reach the game. JSON is allowed in `.wspack` only.
   `crates/gpu` includes it, with no copy. A name or signature changes only after both agree.
 - `stream` decides; `gpu` obeys. `stream` never touches WebGPU.
 - The SDK never imports the engine. The engine never imports three.js.
-- Nothing in `crates/` names a zone.
+- Nothing in `crates/` names a zone. What is so in one zone alone is said in its `zone.ts`, and comes in a small file beside the
+  `.wshard`: who lives there, its light, what its meadows need (`name.traits`), and its winds, water, lifts and mounts. So a zone
+  needn't be cooked or loaded again when such a word changes. `tables` joins them into `world.traits` and the like.
+  `crates/format/tests/no_zone_names.rs` finds every name that is still there; its list only gets shorter.
+- **The world has the list of heroes,** at the head of `world.traits`, and a hero's number in a message is the place in it. The head
+  is `tools/world/world.head`, which lies beside `world.wsworld` as `world.head` when `tables` runs. New ones go behind. Page, engine,
+  `world.traits` and the people's server go out together: `tools/pages/together.ts` looks.
 - Use `pnpm`, Node 24.18 or later, TypeScript run directly by Node, and three.js 0.187.
 - Rust: `export PATH=/opt/homebrew/opt/rustup/bin:$PATH`. Set
   `CARGO_TARGET_DIR=target-<your lane>` so builds don't block each other.
