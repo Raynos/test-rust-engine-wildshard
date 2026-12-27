@@ -111,6 +111,8 @@ pub struct Set {
     pub far: Far,
     /// Where its copies begin to thin out and where the last is gone, if the author said so.
     pub leave: Option<[f32; 2]>,
+    /// Up to where it is loaded at full detail, if the author wants it further than it is drawn.
+    pub loads: Option<f32>,
     pub diameter: f32,
     pub mover: Option<usize>,
     /// Whether it throws shade.
@@ -212,9 +214,10 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let soft = i.solid == Some(false);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
+        let loads = i.loads.filter(|l| i.gone.is_some_and(|gone| *l > gone));
         let hangs = i.strands == Some(true) && i.kind == Kind::Plant;
         let low = i.undergrowth == Some(true);
-        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts, soft);
+        let key = (i.mesh, i.material, i.space, i.kind, hangs, low, far, leave.map(|l| l.map(f32::to_bits)), loads.map(f32::to_bits), i.mover, shade, casts, soft);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -223,6 +226,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 kind: i.kind,
                 far,
                 leave,
+                loads,
                 diameter: 0.,
                 mover: i.mover,
                 shade,

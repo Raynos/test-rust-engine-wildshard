@@ -125,6 +125,10 @@ json! {
         /// Metres from which they thin out. Only with `gone`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thin: Option<f32>,
+        /// Metres up to which it is kept loaded at full detail, if that is further than `gone`. Lower detail loads less far, and what
+        /// isn't loaded isn't drawn. Only with `gone`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        loads: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mover: Option<usize>,
         /// False if it throws no shade, such as a ceiling of water.
@@ -534,9 +538,9 @@ impl Pack {
             if let Some(m) = s.mover {
                 within(m, j.movers.len(), format!("{what}.mover"))?;
             }
-            if s.gone.is_some() || s.thin.is_some() {
+            if s.gone.is_some() || s.thin.is_some() || s.loads.is_some() {
                 let bad = |why: &str| Err(format!("{what} ({}): {why}", j.meshes[s.mesh].name));
-                let Some(gone) = s.gone else { return bad("`thin` needs `gone`") };
+                let Some(gone) = s.gone else { return bad("`thin` and `loads` need `gone`") };
                 if s.far != Some(Far::None) {
                     return bad("`gone` needs `far: none`");
                 }
@@ -548,6 +552,9 @@ impl Pack {
                 }
                 if s.thin.is_some_and(|t| !(t >= 0.0 && t <= gone * 0.8001)) {
                     return bad("`thin` has to be from 0 to 0.8 of `gone`");
+                }
+                if s.loads.is_some_and(|l| !(l.is_finite() && l >= gone)) {
+                    return bad("`loads` has to be `gone` or further");
                 }
             }
             for (k, x) in self.vectors::<12>(s.xf, &format!("{what}.xf"))?.iter().enumerate() {
@@ -860,6 +867,7 @@ impl PackBuilder {
             far: None,
             gone: None,
             thin: None,
+            loads: None,
             mover: None,
             shade: None,
             casts: None,

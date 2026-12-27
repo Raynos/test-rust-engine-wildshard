@@ -110,6 +110,7 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   far?: "auto" | "none" | "card";
   gone?: number; thin?: number;                 // with far "none": metres by which it is gone, and where it
                                                 // starts to thin out (0.8 of gone at most)
+  loads?: number;                               // metres up to which it is loaded at full detail, if further
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
   solid?: false;                                // people go through it; without it the cook decides

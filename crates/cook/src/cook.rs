@@ -1279,7 +1279,7 @@ fn build_model(
         // Steps that begin where the last copy is gone would never be drawn, and a model needs
         // a place under a group as coarse as its last step. The smallest copy takes each step
         // first. One step is left over, for when the streamer has to save.
-        let gone = set.leave.map_or(gone_after(radius, height), |l| l[1]) / K_OVER_LIMIT;
+        let gone = loaded_to(set).unwrap_or(gone_after(radius, height)) / K_OVER_LIMIT;
         let least = set.list.iter().map(|p| scales(p).min_element()).fold(scale, f32::min);
         // What step `s` makes is drawn from an error of `tier_error(s + 1)` on.
         let drawn = |s: &u8| tier_error(*s + 1) * least < gone * scale;
@@ -1498,7 +1498,7 @@ fn place(
 
 /// Splits placements into batches: one mover or none, one way of ending, near together.
 fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Placed>> {
-    type Key = (Option<usize>, bool, u64);
+    type Key = (Option<usize>, bool, u64, u32);
     let mut kinds: FxHashMap<Key, Vec<Placed>> = FxHashMap::default();
     for p in placed {
         let (set, b) = (models[p.model], &built[p.model]);
@@ -1513,7 +1513,7 @@ fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Pl
         } else {
             b.error.to_bits() as u64
         };
-        kinds.entry((set.mover, fades(set), end)).or_default().push(p);
+        kinds.entry((set.mover, fades(set), end, set.loads.map_or(0, f32::to_bits))).or_default().push(p);
     }
     let mut kinds: Vec<_> = kinds.into_iter().collect();
     kinds.sort_unstable_by_key(|k| k.0);
@@ -1521,7 +1521,7 @@ fn batch_up(placed: Vec<Placed>, models: &[&Set], built: &[Built]) -> Vec<Vec<Pl
     for (key, list) in kinds {
         let mut mixed = Vec::new();
         // What leaves far away may be spread wide, since places for it are few.
-        let leave = models[list[0].model].leave.map_or(0.0, |l| l[1] as f64 * 0.1);
+        let leave = loaded_to(models[list[0].model]).map_or(0.0, |l| l as f64 * 0.1);
         cut(list, built, if key.1 { leave.max(45.0) } else { 140.0 }, &mut mixed);
         // A model that ended up in too many batches gets batches of its own, as full as
         // they can be.
@@ -1808,6 +1808,11 @@ fn fades(set: &Set) -> bool {
     set.mover.is_none() && (set.kind == Kind::Plant && set.far != Far::Keep || set.far == Far::None)
 }
 
+/// Up to where a thing with a distance of its own is loaded at full detail: until it is gone, or further if its author says so.
+fn loaded_to(set: &Set) -> Option<f32> {
+    set.leave.map(|l| set.loads.unwrap_or(l[1]))
+}
+
 /// Where the last of these plants is gone: when it is only a few pixels high.
 fn gone_at(b: &Built) -> f32 {
     gone_after(b.radius, b.height)
@@ -1917,7 +1922,8 @@ fn make_batch(
     } else if sized {
         error = until / K_OVER_LIMIT;
     } else if thins {
-        error = list.iter().map(|p| distances(p)[1]).fold(0.0, f32::max) / K_OVER_LIMIT;
+        // (lower detail loads less far than this; what isn't loaded can't be drawn, whatever its run says)
+        error = list.iter().map(|p| loaded_to(models[p.model]).unwrap_or(distances(p)[1])).fold(0.0, f32::max) / K_OVER_LIMIT;
     }
     let group = GroupOut {
         clusters: vec![],
