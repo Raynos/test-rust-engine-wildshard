@@ -21,7 +21,8 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   simulated line of 66 Mbit/s with 50 ms, middle of six pairs in turns: "Fly early" comes after 4.7 s and not 5.1, the picture is sharp
   after 23.8 s and not 27.7, and all is there after 53.3 s and not 57.7. From the real line there is no number yet: our own
   transfers disturbed those runs. Low graphics in Safari's engine load as in 48
-- **In Pine Hollow nobody is held behind the cliff at the pond any more.** Rubble lies in the cleft there. OPEN: the walk's numbers
+- **In Pine Hollow nobody is held behind the cliff at the pond any more.** Rubble lies in the cleft there. 29 places held whoever
+  fell in, now none does. On foot 608,422 places are reached, before 608,222
 - **High on an iPhone takes less memory.** It has as many pages of land as Low, one worker loads there, and when the menu changes the graphics
   the old page first gives its memory back. Before that, an iPhone 13 ended the page while High was starting. OPEN: how it does now
 - **At rest the page writes and asks less.** Plants and lamps that haven't changed aren't sent to the card again: in the Village that

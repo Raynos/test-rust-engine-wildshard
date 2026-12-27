@@ -407,6 +407,8 @@ since the file stores half floats, which skip some from there on.
   differently though everything is loaded: a far rock seen from Sky Reach (0.45 % of the dots), far trees and red leaves seen from the
   Village (1.45 %). Each time its other picture is the same as 49's. With middle pools it once drew a dozen flat ovals on the ground of
   Signal Dunes in another tone (4.39 %); nine other pictures, of 48 and 49, lack them. The Mac was busy. Nobody has looked for the cause
+- **Three single places in Pine Hollow hold whoever stands there,** in 48 as in 49: 110.6, 100.5, 18.6; -26.8, 223.9, 3.1;
+  -11.2, -63.6, -145.3. Mostly the game puts one back by itself. Nobody has tried F there
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
 - **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
 
