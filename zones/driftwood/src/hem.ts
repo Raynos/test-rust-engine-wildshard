@@ -1,5 +1,6 @@
 // The road's ring reads the land's edge every 2.5 m and runs straight from one reading to the next. Where a peak of a cliff stands over that line, one
 // would see from the road through under it. There a strip of the land's own stone hangs from the peak, just outside the room's 250 m.
+// Where the land dips a little under the verge, one looks the other way, from the land under the road: there a strip faces the land.
 import { Color, type BufferGeometry } from 'three';
 import { ashore, cornerOf, readEdge, SIDE, vergeAt, type Edge } from '../../roads/bend.ts';
 import { SHORE, type Beach } from './beach.ts';
@@ -12,7 +13,9 @@ const OFF = .015, BURIED = .46, STEP = .1, BEHIND = .6;
 /** The peaks are read this far inside the line, and the ring reads the land this far inside. */
 const AT = .02, READS = .05;
 /** Lower ones are the lip's, and the ring's cliff shuts what is no higher than this over its line. */
-const LEAST = .03, SLIT = .25;
+const LEAST = .03, SLIT = .05;
+/** Where the land dips under the verge by no more than this, a strip faces the land, down to so far under it. What is deeper the ring's cliff shuts. */
+const DIP = .45, FOOT = .1;
 /** It goes on past a peak so far to both sides. */
 const PAST = 3;
 /** The ring's columns stand this far apart. */
@@ -47,9 +50,16 @@ export function hem(shapes: readonly BufferGeometry[], land: Terrain, beach: Bea
   for (const side of sides) {
     const wide = side === 'west' || side === 'east', sign = side === 'west' || side === 'north' ? -1 : 1;
     const at = (s: number): [number, number] => (wide ? [sign * SIDE, s] : [s, sign * SIDE]), n = Math.round(2 * SIDE / STEP);
-    const peaks = Array.from({ length: n + 1 }, (_, i) => { const s = Math.max(-SIDE + AT, Math.min(SIDE - AT, i * STEP - SIDE)), y = [AT, READS].reduce<number | null>((m, d) => { const h = seen[side](s, d)?.[1]; return h === undefined ? m : Math.max(m ?? h, h); }, null), verge = along(side, s), straight = drawn(side, s); const [x, z] = at(s), sand = wide ? beach.bed(sign * (SIDE + BURIED), z) : beach.bed(x, sign * (SIDE + BURIED)), buried = sand > verge + .1; return { s, y: y !== null && buried ? Math.min(y, sand - .04) : y, buried, low: buried ? verge - .3 : Math.max(verge - .3, straight - BEHIND), over: y !== null && (buried ? y > verge - LEAST : y > verge + LEAST && y - straight > SLIT) }; });
+    const peaks = Array.from({ length: n + 1 }, (_, i) => { const s = Math.max(-SIDE + AT, Math.min(SIDE - AT, i * STEP - SIDE)), y = [AT, READS].reduce<number | null>((m, d) => { const h = seen[side](s, d)?.[1]; return h === undefined ? m : Math.max(m ?? h, h); }, null), verge = along(side, s), straight = drawn(side, s); const [x, z] = at(s), sand = wide ? beach.bed(sign * (SIDE + BURIED), z) : beach.bed(x, sign * (SIDE + BURIED)), buried = beach.sandy(x, z) && sand > verge + .1; return { s, verge, dips: y !== null && !beach.sandy(x, z) && y < verge - .02 && y > verge - DIP, y: y !== null && buried ? Math.min(y, sand - .04) : y, buried, low: buried ? verge - .3 : Math.max(verge - .3, straight - BEHIND), over: y !== null && (buried ? y > verge - LEAST : y > verge + LEAST && y - straight > SLIT) }; });
     const goes = peaks.map((p, i) => p.y !== null && p.y > p.low + .05 && peaks.slice(Math.max(0, i - PAST), i + PAST + 1).some((q) => q.over)), flip = (sign > 0) === wide;
     for (let i = 1; i <= n; i++) {
+      const p = peaks[i - 1], r = peaks[i];
+      if (p.y !== null && r.y !== null && (p.dips || r.dips)) {
+        const facing = (s: number, y: number): number[] => { const [x, z] = at(s); upperColor(x, z, y, .2, land.isleAt(x, z), tint); return [...(wide ? [x + sign * OFF, y, z] : [x, y, z + sign * OFF]), wide ? -sign : 0, 0, wide ? 0 : -sign, tint.r, tint.g, tint.b, tint.r, tint.g, tint.b, 1]; };
+        const f = [facing(p.s, Math.min(p.y, p.verge) - FOOT), facing(r.s, Math.min(r.y, r.verge) - FOOT), facing(r.s, r.verge - .004), facing(p.s, p.verge - .004)];
+        for (const t of flip ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]) for (const k of t) row(f[k]);
+        metres += STEP;
+      }
       if (!goes[i - 1] || !goes[i]) continue; if (!goes[i - 2]) strips++; metres += STEP;
       const off = peaks[i - 1].buried && peaks[i].buried ? BURIED : OFF, corner = (s: number, y: number): number[] => { const [x, z] = at(s), p = wide ? [x + sign * off, y, z] : [x, y, z + sign * off]; upperColor(x, z, y, .2, land.isleAt(x, z), tint); return [...p, wide ? sign : 0, 0, wide ? 0 : sign, tint.r, tint.g, tint.b, tint.r, tint.g, tint.b, 1]; };
       const a = peaks[i - 1], b = peaks[i], q = [corner(a.s, a.low), corner(b.s, b.low), corner(b.s, b.y!), corner(a.s, a.y!)];

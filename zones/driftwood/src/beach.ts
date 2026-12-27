@@ -50,6 +50,8 @@ export interface Beach {
   bed(x: number, z: number): number;
   /** How deep the sea looks, up to `most` metres: the room's own to 250 m. The bed breaks off there, and paint that followed it would show the zone's square. */
   looks(x: number, z: number, most: number): number;
+  /** Whether there is sand of ours beside this place on the zone's edge. */
+  sandy(x: number, z: number): boolean;
   /** The height at which the sand starts at the zone's edge. */
   start(x: number, z: number): number;
   /** Lays the sand: place, normal, colour, and no stone. */
@@ -93,7 +95,7 @@ export function beachOf(land: Terrain): Beach {
   });
 
   const tint = new Color(), beach: Beach = {
-    bed, start,
+    bed, start, sandy: (x, z) => verge(x, z) < END,
     looks: (x, z, most) => { const d = past(x, z), here = Math.min(most, SEA - bed(x, z)); return d <= 0 ? here : mix(Math.min(most, SEA - raw(held(x), held(z))), here, smooth(0, 10, d + 1.6 * vnoise(x / 11, z / 11, 617) * Math.min(1, d / 3))); },
     sand: (row) => {
       type P = [number, number, number];

@@ -220,8 +220,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   /** What can be seen from above through clear water, and what lies deeper. The two overlap, so no slit opens between them. */
   const add2 = (what: string, where: Where, part: Soup, m: Material, solid: boolean): void => {
     if (where === 'air') {
+      // (slabs on the zone's edge stay with the ground: where one goes from afar, one would see through under the road's verge)
       const whole = part.geometry(), P = whole.attributes.position; if (what === 'buildings and props') for (let i = 0; i < P.count; i++) if (P.getY(i) > .5) { P.setX(i, clampTo(P.getX(i))); P.setZ(i, clampTo(P.getZ(i))); }
-      const { rest, blocks } = apart(whole, what === 'ground' ? SLABS : BITS, what === 'buildings and props');
+      const { rest, blocks } = apart(whole, what === 'ground' ? SLABS : BITS, what === 'buildings and props', undefined, what === 'ground' ? (b) => Math.min(b[0], b[2]) < .5 - HALF || Math.max(b[3], b[5]) > HALF - .5 : undefined);
       add(what, where, rest, m, solid); if (what === 'ground') dry.push(rest);
       for (const b of blocks) { const o = add(`small ${what}`, where, b, m, solid, true); } return;
     }
