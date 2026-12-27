@@ -59,6 +59,8 @@ struct Piece {
     since: f32,
     /// Where they looked on the piece before, if that is of the same leg.
     before: Option<f32>,
+    /// The movement was made with the way: they look as its points say, in between too, and don't turn into it first.
+    exact: bool,
 }
 
 impl Piece {
@@ -85,6 +87,10 @@ impl Points<'_> {
             self.all[piece].yaw
         }
     }
+    /// Where one looks at a point itself.
+    fn yaw_at(&self, i: usize) -> f32 {
+        if self.back { self.all[self.all.len() - 1 - i].yaw + PI } else { self.all[i].yaw }
+    }
     /// The piece that so much of the way lies on.
     fn piece_at(&self, part: f32) -> usize {
         let last = self.all.len() - 2;
@@ -102,18 +108,20 @@ fn piece(life: &Life, leg: &Leg, since: f32) -> Piece {
     if leg.on_way == 0 {
         let spot = life.spots[leg.place as usize];
         let at = spot.at.into();
-        return Piece { from: at, to: at, yaw: spot.yaw, seconds: leg.seconds, since, before: None };
+        return Piece { from: at, to: at, yaw: spot.yaw, seconds: leg.seconds, since, before: None, exact: false };
     }
     let points = Points { all: life.points_of(leg.place), back: leg.flags & leg_flags::BACK != 0 };
     let k = points.piece_at(since / leg.seconds);
     let ((from, begins), (to, ends)) = (points.get(k), points.get(k + 1));
+    let exact = leg.flags & leg_flags::TOGETHER != 0;
     Piece {
         from,
         to,
-        yaw: points.yaw(k),
+        yaw: if exact { points.yaw_at(k + 1) } else { points.yaw(k) },
         seconds: (ends - begins) * leg.seconds,
         since: since - begins * leg.seconds,
-        before: k.checked_sub(1).map(|k| points.yaw(k)),
+        before: if exact { Some(points.yaw_at(k)) } else { k.checked_sub(1).map(|k| points.yaw(k)) },
+        exact,
     }
 }
 
@@ -192,7 +200,7 @@ impl Rounds {
         let still = still.filter(|&s| s > 1e-4).map(|s| piece(life, last, last.seconds - s));
         let part = |of: f32, seconds: f32| smooth(of / turns.min(seconds).max(1e-3));
         let before = p.before.unwrap_or_else(|| piece(life, last, last.seconds).yaw);
-        let turned = part(p.since, p.seconds);
+        let turned = if p.exact { (p.since / p.seconds).clamp(0.0, 1.0) } else { part(p.since, p.seconds) };
         let over = part(since, leg.seconds);
         let other = last.does != leg.does || (last.flags | leg.flags) & leg_flags::TOGETHER != 0;
         let did = legs.len() > 1 && other && over < 1.0;
@@ -318,6 +326,22 @@ mod tests {
             let pace = r.at(&f, 0, t + 0.005).at.distance(r.at(&f, 0, t - 0.005).at) / 0.01;
             // 10 metres in 10 seconds.
             assert!((pace - walks(t)).abs() < 0.03, "{pace} and {} at {t}", walks(t));
+        }
+    }
+    #[test]
+    fn whoever_dances_looks_as_the_way_says_at_every_moment() {
+        // Once round in eight seconds, in sixteen pieces.
+        let mut f = town(vec![leg(0, 1, 8.0, leg_flags::TOGETHER)]);
+        let turn = |k: u32| TAU * k as f32 / 16.0;
+        f.points = (0..=16)
+            .map(|k| WayPoint { at: [turn(k).sin(), 0.0, turn(k).cos()], yaw: turn(k), part: k as f32 / 16.0 })
+            .collect();
+        f.ways[0].points = 17;
+        let r = Rounds::new(&f);
+        for i in 0..1000 {
+            let t = i as f64 * 0.0173;
+            let off = short(r.at(&f, 0, t).yaw - TAU * (t / 8.0) as f32);
+            assert!(off.abs() < 1e-3, "{off} at {t}");
         }
     }
     #[test]
