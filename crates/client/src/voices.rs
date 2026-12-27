@@ -23,7 +23,7 @@ pub struct Line {
     pub name: String,
     pub lead: u32,
     pub samples: u32,
-    pub lengths: Vec<u16>,
+    pub lengths: Vec<u32>,
     pub packets: Vec<u8>,
 }
 
@@ -219,7 +219,7 @@ impl Voices {
             name: name.to_owned(),
             lead: l.lead,
             samples: l.samples,
-            lengths: head.lengths(n).to_vec(),
+            lengths: head.lengths(n).iter().map(|&n| n.into()).collect(),
             packets: kept,
         })
     }

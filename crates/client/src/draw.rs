@@ -1429,7 +1429,7 @@ impl App {
                 ("voice", l.name.into()),
                 ("lead", l.lead.into()),
                 ("samples", l.samples.into()),
-                ("lengths", js_sys::Uint16Array::from(&l.lengths[..]).into()),
+                ("lengths", js_sys::Uint32Array::from(&l.lengths[..]).into()),
                 ("packets", packets.into()),
             ]));
         }
