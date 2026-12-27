@@ -57,6 +57,11 @@ that it loads again it goes by `fresh.html` as well (`RENEW` in `web/index.html`
 anything begins. A page before has asked whether that way is open, once one could fly, and the yes holds for that version of the
 page. Without storage or that file the page simply starts.
 
+**A page that iOS ends** says nothing, and Safari tells no page how much it holds. So a phone keeps the last minute of a flight in its
+report, which the next visit sends: for each 5 s the pictures a second, the MB to the card, the worker's memory, the longest wait for
+the card, how late the page's own clock came, and whether it was hidden or changed its size. It also says which graphics and
+which `renew`. Nothing new runs for it: it is read in the look that a phone's page takes once a second anyway.
+
 Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
 is left out, and the phone sends a report.
 

@@ -35,6 +35,7 @@
       const asked = new URLSearchParams(location.search).get("renew"), most = asked === null ? RENEW : Number(asked);
       const loads = (Number(sessionStorage.getItem(LOADS) ?? -1) || 0) + 1, version = document.querySelector("meta[name=build]").content;
       sessionStorage.setItem(LOADS, loads);
+      window.renews = { most, loads };       // for the report of `loading.js`
       if (!(most > 0) || sessionStorage.getItem(LOADS) !== String(loads)) return;
       // A yes holds for this version of the page only: with another one the service worker may be another, too.
       if (sessionStorage.getItem(OPEN) !== version) {
