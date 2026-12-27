@@ -32,7 +32,8 @@ export function talkOf(room: Room, id: string, name: string, left: string[]): Sa
     const greet = greets[i % greets.length]!, tell = sells ? undefined : tells[i % tells.length];
     pages.push({ says: tell ? `${greet}\n${tell}` : greet, answers: [...(sells ? chat(0) : tells.length > 1 ? chat(i + 1) : []), bye], when: [['times', '=', i, turns]] });
   }
-  tells.forEach((says, i) => pages.push({ says, answers: [...(tells.length > 1 ? chat(i + 1) : []), bye] }));
+  // The only thing that somebody has to tell comes with the greeting, so nothing leads to it by itself.
+  if (sells || tells.length > 1) tells.forEach((says, i) => pages.push({ says, answers: [...(tells.length > 1 ? chat(i + 1) : []), bye] }));
   if (!tells.length) return { pages, aloud: greets.join(' ') };
   return { pages, aloud: [greets[0], ...tells].join(' ') };
 }
