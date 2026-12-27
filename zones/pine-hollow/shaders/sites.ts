@@ -136,7 +136,8 @@ fn surface_pine_wash(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
-export const washMaterial = (shingle: Texture, fibre: Texture): SurfaceMaterial => surface(wash, { shingle, fibre }, { name: 'pond wash', side: 'double' });
+/** Its name says leaves: the cook then lets people through, as the room does. */
+export const washMaterial = (shingle: Texture, fibre: Texture): SurfaceMaterial => surface(wash, { shingle, fibre }, { name: 'pond wash, sticks and leaves', side: 'double' });
 
 /** Chimney smoke: two crossed, still sheets of these metres, with soft puffs that rise, widen and thin out on them. */
 export const SMOKE = { wide: 4, tall: 6 };
