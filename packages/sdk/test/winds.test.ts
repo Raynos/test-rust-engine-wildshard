@@ -18,7 +18,7 @@ test('winds and lost ground become lines of text, and a zone without them says n
 });
 
 test('a zone names its own mounts and where they come', () => {
-  const zone = new Zone('shore', 1, 'full');
+  const zone = new Zone('shore', 1);
   zone.mount('boat', { where: ['water', 'land'] }); zone.mount('manta', { where: ['under'] });
   assert.deepEqual(zone.winds.text()?.trimEnd().split('\n'), ['winds 1', 'mount boat 1 1 0 0', 'mount manta 0 0 1 0']);
   assert.throws(() => zone.mount('manta', { where: ['air'] }), /already one with this name/);
