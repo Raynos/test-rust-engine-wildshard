@@ -414,6 +414,8 @@ since the file stores half floats, which skip some from there on.
   early, so it isn't in. The new page did get a process of its own, but the old one drew on for 8 to 12 s after the click while its
   loaders went on. Which of the two holds the change up isn't known. To try: the loaders stop at the click, `fresh.html` may be kept for
   a minute, and the shaders' helper ends itself first. Branch `noleave49`
+- **One report "stuck" from each visit in High on an iPhone.** Questions to the loader stay open for 3 s and more. Nothing of it was seen
+  in the picture, and nobody knows yet why
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
 - **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
 
