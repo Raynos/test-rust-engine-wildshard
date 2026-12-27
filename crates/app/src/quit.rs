@@ -54,7 +54,8 @@ mod tests {
 
     #[test]
     fn it_ends_although_everything_hangs_and_keeps_the_place() {
-        let folder = std::env::temp_dir().join(format!("wildshard-quits-{}", std::process::id()));
+        let temp = crate::temp::Temp::new("quits");
+        let folder = &temp.0;
         let file = folder.join("saved.json");
         let began = Instant::now();
         let mut other = Command::new(std::env::current_exe().unwrap())
@@ -77,6 +78,5 @@ mod tests {
         assert_eq!(ended.and_then(|e| e.code()), Some(7), "after {long:?}");
         assert!(long < ALL * 2, "{long:?}");
         assert_eq!(Shelf::open(Some(file)).1, stood());
-        std::fs::remove_dir_all(folder).unwrap();
     }
 }

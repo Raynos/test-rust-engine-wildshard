@@ -4,8 +4,12 @@
 //! too long. So whatever is large at the start goes in pieces, and each piece waits until the card
 //! has done the last. The page hears of each piece, so that its loading screen always moves.
 
+use std::cell::{Cell, OnceCell, RefCell};
+use std::rc::Rc;
+
 use js_sys::{Array, Promise};
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::spawn_local;
 use web_sys::{GpuBuffer, GpuShaderModule, GpuTexture};
 
 use crate::device::{Gpu, heard};
@@ -34,6 +38,115 @@ impl<'a> Order<'a> {
             name: name.into(),
             start: Box::new(start),
         }
+    }
+}
+
+/// One of the engine's own pipelines, once it is there.
+#[derive(Clone, Default)]
+pub(crate) struct Later(Rc<OnceCell<JsValue>>);
+
+impl Later {
+    pub fn get<T: JsCast>(&self) -> Option<&T> {
+        self.0.get().map(|p| p.unchecked_ref())
+    }
+
+    pub fn is_there(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
+/// When one of them is made, if not all are made before anything else.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum When {
+    /// No picture without it.
+    First,
+    /// A picture lacks something until it is there.
+    Rest,
+}
+
+/// Has the engine's own pipelines made: all of them before `make` returns, or `aside` of everything else. Then the first
+/// picture needs only some, and the world comes in meanwhile. That is for where a helper makes them (`Setup::makers`), for
+/// without one each would stop whatever else goes to the card.
+#[derive(Default)]
+pub(crate) struct Making {
+    aside: bool,
+    /// Those of `When::First` that aren't there yet.
+    misses: Rc<Cell<usize>>,
+    firsts: usize,
+    rest: Vec<(Order<'static>, Later)>,
+    /// What went wrong aside.
+    wrong: Rc<RefCell<Option<String>>>,
+}
+
+impl Making {
+    pub fn new(aside: bool) -> Making {
+        Making { aside, ..Making::default() }
+    }
+
+    pub fn is_aside(&self) -> bool {
+        self.aside
+    }
+
+    /// `before` are there already, of `all`.
+    pub async fn make(&mut self, orders: Vec<(When, Order<'static>)>, before: usize, all: usize) -> Result<Vec<Later>, String> {
+        if !self.aside {
+            let done = compile(orders.into_iter().map(|o| o.1).collect(), before, all).await?;
+            return Ok(done.into_iter().map(|p| Later(Rc::new(OnceCell::from(p)))).collect());
+        }
+        let mut comes = Vec::new();
+        for (when, order) in orders {
+            let to = Later::default();
+            comes.push(to.clone());
+            match when {
+                When::First => {
+                    self.firsts += 1;
+                    self.misses.set(self.misses.get() + 1);
+                    self.start(order, to, true);
+                }
+                When::Rest => self.rest.push((order, to)),
+            }
+        }
+        piece("pipeline", "all that a picture needs", 0, self.firsts, 0.0, 0.0);
+        Ok(comes)
+    }
+
+    fn start(&self, order: Order<'static>, to: Later, first: bool) {
+        let (misses, wrong, firsts) = (self.misses.clone(), self.wrong.clone(), self.firsts);
+        let (promise, module) = (order.start)();
+        let began = now_ms();
+        spawn_local(async move {
+            let made = match heard(promise, COMPILE_WAITS).await {
+                Ok(Ok(p)) => {
+                    let _ = to.0.set(p);
+                    Ok(())
+                }
+                Ok(Err(e)) => Err(format!("{}: {}\n{}", order.name, message(&e), compile_messages(&module).await)),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = made {
+                wrong.borrow_mut().get_or_insert(e);
+            } else if first {
+                misses.set(misses.get() - 1);
+                let there = firsts.max(misses.get()) - misses.get();
+                piece("pipeline", &order.name, there, firsts, 0.0, now_ms() - began);
+            }
+        });
+    }
+
+    /// Everything without which there is no picture.
+    pub fn can_draw(&self) -> bool {
+        self.misses.get() == 0
+    }
+
+    /// From now on the rest is made too.
+    pub fn go_on(&mut self) {
+        for (order, to) in std::mem::take(&mut self.rest) {
+            self.start(order, to, false);
+        }
+    }
+
+    pub fn wrong(&self) -> Option<String> {
+        self.wrong.borrow_mut().take()
     }
 }
 

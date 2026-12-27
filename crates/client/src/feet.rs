@@ -77,22 +77,32 @@ pub const TICKET: u32 = 1 << 31;
 pub const VILLAGE: u32 = 1 << 30;
 
 /// What the player reads while they wait for solid shapes, by `Way`. `refused`: the server has asked for a pause, and
-/// that can take minutes.
-pub fn waits_for(way: u32, refused: bool) -> &'static str {
-    match (way, refused) {
-        (0, false) => "Noclip goes off as soon as the solid shapes are here.",
-        (0, true) => {
+/// that can take minutes. `glass`: a phone has no keys, but the buttons of `web/touch.js`, and those have names.
+pub fn waits_for(way: u32, refused: bool, glass: bool) -> &'static str {
+    match (way, refused, glass) {
+        (0, false, _) => "Noclip goes off as soon as the solid shapes are here.",
+        (0, true, _) => {
             "The server has asked us to slow down. Noclip goes off as soon as the solid shapes are here."
         }
-        (1, false) => "The solid shapes ahead are still loading. N flies on through them.",
-        (1, true) => {
+        (1, false, false) => "The solid shapes ahead are still loading. N flies on through them.",
+        (1, false, true) => "The solid shapes ahead are still loading. NOCLIP flies on through them.",
+        (1, true, false) => {
             "The server has asked us to slow down, so the solid shapes ahead come later. N flies on through them."
         }
-        (_, false) => {
+        (1, true, true) => {
+            "The server has asked us to slow down, so the solid shapes ahead come later. NOCLIP flies on through them."
+        }
+        (_, false, false) => {
             "The ground here is still loading. You go on as soon as it is here. F flies on."
         }
-        (_, true) => {
+        (_, false, true) => {
+            "The ground here is still loading. You go on as soon as it is here. WALK flies on."
+        }
+        (_, true, false) => {
             "The server has asked us to slow down, so the ground here comes later. You go on as soon as it is here. F flies on."
+        }
+        (_, true, true) => {
+            "The server has asked us to slow down, so the ground here comes later. You go on as soon as it is here. WALK flies on."
         }
     }
 }

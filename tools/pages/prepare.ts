@@ -65,6 +65,10 @@ for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   if (!file.includes(hash.toString('latin1'))) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
   names.push(name);
 }
+// The pictures of floors, which only the low graphics load: `wshard floor` makes them. Without one a zone's floor is plain there.
+for (const n of names.filter((n) => n.endsWith('.wshard')).map((n) => n.replace('.wshard', '.floor'))) {
+  if (existsSync(join(data, n))) names.push(n); else console.log(`no ${n}: with the low graphics that floor is plain`);
+}
 // What the page has to know of each kind of zone before it opens it. Without it every zone would be opened at the start.
 const list = `${world}.kinds`;
 if (!existsSync(join(data, list))) throw new Error(`no ${list}: the page would open all zones at the start. This build's program tables makes it`);

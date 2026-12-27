@@ -78,12 +78,22 @@ pub struct Params {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub scale: f32,
+    /// So many pixels are drawn for one of the page's own, but never more than the screen has. 0: all that it has.
+    pub density: f32,
     /// How much of the card to take. `None`: what fits the machine.
     pub pools: Option<Share>,
+    /// So many pages in place of what `pools` has: for trials.
+    pub pages: Option<u32>,
+    /// So many tiles in place of what the pools' size has.
+    pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: u32,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
+    /// So many pictures a second the picture's size has to hold: `fit::Pace::held`. 0: `ms` alone decides.
+    pub hold: f64,
+    /// So many pictures a second are enough. 0: as many as the screen shows.
+    pub fps: f64,
     pub cap: usize,
     /// Shaders made at once until one can fly.
     pub compiles: usize,
@@ -123,7 +133,7 @@ pub struct Params {
     pub names: bool,
     /// Samples a pixel: 1, or 4 for smooth edges.
     pub aa: u32,
-    /// How many times as far out all plants of a field stand. 0 is no plants.
+    /// How many times as far out all plants of a field stand. 0 is no plants. Below 1 they are wider, too: `grow.wgsl`.
     pub plants: f32,
     /// The share of its full distance out to which every step of detail is shown, land, copies
     /// and plants alike.
@@ -131,9 +141,33 @@ pub struct Params {
     /// Pixels of error by which detail comes back in a second where there is room. 0: slowly, and only
     /// in flight. `Config::back_px_per_s`.
     pub back: f32,
+    /// Microseconds that the choice of pages may take of a picture, of a laptop's fast core: `Config::slice_ns`. What is
+    /// left over goes on in the next one. 0: all at once.
+    pub slice: u32,
+    /// Things are asked for so many seconds of flight at top speed before they are needed: `Config::lead_s`. Near the ground
+    /// that is 100 m/s, so a second of it is 100 m, also for somebody who walks.
+    pub lead: f32,
+    /// `Config::behind_in_flight`: so many halvings coarser is what lies behind the camera while one flies. A trial for low
+    /// graphics: less is copied. 0 is off, 2 the most.
+    pub behind: f32,
+    /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
+    /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
+    pub early: bool,
+    /// Of so many pictures one is drawn, and the others are that one, moved to where the camera is then: `Renderer::draw_between`.
+    pub between: u32,
+    /// Where only few of the zones' own shaders are made: 1 loads no picture that nothing reads, 2 no near page either.
+    pub worn: u32,
     /// When the pages are full, what lies outside the view gives way first: `Config::view_first`.
     /// With `view=0` everything around gives way together.
     pub view: bool,
+    /// The low graphics, which phones get by themselves: `Params::go_low`.
+    pub low: bool,
+    /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
+    pub painted: u32,
+    /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
+    pub skies: u32,
+    /// Painted floors take their colours from a picture of them: `floors.rs`.
+    pub floors: bool,
     /// Leave out what near ground and buildings hide.
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
@@ -147,6 +181,10 @@ pub struct Params {
     pub frame: bool,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
+    /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone.
+    pub makers: u32,
+    /// Every shader is new to this card, another time for each number but 0.
+    pub fresh: u32,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
     pub clock: bool,
     /// Milliseconds a frame may take on the card before detail gives way. 0: as long as it likes.
@@ -154,6 +192,13 @@ pub struct Params {
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
     pub within: u32,
+    /// `Renderer::stop` and `Renderer::reads`.
+    pub stop: u32,
+    pub reads: u32,
+    /// `Renderer::edges`.
+    pub edges: bool,
+    /// `View::blades`.
+    pub blades: f32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -186,9 +231,14 @@ impl Default for Params {
             width: None,
             height: None,
             scale: 1.0,
+            density: 0.0,
             pools: None,
+            pages: None,
+            tiles: None,
             loaders: 4,
             ahead: 4,
+            fps: 0.0,
+            hold: 0.0,
             cap: 192,
             compiles: 4,
             packs: None,
@@ -212,7 +262,17 @@ impl Default for Params {
             plants: 1.0,
             detail: 1.0,
             back: 0.8,
+            slice: 0,
+            lead: 1.0,
+            behind: 0.0,
+            early: false,
+            between: 0,
+            worn: 0,
             view: true,
+            low: false,
+            painted: 0,
+            skies: 1,
+            floors: false,
             hiding: true,
             trunks: 20,
             looks: false,
@@ -220,10 +280,16 @@ impl Default for Params {
             sun: 1,
             frame: true,
             lacks: Lacks::default(),
+            fresh: 0,
+            makers: 0,
             clock: false,
             ms: 6.0,
             hide: 0,
             within: 0,
+            stop: 0,
+            reads: 1,
+            edges: false,
+            blades: 0.0,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -232,7 +298,22 @@ impl Default for Params {
     }
 }
 
+/// What the page's settings have a switch for: `web/menu.js`.
+const SWITCHES: [&str; 4] = ["density", "sun", "bloom", "aa"];
+
 impl Params {
+    pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
+        let sizes = share.sizes();
+        // Eight tiles lie side by side in each layer of their picture.
+        let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
+        // Half of them were read by nobody. All ten zones ask for some 2,600 at most without those.
+        let tiles = match self.worn > 0 && self.painted > 0 && self.tiles.is_none() {
+            true => (tiles / 2).max(tiles.min(3_072)),
+            false => tiles,
+        };
+        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(sizes.pages), tiles, ..sizes }
+    }
+
     /// Real zones, and not the made-up test world.
     pub fn real(&self) -> bool {
         self.world.is_some() || !self.zones.is_empty()
@@ -256,13 +337,50 @@ impl Params {
         if parts.any(known) { query } else { "" }
     }
 
+    /// What the low graphics are. Measured on an iPhone 13, on which the Village's own shaders alone gave 8 pictures a
+    /// second.
+    fn go_low(&mut self) {
+        self.low = true;
+        self.painted = 1;
+        self.floors = true;
+        // Four samples took three quarters of the time there: Pine Hollow went from 14 pictures a second to 58.
+        self.aa = 1;
+        self.edges = true;
+        self.blades = 1.0;
+        // The size stays as it is picked, or the picture would get soft and sharp by itself.
+        (self.density, self.ms) = (1.0, 0.0);
+        self.sun = 0;
+        self.fps = 60.0;
+        // Safari begins a picture only when the card is done with the last. A chip that has to wait in between slows its clock.
+        self.early = true;
+        self.worn = 2;
+    }
+
+    /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before
+    /// both, also in every single thing that low graphics change.
+    pub fn on_page(query: &str, low: bool, picked: &str) -> Result<Params, String> {
+        let ours = Params::ours(query).trim_start_matches('?');
+        let told = ours.split('&').filter_map(|part| match part {
+            "low" | "low=1" | "low=true" => Some(true),
+            "low=0" | "low=false" => Some(false),
+            _ => None,
+        });
+        Params::read(ours, told.last().unwrap_or(low), picked)
+    }
+
     /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a
     /// typing mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
-        let query = Params::ours(query);
+        Params::on_page(query, false, "")
+    }
+
+    fn read(query: &str, low: bool, picked: &str) -> Result<Params, String> {
         let mut p = Params::default();
+        if low {
+            p.go_low();
+        }
         let parts = || {
-            let all = query.trim_start_matches('?').split('&');
+            let all = query.split('&');
             all.filter(|s| !s.is_empty())
         };
         let any = |names: &[&str]| parts().any(|s| names.iter().any(|n| s.starts_with(n)));
@@ -274,6 +392,12 @@ impl Params {
             // A real zone starts out as the contract says it should look.
             (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
             p.warmup = 0.0; // it settles first anyway
+        }
+        // They come out of the browser's store, where anything may stand. What makes no sense is as if it weren't there.
+        for (name, value) in picked.split('&').filter_map(|s| s.split_once('=')) {
+            if SWITCHES.contains(&name) {
+                p.set(name, value);
+            }
         }
         for part in parts() {
             let (name, value) = part.split_once('=').unwrap_or((part, "1"));
@@ -323,8 +447,12 @@ impl Params {
             "swap" => self.swap = on()?,
             "w" => self.width = Some(between(value, 16, 8192)?),
             "h" => self.height = Some(between(value, 16, 8192)?),
-            "scale" => self.scale = between(value, 0.1, 2.0)?,
+            // A size from the address stands as it is.
+            "scale" => (self.scale, self.density) = (between(value, 0.1, 2.0)?, 0.0),
+            "density" => self.density = between(value, 0.0, 4.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
+            "pages" => self.pages = Some(between(value, 2_048, 65_536)?),
+            "tiles" => self.tiles = Some(between(value, 512, 32_768)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "compiles" => self.compiles = between(value, 1, 48)?,
             "packs" => self.packs = Some(between(value, 1, 64)?),
@@ -340,11 +468,15 @@ impl Params {
                     _ => return None,
                 }
             }
+            "worn" => self.worn = between(value, 0, 2)?,
             "loaders" => self.loaders = between(value, 1, 4)?,
             "ahead" => self.ahead = between(value, 1, 4)?,
+            "hold" => self.hold = between(value, 0.0, 240.0)?,
+            "fps" => self.fps = between(value, 0.0, 240.0)?,
             "overlay" => self.overlay = on()?,
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js
+            "bench" => {} // for web/menu.js
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
             #[cfg(any(test, feature = "native"))] // the page has one world and no such option
@@ -378,6 +510,10 @@ impl Params {
             }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
+            "low" => _ = on()?, // `on_page` has read it before all others
+            "painted" => self.painted = between(value, 0, 2)?,
+            "floors" => self.floors = on()?,
+            "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "frame" => self.frame = on()?,
@@ -385,11 +521,22 @@ impl Params {
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
+            "makers" => self.makers = between(value, 0, 6)?,
+            "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
+            "slice" => self.slice = between(value, 0, 100_000)?,
+            "lead" => self.lead = between(value, 0.0, 4.0)?,
+            "behind" => self.behind = between(value, 0.0, 2.0)?,
+            "early" => self.early = on()?,
+            "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
+            "stop" => self.stop = between(value, 0, 2)?,
+            "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
+            "edges" => self.edges = on()?,
+            "blades" => self.blades = between(value, 0.0, 4.0)?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {
                 let all = value.split(',').map(|v| between(v, 0.0, 86_400.0));
@@ -443,6 +590,41 @@ mod tests {
         assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));
         let lacks = Params::parse("?lacks=astc,limits").unwrap().lacks;
         assert!(lacks.has("texture-compression-astc") && lacks.has("limits") && !lacks.has("shader-f16"));
+    }
+
+    #[test]
+    fn low_graphics_come_from_the_page_unless_the_address_says_otherwise() {
+        let of = |query: &str, low| {
+            let p = Params::on_page(query, low, "").unwrap();
+            (p.low, p.painted, p.fps)
+        };
+        let (full, low) = ((false, 0, 0.0), (true, 1, 60.0));
+        assert_eq!([of("", false), of("?menu=0", false), of("", true), of("?menu=0", true)], [full, full, low, low]);
+        assert_eq!([of("?low=1", false), of("?low", false), of("?low=0", true)], [low, low, full]);
+        // One thing alone, wherever it stands in the address.
+        assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 60.0); 2]);
+        assert_eq!(of("?fps=0", true), (true, 1, 0.0));
+        assert!(Params::parse("?low=2").is_err());
+        // Pictures that nothing reads need no room.
+        let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
+        assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1&worn=0", "iphone")], [6_144, 3_072, 6_144]);
+        assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
+        // Somebody else's options aren't ours, and take nothing away.
+        assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    #[test]
+    fn switches_go_before_low_graphics_and_the_address_before_both() {
+        let of = |query: &str, low, picked: &str| {
+            let p = Params::on_page(query, low, picked).unwrap();
+            (p.density, p.sun, p.bloom, p.aa)
+        };
+        assert_eq!([of("", false, ""), of("", true, "")], [(0.0, 1, true, 4), (1.0, 0, true, 1)]);
+        assert_eq!(of("", true, "density=1.5&sun=1&bloom=0"), (1.5, 1, false, 1));
+        assert_eq!(of("?density=2&sun=0", true, "density=1.5&sun=1"), (2.0, 0, true, 1));
+        assert_eq!(of("?scale=0.5", true, "density=1.5").0, 0.0);
+        // Nothing else can be picked there, and what makes no sense does no harm.
+        assert_eq!(of("", true, "density=NaN&sun=7&low=0&zone=x&&="), (1.0, 0, true, 1));
     }
 
     #[test]

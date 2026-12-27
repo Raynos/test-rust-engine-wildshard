@@ -12,6 +12,8 @@ const ENTRY: &str = include_str!("wgsl/entry.wgsl");
 /// Noise and hashes. The shader tools run this same file, so their pictures match ours.
 const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgsl");
 const SKY: &str = include_str!("wgsl/sky.wgsl");
+const SMALL_SKY: &str = include_str!("wgsl/small_sky.wgsl");
+const FLOOR: &str = include_str!("wgsl/floor.wgsl");
 const CUT: &str = include_str!("wgsl/cut.wgsl");
 const CELL_TABLE: &str = include_str!("wgsl/cells.wgsl");
 const OFFER: &str = include_str!("wgsl/offer.wgsl");
@@ -37,6 +39,21 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/tone.wgsl")
 );
+/// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
+/// Until the whole one is there. In such a picture both give the same colours.
+pub fn first_tone() -> String {
+    let (mut out, mut is_out) = (String::with_capacity(TONE.len()), false);
+    for line in TONE.split_inclusive('\n') {
+        match line.trim() {
+            "//@LATER" => is_out = true,
+            "//@FIRST" => is_out = false,
+            _ if is_out => {}
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
+pub const WARP: &str = include_str!("wgsl/warp.wgsl");
 pub const BLOOM: &str = concat!(
     include_str!("wgsl/looks.wgsl"),
     include_str!("wgsl/bloom.wgsl")
@@ -171,6 +188,14 @@ pub fn group(shaders: &[ZoneShader], alpha: Alpha) -> String {
     group_under(None, shaders, alpha)
 }
 
+/// The painted look of solid things, whose floors take their colours from a picture: `Setup::floors`.
+pub fn floored() -> String {
+    let plain = "ws_baked(v.baked, ";
+    let code = group(&[], Alpha::Solid);
+    debug_assert_eq!(code.matches(plain).count(), 1);
+    code.replace(plain, "ws_baked(ws_floor(v, p, unlit), ") + FLOOR
+}
+
 /// A group whose mirrors show `sky`, the sky shader of its zone.
 pub fn group_under(sky: Option<&ZoneShader>, shaders: &[ZoneShader], alpha: Alpha) -> String {
     assemble(sky, shaders, &[], alpha, "")
@@ -222,20 +247,7 @@ fn assemble(
              alpha = mix(alpha, s.alpha, keep);\n  }\n",
         );
     }
-    let cut = match alpha {
-        // A solid pixel has no use for alpha, so it carries `Looks::code`.
-        Alpha::Solid | Alpha::Mask => "  alpha = z.sky_ground.w;\n",
-        Alpha::Blend | Alpha::Add => "",
-    };
-    let mist = match alpha {
-        // Two looks can't be mixed in one pixel, so each pixel has one of them.
-        Alpha::Solid | Alpha::Mask => {
-            "      let sky = ws_sky_behind(v.clip.xy);\n      \
-             light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
-             if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n"
-        }
-        Alpha::Blend | Alpha::Add => "      alpha *= clear;\n",
-    };
+    let [cut, mist] = ends(alpha);
     let holes = if alpha == Alpha::Mask {
         hole(shaders)
     } else {
@@ -261,6 +273,67 @@ fn assemble(
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
     }
     join(if text.is_empty() { shaders } else { text }, sky, &entry)
+}
+
+/// What a pixel does with its opacity, and what mist does to it.
+fn ends(alpha: Alpha) -> [&'static str; 2] {
+    match alpha {
+        Alpha::Solid | Alpha::Mask => [
+            // A solid pixel has no use for alpha, so it carries `Looks::code`.
+            "  alpha = z.sky_ground.w;\n",
+            // Two looks can't be mixed in one pixel, so each pixel has one of them.
+            "      let sky = ws_sky_behind(v.clip.xy);\n      \
+             light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
+             if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n",
+        ],
+        Alpha::Blend | Alpha::Add => ["", "      alpha *= clear;\n"],
+    }
+}
+
+/// The painted look of what is cut out, for where a zone's own shader isn't there yet, or never comes. In nearly every zone
+/// the holes are where a material's first picture is clear, so this look can cut them too. Far away a small copy of the
+/// picture is mostly half clear, and a leaf would be gone: zones' own shaders ask for less there, and so does this.
+/// Whoever says `u` below 0 has no picture there. A picture that repeats is no leaf's: two zones have a cut-out with one,
+/// leaves strewn on a street and a water spout, which only their own shaders know how to cut. They stay away until then.
+const PICTURE_HOLE: &str = "  if (v.ids.y != BAKED && p.uv.x >= 0.0) {
+    let m = ws_materials[v.ids.y];
+    if (m.tex[0] != NONE) {
+      let row = ws_tex_table[m.tex[0]];
+      if ((row.z & 2u) != 0u) { discard; return vec4f(0.0); }
+      let size = row.w;
+      let across = max(length(p.ddx_uv), length(p.ddy_uv)) * f32(max(size & 0xffffu, size >> 16u));
+      let there = ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a * (1.0 + 0.16 * clamp(log2(max(across, 1.0)), 0.0, 6.0));
+      if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }
+    }
+  }
+";
+
+/// The painted look of what is cut out by its picture.
+pub fn cut_by_picture() -> String {
+    let code = group(&[], Alpha::Mask);
+    let whole = hole(&[]);
+    // The first of the two: the other is the shadow picture's.
+    code.replacen(&whole, PICTURE_HOLE, 1)
+}
+
+/// One text for all that the painted look draws, solid, cut out or see-through: which one a cluster is its flags say. The
+/// same picture as from the three texts for one of them each. The card takes longer to draw with it, since anything might
+/// have a hole, but a phone makes it in the time that one of those takes, so the first pictures wear it.
+pub fn every_look() -> String {
+    // `cluster_flags` MASK, and BLEND and ADD.
+    let (cut_out, through) = ("((v.ids.z >> 24u) & 8u) != 0u", "((v.ids.z >> 24u) & 48u) != 0u");
+    let ([solid, thick], [_, thin]) = (ends(Alpha::Solid), ends(Alpha::Blend));
+    let code = floored();
+    let once = |code: String, was: &str, is: &str| {
+        debug_assert_eq!(code.matches(was).count(), 1, "{was}");
+        code.replacen(was, is, 1)
+    };
+    let code = once(code, solid, &format!("  if (!({through})) {{\n  {solid}  }}\n"));
+    let code = once(code, thick, &format!("      if ({through}) {{\n  {thin}      }} else {{\n{thick}      }}\n"));
+    // What is cut out has its level where a floor has the number of its picture.
+    let code = once(code, "if (layer == 0u) {", &format!("if (layer == 0u || {cut_out}) {{"));
+    let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}  }}\n");
+    once(code, "  p = ws_in_light(v, p);\n", &format!("{hole}  p = ws_in_light(v, p);\n"))
 }
 
 const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
@@ -311,6 +384,11 @@ pub fn sky(shader: Option<&ZoneShader>) -> String {
         None,
         &SKY.replace("//@SKY\n", &body),
     )
+}
+
+/// The sky out of a small picture that was drawn before: `Setup::sky_smaller`.
+pub fn small_sky() -> String {
+    join(&[], None, SMALL_SKY)
 }
 
 /// How many workgroups of `fill` go in one row, since they may be more than fit.
@@ -454,6 +532,42 @@ fn join(shaders: &[ZoneShader], sky: Option<&ZoneShader>, entry: &str) -> String
     out
 }
 
+/// Where a shader finds the pages from `PAGES_A_PIECE` on, if they lie in two buffers.
+pub const PAGES_ON: u32 = 18;
+
+/// The same shader for a card that binds no more than 128 MiB at once, where the pages lie in two buffers. Only there: each
+/// word of a page costs a comparison more. What it was made of doesn't change, and doing it twice does no harm.
+pub fn in_two(code: &str) -> String {
+    const ONE: &str = "@group(0) @binding(1) var<storage, read> ws_pages: array<u32>;\n";
+    const READ: &str = "ws_pages[";
+    let two = format!(
+        "@group(0) @binding(1) var<storage, read> ws_pages_1: array<u32>;\n\
+         @group(0) @binding({PAGES_ON}) var<storage, read> ws_pages_2: array<u32>;\n\
+         fn ws_page_word(at: u32) -> u32 {{\n  \
+           if (at < {0}u) {{ return ws_pages_1[at]; }}\n  \
+           return ws_pages_2[at - {0}u];\n}}\n",
+        crate::rows::PAGES_A_PIECE * (crate::rows::PAGE_BYTES / 4)
+    );
+    let code = code.replacen(ONE, &two, 1);
+    let mut out = String::with_capacity(code.len() + 4096);
+    let mut rest = code.as_str();
+    // For each bracket that is open: whether it was one of ours.
+    let mut open = Vec::new();
+    while let Some(at) = rest.find(['[', ']']) {
+        let ours = rest[..=at].ends_with(READ);
+        if rest.as_bytes()[at] == b'[' {
+            open.push(ours);
+            out.push_str(if ours { &rest[..=at - READ.len()] } else { &rest[..=at] });
+            out.push_str(if ours { "ws_page_word(" } else { "" });
+        } else {
+            out.push_str(&rest[..at]);
+            out.push(if open.pop() == Some(true) { ')' } else { ']' });
+        }
+        rest = &rest[at + 1..];
+    }
+    out + rest
+}
+
 /// A shader of the engine's own.
 pub struct Own {
     pub name: String,
@@ -473,6 +587,9 @@ pub fn own() -> Vec<Own> {
             put(format!("painted look, {alpha:?}, uses {bits}"), Uses::from_bits(bits).code(&group(&[], alpha)));
         }
     }
+    put("painted look with floors".into(), floored());
+    put("painted look, cut out by its picture".into(), cut_by_picture());
+    put("painted look of everything".into(), every_look());
     put("sky".into(), sky(None));
     put("heroes".into(), crate::hero::code());
     put("light of a hero".into(), crate::hero::light_code());
@@ -485,10 +602,13 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into());
     put("bloom".into(), BLOOM.into());
     put("tone".into(), TONE.into());
+    put("tone of the first pictures".into(), first_tone());
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
         ("small", PoolSizes::SMALL),
+        ("phone", PoolSizes::PHONE),
+        ("iphone", PoolSizes::IPHONE),
         ("tiny", PoolSizes::TINY),
     ] {
         for (step, code) in cut_steps(&sizes) {
@@ -496,6 +616,11 @@ pub fn own() -> Vec<Own> {
         }
     }
     all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
+    // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
+    let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
+    let two = two.map(|o| Own { name: format!("{}, pages in two", o.name), code: in_two(&o.code), given: o.given });
+    let two: Vec<_> = two.collect();
+    all.extend(two);
     all
 }
 
@@ -581,6 +706,24 @@ mod tests {
         }
     }
 
+    /// Every text of the engine, and a zone's, also reads pages that lie in two buffers.
+    #[test]
+    fn pages_may_lie_in_two_buffers() {
+        let heave = crate::hero::heave_code(&in_two(&group(&[shader("sea", true)], Alpha::Solid)));
+        let zone = [shader("rock", false), shader("leaf", true)];
+        let all = own().into_iter().filter(|o| !o.name.ends_with("pages in two")).map(|o| o.code);
+        let mut read = 0;
+        for code in all.chain([heave, group(&zone, Alpha::Mask), super::far(&[])]) {
+            let two = in_two(&code);
+            check(&two);
+            assert!(!two.contains("ws_pages[") && !two.contains("ws_pages:"));
+            assert_eq!(in_two(&two), two);
+            assert_eq!(two == code, !code.contains("ws_pages"));
+            read += two.matches("ws_page_word(").count();
+        }
+        assert!(read > 100, "{read}");
+    }
+
     /// As `js::with_halves` does it.
     fn halved(code: &str) -> String {
         let [first, whole, half] = HALVES;
@@ -616,11 +759,21 @@ mod tests {
 
     #[test]
     fn engine_shaders_are_valid() {
+        let floored = super::floored();
+        check(&floored);
+        assert_eq!(floored.matches("ws_floor(v, p, unlit)").count(), 1);
+        for code in [cut_by_picture(), every_look()] {
+            check(&halved(&code));
+            assert_eq!(check(&code).entry_points.iter().filter(|e| e.name == "fs").count(), 1);
+            assert_eq!(code.matches("ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a").count(), 1);
+        }
+        assert!(!every_look().contains("var there"));
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             check(&group(&[], alpha));
             check(&halved(&group(&[], alpha)));
         }
         check(&sky(None));
+        check(&small_sky());
         check(&sky(Some(&shader("dusk", false))));
         for (entry, code) in cut_steps(&crate::rows::PoolSizes::LAPTOP) {
             let module = check(&code);
@@ -645,6 +798,8 @@ mod tests {
             check(&code);
         }
         check(TONE);
+        check(&first_tone());
+        assert!(!first_tone().contains("ws_scaled") && first_tone().contains("ws_edged"));
         check(BLOOM);
     }
 
@@ -746,7 +901,8 @@ mod tests {
     #[test]
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
-        assert_eq!(all.len(), 65, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
+        assert_eq!(one, 91, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

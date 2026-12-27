@@ -243,7 +243,7 @@ pub const HALVE: &str = "
 }";
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
-pub(crate) use card::{COMPUTE, FRAGMENT, Maker, VERTEX, all, corner, filled, one_by_one, whole};
+pub(crate) use card::{COMPUTE, FRAGMENT, Maker, VERTEX, all, corner, filled, whole};
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{HeroPainter, Kind, Tools};
 
@@ -456,8 +456,12 @@ mod card {
                 (8, &rows, "uniform"),
                 (9, &falls_on, rw),
             ];
-            let light_layout = layout(gpu, &parts.map(|(n, _, kind)| (n, COMPUTE, kind)));
-            let ground_light = bind(gpu, &light_layout, &parts.map(|(n, b, _)| (n, whole(b))));
+            let on = pools.pages_on.as_ref().map(|b| (crate::wgsl::PAGES_ON, b, ro));
+            let parts: Vec<_> = parts.into_iter().chain(on).collect();
+            let kinds: Vec<_> = parts.iter().map(|p| (p.0, COMPUTE, p.2)).collect();
+            let light_layout = layout(gpu, &kinds);
+            let buffers: Vec<_> = parts.iter().map(|p| (p.0, whole(p.1))).collect();
+            let ground_light = bind(gpu, &light_layout, &buffers);
             Ok(Self {
                 heave: crate::heaves::own(gpu, &found, &rows),
                 rows,
@@ -502,6 +506,8 @@ mod card {
         /// The format of the light that is drawn to, and samples of a pixel.
         pub light: &'static str,
         pub samples: u32,
+        in_two: bool,
+        made: crate::device::Made,
     }
     impl Maker {
         pub fn new(gpu: &Gpu) -> Self {
@@ -509,7 +515,32 @@ mod card {
                 device: gpu.device.clone(),
                 light: gpu.light_format,
                 samples: gpu.setup.samples,
+                in_two: gpu.in_two,
+                made: gpu.made.clone(),
             }
+        }
+        /// Without a word to the loading screen, which is long gone. What has been made once isn't made again.
+        pub async fn one_by_one(&self, orders: Vec<Order<'_>>) -> Result<Vec<JsValue>, String> {
+            let mut done = Vec::with_capacity(orders.len());
+            for order in orders {
+                let known = self.made.borrow().get(&order.name).cloned();
+                if let Some(p) = known {
+                    done.push(p);
+                    continue;
+                }
+                let (promise, module) = (order.start)();
+                match JsFuture::from(promise).await {
+                    Ok(p) => {
+                        self.made.borrow_mut().insert(order.name, p.clone());
+                        done.push(p);
+                    }
+                    Err(e) => {
+                        let detail = compile_messages(&module).await;
+                        return Err(format!("{}: {}\n{detail}", order.name, message(&e)));
+                    }
+                }
+            }
+            Ok(done)
         }
         pub fn layout(&self, parts: &[(u32, &str, Object)]) -> Result<GpuBindGroupLayout, String> {
             let parts: Vec<Object> = (0u32..)
@@ -535,8 +566,7 @@ mod card {
             tied(&self.device, layout, parts)
         }
         pub fn module(&self, code: &str) -> GpuShaderModule {
-            self.device
-                .create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+            crate::device::world_module(&self.device, self.in_two, code.into())
         }
         pub fn start(&self, d: &Object, m: GpuShaderModule) -> (Promise, GpuShaderModule) {
             let p = self.device.create_render_pipeline_async(d.unchecked_ref());
@@ -554,22 +584,6 @@ mod card {
                 .create_sampler_with_descriptor(d.unchecked_ref())
                 .into()
         }
-    }
-
-    /// Without a word to the loading screen, which is long gone.
-    pub(crate) async fn one_by_one(orders: Vec<Order<'_>>) -> Result<Vec<JsValue>, String> {
-        let mut done = Vec::with_capacity(orders.len());
-        for order in orders {
-            let (promise, module) = (order.start)();
-            match JsFuture::from(promise).await {
-                Ok(p) => done.push(p),
-                Err(e) => {
-                    let detail = compile_messages(&module).await;
-                    return Err(format!("{}: {}\n{detail}", order.name, message(&e)));
-                }
-            }
-        }
-        Ok(done)
     }
 
     impl HeroPainter {
@@ -601,8 +615,8 @@ mod card {
             // What is common to the three: `target` is None for the sun's picture.
             let order =
                 |name: &'static str, vertex: &'static str, depth, target: Option<(_, _)>| {
-                    let m = t.module(&code);
-                    let v = obj(&[("module", (&m).into()), ("entryPoint", vertex.into())]);
+                    let v = obj(&[("entryPoint", vertex.into())]);
+                    let mut stages = vec![v.clone()];
                     if vertex != "vs_fallen" {
                         set(&v, "buffers", &list(&[&corner]));
                     }
@@ -612,16 +626,18 @@ mod card {
                         let target: Object = target;
                         let entry: &str = entry;
                         groups.push(&looks_layout);
-                        let f = obj(&[
-                            ("module", (&m).into()),
-                            ("entryPoint", entry.into()),
-                            ("targets", list(&[&target])),
-                        ]);
+                        let f = obj(&[("entryPoint", entry.into()), ("targets", list(&[&target]))]);
                         set(&d, "fragment", &f);
+                        stages.push(f);
                         set(&d, "multisample", &obj(&[("count", t.samples.into())]));
                     }
                     set(&d, "layout", &t.layouts(&groups));
-                    Order::new(name, move || t.start(&d, m))
+                    let code = &code;
+                    Order::new(name, move || {
+                        let m = t.module(code);
+                        stages.iter().for_each(|s| set(s, "module", &m));
+                        t.start(&d, m)
+                    })
                 };
             let solid = obj(&[("format", t.light.into())]);
             // Multiplies what is there, and leaves its alpha.
@@ -704,17 +720,17 @@ mod card {
                     Some(("fs_spirit", shines.clone())),
                 ));
             }
-            let (vertex, entry) = match spirit {
-                true => ("vs_spirit", "fs_spirit_edge"),
-                false => ("vs_body", "fs_body_edge"),
+            let (name, vertex, entry) = match spirit {
+                true => ("where a spirit changes", "vs_spirit", "fs_spirit_edge"),
+                false => ("where the hero changes", "vs_body", "fs_body_edge"),
             };
             orders.push(order(
-                "where the hero changes",
+                name,
                 vertex,
                 depth_state(false, "greater").into(),
                 Some((entry, shines)),
             ));
-            let mut done = one_by_one(orders).await?.into_iter();
+            let mut done = t.one_by_one(orders).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let mut next = || any().unchecked_into::<GpuRenderPipeline>();
             let (sun, body, under, ground, halve) = (next(), next(), next(), next(), next());

@@ -22,11 +22,11 @@ const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'], TICK_MS = 4, PART
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean; /** The part that was asked for, `0-0` for the first byte. Empty: the whole file. */ range: string }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
-export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** One answer in `every`, always for the same requests, begins only after `ms`: GitHub Pages has to fetch some parts of a file from further away. */ late(ms: number, every: number): void; /** The line breaks when the first one asks for one of these, and is gone for so long: what is on its way ends, and whoever asks meanwhile gets an error at once. Says when that was, or 0. */ breaks(which: (name: string) => boolean, seconds: number): () => number; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
+export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** One answer in `every`, always for the same requests, begins only after `ms`: GitHub Pages has to fetch some parts of a file from further away. */ late(ms: number, every: number): void; /** The line breaks when the first one asks for one of these, and is gone for so long: what is on its way ends, and whoever asks meanwhile gets an error at once. Says when that was, or 0. */ breaks(which: (name: string) => boolean, seconds: number): () => number; /** The server sends up to so many bytes ahead into the line, all answers in one row, and a new answer waits until those are through. From GitHub Pages on 2026-12-26 it was up to 1.2 s of the line. 0: no such row, and all answers share the line alike. */ queue(bytes: number): void; /** From now on whoever asks for a zone or its tables is sent on to this address, which ends in a slash, and gets them over the real line. */ sendOn(to: string): void; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
 export const BIN = 50;
 
 interface File { path?: string; text?: Buffer; packed?: string; size: number; packedSize: number; tag: string; changed: string }
-interface Sending { /** Nothing more goes out from this byte on, and nobody says so. */ stops: number; asked: Asked; answer: Http2ServerResponse; fd: number | null; text: Buffer | null; at: number; end: number; packed: boolean; size: number; free: boolean; done: () => void }
+interface Sending { /** Nothing more goes out from this byte on, and nobody says so. */ stops: number; asked: Asked; answer: Http2ServerResponse; fd: number | null; text: Buffer | null; at: number; end: number; packed: boolean; size: number; free: boolean; /** Its first line, which waits in the row too. */ head: (() => void) | null; done: () => void }
 
 /** `card: false`: the page and its workers find no graphics card. */
 export async function serve(dist: string, data: string, work: string, card = true): Promise<Site> {
@@ -71,12 +71,15 @@ export async function serve(dist: string, data: string, work: string, card = tru
 
   files.set('', files.get('index.html')!);
 
-  let bytesPerMs: number | null = null, delay = 0, late = [0, 0], lost = '', most = Infinity, within = 0, refuses: (name: string) => boolean = () => false;
+  let bytesPerMs: number | null = null, delay = 0, late = [0, 0], lost = '', most = Infinity, within = 0, refuses: (name: string) => boolean = () => false, elsewhere = '';
   const asked: Asked[] = [], heard: Heard[] = [], sending = new Set<Sending>(), filled = new Map<number, number>(), held = new Map<number, number>();
   const count = (map: Map<number, number>, at: number, bytes: number) => { const bin = Math.floor(at / BIN) * BIN; map.set(bin, (map.get(bin) ?? 0) + bytes); };
   let breaking: { which: (name: string) => boolean; seconds: number; from: number } | null = null;
+  let ahead = 0, rowBytes = 0;
+  /** What is in the line already, and how much of each answer that is. */
+  const inLine = new Map<Sending, number>(), inRow: [Sending, number][] = [];
   let last = 0, timer: NodeJS.Timeout | null = null, turn = 0;
-  const finish = (s: Sending) => { sending.delete(s); s.done(); };
+  const finish = (s: Sending) => { sending.delete(s); inLine.delete(s); s.done(); };
   /** Sends as much as the line has let through since the last time, a part of each answer in turn. */
   const pump = () => {
     timer = null;
@@ -87,14 +90,28 @@ export async function serve(dist: string, data: string, work: string, card = tru
     const most = bytesPerMs === null ? PART * 4 : Math.max(4096, Math.min(PART, Math.ceil(budget / all.length)));
     last = now;
     for (let idle = 0; budget > 0 && idle < all.length;) {
-      const s = all[turn++ % all.length]!;
+      let s = all[turn++ % all.length]!, share = most;
+      if (ahead) {
+        for (let none = 0; rowBytes < ahead && none < all.length;) {
+          const next = all[turn++ % all.length]!, n = Math.min(PART, next.end - next.at - (inLine.get(next) ?? 0));
+          if (!sending.has(next) || n <= 0) { none++; continue; }
+          none = 0; rowBytes += n; inRow.push([next, n]); inLine.set(next, (inLine.get(next) ?? 0) + n);
+        }
+        while (inRow.length && !sending.has(inRow[0]![0])) rowBytes -= inRow.shift()![1];
+        if (!inRow.length || !inRow[0]![0].free) break;
+        const first = inRow[0]!;
+        s = first[0]; share = Math.min(first[1], budget);
+        first[1] -= share; rowBytes -= share; inLine.set(s, inLine.get(s)! - share);
+        if (!first[1]) inRow.shift();
+      }
       if (!sending.has(s) || !s.free) { idle++; continue; }
-      const n = Math.min(most, budget, s.end - s.at), part = s.text ? s.text.subarray(s.at, s.at + n) : Buffer.allocUnsafe(n);
+      const n = Math.min(share, budget, s.end - s.at), part = s.text ? s.text.subarray(s.at, s.at + n) : Buffer.allocUnsafe(n);
       if (s.fd !== null) readSync(s.fd, part, 0, n, s.at);
       idle = 0;
       budget -= n; s.at += n; s.asked.sent += n; s.asked.from ??= now; s.asked.to = now;
       if (!s.packed) s.asked.end = s.at; else if (s.at === s.end) s.asked.end = s.asked.size;
       count(filled, now, n);
+      s.head?.(); s.head = null;
       s.free = s.answer.write(part);
       if (!s.free) s.answer.once('drain', () => { s.free = true; wake(); });
       if (s.at >= s.end) { s.answer.end(); finish(s); } else if (s.at >= s.stops) finish(s);
@@ -135,6 +152,10 @@ export async function serve(dist: string, data: string, work: string, card = tru
       setTimeout(() => { if (!answer.stream.destroyed) answer.writeHead(429, { 'content-type': 'text/html', 'retry-after': '0' }).end('Rate limit exceeded'); }, wait);
       return;
     }
+    if (elsewhere && /^data\/[\w-]+\.(wshard|tables)$/.test(row.name)) {
+      row.status = 302;
+      return void answer.writeHead(302, { location: elsewhere + row.name.slice(5), 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end();
+    }
     const [, whose, how, much] = /^(.*?)(?:([:@])(\d+))?$/.exec(lost)!, hangs = whose === row.name && !!lost && ask.method === 'GET', stops = hangs && how !== '@' ? Number(much ?? 0) : Infinity;
     if (hangs) lost = '';
     if (!stops) return;
@@ -149,10 +170,11 @@ export async function serve(dist: string, data: string, work: string, card = tru
       if (start >= end) { row.status = 416; return void answer.writeHead(416, { 'content-range': `bytes */${size}` }).end(); }
       row.status = range ? 206 : 200;
       Object.assign(row, { start, end: start });
-      answer.writeHead(row.status, { ...head, etag: tag, 'content-length': end - start, ...(pack ? { 'content-encoding': 'gzip' } : {}), ...(range ? { 'content-range': `bytes ${start}-${end - 1}/${size}` } : {}) });
-      if (ask.method === 'HEAD') return void answer.end();
+      const first = () => answer.writeHead(row.status, { ...head, etag: tag, 'content-length': end - start, ...(pack ? { 'content-encoding': 'gzip' } : {}), ...(range ? { 'content-range': `bytes ${start}-${end - 1}/${size}` } : {}) });
+      if (ask.method === 'HEAD') { first(); return void answer.end(); }
+      if (!ahead) first();
       const fd = pack || f.path ? openSync(pack ? f.packed! : f.path!, 'r') : null;
-      const s: Sending = { stops: start + stops, asked: row, answer, fd, text: fd === null ? f.text! : null, at: start, end, packed: pack, size, free: true, done: () => { if (fd !== null) closeSync(fd); } };
+      const s: Sending = { stops: start + stops, asked: row, answer, fd, text: fd === null ? f.text! : null, at: start, end, packed: pack, size, free: true, head: ahead ? first : null, done: () => { if (fd !== null) closeSync(fd); } };
       answer.stream.on('close', () => { if (sending.has(s)) { row.cut = true; finish(s); } });
       send(s);
     }, wait + (hangs && how === '@' ? Number(much) : 0));
@@ -174,6 +196,8 @@ export async function serve(dist: string, data: string, work: string, card = tru
     late(ms, every) { late = [ms, every]; },
     refuse(n, seconds) { [most, within] = [n, seconds * 1000]; },
     refuseThese(which) { refuses = which; },
+    queue(bytes) { ahead = bytes; },
+    sendOn(to) { elsewhere = to; },
     breaks(which, seconds) { const b = breaking = { which, seconds, from: 0 }; return () => b.from; },
     line(mbit, ms, hang = '') { bytesPerMs = mbit === null ? null : mbit * 125; delay = ms; lost = hang; },
     close() { clearInterval(pulse); server.close(); if (timer) clearTimeout(timer); for (const s of sessions) s.destroy(); },

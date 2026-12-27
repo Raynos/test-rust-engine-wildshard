@@ -33,6 +33,8 @@ mod play;
 mod quit;
 mod saved;
 mod screen;
+#[cfg(test)]
+mod temp;
 mod ui;
 mod village;
 mod window;

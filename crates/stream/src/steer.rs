@@ -68,6 +68,8 @@ const REST_STEP: f32 = 0.01;
 const FORGETS_S: f32 = 4.0;
 /// Seconds of quiet rest after which detail stays as it is.
 const FREEZES_S: f32 = 6.0;
+/// Whoever stood for so many seconds may turn round soon: [`Config::behind_in_flight`] ends.
+pub const STOOD_S: f32 = 2.0;
 /// And in flight detail that stands gives way over this. The gap is room for a look aside.
 const GIVES: f32 = 0.985;
 /// And going up, where part of what will come isn't known yet.
@@ -666,7 +668,7 @@ impl Brain {
         if d > loads_to(held) {
             return [None; 3];
         }
-        let mut lead = self.cfg.lead_s * self.top;
+        let mut lead = self.cfg.lead_s * self.pace;
         // As in `wanted`: what is here already is kept a little longer.
         let keep = self.keeps(reach, have);
         // The ladder is there at any quality.
@@ -704,7 +706,7 @@ impl Brain {
     /// more, as a level, at the margin in use and at the least one. Last, until it isn't drawn any more.
     #[inline]
     fn outside(&self, d: f32, reach: f32, have: bool) -> [usize; 3] {
-        let lead = (self.cfg.lead_s * self.top).min(reach);
+        let lead = (self.cfg.lead_s * self.pace).min(reach);
         let keep = self.keeps(reach, have);
         [d - lead * self.stats.margin - keep, d - lead * MARGIN_MIN - keep, d].map(|d| {
             if d <= self.ladder(reach) { LEVELS - 1 } else { (((reach / d).log2() * PER_HALVING).max(0.0) as usize).min(LEVELS - 1) }
@@ -1307,7 +1309,8 @@ impl Brain {
             } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
                 behind = fits.max(z.behind_least);
             }
-            behind = behind.max(self.cfg.behind[0]);
+            let flies = self.stood_s < STOOD_S;
+            behind = behind.max(self.cfg.behind[0]).max(if flies { self.cfg.behind_in_flight.min(self.cfg.behind[1]) } else { 0.0 });
         }
         // Such a goal would only throw out what comes next, and with that room load it again, for ever.
         if new > halvings && self.holds() {
@@ -1511,6 +1514,8 @@ impl Brain {
         let still = self.moved == 0.0 && !self.sizes.turned;
         let quiet = still && !self.settling && self.cfg.back_px_per_s > 0.0 && self.still();
         self.sizes.quiet_s = if quiet { self.sizes.quiet_s + self.dt } else if still { self.sizes.quiet_s } else { 0.0 };
+        // A jump isn't flight either.
+        self.stood_s = if self.moved == 0.0 || self.jump { self.stood_s + self.dt } else { 0.0 };
         let was = self.rested_s;
         self.rested_s = if still { was + self.dt } else { 0.0 };
         let z = &mut self.sizes;

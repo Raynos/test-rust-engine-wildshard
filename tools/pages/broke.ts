@@ -8,11 +8,11 @@
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 import { serve } from './line.ts';
 import { madeOf, named } from './names.ts';
 
@@ -21,7 +21,7 @@ const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [page, data] = positionals.filter((w) => w !== only);
 if (!page || !data) throw new Error('Usage: broke.ts <built page> <shard files> [chrome|safari]');
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/broke'), work = mkdtempSync(join(tmpdir(), 'broke-'));
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/broke'), work = temporary('broke-');
 mkdirSync(out, { recursive: true });
 /** Seconds after the line is back within which all has to be there, and what the feet ask for: the inhabitants begin
  *  20 s after the player, and ask for the same files themselves. */

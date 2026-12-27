@@ -19,10 +19,10 @@ import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -45,7 +45,7 @@ const pw = await (async () => {
 
 // ---- what is served ----------------------------------------------------------------------------
 
-const work = mkdtempSync(join(tmpdir(), 'browsers-')), pictures = join(root, 'out/browsers');
+const work = temporary('browsers-'), pictures = join(root, 'out/browsers');
 mkdirSync(pictures, { recursive: true });
 
 /** The start of a world file: its kinds of zone, and which one stands in each cell. */

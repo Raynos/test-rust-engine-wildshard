@@ -42,7 +42,19 @@ pub const FAR: u32 = 16;
 pub const MOST_KIDS: usize = 32;
 pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
 pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
-pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+/// A bit for each material that the group's clusters wear; from the 256th on, all bits.
+pub const WEARS_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+pub const PAGES_AT: usize = WEARS_AT + 32;
+/// See `WEARS_AT`.
+pub type Wears = [u32; 8];
+
+/// Adds a material to those that are worn.
+pub fn wear(wears: &mut Wears, material: usize) {
+    match wears.get_mut(material / 32) {
+        Some(w) => *w |= 1 << (material % 32),
+        None => *wears = [u32::MAX; 8],
+    }
+}
 
 /// Where a zone's file is. It's never in memory as a whole.
 pub trait Body {
@@ -149,6 +161,8 @@ pub struct Facts {
     pub skies: Vec<u32>,
     /// The first material of each look that keeps its picture far away: `material_flags::KEEPS`.
     pub keeps: Vec<u32>,
+    /// The materials that its ground wears: `is_ground`.
+    pub grounds: Vec<u32>,
     pub materials: Vec<MaterialRow>,
     pub looks: Vec<Look>,
     pub jobs: Vec<Job>,
@@ -246,6 +260,7 @@ impl Facts {
         put(cast_slice(&self.grades));
         put(cast_slice(&self.skies));
         put(cast_slice(&self.keeps));
+        put(cast_slice(&self.grounds));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
         put(cast_slice(&self.jobs));
@@ -282,6 +297,7 @@ impl Facts {
             grades: take(b)?,
             skies: take(b)?,
             keeps: take(b)?,
+            grounds: take(b)?,
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
@@ -640,7 +656,7 @@ pub fn path(shard: &Shard<'_>, mover: usize, seconds: f64) -> Option<stream::nea
 ///   number of its bit in `DrawEntry::hidden`;
 /// - its `group`, which we know, becomes the part that `source` was, for models;
 /// - clusters of other groups that share the page are marked with `SKIP`.
-pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), String> {
+pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32, wears: &mut Wears) -> Result<(), String> {
     let (group, kids) = (around.group, &around.kids);
     let (head, _) = page.split_at_mut(size_of::<PageHeader>() / 4);
     let head: &mut PageHeader = &mut cast_slice_mut(head)[0];
@@ -660,6 +676,9 @@ pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), 
         if c.group != group {
             (c.source, c.triangle_count) = (SKIP, 0);
             continue;
+        }
+        if c.material != format::BAKED {
+            wear(wears, c.material.into());
         }
         let finer = c.source;
         c.group = NONE;
@@ -822,6 +841,12 @@ fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
     )
 }
 
+/// TRIAL: does the ground wear a shader with this name? The files don't say it yet, only authors do.
+fn is_ground(name: &str) -> bool {
+    let mut words = name.split('_');
+    words.any(|w| matches!(w, "ground" | "land" | "floor" | "bed" | "heartwood"))
+}
+
 /// Materials, and the pipelines they need. A group of shaders in the file can hold solid and
 /// see-through ones, which can't share a pipeline, so each kind that is used gets its own.
 fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
@@ -913,6 +938,12 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         plans.push(Plan { group, kind: FAR, functions });
     }
     facts.keeps = keeps;
+    let wears = |m: &format::Material| {
+        let f = shard.shader_functions.get(m.shader as usize);
+        f.is_some_and(|f| is_ground(String::from_utf8_lossy(&f.name).trim_end_matches('\0')))
+    };
+    let grounds = shard.materials.iter().enumerate().filter(|(_, m)| wears(m));
+    facts.grounds = grounds.map(|(i, _)| i as u32).collect();
     let part = |f: u32, wgsl: &str| -> ZoneShader {
         let f = &shard.shader_functions[f as usize];
         let name = String::from_utf8_lossy(&f.name);
@@ -1325,7 +1356,10 @@ mod tests {
             space: 1,
             ..Default::default()
         };
-        let clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        let mut clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        for (c, material) in clusters.iter_mut().zip([40, format::BAKED, 7]) {
+            c.material = material;
+        }
         let kids = [kid(8), kid(9)];
 
         let mut page = page_with(&clusters);
@@ -1335,20 +1369,25 @@ mod tests {
             kid_parts: vec![NONE, 21],
             ..Default::default()
         };
-        patch(&mut page, &around, 20).unwrap();
+        let mut wears = Wears::default();
+        patch(&mut page, &around, 20, &mut wears).unwrap();
         let head: &PageHeader = &cast_slice(&page[..16])[0];
         assert_eq!(head.stamp.0, [PageUse::Model as u32, 20]);
         let c: &[Cluster] = cast_slice(&page[16..64]);
         assert_eq!((c[0].source, c[0].group, c[0].triangle_count), (1, 21, 5));
         assert_eq!((c[1].source, c[1].space), (NONE, 0));
         assert_eq!((c[2].source, c[2].triangle_count), (SKIP, 0));
+        // What another group on the page wears isn't its own, and the baked look is no material.
+        assert_eq!(wears, [0, 1 << 8, 0, 0, 0, 0, 0, 0]);
+        wear(&mut wears, 256);
+        assert_eq!(wears, [u32::MAX; 8], "more than there are bits for");
 
         // A finer group nobody listed would never be hidden, so the page is refused.
         let fewer = Around {
             kids: around.kids[..1].to_vec(),
             ..around
         };
-        assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
+        assert!(patch(&mut page_with(&clusters), &fewer, NONE, &mut wears).is_err());
     }
 
     /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one, of either form.

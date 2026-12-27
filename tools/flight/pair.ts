@@ -13,10 +13,9 @@
 //
 // Ends with 0: numbers. 1: a visit went wrong. 3: NO NUMBER, and why.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "../pages/line.ts";
@@ -24,6 +23,7 @@ import { Chrome, sleep } from "./src/chrome.ts";
 import { code, judge, RULES, type Rules, type Said, type Side, takeTurns, told, type Visit } from "./src/pair.ts";
 import { watch } from "./src/others.ts";
 import { heldByParent, takeTurn } from "./src/steps.ts";
+import { temporary } from "./src/temp.ts";
 
 const root = join(import.meta.dirname, "../.."), { values: o, positionals: [what, ...rest] } = parseArgs({ allowPositionals: true, options: {
   old: { type: "string" }, new: { type: "string" }, each: { type: "string", default: String(RULES.each) }, share: { type: "string", default: "20" }, "no-card": { type: "boolean", default: false }, limit: { type: "string", default: "300" },
@@ -116,7 +116,7 @@ if (what === "bench") {
 if (what === "script") {
   if (!o.old || !o.new) { console.log(`NO NUMBER: the ${o.old ? "new" : "old"} side is missing.`); process.exit(3); }
   if (!o["no-card"]) await atTheCard();
-  const work = mkdtempSync(join(tmpdir(), "pair-"));
+  const work = temporary("pair-");
   let ends = 1;
   try { ends = await run((side) => script(side === "old" ? o.old! : o.new!, work)); } finally { rmSync(work, { recursive: true, force: true }); }
   process.exit(ends);

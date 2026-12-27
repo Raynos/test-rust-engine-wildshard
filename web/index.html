@@ -87,6 +87,8 @@
   #loading .art {
     position: absolute; left: 50%; top: 0; width: max(100%, 155vh); margin-left: calc(max(100%, 155vh) / -2); min-height: 100%; object-fit: cover;
   }
+  /* An upright phone sees 1,170 of the 2,400 pixels from the 700th on, at the same place and as sharp, and holds half as much. */
+  @media (max-aspect-ratio: 62/100) { #loading .art { width: 75.56vh; margin-left: -32.29vh; } }
   #loading .shade {
     position: absolute; inset: 0;
     background: radial-gradient(ellipse 760px 260px at 0 0, rgba(3, 8, 15, .62), rgba(3, 8, 15, 0)),
@@ -287,7 +289,7 @@
 <!-- Before the loading screen: the menu lies over it, and must hear the keys first. -->
 <script src="./menu.js"></script>
 <div id="loading">
-  <div class="back"><img class="art" src="./loading.webp" alt="" decoding="sync" fetchpriority="high"><div class="shade"></div></div>
+  <div class="back"><picture><source media="(max-aspect-ratio: 62/100)" srcset="./loading-tall.webp"><img class="art" src="./loading.webp" alt="" decoding="sync" fetchpriority="high"></picture><div class="shade"></div></div>
   <div class="page">
     <header>
       <div class="mark">WILD<b>SHARD</b></div>

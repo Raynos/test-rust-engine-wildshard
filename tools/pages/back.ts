@@ -19,14 +19,14 @@
 // - and the other way round, for the day when a release has to be taken back.
 // A stand-in takes the engine's place, so it needs no graphics card. It asks for the world's file as the engine
 // does. Here that file ends in the number of its release.
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer as listen, type AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { madeOf } from './names.ts';
 import { renamed } from './online.ts';
+import { temporary } from '../flight/src/temp.ts';
 
 const [now, was] = process.argv.slice(2);
 if (!now) throw new Error('Usage: back.ts <site> [the site that is online now]');
@@ -80,7 +80,7 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
   });
   const port = await new Promise<number>((got) => { const s = listen().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => got(port)); }); });
   await new Promise<void>((up) => server.listen(port, '127.0.0.1', up));
-  const profile = mkdtempSync(join(tmpdir(), 'back-')), wrong: string[] = [];
+  const profile = temporary('back-'), wrong: string[] = [];
   const context = await pw[engine].launchPersistentContext(profile, { headless: true, ...how });
   try {
     // Like a person's browser, or there is no menu.

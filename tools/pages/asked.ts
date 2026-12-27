@@ -72,6 +72,7 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
+  'data/**.floor': (k) => k.zones.map((z) => `data/${z}.floor`),
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
   'menu/above-*.webp': (k) => k.zones.map((z) => `menu/above-${z}.webp`),

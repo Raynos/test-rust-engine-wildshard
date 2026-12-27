@@ -9,6 +9,9 @@ use crate::sun::STRIPS;
 /// Metres from one cell's centre to the next.
 pub const CELL_METRES: f32 = 562.5;
 pub const PAGE_BYTES: u32 = 16_384;
+/// So many pages are 128 MiB, the most that every card binds at once. Where they are more than the card binds, they lie
+/// in two buffers: `wgsl::in_two`.
+pub const PAGES_A_PIECE: u32 = 8_192;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
@@ -427,8 +430,18 @@ pub struct Setup {
     pub transient: bool,
     /// Draws every new shader once out of sight before it is used.
     pub warm_draws: bool,
+    /// So many times smaller each way the sky is drawn, and then laid behind everything. 1: straight into the picture.
+    pub sky_smaller: u32,
+    /// Keeps the depth of a picture, so that it can be shown once more from where the camera is then: `Renderer::draw_between`.
+    pub between: bool,
+    /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
+    pub floors: bool,
+    /// So many helpers make every pipeline before this card does, each on a card of its own. See `makers.js`.
+    pub makers: u32,
     /// For tests: what the card has and we do as if it hadn't.
     pub lacks: Lacks,
+    /// For tests: as if the card had never seen a shader of ours, another time for each number but 0. See `fresh.js`.
+    pub fresh: u32,
 }
 
 /// Some of what a card may lack, a bit for each: [`Lacks::NAMES`].
@@ -456,6 +469,16 @@ impl Lacks {
         Self::NAMES.iter().enumerate().any(|(i, n)| n.1 == feature && self.0 >> i & 1 == 1)
     }
 }
+
+impl Setup {
+    /// Only with one sample for each pixel: there is no one depth of four.
+    pub fn keeps_depth(&self) -> bool {
+        self.between && self.samples == 1
+    }
+}
+
+/// Zones whose floors may be on the card at once.
+pub const FLOOR_LAYERS: u32 = 4;
 
 /// How many of everything. Taken once at the start, never grown.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -513,7 +536,9 @@ pub const FIELD_BLOCK_WORDS: u32 = FIELD_BLOCK[0] * FIELD_BLOCK[1] * 2;
 pub struct PlantShapeRow {
     /// Where its first cluster's record starts in the page pool, in words.
     pub cluster: u32,
-    pub clusters: u16,
+    pub clusters: u8,
+    /// How wide its blades are in the mean, in half millimetres, for a plant of scale 1. 0: nobody knows.
+    pub blades: u8,
     /// The lean of `format::field::ShapeRow`, 127 to 1.
     pub lean: [i8; 2],
     pub error: f32,
@@ -540,6 +565,13 @@ pub const TABLE_CELLS: u32 = TABLE_MATERIALS + PoolSizes::LAPTOP.materials;
 pub const CELLS: u32 = 7_680;
 pub const TABLE_MODELS: u32 = TABLE_CELLS + CELLS * 16;
 pub const TABLE_SHAPES: u32 = TABLE_MODELS + PoolSizes::LAPTOP.models * 8;
+
+/// What a size is chosen by. It's known before the card opens: see `Card::asked`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Card {
+    /// Apple's chips share all of the computer's memory. Any other card may have far less of its own.
+    pub apple: bool,
+}
 
 impl PoolSizes {
     pub fn table_words(&self) -> u32 {
@@ -596,11 +628,32 @@ impl PoolSizes {
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
         ..Self::LAPTOP
     };
-    /// Same shape, small enough for a quick check.
+    /// For phones. Each list holds at least twice the most that ten zones put into it at this size's rows of pixels, plants
+    /// and half a turn and all. What finds no room is the farthest, and the report has a line for it.
+    pub const PHONE: PoolSizes = PoolSizes {
+        pages: 16_384,
+        tiles: 6_144,
+        placed: 131_072,
+        seen: 131_072,
+        entries: 65_536,
+        spots: 131_072,
+        parts: 400_000,
+        instances: 131_072,
+        indices: 21 * 512 * 1024,
+        ..Self::SMALL
+    };
+    /// An iPhone 13 ends a page that takes 1.5 GB in all, so its first try takes far less.
+    pub const IPHONE: PoolSizes = PoolSizes {
+        pages: 12_288,
+        // It draws fewer rows, and so fewer triangles.
+        indices: 8 * 1024 * 1024,
+        ..Self::PHONE
+    };
+    /// The last way out, where not even that is to be had. Land is lumps then, but it's there.
     pub const TINY: PoolSizes = PoolSizes {
         pages: 4_096,
         tiles: 1_024,
-        ..Self::SMALL
+        ..Self::IPHONE
     };
 
     /// Rows of pixels for which these pages hold about half the detail of the one world, or more. A
@@ -613,6 +666,17 @@ impl PoolSizes {
     /// Triangles in view. The index buffer holds a few more.
     pub fn triangles(&self) -> u32 {
         self.indices / 3 - 131_072
+    }
+
+    /// Whether a card that binds so many bytes at once needs the pages in two buffers.
+    pub fn in_two(&self, binds: f64) -> bool {
+        self.pages > PAGES_A_PIECE && self.pages as f64 * PAGE_BYTES as f64 > binds
+    }
+
+    /// The most that has to be bound at once, and lie in one buffer.
+    pub fn biggest(&self, in_two: bool) -> f64 {
+        let pages = if in_two { PAGES_A_PIECE.max(self.pages - PAGES_A_PIECE) } else { self.pages };
+        (pages as f64 * PAGE_BYTES as f64).max(self.indices as f64 * 4.0)
     }
 
     pub fn bytes(&self) -> u64 {
@@ -695,6 +759,8 @@ pub struct View {
     pub soft: [f32; 3],
     /// The same for plants in fields, and how much further out than usual all of them stand.
     pub plants: (f32, f32),
+    /// So many pixels wide the blades of plants in fields are at least.
+    pub blades: f32,
     /// To find out what costs what: 1 hides the zones' own shapes, 2 the copies of models, 3 both.
     /// Then how many zones away anything may be, 0 for all.
     pub test: (u32, u32),
@@ -794,15 +860,28 @@ impl View {
             mist_from: self
                 .mist
                 .map_or([0; 4], |m| [m.first[0], m.first[1], 1, 0]),
-            mist_eye: self.mist.map_or([0.0; 4], |m| {
+            mist_eye: self.mist.map_or([0.0, 0.0, 0.0, self.blades], |m| {
                 let [x, z] =
                     [0, 1].map(|k| (m.cell[k] - self.cell[k]) as f32 * CELL_METRES);
-                (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(0.0).into()
+                (Vec3::new(x, 0.0, z) + m.eye - self.pos).extend(self.blades).into()
             }),
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
             sun: [[0.0; 4]; 4],
             strips: [[0.0; 4]; STRIPS],
         }
+    }
+
+    /// For `wgsl/warp.wgsl`: takes (x, y, 1, depth) of a pixel in the picture `old` was drawn for to x, y and w in this one.
+    pub fn moves_from(&self, old: &View, width: u32, height: u32) -> [[f32; 4]; 4] {
+        let (now, old_row) = (self.row(width, height), old.row(width, height));
+        let to_clip = Mat4::from_cols_array_2d(&now.view_proj);
+        let cells = [0, 1].map(|k| (self.cell[k] - old.cell[k]) as f32 * CELL_METRES);
+        let step = Vec3::new(cells[0], 0.0, cells[1]) + self.pos - old.pos;
+        let axis = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]) * old.near;
+        [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
+            let c = to_clip * v.extend(0.0);
+            [c.x, c.y, 0.0, c.w]
+        })
     }
 }
 
@@ -826,6 +905,7 @@ pub(crate) mod tests {
             reach: 1000.0,
             soft: [1.0, 0.0, 1.0],
             plants: (1000.0, 1.0),
+            blades: 0.0,
             test: (0, 0),
             crowns: 0,
             names: false,
@@ -839,6 +919,25 @@ pub(crate) mod tests {
             sun_always: false,
             sun_edge: 4096,
             high: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_moved_picture_puts_a_place_where_a_new_one_would() {
+        let old = view();
+        let rotation = Quat::from_rotation_y(0.72) * Quat::from_rotation_x(-0.29);
+        let now = View { cell: [3, -1], pos: old.pos + Vec3::new(0.4, 0.1, -0.6 - CELL_METRES), rotation, ..old };
+        let moves = Mat4::from_cols_array_2d(&now.moves_from(&old, 390, 699));
+        // From the eye of `old`: what is near, what is far, and the sky, which is nowhere.
+        for (ahead, w) in [(3.0, 1.0), (800.0, 1.0), (1.0, 0.0)] {
+            let place = old.rotation * Vec3::new(0.2, -0.3, -1.0) * ahead;
+            let shown = |view: &View, from: Vec3| Mat4::from_cols_array_2d(&view.row(390, 699).view_proj) * (place - from * w).extend(w);
+            let before = shown(&old, Vec3::ZERO);
+            let after = shown(&now, Vec3::new(0.4, 0.1, -0.6));
+            let to = moves * Vec4::new(before.x / before.w, before.y / before.w, 1.0, before.z / before.w);
+            for (a, b) in [(to.x / to.w, after.x / after.w), (to.y / to.w, after.y / after.w)] {
+                assert!((a - b).abs() < 1e-4, "{a} is not {b} at {ahead} m");
+            }
         }
     }
 

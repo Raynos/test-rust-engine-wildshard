@@ -1,0 +1,178 @@
+//! The pictures of floors, `name.floor` beside the zones: [`format::coder::floor`]. Only the low graphics have them, where no
+//! ground wears the zone's own shader. Those of the four zones nearest by are on the card: so many meet at a corner.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use format::coder::floor::{self, Row};
+use gpu::rows::{FLOOR_LAYERS, MaterialRow};
+
+use crate::params::Params;
+
+/// Metres to a zone whose floor is fetched. The picture ends 220 m away: `FLOOR_ENDS` in floor.wgsl.
+pub const NEAR: f32 = 300.0;
+const LAYERS: usize = FLOOR_LAYERS as usize;
+
+/// What a kind of zone has of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Worn {
+    pub layer: u32,
+    pub rows: Vec<Row>,
+}
+
+impl Worn {
+    /// `PlacedRow::bits` for a material: which layer its floor is in, or 0. A solid one has no use for its cutoff.
+    pub fn bits(&self, material: usize) -> u32 {
+        let has = self.rows.iter().any(|r| r.material as usize == material);
+        if has { (self.layer + 1) << 16 } else { 0 }
+    }
+
+    /// Puts what floor.wgsl reads where the zone's own shader would find numbers. The first ones stay, for they are how
+    /// rough a standard material is.
+    pub fn wear(&self, materials: &mut [MaterialRow]) {
+        for r in &self.rows {
+            let Some(m) = materials.get_mut(r.material as usize) else { continue };
+            let [[a, b], [c, d]] = [r.scale, r.from];
+            m.params[5] = [a, b, c, d];
+            m.params[6] = [r.low, r.glow, r.light, 0.0];
+            m.params[7] = r.part;
+        }
+    }
+}
+
+/// A file that has come, and the kind that it takes the layer from.
+pub struct Came {
+    pub kind: u32,
+    pub worn: Worn,
+    pub file: Vec<u8>,
+    pub left: Option<u32>,
+}
+
+#[derive(Default)]
+pub struct Floors {
+    on: bool,
+    /// For `Params::beside`.
+    made: String,
+    layers: [Option<u32>; LAYERS],
+    /// The one that is on its way.
+    asked: Option<u32>,
+    got: Rc<RefCell<Option<Result<Vec<u8>, String>>>>,
+    /// Those that have none.
+    without: Vec<u32>,
+}
+
+impl Floors {
+    pub fn new(p: &Params) -> Floors {
+        Floors { on: p.floors, made: p.made.clone(), ..Floors::default() }
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.on
+    }
+
+    /// Something has come that `step` will take.
+    pub fn has_come(&self) -> bool {
+        self.got.borrow().is_some()
+    }
+
+    /// The card has lost them.
+    pub fn forget(&mut self) {
+        self.layers = Default::default();
+    }
+
+    /// `near`: the kinds of zone within `NEAR`, the nearest first. `name_of` gives the name of one.
+    pub fn step(&mut self, near: &[u32], name_of: impl Fn(u32) -> String) -> Option<Came> {
+        let near = &near[..near.len().min(LAYERS)];
+        if let Some(kind) = self.asked {
+            let got = self.got.borrow_mut().take()?;
+            self.asked = None;
+            return self.take(kind, got, near);
+        }
+        let is_new = |k: &&u32| !self.layers.contains(&Some(**k)) && !self.without.contains(k);
+        let &kind = near.iter().find(is_new)?;
+        self.asked = Some(kind);
+        self.ask(&name_of(kind));
+        None
+    }
+
+    fn take(&mut self, kind: u32, got: Result<Vec<u8>, String>, near: &[u32]) -> Option<Came> {
+        let rows = got.as_ref().ok().and_then(|f| floor::read(f)).map(|f| f.rows);
+        let (Ok(file), Some(rows)) = (got, rows) else {
+            self.without.push(kind);
+            return None;
+        };
+        // Somebody has flown on meanwhile. The browser keeps the file.
+        if !near.contains(&kind) {
+            return None;
+        }
+        let is_free = |l: &Option<u32>| l.is_none_or(|k| !near.contains(&k));
+        let layer = self.layers.iter().position(Option::is_none).or(self.layers.iter().position(is_free))?;
+        let left = self.layers[layer].replace(kind);
+        Some(Came { kind, worn: Worn { layer: layer as u32, rows }, file, left })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn ask(&self, name: &str) {
+        let p = Params { made: self.made.clone(), ..Params::default() };
+        let (url, got) = (p.beside(name, "floor"), self.got.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            let file = crate::hero::fetch(&url, false).await;
+            got.replace(Some(file));
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ask(&self, _: &str) {
+        let _ = &self.made;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(material: u32) -> Vec<u8> {
+        let bytes = floor::mips().map(|m| m.1).sum();
+        floor::write(&[Row { material, ..Row::default() }], &vec![0; bytes])
+    }
+
+    /// Asks and gets an answer.
+    fn bring(f: &mut Floors, near: &[u32], answer: Result<Vec<u8>, String>) -> Option<Came> {
+        assert!(f.step(near, |_| String::new()).is_none());
+        assert!(f.asked.is_some() && f.step(near, |_| String::new()).is_none(), "one at a time");
+        f.got.replace(Some(answer));
+        f.step(near, |_| String::new())
+    }
+
+    #[test]
+    fn the_nearest_four_have_a_layer() {
+        let mut f = Floors { on: true, ..Floors::default() };
+        for (n, kind) in [5, 6, 7, 8].into_iter().enumerate() {
+            let came = bring(&mut f, &[5, 6, 7, 8], Ok(file(3))).unwrap();
+            assert_eq!((came.kind, came.worn.layer, came.left), (kind, n as u32, None));
+            assert_eq!([came.worn.bits(3), came.worn.bits(2)], [(n as u32 + 1) << 16, 0]);
+        }
+        assert!(f.step(&[5, 6, 7, 8, 9], |_| String::new()).is_none() && f.asked.is_none(), "no more than four");
+        let came = bring(&mut f, &[9, 8, 6, 5], Ok(file(3))).unwrap();
+        assert_eq!((came.kind, came.worn.layer, came.left), (9, 2, Some(7)));
+        // One that is far away by now, one that isn't there, and one that is broken.
+        f.asked = Some(4);
+        f.got.replace(Some(Ok(file(0))));
+        assert!(f.step(&[9, 8, 6, 5], |_| String::new()).is_none() && f.without.is_empty());
+        assert!(bring(&mut f, &[1, 9], Err("404".into())).is_none());
+        assert!(bring(&mut f, &[2, 1, 9], Ok(vec![0; 99])).is_none());
+        assert_eq!(f.without, [1, 2]);
+        assert!(f.step(&[2, 1, 9], |_| String::new()).is_none() && f.asked.is_none(), "nobody asks twice");
+        f.forget();
+        assert_eq!(bring(&mut f, &[9], Ok(file(3))).unwrap().left, None);
+    }
+
+    #[test]
+    fn a_standard_material_stays_as_rough_as_it_was() {
+        let row = MaterialRow { params: [[2.0; 4]; 8], textures: [0; 16] };
+        let mut all = [row; 2];
+        let r = Row { material: 1, low: 5.0, glow: 6.0, light: 7.0, scale: [1.0, 2.0], from: [3.0, 4.0], part: [8.0; 4] };
+        Worn { layer: 0, rows: vec![r, Row { material: 9, ..r }] }.wear(&mut all);
+        assert_eq!((all[0], &all[1].params[..5]), (row, &row.params[..5]));
+        assert_eq!(all[1].params[5..], [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 0.0], [8.0; 4]]);
+    }
+}

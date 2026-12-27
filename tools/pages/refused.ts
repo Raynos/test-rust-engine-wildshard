@@ -12,11 +12,11 @@
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 import { serve, type Asked } from './line.ts';
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: { turn: { type: 'string' }, mbit: { type: 'string', default: '50' } } });
@@ -24,7 +24,7 @@ const ENGINES = [['chrome', 'chromium'], ['safari', 'webkit']] as const;
 const only = positionals.find((w) => ENGINES.some(([n]) => n === w)), [page, data] = positionals.filter((w) => w !== only);
 if (!page || !data) throw new Error('Usage: refused.ts <built page> <shard files> [chrome|safari]');
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/refused'), work = mkdtempSync(join(tmpdir(), 'refused-'));
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/refused'), work = temporary('refused-');
 mkdirSync(out, { recursive: true });
 const HOST = 'visit.github.io';
 

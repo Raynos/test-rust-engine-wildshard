@@ -19,7 +19,7 @@ use crate::trunks::{ASKED, SLOTS, Trunks};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
-use crate::gently::{LOT, Order, compile};
+use crate::gently::{LOT, Later, Making, Order, When};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
@@ -35,6 +35,25 @@ use crate::wgsl::{self, Alpha, Variant};
 /// Frames the graphics card may be behind before we skip one instead of piling up more.
 pub const MOST_IN_FLIGHT: u64 = 4;
 const WARM_SIZE: u32 = 16;
+/// What `Renderer::skip` can leave out of a picture, to find out what each costs.
+pub mod part {
+    /// Everybody with bones, and what is computed for them.
+    pub const PEOPLE: u32 = 1;
+    pub const SKY_PICTURE: u32 = 2;
+    /// What a zone's own shaders draw, and what is painted.
+    pub const OWN: u32 = 4;
+    pub const BAKED: u32 = 8;
+    pub const SKY: u32 = 16;
+    pub const GLOW: u32 = 32;
+    pub const TONE: u32 = 64;
+    /// The depth picture that says what is hidden.
+    pub const HIDING: u32 = 128;
+    /// The zones' own shaders for what is cut out: it is painted instead.
+    pub const CUT_OUT: u32 = 256;
+    /// The painted look's three texts, where there is the one that does for all: `wgsl::every_look`.
+    pub const SINGLE: u32 = 512;
+}
+
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
 const GLOW_SIZES: usize = 5;
 /// The same for the wide glow, which goes on where those end: `shrink` in bloom.wgsl.
@@ -93,6 +112,16 @@ struct Targets {
     cover: cover::Screen,
     /// While there is mist: a picture of nothing but the sky.
     sky: Option<SkyPicture>,
+    /// With `Setup::between`.
+    warp: Option<Warp>,
+}
+
+/// For `Renderer::draw_between`: the last picture, seen from somewhere else.
+struct Warp {
+    light: GpuTexture,
+    pass: Object,
+    bind: GpuBindGroup,
+    tone_bind: GpuBindGroup,
 }
 
 /// So many times narrower and lower than the light picture. The sky has no fine lines, and what shows is mist.
@@ -112,7 +141,7 @@ struct GlowPass {
     /// Its picture is as large whatever the size of the whole one.
     fixed: Option<[u32; 2]>,
     pass: Object,
-    pipeline: GpuRenderPipeline,
+    pipeline: Later,
     bind: GpuBindGroup,
 }
 
@@ -121,14 +150,26 @@ struct Engine {
     /// The second bind group of the steps in `wgsl::ASKS`.
     asked: GpuBindGroupLayout,
     /// One for each of `wgsl::cut_steps`.
-    cut: Vec<GpuComputePipeline>,
+    cut: Vec<Later>,
     /// The baked look, one for each `Variant::bits`.
-    baked: Vec<GpuRenderPipeline>,
-    sky: GpuRenderPipeline,
-    tone: GpuRenderPipeline,
+    baked: Vec<Later>,
+    /// The same from one text, only where that one has to do for the first pictures: `wgsl::every_look`.
+    early: Vec<Later>,
+    /// Even without its zone's shader what is cut out has its holes.
+    cuts: bool,
+    sky: Later,
+    warp: Option<Later>,
+    warp_layout: GpuBindGroupLayout,
+    /// `Drawn::moves`.
+    moves: GpuBuffer,
+    /// Lays the small picture of the sky behind everything, with `Setup::sky_smaller`.
+    small_sky: Option<Later>,
+    /// Stands in for `tone` until that is there: `wgsl::first_tone`.
+    first_tone: Option<Later>,
+    tone: Later,
     tone_layout: GpuBindGroupLayout,
     /// First step, further steps down, steps back up, then first and last step of the wide glow. Empty when bloom is off.
-    glow: Vec<GpuRenderPipeline>,
+    glow: Vec<Later>,
     glow_layout: GpuBindGroupLayout,
     smooth: GpuSampler,
     test: GpuBuffer,
@@ -149,6 +190,7 @@ pub struct Renderer {
     /// The bodies on this card. Only those that stand somewhere are drawn: one, and two while the one turns
     /// into the other.
     pub heroes: [Option<HeroPainter>; SEATS],
+    making: Making,
     heaves: Heaves,
     /// What whoever is on foot rides, if that is a body of its own.
     pub mount: Option<HeroPainter>,
@@ -202,6 +244,19 @@ pub struct Renderer {
     on_done: Vec<Function>,
     /// `MOST_IN_FLIGHT`, or less for a test.
     pub most_in_flight: u64,
+    /// To find out what costs what. 1: a picture is only cleared. 2: pages are chosen too, but nothing is drawn.
+    pub stop: u32,
+    /// The same for single parts of a picture, each a bit of [`part`]: they are left out.
+    pub skip: u32,
+    /// So many times a picture's pages are chosen and drawn, in one go. An iPhone's card lowers its clock when it has pauses, so
+    /// only without any does the time of a picture tell what is in it.
+    pub repeat: u32,
+    /// The view of the last picture that was drawn: `draw_between`.
+    last: Option<View>,
+    /// The card's counts are read back once in so many pictures.
+    pub reads: u64,
+    /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
+    pub edges: bool,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     frame: u64,
@@ -227,10 +282,32 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         let errors = Rc::new(RefCell::new(ErrorLog::default()));
         let gpu = Gpu::open(&sizes, errors, bloom || grades, setup).await?;
-        Self::build(canvas, gpu, sizes, size, bloom, |gpu, layout| {
+        let making = Making::new(setup.makers > 0);
+        Self::build(canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             PipelineManager::new(gpu, layout, limits)
         })
         .await
+    }
+
+    /// Shaders are made while pictures are drawn, and by a helper, so that no picture waits: `Setup::makers`.
+    pub fn makes_aside(&self) -> bool {
+        self.making.is_aside()
+    }
+
+    /// Are the shaders there without which there is no picture? If not, `draw` sends nothing but what was written.
+    pub fn can_draw(&self) -> bool {
+        self.making.can_draw()
+    }
+
+    /// Now those too that a first picture can do without: bloom, plants, and what finds out what is hidden. Returns what went
+    /// wrong with any of them, once.
+    pub fn make_rest(&mut self) {
+        self.making.go_on();
+    }
+
+    /// What went wrong with one of the engine's own shaders that was made beside everything else.
+    pub fn wrong(&self) -> Option<String> {
+        self.making.wrong()
     }
 
     /// Starts again on a new device after a loss. The caller must fill the pools and set
@@ -251,17 +328,20 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
+        let (stop, reads, edges, skip) = (self.stop, self.reads, self.edges, self.skip);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
         let gpu = Gpu::open(&sizes, errors, alpha, setup).await?;
-        let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, |gpu, layout| {
+        let making = Making::new(false);
+        let mut fresh = Self::build(self.canvas, gpu, sizes, size, bloom, making, |gpu, layout| {
             pipelines.change_device(gpu, layout, frame, blame, gently);
             pipelines
         })
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
+        (fresh.stop, fresh.reads, fresh.edges, fresh.skip) = (stop, reads, edges, skip);
         if gently {
             fresh.reports.be_patient();
         }
@@ -274,6 +354,7 @@ impl Renderer {
         sizes: PoolSizes,
         (width, height): (u32, u32),
         bloom: bool,
+        mut making: Making,
         manager: impl FnOnce(&Gpu, &GpuPipelineLayout) -> PipelineManager,
     ) -> Result<Renderer, String> {
         crate::js::step("card", gpu.name.as_str().into());
@@ -286,7 +367,7 @@ impl Renderer {
             }
         };
         crate::js::step("memory", (sizes.bytes() as f64).into());
-        let engine = Engine::new(&gpu, &pools, bloom).await?;
+        let engine = Engine::new(&gpu, &pools, &mut making, bloom).await?;
         let timers = Timers::new(&gpu, sizes.draw_lists)?;
         canvas.set_width(width);
         canvas.set_height(height);
@@ -304,10 +385,12 @@ impl Renderer {
         context
             .configure(d.unchecked_ref())
             .map_err(|e| message(&e))?;
+        let has_trunks = Trunks::fit(&pools);
         let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
-        let cover = Cover::new(&gpu, &pools, &timers, own).await?;
-        let trunks = match Trunks::fit(&pools) {
-            true => Some(Trunks::new(&gpu, &pools, own + Cover::PIPELINES).await?),
+        let all = own + Cover::PIPELINES + if has_trunks { Trunks::PIPELINES } else { 0 };
+        let cover = Cover::new(&gpu, &pools, &timers, &mut making, [own, all]).await?;
+        let trunks = match has_trunks {
+            true => Some(Trunks::new(&gpu, &pools, &mut making, [own + Cover::PIPELINES, all]).await?),
             false => None,
         };
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
@@ -339,6 +422,7 @@ impl Renderer {
             gpu,
             pools,
             pipelines,
+            making,
             heaves,
             heroes: Default::default(),
             mount: None,
@@ -372,6 +456,12 @@ impl Renderer {
             warm_pass,
             reports,
             most_in_flight: MOST_IN_FLIGHT,
+            stop: 0,
+            skip: 0,
+            repeat: 1,
+            last: None,
+            reads: 1,
+            edges: false,
             told: Cell::default(),
             frame: 0,
             counter: 0,
@@ -419,6 +509,9 @@ impl Renderer {
         self.drop_sky_picture();
         let old = std::mem::replace(&mut self.targets, fresh);
         old.light.destroy();
+        if let Some(warp) = old.warp {
+            warp.light.destroy();
+        }
         old.cover.destroy();
         old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
@@ -606,7 +699,8 @@ impl Renderer {
             counting as u32
                 | (view.holes.is_some() as u32) << 1
                 | (view.names as u32) << 2
-                | (view.show_missing as u32) << 3,
+                | (view.show_missing as u32) << 3
+                | (self.edges as u32) << 4,
             if counting { number } else { 0 },
             self.counter,
             if counting { 0 } else { self.panel_edge },
@@ -788,10 +882,22 @@ impl Renderer {
             report.work.started = self.pipelines.start(frame);
             return report;
         }
+        if !self.can_draw() {
+            // Whoever waits for the card to be done with a frame hears of this one too.
+            let encoder = self.gpu.device.create_command_encoder();
+            let submit = self.reports.done() + self.reports.in_flight() + 1;
+            report.warmed = self.draw_warm(&encoder, frame, submit);
+            self.send(&encoder, &mut report);
+            report.drawn = false;
+            report.work.started = self.pipelines.start(frame);
+            return report;
+        }
         let mut row = view.row(self.targets.width, self.targets.height);
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
-        row.mist_from[2] = self.make_sky_picture(view.mist.is_some()) as i32;
+        let is_mist = view.mist.is_some();
+        let there = self.make_sky_picture(is_mist || self.engine.small_sky.is_some());
+        row.mist_from[2] = (is_mist && there) as i32;
         let scaled = [
             w,
             h,
@@ -804,9 +910,11 @@ impl Renderer {
             self.scaled = scaled;
         }
         row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
-        let hiding = view.hiding && self.entries > 0;
+        let with = |part: u32| self.skip & part == 0;
+        let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];
+        let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there();
         row.soft[3] = hiding as u32 as f32;
-        let sun = self.sun_due(view, &mut row, frame);
+        let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
         let sunned = sun.is_some();
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
@@ -816,26 +924,49 @@ impl Renderer {
             self.draw_sun(&encoder, &sun, &row);
         }
         let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
-        self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
-        self.ask_for_waves();
-        self.prepare_people(&encoder);
-        self.draw_sky_picture(&encoder, view, frame);
-        self.draw_world(&encoder, view, frame, &mut report);
-        self.draw_glow(&encoder);
-        self.draw_tone(&encoder);
+        for _ in 1..self.repeat {
+            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
+            self.draw_sky_picture(&encoder, view, frame);
+            self.draw_world(&encoder, view, frame, &mut FrameReport::default());
+        }
+        if self.stop != 1 {
+            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
+        }
+        if self.stop == 0 {
+            if people {
+                self.ask_for_waves();
+                self.prepare_people(&encoder);
+            }
+            self.draw_sky_picture(&encoder, view, frame);
+            self.draw_world(&encoder, view, frame, &mut report);
+            if glow {
+                self.draw_glow(&encoder);
+            }
+        }
+        self.draw_tone(&encoder, &self.targets.tone_bind);
+        self.last = Some(*view).filter(|_| self.stop == 0);
         let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
 
-        self.timers.record(
-            &encoder,
-            &self.pools.args,
-            hiding.then_some(match &self.trunks {
-                Some(t) if groups.is_some() => (&t.args, ASKED),
-                _ => (&self.cover.args, 4),
-            }),
-            frame,
-            Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
-        );
+        if frame.is_multiple_of(self.reads.max(1)) {
+            self.timers.record(
+                &encoder,
+                &self.pools.args,
+                hiding.then_some(match &self.trunks {
+                    Some(t) if groups.is_some() => (&t.args, ASKED),
+                    _ => (&self.cover.args, 4),
+                }),
+                frame,
+                Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
+            );
+        }
+        self.send(&encoder, &mut report);
+        self.timers.submitted();
+        report.work.started = self.pipelines.start(frame);
+        report
+    }
+
+    fn send(&mut self, encoder: &web_sys::GpuCommandEncoder, report: &mut FrameReport) {
         self.submit_list.set(0, encoder.finish().into());
         self.frame_queue.submit_array(&self.submit_list);
         report.submitted = now_ms();
@@ -843,10 +974,43 @@ impl Renderer {
         report.submit = submit;
         let done = self.frame_queue.work_done();
         done.tell(&self.on_done[place], &self.on_done[place]);
-        self.timers.submitted();
         report.drawn = true;
-        report.work.started = self.pipelines.start(frame);
-        report
+    }
+
+    /// Is the last picture there, and the camera still so near to where it was that it can be moved?
+    pub fn may_move(&self, cell: [i32; 2], pos: glam::Vec3, turn: glam::Quat) -> bool {
+        self.engine.warp.as_ref().is_some_and(Later::is_there)
+            && self.part >= 1.0
+            && self.last.is_some_and(|old| {
+                let away = [0, 1].map(|k| (cell[k] - old.cell[k]) as f32 * CELL_METRES);
+                let step = glam::Vec3::new(away[0], 0.0, away[1]) + pos - old.pos;
+                step.length() < 6.0 && (turn * glam::Vec3::NEG_Z).dot(old.rotation * glam::Vec3::NEG_Z) > 0.97
+            })
+    }
+
+    /// In place of a new picture the last one again, moved to where the camera is now. Whatever moves by itself stands still
+    /// in it. `None` if there is none that fits: then it takes a new one.
+    pub fn draw_between(&mut self, view: &View) -> Option<FrameReport> {
+        let (warp, last) = (self.engine.warp.as_ref()?.get::<GpuRenderPipeline>()?.clone(), self.last?);
+        let to = &self.targets;
+        let moved = to.warp.as_ref()?;
+        if !self.has_room() || self.part < 1.0 || last.fov_y != view.fov_y {
+            return None;
+        }
+        self.frame += 1;
+        let work = self.pipelines.update(self.frame, self.reports.done());
+        let mut report = FrameReport { work, in_flight: self.in_flight(), ..Default::default() };
+        self.pools.write(&self.engine.moves, 0, &[view.moves_from(&last, to.width, to.height)]);
+        let encoder = self.gpu.device.create_command_encoder();
+        let pass = encoder.begin_render_pass(moved.pass.unchecked_ref()).ok()?;
+        pass.set_pipeline(&warp);
+        pass.set_bind_group(0, Some(&moved.bind));
+        pass.draw(3);
+        pass.end();
+        self.draw_tone(&encoder, &moved.tone_bind);
+        self.send(&encoder, &mut report);
+        report.work.started = self.pipelines.start(self.frame);
+        Some(report)
     }
 
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
@@ -917,7 +1081,9 @@ impl Renderer {
                 pass = encoder.begin_compute_pass_with_descriptor(self.cull_last.unchecked_ref());
                 pass.set_bind_group(1, Some(&screen.seen));
             }
-            pass.set_pipeline(&self.engine.cut[step]);
+            // Of the first picture's only the one that lets plants grow may still be on its way.
+            let Some(pipeline) = self.engine.cut[step].get() else { continue };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, Some(&self.pools.cut[step].1));
             match step {
                 0 if again => pass.dispatch_workgroups_indirect_with_u32(&steps.again, 0),
@@ -1049,7 +1215,7 @@ impl Renderer {
             }
             let ready = own.and_then(|h| self.pipelines.draw_with(h, frame));
             *missing += (own.is_some() && ready.is_none()) as u32;
-            *to = Some(ready.unwrap_or(&self.engine.sky).clone());
+            *to = ready.or(self.engine.sky.get()).cloned();
         }
         skies
     }
@@ -1080,12 +1246,16 @@ impl Renderer {
     }
 
     /// While there is mist, whatever waits in it has the colours of the sky behind it, from a picture of its own.
-    /// Without mist that is gone. Is it there?
+    /// With `Setup::sky_smaller` that picture is the sky, else it is gone without mist. Is it there?
     fn make_sky_picture(&mut self, wanted: bool) -> bool {
         if !wanted {
             self.drop_sky_picture();
         } else if self.targets.sky.is_none() {
-            let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(SKY_SMALLER));
+            let smaller = match self.gpu.setup.sky_smaller {
+                0 | 1 => SKY_SMALLER,
+                n => n,
+            };
+            let size = [self.targets.width, self.targets.height].map(|n| n.div_ceil(smaller));
             let Ok(new) = SkyPicture::new(&self.gpu, size) else { return false };
             let Ok(seen) = new.light.create_view() else { return false };
             self.pools.show_sky(&self.gpu, Some(seen.into()));
@@ -1107,7 +1277,7 @@ impl Renderer {
         view: &View,
         frame: u64,
     ) {
-        if self.targets.sky.is_none() {
+        if self.targets.sky.is_none() || self.skip & part::SKY_PICTURE != 0 {
             return;
         }
         let skies = self.skies_now(view, frame, &mut 0);
@@ -1135,17 +1305,18 @@ impl Renderer {
         main.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
         let skies = self.skies_now(view, frame, &mut report.baked_lists);
+        let with = |part: u32| self.skip & part == 0;
         let draw_skies = || {
             // After everything solid. A picture of names has numbers for colours, so nobody is in it.
             let heroes = || {
                 let near = self.others.iter().flatten();
                 let near = near.chain(self.steeds.iter().flatten());
                 let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
-                all.filter(|_| !view.names)
+                all.filter(|_| !view.names && with(part::PEOPLE))
             };
             let crowds = || {
                 let all = self.crowds.iter().chain(&self.herds).flatten();
-                all.filter(|_| !view.names)
+                all.filter(|_| !view.names && with(part::PEOPLE))
             };
             for hero in heroes() {
                 hero.draw(&main, &self.pools);
@@ -1153,7 +1324,15 @@ impl Renderer {
             for crowd in crowds() {
                 crowd.draw(&main, &self.pools);
             }
-            Self::lay_skies(&self.engine.whole, &main, &skies, view);
+            match self.engine.small_sky.as_ref().and_then(Later::get).filter(|_| with(part::SKY)).filter(|_| self.targets.sky.is_some()) {
+                Some(small) => {
+                    let _ = main.set_blend_constant_with_gpu_color_dict(&self.engine.whole);
+                    main.set_pipeline(small);
+                    main.draw(3);
+                }
+                None if with(part::SKY) => Self::lay_skies(&self.engine.whole, &main, &skies, view),
+                None => {}
+            }
             for crowd in crowds() {
                 crowd.draw_light(&main, &self.pools);
             }
@@ -1178,14 +1357,21 @@ impl Renderer {
                 Some(g) => self.pipelines.draw_with(g, frame),
                 None => None,
             };
+            let ready = ready.filter(|_| l.variant.alpha != Alpha::Mask || with(part::CUT_OUT));
             report.baked_lists += (l.group.is_some() && ready.is_none()) as u32;
             // The painted look can't cut by a picture, so whole squares would stand there for the leaves.
             // Until the shader that does is ready, there is nothing. Where none will come, they stay.
-            if ready.is_none() && coming && l.variant.alpha == Alpha::Mask {
+            if ready.is_none() && coming && l.variant.alpha == Alpha::Mask && !self.engine.cuts {
                 continue;
             }
-            let baked = &self.engine.baked[l.variant.bits() as usize];
-            main.set_pipeline(ready.unwrap_or(baked));
+            if !with(if ready.is_some() { part::OWN } else { part::BAKED }) {
+                continue;
+            }
+            let bits = l.variant.bits() as usize;
+            let early = self.engine.early.get(bits).and_then(Later::get);
+            let baked = self.engine.baked[bits].get().filter(|_| early.is_none() || with(part::SINGLE));
+            let Some(pipeline) = ready.or(baked).or(early) else { continue };
+            main.set_pipeline(pipeline);
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
         if !sky_done {
@@ -1198,11 +1384,15 @@ impl Renderer {
     }
 
     fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {
+        if !self.engine.glow.iter().all(Later::is_there) {
+            return;
+        }
         for g in self.targets.glow.iter().filter(|g| !g.wide || self.wide.get()) {
             let Ok(pass) = encoder.begin_render_pass(g.pass.unchecked_ref()) else {
                 return;
             };
-            pass.set_pipeline(&g.pipeline);
+            let Some(pipeline) = g.pipeline.get() else { return pass.end() };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, Some(&g.bind));
             let halved = || self.picture().map(|n| (n >> g.halved).max(1));
             let [w, h] = g.fixed.unwrap_or_else(halved).map(|n| n as f32);
@@ -1212,7 +1402,7 @@ impl Renderer {
         }
     }
 
-    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder) {
+    fn draw_tone(&self, encoder: &web_sys::GpuCommandEncoder, bind: &GpuBindGroup) {
         let Ok(screen) = self.context.get_current_texture() else {
             return;
         };
@@ -1223,9 +1413,14 @@ impl Renderer {
         let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
             return;
         };
-        tone.set_pipeline(&self.engine.tone);
-        tone.set_bind_group(0, Some(&self.targets.tone_bind));
-        tone.draw(3);
+        if self.stop == 0 && self.skip & part::TONE == 0 {
+            let first = || self.engine.first_tone.as_ref()?.get();
+            if let Some(pipeline) = self.engine.tone.get().or_else(first) {
+                tone.set_pipeline(pipeline);
+                tone.set_bind_group(0, Some(bind));
+                tone.draw(3);
+            }
+        }
         tone.end();
     }
 
@@ -1302,7 +1497,10 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
         usage |= TRANSIENT_ATTACHMENT;
     }
     let passing = |label, format| sampled_texture(gpu, label, format, size, usage, setup.samples);
-    let far = passing("depth", "depth32float")?;
+    let far = match setup.keeps_depth() {
+        true => sampled_texture(gpu, "depth", "depth32float", size, RENDER_ATTACHMENT | TEXTURE_BINDING, 1)?,
+        false => passing("depth", "depth32float")?,
+    };
     let mut kept = Vec::new();
     let target = obj(&[("loadOp", "clear".into())]);
     if setup.samples > 1 {
@@ -1318,7 +1516,7 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
     let depth = obj(&[
         ("view", view(&far)?),
         ("depthLoadOp", "clear".into()),
-        ("depthStoreOp", "discard".into()),
+        ("depthStoreOp", if setup.keeps_depth() { "store" } else { "discard" }.into()),
         ("depthClearValue", 0.into()),
     ]);
     kept.push(far);
@@ -1450,6 +1648,24 @@ impl Targets {
                 });
             }
         }
+        let warp = match passing.last() {
+            Some(depth) if gpu.setup.keeps_depth() => {
+                let moved = texture(gpu, "moved", gpu.light_format, width, height, usage)?;
+                let target = obj(&[
+                    ("view", view(&moved)?),
+                    ("loadOp", "clear".into()),
+                    ("storeOp", "store".into()),
+                ]);
+                let parts = [view(&light)?, view(depth)?, obj(&[("buffer", (&engine.moves).into())]).into()];
+                Some(Warp {
+                    pass: obj(&[("colorAttachments", list(&[&target]))]),
+                    bind: bind(&engine.warp_layout, &parts),
+                    tone_bind: tone_bind(gpu, engine, &moved, glow_textures.first())?,
+                    light: moved,
+                })
+            }
+            _ => None,
+        };
         let tone_bind = tone_bind(gpu, engine, &light, glow_textures.first())?;
         Ok(Targets {
             width,
@@ -1462,27 +1678,32 @@ impl Targets {
             glow_textures,
             cover: cover.screen(gpu, &engine.asked, width, height)?,
             sky: None,
+            warp,
         })
     }
 }
 
 impl Engine {
-    async fn new(gpu: &Gpu, pools: &Pools, bloom: bool) -> Result<Engine, String> {
+    async fn new(gpu: &Gpu, pools: &Pools, making: &mut Making, bloom: bool) -> Result<Engine, String> {
         let device = &gpu.device;
         let layout_of = |l: &GpuBindGroupLayout| {
             let d = obj(&[("bindGroupLayouts", list(&[l]))]);
             device.create_pipeline_layout(d.unchecked_ref())
         };
-        let module = |code: JsString| {
-            device.create_shader_module(obj(&[("code", code.into())]).unchecked_ref())
+        let module = {
+            let (device, in_two) = (device.clone(), gpu.in_two);
+            move |code: JsString| crate::device::world_module(&device, in_two, code.into())
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 
         let asked = cover::asked(gpu);
 
-        let start = |d: &Object, m| {
-            let p = device.create_render_pipeline_async(d.unchecked_ref());
-            (p.unchecked_into(), m)
+        let start = {
+            let device = device.clone();
+            move |d: &Object, m| {
+                let p = device.create_render_pipeline_async(d.unchecked_ref());
+                (p.unchecked_into(), m)
+            }
         };
         let simple = |m: &web_sys::GpuShaderModule, layout: &JsValue, format: &str| {
             let target = obj(&[("format", format.into())]);
@@ -1520,44 +1741,78 @@ impl Engine {
         let tone_layout = screen_layout(&[
             "texture", "texture", "sampler", "buffer", "texture", "volume", "buffer",
         ])?;
+        let warp_layout = {
+            let part = |binding: u32, kind: &str, what: Object| {
+                obj(&[("binding", binding.into()), ("visibility", 2.into()), (kind, what.into())])
+            };
+            let depth = obj(&[("sampleType", "depth".into())]);
+            let parts = [part(0, "texture", Object::new()), part(1, "texture", depth), part(2, "buffer", Object::new())];
+            let parts: Vec<&JsValue> = parts.iter().map(|p| p.as_ref()).collect();
+            let d = obj(&[("entries", list(&parts))]);
+            device.create_bind_group_layout(d.unchecked_ref()).map_err(|e| message(&e))?
+        };
         let mut orders = Vec::new();
         let steps = wgsl::cut_steps(&pools.sizes);
         let steps = steps.into_iter().zip(&pools.cut).zip(wgsl::ASKS);
         for (((name, code), (layout, _)), asks) in steps {
-            let (module, asked) = (&module, &asked);
-            orders.push(Order::new(name, move || {
+            let (module, device) = (module.clone(), device.clone());
+            let layouts = [layout, &asked].map(JsValue::from);
+            let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
+            let d = obj(&[("bindGroupLayouts", list(&layouts))]);
+            let layout = device.create_pipeline_layout(d.unchecked_ref());
+            // Until plants grow, a picture has none.
+            let when = if name == "grow" { When::Rest } else { When::First };
+            orders.push((when, Order::new(name, move || {
                 let m = module(code.into());
-                let layouts = [layout, asked].map(JsValue::from);
-                let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
-                let d = obj(&[("bindGroupLayouts", list(&layouts))]);
-                let layout = device.create_pipeline_layout(d.unchecked_ref());
                 let d = obj(&[
                     ("layout", layout.into()),
                     ("compute", obj(&[("module", (&m).into())]).into()),
                 ]);
                 let p = device.create_compute_pipeline_async(d.unchecked_ref());
                 (p.unchecked_into(), m)
-            }));
+            })));
         }
         let cut = orders.len();
-
-        for bits in 0..8 {
-            let (module, pipeline_layout) = (&module, &pipeline_layout);
-            orders.push(Order::new(format!("baked look {bits}"), move || {
-                let variant = Variant::from_bits(bits);
-                let m = module(with_halves(gpu.has_f16, wgsl::group(&[], variant.alpha).into()));
-                let d = WorldDescriptor::new(gpu, pipeline_layout, variant);
+        let has_early = making.is_aside() && gpu.setup.floors;
+        for bits in 0..if has_early { 8 } else { 0 } {
+            let (module, start, has_f16) = (module.clone(), start.clone(), gpu.has_f16);
+            let d = WorldDescriptor::new(gpu, &pipeline_layout, Variant::from_bits(bits));
+            orders.push((When::First, Order::new(format!("painted look {bits}"), move || {
+                let m = module(with_halves(has_f16, wgsl::every_look().into()));
                 d.set_module(&m);
                 start(&d.whole, m)
-            }));
+            })));
+        }
+        let early = orders.len() - cut;
+
+        // Of what isn't solid a pixel may be seen through in any case, so there one text is as fast as another.
+        let single = (0..8).map(Variant::from_bits).filter(|v| !has_early || v.alpha == Alpha::Solid);
+        for variant in single.clone() {
+            let (module, start, bits) = (module.clone(), start.clone(), variant.bits());
+            let low = gpu.setup.floors;
+            let (d, has_f16) = (WorldDescriptor::new(gpu, &pipeline_layout, variant), gpu.has_f16);
+            let when = if has_early { When::Rest } else { When::First };
+            orders.push((when, Order::new(format!("baked look {bits}"), move || {
+                let code = match variant.alpha {
+                    Alpha::Solid if low => wgsl::floored(),
+                    Alpha::Mask if low => wgsl::cut_by_picture(),
+                    alpha => wgsl::group(&[], alpha),
+                };
+                let m = module(with_halves(has_f16, code.into()));
+                d.set_module(&m);
+                start(&d.whole, m)
+            })));
         }
 
-        orders.push(Order::new("sky", || {
-            let m = module(wgsl::sky(None).into());
-            let d = WorldDescriptor::sky(gpu, &pipeline_layout);
-            d.set_module(&m);
-            start(&d.whole, m)
-        }));
+        let sky = |code: fn() -> String| {
+            let (module, start, d) = (module.clone(), start.clone(), WorldDescriptor::sky(gpu, &pipeline_layout));
+            move || {
+                let m = module(code().into());
+                d.set_module(&m);
+                start(&d.whole, m)
+            }
+        };
+        orders.push((When::First, Order::new("sky", sky(|| wgsl::sky(None)))));
 
         if bloom {
             for entry in ["first", "down", "up", "shrink", "join"] {
@@ -1568,8 +1823,8 @@ impl Engine {
                     set(&target, "blend", &add);
                 }
                 let vertex = if matches!(entry, "shrink" | "join") { "vs_wide" } else { "vs" };
-                let (module, layout) = (&module, layout_of(&glow_layout));
-                orders.push(Order::new(format!("glow {entry}"), move || {
+                let (module, start, layout) = (module.clone(), start.clone(), layout_of(&glow_layout));
+                orders.push((When::Rest, Order::new(format!("glow {entry}"), move || {
                     let m = module(wgsl::BLOOM.into());
                     let fragment = obj(&[
                         ("module", (&m).into()),
@@ -1582,25 +1837,45 @@ impl Engine {
                         ("fragment", fragment.into()),
                     ]);
                     start(&d, m)
-                }));
+                })));
             }
         }
-        orders.push(Order::new("final colours", || {
-            let m = module(wgsl::TONE.into());
-            let d = simple(&m, &layout_of(&tone_layout), &gpu.canvas_format);
-            start(&d, m)
-        }));
+        let over = |code: String, layout: &GpuBindGroupLayout, format: &str| {
+            let (module, start) = (module.clone(), start.clone());
+            let (layout, format) = (JsValue::from(layout_of(layout)), format.to_string());
+            move || {
+                let m = module(code.into());
+                start(&simple(&m, &layout, &format), m)
+            }
+        };
+        let when = if making.is_aside() { When::Rest } else { When::First };
+        orders.push((when, Order::new("final colours", over(wgsl::TONE.into(), &tone_layout, &gpu.canvas_format))));
+        if making.is_aside() {
+            orders.push((When::First, Order::new("first colours", over(wgsl::first_tone(), &tone_layout, &gpu.canvas_format))));
+        }
+        let is_small = gpu.setup.sky_smaller > 1;
+        if is_small {
+            orders.push((When::First, Order::new("small sky", sky(wgsl::small_sky))));
+        }
+
+        let between = gpu.setup.keeps_depth();
+        if between {
+            orders.push((When::Rest, Order::new("moved picture", over(wgsl::WARP.into(), &warp_layout, gpu.light_format))));
+        }
 
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
         let all = orders.len() + Cover::PIPELINES + trunks;
-        let mut steps = compile(orders, 0, all).await?;
-        let done = steps.split_off(cut);
-        let steps = steps.into_iter().map(|p| p.unchecked_into()).collect();
-        let mut done: Vec<GpuRenderPipeline> =
-            done.into_iter().map(|p| p.unchecked_into()).collect();
+        let mut steps = making.make(orders, 0, all).await?;
+        let mut done = steps.split_off(cut + early);
+        let early = steps.split_off(cut);
+        let warp = done.pop_if(|_| between);
+        let small_sky = done.pop_if(|_| is_small);
+        let first_tone = done.pop_if(|_| making.is_aside());
         let tone = done.pop().expect_throw("tone");
-        let glow = done.split_off(9);
+        let glow = done.split_off(single.clone().count() + 1);
         let sky = done.pop().expect_throw("sky");
+        let mut baked = vec![Later::default(); 8];
+        single.zip(done).for_each(|(v, p)| baked[v.bits() as usize] = p);
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -1619,8 +1894,15 @@ impl Engine {
             pipeline_layout,
             asked,
             cut: steps,
-            baked: done,
+            baked,
+            early,
+            cuts: gpu.setup.floors,
             sky,
+            warp,
+            warp_layout,
+            moves: buffer(gpu, "moves", 64, UNIFORM | COPY_DST)?,
+            small_sky,
+            first_tone,
             tone,
             tone_layout,
             glow,

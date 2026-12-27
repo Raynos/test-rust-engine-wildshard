@@ -72,8 +72,55 @@ repeats what they say.
 | `bloom`         | 0        | 1 adds the glow round bright things            |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
+| `low`           |          | 1: the low graphics, 0: the full ones; without |
+|                 |          | it the menu's setting, which is low on phones. |
+|                 |          | Low is `painted=1`, `density=1`, `sun=0`,      |
+|                 |          | `floors=1`, `aa=1`, `edges=1`, `blades=1`,     |
+|                 |          | `fps=60` and `ms=0`, and each of them in the   |
+|                 |          | address goes before it, as it goes before the  |
+|                 |          | menu's switches                                |
+| `density`       | 0        | pixels drawn for one of the page's own, never  |
+|                 |          | more than the screen has; 0: all that it has.  |
+|                 |          | `scale` in the address goes before it          |
+| `slice`         | 0        | microseconds of a laptop's core that the choice|
+|                 |          | of pages may take of a picture. 0: 3 ms of the |
+|                 |          | machine's own, but as long as it likes where   |
+|                 |          | 100 pictures a second are drawn                |
+| `lead`          | 1        | seconds at top speed that things are asked for |
+|                 |          | before they are needed. Near the ground top    |
+|                 |          | speed is 100 m/s, however slowly one goes      |
+| `early`         | 0        | 1: a picture is sent first, and pages for the  |
+|                 |          | next are chosen while the card draws it. For   |
+|                 |          | Safari, whose worker waits for the card; 1 in  |
+|                 |          | the low graphics                               |
+| `between`       | 0        | 2: draws the world for every second picture    |
+|                 |          | only, and shows that one once more, moved to   |
+|                 |          | where the camera is then. A trial, for `aa=1`  |
+| `worn`          | 0        | with `painted`: 1 loads no picture that no     |
+|                 |          | shader reads, and has room for half as many,   |
+|                 |          | 2 no near page either; 2 in the low graphics   |
+| `bench`         |          | 180: flies three minutes by itself, and shows  |
+|                 |          | what it measured                               |
+| `stop`          | 0        | to find out what costs what: 1 only clears the |
+|                 |          | picture, 2 chooses pages too and draws nothing |
+| `reads`         | 1        | the card's counts are read once in so many     |
+|                 |          | pictures                                       |
+| `blades`        | 0        | so many pixels wide are blades of grass at     |
+|                 |          | least; 1 in the low graphics                   |
+| `edges`         | 0        | 1 smooths the stairs of edges in the last      |
+|                 |          | step. For `aa=1`, and low graphics have it     |
+| `painted`       | 0        | 1: the painted look also close by; of zones'   |
+|                 |          | own shaders only skies and what is cut out of  |
+|                 |          | a picture, as leaves are. 2: the ground's too  |
+| `skies`         | 1        | the sky is drawn so many times smaller each    |
+|                 |          | way, 1 to 8, and then laid behind the rest     |
 | `hiding`        | 1        | leave out what near ground and buildings hide, |
 |                 |          | where that saves time                          |
+| `hold`          | 0        | so many pictures a second to hold: it takes    |
+|                 |          | the largest picture that can, at least half of |
+|                 |          | the screen each way. 0: `ms` decides           |
+| `fps`           | 0        | so many pictures a second are enough; 0: as    |
+|                 |          | many as the screen shows                       |
 | `ms`            | 6        | milliseconds a frame may take on the card; 0   |
 |                 |          | for no limit. The picture gets smaller first,  |
 |                 |          | down to 0.7 of the screen each way, then       |
@@ -84,7 +131,9 @@ repeats what they say.
 | `live`          | `all`    | Metres at which real shaders fade out          |
 | `w`, `h`        | window   | Fixed picture size in pixels                   |
 | `scale`         | 1        | Picture size as a part of the window's         |
-| `pools`         | fits     | `large`, `middle`, `small` or `tiny`, below    |
+| `pools`         | fits     | one of the sizes in the table below            |
+| `pages`         |          | so many pages in place of what that size has   |
+| `tiles`         |          | the same for tiles of pictures                 |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4                      |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
@@ -95,6 +144,10 @@ repeats what they say.
 | `swap`          | 1        | 0 compiles new groups but never shows them     |
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
+| `makers`        | 0        | so many helpers make every pipeline first, on  |
+|                 |          | cards of their own (for Safari)                |
+| `fresh`         | 0        | a number: as if this card had never seen any   |
+|                 |          | shader of ours, anew for each number           |
 | `lacks`         | none     | As if the card lacked these: `astc`, `f16`,    |
 |                 |          | `light` for the small format of light, `times`,|
 |                 |          | `limits` for all beyond what each one has, and |
@@ -126,9 +179,15 @@ twice, or when the last visit died while loading, and the next visit starts with
 | Size     | Card memory | Taken when                            |
 | -------- | ----------: | ------------------------------------- |
 | `large`  |    1,382 MB | nothing is known                      |
-| `middle` |      965 MB | `large` was lost, or there are 8 GB   |
-| `small`  |      723 MB | a phone, or less than 8 GB            |
-| `tiny`   |      287 MB | never by itself, for quick checks     |
+| `middle` |      965 MB | the card isn't Apple's, 8 GB, or a loss |
+| `small`  |      723 MB | less than 8 GB                        |
+| `phone`  |      472 MB | a phone whose card isn't Apple's      |
+| `iphone` |      395 MB | an iPhone, or a phone nobody knows    |
+| `tiny`   |      176 MB | never by itself: the last way out     |
+
+The report names the size (`pools`), and in how many buffers its pages lie. In the last three every list holds at
+least twice the most that the ten zones put into it. If one is full all the same, what is farthest is left out, the
+report has the line `full`, and a phone sends one by itself.
 
 When the card goes away the page waits 1.5 s, opens it again (`crates/client/src/loss.rs`) and
 compiles one shader at a time from then on. The first time it only stops
@@ -157,18 +216,18 @@ nothing at all comes from the card for 10 s, or for 25 s while shaders are being
 again, at most three times. The first time takes nothing away from the picture. If it isn't open after 30 s, the page loads itself again, at most three times in ten minutes
 (`crates/gpu/src/reports.rs`). After that a message says so.
 
-With `middle` the card may be two frames behind. With `small` it is one, and the picture has one
+With `middle` the card may be two frames behind. With `small` and less it is one, and the picture has one
 sample for each pixel instead of four, whatever `ahead` and `aa` say.
 
 Detail follows what the pages hold, at most one row of pixels for every 25 of them
-(`PoolSizes::rows`): 960 rows with `small`. A phone held upright has more rows than that, and so
+(`PoolSizes::rows`): 960 rows with `small`, 655 with `phone` and 491 with `iphone`. A phone held upright has more rows than that, and so
 small that nobody sees the coarser shapes.
 
 With noclip off the flying camera waits up to about two seconds where the solid shapes ahead of it
 aren't loaded yet. `held` in the numbers counts those frames, and the steps on foot.
 
-The canvas has at most 3 million pixels with `middle` and 1.5 million with `small`. With those
-two it also shrinks when the smallest picture (0.7) still takes too long for three seconds: then
+The canvas has at most 3 million pixels with `middle`, 1.5 million with `small` and 1 million with less. With
+all of those it also shrinks when the smallest picture (0.7) still takes too long for three seconds: then
 the canvas gets as small as that picture was, which nobody sees, and frees half its memory. It
 never grows again until the page is opened anew. A size in the address (`w`, `h`) stands.
 
@@ -523,6 +582,14 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `grow: 0..1` gives every tree that nothing coarser replaces this much of its width, at any
 // distance, and `paint: "crowns"` paints them red. 0 is without them.
 // `detailFrom: pose` picks all detail as seen from there, while the camera is elsewhere.
+// `hold` asks for nothing more and copies nothing, `send: 256` copies at most so many KiB in each
+// picture, and `writes: 119` makes so many calls more that send 64 bytes to the card for nothing.
+// `lead: 0.25` and `early: 1` are the address's for as long as the mode holds. `skip` leaves out single parts of
+// a picture: 1 everybody with bones, 2 the sky's own picture, 4 what the zones' own shaders draw,
+// 8 what is painted, 16 the sky, 32 the glow, 64 the last step, 128 the depth picture for hiding. With 256 what is cut out
+// is painted too, and with 512 the painted look is the one of the first pictures, where there is one (`makers`).
+// `between: 0` or `2` is the address's, if that has it too. `repeat: 4` chooses and draws four times for one picture, so
+// that the card has no pause and its time says what the work is.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner

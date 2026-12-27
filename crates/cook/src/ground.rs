@@ -105,7 +105,7 @@ fn upward(p: [Vec3; 3], mirrored: bool, both: bool) -> Option<Vec3> {
 }
 
 /// Shares of the three corners at a place, seen from above.
-fn shares(p: [Vec3; 3], x: f32, z: f32) -> Option<[f32; 3]> {
+pub(crate) fn shares(p: [Vec3; 3], x: f32, z: f32) -> Option<[f32; 3]> {
     let [a, b, c] = p.map(|p| glam::DVec2::new(p.x as f64, p.z as f64));
     let at = glam::DVec2::new(x as f64, z as f64);
     let whole = (b - a).perp_dot(c - a);
@@ -360,12 +360,19 @@ impl Ground {
 
     fn spot(&self, i: usize, l: &Layer, sources: &[Source], sets: &[Set]) -> Option<(u32, Spot)> {
         let (s, k) = self.placed[l.placed as usize];
-        let (set, src) = (&sets[s], &sources[sets[s].mesh]);
-        let p = corners(src, set, k, l.tri as usize);
-        let w = shares(p, middle(i % SIDE), middle(i / SIDE))?;
-        let ids = src.tris[l.tri as usize].map(|v| v as usize);
+        let at = Vec2::new(middle(i % SIDE), middle(i / SIDE));
+        spot_on(&sources[sets[s].mesh], &sets[s], k, l.tri as usize, at, STEP)
+    }
+}
+
+/// The spot of a triangle of one copy that lies under a place, seen from above. It stands for `size` metres each way.
+pub(crate) fn spot_on(src: &Source, set: &Set, k: usize, tri: usize, at: Vec2, size: f32) -> Option<(u32, Spot)> {
+        let p = corners(src, set, k, tri);
+        let w = shares(p, at.x, at.y)?;
+        let ids = src.tris[tri].map(|v| v as usize);
         let to = &set.list[k];
-        let face = Vec3::new(-l.slope.x, 1.0, -l.slope.y).normalize();
+        let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
+        let face = if face.y < 0.0 { -face } else { face };
         let normal = if src.flat {
             face
         } else {
@@ -378,7 +385,7 @@ impl Ground {
             let t = ids.map(|v| src.uv[v]);
             uv = t[0] * w[0] + t[1] * w[1] + t[2] * w[2];
             let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
-            uv_size = ((t[1] - t[0]).perp_dot(t[2] - t[0]).abs() / area.max(1e-9)).sqrt() * STEP;
+            uv_size = ((t[1] - t[0]).perp_dot(t[2] - t[0]).abs() / area.max(1e-9)).sqrt() * size;
         }
         let mix = |list: &[glam::Vec4], or: glam::Vec4| {
             if list.is_empty() { or } else { (0..3).map(|c| list[ids[c]] * w[c]).sum() }
@@ -392,10 +399,9 @@ impl Ground {
             extra: mix(&src.extra, glam::Vec4::ZERO),
             light: [1.0, 1.0],
             space: set.space,
-            size: STEP,
+            size,
             origin: to.to.translation.into(),
         }))
-    }
 }
 
 /// The light that falls on level ground, as the renderer adds it up.

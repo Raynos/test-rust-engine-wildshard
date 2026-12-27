@@ -64,7 +64,7 @@ mod card {
     use super::*;
     use crate::device::Gpu;
     use crate::gently::Order;
-    use crate::hero::{FRAGMENT, Maker, VERTEX, one_by_one, whole};
+    use crate::hero::{FRAGMENT, Maker, VERTEX, whole};
     use crate::js::{FrameQueue, list, message, obj};
     use crate::pipelines::{blend_add, depth_state};
     use crate::pools::{COPY_DST, Pools, UNIFORM, buffer};
@@ -165,7 +165,7 @@ mod card {
                 ]);
                 t.start(&d, m)
             });
-            let mut done = one_by_one(vec![order]).await?;
+            let mut done = t.one_by_one(vec![order]).await?;
             Ok(Self {
                 pipeline: done.pop().expect_throw("a pipeline").unchecked_into(),
                 groups,

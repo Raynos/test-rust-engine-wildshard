@@ -39,8 +39,10 @@ pub mod frame {
     pub const PARTS: [&str; 9] = [
         "move", "stream", "pages", "tables", "list", "things", "draw", "rest", "others",
     ];
-    /// The last 18 minutes at 120 frames a second.
+    /// The last 18 minutes at 120 frames a second: 26 MB.
     pub const ROWS: usize = 1 << 17;
+    /// Of a phone, where all memory counts: the last 9 minutes at 60 frames a second, 6.6 MB.
+    pub const ROWS_OF_PHONES: usize = 1 << 15;
 }
 
 /// Times the parts of a frame on the drawing worker, always. Looking at the clock costs well under a microsecond.
@@ -237,8 +239,9 @@ pub enum Now {
     Easing,
     CutLeft,
     WantLeft,
-    /// Bytes sent to the graphics card so far.
+    /// Bytes sent to the graphics card so far, and in how many calls.
     Written,
+    Writes,
     /// The longest the card kept us waiting, in milliseconds.
     LongestWait,
     /// When one could fly, on the drawing worker's clock in milliseconds. 0 before that.
@@ -878,6 +881,7 @@ pub fn results(f: &Facts) -> String {
         ("cut_left", Now::CutLeft),
         ("want_left", Now::WantLeft),
         ("bytes_written", Now::Written),
+        ("writes", Now::Writes),
         ("longest_wait_ms", Now::LongestWait),
         ("flies_at_ms", Now::FliesAt),
         ("near_px", Now::NearPx),

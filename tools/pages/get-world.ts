@@ -17,7 +17,7 @@ import { zstdDecompressSync } from 'node:zlib';
 const REPO = 'Raynos/test-rust-engine-wildshard', TAG = 'online-demo';
 /** The plain name of a file, or null if it belongs to another release than `made`, such as "-45". */
 export function plain(name: string, made: string): string | null {
-  const end = /^(.+)(-\d+)(\.(?:wsworld|kinds|winds|water|carries|ways|tables))$/.exec(name);
+  const end = /^(.+)(-\d+)(\.(?:wsworld|kinds|winds|water|carries|ways|tables|floor))$/.exec(name);
   if (!end) return name;
   return end[2] === made ? end[1]! + end[3]! : null;
 }

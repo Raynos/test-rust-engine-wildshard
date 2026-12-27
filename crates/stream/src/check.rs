@@ -579,6 +579,23 @@ pub fn uses(b: &Brain) -> [[[f32; 3]; 2]; 3] {
     out
 }
 
+/// All shapes and near pages that something needs: content, group, is it near pages, is it in view, pages.
+pub fn holders(b: &Brain) -> Vec<(u32, u32, bool, bool, u32)> {
+    let mut seen = vec![false; b.pages.assets.len()];
+    let mut in_view = std::collections::HashSet::new();
+    for n in b.nodes.iter().filter(|n| n.is(USED) && !n.is(FIXED) && !n.is(crate::brain::UNSEEN)) {
+        seen[n.asset as usize] = true;
+        in_view.insert(crate::brain::key(b.places[n.cell as usize].content, n.group));
+    }
+    let live = b.pages.assets.iter().enumerate().filter(|(_, a)| a.state == State::Live && a.refs > 0);
+    live.map(|(i, a)| {
+        let near = a.key as u32 & NEAR != 0;
+        let view = if near { in_view.contains(&(a.key & !u64::from(NEAR))) } else { seen[i] };
+        ((a.key >> 32) as u32, a.key as u32 & !NEAR, near, view, u32::from(a.n))
+    })
+    .collect()
+}
+
 /// What is on: zone, group, pages, and the finer groups that stand in for a part of it.
 pub fn standing(b: &Brain) -> Vec<([u32; 3], Vec<u32>)> {
     let on = (0..b.nodes.len()).filter(|&i| b.nodes[i].is(USED) && b.nodes[i].is(ON) && !b.nodes[i].is(FIXED));

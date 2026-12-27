@@ -70,7 +70,8 @@
   const kindOf = (file, world) => (file.startsWith(`${world}-`) ? file.slice(world.length + 1) : file).replace(/\.travel$/, "");
   const nameOf = (kind) => kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   const inside = (kind) => (kind === HOME ? "in the village" : `in ${nameOf(kind)}`);
-  const picture = (kind, wide) => (wide && kind === HOME ? "./loading.webp" : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
+  const homeWide = matchMedia("(max-aspect-ratio: 62/100)").matches ? "./loading-tall.webp" : "./loading.webp"; // as in index.html
+  const picture = (kind, wide) => (wide && kind === HOME ? homeWide : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
 
   // ---- what the menu knows -------------------------------------------------------------------
 
@@ -87,6 +88,8 @@
   let sheet = null, turn = 0;
   /** The camera still stands where the engine put it at the start. */
   let atStart = true;
+  /** `bench=180`: the benchmark flies three minutes, and begins by itself. */
+  const IS_LONG = new URLSearchParams(location.search).get("bench") === "180";
   /** What was asked for before the world was there: the benchmark or the tour. */
   let later = null;
   /** For `web/benchmark.js`, and `place()` for whatever goes with the place where the player is. */
@@ -268,7 +271,7 @@
   set(items["Play with others"].fact, "online");
   const nav = make("nav", "", play, come, soon, withOthers, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
-  set(items.Benchmark.fact, "one minute");
+  set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
   const board = make("section", "sheet");
   board.hidden = true;
 
@@ -582,7 +585,7 @@
     setMode("measuring");
     engine().stop();
     engine().overlay?.(false);
-    const report = await window.benchmark.start({ onProgress: ({ text }) => { if (text) set(note, howToStop(text)); else note.remove(); } })
+    const report = await window.benchmark.start({ isLong: IS_LONG, onProgress: ({ text }) => { if (text) set(note, howToStop(text)); else note.remove(); } })
       .catch((error) => window.benchmark.facts(error));
     note.remove();
     if (mode === "gone") return;
@@ -698,6 +701,7 @@
     if (!engine() || engine().overlay) {
       rows.push(choices("Numbers in the corner", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
     }
+    rows.push(...graphicsRow());
     if (!engine() || engine().mouseSpeed) {
       const speed = touch ? "Look speed" : "Mouse speed", now = make("output", "", `${(saved.mouse ?? 1).toFixed(1)} ×`), range = make("input");
       Object.assign(range, { type: "range", min: 0.2, max: 3, step: 0.1, value: saved.mouse ?? 1 });
@@ -722,6 +726,50 @@
     if (!engine() || !loading?.copyDetails) return [];
     const copy = button("choice", () => loading.copyDetails(copy), "Copy details");
     return [make("div", "setting", make("span", "", "Something looks wrong?"), make("div", "choices", copy))];
+  }
+
+  /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.
+   *  Low and High set every switch, and Custom only says that one of them stands elsewhere. */
+  function graphicsRow() {
+    const was = window.graphics, asked = option("low"), box = make("div");
+    if (!was) return [];
+    box.style.display = "contents";
+    const want = { low: asked === null ? was.low : !["0", "false"].includes(asked), own: { ...was.own } };
+    const word = () => JSON.stringify([want.low, Object.entries(want.own).sort()]), before = word();
+    const load = () => {
+      try {
+        localStorage.setItem("engine2.graphics", want.low ? "low" : "full");
+        localStorage.setItem("engine2.graphics.own", JSON.stringify(want.own));
+      } catch { return void set(help, "This browser lets the page keep nothing, so it can't be changed here."); }
+      const url = new URL(location.href), old = url.search;
+      for (const name of ["low", "density", "scale", "sun", "bloom", "aa"]) url.searchParams.delete(name);
+      if (url.search === old) location.reload(); else location.replace(url);
+    };
+    const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more pictures a second.");
+    const paint = () => {
+      const base = was.sets[want.low ? "low" : "high"], now = { ...base, ...want.own }, onOff = [["On", true], ["Off", false]];
+      const one = (name, key, options) => choices(name, now[key], options, (value) => {
+        if (value === base[key]) delete want.own[key]; else want.own[key] = value;
+        paint();
+      });
+      const preset = Object.keys(want.own).length ? "custom" : want.low ? "low" : "high";
+      const all = choices("Graphics", preset, [["Low", "low"], ["High", "high"], ["Custom", "custom"]], (name) => {
+        [want.low, want.own] = [name === "low", {}];
+        paint();
+      });
+      all.querySelector(".choices").lastChild.disabled = true;
+      const at = [...box.querySelectorAll("button")].indexOf(document.activeElement);
+      box.replaceChildren(all,
+        one("Pixel density", "density", [["1×", 1], ["1.25×", 1.25], ["1.5×", 1.5], ["2×", 2]]),
+        one("Shadows", "sun", onOff),
+        one("Bloom", "bloom", onOff),
+        // A phone's sizes of memory have one sample a pixel, whatever is picked: `share.rs`.
+        ...(was.phone ? [] : [one("Smooth edges", "aa", onOff)]),
+        help, ...(word() === before ? [] : [make("div", "setting", make("span", "", "It takes a new start"), make("div", "choices", button("choice", load, "Load the page again")))]));
+      box.querySelectorAll("button")[at]?.focus();
+    };
+    paint();
+    return [box];
   }
 
   /** Whose work is in it, and the licence that has to come along. Not a page of its own: `isolate.js` answers every
@@ -998,7 +1046,7 @@
     if (document.activeElement === soon) play.focus({ preventScroll: true });
     soon.hidden = true;
     items.Benchmark.button.disabled = false;
-    set(items.Benchmark.fact, "one minute");
+    set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
     root.dataset.flies = "";
@@ -1047,6 +1095,7 @@
   const named = option("world") ?? WORLD, onPage = option("zone") ? null : zonesOnPage(named);
   if (onPage) useZones(onPage, named);
   if (before) setMode("waiting");
+  else if (IS_LONG) void measure();
   else play.focus({ preventScroll: true });
   // `loading.js` runs before this.
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });

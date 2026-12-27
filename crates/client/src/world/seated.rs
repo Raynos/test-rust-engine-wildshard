@@ -32,8 +32,10 @@ const FIRST_THROUGH: u32 = 8 + OWN_LISTS[0];
 const BLOCKS_A_FRAME: usize = 32;
 /// With more zones to write than this, all are written at once.
 const FEW: usize = 256;
-/// The shader of a sky that one sees goes before others, as if it had been wanted so many seconds ago.
-const FIRST: f64 = 3_600.0;
+/// Metres in a second of who flies fast. A zone's shaders are wanted when that one could be there, so the nearest are made first.
+const FLIES: f64 = 40.0;
+/// Its sky a little before all else, in seconds.
+const SKY_FIRST: f64 = 0.5;
 /// The streamer needs four frames to look at all places, and may be in the middle.
 const QUIET: u32 = 8;
 
@@ -118,6 +120,8 @@ struct File {
 #[derive(Clone, Copy)]
 struct InTables {
     materials: u32,
+    /// The first of its rows of textures, which are four words each.
+    textures: u32,
     lamps: u32,
     live: u32,
     /// The first word of its tiles.
@@ -435,7 +439,7 @@ impl World {
     }
 
     fn open_tables(&mut self, r: &mut Renderer, s: Seat) -> Option<()> {
-        let is_here = self.kind_away(s.content) <= BESIDE;
+        let away = self.kind_away(s.content);
         let k = &mut self.kinds[s.content as usize];
         let (f, pools) = (&k.facts, &r.pools);
         let n = needs::of(f)[TABLES];
@@ -449,12 +453,6 @@ impl World {
         // Textures, then their mips, then the tiles. Every stretch is a multiple of four words.
         let mips = words.first + f.textures.len() as u32 * 4;
         let tiles = mips + f.mips.len() as u32 * 4;
-        let first = words.first / 4;
-        let rows = f.materials.iter().map(|m| MaterialRow {
-            textures: m.textures.map(|t| if t == NONE { NONE } else { first + t }),
-            ..*m
-        });
-        pools.write_materials(materials.first, &rows.collect::<Vec<_>>());
         k.lamps.clear();
         k.moved_at = f64::NAN; // its movers carry some of them
         k.lamps.extend(f.lamps.iter().map(|l| LampRow {
@@ -482,11 +480,13 @@ impl World {
         pools.write_tex_table(tiles, &vec![NONE; f.head.tiles as usize]);
         k.at.tables = Some(InTables {
             materials: materials.first,
+            textures: words.first / 4,
             lamps: lamps.first,
             live: live.first,
             tiles,
         });
-        k.request(r, self.own_shaders, TABLES, is_here);
+        k.write_materials(pools);
+        k.request(r, self.own_shaders, TABLES, away);
         k.light();
         k.write_bits(r, &self.tables.baked);
         self.tables.change(s.content, true);
@@ -661,6 +661,7 @@ impl World {
     }
 
     fn open_shaders(&mut self, r: &mut Renderer, n: usize) -> Option<()> {
+        let away = self.kind_away(n as u32);
         let k = &mut self.kinds[n];
         let through = |kind: u32| !solid(Variant::from_bits(kind as u8)) as usize;
         let mut count = [0; 2];
@@ -670,7 +671,7 @@ impl World {
         if (0..2).any(|i| lists[i].len() < count[i]) {
             return None;
         }
-        k.request(r, self.own_shaders, SHADERS, false);
+        k.request(r, self.own_shaders, SHADERS, away);
         let sheets = k.facts.looks.iter().enumerate();
         let sheets = sheets.filter(|(_, l)| through(l.variant) == 1);
         // When there are too few for that, those with one shader share a list.
@@ -959,6 +960,26 @@ impl Kind {
         list.filter(|_| self.at.shaders && self.at.tables.is_some()).unwrap_or(0)
     }
 
+    /// Puts on this picture of its floors, or takes it off.
+    pub(super) fn wear(&mut self, r: &Renderer, floor: Option<Worn>, baked: &[u32; 8]) {
+        self.floor = floor;
+        self.write_materials(&r.pools);
+        self.write_bits(r, baked);
+    }
+
+    fn write_materials(&self, pools: &Pools) {
+        let Some(t) = self.at.tables else { return };
+        let rows = self.facts.materials.iter().map(|m| MaterialRow {
+            textures: m.textures.map(|id| if id == NONE { NONE } else { t.textures + id }),
+            ..*m
+        });
+        let mut rows: Vec<_> = rows.collect();
+        if let Some(f) = &self.floor {
+            f.wear(&mut rows);
+        }
+        pools.write_materials(t.materials, &rows);
+    }
+
     /// Which draw list each material is on: that of its own shader, or a baked one.
     fn write_bits(&self, r: &Renderer, baked: &[u32; 8]) {
         let Some(tables) = self.at.tables else {
@@ -973,23 +994,31 @@ impl Kind {
             .looks
             .iter()
             .zip(&self.through)
-            .map(|(l, sheet)| {
+            .enumerate()
+            .map(|(i, (l, sheet))| {
                 let list = own(Some(sheet)).or_else(|| own(self.lists.get(l.job as usize)));
-                l.bits | list.unwrap_or(baked[l.variant as usize & 7]) << 4
+                let list = list.filter(|_| !self.own.passes_by(&self.facts, i));
+                // The painted look of what is solid has room for a layer: floor.wgsl. A list of its own has that look
+                // too where no shader was asked for.
+                let has_shader = self.jobs.get(l.job as usize).is_some_and(|&h| h != Handle::NONE);
+                let is_painted = (list.is_none() || !has_shader) && Variant::from_bits(l.variant as u8).alpha == Alpha::Solid;
+                let floor = self.floor.as_ref().filter(|_| is_painted).map_or(0, |f| f.bits(i));
+                l.bits | floor | list.unwrap_or(baked[l.variant as usize & 7]) << 4
             });
         r.pools
             .write_material_bits(tables.materials, &bits.collect::<Vec<_>>());
     }
 
     /// Asks for those of its shaders that go with this seat. One that is refused, because it was blamed for a lost
-    /// card or because the list is full, draws as baked. `first`: before all that nobody sees yet.
-    fn request(&mut self, r: &mut Renderer, own_shaders: bool, rung: usize, first: bool) {
-        let now = gpu::js::now_ms() / 1000.0 - if first { FIRST } else { 0.0 };
+    /// card or because the list is full, draws as baked. `away`: metres to the nearest zone of this kind.
+    fn request(&mut self, r: &mut Renderer, own: Shaders, rung: usize, away: f32) {
+        let now = wanted_at(away, rung);
         let uses = Uses {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
         };
+        self.own = own;
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| own_shaders && needs::rung_of(j.1.0) == rung) {
+        for (i, (job, code)) in jobs.filter(|j| own.has(&self.facts, j.0) && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, uses, code, now)
@@ -1026,11 +1055,19 @@ impl Kind {
         job.filter(|&h| h != Handle::NONE)
     }
 
-    /// The camera sees its sky, or should: its shader goes before all others, and one that was thrown out is made again.
-    pub(super) fn hurry_sky(&mut self, r: &mut Renderer, own_shaders: bool) {
-        let state = self.sky_job().map(|h| r.pipelines.state(h));
-        if matches!(state, Some(State::Queued | State::Dropped)) {
-            self.request(r, own_shaders, TABLES, true);
+    /// The camera sees its sky, or should, so one that was thrown out is made again.
+    pub(super) fn keep_sky(&mut self, r: &mut Renderer, own: Shaders, away: f32) {
+        if self.sky_job().is_some_and(|h| r.pipelines.state(h) == State::Dropped) {
+            self.request(r, own, TABLES, away);
+        }
+    }
+
+    /// Those of its shaders that still wait for their turn get it by how far the camera is now.
+    pub(super) fn hurry(&self, r: &mut Renderer, away: f32) {
+        for (job, &h) in self.facts.jobs.iter().zip(&self.jobs) {
+            if h != Handle::NONE && r.pipelines.state(h) == State::Queued {
+                r.pipelines.set_deadline(h, wanted_at(away, needs::rung_of(job)));
+            }
         }
     }
 
@@ -1041,6 +1078,12 @@ impl Kind {
         let known = (sky as usize) < self.facts.materials.len();
         Some((file.spaces, tables.materials + if known { sky } else { 0 }))
     }
+}
+
+/// When the shaders of this rung are wanted, in seconds, of a zone so many metres away.
+fn wanted_at(away: f32, rung: usize) -> f64 {
+    let sky = if rung == TABLES { SKY_FIRST } else { 0.0 };
+    gpu::js::now_ms() / 1000.0 + f64::from(away) / FLIES - sky
 }
 
 /// One field, for `wgsl/grow.wgsl`.
@@ -1061,7 +1104,8 @@ fn write_field(pools: &Pools, f: &Facts, p: &Plants, i: usize, share: f32) {
 fn write_plants(pools: &Pools, f: &Facts, p: &Plants) {
     let shapes = f.plant_shapes.iter().map(|s| PlantShapeRow {
         cluster: PlacedRow::cluster_word(p.pages + s.page, 64, s.first_cluster as u32),
-        clusters: s.clusters,
+        clusters: s.clusters.min(255) as u8,
+        blades: (plants::blade(&f.plant_pages, s) * 2_000.0).round().min(255.0) as u8,
         lean: s.lean.map(|l| (l * 127.0) as i8),
         error: s.error,
         radius: s.radius,

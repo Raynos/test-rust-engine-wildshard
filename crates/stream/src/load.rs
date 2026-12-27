@@ -240,7 +240,7 @@ impl Brain {
             user = self.nodes[user as usize].same_next;
         }
     }
-    fn number(&self, ticket: u32) -> u32 {
+    pub(crate) fn number(&self, ticket: u32) -> u32 {
         self.tickets[ticket as usize].serial * TICKETS as u32 + ticket
     }
 
@@ -282,6 +282,9 @@ impl Brain {
             Payload::Pages(s) => h & TILE == 0 && s.len() == expected
                 && s.iter().all(|&n| (1..=crate::blocks::FULL as u8).contains(&n)),
         });
+        let content = (self.asset(h).key >> 32) as usize;
+        let mut read = [TexRef::default(); MAX_TEX];
+        let record = record.map(|r| Record { tex: self.only_read(content, r.tex, &mut read), ..r });
         let Some((kids, tex, ups, [kids_n, tex_n, ups_n])) = record.and_then(|r| self.store_record(&r, if self.winners.on { ups } else { &[] })) else {
             self.stats.retries += 1;
             self.ask_again(h);
@@ -310,6 +313,22 @@ impl Brain {
             user = self.nodes[user as usize].same_next;
         }
         true
+    }
+
+    /// Those of a group's textures that anything reads: see `Brain::read_only`.
+    fn only_read<'a>(&self, content: usize, all: &'a [TexRef], room: &'a mut [TexRef; MAX_TEX]) -> &'a [TexRef] {
+        let Some(reads) = self.reads.get(content).filter(|r| !r.is_empty() && all.len() <= MAX_TEX) else { return all };
+        let read = |t: &TexRef| {
+            let tiles = t.block as usize..t.block as usize + t.count() as usize;
+            // What nobody knows is loaded.
+            reads.get(tiles).is_none_or(|r| r.iter().any(|&why| why != 0))
+        };
+        let mut n = 0;
+        for t in all.iter().filter(|t| t.is_near() || read(t)) {
+            room[n] = *t;
+            n += 1;
+        }
+        &room[..n]
     }
 
     fn store_record(&mut self, r: &Record, ups: &[ChildRef]) -> Option<(u32, u32, u32, [u8; 3])> {
@@ -380,7 +399,7 @@ impl Brain {
         if card || !self.seats.unlimited || self.cfg.lead_mul != 1.0 || self.path != [0.0; 3] {
             return None;
         }
-        let leads = [self.cfg.lead_s, self.cfg.tile_lead_s].map(|s| s * self.stats.margin * self.top);
+        let leads = [self.cfg.lead_s, self.cfg.tile_lead_s].map(|s| s * self.stats.margin * self.pace);
         (leads[0] >= 0.0 && leads[1] >= 0.0).then_some(leads)
     }
 
@@ -409,7 +428,7 @@ impl Brain {
     #[inline]
     fn wanted(&self, [eye, path]: [f32; 2], [reach, cap, held]: [f32; 3], lead_s: f32, [have, seen]: [bool; 2]) -> (bool, f32) {
         let held = loads_to(held);
-        let mut lead = lead_s * self.stats.margin * self.top;
+        let mut lead = lead_s * self.stats.margin * self.pace;
         let reach = self.loads_from([reach, cap], seen).min(held);
         if !seen {
             lead = lead.min(reach);
@@ -570,11 +589,14 @@ impl Brain {
 
     /// Looks at one finer group that isn't linked yet. Returns how long it can be ignored.
     fn consider(&mut self, parent: u32, bit: u32, cell: u32, at: V3, k: &ChildRef, sure: bool) -> f32 {
+        if k.error < self.cfg.finest {
+            return LONG;
+        }
         let bx = k.bounds();
         // Most are far off, whoever sees them.
         let far = k.error * self.reach;
         let eye = box_dist(at, &bx);
-        let gap = eye - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.top).max(len(self.path)));
+        let gap = eye - (far * self.cfg.lead_mul.max(1.0) + (self.cfg.lead_s * self.stats.margin * self.pace).max(len(self.path)));
         if gap > FAR_OFF {
             return gap;
         }
@@ -606,6 +628,9 @@ impl Brain {
     /// Most aren't wanted even if they are in the view, and what is outside is wanted within less. So where
     /// something lies matters only for the few whose distance could shorten the sleep.
     fn consider_round(&mut self, [parent, bit, cell]: [u32; 3], at: V3, k: &ChildRef, page: f32, slack: f32) -> f32 {
+        if k.error < self.cfg.finest {
+            return slack;
+        }
         let bx = k.bounds();
         let eye = box_dist(at, &bx);
         let gap = eye - (k.error * self.reach + page);
@@ -934,7 +959,7 @@ impl Brain {
         let at = self.local(n.cell);
         let reach = self.loads_from([reach, n.cap], !n.is(UNSEEN)).min(self.held(n));
         let least = self.nearest(at, n.cell, n.group, false);
-        let mut t = (box_dist(at, &n.bx).max(least) - reach) / self.top;
+        let mut t = (box_dist(at, &n.bx).max(least) - reach) / self.pace;
         if t > 0.0 {
             let to = sub(std::array::from_fn(|k| (n.bx[k] + n.bx[k + 3]) * 0.5), at);
             let ahead = dot(to, self.path) / (len(to) * len(self.path)).max(1.0);
@@ -958,7 +983,7 @@ impl Brain {
         let at = self.local(n.cell);
         if reach < 0.0 {
             let to = at[0].abs().max(at[2].abs()) - PITCH * 0.5;
-            let need_at = self.now + f64::from(to / self.top);
+            let need_at = self.now + f64::from(to / self.pace);
             return if to > 0.0 { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from((-reach).log2()), -reach) };
         }
         let need_at = self.need_at(who, reach);
@@ -979,7 +1004,7 @@ impl Brain {
         let missing = need_at <= self.now;
         let worst = -f64::from(px.max(1.0).log2());
         let ladder = self.ladder(reach);
-        let soon = f64::from((away - ladder) / self.top);
+        let soon = f64::from((away - ladder) / self.pace);
         let rank = if missing && shape && px >= LADDER_PX {
             if seen || !self.winners.on || !self.opening() { LADDER + worst } else { LADDER_LATER + worst }
         } else if missing && seen {
@@ -1317,7 +1342,7 @@ mod tests {
         let world = World::nine_kinds(1, 1, true, 650);
         for (view_first, fades) in [(false, &[0.0f32][..]), (true, &[0.0, 0.3, 2.0])] {
             let mut b = Brain::new(Config { view_first, ..Config::laptop() }, &world).unwrap();
-            b.top = 81.75;
+            (b.top, b.pace) = (81.75, 81.75);
             b.stats.margin = 0.73;
             b.cfg.tile_lead_s = 0.0;
             let [page, tile] = b.round_leads().unwrap();
