@@ -327,6 +327,14 @@ pub enum Now {
     WalkRescued,
     /// How high the card found the water around the hero, in metres of the cell, or less than -1e5.
     WaterHere,
+    /// Metres from the player's eyes to where the picture is drawn from, behind them.
+    EyeX,
+    EyeY,
+    EyeZ,
+    /// 1: on top of the water, 2: under it.
+    Swims,
+    /// 1: the board; else `Steed::told`.
+    Mount,
     /// Metres that the waves lift the hero as drawn, or what the hero rides.
     Lifted,
     Stands,
@@ -335,6 +343,7 @@ pub enum Now {
     /// B was pressed, and the hero isn't here yet: the board comes with them.
     BoardWaits,
     /// H was pressed, and the horse isn't here yet: 1. It can't be had: 2. There was no room to get off, just now: 3.
+    /// The zone has none for where they are, just now: 4.
     HorseWaits,
     /// On the horse. Then `Rides` is 1, too.
     Horse,

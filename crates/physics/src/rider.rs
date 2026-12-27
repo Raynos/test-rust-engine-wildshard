@@ -114,6 +114,8 @@ pub enum OnWater {
     Wades(f32),
     /// It goes nowhere else.
     Floats,
+    /// It swims under it, and goes nowhere else.
+    Under,
 }
 
 /// A capsule that lies along the way it faces.
@@ -160,6 +162,10 @@ impl Mount {
     /// It only comes where there is water or room enough for it: see `Rider::called`.
     pub fn needs_room(&self) -> bool {
         self.water == OnWater::Floats || self.flies.is_some()
+    }
+    /// It hovers where they leave it, and others stand on its deck.
+    pub fn has_deck(&self) -> bool {
+        self.flies.is_some() && self.water != OnWater::Under
     }
     fn wades(&self) -> Option<f32> {
         match self.water {

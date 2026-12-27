@@ -163,6 +163,25 @@ fn who_falls_in_comes_up_and_who_dives_stays_down() {
 }
 
 #[test]
+fn who_begins_under_water_stays_where_they_are() {
+    // Somebody who flew there and goes on foot, or gets off something.
+    let t = zone();
+    for y in [-3.0, -5.0, -9.0] {
+        let mut w = on(Vec3::new(50., y, 0.));
+        for _ in 0..600 {
+            go(&t, &mut w, Wish::default(), DT);
+            let up = w.feet().y - y;
+            assert!(up.abs() < 0.3, "{up} m from where they were at {y}");
+            assert_eq!(w.swims(), Some(true));
+        }
+    }
+    // Close to the top one floats.
+    let mut w = on(Vec3::new(50., -1.6, 0.));
+    go(&t, &mut w, Wish::default(), 2.0);
+    assert!(floats(&w), "{}", w.feet());
+}
+
+#[test]
 fn a_look_down_dives_and_a_look_up_comes_back() {
     let t = zone();
     let mut w = on(Vec3::new(50., -1.3, -20.));

@@ -644,7 +644,8 @@ impl Walks {
             turn: o.turn,
             aspect: o.aspect,
             // Who dives is looked at from under the water.
-            water: water.filter(|_| !first && motion.swims != Some(true)),
+            water: water.filter(|_| !first && !o.feet.dives()),
+            within: (o.feet.dives()).then(|| o.feet.water_round(at)).flatten(),
             fast: match motion.sits {
                 Some(s) if on_horse => {
                     let [least, more] = self.horse.steed.map_or([0.0; 2], |s| s.farther);

@@ -74,6 +74,11 @@ impl<T: Send + 'static> Coming<T> {
         }
     }
 
+    /// It has come, or it can't be had.
+    pub fn is_over(&self) -> bool {
+        matches!(*self.state.borrow(), State::Done)
+    }
+
     /// Asks for the file when it is first called, and gives what is in it once it is there.
     pub fn come(&mut self, p: &Params) -> Option<Result<T, String>> {
         match &*self.state.borrow() {

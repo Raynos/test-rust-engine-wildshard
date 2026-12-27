@@ -39,6 +39,9 @@ pub struct Kind {
     pub textures: u32,
     /// Its fine groups have near pages.
     pub near: bool,
+    /// So many blocks of small tiles, the same for the whole zone, that every fine group names before its near pages, as a
+    /// zone does that wears many pictures at once.
+    pub names: u32,
     /// It has a picture of its ground: see [`PICTURE_MIPS`].
     pub picture: bool,
     /// It has a field of plants with a texture of their own: see [`PLANTS`].
@@ -74,6 +77,7 @@ const PLAIN: Kind = Kind {
     shaders: 4,
     textures: 32,
     near: false,
+    names: 0,
     picture: false,
     plants: false,
     sky: false,
@@ -116,6 +120,7 @@ pub const FLOOR_STACK: Kind = Kind {
     shaders: 8,
     textures: 120,
     near: false,
+    names: 0,
     picture: false,
     plants: false,
     sky: false,
@@ -329,6 +334,9 @@ impl Zone {
         };
         if self.kind.near && t <= 3 {
             // Its finer groups stand in for all of it.
+            for x in 0..self.kind.names {
+                out.tex_push(TexRef { block: (1 << 19) + x, reach: 200.0, tiles: 1 });
+            }
             let bare = out.kids[..out.kids_n].iter().map(|k| k.error).reduce(f32::min).unwrap_or(0.0);
             out.tex_push(TexRef::near(group, 1, bare));
         }

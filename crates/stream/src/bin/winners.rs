@@ -258,7 +258,7 @@ fn main() {
     let mut cfg = Config::laptop();
     // The page's three sizes, as crates/gpu/src/rows.rs has them: pages, tiles, triangles in view.
     let (slots, tiles, triangles) = match args.text("--size") {
-        Some("large") => (49_152, 16_384, 12_150_000.0),
+        Some("large") => (49_152, 13_312, 12_150_000.0),
         Some("middle") => (32_000, 12_288, 7_431_782.0),
         Some("small") => (24_000, 8_192, 4_285_848.0),
         _ => (26_000, cfg.tile_slots, 20.2e6),

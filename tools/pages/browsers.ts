@@ -273,8 +273,16 @@ async function standIn(v: Visit) {
     if (v.phone) {
       const button = p.locator('#loading .fault button').first();
       await button.scrollIntoViewIfNeeded();
+      await p.evaluate('window.seen = 1');   // a page that comes after this one doesn't have it
       const works = await Promise.all([p.waitForEvent('load', { timeout: 8000 }).then(() => true, () => false), button.tap({ timeout: 3000 }).catch(() => {})]);
       if (!works[0]) v.say(`"Try again" for ${what}`, ['nothing happens']);
+      // On an iPhone the page that loads again goes by `fresh.html`. Whoever tapped has to end at the same words, on a new page and not on
+      // the small one, and it has to stay. The next step waits for that: one into the middle of the way is cancelled, and nobody goes so.
+      const words = `!/fresh\\.html$/.test(location.pathname) && document.querySelector('#loading .fault')?.innerText.includes(${JSON.stringify(fault)})`;
+      const back = await v.until(`!window.seen && ${words} && (window.seen = 2)`, 8000);
+      await sleep(1000);
+      if (!back) v.say(`after "Try again" for ${what}`, [`the error doesn't come back within 8 s: ${p.url()}`]);
+      else if (!(await p.evaluate(`window.seen === 2 && ${words}`))) v.say(`after "Try again" for ${what}`, [`the page goes on loading by itself: ${p.url()}`]);
     }
   }
 }

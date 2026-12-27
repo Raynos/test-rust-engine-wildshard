@@ -37,6 +37,13 @@ the picture's size, the zones' own shaders, the sun's shadow and all plants. The
 had picked High starts from Low, and Custom changes only its switches: the zones' own shaders stay off. `low=0` in the
 address still gives High, for tests.
 
+**And fewer shaders at once.** Safari's graphics process has a limit of its own, 300 MB, and an iPhone 13 ended High
+there too. What was read of a shader stays in that process as long as its module lives. The ten zones have 125 shaders
+of their own beside their ten skies (counted), 5 to 20 each. So in High on iPhones and iPads 40 may sit at once, one
+in twelve of them free (`own=40`): the nearest zone's whole, and nearly always a second's. A zone sits with all of them
+or with none, and without them it keeps the look that Low has. What loses its seat is dropped. Six places in three
+zones looked the same with 40 as with 80 (compared in Chrome). Whether it is enough no phone has said yet.
+
 When the menu changes the graphics on a phone, the old page first stops its workers and gives the card's memory back
 (`engine2.leave`), and only then the new one loads. An iPhone 13 kept 320 to 410 MB of the old page all the same, since
 Safari goes on in the same process. So iPhones and iPads go by `fresh.html`, the only file without the two headers for
@@ -45,10 +52,17 @@ then peaked at 962 MB there, and at 1,296 to 1,409 before (measured with a trial
 with a service worker that doesn't know it, the page loads again as before.
 
 **Loading the page again** leaves 80 to 90 MB in the same process each time: settled 800, 877 and 970 MB, and at the start
-865, 1,060 and 1,251, of 1,536 (measured on an iPhone 13 in Low). So on iPhones and iPads each tab counts, and the third time
-that it loads again it goes by `fresh.html` as well (`RENEW` in `web/index.html`, `renew=` in the address). It does so before
-anything begins. A page before has asked whether that way is open, once one could fly, and the yes holds for that version of the
-page. Without storage or that file the page simply starts.
+865, 1,060 and 1,251, of 1,536 (measured on an iPhone 13 in Low). So on iPhones and iPads each tab counts, and each time that
+it loads again it goes by `fresh.html` as well (`RENEW` in `web/index.html`, `renew=` in the address). Ten loads in one tab then
+peaked at 826 MB. Every third time it was 1,235, and without it 1,594, and the page ended at the eighth. The loading picture
+comes 2.3 s later that way, 6.2 s after the click, and one can fly 2.9 s sooner, after 14.4 (medians, all measured, and before
+`fresh.html` waited for its own picture). It goes there before anything begins. A page before has asked whether that way is open,
+once one could fly, and the yes holds for that version of the page. Without storage or that file the page simply starts.
+
+**A page that iOS ends** says nothing, and Safari tells no page how much it holds. So a phone keeps the last minute of a flight in its
+report, which the next visit sends: for each 5 s the pictures a second, the MB to the card, the worker's memory, the longest wait for
+the card, how late the page's own clock came, and whether it was hidden or changed its size. It also says which graphics and
+which `renew`. Nothing new runs for it: it is read in the look that a phone's page takes once a second anyway.
 
 Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
 is left out, and the phone sends a report.

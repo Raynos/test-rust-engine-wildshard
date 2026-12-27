@@ -152,3 +152,32 @@ fn shared_pages_are_as_urgent_as_for_whoever_needs_them_most() {
     // A few are left: who spoke for them has turned away, and they haven't been looked at since.
     assert!(is * 10 < was && was > 100);
 }
+
+/// A group may name as many blocks as `MAX_TEX` says, and its near pages come after all of them. Each block needs a mark of its
+/// own: once the 65th shared the first one's, near pages counted as held as soon as that was, nobody asked for them, and
+/// after a jump the surfaces near by kept the painted look for good.
+#[test]
+fn near_pages_at_the_end_of_a_long_list_come_after_a_jump() {
+    let most = stream::meta::MAX_TEX as u32;
+    for names in [most / 4, most / 2, most - 12] {
+        let kind = Kind { near: true, names, ..FOREST };
+        let (mut zones, mut places) = (Vec::new(), Vec::new());
+        for c in 0..25 {
+            zones.push(Zone::new(kind, mix(c), 0.3, 650));
+            places.push(Placement { origin: WorldPos::new(c as i32 % 5 - 2, c as i32 / 5 - 2, [0.0; 3]), content: c as u32 });
+        }
+        let world = World { places, zones, real: Vec::new() };
+        let mut rig = Rig::new(Config { view_first: true, ..Config::laptop() }, Net { bytes_per_s: 60.0e6, ..Net::local() }, &world, 7);
+        rig.step = 1.0 / 60.0;
+        for (jump, x) in [-200.0, 200.0, -200.0, 0.0, 200.0].into_iter().enumerate() {
+            for f in 0..900 {
+                rig.brain.look([0.0, 0.0, -1.0]);
+                rig.frame(WorldPos::new(0, 0, [x, 2.0, x]), [0.0; 3], f == 0, &mut |work| work());
+            }
+            rig.check().unwrap_or_else(|e| panic!("{e}"));
+            let (lacks, held) = (check::near_lacks(&rig.brain), check::near_held(&rig.brain));
+            assert!(held > 50, "{held} near pages: the test says nothing");
+            assert_eq!(lacks, [0, 0], "{names} names, jump {jump}: {:?}", check::near_why(&rig.brain));
+        }
+    }
+}

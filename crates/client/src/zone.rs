@@ -4,7 +4,8 @@
 //! group, or a row of texture tiles, at a time, as the streamer asks for them. Pages are changed a little on the way, so
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
-use std::sync::Arc;
+use std::cell::OnceCell;
+use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::field::{FieldRow, Fields, ShapeRow};
@@ -31,9 +32,10 @@ use crate::front::Start;
 use crate::links::{Links, kid_from};
 use crate::maps::CutMap;
 use crate::packed::{self, Source};
-use crate::pieces::{Ask, pages_of};
+use crate::pieces::{Ask, Rows, pages_of};
 use crate::plan::{Around, Kit, Lying, OF_TILES, Plan, Sheet, TileFrom};
 use crate::plants::{self, Tile};
+use crate::stays::{Few, Stays};
 use crate::ups::Ups;
 
 /// Stands in for `Variant::bits` for a sky.
@@ -327,18 +329,16 @@ impl Facts {
 }
 
 pub struct Zone {
-    /// Without its pages: they stay in `body`. Borrows from `_front`, so it must be dropped first.
-    shard: Shard<'static>,
-    _front: Arc<Vec<u32>>,
-    /// Finds the packs, if the file has any: see `front`.
-    today: Option<Box<Today>>,
+    /// Without its pages: they stay in `body`.
+    stays: Stays,
     hash: [u8; 32],
     body: Box<dyn Body>,
-    links: Links,
+    links: Rc<Links>,
     ups: Ups,
-    kit: Kit,
-    /// The same for other workers: every job has it.
+    /// `Kit` as every job has it.
     kit_words: Vec<u32>,
+    /// The same for answers that are made right here, once there was one.
+    kit: OnceCell<Kit>,
     /// By group number: the first of its parts, or `NONE` for the zone's own shape.
     first_part: Vec<u32>,
 }
@@ -367,10 +367,36 @@ impl Zone {
         body: Box<dyn Body>,
         mut links: Links,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
+        // Only who steers the streamer asks for them.
+        let costs = std::mem::take(&mut links.costs);
+        Zone::with(start, body, links.into(), costs)
+    }
+
+    /// Opens a zone once more, now that more of its front is here. Its facts are the same but for the plants, and lack
+    /// the costs.
+    pub fn again(
+        start: Start,
+        body: Box<dyn Body>,
+        links: Rc<Links>,
+    ) -> Result<(Zone, Facts, Vec<String>), String> {
+        Zone::with(start, body, links, Vec::new())
+    }
+
+    /// For `again`.
+    pub fn links(&self) -> Rc<Links> {
+        self.links.clone()
+    }
+
+    fn with(
+        start: Start,
+        body: Box<dyn Body>,
+        links: Rc<Links>,
+        costs: Vec<u32>,
+    ) -> Result<(Zone, Facts, Vec<String>), String> {
         let hash = start.hash;
         let (words, front, mut today) = start.into_parts();
-        // SAFETY: the words live on the heap, are never changed, and the zone drops them after
-        // `shard`. Nothing with this lifetime is given away: `shard()` shortens it.
+        // SAFETY: the words live on the heap, are never changed, and are dropped after `shard`, here and in
+        // `Stays`. Nothing with this lifetime is given away: `Stays` shortens it.
         let kept = unsafe { std::slice::from_raw_parts(words.as_ptr(), words.len()) };
         let bytes = &cast_slice::<u32, u8>(kept)[..front];
         let shard = Shard::parse_front(bytes).map_err(|e| e.to_string())?;
@@ -428,8 +454,7 @@ impl Zone {
             f.reserved[0] = dark(count + i);
         }
         facts.field_blocks = links.field_blocks.clone();
-        // Only who steers the streamer asks for them.
-        facts.costs = std::mem::take(&mut links.costs);
+        facts.costs = costs;
         breathe();
         let costs = Costs::from_words(&facts.costs);
         facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
@@ -442,16 +467,22 @@ impl Zone {
             movers: shard.movers.len() as u32,
         };
         let kit = Kit::new(limits, shard.tables.models, today.as_mut().map(|t| t.take_kit()));
+        let stays = match today {
+            None => Stays::Shard(shard.into(), words),
+            Some(mut today) => {
+                let few = Few::of(&shard);
+                today.let_go();
+                Stays::Zone(today, few)
+            }
+        };
         let zone = Zone {
-            shard,
-            _front: words,
-            today,
+            stays,
             hash,
             body,
             links,
             ups,
             kit_words: kit.to_words(),
-            kit,
+            kit: OnceCell::new(),
             first_part,
         };
         Ok((zone, facts, codes))
@@ -459,28 +490,28 @@ impl Zone {
 
     /// It was opened without its fields of plants, which the file has.
     pub fn lacks_plants(&self) -> bool {
-        self.today.as_ref().is_some_and(|t| t.lacks_plants)
+        self.today().is_some_and(|t| t.lacks_plants)
     }
 
     /// The map of one of its fields.
     pub fn map(&self, field: u32) -> Result<CutMap, String> {
-        let s = &self.shard;
-        let (materials, spaces) = (s.materials.len() as u32, s.spaces.len() as u32);
+        let (fields, materials, spaces) = self.stays.fields();
         let odd = |e: format::Error| format!("field {field}: {e}");
-        let fields = Fields::parse(s.fields, materials, spaces).map_err(odd)?;
+        let fields = Fields::parse(fields, materials, spaces).map_err(odd)?;
         let row = fields.rows.get(field as usize).ok_or("no such field")?;
         let samples = fields.unpack_map(field as usize).map_err(odd)?;
         Ok(CutMap::new([row.w, row.h], samples))
     }
 
-    /// The file without its pages.
-    pub fn shard(&self) -> &Shard<'_> {
-        &self.shard
+    /// Who knows its pages.
+    pub fn rows(&self) -> Rows<'_> {
+        self.stays.rows()
     }
 
-    /// Bytes of its front in this worker's memory.
-    pub fn front_bytes(&self) -> u64 {
-        (self._front.len() + self.kit_words.len()) as u64 * 4
+    /// How much of this worker's memory it takes.
+    pub fn bytes(&self) -> u64 {
+        let words = self.kit_words.len() + self.first_part.len();
+        (self.stays.bytes() + self.links.bytes() + self.ups.bytes() + words * 4) as u64
     }
 
     /// Leads to every other checksum in the file.
@@ -490,12 +521,13 @@ impl Zone {
 
     /// What finds the packs of a zone file.
     pub fn today(&self) -> Option<&Today> {
-        self.today.as_deref()
+        self.stays.today()
     }
 
     /// What all its answers take.
     pub fn kit(&self) -> &Kit {
-        &self.kit
+        let made = || Kit::from_words(&self.kit_words).expect("they were made from one");
+        self.kit.get_or_init(made)
     }
 
     /// `Kit::from_words` reads it.
@@ -514,35 +546,35 @@ impl Zone {
         if let Some((first, count, blocks)) = tiles {
             return Ok(Plan::Tiles(self.tiles(first, count)?, blocks));
         }
-        let pages = pages_of(&self.shard, ask)?;
+        let pages = pages_of(self.rows(), ask)?;
         let pages = pages.into_iter().map(|p| self.sheet(p));
         let pages = pages.collect::<Result<_, _>>()?;
         Ok(Plan::Pages { around, pages })
     }
 
     fn around(&self, group: u32) -> Result<Around, String> {
-        if group >= self.shard.tables.groups.len() as u32 {
+        if group >= self.first_part.len() as u32 {
             return Err("no such group".into());
         }
-        let kids = self.links.kids(group);
+        let kids: Vec<_> = self.links.kids(group).copied().collect();
         let part = |k: &[u32; 8]| self.first_part[kid_from(k).group as usize];
         Ok(Around {
             group,
             first_part: self.first_part[group as usize],
-            kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
+            kids,
             textures: self.links.tex(group).collect(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
         })
     }
 
     fn sheet(&self, number: u32) -> Result<(PageEntry, Sheet), String> {
-        let t = &self.shard.tables;
-        let entry = *t.pages.get(number).ok_or("no such page")?;
-        let sheet = match &self.today {
-            Some(today) => Sheet::Made(today.order(number).map_err(|e| e.to_string())?),
-            None => {
-                let segment = *t.segments.get(entry.segment).ok_or("no such segment")?;
+        let entry = self.rows().page(number).ok_or("no such page")?;
+        let sheet = match self.rows() {
+            Rows::Zone(today) => Sheet::Made(today.order(number).map_err(|e| e.to_string())?),
+            Rows::Shard(shard) => {
+                let segments = &shard.tables.segments;
+                let segment = *segments.get(entry.segment).ok_or("no such segment")?;
                 let segment = Lying {
                     segment,
                     number: entry.segment,
@@ -554,20 +586,24 @@ impl Zone {
     }
 
     fn tiles(&self, first: u32, count: u32) -> Result<Vec<TileFrom>, String> {
-        let end = first.checked_add(count);
-        let end = end.filter(|end| *end <= self.shard.root.header.tile_count);
-        let of = self.shard.textures.iter();
+        const NONE_SUCH: &str = "no such texture tile";
+        let end = first.checked_add(count).ok_or(NONE_SUCH)?;
+        let shard = match self.rows() {
+            Rows::Shard(shard) => shard,
+            Rows::Zone(today) => {
+                let packs = (first..end).map(|t| today.tile_pack(t).map(TileFrom::Pack));
+                return packs.collect::<Option<_>>().ok_or(NONE_SUCH.into());
+            }
+        };
+        let of = shard.textures.iter();
         let of = of.filter(|t| t.form == texture_form::EXACT8);
-        let mips = of.flat_map(|t| &self.shard.texture_mips[t.first_mip as usize..][..t.mips as usize]);
+        let mips = of.flat_map(|t| &shard.texture_mips[t.first_mip as usize..][..t.mips as usize]);
         let numbers = |tile: u32| {
             let count = |m: &TextureMip| m.tiles_x as u32 * m.tiles_y as u32;
             mips.clone().any(|m| tile.wrapping_sub(m.first_tile) < count(m))
         };
         let tile = |tile| {
-            if let Some(today) = &self.today {
-                return today.tile_pack(tile).map(TileFrom::Pack);
-            }
-            let segments = self.shard.tile_segments;
+            let segments = shard.tile_segments;
             let i = segments.partition_point(|s| s.first_page <= tile);
             let i = i.checked_sub(1)?;
             let segment = Lying {
@@ -580,8 +616,8 @@ impl Zone {
                 numbers: numbers(tile),
             })
         };
-        let all = end.and_then(|end| (first..end).map(tile).collect());
-        all.ok_or("no such texture tile".into())
+        let all = (end <= shard.root.header.tile_count).then(|| (first..end).map(tile).collect());
+        all.flatten().ok_or(NONE_SUCH.into())
     }
 
     /// Fills `out` as the file has it from byte `at` on.
@@ -599,32 +635,35 @@ impl Zone {
     fn answer(&self, bench: &mut crate::plan::Bench, ask: &Ask) -> Result<Vec<u8>, String> {
         let plan = self.plan(ask)?;
         let read = &mut |at: u64, out: &mut [u8]| self.read(at, out);
-        let made = bench.make(1, &self.kit, &plan, read).map_err(|e| e.why)?;
+        let made = bench.make(1, self.kit(), &plan, read).map_err(|e| e.why)?;
         Ok(cast_slice(&made).to_vec())
     }
 
     /// What is solid: the tables if `what` is 0, empty if the zone has none, and otherwise
     /// page `what - 1` with its boxes.
     pub fn solid(&self, what: u32) -> Result<Vec<u8>, String> {
-        let tables = self.shard.solid;
+        let tables = self.stays.solid();
         let Some(page) = what.checked_sub(1) else {
             return Ok(tables.to_vec());
         };
         let bad = |e: format::Error| format!("solid page {page}: {e}");
         let solid = Solid::trusted(tables).map_err(bad)?;
         let mut stored = Vec::new();
-        if let Some(today) = &self.today {
-            let pack = today.solid_piece(page).ok_or("no such solid page")?;
-            let e = today.piece(pack).ok_or("no such pack")?.entry;
-            stored.resize(e.len as usize, 0);
-            self.body.read(e.offset, &mut stored)?;
-            today.check(pack, &stored).map_err(bad)?;
-        } else {
-            let p = solid.pages.get(page as usize).ok_or("no such solid page")?;
-            let pages = self.shard.root.find(tag::SOLD, 0);
-            let pages = pages.ok_or("no such solid page")?.offset.get();
-            stored.resize(p.stored as usize, 0);
-            self.body.read(pages + p.offset as u64, &mut stored)?;
+        match self.rows() {
+            Rows::Zone(today) => {
+                let pack = today.solid_piece(page).ok_or("no such solid page")?;
+                let e = today.piece(pack).ok_or("no such pack")?.entry;
+                stored.resize(e.len as usize, 0);
+                self.body.read(e.offset, &mut stored)?;
+                today.check(pack, &stored).map_err(bad)?;
+            }
+            Rows::Shard(shard) => {
+                let p = solid.pages.get(page as usize).ok_or("no such solid page")?;
+                let pages = shard.root.find(tag::SOLD, 0);
+                let pages = pages.ok_or("no such solid page")?.offset.get();
+                stored.resize(p.stored as usize, 0);
+                self.body.read(pages + p.offset as u64, &mut stored)?;
+            }
         }
         let mut out = Box::new([0; SLOT]);
         solid
@@ -1226,7 +1265,7 @@ mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::front::{cut, front_len, mended, way};
+    use crate::front::{cut, front_len, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;
     use format::zone::Blocks;
@@ -1416,12 +1455,14 @@ mod tests {
         let (zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
         // Tables from a file of their own say the same, and those of another shard are refused.
         let root = zone.hash();
-        let mut whole = zone.links.clone();
+        let mut whole = (*zone.links).clone();
         whole.costs = facts.costs.clone();
         let tables = whole.to_bytes(&root);
         let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();
         assert!(again.links == zone.links && all_bytes(&same) == all_bytes(&facts));
-        let n = zone.shard.tables.groups.len() as u32;
+        let start = Start::read(&file).unwrap();
+        let shard = &start.shard().unwrap();
+        let n = shard.tables.groups.len() as u32;
         assert!(Links::from_bytes(&tables, &root, n).is_some());
         assert!(Links::from_bytes(&tables, &[7; 32], n).is_none());
         assert!(Links::from_bytes(&tables[..tables.len() - 4], &root, n).is_none());
@@ -1450,20 +1491,19 @@ mod tests {
             assert!(wgsl::tables(code) == *code, "job {}: a table that isn't a `const`", job.kind);
         }
         let bench = &mut Bench::default();
-        let groups = zone.shard.tables.groups.len() as u32;
+        let (groups, tiles) = (n, shard.root.header.tile_count);
         let coarser_of = coarser_groups(&file, zone.today().is_some());
         // Every tile and every solid page is where its number says.
         if let Some(today) = zone.today() {
             use format::zone::today::Of;
             let is = |p: Option<u32>| today.piece(p.unwrap()).unwrap().of;
-            let (solid, tiles) = (pages_of_solid(&zone), zone.shard.root.header.tile_count);
+            let solid = pages_of_solid(&zone);
             assert!((0..tiles).all(|t| is(today.tile_piece(t)) == Of::Tile(t)));
             assert!((0..solid).all(|p| is(today.solid_piece(p)) == Of::Solid(p)));
             assert!((0..solid).all(|p| zone.solid(p + 1).is_ok()));
             println!("{tiles} tiles and {solid} solid pages, each in its place");
         }
         // What it doesn't have is refused, and ends nothing.
-        let tiles = zone.shard.root.header.tile_count;
         for g in [groups, groups + 137, NONE] {
             let asks = [Ask::Group(g), Ask::Near(g, 1), Ask::Tiles(tiles, 1, Blocks::Astc)];
             assert!(asks.iter().all(|a| zone.answer(bench, a).is_err()), "{g}");
@@ -1482,7 +1522,6 @@ mod tests {
                 all.is_none_or(|all| coarser == all),
                 "what is said of the coarser groups of {g}"
             );
-            let shard = &zone.shard;
             let group = shard.tables.groups.get(g).unwrap();
             let pages = &shard.tables.pages;
             let near = |p: &u32| pages.get(group.first_page + p).unwrap().near_page != NONE;
@@ -1501,7 +1540,7 @@ mod tests {
         }
         let record: Vec<u32> = facts.record.clone();
         let p = format::Page::parse(cast_slice(&record)).unwrap();
-        assert_eq!(p.triangles.len(), zone.shard.far.triangles().len());
+        assert_eq!(p.triangles.len(), shard.far.triangles().len());
         println!(
             "{groups} groups, {} jobs, {} fields",
             codes.len(),
@@ -1580,6 +1619,8 @@ mod tests {
         check_all(&new).unwrap();
         let from_pieces = [&new, &old].map(|file| opens_from_its_front(file));
         let (new, facts, codes) = Zone::open(Box::new(new), None).unwrap();
+        let start = Start::read(&old).unwrap();
+        let shard = start.shard().unwrap();
         let (old, old_facts, old_codes) = Zone::open(Box::new(old), None).unwrap();
         assert!(new.today().is_some() && old.today().is_none());
         assert_ne!(new.hash(), old.hash());
@@ -1588,7 +1629,7 @@ mod tests {
         let kit = Kit::from_words(new.kit_words()).unwrap();
         assert!(&kit == new.kit());
         let [mut here, mut there, mut olds] = [0; 3].map(|_| Bench::default());
-        let (mut asks, t) = (Vec::new(), &old.shard.tables);
+        let (mut asks, t) = (Vec::new(), &shard.tables);
         for g in 0..t.groups.len() as u32 {
             asks.push(Ask::Group(g));
             let group = t.groups.get(g).unwrap();
@@ -1599,7 +1640,7 @@ mod tests {
                 which => asks.push(Ask::Near(g, which)),
             }
         }
-        let tiles = old.shard.root.header.tile_count;
+        let tiles = shard.root.header.tile_count;
         asks.extend(
             (0..tiles)
                 .step_by(20)
@@ -1607,7 +1648,7 @@ mod tests {
         );
         for (zone, pieces) in [&new, &old].into_iter().zip(&from_pieces) {
             for a in &asks {
-                let needs = pieces.needs(zone.shard(), zone.today(), a).unwrap();
+                let needs = pieces.needs(zone.rows(), a).unwrap();
                 zone.plan(a).unwrap().reads(|from, len| {
                     let (piece, _) = pieces.at(from, len as usize).unwrap();
                     assert!(needs.contains(&piece), "{a:?} doesn't name piece {piece}");
@@ -1673,8 +1714,8 @@ mod tests {
             let [made, wanted] = [new.answer(&mut here, a), old.answer(&mut olds, a)];
             assert!(made == wanted, "{a:?}");
         }
-        let solids = match old.shard.root.find(tag::SOLD, 0) {
-            Some(_) => Solid::trusted(old.shard.solid).unwrap().pages.len() as u32,
+        let solids = match shard.root.find(tag::SOLD, 0) {
+            Some(_) => Solid::trusted(shard.solid).unwrap().pages.len() as u32,
             None => 0,
         };
         for page in 0..=solids {
@@ -1698,8 +1739,8 @@ mod tests {
             assert_eq!(w.end, len);
             assert!([&file[..w.hole.start], &file[w.hole.end..w.end]].concat() == stored);
         }
-        for front in [front.to_vec(), mended(stored.clone())] {
-            let s = Start::of(&front).unwrap();
+        for s in [Start::of(front), Start::of_cut(&stored)] {
+            let s = s.unwrap();
             assert!(
                 (s.hash, s.size, s.bytes().len()) == (whole.hash, whole.size, whole.bytes().len())
             );

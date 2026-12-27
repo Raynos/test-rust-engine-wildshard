@@ -96,6 +96,19 @@ test('a phone tells what went wrong, whatever that was', async (t) => {
       assert.match(of('died')[1]!.text, /^The page before this one stopped in flight and said nothing/);
       assert.match(await shown(), /Last time this page stopped in flight/);
     });
+    await t.test('ended in flight: the report has what the last minute was like', async () => {
+      await chrome.evaluate(`loadingScreen.counts = () => ({ frames: performance.now() * .03, sentBytes: performance.now() * 2000, wasmBytes: 61e6, cardWait: 35 });
+        loadingScreen({ ready: true, sharp: true }); setTimeout(() => dispatchEvent(new Event("resize")), 3000); 1`);
+      await until(() => chrome.evaluate<boolean>('(JSON.parse(localStorage.getItem("loading-last"))?.text ?? "").includes("the last minute")'), 'no row was written down');
+      await ends();
+      await opens();
+      await until(() => of('died').length === 3, 'no report of the end after a while');
+      const { text } = of('died')[2]!, rows = text.split('\n').filter((l) => l.includes('pictures a second'));
+      assert.match(text, /\ngraphics Low\n/);
+      assert.match(rows[0]!, /^ +\d+ s +(29|30|31)\.\d pictures a second, \d+(\.\d)? MB to the card, 61(\.0)? MB in the drawing worker, the card 35 ms at most so far, the page [\d,]+ ms late, another size$/);
+      assert.ok(rows.length <= 12 && rows.every((r) => r.length < 220), 'the collector takes 64 KB, and this has to stay far below');
+      assert.doesNotMatch(text, /somebody|SM-S921B/);
+    });
     await t.test('no graphics card: the chip has a name, and the words are for a phone', async () => {
       await chrome.evaluate(`loadingScreen({ error: ${JSON.stringify(NO_CARD)} }); 1`);
       await until(() => of('fault').length === 1, 'no report of the fault');

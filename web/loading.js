@@ -17,6 +17,8 @@
   const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab";
   /** So often a phone writes down in flight what the next visit should know if the page is ended. */
   const FLIGHT_MS = 10_000;
+  /** What a phone's last minute in flight was like is kept in so many rows, each over so long. */
+  const ROWS = 12, ROW_MS = 5000;
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
   /** After so long the page loads itself again, once in each tab. */
@@ -1108,10 +1110,38 @@
     `memory ${navigator.deviceMemory ?? "unknown"} GB or more`, `cores ${navigator.hardwareConcurrency ?? "unknown"}`, "the drawing worker said nothing"].join("\n");
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks lacks clock ms hide within bloom lose lose_at lose_why packs";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");
+  }
+
+  /** Which graphics, and on iPhones and iPads after how many loads the page takes a new process, and how many there were since. */
+  function graphics() {
+    const { low, own = {} } = window.graphics ?? {}, base = low ? "Low" : "High", changed = Object.entries(own).map(([name, value]) => `${name}=${Number(value)}`);
+    const renews = window.renews ? `, renew ${window.renews.most}, ${window.renews.loads} loads since` : "";
+    return `${changed.length ? `Custom, ${base} with ${changed.join(" ")}` : base}${renews}`;
+  }
+
+  /** A page that grows until iOS ends it says nothing, and Safari tells no page what it holds. So the report has what we do know
+   *  of the last minute: a row for each span of `ROW_MS`, and nothing else is counted for it. */
+  const course = [];
+  let row = null, hid = false, sized = false;
+  /** Called once a second in flight. */
+  function follow(now) {
+    const n = hear.counts?.();
+    if (!n) return;
+    if (row) {
+      row.late = Math.max(row.late, now - row.looked - 1000);
+      row.looked = now;
+      if (now - row.from < ROW_MS - 500) return;
+      const s = (now - row.from) / 1000;
+      course.push(`         ${(now / 1000).toFixed(0).padStart(5)} s ${((n.frames - row.frames) / s).toFixed(1).padStart(5)} pictures a second, ${mb(n.sentBytes - row.sent)} to the card, ${mb(n.wasmBytes)} in the drawing worker, `
+        + `the card ${count(n.cardWait)} ms at most so far, the page ${count(row.late)} ms late${hid ? ", hidden" : ""}${sized ? ", another size" : ""}`);
+      if (course.length > ROWS) course.shift();
+    }
+    row = { from: now, looked: now, late: 0, frames: n.frames, sent: n.sentBytes };
+    hid = sized = false;
   }
 
   /** Everything that helps to find out what went wrong, as text. */
@@ -1119,12 +1149,12 @@
     const line = ([at, text]) => `${(at / 1000).toFixed(3).padStart(8)} ${text}`;
     const latest = log.slice(0, 8), start = oldest.filter((l) => !latest.includes(l));
     const running = every().filter((s) => s.state === "on").map((s) => s.name);
-    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `browser  ${browser}`,
+    return [`build    ${build}`, ...(engine ? [`engine   ${engine}`] : []), `card     ${cardName || "not opened"}`, `pools    ${takes || "not chosen"}`, `address  ${address()}`, `graphics ${graphics()}`, `browser  ${browser}`,
       ...(versions ? [`versions ${versions}`] : []), ...(chip ? [`chip     ${chip}`] : []),
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
-      `memory   ${memory()}`, ...(full() ? [`full     ${full()}`] : []),
+      `memory   ${memory()}`, ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
@@ -1277,6 +1307,7 @@
     saved = -FLIGHT_MS;                      // the first moments of a flight are the likeliest to end it
     if (phone) flight = setInterval(() => {
       if (faulty) return clearInterval(flight);
+      follow(clock());
       remember(clock());
       // The lists of a phone are small, and nobody would write to us of something that isn't there.
       if (full()) send("full", report());
@@ -1489,9 +1520,11 @@
   // Whoever leaves on purpose has no question about it.
   addEventListener("pagehide", forget);
   if (phone) document.addEventListener("visibilitychange", () => {
+    hid = true;
     if (document.hidden) forget();
     else saved = -FLIGHT_MS;
   });
+  addEventListener("resize", () => { sized = true; });
   timer = setInterval(paint, PAINT_MS);
   paint();
 })();
