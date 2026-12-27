@@ -4,6 +4,7 @@
 // is level at 0. So a zone's half never depends on its neighbour: any two halves meet, however the world is shuffled.
 import { clad, wornBy } from './clad.ts';
 import { underpass } from './underpass.ts';
+import { drop } from './drop.ts';
 import { landAt, plainWear, rimOf, stairs, tongue, TONGUE, wearOf } from './tongue.ts';
 import { PackData, type Pack, type Ref, type Vec3 } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
@@ -268,7 +269,8 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
       splitEdge(g, (i) => on(g.points, i), 2 - c, bank.stops);
     }
     for (const [name, sheet, material] of [['cliff', bank.cliff, rock], ['lip', bank.lip, looks[verge.material]]] as const) {
-      if (!sheet.tris.length) continue;
+      // Round a zone of islands the bank doesn't get as far as the border: drop.ts.
+      if (!sheet.tris.length || (land.barred && rock >= 0)) continue;
       for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]);
       // The lip is lit like the ground beside it.
       const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, name === 'lip' ? Float32Array.from(sheet.pos, (_, i) => (i % 3 === 1 ? 1 : 0)) : normals(Float32Array.from(sheet.pos), sheet.tris));
@@ -301,6 +303,13 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]!); for (let i = 1; i < t.pos.length; i += 3) see(t.pos[i]!);
     notes.push(`${s[0]!.toUpperCase()}${s.slice(1)}: a tongue of its land beside the bridge, ${rim.jump ? `up to the border; the land ends at ${rim.u.toFixed(2)} m and ${rim.y.toFixed(2)} m high, and one jumps` : `into the land's edge at ${rim.u.toFixed(2)} m`}.`);
   }
+  // Round a zone of islands the bank breaks off behind the road, and rock falls from there to the clouds.
+  let deep: number[] = [], wall = -1;
+  if (land.barred && rock >= 0) {
+    const d = drop(grounds.filter((g) => g.mesh.startsWith('verge'))); deep = d.deep; for (let i = 1; i < d.pos.length; i += 3) see(d.pos[i]!);
+    wall = add('cliff, round the zone', d.pos, d.uv, d.tris, normals(Float32Array.from(d.pos), d.tris)); pack.colliders.push({ mesh: wall, instances: pack.instances.push({ mesh: wall, material: rock, space: 0, xf: data.add(whole, 12), kind: verge.kind }) - 1, surface: 'rock' });
+    notes.push(`Its bank breaks off behind the road, along ${d.long.toFixed(0)} m, and a wall of ${d.tris.length / 3} triangles falls to its clouds.`);
+  }
   const cut = cutLand(data, zone, wanted); zone.pack.meshes.forEach((m, i) => { pack.meshes[i] = cut.get(i) ?? copyMesh(m, zone, data); });
   for (const g of grounds) g.put(add(g.mesh, g.points, g.uvs, g.tris, /kerb/.test(g.mesh) ? Float32Array.from(g.turned) : normals(Float32Array.from(g.points), g.tris)));
 
@@ -310,7 +319,7 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     for (const g of pack.instances.slice(first)) {
       const m = pack.meshes[g.mesh]!, stone = /^(cliff|under the road|stairs)/.test(m.name); if (!stone && !/^(verge|lip)/.test(m.name) || g.xf.n !== 1) continue;
       const p = shapes.get(g.mesh), uv: number[] = [], col: number[] = [], extra: number[][] = (like.extra ?? []).map(() => []); if (!p) continue;
-      for (let i = 0; i < p.length; i += 3) { const w = wear(stone ? 1 : 0, p[i]!, p[i + 1]!, p[i + 2]!); uv.push(...w.uv); col.push(...w.col); w.extra.forEach((e, k) => extra[k]!.push(...e)); }
+      for (let i = 0; i < p.length; i += 3) { const w = wear(stone ? 1 : 0, p[i]!, p[i + 1]!, p[i + 2]!, g.mesh === wall ? deep[i / 3]! : stone ? 0 : Math.min(0, lift(land, p[i]!, p[i + 2]!))); uv.push(...w.uv); col.push(...w.col); w.extra.forEach((e, k) => extra[k]!.push(...e)); }
       m.uv = data.add(Float32Array.from(uv), 2); m.col = data.add(Float32Array.from(col), 4); if (like.extra) m.extra = like.extra.map((e, k) => ({ name: e.name, size: e.size, data: data.add(Float32Array.from(extra[k]!), e.size) }));
       // (under their own names, for by those the cook tells what is solid, and as what)
       const { name, side } = pack.materials[g.material]!; g.material = pack.materials.push({ ...pack.materials[wears.material]!, name, side }) - 1; delete g.tint;

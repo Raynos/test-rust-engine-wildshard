@@ -25,7 +25,9 @@ Cook it like any other.
   deeper under them, the bridges end in the far bank, and the road itself stays where it is. Nothing of the ring stands in the
   zone's square. Because those bridges are barred, a tongue of the gate's own land leads in beside each (`src/tongue.ts`), from
   the road into the land's edge; where that ends before the border, the tongue ends at the border and one jumps. Stairs lead out
-  of the passage under the road. All its banks wear the zone's own grass and rock, and `--look` changes nothing.
+  of the passage under the road. Close behind the road the bank breaks off (`src/drop.ts`): a wall without ledges falls 240 m to
+  the zone's clouds, and only a spur of the bank stays at each gate. All of it wears the zone's own grass and rock, and `--look`
+  changes nothing. The wall has to be whole: without it one looks from the islands under the neighbour's land.
 - `<out.wspack>.from.json` beside the result names the source pack and its sha256, the same number
   that `wshard check` prints the start of. If they differ, ring the zone again.
 - `--look` takes the colour of the verges from an earlier cook of the zone, with

@@ -45,7 +45,7 @@ export function underpass(g: { points: number[]; uvs: number[]; tris: number[] }
       face(stone, [[a, outer, bank(a) - .5], [b, outer, bank(b) - .5], [b, outer, top(b)], [a, outer, top(a)]], [0, w, 0]);
     }
   }
-  const s0 = stops[0], floors = [SIDE, ...stops];
+  const s0 = stops[0], floors = stops;
   for (const w of [-1, 1]) face(stone, [[s0, w * W, bank(s0) - .5], [s0, w * (W + T), bank(s0) - .5], [s0, w * (W + T), bank(s0) + UNDER.over], [s0, w * W, bank(s0) + UNDER.over]], [-1, 0, 0]);
   for (let i = 1; i < floors.length; i++) face(ground, [[floors[i - 1], -W, floor(floors[i - 1])], [floors[i], -W, floor(floors[i])], [floors[i], W, floor(floors[i])], [floors[i - 1], W, floor(floors[i - 1])]], [0, 0, 1]);
   // The wall over the passage, up to a parapet beside the road, and the passage itself.

@@ -96,18 +96,24 @@ export function landAt(open: OpenPack, at: Three): number {
   return best;
 }
 
-/** What points of the ring wear of a gate's land: the grass, or the rock, that most of it has; which of its many shades goes slowly to and fro over the ground. */
-export function plainWear(open: OpenPack, instance: number, near: (x: number, z: number) => boolean): (way: 0 | 1, x: number, y: number, z: number) => { uv: number[]; col: number[]; extra: number[][] } {
+/** What points of the ring wear of a gate's land: the grass, or the rock, that most of it has; which of its many shades goes slowly to and fro over the ground. `deep`: metres that a
+ * point of rock lies under the brink, where it takes on what the underside wears; and for grass, below 0, how far the bank has fallen there, for a spur of it is bare rock. */
+export function plainWear(open: OpenPack, instance: number, near: (x: number, z: number) => boolean): (way: 0 | 1, x: number, y: number, z: number, deep?: number) => { uv: number[]; col: number[]; extra: number[][] } {
   const g = open.pack.instances[instance]!, m = open.pack.meshes[g.mesh]!, p = open.f32(m.pos, 3), n = open.f32(m.nrm!, 3), uv = open.f32(m.uv!, 2), col = m.col ? open.f32(m.col, 4) : null, extra = (m.extra ?? []).map((e) => ({ size: e.size, data: open.f32(e.data, e.size) })), xf = open.f32(g.xf, 12);
-  const kinds = [(up: number): boolean => up > .8, (up: number): boolean => Math.abs(up) < .45].map((looks) => {
+  const kinds = [(up: number): boolean => up > .8, (up: number): boolean => Math.abs(up) < .45, (up: number): boolean => up < -.4].map((looks) => {
     const all: number[] = []; for (let i = 0; i < p.length / 3; i++) { const w = (r: number): number => xf[r * 4]! * p[i * 3]! + xf[r * 4 + 1]! * p[i * 3 + 1]! + xf[r * 4 + 2]! * p[i * 3 + 2]! + xf[r * 4 + 3]!; if (looks(n[i * 3 + 1]!) && near(w(0), w(2))) all.push(i); }
     const rows = (i: number): number[] => extra.flatMap((e) => [...e.data.subarray(i * e.size, i * e.size + e.size)]), most = rows(all[0]!).map((_, k) => { const l = all.map((i) => rows(i)[k]!).sort((a, b) => a - b); return l[l.length >> 1]!; });
     const like = all.map((i) => ({ i, off: Math.max(0, ...rows(i).map((v, k) => Math.abs(v - most[k]!))) })).sort((a, b) => a.off - b.off).slice(0, Math.max(24, all.length >> 2)).map((l) => l.i);
     // From the middle half of the shades: a whole bank of the darkest would be another land.
     like.sort((a, b) => uv[a * 2]! - uv[b * 2]! || a - b); return { most, like: like.slice(like.length >> 2, (like.length * 3) >> 2) };
   });
-  return (way, x, y, z) => {
-    const { most, like } = kinds[way]!, t = .5 + .27 * Math.sin(x * .071 + z * .043 + y * .05) + .23 * Math.sin(z * .113 - x * .037 + y * .09 + 1.7), i = like[Math.min(like.length - 1, Math.floor(t * like.length))]!; let k = 0;
-    return { uv: [...uv.subarray(i * 2, i * 2 + 2)], col: col ? [...col.subarray(i * 4, i * 4 + 4)] : [1, 1, 1, 1], extra: extra.map((e) => most.slice(k, (k += e.size))) };
+  const row = (way: number, x: number, y: number, z: number): { uv: number[]; col: number[]; extra: number[] } => {
+    const { most, like } = kinds[way]!, t = .5 + .27 * Math.sin(x * .071 + z * .043 + y * .05) + .23 * Math.sin(z * .113 - x * .037 + y * .09 + 1.7), i = like[Math.min(like.length - 1, Math.floor(t * like.length))]!;
+    return { uv: [...uv.subarray(i * 2, i * 2 + 2)], col: col ? [...col.subarray(i * 4, i * 4 + 4)] : [1, 1, 1, 1], extra: most };
+  };
+  return (way, x, y, z, deep = 0) => {
+    const a = row(way, x, y, z), part = way ? Math.min(1, Math.max(0, (deep - 2) / 26)) : Math.min(1, Math.max(0, (-deep - .5) / 1.1)), b = part ? row(way + 1, x, y, z) : a, mix = (p: number[], q: number[]): number[] => p.map((v, k) => v + (q[k]! - v) * part), rows = mix(a.extra, b.extra); let k = 0;
+    // (the shade is one of the first's own: between two of them may lie the number of another kind of rock)
+    return { uv: [a.uv[0]!, a.uv[1]! + (b.uv[1]! - a.uv[1]!) * part], col: mix(a.col, b.col), extra: extra.map((e) => rows.slice(k, (k += e.size))) };
   };
 }

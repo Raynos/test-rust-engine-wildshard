@@ -7,7 +7,7 @@
 //     between verge and land that one sees through, from the road or from the land, longer than 0.5 m and higher than 5 cm.
 //     `--hollow 12`: a zone of islands, whose own bridges hang out of its four gates over the strip. The verge lies that deep under them, the
 //     bridges end in the road's bank, and no road turns in. Beside each bridge a tongue of the gate's own land leads in on foot. Nothing of
-//     the ring stands in the zone's square, and its banks wear the zone's own grass and rock.
+//     the ring stands in the zone's square: close behind the road its bank breaks off, and a wall of the zone's own rock falls to its clouds.
 //   node tools/world/world.ts over <zone.wspack>
 //     Lists what the zone puts past its own 250 m, where the roads go. Give it the pack without roads.
 //   node tools/world/world.ts layout <layout.json> --size 81 [--seed 81] [--kinds a,b,c] [--middle village] [--packs out]

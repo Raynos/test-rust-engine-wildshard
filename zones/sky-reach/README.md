@@ -23,7 +23,9 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 
 - **The four barred bridges** hang out of the gates as in the room, 46 m long, bars and all. They reach over the strip, so the strip
   gives way: `world.ts ring ... --hollow 12` lays its verge 12 m down at the gates, the bridges end in the road's bank, and no road
-  turns in. Whoever wants across flies.
+  turns in. On foot one goes in over a path beside each bridge; in the south one jumps the last metre.
+- **Behind the road the land drops off** to the sea of cloud, which the zone's own sky draws at the room's height. Who falls there, or
+  off an island, is put back to where they last stood: `src/winds.ts` hands the engine the depth and the ground without a way on.
 - **It looks different on purpose:** the haze is the engine's own now (`zone.fog`, fitted to the room's formula), so near and far
   shapes get the same air, and grass throws no shade, as in the room.
 - **Lamps** (`src/lamps.ts`): the room has 499 and lights the ground with the four nearest to the player. Here 2 go in, by a rule:
