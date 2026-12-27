@@ -22,21 +22,21 @@ use std::time::Instant;
 
 use client::brief::{self, Brief};
 use client::fits;
-use client::front::Start;
+use client::front::{self, Start};
 use client::layout;
 use client::links::{Links, WANTED};
 use client::needs::ENGINE_TEXT;
+use client::pieces::{PACKS, Pieces, unpacked};
 use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
 use gpu::rows::PoolSizes;
+use ruzstd::encoding::CompressionLevel;
 
 /// The most that one zone may take of a loader's memory while it opens, with the facts it sends off.
-/// Measured on 2026-12-22 for the ten zones: up to MOST_NOW MB.
 const MOST_OPENING: usize = 32_000_000;
-/// What stays there until the page is closed, without the segments that `Zone` keeps for later: up to
-/// 8.1 MB then.
+/// What stays there for as long as the zone is open.
 const MOST_KEPT: usize = 10_000_000;
 
 /// Counts the bytes in use.
@@ -79,23 +79,54 @@ impl Body for OnDisk {
     }
 }
 
-fn check_memory(name: &str) -> Result<(), String> {
+/// Bytes that an answer brings at once, more or less.
+const COMES: usize = 64 << 10;
+
+/// The front of a zone's file as it comes to a loader, without the coarse look: see `Front` in `loader.rs`.
+fn front_comes(file: &[u8]) -> Result<Vec<u8>, String> {
+    let odd = |e: format::Error| e.to_string();
+    let (first, rest) = match front::way(file).map_err(odd)? {
+        Some(way) => (way.hole.start, way.hole.end..way.end),
+        None => (0, 0..front::front_len(file).map_err(odd)?.ok_or("the file is too short")?),
+    };
+    let mut bytes = file[..first].to_vec();
+    for part in file[rest].chunks(COMES) {
+        bytes.extend_from_slice(part);
+    }
+    Ok(bytes)
+}
+
+/// What a zone takes of a loader's memory: the most while it opens, and what stays. It goes step by step as
+/// `open_front` in `loader.rs` does on a first visit, with every copy that stands beside another there.
+fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
     let path = Path::new(name);
     let file = File::open(path).map_err(|e| e.to_string())?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
+    let whole = std::fs::read(path).map_err(|e| e.to_string())?;
+    let tables = std::fs::read(path.with_extension("tables")).map_err(|e| e.to_string())?;
+    // As a server sends them, only that it packs them better.
+    let tables = ruzstd::encoding::compress_to_vec(&tables[..], CompressionLevel::Fastest);
     let body = Box::new(OnDisk(RefCell::new(file), size));
+
     let before = NOW.load(Relaxed);
     MOST.store(before, Relaxed);
-    let tables = std::fs::read(path.with_extension("tables")).map_err(|e| e.to_string())?;
-    let (zone, facts, codes) = Zone::open(body, Some(&tables))?;
-    drop(tables);
+    let bytes = front_comes(&whole)?;
+    let start = Start::of(&front::mended(bytes.clone()))?;
+    let pieces = Pieces::cut(&start, PACKS)?;
+    drop(sealed(bytes.clone()));
+    drop(bytes);
+    let came = tables.clone();
+    let links = Links::for_start(&unpacked(came.clone())?, &start)?;
+    drop(sealed(came));
+    let (zone, facts, codes) = Zone::from_start(start, body, links)?;
     let mut sent = 0;
     facts.pack(&mut |bytes| sent += bytes.len());
     drop((facts, codes));
     let most = MOST.load(Relaxed) - before;
     let kept = NOW.load(Relaxed) - before;
-    drop(zone);
-    let mb = |n: usize| n as f64 / 1e6;
+    drop((zone, pieces));
+    taken.push([most, kept]);
+
     println!(
         "{name}: takes {:.1} MB of a loader's memory to open, and keeps {:.1}; {:.1} MB of facts",
         mb(most),
@@ -110,6 +141,27 @@ fn check_memory(name: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn mb(bytes: usize) -> f64 {
+    bytes as f64 / 1e6
+}
+
+/// Goes to disk: the parts stand beside the whole.
+fn sealed(bytes: Vec<u8>) -> Vec<Vec<u8>> {
+    bytes.chunks(256 << 10).map(<[u8]>::to_vec).collect()
+}
+
+/// Phones may have one loader for all zones. The most is there when the one that takes most opens last.
+fn say_all(zones: &[[usize; 2]]) {
+    let kept: usize = zones.iter().map(|z| z[1]).sum();
+    let more = zones.iter().map(|[most, kept]| most - kept).max();
+    println!(
+        "all {} in one loader: at most {:.1} MB, and it keeps {:.1}",
+        zones.len(),
+        mb(kept + more.unwrap_or(0)),
+        mb(kept)
+    );
 }
 
 fn brief_of(path: &Path, hash: [u8; 32]) -> Result<Brief, String> {
@@ -334,6 +386,7 @@ fn main() {
         std::process::exit(2);
     }
     let mut failed = false;
+    let mut taken = Vec::new();
     for name in &names {
         let result = if only_check && name.ends_with(".wasm") {
             check_page(name)
@@ -349,12 +402,15 @@ fn main() {
                     .try_for_each(|t| write_texts(name, *t, only_check))
             })
         } else {
-            write(name, only_check).and_then(|()| check_memory(name))
+            write(name, only_check).and_then(|()| check_memory(name, &mut taken))
         };
         if let Err(e) = result {
             eprintln!("{name}: {e}");
             failed = true;
         }
+    }
+    if taken.len() > 1 {
+        say_all(&taken);
     }
     std::process::exit(failed as i32);
 }
