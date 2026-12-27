@@ -3,7 +3,7 @@ import { examinerColumn, examinersLoft } from './exam-portal.ts';
 import { vaultApproachPortal } from './vault-approach.ts';
 import { BOSS_TAKEN } from '../data/bosses.ts';
 import * as THREE from 'three';
-import { noLift } from '../../travel.ts';
+import { noLift } from '../../halls.ts';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, clamp, rand } from '../core/util.ts';
 import type { RobotKind, RobotVariant } from '../../cuts/types.ts';

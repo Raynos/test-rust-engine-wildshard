@@ -1,4 +1,4 @@
-import { noLift } from '../../travel.ts';
+import { noLift } from '../../halls.ts';
 import { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
 import { worldMat } from '../gfx/material.ts';

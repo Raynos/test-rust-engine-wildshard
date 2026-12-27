@@ -2,7 +2,7 @@ import { HallExhaust, exhaustCase } from './titan-exhaust.ts';
 import { hallGlazing, windowWall } from './titan-windows.ts';
 import { BOSS_TAKEN } from '../data/bosses.ts';
 import * as THREE from 'three';
-import { noLift } from '../../travel.ts';
+import { noLift } from '../../halls.ts';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, angleDiff, clamp, clamp01, lerp, rand, smooth } from '../core/util.ts';
 import type { RobotAction } from '../../cuts/types.ts';

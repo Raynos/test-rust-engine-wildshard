@@ -7,11 +7,10 @@ export type Vec3 = [number, number, number];
 export type Box = [number, number, number, number, number, number];
 /** Bytes from the start of the data, and how many elements. */
 export interface Ref { at: number; n: number }
-export type Variant = 'full' | 'travel';
 export type Gate = 'north' | 'south' | 'east' | 'west' | 'middle';
 
 export interface Pack {
-  zone: { slug: string; name: string; variant: Variant; seed: number; source: string; bounds: Box; ground: number };
+  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number };
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];

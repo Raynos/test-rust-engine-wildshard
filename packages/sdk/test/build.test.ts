@@ -1,4 +1,4 @@
-// Same bytes, helpful refusals, textures, travel rules and the reader.
+// Same bytes, helpful refusals, textures and the reader.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import { installGuards } from '../src/guard.ts';
 import { fixedMath } from '../src/math.ts';
 import { decodePng, encodePng } from '../src/png.ts';
 import { encodePack } from '../src/pack.ts';
-import { checkPack, checkTravel, overRoads } from '../src/read.ts';
+import { checkPack } from '../src/read.ts';
 import { reopen, runZone } from '../src/run.ts';
 import { defineZone } from '../src/index.ts';
 import { drawPicture } from '../src/picture.ts';
@@ -98,53 +98,6 @@ test('PNG files with a palette and every row filter are read', () => {
   const file = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', new Uint8Array([0, 0, 0, 3, 0, 0, 0, 5, 8, 3, 0, 0, 0])), chunk('PLTE', new Uint8Array([10, 0, 0, 20, 0, 0, 30, 0, 0])), chunk('tRNS', new Uint8Array([99])), chunk('IDAT', deflateSync(new Uint8Array(rows))), chunk('IEND', new Uint8Array(0))]);
   const { data } = decodePng(file);
   for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) { assert.equal(data[(y * 3 + x) * 4], 10 + 10 * want(x, y)); assert.equal(data[(y * 3 + x) * 4 + 3], want(x, y) === 0 ? 99 : 255); }
-});
-
-/** A flat zone that keeps every travel rule, before `spoil` breaks one. */
-const travel = (spoil: { height?: (x: number, z: number) => number; width?: number; skip?: string; wall?: boolean } = {}) => async (): Promise<string> => {
-  const built = await runZone(defineZone({ slug: 'cross' }, (zone) => {
-    assert.ok(zone.travel);
-    zone.ground(spoil.height ?? (() => 0), { material: new THREE.MeshStandardMaterial(), step: 5 });
-    const width = spoil.width ?? 12, y = spoil.height ?? (() => 0), line = (across: boolean): [number, number, number][] => Array.from({ length: 101 }, (_, i) => (across ? [-250 + i * 5, y(-250 + i * 5, 0), 0] : [0, y(0, -250 + i * 5), -250 + i * 5]));
-    zone.route('across', { from: 'west', to: 'east', width, points: line(true) });
-    if (spoil.skip !== 'route') zone.route('down', { from: 'north', to: 'south', width, points: line(false) });
-    for (const [name, x, z] of [['n', 0, -240], ['s', 0, 240], ['e', 240, 0], ['w', -240, 0], ['m', 0, 0]] as const) if (spoil.skip !== name) zone.ride(name, { kind: 'board', at: [x, 0, z] });
-    if (spoil.wall) { const w = solid(box('wall')); w.position.set(100, 1, 4); w.scale.y = 2; zone.add(w); }
-  }), { variant: 'travel' });
-  return checkTravel(reopen(built)).join('\n');
-};
-test('the road listing finds what is drawn on a road, solid or not, and leaves the road itself alone', async () => {
-  const hill = (x: number): number => Math.max(0, 20 - Math.abs(x) * 0.2);
-  const built = await runZone(defineZone({ slug: 'drawn' }, (zone) => {
-    zone.ground(hill, { material: new THREE.MeshStandardMaterial(), step: 5 });
-    zone.route('across', { from: 'west', to: 'east', width: 12, points: Array.from({ length: 101 }, (_, i) => [-250 + i * 5, hill(-250 + i * 5), 0]) });
-    const put = (name: string, x: number, up: number, z: number, size: [number, number, number]): void => { const m = box(name); m.geometry = new THREE.BoxGeometry(...size); m.position.set(x, hill(x) + up, z); zone.add(m); };
-    put('tent', 40, 1, 3, [2, 2, 2]);
-    put('awning', -200, 2, 0, [90, 0.1, 90]);   // no corner is near the road
-    put('gate beam', 150, 6, 0, [1, 1, 14]);
-    put('hut', -60, 1, 12, [4, 2, 4]);
-    const trees = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshStandardMaterial(), 2);
-    trees.name = 'trees'; trees.setMatrixAt(0, new THREE.Matrix4().makeTranslation(90, hill(90) + 1, -2)); trees.setMatrixAt(1, new THREE.Matrix4().makeTranslation(90, hill(90) + 1, 40)); zone.add(trees);
-  }), { variant: 'travel' });
-  const list = overRoads(reopen(built)), all = list.join('\n');
-  assert.equal(list.length, 3, all);
-  assert.match(all, /'tent' .*stands on a road.*up to 2\.\d m/);
-  assert.match(all, /'awning' .*stands on a road/);
-  assert.match(all, /'trees' .*stands on a road.*: x (89|90|91) z -\d/);
-});
-test('the travel check passes a good crossing and finds each kind of fault', async () => {
-  assert.equal(await travel()(), '');
-  assert.match(await travel({ width: 8 })(), /across is 8 m wide/);
-  assert.match(await travel({ height: (x) => Math.max(0, 20 - Math.abs(x - 100) * 0.5) })(), /across is steeper than 20 degrees: \d+ places, first at x 60/);
-  assert.match(await travel({ wall: true })(), /across has something solid in the way below 3 m/);
-  assert.match(await travel({ skip: 'route' })(), /no route reaches the north gate[\s\S]*no route reaches the south gate/);
-  assert.match(await travel({ skip: 'e' })(), /no ride waits within 30 m of the east gate/);
-  assert.match(await travel({ skip: 'm' })(), /no ride waits within 60 m of the middle/);
-  const hole = await runZone(defineZone({ slug: 'hole' }, (zone) => {
-    for (const x of [-140, 140]) { const slab = solid(box('slab')); slab.scale.set(230, 1, 20); slab.position.set(x, -0.5, 0); zone.add(slab); }
-    zone.route('across', { from: 'west', to: 'east', width: 12, points: [[-250, 0, 0], [250, 0, 0]] });
-  }), { variant: 'travel' });
-  assert.match(checkTravel(reopen(hole)).join('\n'), /across has no solid ground within 0\.6 m of its line: \d+ places, first at x -2[45]\d?/);
 });
 
 test('a solid shape can hold people whatever is drawn there', async () => {

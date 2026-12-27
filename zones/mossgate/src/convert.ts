@@ -17,7 +17,6 @@ import { runsDown, streamAt } from './pond.ts';
 import { CELL, GRID_N, HOLE_A, HOLE_B } from './room/world/heights.ts';
 import { ways } from './ways.ts';
 import { apart, crownSkin, part, trunkAndCrown, unburied } from './small.ts';
-import { travel } from './travel.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y, WEIR_FOOT } from './room/world/layout.ts';
 
 type Room = ReturnType<typeof buildRoom>;
@@ -107,7 +106,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     if (TREES.test(name)) { const { trunk, crown } = trunkAndCrown(shape); if (trunk.index!.count) plant(trunk, 'tree'); if (crown.index!.count) {
       const full = plant(leaves(crown, { islands: true }), 'tree');
       // From 430 m on a skin stands for each crown of leaf masses. A pine's few tiers are cheap as they are.
-      if (travel.on && crown.index!.count / 3 > 800) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(crownSkin(crown), 'tree'), false).name = `${name} from afar`; }
+      if (crown.index!.count / 3 > 800) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(crownSkin(crown), 'tree'), false).name = `${name} from afar`; }
     } } else plant(shape, thins ? 'plant' : undefined);
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);

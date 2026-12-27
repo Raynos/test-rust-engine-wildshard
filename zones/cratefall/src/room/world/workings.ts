@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { noLift } from '../../travel.ts';
+import { noLift } from '../../halls.ts';
 import type { RAPIER } from '../core/physics.ts';
 import { angleDiff, clamp, damp, rand, smooth } from '../core/util.ts';
 import { ENEMIES } from '../data/enemies.ts';

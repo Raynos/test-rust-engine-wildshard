@@ -69,7 +69,7 @@ export class Ctx {
     return false;
   }
   /**
-   * Where the travel version's stairs come up (src/ways.ts). What stands there goes too, whole things at a time, but for good, and what later passes
+   * Where the zone's stairs come up (src/ways.ts). What stands there goes too, whole things at a time, but for good, and what later passes
    * look at (where plants keep away, where props stand, hiding places) stays as it was: so nothing else in the yard moves.
    */
   opening = 0;

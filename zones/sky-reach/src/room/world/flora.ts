@@ -11,7 +11,6 @@ import { broadTree, fir, season, tuft } from './crownGrowth.ts';
 import { stem } from './growth.ts';
 import { detail } from './artDistance.ts';
 import { noise2 } from '../util/noise.ts';
-import { travel } from '../../travel.ts';
 import { pickAt, stamp, stand } from '../../stamps.ts';
 
 export interface TrunkCollider {
@@ -71,7 +70,7 @@ export function roundCrown(rng: Rng, x: number, y: number, z: number, s: number)
 export function roundTree(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, leaf: LeafPal, bark = BARK): TrunkCollider {
   const { h, tip, R } = roundCrown(rng, x, y, z, s);
   b.reset();
-  { // travel: four grown shapes for each colour, leaning the way this one leans
+  { // engine2: four grown shapes for each colour, leaning the way this one leans
     const n=pickAt(x,z,4),x0=n*17.3;
     if(stamp(b,`tree ${leaf.lo} ${leaf.hi} ${bark.lo} ${n}`,stand(x,y,z,-Math.atan2(tip.z-z,tip.x-x),R/2.05,h/4,R/2.05),(own)=>broadTree(own,x0,0,0,1,4,V(x0+.35,4,0),2.05,leaf,bark,'round'),x0))
       return {x,y,z,r:.3*s*1.1,h:h*.9};
@@ -132,7 +131,7 @@ export function mushroom(b: MeshBuilder, rng: Rng, x: number, y: number, z: numb
   const tip = V(x + Math.cos(lean) * h * 0.14, y + h, z + Math.sin(lean) * h * 0.14);
   const r0 = (0.22 + h * 0.035) * s;
   b.reset();
-  // travel: three heights of each colour, with their spots where they first fell
+  // engine2: three heights of each colour, with their spots where they first fell
   const tall = h / s < 3.2 ? 2.7 : h / s < 4.3 ? 3.75 : 4.9, wide = (0.9 + h * 0.34) * s;
   if (at === undefined && stamp(b, `mushroom ${cap.lo} ${glow} ${tall}`, stand(x, y, z, -lean, wide / (0.9 + tall * 0.34), h / tall, wide / (0.9 + tall * 0.34)), (own) => { mushroom(own, new Rng(Math.round(tall * 100)), 0, 0, 0, 1, cap, glow, tall); })) {
     const spots = rng.int(3, 6); for (let i = 0; i < spots * 2; i++) rng.next();
@@ -265,7 +264,7 @@ function flowerPatch(b: MeshBuilder, rng: Rng, isl: Island, cx: number, cz: numb
     const s = rng.range(0.1, 0.17);
     const h = rng.range(0.3, 0.55);
     b.push().translate(x, y + h, z).rotateY(rng.range(0, 3));
-    b.blob(s, s * 0.45, s, travel.on ? -1 : 0, { color, kind: KIND.foliage, sway: 0.7, sss: 0.8, ao: 1 });
+    b.blob(s, s * 0.45, s, -1, { color, kind: KIND.foliage, sway: 0.7, sss: 0.8, ao: 1 });
     b.blob(s * 0.4, s * 0.4, s * 0.4, 0, { color: center, kind: KIND.foliage, sway: 0.7, ao: 1 }, 0, s * 0.3, 0);
     b.pop();
   }

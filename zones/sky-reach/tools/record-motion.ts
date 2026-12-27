@@ -1,17 +1,14 @@
 // Runs the room's own loop with nobody home and writes src/motion.json: every loop, everything that settled
 // somewhere else, and what is shown or hidden once the room is awake.
 //   node tools/record-motion.ts [seconds]          about a minute
-//   node tools/record-motion.ts [check] travel      the same for the travel version (motion.travel.json)
 //   node tools/record-motion.ts check              compares motion.json with a fresh run at 400 times
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Box3, Vector3, type Object3D } from 'three';
 import { buildRoom } from '../src/build-room.ts';
 import { address, findLoop, poseOf, still, type Loop, type Motions, type Track } from '../src/motion.ts';
 import { run } from '../src/still-life.ts';
-import { travel } from '../src/travel.ts';
 
-travel.on = process.argv.includes('travel');
-const check = process.argv.includes('check'), FILE = new URL(travel.on ? '../src/motion.travel.json' : '../src/motion.json', import.meta.url);
+const check = process.argv.includes('check'), FILE = new URL('../src/motion.json', import.meta.url);
 const RATE = 20, SETTLE = 12, SECONDS = check ? 330 : Number(process.argv.slice(2).find((a) => Number(a) > 0) ?? 372);
 const { scene, zone } = buildRoom(0.01), stopped: string[] = [];
 const all: Object3D[] = []; scene.traverse((o) => { all.push(o); });

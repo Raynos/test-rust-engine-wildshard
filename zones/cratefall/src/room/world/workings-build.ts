@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { noLift } from '../../travel.ts';
+import { noLift } from '../../halls.ts';
 import { Rng } from '../core/util.ts';
 import type { Game } from '../../cuts/types.ts';
 import { addPool, SKY_FLOORS } from '../gfx/lighting.ts';
@@ -225,7 +225,7 @@ function buildWindingRoom(g: Geo, roof: Geo) {
     for (let x = x0 + 0.1; x <= x1; x += 1.4) g.box(0.1, 1.05, 0.1, { at: [x, r.gallery + 0.52, r.galleryZ - 0.08], color: OAK_DARK, layer: T.TIMBER, ...N });
     g.colBox(x1 - x0, 1.4, 0.14, { at: [(x0 + x1) / 2, r.gallery + 0.7, r.galleryZ - 0.08] });
   };
-  rail(r.x0, HOIST.x - HOIST.half - 0.05); rail(HOIST.x + HOIST.half + 0.05, noLift('workings') ? 8.5 : r.x1);   // (the travel version's stairs come up at the east end)
+  rail(r.x0, HOIST.x - HOIST.half - 0.05); rail(HOIST.x + HOIST.half + 0.05, noLift('workings') ? 8.5 : r.x1);   // (the zone's stairs come up at the east end)
   // the hoist's frame: four posts under a cross-head, the head beam over to the well's rope with its sheaves
   const hp = HOIST.half + 0.3;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box(0.3, HEAD, 0.3, { at: [HOIST.x + sx * hp, HEAD / 2, HOIST.z + sz * hp], color: OAK, layer: T.TIMBER, col: sz > 0, uvScale: 0.5 });

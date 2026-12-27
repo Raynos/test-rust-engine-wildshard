@@ -4,7 +4,6 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Icosahe
 import { solid, type Space } from '@engine2/sdk';
 import { RAPIER, type Physics } from './room/core/physics.ts';
 import { placeOf, type Place } from './convert.ts';
-import { unmissed } from './travel.ts';
 import { inWay } from './ways.ts';
 
 const ONE = new Vector3(1, 1, 1), EDGE = 250;
@@ -26,7 +25,7 @@ export function solids(spaces: Record<Place, Space>, physics: Physics): string {
     if (mid[1] > -30) {
       const size = Math.max(...[0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (let i = k; i < world.length; i += 3) { a = Math.min(a, world[i]); b = Math.max(b, world[i]); } return b - a; }));
       // what isn't drawn over a shaft or before its gate (build-room.ts) can't be bumped into there either
-      if (unmissed(mid[0], mid[2], size) || (size <= 5 && inWay(mid[0], mid[2]))) { left++; return; }
+      if (size <= 5 && inWay(mid[0], mid[2])) { left++; return; }
     }
     const place = placeOf(mid[0], mid[1], mid[2]); let h = heaps.get(place); if (!h) heaps.set(place, (h = { v: [], i: [] }));
     const base = h.v.length / 3; world.forEach((x, i) => h.v.push(i % 3 === 1 ? x : Math.min(EDGE, Math.max(-EDGE, x)))); for (let i = 0; i < index.length; i++) h.i.push(base + index[i]);

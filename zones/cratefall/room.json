@@ -1,6 +1,6 @@
 {
  "room": "../../../showcase-zone-clean-room",
- "commit": "544788c",
+ "commit": "eef6244",
  "src": "src",
  "entries": [
   "world/terrain.ts",

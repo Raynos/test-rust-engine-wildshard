@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { Zone } from '../src/author.ts';
 
 test('winds and lost ground become lines of text, and a zone without them says nothing', () => {
-  const zone = new Zone('airy', 1, 'travel');
+  const zone = new Zone('airy', 1);
   assert.equal(zone.winds.text(), undefined);
   zone.winds.stream('up the hill', { along: [[0, 1, 0], new Vector3(4.004, 2, 0), [4.004, 2, 0], [8, 3, 0]], radius: 5, speed: 20, lets: 8 });
   zone.winds.stream('ring', { along: [[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 0]], radius: 5, speed: 20, rank: 1, fades: 3 });
@@ -18,7 +18,7 @@ test('winds and lost ground become lines of text, and a zone without them says n
 });
 
 test('ladders and walls go into the same file', () => {
-  const { winds } = new Zone('high', 1, 'full');
+  const { winds } = new Zone('high', 1);
   winds.ladder('to the loft', { foot: [1, 0, 2], head: [1, 4, 2], out: [0, 2] });
   winds.wall('quarry', { foot: [5, 0, 0], head: [6, 9, 0], out: [-1, 0], width: 6 });
   assert.deepEqual(winds.text()?.trimEnd().split('\n'), ['winds 1', 'ladder to-the-loft 1 0 2 1 4 2 0 1 0.45', 'wall quarry 5 0 0 6 9 0 -1 0 3']);
@@ -27,7 +27,7 @@ test('ladders and walls go into the same file', () => {
 });
 
 test('a wind that cannot blow is refused with a way out', () => {
-  const { winds } = new Zone('airy', 1, 'full'), good = { along: [[0, 0, 0], [9, 0, 0]] as const, radius: 5, speed: 20 };
+  const { winds } = new Zone('airy', 1), good = { along: [[0, 0, 0], [9, 0, 0]] as const, radius: 5, speed: 20 };
   winds.stream('a', good);
   assert.throws(() => winds.stream('a', good), /already one with this name/);
   assert.throws(() => winds.stream('b', { ...good, along: [[0, 0, 0], [0, 0, 0]] }), /no length/);
@@ -39,7 +39,7 @@ test('a wind that cannot blow is refused with a way out', () => {
 test('shapes that a zone calls loose become a list of their copies', async () => {
   const { BoxGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion } = await import('three'), { lower } = await import('../src/lower.ts');
   const make = (like: RegExp, stretched = 1): string | undefined => {
-    const zone = new Zone('crates', 1, 'travel'), crate = new InstancedMesh(new BoxGeometry(1, 2, 1).translate(0, 1, 0), new MeshStandardMaterial(), 2);
+    const zone = new Zone('crates', 1), crate = new InstancedMesh(new BoxGeometry(1, 2, 1).translate(0, 1, 0), new MeshStandardMaterial(), 2);
     crate.name = 'old crate';
     crate.setMatrixAt(0, new Matrix4().makeTranslation(3, 0, 1)); crate.setMatrixAt(1, new Matrix4().compose(new Vector3(-3, 1, 0), new Quaternion(0, 1, 0, 0), new Vector3(2, 2 * stretched, 2)));
     zone.add(crate); zone.loose(like, { shape: 'box', kg: 40 });
