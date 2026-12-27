@@ -9,7 +9,7 @@ import { height, map, smooth } from './land.ts';
 import { grassLight } from './shade.ts';
 
 type C = readonly [number, number, number];
-const GREEN: C = [0.06, 0.1, 0.021], STRAW: C = [0.5, 0.36, 0.13], EAR: C = [0.62, 0.43, 0.15], mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
+const GREEN: C = [0.1, 0.17, 0.035], STRAW: C = [0.5, 0.36, 0.13], EAR: C = [0.62, 0.43, 0.15], mix = (a: C, b: C, t: number): C => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], by = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
 
 /** Stems that lean, with things hung on them. The foot is dark, as if deep in the others. */
 class Tuft {
