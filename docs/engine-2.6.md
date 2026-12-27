@@ -89,12 +89,17 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 1. **Release 49:** online today.
 2. **Release 50:** the hidden trees, less memory when a zone opens, a fresh process on iPhones at each load, sharp skies in time,
    High on iPhones if the phone agrees. Each part rides only with its proof.
-3. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
+3. **Release 51, the original zones:** the travel versions of 22 December, with roads and thinner land, are deleted. Every zone is its
+   clean room again, in one version. Jake, 27 December, after playing 49.
+4. **Under water in Driftwood:** a camera that stays, the Deep open to explore, the manta. The mount button never brings a stand-in:
+   the zone's own mount that fits the place, or nothing.
+5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops.
+6. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
    tighter places) is measured on all ten, Sky Reach, Cratefall and Brasscap first. What changes no picture goes in. For the rest
    Jake sees pairs and decides. He set this aside on 26 December and asked for it again on the 27th.
-4. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
-5. **The city goes online** when size, speed and pictures hold.
-6. **Real devices:** the iPhone without its cable, an Android phone.
+7. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
+8. **The city goes online** when size, speed and pictures hold.
+9. **Real devices:** the iPhone without its cable, an Android phone.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
@@ -125,4 +130,4 @@ every proof is [DONE.md](DONE.md): 22 of its 48 boxes are ticked. These are the 
 
 ## Not asked for
 
-Quests, talking people, enemies and levels. A signed Mac app for others.
+Quests, shops, enemies and levels. A signed Mac app for others.
