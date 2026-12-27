@@ -68,6 +68,13 @@ whose conditions hold are shown.
 - **Bodies that share corners stand together in `forms`.** One list of triangles reaches over 65,536 corners at most, and
   those of the bodies between them count too. If the file is refused with "a list is too wide", put families side by side.
 
+**Feet.** `wshard life` says of every movement how far a foot slides while it stands, and how far the body jumps over the seam
+of its loop, with everybody on their own round. It refuses the file above 22 cm in the usual step, 32 cm in the worst (a
+fiftieth is left out), or where a seam is more than 1.3 times the largest step inside its loop. What helps: make a walk in the
+size of who walks it (a child takes more steps for the same way), let a loop hold a whole number of steps, and give a leg
+`together` if its movement was made with its way. Where a way bends, people cut the corner by themselves. Who goes a way with
+a movement of speed 0 rides on something, and is measured against that.
+
 ## 3. The zone's shading
 
 `shading` is WGSL with one function:

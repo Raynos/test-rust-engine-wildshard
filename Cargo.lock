@@ -235,6 +235,7 @@ dependencies = [
 name = "cook"
 version = "0.1.0"
 dependencies = [
+ "actors",
  "astc-decode",
  "blake3",
  "bytemuck",

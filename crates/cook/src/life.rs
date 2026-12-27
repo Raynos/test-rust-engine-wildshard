@@ -2,6 +2,7 @@
 //! here, where its author hears of it.
 
 use crate::browsers::pipelines;
+use crate::feet::feet_of;
 use crate::wspack::Result;
 use format::life::{Life, Part, write};
 
@@ -26,10 +27,27 @@ pub fn life(mut chunks: &[u8]) -> Result<(Vec<u8>, String)> {
         let line = own.map(|o| format!(", line {}", shown.code[..o].matches('\n').count() + 1));
         format!("the shading of its bodies{}: {}", line.unwrap_or_default(), e.says)
     })?;
+    // Every movement, and which of them one would see slide or jump.
+    let (mut moves, mut wrong) = (String::new(), Vec::new());
+    for (m, f) in life.moves.iter().zip(feet_of(&life, &shown)) {
+        let cm = |metres: f32| format!("{:.0}", metres * 100.0);
+        let steps = match f.steps {
+            0 => "nobody stands in it".into(),
+            n => format!("a foot slides {} cm a step, {} at worst, in {n} steps", cm(f.usual), cm(f.worst)),
+        };
+        let line = format!("{}: {steps}; its seam is {} cm, the largest step inside {}", life.word(m.name), cm(f.seam), cm(f.inside));
+        if let Some(why) = f.wrong() {
+            wrong.push(format!("{line}: {why}"));
+        }
+        moves += &format!("    {line}\n");
+    }
+    if !wrong.is_empty() {
+        return Err(format!("{} of {} movements look wrong:\n  {}", wrong.len(), life.moves.len(), wrong.join("\n  ")).into());
+    }
     let most = |level: usize| life.forms.iter().map(|f| shown.body.lists[f.levels[level] as usize].many / 3).max();
     let levels = [0, 1, 2, 3].map(|l| most(l).unwrap_or(0).to_string()).join(", ");
     let said = format!(
-        "{} actors of {} forms, {} movements of {} moments, {} pages of talk; {levels} triangles at most from near to far; {} bytes",
+        "{moves}{} actors of {} forms, {} movements of {} moments, {} pages of talk; {levels} triangles at most from near to far; {} bytes",
         life.actors.len(),
         life.forms.len(),
         life.moves.len(),
