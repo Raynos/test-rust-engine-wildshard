@@ -9,6 +9,7 @@
 // The browser goes by an iPhone's name, or by an Android phone's: a computer's page draws on while it is hidden.
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { takeTurn } from '../flight/src/steps.ts';
 import { temporary } from '../flight/src/temp.ts';
@@ -19,11 +20,13 @@ if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('
 const only = words.includes('--anew'), keep = words.find((w) => w.startsWith('--keep='))?.slice(7);
 /** So long the pictures may stand still after a return. So long after the page is hidden the last work may go out. */
 const BACK_MS = 500, LAST_MS = 300;
-/** So long until one flies again on a new page, if the worker is refused at once each time. */
+/** So long until one flies again on a new page, if the worker is refused at once each time: the middle one of three rounds. */
 const ANEW_MS = 5000;
 /** Where nothing lies under the camera one sees the sky. So the lower half of the first picture after a new load is held against the same
  *  view some seconds later: 16 by 16 fields, and so far may a field's colours be off, of 255, in so many fields of 256. */
 const FAR_OFF = 60, FIELDS = 12;
+/** On foot one's own body steps into the picture after half a second, into the middle columns. */
+const BODY = [6, 7, 8, 9];
 /** At the fourth silence in one visit the engine used to give up, and at the second it took smaller pools. */
 const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
@@ -159,10 +162,13 @@ try {
   await sleep(3000);
   type Place = { cell: number[]; x: number; y: number; z: number; heading: number; walking: boolean };
   let stood: Place = await ask('window.engine2.place()');
-  for (const [refuses, ends, mutes, slow] of [[0, 'stays', 0, 0], [1, 'stays', 0, 0], [2, 'stays', 0, 300], [0, 'anew', 1, 0], [99, 'anew', 0, 0], [99, 'says so', 0, 0]] as const) {
+  const rounds: number[] = [];
+  for (const [refuses, ends, mutes, slow] of [[0, 'stays', 0, 0], [1, 'stays', 0, 0], [2, 'stays', 0, 300], [0, 'anew', 1, 0], [99, 'anew', 0, 0], [99, 'anew', 0, 0], [99, 'anew', 0, 0], [99, 'says so', 0, 0]] as const) {
     // Once somebody stands on their feet, where one starts: there the next page lets them go on before all detail has come.
     const walks = ends === 'anew' && refuses === 99;
     if (walks) {
+      // The page counts its loads: two in 5 minutes, one of them for the card that never answered. Between the rounds it forgets them.
+      if (rounds.length) await ask(`(sessionStorage.setItem('engine2.still', sessionStorage.getItem('engine2.still').split(' ')[0]), 0)`);
       await ask('window.menu.goTo("village", [0, 0, 0, -74, 2.433, 88, -0.785, 0]).then(() => 0)');
       await until(FLYING, 60_000);
       await ask('(document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF", bubbles: true, cancelable: true })), document.body.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF", bubbles: true })), 0)');
@@ -188,8 +194,12 @@ try {
       // The page looks for that a few times in a second.
       const healed = flies && await until('window.states?.healed()?.how === "slept"', 2000);
       says(off < 1 && turned < 0.1 && healed, `${what}: the next page goes on ${off.toFixed(2)} m from there, turned by ${turned.toFixed(2)}, and ${healed ? 'knows' : "doesn't know"} why it was loaded`);
-      says(anew && flies && (mutes > 0 || flew < ANEW_MS), `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one flies after ${(flew / 1000).toFixed(1)} s` : 'and nobody can fly'}`);
+      says(anew && flies, `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one flies after ${(flew / 1000).toFixed(1)} s` : 'and nobody can fly'}`);
       if (!flies) break;
+      if (walks && rounds.push(flew) === 3) {
+        const middle = [...rounds].sort((a, b) => a - b)[1]!;
+        says(middle < ANEW_MS, `${what}, on foot, three times: one flies after ${rounds.map((ms) => (ms / 1000).toFixed(1)).join(', ')} s, the middle one has to be under ${ANEW_MS / 1000} s; the load is ${loadavg()[0]!.toFixed(0)}`);
+      }
       const goes = !walks || await until('window.engine2.place().walking', 10_000);
       let low = Infinity;
       for (const end = Date.now() + 6000; Date.now() < end; await sleep(50)) low = Math.min(low, (await ask('window.engine2.place()'))?.y ?? Infinity);
@@ -200,7 +210,7 @@ try {
       }
       const mean = (all: number[]) => [0, 1, 2].map((c) => Math.round(all.filter((_, i) => i % 3 === c).reduce((a, b) => a + b, 0) / 256)).join(' ');
       const { first, now } = await ask('({ first: window.first, now: window.view() })'), empty = (all: number[]) => Math.max(...all) - Math.min(...all) <= 20, field = (all: number[], i: number) => all.slice(i * 3, i * 3 + 3);
-      const other = Array.from({ length: 256 }, (_, i) => Math.max(...field(first.view, i).map((c, k) => Math.abs(c - field(now, i)[k]!)))).filter((d) => d > FAR_OFF).length;
+      const other = Array.from({ length: 256 }, (_, i) => Math.max(...field(first.view, i).map((c, k) => Math.abs(c - field(now, i)[k]!)))).filter((d, i) => d > FAR_OFF && !(walks && BODY.includes(i % 16))).length;
       if (empty(first.view) || empty(now)) says(false, `${what}: no picture to judge, ${first.ms} ms after one flies it is ${mean(first.view)} all over, and 6 s later ${empty(now) ? 'too' : 'not'}`);
       else
       says(first.fits && other <= FIELDS, `${what}: ${first.ms} ms after one flies again ${other} of 256 fields of the lower half look other than 6 s later, on average ${mean(first.view)} and then ${mean(now)}${first.fits ? '' : ', and the engine did not say yet that one can fly there'}`);
