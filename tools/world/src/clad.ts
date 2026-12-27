@@ -26,6 +26,8 @@ export const CLAD: Record<string, Clad> = {
   mossgate: { rock: 'ground' },
   // Its room's crags are plain blocks with the granite laid on by place, from three sides, and moss where they face up.
   'pine-hollow': { rock: 'granite 1' },
+  // As the zone's own cut edge has it (convert.ts): no lamp's light, open sky, and the sun wherever it reaches.
+  brasscap: { rock: 'wall', colour: [0, 0, 0, 1], extra: { aTone: [.5], aWest: [0], aSky: [.62], aShade: [0] } },
   nalati: { rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2 }, tuft: 'ledge grass' },
 };
 
