@@ -393,6 +393,19 @@ fn says_what_it_hides(zone: &str, file: &[u8]) -> Result<(), String> {
     }
 }
 
+/// What `name.traits` says of fields goes by their seeds. If the zone's file has no such field, the two were made of different
+/// sources, and a meadow would thin out too near without a word.
+fn says_of_its_own_fields(path: &Path, shard: &Shard) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(path.with_extension("traits")) else { return Ok(()) };
+    let said = Traits::read(&text).map_err(|e| format!("its .traits: {e}"))?.fields;
+    let (materials, spaces) = (shard.materials.len() as u32, shard.spaces.len() as u32);
+    let fields = Fields::parse(shard.fields, materials, spaces).map_err(|e| e.to_string())?;
+    match said.iter().find(|s| !fields.rows.iter().any(|f| f.seed == s.0)) {
+        Some((seed, _)) => Err(format!("its .traits are of another build: it has no field with the seed {seed}")),
+        None => Ok(()),
+    }
+}
+
 fn write(name: &str, only_check: bool) -> Result<(), String> {
     let path = Path::new(name);
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -403,6 +416,7 @@ fn write(name: &str, only_check: bool) -> Result<(), String> {
     let to = path.with_extension("tables");
     let old = std::fs::read(&to).unwrap_or_default();
     let began = Instant::now();
+    says_of_its_own_fields(path, &start.shard()?)?;
     let mut links = Links::of(&mut start, &file)?;
     links.dark = dark_of(&path.with_extension("shade"), &file, &start.shard()?)?;
     let out = links.to_bytes(&start.hash);

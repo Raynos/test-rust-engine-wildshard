@@ -4,6 +4,7 @@
 //! by name: whoever isn't in there gets what every zone gets.
 
 use crate::looks::Looks;
+use crate::plants::Needs;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Traits {
@@ -12,6 +13,8 @@ pub struct Traits {
     /// Who lives there.
     pub hero: Option<Lives>,
     pub looks: Looks,
+    /// What its fields of plants need, each by `FieldRow::seed`.
+    pub fields: Vec<(u32, Needs)>,
 }
 
 /// The hero of a zone: their file is `name.wshero`.
@@ -39,6 +42,7 @@ impl Traits {
     /// - `back share`, `crowns share`, `wide strength`, `frame dark from`: the numbers of `Look`
     /// - `shadows 1`, `even 1`: `Look::shadows` and `Look::even`
     /// - `called What People Say`, `hero name What The Menu Says`
+    /// - `field seed name` and then any of `whole metres`, `shapes count`, `dark hexadecimal`: see `Needs`
     /// - `trial ...`: one of these that shows only with `?looks=1`
     pub fn read(text: &str) -> Result<Traits, String> {
         let mut lines = text.lines();
@@ -56,6 +60,11 @@ impl Traits {
             match (*what, rest) {
                 ("called", rest) => {
                     all.called = rest.join(" ");
+                    continue;
+                }
+                ("field", [seed, _, needs @ ..]) => {
+                    let own = seed.parse().ok().zip(Needs::read(needs));
+                    all.fields.push(own.ok_or_else(|| format!("odd line: {line}"))?);
                     continue;
                 }
                 ("hero", [name, text @ ..]) => {
@@ -116,6 +125,17 @@ mod tests {
         let own = Look { shade: 2.0, back: 0.75, shadows: true, crowns: 0.8, even: true, wide: 1.4, frame: [0.246, 0.0] };
         assert_eq!(looks.own, own);
         assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..Look::default() });
+    }
+
+    #[test]
+    fn a_field_says_what_it_needs() {
+        let said = "traits 1\nfield 2026 grass whole 45 dark ed9ad4e3\nfield 7 blue-bells shapes 2 singing 3\n";
+        let grass = Needs { whole: Some(45.0), shapes: 0, dark: 0xed9a_d4e3 };
+        let bells = Needs { shapes: 2, ..Needs::default() };
+        assert_eq!(Traits::read(said).unwrap().fields, [(2026, grass), (7, bells)]);
+        for odd in ["x grass", "1 grass whole", "1 grass whole x", "1 grass dark z", "1 grass shapes -1"] {
+            assert!(Traits::read(&format!("traits 1\nfield {odd}\n")).is_err(), "{odd}");
+        }
     }
 
     #[test]

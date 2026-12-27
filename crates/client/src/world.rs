@@ -751,7 +751,7 @@ impl World {
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
     fn stand_whole(&mut self) {
         for k in &mut self.kinds {
-            plants::stand_whole(&k.name, self.tables.near_only(), &mut k.facts.fields);
+            plants::stand_whole(&k.traits.fields, self.tables.near_only(), &mut k.facts.fields);
         }
     }
 

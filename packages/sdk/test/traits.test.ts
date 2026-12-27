@@ -24,6 +24,13 @@ test('a zone says what it is called and who lives there', () => {
   for (const name of ['spirit', 'Fox', 'a b', '']) assert.throws(() => zone().hero(name));
 });
 
+test('what a field needs is said at the field, and goes by its seed', () => {
+  const { traits } = zone(), field = (name: string, more: object) => ({ name, options: { density: () => 1, perM2: 1, size: [1, 1] as const, reach: 160, ...more } });
+  const grass = field('grass', { whole: 45, inShade: { sunny: [.89, .831, .604], turned: .929 } }), plain = field('moss', {}), bells = field('blue bells', { shapes: 1 });
+  assert.equal(traits.text(2026, [grass, plain, bells]), 'traits 1\nfield 2026 grass whole 45 dark ed9ad4e3\nfield 2028 blue-bells shapes 1\n');
+  for (const odd of [{ whole: 0 }, { whole: 161 }, { shapes: 0 }, { shapes: 1.5 }, { inShade: { sunny: [2, 0, 0], turned: 0 } }]) assert.throws(() => traits.text(1, [field('x', odd)]));
+});
+
 test('numbers that mean nothing stop the build', () => {
   assert.throws(() => zone().look({ crowns: 1 }), /crowns is 1/);
   assert.throws(() => zone().look({ back: 1 }), /undimmed/);

@@ -365,7 +365,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
     const crowns = cards.filter((r) => r.crown);
     if (crowns.length) notes.push(`${crowns.length} shapes of loose cards get fewer, larger cards far away, as leaves() does: ${[...new Set(crowns.map((r) => r.mesh))].slice(0, 6).join(', ')}`);
   }
-  return { pack, data, notes, winds: zone.winds.text(), water: zone.water.text(), traits: zone.traits.text(), loose: looseText(zone.looseRules, pack, (ref, per) => data.f32(ref, per)) };
+  return { pack, data, notes, winds: zone.winds.text(), water: zone.water.text(), traits: zone.traits.text(zone.seed, zone.spaces.flatMap((s) => s.fields)), loose: looseText(zone.looseRules, pack, (ref, per) => data.f32(ref, per)) };
 }
 
 /** A copy of the shape with its bones and morphs applied. */

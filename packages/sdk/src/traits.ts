@@ -1,5 +1,6 @@
-// What a zone says of itself beside its shapes: what it is called, who lives there, and how its light and picture are finished. It goes into a small text file of its own beside
+// What a zone says of itself beside its shapes: what it is called, who lives there, and how its light and picture are finished, and what its meadows need. It goes into a small text file of its own beside
 // the zone's, `name.traits`, so a zone needn't be cooked again for it. What the lines mean is said at `Traits::read` in crates/client/src/traits.rs.
+import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
 
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
@@ -70,6 +71,25 @@ export class Traits {
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     this.looks.set(before, lines);
   }
+  /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */
+  private fields(seed: number, all: readonly { name: string; options: FieldOptions }[]): string[] {
+    return all.flatMap(({ name, options: { whole, shapes, inShade, reach } }, i) => {
+      const who = `field '${name}'`, words: string[] = [];
+      if (whole !== undefined) {
+        if (!(whole > 0 && whole <= reach)) throw new ZoneError(who, `it stands whole up to ${whole} m`, `give metres above 0 and up to its reach, ${reach}`);
+        words.push(`whole ${whole}`);
+      }
+      if (shapes !== undefined) {
+        if (!(Number.isInteger(shapes) && shapes > 0)) throw new ZoneError(who, `shapes is ${shapes}`, 'give a whole number from 1 on');
+        words.push(`shapes ${shapes}`);
+      }
+      if (inShade) {
+        const [r, g, b, a] = [...inShade.sunny, inShade.turned].map((v) => { if (!(v >= 0 && v <= 1)) throw new ZoneError(who, `inShade has ${v}`, 'give shares from 0 to 1'); return Math.round(v * 255); }) as [number, number, number, number];
+        words.push(`dark ${((a << 24 | b << 16 | g << 8 | r) >>> 0).toString(16).padStart(8, '0')}`);
+      }
+      return words.length ? [`field ${(seed + i) >>> 0} ${name.trim().replace(/\s+/g, '-') || 'field'} ${words.join(' ')}`] : [];
+    });
+  }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...[...this.looks.values()].flat(), ''].join('\n'); }
+  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...[...this.looks.values()].flat(), ...this.fields(seed, fields), ''].join('\n'); }
 }

@@ -150,6 +150,15 @@ export interface FieldOptions {
   upright?: number;
   /** Metres at which the last plant is gone. */
   reach: number;
+  // The rest is written into `name.traits`, so a zone needn't be cooked again for it.
+  /** Metres up to which all plants stand, before they thin out towards `reach`: an eighth of it, if left out. Where a graphics card has little room, as on
+   *  phones, it is always that. */
+  whole?: number;
+  /** The cook makes coarser and coarser shapes of a plant for further off. This many of them, with the finest, still look like the whole plant, and no others are drawn. All, if left out. */
+  shapes?: number;
+  /** What the painted look of the plant, all that is known of it far off, loses of its light where no sun comes, 0 to 1: `sunny` for red, green and blue on what looks at the sun,
+   *  and `turned` for the part of that which is lost on what looks away from it. Left out, a far plant is as bright in shade as in the sun. */
+  inShade?: { sunny: readonly [number, number, number]; turned: number };
 }
 
 export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
