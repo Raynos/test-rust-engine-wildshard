@@ -974,10 +974,45 @@ impl Kind {
             ..*m
         });
         let mut rows: Vec<_> = rows.collect();
+        for (i, part) in self.comes.iter().enumerate() {
+            self.soft_ones(i).for_each(|m| rows[m].textures[15] = MaterialRow::comes(*part));
+        }
         if let Some(f) = &self.floor {
             f.wear(&mut rows);
         }
         pools.write_materials(t.materials, &rows);
+    }
+
+    /// The materials of one of its jobs that come in softly: they are cut out. One with sixteen pictures has no room to say
+    /// how far, but none of ours has that many.
+    fn soft_ones(&self, job: usize) -> impl Iterator<Item = usize> {
+        let f = &self.facts;
+        let is_cut_out = |k: u32| k != SKY && Variant::from_bits(k as u8).alpha == Alpha::Mask;
+        let looks = f.looks.iter().zip(&f.materials).enumerate();
+        let all = looks.filter(move |(_, (l, m))| l.job == job as u32 && m.textures[15] == NONE);
+        all.filter(move |_| f.jobs.get(job).is_some_and(|j| is_cut_out(j.kind))).map(|(i, _)| i)
+    }
+
+    /// Moves those of its shaders on that came after the first pictures: until then the painted look stood there.
+    pub(super) fn come_softly(&mut self, r: &Renderer, dt: f32) {
+        const SECONDS: f32 = 1.2;
+        let Some(t) = self.at.tables else { return };
+        // What nobody has written says that all is in.
+        self.comes.resize(self.jobs.len(), 1.0);
+        for (i, &h) in self.jobs.iter().enumerate().filter(|j| *j.1 != Handle::NONE) {
+            let part = match r.pipelines.state(h) {
+                State::Ready => (self.comes[i] + dt / SECONDS).min(1.0),
+                State::Dropped => self.comes[i],
+                _ => 0.0,
+            };
+            if part == self.comes[i] {
+                continue;
+            }
+            self.comes[i] = part;
+            for m in self.soft_ones(i) {
+                r.pools.write_comes(t.materials + m as u32, part * part * (3.0 - 2.0 * part));
+            }
+        }
     }
 
     /// Which draw list each material is on: that of its own shader, or a baked one.

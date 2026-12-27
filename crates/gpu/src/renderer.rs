@@ -191,6 +191,9 @@ pub struct Renderer {
     /// into the other.
     pub heroes: [Option<HeroPainter>; SEATS],
     making: Making,
+    /// Since when there are plants, and bloom, where those came after the first pictures. Both come softly.
+    grows: Option<f64>,
+    glows: Option<f64>,
     heaves: Heaves,
     /// What whoever is on foot rides, if that is a body of its own.
     pub mount: Option<HeroPainter>,
@@ -294,6 +297,11 @@ impl Renderer {
         self.making.is_aside()
     }
 
+    /// What is cut out is painted until its zone's shader is there, and that comes in as `Pools::write_comes` says.
+    pub fn comes_softly(&self) -> bool {
+        self.pipelines.softly
+    }
+
     /// Are the shaders there without which there is no picture? If not, `draw` sends nothing but what was written.
     pub fn can_draw(&self) -> bool {
         self.making.can_draw()
@@ -394,7 +402,8 @@ impl Renderer {
             false => None,
         };
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
-        let pipelines = manager(&gpu, &engine.pipeline_layout);
+        let mut pipelines = manager(&gpu, &engine.pipeline_layout);
+        pipelines.softly |= making.is_aside() && engine.cuts;
 
         let small = |label: &str, format: &str| {
             texture(&gpu, label, format, WARM_SIZE, WARM_SIZE, RENDER_ATTACHMENT)
@@ -423,6 +432,8 @@ impl Renderer {
             pools,
             pipelines,
             making,
+            grows: None,
+            glows: None,
             heaves,
             heroes: Default::default(),
             mount: None,
@@ -691,12 +702,17 @@ impl Renderer {
     /// Tells the tone pass what to paint over the picture, when that changes.
     fn write_test(&mut self, view: &View, number: u32) {
         let counting = self.counter > 0;
+        let glow = match self.making.is_aside() {
+            true => came_in(&mut self.glows, self.engine.glow.iter().all(Later::is_there)),
+            false => 1.0,
+        };
         let row = [
             counting as u32
                 | (view.holes.is_some() as u32) << 1
                 | (view.names as u32) << 2
                 | (view.show_missing as u32) << 3
-                | (self.edges as u32) << 4,
+                | (self.edges as u32) << 4
+                | (((1.0 - glow) * 255.0).round() as u32) << 24,
             if counting { number } else { 0 },
             self.counter,
             if counting { 0 } else { self.panel_edge },
@@ -908,6 +924,10 @@ impl Renderer {
         row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
         let with = |part: u32| self.skip & part == 0;
         let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];
+        if self.making.is_aside() {
+            let has_plants = self.engine.cut[GROW].is_there();
+            row.cut[1] *= came_in(&mut self.grows, has_plants);
+        }
         let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there();
         row.soft[3] = hiding as u32 as f32;
         let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
@@ -1532,6 +1552,21 @@ fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGro
     let entries: Vec<&JsValue> = entries.iter().map(|e| e.as_ref()).collect();
     let d = obj(&[("layout", layout.into()), ("entries", list(&entries))]);
     gpu.device.create_bind_group(d.unchecked_ref())
+}
+
+/// The step of `Engine::cut` that lets plants grow.
+const GROW: usize = 3;
+/// So long takes whatever comes after the first pictures until it is wholly in.
+const COMES_MS: f64 = 1200.0;
+
+/// How far something has come in, 0 to 1. `from` keeps when it was there first.
+fn came_in(from: &mut Option<f64>, is_there: bool) -> f32 {
+    if !is_there {
+        return 0.0;
+    }
+    let now = now_ms();
+    let t = ((now - *from.get_or_insert(now)) / COMES_MS).clamp(0.0, 1.0) as f32;
+    t * t * (3.0 - 2.0 * t)
 }
 
 fn looks_of(engine: &Engine) -> JsValue {

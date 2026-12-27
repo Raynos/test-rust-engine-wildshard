@@ -790,6 +790,12 @@ impl Pools {
     pub fn write_models(&self, first: u32, rows: &[ModelRow]) {
         self.write_table(TABLE_MODELS + first * 8, bytemuck::cast_slice(rows));
     }
+    /// `MaterialRow::comes` of one material.
+    pub fn write_comes(&self, material: u32, part: f32) {
+        const WORDS: u32 = (size_of::<MaterialRow>() / 4) as u32;
+        self.write(&self.materials, (material + 1) * WORDS - 1, &[MaterialRow::comes(part)]);
+    }
+
     /// `PlacedRow::bits` of each material, for clusters that name their material themselves.
     pub fn write_material_bits(&self, first: u32, bits: &[u32]) {
         self.write_table(TABLE_MATERIALS + first, bits);

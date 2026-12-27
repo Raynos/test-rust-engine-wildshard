@@ -15,7 +15,7 @@ use web_sys::{GpuPipelineLayout, GpuRenderPipeline};
 use crate::device::Gpu;
 use crate::js::{Answer, callback, get, list, message, now_ms, obj, set, with_halves};
 use crate::scheduler::*;
-use crate::wgsl::{Alpha, Uses, Variant};
+use crate::wgsl::{Alpha, Uses, Variant, comes_softly};
 
 /// Finished jobs waiting to be read. At most one can finish its hidden draw in each frame.
 const JOB_LOG: usize = 64;
@@ -217,6 +217,8 @@ pub struct PipelineManager {
     /// One place for each scheduler entry.
     pipelines: Box<[Option<GpuRenderPipeline>]>,
     code: Box<[Option<JsString>]>,
+    /// What is cut out was painted before, and changes over softly: `wgsl::comes_softly`.
+    pub(crate) softly: bool,
     records: Box<[JobRecord]>,
     /// Hidden draws the graphics card hasn't finished, with the submit they went in.
     warming: Vec<(Ticket, u64)>,
@@ -233,6 +235,7 @@ impl PipelineManager {
             browser: Browser::new(gpu, layout, limits.outstanding),
             pipelines: vec![None; limits.table].into(),
             code: vec![None; limits.table].into(),
+            softly: false,
             records: vec![JobRecord::default(); limits.table].into(),
             warming: Vec::with_capacity(limits.live),
             log: VecDeque::with_capacity(JOB_LOG),
@@ -451,6 +454,11 @@ impl PipelineManager {
         let code = uses
             .changes()
             .fold(code.clone(), |code, (from, to)| code.replace(from, to));
+        let is_cut_out = key.variant & SKY == 0 && Variant::from_bits(key.variant & 7).alpha == Alpha::Mask;
+        let code = match self.softly && is_cut_out {
+            true => comes_softly().iter().fold(code, |code, (from, to)| code.replace(from, to)),
+            false => code,
+        };
         let b = &mut self.browser;
         let module = crate::device::world_module(&b.device, b.in_two, with_halves(b.halves, code).into());
         let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
