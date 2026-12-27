@@ -1,6 +1,7 @@
-// The spirit of the Wildshard trailer: a body of light, on Rook's bones and with his movements and his board.
+// The spirit of the Wildshard trailer: a body of light, on Rook's bones and with his movements and his board. Rook is a zone's
+// hero, so his recipe is given with --like.
 //
-//   node packages/sdk/src/cli.ts hero spirit --room <Cratefall's folder> --also <Sky Reach's folder> \
+//   node packages/sdk/src/cli.ts hero spirit --like zones/cratefall/heroes/rook.ts --room <Cratefall's folder> --also <Sky Reach's folder> \
 //     --from <the trailer's folder of the spirit, with spirit.bin>
 //
 // The film's body is one of MakeHuman's (CC0) with 530,000 triangles, dressed and combed by the trailer's own
@@ -11,7 +12,6 @@ import { gunzipSync } from 'node:zlib';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { SPIRIT, type HeroClip, type HeroLevel, type HeroTrack, type SpiritPart } from '../src/hero.ts';
 import { blank, joinSurfaces, lighter, readWebp, tallOf, tidy, tidyBehind, writeWebp, type Hero, type HeroBone, type HeroPaint, type HeroRecipe, type HeroSurface } from '../src/hero-kit.ts';
-import rook from './rook.ts';
 
 type Three = [number, number, number];
 interface Kept { t: string; off: number; n: number; q?: string; lo: number; hi: number }
@@ -266,13 +266,13 @@ function drawn(brows: { data: Uint8Array; width: number; height: number }): { da
   return { data, width: PICTURE, height: PICTURE };
 }
 
-const recipe: HeroRecipe = {
-  ...(rook as HeroRecipe),
+const recipe = (rook: HeroRecipe): HeroRecipe => ({
+  ...rook,
   name: 'Spirit',
   from: 'the trailer\'s folder of the spirit, which has spirit.bin',
 
   async make(room, folder, also, from): Promise<Hero> {
-    const body = await (rook as HeroRecipe).make(room, folder, also), film = open(join(from!, 'spirit.bin')), who = film.meta.people.you!, get = (n: string): Float32Array => film.get(`you.${n}`) as Float32Array, whole = (n: string): Uint32Array => film.get(`you.${n}`) as Uint32Array;
+    const body = await rook.make(room, folder, also), film = open(join(from!, 'spirit.bin')), who = film.meta.people.you!, get = (n: string): Float32Array => film.get(`you.${n}`) as Float32Array, whole = (n: string): Uint32Array => film.get(`you.${n}`) as Uint32Array;
 
     // ---- the bones: his, without those that move his face, scarf and fingers
     const his = body.bones.map((b) => ({ ...b, move: b.move.clone(), turn: b.turn.clone() })), joint = (n: string): number => his.findIndex((b) => b.name === n), straight = new Map(his.map((b) => [b.name, new Vector3().setFromMatrixPosition(b.inverse.clone().invert())]));
@@ -428,5 +428,5 @@ const recipe: HeroRecipe = {
     hang('heart', chest, v3(chestAt.position)); hang('face', head, faceAt);
     return { name: recipe.name, tall: tallOf(surface, bones), bones, paints, surface, levels: light, clips, picture: writeWebp(drawn(readWebp(join(from!, 'spirit-brow.webp'), [PICTURE * BROW[2], PICTURE * BROW[3]])), 85) };
   },
-};
+});
 export default recipe;

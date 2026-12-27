@@ -72,6 +72,11 @@ const kinds = readFileSync(join(data, list));
 if (!wasm.includes(inCode(kinds.readBigUInt64LE(8)))) throw new Error(`${list} was made by other code than this page's: make it again with this build's program tables`);
 for (const n of names.filter((n) => n.endsWith('.tables'))) if (!kinds.includes(readFileSync(join(data, n)).subarray(16, 48))) throw new Error(`${list} is of another ${n.replace('.tables', '.wshard')} than the one here`);
 names.push(list);
+// What each zone says of its own light and picture: `wshard traits` writes a zone's, and `tables` puts them together. Without it every zone has the
+// light that all have, and nothing on the screen says why.
+const traits = `${world}.traits`;
+if (!existsSync(join(data, traits))) throw new Error(`no ${traits}: no zone would have its own light. \`wshard traits\` writes each zone's, and then this build's program tables makes it`);
+names.push(traits);
 // Air that carries whoever gets into it: `wshard winds` writes a zone's, and `tables` puts them together. A world may do without.
 // The same for water that somebody can swim in, `wshard water`, and solid shapes for lifts and ferries, `wshard carries`,
 // and the ways of the inhabitants, `ways` in crates/bots. They stay out of a zone whose file is another one than their ways were made for.

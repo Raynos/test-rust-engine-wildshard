@@ -117,6 +117,8 @@ pub struct Set {
     pub shade: bool,
     /// Whether the room lets it throw a shadow, see `Instances::casts`. Unlike `shade` this is no matter of the cook's alone.
     pub casts: bool,
+    /// People go through it, as its author says.
+    pub soft: bool,
     /// Whether nothing throws shade on it, its own parts included. Never in a space without a sun.
     pub full_sun: bool,
     /// The wood of a tree: it stands wherever loose leaves stand, and is hidden among them.
@@ -205,9 +207,10 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
         let far = i.far.unwrap_or(Far::Auto);
         let shade = i.shade.unwrap_or(true);
         let casts = i.casts.unwrap_or(true);
+        let soft = i.solid == Some(false);
         let full_sun = pack.json.materials[i.material].takes_shade == Some(false) && pack.json.spaces[i.space].sun.is_some();
         let leave = i.gone.map(|gone| [i.thin.unwrap_or(gone * THIN_FROM), gone]);
-        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts);
+        let key = (i.mesh, i.material, i.space, i.kind, far, leave.map(|l| l.map(f32::to_bits)), i.mover, shade, casts, soft);
         let at = *index.entry(key).or_insert_with(|| {
             out.push(Set {
                 mesh: i.mesh,
@@ -220,6 +223,7 @@ pub fn sets(pack: &Pack) -> Result<Vec<Set>> {
                 mover: i.mover,
                 shade,
                 casts,
+                soft,
                 full_sun,
                 hidden: false,
                 small: false,

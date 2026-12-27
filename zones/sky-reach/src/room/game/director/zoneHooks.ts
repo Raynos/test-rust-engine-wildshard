@@ -1,4 +1,4 @@
-import { HOME_WINDS_GONE } from '../../../leave.ts';
+import { HOME_WINDS_GONE, travel } from '../../../travel.ts';
 import { Vector3 } from 'three';
 import type { Physics } from '../../../cuts/types.ts';
 import type { Site, Sites } from '../../world/sites.ts';
@@ -192,12 +192,12 @@ function installTidesWake(zone: Zone): void {
     new Vector3(land.x + 7, land.y + 14, land.z + 38), land.add(new Vector3(3, 1.8, 4)),
   ];
   const id = 'tides_home_wake';
-  // engine2: it blows from the start, for it is the way home from the Heights
-  zone.river(id, route, 7, 24, true, { from: 'heights_dock', to: 'kitewick', gate: undefined, noun: 'Mossback’s wake' });
-  zone.winds.get(id)!.mesh.userData.gone = HOME_WINDS_GONE;
-  let open = true;
+  // travel version: it blows from the start, for it is the way home from the Heights
+  zone.river(id, route, 7, 24, travel.on, { from: 'heights_dock', to: 'kitewick', gate: travel.on ? undefined : 'chime_tides', noun: 'Mossback’s wake' });
+  if (travel.on) zone.winds.get(id)!.mesh.userData.gone = HOME_WINDS_GONE;
+  let open = travel.on;
   zone.ticks.push((_dt, ctx) => {
-    const next = true;
+    const next = travel.on || ctx.rpg.has('chime_tides');
     if (next === open) return;
     open = next;
     zone.setWind(id, open);

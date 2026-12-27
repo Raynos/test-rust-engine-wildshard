@@ -12,7 +12,7 @@
 //! | 1 | on the ground |
 //! | 4 | what the body does |
 //! | 4 | what they ride |
-//! | 4 | who one wants to be |
+//! | 4 + 7 | who one wants to be, its last seven bits beside the ship that waits |
 //! | 6 | how old this is |
 //! | 5 + 2 | riding: leaning into a curve, and how deep in the knees |
 //! | 1 | on a deck, and then also: |
@@ -45,7 +45,7 @@ const WAITS: usize = 9;
 const LONG: usize = SHORT + DECK + WAITS;
 /// In the byte before the last of the first ones: a deck comes, too.
 const CARRIED: u8 = 1 << 7;
-/// In the last one, whose other bits are still free: and a ship that waits.
+/// In the last one, whose other bits are part of the choice: and a ship that waits.
 const HAS_LEFT: u8 = 1;
 
 /// The bytes of one person.
@@ -156,8 +156,9 @@ pub struct State {
     pub stance: Stance,
     /// What they ride, 1 to 15, and 0 on foot. Only the pages know what that means.
     pub rides: u8,
-    /// Who one wants to be, 0 to 15. Only the pages know what that means.
-    pub choice: u8,
+    /// Who one wants to be, 0 to `MOST_HEROES`: 0 is whoever the zone has, and else 1 + the place in the world's list
+    /// (`crate::heroes`). Only the pages know what that means.
+    pub choice: u16,
     pub deck: Option<Deck>,
     /// Their flying ship, while they aren't at its helm.
     pub left: Option<Left>,
@@ -248,6 +249,7 @@ impl State {
         b.put(s.on_ground.into(), 1);
         b.put(s.stance as u32, 4);
         b.put(s.rides.into(), 4);
+        // Its other seven bits are in the last byte.
         b.put(s.choice.into(), 4);
         b.put(age_out(age), 6);
         let mut bytes = [0; LONG];
@@ -256,6 +258,7 @@ impl State {
         b.put(whole(s.bank * 15.0, -15.0, 15.0) as u32, 5);
         b.put(whole(s.low * 3.0, 0.0, 3.0) as u32, 2);
         bytes[16] = b.0 as u8;
+        bytes[SHORT - 1] = ((s.choice >> 4) as u8 & 127) << 1;
         let mut len = SHORT;
         if let Some(d) = deck {
             bytes[SHORT - 2] |= CARRIED;
@@ -300,7 +303,8 @@ impl State {
         let yaw = b.signed(9) / 512.0 * TAU;
         let on_ground = b.take(1) == 1;
         let stance = Stance::told(b.take(4));
-        let (rides, choice) = (b.take(4) as u8, b.take(4) as u8);
+        let (rides, choice) = (b.take(4) as u8, b.take(4) as u16);
+        let choice = choice | u16::from(from.bytes[SHORT - 1] >> 1) << 4;
         let age = age_in(b.take(6));
         let mut b = Bits(from.bytes[16].into(), 0);
         let (bank, low) = (b.signed(5) / 15.0, b.take(2) as f32 / 3.0);
@@ -386,7 +390,7 @@ mod tests {
                     feet: [r.upto(102.0), r.upto(102.0), r.upto(102.0)],
                     turn: r.upto(7.0),
                 }),
-                choice: (i % 16) as u8,
+                choice: (i * 37 % 2048) as u16,
                 left: (i % 3 == 0).then(|| Left {
                     cell: [r.upto(2.0) as i32, r.upto(2.0) as i32],
                     feet: [r.upto(281.0), r.upto(299.0), r.upto(281.0)],

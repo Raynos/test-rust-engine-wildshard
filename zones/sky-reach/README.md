@@ -1,12 +1,13 @@
 # Sky Reach
 
 Floating islands over a sea of clouds, from the clean room at the commit in `source.json`; the room's code is in `src/room`.
-`src/convert.ts` turns the room's scene into the pack, `shaders/` holds its looks. There is one version, and it is the room.
+`src/convert.ts` turns the room's scene into the pack, `shaders/` holds its looks, `src/travel.ts` the travel version's plan.
 
-- **Pictures**: `node tools/shoot-zone.ts sky-reach <folder>`. This viewer draws everything at every
+- **Pictures**: `node tools/shoot-zone.ts sky-reach <folder>`, or `sky-reach.travel`. This viewer draws everything at every
   distance. What leaves, and the painted look past 240 m, only show in the engine.
+- `pictures/lighter`: the travel version before (left) and after (right) the work below.
 
-## What makes it light from afar
+## What should make the travel version lighter
 
 - `src/leave.ts`: loose pieces under 1.6 m are gathered into blocks that are gone by 500 m, on the flying whale and the other
   movers too. The roots' thin arms go with them.
@@ -19,17 +20,29 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 - `src/edge.ts`: still things at the four gates end at 250.000 m. Two islands stop short of that, and all have holes under the
   road's end, so a stone sill 19 m wide lies under each.
 
-## How it stands (2026-12-27)
+## How it stands (2026-12-23)
 
-- **The four barred bridges** hang out of the gates as in the room, 46 m long, bars and all. They reach over the strip, so the strip
-  gives way: `world.ts ring ... --hollow 12` lays its verge 12 m down at the gates, the bridges end in the road's bank, and no road
-  turns in. Whoever wants across flies.
+The newest travel version is the pack `042d6bd00c20dcf5...` (without the roads), cooked with 7557e8b: 125.1 MB, sha256
+`9131776e5f38fd5c...`, 4.7 MB less than the one before. By that cook's own `check` it is 2.00 times too heavy for a full grid
+from 400 m and 1.77 times from the ground. The table below is older, and was measured with another tool.
+
+- All 218 cuts are clean, and the new border check finds no gap at the gates.
+- Against the pack before, all solid shapes and all crowns are the same. What else differs lies at the gates and the border.
 - **It looks different on purpose:** the haze is the engine's own now (`zone.fog`, fitted to the room's formula), so near and far
   shapes get the same air, and grass throws no shade, as in the room.
 - `src/mist.ts` can close the square below the roads with walls of mist. They are off: from outside one saw their straight
   edges against the clouds. `SKY_REACH_MIST=walls` or `outside` shows them.
 - Known blemishes: a hard straight edge in the shade on Harrowmere, a rectangular darker patch on Goatfell. The one sill
   that shared a plane with the east road's planks has moved back by 2 cm, like the other three.
+
+By `cost --limits`, cooked with 093630a, pack 66028f71 before and `9dfe27f5418b7532...` after:
+
+| Times too heavy  | Before |  Now | Goal |
+| ---------------- | -----: | ---: | ---: |
+| from 400 m       |   4.33 | 3.36 |    1 |
+| from the ground  |   3.45 | 2.61 |    1 |
+| worst, at 16 km  |  11.40 | 8.80 |    2 |
+| file, MB         |    129 |  130 |   52 |
 
 Open, by worth:
 
@@ -43,5 +56,6 @@ Open, by worth:
 5. The cook warns of 1,655 pages of models seen from 2 km, where a zone's share is 1,000.
 6. Islands far above and below the roads lean out by up to 6.7 m.
 7. The storm's fading between 160 and 240 m has only been looked at from 450 m on, where it is gone.
+8. The full version should look as before, but hasn't been built since. Its grass doesn't sway, because its uv.x is 0.
 
 No coarse copies are stored on top of fine ones: the islands' land is 2.4 times the square because it has tops and undersides.

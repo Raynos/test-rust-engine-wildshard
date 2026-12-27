@@ -1,5 +1,6 @@
 import { BufferAttribute } from 'three';
 import type { BufferGeometry, Object3D } from 'three';
+import { fromRoads, travel } from '../../travel.ts';
 import type { MeshBuilder } from '../util/meshBuilder.ts';
 import { SceneryBuilder } from './skyline.ts';
 import type { World } from './world.ts';
@@ -97,11 +98,19 @@ export function stageMobileArt(world: World, anchor: Object3D, b: MeshBuilder, g
   if (staged(b) && geo.boundingSphere) stageArt(world, b, geo, geo.boundingSphere.radius, anchor);
 }
 
+const unsettled: (() => void)[] = [];
+/** Travel version: everything takes the stage the room would show from the nearest point of a road. Call it when the movers stand in their places. */
+export function settleArt(): number { const n = unsettled.length; for (const f of unsettled.splice(0)) f(); return n; }
+
 function stageArt(world: World, b: MeshBuilder, geo: BufferGeometry, footprint: number, anchor?: Object3D): void {
   const center = geo.boundingSphere!.center;
   const worldCenter = center.clone();
   const first = 36 + Math.min(75, footprint);
   const view = packDetails(b, geo);
+  if (travel.on) unsettled.push(() => {
+    if (anchor) { anchor.updateWorldMatrix(true, false); anchor.localToWorld(worldCenter.copy(center)); }
+    view(tierAt(0, fromRoads(worldCenter), first, Math.max(107, first + 49)));
+  });
   let tier: ViewTier = 0;
   world.onView.push((camera) => {
     if (anchor) anchor.localToWorld(worldCenter.copy(center));

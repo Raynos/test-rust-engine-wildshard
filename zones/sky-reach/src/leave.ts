@@ -1,11 +1,9 @@
-// What stops being drawn half a kilometre away. The cook can make a big shape simpler and simpler, but a
+// What the travel version stops drawing half a kilometre away. The cook can make a big shape simpler and simpler, but a
 // thousand small loose pieces stay a thousand pieces. So small things are gathered into blocks that end at 500 m, where
 // a metre is four pixels high.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Vector3, type InstancedMesh, type Object3D } from 'three';
 import { far, type SurfaceMaterial } from '@engine2/sdk';
 
-/** Metres by which the two winds home from the Heights are gone. Thin lines can't be made coarser. */
-export const HOME_WINDS_GONE = 3000;
 /** Loose pieces shorter than this, in metres, leave: at 500 m they are six pixels long. */
 const SMALL = 1.6;
 /** About how many triangles a block holds. Each needs a place in the zone's coarse groups, and a thousand find none. */

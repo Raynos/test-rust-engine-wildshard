@@ -15,7 +15,6 @@
 import * as THREE from 'three';
 import { roomFile } from '../../../cuts/files.ts';
 import { LOOK_NEW } from '../look.ts';
-import { loadGlb } from '../fetchPacked.ts';
 import { pageTier } from '../tier.ts';
 import { KIT_BAKE } from './bakeLook.ts';
 import { addAtlas, buildAtlas } from './atlas.ts';
@@ -54,15 +53,6 @@ function finish(base: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, 
   out[o] = Math.min(1, r * (1 + e) + ea); out[o + 1] = Math.min(1, g * (1 + e) + ea); out[o + 2] = Math.min(1, b * (1 + e) + ea);
 }
 
-/** A flame is pale gold at its foot and orange at its tips (all of one bright orange, it went through the grade as pink). */
-function burn(pos: Float32Array, col: Float32Array, n: number): void {
-  const isFire = (k: number): boolean => col[k * 3] > 1.2 && col[k * 3 + 1] < col[k * 3] * 0.42 && col[k * 3 + 2] < col[k * 3] * 0.12;
-  let y0 = Infinity, y1 = -Infinity;
-  for (let k = 0; k < n; k++) if (isFire(k)) { y0 = Math.min(y0, pos[k * 3 + 1]); y1 = Math.max(y1, pos[k * 3 + 1]); }
-  if (!(y1 - y0 > 0.3)) return; // (a bed of embers keeps its own colour)
-  for (let k = 0; k < n; k++) if (isFire(k)) { const t = Math.min(1, ((pos[k * 3 + 1] - y0) / (y1 - y0)) * 1.25); col[k * 3] = 1.5 - 0.35 * t; col[k * 3 + 1] = 0.92 - 0.6 * t; col[k * 3 + 2] = 0.16 - 0.13 * t; }
-}
-
 function unpack(mesh: THREE.Mesh, layer0: number): KitPiece {
   const g = mesh.geometry, m = mesh.matrixWorld, nm = new THREE.Matrix3().getNormalMatrix(m);
   const P = g.getAttribute('position'), N = g.getAttribute('normal'), C = g.getAttribute('color'), B = g.getAttribute('_bake'), A = layer0 >= 0 ? g.getAttribute('_atlas') : undefined;
@@ -86,7 +76,6 @@ function unpack(mesh: THREE.Mesh, layer0: number): KitPiece {
     // (+ 32: a material the placement tints, see KitPlace.tint)
     if (B && B.itemSize > 3) tile[k] = Math.round(B.getW(i) * 64);
   }
-  if (lit) burn(pos, col, n);
   return { pos, nor, col, tile, kit, tris: n / 3, used: 0, r: n ? box.min.distanceTo(box.max) / 2 : 0, lit };
 }
 
@@ -94,8 +83,6 @@ function unpack(mesh: THREE.Mesh, layer0: number): KitPiece {
 SETS.push('lanternroot');
 // lane K3's set: the island cliffs, turf lips and shore boulders (render/cliffRocks.ts)
 SETS.push('cliffs');
-// lane homes: what stands on the land V3 added (render/sitesGrown.ts)
-SETS.push('homes');
 
 let loading: Promise<void> | null = null;
 /** what the harness waits on before it counts or shoots (tools/look/budget.mjs, tools/media/adapter.js):
@@ -122,7 +109,7 @@ export function loadFarKit(idle: () => Promise<void>): Promise<void> {
       if (set === 'rocks') continue;
       try {
         await idle();
-        const gltf = await loadGlb(loader, `${base}models/kit/${set}.phone.glb`);
+        const gltf = await loader.loadAsync(`${base}models/kit/${set}.phone.glb`);
         await idle();
         gltf.scene.updateMatrixWorld(true);
         gltf.scene.traverse((o) => {
@@ -190,7 +177,7 @@ export function markKitLoaded(names: Iterable<string>): void {
 
 /** A piece placed by a site: `tint` (a colour) multiplies the piece's tinted materials (a roof, shutters,
  *  a stall's stripes), so one house serves every roof colour. */
-export interface KitPlace { name: string; m: THREE.Matrix4; tint?: number; /** casts from a shadow proxy the site keeps, not from itself (models/kit.ts Site.piece) */ proxy?: boolean; /** a small thing, or one indoors: not drawn from far off (userData.keepTo) */ near?: boolean }
+export interface KitPlace { name: string; m: THREE.Matrix4; tint?: number; /** casts from a shadow proxy the site keeps, not from itself (models/kit.ts Site.piece) */ proxy?: boolean }
 
 /**
  * The site's built geometry (non-indexed position, normal, color: geo.ts Builder.build) with every placed
@@ -199,7 +186,7 @@ export interface KitPlace { name: string; m: THREE.Matrix4; tint?: number; /** c
  */
 export function placeKit(g: THREE.BufferGeometry, placed: readonly KitPlace[], far = false): THREE.BufferGeometry {
   // (places that cast from a proxy go last, so the shadow pass can stop before them: userData.castTo)
-  const list = placed.map((p) => ({ p, k: ((far && farPieces.get(p.name)) || pieces.get(p.name))! })).filter((e) => e.k && !(far && !e.k.lit && e.k.r * e.p.m.getMaxScaleOnAxis() < FAR_SMALL)).sort((a, b) => Number(!!a.p.proxy) - Number(!!b.p.proxy) || Number(!!a.p.near) - Number(!!b.p.near));
+  const list = placed.map((p) => ({ p, k: ((far && farPieces.get(p.name)) || pieces.get(p.name))! })).filter((e) => e.k && !(far && !e.k.lit && e.k.r * e.p.m.getMaxScaleOnAxis() < FAR_SMALL)).sort((a, b) => Number(!!a.p.proxy) - Number(!!b.p.proxy));
   if (!list.length) return g;
   const P0 = g.getAttribute('position').array as Float32Array, N0 = g.getAttribute('normal')?.array as Float32Array | undefined, C0 = g.getAttribute('color').array as Float32Array;
   let n = P0.length;
@@ -246,10 +233,6 @@ export function placeKit(g: THREE.BufferGeometry, placed: readonly KitPlace[], f
   let proxied = 0;
   for (const { p, k } of list) if (p.proxy) proxied += k.pos.length / 3;
   if (proxied && !far) out.userData.castTo = n / 3 - proxied;
-  // (and of those the small things last of all: a phone, which has no far kit, stops before them far off: render/sites.ts)
-  let small = 0;
-  for (const { p, k } of list) if (p.near) small += k.pos.length / 3;
-  if (small && !far) out.userData.keepTo = n / 3 - small;
   out.computeBoundingSphere(); out.computeBoundingBox();
   g.dispose();
   return out;
@@ -273,9 +256,6 @@ export function kitGeometry(name: string): THREE.BufferGeometry | null {
   k.used++;
   return g;
 }
-
-/** Everything the kit's pieces are part of is built: let the pieces go (a phone only: the laptop keeps them for its far sites). */
-export function dropKit(): void { pieces.clear(); }
 
 /** Dev: what the kit holds, how often each piece is placed and its triangles. */
 export function kitStats(): Array<{ name: string; tris: number; used: number }> {

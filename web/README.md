@@ -559,7 +559,8 @@ settings, but only on a page from this computer, since only that one looks for o
 
 **H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
 again: in Nalati, Brasscap and Cratefall the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
-(`crates/client/src/steeds.rs`). Where a zone has none for the place, nothing comes, the page says "No mount here.", and
+(`crates/client/src/steeds.rs`). Each zone says itself which are its own and where they come, with
+`zone.mount('elk', { where: ['land'] })` in its TypeScript. Where a zone has none for the place, nothing comes, the page says "No mount here.", and
 one goes on as before; so it is on the roads between the zones. All four have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
 16.5, the elk 7.3 and 9.5. On a phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre
@@ -569,10 +570,18 @@ MB), are fetched at the first H that needs them. Without one the page says so, a
 them: `crates/hero/src/sit.rs`.
 
 In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
-her helm; further inland, and under water, nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
+her helm; further inland nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
 waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach and
 rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.
+
+Under water, from 2.6 m deep on, H brings Skimmer, the manta (`data/manta.wshero`, 48 KB). She comes under whoever
+calls, or up to 6 m beside them where it is narrow, and needs water at least 3.6 m deep. She does 15 m/s, 24 with Shift, goes
+where one looks, up and down too, and with Space and Q. She never leaves the water: along its top, its bed and rock
+she slides. H again gets off, and one swims at that depth. Her numbers are in `crates/physics/src/manta.rs`.
+
+**B** brings no hoverboard under water: the page says "No mount here.", too. Whoever goes on foot in the air or in
+water before the file with the water is here waits where they are, 6 s at most, and nobody falls.
 
 In Sky Reach, H brings the Kestrel (`data/ship.wshero`, 0.4 MB), a small flying ship. She comes under whoever calls,
 also in the middle of a fall, but not under a low roof. She does 21 m/s, 27 with Shift. She climbs and sinks where one
@@ -625,7 +634,6 @@ overlay(on: boolean): void           // the numbers in the corner
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
                                      // Only there on a page from this computer
-heroes: string                       // whom one can be, a line for each: name, text for the menu, zone
 hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot; "auto": the
                                      // spirit on the roads, and in each zone its hero. true is Rook, false the
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",

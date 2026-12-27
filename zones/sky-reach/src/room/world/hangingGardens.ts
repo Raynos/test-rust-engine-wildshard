@@ -11,6 +11,8 @@ import { blade, stem, V } from './growth.ts';
 import { detail } from './artDistance.ts';
 import { SLIM } from '../../slim.ts';
 import type { Island } from './island.ts';
+import { Matrix4 } from 'three';
+import { pickAt, stamp } from '../../stamps.ts';
 
 const TAU=Math.PI*2;
 type P=Vector3;
@@ -95,6 +97,20 @@ function rootCluster(b:MeshBuilder,isl:Island,a:Anchor,r:Rng,size:number,length:
   near();
 }
 
+/** travel: roots come in three lengths, two shapes of each, for each colour of leaf. They hang on the cliff as the grown ones do. */
+function stampedRoots(b:MeshBuilder,isl:Island,a:Anchor,size:number,length:number,hue:number,flower:number){
+  const ratio=length/size,long=ratio<15?12:ratio<24?19:30,n=pickAt(a.point.x,a.point.z,2);
+  // its own axes: along the cliff, up, and out
+  // how far they swing out is in metres, whatever their size, or big ones would leave the rock
+  const m=new Matrix4().makeBasis(a.tangent.clone().multiplyScalar(-size),V(0,length/long,0),a.normal.clone().multiplyScalar((size+1.6)/2.6)).setPosition(a.point);
+  return stamp(b,`roots ${hue} ${flower} ${isl.def.tier==='low'} ${long} ${n}`,m,(own)=>{
+    const point=V(),normal=V(0,0,1),tangent=V(-1,0,0),offset=(run:number,up:number,out:number)=>V(-run,up,out);
+    // of the room's chances, one that swings little, in one of its lighter barks
+    let seed=long*31+n*7+hue%97;
+    for(;;seed+=101){const t=new Rng(seed);t.chance(.5);t.range(0,1);t.range(0,1);const bend=t.range(.9,2.6);t.next();const bark=t.pick([0,1,2,3]);if(bend<1.4&&bark===(n?3:0))break;}
+    rootCluster(own,isl,{point,normal,tangent,offset} as Anchor,new Rng(seed),1,long,hue,flower);
+  });
+}
 function splitRoot(path:P[],r:Rng,phase:number,n:P,tan:P,size:number,cross:boolean){
   const curve:P[]=[];
   const m=r.int(4,7);
@@ -147,7 +163,7 @@ export function gardens(b:MeshBuilder,isl:Island){
     for(let j=0;j<count;j++) {
       const scale=j===0?1:rng.range(.35,.76);
       const root=j===0?a:attachments(isl,s+rng.range(-2.6,2.6),course);
-      if(clear(isl,root.point))rootCluster(b,isl,root,rng,size*scale,length*scale,hue,flower);
+      if(clear(isl,root.point)&&!stampedRoots(b,isl,root,size*scale,length*scale,hue,flower))rootCluster(b,isl,root,rng,size*scale,length*scale,hue,flower);
     }
   }
 }

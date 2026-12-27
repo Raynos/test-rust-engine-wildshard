@@ -5,26 +5,25 @@
 import * as THREE from 'three';
 import { deepKeepOut } from './deep/spots.ts';
 import { leafDepthMaterial, tagNoLeaf, withLeafCards } from './leafCards.ts';
-import { CEIL, HALF, ISLE_LIST, ISLES, moveOf, PADS, PLACES, TRENCH, dockClear, rampClear, trailClear } from '../world/layout.ts';
+import { CEIL, HALF, ISLE_LIST, ISLES, moveOf, PADS, PLACES, TRENCH, trailClear } from '../world/layout.ts';
 import { fbm, hash2, rng, smoothstep } from '../world/noise.ts';
 import type { Terrain } from '../world/terrain.ts';
 import * as F from './models/flora.ts';
 import * as VG from './veg.ts';
 import { kitGeometry } from './kit/pieces.ts';
 import { reefTops, lipPlan, rimTops } from './deepRocks.ts';
-import { cliffPlans } from './cliffRocks.ts';
+import { cliffPlans, cliffTops } from './cliffRocks.ts';
 import { LOOK_NEW } from './look.ts';
 import { toonMaterial } from './toon.ts';
 import type { LightPoint } from './models/kit.ts';
 import { tagPlantTiles } from './tiles.ts';
 import { upperColor } from './terrainMesh.ts';
 import { pageTier } from './tier.ts';
-import type { Layer, Unseen } from '../../cuts/types.ts';
 
 type LayerKey = 'upper' | 'lower' | 'root';
 /** the materials that cut leaves (leafCards.ts): every geometry they draw carries `aLeaf` */
 const LEAFY: ReadonlySet<string> = new Set(['leaf', 'leafMid', 'leafLow']);
-type MatKey = 'solid' | 'sway' | 'swayGrass' | 'swaySea' | 'swayKelp' | 'leaf' | 'leafMid' | 'leafLow' | 'blade';
+type MatKey = 'solid' | 'sway' | 'swayGrass' | 'swaySea' | 'leaf' | 'leafMid' | 'leafLow' | 'blade';
 
 interface TypeDef {
   geos: THREE.BufferGeometry[];
@@ -177,7 +176,7 @@ const RULES: Rule[] = [
   { type: 'rock', layer: 'upper', isles: SHELVES, density: 0.7, h: [-70, -4], scale: [0.5, 2.6], colors: ROCK_SEA, sink: 0.25 },
   { type: 'coralBranch', layer: 'upper', isles: SHELVES, density: 0.5, h: [-24, -5], slope: 0.6, scale: [0.8, 1.8], colors: CORAL, cluster: [12, 0.1, 9] },
   { type: 'coralBrain', layer: 'upper', isles: SHELVES, density: 0.4, h: [-24, -5], slope: 0.6, scale: [0.7, 1.6], colors: CORAL, cluster: [12, 0.1, 9] },
-  { type: 'kelp', layer: 'upper', isles: SHELVES, density: 0.9, h: [-55, -11], slope: 0.7, scale: [2.6, 4.2], yScale: [2.4, 4.6], cluster: [15, 0.05, 10] },
+  { type: 'kelp', layer: 'upper', isles: SHELVES, density: 0.9, h: [-55, -11], slope: 0.7, scale: [1.5, 2.5], yScale: [4, 8], cluster: [15, 0.05, 10] },
   { type: 'clam', layer: 'upper', isles: SHELVES, density: 0.2, h: [-30, -5], slope: 0.4, scale: [0.8, 1.6] },
   { type: 'starfish', layer: 'upper', isles: SHELVES, density: 0.5, h: [-22, -3.5], slope: 0.4, scale: [1, 2], colors: [0xff8a3a, 0xff5a5a, 0xc070ff, 0xffc83a] },
   // ================= the Coral Gardens (Halo Atoll's shelf and lagoon) =================
@@ -190,9 +189,9 @@ const RULES: Rule[] = [
   { type: 'anemone', layer: 'upper', isles: ['atoll'], density: 4, h: [-27, -3.6], slope: 0.6, scale: [0.7, 1.6], colors: CORAL, ...v2({ density: 0 }) },
   { type: 'seagrass', layer: 'upper', isles: ['atoll'], density: 6, h: [-27, -3.6], slope: 0.5, scale: [0.7, 1.4], ...v2({ density: 0 }) },
   { type: 'clam', layer: 'upper', isles: ['atoll'], density: 0.5, h: [-27, -4], slope: 0.4, scale: [0.8, 1.8] },
-  { type: 'kelp', layer: 'upper', isles: ['atoll'], density: 0.6, h: [-27, -14], slope: 0.7, scale: [2.5, 3.6], yScale: [2.4, 4.2] },
+  { type: 'kelp', layer: 'upper', isles: ['atoll'], density: 0.6, h: [-27, -14], slope: 0.7, scale: [1.5, 2.2], yScale: [4, 7] },
   // ================= Kelpwood Shelf (the trench massif top, in the sea) =================
-  { type: 'kelp', layer: 'lower', trench: true, density: 5, h: [-64, -40], slope: 0.6, scale: [5, 8], yScale: [2.8, 4.4] },
+  { type: 'kelp', layer: 'lower', trench: true, density: 7.5, h: [-64, -40], slope: 0.6, scale: [2.2, 3.4], yScale: [7, 11] },
   { type: 'seagrass', layer: 'lower', trench: true, density: 7, h: [-64, -40], slope: 0.5, scale: [1, 2] },
   { type: 'rock', layer: 'lower', trench: true, density: 1.2, h: [-200, -40], scale: [0.8, 3], colors: ROCK_SEA, sink: 0.25 },
   { type: 'coralBrain', layer: 'lower', trench: true, density: 0.6, h: [-64, -40], scale: [1, 2.4], colors: CORAL },
@@ -404,7 +403,7 @@ function buildTypes(phone: boolean): Record<string, TypeDef> {
     coralTube: { geos: many(2, (i) => F.coralTube(191 + i)), mat: 'solid', cast: false, cull: 110 },
     coralTable: { geos: many(2, (i) => F.coralTable(201 + i)), mat: 'solid', cast: false, cull: 110 },
     anemone: { geos: many(2, (i) => F.anemone(211 + i)), mat: 'swaySea', cast: false, cull: 90 },
-    kelp: { geos: many(3, (i) => F.kelp(221 + i)), mat: 'swayKelp', cast: false, cull: 90 },
+    kelp: { geos: many(3, (i) => F.kelp(221 + i)), mat: 'swaySea', cast: false, cull: 130 },
     seagrass: { geos: many(2, (i) => F.seagrass(231 + i)), mat: 'swaySea', cast: false, cull: 70 },
     clam: { geos: [F.clam(241)], mat: 'solid', cast: false, cull: 120 },
     glowShroom: { geos: many(3, (i) => F.glowShroom(251 + i)), mat: 'solid', cast: false, cull: 170 },
@@ -432,13 +431,6 @@ function buildTypes(phone: boolean): Record<string, TypeDef> {
   for (const [k, f] of Object.entries(feet)) types[k].foot = f;
   types.rock.span = 3; types.deadTree.span = 2;
   for (const k of ['coralBranch', 'coralBrain', 'coralFan', 'coralTube', 'coralTable', 'anemone', 'seagrass', 'kelp']) types[k].span = 2;
-  // (coral past 35 m is a tint in the water: a phone at the lip of the Trench drew 150k triangles of the Atoll's)
-  for (const k of ['coralBranch', 'coralBrain', 'coralFan', 'coralTube', 'coralTable']) { types[k].thin = [35, 0.35]; if (phone) { types[k].cull = 70; } }
-  if (phone) {
-    types.hangVine.cull = 170;
-    // broad plants are thinned far off too: a frame's triangles are held on the graphics side three times over (docs/v3/handover/smooth.md)
-    types.lipGrass.thin = [32, 0.3]; types.leafy.thin = [45, 0.5]; types.fernBig.thin = [40, 0.5]; types.bush.thin = types.bushFlower.thin = [60, 0.5];
-  }
   return types;
 }
 
@@ -474,11 +466,8 @@ function kitStone(name: string, wide: number, tall: number, drop: number): THREE
 
 export interface ScatterCollider { x: number; y: number; z: number; r: number; h: number }
 
-const SUNK: ReadonlySet<string> = new Set(['coralBranch', 'coralBrain', 'coralFan', 'coralTube', 'coralTable', 'anemone', 'seagrass', 'kelp']);
 interface Batch {
   mesh: THREE.InstancedMesh | null; cx: number; cy: number; cz: number; cull: number; visible: boolean; n: number; thin?: [number, number];
-  /** the share drawn while the lens is above the sea (what grows under it: a tint in the water from there) */
-  dry: number;
   /** far (the far mass is drawn) when every instance is further than `lod` metres: the instances' own bounds */
   lod: number; far: boolean; bx: number; by: number; bz: number; br: number;
 }
@@ -489,8 +478,6 @@ interface DeepChunk {
   instances: THREE.Sphere[];
   matrices: THREE.InstancedBufferAttribute;
   colors: THREE.InstancedBufferAttribute;
-  /** what the land hides of it (unseen.ts); its layer, and the box it stands in */
-  layer: Layer; box: THREE.Box3; unseen: Unseen | null;
 }
 
 /** Positions used by the toon vertex shader, including wind and flattening near the lens. */
@@ -529,10 +516,9 @@ function batchDeepDetail(mesh: THREE.InstancedMesh, chunks: DeepChunk[]): void {
     let count = 0, base = 0, start = capacity, end = 0;
     for (const chunk of chunks) {
       const instances = chunk.instances;
-      if (chunk.batch.visible && frustum.intersectsSphere(chunk.sphere) && !(chunk.unseen && !mesh.castShadow && chunk.unseen.hides(chunk.layer, chunk.box))) {
-        const lens = mesh.castShadow ? null : chunk.unseen;
+      if (chunk.batch.visible && frustum.intersectsSphere(chunk.sphere)) {
         for (let i = 0; i < instances.length; i++) {
-          if (!frustum.intersectsSphere(instances[i]) || lens?.hidesBall(chunk.layer, instances[i])) continue;
+          if (!frustum.intersectsSphere(instances[i])) continue;
           if (sourceAt[count] !== base + i) {
             matrices.copyAt(count, chunk.matrices, i);
             colors.copyAt(count, chunk.colors, i);
@@ -584,8 +570,6 @@ const GLOW_POOL: Record<string, [number, number]> = {
 };
 
 export class Scatter {
-  /** the share drawn of the plants and corals that thin with distance: under 1 on a phone that has closed the page before (game/phone.ts lighten) */
-  share = 1;
   /** every glowing plant of the lower world, for the lamp map (gfx.ts bakes them with the sites' lamps) */
   readonly lights: LightPoint[] = [];
   /** cel look: what stands on the ground and how hard it shades it, for the baked ground shade (groundShade.ts) */
@@ -595,7 +579,6 @@ export class Scatter {
   readonly roots = new THREE.Group();
   readonly colliders: ScatterCollider[] = [];
   private batches: Batch[] = [];
-  private readonly deepChunks: DeepChunk[] = [];
   count = 0;
   lists!: Map<string, { m: THREE.Matrix4[]; c: THREE.Color[]; type: string; variant: number; layer: LayerKey; cx: number; cz: number; span: number }>;
   types!: Record<string, TypeDef>;
@@ -607,15 +590,14 @@ export class Scatter {
     // trunks and boughs wear the painted bark tile (render/tiles.ts), read from their own colour
     for (const td of Object.values(types)) if (td.mat === 'leaf' || td.mat === 'sway' || td.mat === 'solid') td.geos.forEach(tagPlantTiles);
     if (LOOK_NEW) for (const td of Object.values(types)) if (LEAFY.has(td.mat)) td.geos.forEach(tagNoLeaf);
-    const sway = { solid: 0, sway: 0.012, swayGrass: 0.16, swaySea: 0.11, swayKelp: 0.09, leaf: 0, leafMid: 0, leafLow: 0, blade: 0 };
+    const sway = { solid: 0, sway: 0.012, swayGrass: 0.16, swaySea: 0.11, leaf: 0, leafMid: 0, leafLow: 0, blade: 0 };
     // §6.4: each plant size its own amount, metres per metre of height squared: a palm's head moves a hand's width, a tuft's tip a finger's
-    const wind = { solid: 0, sway: 0, swayGrass: 0, swaySea: 0, swayKelp: 0, leaf: 0.002, leafMid: 0.012, leafLow: 0.03, blade: 0.16 };
+    const wind = { solid: 0, sway: 0, swayGrass: 0, swaySea: 0, leaf: 0.002, leafMid: 0.012, leafLow: 0.03, blade: 0.16 };
     const mats: Record<MatKey, THREE.Material> = {
       solid: toonMaterial({ rim: 0.45, screenDoor: true, tiles: 'site' }), // trunks and rocks dissolve before the lens (render/screenDoor.ts)
       sway: toonMaterial({ rim: 0.5, sway: sway.sway, side: THREE.DoubleSide, screenDoor: true, tiles: 'site' }), // tree trunks and crowns too
       swayGrass: toonMaterial({ rim: 0.3, sway: sway.swayGrass, side: THREE.DoubleSide, screenDoor: true }), // grass and ground plants open toward the hero and the foes too (playtest 2, #1)
       swaySea: toonMaterial({ rim: 0.4, sway: sway.swaySea, side: THREE.DoubleSide }),
-      swayKelp: inkVeil(toonMaterial({ rim: 0.4, sway: sway.swayKelp, side: THREE.DoubleSide }), 1), // (a strand is thinner than the pen: inked, a wood of kelp was a wood of black hairs)
       // the cel look's plants (§6.4, §6.5): light wraps round leaves, the step breaks into dabs, wind by height squared
       leaf: withLeafCards(toonMaterial({ rim: 0.3, wind: wind.leaf, leaf: true, wrap: -0.25, side: THREE.DoubleSide, screenDoor: true, tiles: 'site' })),
       // head-high thickets: they open on the screen-door cut toward the hero and the foes, and drop out of the lens's line
@@ -628,7 +610,7 @@ export class Scatter {
     const CH = 70; // chunk size (m)
     const nCh = Math.ceil((HALF * 2 + 40) / CH);
     const lists = new Map<string, { m: THREE.Matrix4[]; c: THREE.Color[]; type: string; variant: number; layer: LayerKey; cx: number; cz: number; span: number }>();
-    const clear = [...PADS.map((p) => ({ x: p.x, z: p.z, r: p.r + 1.5, layer: p.layer })), ...trailClear(), ...dockClear(), ...rampClear(), ...deepKeepOut(), ...keepOut];
+    const clear = [...PADS.map((p) => ({ x: p.x, z: p.z, r: p.r + 1.5, layer: p.layer })), ...trailClear(), ...deepKeepOut(), ...keepOut];
     const places = PLACES as readonly { id: string; x: number; z: number; r: number; layer: string }[];
     const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), eul = new THREE.Euler();
     const col = new THREE.Color(), turfC = new THREE.Color();
@@ -863,18 +845,20 @@ export class Scatter {
       }
     }
 
-    // The cliffs' ledges (cliffSkin.ts): a shrub on every few, a fern or a spear grass on others, by the stone: chalk and
-    // basalt carry little, sandstone some, karst is grown over. Each stands at the ledge's back, under the wall behind.
+    // Emberpeak's fins (lane K3, cliffRocks.ts cliffTops: the flat patches of fin rock up the lower two thirds of the
+    // peak, empty until the cliffs kit is loaded): a shrub or a young tree stands on each ledge wide enough for one, with
+    // a fern or spear grass beside it, so the basalt has green on its steps. Kept inside half the ledge's radius, as a
+    // ledge may tilt; the shrub is sized to overhang its ledge a little, as it must read from across the water.
     if (LOOK_NEW) {
-      cliffPlans(T).forEach((plan, pi) => {
-        const lush = plan.id === 'mossback' ? 0.6 : plan.id === 'ember' ? 0.45 : plan.id === 'lighthouse' ? 0.35 : 0.4;
-        plan.skin.ledges.forEach((t, ti) => {
-          const r = rng(6151 + pi * 997 + ti * 23);
-          if (r() > lush * (phone ? 0.7 : 1)) return;
-          const s = r() - 0.5, x = t.x - t.nz * s * t.w * 0.6, z = t.z + t.nx * s * t.w * 0.6, big = Math.min(1.5, 0.5 + t.deep * 0.25) * (0.8 + r() * 0.4), k = r();
-          put(k < 0.45 ? 'ledgeBush' : k < 0.75 ? 'fernBig' : 'spear', x, t.y - 0.12, z, big, 0xffffff, r);
-          if (k < 0.3) put('spear', x + t.nz * 0.7, t.y - 0.1, z - t.nx * 0.7, 0.6 + r() * 0.3, 0xffffff, r);
-        });
+      cliffTops(land, 'ember').forEach((t, ti) => {
+        const r = rng(6151 + ti * 23), a0 = r() * 6.283;
+        const at = (a: number, d: number): [number, number] => [t.x + Math.cos(a0 + a) * d, t.z + Math.sin(a0 + a) * d];
+        const big = Math.min(1.8, Math.max(0.7, t.r * 0.8)) * (0.85 + r() * 0.3);
+        if (t.r >= 1.5 && ti % 2 === 0) put('treeYoung', t.x, t.y - 0.15, t.z, 0.8 + r() * 0.4, 0xffffff, r);
+        else { const [x, z] = at(0, t.r * 0.2 * r()); put('ledgeBush', x, t.y - 0.12, z, big, 0xffffff, r); }
+        if (ti % 4 === 1) { const [x, z] = at(3.1, t.r * 0.4); put('bushFlower', x, t.y - 0.1, z, 0.7 + r() * 0.4, FLOWERS[Math.floor(r() * FLOWERS.length) % FLOWERS.length], r); }
+        const n = t.r >= 1.4 ? 3 : 2;
+        for (let i = 0; i < n; i++) { const [x, z] = at(1.2 + i * 2.1, t.r * (0.3 + 0.2 * r())); put(i === 0 ? 'fernBig' : 'spear', x, t.y - 0.1, z, 0.6 + r() * 0.4, 0xffffff, r); }
       });
     }
 
@@ -902,31 +886,6 @@ export class Scatter {
           put('lipGrass', P[k + 18] + (P[k + 6] - P[k + 18]) * t2 - (ux / ul) * 0.18, y + 0.02, P[k + 20] + (P[k + 8] - P[k + 20]) * t2 - (uz / ul) * 0.18, 0.7 + r() * 0.4, hex, r, yaw + (r() - 0.5) * 0.7);
         }
       });
-    }
-
-    // lane homes: the Old Fig's crown (render/sitesGrown.ts mossbackLow) is heaped out of the island's own bushes, so it
-    // moves and is lit like the forest round it and costs no draw of its own; and grass along the back of Nest Arch
-    if (LOOK_NEW && kitGeometry('old-fig')) {
-      const r = rng(4711), [mx, mz] = moveOf('mossback'), crown = phone ? 'ledgeBush' : 'bushBig'; // (the same bush, casting nothing)
-      // the bush the forest already draws in that square of the map, so the crown opens no batch of its own
-      const asThere = (x: number, z: number): (() => number) => {
-        const td = types[crown], span = td.span ?? 1, ki = Math.floor(Math.floor((x + HALF + 20) / CH) / span), kj = Math.floor(Math.floor((z + HALF + 20) / CH) / span);
-        const v = Math.max(0, td.geos.findIndex((_, i) => lists.has(`${crown}|${i}|upper|${ki}|${kj}`))); let first = true;
-        return () => (first ? ((first = false), (v + 0.5) / td.geos.length) : r());
-      };
-      for (const [dx, h, dz, R] of [[0, 27, 0, 5.4], [5.2, 24.4, 2.4, 4.2], [-5, 26.6, -3.6, 4], [2.6, 25.2, -5.6, 3.8], [-3.4, 26.4, 5.2, 3.9], [6, 26.4, -2.4, 3.4]] as const) {
-        const n = phone ? 3 : 5;
-        for (let i = 0; i < n; i++) {
-          const a = (i / (n - 1)) * 6.283 + dx, out = i === n - 1 ? 0 : 0.62 * R, s = (i === n - 1 ? 0.66 : phone ? 0.66 : 0.56) * R * (0.92 + r() * 0.2);
-          const bx = mx - 1 + dx + Math.sin(a) * out, bz = mz + 231 + dz + Math.cos(a) * out;
-          put(crown, bx, 8.5 + h - (out ? 0.25 : -0.2) * R - 0.35 * s, bz, s, [0xffffff, 0xf2ffe0, 0xe4f6d8][i % 3], asThere(bx, bz));
-        }
-      }
-      const [ax, az] = moveOf('driftwood');
-      for (let i = 0; i < 16; i++) {
-        const t = (i + 0.5) / 16, e = i % 2 ? 1 : -1, x = -69.3 + 6.4 * t + e * 1.15, z = 39.4 - 16.4 * t + e * 0.45;
-        if (t > 0.12 && t < 0.9) put(i % 5 === 2 ? 'fernBig' : 'lipGrass', ax + x, 12.6 - 0.7 * t + 0.5 * Math.sin(t * Math.PI), az + z, i % 5 === 2 ? 0.5 : 0.9 + r() * 0.4, 0xffffff, r);
-      }
     }
 
     // (the zone takes the lists as they are: engine2 makes its own batches)
@@ -977,7 +936,7 @@ export class Scatter {
       im.computeBoundingSphere();
       im.computeBoundingBox();
       const group = L.layer === 'upper' ? this.upper : L.layer === 'lower' ? this.lower : this.roots;
-      const batch: Batch = { mesh: im, cx: L.cx, cy: (ymin + ymax) / 2, cz: L.cz, cull: td.cull + 50 * L.span, visible: true, n: L.m.length, dry: phone && SUNK.has(L.type) ? 0.3 : 1, thin: thin && [thin[0] * (phone ? 0.7 : 1), thin[1] * (phone ? 0.6 : 1)], lod: phone ? 18 : 60, far: false, bx: im.boundingSphere!.center.x, by: im.boundingSphere!.center.y, bz: im.boundingSphere!.center.z, br: im.boundingSphere!.radius };
+      const batch: Batch = { mesh: im, cx: L.cx, cy: (ymin + ymax) / 2, cz: L.cz, cull: td.cull + 50 * L.span, visible: true, n: L.m.length, thin: thin && [thin[0], thin[1] * (phone ? 0.7 : 1)], lod: phone ? 45 : 60, far: false, bx: im.boundingSphere!.center.x, by: im.boundingSphere!.center.y, bz: im.boundingSphere!.center.z, br: im.boundingSphere!.radius };
       // two levels of detail in one geometry (veg.ts Soup): near, its fine mass and leaves; far off and in the sun's
       // shadow pass, its far mass
       const lod = LOOK_NEW && L.layer === 'upper' ? (im.geometry.userData.lod as [number, number] | undefined) : undefined;
@@ -1015,8 +974,7 @@ export class Scatter {
           group.add(im);
         }
         batch.mesh = null;
-        draw.chunks.push({ batch, sphere: im.boundingSphere!, instances, matrices: im.instanceMatrix, colors: im.instanceColor!, layer: L.layer === 'lower' ? 'lower' : 'roots', box: im.boundingBox!, unseen: null });
-        this.deepChunks.push(draw.chunks[draw.chunks.length - 1]);
+        draw.chunks.push({ batch, sphere: im.boundingSphere!, instances, matrices: im.instanceMatrix, colors: im.instanceColor! });
       } else {
         group.add(im);
       }
@@ -1029,23 +987,16 @@ export class Scatter {
     }
   }
 
-  /** Plants the land hides from the lens are not drawn (unseen.ts): a chunk of the Deep's leaves its share of the draw, a surface one its own. */
-  guard(unseen: Unseen): void {
-    for (const c of this.deepChunks) c.unseen = unseen;
-    for (const b of this.batches) if (b.mesh) unseen.guard(b.mesh, b.mesh.parent === this.upper ? 'upper' : b.mesh.parent === this.lower ? 'lower' : 'roots', b.mesh.boundingBox!);
-  }
-
   /** Distance-cull the detail batches, and thin the small plants with distance (§6.11: far cover is the ground's paint and the big plants). */
-  /** `hidden`: is a ball out of sight behind the sea (seaSight.ts)? */
-  update(cam: THREE.Vector3, hidden?: (x: number, y: number, z: number, r: number) => boolean): void {
+  update(cam: THREE.Vector3): void {
     for (const b of this.batches) {
       const dx = b.cx - cam.x, dy = b.cy - cam.y, dz = b.cz - cam.z;
       const d2 = dx * dx + dy * dy * 0.5 + dz * dz;
-      b.visible = d2 < b.cull * b.cull && !hidden?.(b.bx, b.by, b.bz, b.br);
+      b.visible = d2 < b.cull * b.cull;
       b.far = Math.hypot(b.bx - cam.x, b.by - cam.y, b.bz - cam.z) - b.br > b.lod;
       if (!b.mesh) continue;
       b.mesh.visible = b.visible;
-      if ((b.thin || b.dry < 1) && b.visible) b.mesh.count = Math.max(1, Math.ceil(b.n * this.share * (hidden ? 1 : b.dry) * (b.thin ? 1 - (1 - b.thin[1]) * smoothstep(b.thin[0], b.cull - 15, Math.sqrt(d2)) : 1)));
+      if (b.thin && b.visible) b.mesh.count = Math.max(1, Math.ceil(b.n * (1 - (1 - b.thin[1]) * smoothstep(b.thin[0], b.cull - 15, Math.sqrt(d2)))));
     }
   }
 }

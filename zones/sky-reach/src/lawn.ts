@@ -1,4 +1,4 @@
-// The lawns: the same tufts in the same places, but tied into clumps of up to four, so that a lawn is a
+// The travel version's lawns: the same tufts in the same places, but tied into clumps of up to four, so that a lawn is a
 // quarter as many copies. Grass on things that move can't thin out as copies do, so there every blade is a loose leaf of one shape.
 import { BufferAttribute, BufferGeometry, Matrix4, Vector3 } from 'three';
 import { leaves } from '@engine2/sdk';

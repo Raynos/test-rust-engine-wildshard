@@ -1,22 +1,32 @@
 # Driftwood
 
 > Written by: Claude. A clean room as an Engine 2 zone, built in Node from its own code.
-> Source: `driftwood-clean-room` at `933c8428`, imported into `src/room/`. Its files: SOURCES.md.
-> There is one version, and it is the room: no road and no causeway crosses it. One goes by boat, by manta or by board.
+> Source: `driftwood-clean-room` at `aaaeff5`, imported into `src/room/`. Its files: SOURCES.md.
+> The Deep's newer places are from `e07dcadb`: `src/room/render/deep/`.
 
 Islands on a bright sea, and under the sea, held up by nothing, a second world: the Dry Deep.
 It is always mid-morning on a clear day, with the tide at its middle.
 
 ```bash
 node packages/sdk/src/cli.ts build zones/driftwood --no-cook    # from the repo's root
-node packages/sdk/src/cli.ts check zones/driftwood --no-cook
+node packages/sdk/src/cli.ts check zones/driftwood --no-cook    # --variant travel for the other
 cd zones/driftwood
-node tools/shoot-zone.ts driftwood pictures/full
+node tools/shoot-zone.ts driftwood pictures/full                # or driftwood.travel
 node tools/groups.ts                                            # how its shaders group
 node --experimental-transform-types tools/prove.ts <the room>   # the same shapes?
 ```
 
 ## What it holds
+
+Counted by the build itself.
+
+| | Full | Travel |
+| --- | ---: | ---: |
+| Triangles stored | 1.53 M | 1.65 M |
+| Triangles placed | 5.71 M | 6.26 M |
+| Copies | 46,402 | 50,623 |
+| Shaders, and groups of them | 21 in 8 | 21 in 8 |
+| Things that move | 1 | 11 |
 
 - **The same shapes as the room.** `tools/prove.ts` builds both worlds with the same chance.
   Before the steps that make the file small, and against `aaaeff5`, all of its land, roots, shore and
@@ -40,6 +50,25 @@ node --experimental-transform-types tools/prove.ts <the room>   # the same shape
   `shaders/water.ts`). It pulls nothing in yet, and boats ride level over the bowl: both need the
   engine.
 
+## The travel version
+
+- **Two boardwalks** on sandbars, red north to south and teal east to west, 13.6 m wide. They meet
+  on a compass deck inside the Crown Stones, and are dry all the way.
+- **Four bridges** let boats from one quarter of the sea to the next. The build stops if the
+  sailboat's masthead has less than 1 m to spare under one on the room's highest wave
+  (`headroom` in `src/causeway.ts`). It has 1.02 m now.
+- **A sailboat and a manta** wait at each gate and in the middle. Shortest way by water from gate
+  to gate, measured on the land's heights: 537 to 560 m for the boat, 553 m for the manta.
+- **Islands step aside whole**, by the room's own `MOVES` table (`ASIDE` in `src/travel.ts`).
+- **The edge** is a beach that rises to the road on all four sides. Below it `src/edge.ts` closes
+  the zone with rock, outside and inside the Deep.
+- The air is clearer: 40% less fog, over and under water.
+- Emberpeak stands in the north-west, since the Maelstrom needs the north-east. The pirate ship
+  sails round the Maelstrom's rim with the current.
+- Two dry tongues of sand lead from the boardwalks to Driftwood Isle and to Port Barnacle (`SPITS`
+  in `src/travel.ts`). Only Wrecker's Teeth and Gullwing Shoals need a boat.
+- Root lifts whose island moved are left out.
+
 ## What leaves with distance
 
 One zone among 6,561 has to be light from far away. Marked `far(thing, 'none')`, a thing is gone
@@ -52,6 +81,10 @@ by 500 m, unless it names its own distance with `gone` and `thin`.
 - **Loose small things:** building parts up to 3 m, slabs up to 6 m, stones up to 8 m. They go in
   blocks up to 96 m wide with up to 1,800 triangles (`apart` in `src/small.ts`). Few and full
   blocks matter: each is a model, and with 1,233 models the cook found no room for them all.
+- **All loose stones of the peak.** Land hidden inside a stone is moved out to 40 cm below the
+  stone's face and takes its colour (`src/under-rocks.ts`), so the mountain keeps its outline.
+  The other islands keep their large stones: without them the grey twin rocks turned into cones.
+- **The boardwalk's planks,** over a plain deck in the same colours that stays.
 - **Props made only of small pieces,** such as lantern posts and fish racks, leave whole.
 - **The molten seam and the hot air** are see-through. A plain strip in the seam's far colour lies
   12 cm behind it and stays (`seamBed` in `src/convert.ts`). The hot air thins out from 300 m.
@@ -115,8 +148,9 @@ is stored, and move no point by more than the distance given.
 - **Some walls and roofs in the sun are in shade,** as on the red port house. The room has no such
   shade. The light is baked at corners, and these probably lie inside a beam or under a rib, where no
   sun reaches them (not tested yet).
-- **The sea ends in a hard line** at the zone's edge in pictures of the zone alone,
-  with plain sky colour beyond. That is expected: neighbours stand there in the grid.
+- **The sea ends in a hard line** at the zone's edge in the full version's pictures from the air,
+  with plain sky colour beyond. That is expected: neighbours stand there in the grid. In the travel
+  version the beach closes the sea.
 - Left out of the Deep's newer parts: what the story switches (the ring round the Throne, the great
   lanterns that lift the sky, the crown), the rainbow and the small lights under the ceiling, and
   the ramps out of the Throne's bowl. The room has them since `e07dcadb`.

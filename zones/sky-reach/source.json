@@ -1,6 +1,6 @@
 {
  "room": "../sky-reach-clean-room",
- "commit": "397db064fb2b6b6df1213404ac2e804b80e8fd1c",
+ "commit": "0e580540a884206f4ed9d4c132aa9f27ff3ba370",
  "files": [
   "entities/bestiary/bellwing.ts",
   "entities/bestiary/form.ts",

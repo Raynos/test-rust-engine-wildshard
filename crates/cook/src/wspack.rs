@@ -126,6 +126,9 @@ json! {
         /// picture of what the sun sees. It still takes sky from what stands around it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         casts: Option<bool>,
+        /// False if people go through it. Without it the cook decides.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solid: Option<bool>,
     }
     Material {
         name: String,
@@ -829,6 +832,7 @@ impl PackBuilder {
             mover: None,
             shade: None,
             casts: None,
+            solid: None,
         });
         self.json.instances.len() - 1
     }

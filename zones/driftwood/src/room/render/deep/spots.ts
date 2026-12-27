@@ -1,7 +1,6 @@
 // Where the Deep's great shapes and its wayside finds stand. Points only (no three.js), so the plants can keep off
 // them (render/scatter.ts) and the tests can look at them.
-import { PLACES } from '../../world/layout.ts';
-import type { PlaceId } from '../../world/layout.ts';
+import { PLACES, type PlaceId } from '../../world/layout.ts';
 import { hash2 } from '../../world/noise.ts';
 
 /** the great shape of each place: x, z, and how far round it is kept clear of plants and rocks (m) */

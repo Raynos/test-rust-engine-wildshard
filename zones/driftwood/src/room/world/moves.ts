@@ -7,4 +7,5 @@
 //
 // Even numbers only: the land is baked on a 2 m grid, and an even move bakes the very same island.
 // tests/island-moves.test.ts moves islands about and checks that what stands on them went along.
-export const MOVES: Readonly<Record<string, readonly [number, number]>> = {};
+import { ASIDE, travel } from '../../travel.ts';
+export const MOVES: Readonly<Record<string, readonly [number, number]>> = travel.on ? ASIDE : {};

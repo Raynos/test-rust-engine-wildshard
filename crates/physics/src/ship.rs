@@ -65,6 +65,7 @@ pub static SHIP: Mount = Mount {
     flies: Some(Flies {
         lifts: 10.0,
         between: [-224.0, 230.0],
+        bows: [0.022, 0.3],
     }),
 };
 
@@ -77,8 +78,6 @@ const STEEPEST: f32 = 0.6;
 /// Per second: how soon it rises as it is told. Metres before an end of the sky from which it does so less.
 const FOLLOWS: f32 = 3.0;
 const EASES: f32 = 10.0;
-/// Its bow goes up by so many radians for each metre a second, and by so many at most.
-const PITCHES: [f32; 2] = [0.022, 0.3];
 /// It stays so many metres over water.
 const DRY: f32 = 1.2;
 /// It comes at most so far to the side, and so many metres over the feet of whoever calls it.
@@ -103,14 +102,15 @@ pub const ADRIFT: Wish = Wish {
 
 /// Radians that it leans into the sharpest curve at full speed.
 const LEANS: f32 = 0.6;
-/// Radians that what one rides goes up and down with its bow or its head at most.
-const CLIMBS: f32 = 0.45;
+/// Radians that what one rides goes up and down with its bow or its head at most, if it isn't made to go steeper.
+pub const CLIMBS: f32 = 0.45;
 
-/// How something is turned that faces `face`, but for the way it looks. `leans`: radians to the side.
-pub fn tilt(face: Vec3, yaw: f32, nods: f32, leans: f32) -> Quat {
+/// How something is turned that faces `face`, but for the way it looks. `leans`: radians to the side. `climbs`: up and
+/// down at most.
+pub fn tilt(face: Vec3, yaw: f32, nods: f32, leans: f32, climbs: f32) -> Quat {
     let face = face.normalize_or(Vec3::Y);
     let climb = (face.dot(way_of(yaw)) / face.y.max(0.3)).atan();
-    Quat::from_rotation_x(climb.clamp(-CLIMBS, CLIMBS) - nods) * Quat::from_rotation_z(leans)
+    Quat::from_rotation_x(climb.clamp(-climbs, climbs) - nods) * Quat::from_rotation_z(leans)
 }
 
 /// Where the deck of a ship is whose feet are at a place. All that is told of it is here, so everybody has it in the
@@ -120,14 +120,14 @@ pub fn ship_deck(feet: Vec3, velocity: Vec3, yaw: f32, bank: f32) -> Pose {
     let speed = (velocity.with_y(0.0).length() / SHIP.fastest).min(1.0);
     Pose {
         pos: feet,
-        turn: Quat::from_rotation_y(yaw) * tilt(face, yaw, 0.0, bank * LEANS * speed),
+        turn: Quat::from_rotation_y(yaw) * tilt(face, yaw, 0.0, bank * LEANS * speed, CLIMBS),
     }
 }
 
 impl Flies {
     /// Which way its deck faces when it goes up so many metres a second: its bow goes up with it.
     pub fn face(&self, climbs: f32, yaw: f32) -> Vec3 {
-        let [each, most] = PITCHES;
+        let [each, most] = self.bows;
         let climb = (climbs * each).clamp(-most, most);
         Vec3::Y * climb.cos() - way_of(yaw) * climb.sin()
     }
@@ -185,7 +185,9 @@ impl Rider {
         let (start, yaw) = (self.at, self.yaw);
         // It is as fast uphill.
         self.face = Vec3::Y;
-        self.steer(wish.way, wish.run, short, f32::INFINITY);
+        let dives = (self.mount().water == OnWater::Under).then(|| self.dives(touch, near, &wish));
+        let way = dives.map_or(wish.way, |(w, _)| w.way);
+        self.steer(way, wish.run, short, f32::INFINITY);
 
         let looks = wish.look.normalize_or_zero().y.asin() + LEVEL;
         let looks = (looks - looks.clamp(-CALM, CALM)) * STEEPER;
@@ -204,7 +206,10 @@ impl Rider {
             lift = lift.max(2.0);
         }
         let lift = if short { 0.0 } else { lift };
-        self.velocity.y += (lift - self.velocity.y) * (1.0 - (-FOLLOWS * STEP).exp());
+        self.velocity.y = match dives {
+            Some((_, lift)) => self.follows(if short { 0.0 } else { lift }),
+            None => self.velocity.y + (lift - self.velocity.y) * (1.0 - (-FOLLOWS * STEP).exp()),
+        };
 
         let was = (start + up, yaw);
         let round = hull.gather(touch, near, start + up);
@@ -218,6 +223,9 @@ impl Rider {
         let [least, most] = self.ends;
         let ends = |p: Vec3| p.clamp(least.with_y(p.y), most.with_y(p.y));
         goes = ends(self.at + goes) - self.at;
+        if dives.is_some() {
+            goes = self.stays_in(touch, near, goes);
+        }
         // The rivers of air are for those without a ship.
         for (body, by) in hull.bodies(self.yaw) {
             goes = touch.air.bars(near, &body, from + by, goes);
@@ -238,7 +246,8 @@ impl Rider {
         self.face = flies.face(self.velocity.y, self.yaw);
 
         self.rides = true;
-        if self.keep_on(wish.way != Vec3::ZERO) && !touch.air.is_lost(near, self.at) {
+        // From the sea nobody is taken back to its bed.
+        if self.keep_on(wish.way != Vec3::ZERO) && dives.is_none() && !touch.air.is_lost(near, self.at) {
             let ball = Body::ball(0.25);
             let below = touch.sweep(near, &ball, self.at, Vec3::NEG_Y * LOW);
             if let Some(h) = below.filter(|h| h.normal.y > STANDS) {

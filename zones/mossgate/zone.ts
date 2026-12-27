@@ -25,6 +25,8 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.exposure(1);
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
+  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.hero('lamplighter'); zone.tryLook({ frame: { dark: .037, from: .3 } });
   const earth = surface(ground, land.textures as any);
   const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.
@@ -35,6 +37,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
   for (const { name, mesh, poses } of hill.parts) zone.mover(`walking hill, ${name}`, dress(`walking hill ${name}`, mesh), { seconds: hill.lap, samples: hill.steps, pose: (t, o) => { const { p, q } = poses[Math.min(hill.steps, Math.round(t * hill.steps))]; o.position.set(p.x, p.y - UP, p.z); o.quaternion.copy(q); } });
   if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
+  zone.mount('boar', { where: ['land'] });
   zone.loss('under the hills: fires that go in and out, the glowworms wheeling round the flame, and the water\'s glints');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
   zone.loss('night, rain and the sleeping grey land: it is always half past eight on a clear morning with every fire lit');

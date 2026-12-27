@@ -36,8 +36,7 @@ const haze = (dist: number, y: number, cap: number): number => { const t = (y - 
 const air = (c: C, d: C, f: number): C => mix3(c, mix3(DAY.fog, DAY.fogSun, Math.max(dot(d, SUN), 0) ** 6 * .6), f);
 
 export async function skyPicture(env: Env) {
-  /** `bare` says how much of the plain sky shows at each point, for the shader lays each place's own sky there. */
-  const sky = new Float32Array(W * H * 3), bare = new Float32Array(W * H).fill(1);
+  const sky = new Float32Array(W * H * 3);
   const noise = noiseTex().image as unknown as { data: Uint8Array; width: number }, S = noise.width;
   const N = (u: number, v: number, c: number): number => {
     const x = u * S - .5, y = v * S - .5, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, at = (p: number, q: number): number => noise.data[((((q % S) + S) % S) * S + (((p % S) + S) % S)) * 4 + c] / 255;
@@ -49,7 +48,6 @@ export async function skyPicture(env: Env) {
     for (let j = j0; j <= j1; j++) for (let q = i0; q <= i1; q++) {
       const i = ((q % W) + W) % W, o = (j * W + i) * 3, c = at(dirAt(i, j)); if (!c || c[3] <= 0) continue;
       for (let k = 0; k < 3; k++) sky[o + k] = mix(sky[o + k], c[k], Math.min(1, c[3]));
-      bare[o / 3] *= 1 - Math.min(1, c[3]);
     }
   };
   // ---- a watercolour sky: the bands wander, broad washes lie over them
@@ -89,16 +87,16 @@ export async function skyPicture(env: Env) {
   faces(I.length, (k) => { const i = I[k]; return { d: unit([P.getX(i), P.getY(i), P.getZ(i)]), more: [U.getX(i), U.getY(i)] }; }, (d, [t, side]) => {
     const x = side * .5 + .5;
     return [...white, step(0, .12, x) * (1 - step(.45, 1, x)) * step(0, .1, t) * (1 - step(.86, 1, t)) * step(.04, .2, d[1]) * .85];
-  }, sky, bare);
+  }, sky);
   // ---- the far isles, the rest of the world
-  farIsles((tris) => faces(tris.length, (k) => { const [x, y, z, r, gg, b] = tris[k], v = [x, y + 3 - EYE, z]; return { d: unit(v), more: [r, gg, b, Math.hypot(...v), y] }; }, (d, m) => [...air(m.slice(0, 3), d, haze(m[3], m[4], .9)), 1], sky, bare, true));
+  farIsles((tris) => faces(tris.length, (k) => { const [x, y, z, r, gg, b] = tris[k], v = [x, y + 3 - EYE, z]; return { d: unit(v), more: [r, gg, b, Math.hypot(...v), y] }; }, (d, m) => [...air(m.slice(0, 3), d, haze(m[3], m[4], .9)), 1], sky, true));
   const out = new Uint8Array(W * H * 4);
-  for (let i = 0; i < W * H; i++) { for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(Math.sqrt(clamp(sky[i * 3 + k] / 2)) * 255); out[i * 4 + 3] = Math.round(bare[i] * 255); }
+  for (let i = 0; i < W * H; i++) { for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(Math.sqrt(clamp(sky[i * 3 + k] / 2)) * 255); out[i * 4 + 3] = 255; }
   const t = table(out, W, H, 'panorama'); t.wrapS = t.wrapT = 1000; return t;
 }
 
 /** Fills triangles on the sky, each corner a direction and some numbers. With `deep`, the last triangle wins only where it is nearer. */
-function faces(count: number, corner: (k: number) => { d: C; more: number[] }, paint: (d: C, more: number[]) => C, sky: Float32Array, bare: Float32Array, deep = false): void {
+function faces(count: number, corner: (k: number) => { d: C; more: number[] }, paint: (d: C, more: number[]) => C, sky: Float32Array, deep = false): void {
   const far = deep ? new Map<number, number>() : null;
   for (let t = 0; t < count; t += 3) {
     const c = [corner(t), corner(t + 1), corner(t + 2)], az = c.map(({ d }) => Math.atan2(d[2], d[0])), el = c.map(({ d }) => Math.asin(clamp(d[1], -1, 1)));
@@ -114,7 +112,6 @@ function faces(count: number, corner: (k: number) => { d: C; more: number[] }, p
       const i = ((q % W) + W) % W, o = j * W + i, more = sum.map((v) => v / hit), col = paint(dirAt(i, j), more), a = col[3] * hit / 4;
       if (far) { const was = far.get(o); if (was !== undefined && was < more[3]) continue; if (hit > 1) far.set(o, more[3]); }
       for (let k = 0; k < 3; k++) sky[o * 3 + k] = mix(sky[o * 3 + k], col[k], Math.min(1, a));
-      bare[o] *= 1 - Math.min(1, a);
     }
   }
 }

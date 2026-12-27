@@ -29,15 +29,6 @@ export const SCREEN_DOOR = {
   uDoorFoe: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -1e5, 0, 0)) },
 };
 
-/** 1 while the lens is the player's own, behind the hero: a creature's body opens where it brushes the lens. 0 in a scene's shot (some
- *  stand close on purpose) and down a sight. */
-export const DOOR_NEAR = { uDoorNear: { value: 0 } };
-/** fragment: what of a creature is within a stride or two of the lens goes on the dither (a crab's claw took half a phone's screen in the
- *  middle of its own fight). `d` is how far the point is from the lens. */
-export const DOOR_NEAR_CUT = (d: string): string => /* glsl */ `
-  { float nc = uDoorNear * (1.0 - smoothstep(1.5, 3.4, ${d})); if (nc > fract(dot(gl_FragCoord.xy, vec2(0.7548777, 0.5698403)))) discard; }
-`;
-
 /** the foes the cut opens toward this frame (at most four; the rest are left off) */
 export const DOOR_FOES = 4;
 export function setDoorFoes(foes: readonly { x: number; y: number; z: number; r: number }[]): void {
@@ -45,10 +36,8 @@ export function setDoorFoes(foes: readonly { x: number; y: number; z: number; r:
   for (let i = 0; i < DOOR_FOES; i++) { const f = foes[i]; if (f) u[i].set(f.x, f.y, f.z, f.r); else u[i].set(0, -1e5, 0, 0); }
 }
 
-/** a cutscene shuts it: its lens is put where it sees, and a rail in dots is worse than a rail (shots/stage.ts) */
-export const DOOR = { open: true };
 export function setScreenDoor(x: number, y: number, z: number, strength: number): void {
-  SCREEN_DOOR.uDoorHero.value.set(x, y, z, DOOR.open ? strength : 0);
+  SCREEN_DOOR.uDoorHero.value.set(x, y, z, strength);
 }
 
 /** fragment head: the uniform (vWPos and cameraPosition come with the toon shader) */
@@ -71,8 +60,7 @@ export const SCREEN_DOOR_CUT = /* glsl */ `
     float band = smoothstep(0.0, 0.3, along) * (1.0 - smoothstep(hl - 0.9, hl - 0.45, along));
     float r = mix(1.6, 0.6, clamp(along / hl, 0.0, 1.0));
     float cut = band * (1.0 - smoothstep(r * 0.7, r, off));
-    // (never as far in as the one the lens is on: a face close to, in a talk, stood in dots)
-    cut = max(cut, 1.0 - smoothstep(min(1.2, hl - 1.6), min(2.2, hl - 0.8), length(rel)));
+    cut = max(cut, 1.0 - smoothstep(1.2, 2.2, length(rel)));
     for (int i = 0; i < 4; i++) {
       vec4 fo = uDoorFoe[i];
       if (fo.w <= 0.0) continue;
@@ -138,7 +126,7 @@ export function doorCutAt(p: THREE.Vector3, lens: THREE.Vector3): number {
   const along = _r.dot(_h), off = Math.sqrt(Math.max(0, _r.lengthSq() - along * along));
   const band = sstep(0, 0.3, along) * (1 - sstep(hl - 0.9, hl - 0.45, along));
   const rad = 1.6 + (0.6 - 1.6) * Math.min(1, Math.max(0, along / hl));
-  let cut = Math.max(band * (1 - sstep(rad * 0.7, rad, off)), 1 - sstep(Math.min(1.2, hl - 1.6), Math.min(2.2, hl - 0.8), _r.length()));
+  let cut = Math.max(band * (1 - sstep(rad * 0.7, rad, off)), 1 - sstep(1.2, 2.2, _r.length()));
   for (const fo of SCREEN_DOOR.uDoorFoe.value) {
     if (fo.w <= 0) continue;
     _h.set(fo.x, fo.y, fo.z).sub(lens);

@@ -9,10 +9,6 @@ export interface Storm { active: boolean; x: number; z: number; r: number; inten
 export const DAY_FRACTION = 0.78;
 
 const RUSH = 4.5;
-/** a whole day goes by in this many times less while someone waits for the dark */
-const DUSK_RUSH = 70;
-/** the day phase night begins at (isNight) */
-const NIGHTFALL = DAY_FRACTION - 0.0025;
 
 export class Env {
   /** world seconds since the save began */
@@ -26,16 +22,11 @@ export class Env {
   storm: Storm = { active: false, x: 0, z: 0, r: 90, intensity: 0 };
   /** scale applied to the clock (cutscenes can freeze it) */
   rate = 1;
-  /** a scene has the lens (game/shots): the day and the tide wait; the swell runs on */
-  held = false;
 
   step(dt: number): void {
     const d = dt * this.rate;
     this.time += d;
-    if (this.held) return;
-    // somebody waiting for the dark: the sun runs down the sky in a few seconds, then the night keeps its own time
-    if (this.dusk && this.isNight) this.dusk = false;
-    this.dayPhase = (this.dayPhase + (d * (this.dusk ? DUSK_RUSH : 1)) / DAY_LENGTH) % 1;
+    this.dayPhase = (this.dayPhase + d / DAY_LENGTH) % 1;
     // a rung tide bell hurries the ebb: the sea drains in a quarter of a minute, then keeps its own time
     if (this.rush && !(this.tidePhase >= 0.26 && this.tidePhase < 0.44)) this.rush = false;
     // ...and low water waits out a fight on the drained floor: the sea comes back for the escape, not mid-fight
@@ -62,10 +53,6 @@ export class Env {
   }
   /** Ring the tide bell: the planet swings low now. */
   callLowTide(): void { if (!(this.tidePhase >= 0.27 && this.tidePhase < 0.58)) this.tidePhase = 0.27; this.rush = true; }
-  /** the dark is being waited for: the day hurries (the quests set it, src/sim/quests/engine.ts) */
-  dusk = false;
-  /** seconds until nightfall (0 at night), at the day's own pace */
-  get secondsToNight(): number { return this.isNight ? 0 : ((((NIGHTFALL - this.dayPhase) % 1) + 1) % 1) * DAY_LENGTH; }
   /** the ebb is being hurried by a tide bell */
   rush = false;
   /** low water does not turn while this is set (the game sets it during the Marigold's boss fight) */

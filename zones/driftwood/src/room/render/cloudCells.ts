@@ -1,4 +1,4 @@
-// Written by tools/sky/bake-clouds.ts with public/tex/cumulus.webp: each cloud's rectangle in the atlas. Do not edit.
+// Written by tools/sky/bake-clouds.ts with public/tex/cumulus.png: each cloud's rectangle in the atlas. Do not edit.
 
 import type { CloudCell } from './cloudField.ts';
 

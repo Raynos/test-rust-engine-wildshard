@@ -1,7 +1,7 @@
 // Every built thing in the world: camps, docks, towns, towers, ruins. Each site is one
 // static mesh plus a collision mesh, light points and anchors.
 
-import { shaftGlow, trenchDescent } from './deep/descent.ts';
+import { trenchDescent } from './deep/descent.ts';
 import { greatShapes, waysideFinds } from './deep/regions.ts';
 import * as THREE from 'three';
 import { T, mixc } from './geo.ts';
@@ -16,7 +16,7 @@ import { farKitSettled, loadFarKit, wantFarKit } from './kit/pieces.ts';
 import type { Terrain } from '../world/terrain.ts';
 import { CAMP_CHANNEL, CHANNEL_DEPTH, moveOf, TIDE_HIGH, TIDE_LOW, TRAILS } from '../world/layout.ts';
 import type { IsleId } from '../world/layout.ts';
-import { layBedSolids, shoreRocks } from './cliffRocks.ts';
+import { shoreRocks } from './cliffRocks.ts';
 import * as SF from './sitesSurface.ts';
 import * as DP from './sitesDeep.ts';
 import * as GR from './sitesGrown.ts';
@@ -78,13 +78,11 @@ function camp(g: G): Site {
   // dock into the cove
   const dx = -58.5, dz = 111.5, yaw = face(dx, dz, -49, 121);
   K('camp-dock', T(dx, 1.75, dz, 0, yaw, 0), (m) => s.dock(13, 2.2, m, 5));
-  // and level back to the sand (steps down stood here, a taller step than a walk climbs back out over)
-  s.deck(2.2, 3.4, T(dx - Math.sin(yaw) * 1.7, 1.75, dz - Math.cos(yaw) * 1.7, 0, yaw, 0));
+  K('dock-steps', T(dx, 1.75 - 0.75, dz, 0, yaw + Math.PI, 0), (m) => s.stairs(2.2, 0.75, 2.2, m, WOOD.b));
   K('lantern-post-dock', T(dx + Math.sin(yaw) * 12.2 + 0.9, 1.75, dz + Math.cos(yaw) * 12.2, 0, yaw, 0), (m) => s.lanternPost(m, 2.2));
   s.anchor('dockEnd', dx + Math.sin(yaw) * 12, 1.75, dz + Math.cos(yaw) * 12);
   s.anchor('boat', dx + Math.sin(yaw) * 10 + 3.2, 0, dz + Math.cos(yaw) * 10 - 2.2);
   // the big boulders of the beach and the shallows (lane K3, render/cliffRocks.ts): kit rock with a collider, casting from a plain cylinder
-  layBedSolids(s, g, 'driftwood');
   for (const p of shoreRocks(g, 'driftwood')) s.piece(p.name, p.m, () => { s.b.cyl(p.r * 0.8, p.r, p.h, 6, 0x808080, T(p.x, p.y, p.z)); s.solidCyl(p.r, p.h, T(p.x, p.y, p.z)); }, p.tint, true);
   return s;
 }
@@ -163,14 +161,12 @@ export interface BuiltSite { name: string; mesh: THREE.Mesh; /** every collider 
  * The far kit is fetched once the game has drawn, in idle time (`farSites`): until then every site draws whole.
  */
 const FAR_SITE = ((q) => (q === null || !(Number(q) > 0) ? 160 : Number(q)))(typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('sitefar'));
-/** a phone draws a site's small things (models/kit.ts Site.nearOnly) this near to it, m */
-const NEAR_PROPS = 90;
-function farSwap(mesh: THREE.Mesh, near: THREE.BufferGeometry, far: THREE.BufferGeometry, line = FAR_SITE): void {
+function farSwap(mesh: THREE.Mesh, near: THREE.BufferGeometry, far: THREE.BufferGeometry): void {
   const c = near.boundingSphere!.center, r = near.boundingSphere!.radius;
   let isFar = false;
   mesh.onBeforeRender = (_r, _s, camera) => {
     const e = camera.matrixWorld.elements, d = Math.hypot(e[12] - c.x, e[13] - c.y, e[14] - c.z) - r;
-    const want = d > line * (isFar ? 0.9 : 1);
+    const want = d > FAR_SITE * (isFar ? 0.9 : 1);
     if (want !== isFar) { isFar = want; mesh.geometry = want ? far : near; }
   };
   mesh.userData.lod = { near, far }; // (dev: the harness reads both)
@@ -179,7 +175,7 @@ function farSwap(mesh: THREE.Mesh, near: THREE.BufferGeometry, far: THREE.Buffer
 const idle = () => new Promise<void>((r) => { const w = globalThis as { requestIdleCallback?: (f: () => void, o: { timeout: number }) => void }; if (w.requestIdleCallback) w.requestIdleCallback(() => r(), { timeout: 1500 }); else setTimeout(r, 60); });
 /** Once a site has been drawn (or six seconds on, where none is in view): fetch the far kit, then build each
  *  site's far geometry, a site at a time between frames. */
-function farSites(todo: { site: Site; mesh: THREE.Mesh; near: THREE.BufferGeometry; lower: boolean; codeVerts: number; build: () => THREE.BufferGeometry | undefined }[]): void {
+function farSites(todo: { mesh: THREE.Mesh; near: THREE.BufferGeometry; lower: boolean; codeVerts: number; build: () => THREE.BufferGeometry | undefined }[]): void {
   let started = false;
   const start = async () => {
     if (started) return;
@@ -190,8 +186,8 @@ function farSites(todo: { site: Site; mesh: THREE.Mesh; near: THREE.BufferGeomet
       await idle();
       const far = t.build();
       if (!far) continue;
-      tagSiteTiles(far, t.lower, t.codeVerts); t.site.untile(far); far.computeBoundingSphere(); far.userData.far = true;
-      farSwap(t.mesh, t.near, far, Math.min(t.site.farAt ?? FAR_SITE, FAR_SITE));
+      tagSiteTiles(far, t.lower, t.codeVerts); far.computeBoundingSphere(); far.userData.far = true;
+      farSwap(t.mesh, t.near, far);
     }
     farKitSettled();
   };
@@ -210,7 +206,7 @@ export function buildSites(terrain: Terrain): BuiltSite[] {
     return build((x, z) => terrain.upperAt(x + dx, z + dz)).move(dx, dz);
   };
   const list: [Site, 'upper' | 'lower'][] = [
-    [onIsle('driftwood', camp), 'upper'], [onIsle('driftwood', GR.driftwoodNorth), 'upper'], [onIsle('lighthouse', GR.lighthouseLow), 'upper'], [onIsle('shoals', GR.shoalsHand), 'upper'], [onIsle('mossback', GR.oldFig), 'upper'], [onIsle('port', GR.laneMouth), 'upper'], [onIsle('port', GR.laneEnd), 'upper'], [onIsle('port', GR.careenage), 'upper'], [onIsle('stiltwick', GR.stiltwickRing), 'upper'],
+    [onIsle('driftwood', camp), 'upper'], [onIsle('driftwood', GR.driftwoodNorth), 'upper'], [onIsle('lighthouse', GR.lighthouseLow), 'upper'],
     [onIsle('driftwood', SF.lookout), 'upper'], [onIsle('wreck', SF.wreck), 'upper'], [onIsle('lighthouse', SF.lighthouse), 'upper'], [onIsle('stiltwick', SF.stiltwick), 'upper'], [onIsle('port', SF.port), 'upper'], [onIsle('skull', SF.skullCove), 'upper'],
     [DP.lanternroot(gL, gR), 'lower'], [DP.throne(gL), 'lower'], [DP.keep(gL), 'lower'], [DP.bonefields(gL), 'lower'], [DP.forge(gL, gR), 'lower'], [DP.fleet(gL), 'lower'],
     [DP.palace(gL), 'lower'], [DP.beacons(gL, gR), 'lower'], [DP.shellDunes(gL), 'lower'], [DP.quarry(gL), 'lower'], [DP.hollow(gL), 'lower'], [DP.fallsPools(gL), 'lower'],
@@ -226,8 +222,8 @@ export function buildSites(terrain: Terrain): BuiltSite[] {
     tagSiteTiles(geometry, layer === 'lower', (geometry.userData.codeVerts as number | undefined) ?? codeVerts);
     s.untile(geometry, (geometry.userData.shadowOnly as number | undefined) ?? 0);
     geometry.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geometry, s.name === 'descent' ? toonMaterial({ rim: 0.7, side: THREE.DoubleSide, screenDoor: true, tiles: 'site', ...shaftGlow() }) : mat);
-    mesh.castShadow = s.name !== 'descent'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; // (the Trench's chain hangs where no sun gets: no shadow pass for it)
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
     // kit pieces placed with a shadow proxy (models/kit.ts Site.piece): the geometry is [proxy | code | kit that casts |
     // kit that does not]; the main pass draws from the code on, the shadow pass from the proxy up to the kit that casts
     if (geometry.userData.castTo !== undefined) {
@@ -237,17 +233,8 @@ export function buildSites(terrain: Terrain): BuiltSite[] {
       mesh.onAfterShadow = () => { geometry.setDrawRange(from, Infinity); };
     }
     const bs = geometry.boundingSphere!;
-    if (geometry.userData.castTo !== undefined && !wantFarKit() && bs.radius < 150) {
-      // the phone, which has no far kit: the same geometry drawn shorter. Past NEAR_PROPS without the small things at
-      // its end, past FAR_SITE as what casts its shadow: the simple shape of each proxied piece, and the rest
-      const from = geometry.userData.shadowOnly as number, castTo = geometry.userData.castTo as number, keep = ((geometry.userData.keepTo as number | undefined) ?? Infinity) - from, c = bs.center, r = bs.radius;
-      mesh.onBeforeRender = (_r, _s, camera) => {
-        const e = camera.matrixWorld.elements, d = Math.hypot(e[12] - c.x, e[13] - c.y, e[14] - c.z) - r;
-        if (d > FAR_SITE) geometry.setDrawRange(0, castTo); else geometry.setDrawRange(from, d > NEAR_PROPS ? keep : Infinity);
-      };
-    }
     // (a site that sprawls, the four corners or the trails, is never far from the lens as a whole)
-    if (far && bs.radius < 150) todo.push({ site: s, mesh, near: geometry, lower: layer === 'lower', codeVerts, build: far });
+    if (far && bs.radius < 150) todo.push({ mesh, near: geometry, lower: layer === 'lower', codeVerts, build: far });
     return { name: s.name, mesh, collision, solids, lights: s.lights, anchors: s.anchors, flights: s.flights, layer, center: bs.center.clone(), radius: bs.radius };
   });
   if (wantFarKit()) farSites(todo);

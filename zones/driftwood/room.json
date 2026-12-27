@@ -1,6 +1,6 @@
 {
   "room": "../../../driftwood-clean-room",
-  "commit": "933c8428",
+  "commit": "aaaeff5",
   "src": "src",
   "entries": [
     "world/world.ts", "render/terrainMesh.ts", "render/kit/pieces.ts", "render/sites.ts", "render/scatter.ts",

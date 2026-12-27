@@ -40,13 +40,14 @@ self.onmessage = async ({ data: first }) => {
   /** What the page was asked for: its number of the zone, which shape, and when. */
   const open = new Map();
   try {
-    const [code, plan, all, ...told] = await Promise.all([
+    const [code, plan, all, traits, ...told] = await Promise.all([
       file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer"), file(`./data/${world}.ways`, "arrayBuffer"),
+      file(`./data/${world}.traits`, "text").catch(() => ""),
       ...["winds", "water", "carries"].map((e) => file(`./data/${world}.${e}`, "text").catch(() => "")),
     ]);
     await wasm_bindgen({ module_or_path: code });
     [texts, ways] = [told, new Uint8Array(all)];
-    village = new wasm_bindgen.Village(new Uint8Array(plan), began, seed);
+    village = new wasm_bindgen.Village(new Uint8Array(plan), traits, began, seed);
     if (phone) village.only_boards();
     village.hear(hello);
   } catch (e) {

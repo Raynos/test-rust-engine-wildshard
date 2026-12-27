@@ -12,4 +12,4 @@ export function roomFile(path: string): Uint8Array<ArrayBuffer> {
   const data = existsSync(own) ? readFileSync(own) : execFileSync('git', ['-C', resolve(zone, room.room), 'show', `${room.commit}:${path}`], { maxBuffer: 1 << 26 });
   return new Uint8Array(data);
 }
-export async function fetch(path: string, _how?: RequestInit): Promise<Response> { return new Response(roomFile(`public${path.startsWith('/') ? '' : '/'}${path}`)); }
+export async function fetch(path: string): Promise<Response> { return new Response(roomFile(`public${path.startsWith('/') ? '' : '/'}${path}`)); }

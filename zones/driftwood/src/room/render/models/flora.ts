@@ -4,7 +4,6 @@
 
 import * as THREE from 'three';
 import { rng } from '../../world/noise.ts';
-import { TILE } from '../tiles.ts';
 import { Builder, T, mixc } from '../geo.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -416,19 +415,9 @@ export function kelpTreeCel(seed: number): THREE.BufferGeometry {
 export function stalagmite(seed: number): THREE.BufferGeometry {
   const r = rng(seed);
   const b = new Builder(seed);
-  // built up in collars, as dripping water builds it: each hangs a little over the one below and its edge is pale
-  // (a bare six-sided cone read as a paper hat beside every path of the Deep)
-  const collars = (h: number, rad: number, sides: number, m: THREE.Matrix4): void => {
-    const n = 3, pts: [number, number][] = [];
-    for (let i = 0; i < n; i++) { const t = (i / n) * (0.92 + r() * 0.12), k = 1 - t; pts.push([rad * k * (i ? 1.12 : 1), h * t], [rad * k * 0.74, h * (t + 0.22 + r() * 0.06)]); }
-    pts.push([0.001, h]);
-    b.lathe(pts, sides, (p) => { const u = (p.y / h) * n; return mixc(0xffffff, 0xb4b0c4, Math.min(1, (u - Math.floor(u)) * 1.6)); }, m, { wobble: 0.06, jitter: 0.1, grad: [0.8, 1.1] });
-  };
-  collars(1, 0.28, 6, T());
-  if (r() > 0.3) collars(0.55, 0.16, 5, T(0.3, 0, 0.1, 0, 0, -0.15));
-  const g = b.build(), tile = new Uint8Array(g.getAttribute('position').count).fill(1 + TILE.deepstone);
-  g.setAttribute('aTile', new THREE.BufferAttribute(tile, 1));
-  return g;
+  b.cone(0.28, 1, 6, (p) => mixc(0xffffff, 0xcfcfcf, p.y), undefined, { wobble: 0.08, jitter: 0.1, grad: [0.8, 1.1] });
+  if (r() > 0.3) b.cone(0.16, 0.55, 5, 0xe6e6e6, T(0.3, 0, 0.1, 0, 0, -0.15), { wobble: 0.05, jitter: 0.1 });
+  return b.build();
 }
 
 /** Curved rib bone, ~1 unit tall arc. */
@@ -436,8 +425,7 @@ export function ribBone(seed: number): THREE.BufferGeometry {
   const b = new Builder(seed);
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= 7; i++) { const t = i / 7; pts.push(V(Math.sin(t * 2.1) * 0.45, Math.sin(t * Math.PI * 0.62) * 1.0, 0)); }
-  // (ringed and stained toward the root: plain white it was a peeled stick)
-  b.tube(pts, 0.07, 0.025, 5, (p) => mixc(0x9a88a8, 0xf2ecf6, Math.min(1, 0.15 + p.y * 1.5)).multiplyScalar(Math.floor(p.y * 13) % 2 ? 1 : 0.86), { jitter: 0.06 });
+  b.tube(pts, 0.07, 0.025, 5, (p) => mixc(0xd8d2e0, 0xf6f2ff, p.y), { jitter: 0.06 });
   return b.build();
 }
 

@@ -16,7 +16,8 @@ export const OUTER_BRIDGES = [
 export function buildOuterRoads(zone: Zone): void {
   for (const [a, b] of OUTER_BRIDGES) {
     zone.bridge(a, b);
-    const bridge = zone.ways.ways.find((way) => way.id === `rope:${a}-${b}`)!;
+    const bridge = zone.ways.ways.find((way) => way.id === `rope:${a}-${b}`);
+    if (!bridge) continue;     // travel version: a sky road goes there instead
     roadSign(zone, a, b, bridge.from.pos, bridge.to.pos);
     roadSign(zone, b, a, bridge.to.pos, bridge.from.pos);
   }

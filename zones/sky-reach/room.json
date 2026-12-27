@@ -1,6 +1,6 @@
 {
   "room": "../../../sky-reach-clean-room",
-  "commit": "397db06",
+  "commit": "0e58054",
   "src": "src",
   "entries": [
     "game/buildWorld.ts",

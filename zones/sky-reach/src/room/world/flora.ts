@@ -5,12 +5,14 @@
 import { Vector3 } from 'three';
 import { KIND } from '../util/meshBuilder.ts';
 import type { MeshBuilder } from '../util/meshBuilder.ts';
-import type { Rng } from '../util/rng.ts';
+import { Rng } from '../util/rng.ts';
 import type { Biome, Island } from './island.ts';
 import { broadTree, fir, season, tuft } from './crownGrowth.ts';
 import { stem } from './growth.ts';
 import { detail } from './artDistance.ts';
 import { noise2 } from '../util/noise.ts';
+import { travel } from '../../travel.ts';
+import { pickAt, stamp, stand } from '../../stamps.ts';
 
 export interface TrunkCollider {
   x: number;
@@ -69,6 +71,11 @@ export function roundCrown(rng: Rng, x: number, y: number, z: number, s: number)
 export function roundTree(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, leaf: LeafPal, bark = BARK): TrunkCollider {
   const { h, tip, R } = roundCrown(rng, x, y, z, s);
   b.reset();
+  { // travel: four grown shapes for each colour, leaning the way this one leans
+    const n=pickAt(x,z,4),x0=n*17.3;
+    if(stamp(b,`tree ${leaf.lo} ${leaf.hi} ${bark.lo} ${n}`,stand(x,y,z,-Math.atan2(tip.z-z,tip.x-x),R/2.05,h/4,R/2.05),(own)=>broadTree(own,x0,0,0,1,4,V(x0+.35,4,0),2.05,leaf,bark,'round'),x0))
+      return {x,y,z,r:.3*s*1.1,h:h*.9};
+  }
   broadTree(b,x,y,z,s,h,tip,R,leaf,bark,'round');
   return {x,y,z,r:.3*s*1.1,h:h*.9};
 }
@@ -78,6 +85,9 @@ export function pineTree(b: MeshBuilder, rng: Rng, x: number, y: number, z: numb
   const h = rng.range(6, 9.5) * s;
   b.reset();
   for(let i=0;i<12;i++)rng.next();
+  { const n=pickAt(x,z,4),x0=n*17.3;
+    if(stamp(b,`fir ${leaf.lo} ${n}`,stand(x,y,z,pickAt(z,x,360)/57.3,s,h/7.75,s),(own)=>fir(own,x0,0,0,1,7.75,leaf),x0)) return { x, y, z, r: 0.34 * s, h: h * 0.5 };
+  }
   fir(b,x,y,z,s,h,leaf);
   return { x, y, z, r: 0.34 * s, h: h * 0.5 };
 }
@@ -91,6 +101,9 @@ export function windTree(b: MeshBuilder, rng: Rng, x: number, y: number, z: numb
   b.reset();
   const pads = rng.int(3, 5);
   for(let i=0;i<pads*4;i++)rng.next();
+  { const n=pickAt(x,z,3),x0=n*17.3;     // the wind bends them all one way, so they are not turned
+    if(stamp(b,`windtree ${leaf.lo} ${n}`,stand(x,y,z,0,s,h/3.1,s),(own)=>broadTree(own,x0,0,0,1,3.1,V(x0+windX*2.2,3.1,windZ*2.2),1.89,leaf,BARK,'running'),x0)) return { x, y, z, r: r0, h: h * 0.7 };
+  }
   broadTree(b,x,y,z,s,h,p2,1.89*s,leaf,BARK,'running');
   return { x, y, z, r: r0, h: h * 0.7 };
 }
@@ -105,17 +118,26 @@ export function willowHeight(rng: Rng, s: number): number {
 export function willowTree(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, leaf: LeafPal): TrunkCollider {
   const h = willowHeight(rng, s);
   b.reset();
+  { const n=pickAt(x,z,3),x0=n*17.3;
+    if(stamp(b,`willow ${leaf.lo} ${n}`,stand(x,y,z,pickAt(z,x,360)/57.3,s,h/4.75,s),(own)=>broadTree(own,x0,0,0,1,4.75,V(x0,4.75,0),2.44,leaf,BARK,'willow'),x0)) return { x, y, z, r: 0.4 * s, h: h * 0.9 };
+  }
   broadTree(b,x,y,z,s,h,V(x,y+h,z),2.44*s,leaf,BARK,'willow');
   return { x, y, z, r: 0.4 * s, h: h * 0.9 };
 }
 
 /** Giant mushroom with glowing gills (the Underglow's lamps). */
-export function mushroom(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, cap: LeafPal, glow = 0xffb45a): TrunkCollider {
-  const h = rng.range(2.2, 5.5) * s;
-  const lean = rng.range(0, Math.PI * 2);
+export function mushroom(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, cap: LeafPal, glow = 0xffb45a, at?: number): TrunkCollider {
+  const h = at ?? rng.range(2.2, 5.5) * s;
+  const lean = at === undefined ? rng.range(0, Math.PI * 2) : 0;
   const tip = V(x + Math.cos(lean) * h * 0.14, y + h, z + Math.sin(lean) * h * 0.14);
   const r0 = (0.22 + h * 0.035) * s;
   b.reset();
+  // travel: three heights of each colour, with their spots where they first fell
+  const tall = h / s < 3.2 ? 2.7 : h / s < 4.3 ? 3.75 : 4.9, wide = (0.9 + h * 0.34) * s;
+  if (at === undefined && stamp(b, `mushroom ${cap.lo} ${glow} ${tall}`, stand(x, y, z, -lean, wide / (0.9 + tall * 0.34), h / tall, wide / (0.9 + tall * 0.34)), (own) => { mushroom(own, new Rng(Math.round(tall * 100)), 0, 0, 0, 1, cap, glow, tall); })) {
+    const spots = rng.int(3, 6); for (let i = 0; i < spots * 2; i++) rng.next();
+    return { x, y, z, r: r0 * 1.1, h: h * 0.9, cap: { x: tip.x, y: tip.y - wide * 0.12, z: tip.z, r: wide * 0.8, h: wide * 0.42 } };
+  }
   b.pole(V(x, y - 0.3, z), tip, r0, 7, { color: [0xbfa58e, 0xf2e2c8], ao: [0.6, 1] }, r0 * 0.7);
   const R = (0.9 + h * 0.34) * s;
   b.push().translate(tip.x, tip.y - R * 0.08, tip.z).rotateZ(Math.cos(lean) * -0.16).rotateX(Math.sin(lean) * 0.16);
@@ -202,18 +224,24 @@ export function bareTree(b: MeshBuilder, rng: Rng, x: number, y: number, z: numb
 
 export function bush(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, leaf: LeafPal): void {
   b.reset();
-  const n = rng.int(2, 3);
+  const n = rng.int(2, 3), kind = pickAt(x, z, 4), x0 = kind * 17.3;
+  const stamped = stamp(b, `bush ${leaf.lo} ${leaf.hi} ${kind}`, stand(x, y, z, pickAt(z, x, 360) / 57.3, s), (own) => {
+    for (let i = 0; i < 2 + (kind & 1); i++) { const a = i * 2.4 + kind, r = .6 + .12 * i; tuft(own, season(x0, i, 0), V(x0 + Math.cos(a) * .3, r * .36, Math.sin(a) * .3), r * 1.04, leaf, 12, .89, .29); }
+  }, x0);
   for (let i = 0; i < n; i++) {
     const r = rng.range(0.5, 0.9) * s;
     const p=V(x+rng.range(-.5,.5)*s,y+r*.36,z+rng.range(-.5,.5)*s);
+    if (stamped) continue;
     tuft(b,season(p.x,p.y,p.z),p,r*1.04,leaf,12,.89,.29);
   }
 }
 
 export function boulder(b: MeshBuilder, rng: Rng, x: number, y: number, z: number, s: number, color: [number, number]): void {
   b.reset();
-  b.push().translate(x, y + s * 0.25, z).rotateY(rng.range(0, 6)).rotateX(rng.range(-0.3, 0.3));
-  b.blob(s * rng.range(0.8, 1.3), s * rng.range(0.55, 0.9), s * rng.range(0.8, 1.2), 1, { color, kind: KIND.rock, ao: [0.6, 1], lump: [0.22, 0.9] });
+  const turn = rng.range(0, 6), tip = rng.range(-0.3, 0.3), wide = [rng.range(0.8, 1.3), rng.range(0.55, 0.9), rng.range(0.8, 1.2)], kind = pickAt(x, z, 4);
+  if (stamp(b, `boulder ${color} ${kind}`, stand(x, y + s * 0.25, z, turn, s * wide[0], s * wide[1], s * wide[2]), (own) => { (own as unknown as { seed: number }).seed = 1 + kind; own.rotateX(tip); own.blob(1, 1, 1, 1, { color, kind: KIND.rock, ao: [0.6, 1], lump: [0.22, 0.9] }); })) return;
+  b.push().translate(x, y + s * 0.25, z).rotateY(turn).rotateX(tip);
+  b.blob(s * wide[0], s * wide[1], s * wide[2], 1, { color, kind: KIND.rock, ao: [0.6, 1], lump: [0.22, 0.9] });
   b.pop();
 }
 
@@ -237,7 +265,7 @@ function flowerPatch(b: MeshBuilder, rng: Rng, isl: Island, cx: number, cz: numb
     const s = rng.range(0.1, 0.17);
     const h = rng.range(0.3, 0.55);
     b.push().translate(x, y + h, z).rotateY(rng.range(0, 3));
-    b.blob(s, s * 0.45, s, 0, { color, kind: KIND.foliage, sway: 0.7, sss: 0.8, ao: 1 });
+    b.blob(s, s * 0.45, s, travel.on ? -1 : 0, { color, kind: KIND.foliage, sway: 0.7, sss: 0.8, ao: 1 });
     b.blob(s * 0.4, s * 0.4, s * 0.4, 0, { color: center, kind: KIND.foliage, sway: 0.7, ao: 1 }, 0, s * 0.3, 0);
     b.pop();
   }

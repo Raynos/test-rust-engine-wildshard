@@ -3,17 +3,14 @@
 // render/sites.ts sets it down where the island stands. `corners` and `crownStones` stand in the world itself.
 
 import * as THREE from 'three';
-import { marinsCabin } from './deep/cabin.ts';
 import { T, mixc } from './geo.ts';
-import { hasKit } from './kit/pieces.ts';
 import { Site, WOOD, STONE } from './models/kit.ts';
 import { glowc } from './models/flora.ts';
-import { dressHull } from './models/hullDress.ts';
-import { breachRibs, ship } from './models/ship.ts';
-import { TILE } from './tiles.ts';
+import { ship } from './models/ship.ts';
 import { reefPlan } from './deepRocks.ts';
-import { layBedSolids, layShoreRocks } from './cliffRocks.ts';
+import { layShoreRocks } from './cliffRocks.ts';
 import { ISLES, moveOf } from '../world/layout.ts';
+import { stone } from '../../travel.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export type G = (x: number, z: number) => number;
@@ -31,7 +28,7 @@ function bunting(s: Site, a: THREE.Vector3, c: THREE.Vector3, sag = 0.7): void {
   }
 }
 /** A two-storey town house with a coloured roof; door on +z. */
-export function house(s: Site, x: number, y: number, z: number, yaw: number, w: number, d: number, roof: number, tall = true): void {
+function house(s: Site, x: number, y: number, z: number, yaw: number, w: number, d: number, roof: number, tall = true): void {
   const m = T(x, y, z, 0, yaw, 0);
   // the Blender kit's half-timbered house (render/kit, tools/blender/sets/port.py), its roof tinted `roof`
   const kit = !tall ? '' : w > 5.5 ? 'port-tavern' : 'port-house', kw = w > 5.5 ? 6.4 : 4.4, kd = w > 5.5 ? 4.6 : 3.8;
@@ -57,9 +54,6 @@ function kitWall(s: Site, name: string, a: THREE.Vector3, c: THREE.Vector3, h: n
   s.piece(name, T(mid.x, Math.min(a.y, c.y), mid.z, 0, yaw, 0, 1, h / kh, L / kl), () => s.wall(a, c, h, thick, color, crenel), undefined, true);
 }
 
-/** what a site far off does without (models/kit.ts Site.nearOnly) */
-const SMALL: ReadonlySet<string> = new Set(['crate', 'barrel', 'sack', 'handcart', 'fish-rack']);
-
 // ---------------------------------------------------------------- Driftwood lookout
 export function lookout(g: G): Site {
   const s = new Site('lookout', 111);
@@ -81,24 +75,19 @@ export function lookout(g: G): Site {
 
 // ---------------------------------------------------------------- the Marigold (mini dungeon one)
 export function wreck(g: G): Site {
-  const s = new Site('wreck', 121); s.nearOnly = SMALL;
+  const s = new Site('wreck', 121);
   const x = -172, z = 52, y = -2.6;
   // she lies on her side a little, back broken across the reef
   const M = T(x + 1, y + 1.55, z, 0.0, 0.9, 0.13);
   // her back is broken wide open: the hold is Rustjaw's floor, walked into from either beam
   // (the kit draws her, lofted through ship()'s own stations; ship() lays her walls, decks and steps, and casts her shadow)
   s.piece('marigold-hull', M, () => { ship(s, M, { wrecked: true, breach: 4, sail: 0xd8ccb0, hull: 0x5a4034, strake: 0x77523a, trim: 0x9a4a3a, seed: 31, len: 26, beam: 7.6 }); }, undefined, true);
-  if (hasKit('marigold-hull')) dressHull(s, M, 26, 7.6);
-  // (her ribs stop no ray, but one of them stood before Rustjaw's face as he spoke: shots/stage.ts looks round them)
-  breachRibs(26, 7.6, 4).forEach((l, i) => l.forEach((p, k) => { p.applyMatrix4(M); s.anchor(`rib${i}.${k}`, p.x, p.y, p.z); }));
   // spilled cargo and the path through her ribs
   for (const [dx, dz, r] of [[-6, 4, 0.4], [-8, -2, 1.2], [5, -5, 2.2], [7, 5, 0.2], [-2, 8, 0.9], [9, -1, 1.7]] as const) s.piece('crate', T(x + dx, g(x + dx, z + dz), z + dz, 0.15, r, 0.1, 0.9, 0.9, 0.9), () => s.crate(0.9, T(x + dx, g(x + dx, z + dz), z + dz, 0.15, r, 0.1), WOOD.b));
   for (const [dx, dz] of [[-4, -6], [3, 7], [10, 4], [-10, 3]] as const) s.piece('barrel', T(x + dx, g(x + dx, z + dz) + 0.25, z + dz, 1.4, dx, 0), () => s.barrel(T(x + dx, g(x + dx, z + dz) + 0.25, z + dz, 1.4, dx, 0)));
   // the anchor she dragged
   s.b.cyl(0.14, 0.14, 2.6, 6, 0x4a4a58, T(x - 11, y + 0.2, z - 6, 0.5, 0.3, 0.9)).tube([V(x - 12.4, y + 0.4, z - 5.2), V(x - 11.4, y - 0.1, z - 4.6), V(x - 10.2, y + 0.5, z - 4.6)], 0.13, 0.13, 5, 0x4a4a58);
   for (let i = 0; i < 9; i++) s.b.lathe([[0.2, -0.06], [0.26, 0], [0.2, 0.06]], 6, 0x4a4a58, T(x - 10.4 + i * 0.5, y + 0.25 + Math.sin(i) * 0.1, z - 6.6 + i * 0.35, i % 2 ? 1.2 : 0.2, i, 0));
-  // what is left of Marin's cabin, against the broken stern (deep/cabin.ts)
-  marinsCabin(s);
   // a lantern that never went out, marking the hold
   s.lanternPost(T(x + 2.2, y, z + 3.4, 0.1, 1.0, -0.08), 2.4, 0x7ffff0);
   return s;
@@ -142,7 +131,7 @@ export function lighthouse(g: G): Site {
 
 // ---------------------------------------------------------------- Stiltwick
 export function stiltwick(g: G): Site {
-  const s = new Site('stiltwick', 141); s.nearOnly = SMALL;
+  const s = new Site('stiltwick', 141);
   // (kit pieces from the camp and port sets: render/kit; the code still lays every collider and light)
   const K = (name: string, m: THREE.Matrix4, code: (m: THREE.Matrix4) => void, tint?: number, proxy = false) => s.piece(name, m, () => code(m), tint, proxy);
   const y = 4;
@@ -173,7 +162,7 @@ export function stiltwick(g: G): Site {
   bunting(s, V(-229, y + 4.3, -1.5), V(-220.5, y + 2.6, 1.6), 0.8); bunting(s, V(-224, y + 2.6, -11.5), V(-231.5, y + 2.6, -7.6), 0.5);
   // fishing dock on the sea side
   K('port-dock', T(-214.5, 1.8, -4, 0, Math.PI / 2, 0, 2.2 / 2.6, 1, 1), () => s.dock(15, 2.2, T(-214.5, 1.8, -4, 0, Math.PI / 2, 0), 5), undefined, true);
-  s.stairs(2.2, 3.8, 4.3, T(-205.5, 1.8, -4, 0, -Math.PI / 2, 0), WOOD.b); // (over the bank's brow, where it meets the deck)
+  s.stairs(2.2, y - 1.8, 2.6, T(-214.4, 1.8, -4, 0, -Math.PI / 2, 0), WOOD.b);
   K('lantern-post-dock', T(-200.4, 1.8, -3.2, 0, 0, 0), (m) => s.lanternPost(m, 2.1));
   s.anchor('dockEnd', -200.5, 1.8, -4);
   return s;
@@ -181,7 +170,7 @@ export function stiltwick(g: G): Site {
 
 // ---------------------------------------------------------------- Port Barnacle
 export function port(g: G): Site {
-  const s = new Site('port', 151); s.nearOnly = SMALL;
+  const s = new Site('port', 151);
   const K = (name: string, m: THREE.Matrix4, code: (m: THREE.Matrix4) => void, tint?: number, proxy = false) => s.piece(name, m, () => code(m), tint, proxy);
   const qy = 3.2, uy = 9;
   // ---- the quay: stone edge, bollards, two piers
@@ -251,7 +240,6 @@ export function port(g: G): Site {
   }
   for (let z = -249; z > -279; z -= 3) { const yy = g(0, z); if (yy > 0.5) s.b.box(3.6, 0.16, 2.9, mixc(STONE.warm, 0x000000, (Math.abs(z) % 2) * 0.06), T((z % 2) * 0.1, yy + 0.03, z, 0, (z % 5) * 0.03, 0), { jitter: 0.07 }); }
   s.sign(T(2.8, gy, -250.5, 0, 0.3, 0));
-  layBedSolids(s, g, 'port');
   layShoreRocks(s, g, 'port'); // loose blocks at the headland's foot and on the west beach (lane K3, render/cliffRocks.ts)
   return s;
 }
@@ -265,16 +253,11 @@ export function skullCove(g: G): Site {
   const yaw = face(sx, sz, 90, -67);
   const M = T(sx, sy, sz, 0, yaw, 0);
   const bone = (p: THREE.Vector3) => mixc(0xe8dcc4, 0xb8a888, Math.max(0, Math.min(1, 1 - p.y / 9)));
-  // (stone, not boards: the tile rule read the warm grey as timber)
-  s.wear(TILE.rock, () => { s.b.ico(5.4, 1, bone, M.clone().multiply(T(0, 6.2, -1.2, 0, 0, 0, 1, 0.95, 1.1)), { jitter: 0.06, wobble: 0.5 });
-  s.b.box(6.2, 3.4, 4.6, bone, M.clone().multiply(T(0, 1.9, 1.4)), { jitter: 0.06, wobble: 0.3 }); });
+  s.b.ico(5.4, 1, bone, M.clone().multiply(T(0, 6.2, -1.2, 0, 0, 0, 1, 0.95, 1.1)), { jitter: 0.06, wobble: 0.5 });
+  s.b.box(6.2, 3.4, 4.6, bone, M.clone().multiply(T(0, 1.9, 1.4)), { jitter: 0.06, wobble: 0.3 });
   for (const e of [1, -1]) { s.b.ico(1.25, 0, 0x1a1420, M.clone().multiply(T(e * 2.0, 6.4, 3.5, 0, 0, 0, 1, 1.15, 0.6))); s.b.octa(0.3, glowc(0xff5a3a, 1.4), M.clone().multiply(T(e * 2.0, 6.4, 3.75))); }
   s.b.cone(0.6, 1.3, 3, 0x1a1420, M.clone().multiply(T(0, 4.6, 3.9, Math.PI + 0.25, 0, 0)));
-  for (let i = -3; i <= 3; i++) if (Math.abs(i) > 1) {
-    // a tooth: a stained root, a worn crown a little out of line, one of them chipped short
-    const h = i === 2 ? 0.72 : 1.0 + 0.12 * Math.abs(i % 2), lean = i * 0.03;
-    s.wear(TILE.rock, () => { s.b.cyl(0.4, 0.3, 0.34, 6, 0xb99a6a, M.clone().multiply(T(i * 0.78, 3.42, 3.72, 0, 0.5 * i, lean))).cyl(0.24, 0.38, h, 6, 0xf0e2c0, M.clone().multiply(T(i * 0.78 + lean, 3.42 - h, 3.74, 0, 0.5 * i, lean)), { jitter: 0.06 }); });
-  }
+  for (let i = -3; i <= 3; i++) if (Math.abs(i) > 1) s.b.box(0.62, 1.0, 0.4, 0xfff4dc, M.clone().multiply(T(i * 0.78, 3.0, 3.72)), { jitter: 0.05 });
   s.solid(1.6, 4, 4.6, M.clone().multiply(T(-2.4, 2, 1.4))).solid(1.6, 4, 4.6, M.clone().multiply(T(2.4, 2, 1.4))).solid(6.4, 4, 1.0, M.clone().multiply(T(0, 2, -1.4))).solid(6.4, 6, 6, M.clone().multiply(T(0, 7, 0.4)));
   { const p = V(0, 6.4, 4.2).applyMatrix4(M); s.light(p.x, p.y, p.z, 0xff6a3a, 8); }
   // corsair camp on the pad
@@ -302,7 +285,7 @@ export function emberpeak(g: G): Site {
   // landing: a charred dock, warning banners, the start of the pilgrim stair
   const y = 5;
   s.dock(14, 2.4, T(143, 1.8, 22, 0, -Math.PI / 2, 0), 6);
-  s.stairs(2.4, y - 1.8, 4.5, T(136.5, 1.8, 22, 0, Math.PI / 2, 0), STONE.dark); // (out where the bank meets the deck)
+  s.stairs(2.4, y - 1.8, 3.4, T(143.1, 1.8, 22, 0, Math.PI / 2, 0), STONE.dark);
   s.anchor('dockEnd', 129.5, 1.8, 22);
   for (const [x, z, r] of [[147, 17.5, 0], [147, 26.5, 2], [155.5, 19, 4]] as const) { s.post(4.2, 0.1, T(x, y, z), 0x3a3a48, true); s.b.quad(V(x, y + 4.1, z), V(x, y + 1.6, z), V(x + Math.cos(r) * 0.9, y + 1.3, z + Math.sin(r) * 0.9), V(x + Math.cos(r) * 0.9, y + 4.1, z + Math.sin(r) * 0.9), 0xe8483a, true); }
   s.tent(2.8, 3.2, 1.8, T(153, y, 27.5, 0, face(153, 27.5, 150, 22), 0), 0xe8dcc0, 0xe8483a);
@@ -313,9 +296,9 @@ export function emberpeak(g: G): Site {
   for (const [x, z] of path) { const gy = g(x, z); s.b.cyl(0.3, 0.4, 1.3, 5, 0x3a3440, T(x, gy - 0.1, z), { jitter: 0.07 }).box(0.6, 0.5, 0.6, glowc(0xff8a3a, 1.3), T(x, gy + 1.45, z)).cone(0.55, 0.45, 4, 0x3a3440, T(x, gy + 1.7, z, 0, Math.PI / 4, 0)); s.light(x, gy + 1.5, z, 0xff8a3a, 8); s.solidCyl(0.4, 1.9, T(x, gy, z), 5); }
   // the summit shrine around the Ember Heart
   const hx = 213, hz = 5, hy = g(hx, hz);
-  // (Cindermaw's arena: the floor is kept clear, and the horns that stood round the Heart stand round him, at the wall)
-  s.b.cyl(2.2, 2.6, 0.5, 8, 0x2a2430, T(hx, hy - 0.42, hz), { jitter: 0.05 });
-  for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283 + 0.3, r = 14.1; s.b.cone(0.7, 4.5 + (i % 2) * 1.6, 5, (p) => mixc(0x2a2430, 0xff6a2a, Math.min(1, Math.max(0, p.y - hy - 1.4) * 0.26)), T(hx + Math.cos(a) * r, hy + 0.2, hz + Math.sin(a) * r, Math.cos(a) * -0.18, 0, Math.sin(a) * 0.18), { jitter: 0.08 }); s.solidCyl(0.6, 3, T(hx + Math.cos(a) * r, hy, hz + Math.sin(a) * r), 5); }
+  s.b.cyl(4.4, 5.0, 0.8, 8, 0x2a2430, T(hx, hy - 0.5, hz), { jitter: 0.07 }); s.solidCyl(4.4, 0.3, T(hx, hy, hz), 8);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + 0.3, r = 3.7; s.b.cone(0.7, 4.5 + (i % 2) * 1.6, 5, (p) => mixc(0x2a2430, 0xff6a2a, Math.max(0, p.y - 3) * 0.12), T(hx + Math.cos(a) * r, hy + 0.2, hz + Math.sin(a) * r, Math.cos(a) * -0.18, 0, Math.sin(a) * 0.18), { jitter: 0.08 }); s.solidCyl(0.6, 3, T(hx + Math.cos(a) * r, hy, hz + Math.sin(a) * r), 5); }
+  s.b.cyl(0.7, 0.9, 1.0, 6, 0x3a3440, T(hx, hy + 0.3, hz), { jitter: 0.06 });
   s.light(hx, hy + 2, hz, 0xff7a2a, 16);
   // ---- the east road: an obsidian causeway off the edge of the world
   for (let x = 236; x < 280; x += 3.2) { const z = 5 + Math.sin(x * 0.13) * 3, gy = g(x, z); if (gy > 0.4) s.b.box(3.0, 0.2, 3.4, mixc(0x3a3440, 0x000000, (Math.floor(x) % 2) * 0.1), T(x, gy + 0.04, z, 0, (x % 7) * 0.05, 0), { jitter: 0.08 }); }
@@ -327,32 +310,6 @@ export function emberpeak(g: G): Site {
 }
 
 // ---------------------------------------------------------------- Halo Atoll, Twin Palms, Hermit
-/** A hammock slung from `a` to `c`: a striped cloth hollowed both ways, a hem, and cords drawn together at each post. */
-function hammock(s: Site, a: THREE.Vector3, c: THREE.Vector3): void {
-  const N = 12, K = 6, d = c.clone().sub(a), L = Math.hypot(d.x, d.z), nx = -d.z / L, nz = d.x / L;
-  const at = (i: number, k: number): THREE.Vector3 => { const u = 0.17 + (0.66 * i) / N, v = (k / K) * 2 - 1, e = Math.sin(((i / N) * 0.86 + 0.07) * Math.PI), w = 0.2 + 0.36 * e; return a.clone().addScaledVector(d, u).add(V(nx * v * w, -3.6 * u * (1 - u) - 0.24 * (1 - v * v) * e, nz * v * w)); };
-  s.wear(TILE.sailcloth, () => { for (let i = 0; i < N; i++) for (let k = 0; k < K; k++) s.b.quad(at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1), i % 3 === 1 ? 0xf6e6c4 : k === 0 || k === K - 1 ? 0xb8362c : 0xe8583e, true); });
-  for (const [i, p] of [[0, a], [N, c]] as const) for (let k = 0; k <= K; k += 2) s.b.tube([at(i, k), p], 0.014, 0.014, 3, WOOD.rope);
-}
-/** A rowboat keel up on the grass: overlapping strakes, a rail, a keel and a mend (it was one teal box, tiled like a roof). */
-function upturnedBoat(s: Site, m: THREE.Matrix4): void {
-  const N = 9, K = 4, at = (i: number, k: number, side: number, out = 0): THREE.Vector3 => {
-    const t = i / N, wide = i === N ? 0.04 : 0.74 * Math.pow(Math.sin(Math.min(1, t < 0.5 ? 0.55 + t : (1 - t) * 2.1) * Math.PI * 0.5), 0.8), a = (k / K) * Math.PI * 0.5;
-    return V(side * (wide * Math.cos(a * 0.94) + out * Math.cos(a)), (0.7 + 0.12 * Math.abs(t - 0.4)) * Math.sin(a) + out * Math.sin(a), -1.7 + 3.4 * t + 0.16 * t * Math.cos(a)).applyMatrix4(m);
-  };
-  s.wear(TILE.planks, () => {
-    for (const side of [1, -1]) for (let k = 0; k < K; k++) for (let i = 0; i < N; i++) {
-      const c = k === 0 ? 0xe9c06a : [0x3f9a9a, 0x55adaa, 0x3a8c92][(k + (i > 5 ? 1 : 0)) % 3];
-      // (each strake stands a finger proud of the one over it along its lower edge)
-      s.b.quad(at(i, k, side, 0.045), at(i + 1, k, side, 0.045), at(i + 1, k + 1, side, 0.005), at(i, k + 1, side, 0.005), c, true);
-      s.b.quad(at(i, k, side, 0.045), at(i + 1, k, side, 0.045), at(i + 1, k, side, -0.01), at(i, k, side, -0.01), 0x2a5f66, true);
-    }
-    for (let k = 0; k < K; k++) s.b.quad(at(0, k, 1), at(0, k + 1, 1), at(0, k + 1, -1), at(0, k, -1), k ? 0x3a8c92 : 0xe9c06a, true);
-  });
-  const ridge = (i: number, up: number): THREE.Vector3 => at(i, K, 1, up);
-  s.b.tube([ridge(0, 0.04), ridge(4, 0.05), ridge(N - 1, 0.04), at(N, 1, 1, 0.03)], 0.05, 0.04, 5, WOOD.pale);
-  s.b.quad(at(3, 1.2, 1, 0.055), at(5, 1.3, 1, 0.055), at(5, 2.3, 1, 0.05), at(3, 2.2, 1, 0.05), WOOD.pale, true);
-}
 export function atoll(g: G): Site {
   const s = new Site('atoll', 181);
   const x = 70, z = 105, y = 1.8;
@@ -362,29 +319,11 @@ export function atoll(g: G): Site {
     for (let i = 0; i < 4; i++) { const a = (i / 4) * 6.283 + 0.78; s.column(3.4 - (i % 2) * 1.2, 0.3, T(x + Math.cos(a) * 3.0, y, z + Math.sin(a) * 3.0, 0, a, i === 2 ? 0.08 : 0), STONE.white, i % 2 === 1); }
   });
   s.crystalLamp(T(x + 2.2, y, z - 2.0), 0x7ffff0, 0.8);
-  // the floor under the bell is laid as a tide dial (it was one blank disc of eight metres): a ring of slabs, a
-  // band of sea-green, and a star with a long point for each quarter of the sky
-  {
-    const top = y + 0.17, at = (r: number, a: number, up = 0) => V(x + Math.sin(a) * r, top + up, z + Math.cos(a) * r), N = 16;
-    const lay = (r0: number, r1: number, a0: number, a1: number, c: number, up = 0) => s.b.quad(at(r0, a0, up), at(r1, a0, up), at(r1, a1, up), at(r0, a1, up), c);
-    for (let i = 0; i < N; i++) {
-      const a0 = (i / N) * 6.2832 + 0.012, a1 = ((i + 1) / N) * 6.2832 - 0.012;
-      lay(1.62, 2.62, a0, a1, [0xe9dfca, 0xd6c8ae, 0xe2d6be, 0xcdbfa6][(i * 3) % 4]);
-      lay(1.32, 1.56, a0, a1, i % 2 ? 0x2f8f9a : 0x46aeb0);
-      lay(0.02, 1.26, a0, a1, i % 2 ? 0xdccfb6 : 0xd0c2a8);
-    }
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 6.2832, L = i % 2 ? 0.86 : 1.5, w = i % 2 ? 0.3 : 0.39, up = i % 2 ? 0.012 : 0.02;
-      s.b.quad(at(0, a, up), at(w * 0.62, a - w, up), at(L, a, up), at(w * 0.62, a, up), i % 2 ? 0x3a7f96 : 0xf0b64a);
-      s.b.quad(at(0, a, up), at(w * 0.62, a, up), at(L, a, up), at(w * 0.62, a + w, up), i % 2 ? 0x2a6076 : 0xb9782a);
-    }
-  }
   // twin palms hammock
   // (in the atoll's frame, so what one isle moves and the other does not is made up here)
   const hx = -8 + moveOf('twinpalms')[0] - moveOf('atoll')[0], hz = 128 + moveOf('twinpalms')[1] - moveOf('atoll')[1], hy = g(hx, hz);
-  // (it hung about the zip line's post, which went through it: its own two posts stand clear of that now)
-  { const z0 = hz - 2.3, y0 = g(hx, z0); hammock(s, V(hx - 1.75, y0 + 1.75, z0 - 0.3), V(hx + 1.75, y0 + 1.75, z0 + 0.4));
-    s.post(2.3, 0.09, T(hx - 1.72, y0 - 0.2, z0 - 0.3, 0, 0, 0.12), WOOD.drift, true).post(2.3, 0.09, T(hx + 1.72, y0 - 0.2, z0 + 0.4, 0, 0, -0.12), WOOD.drift, true); }
+  s.b.tube([V(hx - 1.7, hy + 1.5, hz - 0.3), V(hx - 0.8, hy + 0.75, hz), V(hx + 0.8, hy + 0.75, hz + 0.2), V(hx + 1.7, hy + 1.5, hz + 0.5)], 0.32, 0.32, 5, 0xe8483a, { jitter: 0.06 });
+  s.post(2.2, 0.09, T(hx - 1.8, hy - 0.2, hz - 0.3, 0, 0, 0.12), WOOD.drift, true).post(2.2, 0.09, T(hx + 1.8, hy - 0.2, hz + 0.5, 0, 0, -0.12), WOOD.drift, true);
   s.crate(0.6, T(hx + 0.4, hy, hz + 2.0, 0, 0.5, 0)).lanternPost(T(hx - 2.6, hy, hz + 1.4, 0, 1, 0), 1.9);
   // the Coral Gardens' seaward slope steps down in broad stone shelves (lane K2's rock library; render/deepRocks.ts)
   for (const p of reefPlan(g)) s.piece(p.name, p.m, () => {}, p.tint);
@@ -396,7 +335,7 @@ export function hermit(g: G): Site {
   const x = -208, z = 198, y = g(x, z);
   // a shack made of half a rowboat
   s.hut(3.4, 3.0, 2.1, T(x - 3.5, g(x - 3.5, z - 3), z - 3, 0, face(x - 3.5, z - 3, x, z), 0), { roof: 0xb8483a, wall: WOOD.drift, thatch: true });
-  upturnedBoat(s, T(x + 3.6, y + 0.32, z - 2.6, 0.1, 0.4, 0.08)); s.solid(1.6, 1.6, 3.2, T(x + 3.6, y + 0.6, z - 2.6, 0, 0.4, 0));
+  s.b.box(1.4, 0.7, 3.4, WOOD.teal, T(x + 3.6, y + 0.75, z - 2.6, 0.32, 0.4, 0.1), { jitter: 0.08 }); s.solid(1.6, 1.6, 3.2, T(x + 3.6, y + 0.6, z - 2.6, 0, 0.4, 0));
   s.campfire(T(x + 1.2, y, z + 1.8));
   // Gerald's pen: a tiny fence of shells and sticks
   for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283; s.b.cyl(0.03, 0.04, 0.5, 4, WOOD.drift, T(x - 2.4 + Math.cos(a) * 1.0, g(x - 2.4, z + 2.6), z + 2.6 + Math.sin(a) * 1.0, 0, 0, Math.sin(i) * 0.2)); }
@@ -431,18 +370,14 @@ export function mossback(g: G): Site {
   // colonnade leading in
   for (let i = 0; i < 5; i++) for (const e of [1, -1]) { const broken = (i * 3 + (e > 0 ? 1 : 0)) % 4 === 0; s.column(broken ? 1.6 + i * 0.3 : 4.2, 0.36, T(rx + e * 3.4, ry, rz - 13 - i * 2.6 + 12, 0, i, broken ? 0.1 : 0), STONE.white, broken); }
   s.arch(3.4, 3.8, 1.0, T(rx, ry, rz - 9.4 - 0.2, 0, 0, 0), STONE.a);
-  s.arch(3.0, 3.2, 0.9, T(-1.2, g(-1.2, 217.4), 217.4, 0, 0, 0.04), STONE.b);
+  s.arch(3.0, 3.2, 0.9, T(rx - 8.4, ry, rz + 6, 0, 1.2, 0.05), STONE.b);
   // toppled drum sections and a great stone face half buried
   for (const [dx, dz, r] of [[-6.2, -4, 0.3], [7.4, -2.2, 1.4], [8.2, 7.6, 0.8], [-4.4, 9.6, 2.2]] as const) { s.b.cyl(0.45, 0.45, 1.3, 7, STONE.white, T(rx + dx, ry + 0.45, rz + dz, Math.PI / 2, r, 0), { jitter: 0.07 }); s.solid(1.3, 0.9, 0.9, T(rx + dx, ry + 0.45, rz + dz, 0, r, 0)); }
   s.b.ico(2.2, 1, moss(STONE.a), T(rx + 9.2, ry + 0.9, rz - 6.4, 0.3, -0.6, 0.2, 1, 1.25, 0.9), { jitter: 0.06, wobble: 0.2 });
   s.b.box(0.5, 0.25, 0.2, 0x1a1420, T(rx + 8.0, ry + 1.9, rz - 5.2, 0.3, -0.6, 0.2)).box(0.5, 0.25, 0.2, 0x1a1420, T(rx + 9.4, ry + 2.1, rz - 4.5, 0.3, -0.6, 0.2));
   s.solidCyl(2.2, 3, T(rx + 9.2, ry, rz - 6.4), 7);
   // ---- the south road: a vine-hung causeway and gate
-  for (let z = 240; z < 280; z += 3.1) { const x = -2 + Math.sin(z * 0.11) * 2.5, gy = g(x, z); if (gy > 0.4) {
-    if (g(x, z - 1.4) - g(x, z + 1.4) < 0.5) { s.b.box(3.2, 0.18, 2.9, moss(STONE.a), T(x, gy + 0.04, z, 0, (z % 5) * 0.04, 0), { jitter: 0.08 }); continue; }
-    // where it climbs into the glade: small sunken treads, each lying in the slope (a level slab stood out of it like a shelf)
-    for (let k = 0; k < 4; k++) { const tz = z - 1.15 + k * 0.76, e = (k * 7 + Math.floor(z)) % 3 - 1; for (const [ox, w] of [[-0.62 + e * 0.12, 1.15], [0.66 + e * 0.1, 1.2]] as const) { const px = x + ox, pz = tz + ox * 0.12; s.b.box(w, 0.2, 0.52, moss(k % 2 ? STONE.a : STONE.b), T(px, g(px, pz) + 0.02, pz, 0.12, ox * 0.2, 0), { jitter: 0.06 }); } }
-  } }
+  for (let z = 240; z < 280; z += 3.1) { const x = -2 + Math.sin(z * 0.11) * 2.5, gy = g(x, z); if (gy > 0.4) s.b.box(3.2, 0.18, 2.9, moss(STONE.a), T(x, gy + 0.04, z, 0, (z % 5) * 0.04, 0), { jitter: 0.08 }); }
   const az = 248, ax = -2 + Math.sin(az * 0.11) * 2.5;
   s.arch(4.0, 4.4, 1.3, T(ax, g(ax, az) - 0.3, az, 0, 0, 0), STONE.a);
   for (const e of [1, -1]) s.crystalLamp(T(ax + e * 3.9, g(ax + e * 3.9, az), az - 0.6), 0x9aff8a, 0.8);
@@ -468,16 +403,8 @@ export function corners(g: G): Site {
   }
   // Last Light: a bell tower with a brazier, the last bell before the dark water
   { const { x, z } = ISLES.lastlight, y = g(x, z);
-    // four piers of dressed blocks, wide and narrow courses by turns, on a footing, tied by round braces under the floor
-    for (const [dx, dz] of [[2.2, 2.2], [-2.2, 2.2], [2.2, -2.2], [-2.2, -2.2]]) {
-      s.solid(1.1, 14, 1.1, T(x + dx, y + 6.5, z + dz));
-      const low = Math.min(g(x + dx - 0.6, z + dz), g(x + dx + 0.6, z + dz), g(x + dx, z + dz - 0.6), g(x + dx, z + dz + 0.6)) - 0.5, foot = Math.max(y, g(x + dx, z + dz)) + 0.55;
-      s.b.box(1.62, foot - low, 1.62, STONE.a, T(x + dx, (low + foot) / 2, z + dz), { jitter: 0.05 });
-      for (let i = 0; i < 12; i++) { const h = (y + 13.5 - foot) / 12, wide = i % 2 ? 1.02 : 1.16; s.b.box(wide, h - 0.05, wide, i % 3 ? STONE.white : STONE.a, T(x + dx, foot + h * (i + 0.5), z + dz, 0, ((i * 7) % 5 - 2) * 0.012, 0), { jitter: 0.07 }); }
-      for (const [ax, az] of [[-Math.sign(dx), 0], [0, -Math.sign(dz)]]) s.b.tube([V(x + dx + ax * 0.4, y + 10.6, z + dz + az * 0.4), V(x + dx + ax * 0.85, y + 12.2, z + dz + az * 0.85), V(x + dx + ax * 2.1, y + 13.3, z + dz + az * 2.1)], 0.22, 0.2, 5, WOOD.dark, { jitter: 0.07 });
-    }
+    for (const [dx, dz] of [[2.2, 2.2], [-2.2, 2.2], [2.2, -2.2], [-2.2, -2.2]]) { s.box(1.1, 14, 1.1, STONE.white, T(x + dx, y + 6.5, z + dz), 0.06); }
     s.box(6.4, 0.7, 6.4, STONE.a, T(x, y + 13.8, z), 0.06); s.roofCone(4.9, 4.4, T(x, y + 14.1, z, 0, Math.PI / 4, 0), 0x4a7ad8, 4);
-    s.solidSlab([[-3.4, 14.1, 3.4], [3.4, 14.1, 3.4], [-0.3, 18.2, 0.3], [0.3, 18.2, 0.3], [-0.3, 18.2, -0.3], [0.3, 18.2, -0.3], [-3.4, 14.1, -3.4], [3.4, 14.1, -3.4]].map(([a, b, c]) => [x + a, y + b, z + c] as const)); // (its roof turns you off: nobody stands inside the slates)
     s.b.cyl(1.0, 0.6, 0.6, 7, 0x3a3a48, T(x, y + 18.4, z)).octa(0.8, glowc(0xffc23a, 1.6), T(x, y + 19.6, z, 0, 0, 0, 1, 1.4, 1));
     s.light(x, y + 19.5, z, 0xffc23a, 28, true);
     s.b.cyl(3.6, 4.0, 0.5, 8, STONE.a, T(x, y - 0.3, z), { jitter: 0.07 });
@@ -492,9 +419,8 @@ export function corners(g: G): Site {
 export function crownStones(g: G): Site {
   const s = new Site('crown', 221);
   // nine standing stones in a ring over the Throne of Tides, each with one lit rune
-  const R = 50;
   for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * 6.283, x = Math.sin(a) * R, z = Math.cos(a) * R;
+    const { a, r } = stone(i), x = Math.sin(a) * r, z = Math.cos(a) * r;
     const gy = Math.max(-32, g(x, z)), hh = 15 + (i % 3) * 2.5, base = gy - 2;
     const M = T(x, base, z, Math.cos(a) * 0.05, -a, Math.sin(i * 2.1) * 0.05);
     // (kit: four dressed faces with pale chipped arrises, a diamond rune cut into the face toward the ring and the
@@ -505,11 +431,6 @@ export function crownStones(g: G): Site {
       s.b.box(0.9, 2.2, 0.14, glowc(0x7ffff0, 1.2), M.clone().multiply(T(0, hh - base - 4, -1.72, 0.03, 0, 0)));
       s.b.box(1.5, 0.14, 0.14, glowc(0x7ffff0, 1.2), M.clone().multiply(T(0, hh - base - 3.4 + (i % 3) * 0.5, -1.72)));
     }, undefined, true);
-    // the shaft ends 32 m down, over the drop to the Throne, where there is no bed to stand on: cut off flat it hung in
-    // the water like a box. It goes on as the rock it was dressed from, broken to a point, a vein of its light in the break
-    const cut = hh - base - 31, dark = (p: THREE.Vector3): THREE.Color => mixc(0x3f6a6a, 0x7f9a9c, Math.max(0, Math.min(1, (p.y + 30) / 20)));
-    for (const [y0, len, r0, r1, turn, off] of [[cut + 0.9, 4.6, 2.9, 2.35, 0.5, 0], [cut - 3.2, 6.4, 2.5, 1.5, 1.1, 0.25], [cut - 9, 7.5, 1.6, 0.7, 1.9, -0.2], [cut - 16, 5.5, 0.75, 0.06, 2.6, 0.1]]) s.b.cyl(r0, r1, len, 6, dark, M.clone().multiply(T(off, y0 - len, off * 0.7, 0, turn, 0)), { jitter: 0.1, wobble: 0.35 });
-    s.b.box(0.16, 5.2, 0.16, glowc(0x7ffff0, 0.9), M.clone().multiply(T(0.3, cut - 4.5, -2.0, 0.16, 0, 0.2)));
     s.solidCyl(2.0, hh - base + 3, T(x, base, z), 6);
     const p = V(0, hh - base - 4, -2.2).applyMatrix4(M); s.light(p.x, p.y, p.z, 0x7ffff0, 12, false);
   }

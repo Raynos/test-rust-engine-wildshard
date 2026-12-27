@@ -1,9 +1,10 @@
-// The zone stores each random thing that grows (trees, bushes, hanging roots, boulders) in a few shapes, and stamps those. The room grows every one anew.
+// The travel version stores each random thing that grows (trees, bushes, hanging roots, boulders) in a few shapes, and stamps those. The room grows every one anew.
 // A stamp goes on a builder, and is placed as copies where the builder's leaves are hung (render/canopy.ts, growLeaves).
 import { Group, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
 import { growLeaves } from './room/render/canopy.ts';
 import { propMaterial } from './room/render/materials.ts';
 import { MeshBuilder } from './room/util/meshBuilder.ts';
+import { travel } from './travel.ts';
 
 interface Shape { props: BufferGeometry | null; leaves: { geometry: BufferGeometry; material: Material } | null }
 const shapes = new Map<string, Shape>(), waiting = new WeakMap<MeshBuilder, Map<string, Matrix4[]>>();
@@ -13,8 +14,9 @@ export const pickAt = (x: number, z: number, n: number): number => { const s = M
 /** Where a stamp goes: its foot, its turn, and its size along each of its own axes. */
 export const stand = (x: number, y: number, z: number, turn: number, sx: number, sy = sx, sz = sx): Matrix4 => new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), new Vector3(sx, sy, sz));
 
-/** Puts one more of `key` on the builder and says true. `make` builds it the first time, `at` being where on the x axis it stands, so each key can grow its own way. */
+/** In the travel version: puts one more of `key` on the builder and says true. `make` builds it the first time, `at` being where on the x axis it stands, so each key can grow its own way. */
 export function stamp(b: MeshBuilder, key: string, matrix: Matrix4, make: (own: MeshBuilder) => void, at = 0): boolean {
+  if (!travel.on) return false;
   if (!shapes.has(key)) {
     const own = new MeshBuilder(), hold = new Group(); make(own);
     growLeaves(own, hold, { onView: [] } as never);

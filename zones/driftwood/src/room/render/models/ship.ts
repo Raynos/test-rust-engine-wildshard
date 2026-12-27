@@ -7,7 +7,6 @@ import { T, mixc } from '../geo.ts';
 import { glowc } from './flora.ts';
 import { WOOD } from './kit.ts';
 import type { Site } from './kit.ts';
-import { TILE } from '../tiles.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -30,27 +29,6 @@ export interface ShipOpts {
 
 export interface ShipInfo { deckY: number; quarterY: number; foreY: number; len: number; beam: number; helm: THREE.Vector3; mastTop: THREE.Vector3; nest: THREE.Vector3 }
 
-const DECK_Y = 2.1, QUARTER_Y = 3.7, FORE_Y = 3.1;
-export type HullStation = [z: number, halfBeam: number, keel: number, gunwale: number];
-/** a hull's eleven stations from the stern forward (tools/blender/sets/port.py mg_stations lofts the kit's hull through the same ones) */
-export function hullStations(L: number, B: number): HullStation[] {
-  const h2 = L / 2, hb = B / 2, N = 10, deckY = DECK_Y, quarterY = QUARTER_Y, foreY = FORE_Y, st: HullStation[] = [];
-  for (let i = 0; i <= N; i++) {
-    const t = i / N, z = -h2 + t * L;
-    const wide = Math.pow(Math.sin(Math.min(1, t * 1.25 + 0.2) * Math.PI * 0.5), 0.8) * (t > 0.72 ? Math.pow(Math.max(0, (1 - t) / 0.28), 0.62) : 1);
-    const gun = t < 0.32 ? quarterY + 0.9 : t > 0.76 ? foreY + 0.9 + (t - 0.76) * 3.2 : deckY + 0.95;
-    st.push([z + (t === 1 ? 0.9 : 0), Math.max(0.05, hb * wide * (t < 0.1 ? 0.78 + t * 2.2 : 1)), -2.0 * Math.sin(Math.min(1, t * 1.6 + 0.25) * Math.PI * 0.5) * (t > 0.8 ? (1 - t) / 0.2 * 0.7 + 0.3 : 1) + (t === 1 ? 1.6 : 0), gun]);
-  }
-  return st;
-}
-
-/** A wreck's bare ribs, both sides, as lines from the gunwale down to the keel, at the stations of its broken back (ship frame). */
-export function breachRibs(L: number, B: number, breach: number): THREE.Vector3[][] {
-  const st = hullStations(L, B), b0 = Math.round((10 - breach) / 2), out: THREE.Vector3[][] = [];
-  for (let i = b0; i <= b0 + breach; i++) for (const sx of [1, -1]) { const q = st[i]; out.push([V(sx * q[1], q[3] + 0.4, q[0]), V(sx * q[1] * 0.98, 0.6, q[0]), V(sx * q[1] * 0.6, q[2] * 0.6, q[0]), V(0, q[2], q[0])]); }
-  return out;
-}
-
 /** Adds a ship to a site at matrix M. Returns key heights/points in ship space. */
 export function ship(s: Site, M: THREE.Matrix4, o: ShipOpts = {}): ShipInfo {
   const L = o.len ?? 24, B = o.beam ?? 7, hb = B / 2, h2 = L / 2;
@@ -60,13 +38,20 @@ export function ship(s: Site, M: THREE.Matrix4, o: ShipOpts = {}): ShipInfo {
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const A = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(M);
   const m = (t: THREE.Matrix4) => M.clone().multiply(t);
-  const deckY = DECK_Y, quarterY = QUARTER_Y, foreY = FORE_Y;
+  const deckY = 2.1, quarterY = 3.7, foreY = 3.1;
   const br = W ? Math.max(1, Math.min(6, o.breach ?? 2)) : 0, b0 = Math.round((10 - br) / 2); // stations b0 .. b0+br-1 are open
   const zB0 = -h2 + (b0 / 10) * L, zB1 = -h2 + ((b0 + br) / 10) * L, inBreach = (z: number) => W && z > zB0 - 0.2 && z < zB1 + 0.2;
   const zQ = -h2 * 0.36, zF = h2 * 0.5; // quarterdeck ends / forecastle starts
 
   // ---- hull: stations of [z, half-beam, keel, gunwale]
-  const N = 10, st = hullStations(L, B);
+  const N = 10;
+  const st: [number, number, number, number][] = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, z = -h2 + t * L;
+    const wide = Math.pow(Math.sin(Math.min(1, t * 1.25 + 0.2) * Math.PI * 0.5), 0.8) * (t > 0.72 ? Math.pow(Math.max(0, (1 - t) / 0.28), 0.62) : 1);
+    const gun = t < 0.32 ? quarterY + 0.9 : t > 0.76 ? foreY + 0.9 + (t - 0.76) * 3.2 : deckY + 0.95;
+    st.push([z + (t === 1 ? 0.9 : 0), Math.max(0.05, hb * wide * (t < 0.1 ? 0.78 + t * 2.2 : 1)), -2.0 * Math.sin(Math.min(1, t * 1.6 + 0.25) * Math.PI * 0.5) * (t > 0.8 ? (1 - t) / 0.2 * 0.7 + 0.3 : 1) + (t === 1 ? 1.6 : 0), gun]);
+  }
   const sec = (q: [number, number, number, number]) => { const [z, b, k, gy] = q; return [A(b, gy, z), A(b * 1.02, 1.0, z), A(b * 0.86, -0.3, z), A(b * 0.4, k * 0.85, z), A(0, k, z), A(-b * 0.4, k * 0.85, z), A(-b * 0.86, -0.3, z), A(-b * 1.02, 1.0, z), A(-b, gy, z)]; };
   for (let i = 0; i < N; i++) {
     const a = sec(st[i]), c = sec(st[i + 1]);
@@ -76,9 +61,7 @@ export function ship(s: Site, M: THREE.Matrix4, o: ShipOpts = {}): ShipInfo {
       if (W && k > 0 && k < 7 && rnd() < 0.13) continue; // holes
       const top = k === 0 || k === 7, mid = k === 1 || k === 6;
       const col = top ? mixc(STRAKE, 0x000000, (i % 2) * 0.08) : mid ? mixc(TRIM, 0x000000, (i % 2) * 0.1) : mixc(HULL, 0x000000, ((i + k) % 2) * 0.1 + (k === 3 || k === 4 ? 0.12 : 0));
-      if (!SKIN) continue;
-      const skin = (): void => { s.b.quad(a[k], c[k], c[k + 1], a[k + 1], G ? mixc(col, 0x3fd0c9, 0.28) : col, true); };
-      if (G) s.wear(TILE.planks, skin); else skin(); // (the rule read a ghost's sea-green sides as a tiled roof)
+      if (SKIN) s.b.quad(a[k], c[k], c[k + 1], a[k + 1], G ? mixc(col, 0x3fd0c9, 0.28) : col, true);
     }
     // ribs show through the wounds
     if (W) for (const sx of [1, -1]) { const q = st[i]; s.b.tube([A(sx * q[1], q[3] + 0.4, q[0]), A(sx * q[1] * 0.98, 0.6, q[0]), A(sx * q[1] * 0.6, q[2] * 0.6, q[0]), A(0, q[2], q[0])], 0.13, 0.1, 4, WOOD.dark); }

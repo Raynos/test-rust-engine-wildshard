@@ -52,16 +52,13 @@ function placeholder(): THREE.DataArrayTexture {
   return t;
 }
 
-/** For KTX2Loader.detectSupport: a renderer whose chip reads no packed format, so the tiles come out of the unpacker as plain RGBA */
-export const PLAIN = { extensions: { has: () => false, get: () => null } } as unknown as THREE.WebGLRenderer;
-
 let started = false;
 /** Fetch the array for this tier (256 on a phone, 512 on a desktop) and bind it. Fire and forget. */
 export function loadTiles(renderer: THREE.WebGLRenderer): void {
   if (!TILES_ON || started) return;
   started = true;
   const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  const loader = new KTX2Loader().setTranscoderPath(base + 'tex/basis/').detectSupport(PHONE ? PLAIN : renderer); // (6 MB on the chip and not 1: an iPhone's graphics process can die uploading a packed picture, WebKit's UploadTextureContents)
+  const loader = new KTX2Loader().setTranscoderPath(base + 'tex/basis/').detectSupport(renderer);
   loader.loadAsync(`${base}tex/tiles-${PHONE ? 256 : 512}.ktx2`).then((t) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.NoColorSpace;
@@ -355,9 +352,7 @@ export const TILES_FRAG = (mode: 'terrain' | 'site'): string => mode === 'terrai
       if (tlQuay) diffuseColor.rgb = vec3(${f(QUAY.stone.r)}, ${f(QUAY.stone.g)}, ${f(QUAY.stone.b)});
       // (turf is painted in drawn leaves, terrainMesh.ts GROUND_PAINT: no tile over it near the lens)
       bool tlTurfT = tl == ${TILE.grass} || tl == ${TILE.meadow};
-      // (nor over the islands' bedded stone: the cliff tile's strata, a hand apart, broke its big shapes into stripes)
-      bool tlBed = tlStone && !tlDeep && !tlBuilt;
-      float tlNear = tlBuilt ? tlS : tlTurfT || tlBed ? 0.0 : tlF;
+      float tlNear = tlBuilt ? tlS : tlTurfT ? 0.0 : tlF;
       if (tlNear > 0.004) {
         vec3 tlP = tilePaint(vWPos, tlN, tl, false, TILE_SPAN[tl]);
         diffuseColor.rgb *= tileMix(tlStone ? tileStone(tlP) : tlP, (tlBuilt && tlStone ? 0.6 : TILE_K[tl]) * tlNear);
@@ -378,7 +373,7 @@ export const TILES_FRAG = (mode: 'terrain' | 'site'): string => mode === 'terrai
       else if (tlSand) diffuseColor.rgb *= mix(vec3(1.0), tileSand(vWPos, tlN, tlSea, tlPx, tlDeep), uTilesK * (1.0 - smoothstep(280.0, 440.0, tlD)));
       // far off the ground keeps the painting's large shapes (strata, turf strokes), with a slow mottle of light and
       // dark so a wide shot's ground is never one flat colour; sand has its ridges and patches, laid stone its blocks
-      else if (!tlBuilt && !tlBed && tlM > 0.004) {
+      else if (!tlBuilt && tlM > 0.004) {
         vec3 tlP = tilePaint(vWPos, tlN, tl, false, TILE_SPAN[tl] * TILE_MACRO_SPAN);
         diffuseColor.rgb *= tileMix(tlStone || tlTurfT ? tileStone(tlP) : tlP, TILE_K[tl] * TILE_MACRO_K * (tlTurfT ? 0.75 : tlStone ? 0.6 : 1.0) * tlM);
         diffuseColor.rgb *= 1.0 + (tileVN(vWPos.xz * 0.045) + 0.5 * tileVN(vWPos.xz * 0.13) - 0.75) * 0.22 * tlM;
@@ -461,16 +456,12 @@ export function siteTileOf(r: number, g: number, b: number, ny: number, deep: bo
   // straw and wood: warm hues; but the port's warm sandstone (STONE.warm: castle, towers, stairs) holds its own
   // linear channel ratios, which no WOOD shade shares, so it is stone
   if (hd >= 18 && hd <= 50 && r > 0 && g / r > 0.655 && g / r < 0.73 && b / r > 0.36 && b / r < 0.45) return 1 + (ny > 0.7 ? TILE.paving : TILE.rock);
-  // the isles' white stone (STONE.white) by its own channel ratios too: dressed blocks, not lime plaster
-  if (!deep && r > 0 && Math.abs(g / r - 0.945) < 0.006 && Math.abs(b / r - 0.832) < 0.01) return 1 + (ny > 0.7 ? TILE.paving : TILE.rock);
   if (hd >= 18 && hd <= 50) {
     if (slope && s > 0.55 && s < 0.72 && l > 0.45) return 1 + TILE.thatch;
     if (l > 0.85) return 0; // lime plaster and whitewash stay smooth
     if (l > 0.8 && s < 0.6) return 1 + TILE.sailcloth;
     if (s < 0.72 && l < 0.82) return 1 + TILE.planks;
   }
-  // stone gone green with moss (sites' `moss` mixes, the painted green slabs of Mossback's road): it is still stone
-  if (!deep && hd > 70 && hd < 175 && s < 0.42 && l < 0.7 && (ny > 0.97 || ny < 0.25)) return 1 + (ny > 0.7 ? TILE.paving : TILE.rock);
   // coloured roofs; in the Dry Deep a coloured dome is a mushroom cap
   if (deep && s > 0.45 && ny > 0.25) return 1 + TILE.mushcap;
   if (slope && s > 0.3) return 1 + TILE.shingles;

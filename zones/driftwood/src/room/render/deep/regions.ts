@@ -4,11 +4,9 @@
 import * as THREE from 'three';
 import { CEIL, PLACES } from '../../world/layout.ts';
 import { hash2 } from '../../world/noise.ts';
-import { T, mixc } from '../geo.ts';
-import type { Builder, ColorSpec } from '../geo.ts';
+import { T, mixc, type Builder, type ColorSpec } from '../geo.ts';
 import { Site } from '../models/kit.ts';
-import { findSpots, GREAT } from './spots.ts';
-import type { FindKind } from './spots.ts';
+import { findSpots, GREAT, type FindKind } from './spots.ts';
 
 /** a colour that gives light and stays itself: only its strongest channel goes over 1 (flora.ts glowc whitens a hue this strong) */
 const glowc = (hex: number, k = 1): THREE.Color => { const c = new THREE.Color(hex); return c.multiplyScalar((1 + 0.32 * k) / Math.max(c.r, c.g, c.b, 1e-3)); };

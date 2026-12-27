@@ -246,7 +246,7 @@ impl Line {
             ("ask", Ask::KIND.into()),
             ("server", SERVER.into()),
             ("tick", net::TICK_MS.into()),
-            ("hello", Uint8Array::from(&Hello::OURS.write()[..]).into()),
+            ("hello", Uint8Array::from(&Hello::with(crate::who::print()).write()[..]).into()),
             ("eyes", (&eyes).into()),
         ]);
         for (name, value) in more {

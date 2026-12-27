@@ -2,13 +2,12 @@
 // roots, and the Dry Deep floor. One flat colour per triangle, painted by biome.
 
 import * as THREE from 'three';
-import { CEIL, CELL, EXTENT, GRID_N, ISLES, ISLE_LIST, MAELSTROM, on, PLACES, THRONE, TRENCH } from '../world/layout.ts';
+import { CEIL, CELL, EXTENT, GRID_N, ISLE_LIST, MAELSTROM, on, PLACES, THRONE, TRENCH } from '../world/layout.ts';
 import { fbm, hash2, ridged, saturate, smoothstep, vnoise } from '../world/noise.ts';
 import type { Terrain } from '../world/terrain.ts';
 import { toonMaterial } from './toon.ts';
 import { LOOK_NEW } from './look.ts';
 import { LEAF_U } from './leafCards.ts';
-import { CLIFF_PARS, CLIFF_U, STONE } from './cliffPaint.ts';
 import { Ledges } from '../../ledges.ts';
 import { SHADE_FRAG, SHADE_PARS, SHADE_U } from './groundShade.ts';
 
@@ -17,11 +16,10 @@ const P = {
   sand: c(0xf7e2a0), sandWet: c(0xd8b676), sandWhite: c(0xfff3d2), sandBlack: c(0x55484b), sandPink: c(0xf6cdb0),
   grass: c(0x93d94a), grass2: c(0x62c24f), grassDry: c(0xc4d657), jungle: c(0x2fa35a), jungle2: c(0x1f8a5c), moss: c(0x6fae52),
   rock: c(0xd9a878), rock2: c(0xb07a5c), rockWarm: c(0xc2a184), chalk: c(0xf3ede0), chalk2: c(0xd9d0c4),
-  slate: c(0x6c6878), slate2: c(0x514d60), /** the reefs' slate, as their cliffs have it (cliffRocks.ts) */ reef: c(0x9698ac), reef2: c(0x8286a0), basalt: c(0x3a3038), ash: c(0x6b5148), rust: c(0x9a4f3a), lavaRock: c(0x7a2e22),
+  slate: c(0x6c6878), slate2: c(0x514d60), basalt: c(0x3a3038), ash: c(0x6b5148), rust: c(0x9a4f3a), lavaRock: c(0x7a2e22),
   cobble: c(0xc9b79a), dirt: c(0xa9825a),
   // Port Barnacle under the cel look: warm grey paving, and a cliff that is clearly another, redder stone
-  pave: c(0xd2c0a8), pave2: c(0xc4ae98), karst: c(0xb4b6a4), karst2: c(0x9ea290), basaltWarm: c(0x8a6d70), basaltWarm2: c(0x745e68), terra: c(0xecaa7e), terra2: c(0xd8946e),
-  cliffWarm: c(0xdcb48e), cliffWarm2: c(0xc89c78),
+  pave: c(0xd2c0a8), pave2: c(0xc4ae98), cliffWarm: c(0xdcb48e), cliffWarm2: c(0xc89c78),
   bedSand: c(0xefe6b4), bedGreen: c(0xa9c79b), bedRock: c(0x5f7d8f), bedDeep: c(0x3d5a7a),
   coralPink: c(0xff8fa8), coralOrange: c(0xff9a55), coralPurple: c(0xa77bea), coralYellow: c(0xffd65a), coralTeal: c(0x45d6c2),
   root: c(0x4b4465), root2: c(0x362f4f), rootMoss: c(0x3f8f86), rootTip: c(0x7ad6d0),
@@ -33,12 +31,6 @@ const P = {
 
 // Glasswater Falls: a deep clear blue, so the falls and every lamp's pool are the light things there (it was the palest ground of the Deep)
 if (LOOK_NEW) P.dFalls = c(0x4672c4);
-// the colour script (palettes.ts; the painted Shell Dunes): the Deep's ground is rose sand and violet rock, where it was
-// one lilac-blue with the water, and each place's own ground is of its palette
-if (LOOK_NEW) Object.assign(P, {
-  dSand: c(0xd2a2b0), dSand2: c(0xb486a4), dRock: c(0x9a76ac), dRock2: c(0x775a96), dTrench: c(0x3c2c64), dPearl: c(0xf2d2c8), dPearl2: c(0xe0b4b8),
-  dBone: c(0xe2d2bc), dAsh: c(0x565266), dEmber: c(0xc05030), dHollow: c(0x44265e), dHollow2: c(0x6c3a86), dGlass: c(0xa4d8ee), dFalls: c(0x5a9cc0), dKelp: c(0x4a7c54), dKelp2: c(0x346450), dWood: c(0x8a6654), dKeep: c(0x4c6476),
-});
 
 const tmp = new THREE.Color();
 const tmp2 = new THREE.Color();
@@ -67,12 +59,7 @@ function upperRock(x: number, z: number, h: number, isle: number, out: THREE.Col
   let rockA = P.rock, rockB = P.rock2;
   if (h < -3.4) { rockA = P.bedRock; rockB = P.bedDeep; }
   else if (isle === IS.lighthouse) { rockA = P.chalk; rockB = P.chalk2; }
-  // (the bare stone between the cliffs' rock is the cliffs' own: cliffRocks.ts CLIFF_ISLES)
-  else if (LOOK_NEW && isle === IS.ember) { rockA = P.basaltWarm; rockB = P.basaltWarm2; }
-  else if (LOOK_NEW && isle === IS.mossback) { rockA = P.karst; rockB = P.karst2; }
-  else if (LOOK_NEW && isle === IS.driftwood) { rockA = P.terra; rockB = P.terra2; }
   else if (isle === IS.ember) { rockA = h > 150 ? P.basalt : P.ash; rockB = h > 90 ? P.lavaRock : P.rust; }
-  else if (LOOK_NEW && (isle === IS.skull || isle === IS.wreck || isle === IS.teeth || isle === IS.stormwatch)) { rockA = P.reef; rockB = P.reef2; }
   else if (isle === IS.skull || isle === IS.wreck || isle === IS.teeth || isle === IS.stormwatch) { rockA = P.slate; rockB = P.slate2; }
   else if (isle === IS.port) { rockA = LOOK_NEW ? P.cliffWarm : P.rockWarm; rockB = LOOK_NEW ? P.cliffWarm2 : P.rock; }
   else if (isle === IS.mossback) { rockA = P.rock2; rockB = P.moss; }
@@ -220,16 +207,9 @@ export interface TerrainMeshes {
 
 const CHUNK = 40; // cells per chunk side
 
-/** `drawn`: the upper land's heights as they are to be seen, where that is not what a body stands on (cliffRocks.ts drawnLand: let down under the cliffs' rock) */
-export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): TerrainMeshes {
+export function buildTerrainMeshes(T: Terrain): TerrainMeshes {
   const n = T.n;
-  const paint = { rim: 0.35, vertexPars: GROUND_VERT_PARS, vertexExtra: GROUND_VERT, fragPars: GROUND_FRAG_PARS, fragColor: GROUND_PAINT, tiles: 'terrain', uniforms: { ...SHADE_U, ...GROUND_H_U, ...LEAF_U, ...CLIFF_U } } as const;
-  const mat = toonMaterial(LOOK_NEW ? paint : { rim: 0.35 });
-  // The Deep's shelves stand up to 1.8 m out of its walls and no solid knows of them, so the boom swept through one and left it
-  // between the lens and the hero (the second review: "rock fills the frame", "the hero is behind a slab and stays there").
-  // They are a mesh of their own, which opens before the lens as a trunk does; the wall behind, which the boom does stop at, stays.
-  const shelfMat = LOOK_NEW ? toonMaterial({ ...paint, screenDoor: true }) : mat;
-  let shelf: number[] = [], shelfC: number[] = [];
+  const mat = toonMaterial(LOOK_NEW ? { rim: 0.35, vertexPars: GROUND_VERT_PARS, vertexExtra: GROUND_VERT, fragPars: GROUND_FRAG_PARS, fragColor: GROUND_PAINT, tiles: 'terrain', uniforms: { ...SHADE_U, ...GROUND_H_U, ...LEAF_U } } : { rim: 0.35 });
   const upper = new THREE.Group(), roots = new THREE.Group(), lower = new THREE.Group();
   upper.name = 'terrain-upper'; roots.name = 'terrain-roots'; lower.name = 'terrain-lower';
   const col = new THREE.Color();
@@ -238,7 +218,7 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
   // the cel look's own attributes, filled by tri() beside each pos array and taken by its flush
   const extra = new WeakMap<number[], { nrm: number[]; rock: number[] }>();
   const extraOf = (pos: number[]) => { let e = extra.get(pos); if (!e) extra.set(pos, (e = { nrm: [], rock: [] })); return e; };
-  const flush = (pos: number[], cols: number[], group: THREE.Group, cast: boolean, skin: THREE.Material = mat) => {
+  const flush = (pos: number[], cols: number[], group: THREE.Group, cast: boolean) => {
     if (!pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -250,8 +230,7 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
     }
     g.computeBoundingSphere();
     g.computeBoundingBox();
-    const m = new THREE.Mesh(g, skin);
-    if (skin !== mat) m.name = 'shelves';
+    const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
     m.castShadow = cast;
     m.matrixAutoUpdate = false;
@@ -308,10 +287,9 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
   const CAMP_BANK: [number, number] = [0.74, 0.8];
   const CAMP_STONE = new THREE.Color(0xd48a76);
   const BANK = on('driftwood', -74, 93);
-  const JETTY = on('driftwood', -61, 113);
   const campBank = (x: number, y: number, z: number): boolean => y > 2.6 && y < 16 && Math.hypot((x - BANK[0]) / 1.4, z - BANK[1]) < 11;
   // where lane K3's modules stand (faces over 50 degrees on these isles) the terrain lays no shelf of its own
-  const K3_ISLE = (isle: number): boolean => isle === IS.driftwood || isle === IS.port || isle === IS.lighthouse || isle === IS.ember || isle === IS.mossback || isle === IS.wreck;
+  const K3_ISLE = (isle: number): boolean => isle === IS.driftwood || isle === IS.port || isle === IS.lighthouse;
   const steepOf = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, lo = 0.6, hi = 0.7): number => {
     const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
     const nx = uy * vz - uz * vy, nyv = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -342,8 +320,6 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
         if (kind === 0 && LOOK_NEW) w[k] *= Math.max(smoothstep(-6.5, -3.4, H(k)), 1 - smoothstep(-30, -22, H(k)));
         if (w[k] <= 0) continue;
         const x = X(k % n), z = X((k / n) | 0);
-        // (the bank of sand by the camp's jetty is sand, however steep the tide has cut it)
-        if (kind === 0 && H(k) < 2.6 && Math.hypot(x - JETTY[0], z - JETTY[1]) < 14) { out[k * 4 + 3] = 0; continue; }
         if (kind === 0) upperRock(x, z, H(k), T.isle[k], stone, true); else lowerRock(x, z, H(k), stone, true);
         // (the camp's bank is a rosy terracotta, as the painting has it, warmer than the isle's tan)
         if (kind === 0 && T.isle[k] === IS.driftwood && campBank(x, H(k), z)) stone.lerp(CAMP_STONE, 0.6);
@@ -471,9 +447,7 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
         if (rk) rock.push(rk[iv * 4], rk[iv * 4 + 1], rk[iv * 4 + 2], Math.min(242, rk[iv * 4 + 3])); else if (kind === 1) rock.push(255, 0, 255, 0); else rock.push(0, 0, 0, 0);
         cols.push(src[iv * 3], src[iv * 3 + 1], src[iv * 3 + 2]);
       }
-      // (where the ground carries no stone, beside a trail, its stone colour is nothing: a ledge there was a black box)
-      const stoneAt = (i: number): boolean => rk![i * 4] + rk![i * 4 + 1] + rk![i * 4 + 2] > 24;
-      if (rk && stoneAt(ia) && stoneAt(ib) && stoneAt(ic) && Math.abs(fy) < (port ? STEEP_PORT + 0.06 : 0.7) && !(kind === 0 && K3_ISLE(isle) && Math.abs(fy) < 0.64) && (kind === 2 ? Math.hypot(ax - THRONE.x, az - THRONE.z) > 66 && Math.hypot((ax - TRENCH.x) / TRENCH.rx, (az - TRENCH.z) / TRENCH.rz) > 1.3 && Math.min(ay, by, cy) < CEIL - 4 : Math.max(ay, by, cy) > 1.2)) { // (not the Throne's cut terraces, nor the trench's drowned walls)
+      if (rk && Math.abs(fy) < (port ? STEEP_PORT + 0.06 : 0.7) && !(kind === 0 && K3_ISLE(isle) && Math.abs(fy) < 0.64) && (kind === 2 ? Math.hypot(ax - THRONE.x, az - THRONE.z) > 66 && Math.hypot((ax - TRENCH.x) / TRENCH.rx, (az - TRENCH.z) / TRENCH.rz) > 1.3 && Math.min(ay, by, cy) < CEIL - 4 : Math.max(ay, by, cy) > 1.2)) { // (not the Throne's cut terraces, nor the trench's drowned walls)
         const sg = fy < 0 ? -1 : 1;
         ledges(kind, [[ax, ay, az], [bx, by, bz], [cx, cy, cz]], [ia, ib, ic], fx * sg, fy * sg, fz * sg, [rk[ia * 4], rk[ia * 4 + 1], rk[ia * 4 + 2], 255], kind === 2 ? -1e9 : 0.9);
       }
@@ -517,7 +491,7 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
         for (let i = ci; i < Math.min(ci + CHUNK, n - 1); i++) {
           const k = j * n + i;
           if (T.upper[k] > CEIL || T.upper[k + 1] > CEIL || T.upper[k + n] > CEIL || T.upper[k + n + 1] > CEIL) {
-            cell(up, upC, colU, drawn, k, CEIL, false, 0, T.isle[k]);
+            cell(up, upC, colU, T.upper, k, CEIL, false, 0, T.isle[k]);
             if (LOOK_NEW && !(T.upper[k] > CEIL && T.upper[k + 1] > CEIL && T.upper[k + n] > CEIL && T.upper[k + n + 1] > CEIL)) rootClip(rt, rtC, k);
             else cell(rt, rtC, colR, T.root, k, -1e9, true, 1, -1);
           }
@@ -527,7 +501,6 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
       flush(up, upC, upper, true);
       flush(rt, rtC, roots, false);
       flush(lo, loC, lower, true);
-      flush(shelf, shelfC, lower, true, shelfMat); shelf = []; shelfC = [];
     }
   }
 
@@ -555,18 +528,14 @@ export function buildTerrainMeshes(T: Terrain, drawn: Float32Array = T.upper): T
 // ---- the cel look's ground paint (toonMaterial's fragColor splice). Law 1 holds: the cliff is in the
 // mesh; this only chooses stone or turf per pixel, so their meeting line is crisp and organic, not a
 // row of triangles (bible §4.1's harlequin trap), and beds the stone in two values (§4.2).
-const GROUND_VERT_PARS = /* glsl */ `attribute vec4 aRock; varying vec4 vRock; varying float vStone;`;
-/** the kind of stone an island is (cliffPaint.ts), by where a corner of the land lies; sandstone if it is none of these */
-const STONE_AT = ([['lighthouse', STONE.chalk], ['shoals', STONE.chalk], ['ember', STONE.basalt], ['mossback', STONE.karst], ['wreck', STONE.slate], ['skull', STONE.slate], ['teeth', STONE.slate], ['stormwatch', STONE.slate]] as const)
-  .map(([id, k]) => `if (distance(position.xz, vec2(${ISLES[id].x.toFixed(1)}, ${ISLES[id].z.toFixed(1)})) < ${(Math.max(ISLES[id].r, 30) + 26).toFixed(1)}) vStone = ${k.toFixed(1)};`).join(' ');
-const GROUND_VERT = /* glsl */ `vRock = aRock; vStone = 0.0; ${STONE_AT}`;
+const GROUND_VERT_PARS = /* glsl */ `attribute vec4 aRock; varying vec4 vRock;`;
+const GROUND_VERT = /* glsl */ `vRock = aRock;`;
 /** The ground's height as a curve (lane T2's reading of Halo Atoll: the edge of the dry sand ran in straight
  *  pieces 4 to 6 m long). A contour of the drawn mesh is a polygon on the 2 m grid, whatever is painted along
  *  it; the same heights read from the height texture through a cubic B-spline (four bilinear taps) have curved
  *  contours. The painted tiles (tiles.ts) read this for the shore's wet margin. */
 export const GROUND_H_U = { uGroundH: { value: null as THREE.Texture | null } };
-const GROUND_FRAG_PARS = /* glsl */ `varying vec4 vRock; varying float vStone;
-${CLIFF_PARS}
+const GROUND_FRAG_PARS = /* glsl */ `varying vec4 vRock;
 uniform sampler2D uGroundH;
 uniform sampler2D uLeafTex;
 float groundHSmooth(vec2 xz) {
@@ -581,7 +550,6 @@ float groundHSmooth(vec2 xz) {
 }
 ${SHADE_PARS}`;
 const GROUND_PAINT = /* glsl */ `
-  vec3 gpWx = dFdx(vWPos), gpWy = dFdy(vWPos);
   float gpRockW = 0.0; // the stone's share, read by the painted tiles (toon.ts TILES)
   {
     vec2 gpN = texture2D(uNoiseTex, vWPos.xz * 0.021 + vWPos.y * 0.013).rg;
@@ -607,21 +575,21 @@ const GROUND_PAINT = /* glsl */ `
     vec3 gpJ = abs(fract(gpQ) - 0.5);
     float gpTone = 0.76 + 0.2 * smoothstep(0.3, 0.36, gpL) + 0.1 * smoothstep(0.62, 0.68, gpL) + 0.06 * step(0.55, gpH);
     gpTone *= 1.0 - 0.2 * smoothstep(0.455, 0.485, max(gpJ.x, max(gpJ.y, gpJ.z)));
-    vec3 gpStone = vRock.rgb * gpTone;
-    // the islands' bare stone is their cliffs' stone (cliffPaint.ts): the same drawn cracks and planes, in metres along
-    // the slope and up it, over three tones by the way each face looks, and the tide's mark at its foot
-    if (vWPos.y > -60.0 && gpRock > 0.003) {
-      // (along whichever of four compass lines lies nearest the face)
-      vec2 gpA = abs(gpNw.xz), gpT = gpA.y > gpA.x * 2.414 ? vec2(1.0, 0.0) : gpA.x > gpA.y * 2.414 ? vec2(0.0, 1.0) : gpNw.x * gpNw.z > 0.0 ? vec2(0.7071, -0.7071) : vec2(0.7071, 0.7071);
-      vec2 gpM = vec2(dot(vWPos.xz, gpT), vWPos.y * 1.2);
-      vec2 gpMx = vec2(dot(gpWx.xz, gpT), gpWx.y * 1.2), gpMy = vec2(dot(gpWy.xz, gpT), gpWy.y * 1.2);
-      // (a rock's top has no up to be measured by: read by its height the drawing was drawn out into blank stripes)
-      if (gpNw.y > 0.74 + 0.1 * (gpF - 0.5)) { gpM = vWPos.xz + 3.7; gpMx = gpWx.xz; gpMy = gpWy.xz; }
-      float gpSd = dot(normalize(gpNw.xz + 1e-4), vec2(-0.8, 0.6));
-      gpStone = cliffStone(vRock.rgb * (gpNw.y > 0.8 ? 1.0 : gpSd < -0.3 ? 0.84 : gpSd < 0.4 ? 0.95 : 1.05), gpM, vStone, gpMx, gpMy);
-      gpStone = cliffTide(gpStone, vWPos.y - uSeaLevel, gpF, gpM.x, 1.0 - smoothstep(0.55, 0.7, gpNw.y));
+    // the islands' stone breaks in oblique fracture planes (gap lists r3, the camp's bank: "cut the orange bank into
+    // oblique planes"): a lattice sheared on every axis, each cell split on its diagonal, so a face meets the cells
+    // in slanting triangles some 3 m across; each plane takes its own tilt and is lit or in shade by whether it turns toward the sun more than the face does,
+    // hard: about half of them catch the light whichever way the face looks
+    if (vWPos.y > -60.0) {
+      vec3 gpO = vec3(vWPos.x * 0.3 + vWPos.y * 0.2, vWPos.y * 0.33 + vWPos.z * 0.12 - vWPos.x * 0.1, vWPos.z * 0.3 - vWPos.y * 0.18) + vec3(gpN.r, gpF, gpN.g) * 0.8;
+      vec3 gpOf = fract(gpO);
+      float gpOs = gpOf.x + gpOf.y + gpOf.z - 1.5;
+      float gpOh = fract(sin(dot(floor(gpO) + step(0.0, gpOs) * vec3(0.31, 0.53, 0.17), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+      float gpOl = dot(normalize(gpNw + (vec3(gpOh, fract(gpOh * 7.13), fract(gpOh * 13.7)) - 0.5) * 1.3), uSunDir);
+      vec3 gpOj = abs(gpOf - 0.5);
+      gpTone = 0.62 + 0.56 * smoothstep(-0.03, 0.03, gpOl - dot(gpNw, uSunDir)) + 0.08 * step(0.6, gpOh);
+      gpTone *= 1.0 - 0.22 * max(smoothstep(0.46, 0.49, max(gpOj.x, max(gpOj.y, gpOj.z))), smoothstep(0.05, 0.02, abs(gpOs)));
     }
-    gpStone *= 1.0 - 0.45 * gpLip;
+    vec3 gpStone = vRock.rgb * gpTone * (1.0 - 0.45 * gpLip);
     // turf and sand in broad soft patches, light and dark
     vec3 gpGround = diffuseColor.rgb * (0.94 + 0.12 * smoothstep(0.38, 0.62, gpN.g));
     // turf is painted as grass (§6.1, the painted room: three values, combed): short strokes of lit blade and of
