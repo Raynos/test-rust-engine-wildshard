@@ -581,7 +581,7 @@ impl Params {
             "low" => _ = on()?, // `on_page` has read it before all others
             "own" => self.own = Some(between(value, 1, 80)?),
             "litter" => self.litter = between(value, 0, 256)?,
-            "painted" => self.painted = between(value, 0, 2)?,
+            "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,

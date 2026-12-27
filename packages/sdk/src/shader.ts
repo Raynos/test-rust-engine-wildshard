@@ -137,6 +137,12 @@ export interface SurfaceOptions {
   /** The shader does its own fog, so the engine adds none. */
   fog?: false;
   /**
+   * Wears its shader in Low graphics too, where solid things are painted instead: for what is nothing without it, such as
+   * the sea's underside. On a phone each such shader costs time in every frame, so only say it where one looks. What is
+   * cut out or seen through needs no word.
+   */
+  painted?: false;
+  /**
    * Keeps its picture far away, where all else wears the painted look: cracks and beds of a mesa, say. The shader then
    * also has `far_<name>(p, m, z) -> Far`. A zone may have two such looks: materials with the same `look` share the first
    * one's numbers. `turns`: for each texture that `far_` reads, one of the shader's first six, the fewest times it lays

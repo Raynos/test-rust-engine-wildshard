@@ -112,6 +112,7 @@ interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "
   cutoff?: number;
   screen?: "refract" | "mirror";           // reads the picture behind it, or a flat mirror
   fog?: false;                             // the shader does its own fog, so the engine adds none
+  painted?: false;                         // wears its shader in Low graphics too, where solid things are painted
   takesShade?: false;                      // gets the whole sun, whatever stands before it
   standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
   surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }
@@ -127,7 +128,8 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   sky: { zenith: Vec3; horizon: Vec3; ground: Vec3; material?: number /*its surface is a sky shader*/ };
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
-         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/ };
+         sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/;
+         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;
@@ -242,6 +244,10 @@ the same ones:
   With `sun` the fog's colour is `mix(color, sun.color, max(0, dot(look, sun.dir))^power)`, where
   `look` goes from the eye to the surface. How much fog there is stays the same. A zone's shaders
   don't get these four numbers: `ZoneRow` below is unchanged.
+  A `veil` stands in the same four numbers, its colour and minus its density, so a space has one or the
+  other. It lies over what is painted (Low graphics, `painted`), `1 - exp(-density * air)`, before the fog,
+  and it is for water: under it a zone's own shaders tint by depth, and what is painted has lost that. It
+  costs nothing in a space without one, and no byte in the file.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get

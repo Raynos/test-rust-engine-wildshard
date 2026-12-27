@@ -1761,6 +1761,7 @@ impl Loader {
             ("facts", facts),
             ("codes", codes.into()),
             ("bare", lacks.into()),
+            ("hash", Uint8Array::from(&opened.held.zone.hash()[..]).into()),
         ];
         if let Some(kept) = &opened.held.kept {
             for (piece, place) in self.moved.take() {

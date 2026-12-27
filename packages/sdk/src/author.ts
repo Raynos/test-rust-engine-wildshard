@@ -105,6 +105,11 @@ export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ de
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
   /** The haze never hides more than this share, 0 to 1, so far lights still show. */ most?: number;
   /** Its colour towards the sun. The higher the power, the closer round the sun: at 8 half of it is left 24 degrees away. */ sun?: { colour: ColorRepresentation; power: number };
+  /**
+   * Lies only over what is painted, as all solid things are in Low graphics: 1 - exp(-density x metres). For a space whose own shaders lay a
+   * veil of their own, such as water: without it the sand of a sea is as dry as a beach. Not together with `sun`.
+   */
+  veil?: { colour: ColorRepresentation; density: number };
 }
 export interface LightOptions {
   at: Point; colour?: ColorRepresentation; /** Candela, as in three.js. */ intensity?: number; /** Metres it reaches. */ range: number;
