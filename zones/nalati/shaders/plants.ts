@@ -46,6 +46,14 @@ fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var alpha = mix(1.0, s.a * (1.0 + .3 * clamp(lod - 1.0, 0.0, 4.0)), leafy);
   // What stands for a tree far away hides near by. Each tree changes over at its own distance.
   if (p.dist < $shown * (1.0 + .1 * p.seed)) { alpha = 0.0; }
+  // As in the room: leaf cards go within 3 m of the lens, wood within a hand of it, and a card seen on its edge, a smear of stretched leaves, thins out within 16 m.
+  if (p.dist < 16.0) {
+    let grain = fract(52.9829189 * fract(dot(p.px, vec2f(.06711056, .00583715))));
+    let gone = max((1.0 - smoothstep(mix(1.2, 1.6, $snowy), mix(3.0, 2.8, $snowy), p.dist)) * leafy, 1.0 - smoothstep(.35, .8, p.dist));
+    let open = abs(dot(normalize(cross(p.ddx_pos, p.ddy_pos)), p.view));
+    let edge = (1.0 - smoothstep(.1, .32, open)) * (1.0 - smoothstep(9.0, 16.0, p.dist)) * leafy;
+    if (gone > grain || edge > grain * .98 + .01) { alpha = 0.0; }
+  }
   let d = ws_tex(m, $detail, p.uv, p.ddx_uv, p.ddy_uv);
   var c = p.col.rgb * mix(vec3f(1.0), s.rgb, leafy);
   var n = normalize(p.nrm * select(-1.0, 1.0, p.front));
