@@ -16,7 +16,7 @@ use format::zone::today::Today;
 use format::{
     BAKED, ClipKey, Cluster, GROUND_MIPS, Instance, InstanceRun, MAX_CLUSTER_POINTS,
     MAX_CLUSTER_TRIANGLES, Mover, NONE, PAGE_SIZE, PageEntry, PageHeader, PageLimits, Point, Shard,
-    Space, Tables, U64, cluster_flags, material_flags, page_kind, tag,
+    Space, Tables, TextureMip, U64, cluster_flags, material_flags, page_kind, tag,
 };
 use gpu::rows::{LampRow, MaterialRow, ModelRow, PageUse, PartShape, PlacedRow, SKIP, ZoneRow};
 use gpu::wgsl::{self, GROUP_SIZE, Variant, ZoneShader};
@@ -527,6 +527,13 @@ impl Zone {
     fn tiles(&self, first: u32, count: u32) -> Result<Vec<TileFrom>, String> {
         let end = first.checked_add(count);
         let end = end.filter(|end| *end <= self.shard.root.header.tile_count);
+        let of = self.shard.textures.iter();
+        let of = of.filter(|t| t.form == texture_form::EXACT8);
+        let mips = of.flat_map(|t| &self.shard.texture_mips[t.first_mip as usize..][..t.mips as usize]);
+        let numbers = |tile: u32| {
+            let count = |m: &TextureMip| m.tiles_x as u32 * m.tiles_y as u32;
+            mips.clone().any(|m| tile.wrapping_sub(m.first_tile) < count(m))
+        };
         let tile = |tile| {
             if let Some(today) = &self.today {
                 return today.tile_pack(tile).map(TileFrom::Pack);
@@ -541,6 +548,7 @@ impl Zone {
             Some(TileFrom::Lies {
                 number: tile,
                 segment,
+                numbers: numbers(tile),
             })
         };
         let all = end.and_then(|end| (first..end).map(tile).collect());

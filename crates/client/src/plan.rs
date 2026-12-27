@@ -125,7 +125,12 @@ pub enum Plan {
 /// One texture tile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TileFrom {
-    Lies { number: u32, segment: Lying },
+    /// Texels that are `numbers` aren't in blocks, whatever the card reads.
+    Lies {
+        number: u32,
+        segment: Lying,
+        numbers: bool,
+    },
     Pack(Pack),
 }
 
@@ -164,8 +169,12 @@ impl Plan {
                 out.extend([TILES, (*blocks == Blocks::Bc7) as u32, tiles.len() as u32]);
                 for t in tiles {
                     match t {
-                        TileFrom::Lies { number, segment } => {
-                            out.extend([0, *number]);
+                        TileFrom::Lies {
+                            number,
+                            segment,
+                            numbers,
+                        } => {
+                            out.extend([if *numbers { 2 } else { 0 }, *number]);
                             out.extend_from_slice(cast_slice(&[*segment]));
                         }
                         TileFrom::Pack(pack) => {
@@ -191,11 +200,12 @@ impl Plan {
             let count: u32 = one(from)?;
             let tile = |_| {
                 Some(match one::<u32>(from)? {
-                    0 => TileFrom::Lies {
+                    1 => TileFrom::Pack(one(from)?),
+                    how => TileFrom::Lies {
                         number: one(from)?,
                         segment: one(from)?,
+                        numbers: how == 2,
                     },
-                    _ => TileFrom::Pack(one(from)?),
                 })
             };
             let tiles = (0..count).map(tile).collect::<Option<_>>()?;
@@ -345,9 +355,13 @@ impl Bench {
                 let mut out = vec![0u32; tiles.len() * PAGE_SIZE / 4];
                 for (t, to) in tiles.iter().zip(out.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0) {
                     match t {
-                        TileFrom::Lies { number, segment } => {
+                        TileFrom::Lies {
+                            number,
+                            segment,
+                            numbers,
+                        } => {
                             self.unpack(zone, segment, *number, read, to)?;
-                            if *blocks == Blocks::Bc7 {
+                            if *blocks == Blocks::Bc7 && !numbers {
                                 let mut made = Vec::new();
                                 bc7::from_astc(cast_slice(to), &mut made).map_err(|e| e.to_string())?;
                                 cast_slice_mut(to).copy_from_slice(&made);
@@ -619,6 +633,7 @@ mod tests {
         let tile = TileFrom::Lies {
             number: 9,
             segment: lying(4),
+            numbers: true,
         };
         let plans = vec![
             ([1, 2], pages(Some(around))),
