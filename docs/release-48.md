@@ -1,6 +1,6 @@
 # Release 48
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 01:13.
 
 Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and the music are [45's](release-45.md).
 

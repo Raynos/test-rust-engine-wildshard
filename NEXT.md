@@ -11,7 +11,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 47, `26f33ddd`, online since 26 December, 21:25 |
+| Page | release 48, `5cbad090`, online since 27 December, 01:13 |
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
@@ -29,7 +29,7 @@ box stands what it still needs. Read it before you believe any number, also thos
 "M" is a million clocks of the graphics card. At full speed the card does 12.4 M in 8.3 ms, and that is the limit for 120
 pictures a second. All at 2938 x 1670 on an M5 Max.
 
-- **120 FPS isn't proven.** Pine Hollow's wood takes 12.8 M, 8.6 ms. The slowest corner of the world, cell (34,35), took
+- **120 FPS isn't proven.** Pine Hollow's wood takes 12.44 M with release 48. The slowest corner of the world, cell (34,35), took
   9.96 ms with release 40, and nobody has measured it since at that size. In Chrome the ten-minute flight has never been done.
 - **The Mac app isn't smooth either.** Its ten minutes in full screen, 2992 x 1876, missed 2,301 beats of 74,102, 3.1%. In the
   slowest corner it takes 5.14 ms of the card and Chrome 4.65, both at 2560 x 1600 (section 2, "The Mac app").
