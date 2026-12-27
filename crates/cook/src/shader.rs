@@ -1,6 +1,6 @@
 //! Packs a zone's shader functions into groups that are compiled as one job each.
 
-use crate::wspack::{Pack, Result};
+use crate::wspack::{Pack, Result, Side};
 use format::hash16;
 use format::types::{ShaderFunction, ShaderGroup};
 use format::write::ShardParts;
@@ -23,6 +23,68 @@ fn budget(pack: &Pack) -> Result<(usize, u32)> {
         ));
     }
     Ok((b.groups, b.steps))
+}
+
+/// Which shaders are compiled together. The page makes one pipeline for each group and way of drawing (alpha, one or
+/// both sides) that occurs in it, and those are what is scarce where four zones meet. So a shader goes where its ways
+/// are drawn already, and only into a group of others when no more groups are allowed. Which order packs best differs
+/// from zone to zone, so four are tried, and the one with the fewest pipelines wins, then the one with the least to compile.
+fn grouped(pack: &Pack, most: usize, steps: u32) -> Vec<Vec<usize>> {
+    let list = &pack.json.shaders;
+    // One bit for each way of drawing.
+    let mut ways = vec![0u32; list.len()];
+    for m in &pack.json.materials {
+        if let Some(w) = m.surface.as_ref().and_then(|s| ways.get_mut(s.shader)) {
+            *w |= 1 << (m.alpha as u32 * 2 + (m.side == Side::Double) as u32);
+        }
+    }
+    let mut heavy: Vec<usize> = (0..list.len()).collect();
+    heavy.sort_by_key(|&i| (std::cmp::Reverse(list[i].nodes), i));
+    let pack_up = |order: &[usize], by_way: bool| {
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for &i in order {
+            let nodes = |g: &Vec<usize>| g.iter().map(|&k| list[k].nodes).sum::<u32>();
+            let bytes = |g: &Vec<usize>| g.iter().map(|&k| list[k].wgsl.len() + 1).sum::<usize>();
+            let more = |g: &Vec<usize>| (ways[i] & !g.iter().fold(0, |w, &k| w | ways[k])).count_ones();
+            let may_open = by_way && groups.len() < most;
+            let room = groups
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| {
+                    g.len() < GROUP_FUNCTIONS
+                        && nodes(g) + list[i].nodes <= steps
+                        && bytes(g) + list[i].wgsl.len() < GROUP_BYTES
+                        && !(may_open && more(g) > 0 && more(g) == ways[i].count_ones())
+                })
+                .min_by_key(|(k, g)| (if by_way { more(g) } else { 0 }, std::cmp::Reverse(nodes(g)), *k))
+                .map(|(k, _)| k);
+            match room {
+                Some(k) => groups[k].push(i),
+                None => groups.push(vec![i]),
+            }
+        }
+        groups
+    };
+    let price = |groups: &Vec<Vec<usize>>| {
+        let (mut pipelines, mut to_compile) = (0, 0);
+        for g in groups {
+            let n = g.iter().fold(0, |w, &k| w | ways[k]).count_ones();
+            pipelines += n;
+            to_compile += n * g.iter().map(|&k| list[k].nodes).sum::<u32>();
+        }
+        (pipelines, to_compile, groups.len())
+    };
+    let sorted = |key: &dyn Fn(u32) -> i64| {
+        let mut o = heavy.clone();
+        o.sort_by_key(|&i| key(ways[i]));
+        pack_up(&o, true)
+    };
+    let few = |w: u32| i64::from(w.count_ones());
+    [pack_up(&heavy, true), sorted(&|w| i64::from(w)), sorted(&|w| -few(w)), sorted(&few)]
+        .into_iter()
+        .filter(|g| g.len() <= most)
+        .min_by_key(price)
+        .unwrap_or_else(|| pack_up(&heavy, false))
 }
 
 /// Fills the shader tables. Returns the function number of each of the pack's shaders.
@@ -53,28 +115,7 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
             return Err(format!("{what}: moves points {} m; more than {MAX_OFFSET} is a mover", s.max_offset));
         }
     }
-    // Heaviest first into the fullest group that has room.
-    let mut order: Vec<usize> = (0..list.len()).collect();
-    order.sort_by_key(|&i| (std::cmp::Reverse(list[i].nodes), i));
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    for i in order {
-        let nodes = |g: &Vec<usize>| g.iter().map(|&k| list[k].nodes).sum::<u32>();
-        let bytes = |g: &Vec<usize>| g.iter().map(|&k| list[k].wgsl.len() + 1).sum::<usize>();
-        let room = groups
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| {
-                g.len() < GROUP_FUNCTIONS
-                    && nodes(g) + list[i].nodes <= steps
-                    && bytes(g) + list[i].wgsl.len() < GROUP_BYTES
-            })
-            .max_by_key(|(k, g)| (nodes(g), std::cmp::Reverse(*k)))
-            .map(|(k, _)| k);
-        match room {
-            Some(k) => groups[k].push(i),
-            None => groups.push(vec![i]),
-        }
-    }
+    let mut groups = grouped(pack, most, steps);
     if groups.len() > most {
         return Err(format!(
             "the zone's {} shaders need {} groups; at most {most} are allowed",
@@ -124,7 +165,7 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wspack::{Budget, PackBuilder, ShaderModule};
+    use crate::wspack::{Alpha, Budget, PackBuilder, ShaderModule, SurfaceUse};
 
     /// A zone with this many shaders of so many steps: how many groups it gets, or what the cook says.
     fn cooked(count: usize, nodes: u32, budget: Option<(usize, u32, &str)>) -> Result<usize> {
@@ -162,5 +203,35 @@ mod tests {
         for wrong in [(13, 1_200, "x"), (7, 1_200, "x"), (8, 1_601, "x"), (8, 900, "x"), (10, 1_200, " ")] {
             assert!(cooked(1, 10, Some(wrong)).unwrap_err().contains("budget"), "{wrong:?}");
         }
+    }
+
+    /// Heaviest first alone would put all six into one group, drawn in three ways.
+    #[test]
+    fn shaders_drawn_alike_stand_together() {
+        let mut b = PackBuilder::new("test", [0.0; 6]);
+        let plain = b.json.materials[0].clone();
+        b.json.materials.clear();
+        for i in 0..6usize {
+            b.json.shaders.push(ShaderModule {
+                name: format!("s{i}"),
+                wgsl: format!("fn surface_s{i}() {{}}"),
+                hash: String::new(),
+                nodes: 100,
+                textures: 0,
+                max_offset: 0.0,
+                uses_extra: vec![],
+                animated: false,
+            });
+            let mut m = plain.clone();
+            m.standard = None;
+            m.surface = Some(SurfaceUse { shader: i, params: vec![], textures: vec![] });
+            m.side = if i % 3 == 0 { Side::Front } else { Side::Double };
+            m.alpha = if i % 3 == 2 { Alpha::Blend } else { Alpha::Opaque };
+            b.json.materials.push(m);
+        }
+        let pack = Pack::read(&b.finish()).unwrap();
+        assert_eq!(grouped(&pack, 8, 1_200), [[0, 3], [1, 4], [2, 5]]);
+        // With no room for three groups they share, as before.
+        assert_eq!(grouped(&pack, 2, 1_200).len(), 2);
     }
 }
