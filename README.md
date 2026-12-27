@@ -105,12 +105,14 @@ the first demo. No character, movement or physics. It must feel like magic:
 **Try it online:** <https://raynos.github.io/test-rust-engine-wildshard/>. It is far
 past the first demo: ten kinds of zone in the whole 81 x 81 grid, where you fly, walk,
 climb, glide, swim, ride and sail. It needs an Apple-chip Mac and an up-to-date Chrome.
+Windows PCs and Intel Macs may come in since release 47, but nobody has tried it on a
+real one yet: [docs/try-on-a-pc.md](docs/try-on-a-pc.md).
 "Fly early" comes a few seconds after the start on a fast line; all ten zones with music
 and heroes are about 440 MB, and the page keeps them for the next visit. W, A, S, D fly,
 Q is down, E is up, the wheel changes speed, F walks, M is the map. The menu has the
 rest.
 
-What is new in each release: `docs/release-46.md` and the ones before it. How to go on
+What is new in each release: `docs/release-47.md` and the ones before it. How to go on
 with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
 [docs/DONE.md](docs/DONE.md).
 

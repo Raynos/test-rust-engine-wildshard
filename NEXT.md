@@ -15,8 +15,8 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | Mac app | 0.45.0, 455 MB, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [46](docs/release-46.md), [45](docs/release-45.md) |
-| What comes after 46 | [docs/release-46-list.md](docs/release-46-list.md) |
+| Notes and faults | [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| What comes after 47 | [docs/release-46-list.md](docs/release-46-list.md) |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
 
