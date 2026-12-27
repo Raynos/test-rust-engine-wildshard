@@ -38,7 +38,9 @@ const CELL = 0.5, square = (a: number, b: number): number => (Math.floor(a / CEL
 /** The fullest piece of each kind: the zone cuts away what each group of copies has in the hill, and here a whole one is needed. */
 export function piecesOf(open: OpenPack, { near, far, kinds }: NonNullable<Clad['wall']>): Piece[] {
   const { pack } = open, named = (n: string): number[] => pack.instances.flatMap((g, i) => (last(pack.meshes[g.mesh]!.name) === n ? [i] : []));
-  const fars = far ? named(far) : [], same = (a: number, b: number): boolean => { const p = pack.instances[a]!.xf, q = pack.instances[b]!.xf; if (p.n !== q.n) return false; const u = open.f32(p, 12), v = open.f32(q, 12); return u.every((x, k) => Math.abs(x - v[k]!) < 1e-4); };
+  const fars = far ? named(far) : [], places = new Map<number, Set<string>>(), at = (g: number): Set<string> => { let l = places.get(g); if (!l) { const m = open.f32(pack.instances[g]!.xf, 12); places.set(g, (l = new Set(Array.from({ length: m.length / 12 }, (_, i) => Array.from(m.subarray(i * 12, i * 12 + 12), (x) => x.toFixed(3)).join())))); } return l; },
+    // (the far form of a piece stands wherever that piece does, and perhaps at other places as well)
+    same = (a: number, b: number): boolean => { const all = at(b); return [...at(a)].every((k) => all.has(k)); };
   const all = named(near).map((i) => {
     const m = pack.meshes[pack.instances[i]!.mesh]!, p = open.f32(m.pos, 3), t = open.u32(m.idx), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]; let front = 0; const ledges: [number, number, number][] = [], cover = new Set<number>();
     for (let k = 0; k < p.length; k++) { low[k % 3] = Math.min(low[k % 3]!, p[k]!); high[k % 3] = Math.max(high[k % 3]!, p[k]!); }
