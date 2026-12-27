@@ -7,13 +7,14 @@ export type Vec3 = [number, number, number];
 export type Box = [number, number, number, number, number, number];
 /** Bytes from the start of the data, and how many elements. */
 export interface Ref { at: number; n: number }
+export type Variant = 'full' | 'travel';
 export type Gate = 'north' | 'south' | 'east' | 'west' | 'middle';
 
 /** What a zone's shaders may take, when it needs more than the usual: groups, steps for each shader and each group, and what it needs them for. */
 export interface Budget { groups: number; steps: number; why: string }
 
 export interface Pack {
-  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget };
+  zone: { slug: string; name: string; variant: Variant; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget };
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];

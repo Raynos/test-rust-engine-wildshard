@@ -23,6 +23,10 @@ First, once: `pnpm install` in the repo root, or `new` fails with "Cannot find p
 | `wshard places <old> <new> <list>` | Finds named places that moved or were covered |
 | `wshard hero <name> --room <folder>` | Records a body and its movements ([format](../../docs/hero-format.md)) |
 
+- `--variant travel` builds the easy-to-cross version into `out/<slug>.travel.wspack`. With
+  `check` it also tests the travel rules. It then lists everything drawn on a
+  road or lower than 3 m over it, solid or not (tents, boughs, loose flowers), with places.
+  That list never fails the check: look at each one.
 - `--rough` draws shaders that aren't ported yet in grey and lists them as losses.
 - `inspect --png look.png --from 6,4,82 --to 2,1,40` draws a picture, and `--glb look.glb`
   writes a file for Blender. Neither runs your shaders, so those show a stand-in colour. Add
@@ -92,6 +96,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.random(name)`, `zone.noise(name)` | Seeded chance, see below |
 | `zone.swapMaterials((m, object) => ...)` | Replace materials in one place |
 | `zone.loss(text)` | Record something the port left out |
+| `zone.travel` | True when building the travel version |
 
 A space has the same calls as the zone, from `part` to `mover`.
 
@@ -286,6 +291,18 @@ single texels can be off by half their range where values jump. It costs as much
 `pixels(bytes, w, h)` or a `DataTexture`. Say `srgb: false` for normal maps and masks. For
 canvas painting, add `@napi-rs/canvas` to the zone and use `canvasTexture` from
 `@engine2/sdk/canvas`.
+
+## The travel version
+
+`build` alone makes the full zone, enough to look at it with `?zone=`. In the world stands the travel version,
+from `--variant travel`. It is the same `zone.ts`, which can ask `zone.travel`. `check --variant travel` wants:
+
+- a route from each of the four gates, which are the middles of the sides (250 m out, height 0), joined to each
+  other: `zone.road` with `from` and `to` makes one;
+- each at least 12 m wide, no steeper than 20 degrees, on solid ground, with nothing solid up to 3 m over it;
+- a `zone.ride` within 30 m of each gate, and one within 60 m of the middle.
+
+**The zone from `wshard new` has none of these yet,** so its travel check lists 12 faults. That isn't your mistake.
 
 ## The last colour step
 
@@ -518,7 +535,7 @@ a zone, not to judge the engine.
 
 ## Nothing goes missing unnoticed
 
-`build` and `check` compare a zone with its last good build. `fingerprint.json`
+`build` and `check` compare a zone with its last good build. `fingerprint.travel.json` (or `.full`)
 beside `zone.ts` holds the numbers: light, lamps, materials, textures with their size and mean
 brightness, meshes, solid shapes with their area, movers, water, plants, and the ways in. Numbers
 in names are read as `#`, except in textures.

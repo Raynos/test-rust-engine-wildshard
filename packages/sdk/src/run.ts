@@ -8,15 +8,15 @@ import { isFingerprint } from './fingerprint.ts';
 import { installGuards } from './guard.ts';
 import { lower, type Lowering } from './lower.ts';
 import { checkMissed, watchFiles } from './missing.ts';
-import { encodePack } from './pack.ts';
+import { encodePack, type Variant } from './pack.ts';
 import { checkPack, openPack, type OpenPack } from './read.ts';
 import { setZoneFolder } from './texture.ts';
 
-export interface RunOptions { /** Shaders that aren't ported yet are drawn grey and listed as losses. */ rough?: boolean; source?: string }
+export interface RunOptions { variant?: Variant; /** Shaders that aren't ported yet are drawn grey and listed as losses. */ rough?: boolean; source?: string }
 
 /** Builds a zone that is already loaded. */
 export async function runZone(zone: ZoneDefinition, options: RunOptions = {}): Promise<Lowering> {
-  const { identity } = zone, author = new Zone(identity.slug, identity.seed ?? 1), restore = installGuards(), unwatch = watchFiles();
+  const { identity } = zone, author = new Zone(identity.slug, identity.seed ?? 1, options.variant ?? 'full'), restore = installGuards(), unwatch = watchFiles();
   author.traits.called = identity.name ?? '';
   try {
     await zone.build(author);

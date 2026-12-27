@@ -77,7 +77,7 @@ so nothing is dropped quietly.
 
 ```ts
 interface Pack {
-  zone: { slug: string; name: string; seed: number; source: string;   // source = git commit or hash
+  zone: { slug: string; name: string; variant: "full" | "travel"; seed: number; source: string;   // source = git commit or hash
           bounds: [number, number, number, number, number, number];   // min xyz, max xyz, everything solid
           ground: number;                                             // height of the main ground
           budget?: { groups: number; steps: number; why: string } };  // more room for shaders; left out: 8 and 1,200
@@ -85,7 +85,7 @@ interface Pack {
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
   fields: Field[];                        // grass, crops, flowers: too many to list one by one
-  rides: Ride[]; routes: Route[];         // may be empty
+  rides: Ride[]; routes: Route[];         // see crossing-zones.md; may be empty
   losses: string[];                       // anything the author's scene had that the pack can't hold
 }
 interface Mesh { name: string; pos: Ref /*f32x3*/; idx: Ref /*u32*/;

@@ -1,6 +1,7 @@
 // What a zone held in its last good build, in a short file beside its source, so that nothing goes missing unnoticed.
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Variant } from './pack.ts';
 import { plantsIn, type OpenPack } from './read.ts';
 
 /** For each kind of thing, by name, its numbers in the order of `WORDS`. */
@@ -20,8 +21,8 @@ const WORDS: Record<string, { one: string; what: string[] }> = {
 };
 /** What must be left of a number for the build to go on. */
 const LEAST = 0.8;
-export const isFingerprint = (name: string): boolean => name === 'fingerprint.json';
-export const fingerprintFile = (folder: string): string => join(folder, 'fingerprint.json');
+export const isFingerprint = (name: string): boolean => /^fingerprint\.\w+\.json$/.test(name);
+export const fingerprintFile = (folder: string, variant: Variant): string => join(folder, `fingerprint.${variant}.json`);
 
 /** Numbers in a name are most often a count, and change with the smallest edit. */
 const plain = (name: string): string => name.replace(/\d+/g, '#');
@@ -106,7 +107,7 @@ export function printed(f: Fingerprint): string {
 export interface Verdict { /** One line, when something is missing. */ fault: string | null; note: string | null }
 /** Compares a build with the zone's file. `accept` rewrites the file; `keep` lets a good build start or raise it. */
 export function compareWithLast(folder: string, open: OpenPack, options: { accept: boolean; keep: boolean }): Verdict {
-  const { slug } = open.pack.zone, file = fingerprintFile(folder), now = fingerprint(open);
+  const { slug, variant } = open.pack.zone, file = fingerprintFile(folder, variant), now = fingerprint(open);
   const write = (text: string, note: string): Verdict => { const part = `${file}.${process.pid}.part`; writeFileSync(part, text); renameSync(part, file); return { fault: null, note }; };
   if (options.accept) return write(printed(now), `${file} now holds this build: commit it with the zone`);
   if (!existsSync(file)) return options.keep ? write(printed(now), `${file} is new: commit it with the zone, and later builds are compared with it`) : { fault: null, note: `there is no last good build to compare with: --accept writes ${file}` };

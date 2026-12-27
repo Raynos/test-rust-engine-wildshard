@@ -57,8 +57,8 @@ world, which you don't have yet. If something else has port 8200, say
 - Every call, with lamps, water, roads and shaders:
   [packages/sdk/README.md](packages/sdk/README.md). The page's options and keys:
   [web/README.md](web/README.md).
-- To stand in the world between other zones, a zone needs nothing more: the roads outside it
-  fit themselves to its edge ([tools/world/README.md](tools/world/README.md)).
+- To stand in the world between other zones, a zone also needs a travel version with
+  roads and rides. The example has none yet: see "The travel version" in the kit's README.
 
 ### The point of Engine 2
 
