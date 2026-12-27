@@ -31,7 +31,7 @@ export async function crown(zone: Zone): Promise<number> {
   const floor = new Group(), group = new Group(); group.name = 'crown floor'; let triangles = 0;
   for (const o of [...made.children] as Mesh[]) {
     const key = askedOf(o.material as never)?.key, g = o.geometry; triangles += (g.index ? g.index.count : g.getAttribute('position').count) / 3;
-    if (key === 'heartwood7') { pack(g); const one = new Mesh(g, heart); one.name = g.name = `crown floor ${floor.children.length}`; floor.add(one); }
+    if (key === 'heartwood8') { pack(g); const one = new Mesh(g, heart); one.name = g.name = `crown floor ${floor.children.length}`; floor.add(one); }
     else if (key === 'heartglow4') { g.deleteAttribute('aLampLit'); const one = new Mesh(g, sap); one.name = g.name = 'crown sap'; group.add(one); }
     else throw new Error(`the crown has a mesh of '${key}' that nothing here draws`);
   }

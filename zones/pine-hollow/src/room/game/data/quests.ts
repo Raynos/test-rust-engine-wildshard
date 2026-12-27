@@ -46,7 +46,7 @@ const MAIN: QuestDef[] = [
       // the first fight at about 15 m: the step ends that far from the first pack (c_sw_reeds), out of
       // the lodge's safe ground, where the old dock stop let a hunter snipe specks at 40 m
       step('pond', 'Stillwater', [reach('reed_pack', 'Go down past the dock to the west reeds', 15)], { marker: 'reed_pack' }),
-      step('wolves', 'Hollowed', [kill('sw_wolf', 4, 'Put down the hollowed wolves in the reeds', { zone: 'stillwater' })], {
+      step('wolves', 'Hollowed', [kill('sw_wolf', 4, 'Hunt the wolves · Aim for the amber seams', { zone: 'stillwater' })], {
         marker: 'reed_pack', huntMarkers: ['reed_pack', 'reed_pack', 'amber_reeds', 'amber_reeds'], onDone: [['You', 'They came apart into light. Not blood. Light.']],
       }),
       step('root', 'The Root', [use('amber_root', 'Cut a sample of the glowing root on the north shore')], {
@@ -79,7 +79,7 @@ const MAIN: QuestDef[] = [
       step('trail', 'A Limping Trail', [use('tanner_trail', 'Follow Willem\'s trail: blood-free, but limping', 3)], {
         marker: 'blind', onDone: [['You', 'The trail ends at the hunters\' blind. Something big has been circling it.']],
       }),
-      step('stag', 'The Stag at the Blind', [kill('sw_stag', 1, 'Bring down the hollowed stag that has Willem trapped')], {
+      step('stag', 'The Stag at the Blind', [kill('sw_stag', 1, 'Hunt the stag or crouch by the scent lure')], {
         marker: 'blind', onDone: [['Willem', 'Is it gone? Truly? I\'ll walk back on my own. Pride, you understand.']],
       }),
       step('willem', 'Willem', [talk('tanner', 'Check on Willem back at his camp', [
@@ -118,7 +118,7 @@ const MAIN: QuestDef[] = [
         ['Hamish', 'Their camp\'s up the ridge. If you go, go quiet. They keep hounds.'],
       ])], { marker: 'sawmill' }),
       step('camp', 'Ashcloak Camp', [reach('poachers', 'Find the Ashcloak camp on the ridge', 22)], { marker: 'poachers' }),
-      step('clear', 'Grey Cloaks', [kill(['ar_gunner', 'ar_skirm'], 6, 'Break the Ashcloak camp', { zone: 'ashridge' })], { marker: 'poachers' }),
+      step('clear', 'Grey Cloaks', [kill(['ar_gunner', 'ar_skirm'], 6, 'Break the camp or sound the field horn', { zone: 'ashridge' })], { marker: 'poachers' }),
       step('ledger', 'The Ledger', [use('ashcloak_ledger', 'Search the command tent for their ledger')], {
         marker: 'poachers', onDone: [['You', 'Amber by the pound. Buyers down the west road. And a name: Garrick Vane.']],
       }),
@@ -146,7 +146,7 @@ const MAIN: QuestDef[] = [
         marker: 'lookout_l1', onStart: [['You', 'Hundred-foot drop on one side, poachers on the other. Lovely.']],
       }),
       step('l1', 'First Landing', [kill(['ar_gunner', 'ar_hound'], 4, 'Clear the first landing', { camp: 'c_ar_look1' })], { marker: 'lookout_l1' }),
-      step('l2', 'Second Landing', [kill(['ar_gunner', 'ar_skirm'], 4, 'Clear the second landing', { camp: 'c_ar_look2' })], { marker: 'lookout_l2' }),
+      step('l2', 'Second Landing', [kill(['ar_gunner', 'ar_skirm'], 4, 'Clear the landing or drop the powder lift', { camp: 'c_ar_look2' })], { marker: 'lookout_l2' }),
       step('l3', 'Third Landing', [kill(['ar_gunner', 'ar_skirm', 'ar_hound'], 5, 'Clear the third landing', { camp: 'c_ar_look3' })], {
         marker: 'lookout_l3', onDone: [['You', 'One more stair. I can hear him pacing up there.']],
       }),
@@ -171,7 +171,7 @@ const MAIN: QuestDef[] = [
       step('seal', 'Set the Seal', [use('gate_lock', 'Set the seal in the great gate')], {
         marker: 'gate', onDone: [['You', 'The whole cliff shudders. Somewhere far below, a bell answers.']],
       }),
-      step('gatehall', 'The Gate Hall', [kill('bk_crawler', 5, 'Clear the crawlers from the gate hall', { camp: 'c_bk_gatehall' })], { marker: 'gatehall' }),
+      step('gatehall', 'The Gate Hall', [kill('bk_crawler', 5, 'Clear the crawlers or open the steam sluice', { camp: 'c_bk_gatehall' })], { marker: 'gatehall' }),
       step('thane', 'The Thane', [talk('thane', 'Speak with Thane Halvra in the market hall', [
         ['Halvra', 'Our seal. In a surface-walker\'s hand. I don\'t know whether to thank you or search you.'],
         ['Halvra', 'Thank you, then. We\'ve been cut off for a month. The crawlers came up from Glimmerdeep.'],
@@ -183,8 +183,8 @@ const MAIN: QuestDef[] = [
         ['Nim', 'Hop in. Keep your hat on. Shoot anything with more than four legs.'],
       ])], { marker: 'cartstation' }),
       step('ride', 'The Glimmerdeep Line', [ride('cart_glimmer', 'Ride the mine cart down to Glimmerdeep')], { marker: 'cartstation' }),
-      step('glimmer', 'Glimmerdeep', [kill(['bk_crawler', 'bk_bat'], 8, 'Break the swarm in the crystal cavern', { zone: 'brakkenhold' })], {
-        marker: 'glimmer_drift', onStart: [['You', 'Crystal everywhere, lit from inside. It would be beautiful if it weren\'t crawling.']],
+      step('glimmer', 'Glimmerdeep', [kill(['bk_crawler', 'bk_bat'], 8, 'Shatter the two prisms or hunt the swarm', { zone: 'brakkenhold' })], {
+        marker: 'shard_gallery', onStart: [['You', 'Crystal everywhere, lit from inside. It would be beautiful if it weren\'t crawling.']],
       }),
       step('nest', 'The Crawl Nest', [reach('crawlnest', 'Follow the scrape marks to the crawl nest', 16)], { marker: 'crawlnest' }),
       step('cache', 'The Surveyor', [use('surveyor_cache', 'Search the nest for the surveyor\'s cache')], {
@@ -209,7 +209,7 @@ const MAIN: QuestDef[] = [
         ['Dorrik', 'Shut the three amber valves, clear the haulers, and I\'ll pull the bellows.'],
       ])], { marker: 'forge' }),
       step('foundry', 'The Foundry', [reach('foundry', 'Go down to the foundry', 18)], { marker: 'foundry' }),
-      step('automata', 'Rogue Haulers', [kill(['bk_auto', 'bk_turret'], 5, 'Stop the rogue automatons in the foundry', { zone: 'brakkenhold' })], { marker: 'foundry' }),
+      step('automata', 'Rogue Haulers', [kill(['bk_auto', 'bk_turret'], 5, 'Break the haulers or bleed the return main', { zone: 'brakkenhold' })], { marker: 'foundry' }),
       step('valves', 'Amber Valves', [use('foundry_valve', 'Close the amber feed valves', 3)], { marker: 'foundry' }),
       step('relight', 'The Bellows', [use('forge_bellows', 'Pull the great bellows chain')], {
         marker: 'forge', onDone: [['Dorrik', 'There! Red fire! Real fire! Now hold the door, everything down here felt that.']],
@@ -247,7 +247,7 @@ const MAIN: QuestDef[] = [
         ['Ilenne', 'The Heartpine has a guardian. We call him the King of the crown. He has not walked in months.'],
         ['Ilenne', 'Our gloomwings are sick and our sentinels turn on us. Help us, and we will tell you everything.'],
       ])], { marker: 'plaza' }),
-      step('aerie', 'The Aerie', [kill('sb_gloom', 6, 'Drive the hollowed gloomwings from the aerie', { zone: 'silverbough' })], { marker: 'aerie' }),
+      step('aerie', 'The Aerie', [kill('sb_gloom', 6, 'Clear the aerie or crouch at the hush chimes', { zone: 'silverbough' })], { marker: 'aerie' }),
       step('moonwell', 'The Moonwell', [use('moonwell_basin', 'Look into the moonwell')], {
         marker: 'moonwell', onDone: [['You', 'The water shows the tree from inside: rings of light, and at the root, something pumping.']],
       }),
@@ -257,8 +257,8 @@ const MAIN: QuestDef[] = [
         ['Caelith', 'The leak woke it. Now it drinks, the tree bleeds amber, and the King sickens.'],
         ['Caelith', 'The old planting song says one thing heals a hollowed heart: a heart-seed, carried home.'],
       ])], { marker: 'archive' }),
-      step('wardpost', 'The Wardpost', [kill(['sb_sentinel', 'sb_wisp'], 8, 'Help Sorrel retake the wardpost', { zone: 'silverbough' })], {
-        marker: 'ward_bridge', onStart: [['Sorrel', 'Ground-walker! Good timing. Shoot the knots, not the bark!']],
+      step('wardpost', 'The Wardpost', [kill(['sb_sentinel', 'sb_wisp'], 8, 'Shoot the four ward knots or clear the guards', { zone: 'silverbough' })], {
+        marker: 'ward_east', onStart: [['Sorrel', 'Ground-walker! Good timing. Shoot the knots, not the bark!']],
       }),
       step('sorrel', 'Sorrel', [talk('sorrel', 'Speak with Sorrel', [
         ['Sorrel', 'You fight like a hunter. No wasted {shots}. I like that.'],
@@ -289,7 +289,7 @@ const MAIN: QuestDef[] = [
       ])], { marker: 'deeplift' }),
       step('descend', 'The Deep Lift', [ride('deep_lift', 'Ride the deep lift down into the lost mine')], { marker: 'deeplift' }),
       step('l1', 'The First Gallery', [kill(['hu_deepauto', 'hu_rootcrawler'], 5, 'Fight through the first gallery', { camp: 'c_hu_deep1' })], { marker: 'stope_head' }),
-      step('l2', 'The Pump Halls', [kill(['hu_deepauto', 'hu_rootcrawler'], 5, 'Fight through the pump halls', { camp: 'c_hu_deep2' })], {
+      step('l2', 'The Pump Halls', [kill(['hu_deepauto', 'hu_rootcrawler'], 5, 'Clear the pumps or reverse the regulator', { camp: 'c_hu_deep2' })], {
         marker: 'deep_l2', onDone: [['You', 'The thumping is so loud now my teeth ache with it.']],
       }),
       step('engine', 'The Taproot Engine', [boss('bs_engine', 'Shut down the Taproot Engine')], { marker: 'deep_arena' }),
@@ -318,7 +318,7 @@ const MAIN: QuestDef[] = [
         marker: 'rootdoor', onDone: [['You', 'The roots unknot themselves like slow fingers. Inside, everything glows.']],
       }),
       step('roothall', 'The Root Hall', [kill(['hu_rootcrawler', 'hu_heartwisp'], 4, 'Fight through the root hall', { camp: 'c_hu_roothall' })], { marker: 'roothall' }),
-      step('sapway', 'The Sapway', [kill(['hu_rootcrawler', 'hu_heartwisp'], 4, 'Climb the sapway', { camp: 'c_hu_sapway' })], { marker: 'sapway' }),
+      step('sapway', 'The Sapway', [kill(['hu_rootcrawler', 'hu_heartwisp'], 4, 'Clear the sapway or tune the living root', { camp: 'c_hu_sapway' })], { marker: 'sapway' }),
       step('plant', 'The Heartchamber', [use('heart_cradle', 'Plant the heart-seed in the cradle of the heartchamber')], {
         marker: 'heartchamber', onDone: [['You', 'Light runs up the walls like water running the wrong way. Up. Toward him.']],
       }),

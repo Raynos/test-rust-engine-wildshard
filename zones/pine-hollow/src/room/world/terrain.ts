@@ -1,7 +1,7 @@
 // Forest floor: chunked heightfield mesh with a four-layer, slope-aware ground material.
 import * as THREE from 'three';
 import { patchMaterial, texPair } from '../../cuts/gfx.ts';
-import { heightfield, GRID_HALF, CRAG, MANA } from './layout.ts';
+import { heightfield, GRID_HALF, CRAG, MANA, PATHS, resample, trees } from './layout.ts';
 import { noise2, smoothstep, clamp, fbm2 } from '../core/noise.ts';
 import { cullOff, isMainCam } from './lod.ts';
 
@@ -9,6 +9,53 @@ const STEP = 2; // metres per quad
 /** lane T: the ground's distance LOD (Terrain.lodMesh): quads per chunk side (even), where the full-density ground
  *  starts sliding onto the half-density surface and where it is there (metres from the lens, level), skirt depth */
 export const LOD_CH = 30, LOD_NEAR = 120, LOD_FAR = 160, SKIRT = 0.6;
+
+/** Opening lanterns, world x, z and yaw. The timber, packing and earth share these centres. */
+export const TRACK_LAMPS = [[-.6,212,1.57],[5.9,196,-1.57]] as const;
+const trackContact = TRACK_LAMPS.map(([x,z]) =>
+  `length(wp.xz-vec2(${x.toFixed(2)},${z.toFixed(2)}))`).join(',');
+
+// Store the vector to the cart road at each metre, so bilinear sampling
+// across its centre keeps the two wheel marks separate even on a bend.
+// The blue channel holds contact shade beneath the forest and root flare.
+export function roadBed() {
+  const { n, half } = heightfield();
+  const data = new Uint8Array(n*n*4);
+  const nearest = new Float32Array(n*n).fill(64);
+  for(const p of PATHS) {
+    if(p.kind!=='track')continue;
+    const line = resample(p.pts, 1.2, p.closed);
+    for(let i=0; i<line.length-(p.closed?0:1); i++){
+      const [x,z] = line[i], [bx,bz] = line[(i+1)%line.length];
+      const dx=bx-x,dz=bz-z,ll=dx*dx+dz*dz||1;
+      for(let v=Math.max(0, Math.floor(z+half-5));v<=Math.min(n-1,z+half+5);v++){
+        for(let u=Math.max(0, Math.floor(x+half-5));u<=Math.min(n-1,x+half+5);u++){
+          const px=u-half-x,pz=v-half-z,t=clamp((px*dx+pz*dz)/ll,0,1);
+          const sx=px-t*dx,sz=pz-t*dz,d2=sx*sx+sz*sz,k=v*n+u;
+          if (d2>=nearest[k] || d2>14) continue;
+          nearest[k]=d2;
+          data[k*4]=Math.round(128+sx*32);
+          data[k*4+1]=Math.round(128+sz*32);
+          data[k*4+3]=255;
+        }
+      }
+    }
+  }
+  for(const {x,z,r} of trees()){
+    const w=1+r*2.6;
+    for(let v=Math.max(0, Math.floor(z+half-w));v<=Math.min(n-1,z+half+w);v++){
+      for(let u=Math.max(0, Math.floor(x+half-w));u<=Math.min(n-1,x+half+w);u++){
+        const d=Math.hypot(u-half-x,v-half-z),k=(v*n+u)*4+2;
+        const f=smoothstep(w,r*.94,d)*Math.min(.84,.27+r);
+        data[k]=Math.max(data[k],Math.round(f*255));
+      }
+    }
+  }
+  const map = new THREE.DataTexture(data,n,n);
+  map.minFilter=map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  return map;
+}
 
 export class Terrain {
   readonly group = new THREE.Group();
@@ -25,7 +72,7 @@ export class Terrain {
       uniforms: {
         tNeedA: { value: need.map }, tNeedN: { value: need.nra }, tMossA: { value: moss.map }, tMossN: { value: moss.nra },
         tTrailA: { value: trail.map }, tTrailN: { value: trail.nra }, tRockA: { value: rock.map }, tRockN: { value: rock.nra },
-        uTerrLod: this.lod,
+        uTerrLod: this.lod, tRoad: {value:roadBed()},
       },
       // lane T: far ground is drawn at half density; between LOD_NEAR and LOD_FAR from the lens the full-density ground
       // slides its in-between vertices onto the half-density surface (aMorph*), so the swap is never seen (terrainLod)
@@ -37,13 +84,24 @@ export class Terrain {
         vNormal = normalize( normalMatrix * vTNormal );
         #endif`,
       fragmentPars: /* glsl */ `
-        uniform sampler2D tNeedA; uniform sampler2D tNeedN; uniform sampler2D tMossA; uniform sampler2D tMossN;
+        uniform sampler2D tRoad; uniform sampler2D tNeedA; uniform sampler2D tNeedN; uniform sampler2D tMossA; uniform sampler2D tMossN;
         uniform sampler2D tTrailA; uniform sampler2D tTrailN; uniform sampler2D tRockA; uniform sampler2D tRockN;
         varying vec4 vSplat; varying vec3 vTNormal;
-        vec3 phN; float phRough; float phAO;
+        vec3 phN; float phRough; float phAO; float phPool;
         float phHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
         float phNoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
           return mix( mix( phHash( i ), phHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( phHash( i + vec2( 0.0, 1.0 ) ), phHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
+        // Smoothly spaced annular slopes. Both ends of a drop fade to zero
+        // and the ring expires before reaching the edge of its cell.
+        vec2 phDrop(vec2 p) {
+          vec2 cell=floor(p);
+          float seed=phHash(cell);
+          vec2 d=fract(p)-.35-.30*fract(vec2(seed*31.,seed*43.));
+          float r=length(d), t=fract(uTime*1.85+seed);
+          float crest=(r-.277*t)*37.;
+          float power=sin(t*3.141593)*(1.-smoothstep(.26,.345,r));
+          return d/max(.018,r)*crest*exp(-crest*crest)*power;
+        }
       `,
       fragmentColor: /* glsl */ `
         {
@@ -52,6 +110,15 @@ export class Terrain {
           vec2 uv = wp.xz * 0.31;
           float macro = phNoise( wp.xz * 0.045 ) * 0.6 + phNoise( wp.xz * 0.17 + 7.0 ) * 0.4;
           float fine = phNoise( wp.xz * 1.9 );
+          vec4 bed = texture2D(tRoad, vec2(.5) + wp.xz / ${hf.n}.0);
+          vec2 toward = (bed.rg*255.-128.) / 32.;
+          float road = smoothstep(.85,1.,bed.a);
+          float centre = length(toward);
+          float fracture = phNoise(wp.xz * 8.1 + 7.0);
+          float axle = centre - .79 - (fine-.5)*.118 - .29*(macro-.5) - (fracture-.5)*.112;
+          float worn = phNoise(wp.xz*.71+7.)*.5 + fine*.35 + fracture*.15;
+          float wheel = road*(1.-smoothstep(.055,.25,abs(axle))) * smoothstep(.16,.53,worn);
+          float lip = road*(1.-smoothstep(.0,.115,abs(abs(axle)-.23)));
           vec4 aN = texture2D( tNeedA, uv * 1.7 ); vec4 nN = texture2D( tNeedN, uv * 1.7 );   // litter is small: a leaf is a thumb long, not a hand
           vec4 aM = texture2D( tMossA, uv * 0.83 + 0.37 ); vec4 nM = texture2D( tMossN, uv * 0.83 + 0.37 );
           vec4 aT = texture2D( tTrailA, uv * 1.5 ); vec4 nT = texture2D( tTrailN, uv * 1.5 );
@@ -60,18 +127,37 @@ export class Terrain {
           // moss in cushions everywhere the ground is left alone, deepest in the damp shade the map marks
           float cush = smoothstep( 0.46, 0.74, phNoise( wp.xz * 0.8 + 13.0 ) * 0.6 + phNoise( wp.xz * 2.7 + 5.0 ) * 0.4 );
           float wM = smoothstep( 0.0, 0.28, vSplat.r + cush * 0.25 + ( macro - 0.5 ) * 0.5 + ( hM - hN ) * 0.6 - 0.16 );
-          float wT = smoothstep( 0.0, 0.3, vSplat.g + ( fine - 0.5 ) * 0.35 - 0.3 );
+          float wT = smoothstep( 0.0, 0.3, vSplat.g + ( fine - 0.5 ) * 0.47 + (fracture-.5)*.15 - 0.34 );
           vec3 alb = mix( aN.rgb * vec3( 0.92, 0.86, 0.76 ) * ( 0.66 + 0.6 * macro ), aM.rgb * vec3( 0.52, 0.66, 0.38 ) * ( 0.62 + 0.6 * fine ), wM );
           vec4 nra = mix( nN, nM, wM );
           // a trodden track: damp earth, darker and smoother down its middle, stones standing pale in it
           float rut = smoothstep( 0.5, 0.95, vSplat.g ) * ( 0.55 + 0.45 * phNoise( wp.xz * 0.7 + 3.0 ) );
-          float stone = smoothstep( 0.2, 0.3, dot( aT.rgb, vec3( 0.33 ) ) );
+          float stone = smoothstep( 0.14, 0.265, dot( aT.rgb, vec3( 0.33 ) ) );
+          float mossSeam = road*(1.-smoothstep(.085,.60,centre)) * smoothstep(.35,.82,worn);
+          // Islands of pine duff and grass grow through loose gravel along the margins.
+          float verge = road*smoothstep(1.05,2.1,centre)*smoothstep(.32,.72,worn+(.5-stone)*.14);
+          wT *= 1.-max(.72*mossSeam,.9*verge);
           // Packed earth, brown and damp, small stones trodden into it. (It has been dry red gravel, then wet
           // grey gravel a hand across, which drew near black: every target picture shows a warm earth road.)
           alb = mix( alb, aT.rgb * mix( vec3( 1.5, 1.32, 1.12 ) * ( 1.0 - 0.3 * rut ), vec3( 1.5, 1.46, 1.4 ), stone ), wT );
           nra = mix( nra, nT, wT );
-          // standing water in the deepest ruts: dark, flat and bright where it catches the sky
-          float pud = wT * smoothstep( 0.7, 0.95, vSplat.g ) * smoothstep( 0.6, 0.7, phNoise( wp.xz * 0.42 + 21.0 ) * 0.7 + phNoise( wp.xz * 1.3 + 4.0 ) * 0.3 ) * ( 1.0 - stone );
+          alb *= 1.0 - (wheel*(.16+.16*uSoil) - lip*.19)*(1.-stone*.86);
+          alb *= mix(1.,.64+fracture*.52+fine*.26,wT);
+
+          // Wheel load depresses the bed. As water drains the bright patches
+          // shrink inside the darker soaked edge. Steep ground drains first.
+          float footprint = max(length(dFdx(wp.xz)),length(dFdy(wp.xz)));
+          float hollow = phNoise(wp.xz*.78+21.)*.38 + fine*.30 + fracture*.18
+                       + nT.a*.14 + wheel*.24 - stone*.29 - lip*.1;
+          float head = hollow + .19*uSoil - .847 - (1.-gn.y)*3.2;
+          float edge = min(.085,.028 + footprint*.66);
+          // Churned-up packing interrupts the puddle around each lamp foot.
+          float post = 1.-smoothstep(.082,.32,min(${trackContact})+(fracture-.5)*.105);
+          float basin = wT*smoothstep(.90,.99,gn.y)*smoothstep(.02,.29,uSoil)*(1.-post);
+          float pud = basin*smoothstep(-edge,edge,head);
+          float soak = basin*smoothstep(-.19,-.018,head);
+          float closePool = 1.-smoothstep(.018,.106,footprint);
+          phPool = pud*closePool;
           // steep ground turns to granite (triplanar)
           float slope = 1.0 - gn.y;
           float wR = smoothstep( 0.2, 0.42, slope + vSplat.b * 0.5 + ( macro - 0.5 ) * 0.12 );
@@ -82,19 +168,62 @@ export class Terrain {
           vec3 tx = vec3( nRx.xy * 2.0 - 1.0, 0.0 ), ty = vec3( nRy.xy * 2.0 - 1.0, 0.0 ), tz = vec3( nRz.xy * 2.0 - 1.0, 0.0 );
           vec3 rockN = normalize( vec3( 0.0, tx.y, tx.x ) * bw.x * 1.4 + vec3( ty.x, 0.0, ty.y ) * bw.y * 1.4 + vec3( tz.x, tz.y, 0.0 ) * bw.z * 1.4 + gn );
           vec2 gxy = nra.xy * 2.0 - 1.0;
-          vec3 groundN = normalize( vec3( gn.x + gxy.x * 0.9 * ( 1.0 - pud ), gn.y, gn.z + gxy.y * 0.9 * ( 1.0 - pud ) ) );
+          gxy = gxy*(1.0-.36*wheel) - toward*wheel*axle*2.35;
+          vec3 groundN = normalize( gn + vec3(gxy.x,0.,gxy.y)*.9 );
+          vec2 flutter = (vec2(fracture,fine)-.5)*.009;
+          if (phPool>.01 && uWet>.001) {
+            flutter += phDrop(wp.xz*2.8)*uWet*.105*(1.-smoothstep(.006,.046,footprint));
+          }
+          groundN = normalize(mix(groundN,vec3(flutter.x,1.,flutter.y),pud));
           alb *= 0.78 + macro * 0.42;
           alb = mix( alb, aR.rgb * vec3( 0.9, 0.9, 0.86 ) * ( 0.8 + macro * 0.3 ), wR );
           phN = normalize( mix( groundN, rockN, wR ) );
           phRough = mix( nra.b, nRx.b * bw.x + nRy.b * bw.y + nRz.b * bw.z, wR );
           phAO = mix( nra.a, nRx.a * bw.x + nRy.a * bw.y + nRz.a * bw.z, wR );
           // damp ground near water
-          float wet = vSplat.a;
+          float level = wp.y-vSplat.a + (fracture-.5)*.05;
+          float shore = 1.-smoothstep(.075,.285,level);
+          float wet = max(shore, .72*(1.0-smoothstep(.17,.75,level)));
+          float rain = max(soak,uSoil * smoothstep(.58,.94,gn.y) * (.46+.44*fine));
+          float damp = max(rain,wet);
+          alb = mix(alb, aT.rgb*vec3(.98,.90,.72),shore*.78);
+          alb *= 1.-.68*bed.b;
+          phAO *= 1.-.62*bed.b;
+          alb *= 1.-.59*post;
+          phAO *= 1.-.57*post;
+          alb *= 1.-.23*rain;
           alb *= mix( 1.0, 0.55, wet );
-          phRough = mix( phRough, 0.28, wet * 0.8 );
-          phRough = mix( phRough, 0.36, wT * ( 0.5 + 0.5 * rut ) * ( 1.0 - stone ) * 0.8 );
-          alb *= 1.0 - 0.4 * pud; phRough = mix( phRough, 0.06, pud ); phAO = mix( phAO, 1.0, pud );
+          phRough = mix( phRough, 0.21, damp * 0.91 );
+          phRough = mix( phRough, .62-.29*uSoil, wT*(.5+.5*rut)*(1.-stone)*.8 );
+          phRough = mix(phRough,.54-.32*uSoil,.74*wheel*(1.-stone));
+          alb *= 1.0 - 0.43*pud; phRough = mix( phRough, 0.15, pud ); phAO = mix( phAO, 1.0, pud );
           diffuseColor.rgb = alb;
+        }
+      `,
+      fragmentEnd: /* glsl */ `
+        if(phPool>.001) {
+          vec3 eye = normalize(cameraPosition-vPhWorld);
+          vec3 ray = reflect(-eye,phN);
+          // Read the same stand as the sun transmittance field. Estimate how
+          // much sky is visible through two layers of canopy along the ray.
+          vec2 sky = ray.xz/max(.27,ray.y)-phSunDir.xz/phSunDir.y;
+          float gap = textureLod(uCanopy,(vPhWorld.xz+sky*11.)*uCanopyScale.x+uCanopyScale.y,0.).r;
+          gap *= textureLod(uCanopy,(vPhWorld.xz+sky*21.)*uCanopyScale.x+uCanopyScale.y,0.).r;
+          vec3 scene = mix(vec3(.046,.063,.058),vec3(.79,.91,1.02),smoothstep(.04,.58,gap));
+          // The blue channel already contains the trunk footprints. A short
+          // trace through them breaks up the open sky at a grazing angle.
+          float trunk = 0.;
+          vec2 stepXZ = ray.xz*min(1.72,1.15/max(.25,ray.y));
+          for(int i=1;i<=10;i++){
+            vec2 xy = vec2(.5)+(vPhWorld.xz+stepXZ*float(i))/${hf.n}.0;
+            trunk = max(trunk,textureLod(tRoad,xy,0.).b);
+          }
+          scene *= 1.-.78*smoothstep(.07,.6,trunk);
+          float sun = max(0.,dot(ray,phSunDir));
+          scene += vec3(1.,.82,.53)*pow(sun,17.)*.36;
+          scene *= 1.-.32*uWet;
+          float fresnel=.05+.92*pow(1.-clamp(dot(eye,phN),0.,1.),4.);
+          outgoingLight = mix(outgoingLight,scene,phPool*fresnel*.82);
         }
       `,
     });
@@ -153,7 +282,7 @@ export class Terrain {
       spl[s] = clamp(moist + smoothstep(70, 30, dm) * 0.4, 0, 1);
       spl[s + 1] = smoothstep(1.4, -0.4, pd) * 0.95 + smoothstep(3.5, 0.6, rd) * 0.5;
       spl[s + 2] = smoothstep(60, 20, Math.hypot(x - CRAG.x, z - CRAG.z)) * 0.5 + Math.max(0, noise2(x * 0.03 + 50, z * 0.03) - 0.45);
-      spl[s + 3] = smoothstep(1.6, -0.3, rd) * 0.9;
+      spl[s + 3] = rd < 4 ? hf.waterY[k] : y-1.5;
       s += 4;
     }
   }

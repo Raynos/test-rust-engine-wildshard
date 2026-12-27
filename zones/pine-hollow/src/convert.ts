@@ -3,6 +3,7 @@ import { BufferAttribute, Texture, type BufferGeometry, type Material, type Mesh
 import type { SurfaceMaterial } from '@engine2/sdk';
 import { rockMaterial } from '../shaders/cover.ts';
 import { kitMaterial } from '../shaders/kit.ts';
+import { glassMaterial, roofMaterial, sailMaterial } from '../shaders/sites.ts';
 import { moonwellMaterial } from '../shaders/town.ts';
 import type { Pixels } from './cuts/browser.ts';
 import { askedOf, texPair } from './cuts/gfx.ts';
@@ -16,6 +17,9 @@ export function halved(t: Texture): Texture {
   small = new Texture(); small.name = `${t.name} half`; small.image = { data: out, width: w, height: h }; small.colorSpace = t.colorSpace; small.wrapS = t.wrapS; small.wrapT = t.wrapT; small.needsUpdate = true;
   halves.set(t, small); return small;
 }
+
+/** Silverbough's bleached planks: the room paints that picture once for its boards and once more for its poles. */
+let bleached: Texture | null = null;
 
 const done = new Map<Material, Material | SurfaceMaterial>();
 /** Every mesh under `root` that is still in the room's materials. Wait for `pending` first, or the pictures are empty. */
@@ -35,6 +39,10 @@ function to(m: MeshStandardMaterial): Material | SurfaceMaterial {
     const said = /^rock(?:[a-z]*)([\d.]+?)(0\.\d+)$/i.exec(key); if (!said) throw new Error(`can't read the granite's settings from '${key}'`);
     const rock = texPair('rock_mossy'); return rockMaterial(rock.map, rock.nra, texPair('ground_moss').map, Number(said[1]), Number(said[2]));
   }
+  if (key === 'shakes') return roofMaterial(m.map!, m.normalMap!);
+  if (key === 'leafSilk') return sailMaterial();
+  if (m.customProgramCacheKey?.() === 'ph:glass3') return glassMaterial();
+  if (asked?.nra && (key === 'spar' || (key === 'wood_pale' && m.map!.name !== 'wood_pale_a'))) { bleached ??= m.map!; m.map = bleached; }
   // The camps' few pale benches: the town's planks are the same picture, bleached, so this one would be stored whole for them alone.
   if (asked?.nra && !asked.fragmentPars) return kitMaterial(`${key} ${m.color.getHexString()}`, { map: m.map!.name === 'wood_pale_a' ? halved(halved(m.map!)) : m.map!, nra: m.normalMap!, tint: m.color, rough: m.roughness, metal: m.metalness, keep: key.endsWith(':grey') ? 0.28 : 1 });
   if (key === 'kitmoonwater2') return moonwellMaterial();

@@ -6,7 +6,6 @@ import { pending, tex, texPair } from './cuts/gfx.ts';
 import { barkHoles } from './heartways.ts';
 import { Heartpine } from './room/world/heartpine.ts';
 import { heartPlan } from './room/world/heartwood.ts';
-import { groundHeight } from './room/world/layout.ts';
 import { SLIM, split } from './split.ts';
 import { cutHoles } from './ways.ts';
 
@@ -21,13 +20,6 @@ const NEAR = { thin: 240, gone: 400 }, NEAR_WIDE = { thin: 600, gone: 1000 }, WI
 
 let tree: Heartpine | null = null;
 const built = (): Heartpine => (tree ??= new Heartpine());
-/** Where its roots stand at the height of a body, or lie just under the turf: a road has to keep clear of these. */
-export function roots(): [x: number, z: number][] {
-  const g = built().group, p = (g.children[0] as Mesh).geometry.getAttribute('position'), out: [number, number][] = [];
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + g.position.x, z = p.getZ(i) + g.position.z, up = p.getY(i) + g.position.y - groundHeight(x, z); if (up > -4 && up < 3.6 && Math.hypot(x, z) > 40) out.push([x, z]); }
-  return out;
-}
-
 /** `Heartpine` leaves gaps in its crown for the treetop town: import the town's code before calling this. */
 export async function heart(zone: Zone): Promise<number> {
   const made = built(), [bark, crown] = made.group.children as Mesh[], old = texPair('bark_old'), boughs = tex('tex/boughs.webp', true, false);

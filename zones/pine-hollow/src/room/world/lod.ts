@@ -28,7 +28,7 @@ interface Batch {
   /** source index at each drawn slot, last frame */
   order: Int32Array;
   view: number; shadow: number;
-  /** Tall phone trees: tighter bounds for the trunk and individual crown levels. */
+  /** Tighter bounds for the trunk and individual crown levels of tall trees. */
   sections: THREE.Sphere[];
   worldSections: Float32Array;
   r0: number; c0: THREE.Vector3;
@@ -544,8 +544,8 @@ export function installCulling(gfx: Gfx, batchRoots: THREE.Object3D[]): void {
     const g = m.geometry, tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
     if ((tris >= MIN_TRIS || (gfx.quality.phone && g.hasAttribute('aCell'))) && !OFF.has('batch')) found.push(m);
   });
-  for (const mesh of found) registerBatch(mesh, gfx.quality.phone && mesh.geometry.hasAttribute('aWind'));
-  const sun = gfx.sun as unknown as THREE.Light & { shadow: { camera: THREE.OrthographicCamera; getCamera(i: number): THREE.Camera; updateMatrices(l: THREE.Light, c: THREE.Camera): void; _cascadeData: THREE.Vector4[] } };
+  for (const mesh of found) registerBatch(mesh, mesh.geometry.hasAttribute('aWind'));
+  const sun = gfx.sun as unknown as THREE.Light & { shadow: { map: THREE.WebGLRenderTarget | null; camera: THREE.OrthographicCamera; getCamera(i: number): THREE.Camera; updateMatrices(l: THREE.Light, c: THREE.Camera): void; _cascadeData: THREE.Vector4[] } };
   sunShadow = sun.shadow;
   sun.shadow.camera.layers.enable(LAYER_SHADOW);   // the shadow pass sees layer 0 and the shadow-only copies
   let tick = 0;
@@ -553,6 +553,9 @@ export function installCulling(gfx: Gfx, batchRoots: THREE.Object3D[]): void {
   // casters are left out just for the sun's pass of the main render, and put back right after it
   sm.render = (lights, scene, camera) => {
     const mine = camera === mainCam && sun.castShadow && !OFF.has('cast');
+    // After the mine transition the sun is effectively black. Keep a valid map bound
+    // for the existing shader, but skip both passes until the sun comes back.
+    if (mine && lights.length === 1 && lights[0] === sun && sun.shadow.map && sun.intensity === 0) return;
     if (mine) hideCasters();
     try { smRender(lights, scene, camera); } finally { if (mine) restoreCasters(); }
   };

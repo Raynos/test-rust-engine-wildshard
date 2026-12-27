@@ -26,13 +26,13 @@ export async function hollow(zone: Zone): Promise<{ triangles: number; pieces: n
   for (const o of [...inner.children] as Mesh[]) {
     if (!(o as Object3D as Mesh).isMesh) continue;
     const key = askedOf(o.material as never)?.key, g = o.geometry; if (!count(g)) continue;
-    if (key === 'heartwood7') {
+    if (key === 'heartwood8') {
       const rock = o.matrixAutoUpdate === false; pack(g); const one = new Mesh(g, heart as never); one.name = g.name = 'hollow wood';
       if (!rock) { loose.push(one); continue; }
       slim(g, 0.06, { normal: 0.04, color: 0.2, aHeart: 0.08 }); g.computeBoundingBox(); const m = g.boundingBox!.getCenter(one.position); g.translate(-m.x, -m.y, -m.z);
       triangles += count(g); group.add(far(one, 'none', { gone: WOOD }));
     } else if (key === 'heartglow4') { g.deleteAttribute('aLampLit'); if (!g.index) g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i)); loose.push(new Mesh(g, sap as never)); }
-    else if (key === 'heartseed8') { const one = new Mesh(g, seedMaterial([o.position.x, o.position.y, o.position.z]) as never); one.name = g.name = 'heart seed'; one.position.copy(o.position); g.deleteAttribute('aLampLit'); triangles += count(g); group.add(far(one, 'none', { gone: WOOD })); }
+    else if (key === 'heartseed9') { const one = new Mesh(g, seedMaterial([o.position.x, o.position.y, o.position.z]) as never); one.name = g.name = 'heart seed'; one.position.copy(o.position); g.deleteAttribute('aLampLit'); triangles += count(g); group.add(far(one, 'none', { gone: WOOD })); }
     else throw new Error(`the hollow has a mesh of '${key}' that nothing here draws`);
   }
   const pieces = split(loose, { cell: 40, fine: FINE, name: 'hollow' }); for (const m of pieces) triangles += count(m.geometry);

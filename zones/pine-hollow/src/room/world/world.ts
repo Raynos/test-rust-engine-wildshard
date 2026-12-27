@@ -115,7 +115,7 @@ export class World {
     await lap('scatter');
     this.physics.label = 'site';
     { const sites = [buildSites(this.physics, this.lamps), buildSites2(this.physics, this.lamps, this.spinners), buildSites3(this.physics, this.lamps, this.heart.rootSamples)]; for (const g of sites) { g.updateMatrixWorld(true); bakeLampLight(g, this.lamps.lamps); } this.gfx.scene.add(...sites);
-      this.gfx.scene.add(batchStatic(sites, 'sites:batch')); } await lap('sites');   // lane T: one draw per material (batch.ts)
+      this.gfx.scene.add(batchStatic(sites, 'sites:batch',{shareDepth:true})); } await lap('sites');
     this.physics.label = 'heartwood';
     placeHeartLocs(); placeMineLocs();
     this.gfx.scene.add(await buildHeartwood(this.physics,this.lamps,undefined,heartPart,heart));
