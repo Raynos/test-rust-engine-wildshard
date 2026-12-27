@@ -19,6 +19,7 @@ use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
 use crate::camera::WorldPos;
 use crate::others::Other;
+use crate::params::beside;
 use crate::pause::after_break;
 use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
 use crate::report::heard;
@@ -328,14 +329,22 @@ impl Side {
     }
 }
 
+/// Where the inhabitants find what they need of the world, by its ending. Online each file has a name of its own.
+fn files_of(world: &str, made: &str) -> [(&'static str, String); 6] {
+    ["wsworld", "ways", "traits", "winds", "water", "carries"].map(|end| (end, beside(made, world, end)))
+}
+
 impl Home {
     fn open(now: f64, a: &Around) -> Result<Home, JsValue> {
         let phone = usize::from(a.is_phone);
         // Their clock goes on from the page's, or all lifts would jump.
         let began = CLOCK_START.with(|v| *v) + now - a.clock * 1000.0;
-        let world = a.name.unwrap_or_default().to_owned() + a.made;
+        let world = a.name.unwrap_or_default();
+        let files = files_of(world, a.made);
+        let files = files.each_ref().map(|(end, at)| (*end, at.as_str().into()));
         let more = [
             ("world", world.into()),
+            ("files", obj(&files).into()),
             ("began", began.into()),
             ("every", EVERY[phone].into()),
             ("phone", a.is_phone.into()),
@@ -595,5 +604,22 @@ impl Live {
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.
     pub fn time(&self, now: f64) -> Option<f64> {
         self.known(|p| p.time(now))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::files_of;
+
+    /// As `online.ts` writes them into the page. Up to release 50 all names had one ending, and then for a day the inhabitants asked
+    /// for a file that was called after the whole list.
+    #[test]
+    fn the_inhabitants_ask_for_the_names_that_the_files_have_online() {
+        let made = "brasscap-2c32f5a7.carries brasscap-50.floor world-50.carries world-50.kinds world-aff08d5b.traits \
+                    world-50.water world-0c3f2362.ways world-50.winds world-dbc3ed47.wsworld";
+        let online = files_of("world", made).map(|(_, at)| at);
+        let names = ["world-dbc3ed47.wsworld", "world-0c3f2362.ways", "world-aff08d5b.traits", "world-50.winds", "world-50.water", "world-50.carries"];
+        assert_eq!(online, names.map(|n| format!("./data/{n}")));
+        assert!(files_of("world", "").iter().all(|(end, at)| *at == format!("./data/world.{end}")));
     }
 }
