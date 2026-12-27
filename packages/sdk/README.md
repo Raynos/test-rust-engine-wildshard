@@ -453,11 +453,13 @@ Beyond some distance the engine no longer runs a zone's shaders. It draws the co
 cook painted onto the points. Paint has the point's own alpha and doesn't move, so a shape that
 its shader hides, with alpha or by shrinking its points together, is there again.
 
-| Screen, full detail | Change begins | Shaders end |
-| ------------------- | ------------: | ----------: |
-| 720 rows            |          59 m |        88 m |
-| 1,330 rows          |         108 m |       163 m |
-| 1,964 rows and more |         160 m |       240 m |
+| Screen, full detail            | Change begins | Shaders end |
+| ------------------------------ | ------------: | ----------: |
+| Computer, 1,080 rows and more  |         160 m |       240 m |
+| Computer, 720 rows             |         107 m |       160 m |
+| Phone and low graphics         |          40 m |        60 m |
+
+A material with the mark `far` keeps its picture beyond that: docs/architecture.md, `far_NAME`.
 
 With less detail it can be as near as 27 to 40 m, so there is no safe distance to hide at.
 `wshard check` runs every shader from 20 m to 1 km and names each mesh that this happens to.

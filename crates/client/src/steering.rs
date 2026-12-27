@@ -51,12 +51,31 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
 /// Detail for so many rows of pixels, of a picture that has `height` of them. More than the largest canvas the zones are
 /// planned for, or than the pools hold (`most`: `PoolSizes::rows`), get no more detail.
 pub fn rows(height: f32, most: f32) -> f32 {
-    height.min(Config::laptop().rows).min(most)
+    let full = Config::laptop().rows;
+    let counted = if most >= full { height * full / FULL_FROM } else { height };
+    counted.min(full).min(most)
 }
+
+/// Most computers have 1080 rows. Counted as such, zones' own shaders ended 132 m away there, and every cliff behind that was
+/// bare paint. Where the pools hold the detail of the largest canvas anyway, so many rows count as that one, and fewer by the
+/// same share. It costs triangles, but such a canvas has a quarter of the pixels.
+const FULL_FROM: f32 = 1080.0;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computer_sees_as_far_with_1080_rows_as_with_the_largest_canvas() {
+        let laptop = PoolSizes::LAPTOP.rows();
+        assert_eq!(rows(1080.0, laptop), 1964.0);
+        assert_eq!(rows(2234.0, laptop), 1964.0);
+        assert!((rows(720.0, laptop) - 1309.0).abs() < 1.0);
+        // Phones and low graphics keep what they had.
+        let phone = PoolSizes::IPHONE.rows();
+        assert_eq!(rows(400.0, phone), 400.0);
+        assert_eq!(rows(2532.0, phone), phone);
+    }
 
     #[test]
     fn a_phone_fills_gaps_only_at_rest() {
