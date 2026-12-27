@@ -1,6 +1,7 @@
 // Pictures of a pack through viewer/, from the same fixed cameras as the clean room.
 //   node tools/shoot-zone.ts <pack slug> <output folder> [camera,camera|all] [times.json]
 // CAMERAS=travel photographs the full version from the travel version's cameras, for before and after.
+// SOFT=1 draws on Chrome's software adapter, without the graphics card, and refuses to draw on any other.
 // FRESH=1 uses the shaders as they are in shaders/ now, not the ones in the pack.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,9 +12,14 @@ const [pack = 'brasscap', out = 'pictures/zone', only = 'all', times] = process.
 const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL(pack.endsWith('.travel') ? 'travel-cameras.json' : 'room-cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
 const { port, close } = await serve();
 mkdirSync(out, { recursive: true });
-const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--enable-unsafe-webgpu', '--hide-scrollbars'] });
+const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--enable-unsafe-webgpu', '--hide-scrollbars', ...(process.env.SOFT ? ['--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader'] : [])] });
 try {
   await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  if (process.env.SOFT) {
+    await chrome.goto(`http://127.0.0.1:${port}/none`);
+    const made = await chrome.evaluate(`(async () => (await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }))?.info.architecture ?? 'none')()`);
+    if (made !== 'swiftshader') throw new Error(`SOFT=1 was asked for, and the adapter is '${made}'`);
+  }
   await chrome.goto(`http://127.0.0.1:${port}/?pack=${pack}&still&time=10${process.env.FRESH ? '&fresh' : ''}`);
   if (!await chrome.waitFor('!!window.__ready || !!window.__error', 240_000)) throw new Error('the viewer did not start: ' + JSON.stringify(chrome.console));
   const error = await chrome.evaluate('window.__error ?? ""'); if (error) console.log('ERROR', error);
