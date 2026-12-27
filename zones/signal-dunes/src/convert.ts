@@ -126,7 +126,9 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
     const u = m.uniforms, own = u.uLocalTex.value > 0.5, p = split(g, () => '').get('')!, out = shape(p, g), n = p.from.length, D = g.getAttribute('aDust') as Attr | undefined;
     let under = false; for (let q: Object3D | null = mesh; q; q = q.parent) under ||= q === room.sleeper;
     const rootAt = under ? room.sleeper.position : new Vector3(), yaw = under ? room.sleeper.rotation.y : 0, look = { dark: u.uDark.value, light: u.uLight.value, dust: u.uDust.value, strata: u.uStrata.value, dustAmount: u.uDustAmount.value, facet: u.uFacet.value };
-    const id = `rock ${[look.dark, look.light, look.dust].map((c: Color) => c.getHexString()).join()} ${look.strata} ${look.dustAmount} ${look.facet} ${m.side} ${own} ${under}`, double = m.side === 2;
+    const id = `rock ${[look.dark, look.light, look.dust].map((c: Color) => c.getHexString()).join()} ${look.strata} ${look.dustAmount} ${look.facet} ${m.side} ${own} ${under}`;
+    // The room draws the Sleeper from both sides, but its skin is closed down to 29 m under the sand and turned outward everywhere (counted), so nobody ever sees the inside.
+    const double = m.side === 2 && !under;
     if (own) {
       const off = g.getAttribute('aTexOff') as Attr, P = g.getAttribute('position') as Attr, v = new Vector3(), c = Math.cos(yaw), s = Math.sin(yaw), d = new Float32Array(n * 3);
       p.from.forEach((i, k) => { v.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld).sub(rootAt); d[k * 3] = P.getX(i) + off.getX(i) - (c * v.x - s * v.z); d[k * 3 + 1] = P.getY(i) + off.getY(i) - v.y; d[k * 3 + 2] = P.getZ(i) + off.getZ(i) - (s * v.x + c * v.z); });
