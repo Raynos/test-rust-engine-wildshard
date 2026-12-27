@@ -166,6 +166,8 @@ struct Kind {
     codes: Vec<JsString>,
     /// Which of its shaders were asked for.
     own: Shaders,
+    /// Its look from afar comes with the near shaders: `needs::on_phone`.
+    far_with_near: bool,
     /// The blocks of tiles without which its sky has no clouds.
     clouds: Vec<u32>,
     /// What it has on the card.
@@ -513,6 +515,7 @@ impl World {
         };
         let mut jobs = 0;
         for k in &mut kinds {
+            k.far_with_near = p.phone;
             if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
                 k.traits = own.clone();
                 k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
@@ -598,7 +601,7 @@ impl World {
         let source = Source {
             places: layout.places.iter().map(place).collect(),
             infos: kinds.iter().map(|k| k.brief.head.info()).collect(),
-            needs: kinds.iter().map(|k| k.brief.needs).collect(),
+            needs: kinds.iter().map(|k| if p.phone { needs::on_phone(k.brief.needs) } else { k.brief.needs }).collect(),
         };
         let mut zones_of = vec![Vec::new(); kinds.len()];
         for (i, p) in layout.places.iter().enumerate() {
@@ -2424,6 +2427,7 @@ impl Kind {
             },
             codes: Vec::new(),
             own: Shaders::All,
+            far_with_near: false,
             clouds: Vec::new(),
             at: At::default(),
             moved_at: f64::NAN,
