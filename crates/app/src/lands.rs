@@ -1,40 +1,122 @@
 //! What the menu and the map know of the world: which kind of zone stands in which cell, and good places
-//! to be in each. The page knows the same, and its scripts are the only place where it is written down:
-//! `web/menu.js` has the spots, `web/map.js` has what each zone looks like from above.
+//! to be in each. Each zone says that itself, and the page reads the same files of the world: `world.traits` has
+//! the spots, the names and the music, `world.map` has what each zone looks like from above.
 
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
-use std::sync::LazyLock;
+use std::sync::{PoisonError, RwLock};
 
 use client::flight::Pose;
 
 pub const CELL: f64 = 562.5;
 pub const HALF: f64 = CELL / 2.0;
-pub const HOME: &str = "village";
-const MENU: &str = include_str!("../../../web/menu.js");
-const MAP: &str = include_str!("../../../web/map.js");
 /// A zone's square on the map is cut into so many each way.
 const TOPS: usize = 32;
 /// Metres over what stands there, in the air and on foot.
 const OVER: f64 = 25.0;
 const STEP_DOWN: f64 = 2.0;
 
-fn between<'a>(text: &'a str, from: &str, to: &str) -> Option<&'a str> {
-    Some(text.split_once(from)?.1.split_once(to)?.0)
-}
-
 /// Metres in the zone, then the way one looks there.
 type Spot = [f64; 5];
-static SPOTS: LazyLock<HashMap<&str, Spot>> = LazyLock::new(|| {
-    let lines = between(MENU, "const SPOTS = {", "};").unwrap_or_default();
-    let spot = |line: &'static str| {
-        let (name, numbers) = line.trim().split_once(": [")?;
-        let numbers = numbers.split(']').next()?.split(',');
-        let numbers: Vec<f64> = numbers.map_while(|n| n.trim().parse().ok()).collect();
-        Some((name.trim_matches('"'), numbers.try_into().ok()?))
-    };
-    lines.lines().filter_map(spot).collect()
-});
+
+/// What the zones of a world say of themselves.
+#[derive(Default)]
+struct Known {
+    /// Where one begins. Empty as long as no world is there.
+    home: String,
+    zones: HashMap<String, Zone>,
+    /// Seconds of the loop for the roads.
+    roads: Option<f64>,
+}
+#[derive(Default)]
+struct Zone {
+    spot: Option<Spot>,
+    called: Option<String>,
+    inside: Option<String>,
+    music: Option<f64>,
+    facts: Option<Facts>,
+}
+impl Known {
+    fn read(traits: &str, map: &str) -> Known {
+        let mut known = Known::default();
+        for line in traits.split("\nzone ").next().unwrap_or_default().lines() {
+            match line.split_once(' ') {
+                Some(("home", name)) => known.home = name.trim().into(),
+                Some(("music", rest)) => known.roads = rest.strip_prefix("roads ").and_then(|s| s.parse().ok()),
+                _ => {}
+            }
+        }
+        for (name, lines) in parts(traits) {
+            let zone = known.zones.entry(name.into()).or_default();
+            for (what, rest) in lines.lines().filter_map(|l| l.split_once(' ')) {
+                match what {
+                    "view" => {
+                        let numbers = rest.split(' ').map_while(|n| n.parse().ok()).collect::<Vec<f64>>();
+                        zone.spot = numbers.try_into().ok();
+                    }
+                    "called" => zone.called = Some(rest.into()),
+                    "inside" => zone.inside = Some(rest.into()),
+                    "music" => zone.music = rest.parse().ok(),
+                    _ => {}
+                }
+            }
+        }
+        for (name, lines) in parts(map).filter(|p| p.1.starts_with("map 1\n")) {
+            known.zones.entry(name.into()).or_default().facts = Some(Facts::read(lines));
+        }
+        known
+    }
+}
+/// The parts of a text that has one for each zone.
+fn parts(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    let start = text.strip_prefix("zone ").into_iter();
+    let first = start.map(|t| t.split("\nzone ").next().unwrap_or_default());
+    let all = first.chain(text.split("\nzone ").skip(1));
+    all.filter_map(|p| p.split_once('\n'))
+}
+
+/// A world is opened once or twice in a program's life, so what it says may stay for good.
+static KNOWN: RwLock<Option<&'static Known>> = RwLock::new(None);
+/// Takes in `world.traits` and `world.map`, before anything asks for them.
+pub fn learn(traits: &str, map: &str) {
+    let known: &'static Known = Box::leak(Box::new(Known::read(traits, map)));
+    *KNOWN.write().unwrap_or_else(PoisonError::into_inner) = Some(known);
+}
+fn known() -> &'static Known {
+    #[cfg(test)]
+    return tests::known();
+    #[cfg(not(test))]
+    {
+        static NOTHING: std::sync::LazyLock<Known> = std::sync::LazyLock::new(Known::default);
+        let now = *KNOWN.read().unwrap_or_else(PoisonError::into_inner);
+        now.unwrap_or(&NOTHING)
+    }
+}
+fn zone(kind: &str) -> Option<&'static Zone> {
+    known().zones.get(kind)
+}
+/// The kind of zone where one begins. The world says it, and before one is there it is empty.
+pub fn home() -> &'static str {
+    &known().home
+}
+/// Seconds of a zone's loop of music, with the zone's name.
+pub fn loop_in(kind: &str) -> Option<(&'static str, f64)> {
+    let (name, zone) = known().zones.get_key_value(kind)?;
+    Some((name, zone.music?))
+}
+#[cfg(test)]
+pub fn with_music() -> Vec<&'static str> {
+    let all = known().zones.iter().filter(|z| z.1.music.is_some());
+    let mut all: Vec<&str> = all.map(|z| &z.0[..]).collect();
+    all.sort_unstable();
+    all
+}
+pub fn loop_of_roads() -> Option<f64> {
+    known().roads
+}
+fn spot_of(kind: &str) -> Option<Spot> {
+    zone(kind)?.spot
+}
 /// For a zone that has none.
 const ELSEWHERE: Spot = [0.0, 150.0, 265.0, 0.0, -0.38];
 
@@ -47,45 +129,37 @@ pub struct Facts {
     pub roads: Vec<Vec<[f64; 2]>>,
     low: f64,
     step: f64,
-    tops: &'static str,
-    stands: &'static str,
+    tops: String,
+    stands: String,
 }
-static FACTS: LazyLock<HashMap<&str, Facts>> = LazyLock::new(|| {
-    let all = between(MAP, "const KINDS = {", "\n  };").unwrap_or_default();
-    let mut found = HashMap::new();
-    for part in all.split("\n    \"").skip(1) {
-        let text = |name: &str| between(part, &format!("{name}: \""), "\"").unwrap_or_default();
-        let number = |name: &str| {
-            let rest = part.split_once(&format!("{name}: ")).map_or("", |p| p.1);
-            let end = rest.find([',', ' ', '\n']).unwrap_or(rest.len());
-            rest[..end].parse().unwrap_or(0.0)
+impl Facts {
+    fn read(lines: &str) -> Facts {
+        let text = |name: &str| {
+            let mut all = lines.lines().filter_map(|l| l.split_once(' '));
+            all.find(|l| l.0 == name).map_or("", |l| l.1)
         };
-        let Some((name, _)) = part.split_once('"') else {
-            continue;
-        };
+        let number = |name: &str| text(name).parse().unwrap_or(0.0);
         let colour = u32::from_str_radix(text("colour").trim_start_matches('#'), 16);
         let [_, r, g, b] = colour.unwrap_or(0x4a_5a_60).to_be_bytes();
-        let facts = Facts {
+        Facts {
             colour: [r, g, b],
             wide: number("wide"),
             roads: lines_of(text("roads")),
             low: number("low"),
             step: number("step"),
-            tops: text("tops"),
-            stands: text("stands"),
-        };
-        found.insert(name, facts);
+            tops: text("tops").into(),
+            stands: text("stands").into(),
+        }
     }
-    found
-});
+}
 static PLAIN: Facts = Facts {
     colour: [0x4a, 0x5a, 0x60],
     wide: 0.0,
     roads: Vec::new(),
     low: 0.0,
     step: 0.0,
-    tops: "",
-    stands: "",
+    tops: String::new(),
+    stands: String::new(),
 };
 /// From `M0 -250L1 -240L18 -212M250 0L...`.
 fn lines_of(path: &str) -> Vec<Vec<[f64; 2]>> {
@@ -97,7 +171,7 @@ fn lines_of(path: &str) -> Vec<Vec<[f64; 2]>> {
     path.split('M').skip(1).map(line).collect()
 }
 pub fn facts(kind: &str) -> &'static Facts {
-    FACTS.get(kind).unwrap_or(&PLAIN)
+    zone(kind).and_then(|z| z.facts.as_ref()).unwrap_or(&PLAIN)
 }
 
 /// The digits of the numbers in `tops` and `stands`.
@@ -106,7 +180,11 @@ fn digit(c: u8) -> Option<usize> {
     DIGITS.iter().position(|d| *d == c)
 }
 
+/// What people call it.
 pub fn name_of(kind: &str) -> String {
+    if let Some(called) = zone(kind).and_then(|z| z.called.clone()) {
+        return called;
+    }
     let word = |w: &str| {
         let mut all = w.chars();
         let first = all.next().map(|c| c.to_ascii_uppercase());
@@ -115,11 +193,8 @@ pub fn name_of(kind: &str) -> String {
     kind.split('-').map(word).collect::<Vec<_>>().join(" ")
 }
 pub fn inside(kind: &str) -> String {
-    if kind == HOME {
-        "in the village".into()
-    } else {
-        format!("in {}", name_of(kind))
-    }
+    let own = zone(kind).and_then(|z| z.inside.clone());
+    own.unwrap_or_else(|| format!("in {}", name_of(kind)))
 }
 
 pub type Cell = [i32; 2];
@@ -138,7 +213,7 @@ pub struct Lands {
 
 impl Lands {
     /// From the start of a world's own file, as in `crates/format/src/world.rs`.
-    pub fn read(file: &[u8], world: &str) -> Option<Lands> {
+    pub fn read(file: &[u8]) -> Option<Lands> {
         let number = |at: usize| {
             let four = file.get(at..at + 4)?;
             Some(u32::from_le_bytes(four.try_into().ok()?) as usize)
@@ -155,10 +230,7 @@ impl Lands {
         let name = |i: usize| {
             let at = from + i * stride + 40;
             let text = file.get(at..at + 40)?.split(|b| *b == 0).next()?;
-            let text = std::str::from_utf8(text).ok()?;
-            let bare = text.strip_prefix(world).and_then(|t| t.strip_prefix('-'));
-            let bare = bare.unwrap_or(text);
-            Some(bare.strip_suffix(".travel").unwrap_or(bare).to_string())
+            Some(format::world::zone_name(std::str::from_utf8(text).ok()?).to_string())
         };
         let names = (0..rows).map(name).collect::<Option<Vec<_>>>()?;
         let (stride, from, rows) = table(b"CELL")?;
@@ -215,7 +287,7 @@ impl Lands {
         own.map(|(cell, _)| cell)
             .min_by_key(|c| (c[0] - from[0]).pow(2) + (c[1] - from[1]).pow(2))
     }
-    /// The kinds that stand anywhere, in the order of the cards: the village first. With more of them
+    /// The kinds that stand anywhere, in the order of the cards: the one where one begins first. With more of them
     /// than there are cards, the nearest first.
     pub fn row(&self, from: Cell, cards: usize) -> Vec<String> {
         let is_there = |name: &&String| self.nearest(name, from).is_some();
@@ -227,7 +299,7 @@ impl Lands {
             };
             all.sort_by_cached_key(far);
         } else {
-            all.sort_by_key(|name| name != HOME);
+            all.sort_by_key(|name| name != home());
         }
         all
     }
@@ -280,7 +352,7 @@ impl Lands {
     /// The camera for a place that somebody chose on the map.
     pub fn pose_for(&self, p: &Place, heading: f64, on_foot: bool) -> Pose {
         let turn = self.turn_at(p.cell);
-        if !p.exact && turn == 0 && SPOTS.contains_key(&p.kind[..]) {
+        if !p.exact && turn == 0 && spot_of(&p.kind).is_some() {
             return spot_in(&p.kind, p.cell);
         }
         let [cx, cz] = p.cell.map(f64::from);
@@ -309,7 +381,7 @@ pub struct Place {
 }
 
 fn spot_in(kind: &str, cell: Cell) -> Pose {
-    let [x, y, z, yaw, pitch] = *SPOTS.get(kind).unwrap_or(&ELSEWHERE);
+    let [x, y, z, yaw, pitch] = spot_of(kind).unwrap_or(ELSEWHERE);
     let [cx, cz] = cell.map(f64::from);
     [0.0, cx, cz, x, y, z, yaw, pitch]
 }
@@ -454,41 +526,70 @@ pub fn tour(lands: &Lands, kinds: &[String]) -> Option<Flight> {
 }
 
 #[cfg(test)]
-pub fn made_up() -> Lands {
-    let kinds = ["village", "glowfen", "nalati", "cratefall"];
-    Lands {
-        names: kinds.map(String::from).to_vec(),
-        // 5 x 5 cells, the village in the middle, nothing in one corner.
-        stands: (0..25)
-            .map(|i| (i > 0).then_some((i + 4) % 4 % 4))
-            .collect(),
-        turns: vec![0; 25],
-        side: 5,
-        half: 2,
-    }
-}
-
-#[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
+    pub fn made_up() -> Lands {
+        let kinds = ["village", "glowfen", "nalati", "cratefall"];
+        Lands {
+            names: kinds.map(String::from).to_vec(),
+            // 5 x 5 cells, the village in the middle, nothing in one corner.
+            stands: (0..25)
+                .map(|i| (i > 0).then_some((i + 4) % 4 % 4))
+                .collect(),
+            turns: vec![0; 25],
+            side: 5,
+            half: 2,
+        }
+    }
+
+    /// The zones of this repository, as `wshard` and `tables` would write them: from each `zone.ts` the lines that matter here.
+    pub(super) fn known() -> &'static Known {
+        static ALL: std::sync::LazyLock<Known> = std::sync::LazyLock::new(|| {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let mut traits = std::fs::read_to_string(root.join("tools/world/world.head")).unwrap();
+            let mut map = String::new();
+            for folder in std::fs::read_dir(root.join("zones")).unwrap() {
+                let folder = folder.unwrap().path();
+                let Ok(own) = std::fs::read_to_string(folder.join("zone.ts")) else {
+                    continue;
+                };
+                let name = folder.file_name().unwrap().to_str().unwrap();
+                traits += &format!("zone {name}\ntraits 1\n");
+                for what in ["view", "music", "inside"] {
+                    let from = own.split_once(&format!("zone.{what}("));
+                    if let Some((said, _)) = from.and_then(|f| f.1.split_once(')')) {
+                        let said = said.replace(['[', ']', ',', '\''], " ");
+                        let said: Vec<&str> = said.split_whitespace().collect();
+                        traits += &format!("{what} {}\n", said.join(" "));
+                    }
+                }
+                if let Ok(own) = std::fs::read_to_string(folder.join("map.txt")) {
+                    map += &format!("zone {name}\n{own}");
+                }
+            }
+            Known::read(&traits, &map)
+        });
+        &ALL
+    }
+
     #[test]
-    fn the_pages_scripts_are_understood() {
-        assert_eq!(SPOTS.len(), 10);
-        assert_eq!(SPOTS["signal-dunes"], [-32.0, -4.0, 50.0, -0.484, -0.116]);
-        assert_eq!(FACTS.len(), 10);
-        for (kind, f) in FACTS.iter() {
-            assert!(SPOTS.contains_key(kind), "{kind}");
+    fn what_the_zones_say_is_understood() {
+        let whole = |z: &&Zone| z.spot.is_some() && z.music.is_some() && z.facts.is_some();
+        assert_eq!(known().zones.values().filter(whole).count(), 10);
+        assert_eq!(spot_of("signal-dunes"), Some([-32.0, -4.0, 50.0, -0.484, -0.116]));
+        for (kind, f) in known().zones.iter().filter_map(|(k, z)| Some((k, z.facts.as_ref()?))) {
             assert_eq!(f.tops.len(), TOPS * TOPS, "{kind}");
             assert_eq!(f.stands.len(), TOPS * TOPS * 2, "{kind}");
-            assert!(
-                f.wide >= 12.0 && f.step > 0.0 && f.roads.len() >= 2,
-                "{kind}"
-            );
+            assert!(f.wide >= 12.0 && f.step > 0.0 && f.roads.len() >= 2, "{kind}");
         }
         assert_eq!(facts("brasscap").colour, [0x9b, 0x61, 0x4b]);
         assert_eq!(facts("brasscap").roads[0][1], [1.0, -240.0]);
         assert_eq!(facts("nobody knows it").colour, [0x4a, 0x5a, 0x60]);
+        assert_eq!((home(), &inside("village")[..], &inside("sky-reach")[..]), ("village", "in the village", "in Sky Reach"));
+        let one = Known::read("world 1\nhome a\nzone a\ntraits 1\ncalled An A\n", "zone a\nmap 1\ncolour #010203\n");
+        assert_eq!(one.zones["a"].called.as_deref(), Some("An A"));
+        assert_eq!(one.zones["a"].facts.as_ref().map(|f| f.colour), Some([1, 2, 3]));
     }
 
     #[test]

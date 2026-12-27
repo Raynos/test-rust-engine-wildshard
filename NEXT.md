@@ -11,11 +11,11 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 
 | What | State |
 |---|---|
-| Page | release 49, `06da2cd4`, online since 27 December, 09:05 |
-| Mac app | 0.49.0, 472 MB, both chips, not offered for download (section 2) |
+| Page | release 50, `194668ba`, online since 27 December, 11:15 |
+| Mac app | 0.50.0, 471 MB, both chips, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| Notes and faults | [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
 | **The plan** | [docs/engine-2.6.md](docs/engine-2.6.md): goal, nine objectives, and all that comes after |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
@@ -149,8 +149,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
 ### A release
 
 1. Everything is committed. Page, tables, app and server come from that one commit.
-2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. Then raise `MADE` in
-   `tools/pages/names.ts`, if a single byte of the world's files changed.
+2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. The names of the world's files
+   follow from it: whatever has the bytes of the release online keeps its name, and all else is called after what is in it.
    After a change in `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file, and the page
    tests alone don't see when the two disagree. In 50 one test was red for it.
    Before the page is built, run `tools/app/builds.sh`: the Mac app has to compile from the same commit. 50 went online without its
@@ -326,8 +326,9 @@ Then, on top and each with its own tests:
 ### 3.7 Light in the other zones
 
 - **Why:** Nalati's light is ready and only came too late for 45, and at night the neighbours of Glowfen are as bright as at noon.
-- **Branch:** `wip/nalati45`, `82e2eaa543d1f88fb719baad3de02522473e40b5`. A zone gets the light by an entry in `GOES` in
-  `crates/client/src/looks.rs`; `?looks=1` turns it on everywhere on a page that is built here.
+- **Branch:** `wip/nalati45`, `82e2eaa543d1f88fb719baad3de02522473e40b5`. A zone gets the light by `zone.look({ ... })` in
+  its own `zone.ts`; what stands in `zone.tryLook({ ... })` only shows with `?looks=1`, on a page that is built here. Then `wshard traits`
+  and `tables`: no zone has to be cooked or loaded again for it.
 - **Proven:** Nalati on 45's files: 0.17 M more at the start, 0.29 M in the west (0.3 are allowed), no more late pictures.
 - **Missing:** the same on 46's page. Brasscap and Driftwood look right with it, but on foot too many pictures come late.
 - **First:** `git cherry-pick eefa28757b39c480e644221ef0f3b8dd9abb4af8`

@@ -16,7 +16,7 @@ use client::report::{FrameRow, Now, frame};
 use stand::{Canvas, Shot};
 
 use crate::Asked;
-use crate::lands::Lands;
+use crate::lands::{self, Lands};
 use crate::losses::{Losses, Verdict, without_losses};
 use crate::music::Music;
 use crate::quit::{CARD, quit};
@@ -615,11 +615,14 @@ pub fn leave(engine: &Engine) {
 pub fn lands(a: &Asked) -> Lands {
     let world = a.query.split('&').find_map(|o| o.strip_prefix("world="));
     let world = world.unwrap_or("world");
-    let file = stand::path_of(&format!("{world}.wsworld"));
-    let file = file.and_then(|f| std::fs::read(f).ok());
-    // As it goes online it is packed.
-    let file = file.and_then(|f| client::pieces::unpacked(f).ok());
-    let lands = file.and_then(|f| Lands::read(&f, world));
+    let read = |end: &str| {
+        let file = stand::path_of(&format!("{world}.{end}"))?;
+        // As it goes online it is packed.
+        client::pieces::unpacked(std::fs::read(file).ok()?).ok()
+    };
+    let text = |end| read(end).and_then(|t| String::from_utf8(t).ok()).unwrap_or_default();
+    lands::learn(&text("traits"), &text("map"));
+    let lands = read("wsworld").and_then(|f| Lands::read(&f));
     lands.unwrap_or_default()
 }
 

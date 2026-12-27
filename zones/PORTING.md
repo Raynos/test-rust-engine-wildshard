@@ -23,7 +23,22 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
 | `zone.ts`               | Puts it together: movers, solids, lamps, light    |
 | `viewer/`, `tools/`     | Pictures beside the room's, and the checks        |
 
+After copying from a newer room: `node tools/world/src/rooms.ts --write <zone>`. A test keeps a merge from putting the zone back.
+
 `convert.ts` and `shaders/` are where the work is. `zone.ts` is 70 lines.
+
+## What the zone says of itself
+
+Nothing outside the zone's folder knows it. In `zone.ts`:
+
+- `zone.hero`, `zone.mount`: who one is here, and what H calls.
+- `zone.look`, `zone.tryLook`: how its light is finished.
+- `whole`, `shapes`, `inShade` at a field: what a meadow needs so that it doesn't thin out too near.
+- `zone.underfoot`: the shaders that the ground wears, or phones paint it plainly.
+- `zone.view`, `zone.music`, `zone.inside`: for the menu.
+- `zone.mustHave('shade')`: the page isn't put together without it.
+
+Beside it: `menu/`, `map.txt`, `credits.txt` and `heroes/`. `wshard traits <zone>` writes all that is text in seconds, without a cook.
 
 ## The recipe
 
@@ -53,6 +68,9 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
 9. **Match the colour,** then slim. In that order: colour hides behind geometry changes.
 10. **Check:** `wshard check`, `compare-room` with `SKY_REACH_SLIM=0`, `record-motion check`, and all
     12 pictures by eye, at full size.
+
+**A new version of the room is a new hero, too.** Its recipe is in the zone's `heroes/`, and takes the body out of the room. Run
+`wshard hero` on it, and show the old and the new one as a pair before the new file goes out.
 
 ## How long it took
 

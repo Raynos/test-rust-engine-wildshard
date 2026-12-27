@@ -1,17 +1,18 @@
-// Is there a file for each piece that `web/music.js` names, and is it as long as the script thinks?
+// Is there a file for each piece that a zone or the world names, and is it as long as they say?
 //
-//   node tools/music/whole.ts [folder, out/music] [music.js]
+//   node tools/music/whole.ts [folder, out/music]
 //
 // Without a browser and without a sound. Ends with 1 if something is missing, too long, or left over.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { lengths } from './lengths.ts';
 
-const root = join(import.meta.dirname, '../..'), [folder = join(root, 'out/music'), page = join(root, 'web/music.js')] = process.argv.slice(2);
-const script = readFileSync(page, 'utf8'), EDGE = Number(/EDGE = ([\d.]+)/.exec(script)![1]), MOST = 1.5e6;
-const loops = new Map([.../const LOOPS = \{([\s\S]*?)\};/.exec(script)![1]!.matchAll(/'([a-z-]+)': ([\d.]+)/g)].map((m) => [`music-${m[1]}.m4a`, Number(m[2])]));
+const root = join(import.meta.dirname, '../..'), [folder = join(root, 'out/music')] = process.argv.slice(2);
+const script = readFileSync(join(root, 'web/music.js'), 'utf8'), EDGE = Number(/EDGE = ([\d.]+)/.exec(script)![1]), MOST = 1.5e6;
+const loops = new Map(lengths().map(([name, seconds]) => [`music-${name}.m4a`, seconds]));
 const there = new Set(readdirSync(folder).filter((n) => /^music-.*\.m4a$/.test(n))), wrong: string[] = [];
 let bytes = 0;
-if (!loops.size) wrong.push(`${page} names no piece`);
+if (!loops.size) wrong.push('nobody names a piece');
 for (const [name, secs] of loops) {
   if (!there.delete(name)) { wrong.push(`${name} is missing`); continue; }
   const data = readFileSync(join(folder, name)), head = data.indexOf('mvhd');

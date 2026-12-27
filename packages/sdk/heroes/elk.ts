@@ -10,7 +10,7 @@ import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, tallOf, tidy, usedPaints, writeWebp, type Hero, type HeroBone, type HeroClip, type HeroPaint, type HeroRecipe, type HeroSurface, type Shot, type Watched } from '../src/hero-kit.ts';
 import type { HeroLevel } from '../src/hero.ts';
 import type { Pixels } from '../src/png.ts';
-import { clamp, layFlat, mix, root, smooth, type Cloth } from './drifter-paint.ts';
+import { clamp, layFlat, mix, root, smooth, type Cloth } from '../src/hero-cloth.ts';
 import { groomed } from './elk-paint.ts';
 import { SEATS } from './horse.ts';
 

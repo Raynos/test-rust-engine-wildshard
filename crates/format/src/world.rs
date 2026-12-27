@@ -315,6 +315,12 @@ pub fn plan_of(mut from: impl std::io::Read) -> Result<(Vec<String>, Vec<u32>)> 
     Ok((names, cells))
 }
 
+/// What a zone is called, from the name of its file: all of it before `.wshard`. The one way to get it: `my.zone.wshard` is `my.zone`
+/// and `four-woods` isn't `woods`, wherever one asks.
+pub fn zone_name(file: &str) -> &str {
+    file.strip_suffix(".wshard").unwrap_or(file)
+}
+
 impl<'a> World<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let bad = |s| Err(Error::Bad(s));
@@ -521,6 +527,18 @@ mod tests {
         let packed = ruzstd::encoding::compress_to_vec(&file[..], as_it_is);
         for f in [&file, &packed] {
             assert_eq!(plan_of(opened(f).unwrap()).unwrap().1, of);
+        }
+    }
+}
+
+#[cfg(test)]
+mod names {
+    use super::zone_name;
+
+    #[test]
+    fn a_zone_has_one_name() {
+        for (file, name) in [("woods.wshard", "woods"), ("my.zone.wshard", "my.zone"), ("four-woods.wshard", "four-woods"), ("woods", "woods")] {
+            assert_eq!(zone_name(file), name);
         }
     }
 }

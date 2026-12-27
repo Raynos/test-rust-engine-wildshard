@@ -76,7 +76,8 @@ pub struct ZoneRow {
     pub box_min: [f32; 4],
     /// `w` is ours: how much of that picture shows, 0 to 1.
     pub box_max: [f32; 4],
-    /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round.
+    /// What the fog's colour turns to towards the sun. `w`: power, 0 for one colour all round. Under 0 it is a veil
+    /// instead, over what is painted: its colour, and by how much a metre of it thins what lies behind, `exp(w * metres)`.
     pub sun_fog: [f32; 4],
     /// Ours, and not in a zone's file. `x`: 1 where things in the shade get all the light of sky and
     /// ground, 0 where the cook's share of open sky dims it. Between the two the zone's own shaders give that part back,
@@ -117,7 +118,7 @@ pub struct InstanceRow {
 }
 
 impl InstanceRow {
-    /// The first space of its zone, with how much sun and sky reach it.
+    /// The first space of its zone, with how much of sun and sky gets to it.
     pub fn space(first: u32, light: [u8; 2]) -> u32 {
         debug_assert!(first < 1 << 16);
         first | (light[0] as u32) << 16 | (light[1] as u32) << 24
@@ -603,7 +604,7 @@ impl PoolSizes {
         pages: 49_152,
         // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
         tiles: 13_312,
-        // 4 MiB. Brasscap's roads have 121.
+        // 4 MiB. a town's roads have 121.
         numbers: 256,
         placed: 393_216,
         seen: 393_216,

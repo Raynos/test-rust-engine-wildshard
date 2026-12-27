@@ -74,7 +74,7 @@ pub enum Known {
 /// A request's ticket: the highest bit, the kind of zone, and a page + 1, or 0 for tables.
 pub const TICKET: u32 = 1 << 31;
 /// In a ticket: the page's own inhabitants have asked, and not the player's feet.
-pub const VILLAGE: u32 = 1 << 30;
+pub const FOLK: u32 = 1 << 30;
 
 /// What the player reads while they wait for solid shapes, by `Way`. `refused`: the server has asked for a pause, and
 /// that can take minutes. `glass`: a phone has no keys, but the buttons of `web/touch.js`, and those have names.
@@ -115,7 +115,7 @@ pub fn ticket(ask: Ask) -> u32 {
     TICKET | zone << 16 | page
 }
 pub fn ask_of(ticket: u32) -> Ask {
-    let zone = (ticket & !(TICKET | VILLAGE)) >> 16;
+    let zone = (ticket & !(TICKET | FOLK)) >> 16;
     match ticket & 0xffff {
         0 => Ask::Tables { zone },
         page => Ask::Page {

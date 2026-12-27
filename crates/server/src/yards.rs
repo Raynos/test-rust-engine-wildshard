@@ -65,6 +65,8 @@ pub struct Yards {
     watch: fn() -> f64,
     /// Solid shapes that whoever has them should bring: `Yards::put`. Only for zones of `Yards::add`.
     pub wants: Vec<Ask>,
+    /// The zones whose things nobody can push, and why, in words.
+    pub left_out: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -133,13 +135,14 @@ impl Yards {
         let named = |name: &str| {
             names
                 .iter()
-                .position(|n| n.trim_end_matches(".wshard") == name)
+                .position(|n| format::world::zone_name(n) == name)
         };
         let (mut pages, mut kinds, mut place) = (
             Touch::new().into_pages(),
             Vec::new(),
             vec![NONE; names.len()],
         );
+        let mut left_out = Vec::new();
         // An old world has none.
         let mut carries = match text("carries") {
             Ok(t) => Carries::read_all(&t).map_err(|e| format!("{world}.carries: {e}"))?,
@@ -150,11 +153,17 @@ impl Yards {
             .filter(|l| !l.1.is_empty())
         {
             let Some(zone) = named(&name) else { continue };
-            if loose.len() > MOST_THINGS || kinds.len() == CELLS {
-                return Err(format!(
-                    "{name}: {} loose things, or zones that have some, are too many",
-                    loose.len()
-                ));
+            // The others go on: one zone more must not take the crates of all.
+            let why = if loose.len() > MOST_THINGS {
+                format!("it has {}, and {MOST_THINGS} is the most", loose.len())
+            } else if kinds.len() == CELLS {
+                format!("{CELLS} zones before it have some, and that is the most")
+            } else {
+                String::new()
+            };
+            if !why.is_empty() {
+                left_out.push(format!("{name}: nobody can push its loose things: {why}"));
+                continue;
             }
             let mut decks = carries.iter_mut().filter(|c| c.0 == name).map(|c| &mut c.1);
             let decks = decks.next();
@@ -184,6 +193,7 @@ impl Yards {
             .collect();
         let mut all = Self::of(pages, kinds, cells);
         all.watch = seconds_here;
+        all.left_out = left_out;
         Ok(all)
     }
 
@@ -249,6 +259,7 @@ impl Yards {
             stats: Stats::default(),
             watch: || 0.0,
             wants: Vec::new(),
+            left_out: Vec::new(),
         }
     }
 

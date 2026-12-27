@@ -4,24 +4,11 @@
 // A plain script and not a module, so that it stands on the screen before anything else is asked
 // for. It comes before `loading.js` in the page, because it must hear the keys first.
 (() => {
-  /** Where the camera stands in each kind of zone: metres in the zone, then the way it looks.
-   *  The pictures in `web/menu/` are taken from here. A zone without a line gets ELSEWHERE. */
-  const SPOTS = {
-    village: [-74, 2.433, 88, -0.785, 0],
-    brasscap: [-21, 3.4, -196, 3.088, 0.011],
-    cratefall: [-10, 3, 1.5, 1.541, 0.08],
-    driftwood: [-62, 4.5, 122, 0.49, -0.015],
-    nalati: [30, 24, 120, 0.359, -0.039],
-    mossgate: [-14, -8, 52, -1.004, -0.096],
-    "signal-dunes": [-32, -4, 50, -0.484, -0.116],
-    "sky-reach": [-20, 45, 150, 0.278, -0.255],
-    "pine-hollow": [-14, 225.5, -10, -2.313, -0.077],
-    glowfen: [-36, 1.4, -14, 0.464, 0.045],
-  };
+  /** Where the camera stands in a zone that doesn't say a better place, `spotOf`: metres in the zone, then the way it looks. */
   const ELSEWHERE = [0, 150, 265, 0, -0.38];
-  const HOME = "village";
-  /** What the world's files end in online, such as "-43": `tools/pages/names.ts`. */
-  const MADE = document.querySelector("meta[name=made]")?.content ?? "";
+  /** What a file of the world is called: online its name says what is in it, and the page has the list. `tools/pages/names.ts`. */
+  const fileOf = (name, ending) => (document.querySelector("meta[name=made]")?.content ?? "").split(" ")
+    .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world", OLD_WORLDS = [WORLD, "all", "81-four"];
   const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
@@ -66,18 +53,22 @@
   const option = (name) => new URLSearchParams(location.search).get(name);
   /** Until one picture has faded into the next. Before `data-ready` nothing fades, it cuts. */
   const fade = () => sleep(root.dataset.ready === undefined ? 0 : SWAP_MS);
-  /** `81-four-pine-hollow` in the world `81-four`, and `all-pine-hollow`, are `pine-hollow`. */
-  const kindOf = (file, world) => (file.startsWith(`${world}-`) ? file.slice(world.length + 1) : file).replace(/\.travel$/, "");
-  const nameOf = (kind) => kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-  const inside = (kind) => (kind === HOME ? "in the village" : `in ${nameOf(kind)}`);
+  /** One name for a zone, everywhere: that of its file. */
+  const kindOf = (file) => file.replace(/\.wshard$/, "");
+  /** What each zone says of itself, by the name of its file, and under "" what the world says: lines of words. The engine
+   *  reads the same file, `crates/client/src/traits.rs`. Empty until it is here. */
+  let traits = new Map();
+  const says = (zone, what) => traits.get(zone)?.find(([w]) => w === what)?.slice(1);
+  const nameOf = (kind) => says(kind, "called")?.join(" ") ?? kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  const inside = (kind) => says(kind, "inside")?.join(" ") ?? `in ${nameOf(kind)}`;
   const homeWide = matchMedia("(max-aspect-ratio: 62/100)").matches ? "./loading-tall.webp" : "./loading.webp"; // as in index.html
-  const picture = (kind, wide) => (wide && kind === HOME ? homeWide : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
+  const picture = (kind, wide) => (wide && isHome(kind) ? homeWide : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
 
   // ---- what the menu knows -------------------------------------------------------------------
 
   /** `title`, then `waiting` if somebody plays before the world is there, then `flying` or `paused`. */
   let mode = "title";
-  let chosen = HOME;
+  let chosen = "";
   /** The list of kinds and cells from the world file: `stands` says for each cell which kind is there.
    *  Walked when the world opens and when somebody chooses, travels or pauses, never in a frame. */
   let world = null;
@@ -93,7 +84,7 @@
   /** What was asked for before the world was there: the benchmark or the tour. */
   let later = null;
   /** For `web/benchmark.js`, and `place()` for whatever goes with the place where the player is. */
-  window.menuWorld = { kinds, spots: SPOTS, place };
+  window.menuWorld = { kinds, spotOf, says, place, mapOf };
   /** Fingers and no mouse. Then the numbers stay away unless one asks for them. */
   const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
   /** Whether it was a finger that pressed last: a laptop can have both. */
@@ -102,6 +93,8 @@
   const numbers = () => saved.numbers ?? !touch;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
+  // The first pages saved true for the only hero there was, and false for the spirit.
+  if (typeof saved.hero === "boolean" || saved.hero === 1) saved.hero = saved.hero ? "rook" : "spirit";
 
   const engine = () => window.engine2;
   /** All of the world is there. */
@@ -112,12 +105,56 @@
   let steered = false;
   /** Somebody flies, or did: early, or because all is here. */
   let entered = false;
-  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. */
-  const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
+  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. On a phone in
+   *  low graphics the first view is enough, `light`: the rest comes in flight, and there is no second button. */
+  const allHere = () => {
+    const now = window.loadingScreen?.progress?.();
+    return !!engine() && (now?.enough || (now?.ready ?? steers()));
+  };
+  const light = () => !!window.loadingScreen?.progress?.().light;
   /** Every zone is there in simple form, and the rest is still coming: enough to fly early. A place away
    *  from the start only if the engine takes a camera already. */
-  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (chosen === HOME || steers());
+  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !light() && !allHere() && (isHome(chosen) || steers());
   const canFly = () => entered || allHere();
+
+  function readTraits(text) {
+    let now = [];
+    const all = new Map([["", now]]);
+    for (const line of text.split("\n")) {
+      const [what, ...words] = line.trim().split(/\s+/);
+      if (what === "zone") all.set(words[0], now = []);
+      else if (what) now.push([what, ...words]);
+    }
+    return all;
+  }
+  /** The words behind the first line of a zone that begins so. */
+  /** Where one begins. The world says so, and before it has, "" is that place. */
+  const isHome = (kind) => kind === "" || (!!kind && kind === says("", "home")?.[0]);
+  /** A good view of a zone: metres in it, then the way one looks. The zone says it, `zone.view` in its TypeScript. */
+  function spotOf(kind) {
+    const spot = says(kind, "view")?.map(Number);
+    return spot?.length === 5 && spot.every(Number.isFinite) ? spot : undefined;
+  }
+  /** A text with a part for each zone: it lies beside the world, or beside each zone in the address. Empty if it isn't there. */
+  async function textOf(world, zone) {
+    const zones = option("zone")?.split(","), get = async (url) => { const answer = await fetch(url); return answer.ok ? answer.text() : ""; };
+    return zones ? (await Promise.all(zones.map(async (z) => `zone ${z}\n${await get(zone(z))}`))).join("\n") : get(world);
+  }
+  /** Online the page has it already. */
+  async function traitsOf(file) {
+    const all = await textOf(`./data/${fileOf(file, "traits")}`, (z) => `./data/${z}.traits`);
+    if (all) traits = readTraits(all);
+  }
+  /** What the zones are from above, for `map.js`: `tools/map/pictures.ts`. */
+  function mapOf() {
+    return textOf(`./data/${fileOf(option("world") ?? WORLD, "map")}`, (z) => `./data/${z}.map`);
+  }
+  /** Whom one can be in this world: name, text and the zone where they live. The spirit is everywhere the first. */
+  function heroes() {
+    const lives = new Map([...traits].flatMap(([zone, lines]) => (zone ? lines.filter(([what]) => what === "hero").map(([, name, ...text]) => [name, [text.join(" "), says(zone, "called")?.join(" ") ?? ""]]) : [])));
+    const names = new Set(["spirit", ...(traits.get("") ?? []).filter(([what]) => what === "hero").map(([, name]) => name), ...lives.keys()]);
+    return [...names].map((name) => [name, ...(name === "spirit" ? ["Spirit", ""] : lives.get(name) ?? [nameOf(name), ""])]);
+  }
 
   /** Which zones the world has, and which one stands in each cell: -1 is an empty one. Online the page says it
    *  itself, so nothing has to come first. `tools/pages/online.ts` writes it. */
@@ -125,7 +162,8 @@
     const list = file === WORLD && document.getElementById("zones");
     if (!list) return null;
     try {
-      const { names, cells, turns } = JSON.parse(list.textContent);
+      const { names, cells, turns, traits: said } = JSON.parse(list.textContent);
+      if (said) traits = readTraits(said);
       const stands = Int32Array.from(cells, (letter) => (letter === "." ? -1 : parseInt(letter, 36)));
       if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands, turns };
     } catch { /* not ours: the world file says it as well */ }
@@ -135,7 +173,7 @@
   /** The same from the start of the world's own file, `crates/format/src/world.rs`. */
   async function zonesInFile(file) {
     // Not through the cache: the engine asks for the same file, and one would wait for the other.
-    const answer = await fetch(`./data/${file}${MADE}.wsworld`, { cache: "no-store" });
+    const answer = await fetch(`./data/${fileOf(file, "wsworld")}`, { cache: "no-store" });
     if (!answer.ok) return null;
     const reader = answer.body.getReader();
     let bytes = new Uint8Array(0);
@@ -179,12 +217,12 @@
       many[kind]++;
       cells++;
     }
-    const name = (kind) => kindOf(names[kind], file);
+    const name = (kind) => kindOf(names[kind]);
     world = window.menuWorld.world = { stands, turns, many, cells, side, half, name };
     row = line([0, 0]);
     const near = nearest([0, 0]);
     kinds = window.menuWorld.kinds = new Map(row.slice(0, CARDS).map((kind) => [name(kind), [near[kind]]]));
-    if (numberOf(chosen) < 0) chosen = row.length ? name(row[0]) : HOME;
+    if (numberOf(chosen) < 0) chosen = row.length ? name(row[0]) : "";
     showKind(chosen);
     choose(chosen);
     items["Fly by itself"].button.hidden = !tour();
@@ -207,7 +245,7 @@
       const away = new Map(all.map((kind) => [kind, far(kind)]));
       return all.sort((a, b) => away.get(a) - away.get(b));
     }
-    return all.sort((a, b) => (world.name(b) === HOME) - (world.name(a) === HOME));
+    return all.sort((a, b) => isHome(world.name(b)) - isHome(world.name(a)));
   }
   /** The number of a kind by its name, or -1. */
   function numberOf(kind) {
@@ -223,7 +261,7 @@
   /** The spot of a kind of zone, in the cell nearest to `from`, as `engine2.pose()` takes it. */
   function spot(kind, from = [0, 0]) {
     const number = numberOf(kind);
-    return [0, ...(number < 0 ? [0, 0] : nearest(from)[number]), ...(SPOTS[kind] ?? ELSEWHERE)];
+    return [0, ...(number < 0 ? [0, 0] : nearest(from)[number]), ...(spotOf(kind) ?? ELSEWHERE)];
   }
 
   /** A slow way to the side and back with the eye on the same place, for ever. */
@@ -340,7 +378,7 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || chosen === HOME ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
+  const startFact = () => (window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : light() ? "Starts with the first view" : "Starts once everything is here");
   function choose(kind) {
     const other = kind !== chosen;
     chosen = kind;
@@ -368,7 +406,7 @@
     note?.remove();
   }
   /** Nothing to wait for: the engine drew this view before it let anybody fly. */
-  const homeAlready = (kind) => atStart && kind === HOME && here().kind === HOME;
+  const homeAlready = (kind) => atStart && isHome(kind) && isHome(here().kind);
 
   /** The still picture first; then, if the engine draws already, its own from the same place. */
   async function show() {
@@ -508,7 +546,7 @@
     set(cardsHelp, "Enter goes there, Esc resumes");
     // It would count the download as well.
     items.Benchmark.button.disabled = !allHere();
-    set(items.Benchmark.fact, allHere() ? "one minute" : "when all is here");
+    set(items.Benchmark.fact, allHere() ? "one minute" : light() ? "with the first view" : "when all is here");
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
@@ -545,7 +583,7 @@
     const mine = ++turn, from = way.poses[0];
     setMode("arriving");
     root.classList.remove("live");
-    await still(kindAt([from[1], from[2]]) ?? HOME);
+    await still(kindAt([from[1], from[2]]) ?? "");
     await fade();
     await untilItSteers();
     if (mine !== turn) return;
@@ -716,7 +754,7 @@
     }
     rows.push(musicRow());
     if (engine()?.callMe) rows.push(nameRow());
-    if (!engine() || engine().heroes) rows.push(...heroRow());
+    rows.push(...heroRow());
     return [...rows, ...savedRow(), ...detailsRow(), creditsRow()];
   }
 
@@ -844,22 +882,21 @@
     return make("div", "setting", make("span", "", "Music"), make("div", "slide", range, now));
   }
 
-  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The engine says who there is, `crates/client/src/who.rs`. */
+  /** Whom one walks as: the spirit on the roads and in each zone its hero, or always the same. All are seen from behind, come after PLAY, and maybe not at all. The world says who there is: `heroes()`. */
   function heroRow() {
-    // Older pages saved true for Rook and false for the spirit.
-    const named = (who) => ({ true: "rook", false: "spirit", 1: "rook" })[who] ?? who, now = named(saved.hero ?? new URLSearchParams(location.search).get("hero"));
+    const now = saved.hero ?? option("hero");
     const help = make("p", "", "The graphics card or the server doesn't show anybody this time. You see through your own eyes."), homes = make("p"), place = make("div");
     help.hidden = true;
     const fill = () => {
-      const all = engine().heroes.split("\n").map((line) => line.split("\t")), zones = all.filter(([, , zone]) => zone);
+      const all = heroes(), zones = all.filter(([, , zone]) => zone);
       const on = all.some(([name]) => name === now) ? now : "auto";
       place.replaceChildren(choices("Walk as", on, [["Automatic", "auto"], ...all.map(([name, text]) => [text, name])], (to) => { saved.hero = to; if (entered) engine()?.hero?.(to); save(); }));
       homes.textContent = `Automatic: the spirit on the roads, and in a zone its hero: ${zones.map(([, text, zone]) => `${text} in ${zone}`).join(", ")}.`;
     };
-    if (engine()) fill();
+    if (traits.size) fill();
     void (async () => {
       do {
-        if (!homes.textContent && engine()) fill();
+        if (!homes.textContent && traits.size) fill();
         help.hidden = engine()?.hero?.() !== "failed";
         await sleep(500);
       } while (help.isConnected);
@@ -923,6 +960,7 @@
     if (why) console.warn(`The saved world can't be removed: ${why.message}`);
     set(comeText, why ? "Another tab has the saved world open" : "The saved world is removed");
     refused = !!why;
+    if (!why) window.loadingScreen?.removed?.();
     set(playFact, startFact());
     play.disabled = false;
     if (!sheet) play.focus({ preventScroll: true });
@@ -1017,10 +1055,10 @@
     const now = window.loadingScreen?.progress?.();
     if (!now) return;
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
-    set(comeText, now.trouble || now.moving || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    set(comeText, now.trouble || now.moving || (now.light ? now.near || "Loading" : null) || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
     // Before it works it says what it waits for, where the loading screen knows that.
-    const can = early(), waits = can || !now.near ? "" : now.near;
+    const can = early(), waits = can || now.light || !now.near ? "" : now.near;
     soon.hidden = !can && !waits;
     soon.disabled = !can;
     soon.children[1].hidden = !!waits;
@@ -1031,6 +1069,7 @@
     const loading = window.loadingScreen;
     // It may have an error to tell already, and its buttons must work then.
     if (loading?.progress?.().fault) return leave();
+    if (mode === "title" && !window.held) set(playFact, startFact());   // what it waits for, the loading screen knows
     if (loading) {
       // An error is the loading screen's to tell, and nothing may lie over it.
       const fail = loading.fail;
@@ -1047,6 +1086,7 @@
       document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
     }
     items.Benchmark.button.hidden = !window.benchmark || !!window.held;
+    if (!traits.size) traitsOf(named).catch((e) => console.warn(`The menu can't read what the zones say: ${e.message}`));
     // Test tools name a world or a single zone in the address. Nothing in the page writes there.
     if (!option("zone") && !onPage) {
       zonesInFile(named).then((found) => { if (found) useZones(found, named); }).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
@@ -1069,7 +1109,7 @@
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
     root.dataset.flies = "";
-    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Finer detail is still arriving.");
+    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Detail is coming.");
     if (mode === "title") set(playFact, startFact());
     // Until all of the world is there, nothing may fade: see `menu.css`.
     void (async () => {
@@ -1086,7 +1126,7 @@
     } else if (mode === "title") {
       engine().overlay?.(false);
       void show();
-    } else if (chosen === HOME || numberOf(chosen) < 0) fly();
+    } else if (isHome(chosen) || numberOf(chosen) < 0) fly();
     else void arrive(chosen);
   }
   /** For good: the page goes on without a menu. */

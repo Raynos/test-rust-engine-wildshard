@@ -56,7 +56,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     if (layer >= 80) return material(W.litter, { base: maps.base(T.LITTER), glow: light[at].glow }, { ...CUT, cutoff: .5 });
     if (layer >= 64) return material(W.decal, { base: maps.decalSheet, glow: light[at].glow }, { ...CUT, cutoff: .5 });
     // (in the halls even plain things may be a wet floor: planks, gratings, the bilge's water)
-    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? DOUBLE : {});
+    const [own, more] = PAINT[layer] ?? [W.plain], s = own === W.plain && at !== 'outside' ? W.paving : own; return material(s, { base: maps.base(layer), detail: maps.detail(layer), ...lamps(at), ...(s === W.paving ? wet(at) : {}), ...more }, sides === 2 ? DOUBLE : own === W.rock && at === 'outside' ? { far: { look: 'rock', turns: { noise: .03 } } } : {});
   };
   const NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k.toLowerCase()])), nameOf = (l: number): string => (l >= 100 ? 'leaves' : l >= 80 ? 'fallen leaves' : l >= 64 ? 'marks' : NAMES[l] ?? `layer ${l}`);
   const setUv = (h: Heap, layer: number, u: number, v: number): void => { if (layer >= 64 && layer < 80) { const d = layer - 64; h.U.push((d % 4 + u) / 4, (Math.floor(d / 4) + 1 - v) / 4); } else { const k = layer === T.BRICK ? .52 : 1; h.U.push(u * k, v * k); } };
@@ -131,7 +131,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   // (its index holds a coarser set and one for shadows as well, behind the one that is drawn)
   const lands: Mesh[] = [];
   /** Cuts the land away where a shaft comes up. */
-  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
+  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside }, { far: { look: 'land', turns: { noise: .011, rock: .0126 } } })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
 
   // ---- everything else, by the material it was drawn with ----
   const shapes = new Map<string, { layer: number; g: BufferGeometry }[]>(), plains = new Map<string, BufferGeometry>(), pics = new Map<Texture, Texture>(), loose = new Map<Object3D, Object3D>(), box = new Vector3(), odd: Record<string, number> = {};

@@ -30,6 +30,10 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     space.add(worlds[p]);
   }
   zone.halo(plain(room.light.sky.horizon));
+  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.view([-10, 3, 1.5], 1.541, 0.08); zone.music(114.2856875);
+  zone.underfoot('land');
+  zone.hero('rook'); zone.tryLook({ frame: { dark: .166, from: .2 } });
   const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds);
   const moving = movers(zone, spaces, room, loose, dress);
   for (const p of PLACES) if (p !== 'outside') { const f = fewer(worlds[p], INDOORS); moving.push(`${p}: ${f.things} little things in ${f.shapes} shapes, ${f.more} triangles more`); }

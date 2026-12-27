@@ -1,0 +1,2 @@
+Rook's head comes from MakeHuman, https://github.com/makehumancommunity,
+which its team and contributors gave to everybody (CC0 1.0). Thank you.

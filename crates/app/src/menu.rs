@@ -7,7 +7,7 @@ use egui::{
     TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
-use crate::lands::{HOME, Lands, inside, name_of};
+use crate::lands::{Lands, home, inside, name_of};
 use crate::look::{self, AMBER, CYAN, Face, NAVY, Pictures, TEXT, Type, dim, faint, glass, line};
 use crate::map::bright;
 use crate::saved::Saved;
@@ -41,7 +41,7 @@ pub enum Act {
     Quit,
 }
 
-const FINER: &str = "Ready to fly. Finer detail is still arriving.";
+const FINER: &str = "Ready to fly. Detail is coming.";
 /// As in the page, where the server may be the reason too.
 const NO_HERO: &str =
     "The graphics card doesn't show anybody this time. You see through your own eyes.";
@@ -133,7 +133,7 @@ const MENU_KEY: (&[&str], &str) = (&["Esc"], "this menu");
 /// The Mac's own.
 const FULL_KEY: (&[&str], &str) = (&["Ctrl", "Cmd", "F"], "full screen, or a window again");
 
-const CREDITS: &str = include_str!("../../../web/credits.txt");
+const CREDITS: &str = include_str!(concat!(env!("OUT_DIR"), "/credits.txt"));
 const OWN_CREDITS: &str = "\n\nThis app is also made of parts by others. Their licences lie in it: \
                            Contents/Resources/licences.txt.\n";
 
@@ -630,8 +630,9 @@ impl Menu {
         }
 
         // Whom one walks as.
-        let all: Vec<[&str; 3]> = HEROES
-            .get_or_init(Who::list)
+        // Once the world has said whom it has.
+        let list = Who::list();
+        let all: Vec<[&str; 3]> = list
             .lines()
             .filter_map(|l| {
                 let parts: Vec<&str> = l.split('\t').collect();
@@ -766,7 +767,6 @@ impl Menu {
         act
     }
 }
-static HEROES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn controls(ui: &Ui, room: Rect, f: &Facts) -> f32 {
     let p = ui.painter();
@@ -1103,7 +1103,7 @@ fn does_name(a: &Act) -> &'static str {
 
 /// Which card stands open when somebody starts for the first time.
 pub fn first_card(row: &[String]) -> Option<String> {
-    row.iter().find(|k| *k == HOME).or(row.first()).cloned()
+    row.iter().find(|k| *k == home()).or(row.first()).cloned()
 }
 
 #[cfg(test)]

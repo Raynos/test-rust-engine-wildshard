@@ -1,12 +1,15 @@
 //! The world as far as bots need it: what is solid in each kind of zone, and what there is to do there.
 
 use format::solid::{SLOT, Solid};
+use format::world::zone_name;
 use format::worldfile::{WORLD_MAJOR, WorldFront};
 use format::zone::{SOLIDS, Unpacker, ZONE_MAJOR, ZoneFile};
 use format::{ClipKey, Mover};
 use glam::Vec3;
 use std::path::Path;
 use std::sync::Mutex;
+use client::traits::Told;
+use client::who::Who;
 use touch::mover::Pose;
 use touch::{Ask, AtHome, Carries, Loose, Near, Pages, Touch, Water, Winds, ZONES};
 
@@ -90,6 +93,8 @@ pub struct Kind {
     asks: bool,
     /// The first half of its file's `root_hash`.
     pub root: Option<[u8; 16]>,
+    /// Who lives there: `World::meet`.
+    pub hero: Option<Who>,
 }
 
 /// What is solid, as somebody may ask for it.
@@ -104,6 +109,8 @@ pub struct World {
     half: i32,
     /// The cells that bots go to.
     pub allowed: Vec<[i32; 2]>,
+    /// The zone where all of them come together, by name.
+    home: Option<String>,
     /// What went wrong and doesn't matter much.
     pub notes: Vec<String>,
     /// Nobody has a mount, since each kind of it would have to be loaded for that.
@@ -150,6 +157,7 @@ impl Kind {
             loose: None,
             asks: false,
             root: None,
+            hero: None,
         }
     }
 
@@ -364,17 +372,19 @@ pub fn homes(data: &Path, name: &str) -> Result<Vec<(String, [i32; 2])>, String>
     let home = |(kind, zone): (usize, &String)| {
         let i = cells.iter().position(|c| *c as usize == kind)? as i32;
         let cell = [i % side - side / 2, i / side - side / 2];
-        Some((zone.trim_end_matches(".wshard").to_string(), cell))
+        Some((zone_name(zone).to_string(), cell))
     };
     Ok(names.iter().enumerate().filter_map(home).collect())
 }
 
 /// The world's texts, `name.winds`, `name.water` and `name.carries`: empty where there is none.
 pub fn texts(data: &Path, name: &str) -> [String; 3] {
-    ["winds", "water", "carries"].map(|ending| {
-        let bytes = plain(&data.join(format!("{name}.{ending}")));
-        bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
-    })
+    ["winds", "water", "carries"].map(|ending| text(data, name, ending))
+}
+/// One of a world's texts, also `traits`. Empty if there is none.
+pub fn text(data: &Path, name: &str, ending: &str) -> String {
+    let bytes = plain(&data.join(format!("{name}.{ending}")));
+    bytes.map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// `hash16` of what those say of a zone.
@@ -399,11 +409,12 @@ impl World {
         let mut world = World::of(
             names
                 .iter()
-                .map(|n| Kind::empty(n.trim_end_matches(".wshard")))
+                .map(|n| Kind::empty(zone_name(n)))
                 .collect(),
             cells,
         );
         world.stay(home, wide);
+        world.meet(&text(data, name, "traits"));
         let [winds, water, carries] = texts(data, name);
         let used: Vec<usize> = world
             .allowed
@@ -449,6 +460,7 @@ impl World {
             cells,
             half: side / 2,
             allowed: Vec::new(),
+            home: None,
             notes: Vec::new(),
             only_boards: false,
             wants: Mutex::default(),
@@ -497,12 +509,24 @@ impl World {
         (k < self.kinds.len()).then_some(k)
     }
 
+    /// What the world's traits say: who lives where, and where people meet.
+    pub fn meet(&mut self, traits: &str) {
+        let told = Told::read(traits).unwrap_or_else(|e| {
+            self.notes.push(format!("the world's traits: {e}"));
+            Told::default()
+        });
+        client::who::meet(&told);
+        for k in &mut self.kinds {
+            let own = told.zones.iter().find(|z| z.0 == k.name).and_then(|z| z.1.hero.as_ref());
+            k.hero = own.and_then(|h| Who::named(&h.name));
+        }
+        self.home = told.home;
+    }
+
     /// The cell where all of them come together.
-    pub fn village(&self) -> Option<[i32; 2]> {
-        let is_one = |c: &&[i32; 2]| {
-            let k = self.kind(**c);
-            k.is_some_and(|k| self.kinds[k].name.starts_with("village"))
-        };
+    pub fn home(&self) -> Option<[i32; 2]> {
+        let home = self.home.as_ref()?;
+        let is_one = |c: &&[i32; 2]| self.kind(**c).is_some_and(|k| self.kinds[k].name == *home);
         self.allowed.iter().find(is_one).copied()
     }
 
@@ -674,6 +698,7 @@ pub mod made {
         let tables = four.map(|b| u32::from_le_bytes(*b)).collect();
         let mut world = World::of(vec![Kind::made("made", tables, vec![raw.into()])], vec![0]);
         world.stay([0, 0], 0);
+        world.meet("world 1\nhero spirit\nhero smith\nhero elf\nhero cook\nhero fox\nzone made\ntraits 1\nhero smith Smith");
         world
     }
 
@@ -706,6 +731,19 @@ mod tests {
         read_winds(part(text, "b").unwrap(), &mut spots);
         assert_eq!(spots.shun.len(), 1);
         assert!(part(text, "c").is_none());
+    }
+
+    #[test]
+    fn people_meet_where_the_world_says_whatever_the_zone_is_called() {
+        let kinds = ["b", "a"].map(Kind::empty).into();
+        let mut world = World::of(kinds, [0, 0, 0, 0, 1, 0, 0, 0, 0].into());
+        world.stay([0, 0], 1);
+        assert_eq!(world.home(), None);
+        // As `made::world` has them, since all tests share the list.
+        world.meet("world 1\nhome a\nhero spirit\nhero smith\nhero elf\nhero cook\nhero fox\nzone b\ntraits 1\nhero elf Elf");
+        assert_eq!(world.home(), Some([0, 0]));
+        assert_eq!(world.kinds[0].hero.map(Who::name), Some("elf"));
+        assert_eq!(world.kinds[1].hero, None);
     }
 
     #[test]

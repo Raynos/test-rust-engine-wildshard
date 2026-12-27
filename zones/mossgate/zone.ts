@@ -25,6 +25,10 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   zone.exposure(1);
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
+  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.view([-14, -8, 52], -1.004, -0.096); zone.music(115.2);
+  zone.underfoot('ground');
+  zone.hero('lamplighter'); zone.tryLook({ frame: { dark: .037, from: .3 } });
   const earth = surface(ground, land.textures as any);
   const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.

@@ -128,3 +128,9 @@ points between the ends are in `PARK.rails` (`src/room/world/west/kitB.ts`).
 People, robots, quests, weather and sound; the eye that adapts, the sun's rays round what stands
 before it, and shade in creases drawn over the finished picture; streaks of lamps on wet ground in the open; the far hills beyond the square, where the neighbours stand. The build
 prints the whole list.
+
+## Its hero
+
+`heroes/rook.ts` is the recipe of the file that is online, and **it no longer makes the same file**: the room has moved on
+since, so its bytes are others now. The file online stays as it is. Whoever brings this zone to the room's next version makes
+the hero anew and shows both, old and new, as a pair of pictures.
