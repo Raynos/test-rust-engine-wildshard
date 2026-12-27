@@ -202,6 +202,8 @@ pub struct Fetcher {
     openings: RefCell<Openings>,
     /// The zones round the start are open. Before that only their coarse looks are loaded ahead.
     begun: Cell<bool>,
+    /// The page was told of zones that wait for long.
+    is_late: Cell<bool>,
     /// The camera and its speed, and where it was when `order` was last told.
     eye: Cell<([f32; 3], f32)>,
     /// Until when the first view goes first, in seconds. None: nobody has said yet where the camera is.
@@ -284,6 +286,7 @@ impl Fetcher {
             workers: workers.into_iter().map(RefCell::new).collect(),
             files,
             begun: Cell::new(false),
+            is_late: Cell::new(false),
             eye: Cell::new(([0.0; 3], 0.0)),
             view_until: Cell::new(None),
             sharp_until: Cell::new(None),
@@ -425,6 +428,19 @@ impl Fetcher {
             self.open_ahead();
         }
         self.open_far();
+        self.tell_late();
+    }
+
+    /// Tells the page which zones have waited for long to be open, and for what, for its report.
+    fn tell_late(&self) {
+        let late = self.openings.borrow_mut().late(now_ms() / 1000.0);
+        if late.is_empty() && !self.is_late.get() {
+            return;
+        }
+        self.is_late.set(!late.is_empty());
+        let numbers = late.iter().flat_map(|&(kind, what, s)| [kind as f64, what as u8 as f64, s]);
+        let numbers: Vec<f64> = numbers.collect();
+        self.steps.tell("late", Float64Array::from(&numbers[..]).into());
     }
 
     fn hear(self: &Rc<Self>, w: usize, said: &Array) {
