@@ -728,6 +728,16 @@
     return [make("div", "setting", make("span", "", "Something looks wrong?"), make("div", "choices", copy))];
   }
 
+  /** The loading picture over everything, until the new page shows its own. What was drawn last would stand there still. */
+  function cover() {
+    const over = make("div");
+    over.id = "loading";
+    over.style.zIndex = 50;
+    over.innerHTML = `<div class="back"><picture><source media="(max-aspect-ratio: 62/100)" srcset="./loading-tall.webp"><img class="art" src="./loading.webp" alt="" decoding="sync"></picture><div class="shade"></div></div>
+      <div class="page"><header><div class="mark">WILD<b>SHARD</b></div><div class="world">Opening the world</div></header></div>`;
+    document.body.append(over);
+  }
+
   /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.
    *  Low and High set every switch, and Custom only says that one of them stands elsewhere. */
   function graphicsRow() {
@@ -743,7 +753,11 @@
       } catch { return void set(help, "This browser lets the page keep nothing, so it can't be changed here."); }
       const url = new URL(location.href), old = url.search;
       for (const name of ["low", "density", "scale", "sun", "bloom", "aa"]) url.searchParams.delete(name);
-      if (url.search === old) location.reload(); else location.replace(url);
+      const go = () => { if (url.search === old) location.reload(); else location.replace(url); };
+      // A phone has no room for the old page and the new one together.
+      if (!was.phone || !engine()?.leave) return go();
+      cover();
+      engine().leave().then(go, go);
     };
     const help = make("p", "", "Low is for phones: plainer walls and ground, fewer pixels, more pictures a second.");
     const paint = () => {

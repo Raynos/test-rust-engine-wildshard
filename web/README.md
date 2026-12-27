@@ -143,14 +143,14 @@ repeats what they say.
 | `scale`         | 1        | Picture size as a part of the window's         |
 | `pools`         | fits     | one of the sizes in the table below            |
 | `pages`         |          | so many pages in place of what that size has;  |
-|                 |          | iPhones have 8192 in the low graphics          |
+|                 |          | iPhones have 8192                              |
 | `tiles`         |          | the same for tiles of pictures                 |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
-| `loaders`       | 4        | Workers that load, 1 to 4; 1 in low graphics   |
-|                 |          | in Safari's engine, so on every iPhone         |
+| `loaders`       | 4        | Workers that load, 1 to 4; in Safari's engine  |
+|                 |          | 1 on phones, tablets and in low graphics       |
 | `gently`        | 0        | 1: at most 4 requests of 4 MB go ahead, and    |
-|                 |          | none beside what is wanted; 1 in low graphics  |
-|                 |          | in Safari's engine                             |
+|                 |          | none beside what is wanted; in Safari's engine |
+|                 |          | 1 on phones, tablets and in low graphics       |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |

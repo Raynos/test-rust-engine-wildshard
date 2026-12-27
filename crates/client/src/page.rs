@@ -31,6 +31,10 @@ const REOPEN_LOOKS: u32 = 120;
 const OVERLAY_MS: i32 = 250;
 /// How long leaving the page may wait for the graphics card, in milliseconds.
 const LEAVE_MS: f64 = 250.0;
+/// The same where the page itself says when it goes, and nothing has to stand still for it.
+const LEAVE_WELL_MS: f64 = 1_500.0;
+/// So long the browser then has to take back the memory.
+const TAKE_BACK_MS: i32 = 200;
 
 struct Page {
     window: Window,
@@ -75,6 +79,25 @@ struct Open {
 }
 
 impl Page {
+    /// Stops all that draws and loads and gives its memory back, for a page that then loads itself again. In the same tab the old
+    /// one's memory else still counts while the new one starts, and on an iPhone 13 both together were too much. Nothing can be
+    /// drawn after it.
+    fn leave(&self) -> Promise {
+        let (worker, shared) = (self.worker.borrow().clone(), self.shared.clone());
+        wasm_bindgen_futures::future_to_promise(async move {
+            if let Some(worker) = worker {
+                let _ = worker.post_message(&obj(&[("leave", true.into())]));
+                let until = now_ms() + LEAVE_WELL_MS;
+                while shared.get(Now::Gone) == 0.0 && now_ms() < until {
+                    gpu::device::sleep(20).await;
+                }
+                worker.terminate(); // and with it the loaders, which are its own
+                gpu::device::sleep(TAKE_BACK_MS).await;
+            }
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
     fn promise(&self, id: u32, scenario: String) -> Promise {
         Promise::new(&mut |resolve, reject| {
             self.open.borrow_mut().push(Open {
@@ -1045,6 +1068,10 @@ fn publish(page: &Rc<Page>) {
     });
     set(&api, "reset", reset.as_ref());
     reset.forget();
+    let p = page.clone();
+    let leave = Closure::<dyn FnMut() -> JsValue>::new(move || p.leave().into());
+    set(&api, "leave", leave.as_ref());
+    leave.forget();
     set(&page.window, "engine2", &api);
 }
 
