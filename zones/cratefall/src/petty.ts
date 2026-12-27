@@ -3,6 +3,9 @@
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 
 const SMALL = 1.5, THIN = .25;
+/** What glows is seen from afar and stays. But the room gives nearly everything it built a breath of glow, .02 to .25 of its own colour, so that nothing in shade is black. By day that
+ *  is less than the sky's light in shade, and no reason to stay. Below 0 stand lit windows. */
+const FAINT = .3;
 /** Pieces that stand alone are put together in blocks this wide: the cook lets a block of up to 10 m from its middle to its corners go piece by piece. */
 const BLOCK = 11;
 /** Each block costs the page a model, and a zone may have about a thousand. A block, or a thing with all its copies, with fewer triangles than this isn't worth one. */
@@ -11,7 +14,7 @@ const WORTH = { block: 150, copies: 300 };
 export const WIDE = { block: 125, gone: 600, thin: 250 };
 export interface Goes { g: BufferGeometry; wide: boolean }
 
-/** The triangles of a shape, sorted: `stays`, and what may go, in blocks unless it stands `many` times. What glows is seen from afar and stays. */
+/** The triangles of a shape, sorted: `stays`, and what may go, in blocks unless it stands `many` times. What glows more than `FAINT` stays. */
 export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry | null; goes: Goes[] } {
   const P = g.attributes.position, G = g.attributes.aGlow, I = g.index!.array, top = Int32Array.from({ length: P.count }, (_, i) => i), same = new Map<string, number>();
   const root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; }, join = (a: number, b: number): void => { a = root(a); b = root(b); top[Math.max(a, b)] = Math.min(a, b); };
@@ -22,7 +25,7 @@ export function sift(g: BufferGeometry, many: number): { stays: BufferGeometry |
   for (let t = 0; t < I.length; t += 3) {
     const r = root(I[t]); let q = pieces.get(r); if (!q) pieces.set(r, (q = { lo: new Vector3(Infinity, Infinity, Infinity), hi: new Vector3(-Infinity, -Infinity, -Infinity), area: 0, faces: new Vector3(), glows: false }));
     a.fromBufferAttribute(P, I[t]); b.fromBufferAttribute(P, I[t + 1]); c.fromBufferAttribute(P, I[t + 2]); for (const v of [a, b, c]) { q.lo.min(v); q.hi.max(v); }
-    for (let k = 0; k < 3; k++) if (G && G.getX(I[t + k]) !== 0) q.glows = true;
+    for (let k = 0; k < 3; k++) if (G && (G.getX(I[t + k]) < 0 || G.getX(I[t + k]) > FAINT)) q.glows = true;
     b.sub(a); c.sub(a); b.cross(c).multiplyScalar(.5); q.area += b.length(); q.faces.add(b);
   }
   const block = new Map<number, string>(), wide = new Map<number, string>();
