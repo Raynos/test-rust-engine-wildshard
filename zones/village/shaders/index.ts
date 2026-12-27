@@ -22,6 +22,9 @@ const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dis
 
 /** Where the vegetables and the corn have faded out, the land takes their colours: green rows with brown soil between them, as `gardens` in trailer/props.js plants them, and ears in the corn. What a pixel can't show goes over into its mean, and the cook paints the coarse land with that. Measured against the film's own pictures from 45 and 85 m up. */
 const BEDS = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'veg' || f.kind === 'green'), n1 = (v: number): string => v.toFixed(4);
+const FLAX = (FIELDS as unknown as { kind: string; at: number[]; half: number[]; c: number; s: number }[]).filter((f) => f.kind === 'flax');
+/** A blue field from afar: two fifths petals, the rest stalks and leaves. */
+const BLUE = grade([0.13, 0.19, 0.35]) as number[];
 const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
     let corn = smoothstep(0.6, 0.9, k.a); let bed = smoothstep(0.3, 0.45, k.a) * (1.0 - corn) * (1.0 - smoothstep(0.2, 0.6, grown)) * smoothstep(45.0, 110.0, p.dist);
     let pixel = max(length(p.ddx_pos), length(p.ddy_pos));
@@ -38,6 +41,15 @@ const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
         let leaf = mix(0.58, 1.0 - smoothstep(0.42, 0.72, abs(fract(at) - 0.5) * 2.0 + ragged), 1.0 - smoothstep(0.35, 0.8, pixel / h.z));
         col *= mix(vec3f(1.0), mix(vec3f(0.89, 1.01, 1.58), vec3f(0.89, 2.78, 1.75), leaf), bed); break;
       }
+    }
+  }
+  // The blue fields: their flowers go one by one from 21 m on, the land takes their colour over.
+  if (p.dist > 25.0) {
+    let flaxes = array<vec4f, ${FLAX.length}>(${FLAX.map((f) => `vec4f(${[f.at[0], f.at[1], f.c, f.s].map(n1).join(', ')})`).join(', ')}); let wide = array<vec2f, ${FLAX.length}>(${FLAX.map((f) => `vec2f(${f.half.map(n1).join(', ')})`).join(', ')});
+    for (var i = 0; i < ${FLAX.length}; i++) {
+      let d = p.pos.xz - flaxes[i].xy; let q = wide[i] - abs(vec2f(dot(d, flaxes[i].zw), dot(d, vec2f(-flaxes[i].w, flaxes[i].z)))); let into = min(q.x, q.y); if (into < 0.0) { continue; }
+      let pixel = max(length(p.ddx_pos), length(p.ddy_pos)); let heads = mix(0.5, ws_noise2(p.pos.xz * 1.7), 1.0 - smoothstep(0.3, 0.6, pixel * 1.7));
+      col = mix(col, ${vec(BLUE)} * (0.6 + 0.8 * heads), smoothstep(0.0, 1.5, into) * smoothstep(25.0, 70.0, p.dist) * 0.85); break;
     }
   }
   // From the air a path is less yellow than at your feet.
@@ -313,7 +325,7 @@ fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   return clamp(vec3f(bend.x, -0.35 * dot(bend, bend), bend.y) * tall + vec3f(wide.x, (tuft.z - 1.0) * tall, wide.y), vec3f(-0.75), vec3f(0.75));
 }${leafy('village_swell', true, deep('1.0'), COMBED.replaceAll('village_blade', 'village_swell'))}`,
 });
-export const swellMaterial = (air: readonly [number, number, number]): SurfaceMaterial => surface(swell, { air: new Color(...air) }, { name: 'swell', side: 'double' });
+export const swellMaterial = (air: readonly [number, number, number], name = 'swell', own: { through?: number; lift?: number } = {}): SurfaceMaterial => surface(swell, { ...own, air: new Color(...air) }, { name, side: 'double' });
 
 /** Smoke: a ribbon along the way that the film's puffs take, turned to face you. uv.x is -1 to 1 across, uv.y 0 at the mouth to 1 after 13 seconds. `puff`: half the width here in metres, and a number of its own. */
 const smoke = wgsl({

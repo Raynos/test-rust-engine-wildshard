@@ -65,6 +65,9 @@ class Tuft {
 /** Grass colour is the meadow's, from the field; blades only say how they differ. Kept dark here and bright there, so dark greens don't fall into steps. */
 const DIM = 0.35, FOOT: C = [0.55, 0.55, 0.28], TIP: C = [1.25, 1.2, 0.42];
 
+/** How bright the far corn's blades are beside the trailer's own colours. */
+const CORN_AFAR = 0.9;
+
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
   const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, rough: 0.75, sway: 1, grown: true, tip: 1, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, rough: 0.75, sway: 0.62, grown: true, tip: 0.85, air: AIR.corn });
@@ -111,7 +114,7 @@ export function plants(zone: Zone): void {
     const t = new Tuft();
     for (let i = 0; i < 5; i++) {
       const a = r() * 6.28, d = 0.14 * Math.sqrt(r()), tone = DEEP.corn * r.range(0.8, 1.2), at = t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: r.range(0.6, 1.24), lean: r.range(0.08, 0.26), turn: r() * 6.28, width: 0.006, parts: 2, foot: by(shown(0.3, 0.24, 0.08), tone), tip: by(STRAW, tone) }), top = at(1);
-      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.016, by(EAR, tone), by(shown(0.8, 0.6, 0.26), tone), 0.9);
+      t.head(at(0.9), [top[0] * 1.03, top[1] + 0.09, top[2] * 1.03], 0.0125, by(EAR, tone), by(shown(0.8, 0.6, 0.26), tone), 0.9);
       if (i % 2) t.petal(at(0.55), r() * 6.28, 0.17, 0.008, 0.05, by(STRAW, tone), by(shown(0.6, 0.46, 0.18), tone), 0.3);
     }
     return t.mesh(`wheat ${k}`, corn);
@@ -168,4 +171,11 @@ export function plants(zone: Zone): void {
     perM2: SWELL.perM2, reach: SWELL.reach, step: 2, casts: false, tint: meadowTint(true), density: steps(16, (x, z) => grown2(x, z) * smooth(0.11, 0.22, tall(x, z))),
     ...span(0.08, 0.95, steps(64, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); })),
   });
+  // The same for the corn: from 35 m on a tuft of `wheat` has a quarter of its outline left, and seen flat over the land its field was a third darker than the trailer's.
+  const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4 });
+  add('far wheat', four.map((k) => {
+    const t = new Tuft(); t.foot = 0.4;
+    for (let i = 0; i < 4; i++) { const a = ears() * 6.28, d = 0.45 * Math.sqrt(ears()), tone = CORN_AFAR * ears.range(0.78, 1.22); t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: ears.range(0.75, 1.2), lean: ears.range(0.06, 0.2), turn: ears() * 6.28, width: SWELL.half * 0.45 * ears.range(0.85, 1.15), parts: 1, foot: by(shown(0.42, 0.31, 0.11), tone), tip: by(EAR, tone) }); }
+    return t.mesh(`far wheat ${k}`, straws, 'broad');
+  }), { perM2: SWELL.perM2, reach: SWELL.reach, step: 2, casts: false, density: (x, z) => smooth(0.45, 0.8, map('grows', 0, x, z)), ...span(0.86, 1.02, (x, z) => 0.86 + 0.16 * noise(x * 0.35, z * 0.35)) });
 }
