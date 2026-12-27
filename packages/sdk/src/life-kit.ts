@@ -1,6 +1,7 @@
 // All that a zone's `people/index.ts` needs to have somebody live there. `wshard life <zone>` runs it.
 export * from './life.ts';
 export { Ground, groundOf } from './ground.ts';
+export * from './walk.ts';
 export type { OpenPack } from './read.ts';
 export { readWebp, writeWebp } from './hero-kit.ts';
 export type { Pixels } from './png.ts';

@@ -10,7 +10,7 @@ use gpu::bodies::{BodyPainter, Parts, Read};
 use gpu::renderer::Renderer;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::actors::{Actors, Talk, Watch};
+use crate::actors::{Actors, Talk, Voice, Watch};
 use crate::params::Params;
 use crate::reach::{Reach, What};
 use crate::voices::{Line, Voices};
@@ -41,6 +41,10 @@ impl Listed {
     }
 }
 
+fn voice_of(voices: &Option<Voices>, sound: &str) -> Voice {
+    voices.as_ref().map_or(Voice::Ready, |v| v.voice(sound))
+}
+
 /// How far a zone's file has come.
 enum Stage {
     Fetched(Inbox<Read>),
@@ -64,6 +68,8 @@ pub struct Cast {
     presses: [i32; 3],
     /// What the page was last told, and that it doesn't know the look of this zone's talks yet.
     told: Option<Talk>,
+    /// That what is said has no voice because of the net, and that a press waits: as the page knows it.
+    told_voice: [bool; 2],
     new_look: bool,
 }
 
@@ -94,6 +100,7 @@ impl Cast {
             cell: [0; 2],
             presses,
             told: None,
+            told_voice: [false; 2],
             new_look: false,
         }
     }
@@ -124,7 +131,6 @@ impl Cast {
             return wrong;
         };
         let hoarse = voices.as_mut().and_then(|v| v.come(looks.dt));
-        actors.waits = voices.as_ref().is_some_and(|v| !v.are_ready());
         let lives = |cell| world.name_at(cell).is_some_and(|n| n == zone);
         let eye = looks.sight.eye.cell;
         // Whoever has just left the zone still sees them over its edge.
@@ -134,7 +140,10 @@ impl Cast {
         let is_near = (0..2).all(|i| (eye[i] - self.cell[i]).abs() <= 1);
         if let Some(painter) = &mut r.bodies {
             if is_near && lives(self.cell) {
-                actors.step(life, self.cell, &looks, reach);
+                actors.step(life, self.cell, &looks, reach, |sound| voice_of(voices, sound));
+                if let Some(v) = voices && v.is_free() {
+                    actors.wants(life, |sound| v.want(sound));
+                }
                 let space = world.light_at(self.cell).0;
                 actors.show(life, &looks, space, &mut painter.scene);
             } else {
@@ -180,7 +189,9 @@ impl Cast {
                 Stage::Made(inbox) => inbox.borrow_mut().take()?.map(|painter| {
                     let speaks = self.zones.iter().any(|z| z.zone == *name && z.speaks);
                     self.here = Some(Here {
-                        voices: speaks.then(|| Voices::new(p.beside(name, "wsvoice"))),
+                        // The Mac app shows only the text.
+                        voices: (speaks && cfg!(target_arch = "wasm32"))
+                            .then(|| Voices::new(p.beside(name, "wsvoice"))),
                         heard: Default::default(),
                         zone: name.clone(),
                         life: painter.life.clone(),
@@ -223,19 +234,20 @@ impl Cast {
     }
 
     /// What was pressed. `with`: E, at that one.
-    pub fn hear(&mut self, with: Option<usize>, presses: [i32; 3]) {
+    pub fn hear(&mut self, with: Option<usize>, presses: [i32; 3], dt: f32) {
         let new: [bool; 3] = std::array::from_fn(|n| presses[n] != self.presses[n]);
         self.presses = presses;
-        let Some(Here { life, actors, .. }) = &mut self.here else {
+        let Some(Here { life, actors, voices, .. }) = &mut self.here else {
             return;
         };
         match with {
             _ if new[1] => actors.stop(),
-            _ if new[2] => actors.reply(life, presses[2] as u32 & 15),
-            _ if new[0] && actors.talk().is_some() => actors.go_on(life),
+            _ if new[2] => actors.press(life, Some(presses[2] as u32 & 15)),
+            _ if new[0] && actors.talk().is_some() => actors.press(life, None),
             Some(with) => actors.speak(life, with),
             None => {}
         }
+        actors.follow(life, dt, |sound| voice_of(voices, sound));
     }
 
     /// A line that the page will want: what is said now, what comes after it, or what the one says whom E would be
@@ -243,7 +255,7 @@ impl Cast {
     pub fn sounds(&mut self, near: Option<What>) -> Option<Line> {
         let Here { life, actors, voices, heard, .. } = self.here.as_mut()?;
         let voices = voices.as_mut()?;
-        let (talk, now) = (actors.talk(), voices.stage());
+        let (talk, now) = (actors.talk(), voices.came());
         if *heard == (talk, near, now) {
             return None;
         }
@@ -251,13 +263,8 @@ impl Cast {
             Some(What::Talk(n)) if talk.is_none() => actors.first(life, n as usize),
             _ => None,
         };
-        // After a question comes what follows any of its answers.
-        let answers = (0..).map_while(|n| talk.and_then(|t| actors.answer(life, t, n)));
-        let ways = [None].into_iter().chain(answers.map(Some));
-        let after = ways.filter_map(|a| talk.and_then(|t| actors.next(life, t, a)));
-        for t in talk.into_iter().chain(after).chain(could) {
-            let page = ::actors::talk::page(life, life.actors[t.with].talk, t.page);
-            if let Some(line) = voices.line(life.word(page.sound)) {
+        for t in talk.into_iter().flat_map(|t| actors.soon(life, t)).chain(could) {
+            if let Some(line) = voices.line(Actors::sound(life, t)) {
                 return Some(line);
             }
         }
@@ -266,9 +273,11 @@ impl Cast {
     }
 
     /// What the page has to show from now on, if that has changed: the look of this zone's talks, one name and value
-    /// in each line; or who speaks and what they say. Nothing in it: the talk is over.
+    /// in each line; or who speaks and what they say. Nothing in it: the talk is over. Then `talk_voice`, two words that may
+    /// be there: `none`, the net has kept the voice of this line, and `waits`, a press waits for the next. Ask until there
+    /// is nothing more.
     pub fn says(&mut self) -> Option<(&'static str, String)> {
-        let Some(Here { life, actors, .. }) = &self.here else {
+        let Some(Here { life, actors, voices, .. }) = &self.here else {
             // They went in the middle of a word.
             return self.told.take().map(|_| ("talk", String::new()));
         };
@@ -277,9 +286,16 @@ impl Cast {
         }
         let talk = actors.talk();
         if talk == self.told {
-            return None;
+            let none = talk.is_some_and(|t| voice_of(voices, Actors::sound(life, t)) != Voice::Ready);
+            let now = [none, talk.is_some() && actors.holds()];
+            if now == self.told_voice {
+                return None;
+            }
+            self.told_voice = now;
+            let words = ["none", "waits"].into_iter().zip(now).filter(|w| w.1).map(|w| w.0);
+            return Some(("talk_voice", words.collect::<Vec<_>>().join(" ")));
         }
-        self.told = talk;
+        (self.told, self.told_voice) = (talk, [false; 2]);
         let text = talk.map_or(String::new(), |t| {
             let a = &life.actors[t.with];
             let line = t.line + 1;

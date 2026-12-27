@@ -1,19 +1,21 @@
 //! `cook voice`: the `.wsvoice` beside a `.wslife`, from a folder of recordings. Each is an Ogg Opus file of one channel,
-//! named as a page of a talk calls it. What can be the first thing somebody says goes to the beginning of the file.
+//! named as a page of a talk calls it.
 
 use crate::wspack::Result;
 use format::NONE;
-use format::life::{Life, Page};
-use format::voice::{Spoken, write};
+use format::life::Life;
+use format::voice::{Spoken, Voices, write};
 use std::collections::HashSet;
 
 /// `recording`: the Ogg file of that name, if there is one. Also says what is in it.
 pub fn voice(life: &[u8], recording: impl Fn(&str) -> Option<Vec<u8>>) -> Result<(Vec<u8>, String)> {
     let (life, _) = Life::read(life).map_err(|e| e.to_string())?;
-    let mut lists = [Vec::new(), Vec::new()];
+    let mut all = Vec::new();
     let (mut had, mut silent) = (HashSet::new(), Vec::new());
-    for (own, first) in in_order(&life) {
-        let name = life.word(own.sound);
+    // By person, and what each of them says in its order.
+    let talks = life.actors.iter().filter(|a| a.talk != NONE).map(|a| &life.talks[a.talk as usize]);
+    for page in talks.flat_map(|t| &life.pages[t.first_page as usize..][..t.pages as usize]) {
+        let name = life.word(page.sound);
         if name.is_empty() || !had.insert(name) {
             continue;
         }
@@ -23,47 +25,27 @@ pub fn voice(life: &[u8], recording: impl Fn(&str) -> Option<Vec<u8>>) -> Result
         }
         match recording(name) {
             Some(file) => {
-                let said = unpack(name, &file).map_err(|e| format!("the recording {name}: {e}"))?;
-                lists[usize::from(!first)].push(said);
+                all.push(unpack(name, &file).map_err(|e| format!("the recording {name}: {e}"))?);
             }
             None => silent.push(name),
         }
     }
-    let [first, others] = &lists;
-    if first.is_empty() && others.is_empty() {
+    if all.is_empty() {
         return Err("no page of a talk has a recording there".into());
     }
-    let file = write(first, others).map_err(|e| e.to_string())?;
-    let bytes = |l: &[Spoken]| l.iter().flat_map(|s| &s.packets).map(Vec::len).sum::<usize>();
-    let seconds = lists.iter().flatten().map(|s| f64::from(s.samples)).sum::<f64>() / f64::from(format::voice::RATE);
+    let file = write(&all).map_err(|e| e.to_string())?;
+    let head = Voices::head(&file).map_err(|e| e.to_string())?;
+    let longest = all.iter().map(|s| s.packets.iter().map(Vec::len).sum::<usize>()).max().unwrap_or(0);
+    let seconds = all.iter().map(|s| f64::from(s.samples)).sum::<f64>() / f64::from(format::voice::RATE);
     let mut said = format!(
-        "{} first lines of {} bytes and {} others of {}, {seconds:.0} s; {} bytes",
-        first.len(),
-        bytes(first),
-        others.len(),
-        bytes(others),
+        "{} lines, {seconds:.0} s, {} bytes: the head has {head}, and the largest line {longest}",
+        all.len(),
         file.len()
     );
     if !silent.is_empty() {
         said += &format!("\nwithout a recording, so they stay text: {}", silent.join(", "));
     }
     Ok((file, said))
-}
-
-/// Every page, and whether a talk can begin with it: first those that can, then the others, by actor.
-fn in_order(life: &Life) -> Vec<(&Page, bool)> {
-    let (mut first, mut others) = (Vec::new(), Vec::new());
-    for a in life.actors.iter().filter(|a| a.talk != NONE) {
-        let t = &life.talks[a.talk as usize];
-        let own = &life.pages[t.first_page as usize..][..t.pages as usize];
-        // A talk begins with the first page whose conditions hold, so none after the first without any.
-        let last = own.iter().position(|p| p.conditions == 0).unwrap_or(own.len());
-        for (i, p) in own.iter().enumerate() {
-            if i <= last { first.push((p, true)) } else { others.push((p, false)) }
-        }
-    }
-    first.append(&mut others);
-    first
 }
 
 /// The packets of an Ogg Opus file: RFC 7845.

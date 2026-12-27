@@ -1461,18 +1461,18 @@ impl App {
             Some(What::Talk(n)) => Some(n as usize),
             _ => None,
         };
-        self.cast.hear(with, presses);
+        self.cast.hear(with, presses, dt);
         if let Some(l) = self.cast.sounds(self.reach.at()) {
             let packets = js_sys::Uint8Array::from(&l.packets[..]);
             let _ = self.scope.post_message(&obj(&[
                 ("voice", l.name.into()),
                 ("lead", l.lead.into()),
                 ("samples", l.samples.into()),
-                ("lengths", js_sys::Uint16Array::from(&l.lengths[..]).into()),
+                ("lengths", js_sys::Uint32Array::from(&l.lengths[..]).into()),
                 ("packets", packets.into()),
             ]));
         }
-        if let Some((name, text)) = self.cast.says() {
+        while let Some((name, text)) = self.cast.says() {
             tell(&self.scope, name, &text);
         }
         let shown = r.bodies.as_ref().map_or([0; 2], |f| [f.many(), f.triangles()]);
