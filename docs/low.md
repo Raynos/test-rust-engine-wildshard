@@ -24,6 +24,9 @@ when it is lost twice, or when the last visit died while loading.
 | `iphone` | 12,288 | 6,144 | 395 MB | iPhones, and phones nobody knows   |
 | `tiny`   |  4,096 | 1,024 | 176 MB | nobody: the last way out, in lumps |
 
+With the low graphics `iphone` has **8,192 pages** and 3,072 tiles, about 278 MB in all (reckoned). An iPhone 13
+flies at 60 pictures a second with so many, and its page stays under 900 MB. `phone` keeps its 16,384 pages.
+
 Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
 is left out, and the phone sends a report.
 
@@ -49,10 +52,29 @@ Beside it what starwild.io does, a game in the browser that runs well on phones.
 | Smooth edges      | none, one sample for each pixel     | none               |
 | Glow              | a switch                            | none               |
 | Shadow of the sun | none                                | small map, 2 taps  |
-| Plants            | nearer to the eye, and fewer        | 0.35 of them       |
+| Plants            | full only 0.35 as far out           | 0.35 of them       |
 | Far away          | far shapes, to the horizon          | ends at 1,800 m    |
 | Shaders of a zone | its own near by, else painted look  | not known          |
 | To download       | the first picture's zones, then on  | 1.9 MB, land 10 MB |
+
+## What Low loads, and how
+
+What takes a hot iPhone 13 its pictures in flight is the loading. So some of it goes by the phone:
+
+| What                         | iPhones            | Android phones       |
+|------------------------------|--------------------|----------------------|
+| Workers that load            | 1                  | 4                    |
+| Ahead at once                | 4 requests of 4 MB | as much as the line  |
+| Detail in fast flight        | for half the rows  | all of it            |
+| Asked for before it's needed | 0.25 s ahead       | 0.25 s ahead         |
+
+The first two go by the browser's name, since loading starts before the card is known. The third goes by the pools.
+Whether an Android phone needs them too, nobody knows before one has flown.
+
+**Pictures of floors.** Low has no shader of a zone's own on the ground. So each zone has `name.floor` beside it,
+2.1 MB: its floors seen from above. Only Low loads them, only once one can fly, and only for the four nearest zones.
+Each holds the `root_hash` of the zone file that it was made for. The page refuses another's, and says so in its
+report.
 
 When a phone is too slow, it shall step down by itself in this order: size of the picture, detail of what is
 far, plants. It goes back up slowly. Whoever picks a setting by hand keeps it.
