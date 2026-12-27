@@ -403,8 +403,10 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       }
       await p.evaluate(`document.querySelector('#menu .sheet').scrollTop = 0`);
       if (!await p.evaluate(`(() => { const e = document.querySelector('#menu .sheet'); return e.scrollHeight > e.clientHeight + 60; })()`)) return;
-      await touch('touchStart', [width / 2, height * 0.7]);
-      for (let i = 1; i <= 10; i++) { await touch('touchMove', [width / 2, height * (0.7 - 0.04 * i)]); await sleep(16); }
+      // From inside the sheet: on a wide screen it ends above the middle of the cards.
+      const box = (await p.locator('#menu .sheet').boundingBox())!, x = box.x + box.width / 2, from = Math.min(height * 0.7, box.y + box.height - 24);
+      await touch('touchStart', [x, from]);
+      for (let i = 1; i <= 10; i++) { await touch('touchMove', [x, from - height * 0.04 * i]); await sleep(16); }
       await touch('touchEnd');
       await sleep(400);
       same(`one finger scrolls ${name}`, await p.evaluate(`document.querySelector('#menu .sheet').scrollTop > 20`), true);
