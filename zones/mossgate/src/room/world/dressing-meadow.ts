@@ -1,6 +1,7 @@
 // Dewfall Meadow: the mill and the Millrace, the Archery Green, the Boar Run,
 // the meadow's small stories and the quarry road.
 import * as THREE from 'three';
+import { aside } from '../../travel.ts';
 import { mulberry32 } from '../core/math.ts';
 import { C, barrel, basket, cottage, crate, fence, hayBale, hewnStone, lanternPost, stoneWall } from '../art/kit.ts';
 import type { PropSet } from '../art/kit.ts';
@@ -464,7 +465,7 @@ export function buildBoarRun(ps: PropSet, H: Heights): void {
     const [dx, dz] = dirAt(i);
     const nx = -dz, nz = dx;
     for (const s of [-1, 1]) {
-      const x = q.x + nx * s * (q.r + 0.6), z = q.z + nz * s * (q.r + 0.6);
+      const [x, z] = aside(q.x + nx * s * (q.r + 0.6), q.z + nz * s * (q.r + 0.6));   // travel
       pennant(ps, x, g(x, z), z, 3.6, i % 2 ? C.cloth : C.clothGold, Math.atan2(nx * s, nz * s) - Math.PI / 2);
     }
   });

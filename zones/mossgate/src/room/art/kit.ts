@@ -7,6 +7,7 @@ import type { Rng } from '../core/math.ts';
 import { castShadow } from '../../cuts/engine.ts';
 import { glow, toon } from '../render/toon.ts';
 import { Geo } from './geo.ts';
+import { aside, either, travel } from '../../travel.ts';
 import { roofGarden, turfPigment } from './roof-garden.ts';
 import { innDoorBay } from './inn-portal.ts';
 import { dryStoneBay } from './field-wall.ts';
@@ -39,6 +40,8 @@ function mats() {
   return _mats;
 }
 
+const WHITE = new THREE.Color(1, 1, 1);
+
 export class PropSet {
   readonly stone = new Geo();
   readonly wood = new Geo();
@@ -53,10 +56,16 @@ export class PropSet {
   private m = new THREE.Matrix4();
   private yaw = 0;
   private stack: { m: THREE.Matrix4; yaw: number }[] = [];
+  constructor() { this.oldOak.stamping = true; }
   private geos = [this.stone, this.wood, this.leaf, this.glowG, this.air, this.oldOak, this.turf];
 
   /** Run `fn` with everything placed at (x,y,z), turned by ry, scaled by s. */
   at(x: number, y: number, z: number, ry: number, s: number, fn: () => void): void {
+    // travel: what the room set beside its narrow road steps out to the wide one's side, onto the land there
+    if (travel.on && travel.height && this.stack.length === 0 && y > travel.height(x, z) - 4) {
+      const [ax, az] = aside(x, z);
+      if (ax !== x || az !== z) { y += travel.height(ax, az) - travel.height(x, z); x = ax; z = az; }
+    }
     this.stack.push({ m: this.m.clone(), yaw: this.yaw });
     for (const g of this.geos) g.push().move(x, y, z).rot(0, ry, 0).scale(s);
     this.m.multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(_up, ry), new THREE.Vector3(s, s, s)));
@@ -66,6 +75,22 @@ export class PropSet {
     const top = this.stack.pop()!;
     this.m = top.m; this.yaw = top.yaw;
   }
+
+  /**
+   * Something the room makes anew each time, of which a few do. The first `keep` of a kind are kept as they are; each later one becomes a copy of the
+   * kept one nearest to it in width and height, stretched to its own. It is still built first, so that the room's dice and its solid shapes stay the same.
+   */
+  like(kind: string, keep: number, wide: number, high: number, fn: () => void): void {
+    if (!PropSet.sharing) { fn(); return; }
+    const marks = this.geos.map((g) => g.mark()); fn();
+    const parts = this.geos.map((g, i) => g.take(marks[i])), all = PropSet.kept.get(kind) ?? []; PropSet.kept.set(kind, all);
+    const off = (o: { wide: number; high: number }): number => Math.abs(Math.log(wide / o.wide)) + Math.abs(Math.log(high / o.high)) + Math.abs(Math.log(wide / o.wide * o.high / high));
+    let as = all.length ? all.reduce((a, b) => off(b) < off(a) ? b : a) : null;
+    if (!as || all.length < keep && off(as) > .05) all.push((as = { name: `${kind} ${all.length}`, wide, high, made: parts.map((p, i) => p && { build: () => p.build({ grain: this.geos[i] === this.wood, course: this.geos[i] === this.stone }), g: null as THREE.BufferGeometry | null }) }));
+    this.geos.forEach((g, i) => { const m = as!.made[i]; if (!m) return; g.push().scale(wide / as!.wide, high / as!.high, wide / as!.wide); g.stamp(as!.name, WHITE, () => (m.g ??= m.build())); g.pop(); });
+  }
+  static sharing = true;
+  static readonly kept = new Map<string, { name: string; wide: number; high: number; made: ({ build: () => THREE.BufferGeometry; g: THREE.BufferGeometry | null } | null)[] }[]>();
 
   /** Resolve a light or attachment in the same placement transform as the mesh. */
   world(x: number, y: number, z: number): THREE.Vector3 { return new THREE.Vector3(x, y, z).applyMatrix4(this.m); }
@@ -96,6 +121,8 @@ export class PropSet {
     g.name = name;
     const m = bare ? { ...mats(), stone: (_bare ??= toon({ vertexColors: true, mottle: 0.45, cracks: true })) } : mats();
     const add = (geo: Geo, mat: THREE.Material, shadow: boolean) => {
+      const same = new Map<string, Geo['stamps']>(); for (const s of geo.stamps) same.set(s.name, [...(same.get(s.name) ?? []), s]);
+      for (const [name, all] of same) { const copies = new THREE.InstancedMesh(all[0].make(), mat, all.length); copies.name = name; all.forEach((s, i) => { copies.setMatrixAt(i, s.at); copies.setColorAt(i, s.tint); }); if (shadow) castShadow(copies); g.add(copies); }
       if (!geo.vertexCount) return;
       const bo = { grain: geo === this.wood, course: geo === this.stone };
       for (const part of cell > 0 ? splitByCell(geo.build(bo), cell) : [geo.build(bo)]) {
@@ -108,7 +135,7 @@ export class PropSet {
     add(this.stone, m.stone, true);
     add(this.wood, m.wood, true);
     add(this.leaf, m.leaf, true);
-    if (this.oldOak.vertexCount) {
+    if (this.oldOak.vertexCount || this.oldOak.stamps.length) {
       if (!oldOakMaterial) {
         oldOakMaterial = toon({ vertexColors: true, wind: 0.12, rim: 0.10 });
         oldOakMaterial.defines.OAK_FOLIAGE = '';
@@ -117,7 +144,7 @@ export class PropSet {
       }
       add(this.oldOak, oldOakMaterial, true);
     }
-    if (this.turf.vertexCount) {
+    if (this.turf.vertexCount || this.turf.stamps.length) {
       if (!turfMaterial) {
         turfMaterial=toon({vertexColors:true,rim:.10});
         turfMaterial.defines.ROOF_TURF='';
@@ -1048,7 +1075,7 @@ function gateStone(ps: PropSet, outline: [number, number][], depth: number, colo
 /** One of the four old gates on the edge of the zone. Road runs through along Z. */
 export function oldGate(ps: PropSet, seed: number): void {
   const S = ps.stone, W = ps.wood;
-  const r = mulberry32(seed);
+  const r = mulberry32(seed), leg = either(4.6, 9.7), more = leg - 4.6;   // travel: wide enough for the wide road
   // Ridge slate, sun-worn meadow sandstone, pale quarry stone, damp thicket grit.
   const [body, pale, footing] = [
     [0x87939a, 0xbec5c2, 0x697775], [0xb09d83, 0xd4bf9b, 0x948573],
@@ -1064,21 +1091,21 @@ export function oldGate(ps: PropSet, seed: number): void {
       for (const half of [-1, 1]) {
         const length = width / 2 - half * split - 0.035;
         const offset = half * width / 4 + split / 2;
-        const x = s * 4.6 + (alongX ? offset : 0), z = alongX ? 0 : offset;
+        const x = s * leg + (alongX ? offset : 0), z = alongX ? 0 : offset;
         const tint = blockColor.setHex(i < 2 ? footing : body).lerp(light, 0.06 + r() * 0.33).getHex();
         S.box(alongX ? length : width, 1.23, alongX ? width : length,
           [x, i * 1.25 + 0.5, z], { color: tint, colorTop: tint, lumpy: 0.035, flat: true, megalith: true, seed: i * 5 + seed });
       }
     }
-    S.box(4.1, 0.5, 4.1, [s * 4.6, 9.0, 0], { color: body, colorTop: pale, lumpy: 0.055 });
+    S.box(4.1, 0.5, 4.1, [s * leg, 9.0, 0], { color: body, colorTop: pale, lumpy: 0.055 });
     for (let c = 0; c < 4; c++) {
-      const broken = (seed + c + s) % 4 === 0, x = s * 4.6 + (c % 2 ? 1.5 : -1.5), z = c < 2 ? 1.48 : -1.48;
+      const broken = (seed + c + s) % 4 === 0, x = s * leg + (c % 2 ? 1.5 : -1.5), z = c < 2 ? 1.48 : -1.48;
       ps.at(x,9.22,z,0.16 * c,1,() => S.loft([[0,0.64,0.56,0,0],[0.23,0.64,0.53,0.03,0],
         [broken ? 0.45 : 0.91,0.47,0.48,0.07,0],[broken ? 0.56 : 1.01,0.36,0.4,-0.02,0]], 6,
         {color:0x99988a,colorTop:0xc8c0a6,plain:true,flat:true}));
     }
-    ps.box(s * 4.6, 4.5, 0, 1.85, 5.2, 1.85);
-    ps.at(s * 4.6, 6.1, 1.72, 0, 1, () => {
+    ps.box(s * leg, 4.5, 0, 1.85, 5.2, 1.85);
+    ps.at(s * leg, 6.1, 1.72, 0, 1, () => {
       W.limb(0,0.48,0,0,0.74,0.65,0.075,0.065,5,{color:C.iron,plain:true});
       W.cyl(0.23,0.31,0.11,6,[0,-0.36,0.57],{color:C.iron,plain:true});
       ps.glowG.cyl(0.18,0.21,0.48,6,[0,-0.27,0.57],{color:C.glowWarm,colorTop:C.glowHot});
@@ -1087,11 +1114,11 @@ export function oldGate(ps: PropSet, seed: number): void {
       W.limb(0,0.5,0.57,0,0.71,0.62,0.035,0.035,5,{color:C.iron,plain:true});
     });
   }
-  const blocks = 11;
+  const blocks = either(11, 21);
   const archPoint = (a: number, outer: boolean, key: boolean): [number, number] =>
-    [Math.cos(a) * (outer ? 3.56 : 2.66), 5.55 + Math.sin(a) * (outer ? (key ? 3.44 : 3.04) : 2.00)];
+    [Math.cos(a) * (more + (outer ? 3.56 : 2.66)), 5.55 + Math.sin(a) * (outer ? (key ? 3.44 : 3.04) : 2.00)];
   for (let i = 0; i < blocks; i++) {
-    const a = Math.PI * i / blocks + 0.014, b = Math.PI * (i + 1) / blocks - 0.014;
+    const a = Math.PI * i / blocks + either(0.014, 0.004), b = Math.PI * (i + 1) / blocks - either(0.014, 0.004);
     const key = i === (blocks - 1) / 2;
     gateStone(ps, [archPoint(a, false, key), archPoint(a, true, key),
       archPoint(b, true, key), archPoint(b, false, key)], key ? 3.03 : 2.68 + r() * 0.08,
@@ -1099,7 +1126,7 @@ export function oldGate(ps: PropSet, seed: number): void {
   }
   // The spandrels bed onto the arch shoulders and meet the level cap course.
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < (blocks - 1) / 2; i++) {
       const a = (i + 0.12) * Math.PI / blocks, b = (i + 0.93) * Math.PI / blocks;
       const [ax, ay] = archPoint(a, true, false), [bx, by] = archPoint(b, true, false);
       gateStone(ps, [[side * ax, ay + 0.08], [side * bx, by + 0.08],
@@ -1107,10 +1134,10 @@ export function oldGate(ps: PropSet, seed: number): void {
     }
   }
   for (const side of [-1, 1]) {
-    S.box(3.56, 0.86, 2.76, [side * 1.8, 9.11, 0], { color: body, colorTop: pale, flat: true, plain: true });
+    S.box(3.56 + more, 0.86, 2.76, [side * (1.8 + more / 2), 9.11, 0], { color: body, colorTop: pale, flat: true, plain: true });
   }
   // old oak doors, standing open
-  for (const side of [-1, 1]) ps.at(side*2.75,0,1.9,side*0.35,1,() => {
+  for (const side of [-1, 1]) ps.at(side*(2.75 + more),0,1.9,side*0.35,1,() => {
     W.box(0.25,5.4,2.6,[0,2.7,0],{color:C.timber,colorTop:C.timberLight});
     for (const y of [0.87,3.16,4.83]) {
       for (const face of [-1,1]) {

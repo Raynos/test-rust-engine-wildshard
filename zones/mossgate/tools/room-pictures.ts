@@ -8,7 +8,7 @@ import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 import { serveRoom } from './serve-room.ts';
 
 const [dist, out, only = 'all', hour = '10'] = process.argv.slice(2);
-const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('room-cameras.json', import.meta.url), 'utf8'));
+const cameras = JSON.parse(readFileSync(new URL('room-cameras.json', import.meta.url), 'utf8'));
 const { port, close } = await serveRoom(dist);
 mkdirSync(out, { recursive: true });
 

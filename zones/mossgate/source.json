@@ -1,6 +1,6 @@
 {
  "room": "../mossgate-clean-room",
- "commit": "115c785c42b2b6782cf0e6525108a5b001fa402c",
+ "commit": "0fe2272868dd0178786f9551be57cda956f583db",
  "files": [
   "art/creatures.ts",
   "art/field-wall.ts",

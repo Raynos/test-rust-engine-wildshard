@@ -5,6 +5,7 @@ import { Geo } from './room/art/geo.ts';
 import { mossSpirit } from './room/art/shrine-garden.ts';
 import { damp, dampAngle, lerp, mulberry32 } from './room/core/math.ts';
 import { toon } from './room/render/toon.ts';
+import { HALF_ROAD, wideRoad } from './travel.ts';
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
 const ease = (t: number): number => t * t * (3 - 2 * t);
@@ -100,6 +101,10 @@ export function walkingHill(ground: (x: number, z: number) => number): Hill {
       // (where the hills rise steeply beside him he sets that foot closer in: in the room it climbs 10 m above his back)
       const at = (more: number, wide: number): number => { out.set(pos.x + l.rest.x * wide * k + (l.rest.z + more) * s, 0, pos.z - l.rest.x * wide * s + (l.rest.z + more) * k); return Math.abs(ground(out.x, out.z) - level); };
       const put = (more: number): THREE.Vector3 => { for (let wide = 1; wide > .35 && at(more, wide) > 3; wide -= .05); return out; };
+      put(lead); if (!lead) return out;
+      // travel: he steps over the wide road, never on it, if his stride can reach that far (a foot is 3 m wide to each side, its edge may touch the verge)
+      const clear = HALF_ROAD + 1.8; if (wideRoad(out.x, out.z).d >= clear) return out;
+      for (let d = .25; d <= 13; d += .25) for (const more of [lead + d, lead - d]) if (more >= -5 && more <= 13 && wideRoad(put(more).x, out.z).d >= clear) return out;
       put(lead);
       return out;
     };

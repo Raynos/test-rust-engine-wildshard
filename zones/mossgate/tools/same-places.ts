@@ -1,5 +1,6 @@
 // Is everything where the clean room has it? Reads the placement lists of the running room and of this zone's build, and compares them.
 //   node tools/same-places.ts <built room folder>
+// The full version only: the travel version moves things on purpose.
 import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serveRoom } from './serve-room.ts';
 

@@ -25,6 +25,7 @@ import { buildStampedeWall } from '../world/stampede.ts';
 import { buildSunkenMill } from '../world/mill.ts';
 import { buildUndergrowth } from '../world/undergrowth.ts';
 import { eveningSky } from '../world/evening-sky.ts';
+import { travel } from '../../travel.ts';
 import { buildHollow } from '../world/hollow.ts';
 import { buildLandmarks } from '../world/landmarks.ts';
 import { Contact } from '../render/contact.ts';
@@ -38,6 +39,7 @@ import { buildTerrain } from '../world/terrainMesh.ts';
 
 export class World {
   readonly H = new Heights();
+  protected readonly told = (travel.height = (x: number, z: number): number => this.H.h(x, z));   // travel
   /** the land under the hills */
   readonly caves: Under;
   /** cave floors, roofs and shaft walls, for the physics */
