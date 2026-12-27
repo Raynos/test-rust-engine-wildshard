@@ -788,12 +788,19 @@
   const muchSaid = () => [`loaded   ${mb(much.came)}, ${times(much)} the ${mb(much.needed)} the world needs${much.stopped ? ", so downloading is paused" : ""}`, ...String(much.text ?? "").trim().split("\n").map((l) => `         ${l}`)].join("\n");
   const channel = new MessageChannel(), reopened = { times: 0, ms: 0 };
   let unanswered = null;
+  // Where they waited, by `tell_late` in loader.rs, and the second of the first ones.
+  const lay = [0, 0, 0, 0, 0], LAY = ["a zone to open", "room", "the line", "the work on the answer", "a loader that was busy"];
+  let layFrom = 0;
   channel.port1.onmessage = ({ data }) => {
     if (data.step === "reopened") return void (reopened.times++, reopened.ms += data.value);
+    if (data.step === "late") {
+      layFrom ||= performance.now();
+      return data.value.forEach((n, i) => { lay[i] += n; });
+    }
     if (data.step === "stuck") {
       const first = !unanswered;
       unanswered = data.value;
-      if (first && !faulty) send("stuck", report());
+      if (first && !faulty) setTimeout(() => send("stuck", report()), 1_000); // by then all have said where they waited
       return;
     }
     // Before this message: a file that the server gives again makes something missing once more.
@@ -1322,7 +1329,7 @@
       ...(much ? [muchSaid()] : []),
       ...lateSaid(),
       ...(reopened.times ? [`reopened ${reopened.times} zones, in ${took(reopened.ms)} altogether`] : []),
-      ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`] : []),
+      ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`, ...(layFrom ? [`         from ${took(layFrom)} on; they waited for ${LAY.map((w, i) => lay[i] && `${w}: ${count(lay[i])}`).filter(Boolean).join(", ")}`] : [])] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
       "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
       facts()].join("\n");

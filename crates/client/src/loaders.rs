@@ -385,22 +385,33 @@ impl Loaders {
         }
         self.looked.set(now);
         let (mut count, mut longest) = self.stuck.get();
-        let old = count;
-        for a in self.asked.borrow_mut().values_mut() {
+        let workers = self.workers.borrow();
+        let mut late = vec![Vec::new(); workers.len()];
+        for (key, a) in self.asked.borrow_mut().iter_mut() {
             // What came over the line until now may be what it waited for.
             if comes {
                 a.at = now;
             }
             let time = now - a.at;
             if time >= STUCK_S {
-                count += !a.is_stuck as u32;
-                (a.is_stuck, longest) = (true, longest.max(time));
+                if !std::mem::replace(&mut a.is_stuck, true) {
+                    count += 1;
+                    late[a.of].extend([key.0, key.1]);
+                }
+                longest = longest.max(time);
             }
         }
         self.stuck.set((count, longest));
-        if count > old {
+        // Each says for the report where they lie. What it has answered by then has waited for the worker itself.
+        let mut is_new = false;
+        for (worker, late) in workers.iter().zip(&late).filter(|l| !l.1.is_empty()) {
+            let late = Uint32Array::from(&late[..]);
+            let _ = worker.post_message(&obj(&[("late", late.into())]));
+            is_new = true;
+        }
+        if is_new {
             let stuck = Array::of2(&count.into(), &longest.into());
-            self.tell_first(&obj(&[("stuck", stuck.into())]));
+            let _ = workers[0].post_message(&obj(&[("stuck", stuck.into())]));
         }
     }
 
