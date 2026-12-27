@@ -40,13 +40,13 @@ The chip keeps every corner of every triangle that is in view until the picture 
 1. **Two numbers in place of a corner: tried, and out.** Pixels that read their three corners themselves cost three times as much
    (17 against 5.6 million clocks, 3 million triangles in a wood-like scene, M5 Max). The cheapest way of reading still costs 3.9
    million more. The allowed price is 0.3.
-2. **Hand on less, without any reading.** 48 bytes took 186 MB where 80 took 270, and the frame got 13 % cheaper, partly because
+2. **Hand on less, without any reading.** 56 bytes took 186 MB where 80 took 270, and the frame got 13 % cheaper, partly because
    that trial left things out. So: the way to the eye comes from the pixel's place and depth, the rest is packed smaller, and what
    few materials need stands only in their shaders. Each step with pairs, above all at edges and far from the middle.
 3. **Fewer triangles.** What stands hidden behind trees isn't drawn at all. That is the stronger lever, and it counts for 120 FPS too.
 
 The 2,000 MB are reckoned, and too high perhaps: the old test drew triangles that share no corners. The wood is measured directly
-next. Until then the marks for this row are open: 48 bytes alone would bring it to about 1,400.
+next. Until then the marks for this row are open: 56 bytes alone would bring it to about 1,400. Fewer than 56 is the aim, and not measured yet.
 
 ### 2. Our fixed buffers: 1,325 to 950
 
@@ -112,7 +112,7 @@ Safari's graphics process also creeps from 112 to 183 MB over eleven loads, and 
 | 3    | Trial of the two numbers: too dear, out             | done       |
 | 4    | Triangle list and plants' maps smaller              | 51 or 52   |
 | 5    | Loaders that end when their work is done            | 52         |
-| 6    | Corners of 48 bytes, and the hidden trees: mark 1   | 52 or 53   |
+| 6    | Thinner corners, and the hidden trees: mark 1       | 52 or 53   |
 | 7    | The driver's blocks, and the table with its test    | after 52   |
 | 8    | Tighter shapes, a third fewer pages: mark 2         | smaller zones |
 | 9    | Pairs for mark 3, and Jake's word                   | after 2.6  |
@@ -121,7 +121,7 @@ A step rides with a release only when its proof is there. No release waits for i
 
 ## What isn't known
 
-- What the corners in the wood really weigh, and how far 48 bytes and the hidden trees bring them. Mark 1 needs both, and mark 2 is
+- What the corners in the wood really weigh, and how far thinner corners and the hidden trees bring them. Mark 1 needs both, and mark 2 is
   in doubt until that is measured.
 - Whether 39 blocks are the least the driver takes for a page as large as ours.
 - What the city weighs from inside. It hasn't been weighed.
