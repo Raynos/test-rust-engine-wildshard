@@ -43,5 +43,5 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 - Brasscap: two ledges of 2 to 3 m in the canyon's walls can no longer be climbed; one still gets down from them. They are at
   (-128, -223, 151) and (-124, -71, -66). Their slope is almost exactly the steepest one can walk, 50 degrees, and the new cook
   tilts them by about 0.1
-- Those of [release 47](release-47.md), but for the two that stand above
+- Those of [release 47](release-47.md), but for `world.kinds`, which is right now. OPEN: whether the memory in the wood is, too
 - Not in: Low for phones, and pages in two buffers. Both come with 49
