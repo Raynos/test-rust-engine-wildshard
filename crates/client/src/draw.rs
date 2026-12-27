@@ -28,7 +28,7 @@ use crate::company::Company;
 use crate::crowd::Sight;
 use crate::doors::Doors;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
-use crate::fit::{Pace, is_due, within};
+use crate::fit::{Pace, frame_time, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::{Hiding, Trial};
@@ -2425,6 +2425,7 @@ async fn run(
     let again = app.clone();
     let on_frame = Closure::<dyn FnMut(f64)>::new(move |raf: f64| {
         let start = now_ms();
+        let raf = frame_time(raf, start);
         let mut a = again.borrow_mut();
         a.beat = (a.beat.0 + 1.0, start);
         a.put(Now::Beat, a.beat.0);
