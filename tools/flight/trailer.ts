@@ -106,13 +106,13 @@ async function page(): Promise<void> {
     await chrome.evaluate(`(() => { const s = document.createElement("style"); s.textContent = "body *:not(canvas#view):not(:has(canvas#view)) { visibility: hidden !important } canvas#view { visibility: visible !important }"; document.head.append(s); engine2.overlay(false); void engine2.testMode({ size: 1, still: true }); return 0; })()`, 8000);
     for (const { w, h, tail } of SIZES) { await chrome.exactSize(w, h); await sleep(500); for (const [n, p] of Object.entries(places)) {
       await chrome.evaluate(`void engine2.pose(${JSON.stringify([0, 0, 0, ...p])})`, 8000);
-      // At rest: for three seconds nothing on its way that would change more than half a pixel.
-      let calm = 0;
-      for (const from = Date.now(); Date.now() - from < 40_000 && calm < 12; await sleep(250)) { const b = await chrome.evaluate("(() => { const b = engine2.results(true)?.stream?.brain; return engine2.canFly() ? [b?.near_px ?? 9, b?.seen_px ?? 9] : [9, 9]; })()", 8000); calm = b[0] < .5 && b[1] < .5 && Date.now() - from > 3000 ? calm + 1 : 0; }
+      // At rest: for three seconds nothing on its way that would change more than half a pixel, and for five the same neighbours have seats for their shaders and tables.
+      let calm = 0, seats = "", since = Date.now();
+      for (const from = Date.now(); Date.now() - from < 40_000 && calm < 12; await sleep(250)) { const b = await chrome.evaluate("(() => { const b = engine2.results(true)?.stream?.brain; return engine2.canFly() ? [b?.near_px ?? 9, b?.seen_px ?? 9] : [9, 9]; })()", 8000), now = await chrome.evaluate("(() => { const s = engine2.results(true)?.stream; return JSON.stringify([s?.seats_shaders ?? null, s?.seats_tables ?? null]); })()", 8000); if (now !== seats) { seats = now; since = Date.now(); } calm = b[0] < .5 && b[1] < .5 && Date.now() - from > 3000 && Date.now() - since > 2000 ? calm + 1 : 0; }
       if (calm < 12) tired++;
       const { data: shot } = await chrome.send("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(out, `${name}-${n}${tail}.png`), Buffer.from(shot, "base64"));
-      console.log(`${name} ${n}${tail}: ${calm < 12 ? "NOT AT REST after 40 s" : "at rest"}, detail ${await chrome.evaluate("engine2.results(true)?.stream?.detail", 8000)}`);
+      console.log(`${name} ${n}${tail}: ${calm < 12 ? "NOT AT REST after 40 s" : "at rest"}, detail ${await chrome.evaluate("engine2.results(true)?.stream?.detail", 8000)}, seats for shaders and tables ${seats}`);
     } }
     const wrong = chrome.console.filter((l) => l.level !== "warning").slice(0, 5);
     if (wrong.length) console.log("the page said", JSON.stringify(wrong));
