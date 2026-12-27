@@ -37,10 +37,13 @@ test('a stranger goes by the page, with the network closed', { skip }, () => {
     // The SDK came from its file. Had npm asked for its name, the closed network would have stopped it.
     const lock = JSON.parse(readFileSync(join(at, 'package-lock.json'), 'utf8')).packages;
     assert.equal(lock['node_modules/@engine2/sdk'].resolved, 'file:engine2-sdk-0.1.0.tgz');
-    assert.deepEqual(Object.keys(lock).filter((k) => /(^|\/)three$/.test(k)), ['node_modules/three'], 'one three.js');
+    assert.deepEqual(Object.keys(lock).filter((k) => /(^|\/)node_modules\/three$/.test(k)), ['node_modules/three'], 'one three.js');
     assert.ok(existsSync(join(at, 'mill.png')) && existsSync(join(at, 'out/mill.wspack')));
     // The zone's own list of what it needs installs as well.
     run(join(at, 'mill'), 'npm install', { npm_config_offline: 'true' });
+    // Then there are two SDKs. From outside the zone that is refused, since marks would go lost; in its folder all is of one piece.
+    assert.throws(() => execFileSync('npx', ['wshard', 'build', 'mill'], { cwd: at, encoding: 'utf8', stdio: 'pipe', env }), (e: { stderr: string }) => /gets another copy of the SDK than this program/.test(e.stderr));
+    assert.match(run(join(at, 'mill'), 'npx wshard build .', { npm_config_offline: 'true' }), /mill/);
     if (ready) assert.deepEqual(readdirSync(join(at, 'mill/menu')), ['above.webp']);
   } finally { rmSync(top, { recursive: true, force: true }); }
 });
