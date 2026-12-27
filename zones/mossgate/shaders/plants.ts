@@ -138,7 +138,7 @@ fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 /** Meadow flowers, as fields. The field's tint is the petal. aPart: petal, heart, tone, a spike's bells (src/convert.ts). */
 export const flower = shader({
-  name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: 1.4, params: { close: 0 },
+  name: 'flower', uses: ['paint', 'end'], extra: ['aPart'], maxOffset: 2.2, params: { close: 0 },
   code: /* wgsl */ `
 // the blue spikes of the downs, which the room keeps small and dark for longer
 fn @corn(c: vec3f) -> f32 { return step(c.r, .25) * step(.8, c.b); }
@@ -152,7 +152,8 @@ fn move_flower(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let near = (1.0 - mix(smoothstep(3.4, 9.6, far), smoothstep(8.0, 14.0, far), @corn(v.col.rgb))) * select(0.0, select(.2857, 1.0, bell > 1.5), bell > .5);
   let shrink = vec3f(v.origin.x - v.pos.x, up * (v.extra.w - 4.0 * bell), v.origin.z - v.pos.z) * near;
   let k = ((ws_noise2(v.origin.xz * .07 - vec2f(.8, .6) * (v.time * .33)) - .35) * 1.2 + sin(v.time * 2.3 + v.seed * 30.0) * .15) * up * .25;
-  return vec3f(.8 * k, 0.0, .6 * k) + slim + shrink;
+  // The room's stand in a square of 68 m round a place up to 20 m ahead of the camera. By there they are gone, and the far turf has their colour.
+  return mix(vec3f(.8 * k, 0.0, .6 * k) + slim + shrink, v.origin - v.pos, smoothstep(43.5, 52.4, far));
 }
 fn surface_flower(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let petal = mix(p.col.rgb, vec3f(.205, .235, .64), .68 * @corn(p.col.rgb) * step(2.0, p.extra.w) * (1.0 - smoothstep(8.0, 14.0, p.dist)));
