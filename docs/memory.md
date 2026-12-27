@@ -50,6 +50,46 @@ behind. The page chose the picture's scale by itself (0.7 to 1). At the start th
 to 190, in the wood from 2,545 to 422, with 1 % fewer clusters, while our own buffers stayed the same. Still to do: two
 more rounds with the scale held. The wood is the heaviest place found: 5.7 GB in all, 6.0 with the scale held at 1.
 
+### What a corner costs
+
+Measured on an empty page: 3 million triangles in one draw, 3456 x 2234 with four samples, a fresh Chrome for each case,
+26 December. MB of the 0.5 MB regions:
+
+| The triangles, 144 bytes a corner        |    MB |
+|------------------------------------------|------:|
+| None at all                              |    15 |
+| All in view, facing us                   |   762 |
+| Every second one faces away              |   419 |
+| All face away                            |    15 |
+| All outside the view                     |    15 |
+| All without area                         |    15 |
+| In view, a scissor of one pixel          |   749 |
+| In two passes                            |   767 |
+| In two, the second waits for the first   |   770 |
+| In three, each waits for the one before  |   526 |
+
+So it follows the triangles that are left after the card has thrown out those that face away, lie outside or have no
+area, and not those that are sent. Dropping them in `fill.wgsl` would save nothing here, only room in the triangle list.
+Smaller passes don't cap it. Triangles that stand hidden behind something else were not tried.
+
+What each kind of number takes, the same 3 million in view. Here all numbers differ; above half of them were constants,
+which the compiler leaves out:
+
+| Handed on besides the place           | Bytes |    MB |
+|---------------------------------------|------:|------:|
+| Nothing                               |    16 |    95 |
+| 2 flat whole numbers                  |    24 |   140 |
+| 8 flat whole numbers                  |    48 |   248 |
+| 16 floats                             |    80 |   890 |
+| 16 half floats                        |    48 |   425 |
+| 32 floats                             |   144 | 1,675 |
+| 32 floats, 8 of them read             |   144 |   489 |
+| `Varying` as release 45 has it        |   144 | 1,468 |
+| `Packed`: 6 floats, 16 halves, 2 flat |    80 |   761 |
+| `Packed` where nobody reads `extra`   |    72 |   684 |
+
+What no pixel reads takes no room already, and `centroid` costs nothing (1,864 MB with it, 1,866 without).
+
 ## Where it has to go
 
 | When              | All, at most | Our buffers, at most |
