@@ -82,7 +82,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
       return c.setRGB(v * (1 + .12 * q), v, v * (1 - .2 * q));
     };
     const crown = leaves(plain(leaf, 'aColor', ['uv', 'aTree']), { islands: true });
-    const look = (more: Settings): SurfaceMaterial => material(plants.leaf, { base: cut[tree.atlas], detail: map(`${tree.atlas}_nrm`), bend, ...more, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 });
+    const look = (more: Settings): SurfaceMaterial => material(more.shown ? plants.far_leaf : plants.leaf, { base: cut[tree.atlas], detail: map(`${tree.atlas}_nrm`), bend, ...more, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 });
     const m = copies('leaves', crown, look({}), at, tint);
     if (m) kind(m, 'tree');
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);

@@ -32,12 +32,21 @@ fn @sway(v: VertexIn, bend: f32, limb: f32, flutter: f32) -> vec3f {
   let fl = sin(v.time * 5.1 + v.pos.y * 2.0 + lp * 3.0) * v.extra.y * v.extra.y * flutter * (.3 + blow);
   return vec3f(whole.x, 0.0, whole.y) + rock + fl;
 }`;
+const NEAR = `  // As in the room: leaf cards go within 3 m of the lens, wood within a hand of it, and a card seen on its edge, a smear of stretched leaves, thins out within 16 m.
+  if (p.dist < 16.0) {
+    let grain = fract(52.9829189 * fract(dot(p.px, vec2f(.06711056, .00583715))));
+    let gone = max((1.0 - smoothstep(mix(1.2, 1.6, $snowy), mix(3.0, 2.8, $snowy), p.dist)) * leafy, 1.0 - smoothstep(.35, .8, p.dist));
+    let open = abs(dot(normalize(cross(p.ddx_pos, p.ddy_pos)), p.view));
+    let edge = (1.0 - smoothstep(.1, .32, open)) * (1.0 - smoothstep(9.0, 16.0, p.dist)) * leafy;
+    if (gone > grain || edge > grain * .98 + .01) { alpha = 0.0; }
+  }
+`;
 /** Leaves and needles, cards cut from a picture. aTree: the tree's bend, the limb's sway, its phase, how open to the sky. Point alpha 0 is wood. */
-export const leaf = shader({
-  name: 'leaf', uses: ['shade', 'gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { thin: .3, wrap: .45, bend: .5, limb: .05, flutter: .012, snowy: 0, shown: 0 },
+const leaves = (name: string, near: boolean) => shader({
+  name, uses: ['shade', 'gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { thin: .3, wrap: .45, bend: .5, limb: .05, flutter: .012, snowy: 0, shown: 0 },
   code: SWAY + /* wgsl */ `
-fn move_leaf(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v, $bend, $limb, $flutter); }
-fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return @sway(v, $bend, $limb, $flutter); }
+fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let s = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
   let leafy = p.col.a;
   let dx = p.ddx_uv * 2048.0;
@@ -46,15 +55,7 @@ fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var alpha = mix(1.0, s.a * (1.0 + .3 * clamp(lod - 1.0, 0.0, 4.0)), leafy);
   // What stands for a tree far away hides near by. Each tree changes over at its own distance.
   if (p.dist < $shown * (1.0 + .1 * p.seed)) { alpha = 0.0; }
-  // As in the room: leaf cards go within 3 m of the lens, wood within a hand of it, and a card seen on its edge, a smear of stretched leaves, thins out within 16 m.
-  if (p.dist < 16.0) {
-    let grain = fract(52.9829189 * fract(dot(p.px, vec2f(.06711056, .00583715))));
-    let gone = max((1.0 - smoothstep(mix(1.2, 1.6, $snowy), mix(3.0, 2.8, $snowy), p.dist)) * leafy, 1.0 - smoothstep(.35, .8, p.dist));
-    let open = abs(dot(normalize(cross(p.ddx_pos, p.ddy_pos)), p.view));
-    let edge = (1.0 - smoothstep(.1, .32, open)) * (1.0 - smoothstep(9.0, 16.0, p.dist)) * leafy;
-    if (gone > grain || edge > grain * .98 + .01) { alpha = 0.0; }
-  }
-  let d = ws_tex(m, $detail, p.uv, p.ddx_uv, p.ddy_uv);
+${near ? NEAR : ''}  let d = ws_tex(m, $detail, p.uv, p.ddx_uv, p.ddy_uv);
   var c = p.col.rgb * mix(vec3f(1.0), s.rgb, leafy);
   var n = normalize(p.nrm * select(-1.0, 1.0, p.front));
   let tilt = (d.rg - .5) * (1.2 * leafy * (1.0 - smoothstep(1.0, 3.0, lod)));
@@ -70,6 +71,9 @@ fn surface_leaf(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return @end(@lit(c, n, $wrap * leafy, $thin * leafy * d.a, 0.0, ao, shadow, 1.0, p, z), alpha, n, p, z);
 }`,
 });
+export const leaf = leaves('leaf', true);
+/** The far tree's cards. The kit cuts them along what they show, and a look that hangs on the pixel, as the thinning near the lens does, has no outline to cut along. */
+export const far_leaf = leaves('far_leaf', false);
 
 export const bark = shader({
   name: 'bark', uses: ['gust', 'lit', 'end'], textures: ['base', 'detail'], extra: ['aTree'], maxOffset: 1.6, params: { bend: .5, limb: .05 },
