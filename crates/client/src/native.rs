@@ -287,6 +287,7 @@ impl Engine {
             "KeyB" => In::Board,
             "KeyH" => In::Horse,
             "KeyV" => In::Wave,
+            "KeyE" => In::Use,
             "KeyP" => In::Autopilot,
             "Space" => In::Jump,
             _ => return,

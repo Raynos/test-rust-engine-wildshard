@@ -1,6 +1,6 @@
 {
  "room": "../signal-dunes-clean-room",
- "commit": "6ffdc0093be837b42a742def4a7a5de2e256f57d",
+ "commit": "bc7f9987864c2076ec5581e2b968d38c89dbd862",
  "files": [
   "boss/crown.ts",
   "boss/shellFall.ts",

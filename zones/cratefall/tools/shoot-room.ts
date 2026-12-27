@@ -6,7 +6,7 @@ import { extname, join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 
 const [dist, out, only = 'all', hour = '9.3'] = process.argv.slice(2);
-const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number; travel?: boolean; inside?: string }>;
+const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number; inside?: string }>;
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png' };
 const server = createServer((q, r) => {
   try { const p = join(dist, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')), body = readFileSync(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); r.end(body); } catch { r.writeHead(404); r.end(); }
@@ -39,7 +39,7 @@ try {
   })()`);
   let inside = '';
   for (const [name, c] of Object.entries(cameras)) {
-    if (only === 'all' ? c.travel : !only.split(',').includes(name)) continue;
+    if (only !== 'all' && !only.split(',').includes(name)) continue;
     if ((c.inside ?? '') !== inside && c.inside) { await chrome.evaluate(`(() => { const n = ${JSON.stringify(c.inside)}, h = game.hooks[n]; if (h) h(); else { const i = game.interact.list.find((q) => q.label === n); if (!i) throw new Error('no way in: ' + n); i.onUse(); } })()`); inside = c.inside; await sleep(9000); await chrome.evaluate('__film()'); await sleep(1500); }
     await chrome.evaluate(`Object.assign(__view, ${JSON.stringify(c)})`);
     await sleep(4000);

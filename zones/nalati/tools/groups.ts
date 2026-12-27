@@ -1,4 +1,4 @@
-// How the engine would group a pack's shaders: node tools/groups.ts [nalati|nalati.travel]
+// How the engine would group a pack's shaders: node tools/groups.ts [nalati]
 import { readFileSync } from 'node:fs';
 const all = new Map<string, any>();
 for (const f of ['land', 'plants', 'things', 'sky', 'air']) for (const s of Object.values(await import(`../shaders/${f}.ts`)) as any[]) if (s?.module?.wgsl) all.set(s.module.name, s.module);

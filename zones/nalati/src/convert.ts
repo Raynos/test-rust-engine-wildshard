@@ -10,7 +10,6 @@ import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { CLIFF_NAMES } from './room/world/cliffs.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
-import { HALF_ROAD, isMain, travel } from './travel.ts';
 import { LAKE_Y, ROADS } from './room/world/layout.ts';
 import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
@@ -30,7 +29,7 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
  *  The cook closes its cards to a shape of four triangles, a spruce's by 2 km and a broad tree's by 4, so it never has to leave. */
 const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 24;
 /** A full cliff leaves, and how many points the plain one has that stays. */
-const CLIFF = { thin: 250, gone: 500 }, SINKS = { thin: 250, gone: 400 }, SKYLINE = 80, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -67,7 +66,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     const mesh = new InstancedMesh(g, m, kept.length), c = new Color();
     kept.forEach(([x, i], k) => { mesh.setMatrixAt(k, x); if (tint) mesh.setColorAt(k, tint(i, c)); });
     mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, kept.length);
-    if (travel.on && LEAVES[name]) far(mesh, 'none', LEAVES[name]);
+    if (LEAVES[name]) far(mesh, 'none', LEAVES[name]);
     return mesh;
   };
   const matrices = (s: any): Matrix4[] => s.chunks.flatMap((c: any) => { const im = (c.lo[0] ?? c.hi[0]) as InstancedMesh; return Array.from({ length: im.count }, (_, i) => { const m = new Matrix4(); im.getMatrixAt(i, m); return m; }); });
@@ -88,7 +87,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     if (m) kind(m, 'tree');
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);
     if (b) kind(b, 'tree');
-    if (!travel.on || !m || !b) return;
+    if (!m || !b) return;
     far(m, 'none', FULL); far(b, 'none', FULL);
     const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown: FAR_SHOWN })), at, tint);
     if (rest) throwsShade(kind(rest, 'tree'), false);
@@ -101,7 +100,6 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     const full = rockOf(S[7 + v]), at = matrices(S[7 + v]), rocks = copies('rocks', full, stone, at);
     if (!rocks) continue;
     kind(rocks, 'rock');
-    if (!travel.on) continue;
     // Two to four metres wide: a plain one from 300 m on, and nothing past 1.1 km.
     far(rocks, 'none', ROCK); const rest = copies('far rocks', await plainRock(full, 50), stone, at); if (rest) far(throwsShade(rest, false), 'none', ROCK_LAST);
   }
@@ -115,28 +113,15 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
   // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
   const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
-  // The walls on the outer face, where the mountains end at the border, stand there only near by: the land is painted as the same rock and has the
-  // big folds itself. They sink into it one by one, for each wall's origin is in the hill. The highest stay to the end, for they are the skyline.
-  const outer = (m: Matrix4): boolean => {
-    if (!travel.on) return false;
-    const x = m.elements[12], z = m.elements[14], wide = Math.abs(x) > Math.abs(z), sx = wide ? Math.sign(x) : 0, sz = wide ? 0 : Math.sign(z);
-    return !inside(x, z, 60) && w.zone.heightAt(x - sx * 5, z - sz * 5) - w.zone.heightAt(x + sx * 5, z + sz * 5) > 5;
-  };
-  const crest = (m: Matrix4): number => m.elements[13] + 8 - Math.max(...[0, 4, 8, 12, 16].map((r) => { const x = m.elements[12], z = m.elements[14], k = 1 - r / (Math.hypot(x, z) || 1); return w.zone.heightAt(x * k, z * k); }));
-  const face: Matrix4[] = w.cliffs.sets.flatMap((s: any) => s.places.map((p: any) => p.m)).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && outer(m));
-  const skyline = new Set(face.filter((m) => m.elements[13] > 25 && crest(m) > 0).sort((a, b) => crest(b) - crest(a)).slice(0, SKYLINE)), sinks = new Set(face.filter((m) => !skyline.has(m)));
-  if (process.env.NALATI_COUNT) console.log(`rock walls: ${face.length} on the outer face, ${skyline.size} of them stay to the end`);
-  for (const s of w.cliffs.sets) for (const part of travel.on ? ['own', 'rim', 'sinks', 'skyline'] : ['own', 'rim']) {
-    const rim = part !== 'own', list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14])
-      && (part === 'sinks' ? sinks.has(m) : part === 'skyline' ? skyline.has(m) : !sinks.has(m) && !skyline.has(m) && inside(m.elements[12], m.elements[14], RIM) !== rim));
+  for (const s of w.cliffs.sets) for (const rim of [false, true]) {
+    const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
     if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
-      const full = copies(part === 'sinks' ? 'outer cliffs' : 'cliffs', g, rim ? both : stone, at);
+      const full = copies('cliffs', g, rim ? both : stone, at);
       if (full && wall) kind(full, 'rock');
-      if (!full || !travel.on) continue;
-      if (part === 'sinks') { far(full, 'none', SINKS); continue; }
+      if (!full) continue;
       // A cliff leaves, and a plain rock stays in its place.
-      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, part === 'skyline' ? 35 : PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
+      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
     }
   }
   // (the room never draws these from more than its middle build)
@@ -151,7 +136,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   // ---- bushes ----
   const by: Record<string, any[]> = {}; for (const c of w.bushes.chunks.values()) for (const [piece, list] of c) (by[piece] ??= []).push(...list);
   for (const [piece, all] of Object.entries(by)) {
-    const list = all.filter((b) => !onRoad(b.x, b.z, b.size));
+    const list = all;
     const g = plain(w.bushes.draws.get(`${piece}near`).geo, null, ['uv', 'aKit']), up = new Vector3(0, 1, 0);
     copies(piece, g, material(plants.bush, {}, { side: 'double', alpha: 'mask', cutoff: .5 }), list.map((b) => new Matrix4().compose(new Vector3(b.x, b.y, b.z), new Quaternion().setFromAxisAngle(up, b.yaw), new Vector3(b.size, b.size, b.size))), (i, c) => c.setRGB(list[i].tint, list[i].rnd, list[i].canopy));
   }
@@ -165,7 +150,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   scene.traverse((o: any) => {
     if (!o.isMesh || o.isInstancedMesh) return;
     const u = (o.material as ShaderMaterial).uniforms ?? {}, a = o.geometry.attributes, defines = (o.material as ShaderMaterial).defines ?? {};
-    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, openMiddle(g.applyMatrix4(o.matrixWorld)), m); if (name === 'barrow') under.add(mesh); };
+    const put = (name: string, g: BufferGeometry, m: Material): void => { const mesh = add(name, g.applyMatrix4(o.matrixWorld), m); if (name === 'barrow') under.add(mesh); };
     if (o === w.props.barrowDoor || o === (room.barrow as any).goldDoor) { door(o, u); return; }
     if (u.uLamp) put('barrow', plain(o.geometry, 'aColor', ['aData']), material(things.cave, { laid: 'MASONRY' in defines ? 1 : 0 }, { fog: false }));
     else if (a.aKit && a.aColor) put('camp', plain(o.geometry, 'aColor', ['uv', 'aKit']), material(things.camp));
@@ -257,19 +242,6 @@ function overEdge(name: string, g: BufferGeometry, at: readonly Matrix4[]): void
     if (out > .25) { n++; worst.push(`${out.toFixed(1)} m at ${m.elements[12].toFixed(0)},${m.elements[14].toFixed(0)} from y ${low.toFixed(1)}`); }
   }
   if (n) console.log('EDGE', name, n, 'copies:', worst.sort((a, b) => parseFloat(b) - parseFloat(a)).slice(0, 8).join('; '));
-}
-/** Travel: no bush grows into a main road. */
-function onRoad(x: number, z: number, size: number): boolean {
-  const q = { d: 0, s: 0 };
-  return travel.on && ROADS.some((r) => isMain(r.id) && r.field.query(x, z, q) && q.d < HALF_ROAD + Math.min(3, size));
-}
-/** Travel: nothing stands in the middle of the crossing (in the full version, a low ring of stones). */
-function openMiddle(g: BufferGeometry): BufferGeometry {
-  if (!travel.on) return g;
-  const P = g.attributes.position, I = g.index!.array, near = (i: number): boolean => Math.hypot(P.getX(i), P.getZ(i)) < 3, keep: number[] = [];
-  for (let t = 0; t < I.length; t += 3) if (!(near(I[t]) && near(I[t + 1]) && near(I[t + 2]))) keep.push(I[t], I[t + 1], I[t + 2]);
-  if (keep.length < I.length) g.setIndex(new BufferAttribute(Uint32Array.from(keep), 1));
-  return g;
 }
 /** Splits copies into groups buried alike, and gives each group the shape without what the ground hides in all of it. */
 function unburied(g: BufferGeometry, at: Matrix4[], groups: number, height: (x: number, z: number) => number): { g: BufferGeometry; at: Matrix4[] }[] {
