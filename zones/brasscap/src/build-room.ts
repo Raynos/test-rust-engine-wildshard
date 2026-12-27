@@ -27,8 +27,9 @@ export async function buildRoom() {
     const physics = new Physics(), terrain = new Terrain(); await terrain.load();
     const world = buildWorld(terrain, physics as any, () => {}), scene = new Group();
     for (const place of Object.keys(world.dresser.stages) as StagePlace[]) world.stage(place, LAST, physics as any);
-    // Its boards of other times are left out of its page of prints, as its own frame does (`Packs.show`).
-    const prints = world.dresser.packs.prints; prints.show(() => true, (w) => world.dresser.now(w));
+    // Its boards of other times are left out of its page of prints, as its own frame does (props/field.ts). What stands on a
+    // thing is always there, but for the crates one can push: a label can't go with them yet.
+    const prints = world.dresser.packs.prints; prints.show((o) => { const p = world.dresser.packs.placed[o]; return p.name !== 'ms_tincrate' && (!p.when || world.dresser.now(p.when)); }, (w) => world.dresser.now(w));
     { const g = prints.mesh!.geometry, n = g.drawRange.count; g.setIndex([...g.index!.array].slice(0, n)); g.setDrawRange(0, Infinity); }
     // The pumps run by then: the Sump is dry, its boat on its keel and what floated on the floor.
     world.dresser.movers.get('sump_water')!.visible = false;
