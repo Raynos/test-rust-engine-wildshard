@@ -4,7 +4,7 @@ import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { POOL, TOWN } from '../src/room/world/zone.ts';
 import { AMBS, SKYH, SKYZ, SUNC, WIND, f, hex, v3 } from './common.ts';
 
-/** `fires`: the feet of the camp fires. The sand and the stones round each are black with soot, in and out with the grit, to 1.2 m. */
+/** `fires`: the feet of the camp fires. The sand round each is black with soot, ending softly between 0.35 and 1.22 m, in and out with the grit. The ring's stones stay clean, as in the room. */
 export const ground = (fires: readonly (readonly [number, number, number])[]): Shader => wgsl({
   name: 'dunes_ground', textures: ['shape', 'kinds', 'stones', 'noise', 'comb', 'minerals', 'halite'],
   code: /* wgsl */ `
