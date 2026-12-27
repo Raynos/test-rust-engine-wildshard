@@ -1,6 +1,6 @@
 // Is the new page heavier in memory than the one online now?
 //
-//   node tools/pages/weight.ts <new page> <page online now> <shard files>
+//   node tools/pages/weight.ts <new page> <page online now> <shard files> [--heavier '<MB> <why, in words>']
 //
 // Both open in turns, old new new old, each in a Chrome of its own without a window, on the real graphics card, when nobody
 // else has it. All do the same: open the world, stay where it begins with the picture's scale held, and are weighed 20 s after
@@ -11,7 +11,7 @@
 // on, times the triangles. All else stands still, and is weighed. docs/memory.md has the numbers.
 //
 // macOS only: it reads `footprint`. The place on the card is the one of the repo in REPO, or of the one that this file lies in.
-// Ends with 0 if the new page isn't heavier.
+// Ends with 0 if the new page isn't heavier, or by no more than --heavier allows. That says how much and why, and both are printed.
 import { execFile } from 'node:child_process';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
@@ -42,24 +42,32 @@ export function handedOn(code: string): number {
   const name = /@vertex\s+fn vs\(@builtin\(vertex_index\) index: u32\) -> (\w+)/.exec(code)?.[1];
   const body = name && new RegExp(`struct ${name} \\{([^}]*)\\}`).exec(code.replace(/\/\/.*$/gm, ''))?.[1];
   if (!body) return 0;
-  const size = (type: string) => (/^vec(\d)/.test(type) ? +type[3]! : 1) * (/^(vec\dh|f16|vec\d<f16>)$/.test(type) ? 2 : 4);
+  const halves = /alias Half4 = vec4<f16>/.test(code);
+  const size = (type: string): number => type === 'Half4' ? (halves ? 8 : 16) : (/^vec(\d)/.test(type) ? +type[3]! : 1) * (/^(vec\dh|f16|vec\d<f16>)$/.test(type) ? 2 : 4);
   return [...body.matchAll(/\w+\s*:\s*([\w<>]+)\s*(?:,|$)/g)].reduce((sum, [, type]) => sum + size(type!), 0);
 }
 
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
-/** What is heavier than it may be. */
-export function heavier(old: Weight[], now: Weight[]): string[] {
+/** What is heavier than it may be, and by how many MB. */
+export function heavier(old: Weight[], now: Weight[]): { by: number; words: string }[] {
   return (Object.keys(PARTS) as (keyof Weight)[]).flatMap((k) => {
     const [was, is] = [old, now].map((runs) => mean(runs.map((r) => r[k]))) as [number, number], { name, most, unit } = PARTS[k];
-    return is - was > most ? [`${name}: ${is.toFixed(0)} ${unit} and not ${was.toFixed(0)}, ${(is - was).toFixed(0)} more; ${most} may be chance`] : [];
+    return is - was > most ? [{ by: is - was, words: `${name}: ${is.toFixed(0)} ${unit} and not ${was.toFixed(0)}, ${(is - was).toFixed(0)} more; ${most} may be chance` }] : [];
   });
+}
+
+/** `150 a second sun picture for the harbour`: so many MB more are meant, and why. */
+export function meant(said: string): { most: number; why: string } {
+  const [, most, why] = /^(\d+)\s+(.*)$/s.exec(said.trim()) ?? [];
+  if (!Number(most) || why!.split(/\s+/).filter((w) => /\p{L}{2}/u.test(w)).length < 3) throw new Error(`--heavier wants the megabytes and then the reason in words, not "${said}"`);
+  return { most: Number(most), why: why! };
 }
 
 const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]!;
 const footprint = (pid: number) => new Promise<string>((go) => execFile('footprint', ['-v', '-f', 'bytes', '-p', String(pid)], { encoding: 'utf8', timeout: 30_000, maxBuffer: 1 << 28 }, (_, out) => go(out ?? '')));
 /** Keeps the code of the world's shaders, in the worker that makes them. */
 const HOOK = `(() => { const D = self.GPUDevice?.prototype; if (!D || self.__codes) return; const codes = self.__codes = new Set(), make = D.createShaderModule;
-  D.createShaderModule = function (d) { if (/@vertex\\s+fn vs\\(@builtin\\(vertex_index\\) index: u32\\)/.test(d.code)) codes.add(d.code.replace(/\\/\\/.*$/gm, '').match(/struct \\w+ \\{[^}]*\\}|@vertex\\s+fn vs\\([^{]*/g).join('\\n')); return make.call(this, d); }; })()`;
+  D.createShaderModule = function (d) { if (/@vertex\\s+fn vs\\(@builtin\\(vertex_index\\) index: u32\\)/.test(d.code)) codes.add(d.code.replace(/\\/\\/.*$/gm, '').match(/alias Half4[^;]*|struct \\w+ \\{[^}]*\\}|@vertex\\s+fn vs\\([^{]*/g).join('\\n')); return make.call(this, d); }; })()`;
 
 async function weigh(url: string): Promise<{ weight: Weight; corners: number; pictures: number; bytes: number; triangles: number }> {
   const chrome = await Chrome.start({ headed: false, width: 1728, height: 1117, flags: [SHARP] });
@@ -99,8 +107,8 @@ async function weigh(url: string): Promise<{ weight: Weight; corners: number; pi
 }
 
 if (import.meta.main) {
-  const [now, old, data] = process.argv.slice(2);
-  if (!now || !old || !data) throw new Error('Usage: weight.ts <new page> <page online now> <shard files>');
+  const words = process.argv.slice(2), at = words.indexOf('--heavier'), may = at < 0 ? null : meant(words.splice(at, 2)[1] ?? ''), [now, old, data] = words;
+  if (!now || !old || !data) throw new Error("Usage: weight.ts <new page> <page online now> <shard files> [--heavier '<MB> <why>']");
   for (let said = ''; ;) {
     const before = takeTurn(join(process.env.REPO ?? join(import.meta.dirname, '../..'), 'out/flight/running'));
     if (!before) break;
@@ -117,6 +125,8 @@ if (import.meta.main) {
     } finally { site.close(); }
   }
   const wrong = heavier(runs.old, runs.new);
-  console.log(wrong.length ? wrong.map((w) => `HEAVIER ${w}`).join('\n') : 'the new page is not heavier than the one online');
-  process.exit(wrong.length ? 1 : 0);
+  const by = wrong.reduce((sum, w) => sum + w.by, 0);
+  console.log(wrong.length ? wrong.map((w) => `HEAVIER ${w.words}`).join('\n') : 'the new page is not heavier than the one online');
+  if (may) console.log(`ON PURPOSE: up to ${may.most} MB more are allowed. Why: ${may.why}. It is ${by.toFixed(0)} MB more${by > may.most ? ', and that is too much' : ''}.`);
+  process.exit(by > (may?.most ?? 0) ? 1 : 0);
 }

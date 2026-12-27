@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--gate=<program>] [--old=<folder>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 #
@@ -26,6 +26,7 @@
 # engine, and presses "Fly early": it needs the graphics card, and waits for its turn there.
 # `alone.ts` opens every zone alone and in the world, on the card too. `weight.ts` weighs the memory of the page that is online
 # now and of this one in turns, and says no if this one is heavier. All three are left out with --no-card.
+# A release that is heavier on purpose needs --heavier with the megabytes and the reason in words, and prints both.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
 #
@@ -36,9 +37,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= card=1 gate= old= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
+try= people= card=1 gate= old= heavier= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
+if [ -n "$heavier" ] && ! [[ $heavier =~ ^[1-9][0-9]*\ +[^\ ]+\ +[^\ ]+\ +[^\ ] ]]; then echo "--heavier wants the megabytes and then the reason in words."; exit 1; fi
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
 dist=$(full "${1:-dist}") data=$(full "${2:-out}") world=${3:-all}
 tag=online-demo
@@ -178,7 +180,7 @@ on_the_card() {
   fi
   once early "${all[@]}" -- first_visit
   once alone "${all[@]}" -- every_zone
-  if [ -n "$was" ]; then once weight "${all[@]}" "$work/online.sums" -- no_heavier; else echo "NOT LOOKED AT: whether the page got heavier. Nothing is online to weigh it against."; fi
+  if [ -n "$was" ]; then echo "allowed: ${heavier:-nothing}" > "$work/allowed.sums"; once weight "${all[@]}" "$work/online.sums" "$work/allowed.sums" -- no_heavier; else echo "NOT LOOKED AT: whether the page got heavier. Nothing is online to weigh it against."; fi
 }
 first_visit() {
   node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
@@ -195,7 +197,7 @@ every_zone() {
   }
 }
 no_heavier() {
-  REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" || {
+  REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" ${heavier:+--heavier "$heavier"} || {
     echo "Not uploaded: the page got heavier, or couldn't be weighed. Which of the two stands above."
     exit 1
   }
