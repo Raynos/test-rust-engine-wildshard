@@ -624,8 +624,8 @@ impl App {
             self.route_time += dt as f64;
             self.camera = route(self.route_time);
         } else {
-            let here = !self.feet.waits() && self.world.as_ref().is_none_or(|w| w.unsettled() == 0);
-            if let Some((eyes, yaw)) = self.doors.step(raf / 1000.0, here)
+            let sharp = self.world.as_ref().is_none_or(|w| w.unsettled() == 0);
+            if let Some((eyes, yaw)) = self.doors.step(raf / 1000.0, !self.feet.waits(), sharp)
                 && self.feet.put_at(eyes)
             {
                 (self.camera.at, self.camera.yaw, self.camera.pitch) = (eyes, yaw, 0.0);

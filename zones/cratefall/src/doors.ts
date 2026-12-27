@@ -9,11 +9,14 @@ type Point = readonly [number, number, number];
 /** The room's yaw 0 looks to +z, a door's to -z. */
 const room = (yaw: number): number => yaw + Math.PI;
 
+/** The paving before the vault's lift lies this much over the land. */
+const PORCH = .62;
+
 export function doors(winds: Zone['winds'], top: (x: number, z: number) => number): void {
   const on = (x: number, z: number): Point => [x, top(x, z), z], out = (name: string, at: Point, reach: number, to: Point, facing: number): void => winds.door(name, { at, reach, to, facing, out: true });
 
-  { const { x, y } = VAULT, up = 16, P = VAULT_PORTAL, back = on(P.x - 4, P.z), away = room(-Math.PI / 2);
-    winds.door('the Training Vault', { at: on(P.x + .5, P.z), reach: 4, to: [x, y, 69], facing: room(Math.PI) });
+  { const { x, y } = VAULT, up = 16, P = VAULT_PORTAL, porch = (x: number): Point => [x, top(x, P.z) + PORCH, P.z], back = porch(P.x - 4), away = room(-Math.PI / 2);
+    winds.door('the Training Vault', { at: porch(P.x + .5), reach: 4, to: [x, y, 69], facing: room(Math.PI) });
     out('the vault’s landing', [x, y, 74.5], 3, back, away); out('the examination hall’s lift', [x, y + up, -83.5], 3.2, back, away); }
 
   { const { x, y } = LOCKS, back: Point = [OUTFALL.x, OUTFALL.sill, OUTFALL.z + 3.2];

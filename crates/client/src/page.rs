@@ -347,6 +347,7 @@ impl Page {
                 let [x, y, z] = [Now::EyeX, Now::EyeY, Now::EyeZ].map(|n| now(n).into());
                 Array::of3(&x, &y, &z).into()
             }),
+            ("dark", (now(Now::Dark) == 1.0).into()),
             ("swims", now(Now::Swims).into()),
             ("mount", now(Now::Mount).into()),
             ("people", (now(Now::Others) + 1.0).into()),
