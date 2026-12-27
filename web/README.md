@@ -89,6 +89,10 @@ repeats what they say.
 | `lead`          | 1        | seconds at top speed that things are asked for |
 |                 |          | before they are needed. Near the ground top    |
 |                 |          | speed is 100 m/s, however slowly one goes      |
+| `swift`         | 1        | in fast flight (over 25 m/s) detail is chosen  |
+|                 |          | for a picture of only this part of its height, |
+|                 |          | 0.25 to 1, so that less is loaded. It slides   |
+|                 |          | there and back in 6 s. 1: as when one stands   |
 | `early`         | 0        | 1: a picture is sent first, and pages for the  |
 |                 |          | next are chosen while the card draws it. For   |
 |                 |          | Safari, whose worker waits for the card; 1 in  |

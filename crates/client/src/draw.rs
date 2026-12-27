@@ -451,6 +451,7 @@ impl App {
             if let Some(w) = &mut self.world {
                 // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
                 w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024), n("lead").map(|s| s.clamp(0.0, 4.0) as f32), n("behind").map(|h| h.clamp(0.0, 2.0) as f32));
+                w.swift = n("swift").map_or(self.params.swift, |s| s.clamp(0.25, 1.0) as f32);
             }
             if let Some(r) = &mut self.renderer {
                 r.skip = n("skip").map_or(0, |bits| bits as u32);
