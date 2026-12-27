@@ -45,7 +45,7 @@ export interface Place { x: number; y: number; z: number; yaw: number }
 /** A point of a way. `yaw` is where one looks from here to the next one, and `seconds` how long that takes. */
 export interface Step extends Place { seconds: number }
 /** One after another, and then from the first again. */
-export type Leg = { does: number; /** The movement begins with the leg, for those who do something together. */ together?: boolean; /** They sit, say, and turn to nobody. */ stays?: boolean } & (
+export type Leg = { does: number; /** The movement begins with the leg, for those who do something together. */ together?: boolean; /** They sit, say, and turn only to whoever speaks to them. */ stays?: boolean } & (
   | { at: Place; seconds: number; /** Behind a door: nobody sees them. */ hidden?: boolean }
   | { /** The last step's seconds don't count. */ way: Step[]; /** From its end to its beginning. */ back?: boolean });
 

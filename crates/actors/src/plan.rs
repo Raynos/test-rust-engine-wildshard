@@ -25,7 +25,7 @@ pub struct Now {
     pub did: Option<(Does, f32)>,
     pub on_way: bool,
     pub hidden: bool,
-    /// They turn to nobody.
+    /// They turn only to whoever speaks to them.
     pub stays: bool,
 }
 impl Now {
