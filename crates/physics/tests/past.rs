@@ -52,14 +52,15 @@ fn sea(ground: &[[f32; 2]], to: i32, low: impl Fn(f32) -> f32) -> Touch {
     t.put_water(4, Water::default());
     t
 }
+/// (Water reaches down to the lowest ground in its cell, so the cell over the step is as deep as the sea beside it.)
 /// 20 m deep, a ledge at 250 m that is 2 m down, and a beach from there on that is out of the water at 262 m.
 fn beach() -> Touch {
-    let ground = [[190., -20.], [249.9, -20.], [250., -2.], [262., 0.], [274., 1.2], [300., 1.2]];
-    sea(&ground, 131, |x| if x < 250. { -20. } else { -2. })
+    let ground = [[190., -20.], [249.9, -20.], [250., -2.], [262., 0.], [274., 1.2], [420., 1.2]];
+    sea(&ground, 131, |x| if x < 251. { -20. } else { -2. })
 }
 /// As deep all the way to the last cell of the zone. The kit writes no water out there; this is what the reader makes of it.
 fn cut_off() -> Touch {
-    sea(&[[190., -20.], [300., -20.]], 140, |_| -20.)
+    sea(&[[190., -20.], [420., -20.]], 140, |_| -20.)
 }
 fn east(run: bool) -> Wish {
     Wish {
