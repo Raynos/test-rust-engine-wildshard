@@ -408,11 +408,12 @@
   }
 
   /** Sends the camera to a place and waits until it looks right there, but never long. While the world
-   *  is still arriving, the ground near by comes later than that. */
-  async function stand(pose) {
+   *  is still arriving, the ground near by comes later than that. `soon`: only until one can fly there, as PLAY does with
+   *  the first view. The detail comes in flight. */
+  async function stand(pose, soon = false) {
     atStart = false;
     const mine = turn, most = whole() ? COVER_MOST_MS : COARSE_MOST_MS, settled = engine().pose(pose).then(() => true, () => true);
-    let coming = false, note = null;
+    let coming = false, note = null, from = null;
     const began = performance.now(), since = () => performance.now() - began;
     // The engine says when the ground there is missing, and when it has come. If it never says so,
     // the time alone decides.
@@ -422,6 +423,11 @@
       if (!there) coming = true;
       else if (coming) break;
       if (coming && since() > most) note ??= say("The ground here is still arriving.");
+      if (!soon) continue;
+      // The engine has the camera there, and has drawn from there: what it says now is about that place.
+      const { cell, at, frames } = engine().progress(), isThere = there && cell[0] === pose[1] && cell[1] === pose[2] && Math.hypot(...at.map((x, i) => x - pose[3 + i])) < 1;
+      from = isThere ? from ?? frames : null;
+      if (isThere && frames - from >= 3) break;
     }
     note?.remove();
   }
@@ -525,7 +531,7 @@
   }
 
   /** Puts the camera into a zone, behind its still picture until the zone is all there. */
-  async function arrive(kind, from, pose = spot(kind, from)) {
+  async function arrive(kind, from, pose = spot(kind, from), soon = false) {
     const mine = ++turn;
     setMode("arriving");
     root.classList.remove("live");
@@ -534,7 +540,7 @@
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    await stand(pose);
+    await stand(pose, soon);
     if (mine !== turn) return;
     root.classList.add("live");
     await fade();
@@ -1169,7 +1175,7 @@
   }
   /** As before the page loaded itself again: the same place, and on foot or on the board if it was so. */
   async function goBack({ kind, pose, way, rides }) {
-    await arrive(kind ?? chosen, null, pose);
+    await arrive(kind ?? chosen, null, pose, true);
     if (mode !== "flying" || !(way > 0)) return;
     const code = rides ? "KeyB" : way === WALKING ? "KeyF" : "KeyN";
     for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
