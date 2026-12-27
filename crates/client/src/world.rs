@@ -678,9 +678,18 @@ impl World {
             ("blocks", (threes + blocks).into()),
         ];
         gpu::js::step("laid", gpu::js::obj(&laid).into());
+        (0..world.kinds.len()).for_each(|k| world.only_read(k));
         world.stand_whole();
         world.fill(r).await?;
         Ok(world)
+    }
+
+    /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made.
+    fn only_read(&mut self, kind: usize) {
+        let k = &self.kinds[kind];
+        if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
+            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts), self.worn == 1);
+        }
     }
 
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
@@ -715,10 +724,7 @@ impl World {
         let kind = o.kind;
         let _piece = budget::piece("facts of a zone");
         self.kinds[kind].open(o);
-        if self.worn > 0 && self.own_shaders != Shaders::All {
-            let read = self.own_shaders.tiles_read(&self.kinds[kind].facts);
-            self.brain.read_only(kind as u32, read, self.worn == 1);
-        }
+        self.only_read(kind);
         self.stand_whole();
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);

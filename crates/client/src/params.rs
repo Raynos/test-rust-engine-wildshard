@@ -82,6 +82,8 @@ pub struct Params {
     pub pools: Option<Share>,
     /// So many pages in place of what `pools` has: for trials.
     pub pages: Option<u32>,
+    /// So many tiles in place of what the pools' size has.
+    pub tiles: Option<u32>,
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: u32,
     /// Frames the graphics card may be behind.
@@ -221,6 +223,7 @@ impl Default for Params {
             density: 0.0,
             pools: None,
             pages: None,
+            tiles: None,
             loaders: 4,
             ahead: 4,
             fps: 0.0,
@@ -286,7 +289,9 @@ const SWITCHES: [&str; 4] = ["density", "sun", "bloom", "aa"];
 impl Params {
     pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
         let sizes = share.sizes();
-        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(sizes.pages), ..sizes }
+        // Eight tiles lie side by side in each layer of their picture.
+        let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
+        gpu::rows::PoolSizes { pages: self.pages.unwrap_or(sizes.pages), tiles, ..sizes }
     }
 
     /// Real zones, and not the made-up test world.
@@ -424,6 +429,7 @@ impl Params {
             "density" => self.density = between(value, 0.0, 4.0)?,
             "pools" => self.pools = Some(Share::named(value)?),
             "pages" => self.pages = Some(between(value, 2_048, 65_536)?),
+            "tiles" => self.tiles = Some(between(value, 512, 32_768)?),
             "cap" => self.cap = between(value, 48, 192)?,
             "compiles" => self.compiles = between(value, 1, 48)?,
             "packs" => self.packs = Some(between(value, 1, 64)?),
