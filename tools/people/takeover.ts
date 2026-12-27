@@ -26,7 +26,7 @@ const t0 = Date.now(), say = (...a: unknown[]) => console.log(((Date.now() - t0)
 const rows: string[] = []; let bad = 0;
 const is = (what: string, good: boolean, more: unknown = '') => { if (!good) bad++; const l = `${good ? 'ok   ' : 'WRONG'} ${what}${more === '' ? '' : `: ${more}`}`; rows.push(l); say(l); };
 const over = (why: string): never => { say(`NOT VALID: ${why}`); process.exit(4); };
-setTimeout(() => over('over time'), 480_000).unref();
+setTimeout(() => over('over time'), 720_000).unref();
 
 const port = await new Promise<number>((g) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as AddressInfo).port; s.close(() => g(p)); }); });
 let server: ChildProcess | undefined;
@@ -75,8 +75,10 @@ const until = async (ms: number, so: () => Promise<boolean>) => { const from = D
 const isIn = async () => (await stats())?.people === 1 && ((await now()).people ?? 0) >= 1;
 const url = `http://127.0.0.1:${port}/`;
 
+/** What the page says of the line. Pages up to release 51 have no such line. */
+const states = () => c.evaluate<string>(`document.querySelector('#states[data-shown]')?.innerText.replace(/\\s+/g, ' ') ?? ''`).catch(() => '');
+const hasStates = () => c.evaluate<boolean>(`!!document.getElementById('states')`).catch(() => false);
 if (process.env.SAME) {
-  const states = () => c.evaluate<string>(`document.querySelector('#states[data-shown]')?.innerText.replace(/\\s+/g, ' ') ?? ''`).catch(() => '');
   for (const [page, first, then] of [['new', 'old', 'new'], ['old', 'new', 'old']] as const) {
     await change(first, page);
     let from = Date.now();
@@ -113,6 +115,7 @@ let from = Date.now(), pages = loads;
 await change('new', 'old');
 const refused = await until(15_000, async () => (await now()).people === -1);
 is('the old page is told to load again', refused !== null, refused === null ? JSON.stringify(await now()) : `after ${refused.toFixed(1)} s`);
+if (await hasStates()) is('in one line: the server is the newer one, and no other page is there yet', (await until(10_000, async () => /^Server is updating/.test(await states()))) !== null, await states());
 await shot('2-old-page-new-server');
 await sleep(40_000);
 let l = since(from);
@@ -130,8 +133,14 @@ is('loaded before the new page is there, it is told once more, and flies', again
 
 // ---- the new page is there, too
 await change('new');
-from = Date.now();
-await plays(() => c.goto(url));
+from = Date.now(); pages = loads;
+if (await hasStates()) {
+  const offered = await until(150_000, async () => /^New version/.test(await states()));
+  is('it says by itself that a new version is there, and doesn\'t load it', offered !== null && loads === pages, `${await states()}, after ${offered} s, loaded ${loads - pages} times`);
+  await shot('3-a-new-version');
+  await plays(() => c.evaluate(`document.querySelector('#states button[data-what=load]').click()`));
+  is('its button loads once', loads - pages === 1, `${loads - pages} times`);
+} else await plays(() => c.goto(url));
 const came = await until(20_000, isIn);
 is('loaded again it is in', came !== null, came === null ? told(since(from)) : `${came.toFixed(1)} s after PLAY`);
 await sleep(5000);
