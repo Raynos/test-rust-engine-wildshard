@@ -94,7 +94,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
 | `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
-| `zone.water.add({ high, bed, low? })` | Water to swim in |
+| `zone.water.add({ high, bed, low?, past? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
 | `zone.mount(name, { where })` | What H calls here, such as a horse |
@@ -164,7 +164,8 @@ zone.light({ at: [0, 12, 0], range: 25, intensity: 80, cone: { to: [0, 0, 0], ou
 
 **Water.** `zone.water.add` is for swimming only, and draws nothing. `high` and `bed` are functions of x and z:
 how high the water stands, or `undefined` where there is none, and the ground under it. Water less than 1 m deep
-is left out, so dig the bowl into your ground first. If all of it is too shallow, `build` writes no
+is left out, so dig the bowl into your ground first. It ends with the zone's square, 250 m from the middle, unless `past` says
+by how many metres it goes on, at most 24: a sea whose beach lies out there. The road round the zone stays dry. If all of it is too shallow, `build` writes no
 `<zone>.water` and doesn't say so. With `?zone=` alone people swim there too. The surface that one sees is a mesh of your own, see-through or with a shader:
 
 ```ts
