@@ -49,7 +49,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }));
   under.add(solid(group, { surface: 'stone' }));
   under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
-  lampsOf(under as never, lamps, { join: 6, least: 40, reach: underLand }); flames(under as never, fires, 120);
+  lampsOf(under as never, lamps, { join: 6, least: 40, reach: underLand, ball: 8 }); flames(under as never, fires, 120);
   await rides(under as never);
   return { rock: left, props: told.props, pieces: group.children.length };
 }
