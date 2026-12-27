@@ -1,6 +1,6 @@
 {
   "room": "../../../nalati-clean-room",
-  "commit": "7948f13",
+  "commit": "89023ac",
   "src": "src",
   "entries": [
     "world/world.ts", "gfx/textures.ts",

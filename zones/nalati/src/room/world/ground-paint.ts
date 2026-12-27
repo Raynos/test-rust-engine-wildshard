@@ -2,6 +2,7 @@
 // snow), the river's stone tile, and the ground's own vertex shader. Moved here from src/gfx/hand.ts for the zone
 // remaster's ground pass (docs/REMASTER-ZONE.md, item 4); the light, the haze and the brush it reads stay there.
 
+import { fromTrack } from '../../travel.ts';
 import * as THREE from 'three';
 import { PRESS_GLSL, RIVER_Z } from '../gfx/hand.ts';
 import { CELL, FORD, GRID_MIN, GRID_N, LAKE, ROADS, STREAM, TARN, WATER_Y } from './layout.ts';
@@ -240,7 +241,7 @@ export function* makeRoadTexture(
         // (a bridge carries the road: the ground under it is the river's)
         const si = Math.floor(q.s);
         if (r.bridges.some(([p0, p1]) => si >= p0 && si < p1)) continue;
-        if (r.kind === 'road') road = Math.min(road, q.d);
+        if (r.kind === 'road') road = Math.min(road, fromTrack(r.id, q.d));   // travel
         else trail = Math.min(trail, q.d);
       }
       const o = (j * n + i) * 4;
