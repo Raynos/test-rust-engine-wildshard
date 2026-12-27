@@ -315,7 +315,7 @@ function fromOwn(r: any, seconds: number): PageResults {
     scenario: "the page's own flight", finished: true, seconds, frames: 0,
     picture: { width: r.width, height: r.height, fovDegrees: null }, adapter: String(r.card ?? ""),
     late: { shaders: r.compile?.late_ever ?? null, pages: null, textures: null }, detailLoosened: null, pools: [], streamed: { pages: 0, bytes: 0 },
-    errors: [r.error, r.device_lost, r.device_losses > 0 && `${r.device_losses} device losses`, r.gpu_errors > 0 && `${r.gpu_errors} WebGPU errors`, r.compile?.failed_ever > 0 && `${r.compile.failed_ever} shaders failed`].filter(Boolean).map(String),
+    errors: [r.error, r.device_lost, r.device_losses > 0 && `${r.device_losses} device losses`, r.gpu_errors > 0 && `${r.gpu_errors} WebGPU errors`, r.compile?.failed_ever > 0 && `${r.compile.failed_ever} shaders failed`, r.stream?.numbers_lost > 0 && `${r.stream.numbers_lost} tiles of exact pictures without a place`].filter(Boolean).map(String),
   };
 }
 

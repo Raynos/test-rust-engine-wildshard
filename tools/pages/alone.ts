@@ -103,8 +103,10 @@ async function visit(chrome: Chrome, name: string, cell: number[]): Promise<stri
     const state = await chrome.evaluate<string>('engine2.state()');
     if (state !== 'running') { wrong.push(`${place[0]}: the engine's state is "${state}"`); break; }
   }
-  const r = await chrome.evaluate<{ gpu: number; lost: number }>('(({ gpu_errors, device_losses }) => ({ gpu: gpu_errors, lost: device_losses }))(engine2.results(true))');
+  const r = await chrome.evaluate<{ gpu: number; lost: number; numbers: number }>('(({ gpu_errors, device_losses, stream }) => ({ gpu: gpu_errors, lost: device_losses, numbers: stream.numbers_lost }))(engine2.results(true))');
   if (r.gpu || r.lost) wrong.push(`${r.gpu} errors of the graphics card, lost ${r.lost} times`);
+  // A smaller picture stands in for the missing tile, and in one of numbers that is a wrong number. Nothing else says so.
+  if (r.numbers !== 0) wrong.push(`${r.numbers} tiles of exact pictures found no place on the card`);
   return chrome.crashed ? [...wrong, chrome.crashed] : wrong;
 }
 
