@@ -54,5 +54,8 @@ About a minute, without the graphics card: a stand-in takes the engine's place. 
 words it is seven sizes in Chromium and WebKit, about ten minutes. It finds things that overlap, a
 fourth button, a button that does nothing, and every element that would let two fingers zoom.
 
+`tools/pages/steady.test.ts` is for the menu: PLAY and all below it stand still from the first picture
+on. What can't be pressed yet is there in grey, and only "Fly early" comes and goes, above PLAY.
+
 **Only a real iPhone shows** Safari's own zoom and magnifying glass, the swipe back, its bars and the
 round corners, and whether the screen stays awake. **Not tried yet:** a real Android phone and iPad.

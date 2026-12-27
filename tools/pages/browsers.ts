@@ -416,7 +416,7 @@ async function early(v: Visit, base: string) {
   if (v.phone) await p.locator(EARLY).tap();
   else {
     await p.locator('#menu .play').focus();
-    await p.keyboard.press('ArrowDown');
+    await p.keyboard.press('ArrowUp');
     await p.keyboard.press('Enter');
   }
   v.say('Fly early from the title', (await v.until(`${MODE} === 'flying'`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);

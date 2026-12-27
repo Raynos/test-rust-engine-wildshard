@@ -122,6 +122,8 @@
     return !!engine() && (now?.enough || (now?.ready ?? steers()));
   };
   const light = () => !!window.loadingScreen?.progress?.().light;
+  /** The same, before `loading.js` is here to say it: then there never is a second button. */
+  const oneButton = !!window.graphics?.phone && (option("low") ? !["0", "false"].includes(option("low")) : !!window.graphics.low);
   /** Every zone is there in simple form, and the rest is still coming: enough to fly early. A place away
    *  from the start only if the engine takes a camera already. */
   const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !light() && !allHere() && (chosen === HOME || steers());
@@ -224,7 +226,7 @@
     if (numberOf(chosen) < 0) chosen = row.length ? name(row[0]) : HOME;
     showKind(chosen);
     choose(chosen);
-    items["Fly by itself"].button.hidden = !tour();
+    items["Fly by itself"].button.disabled = !tour();
   }
 
   /** For each kind the cell nearest to this one. */
@@ -327,15 +329,22 @@
   withOthers.classList.add("others");
   withOthers.hidden = !location.hostname.endsWith(".github.io");
   set(items["Play with others"].fact, "online");
-  const nav = make("nav", "", play, come, soon, withOthers, moves, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
-  items["Fly by itself"].button.hidden = items.Benchmark.button.hidden = true;
+  // The list stands on its lower edge, so whatever comes or goes below PLAY would push it from under a finger: on a phone "Fly by itself"
+  // came to where PLAY had been. So all below PLAY is there from the start, grey while it can't be pressed. "Fly early" comes and goes
+  // above it, where nothing takes its place.
+  const nav = make("nav", "", soon, play, come, withOthers, moves, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  items["Fly by itself"].button.disabled = items.Benchmark.button.disabled = true;
+  root.toggleAttribute("data-two", !oneButton);
   set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
   const board = make("section", "sheet");
   board.hidden = true;
 
   const cards = make("div", "cards"), cardsName = make("span"), cardsHelp = make("small");
   const zones = make("section", "zones", make("h2", "", cardsName, cardsHelp), cards);
-  zones.hidden = true;
+  // Its room is kept as well, until it is known which zones there are. A single one from the address has no cards.
+  zones.hidden = !!option("zone");
+  zones.classList.add("away");
+  const choosesZones = () => !zones.hidden && !zones.classList.contains("away");
   const page = make("div", "page", make("div", "mark", "WILD", make("b", "", "SHARD")), tag, make("div", "middle", nav, board), zones);
   root.append(art, make("div", "shade"), page);
   // Neither reaches the engine: it turns the camera when the mouse is dragged anywhere on the page.
@@ -364,7 +373,7 @@
       }
       set(about, mode !== "paused" ? `${count(world.many[number])} of ${count(world.cells)} zones` : kind === here_ ? "You are here" : "Go there");
     });
-    zones.hidden = row.length < 2;
+    zones.classList.toggle("away", row.length < 2);
   }
   /** Moves the cards on, if this kind isn't among them. */
   function showKind(kind) {
@@ -1029,7 +1038,7 @@
       step(canFocus([...board.querySelectorAll("button, input")]), by);
       return true;
     }
-    if ((code === "ArrowLeft" || code === "ArrowRight") && !zones.hidden) {
+    if ((code === "ArrowLeft" || code === "ArrowRight") && choosesZones()) {
       const now = numberOf(cards.querySelector("[aria-pressed=true]")?.dataset.kind ?? ""), held = cards.contains(focus);
       const kind = world.name(row[(row.indexOf(now) + by + row.length) % row.length]);
       showKind(kind);
@@ -1041,7 +1050,7 @@
     }
     if (code === "ArrowUp" || code === "ArrowDown") {
       const card = cards.querySelector("[aria-pressed=true]");
-      const list = [...nav.querySelectorAll("button"), ...(card && !zones.hidden ? [card] : [])];
+      const list = [...nav.querySelectorAll("button"), ...(card && choosesZones() ? [card] : [])];
       step(canFocus(list), by);
       return true;
     }
@@ -1128,14 +1137,14 @@
       };
       document.getElementById("loading")?.toggleAttribute("inert", mode === "title");
     }
-    items.Benchmark.button.hidden = !window.benchmark || !!window.held;
+    items.Benchmark.button.disabled = !window.benchmark || !!window.held;
     if (!traits.size) traitsOf(named).catch((e) => console.warn(`The menu can't read what the zones say: ${e.message}`));
     // Test tools name a world or a single zone in the address. Nothing in the page writes there.
     if (!option("zone") && !onPage) {
       zonesInFile(named).then((found) => { if (found) useZones(found, named); }).catch((e) => console.warn(`The menu can't read the world file: ${e.message}`));
     }
     if (window.held) return void removeSaved();
-    items["Fly by itself"].button.hidden = !tour();
+    items["Fly by itself"].button.disabled = !tour();
     while (!allHere()) {
       if (mode === "gone") return;
       if (engine()?.state() === "error") return leave();
@@ -1147,7 +1156,7 @@
     }
     if (document.activeElement === soon) play.focus({ preventScroll: true });
     soon.hidden = true;
-    items.Benchmark.button.disabled = false;
+    items.Benchmark.button.disabled = !window.benchmark;
     set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();

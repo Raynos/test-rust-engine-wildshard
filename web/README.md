@@ -351,6 +351,9 @@ nothing is loaded for it.
 
 - **Play** (or Enter) flies at once when all of the world is there. Before that it only takes the
   menu away, so the loading screen shows, and that one leaves by itself.
+- **PLAY never moves,** nor anything below it: the list stands on its lower edge, so an entry that came later pushed PLAY up from under
+  a finger. What can't be pressed yet is there in grey, the cards' room is kept, and "Fly early" comes and goes above PLAY.
+  `tools/pages/steady.test.ts` looks at every picture of the page until one can fly.
 - **Fly early** doesn't wait for the download; the world gets sharper in flight. It opens once
   nothing in the picture is more than 13.6 pixels wrong, and nothing that a turn may show more than 27. A kind
   that isn't open yet shows its far shape; that counts too if it is within 150 m, and so do its own shaders, or if
