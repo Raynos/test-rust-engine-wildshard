@@ -226,14 +226,21 @@ pub struct PipelineManager {
     last_error: Option<String>,
     /// Nobody flies yet, so a frame may be late.
     hurries: bool,
-    /// Until then no other cut-out is begun, in milliseconds: see `is_worn`.
+    /// Pictures keep coming late. Then what something else stands in for waits: after each one, for as long as that took.
+    /// Making shaders warms a phone, and a hot one has less than half its power for the pictures.
+    pub is_late: bool,
+    /// Until then nothing of that kind is begun while pictures are late, in milliseconds.
     calm_until: f64,
 }
 
-/// The longest rest after a cut-out: it may have waited behind the heroes' shaders, too. A hot iPhone 13 takes 4 s for one.
+/// The longest rest: one may have waited behind the heroes' shaders, too. A hot iPhone 13 takes 3 to 5 s for one.
 const CALM_MOST_MS: f64 = 6000.0;
 
-/// A look that zones share stands in for it until it is there: `comes_softly`.
+/// For what is cut out a look that zones share stands in until it is there (`comes_softly`), and for a sky its neighbour's.
+fn can_wait(variant: u8) -> bool {
+    variant & SKY != 0 || is_cut_out(variant)
+}
+
 fn is_cut_out(variant: u8) -> bool {
     variant & SKY == 0 && Variant::from_bits(variant & 7).alpha == Alpha::Mask
 }
@@ -251,6 +258,7 @@ impl PipelineManager {
             log: VecDeque::with_capacity(JOB_LOG),
             last_error: None,
             hurries: true,
+            is_late: false,
             calm_until: 0.0,
         }
     }
@@ -329,17 +337,10 @@ impl PipelineManager {
         ready.then_some((key.content, self.code[h.index()].as_ref()?))
     }
 
-    /// Nothing waits to be made, and nothing is being made. What a worn phone puts off doesn't count.
+    /// Nothing waits to be made, and nothing is being made.
     pub(crate) fn rests(&self) -> bool {
         let c = self.scheduler.counts();
-        (c.queued == 0 || self.is_worn()) && c.compiling + c.warming == 0
-    }
-
-    /// The phone has worked before and is hot, so it makes shaders at half its speed, and its pictures stutter
-    /// meanwhile: `makers.js` sees it by the first few. Then cut-outs, which another look stands in for, are
-    /// made only for the zone that the camera is in, and after each one it rests for as long as that took.
-    fn is_worn(&self) -> bool {
-        self.softly && js_sys::Reflect::get(&self.browser.device, &"isWorn".into()).is_ok_and(|v| v.is_truthy())
+        c.queued + c.compiling + c.warming == 0
     }
 
     pub fn state(&self, h: Handle) -> State {
@@ -427,7 +428,7 @@ impl PipelineManager {
                 self.pipelines[i] = done.result.ok();
                 self.records[i].finished = done.at;
                 self.records[i].finish_cost = (now_ms() - begin) as f32;
-                if self.scheduler.key(ticket.handle).is_some_and(|k| is_cut_out(k.variant)) {
+                if self.scheduler.key(ticket.handle).is_some_and(|k| can_wait(k.variant)) {
                     self.calm_until = begin + (done.at - self.records[i].started).min(CALM_MOST_MS);
                 }
             }
@@ -459,11 +460,8 @@ impl PipelineManager {
         let Some(job) = self.browser.jobs.iter().position(|j| j.ticket.is_none()) else {
             return false;
         };
-        let is_worn = self.scheduler.counts().queued > 0 && self.is_worn();
-        let calm = begin >= self.calm_until;
-        // The zone that the camera is in has a deadline that is over, and those beside it have theirs when one could be there.
-        let may = |key: PipelineKey, deadline: f64| !is_worn || !is_cut_out(key.variant) || calm && deadline * 1000.0 <= begin;
-        let Some(start) = self.scheduler.next_start_of(frame, may) else {
+        let rests = self.softly && self.is_late && begin < self.calm_until;
+        let Some(start) = self.scheduler.next_start_of(frame, |key| !rests || !can_wait(key.variant)) else {
             return false;
         };
         if let Some(old) = start.evict {

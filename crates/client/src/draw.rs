@@ -42,6 +42,7 @@ use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
+use crate::strain::Strain;
 use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::Steed;
@@ -285,6 +286,7 @@ struct App {
     ahead: Follows,
     route_time: f64,
     last_raf: f64,
+    strain: Strain,
     /// The beat of the last picture that was sent to the card.
     drawn_raf: f64,
     /// Where the time of this frame went.
@@ -1116,6 +1118,11 @@ impl App {
         let gap = (raf - self.last_raf) / 1000.0;
         let dt = gap.clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
+        let due = if self.params.fps > 0.0 { 1.0 / self.params.fps as f32 } else { BEAT };
+        let is_late = self.strain.took(gap as f32, due.max(BEAT));
+        if let Some(r) = &mut self.renderer {
+            r.pipelines.is_late = is_late;
+        }
         self.parts.begin(start);
         self.time = if self.still {
             self.still_at
@@ -2187,6 +2194,7 @@ async fn run(
         ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
+        strain: Strain::default(),
         drawn_raf: 0.0,
         parts: Parts::default(),
         rows: 0,
