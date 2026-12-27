@@ -14,7 +14,7 @@ use crate::ground::spot_on;
 use crate::look::{Look, Looks, Spot};
 use crate::scene::{Set, Source, shade, sets, sources};
 use crate::texture::{Pictures, to_srgb};
-use crate::wspack::{Alpha, Pack, Result};
+use crate::wspack::{Alpha, Field, Pack, Result};
 use format::coder::floor::{MIPS, PLAIN, Row, SIZE};
 use glam::{Vec2, Vec3};
 use rayon::prelude::*;
@@ -23,8 +23,12 @@ use rayon::prelude::*;
 const PARTS: [([usize; 2], usize); 3] = [([0, 0], 1024), ([1024, 0], 512), ([1024, 512], 512)];
 /// Texels round each part, so that no mip mixes two of them.
 const RIM: usize = 1 << (MIPS - 1);
-/// Looks for each texel, each way.
-const FINE: usize = 2;
+/// Looks for each texel, each way. The rings in Pine Hollow's wood are thinner than a texel, and two gave them teeth.
+const FINE: usize = 4;
+/// So many looks at once, for each takes some hundred bytes on its way.
+const AT_ONCE: usize = 1 << 21;
+/// The lightest are found among one look in so many.
+const TRIED: usize = 13;
 /// Layers closer than this are one.
 const LAYER: f32 = 0.6;
 /// Up part of the normal of a face that counts as floor.
@@ -160,8 +164,54 @@ struct Texel {
     there: f32,
 }
 
+/// Where plants of a field stand. From near a zone's shader shows the soil under them, and from afar their colour.
+struct Meadow<'a> {
+    field: &'a Field,
+    height: Vec<f32>,
+    density: &'a [u8],
+    /// Square metres of leaf over each of ground, where the map says 255.
+    leaves: f32,
+}
+
+impl<'a> Meadow<'a> {
+    fn all(pack: &'a Pack, src: &[Source]) -> Result<Vec<Self>> {
+        let one = |f: &'a Field| {
+            let area = |t: &[u32; 3], m: &Source| {
+                let p = t.map(|v| m.pos[v as usize]);
+                (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0
+            };
+            let all: f32 = f.meshes.iter().map(|&m| src[m].tris.iter().map(|t| area(t, &src[m])).sum::<f32>()).sum();
+            let size = (f.size[0] + f.size[1]) / 2.0;
+            Ok(Meadow {
+                field: f,
+                height: pack.floats(f.height, 1, &f.name)?,
+                density: pack.bytes(f.density, &f.name)?,
+                leaves: all / f.meshes.len().max(1) as f32 * size * size * f.per_m2,
+            })
+        };
+        pack.json.fields.iter().map(one).collect()
+    }
+
+    /// How much of the ground shows between its plants.
+    fn open(&self, pos: Vec3) -> f32 {
+        let f = self.field;
+        let on = (Vec2::new(pos.x, pos.z) - Vec2::from(f.origin)) / f.step + 0.5;
+        if on.x < 0.0 || on.y < 0.0 || on.x >= f.w as f32 || on.y >= f.h as f32 {
+            return 1.0;
+        }
+        let i = on.y as usize * f.w as usize + on.x as usize;
+        // It may be the map of another floor over or under this one.
+        if (self.height[i] - pos.y).abs() > 2.0 { 1.0 } else { (-LEAVES_SEEN * self.leaves * f32::from(self.density[i]) / 255.0).exp() }
+    }
+}
+
+/// Nobody looks straight down, and at a slant each leaf hides more of the ground.
+const LEAVES_SEEN: f32 = 4.0;
+
 /// What a zone's floors look like, or None if it has none.
 pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
+    // For a trial 1 is enough, and takes seconds.
+    let fine = std::env::var("FLOOR_LOOKS").ok().and_then(|n| n.parse().ok()).unwrap_or(FINE);
     let pack = &Pack::read(pack)?;
     let pictures = Pictures::new(pack)?;
     let looks = Looks::new(pack, &pictures)?;
@@ -171,6 +221,7 @@ pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     let dark = shade(pack, &src, &sets);
+    let meadows = Meadow::all(pack, &src)?;
     let mut picture = vec![Texel::default(); SIZE[0] * SIZE[1]];
     let mut rows = Vec::new();
     for (part, (corner, side)) in parts.iter().zip(PARTS) {
@@ -183,7 +234,7 @@ pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
         }
         let inner = side - 2 * RIM;
         let texel = (high - low) / inner as f32;
-        let plan = Plan { from: low, step: texel / FINE as f32, size: [inner * FINE; 2] };
+        let plan = Plan { from: low, step: texel / fine as f32, size: [inner * fine; 2] };
         let hits = look_down(plan, &src, &sets, &part.materials);
         let good = hits.iter().filter(|h| is_top(h)).count();
         println!(
@@ -191,40 +242,45 @@ pub fn floor(pack: &[u8]) -> Result<Option<Vec<u8>>> {
             part.materials.iter().map(|&m| &pack.json.materials[m].name[..]).collect::<Vec<_>>(),
             high.x - low.x, high.y - low.y, texel.x, texel.y, good as f32 * 100.0 / hits.len() as f32,
         );
-        let spots: Vec<(usize, (u32, Spot))> = hits
-            .par_iter()
-            .enumerate()
-            .filter(|(_, h)| is_top(h))
-            .filter_map(|(i, h)| {
-                let at = plan.at(i % plan.size[0], i / plan.size[0]);
-                let set = &sets[h.set as usize];
-                let (material, mut spot) = spot_on(&src[set.mesh], set, h.place as usize, h.tri as usize, at, texel.max_element())?;
-                if looks.reads_light(material as usize) {
-                    let sun = pack.json.spaces[spot.space].sun.as_ref().map(|s| Vec3::from(s.dir));
-                    spot.light = dark.at(spot.space, &[spot.pos], spot.normal, sun);
-                }
-                Some((i, (material, spot)))
-            })
-            .collect();
-        let list: Vec<(u32, Spot)> = spots.iter().map(|s| s.1).collect();
-        let seen = looks.from_near(&list)?;
+        // A look counts for its own share of the texel and no more: a shader makes no line thinner than that.
+        let spot = |i: usize| -> Option<(u32, Spot)> {
+            let h = Some(&hits[i]).filter(|h| is_top(h))?;
+            let at = plan.at(i % plan.size[0], i / plan.size[0]);
+            let set = &sets[h.set as usize];
+            let (material, mut spot) = spot_on(&src[set.mesh], set, h.place as usize, h.tri as usize, at, plan.step.max_element())?;
+            if looks.reads_light(material as usize) {
+                let sun = pack.json.spaces[spot.space].sun.as_ref().map(|s| Vec3::from(s.dir));
+                spot.light = dark.at(spot.space, &[spot.pos], spot.normal, sun);
+            }
+            Some((material, spot))
+        };
         // Finished light over the brightest there is, but for the few lamps and sparks.
         let unlit = |m: u32| looks.is_unlit(m as usize);
         let bright = |l: &Look| Vec3::from(l.color) * l.glow;
+        let list: Vec<(u32, Spot)> = (0..hits.len() / TRIED).into_par_iter().filter_map(|i| spot(i * TRIED)).collect();
+        let seen = looks.from_near(&list)?;
         let mut over: Vec<f32> = seen.iter().zip(&list).filter(|(_, s)| unlit(s.0)).map(|(l, _)| bright(l).max_element()).collect();
         over.sort_unstable_by(f32::total_cmp);
         let light = over.get(over.len() * 199 / 200).copied().unwrap_or(1.0).max(1e-3);
         let mut glows: Vec<f32> = seen.iter().zip(&list).filter(|(l, s)| !unlit(s.0) && l.glow > 0.0).map(|(l, _)| l.glow).collect();
         glows.sort_unstable_by(f32::total_cmp);
         let glow = glows.get(glows.len() * 199 / 200).copied().unwrap_or(0.0);
-        for ((i, (m, _)), l) in spots.iter().zip(&seen) {
-            let (x, z) = (i % plan.size[0] / FINE, i / plan.size[0] / FINE);
-            let to = &mut picture[(corner[1] + RIM + z) * SIZE[0] + corner[0] + RIM + x];
-            let share = 1.0 / (FINE * FINE) as f32;
-            let color = if unlit(*m) { bright(l) / light } else { Vec3::from(l.color) };
-            to.color += color.clamp(Vec3::ZERO, Vec3::ONE) * share;
-            to.glow += if unlit(*m) || glow == 0.0 { 0.0 } else { (l.glow / glow).min(1.0) * share };
-            to.there += share;
+        for first in (0..hits.len()).step_by(AT_ONCE) {
+            let some = first..hits.len().min(first + AT_ONCE);
+            let (at, list): (Vec<usize>, Vec<(u32, Spot)>) = some.into_par_iter().filter_map(|i| Some((i, spot(i)?))).unzip();
+            let near = looks.from_near(&list)?;
+            let afar = if meadows.is_empty() { near.clone() } else { looks.from_afar(&list)? };
+            for (((i, (m, spot)), l), far) in at.iter().zip(&list).zip(&near).zip(&afar) {
+                let (x, z) = (i % plan.size[0] / fine, i / plan.size[0] / fine);
+                let to = &mut picture[(corner[1] + RIM + z) * SIZE[0] + corner[0] + RIM + x];
+                let share = 1.0 / (fine * fine) as f32;
+                let open: f32 = meadows.iter().map(|f| f.open(spot.pos)).product();
+                let color = |l: &Look| if unlit(*m) { bright(l) / light } else { Vec3::from(l.color) };
+                let color = color(far).lerp(color(l), open);
+                to.color += color.clamp(Vec3::ZERO, Vec3::ONE) * share;
+                to.glow += if unlit(*m) || glow == 0.0 { 0.0 } else { (l.glow / glow).min(1.0) * share };
+                to.there += share;
+            }
         }
         let size = Vec2::new(SIZE[0] as f32, SIZE[1] as f32);
         let scale = 1.0 / texel / size;

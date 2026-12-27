@@ -1,7 +1,7 @@
 //! What a surface looks like from far away: one colour for each point, worked out from
 //! its material, its textures and its shader.
 
-use crate::evaluate::{Evaluator, FAR, NEAR, SpotOut};
+use crate::evaluate::{Evaluator, FAR, NEAR, OF_LOOKS, SpotOut};
 use crate::texture::Pictures;
 use crate::wspack::{Pack, Result};
 use rayon::prelude::*;
@@ -92,8 +92,15 @@ impl<'a> Looks<'a> {
     }
     /// How spots look from close by, where a shader still shows all it has.
     pub fn from_near(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
+        self.seen_from(list, NEAR)
+    }
+    /// And from as far off as `many` has them, but with lines as thin as a spot is.
+    pub fn from_afar(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
+        self.seen_from(list, FAR)
+    }
+    fn seen_from(&self, list: &[(u32, Spot)], dist: f32) -> Result<Vec<Look>> {
         let Some(e) = &self.shaders else { return self.many(list) };
-        let seen = e.run(self.pack, list, NEAR)?;
+        let seen = e.run_as(self.pack, list, dist, OF_LOOKS)?;
         Ok(seen.iter().zip(list).map(|(r, s)| r.look(self.unlit[s.0 as usize])).collect())
     }
     /// Whether a shader of the zone's own says how this material looks.
