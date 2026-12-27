@@ -112,7 +112,7 @@ and heroes are about 440 MB, and the page keeps them for the next visit. W, A, S
 Q is down, E is up, the wheel changes speed, F walks, M is the map. The menu has the
 rest.
 
-What is new in each release: `docs/release-48.md` and the ones before it. How to go on
+What is new in each release: `docs/release-49.md` and the ones before it. How to go on
 with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
 [docs/DONE.md](docs/DONE.md).
 
@@ -128,9 +128,10 @@ with the engine: [NEXT.md](NEXT.md). What is proven, and what isn't:
 |                        |          | [docs/mac-app.md](docs/mac-app.md) |
 | Firefox on the Mac     | unknown  | The test's Firefox gets no         |
 |                        |          | graphics card, and the page says so|
-| iPhone, iOS 26 or newer| unknown  | Tried at its size on a Mac only.   |
-|                        |          | A real one may lack the memory     |
-| iPad, Android          | not tried| Needs WebGPU and ASTC pictures     |
+| iPhone, iOS 26 or newer| in trials| Low graphics flew on an iPhone 13. |
+|                        |          | Releases: at its size on a Mac only|
+| iPad, Android          | not tried| Low graphics are meant for Android |
+|                        |          | too: [docs/low.md](docs/low.md)    |
 | Windows PC, in Chrome  | not tried| Should work. Its card reads BC7,   |
 |                        |          | which the page makes from ASTC     |
 | Mac with an Intel chip | not tried| Should work in Chrome, the same way|

@@ -15,8 +15,8 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | Mac app | 0.48.0, 476 MB, both chips, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
-| Notes and faults | [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
-| What comes after 48 | 3.14 below, and [docs/release-46-list.md](docs/release-46-list.md) |
+| Notes and faults | [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
+| What comes after 49 | 3.14 below, and [docs/release-46-list.md](docs/release-46-list.md) |
 
 The page: <https://raynos.github.io/test-rust-engine-wildshard/>
 
@@ -35,7 +35,8 @@ pictures a second. All at 2938 x 1670 on an M5 Max.
   slowest corner it takes 5.14 ms of the card and Chrome 4.65, both at 2560 x 1600 (section 2, "The Mac app").
 - **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45 and 46, whose files are the same. The goal is 240. A first
   visit doesn't wait for all of it: "Fly early" comes within 6 s at 50 Mbit/s.
-- **The phone** was only tried at a phone's size on a Mac, never on a real one. Standing still after a jump, 15 of 29,184
+- **The phone:** 49 brings low graphics for it. Trials of them flew on an iPhone 13; the release itself was only tried at a phone's
+  size on a Mac, and no Android phone has drawn it ([docs/low.md](docs/low.md)). Standing still after a jump, 15 of 29,184
   views have land that is too coarse, all in Sky Reach (counted, not filmed). After stopping in full flight it is 8 of 96
   views there, and those stay so until one moves.
 - **Memory:** two hours have never been flown without our own measuring script, and that script makes memory of its own.
@@ -399,11 +400,12 @@ packing blurred the road's height, and dark bands lay on it. Brasscap's river be
 still have some; there they do no harm that we have seen. The kit refuses whole numbers over 2,048 at the corners of triangles,
 since the file stores half floats, which skip some from there on.
 
-### 3.14 For release 49
+### 3.14 After release 49
 
-- **A first visit that fills the line better.** The brain asks for more at once when the line is long. It waits for its test at night
-- **Low for phones, and pages in two buffers,** ten commits. They clash with 48's in six files of `crates/gpu`, so somebody has to
-  merge them by hand, and every picture is to be compared again
+- **An Android phone.** Low graphics are in, and nobody has seen them on one. [docs/low.md](docs/low.md) says what we would like to know
+- **Pine Hollow's cleft at the pond's cliff.** A first cure held nobody any more, but didn't look good. It needs another shape and a cook
+- **A first visit on the real line.** The new way to load has its numbers from a simulated one only
+- **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
 
 ## 4. Open branches
 
@@ -468,7 +470,8 @@ Decided on 26 December, midday:
 - **Nine Dragon** comes from its V2, not from the nine stacked levels of V1, as one file under 150 MB.
 - **The ten-minute flight at 120 FPS** in a visible Chrome window: yes, once Pine Hollow's wood is fast enough (3.4), and announced
   before the window opens. Nothing else may run on the Mac then.
-- **A real iPhone:** not needed. So nobody may say that it was tried on one.
+- **A real iPhone:** not needed for a release. Trials of the low graphics flew on an iPhone 13. No release was tried on one, and
+  nobody may say so.
 - **The Mac app** is for Jake alone, so it needs no signing key.
 - **Older pictures of the original rooms and of the trailer:** taken out of the repo. The history isn't rewritten.
 - **GitHub's page** gets a button to the page with people (3.9).
