@@ -2,7 +2,8 @@
 
 Built and checked on 27 December 2026, not yet online.
 
-A second small release for phones, on top of [51.1](release-51.1.md). Only the page and its engine are new. World, zones, heroes and music are
+A second small release for phones, on top of [51.1](release-51.1.md). The page and its engine are new, and the server says a word before it
+starts again. World, zones, heroes and music are
 those of [release 51](release-51.md), byte for byte, so nobody loads any of them again. Players of 51, 51.1 and 51.2 meet on the same server.
 
 ## In
@@ -22,6 +23,14 @@ those of [release 51](release-51.md), byte for byte, so nobody loads any of them
 - **On a first visit the picture comes before the zones' own shaders.** They are made beside it, by a helper. If that helper fails, the card
   that draws makes them one at a time, with pictures in between
 - **The screen stays on while a phone loads,** and the loading goes on after a sleep
+
+## Going online
+
+- **The page first, then the server,** and back again both together. The two fit in either order: the messages between them are those of 51
+- **Who has 51.1 open meanwhile stays in the world** with everybody else, sees players of 51.2 and is seen by them, and is told nothing. When
+  the server starts again, the others are gone for a moment and come back by themselves. Nobody has to load anything. The new page comes with
+  the next visit
+- From then on the server tells every page before it stops, so 51.2 can say that it restarts. This first time it can't yet
 
 ## Checked
 
