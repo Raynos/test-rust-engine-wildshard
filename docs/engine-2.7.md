@@ -14,7 +14,7 @@ releases 51.2 and 52 with the original zones. Nothing of those nine moves over h
 
 | # | Milestone                    | Done when                                       |
 |---|------------------------------|-------------------------------------------------|
-| 1 | People move in               | E talks to the people of all ten zones          |
+| 1 | The rest of the people       | E talks to the people of all ten zones          |
 | 2 | Zones like their rooms       | ten zones pass beside their rooms, light too    |
 | 3 | Nobody gets stuck            | ladders, lifts, rides, 600 walks in each zone   |
 | 4 | Anyone can build a zone      | a zone in its own repo goes online by one command |
