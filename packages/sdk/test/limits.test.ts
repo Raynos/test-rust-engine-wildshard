@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, type HandedIn } from '../src/limits.ts';
+import { FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, warnings, type HandedIn } from '../src/limits.ts';
 import type { OpenPack } from '../src/read.ts';
 
 /** Only what `limits` looks at. */
-const zone = (more: object = {}, slug = 'mill'): OpenPack => ({ pack: { zone: { slug }, materials: [], lights: [], live: [], spaces: [{}], textures: [], fields: [], ...more } }) as unknown as OpenPack;
+const zone = (more: object = {}, slug = 'mill'): OpenPack => ({ pack: { zone: { slug }, materials: [], lights: [], live: [], spaces: [{}], textures: [], meshes: [], fields: [], ...more } }) as unknown as OpenPack;
 const parcel = (more: Record<string, number> = {}): HandedIn[] => Object.entries({
   'hand-in.json': 900, 'mill.wspack': 5e6, 'mill.wshard': 1e6, 'mill.traits': 40, 'mill.map': 3000, 'menu/card.webp': 4e4, 'menu/wide.webp': 1e5, 'menu/above.webp': 5e4, ...more,
 }).filter(([, bytes]) => bytes >= 0).map(([path, bytes]) => ({ path, bytes }));
@@ -21,6 +21,21 @@ test('what is too big says by how much, and what to do', () => {
   assert.deepEqual(limits(parcel({ 'mill.wshard': 84.2e6 }), zone()), ['mill.wshard has 84.2 MB, and 80.0 MB is the most, so it has to lose 4.2 MB. `wshard inspect` lists what the pack holds. Triangles and points cost the most: place copies, and give fine detail to shaders.']);
   assert.deepEqual(limits(parcel({ 'mill.wshard': FILES.wshard }), zone()), [], 'exactly the most is allowed');
   assert.deepEqual(limits(parcel(), zone({ materials: Array(900).fill({}) })), ['Materials: 900, and 834 is the most, so 66 too many. Let things share a material, and put what differs into their colours.']);
+});
+
+test('from 40 MB on a zone is warned of, with its largest things, and not refused', () => {
+  const mesh = (name: string, triangles: number): object => ({ name, idx: { at: 0, n: triangles * 3 } });
+  const open = zone({ meshes: [mesh('wall', 2000), mesh('roof', 5000), mesh('cup', 10), mesh('oak', 1990), mesh('wall', 1000)] }), at = (mb: number): HandedIn[] => parcel({ 'mill.wshard': mb * 1e6 });
+  assert.deepEqual(warnings(at(52), open), ['Players load 52 MB for this zone. 24 is what we aim for. Most of its triangles are in: roof (5,000, 50%), wall (3,000, 30%), oak (1,990, 20%).']);
+  assert.deepEqual(limits(at(52), open), []); assert.deepEqual(warnings(at(39.9), open), []); assert.equal(warnings(at(40), open).length, 1);
+});
+
+test('only the world\'s layout gives a zone more than 80 MB, and never more than 150', () => {
+  const said = (mb: number, wshard?: number): string[] => limits(parcel({ 'mill.wshard': mb * 1e6 }), zone(), '', wshard);
+  assert.equal(said(120).length, 1); assert.deepEqual(said(120, 150e6), []);
+  assert.match(said(120, 100e6)[0]!, /100\.0 MB is the most, so it has to lose 20\.0 MB/);
+  assert.match(said(160, 900e6)[0]!, /150\.0 MB is the most/);
+  assert.deepEqual(said(79, 10e6), [], 'a small number takes nothing away');
 });
 
 test('what is missing is named, also what the zone itself speaks of', () => {
