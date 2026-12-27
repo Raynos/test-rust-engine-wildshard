@@ -71,6 +71,12 @@ memory goal grew on 27 December.
   With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 FPS.
 - **Next for 50:** a fresh process at each load (peak 826 MB in ten loads, 1,235 with 49's way), sharp skies in time, and High
   again with half as many shaders. The cause of a rare growth (once in 166 visits) is still unknown. Pictures that wait to be shown aren't it: 392 of them piled up in a test, and the page didn't grow.
+- **From Jake's own iPhone 17 Pro, 27 December, release 50:** 62 to 63 FPS in Low once it was loaded. But its first visit stood for over
+  three minutes, as the graphics code was made for the first time (1.5 to 4.6 s a piece). The iPhone 13 here had all of it stored and never
+  showed that. Next: the first picture with the plain look, the rest behind it, and a test with an empty store before each release.
+- **Two looks from the same zone files:** Low, 60 FPS on an iPhone 13. High for phones, an even 30 FPS on an iPhone 17 Pro, with the village
+  as close to the computer's picture as that allows: more pixels, smooth edges, the zones' own ground and water, shadows.
+- **Calm controls:** at most three buttons beside the stick, for what one is doing. A small FPS line, and no zoom or magnifying glass.
 - **Jake said no on 27 December** to the trick that moves every second frame from the last one. Every frame is really drawn, so a hot
   phone has to get there by drawing less.
 
