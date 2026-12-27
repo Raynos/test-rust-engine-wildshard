@@ -1,11 +1,12 @@
 // Makes pipelines on a card of its own and throws them away: the system keeps them for the worker that draws. See
 // crates/gpu/src/makers.js, which sends first what card is wanted and then one pipeline after another as plain data.
 let ask = null, device = null;
-const groups = new Map(), layouts = new Map();
+const groups = new Map(), layouts = new Map(), filled = new Map();
 /** The card, opened when it is needed. One that went away is opened once more for the next pipeline. */
 const open = () => (device ??= (async () => {
   groups.clear();
   layouts.clear();
+  filled.clear();
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
   const d = await adapter.requestDevice({ requiredFeatures: ask.features, requiredLimits: ask.limits });
   d.lost.then(() => { device = null; });
@@ -28,7 +29,49 @@ async function make(d, { kind, what }) {
     if (!what[stage]) continue;
     whole[stage] = { ...what[stage], module: once(modules, what[stage].module, () => d.createShaderModule({ code: what[stage].module })) };
   }
-  await d[kind](whole);
+  const pipeline = await d[kind](whole);
+  // Only in Safari has a card its own process that everybody waits for, and it stands still for 0.15 to 0.6 s when something
+  // is drawn for the first time with a new pipeline. That too the system remembers for all, and the longest wait in a first
+  // visit on an iPhone 13 went from 0.7 s to 0.1 s.
+  if (what.compute) return;
+  d.pushErrorScope("validation");
+  const drawn = draw(d, pipeline, whole, what.layout), wrong = await d.popErrorScope();
+  await drawn;
+  if (wrong) throw new Error(`drawing: ${wrong.message}`);
+}
+
+/** Things of the right kinds with nothing but zeros in them, for one layout. */
+const fill = (d, entries) => once(filled, entries, () => {
+  const { TEXTURE_BINDING, STORAGE_BINDING, RENDER_ATTACHMENT } = GPUTextureUsage;
+  const resource = ({ buffer, sampler, texture, storageTexture }) => {
+    if (buffer) return { buffer: d.createBuffer({ size: 65536, usage: buffer.type?.includes("storage") ? GPUBufferUsage.STORAGE : GPUBufferUsage.UNIFORM }) };
+    if (sampler) return d.createSampler(sampler.type === "comparison" ? { compare: "less" } : sampler.type === "non-filtering" ? {} : { magFilter: "linear", minFilter: "linear" });
+    const { viewDimension: dimension = "2d", sampleType = "float", format, multisampled } = texture ?? storageTexture;
+    const is = format ?? { depth: "depth32float", uint: "r32uint", sint: "r32sint", "unfilterable-float": "r32float" }[sampleType] ?? "rgba8unorm";
+    const usage = storageTexture ? STORAGE_BINDING : TEXTURE_BINDING | (multisampled || sampleType === "depth" ? RENDER_ATTACHMENT : 0);
+    return d.createTexture({ size: [4, 4, dimension.startsWith("cube") ? 6 : 1], format: is, usage, dimension: dimension === "3d" ? "3d" : "2d", sampleCount: multisampled ? 4 : 1 })
+      .createView({ dimension });
+  };
+  return d.createBindGroup({ layout: group(d, entries), entries: JSON.parse(entries).map((e) => ({ binding: e.binding, resource: resource(e) })) });
+});
+
+/** One triangle on a picture of 16 x 16 that nobody sees. */
+async function draw(d, pipeline, { vertex, fragment, depthStencil, multisample }, layout) {
+  const picture = (format) => d.createTexture({ size: [16, 16], format, usage: GPUTextureUsage.RENDER_ATTACHMENT, sampleCount: multisample?.count ?? 1 });
+  const made = [], view = (format) => { made.push(picture(format)); return made.at(-1).createView(); };
+  const encoder = d.createCommandEncoder(), pass = encoder.beginRenderPass({
+    colorAttachments: (fragment?.targets ?? []).map((t) => ({ view: view(t.format), loadOp: "clear", storeOp: "discard" })),
+    ...(depthStencil && { depthStencilAttachment: { view: view(depthStencil.format), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "discard" } }),
+  });
+  pass.setPipeline(pipeline);
+  layout.forEach((entries, i) => pass.setBindGroup(i, fill(d, entries)));
+  const corners = () => d.createBuffer({ size: 65536, usage: GPUBufferUsage.VERTEX });
+  (vertex.buffers ?? []).forEach((b, i) => { if (b) pass.setVertexBuffer(i, once(filled, `corners ${i}`, corners)); });
+  pass.draw(3);
+  pass.end();
+  d.queue.submit([encoder.finish()]);
+  await d.queue.onSubmittedWorkDone();
+  for (const t of made) t.destroy();
 }
 
 self.onmessage = async ({ data }) => {

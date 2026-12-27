@@ -51,6 +51,42 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
     return p;
   };
 }
+// Who stood still when no picture came: a frame of ours that took long, a worker that got no turn, or the card's process, which
+// says late that a frame is done. Each from when, and how many ms.
+const late = (what, from, ms) => { if (ms > 60) says.postMessage({ origin: performance.timeOrigin, late: what, from, ms }); };
+const ask_frame = self.requestAnimationFrame;
+let framed = 0;
+self.requestAnimationFrame = (f) => ask_frame.call(self, (raf) => {
+  const from = performance.now();
+  if (framed) late("no turn", framed, from - framed);
+  f(raf);
+  late("frame", from, performance.now() - from);
+  framed = performance.now();
+});
+let beat = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  late("worker", beat, now - beat);
+  beat = now;
+}, 20);
+// And which single call to the card it was.
+for (const kind of ["GPUDevice", "GPUQueue", "GPUCommandEncoder", "GPURenderPassEncoder", "GPUComputePassEncoder", "GPUCanvasContext", "GPUTexture", "GPUBuffer"]) {
+  const all = self[kind]?.prototype ?? {};
+  for (const [name, is] of Object.entries(Object.getOwnPropertyDescriptors(all))) {
+    if (typeof is.value !== "function" || name === "constructor") continue;
+    all[name] = function (...given) {
+      const from = performance.now(), out = is.value.apply(this, given), ms = performance.now() - from;
+      if (ms > 30) says.postMessage({ origin: performance.timeOrigin, late: `call ${kind}.${name}`, from, ms });
+      return out;
+    };
+  }
+}
+const done = device.queue.onSubmittedWorkDone;
+device.queue.onSubmittedWorkDone = function () {
+  const from = performance.now(), p = done.call(this);
+  p.then(() => late("card", from, performance.now() - from), () => {});
+  return p;
+};
 const submit = device.queue.submit;
 device.queue.submit = function (list) {
   sent.push(Math.round(performance.now()));
