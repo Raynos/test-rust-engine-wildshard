@@ -24,8 +24,8 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   transfers disturbed those runs. Low graphics in Safari's engine load as in 48
 - **In Pine Hollow nobody is held behind the cliff at the pond any more.** Rubble lies in the cleft there. 29 places held whoever
   fell in, now none does. On foot 608,422 places are reached, before 608,222
-- **On iPhones and iPads the menu offers Low and Custom, and not High.** Custom goes without the zones' own shaders there. In one of nine
-  visits in High an iPhone 13's page grew by 25 to 40 MB a second until iOS ended it. High is to come back in 50. What was made for it is
+- **On iPhones and iPads the menu offers Low and Custom, and not High.** Custom goes without the zones' own shaders there. In one of ten
+  late visits in High an iPhone 13's page grew by 33 MB a second until iOS ended it. High is to come back in 50. What was made for it is
   in, and helps every change of graphics on a phone:
   - The old page first gives its memory back, and the next one starts in a process of its own. Without that, 1 of 3 pages ended while
     High was starting, and 2 of 5 before High took less. For about half a minute after the first visit that follows 48, the change
@@ -59,5 +59,6 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 ## Known faults
 
 - Those of release 48, but for two: the cleft in Pine Hollow is closed, and the page online is weighed with all of its own files now
-- In High on an iPhone the page once grew until iOS ended it. Nobody knows why yet. It was seen in High only; whether it can happen in
-  Low is being looked at
+- **On an iPhone the page sometimes grows without end.** In High once in ten late visits, by 33 MB a second until iOS ended the page. In Low
+  once in 166 visits of 15 s and more, 330 minutes in all, by 16 MB a second for at least 20 s. Nobody knows the cause. The numbers
+  would fit if about every second picture of the canvas were kept

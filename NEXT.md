@@ -405,8 +405,9 @@ since the file stores half floats, which skip some from there on.
 - **An Android phone.** Low graphics are in, and nobody has seen them on one. [docs/low.md](docs/low.md) says what we would like to know
 - **Something far rests in two states.** The page of 48, on the same files with clock and wind held, now and then draws one far piece
   differently though everything is loaded: a far rock seen from Sky Reach (0.45 % of the dots), far trees and red leaves seen from the
-  Village (1.45 %). Each time its other picture is the same as 49's. With middle pools it once drew a dozen flat ovals on the ground of
-  Signal Dunes in another tone (4.39 %); nine other pictures, of 48 and 49, lack them. The Mac was busy. Nobody has looked for the cause
+  Village (1.45 %). Each time its other picture is the same as 49's. With middle pools flat ovals on the ground of Signal Dunes
+  sometimes have another tone: a dozen once in 48 (4.39 %), two once in 49 (1.41 %), and none in ten other pictures of both. The Mac was
+  busy. Nobody has looked for the cause
 - **Three single places in Pine Hollow hold whoever gets there,** in 48 as in 49: one gets on and not off by walking or jumping, and
   mostly the game puts one back by itself. 110.61, 100.46, 18.58; -26.84, 223.85, 3.06; -11.21, -63.60, -145.29. F isn't tried
 - **A change of graphics on iPhones without stopping the engine first.** Today the old page stops its engine before it goes, and Safari
@@ -414,9 +415,10 @@ since the file stores half floats, which skip some from there on.
   early, so it isn't in. The new page did get a process of its own, but the old one drew on for 8 to 12 s after the click while its
   loaders went on. Which of the two holds the change up isn't known. To try: the loaders stop at the click, `fresh.html` may be kept for
   a minute, and the shaders' helper ends itself first. Branch `noleave49`
-- **High back on iPhones and iPads.** 49 doesn't offer it: in one of nine visits the page grew by 25 to 40 MB a second until iOS ended it,
-  and the cause isn't known. Seven others that were weighed took 896 to 934 MB of the
-  1,536 a page may have
+- **The page that grows without end on an iPhone, and then High back there.** In High it came once in ten late visits, 33 MB a second until
+  iOS ended the page, so 49 doesn't offer High on iPhones and iPads. Low showed it once in 166 visits, 16 MB a second for at least 20 s.
+  The cause isn't known. The numbers would fit if about every second picture of the canvas were kept. Seven other visits in High took
+  896 to 934 MB of the 1,536 a page may have
 - **One report "stuck" from each visit in High on an iPhone.** Questions to the loader stay open for 3 s and more. Nothing of it was seen
   in the picture, and nobody knows yet why
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
