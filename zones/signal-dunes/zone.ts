@@ -1,4 +1,4 @@
-// Signal Dunes: a desert crossroads on a golden afternoon, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
+// Signal Dunes: a desert crossroads at the hour of src/hour.ts, with an old town at its well, red mesas, a salt lake and a mountain that sleeps.
 import './src/cuts/browser.ts';
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, type Texture } from 'three';
 import { castsShadow, defineZone, far, solid, surface, type Zone } from '@engine2/sdk';
@@ -24,8 +24,12 @@ import { ROCK_PALETTES } from './src/room/world/rocks.ts';
 import { PLAYER_START } from './src/room/world/zone.ts';
 import { solidShapes } from './src/room/core/physics.ts';
 import { camels } from './src/camels.ts';
+import { haze, MOST } from './src/haze.ts';
+import { HOUR, MOOD_NAME } from './src/hour.ts';
 import { doors, undercroft } from './src/undercroft.ts';
 
+/** The bloom, by the room's own share for the hour. */
+const GLOW = +(0.1 * MOOD.bloom).toFixed(4);
 /** Linear light, not a screen colour. */
 const light = (c: readonly number[], k = 1): Color => new Color(c[0] * k, c[1] * k, c[2] * k);
 
@@ -35,10 +39,9 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   zone.ambient(light(AMB_SKY), light(AMB_GROUND), Math.PI);
   const clouds = makeNoiseTexture(512, true);
   zone.sky({ zenith: light(ZENITH), horizon: light(HORIZON), ground: light(FOG), shader: surface(sky, { cloud: clouds }) });
-  // The room's air (src/render/air.ts) is bluer up high, warmer in the basin and bright towards the sun; the engine's takes two colours. Fitted on lit and
-  // shaded sand and rock from 60 to 420 m, all round and up to 110 m high: off by 2.4 steps of 255 in the mean, where one colour halfway between was off by 7.
-  zone.fog({ colour: light([0.504, 0.564, 0.679]), density: 0.000444, low: { density: 0.000477, height: 51.6 }, most: 0.86, sun: { colour: light([0.744, 0.713, 0.623]), power: 3 } });
-  zone.exposure(MOOD.exposure); zone.glow(0.09); zone.grade(grade);
+  const air = haze(); console.log(`hour ${HOUR}, ${MOOD_NAME}; haze ${JSON.stringify(air)}`);
+  zone.fog({ colour: light(air.colour), density: air.density, low: air.low, most: MOST, sun: { colour: light(air.sun.colour), power: air.sun.power } });
+  zone.exposure(MOOD.exposure); zone.glow(GLOW); zone.grade(grade);
 
   const room = await buildRoom(), t = room.ground.textures, noise = makeNoiseTexture(256), plain = (x: Texture): Texture => { x.flipY = false; return x; };
   const maps = { noise: plain(noise), beds: plain(sandstone()), weaving: weaving(), spray: dateAtlas() };
@@ -62,7 +65,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   for (const [x, y, z] of fires) zone.light({ at: [x, y + 0.86, z], colour: new Color(1, 0.32, 0.08), intensity: 6.2, range: 10.75 });
   const flame = flames(), hot = fireMaterial(noise);
   {
-    const under = zone.space('undercroft'), dark = new Color(0.014, 0.019, 0.024); under.ambient(dark, dark, 1); under.sky({ zenith: dark, horizon: dark, ground: dark }); under.exposure(MOOD.exposure); under.glow(0.09); under.grade(grade);
+    const under = zone.space('undercroft'), dark = new Color(0.014, 0.019, 0.024); under.ambient(dark, dark, 1); under.sky({ zenith: dark, horizon: dark, ground: dark }); under.exposure(MOOD.exposure); under.glow(GLOW); under.grade(grade);
     const deep = undercroft(under, noise); doors(zone.winds, height); told['the Undercroft'] = { meshes: 6, triangles: deep.triangles };
     deep.fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `brazier ${i + 1}`; m.position.set(x, y, z); m.scale.setScalar(0.75); under.add(far(castsShadow(m, false), 'none', { gone: 85, thin: 60 })); });
   } fires.forEach(([x, y, z], i) => { const m = new Mesh(flame, hot); m.name = `flames ${i + 1}`; m.position.set(x, y, z); castsShadow(m, false); zone.add(far(m, 'none', { gone: 85, thin: 60 })); });
@@ -70,7 +73,7 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   console.log(`${fires.length} fires`);
   for (const lost of [
     'far mountains and dunes beyond the square as solid land: two faint ranks are painted in the sky',
-    'the Undercroft\'s single grains of dust, its chests, its counterweight\'s and doors\' movement, and the lantern one carries there', 'sandstorms, night and the room\'s day: it is always the golden afternoon',
+    'the Undercroft\'s single grains of dust, its chests, its counterweight\'s and doors\' movement, and the lantern one carries there', `sandstorms and the room\'s day: it is always ${HOUR} o\'clock, ${MOOD_NAME}`,
     'people, animals and raiders; the camels stand still', 'light shafts, contact shadows, the dark frame, grain and sharpening',
     'footprints and the wind\'s streaming sand', 'shadows the room paints on the ground under its market', 'the well pool mirrors the screen, not things out of sight',
     'the smoke over the camp fires; the kites are stiff but for their tails',
