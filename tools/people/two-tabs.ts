@@ -213,6 +213,11 @@ async function onFoot(zone: string, z: Zone, a: Tab, b: Tab) {
   await Promise.all([a.pose(z.cell, up(pa), yawTo(pa, pb)), b.pose(z.cell, up(pb), yawTo(pb, pa) + .15, -.05)]); await Promise.all([a.lands(), b.lands()]); await sleep(1500);
   await sees(zone, 'on foot', a, b); await b.shot(zone, 'on foot, at rest'); await a.shot(zone, 'on foot, at rest');
   const all = cands.get('b')!; if (all.length) { const w = await b.look('words', all.slice(0, 4)); writeFileSync(`${dir}/words-foot.json`, JSON.stringify({ a: await a.now(), all, w })); }
+  // A few steps: B has to have A where A is now.
+  const was = (await a.now()).at; await a.key('KeyW', true); await sleep(900); await a.key('KeyW', false); await sleep(1500);
+  const went = Math.hypot(...(await a.now()).at.map((x, i) => x - was[i]!)); is(zone, 'A walks', went > 1, `${went.toFixed(1)} m`); await sees(zone, 'after those steps', a, b);
+  // Since release 51 a zone names its own mounts, and the village has none.
+  if (await a.ev('engine2.place()?.steed === ""')) { is(zone, 'a mount', null); return void await wave(zone, a, b, EYES, 2.6, 'on foot', () => a.key('KeyV')); }
   await a.key('KeyH'); for (let i = 0; i < 60 && !(await a.now()).horse; i++) await sleep(250); await sleep(2500);
   const on = (await a.now()).horse === 1; if (!on) return is(zone, 'a mount', false, 'nobody got on it');
   await sees(zone, 'on a mount', a, b, EYES + .45); await b.shot(zone, 'on a mount, at rest');

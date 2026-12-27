@@ -102,7 +102,7 @@ if (process.env.SAME) {
     const back = await until(45_000, isIn);
     is(`and in by itself at the ${then} server that comes after it`, back !== null && loads === pages, `${back} s, ${told(since(from))}, loaded ${loads - pages} times`);
     say('the first words and how they ended:', told(since(from)), 'the server says', JSON.stringify(await stats()).slice(0, 300));
-    is('never refused', !since(0).some((x) => /another release/.test(x.ended ?? '')));
+    is('never refused', (await now()).people !== -1);
   }
   await c.close(); server?.kill();
   say(bad ? `${bad} WRONG` : 'All is well.');
@@ -127,8 +127,8 @@ if (await hasStates()) is('in one line: the server is the newer one, and no othe
 await shot('2-old-page-new-server');
 await sleep(40_000);
 let l = since(from);
-const refusals = l.filter((x) => /another release/.test(x.ended ?? '')).length;
-is('and once, with the reason', refusals === 1, told(l));
+// Chrome no longer shows a line's last word. That it was "another release" the page itself says: -1 people comes of that alone.
+is('and once, with the reason', l.length === 1 && !!l[0]!.ended && (await now()).people === -1, told(l));
 is('it never loads by itself', loads === pages, `${loads - pages} times`);
 is('and flies on', (await now()).mode === 'flying' && await moves());
 
@@ -137,7 +137,7 @@ from = Date.now(); pages = loads;
 await plays(() => c.goto(url));
 const again = await until(15_000, async () => (await now()).people === -1);
 await sleep(15_000);
-is('loaded before the new page is there, it is told once more, and flies', again !== null && loads - pages === 1 && since(from).filter((x) => /another release/.test(x.ended ?? '')).length === 1 && await moves(), `${told(since(from))}; loaded ${loads - pages} times`);
+is('loaded before the new page is there, it is told once more, and flies', again !== null && loads - pages === 1 && since(from).filter((x) => x.ended).length === 1 && await moves(), `${told(since(from))}; loaded ${loads - pages} times`);
 
 // ---- the new page is there, too
 await change('new');
@@ -171,7 +171,8 @@ await sleep(8000);
 say('the new page, loaded from there:', JSON.stringify(await now()), told(since(from)));
 pages = loads;
 await change('new');
-const joins = await until(45_000, isIn);
+// It asks again after 45 to 75 s.
+const joins = await until(90_000, isIn);
 is('and is in by itself once the new server stands', joins !== null && loads === pages, joins === null ? told(since(from)) : `after ${joins.toFixed(1)} s, loaded ${loads - pages} times`);
 await shot('5-new-page-new-server-again');
 is('the same hero still', (await heroOnTheLine()) === Number(NUMBER));
