@@ -1,7 +1,7 @@
 // Whatever lives in a zone. Its bones, its ground light and the shade under it are a crowd's (hero_crowd_steps.wgsl,
 // hero_crowd.wgsl), but every one may have a shape of its own. What colour it is says the zone, in `body_look`: that text
 // comes from its `.wslife` and stands after this one. In a row `board.x` is how large somebody is, `board.y` whose look
-// they have.
+// they have, and `board.z` its three small numbers: 256 steps for each, the first in the lowest bits.
 
 struct BodyNumbers { p: array<vec4f, 12> }
 @group(1) @binding(5) var<storage, read> body_looks: array<BodyNumbers>;
@@ -25,6 +25,7 @@ struct BodySeen {
   @location(5) rest: vec3f,
   @location(6) @interpolate(flat) who: u32,
   @location(7) @interpolate(flat) kind: u32,   // the corner's in the lower half, the look over it
+  @location(8) @interpolate(flat) does: vec3f, // own, talks and mouth, as in BodyIn
 }
 
 // ---- what a zone's `fn body_look(b: BodyIn) -> BodyOut` gets and gives
@@ -44,6 +45,10 @@ struct BodyIn {
   to_sun: vec3f,
   sun: f32,          // how much of the sun gets there
   open: f32,         // how much of the sky is seen from there
+  clock: f32,        // seconds, the same for everybody
+  own: f32,          // from 0 to 1, another one for everybody and always the same
+  talks: f32,        // how much they talk or listen, 0 to 1
+  mouth: f32,        // how loud their voice is just now, 0 to 1
 }
 struct BodyOut {
   color: vec3f,
@@ -81,6 +86,8 @@ fn body_picture(b: BodyIn, uv: vec2f, tile: vec4f, wide: vec2f) -> vec4f {
   o.rest = crowd_kind.low.xyz + vec3f(v.place.xyz) / 65535.0 * crowd_kind.size.xyz;
   o.who = who;
   o.kind = v.place.w | (u32(crowd_rows[row].board.y) << 16u);
+  let small = u32(crowd_rows[row].board.z);
+  o.does = vec3f(vec3u(small, small >> 8u, small >> 16u) & vec3u(255u)) / 255.0;
   return o;
 }
 @fragment fn fs_living(v: BodySeen, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -89,7 +96,7 @@ fn body_picture(b: BodyIn, uv: vec2f, tile: vec4f, wide: vec2f) -> vec4f {
   let z = ws_zones[hero.place.x];
   let nrm = normalize(v.nrm) * select(-1.0, 1.0, front);
   var p = hero_pixel(v.pos, nrm, v.clip.xy, hero_gets().x);
-  let c = body_look(BodyIn(v.rest, v.uv, dpdx(v.uv), dpdy(v.uv), v.colour, v.stuff, v.kind & 0xffffu, front, nrm, p.view, p.dist, z.sun_dir.xyz, p.sun, p.sky));
+  let c = body_look(BodyIn(v.rest, v.uv, dpdx(v.uv), dpdy(v.uv), v.colour, v.stuff, v.kind & 0xffffu, front, nrm, p.view, p.dist, z.sun_dir.xyz, p.sun, p.sky, p.time, v.does.x, v.does.y, v.does.z));
   if (!c.there || crowd_leaves_out(v.clip.xy)) { discard; }
   ws_first_live = ws_own(z).x;
   ws_lamps_here = hero_light.lamps.xyz;

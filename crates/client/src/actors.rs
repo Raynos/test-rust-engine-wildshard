@@ -243,6 +243,9 @@ impl Actors {
                 from_camera: one.from_eye,
                 yaw: one.now.yaw + one.turned,
                 space,
+                own: own_part(i),
+                talks: one.talks,
+                mouth: 0.0,
                 moments: &self.moments,
             });
             let Some(row) = row else { break };
@@ -275,10 +278,14 @@ impl Actors {
     }
 }
 
+/// From 0 to 1, another one for everybody.
+fn own_part(i: usize) -> f32 {
+    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
+    (mixed >> 16) as f32 / 65536.0
+}
 /// Not everybody begins with the same foot, or breathes at the same time.
 fn own_time(i: usize) -> f64 {
-    let mixed = (i as u32 + 1).wrapping_mul(0x9e37_79b9);
-    (mixed >> 16) as f64 / 65536.0 * 40.0
+    own_part(i) as f64 * 40.0
 }
 
 /// The level for somebody so far away, with so many nearer than them.

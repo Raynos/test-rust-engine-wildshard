@@ -27,6 +27,10 @@ pub struct Stands<'a> {
     pub from_camera: Vec3,
     pub yaw: f32,
     pub space: u32,
+    /// From 0 to 1, for the zone's shading: a number of their own, how much they talk, and how loud.
+    pub own: f32,
+    pub talks: f32,
+    pub mouth: f32,
     pub moments: &'a [Moment],
 }
 
@@ -94,7 +98,7 @@ impl Scene {
             board: None,
             moments: &moments[..many],
         });
-        self.rows.push(row.looks_like(s.size, s.look as f32));
+        self.rows.push(row.looks_like(s.size, s.look as f32, [s.own, s.talks, s.mouth]));
         Some(self.rows.len() as u32 - 1)
     }
     /// Draws that body so fine. `light` is where the light of its ground is kept.
@@ -647,6 +651,9 @@ mod tests {
             from_camera: Vec3::X,
             yaw: 0.0,
             space: 0,
+            own: 0.0,
+            talks: 0.0,
+            mouth: 0.0,
             moments: &[Moment {
                 which: 5,
                 weight: 1.0,

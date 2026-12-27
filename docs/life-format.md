@@ -67,7 +67,8 @@ fn body_look(b: BodyIn) -> BodyOut
 ```
 
 `BodyIn` has the corner's own numbers, its place in the resting body, which way it looks, the way to
-the eye and to the sun, and how much of sun and sky gets there. `BodyOut` is a colour, how metallic
+the eye and to the sun, and how much of sun and sky gets there. Then the clock in seconds, and three numbers from 0 to 1:
+one of their own, how much they talk, and how loud their voice is, which is 0 for now. `BodyOut` is a colour, how metallic
 and rough it is, how many times the zone's sky light it takes, light on top, and whether anything is
 there. `body_number(i)` gives one of the look's twelve, `body_picture(b, uv, tile, wide)` a part of
 the file's picture. Lamps, sun, fog and shade come from the engine.
