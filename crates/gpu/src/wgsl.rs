@@ -43,12 +43,14 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/tone.wgsl")
 );
 /// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
-/// Until the whole one is there. In such a picture both give the same colours.
-pub fn first_tone() -> String {
+/// Until the whole one is there. In such a picture both give the same colours. `samples` of a pixel: with one there is no edge where
+/// two spaces are mixed, so each pixel says its own look, and nobody asks those beside it.
+pub fn first_tone(samples: u32) -> String {
     let (mut out, mut is_out) = (String::with_capacity(TONE.len()), false);
     for line in TONE.split_inclusive('\n') {
         match line.trim() {
             "//@LATER" => is_out = true,
+            "//@SAMPLES" => is_out = samples == 1,
             "//@FIRST" => is_out = false,
             _ if is_out => {}
             _ => out.push_str(line),
@@ -701,7 +703,8 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("tone".into(), TONE.into(), Painter::Tone);
-    put("tone of the first pictures".into(), first_tone(), Painter::Tone);
+    put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
+    put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
@@ -726,15 +729,16 @@ pub fn own() -> Vec<Own> {
     all
 }
 
-/// The lines of `ws_sun` in entry.wgsl where it begins to read the shadow picture and where it ends, each with what stands there
-/// for a page that never draws one: `Setup::sunless`. All between becomes a comment. The lines have no mark of their own, so
-/// what a zone's cook has made stays as it is.
-pub const SUN_READ: [(&str, &str); 2] = [
+/// Lines that are there for the shadow picture, each with what stands there for a page that never draws one: `Setup::sunless`.
+/// `ws_sun` in entry.wgsl begins to read it at the first and ends at the second, and all between becomes a comment. By the third
+/// the step `fill` would list triangles for it. The lines have no mark of their own, so what a zone's cook has made stays as it is.
+pub const SUN_READ: [(&str, &str); 3] = [
     (
         "  if (to_sun.w == 0.0 || (u32(look) & 1u) == 0u || distance(own_sun, to_sun.xyz) > 1e-4) { return baked; }\n",
         "  return baked;   /*\n",
     ),
     ("  return mix(sun / 16.0, baked, part);\n", "  */\n"),
+    ("  let any_order = ws_frame.soft.w < 0.0;\n", "  let any_order = false;\n"),
 ];
 
 /// The same text without a shadow picture. The page does it with its own strings.
@@ -787,12 +791,12 @@ mod tests {
         let mut had = 0;
         for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
             let less = without_sun(&code);
-            assert_eq!(code.contains("(ws_sun_picture, "), less != code, "{name}");
+            let (reads, lists) = (code.contains("(ws_sun_picture, "), code.contains("\nfn fill("));
+            assert_eq!(SUN_READ.map(|(from, _)| code.matches(from).count()), [reads, reads, lists].map(usize::from), "{name}");
             if less == code {
                 continue;
             }
             had += 1;
-            assert_eq!(SUN_READ.map(|(from, _)| code.matches(from).count()), [1, 1], "{name}");
             let module = check(&less);
             let info = module_info(&module);
             for (h, v) in module.global_variables.iter() {
@@ -1039,8 +1043,14 @@ mod tests {
             check(&code);
         }
         check(TONE);
-        check(&first_tone());
-        assert!(!first_tone().contains("ws_scaled") && first_tone().contains("ws_edged"));
+        for samples in [1, 4] {
+            let first = first_tone(samples);
+            check(&first);
+            assert!(!first.contains("ws_scaled") && first.contains("ws_edged"));
+            // Neither asks the pixels beside its own for their look but where edges are mixed.
+            assert_eq!(first.contains("beside"), samples > 1);
+            assert_eq!(first.contains("ws_nearest_look(here)"), samples > 1);
+        }
         check(BLOOM);
     }
 

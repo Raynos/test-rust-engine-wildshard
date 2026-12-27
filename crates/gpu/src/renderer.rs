@@ -2189,7 +2189,7 @@ impl Engine {
         let when = if making.is_aside() { When::Rest } else { When::First };
         orders.push((when, Order::new("final colours", over(wgsl::TONE.into(), &tone_layout, &gpu.canvas_format))));
         if making.is_aside() {
-            orders.push((When::First, Order::new("first colours", over(wgsl::first_tone(), &tone_layout, &gpu.canvas_format))));
+            orders.push((When::First, Order::new("first colours", over(wgsl::first_tone(gpu.setup.samples), &tone_layout, &gpu.canvas_format))));
         }
         let is_small = gpu.setup.sky_smaller > 1;
         if is_small {

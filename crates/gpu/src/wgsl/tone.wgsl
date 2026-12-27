@@ -41,6 +41,7 @@ fn ws_final(light: vec3f, place: u32) -> vec3f {
 // The look of a pixel. On an edge between two spaces, that of a pixel beside it.
 fn ws_look(at: vec2i, here: f32) -> u32 {
   var look = ws_look_of(here);
+//@SAMPLES
   if (look < LOOKS) { return look; }
   let last = vec2i(ws_looks[PICTURE].xy) - 1;
   const beside = array(vec2i(-1, 0), vec2i(1, 0), vec2i(0, -1), vec2i(0, 1));
@@ -48,7 +49,9 @@ fn ws_look(at: vec2i, here: f32) -> u32 {
     look = ws_look_of(textureLoad(ws_light, clamp(at + beside[i], vec2i(0), last), 0).a);
     if (look < LOOKS) { return look; }
   }
-  return ws_nearest_look(here);
+  look = ws_nearest_look(here);
+//@FIRST
+  return min(look, LOOKS - 1u);
 }
 
 //@LATER
