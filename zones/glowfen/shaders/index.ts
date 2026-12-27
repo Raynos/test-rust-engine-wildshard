@@ -79,22 +79,6 @@ fn surface_fen_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/**
- * Bark and leaves: matt, with a trace of the light of the caps below, which `parts/fen.ts` puts into the points' colours. The room has no such
- * light; without it a tree before a bright neighbour is black. It never lies deeper than 0.6 in the mist, and in a little more of it far away.
- */
-export const tree = wgsl({
-  name: 'fen_tree',
-  params: { colour: '#1f3d2a', rough: 0.85, below: 0.15 },
-  code: `${mist('fen_tree')}
-fn surface_fen_tree(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let thin = 0.003 * min(p.air, 200.0);
-  let far = exp(-thin * thin);
-  let left = (1.0 - min(fen_tree_mist(p.dist), 0.6)) * far;
-  return Surface($colour * left, 1.0, p.nrm, $rough, p.col.rgb * $below * far + ${v3(linear(MIST.colour))} * (1.0 - left), 0.0, 0.0);
-}`,
-});
-
 /** The lanterns bob on their floats, as in the room: 5 cm, twice a radian a second, each in its own time. */
 const bob = (name: string): string => `
 fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, 0.05 * sin(v.time * 2.0 + v.origin.x), 0.0); }`;
