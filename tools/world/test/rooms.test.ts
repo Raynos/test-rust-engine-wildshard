@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -47,6 +48,17 @@ test('whole.txt names the spaces and movers of each zone as its last good build 
       for (const n of new Set([...has.keys(), ...Object.keys(is)])) if ((has.get(n) ?? 0) !== (is[n] ?? 0)) behind.push(`${z}: ${what} '${n}', ${has.get(n) ?? 0} in whole.txt, ${is[n] ?? 0} in the build`);
   }
   assert.deepEqual(behind, [], 'node tools/whole/names.ts out/<zone>.wspack writes the names anew; walks and places are looked over by hand');
+});
+
+/** Their map is still drawn from the travel version. It may only get shorter, and is empty before a release. */
+const OLD_MAPS = ['brasscap', 'cratefall', 'driftwood', 'glowfen', 'mossgate', 'nalati', 'pine-hollow', 'signal-dunes', 'sky-reach', 'village'];
+test('the map of each zone is drawn from its last good build', () => {
+  for (const z of Object.keys(list)) {
+    const map = join(ZONES, z, 'map.txt'), print = join(ZONES, z, 'fingerprint.json'); if (!existsSync(map) || !existsSync(print)) continue;
+    const says = /^build (\w+)$/m.exec(readFileSync(map, 'utf8'))?.[1], is = createHash('sha256').update(readFileSync(print)).digest('hex').slice(0, 16);
+    if (OLD_MAPS.includes(z)) assert.notEqual(says, is, `the map of ${z} is new: take it off OLD_MAPS`);
+    else assert.equal(says, is, `zones/${z}/map.txt shows another build than fingerprint.json: tools/map/README.md says how to draw it`);
+  }
 });
 
 test('the guard sees one changed line, one lost file and one road', () => {
