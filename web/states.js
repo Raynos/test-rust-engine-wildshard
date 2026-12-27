@@ -261,7 +261,7 @@
       }
     }
     if (here === "title") flown = false;
-    const see = { now, flies: flies && flown, loads: begun?.how, isPhone, gaveUp, hidden: document.hidden, returned, back, stands: e.stands?.() ?? 0, card: e.state?.() === "restarting", offline: navigator.onLine === false, isNewest: kept(NEWEST) === build(), line: line() };
+    const see = { now, flies: flies && flown, loads: begun?.how, isPhone, gaveUp, hidden: document.hidden, returned, back, stands: e.stands?.() ?? 0, card: e.state?.() === "restarting" || !!e.reopens?.(), offline: navigator.onLine === false, isNewest: kept(NEWEST) === build(), line: line() };
     paint(judge(see, was));
   }
   setInterval(look, LOOK_MS);

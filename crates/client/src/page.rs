@@ -59,7 +59,9 @@ struct Page {
     /// How often it came back into view, and whether the drawing worker is known not to answer any more.
     returns: Cell<u32>,
     is_dead: Cell<bool>,
-    /// How often the worker said that the graphics card gave no answer at all after a return.
+    /// The pictures there were when the card was last opened anew, until more have come.
+    remade: Cell<Option<f64>>,
+    /// How often the worker said that the graphics card gave no answer after a return, and a new device neither.
     silent: Cell<u32>,
     gpu_errors: RefCell<Vec<String>>,
     warnings: RefCell<Vec<String>>,
@@ -1196,6 +1198,10 @@ fn publish(page: &Rc<Page>) {
     let p = page.clone();
     let stands = Closure::<dyn FnMut() -> f64>::new(move || p.stands.get());
     set(&api, "stands", stands.as_ref());
+    let p = page.clone();
+    let reopens = Closure::<dyn FnMut() -> bool>::new(move || p.remade.get().is_some());
+    set(&api, "reopens", reopens.as_ref());
+    reopens.forget();
     stands.forget();
     let p = page.clone();
     let reset = Closure::<dyn FnMut()>::new(move || {
@@ -1271,6 +1277,7 @@ pub fn start() -> Result<(), JsValue> {
         returns: Cell::new(0),
         is_dead: Cell::new(false),
         silent: Cell::new(0),
+        remade: Cell::new(None),
         window: window.clone(),
         gpu_errors: RefCell::default(),
         warnings: RefCell::default(),
@@ -1532,6 +1539,10 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
                 let _ = w.post_message(message);
             }
         };
+        let drawn = p.shared.get(Now::Sent);
+        let before = if state == crate::draw::RESTARTING { Some(drawn) } else { p.remade.get() };
+        p.remade.set(before.filter(|before| drawn < before + GOES_ON));
+        let remakes = p.remade.get().is_some();
         let mut pictures = pictures.borrow_mut();
         let cure = pictures.look(Flight {
             at: seen.at,
@@ -1544,6 +1555,7 @@ fn watch_frames(window: &Window, document: &Document, page: &Rc<Page>) -> Result
             busy: p.shared.get(Now::Making) >= 0.0,
             flew: p.shared.get(Now::FliesAt) > 0.0,
             silent: p.silent.get(),
+            remakes,
             runs: p.worker.borrow().is_some() && state != crate::draw::FAILED,
             flies: p.flying() && p.is_in_world(),
             hidden: seen.hidden,

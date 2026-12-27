@@ -196,9 +196,12 @@ the player decides.
 
 It is 20 s and not 5 while nobody could fly yet on this page, or if the worker's last word was that a shader
 is under way. A sign of life begins the wait anew: a frame, finished work of the card, bytes sent to it. The
-worker may live for a moment and hang only then, so that holds for the first 10 s after a return. If the
-worker itself says within 10 s of a return that the card gives no answer (`card_silent`), the page loads
-again at once.
+worker may live for a moment and hang only then, so that holds for the first 10 s after a return.
+
+A card that is opened anew is a cure already under way. After a return the worker tries that first, if the card says
+nothing. Until it has drawn again nobody is told of a standstill, and a worker without a sign has 20 s. If the
+worker says that the new device draws nothing either (`card_silent`), the page loads again at once, else when
+it is open and has drawn nothing for 30 s.
 
 The new load waits for no word of the worker, which may hang in a call to the graphics card. The page keeps
 the place itself, four times a second while pictures come. It ends the worker, gives the browser 0.2 s for

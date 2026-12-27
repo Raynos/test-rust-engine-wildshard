@@ -643,6 +643,7 @@ reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner
 short(on: boolean): void             // only frames a second, the longest frame, and there and back to the server
 stands(): number                     // seconds in flight without a picture, 0 while they come
+reopens(): boolean                   // the graphics card is opened anew, or was and hasn't drawn since
 line?: Int32Array                    // how the line to the others stands, see `web/live.js` and docs/network.md
 mouseSpeed(factor: number): void     // 1 is usual, 0.05 to 10
 callMe?(name: string): string | undefined // what others read over one's head: what the rules leave of it.
