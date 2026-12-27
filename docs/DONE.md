@@ -12,14 +12,15 @@ Under the title of each open box stands who has it, when its proof will be in
 this file, and the one thing it still needs. An hour is a plan, not a promise.
 "Missing" says more, where there is more to say.
 
-Online is release 47 since 26 December, 21:25, page `26f33ddd`, with 45's
-world. Release 46 came the same day at 18:53, and release 45 at 07:09, with engine and page
-`2e485a4f`. Four zones have new files. The Village and Signal Dunes were cooked
+Online is release 48 since 27 December, 01:13, page `5cbad090`, with new files
+for Brasscap and Pine Hollow: 1,800 walks in each, neither is worse. The rest is
+45's world. Release 47 came on 26 December at 21:25, release 46 at 18:53, and
+release 45 at 07:09, with engine and page `2e485a4f`. In 45 the Village and Signal Dunes were cooked
 anew, so there only the walks count that were done again: 1,800 in each of the
-ten zones, and no zone is worse beyond chance. In Glowfen and Pine Hollow only
-shader texts changed since release 42. The other six have release 44.1's files,
+ten zones, and no zone is worse beyond chance. In Glowfen only
+shader texts changed since release 42. The other five have release 44.1's files,
 byte for byte, and those are release 42's but for the texts of five shaders in
-Driftwood. So in these eight zones what was counted about climbs, rides, water
+Driftwood. So in these six zones what was counted about climbs, rides, water
 and holes still counts. A number from an older release says so.
 
 ## Speed

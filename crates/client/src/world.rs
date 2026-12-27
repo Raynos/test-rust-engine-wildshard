@@ -84,6 +84,11 @@ const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
 /// In one of so many frames somebody looks which pictures of floors are needed.
 const FLOORS_EVERY: u32 = 8;
+/// Metres a second: slower than the first nobody flies fast any more, and faster than the second somebody does. Horses and
+/// boards are between them. See `Params::swift`.
+const SWIFT: [f32; 2] = [12.0, 25.0];
+/// Seconds in which detail halves then, and comes back.
+const SWIFT_S: f64 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
@@ -318,6 +323,11 @@ pub struct World {
     /// `Params::back` and `Params::view`.
     back: f32,
     view: bool,
+    /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
+    pub swift: f32,
+    is_swift: bool,
+    /// When detail has slid to where it belongs since that changed. 0: it has.
+    slides_until: f64,
     /// `Params::slice`, `Params::lead` and `Params::behind`.
     slice: u32,
     lead: f32,
@@ -647,6 +657,9 @@ impl World {
             slice: p.slice,
             lead: p.lead,
             behind: p.behind,
+            swift: p.swift,
+            is_swift: false,
+            slides_until: 0.0,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![[NONE; 2]; TICKETS],
@@ -711,7 +724,7 @@ impl World {
 
     /// The canvas has another size.
     pub fn resized(&mut self, size: (u32, u32)) {
-        set_picture(&mut self.brain, size, self.most_rows);
+        set_picture(&mut self.brain, size, self.most_rows, if self.is_swift { self.swift } else { 1.0 });
     }
 
     /// Takes over a zone that a loader has opened since the last frame. One in each frame: its facts can be a
@@ -1485,6 +1498,11 @@ impl World {
         !self.brain.is_settled()
     }
 
+    /// Is the picture still coming together after a jump? Nobody has seen this place yet.
+    pub fn settles(&self) -> bool {
+        !self.brain.is_settled()
+    }
+
     /// Call it before each frame that will be drawn, and only then: the streamer counts its
     /// frames against the graphics card's.
     ///
@@ -1584,6 +1602,21 @@ impl World {
         let Step { at, eye, now, clock, dt, vel, jump } = step;
         // Pictures under way still need the pages of before. Early or not, this counts at most all but one of them as done.
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
+        let is_swift = self.swift < 1.0 && vel.length() > SWIFT[!self.is_swift as usize];
+        if is_swift != self.is_swift && !jump {
+            self.is_swift = is_swift;
+            let share = if is_swift { self.swift } else { 1.0 };
+            set_picture(&mut self.brain, r.size(), self.most_rows, share);
+            // Quicker than for another canvas: nobody sees it in such flight, and whoever stops wants to look.
+            self.slides_until = now + SWIFT_S;
+            let cfg = &mut self.brain.cfg;
+            let quick = 1.1 * std::f32::consts::LN_2 / SWIFT_S as f32;
+            (cfg.coarser_per_s, cfg.finer_per_s) = (quick, quick);
+        } else if self.slides_until > 0.0 && now > self.slides_until {
+            self.slides_until = 0.0;
+            let usual = Config::laptop();
+            (self.brain.cfg.coarser_per_s, self.brain.cfg.finer_per_s) = (usual.coarser_per_s, usual.finer_per_s);
+        }
         let began = now_ms();
         self.brain.update(&FrameInput {
             cam: stream_pos(eye),
@@ -2395,9 +2428,10 @@ fn content(job: &Job) -> u64 {
 }
 
 /// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
-/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail.
-fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32) {
-    let rows = (height as f32).min(Config::laptop().rows).min(most);
+/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail. `share`: in fast flight it
+/// may be for fewer, and slides there as it does when the canvas changes.
+fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share: f32) {
+    let rows = (height as f32).min(Config::laptop().rows).min(most) * share;
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
 }
 
@@ -2416,7 +2450,7 @@ fn new_brain(
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
     let mut brain = Brain::new(config, source)?;
-    set_picture(&mut brain, r.size(), sizes.rows());
+    set_picture(&mut brain, r.size(), sizes.rows(), 1.0);
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());
     }

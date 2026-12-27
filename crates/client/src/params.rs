@@ -150,6 +150,9 @@ pub struct Params {
     /// `Config::behind_in_flight`: so many halvings coarser is what lies behind the camera while one flies. A trial for low
     /// graphics: less is copied. 0 is off, 2 the most.
     pub behind: f32,
+    /// In fast flight detail is chosen for a picture of only this part of its height: `World::swift`. What is near flies past
+    /// before anybody could look at it, and loading it takes a hot phone the power that its pictures need. 1 is off.
+    pub swift: f32,
     /// A picture is sent before the streamer works for the next one: `World::update`. For Safari, which begins a worker's next
     /// picture only when the graphics card is done with the last, so that otherwise each of the two waits for the other.
     pub early: bool,
@@ -268,6 +271,7 @@ impl Default for Params {
             slice: 0,
             lead: 1.0,
             behind: 0.0,
+            swift: 1.0,
             early: false,
             between: 0,
             worn: 0,
@@ -532,6 +536,7 @@ impl Params {
             "slice" => self.slice = between(value, 0, 100_000)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
             "behind" => self.behind = between(value, 0.0, 2.0)?,
+            "swift" => self.swift = between(value, 0.25, 1.0)?,
             "early" => self.early = on()?,
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,

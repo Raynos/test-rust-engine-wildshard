@@ -22,7 +22,7 @@ use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
-use crate::camera::{Camera, Edge, Input, WorldPos, further, keys};
+use crate::camera::{Camera, Edge, Input, WorldPos, further, keys, wider};
 use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
@@ -355,6 +355,8 @@ struct App {
     whole_ago: u32,
     /// The camera of the frame before.
     was_at: Option<(WorldPos, Quat)>,
+    /// Where the lift or ferry was that carried them in the frame before.
+    was_on: Option<Vec3>,
     /// `Params::early`, or what a test says.
     early: bool,
     /// Judge detail from here and not from the camera.
@@ -451,6 +453,7 @@ impl App {
             if let Some(w) = &mut self.world {
                 // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
                 w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024), n("lead").map(|s| s.clamp(0.0, 4.0) as f32), n("behind").map(|h| h.clamp(0.0, 2.0) as f32));
+                w.swift = n("swift").map_or(self.params.swift, |s| s.clamp(0.25, 1.0) as f32);
             }
             if let Some(r) = &mut self.renderer {
                 r.skip = n("skip").map_or(0, |bits| bits as u32);
@@ -1438,13 +1441,25 @@ impl App {
         // would lie under them: then each picture is drawn with its world.
         let feet = self.camera.at.pos.y - touch::EYES;
         let is_wet = self.walking && self.hero.water(r).is_some_and(|water| water > feet);
-        r.apart = self.between > 1 && !self.still && !is_wet;
+        // A lift or a ferry is the world's too, and that is drawn half as often: it would shake under their feet. A board, a
+        // mount and a ship belong to the bodies.
+        let on = self.feet.deck().filter(|d| self.walking && !d.0.is_ship()).map(|d| d.2.pos);
+        let is_carried = on.zip(self.was_on).is_some_and(|(on, was)| on.distance(was) > 1e-4);
+        self.was_on = on;
+        r.apart = self.between > 1 && !self.still && !is_wet && !is_carried;
         // What is drawn now is seen in the pictures after this one, so it is drawn from where the camera is in the middle of
         // them. If it goes another way after all, less than it has moved has to be drawn out at the picture's edge.
         let times = (self.between as f32 + 1.0) / 2.0 * (BEAT / dt).min(1.0);
         let (at, rotation) = further(self.was_at.unwrap_or((here, turn)), (here, turn), times);
         self.was_at = Some((here, turn));
-        let next = View { cell: at.cell, pos: at.pos, rotation, ..view };
+        // Half a picture's way is still missing on one side or the other, and a hand never goes on quite as it went. So the
+        // world's picture is wider then. A step to the side counts as with something three metres away.
+        let (width, height) = r.size();
+        let off = (self.between as f32 - 1.0) / (self.between as f32 + 1.0) * 1.5;
+        let [ahead, step] = [rotation * Vec3::NEG_Z, at.from(here)].map(|v| turn.inverse() * v);
+        let beside = [(ahead.x.abs(), step.x), (ahead.y.abs(), step.y)].map(|(a, s)| (a + s.abs() / 3.0) * off);
+        let fov_y = wider(view.fov_y, width as f32 / height as f32, beside);
+        let next = View { cell: at.cell, pos: at.pos, rotation, fov_y, ..view };
         let moved = if moves { r.draw_between(&view) } else { None };
         self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
         let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
@@ -1586,6 +1601,7 @@ impl App {
             (flag::READY, report.work.became_ready > 0),
             (flag::SKIPPED, !report.drawn),
             (flag::FIRST_USE, first_use),
+            (flag::MOVED, report.drawn && self.whole_ago > 0),
         ] {
             flags |= if on { bit } else { 0 };
         }
@@ -2222,6 +2238,7 @@ async fn run(
         between: params.between,
         whole_ago: 0,
         was_at: None,
+        was_on: None,
         early: params.early,
         detail_from: None,
         hiding: Hiding::default(),

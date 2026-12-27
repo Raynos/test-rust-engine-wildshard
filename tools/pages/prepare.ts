@@ -9,6 +9,7 @@ import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readF
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
+import { inCode } from './fits.ts';
 import { lay, named, wrongNames } from './names.ts';
 import { LATE, online } from './online.ts';
 import { lacksShade } from './shade.ts';
@@ -45,15 +46,6 @@ function rootOf(zone: string): Buffer {
   readSync(file, to, 0, 16, 224);
   closeSync(file);
   return to;
-}
-/** A number as it stands in the code: `crates/client/build.rs` puts the fingerprint there. */
-function inCode(n: bigint): Buffer {
-  const bytes: number[] = [];
-  for (let v = BigInt.asIntN(64, n); ; v >>= 7n) {
-    const low = Number(v & 127n), last = (v >> 7n) === (low & 64 ? -1n : 0n);
-    bytes.push(last ? low : low | 128);
-    if (last) return Buffer.from(bytes);
-  }
 }
 for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   const name = zone.replace('.wshard', '.tables');

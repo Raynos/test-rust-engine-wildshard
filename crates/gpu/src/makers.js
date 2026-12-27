@@ -30,6 +30,11 @@ const RESTS_MS = 4000;
 const COMES_MS = 8000, SILENT_MS = 15_000;
 const helpers = [], queue = [];
 let next = 0, fails = 0, broken = false;
+/** The first four pipelines tell how the phone is, by the helper's own clock, since the page is busy then and hears of them late: together they took 3.4 to 4.4 s on an iPhone 13 that had rested, and 6.2 and
+ * 6.5 s on one that had just worked; all others then took 1.6 times as long, too. Where they are in the browser's own store they
+ * take no time, and then there is nothing to be careful about. `pipelines.rs` reads `device.isWorn`. */
+const FIRST = 4, WORN_MS = 5300;
+let made = 0, spent = 0;
 
 const fire = (helper) => {
   clearTimeout(helper.rest);
@@ -68,6 +73,11 @@ const done = (helper, data) => {
   const { job } = helper;
   if (job?.what.id !== data.id) return;
   clearTimeout(helper.silent);
+  if (made < FIRST) {
+    spent += data.ms;
+    if (++made === FIRST) device.isWorn = spent > WORN_MS;
+  }
+  job.ms = data.ms;
   job.taken = () => {
     helper.job = null;
     give();
@@ -120,7 +130,7 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
     }).then((why) => {
       const helped = performance.now(), made = make.call(this, d);
       // Only `fresh.js` listens.
-      made.then(() => device.says?.postMessage({ helper_ms: helped - from, own_ms: performance.now() - helped, at: helped, why }), () => {}).then(() => job.taken());
+      made.then(() => device.says?.postMessage({ helper_ms: helped - from, own_ms: performance.now() - helped, at: helped, why, its_ms: job.ms, isWorn: device.isWorn }), () => {}).then(() => job.taken());
       return made;
     });
   };
