@@ -47,9 +47,14 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     who.man.setDetail(false); const { mesh } = who.man.rig, frame = new Frame(mesh), from = sheet.add(mesh.geometry), parts = [all(mesh.geometry, from)]; skeleton ??= frame.joints();
     const hung: Mesh[] = []; for (const b of mesh.skeleton.bones) b.traverse((o: Object3D) => { if ((o as Mesh).isMesh && !hung.includes(o as Mesh)) hung.push(o as Mesh); });
     for (const o of hung) { const { bone, at } = frame.hangs(o); parts.push(all(o.geometry, sheet.add(o.geometry, bone, frame.rest(bone).multiply(at)))); }
-    who.shapes.forEach((o, k) => parts.push(all(o.geometry, sheet.add(o.geometry, frame.many - HANDS + k)))); who.man.setDetail(true);
+    // What they hold is thin, and would be the first to go. So it has triangles of its own at every distance.
+    const things = who.shapes.map((o, k) => all(o.geometry, sheet.add(o.geometry, frame.many - HANDS + k))); who.man.setDetail(true);
     const whole = joined(...parts), until = from + mesh.geometry.getAttribute('position').count, face = (c: number): boolean => { const [y, z] = [sheet.position[c * 3 + 1]!, sheet.position[c * 3 + 2]!]; return c >= from && c < until && y > 1.5 && y < 1.7 && z > 0.02; }, levels: Uint32Array[] = [];
-    let last = whole; for (const [i, many] of MANY.entries()) levels.push(last = await fewer(sheet, i < 2 ? whole : last, many, face, [3, 2.2, 1.6, 1][i], i === 3));
+    let last = whole, had = things; const most = things.reduce((n, t) => n + t.length / 3, 0);
+    for (const [i, many] of MANY.entries()) {
+      const share = Math.min(most, many * [0.16, 0.16, 0.18, 0.2][i]!); had = await Promise.all(had.map((t, k) => fewer(sheet, i < 2 ? things[k]! : t, Math.max(12, Math.floor(share * things[k]!.length / 3 / most)), () => false)));
+      last = await fewer(sheet, i < 2 ? whole : last, Math.floor(many - had.reduce((n, t) => n + t.length / 3, 0)), face, [3, 2.2, 1.6, 1][i], i === 3); levels.push(joined(last, ...had));
+    }
     return { who, frame, tall: who.man.scale, form: forms.push({ levels, until: [4.5, 10, 24], tall: 1.9, round: 1.5, shade: [70, 110] }) - 1 };
   };
   const root = (p: Spot, tall: number): Matrix4 => new Matrix4().compose(new Vector3(p.x, p.y + 250, p.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), p.yaw), new Vector3(tall, tall, tall));
