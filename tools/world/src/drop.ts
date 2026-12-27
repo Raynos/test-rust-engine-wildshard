@@ -2,13 +2,15 @@
 // between that wall and the islands there is nothing but air. Only where a bridge hangs out of a gate a spur of the bank stays, for the passage
 // under the road, its stairs and the way in on foot; under it the rock draws back to the wall, as an island's underside does.
 //
-// The bank is laid as everywhere and then cut along the brink, so what is left of it and the wall share every point there.
+// The bank is laid as everywhere and then cut along the brink, so what is left of it and the wall share every point there. Seen from the islands that brink
+// must not run like a ruler: it goes in and out, gullies come up to the road, the green sags towards it and is bare in places, and here and there a crag stands
+// on it. And the wall is no brown pit: a few metres down cloud lies over it, which the land's own shader paints (`veil`).
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
 import { UNDER } from './underpass.ts';
 
 const HALF = PITCH / 2;
 /** Metres. `rim`: from the middle of the road to the brink, about, where it comes nearest and in the headlands between; `round`: the same for a roundabout. `spur`: where it ends, out from the zone's middle, and half its width there. `foot`: how deep the wall goes. */
-export const DROP = { rim: [10.6, 15.5], round: 18.5, spur: { from: 250.6, half: 7.2 }, foot: -243 } as const;
+export const DROP = { rim: [10.1, 16.5], round: 17.6, spur: { from: 250.6, half: 7.2 }, foot: -243 } as const;
 /** Depths under the brink at which the wall has a row, over how many metres its line is smoothed there, and how far apart its points stand. */
 const ROWS: readonly [deep: number, smooth: number, step: number][] = [[1.2, .8, 1], [3, 2, 1], [5.5, 4, 1], [9, 6.5, 1], [14, 9, 1], [21, 12, 1], [30, 15, 1], [42, 17, 2], [58, 18, 2], [80, 19, 2], [108, 20, 2], [142, 20, 2], [180, 20, 2], [Infinity, 20, 2]];
 const APART = 2.7, LIP = { deep: .4, out: .22 };
@@ -21,13 +23,28 @@ const noise = (x: number, y: number): number => { const i = Math.floor(x), j = M
 const most = (a: number, b: number, r: number): number => { const h = Math.max(0, r - Math.abs(a - b)); return Math.max(a, b) + h * h / (4 * r); };
 const least = (a: number, b: number, r: number): number => -most(-a, -b, r);
 
+/** From the middle of the road to the brink, by a place on that middle: from there out it breaks off once and not again. */
+function wide(x: number, z: number): number {
+  const [low, high] = DROP.rim, gully = smooth(.58, .72, noise(x / 9 + 51, z / 9 + 17)), land = Math.min(1, Math.max(0, 1.6 * noise(x / 29 + 9, z / 29) + .7 * noise(x / 8, z / 8 + 40) - .72)); return low + (high - low) * land * (1 - .85 * gully);
+}
 /** Metres to the brink, about: more than 0 where the bank stays. */
 export function stays(x: number, z: number): number {
-  const ax = Math.abs(x), az = Math.abs(z), [low, high] = DROP.rim, wide = low + (high - low) * Math.min(1, Math.max(0, 1.5 * noise(x / 27 + 9, z / 27) + .55 * noise(x / 8, z / 8 + 40) - .66)) + .9 * (noise(x / 3.1 + 5, z / 3.1) - .3);
-  const road = most(wide - (HALF - ax), wide - (HALF - az), 6), wall = most(road, DROP.round - Math.hypot(HALF - ax, HALF - az), 6);
+  const ax = Math.abs(x), az = Math.abs(z);
+  const road = most(wide(Math.sign(x) * HALF, z) - (HALF - ax), wide(x, Math.sign(z) * HALF) - (HALF - az), 6) + .7 * (noise(x / 3.1 + 5, z / 3.1) - .3), wall = most(road, DROP.round - Math.hypot(HALF - ax, HALF - az), 6);
   const u = Math.max(ax, az), s = Math.min(ax, az), half = DROP.spur.half + 1.6 * (noise(x / 4.5 + 70, z / 4.5) - .5) * smooth(4, 6, s) + 2.5 * smooth(SIDE + 9, SIDE + 21, u);
   const spur = least(half - s, u - DROP.spur.from, 2.4); return s < 30 ? Math.max(wall, spur) : wall;
 }
+
+/** Metres along from the nearest gate's middle, and out from the middle of the road. */
+const beside = (x: number, z: number): [s: number, road: number] => { const ax = Math.abs(x), az = Math.abs(z); return [Math.min(ax, az), HALF - Math.max(ax, az)]; };
+/** How far the green sags towards the brink. Beside the road and round the way in it doesn't, for lamps, stairs and the path stand on it. */
+export function sag(x: number, z: number): number { const [s, road] = beside(x, z), out = Math.min(road, s > SIDE ? Math.hypot(HALF - Math.abs(x), HALF - Math.abs(z)) - 1.5 : road); return smooth(9.4, 13.2, out) * smooth(11, 19, s) * 3.1 * smooth(.2, .75, noise(x / 17 + 3, z / 17 + 88)); }
+/** Metres from where the lands of two gates meet: on the line from the zone's middle over a corner. */
+const seam = (x: number, z: number): number => Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2;
+/** Where the green has gaps, 0 to 1: near the brink, in patches, and where the grass of two gates would meet. */
+export function bare(x: number, z: number): number { const [s] = beside(x, z), near = 1 - smooth(.6, 3.4, stays(x, z)); return Math.max(near * smooth(.5, .6, noise(x / 6.5 + 23, z / 6.5 + 61)) * smooth(5, 8, s), 1 - smooth(1.2, 3.5, seam(x, z))); }
+/** How much cloud lies over rock at a place so deep under the brink, 0 to 1: an uneven band of bare rock, then ever more. Where two lands meet it comes up to the brink. */
+export function veil(x: number, z: number, deep: number): number { const from = (1.8 + 5 * smooth(.25, .8, noise(x / 14 + 31, z / 14 + 7))) * smooth(2, 12, seam(x, z)), over = 10 + 5 * noise(x / 40, z / 40 + 12); return smooth(0, 1, (deep - from) / over); }
 
 interface Ground { points: number[]; uvs: number[]; turned: number[]; tris: number[] }
 const add = (g: Ground, i: number, j: number, t: number): number => { const mix = (l: number[], n: number): void => { if (l.length) for (let k = 0; k < n; k++) l.push(l[i * n + k]! + (l[j * n + k]! - l[i * n + k]!) * t); }; mix(g.points, 3); mix(g.uvs, 2); mix(g.turned, 3); return g.points.length / 3 - 1; };
@@ -37,7 +54,7 @@ function finer(g: Ground): void {
   for (let pass = 0; pass < 3; pass++) {
     const f = Array.from({ length: g.points.length / 3 }, (_, i) => stays(g.points[i * 3]!, g.points[i * 3 + 2]!)), halves = new Map<string, number>(), out: number[] = [];
     const half = (a: number, b: number): number | null => {
-      const [i, j] = a < b ? [a, b] : [b, a], fi = f[i]!, fj = f[j]!; if (Math.hypot(g.points[i * 3]! - g.points[j * 3]!, g.points[i * 3 + 2]! - g.points[j * 3 + 2]!) < 1.5 || (fi * fj > 0 && Math.min(Math.abs(fi), Math.abs(fj)) > 1)) return null;
+      const [i, j] = a < b ? [a, b] : [b, a], fi = f[i]!, fj = f[j]!; if (Math.hypot(g.points[i * 3]! - g.points[j * 3]!, g.points[i * 3 + 2]! - g.points[j * 3 + 2]!) < 1.5 || (fi * fj > 0 && Math.min(Math.abs(fi), Math.abs(fj)) > 2.6)) return null;
       const key = `${i} ${j}`; let k = halves.get(key); if (k === undefined) halves.set(key, (k = add(g, i, j, .5))); return k;
     };
     for (let t = 0; t < g.tris.length; t += 3) {
@@ -54,7 +71,7 @@ function finer(g: Ground): void {
 type Three = [number, number, number];
 /** Cuts a ground along the brink. Gives back the brink's pieces, each with the bank on its left. */
 function cut(g: Ground): [Three, Three][] {
-  finer(g);
+  finer(g); for (let i = 0; i < g.points.length; i += 3) g.points[i + 1]! -= sag(g.points[i]!, g.points[i + 2]!);
   const near = (v: number): number => (Math.abs(v) < 2e-3 ? 0 : v), f = Array.from({ length: g.points.length / 3 }, (_, i) => near(stays(g.points[i * 3]!, g.points[i * 3 + 2]!))), on = new Set<number>(f.flatMap((v, i) => (v === 0 ? [i] : []))), known = new Map<string, number>(), out: number[] = [], brink: [Three, Three][] = [], at = (i: number): Three => [g.points[i * 3]!, g.points[i * 3 + 1]!, g.points[i * 3 + 2]!];
   for (let t = 0; t < g.tris.length; t += 3) {
     const v = [g.tris[t]!, g.tris[t + 1]!, g.tris[t + 2]!], poly: number[] = [];
@@ -90,7 +107,45 @@ function line(pieces: [Three, Three][]): Three[] {
   return out.filter((p, i) => { const q = out[(i + 1) % out.length]!; return Math.hypot(p[0] - q[0], p[2] - q[2]) > .02; });
 }
 
-export interface Drop { pos: number[]; uv: number[]; tris: number[]; /** For each point how deep under the brink it lies. */ deep: number[]; long: number }
+export interface Crags { pos: number[]; uv: number[]; tris: number[]; deep: number[]; count: number }
+/** Crags on the brink: knife edges of rock, steep on both sides, so that nobody stands on them, and closed all round. `rim`: the brink as a line. */
+function cragsOn(rim: readonly Three[], outward: (i: number) => [number, number]): Crags {
+  const out: Crags = { pos: [], uv: [], tris: [], deep: [], count: 0 }, far = [0]; for (let i = 1; i < rim.length; i++) far.push(far[i - 1]! + Math.hypot(rim[i]![0] - rim[i - 1]![0], rim[i]![2] - rim[i - 1]![2]));
+  const long = far.at(-1)!; let i = 0;
+  for (let at = 9, n = 0; at < long - 12; n++) {
+    while (far[i]! < at) i++;
+    // Near a gate they are tall: there one sees the bank from the bridge, against the sky.
+    const [s] = beside(rim[i]![0], rim[i]![2]), big = Math.max(dice(n, 6) ** 2, s < 34 ? .55 + .4 * dice(n, 7) : 0), half = 1.8 + 2.4 * dice(n, 5) + 3 * big, tall = .5 + 4 * big, step = 1.15, K = Math.ceil(half / step), rows: number[] = [];
+    // None beside a gate, where the bridge and the way in are.
+    if (s > 9 + half) {
+      let j = i;
+      for (let k = -K; k <= K; k++) {
+        const d = at + k * step; while (j > 0 && far[j]! > d) j--; while (far[j + 1]! < d) j++;
+        const a = rim[j]!, b = rim[j + 1]!, t = (d - far[j]!) / (far[j + 1]! - far[j]! || 1), p = [0, 1, 2].map((c) => a[c]! + (b[c]! - a[c]!) * t) as Three, [x, z] = outward(j), e = 1 - (k / K) ** 2, r = (c: number): number => dice(n * 64 + k + 32, c) - .5, lean = .5 * r(2), high = Math.min(tall * e ** .7 * (.7 + .6 * (r(1) + .5)) - .45, (beside(p[0], p[2])[1] - 9.1 + lean) / .52 - 1), back = (high + .8) * .46 + .02;
+        const put = (o: number, y: number, along = 0): number => { out.pos.push(p[0] + x * o - z * along, p[1] + y, p[2] + z * o + x * along); out.uv.push(d, p[1] + y); out.deep.push(Math.max(0, -y)); return out.deep.length - 1; };
+        rows.push(put(lean - back, -.8), put(lean, high, .5 * r(3)), put(lean + .5 + .4 * e, Math.min(high * .3 - 1.2, high - 1.6 - .7 * e) + .4 * r(4)), put(.5 + 1.2 * e + .7 * r(5), -3.6 - 1.4 * r(6)), put(.2 + e + .8 * r(8), -8.5 - 3 * r(9), -k * .12), put(-1.8, -13 - 7 * e, -k * .3));
+      }
+      const quad = (a: number, b: number, c: number, d: number): void => { out.tris.push(a, c, b, a, d, c); };
+      for (let k = 0; k < rows.length - 6; k += 6) for (let e = 0; e < 6; e++) quad(rows[k + e]!, rows[k + 6 + e]!, rows[k + 6 + (e + 1) % 6]!, rows[k + (e + 1) % 6]!);
+      for (const [k, turned] of [[0, false], [rows.length - 6, true]] as const) for (let e = 2; e < 6; e++) out.tris.push(...(turned ? [rows[k]!, rows[k + e - 1]!, rows[k + e]!] : [rows[k]!, rows[k + e]!, rows[k + e - 1]!]));
+      out.count++;
+    }
+    at += half * 1.4 + 2 + (s < 34 ? 12 : 75) * dice(n, 9) ** 2.2;
+  }
+  steepen(out.pos, out.tris, 0); return out;
+}
+/** Where a face is so flat that somebody could stand on it, its lowest point goes down until it isn't. The first `fixed` points stay. */
+function steepen(pos: number[], tris: readonly number[], fixed: number): void {
+  for (let pass = 0, found = true; found && pass < 60; pass++) {
+    found = false;
+    for (let t = 0; t < tris.length; t += 3) {
+      const [a, b, c] = [tris[t]! * 3, tris[t + 1]! * 3, tris[t + 2]! * 3], u = [0, 1, 2].map((k) => pos[b + k]! - pos[a + k]!), v = [0, 1, 2].map((k) => pos[c + k]! - pos[a + k]!), n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!]; if (n[1]! <= .6 * Math.hypot(...n)) continue;
+      const low = [a, b, c].filter((i) => i >= fixed * 3).sort((i, j) => pos[i + 1]! - pos[j + 1]!)[0]; if (low !== undefined) { pos[low + 1]! -= .15; found = true; }
+    }
+  }
+}
+
+export interface Drop { crags: Crags; pos: number[]; uv: number[]; tris: number[]; /** For each point how deep under the brink it lies. */ deep: number[]; long: number }
 /** Cuts the banks along the brink and gives the wall that falls from there. */
 export function drop(grounds: Ground[]): Drop {
   const rim = line(grounds.flatMap(cut)), pos: number[] = [], uv: number[] = [], tris: number[] = [], deep: number[] = [], far = [0];
@@ -126,5 +181,5 @@ export function drop(grounds: Ground[]): Drop {
     }
     join(last, row); last = row; was = now; above = d;
   }
-  return { pos, uv, tris, deep, long };
+  steepen(pos, tris, rim.length); return { crags: cragsOn(rim, (i) => outward(rim, i)), pos, uv, tris, deep, long };
 }

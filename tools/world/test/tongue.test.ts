@@ -48,13 +48,13 @@ test('where bridges hang out of the gates, a tongue of the land leads in beside 
   assert.equal(open.pack.meshes.filter((m) => m.name.startsWith('stairs')).length, 4);
 });
 test('round a zone of islands the bank breaks off behind the road, and one wall without a ledge falls from its brink to the clouds', { skip }, () => {
-  const land = islands(ENDS), open = reopen(addRing(land, pieces(), landOf(land, undefined, HANGS), colours)), of = (name: RegExp): { m: Pack['meshes'][number]; i: number }[] => open.pack.meshes.flatMap((m, i) => (name.test(m.name) ? [{ m, i }] : [])), [wall] = of(/^cliff, round the zone$/); assert.ok(wall);
-  assert.equal(of(/^(cliff|lip)/).length, 1, 'nothing stands on the border any more'); assert.ok(open.pack.colliders.some((c) => c.mesh === wall.i), 'it is solid');
-  const p = open.f32(wall.m.pos, 3), t = open.u32(wall.m.idx), key = (q: Float32Array, k: number): string => [0, 1, 2].map((r) => Math.round(q[k * 3 + r]! * 500)).join(), edges = new Map<string, number>(), brink = new Set<string>(), foot: number[] = [];
-  for (let k = 0; k < t.length; k += 3) {
-    const v = [t[k]!, t[k + 1]!, t[k + 2]!]; for (let e = 0; e < 3; e++) { const a = key(p, v[e]!), b = key(p, v[(e + 1) % 3]!); if (a === b) continue; const id = a < b ? `${a} ${b}` : `${b} ${a}`; edges.set(id, (edges.get(id) ?? 0) + (a < b ? 1 : -1)); }
-    // Whoever falls doesn't come to stand on the way, but for a crumb at the very brink.
-    const [a, b, c] = v, u = [0, 1, 2].map((r) => p[b! * 3 + r]! - p[a! * 3 + r]!), w = [0, 1, 2].map((r) => p[c! * 3 + r]! - p[a! * 3 + r]!), n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!], l = Math.hypot(...n); if (l > .8) assert.ok(n[1]! / l < .67, `a ledge at ${p.subarray(a! * 3, a! * 3 + 3)}`);
+  const land = islands(ENDS), open = reopen(addRing(land, pieces(), landOf(land, undefined, HANGS), colours)), of = (name: RegExp): { m: Pack['meshes'][number]; i: number }[] => open.pack.meshes.flatMap((m, i) => (name.test(m.name) ? [{ m, i }] : [])), walls = of(/^cliff, round the zone/), crags = of(/^cliff, crags/); assert.equal(walls.length, 4); assert.ok(crags.length);
+  assert.equal(of(/^(cliff|lip)/).length, walls.length + crags.length, 'nothing stands on the border any more'); for (const w of [...walls, ...crags]) assert.ok(open.pack.colliders.some((c) => c.mesh === w.i), 'it is solid');
+  const key = (q: Float32Array, k: number): string => [0, 1, 2].map((r) => Math.round(q[k * 3 + r]! * 500)).join(), edges = new Map<string, number>(), brink = new Set<string>(), foot: number[] = [];
+  for (const { m, i } of [...walls, ...crags]) for (let k = 0, p = open.f32(m.pos, 3), t = open.u32(m.idx); k < t.length; k += 3) {
+    const v = [t[k]!, t[k + 1]!, t[k + 2]!]; if (walls.some((w) => w.i === i)) for (let e = 0; e < 3; e++) { const a = key(p, v[e]!), b = key(p, v[(e + 1) % 3]!); if (a === b) continue; const id = a < b ? `${a} ${b}` : `${b} ${a}`; edges.set(id, (edges.get(id) ?? 0) + (a < b ? 1 : -1)); }
+    // Whoever falls doesn't come to stand on the way, nor on a crag.
+    const [a, b, c] = v, u = [0, 1, 2].map((r) => p[b! * 3 + r]! - p[a! * 3 + r]!), w = [0, 1, 2].map((r) => p[c! * 3 + r]! - p[a! * 3 + r]!), n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!], l = Math.hypot(...n); if (l > .02) assert.ok(n[1]! / l < .67, `a ledge at ${p.subarray(a! * 3, a! * 3 + 3)}`);
   }
   // Closed: only at the brink and at the foot has a side of it no neighbour that runs the other way, and at the brink the bank is that neighbour, or a cutting's floor.
   for (const [id, n] of edges) { if (n !== 0) for (const q of id.split(' ')) if (Number(q.split(',')[1]) / 500 < -236.5) foot.push(1); else brink.add(q); }
