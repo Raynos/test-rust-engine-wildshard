@@ -382,8 +382,8 @@ fn state(me: &Me, yaw: &mut Option<f32>, id: Option<Id>) -> State {
         choice: match me.choice {
             // They see with their own eyes, and others see them all the same.
             Choice::Nobody | Choice::Zones => 0,
-            // Four bits; whoever has no number there looks like the zone's.
-            Choice::Always(who) if who.number() < 15 => 1 + who.number() as u8,
+            // Whoever has no number there looks like the zone's.
+            Choice::Always(who) if who.number() < net::heroes::MOST_HEROES => 1 + who.number() as u16,
             Choice::Always(_) => 0,
         },
     }

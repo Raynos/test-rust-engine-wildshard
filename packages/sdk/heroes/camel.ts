@@ -10,7 +10,7 @@ import { beyond, blank, clipOf, joinSurfaces, lighter, loop, offBy, Recorder, ta
 import type { HeroLevel } from '../src/hero.ts';
 import type { Pixels } from '../src/png.ts';
 import { camelPaint, FINISH, type Noise } from './camel-paint.ts';
-import { layFlat, type Cloth } from './drifter-paint.ts';
+import { layFlat, type Cloth } from '../src/hero-cloth.ts';
 import { SEATS } from './horse.ts';
 
 interface Pad { x: number; y: number; z: number; contact: boolean; pitch: number; roll: number; yaw: number; lift: number }

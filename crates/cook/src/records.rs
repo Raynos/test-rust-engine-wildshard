@@ -197,7 +197,11 @@ pub fn fill(
             box_max: [s.bounds[3], s.bounds[4], s.bounds[5]],
             sky_material: opt(s.sky.material),
             grade,
-            sun_fog: s.fog.sun.as_ref().map_or([0.0; 4], |f| with(f.color, f.power)),
+            sun_fog: match (&s.fog.sun, &s.fog.veil) {
+                (Some(f), _) => with(f.color, f.power),
+                (None, Some(v)) => with(v.color, -v.density),
+                (None, None) => [0.0; 4],
+            },
             reserved: [0.0; 15],
         });
     }
@@ -245,6 +249,7 @@ pub fn fill(
         if let Some(s) = &m.surface {
             r.kind = 1;
             r.shader = shaders[s.shader];
+            r.flags |= (m.painted == Some(false)) as u32 * material_flags::NEVER_PAINTED;
             for (i, v) in s.params.iter().enumerate() {
                 r.params[i / 4][i % 4] = *v;
             }

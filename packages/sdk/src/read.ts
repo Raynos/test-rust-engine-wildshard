@@ -39,17 +39,17 @@ const PACK: Shape = {
   zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' } },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) } }),
   materials: list({
-    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'takesShade?': 'boolean',
+    name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'takesShade?': 'boolean',
     'standard?': { color: 'vec3', rough: 'number', metal: 'number', emissive: 'vec3', 'map?': 'whole', 'normal?': 'whole', vertexColor: 'boolean' },
     'surface?': { shader: 'whole', params: list('number'), textures: list('whole') },
     'far?': { look: 'string', turns: list('number') },
   }),
   textures: list({ name: 'string', w: 'whole', h: 'whole', layers: 'whole', srgb: 'boolean', wrap: ['repeat', 'clamp'], rgba: 'ref', 'exact?': 'boolean' }),
   shaders: list({ name: 'string', wgsl: 'string', hash: 'string', nodes: 'whole', textures: 'whole', maxOffset: 'number', usesExtra: list('string'), animated: 'boolean' }),
-  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'mover?': 'whole' }),
+  instances: list({ mesh: 'whole', material: 'whole', space: 'whole', xf: 'ref', 'tint?': 'ref', kind: ['static', 'plant', 'tree', 'rock'], 'strands?': 'boolean', 'undergrowth?': 'boolean', 'far?': ['auto', 'none', 'card', 'keep'], 'gone?': 'number', 'thin?': 'number', 'shade?': 'boolean', 'casts?': 'boolean', 'solid?': 'boolean', 'mover?': 'whole' }),
   spaces: list({
     name: 'string', sun: { either: null, or: { dir: 'vec3', color: 'vec3', 'offset?': { normal: 'number', along: 'number' } } }, sky: { zenith: 'vec3', horizon: 'vec3', ground: 'vec3', 'material?': 'whole' },
-    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' } }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
+    ambient: { up: 'vec3', down: 'vec3' }, fog: { color: 'vec3', density: 'number', start: 'number', 'low?': { density: 'number', height: 'number' }, 'most?': 'number', 'sun?': { color: 'vec3', power: 'number' }, 'veil?': { color: 'vec3', density: 'number' } }, halo: 'vec3', exposure: 'number', 'glow?': 'number', 'grade?': 'ref', 'mist?': list('number'), 'faceLight?': 'boolean', box: 'box',
   }),
   openings: list({ from: 'whole', to: 'whole', quad: list('vec3') }),
   movers: list({
@@ -184,6 +184,7 @@ export function checkPack(open: OpenPack): string[] {
       if (above && (!above.surface || above.alpha !== 'opaque' || above.screen)) say(`spaces[${i}] ${s.name} has a sky material that is not an opaque surface shader`);
       for (const [what, v] of [['fog.most', s.fog.most], ['glow', s.glow]] as const) if (v !== undefined && !(v >= 0 && v <= 1)) say(`spaces[${i}] ${s.name} has ${what} ${v}, not 0 to 1`);
       if (!(s.exposure > 0) || s.fog.density < 0 || (s.fog.low && !(s.fog.low.density >= 0 && s.fog.low.height > 0))) say(`spaces[${i}] ${s.name} has a wrong exposure or fog`);
+      if (s.fog.veil && !(s.fog.veil.density > 0 && !s.fog.sun)) say(`spaces[${i}] ${s.name} has a veil that needs ${s.fog.sun ? 'fog without a colour towards the sun' : 'a density over 0'}`);
       if (s.fog.sun && !(s.fog.sun.power > 0 && s.sun)) say(`spaces[${i}] ${s.name} has fog towards the sun that needs ${s.sun ? 'a power over 0' : 'a sun'}`);
     });
     p.openings.forEach((o, i) => { link(`openings[${i}] from`, o.from, p.spaces); link(`openings[${i}] to`, o.to, p.spaces); if (o.quad.length !== 4 || o.from === o.to) say(`openings[${i}] should join two spaces with four corners`); });

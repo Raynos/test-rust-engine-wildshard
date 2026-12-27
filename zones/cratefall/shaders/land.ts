@@ -5,13 +5,50 @@ import { STORY } from './world.ts';
 const turn = (c: number, s: number): string => `vec4f(${c}, ${-s}, ${s}, ${c})`;
 export const land = shader({
   name: 'land', uses: ['noise', 'clouds', 'lit', 'lamps', 'end'],
-  textures: ['ground', 'splat', 'story', 'track', 'grass', 'grass_n', 'dirt', 'dirt_n', 'gravel', 'gravel_n', 'sand', 'rock', 'rock_n', 'litter'],
+  // (what the far look reads has to be among the first six)
+  textures: ['noise', 'rock', 'ground', 'splat', 'story', 'track', 'grass', 'grass_n', 'dirt', 'dirt_n', 'gravel', 'gravel_n', 'sand', 'rock_n', 'litter'],
   code: STORY + /* wgsl */ `
 fn @r(b: vec4f, v: vec2f) -> vec2f { return vec2f(dot(b.xy, v), dot(b.zw, v)); }
 fn @back(b: vec4f, v: vec2f) -> vec2f { return vec2f(b.x * v.x + b.z * v.y, b.y * v.x + b.w * v.y); }
 fn @z(m: MaterialRow, p: PixelIn, s: f32, o: f32) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 fn @y(m: MaterialRow, q: vec2f, g: f32) -> vec4f { return ws_tex(m, $noise, q, vec2f(g, 0.0), vec2f(0.0, g)); }
 fn @box(a: f32, b: f32, c: f32, d: f32, x: f32) -> f32 { return smoothstep(a, b, x) * (1.0 - smoothstep(c, d, x)); }
+// The ridges from afar: the cracks of the rock's own picture, the lines of its beds and its ledges, at the same places as below. Blotches,
+// wet streaks and lime are as wide as the points lie apart, so the paint has them already. The joints have faded in the room by then.
+fn far_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
+  let at = p.pos;
+  let slope = 1.0 - p.nrm.y;
+  let rw = smoothstep(.28, .46, slope);
+  if (rw <= 0.0) { return Far(vec3f(0.0), vec3f(1.0), 0.0); }
+  let g = max(length(p.ddx_pos), length(p.ddy_pos));
+  let xz = at.xz;
+  let macro_ = @z(m, p, .011, 0.0).r;
+  let macro2 = @z(m, p, .063, .4).g;
+  let an = abs(p.nrm);
+  let bx = an.x / (an.x + an.z + 1e-4) > .5;
+  let side = select(at.xy, at.zy, bx);
+  let sx = select(p.ddx_pos.xy, p.ddx_pos.zy, bx);
+  let sy = select(p.ddy_pos.xy, p.ddy_pos.zy, bx);
+  let topP = smoothstep(.62, .8, p.nrm.y);
+  let wallK = smoothstep(.4, .58, slope);
+  var c = ws_tex(m, $rock, side * .09, sx * .09, sy * .09).rgb;
+  let wall = @y(m, vec2f(dot(xz, vec2f(.0092, .0071)), at.y * .019) + .21, g * .015).b;
+  c = mix(c, ws_tex(m, $rock, side * .031 + .37, sx * .031, sy * .031).rgb * 1.05, smoothstep(.28, .72, wall) * .62);
+  c *= mix(1.0, .42 + 1.25 * dot(ws_tex(m, $rock, side * .0126 + .37, sx * .0126, sy * .0126).rgb, vec3f(.3333)), .8);
+  let bed = @y(m, vec2f((at.y + (macro2 - .5) * 5.0 + (macro_ - .5) * 9.0) * .021, .37), g * .021).r;
+  c *= 1.0 - (1.0 - smoothstep(0.0, .035, abs(bed - .5))) * .32 * (1.0 - topP);
+  if (wallK > 0.0) {
+    var sb = (at.y - 2.6 * sin(at.x * .021 + at.z * .013) - 3.1 * sin(at.z * .017 - at.x * .009) - .13 * at.z + .08 * at.x) / 11.0;
+    sb += (@y(m, xz * .019 + at.y * .004, g * .019).r - .5) * .3 + (@z(m, p, .083, 0.0).g - .5) * .12;
+    let sf = fract(sb);
+    let on = smoothstep(.36, .46, @y(m, vec2f(dot(xz, vec2f(.0087, .0061)), floor(sb) * .173 + .31), g * .01).g) * wallK;
+    let lip = smoothstep(.875, .89, sf);
+    c *= 1.0 - on * .42 * smoothstep(.3, .875, sf) * (1.0 - lip);
+    c = mix(c, c * vec3f(1.46, 1.38, 1.22), on * lip);
+  }
+  // The divisor is the mean of all this over the zone's faces.
+  return Far(vec3f(0.0), mix(vec3f(1.0), c / vec3f(.763, .754, .733), rw), 0.0);
+}
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let at = p.pos;
   let xz = at.xz;

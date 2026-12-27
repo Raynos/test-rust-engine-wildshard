@@ -44,7 +44,9 @@ use crate::grade::Grades;
 use crate::layout::{Layout, Place};
 use crate::loader::{MAP, SOLID, near_out};
 use crate::loaders::{LOADERS, Loaders};
-use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
+use crate::looks::{light_of_all, takes_shadows};
+use crate::traits::{Told, Traits};
+use crate::who::Who;
 use crate::maps;
 use crate::mover::{Pose, pose};
 use crate::needs::{self, SEATS, Shaders};
@@ -149,6 +151,10 @@ struct Kind {
     name: String,
     /// What is known of it from the start.
     brief: Brief,
+    /// What it says of itself, from the start too.
+    traits: Traits,
+    /// Who lives there, by the world's list.
+    hero: Option<Who>,
     /// Its file is open. Until then `facts` has only the head, there are no shaders, and its far shape
     /// stands wherever it is.
     is_open: bool,
@@ -450,8 +456,8 @@ impl World {
     }
 
     /// The hero that the zone at a cell has.
-    pub fn hero_of(&self, cell: [i32; 2]) -> Option<crate::who::Who> {
-        crate::who::Who::of_zone(&self.kinds[self.kind_at(cell)? as usize].name)
+    pub fn hero_of(&self, cell: [i32; 2]) -> Option<Who> {
+        self.kinds[self.kind_at(cell)? as usize].hero
     }
 
     /// Goes on from [`Loading::start`] once the graphics card is there.
@@ -465,6 +471,7 @@ impl World {
         let mut briefs = None;
         let mut names = Vec::new();
         let mut found = Vec::new();
+        let mut traits = Told::default();
         let odd = "a loader sent something odd";
         // All at once: one that fails must not wait for one that is still loading.
         let all = JsFuture::from(js_sys::Promise::all(&l.first)).await;
@@ -476,6 +483,16 @@ impl World {
                 briefs = brief::read(&list.to_vec());
                 let list: Array = get(&first, "names").unchecked_into();
                 names = list.iter().filter_map(|n| n.as_string()).collect();
+            }
+            if let Some(text) = get(&first, "traits").as_string() {
+                match Told::read(&text) {
+                    Ok(all) => {
+                        crate::who::meet(&all);
+                        traits = all;
+                    }
+                    // Loud, because everything still works, only that no zone looks like itself.
+                    Err(e) => web_sys::console::error_1(&format!("no zone has light of its own: {e}").into()),
+                }
             }
             for k in get(&first, "kinds").unchecked_into::<Array>().iter() {
                 found.push(Opened::from(&k).ok_or(odd)?);
@@ -496,6 +513,10 @@ impl World {
         };
         let mut jobs = 0;
         for k in &mut kinds {
+            if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
+                k.traits = own.clone();
+                k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
+            }
             k.first_job = jobs;
             jobs += k.brief.jobs;
         }
@@ -730,7 +751,7 @@ impl World {
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
     fn stand_whole(&mut self) {
         for k in &mut self.kinds {
-            plants::stand_whole(&k.name, self.tables.near_only(), &mut k.facts.fields);
+            plants::stand_whole(&k.traits.fields, self.tables.near_only(), &mut k.facts.fields);
         }
     }
 
@@ -960,7 +981,7 @@ impl World {
         let shut = kinds.map(|k| {
             let mut row = space_row(&k.brief.space, &k.brief.head.bounds);
             row.sky_ground[3] = looks.code(0, row.sky_ground[3]);
-            row.light = light_of(&k.name, 0);
+            row.light = k.traits.looks.light_of(0);
             row
         });
         r.pools
@@ -1022,6 +1043,7 @@ impl World {
                 warm += 1.0;
             } else {
                 row.sun_fog[..3].copy_from_slice(&row.fog[..3]);
+                row.sun_fog[3] = 0.0; // a veil is for one space alone
             }
             for (to, from) in sum.iter_mut().zip(bytemuck::cast_slice::<_, f32>(&[row])) {
                 *to += from / self.kinds.len() as f32;
@@ -1031,7 +1053,7 @@ impl World {
         let [x, y, z, w] = row.sun_dir;
         let sun = glam::Vec3::new(x, y, z).normalize_or(glam::Vec3::Y);
         row.sun_dir = sun.extend(w).into();
-        row.light = light_of_all(self.kinds.iter().map(|k| k.name.as_str()));
+        row.light = light_of_all(self.kinds.iter().map(|k| &k.traits.looks));
         row.amb_down[3] = 0.0;
         row.sun_fog[3] *= self.kinds.len() as f32 / f32::max(warm, 1.0);
         for k in [0, 2] {
@@ -1122,8 +1144,8 @@ impl World {
     }
 
     /// The same for the page's own inhabitants, so that both get their answers.
-    pub fn ask_solid_for_village(&self, ask: touch::Ask) {
-        self.ask_solid_by(ask, feet::ticket(ask) | feet::VILLAGE, 0.0);
+    pub fn ask_solid_for_folk(&self, ask: touch::Ask) {
+        self.ask_solid_by(ask, feet::ticket(ask) | feet::FOLK, 0.0);
     }
 
     fn ask_solid_by(&self, ask: touch::Ask, ticket: u32, rank: f32) {
@@ -1218,6 +1240,7 @@ impl World {
     /// A large block that nobody keeps may have it look now. `done`: shaders made and dropped so far.
     fn leave_garbage(&mut self, done: u64) {
         if std::mem::replace(&mut self.littered, done) != done {
+            #[cfg(target_arch = "wasm32")]
             drop(js_sys::ArrayBuffer::new(self.litter << 20));
         }
     }
@@ -1283,14 +1306,14 @@ impl World {
                 None => self.looks.code(0, other.sky_ground[3]),
             };
             let row = k.spaces.first().unwrap_or(other);
-            if takes_shadows(light_of(&k.name, 0)) && s.share > self.sun_share {
+            if takes_shadows(k.traits.looks.light_of(0)) && s.share > self.sun_share {
                 let [x, y, z, _] = row.sun_dir;
                 (self.to_sun, self.sun_share) = (Some([x, y, z].into()), s.share);
             }
             looks[i] = (look, s.share);
-            let frame = if self.frames { frame_of(&k.name) } else { [0.0; 2] };
+            let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
-            wide += wide_of(&k.name) * s.share;
+            wide += k.traits.looks.wide() * s.share;
             let both = [row.sky_zenith, row.sky_horizon].map(|c| c[0] + 2.0 * c[1] + c[2]);
             light[i] = (both[0] + both[1]) * row.sun_col[3];
         }
@@ -2358,6 +2381,8 @@ struct Opened {
     codes: Vec<JsString>,
     /// Without its fields of plants: see `Kind::is_bare`.
     bare: bool,
+    /// `root_hash` of its file.
+    hash: [u8; 32],
 }
 
 impl Opened {
@@ -2370,11 +2395,12 @@ impl Opened {
             facts: ready::facts_in(get(k, "facts"))?,
             codes: codes.iter().map(|c| c.unchecked_into()).collect(),
             bare: get(k, "bare").is_truthy(),
+            hash: get(k, "hash").dyn_ref::<Uint8Array>()?.to_vec().try_into().ok()?,
         })
     }
 
     fn brief(&self) -> Brief {
-        Brief::of([0; 32], &self.facts)
+        Brief::of(self.hash, &self.facts)
     }
 }
 
@@ -2384,6 +2410,8 @@ impl Kind {
         Kind {
             name,
             brief,
+            traits: Traits::default(),
+            hero: None,
             is_open: false,
             is_bare: false,
             wears_own: None,
@@ -2412,7 +2440,8 @@ impl Kind {
 
     /// Its file is open now.
     fn open(&mut self, o: Opened) {
-        let facts = o.facts;
+        let mut facts = o.facts;
+        facts.stand_on(&self.traits.underfoot);
         let bare = |n| facts.field_blocks.iter().all(|b| b[0] != n) as u32 as f32;
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.clouds = facts.clouds();
@@ -2454,11 +2483,10 @@ fn content(job: &Job) -> u64 {
     job.hash[0] as u64 | (job.hash[1] as u64) << 32
 }
 
-/// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
-/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail. `share`: in fast flight it
-/// may be for fewer, and slides there as it does when the canvas changes.
+/// Detail for `steering::rows`, however many the world itself is drawn with just now. `share`: in fast flight it may be for
+/// fewer, and slides there as it does when the canvas changes.
 fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share: f32) {
-    let rows = (height as f32).min(Config::laptop().rows).min(most) * share;
+    let rows = steering::rows(height as f32, most) * share;
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
 }
 
@@ -2508,3 +2536,23 @@ fn still(cell: [i32; 2], space: u32) -> InstanceRow {
 // must never look like one with tiles.
 const _: () = assert!(stream::pos::PITCH == CELL_METRES);
 const _: () = assert!(!(PAGES_AT as u32).is_multiple_of(TILE_BYTES) && PAGE_BYTES == TILE_BYTES);
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// Without a list of the kinds, what a zone's own file says takes its place, and what lies beside that file is
+    /// checked by its hash: see `Floors`.
+    #[test]
+    fn a_zone_without_a_list_goes_by_its_files_hash() {
+        let said = |hash: &[u8]| {
+            let facts = ready::facts_out(Facts::default()).0; // they can be taken once
+            let fields = [("kind", 3.into()), ("name", "dunes".into()), ("facts", facts)];
+            let more = [("codes", Array::new().into()), ("hash", Uint8Array::from(hash).into())];
+            JsValue::from(gpu::js::obj(&[&fields[..], &more[..]].concat()))
+        };
+        let o = Opened::from(&said(&[7; 32])).expect("an open zone");
+        assert_eq!((o.kind, o.name.as_str(), o.brief().hash), (3, "dunes", [7; 32]));
+        assert!(Opened::from(&said(&[7; 31])).is_none());
+    }
+}

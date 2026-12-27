@@ -173,7 +173,7 @@ fn one(id: u32, middle: WorldPos, time: f32) -> Other {
         id,
         choice: match dice(id, 10) {
             c if c < 0.4 => Choice::Always(Who::SPIRIT),
-            c if c < 0.8 => Choice::Always(Who::ROOK),
+            c if c < 0.8 => Who::nth(1).map_or(Choice::Zones, Choice::Always),
             _ => Choice::Zones,
         },
         at: middle.moved(at),

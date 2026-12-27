@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
+import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
 import { BROOK } from '../shaders/common.ts';
 import { poolOf } from './pools.ts';
@@ -110,7 +110,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       // Near by nothing of the skin may stand before the leaves, or the treetop looks melted: its points go in until none does, seen from 60 sides.
       const skin = crown.index!.count / 3 > 800 ? crownSkin(crown) : null;
       if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(tucked(skin, crown), 'tree'), false).name = `${name} from afar`; }
-    } } else plant(shape, thins ? 'plant' : undefined);
+    } } else { const all = plant(shape, thins ? 'plant' : undefined); if (name === 'orchard-grass') undergrowth(all); }
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
   if (feet.children.length) world.add(feet);
@@ -318,6 +318,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     blade.setAttribute('aBlade', new BufferAttribute(extra, 4));
     const LOWEST = .144, TALL = .564, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
+      // (whole to 45 m, as in the room, which has it gone at 54. What it loses in shade comes from this zone's own shaders, run with sun and without)
+      whole: 45, inShade: { sunny: [.89, .831, .604], turned: .929 },
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
       tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
@@ -332,7 +334,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       g2.setAttribute('aPart', new BufferAttribute(parts, 4));
       const what = ['daisies', 'umbels', 'spikes'][k];
       zone.field(what, name(new Mesh(g2, material(plants.flower, { close: k === 2 ? 0 : .28 }, { side: 'double' })), what), {
-        // (the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
+        // Of the coarser shapes the cook left the daisies a stalk without petals and the bells petals without a stalk. Only the umbels have a second one with both.
+        whole: 45, shapes: [1, 2, 1][k], inShade: { sunny: [.682, .627, .518], turned: 1 },
+        // (without `whole` the engine keeps every plant up to an eighth of the reach: 20 m, about where the room starts to fade them)
         perM2: 1.43, reach: 160, size: [.82, 2], step: 1, density: (x, z) => { const f = land.flowers(x, z); return f.keep * f.kinds[k]; }, tint: (x, z) => land.flowers(x, z).petals[k],
         tall: (x, z) => ((.82 + .54 * (((x * 41.3 + z * 17.7) % 1 + 1) % 1)) * (1 + .47 * land.flowers(x, z).big) - .82) / 1.18, height: (x, z) => w.H.h(x, z) - 250.02,
       });

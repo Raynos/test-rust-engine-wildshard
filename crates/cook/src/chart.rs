@@ -8,7 +8,7 @@
 //!
 //! **Unfinished.** Not in lib.rs yet, and nothing calls it. Its own tests pass, with made-up
 //! shaders. Not yet seen on a real sign or wall, so `Options::good` and the sizes are guesses,
-//! and how long a whole zone takes isn't known: a first run on Nine Dragon hadn't finished in
+//! and how long a whole zone takes isn't known: a first run on a city of towers hadn't finished in
 //! 280 s. It needs `Evaluator::texels`, which the cook doesn't have yet.
 
 use crate::evaluate::SpotOut;

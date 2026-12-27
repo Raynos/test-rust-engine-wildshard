@@ -30,11 +30,16 @@
 //! `--skies-in-time [--speed M_PER_S] [--crossings N]` flies straight over the world, 40 m up, one zone after the other. It prints how many metres before
 //! each border all of the next zone's sky was there, its sharp textures too, or how many metres behind it.
 //!
+//! `--tiles-fit [--zones A,B] [--also tiles=8192]` is for a new cook: do its textures fit into the pools of the page as it is? It looks from 33 places of
+//! each kind and flies over it along x and along z, once as a computer at 3456 x 2234 and once as an iPhone in low graphics. Where
+//! more is asked for at once than the pool allows, textures get less sharp. Then it says so and ends with 1. Takes four threads.
+//! `--also` puts more options of the page behind its address.
+//!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
 //! it turns. Where the .wshard lies beside the .tables, a part of a model counts by its nearest copy, as in the
-//! page; without it by one box round all of them. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
+//! page; without it by one box round all of them. In place of the folder it takes a .wsworld file too, and the zones beside it. Whatever is loaded comes from the disk of the phone, at `--mb-s` with unpacking.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -50,10 +55,13 @@ fn main() {}
 mod native {
     use std::collections::VecDeque;
     use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
     use client::brief::{self, Brief};
     use client::layout::{self, Layout};
     use client::links::{Links, kid_from};
+    use client::params::Params;
+    use client::share::Share;
     use client::steering;
     use client::ups::Ups;
     use client::zone::Zone;
@@ -64,6 +72,8 @@ mod native {
     use stream::{Brain, Costs, FrameInput, Needs, TexRef, WorldPos, check};
 
     const FRAME: f64 = 1.0 / 60.0;
+    /// `--tiles-fit`: from here on nobody sees that a texture is less sharp than asked for.
+    const SHARP: f32 = 0.995;
     /// Pages for plants, which the page keeps for itself: `seated::PLANT_SLOTS`.
     const PLANT_SLOTS: u32 = 192;
 
@@ -104,20 +114,23 @@ mod native {
     }
 
     impl World {
-        pub fn read(folder: &Path) -> Result<World, String> {
+        pub fn read(at: &Path) -> Result<World, String> {
+            let is_file = at.extension().is_some_and(|e| e == "wsworld");
+            let folder = if is_file { at.parent().ok_or("no folder")? } else { at };
+            let name = at.file_stem().filter(|_| is_file).map_or("world".into(), |n| n.to_string_lossy());
             let file = |name: &str| {
                 let bytes = std::fs::read(folder.join(name));
                 bytes.map_err(|e| format!("{name}: {e}"))
             };
-            let bytes = file("world.wsworld")?;
+            let bytes = file(&format!("{name}.wsworld"))?;
             let mut words = vec![0u32; bytes.len().div_ceil(4)];
             bytemuck::cast_slice_mut::<u32, u8>(&mut words)[..bytes.len()].copy_from_slice(&bytes);
             let (kinds, layout) = layout::from_world(&bytemuck::cast_slice(&words)[..bytes.len()])?;
-            let briefs = brief::read(&file("world.kinds")?)
+            let briefs = brief::read(&file(&format!("{name}.kinds"))?)
                 .ok_or("world.kinds was made by other code: run `tables` first")?;
             let (mut names, mut zones) = (Vec::new(), Vec::new());
             for (k, b) in kinds.iter().zip(&briefs) {
-                let name = k.name.trim_end_matches(".wshard").to_string();
+                let name = format::world::zone_name(&k.name).to_string();
                 let tables = file(&format!("{name}.tables"))?;
                 // Behind the hash and the head stands the length of a list with eight numbers for each group.
                 let at = 8 + 8 + 32 + 4 + 12 * 4;
@@ -260,7 +273,7 @@ mod native {
     }
 
     /// What a run changes of the page's own setup.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Default)]
     pub struct Tries {
         /// `Config::behind`: both numbers, or only the most.
         behind: Option<f32>,
@@ -728,6 +741,82 @@ mod native {
         Ok(())
     }
 
+    /// `--tiles-fit`: see above. What one kind needs of the pools of one screen: a line to print, and the least part of a texture's
+    /// distance at which it was still as sharp as asked for.
+    fn tiles_fit(world: &World, name: &str, query: &str, [rows, aspect]: [f32; 2], kind: usize) -> Result<(String, f32), String> {
+        let params = Params::on_page(query, false, "")?;
+        let share = Share::named(name).ok_or("no such share")?;
+        let (sizes, swift) = (params.sizes(share), params.swift_on(share));
+        let rows = steering::rows(rows, sizes.rows());
+        let tries = Tries { lead: Some(params.lead), worn: params.worn, behind_in_flight: params.behind, swift: 1.0, ..Tries::default() };
+        let h = &world.briefs[kind].head;
+        let cells = world.cells(kind);
+        // Tiles and pages needed, and where the tiles were; then the least of sharpness and of the land's detail.
+        let (mut most, mut least) = ((0, 0, String::new()), [1.0f32; 2]);
+        let mut look = |t: &Try, place: &dyn Fn() -> String| {
+            let s = &t.brain.stats;
+            if s.tiles_needed > most.0 {
+                (most.0, most.2) = (s.tiles_needed, place());
+            }
+            most.1 = most.1.max(s.pages_needed);
+            least = [least[0].min(s.sharp), least[1].min(s.quality)];
+        };
+        for &cell in &cells {
+            let mut t = Try::new(world, &sizes, [rows, aspect], 60.0, tries)?;
+            let mut places = vec![[h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]]];
+            for x in [-200.0, -70.0, 70.0, 200.0] {
+                places.extend([-200.0, -70.0, 70.0, 200.0].into_iter().flat_map(|z| [3.0, 45.0].map(|up| [x, h.ground + up, z])));
+            }
+            for (n, m) in places.into_iter().enumerate() {
+                t.settle(WorldPos { cell, m }, dir(0.8, 0.0), 20.0, n == 0);
+                look(&t, &|| format!("standing in {cell:?} at {m:?}"));
+            }
+        }
+        let cell = *cells.first().ok_or("a kind without a place")?;
+        for [x, z] in [[1i32, 0], [0, 1]] {
+            let mut t = Try::new(world, &sizes, [rows * swift, aspect], 60.0, tries)?;
+            let from = WorldPos { cell: [cell[0] - 3 * x, cell[1] - 3 * z], m: [20.0, h.ground + 60.0, 20.0] };
+            let d = [x as f32, -0.1, z as f32];
+            t.settle(from, d, 30.0, true);
+            t.vel = [x as f32 * 100.0, 0.0, z as f32 * 100.0];
+            let whole = (4.0 * stream::pos::PITCH / 100.0 / FRAME as f32) as u32;
+            for far in (1..=whole).map(|n| n as f32 * FRAME as f32 * 100.0) {
+                t.frame(from.moved([x as f32 * far, 0.0, z as f32 * far]), d, false);
+                look(&t, &|| format!("in flight along {}, {far:.0} m on", if x == 1 { "x" } else { "z" }));
+            }
+        }
+        let limit = steering::config(&sizes, world.shapes(), 1.0, (0.8, true));
+        let line = format!(
+            "{} {name:7} {:13} | tiles {:5} of {:5} | sharp {:.3} | pages {:5} of {:5} | detail {:.3} | most tiles {}",
+            if least[0] < SHARP { "BLURS" } else { "fits " },
+            world.names[kind], most.0, limit.tile_limit, least[0], most.1, limit.page_limit, least[1], most.2
+        );
+        Ok((line, least[0]))
+    }
+
+    /// The same for all these kinds on both screens, four at a time.
+    fn all_fit(world: &World, kinds: &[usize], also: &str) -> Result<(), String> {
+        let screens = [("large", format!("?{also}"), [2234.0, 3456.0 / 2234.0]), ("iphone", format!("?low=1&{also}"), [720.0, 390.0 / 720.0])];
+        let jobs: Vec<_> = screens.iter().flat_map(|s| kinds.iter().map(move |&k| (s, k))).collect();
+        let (next, blurs) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            let work = || -> Result<(), String> {
+                while let Some(&((name, query, shape), kind)) = jobs.get(next.fetch_add(1, Relaxed)) {
+                    let (line, sharp) = tiles_fit(world, name, query, *shape, kind)?;
+                    println!("{line}");
+                    blurs.fetch_add(usize::from(sharp < SHARP), Relaxed);
+                }
+                Ok(())
+            };
+            let all: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+            all.into_iter().try_for_each(|w| w.join().map_err(|_| "a thread broke off".to_string())?)
+        })?;
+        match blurs.into_inner() {
+            0 => Ok(()),
+            n => Err(format!("{n} of {} ask for more texture tiles at once than the pool allows", jobs.len())),
+        }
+    }
+
     /// `--starts`: see above.
     fn starts(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
         println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | quality");
@@ -855,6 +944,11 @@ mod native {
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
+        if args.iter().any(|a| a == "--tiles-fit") {
+            let only = text("--zones");
+            let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
+            return all_fit(&world, &kinds, text("--also").map_or("", String::as_str));
+        }
         if args.iter().any(|a| a == "--pace") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
@@ -904,10 +998,15 @@ mod native {
                 }
                 let h = &world.briefs[kind].head;
                 let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
-                let mut places = vec![("start", WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
-                if name == "pine-hollow" {
-                    // Where the card's list is what is full.
-                    places.push(("wood", WorldPos { cell: [0, -1], m: [150.0, 50.0, 150.0] }, 0.785));
+                let mut places = vec![("start".to_string(), WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
+                // `--more "zone,cellx,cellz,x,y,z,yaw;…"`: places where the card's list is what is full.
+                for more in text("--more").map_or("", |t| t.as_str()).split(';').filter(|m| !m.is_empty()) {
+                    let (zone, at) = more.split_once(',').ok_or("--more has a zone and seven numbers")?;
+                    let n: Vec<f64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
+                    let [cx, cz, x, y, z, yaw] = n[..] else { return Err("--more has a zone, a cell, a place and a turn".into()) };
+                    if zone == name {
+                        places.push(("more".into(), WorldPos { cell: [cx as i32, cz as i32], m: [x as f32, y as f32, z as f32] }, yaw as f32));
+                    }
                 }
                 for (place, at, yaw) in places {
                     println!("PLACE {name} {place} {:?} {:?} {yaw}", at.cell, at.m);

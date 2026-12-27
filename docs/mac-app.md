@@ -128,7 +128,7 @@ how, stands in [DONE.md](DONE.md) under "Mac app".
 | lifts, winds, crates, bots, names, waving  | files, the same keys          |
 | Menu, cards, travel, "Fly by itself",      | The same words and order; a   |
 | controls, settings, credits                | test compares the words       |
-| "Finer detail is still arriving"           | The same                      |
+| "Detail is coming"                         | The same                      |
 | Small map, big map, number of people       | The same                      |
 | Inhabitants when there is no server        | The same twenty               |
 | Why a key changed nothing, what one waits  | The same lines                |

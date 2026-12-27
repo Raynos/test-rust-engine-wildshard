@@ -32,7 +32,7 @@ if (card && (!built || !shards)) throw new Error('Usage: browsers.ts --card <bui
 
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 const size = process.env.SIZE;                    // `SIZE=402x714,750x341` looks at these alone
-const SIZES = ([['computer', 1496, 752], ['phone upright', 402, 714], ['small phone upright', 320, 480], ['phone on its side', 750, 341]] as const).filter(([, w, h]) => !size || size.split(',').includes(`${w}x${h}`));
+const SIZES = ([['computer', 1496, 752], ['phone upright', 402, 714], ['phone with all bars', 390, 664], ['phone with small bars', 390, 698], ['small phone upright', 320, 480], ['phone on its side', 750, 341]] as const).filter(([, w, h]) => !size || size.split(',').includes(`${w}x${h}`));
 const BROWSERS = [['chrome', 'chromium'], ['safari', 'webkit'], ['firefox', 'firefox']] as const;
 
 const pw = await (async () => {
@@ -113,9 +113,10 @@ function look([need, press, fingers]: [string[], string[], boolean]): string[] {
   const name = (e: Element) => `"${(e.textContent ?? '').trim().slice(0, 20) || e.id || e.className}"`;
   const inside = (r: DOMRect) => r.left >= -0.5 && r.top >= -0.5 && r.right <= w + 0.5 && r.bottom <= h + 0.5;
   const boxes: [Element, DOMRect][] = [];
-  for (const pick of [...need, ...press]) {
-    const found = [...document.querySelectorAll(pick)].filter(seen);
-    if (!found.length) wrong.push(`missing: ${pick}`);
+  // The line under the title may be missing where there is no room for it, but nothing may lie on it.
+  for (const pick of [...need, ...press, '#menu .tag']) {
+    const found = [...document.querySelectorAll(pick)].filter((e) => seen(e) && !(pick === '#menu .tag' && document.querySelector('#menu .sheet')));
+    if (!found.length && pick !== '#menu .tag') wrong.push(`missing: ${pick}`);
     for (const e of found) {
       const r = e.getBoundingClientRect();
       if (!inside(r)) wrong.push(`out of sight: ${name(e)}`);
@@ -273,8 +274,16 @@ async function standIn(v: Visit) {
     if (v.phone) {
       const button = p.locator('#loading .fault button').first();
       await button.scrollIntoViewIfNeeded();
+      await p.evaluate('window.seen = 1');   // a page that comes after this one doesn't have it
       const works = await Promise.all([p.waitForEvent('load', { timeout: 8000 }).then(() => true, () => false), button.tap({ timeout: 3000 }).catch(() => {})]);
       if (!works[0]) v.say(`"Try again" for ${what}`, ['nothing happens']);
+      // On an iPhone the page that loads again goes by `fresh.html`. Whoever tapped has to end at the same words, on a new page and not on
+      // the small one, and it has to stay. The next step waits for that: one into the middle of the way is cancelled, and nobody goes so.
+      const words = `!/fresh\\.html$/.test(location.pathname) && document.querySelector('#loading .fault')?.innerText.includes(${JSON.stringify(fault)})`;
+      const back = await v.until(`!window.seen && ${words} && (window.seen = 2)`, 8000);
+      await sleep(1000);
+      if (!back) v.say(`after "Try again" for ${what}`, [`the error doesn't come back within 8 s: ${p.url()}`]);
+      else if (!(await p.evaluate(`window.seen === 2 && ${words}`))) v.say(`after "Try again" for ${what}`, [`the page goes on loading by itself: ${p.url()}`]);
     }
   }
 }
@@ -318,8 +327,61 @@ async function line({ p, say, until }: Visit) {
   say('a broken line goes on by itself', wrong);
 }
 
+/** A phone in low graphics: PLAY and the benchmark wait for the first view only. There is no second button, and no word of how much the world has. */
+async function firstView(v: Visit) {
+  const { p } = v, tap = (pick: string) => p.locator(pick)[v.phone ? 'tap' : 'click'](), come = `document.querySelector('#menu .come').textContent`;
+  const says = (step: string, value: unknown) => p.evaluate(`window.loadingScreen.port.postMessage(${JSON.stringify({ step, value })})`);
+  const near = (done: number) => says('near', { done, total: 12e6 });
+  const open = async () => {
+    await p.goto(base);
+    await v.until(`crossOriginIsolated && window.comes && document.querySelectorAll('#menu .card').length === 10`, 15_000);
+    await says('parts', null);
+    await near(3e6);
+  };
+  const shut = `[...document.querySelectorAll('#menu .item')].filter((b) => b.disabled).map((b) => b.textContent).join()`;
+  await open();
+  await v.until(`/25%/.test(${come})`, 3000);
+  await v.check('menu, a quarter of the first view', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
+  // One can fly, but not all of the first view is here.
+  await p.evaluate('window.ready()');
+  await sleep(500);
+  const nav: string = await p.evaluate(`document.querySelector('#menu nav').innerText`), wrong: string[] = [];
+  if (/\d of \d+ MB|everything|min left/.test(nav)) wrong.push(`it speaks of the whole world: ${nav.replace(/\s+/g, ' ')}`);
+  if (await p.evaluate(`document.querySelector('#menu .early').checkVisibility()`)) wrong.push('there is a second button');
+  if (await p.evaluate(`'flies' in document.getElementById('menu').dataset`)) wrong.push('it is ready before the first view is here');
+  v.say('before the first view', wrong);
+  await near(12e6);
+  const ready = await v.until(`'flies' in document.getElementById('menu').dataset && !document.getElementById('loading') && !(${shut})`, 3000);
+  v.say('with the first view PLAY and the benchmark are ready', ready ? [] : [`still shut: ${await p.evaluate(shut)}; ${await p.evaluate(come)}`]);
+  await v.check('menu, the first view is here', ['#menu .mark', '#menu .come', '#menu .card[aria-pressed=true]'], ENTRIES);
+  await tap('#menu .play');
+  v.say('PLAY with the first view', (await v.until(`${MODE} === 'flying'`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
+  // The rest goes on, and a line in the corner says so. Its time is said only while something comes.
+  const corner = `(document.getElementById('sharpening')?.textContent ?? '')`;
+  for (let i = 0; i < 12; i++) {
+    await says('rest', { missing: 370e6 - i * 1e6, total: 380e6, rate: 2e6, zones: [370e6 - i * 1e6, 380e6] });
+    await sleep(500);
+  }
+  const flows: string = await p.evaluate(corner);
+  await sleep(5500);
+  const stands: string = await p.evaluate(corner);
+  v.say('the rest in the corner', [...(/359 MB to go, .*(min|s\b)/.test(flows) ? [] : [`while it comes: "${flows}"`]), ...(/359 MB to go$/.test(stands.trim()) ? [] : [`5 s after the last of it: "${stands}"`])]);
+  await fly(v);
+  // Pressed too soon, PLAY goes on by itself.
+  await open();
+  await tap('#menu .play');
+  await sleep(400);
+  const waits = await p.evaluate(MODE);
+  await v.check('loading screen before the first view', ['#loading .mark'], []);
+  await p.evaluate('window.ready()');
+  await near(12e6);
+  const flew = await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000);
+  v.say('PLAY pressed too soon starts by itself', [...(waits === 'waiting' ? [] : [`after PLAY it is ${waits}`]), ...(flew ? [] : [`then it is ${await p.evaluate(MODE)}`])]);
+  v.say('the first view, no errors', v.errors.splice(0));
+}
+
 /** "Fly early": there as soon as every zone is in simple form, and PLAY still waits for all of it. */
-async function early(v: Visit) {
+async function early(v: Visit, base: string) {
   const { p } = v, EARLY = '#menu .early', shown = `document.querySelector('${EARLY}').checkVisibility()`;
   const comes = (share: number, now: boolean, left: number | null) => p.evaluate(`window.comes(${JSON.stringify({ share, early: now, ready: false, got: share * 687e6, total: 687e6, left })})`);
   await p.goto(base);
@@ -398,7 +460,13 @@ try {
     if (only && only !== name) continue;
     // The tables are files that may be missing. Safari's private window is a case of its own: no disk.
     if (card && engine === 'webkit') await visit('safari-private', engine, SIZES[0]!, real);
-    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : async (v) => { await standIn(v); await early(v); }, '', card);
+    for (const one of card ? SIZES.filter(([n]) => n !== 'small phone upright') : SIZES) await visit(name, engine, one, card ? real : async (v) => {
+      await standIn(v);
+      // On a phone that is so in high graphics only.
+      const light = await v.p.evaluate('window.loadingScreen.progress().light');
+      if (light) await firstView(v);
+      await early(v, base + (light ? '?low=0' : ''));
+    }, '', card);
     if (card || (size && !size.includes('402x714'))) continue;
     await visit(name, engine, ['phone upright', 402, 714], noStorage, NO_STORAGE);
     await visit(name, engine, ['phone upright', 402, 714], noWorker, NO_WORKER);
