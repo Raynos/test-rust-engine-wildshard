@@ -442,17 +442,25 @@ impl App {
     }
 
     /// A request from the page. `web/README.md` lists them.
+    ///
+    /// Nothing in here may throw in JavaScript: that would go right through us and drop nothing, so the app would stay borrowed, and
+    /// every later frame and message would end at that. So nobody trusts what has come to be what was sent.
     fn message(&mut self, data: &JsValue) {
         let n = |name| get(data, name).as_f64();
         let id = n("id").unwrap_or(0.0) as u32;
         let panel = get(data, "panel");
         if !panel.is_undefined() {
+            // Safari hands on null for a picture that was sent while nobody saw the page. One that is closed has no size.
+            let has_size = |p: &&ImageBitmap| ["width", "height"].iter().all(|side| get(p, side).as_f64() > Some(0.0));
+            let Some(picture) = panel.dyn_ref::<ImageBitmap>().filter(has_size) else {
+                return;
+            };
             if let Some(r) = &mut self.renderer
                 && let Err(e) = r.set_panel(&panel, n("edge").unwrap_or(0.0) as u32)
             {
                 r.gpu.errors.borrow_mut().add(e);
             }
-            panel.unchecked_into::<ImageBitmap>().close();
+            picture.close();
         } else if let Some(on) = get(data, "clock").as_bool() {
             if let (Some(r), true) = (&self.renderer, on != self.taken.clock) {
                 (self.taken.clock, self.switching) = (on, true);
@@ -475,8 +483,7 @@ impl App {
             self.names = mode >> 14 & 1 != 0;
             self.show_missing = mode >> 23 & 1 != 0;
             self.lose_near = mode >> 24 & 1 != 0;
-            let from: Float64Array = get(data, "detailFrom").unchecked_into();
-            let from = from.to_vec();
+            let from = numbers_in(data, "detailFrom");
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
             // The shadow picture in the same page with and without, to find out what it costs: `Params::sun`.
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
@@ -501,11 +508,13 @@ impl App {
             }
             self.modes.push(id);
         } else {
+            let list = numbers_in(data, "poses");
+            if list.is_empty() {
+                return self.refuse(id, "no poses in it");
+            }
             self.end_play(false);
             self.autopilot = false;
             self.go_free();
-            let list: Float64Array = get(data, "poses").unchecked_into();
-            let list = list.to_vec();
             if let Some(laps) = n("laps") {
                 match Route::new(&list, laps as u32, n("lapSeconds").unwrap_or(0.0)) {
                     Ok(route) => self.play(id, route),
@@ -2484,6 +2493,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// The numbers under this name, or none if it is anything else.
+fn numbers_in(data: &JsValue, name: &str) -> Vec<f64> {
+    get(data, name).dyn_ref::<Float64Array>().map(Float64Array::to_vec).unwrap_or_default()
 }
 
 /// So many pictures may be under way at the card. The app hears the screen's own beat, so for it a longer line would
