@@ -528,6 +528,7 @@ impl Params {
             "loading" => self.loading = on()?,
             "menu" => _ = on()?, // for web/menu.js
             "bench" => {} // for web/menu.js
+            "renew" => _ = between(value, 0, 1_000)?, // for web/index.html
             "noclip" => self.noclip = on()?,
             "walk" => self.walk = on()?,
             #[cfg(any(test, feature = "native"))] // the page has one world and no such option
