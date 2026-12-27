@@ -1,6 +1,6 @@
 # Release 51
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 15:55.
 
 One zone is new, Glowfen: 3 MB, with a floor and tables of its own. The other nine, all heroes but the manta, and the music are those of
 [release 50](release-50.md), byte for byte.
@@ -41,12 +41,17 @@ One zone is new, Glowfen: 3 MB, with a floor and tables of its own. The other ni
   iPhone and 215 in High on a Mac: each has the same text, constants and layout, so nobody waits for them again after the update. On the Mac 51
   made three more in that run. They are 50's too, which makes them on demand: two shadows of things with holes, and the height of the sea under
   somebody
+- **Glowfen is held against its own list.** Before an upload `tools/whole` walks each finished zone and compares it with its source. It knew
+  only zones with an easy-to-cross version, which Glowfen no longer has, and its list still went over the bridge that is gone with it. The
+  ground of the finished file lies within 5 cm of the original's, and one wades across from border to border
 - **New gates for every release:** H is pressed once in each zone, somebody has to walk in each zone and not only be there, all facts of the ten
   zones are laid beside those of the release before, and so are all shaders
 
 ## Online
 
-- **Page and people's server speak a new version of their messages, 7.** Whoever still has a page of 50 open is told to load it again
+- **Page and people's server speak a new version of their messages, 7.** Whoever still has a page of 50 open is told to load it again. Tried
+  with 50's page on 51's server and the other way round: the notice stands under the map, the page never loads by itself and flies on, and
+  after loading again one is in at once. Read in the source, not measured: the notice comes once, and one is the same hero for others
 - The world's files of 50 stay online for this one release, for a page of 50 that is still open. A zone that is new in 51 it can't open any more
 
 ## How it was checked
