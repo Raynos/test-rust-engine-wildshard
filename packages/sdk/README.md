@@ -81,6 +81,9 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.spawn(at, facing)` | Where people start |
 | `zone.ride(name, { kind, at, craft })` | Something to ride |
 | `zone.route(name, { from, to, ... })` | A road's centre line |
+| `zone.hero(name, { called })` | Whom one is here on foot |
+| `zone.look({ shade, frame, ... })` | How its light and picture are finished |
+| `zone.tryLook({ ... })` | The same, only shown with `?looks=1` |
 | `zone.winds.stream(name, { along, ... })` | Air that carries along a line |
 | `zone.winds.lift(name, { at, top, ... })` | A column of air that lifts |
 | `zone.winds.blast(name, { from, to, ... })` | Throws people in an arc |
