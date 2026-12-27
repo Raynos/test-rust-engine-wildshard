@@ -48,17 +48,51 @@ The chip keeps every corner of every triangle that is in view until the picture 
 The 2,000 MB are reckoned, and too high perhaps: the old test drew triangles that share no corners. The wood is measured directly
 next. Until then the marks for this row are open: 56 bytes alone would bring it to about 1,400. Fewer than 56 is the aim, and not measured yet.
 
-### 2. Our fixed buffers: 1,325 to 950
+### 2. Our fixed buffers: 1,325 to 1,005
 
 | Buffer                   | Now |  To | How                                 |
 |--------------------------|----:|----:|-------------------------------------|
 | Pages of shapes, 49,152  | 805 | 525 | tighter shapes, then a third fewer  |
-| Pictures, 13,312 tiles   | 218 | 218 | stays: the city needs about 12,700  |
-| Triangle list            | 164 | 100 | the smaller one was never full      |
+| Pictures, 13,312 tiles   | 218 | 235 | more for the city, see below        |
+| Triangle list            | 164 | 146 | the wood needs the rest, see below  |
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
 | Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
 
-The triangle list and the plants' maps come first: together about 95 MB, and no picture should change.
+The plants' maps and the triangle list come first: together about 49 MB, and no picture should change.
+
+**The triangle list can't go to 100 MB.** That the smaller one was never full is only true of the middle pool, which has fewer
+pages and so asks for fewer triangles. Three rides through the heavy places on 26 December, at 3456 x 2234, drew up to 10.8 million
+triangles in one picture. The list of today holds 13.5 million, the one of 100 MB would hold 8.3, and detail gives way at nine
+tenths. Reckoned from that, it can go to 36.5 million numbers, which is 146 MB: in the code 34.8 x 1024 x 1024, where today it says 39. Today's fullest places decide the last word. For
+every list one rule holds: no step of detail lower than today at any heavy place, measured with what the card really counts.
+
+**The new sum is 1,005 MB and not 942,** so mark 2 lacks about 60 MB, and mark 1 about as much. They have to come from the pages or from the
+loaders.
+
+**The city's textures don't fit into the pool of today.** Nine Dragon needed about 12,700 tiles, read in the page on 26 December
+from 410 m away, with that day's cook and that day's rule for skies. Of 13,312 tiles 85 % may be asked for, which is 11,315, and
+textures get less sharp over 97 % of that. Reckoned from this, every texture there keeps its sharpness only to about 90 % of its
+distance. Two pools hold 12,700 tiles in full:
+
+| Pool of tiles | Of them asked for |  MB | More than now |
+|---------------|------------------:|----:|--------------:|
+| 15,488        |              85 % | 254 |            36 |
+| 14,336        |              92 % | 235 |            17 |
+
+The second is the goal, if textures come no later with a reserve of 8 % instead of 15. That is not measured yet. Before the city goes
+online its tiles are counted again, with its whole new cook, on the computer and on the iPhone, whose pool allows 2,918.
+
+**Sharp again as soon as it fits.** Up to now textures got their sharpness back only when the tiles filled less than 80 %. Pine
+Hollow's wood fills 87 %, so whoever came from the city would have seen it less sharp for as long as they stayed. The cure and its test
+come with 53: a place after one with too many textures ends exactly as sharp as the same place alone.
+
+**Pages hold detail back, triangles don't.** In the same rides the detail fell to 0.85 in Sky Reach and Cratefall, and each time the
+pages were what was full. In the wood and over Brasscap it stayed at 1. So smaller pages are spent on detail in such places first, and
+only what is left is saved.
+
+**What `phone --tiles-fit` says about detail is too low.** It has no card that answers, so it reckons as if hills and trees hid nothing,
+and then the triangle list looks full where it isn't. Its tiles and its pages needed are right. Comparing two builds by its detail
+needs the card's share first.
 
 **Every fixed size that shrinks pays in full, on the Mac as on the iPhone.** As soon as a buffer is bound once, all of it counts,
 also the room that nobody has written into. Measured on 27 December in the graphics process of an empty Chrome, with one buffer of
