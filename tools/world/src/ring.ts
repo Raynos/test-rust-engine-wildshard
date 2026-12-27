@@ -266,7 +266,11 @@ export function addRing(zone: OpenPack, pieces: Pieces, land: Land, colours: Col
     }
     for (const [name, sheet, material] of [['cliff', bank.cliff, rock], ['lip', bank.lip, looks[verge.material]]] as const) {
       if (!sheet.tris.length) continue;
-      if (name === 'cliff' && worn?.pieces.length) { const by = aside(`${name}, ${s}`, sheet, room, c, sign); if (by) notes.push(`Its cliff on the ${s} steps aside at ${by} points, where a wall of the zone's stands in its plane.`); }
+      const plane = Object.assign(sheet, name === 'cliff' ? { road: bank.road } : {}), { gone, moved } = aside(`${name}, ${s}`, plane, room, c, sign);
+      if (moved) notes.push(`Its ${name} on the ${s} steps aside at ${moved} points, where a wall of the zone's stands in its plane.`);
+      if (gone) notes.push(`${gone} faces of its ${name} on the ${s} are left out, where a wall of the zone's hides them for good.`);
+      if (name === 'cliff') bank.road = plane.road!;
+      if (!sheet.tris.length) continue;
       for (let i = 1; i < sheet.pos.length; i += 3) see(sheet.pos[i]);
       // The lip is lit like the ground beside it.
       const m = add(`${name}, ${s}`, sheet.pos, sheet.uv, sheet.tris, name === 'lip' ? Float32Array.from(sheet.pos, (_, i) => (i % 3 === 1 ? 1 : 0)) : normals(Float32Array.from(sheet.pos), sheet.tris));

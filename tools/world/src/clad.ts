@@ -161,17 +161,47 @@ export function wornBy(open: OpenPack, rule = CLAD[open.pack.zone.slug]): Worn |
   if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
   return { rock, colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft };
 }
-/** Where a sheet lies in the plane of a wall of the zone's, its points round there go a little in or out, whichever is enough first. Its rim stays: there it meets the land.
- *  `c` is the axis it faces, `sign` the way. Gives back how many points moved. */
-export function aside(name: string, sheet: { pos: number[]; tris: readonly number[] }, room: Room, c: number, sign: number): number {
-  const shape = { name, pos: sheet.pos, idx: sheet.tris, both: false }, was = sheet.pos.slice(); let tight = room.tight(shape); if (!tight.length) return 0;
-  const sides = new Map<string, number>(), rim = new Set<number>(), AROUND = 2.5; for (let t = 0; t < sheet.tris.length; t += 3) for (let k = 0; k < 3; k++) { const a = sheet.tris[t + k]!, b = sheet.tris[t + (k + 1) % 3]!, key = a < b ? `${a} ${b}` : `${b} ${a}`; sides.set(key, (sides.get(key) ?? 0) + 1); }
-  for (const [key, n] of sides) if (n === 1) for (const i of key.split(' ')) rim.add(Number(i));
-  const free = Array.from({ length: was.length / 3 }, (_, i) => i).filter((i) => !rim.has(i) && tight.some((p) => Math.hypot(p[0] - was[i * 3]!, p[1] - was[i * 3 + 1]!, p[2] - was[i * 3 + 2]!) < AROUND));
-  let best = { left: tight.length, by: 0 };
-  for (const by of [-.25, .25, -.4, .4, -.6, .6]) { for (const i of free) sheet.pos[i * 3 + c] = was[i * 3 + c]! + sign * by; tight = room.tight(shape); if (tight.length < best.left) best = { left: tight.length, by }; if (!tight.length) break; }
-  for (const i of free) sheet.pos[i * 3 + c] = was[i * 3 + c]! + sign * best.by;
-  return best.by ? free.length : 0;
+const WHOLE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+/** A sheet of the ring's, and which of its triangles walls may stand on. */
+export interface Plane { pos: number[]; uv: number[]; tris: number[]; road?: number[] }
+/** Puts a point on a sheet's edge between two others, `f` of the way: every triangle at that edge becomes two. */
+function splitAt(sheet: Plane, a: number, b: number, f: number): number {
+  const m = sheet.pos.length / 3, two = (list: readonly number[]): number[] => { const out: number[] = []; for (let t = 0; t < list.length; t += 3) { const v = [list[t]!, list[t + 1]!, list[t + 2]!], k = v.findIndex((e, n) => (e === a && v[(n + 1) % 3] === b) || (e === b && v[(n + 1) % 3] === a)); if (k < 0) out.push(...v); else { const [p, q, r] = [v[k]!, v[(k + 1) % 3]!, v[(k + 2) % 3]!]; out.push(p, m, r, m, q, r); } } return out; };
+  for (let k = 0; k < 3; k++) sheet.pos.push(sheet.pos[a * 3 + k]! + (sheet.pos[b * 3 + k]! - sheet.pos[a * 3 + k]!) * f); for (let k = 0; k < 2; k++) sheet.uv.push(sheet.uv[a * 2 + k]! + (sheet.uv[b * 2 + k]! - sheet.uv[a * 2 + k]!) * f);
+  sheet.tris = two(sheet.tris); if (sheet.road) sheet.road = two(sheet.road); return m;
+}
+/** A sheet's edges, by how many triangles each has. */
+function edgesOf(tris: readonly number[]): Map<string, number> {
+  const out = new Map<string, number>(); for (let t = 0; t < tris.length; t += 3) for (let k = 0; k < 3; k++) { const a = tris[t + k]!, b = tris[t + (k + 1) % 3]!, key = a < b ? `${a} ${b}` : `${b} ${a}`; out.set(key, (out.get(key) ?? 0) + 1); } return out;
+}
+/** Where a sheet of the ring's lies in the plane of a wall of the zone's. A piece that such a wall hides for good is left out. Elsewhere the points round there go a little in or out,
+ *  each place by as much as is enough for it: out over the verge by 60 cm at the most, and in, where it stands behind the zone's wall, by up to 1.8 m. The sheet's rim stays, for there it meets the land and the verge; a row of points `BY_RIM` from it is put in first, or a step would only fade in over a row's whole height.
+ *  `c` is the axis it faces, `sign` the way. Changes the sheet, and gives back how many of its triangles went and how many of its points moved. */
+export function aside(name: string, sheet: Plane, room: Room, c: number, sign: number, steps: readonly number[] = [-.25, .25, -.4, .4, -.6, .6, -.9, -1.3, -1.8]): { gone: number; moved: number } {
+  const AROUND = 2.5, BY_RIM = .4, shape = (idx: readonly number[] = sheet.tris): Shape => ({ name, pos: sheet.pos, idx, both: false }); if (!room.tight(shape()).length) return { gone: 0, moved: 0 };
+  const hidden = room.hidden(shape()), lost = new Set<string>(), without = (list: readonly number[]): number[] => list.filter((_, i) => !lost.has(list.slice(i - i % 3, i - i % 3 + 3).join())); for (const t of hidden) lost.add(sheet.tris.slice(t * 3, t * 3 + 3).join());
+  sheet.tris = without(sheet.tris); if (sheet.road) sheet.road = without(sheet.road);
+  const apart = (p: readonly number[], i: number): number => Math.hypot(p[0]! - sheet.pos[i * 3]!, p[1]! - sheet.pos[i * 3 + 1]!, p[2]! - sheet.pos[i * 3 + 2]!), cube = (p: readonly number[]): string => p.map((v) => Math.floor(v / 4)).join();
+  const rim = new Set([...edgesOf(sheet.tris)].filter(([, n]) => n === 1).flatMap(([key]) => key.split(' ').map(Number))), spots = room.tight(shape());
+  for (const key of [...edgesOf(sheet.tris)].filter(([, n]) => n > 1).map(([key]) => key)) {
+    let [a, b] = key.split(' ').map(Number) as [number, number]; if (!rim.has(a)) [a, b] = [b, a]; if (!rim.has(a)) continue;
+    const long = apart(sheet.pos.slice(a * 3, a * 3 + 3), b), at = (f: number): number[] => [0, 1, 2].map((k) => sheet.pos[a * 3 + k]! + (sheet.pos[b * 3 + k]! - sheet.pos[a * 3 + k]!) * f); if (long < BY_RIM * 2 || !spots.some((p) => [0, .25, .5, .75, 1].some((f) => Math.hypot(...at(f).map((v, k) => v - p[k]!)) < AROUND))) continue;
+    const m = splitAt(sheet, a, b, rim.has(b) && long < BY_RIM * 3 ? .5 : BY_RIM / long); if (rim.has(b) && long >= BY_RIM * 3) splitAt(sheet, m, b, 1 - BY_RIM / (long - BY_RIM));
+  }
+  // First each place as a whole: tight spots that lie within reach of each other are one. Then, where the zone's wall is uneven, each cube of 4 m of what is left by itself, a few times over.
+  const { pos, tris } = sheet, from = pos.slice(), moved = new Set<number>();
+  const go = (place: readonly (readonly number[])[], reach: number): void => {
+    const by = (i: number, d: number): boolean => place.some((p) => apart(p, i) < d), free = Array.from({ length: pos.length / 3 }, (_, i) => i).filter((i) => !rim.has(i) && by(i, reach)), was = free.map((i) => pos[i * 3 + c]!); if (!free.length) return;
+    // What is looked at again: every triangle that has a part in the place or in what moves with it.
+    const about = tris.flatMap((_, t) => (t % 3 === 0 && [0, 1, 2].some((k) => by(tris[t + k]!, reach + 6)) ? tris.slice(t, t + 3) : []));
+    // (nor may it come up through the zone's land further in)
+    const over = room.over([shape(about)], WHOLE) + .02; let best = { left: room.tight(shape(about)).length, step: null as number | null };
+    for (const step of steps) { free.forEach((i) => { pos[i * 3 + c] = from[i * 3 + c]! + sign * step; }); const n = room.tight(shape(about)).length; if (n >= best.left || room.over([shape(about)], WHOLE) > over) continue; best = { left: n, step }; if (!n) break; }
+    free.forEach((i, k) => { pos[i * 3 + c] = best.step === null ? was[k]! : from[i * 3 + c]! + sign * best.step; if (best.step !== null) moved.add(i); });
+  };
+  const wide = room.tight(shape()); while (wide.length) { const place = [wide.shift()!]; for (const p of place) for (let i = wide.length - 1; i >= 0; i--) if (Math.hypot(...p.map((v, k) => v - wide[i]![k]!)) < AROUND) place.push(...wide.splice(i, 1)); go(place, AROUND); }
+  for (let round = 0; round < 3; round++) { const cubes = new Map<string, (readonly number[])[]>(); for (const p of room.tight(shape())) { const l = cubes.get(cube(p)); if (l) l.push(p); else cubes.set(cube(p), [p]); } if (!cubes.size) break; for (const place of cubes.values()) go(place, 1.5); }
+  return { gone: hidden.size, moved: moved.size };
 }
 
 /** The zone's stones on one side's cliff, into its pack. Gives back how many, and where one found no place in the `room` beside the zone's own. */

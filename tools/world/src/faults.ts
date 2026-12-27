@@ -133,7 +133,7 @@ function through({ pack, f32, u32 }: OpenPack, ring: number, side: Side, looks: 
 }
 
 /** Triangles near the border, by cells of 2 m. */
-interface Tri { p: number[]; n: number[]; both: boolean; name: string }
+interface Tri { p: number[]; n: number[]; both: boolean; name: string; /** It is drawn from everywhere, as long as the zone is. */ lasts?: boolean }
 const CELL = 2, LOW = SIDE - 4;
 /** A shape at one place, in triangles, as far as it is near the border. `xf`: row by row, or null for one that lies as it is. */
 function* trianglesOf(name: string, p: ArrayLike<number>, idx: ArrayLike<number>, xf: ArrayLike<number> | null, both: boolean): Generator<Tri> {
@@ -150,7 +150,7 @@ function* triangles({ pack, f32, u32 }: OpenPack, from: number, to: number): Gen
   for (let gi = from; gi < to; gi++) {
     const g = pack.instances[gi]; if (g.mover !== undefined || leafy(pack, g)) continue;
     const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12);
-    for (let k = 0; k < xf.length; k += 12) yield* trianglesOf(m.name, p, idx, xf.subarray(k, k + 12), pack.materials[g.material].side === 'double');
+    const lasts = !g.space && !goesAfar(g); for (let k = 0; k < xf.length; k += 12) for (const t of trianglesOf(m.name, p, idx, xf.subarray(k, k + 12), pack.materials[g.material].side === 'double')) { t.lasts = lasts; yield t; }
   }
 }
 interface Lies { zone: string; area: number; at: [number, number, number]; apart: number }
@@ -165,20 +165,26 @@ class Own {
   }
   /** Each part of a triangle that lies too close to one that faces the same way. */
   *near(t: Tri): Generator<Lies> {
-    const step = 0.5, side = (a: number, b: number): number => Math.hypot(t.p[b] - t.p[a], t.p[b + 1] - t.p[a + 1], t.p[b + 2] - t.p[a + 2]), long = Math.max(side(0, 3), side(3, 6), side(6, 0)), n = Math.max(1, Math.min(24, Math.ceil(long / step)));
-    const u = [3, 4, 5].map((e) => t.p[e] - t.p[e - 3]), q = [6, 7, 8].map((e) => t.p[e] - t.p[e - 6]), area = Math.hypot(u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]) / 2 / (n * n);
-    // The middles of n x n equal parts.
-    for (let i = 0; i < n; i++) for (let k = 0; k < n - i; k++) for (const up of k < n - i - 1 ? [1, 2] : [1]) {
-      const a = (i + up / 3) / n, b = (k + up / 3) / n, at = [0, 1, 2].map((e) => t.p[e] + a * u[e] + b * q[e]) as [number, number, number];
-      for (const o of this.cells.get(at.map((e) => Math.floor(e / CELL)).join()) ?? []) {
-        const dot = t.n[0] * o.n[0] + t.n[1] * o.n[1] + t.n[2] * o.n[2];
-        if (Math.abs(dot) < SAME || (dot < 0 && !t.both && !o.both)) continue;
-        const r = [0, 1, 2].map((e) => at[e] - o.p[e]), apart = Math.abs(r[0] * o.n[0] + r[1] * o.n[1] + r[2] * o.n[2]); if (apart >= APART) continue;
-        const inside = [0, 3, 6].every((e) => { const f = (e + 3) % 9, g = [0, 1, 2].map((c) => o.p[f + c] - o.p[e + c]), h = [0, 1, 2].map((c) => at[c] - o.p[e + c]); return (g[1] * h[2] - g[2] * h[1]) * o.n[0] + (g[2] * h[0] - g[0] * h[2]) * o.n[1] + (g[0] * h[1] - g[1] * h[0]) * o.n[2] >= 0; });
-        if (!inside) continue;
-        yield { zone: o.name, area, at, apart }; break;
-      }
+    for (const { at, area } of parts(t, 0.5)) for (const { o, apart } of this.close(t, at)) { yield { zone: o.name, area, at, apart }; break; }
+  }
+  /** The places on a triangle that no lasting face of the zone's hides from who sees the triangle's front. */
+  bare(t: Tri): [number, number, number][] { return [...parts(t, 0.25)].filter(({ at }) => ![...this.close(t, at)].some(({ o }) => o.lasts && (o.both || t.n[0] * o.n[0] + t.n[1] * o.n[1] + t.n[2] * o.n[2] > 0))).map(({ at }) => at); }
+  private *close(t: Tri, at: readonly number[]): Generator<{ o: Tri; apart: number }> {
+    for (const o of this.cells.get(at.map((e) => Math.floor(e / CELL)).join()) ?? []) {
+      const dot = t.n[0] * o.n[0] + t.n[1] * o.n[1] + t.n[2] * o.n[2];
+      if (Math.abs(dot) < SAME || (dot < 0 && !t.both && !o.both)) continue;
+      const r = [0, 1, 2].map((e) => at[e] - o.p[e]), apart = Math.abs(r[0] * o.n[0] + r[1] * o.n[1] + r[2] * o.n[2]); if (apart >= APART) continue;
+      const inside = [0, 3, 6].every((e) => { const f = (e + 3) % 9, g = [0, 1, 2].map((c) => o.p[f + c] - o.p[e + c]), h = [0, 1, 2].map((c) => at[c] - o.p[e + c]); return (g[1] * h[2] - g[2] * h[1]) * o.n[0] + (g[2] * h[0] - g[0] * h[2]) * o.n[1] + (g[0] * h[1] - g[1] * h[0]) * o.n[2] >= 0; });
+      if (inside) yield { o, apart };
     }
+  }
+}
+/** A triangle in n x n equal parts of about `step` metres: the middle of each, and its area. */
+function* parts(t: Tri, step: number): Generator<{ at: [number, number, number]; area: number }> {
+  const side = (a: number, b: number): number => Math.hypot(t.p[b] - t.p[a], t.p[b + 1] - t.p[a + 1], t.p[b + 2] - t.p[a + 2]), long = Math.max(side(0, 3), side(3, 6), side(6, 0)), n = Math.max(1, Math.min(24, Math.ceil(long / step)));
+  const u = [3, 4, 5].map((e) => t.p[e] - t.p[e - 3]), q = [6, 7, 8].map((e) => t.p[e] - t.p[e - 6]), area = Math.hypot(u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]) / 2 / (n * n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < n - i; k++) for (const up of k < n - i - 1 ? [1, 2] : [1]) {
+    const a = (i + up / 3) / n, b = (k + up / 3) / n; yield { at: [0, 1, 2].map((e) => t.p[e] + a * u[e] + b * q[e]) as [number, number, number], area };
   }
 }
 const cubeOf = (ring: string, l: Lies): string => `${ring}|${l.zone}|${l.at.map((e) => Math.floor(e / 4)).join()}`;
@@ -192,6 +198,16 @@ export function overlaps(open: OpenPack, ring: number): Overlap[] {
 }
 
 export interface Shape { name: string; pos: ArrayLike<number>; idx: ArrayLike<number>; both: boolean }
+const SEAM = 0.3;
+/** How far a point in or beside a triangle's plane is from it. */
+function near(p: readonly number[], t: Tri): number {
+  let least = Infinity, inside = true;
+  for (const e of [0, 3, 6]) {
+    const f = (e + 3) % 9, g = [0, 1, 2].map((c) => t.p[f + c]! - t.p[e + c]!), h = [0, 1, 2].map((c) => p[c]! - t.p[e + c]!), s = Math.max(0, Math.min(1, (g[0]! * h[0]! + g[1]! * h[1]! + g[2]! * h[2]!) / (g[0]! ** 2 + g[1]! ** 2 + g[2]! ** 2 || 1)));
+    least = Math.min(least, Math.hypot(...h.map((v, c) => v - s * g[c]!))); inside &&= (g[1]! * h[2]! - g[2]! * h[1]!) * t.n[0]! + (g[2]! * h[0]! - g[0]! * h[2]!) * t.n[1]! + (g[0]! * h[1]! - g[1]! * h[0]!) * t.n[2]! >= 0;
+  }
+  return inside ? 0 : least;
+}
 /** Lays the ring's stones on a zone so that `overlaps` finds nothing: what has been laid counts, and one more is taken only if all of it together stays allowed. */
 export class Room {
   private readonly patches = new Map<string, number>(); private own: Own | null = null;
@@ -217,6 +233,14 @@ export class Room {
     if ([...more].some(([k, area]) => area + (this.patches.get(k) ?? 0) > LEEWAY * .9)) return false;
     for (const [k, area] of more) this.patches.set(k, (this.patches.get(k) ?? 0) + area);
     return true;
+  }
+  /** Which triangles of a sheet a lasting face of the zone's hides for good: it covers all of one within `APART`, looks the same way, and goes on for `SEAM` over the triangles beside it, or a slit would stay between the two. */
+  hidden({ name, pos, idx, both }: Shape): Set<number> {
+    this.own ??= new Own(this.open, this.open.pack.instances.length);
+    const all = Array.from({ length: idx.length / 3 }, (_, i) => trianglesOf(name, pos, [idx[i * 3]!, idx[i * 3 + 1]!, idx[i * 3 + 2]!], null, both).next().value as Tri | undefined).map((t) => t && { t, bare: this.own!.bare(t) }), out = new Set<number>(), at = new Map<number, number[]>();
+    all.forEach((_, i) => { for (let k = 0; k < 3; k++) { const v = idx[i * 3 + k]!, l = at.get(v); if (l) l.push(i); else at.set(v, [i]); } });
+    all.forEach((o, i) => { if (!o || o.bare.length) return; const beside = new Set([0, 1, 2].flatMap((k) => at.get(idx[i * 3 + k]!)!)); if (![...beside].some((j) => all[j]?.bare.some((p) => near(p, o.t) < SEAM))) out.add(i); });
+    return out;
   }
   /** Where a sheet lies too close to the zone over more than is allowed. */
   tight(shape: Shape): [number, number, number][] {
