@@ -178,10 +178,12 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
     const seat = (s: any): number => room.seatBehind((x: number, z: number, y: number) => ground.under(x, z, y, 3) ?? -1e3, s.x, ground.under(s.x, s.z, stand + 1, 3) ?? stand, s.z, s.face) as number;
     const room_ = (at: P3, what: string): P3 => { const p = feet.beside(at); if (!p) throw new Error(`${n.name} has no room at ${what}`); if (p !== at) console.log(`  ${n.name} stands ${(Math.hypot(p[0] - at[0], p[2] - at[2]) * 100).toFixed(0)} cm beside their place at ${what}: "${feet.touch(at[0], at[2], at[1])!.piece}" is there`); return p; };
     const first = room_([stops[0].x, stand, stops[0].z], stops[0].prop ?? 'their post'); posts.push({ id: n.id, at: first });
+    /** Where they turn, or a little beside it if something is there now. */
+    const clear = (v: readonly [number, number], from: P3): [number, number] => { const h = feet.land(v[0], v[1], from[1] + 1, 3), p = h === undefined ? undefined : feet.beside([v[0], h, v[1]]); return p ? [p[0], p[2]] : [v[0], v[1]]; };
     const go = b.move('walk', { pace: WALK }), found: { s: any; at: P3; way: Step[] }[] = []; let from = first;
     for (const s of stops.slice(1)) {
       const parts: P3[] = []; let at: P3 | undefined = from;
-      for (const v of [...(s.via ?? []), [s.x, s.z]] as [number, number][]) { const w: P3[] | undefined = at && feet.way(at, v); if (!w) { at = undefined; break; } parts.push(...w); at = w.at(-1); }
+      for (const v of [...(s.via ?? []), [s.x, s.z]] as [number, number][]) { const w: P3[] | undefined = at && (feet.way(at, clear(v, at)) ?? feet.way(at, v)); if (!w) { at = undefined; break; } parts.push(...w); at = w.at(-1); }
       if (at) { const p = room_(at, s.prop); if (p !== at) { const w = feet.way(from, [p[0], p[2]]); at = w?.at(-1); if (w) parts.splice(0, Infinity, ...w); } }
       if (!at) { left.push(`${n.name}: "${s.prop}" can't be walked to in this build of the zone`); continue; }
       found.push({ s, at, way: steps(from, parts, WALK) }); from = at; posts.push({ id: n.id, at });

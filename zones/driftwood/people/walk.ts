@@ -9,6 +9,8 @@ export interface Feet { climbs: number; round: number; knee: number; chest: numb
 export const FEET: Feet = { climbs: 0.42, round: 0.2, knee: 0.55, chest: 1.45, grid: 0.3, sole: 0.13, least: -Infinity };
 /** Metres: whoever can goes round an edge that is higher. */
 const EDGE = 0.26;
+/** Metres from both ends of a way in which they may still touch what they stood at. */
+const NEAR = 0.25;
 /** What somebody touches: the solid's name in the pack, and where. */
 export interface Touch { piece: string; at: P3 }
 
@@ -79,7 +81,7 @@ export class Walker {
     return undefined;
   }
   /** Straight from one to the other, a quarter of a metre at a time. Whoever stands beside something they work at may touch it, so `near` metres at both ends don't count. `edges`: also over edges as high as they can climb. */
-  straight(a: P3, b: readonly [x: number, z: number], near = 0.6, edges = false): P3[] | undefined {
+  straight(a: P3, b: readonly [x: number, z: number], near = NEAR, edges = false): P3[] | undefined {
     const long = Math.hypot(b[0] - a[0], b[1] - a[2]), n = Math.max(1, Math.ceil(long / 0.25)), out: P3[] = []; let y = a[1];
     for (let i = 1; i <= n; i++) {
       const x = a[0] + (b[0] - a[0]) * i / n, z = a[2] + (b[1] - a[2]) * i / n, h = this.floor(x, z, y); if (h === undefined || (!edges && Math.abs(h - y) > EDGE)) return undefined;
@@ -102,10 +104,10 @@ export class Walker {
     let end: Node | undefined;
     for (let looked = 0; open.length && looked < most;) {
       const n = pop(); if (n.done) continue; n.done = true; looked++;
-      if (rest(n.at) < 1.2 && this.straight(n.at, b, 0.6, rest(n.at) < 0.6)) { end = n; break; }
+      if (rest(n.at) < 1.2 && this.straight(n.at, b, NEAR, rest(n.at) < 0.6)) { end = n; break; }
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
         if (!di && !dj) continue; const i = n.i + di, j = n.j + dj, x = a[0] + i * G, z = a[2] + j * G, h = this.floor(x, z, n.at[1]); if (h === undefined) continue;
-        if (Math.hypot(x - a[0], z - a[2]) > 0.6 && !free(i, j, x, z, h)) continue;
+        if (Math.hypot(x - a[0], z - a[2]) > NEAR && !free(i, j, x, z, h)) continue;
         const cost = n.cost + G * Math.hypot(di, dj) * + (Math.abs(h - n.at[1]) > EDGE ? 3 : 0), k = key(i, j, h), old = known.get(k); if (old && old.cost <= cost || cost + rest([x, h, z]) > far) continue;
         const m: Node = { i, j, at: [x, h, z], cost, from: n }; known.set(k, m); push(cost + rest(m.at), m);
       }
@@ -114,7 +116,7 @@ export class Walker {
     // Pulled tight: from each point straight to the last one that can be seen from there.
     const turns: P3[] = []; for (let n: Node | undefined = end; n; n = n.from) turns.unshift(n.at);
     const goal: P3 = [b[0], end.at[1], b[1]], all = [...turns, goal], out: P3[] = []; let at = a, k = 0;
-    while (k < all.length - 1) { let to = all.length - 1, steps: P3[] | undefined; for (; to > k + 1; to--) if ((steps = this.straight(at, [all[to]![0], all[to]![2]], k === 0 || to === all.length - 1 ? 0.6 : 0))) break; steps ??= this.straight(at, [all[to]![0], all[to]![2]], 9, true); if (!steps) return undefined; out.push(...steps); at = steps.at(-1)!; k = to; }
+    while (k < all.length - 1) { let to = all.length - 1, steps: P3[] | undefined; for (; to > k + 1; to--) if ((steps = this.straight(at, [all[to]![0], all[to]![2]], k === 0 || to === all.length - 1 ? NEAR : 0))) break; steps ??= this.straight(at, [all[to]![0], all[to]![2]], 9, true); if (!steps) return undefined; out.push(...steps); at = steps.at(-1)!; k = to; }
     return out;
   }
 }

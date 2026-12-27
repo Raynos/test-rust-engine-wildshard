@@ -42,6 +42,10 @@ export async function sailing(w: With): Promise<void> {
     }
     if (!best) throw new Error(`No boat can lie at ${id}`); moors.push(best);
   }
+  /** A pier's edge or a rock's: on the way to the boat the ground is suddenly much lower. */
+  function steep(at: V2, land: number, yaw: number): boolean {
+    let last = land; for (let d = 0.3; d < 4; d += 0.3) { const h = ground.under(at[0] - Math.sin(yaw) * d, at[1] - Math.cos(yaw) * d, land + 0.3, 12) ?? -20; if (h < last - 0.7) return last > SEA; last = h; } return false;
+  }
   /** Where a beach is flat the boat lies off it, and the last metres are through the water. */
   function wades(p: V2, to: V2): P3[] {
     const long = Math.hypot(to[0] - p[0], to[1] - p[1]), out: P3[] = [];
@@ -69,7 +73,7 @@ export async function sailing(w: With): Promise<void> {
     const s = stop(id), moor = moors[here]!, yaw = Math.atan2(s.landing[0] - moor[0], s.landing[1] - moor[1]), land = ground.under(s.landing[0], s.landing[1], SEA + 6, 9); if (land === undefined) return `nothing to land on at ${s.name}`;
     const goal = s.walk.at(-1) as V2, face = s.face as number, spot: V2 = [goal[0] + Math.cos(face) * aside, goal[1] - Math.sin(face) * aside], first: P3 = [s.landing[0], land, s.landing[1]], path: P3[] = [];
     let from: P3 = first; for (const v of [...(s.walk as V2[]).slice(1, -1), spot]) { const part = Math.hypot(v[0] - from[0], v[1] - from[2]) < 0.05 ? [] : walker.way(from, v); if (!part) return `no way from the landing to ${s.name}`; path.push(...part); from = part.at(-1) ?? from; }
-    const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = w.steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(land > SEA + 1.2 ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS), way = path.length ? w.steps(first, path, WALKS) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
+    const deck: P3 = [moor[0], SEA, moor[1]], over = (d: number, y: number): P3 => [moor[0] + Math.sin(yaw) * d, y, moor[1] + Math.cos(yaw) * d], ashore = w.steps(deck, [over(0.4, SEA + BOARDS), over(1.5, SEA + BOARDS + 0.1), ...(steep(s.landing, land, yaw) ? [over(1.7, land)] : wades(moor, s.landing)), first], WALKS), way = path.length ? w.steps(first, path, WALKS) : [], sea = lane(moor, moors[(here + 1) % ring.length]!, here);
     const sailed = long(sea), rests = ROUND - sailed - 2 * (long(ashore) + long(way)); if (rests < 30) throw new Error(`Only ${rests.toFixed(0)} s are left at ${s.name}`);
     return { id, kind: s.kind as string, moor, yaw, face, from, ashore, way, sea, sailed, rests };
   }), bad = parts.find((p) => typeof p === 'string'); if (bad) { left.push(`all sailors: ${bad as string}`); return; }
