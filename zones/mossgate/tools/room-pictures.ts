@@ -10,6 +10,8 @@ import { serveRoom } from './serve-room.ts';
 const [dist, out, only = 'all', hour = '10'] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('room-cameras.json', import.meta.url), 'utf8'));
 const { port, close } = await serveRoom(dist);
+// Each picture at each of SIZES, as PNG, with the size in its name. SIZES= (empty) gives one JPEG of 1280 x 720.
+const sizes = (process.env.SIZES ?? '3456x2234,1920x1080').split(',').filter(Boolean).map((s) => s.split('x').map(Number));
 mkdirSync(out, { recursive: true });
 
 // The whole land awake, every fire lit, the clock stopped, clear weather, nobody about, and nothing on the screen but the picture.
@@ -24,11 +26,13 @@ const STAGE = `(() => {
   window.__cast = kids.slice(last + 1);
   // Only the world runs; the lens and the "player" (whom shadows and grass follow) are ours. Within 15 m the room
   // cuts trees away between them, so the player stands 16 m ahead.
+  // Under load the room draws fewer pixels and thins its grass to half. Not in a picture to compare with.
+  const e = g.engine; e.governor = () => {}; e.dynScale = 1; e.detail = 1; e.resize();
   g.systems.length = 0; g.player.update = () => {}; g.hud.update = () => {}; g.audio.update = () => {};
   window.__view = null;
   g.cam.update = () => {
     const c = g.engine.camera, v = window.__view; if (!v) return;
-    c.fov = v.fov; c.aspect = 16 / 9; c.updateProjectionMatrix(); c.up.set(0, 1, 0);
+    c.fov = v.fov; c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); c.up.set(0, 1, 0);
     c.position.set(...v.eye); c.lookAt(...v.at); c.updateMatrixWorld();
     const d = new V(...v.at).sub(c.position).normalize();
     g.player.pos.copy(c.position).addScaledVector(d, 16);
@@ -53,8 +57,11 @@ try {
     await sleep(c.settle ?? 5000); // the air of each country eases in over seconds
     const live = await chrome.evaluate(`(() => { const s = __mg.world.sky, m = __mg.world.grass.group.children[0].material.uniforms, r = (v) => v?.toArray ? v.toArray().map((x) => +x.toFixed(4)) : v;
       return JSON.stringify(Object.fromEntries(['uSunDir','uSunColor','uSkyColor','uGroundColor','uFogColor','uFogSun','uFog','uLamp','uDawn','uAfterglow','uCloudCover'].map((k) => [k, r(m[k].value)]).concat(Object.entries(s.u).filter(([k]) => /Zenith|Horizon|Disk|Lit|Shade|Stars/.test(k)).map(([k, u]) => [k, r(u.value)])))); })()`);
-    const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
-    writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen, process.env.LIVE ? live : '');
+    for (const size of sizes.length ? sizes : [null]) {
+      if (size) { await chrome.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false }); await sleep(2500); }
+      const { data } = await chrome.send('Page.captureScreenshot', size ? { format: 'png' } : { format: 'jpeg', quality: 92 });
+      writeFileSync(join(out, size ? `${name}-${size.join('x')}.png` : `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen, await chrome.evaluate(`(() => { const e = __mg.engine, c = e.renderer.domElement; return e.quality.name + ' ' + c.width + 'x' + c.height + ' detail ' + e.detail; })()`), process.env.LIVE ? live : '');
+    }
   }
   if (chrome.console.length) console.log(chrome.console.slice(0, 5));
 } finally { await chrome.close(); close(); }

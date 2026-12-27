@@ -51,6 +51,8 @@ const groups = pack.instances.map((g) => {
   for (let i = 0; i < g.xf.n; i++, at++) {
     rows.set(xf.subarray(i * 12, i * 12 + 12), at * 20); if (tint) rows.set(tint.subarray(i * 4, i * 4 + 4), at * 20 + 12); else rows.fill(1, at * 20 + 12, at * 20 + 16);
     rows[at * 20 + 16] = g.mover ?? -1; rows[at * 20 + 17] = (at * .6180339) % 1; rows[at * 20 + 18] = g.kind === 'plant' ? 1 : 0;
+    // What leaves with distance does so one by one between `thin` and `gone`, as in the engine.
+    if (g.gone !== undefined) { const from = g.thin ?? g.gone * .35; rows[at * 20 + 19] = from + rows[at * 20 + 17] * (g.gone - from); }
     const x = xf.subarray(i * 12, i * 12 + 12), s = Math.cbrt(Math.abs(x[0] * (x[5] * x[10] - x[6] * x[9]) - x[1] * (x[4] * x[10] - x[6] * x[8]) + x[2] * (x[4] * x[9] - x[5] * x[8]))) * 1.3;
     for (let j = 0; j < 3; j++) { const v = x[j * 4] * c[0] + x[j * 4 + 1] * c[1] + x[j * 4 + 2] * c[2] + x[j * 4 + 3]; lo[j] = Math.min(lo[j], v - s * me.radius); hi[j] = Math.max(hi[j], v + s * me.radius); }
   }
@@ -137,6 +139,7 @@ fn place(a: P, i: u32) -> V {
   var origin = vec3f(c.r0.w, c.r1.w, c.r2.w);
   if (c.more.x >= 0.0) { let m = movers[u32(c.more.x)]; pos = vec4f(pos, 1.0) * m; nrm = vec4f(nrm, 0.0) * m; origin = vec4f(origin, 1.0) * m; }
   if (c.more.z > 0.0) { let d = distance(origin, frame.eye.xyz); pos = origin + (pos - origin) * ((1.0 - smoothstep(frame.fade.x, frame.fade.y, d)) * smoothstep(.83, 2.19, d)); }
+  if (c.more.w > 0.0 && distance(origin, frame.eye.xyz) > c.more.w) { return V(vec4f(0.0), pos, nrm, a.uv, a.col, a.extra, 0.0, origin); }
   ${move ? `{ let o = ${move}(VertexIn(pos, nrm, a.uv, a.col * c.tint, a.extra, origin, c.more.y, frame.eye.w, frame.eye.xyz), material, zone); pos += o * min(1.0, 2.0 / max(length(o), 1e-4)); }` : ''}
   return V(frame.vp * vec4f(pos, 1.0), pos, nrm, a.uv, a.col * c.tint, a.extra, c.more.y, origin);
 }
