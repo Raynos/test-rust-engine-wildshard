@@ -151,6 +151,11 @@ impl Rung {
     fn fits(&self, needs: &[u32; 8]) -> bool {
         (0..8).all(|k| self.budget[k] == 0 || self.used[k] + needs[k] <= self.budget[k])
     }
+    /// Will this fit as soon as the card is through with all who have gone? Until then nothing of theirs is given away.
+    fn will_fit(&self, needs: &[u32; 8], all: &[Needs], rung: usize) -> bool {
+        let back = |k: usize| self.leaving.iter().map(|l| all[l.1 as usize][rung][k]).sum::<u32>();
+        self.slots.free() + self.slots.waiting() > 0 && (0..8).all(|k| self.budget[k] == 0 || self.used[k] - back(k) + needs[k] <= self.budget[k])
+    }
     fn take(&mut self, needs: &[u32; 8]) {
         (0..8).for_each(|k| self.used[k] += needs[k]);
     }
@@ -346,6 +351,10 @@ impl Seats {
                 let Some((content, _)) = waits.min_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0])) else { break };
                 let needs = &self.needs[content][rung];
                 let Some(seat) = r.fits(needs).then(|| r.slots.take()).flatten() else {
+                    // Whoever has just gone makes room once the card is through with it. If that will do, nobody else goes.
+                    if r.will_fit(needs, &self.needs, rung) {
+                        break;
+                    }
                     let idle = r.of.iter().enumerate().filter(|(_, s)| s.is == Is::In && !s.chosen && (s.on == 0 || careless));
                     let idle = idle.max_by(|a, b| near[a.0][0].total_cmp(&near[b.0][0]));
                     if let Some((content, _)) = idle.filter(|_| r.slots.waiting() < COMING[rung] as usize) {
