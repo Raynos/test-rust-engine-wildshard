@@ -29,6 +29,7 @@ export type { ParamSlot, ParamValue, Shader, SurfaceOptions, WgslOptions } from 
 export { exact, image, paint, pixels } from './texture.ts';
 export type { TextureOptions } from './texture.ts';
 export type { LooseOptions } from './loose.ts';
+export type { LookOptions, Traits } from './traits.ts';
 export type { Water, WaterOptions } from './water.ts';
 export type { BlastOptions, ClimbOptions, LiftOptions, LostOptions, MountName, MountPlace, StreamOptions, Winds } from './winds.ts';
 export { thinLand } from './thin-land.ts';

@@ -20,7 +20,7 @@ export const MAY_LACK: Record<string, string> = {
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
 };
 
-const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|ways|loose|shade|winds|water|carries';
+const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|ways|loose|shade|winds|water|carries';
 const without = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '');
 
@@ -61,6 +61,7 @@ export interface Known { world: string; zones: string[]; heroes: string[]; music
 const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/**.kinds': (k) => [`data/${k.world}.kinds`],
+  'data/**.traits': (k) => [`data/${k.world}.traits`],
   'data/*.ways': (k) => [`data/${k.world}.ways`],
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],

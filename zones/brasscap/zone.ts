@@ -31,6 +31,8 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.loose(/^world\/ms_tincrate$/, { shape: 'box', kg: 30 });
   zone.halo(plain(SKY.horizon));
   zone.grade((c) => roomGrade(c));
+  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  zone.tryLook({ frame: { dark: .18, from: 0 } });
   zone.add(world);
   const { report, rock } = convert(room, world, T);
   for (const m of rock) solid(m, { surface: 'stone' });

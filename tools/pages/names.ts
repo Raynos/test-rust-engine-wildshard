@@ -34,7 +34,7 @@ const numberOf = (made: string) => Number(made.slice(1, 3)) + Number(made.slice(
 const follows = (number: number, before: number) => number === Math.floor(before) + 1 || number === Math.round(before * 10 + 1) / 10;
 
 /** The world's own files, then what goes with a zone. */
-const WORLD = /^([\w-]+)\.(wsworld|kinds|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.(tables|floor)$/;
+const WORLD = /^([\w-]+)\.(wsworld|kinds|traits|winds|water|carries|ways)$/, TABLES = /^([\w-]+)\.(tables|floor)$/;
 /** A name as it is online. One that is already stays, and so does any other file. */
 export const named = (name: string, made = MADE) => (made && name.includes(`${made}.`) ? name : name.replace(WORLD, `$1${made}.$2`).replace(TABLES, `$1${made}.$2`));
 /** Whether a folder goes online: its files have today's names, and those of the release before may lie beside them. */
@@ -105,7 +105,7 @@ export function wrongNames(data: string, number?: number, before = BEFORE, made 
   if (number !== undefined && made && number < numberOf(made)) wrong.push(`release ${number} with the names of release ${made.slice(1)}`);
   // Every world file that the release before had, today's page asks for too.
   const world = Object.keys(before.files).filter((n) => WORLD.test(n)).map((n) => n.replace(`${before.made}.`, '.'));
-  for (const n of new Set(['world.wsworld', 'world.kinds', ...world])) if (!existsSync(join(data, named(n, made)))) wrong.push(`${named(n, made)} is missing, which this release's page asks for`);
+  for (const n of new Set(['world.wsworld', 'world.kinds', 'world.traits', ...world])) if (!existsSync(join(data, named(n, made)))) wrong.push(`${named(n, made)} is missing, which this release's page asks for`);
   for (const n of old) {
     if (!existsSync(join(data, n))) wrong.push(`${n} is missing, which release ${before.release}'s page asks for`);
     else if (sum(join(data, n)) !== before.files[n]) wrong.push(`${n} isn't the one that was online with release ${before.release}`);

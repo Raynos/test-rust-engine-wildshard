@@ -11,7 +11,6 @@
 1 crates/client/src/draw.rs
 2 crates/client/src/feet.rs
 39 crates/client/src/live.rs
-27 crates/client/src/looks.rs
 2 crates/client/src/needs.rs
 2 crates/client/src/params.rs
 1 crates/client/src/plan.rs

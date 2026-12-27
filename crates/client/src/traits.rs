@@ -1,0 +1,93 @@
+//! What each zone says of itself beside its shapes, `name.traits` beside a zone's file: how its light and picture are
+//! finished. `packages/sdk/src/traits.ts` writes it out of the zone's TypeScript, `tables` puts those of all zones into
+//! the world's own, and the page asks for that at the start, since the first picture needs it. The engine knows no zone
+//! by name: whoever isn't in there gets what every zone gets.
+
+use crate::looks::Looks;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Traits {
+    pub looks: Looks,
+}
+
+impl Traits {
+    /// The text of one zone. Its first line is `traits 1`, and then each says one thing, in any order. A word that this
+    /// version doesn't know is left out, so that a later one can say more.
+    /// - `shade n`: how things in the shade are lit, `Look::shade`
+    /// - `back share`, `crowns share`, `wide strength`, `frame dark from`: the numbers of `Look`
+    /// - `shadows 1`, `even 1`: `Look::shadows` and `Look::even`
+    /// - `trial ...`: one of these that shows only with `?looks=1`
+    pub fn read(text: &str) -> Result<Traits, String> {
+        let mut lines = text.lines();
+        if lines.next().map(str::trim) != Some("traits 1") {
+            return Err("it doesn't begin with `traits 1`".into());
+        }
+        let mut all = Traits::default();
+        for line in lines {
+            let mut words: Vec<&str> = line.split_whitespace().collect();
+            let is_trial = words.first() == Some(&"trial");
+            if is_trial {
+                words.remove(0);
+            }
+            let Some((what, rest)) = words.split_first() else { continue };
+            let to = if is_trial { &mut all.looks.trial } else { &mut all.looks.own };
+            to.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
+        }
+        Ok(all)
+    }
+
+    /// Those of all zones in one file: `zone name` before each, and then its own text.
+    pub fn read_all(text: &str) -> Result<Vec<(String, Traits)>, String> {
+        let Some(first) = text.strip_prefix("zone ") else {
+            return if text.trim().is_empty() { Ok(Vec::new()) } else { Err("it doesn't begin with a zone".into()) };
+        };
+        let one = |part: &str| {
+            let (name, own) = part.split_once('\n').unwrap_or((part, ""));
+            let name = name.trim().to_string();
+            let own = Traits::read(own).map_err(|e| format!("{name}: {e}"))?;
+            Ok((name, own))
+        };
+        first.split("\nzone ").map(one).collect()
+    }
+}
+
+/// So many numbers, all of them real ones.
+pub fn numbers<const N: usize>(words: &[&str]) -> Option<[f32; N]> {
+    let all: Vec<f32> = words.iter().map(|w| w.parse().ok()).collect::<Option<_>>()?;
+    all.iter().all(|n| n.is_finite()).then_some(())?;
+    all.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::looks::Look;
+
+    #[test]
+    fn a_zone_says_how_its_light_is_finished() {
+        let said = "traits 1\nshade 2\nback 0.75\nshadows 1\ncrowns 0.8\neven 1\nwide 1.4\nframe 0.246 0\ntrial frame 0.18 0.3\n";
+        let looks = Traits::read(said).unwrap().looks;
+        let own = Look { shade: 2.0, back: 0.75, shadows: true, crowns: 0.8, even: true, wide: 1.4, frame: [0.246, 0.0] };
+        assert_eq!(looks.own, own);
+        assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..Look::default() });
+    }
+
+    #[test]
+    fn a_word_of_a_later_version_spoils_nothing_and_an_odd_number_does() {
+        let said = "traits 1\nsinging loud 7\n\ntrial dancing\nback 0.5\n";
+        assert_eq!(Traits::read(said).unwrap().looks.own.back, 0.5);
+        for odd in ["back", "back x", "back 1 2", "frame 1", "shade NaN"] {
+            assert!(Traits::read(&format!("traits 1\n{odd}\n")).is_err(), "{odd}");
+        }
+        assert!(Traits::read("winds 1\n").is_err());
+    }
+
+    #[test]
+    fn a_world_has_those_of_all_its_zones() {
+        let all = Traits::read_all("zone a\ntraits 1\nback 0.5\nzone b-c\ntraits 1\n").unwrap();
+        assert_eq!(all.iter().map(|a| (&a.0[..], a.1.looks.own.back)).collect::<Vec<_>>(), [("a", 0.5), ("b-c", 0.0)]);
+        assert_eq!(Traits::read_all(""), Ok(Vec::new()));
+        assert!(Traits::read_all("traits 1\n").is_err());
+        assert!(Traits::read_all("zone a\ntraits 1\nback x\n").unwrap_err().starts_with("a: "));
+    }
+}

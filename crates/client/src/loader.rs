@@ -853,6 +853,33 @@ fn ask_for_help(
     })
 }
 
+/// What zones say of themselves, as `Traits::read_all` takes it. Each text comes with the name of its zone, or without if
+/// it has those of a whole world.
+async fn traits_of(said: Vec<(Option<String>, Promise)>) -> String {
+    let mut all = String::new();
+    for (zone, asked) in said {
+        let text = match tables(asked).await {
+            Ok(Some(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+            // Loud, because everything still works, only that no zone looks like itself.
+            other => {
+                let why = other.err().unwrap_or_else(|| "it is missing".into());
+                let (whose, by) = match &zone {
+                    Some(name) => (&name[..], "`wshard traits`"),
+                    None => ("the world", "the program `tables`"),
+                };
+                let text = format!("no light of its own for {whose}: its .traits: {why}. It is made by {by}.");
+                web_sys::console::error_1(&text.into());
+                continue;
+            }
+        };
+        if let Some(name) = zone {
+            all += &format!("zone {name}\n");
+        }
+        all += &text;
+    }
+    all
+}
+
 async fn tables(asked: Promise) -> Result<Option<Vec<u8>>, String> {
     let said = JsFuture::from(asked).await.map_err(|e| message(&e))?;
     Ok(said.dyn_ref::<Uint8Array>().map(Uint8Array::to_vec))
@@ -2000,11 +2027,15 @@ async fn open(
     let mut near = None;
     let mut briefs = None;
     let mut has_list = false;
+    // The traits on their way: the world's, or of single zones, with their names.
+    let mut said: Vec<(Option<String>, Promise)> = Vec::new();
     let world = get(data, "world").as_string();
     let (files, layout) = match &world {
         Some(url) if share == 0 => {
             steps.at("loading the world file");
             let list = ask_for_help(scope, &steps, url.replace(".wsworld", ".kinds"), false);
+            // What each zone says of itself. The first picture needs it.
+            said.push((None, ask_for_help(scope, &steps, url.replace(".wsworld", ".traits"), true)));
             let mut file = InParts::default();
             fetch(scope, url, &steps, &mut file).await?;
             let (size, world_size) = (file.size, file.size as u64);
@@ -2111,6 +2142,16 @@ async fn open(
                 size: 0,
             };
             let files: Vec<_> = names.map(file).collect();
+            // Online only the world has a file of them.
+            let made = &loader.made;
+            for f in files.iter().filter(|_| share == 0 && made.is_empty()) {
+                let url = format!("./data/{}.traits", f.name);
+                said.push((Some(f.name.clone()), ask_for_help(scope, &steps, url, true)));
+            }
+            if share == 0 && !made.is_empty() {
+                let url = format!("./data/{}{made}.traits", crate::params::WORLD);
+                said.push((None, ask_for_help(scope, &steps, url, true)));
+            }
             let side = get(data, "copies").as_f64().unwrap_or(1.0) as i32;
             let layout = layout::shuffled(side, files.len() as u32);
             now = (0..files.len() as u32).collect();
@@ -2146,6 +2187,10 @@ async fn open(
             }
         }
     }
+    let traits = match share {
+        0 => traits_of(said).await.into(),
+        _ => JsValue::NULL,
+    };
     steps.at("ready");
     // Empty from all but the first worker.
     let layout = to_message(|out| layout.iter().for_each(|l| l.pack(out)));
@@ -2156,6 +2201,7 @@ async fn open(
         ("layout", layout.into()),
         ("briefs", briefs.into()),
         ("names", names.into()),
+        ("traits", traits),
     ]);
     Ok((answer.into(), given, fetcher))
 }
@@ -2163,8 +2209,8 @@ async fn open(
 /// `share` of `shares` says which of the zones are this worker's. `line` is its way to the first
 /// worker; the first one has the other ends of all of them, in `lines`.
 ///
-/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout, briefs}` or
-/// `{error}`; the layout is empty from all but the first worker. `kinds` is the one at the start if
+/// Sends `{started}` at once, and later `{kinds: [{kind, name, facts, codes}], layout, briefs, traits}` or
+/// `{error}`; the layout is empty from all but the first worker, and the traits come only from that one. `kinds` is the one at the start if
 /// there are `briefs`, the bytes of `name.kinds`, and else all. The others come one by one as `{kinds}`,
 /// those near the player first. After that each message
 /// `[turn, ticket, kind, what, tiles, near, rank]` is answered with `[turn, ticket, bytes, is_map, ms]`,

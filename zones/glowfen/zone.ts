@@ -25,6 +25,10 @@ export default defineZone({
   zone.halo('#1b2a4a');
   zone.exposure(1.15);
   zone.glow(0.9);
+  // The room's glow is an UnrealBloomPass at strength 0.9 and radius 0.55. The engine's own glow stands for its two narrow sizes, this for the other three.
+  zone.look({ wideGlow: 1.4 });
+  // The room's plain light that nothing dims. Not decided yet: only with ?looks=1.
+  zone.tryLook({ shade: 'undimmed' });
   const glow = zone.live('glowfen.glow', 0.2);
 
   // By this name the ring of roads knows that its verges want the same mist: tools/world/src/ring.ts.

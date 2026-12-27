@@ -6,6 +6,7 @@ import {
 import { linear } from './colour.ts';
 import type { LooseOptions, LooseRule } from './loose.ts';
 import { Water } from './water.ts';
+import { Traits, type LookOptions } from './traits.ts';
 import { Winds, type MountName, type MountPlace } from './winds.ts';
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
@@ -360,6 +361,8 @@ export class Zone extends Space {
   readonly looseRules: LooseRule[] = [];
   /** Water that somebody can swim in. `wshard water` writes it into a file of its own, without a cook. */
   readonly water = new Water();
+  /** What the zone says of itself beside its shapes. `wshard traits` writes it into a file of its own, without a cook. */
+  readonly traits = new Traits();
   readonly losses: string[] = [];
   swaps: Swap[] = [];
   constructor(slug: string, seed: number, variant: Variant) { super('outside', {}); this.slug = slug; this.seed = seed; this.variant = variant; }
@@ -397,6 +400,10 @@ export class Zone extends Space {
   }
   /** A mount of the zone's own, which H calls where it can come. The first that fits comes; without any, nothing does. `wshard winds` writes it, without a cook. */
   mount(name: MountName, options: { where: readonly MountPlace[] }): void { this.winds.mount(name, options.where); }
+  /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
+  look(options: LookOptions): void { this.traits.look(options, false); }
+  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */
+  tryLook(options: LookOptions): void { this.traits.look(options, true); }
   /** As in any space; with `from` and `to` it is a route between gates as well. */
   override road(name: string, options: RoadOptions): Road {
     const road = super.road(name, options), { from, to, width } = options;
