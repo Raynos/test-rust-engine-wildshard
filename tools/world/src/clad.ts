@@ -161,7 +161,6 @@ export function wornBy(open: OpenPack, rule = CLAD[open.pack.zone.slug]): Worn |
   if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
   return { rock, colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft };
 }
-const WHOLE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** A sheet of the ring's, and which of its triangles walls may stand on. */
 export interface Plane { pos: number[]; uv: number[]; tris: number[]; road?: number[] }
 /** Puts a point on a sheet's edge between two others, `f` of the way: every triangle at that edge becomes two. */
@@ -190,14 +189,15 @@ export function aside(name: string, sheet: Plane, room: Room, c: number, sign: n
   }
   // First each place as a whole: tight spots that lie within reach of each other are one. Then, where the zone's wall is uneven, each cube of 4 m of what is left by itself, a few times over.
   const { pos, tris } = sheet, from = pos.slice(), moved = new Set<number>();
+  // A point that would come up through the zone's land further in goes only as far as it stays under it.
+  const set = (i: number, step: number): void => { for (const part of step < 0 ? [1, .75, .5, .25, 0] : [1]) { pos[i * 3 + c] = from[i * 3 + c]! + sign * step * part; if (step >= 0 || !part || room.buried(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!)) return; } };
   const go = (place: readonly (readonly number[])[], reach: number): void => {
     const by = (i: number, d: number): boolean => place.some((p) => apart(p, i) < d), free = Array.from({ length: pos.length / 3 }, (_, i) => i).filter((i) => !rim.has(i) && by(i, reach)), was = free.map((i) => pos[i * 3 + c]!); if (!free.length) return;
     // What is looked at again: every triangle that has a part in the place or in what moves with it.
     const about = tris.flatMap((_, t) => (t % 3 === 0 && [0, 1, 2].some((k) => by(tris[t + k]!, reach + 6)) ? tris.slice(t, t + 3) : []));
-    // (nor may it come up through the zone's land further in)
-    const over = room.over([shape(about)], WHOLE) + .02; let best = { left: room.tight(shape(about)).length, step: null as number | null };
-    for (const step of steps) { free.forEach((i) => { pos[i * 3 + c] = from[i * 3 + c]! + sign * step; }); const n = room.tight(shape(about)).length; if (n >= best.left || room.over([shape(about)], WHOLE) > over) continue; best = { left: n, step }; if (!n) break; }
-    free.forEach((i, k) => { pos[i * 3 + c] = best.step === null ? was[k]! : from[i * 3 + c]! + sign * best.step; if (best.step !== null) moved.add(i); });
+    let best = { left: room.tight(shape(about)).length, step: null as number | null };
+    for (const step of steps) { free.forEach((i) => set(i, step)); const n = room.tight(shape(about)).length; if (n < best.left) best = { left: n, step }; if (!n) break; }
+    free.forEach((i, k) => { if (best.step === null) pos[i * 3 + c] = was[k]!; else { set(i, best.step); moved.add(i); } });
   };
   const wide = room.tight(shape()); while (wide.length) { const place = [wide.shift()!]; for (const p of place) for (let i = wide.length - 1; i >= 0; i--) if (Math.hypot(...p.map((v, k) => v - wide[i]![k]!)) < AROUND) place.push(...wide.splice(i, 1)); go(place, AROUND); }
   for (let round = 0; round < 3; round++) { const cubes = new Map<string, (readonly number[])[]>(); for (const p of room.tight(shape())) { const l = cubes.get(cube(p)); if (l) l.push(p); else cubes.set(cube(p), [p]); } if (!cubes.size) break; for (const place of cubes.values()) go(place, 1.5); }
