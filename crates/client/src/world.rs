@@ -1453,11 +1453,10 @@ impl World {
 
     fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let kinds = [TABLES, SHADERS].into_iter();
-        let mut kinds = kinds
-            .flat_map(|r| self.tables.sits(r))
-            .filter(|&&k| self.kind_away(k) <= metres);
-        self.tables.calm() && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done))
+        let mut kinds = [TABLES, SHADERS].into_iter().flat_map(|r| self.tables.sits(r));
+        // How far a kind is takes a look at every place of the world, so that is asked only of one that isn't done.
+        self.tables.calm()
+            && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done) || self.kind_away(k) > metres)
     }
 
     /// In how many metres the camera would be in a zone of this kind.
@@ -2251,6 +2250,7 @@ impl World {
             let Some(first) = k.at.lamps() else {
                 continue;
             };
+            let mut moved: Option<[usize; 2]> = None;
             for (i, &m) in f.lamp_movers.iter().enumerate() {
                 let Some(p) = usize::try_from(m).ok().and_then(|m| k.poses.get(m)) else {
                     continue;
@@ -2258,7 +2258,11 @@ impl World {
                 let was = &f.lamps[i];
                 k.lamps[i].pos = (p.pos + p.turn * glam::Vec3::from(was.pos)).into();
                 k.lamps[i].dir = (p.turn * glam::Vec3::from(was.dir)).into();
-                r.pools.write_lamps(first + i as u32, &k.lamps[i..=i]);
+                moved = Some([moved.map_or(i, |m| m[0]), i]);
+            }
+            // In one piece: a browser takes each write for itself. Those between stay what they are.
+            if let Some([from, to]) = moved {
+                r.pools.write_lamps(first + from as u32, &k.lamps[from..=to]);
             }
         }
         self.turn_of_far = (self.turn_of_far + 1) % FAR_TURNS;
