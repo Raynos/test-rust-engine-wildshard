@@ -5,6 +5,7 @@
 //   ... thread.ts price       what single calls cost: draws, changes of pipeline, passes, small writes, compute steps
 //   ... thread.ts rest        the same work for the chip with more and more rest between two pictures: does its clock go down?
 //   ... thread.ts turns       from a worker, in turns: our own work before the picture is sent, or while the chip draws it, or less of it
+//   ... thread.ts world       the same way: a world drawn for every second picture, sent with it, by itself, or in halves
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -12,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { connect, openSafari, phone } from "./inspector.ts";
 import { served } from "./serve.ts";
 
-const site = served(), what = process.argv[2] ?? "6", isOverlap = what === "turns", prices = what === "price" || what === "rest", cpu = prices ? 0 : Number(what);
+const site = served(), what = process.argv[2] ?? "6", isWorld = what === "world", isOverlap = isWorld || what === "turns", prices = what === "price" || what === "rest", cpu = prices ? 0 : Number(what);
 if (!site) throw new Error("nothing is served: node tools/iphone/serve.ts");
 if (!process.env.WS_PHONE_JOB) {
   const queue = process.env.PHONE_QUEUE;
@@ -50,17 +51,19 @@ if (prices) {
     lines.push(`${JSON.stringify(one).padEnd(56)}${(a?.ms ?? NaN).toFixed(2).padStart(7)}${(a?.ours ?? NaN).toFixed(2).padStart(13)}${(a?.card ?? NaN).toFixed(2).padStart(15)}  ${a?.error ?? ""}`);
   }
 } else if (isOverlap) {
-  const turns = [{ cpu: 6 }, { cpu: 1, later: 5 }, { cpu: 3 }, { cpu: 6, fill: 300 }, { cpu: 1, later: 5, fill: 300 }];
+  const turns = isWorld ? [{ cpu: 2 }, ...["same", "before", "after", "halves", "halves after"].map((how) => ({ cpu: 2, world: 0, how }))] : [{ cpu: 6 }, { cpu: 1, later: 5 }, { cpu: 3 }, { cpu: 6, fill: 300 }, { cpu: 1, later: 5, fill: 300 }];
   lines.push("chip's work   a turn                                 pictures/s: middle of all rounds, then each round");
-  for (const work of [700, 1200]) {
-    await page.ask(`window.answer = null, trial("worker", ${JSON.stringify({ work, turns })}).then((a) => { window.answer = a; }, (e) => { window.answer = { error: String(e) }; }), 1`);
-    let a: { gaps?: number[][]; error?: string } | null = null;
+  for (const work of isWorld ? [600, 1000] : [700, 1200]) {
+    // The picture itself is then little: the last one moved.
+    if (isWorld) for (const t of turns) if ("how" in t) Object.assign(t, { world: work });
+    await page.ask(`window.answer = null, trial("worker", ${JSON.stringify({ work: isWorld ? 100 : work, turns })}).then((a) => { window.answer = a; }, (e) => { window.answer = { error: String(e) }; }), 1`);
+    let a: { gaps?: number[][]; slow?: number[][]; error?: string } | null = null;
     for (const end = Date.now() + 70_000; Date.now() < end && !a; await sleep(500)) a = await page.ask("window.answer");
     all.push({ work, turns, ...a });
     if (!a?.gaps) lines.push(`${work}: ${a?.error ?? "no answer"}`);
     for (const [i, gaps] of (a?.gaps ?? []).entries()) {
       const middle = gaps.toSorted((x, y) => x - y)[gaps.length >> 1]!, rate = (ms: number) => (1000 / ms).toFixed(1).padStart(6);
-      lines.push(`${String(work).padStart(11)}   ${JSON.stringify(turns[i]).padEnd(38)}${rate(middle)}   ${gaps.map(rate).join("")}`);
+      lines.push(`${String(work).padStart(11)}   ${JSON.stringify(turns[i]).padEnd(38)}${rate(middle)}   ${gaps.map(rate).join("")}   one gap in twenty over ${a!.slow![i]!.map((ms) => ms.toFixed(0)).join(" ")} ms`);
     }
   }
 } else {

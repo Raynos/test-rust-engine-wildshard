@@ -164,6 +164,8 @@ struct Kind {
     /// Where its jobs begin when those of all kinds are counted.
     first_job: u32,
     jobs: Vec<Handle>,
+    /// How far each of them has come in, 0 to 1, where it does so softly: `Renderer::comes_softly`. Else empty.
+    comes: Vec<f32>,
     /// The draw list of each job, or `NONE`.
     lists: Vec<u32>,
     /// The draw list of each see-through material, or `NONE`: they are drawn in the order of the zone's file.
@@ -1183,6 +1185,12 @@ impl World {
     /// Moves the skies to where the camera is and gives them to the renderer.
     fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
         self.keep_skies(r);
+        if r.comes_softly() {
+            for i in 0..self.tables.sits(SHADERS).len() {
+                let n = self.tables.sits(SHADERS)[i];
+                self.kinds[n as usize].come_softly(r, dt.unwrap_or(0.0));
+            }
+        }
         if self.jumped {
             self.skies.jump();
         }
@@ -2326,6 +2334,7 @@ impl Kind {
             moved_at: f64::NAN,
             first_job: 0,
             jobs: Vec::new(),
+            comes: Vec::new(),
             lists: Vec::new(),
             through: Vec::new(),
             lamps: Vec::new(),
@@ -2344,6 +2353,7 @@ impl Kind {
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.clouds = facts.clouds();
         self.jobs = vec![Handle::NONE; facts.jobs.len()];
+        self.comes.clear();
         self.lists = vec![NONE; facts.jobs.len()];
         self.through = vec![NONE; facts.looks.len()];
         self.poses = vec![Pose::NONE; facts.movers.len()];

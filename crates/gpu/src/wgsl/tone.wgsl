@@ -164,7 +164,8 @@ fn ws_edged(at: vec2i) -> vec3f {
 //@FIRST
   if ((ws_test.x & 16u) != 0u && !smaller) { light = ws_edged(vec2i(at.xy)); }
   let uv = p / vec2f(textureDimensions(ws_light));
-  let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb;
+  // The upper byte of x: how much of the glow is still missing, while it comes in.
+  let glow = textureSampleLevel(ws_glow, ws_linear, uv, 0.0).rgb * (1.0 - f32(ws_test.x >> 24u) / 255.0);
   let look = ws_look(vec2i(p), seen.a);
   var srgb = vec3f(0.0);
   if (look == SKY_LOOK) {

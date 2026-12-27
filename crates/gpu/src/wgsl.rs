@@ -294,26 +294,53 @@ fn ends(alpha: Alpha) -> [&'static str; 2] {
 /// the holes are where a material's first picture is clear, so this look can cut them too. Far away a small copy of the
 /// picture is mostly half clear, and a leaf would be gone: zones' own shaders ask for less there, and so does this.
 /// Whoever says `u` below 0 has no picture there. A picture that repeats is no leaf's: two zones have a cut-out with one,
-/// leaves strewn on a street and a water spout, which only their own shaders know how to cut. They stay away until then.
-const PICTURE_HOLE: &str = "  if (v.ids.y != BAKED && p.uv.x >= 0.0) {
-    let m = ws_materials[v.ids.y];
-    if (m.tex[0] != NONE) {
-      let row = ws_tex_table[m.tex[0]];
-      if ((row.z & 2u) != 0u) { discard; return vec4f(0.0); }
-      let size = row.w;
-      let across = max(length(p.ddx_uv), length(p.ddy_uv)) * f32(max(size & 0xffffu, size >> 16u));
-      let there = ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a * (1.0 + 0.16 * clamp(log2(max(across, 1.0)), 0.0, 6.0));
-      if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }
-    }
-  }
+/// leaves strewn on a street and the foam in a whirlpool, which only their own shaders know how to cut. They stay away until
+/// then: whole, the leaves would be red slabs all over the street and the foam dark shards. Below both is something.
+const PICTURE: &str = "
+fn ws_cut_by_picture(material: u32, p: PixelIn) -> f32 {
+  if (material == BAKED || p.uv.x < 0.0) { return 1.0; }
+  let m = ws_materials[material];
+  if (m.tex[0] == NONE) { return 1.0; }
+  let row = ws_tex_table[m.tex[0]];
+  if ((row.z & 2u) != 0u) { return 0.0; }
+  let across = max(length(p.ddx_uv), length(p.ddy_uv)) * f32(max(row.w & 0xffffu, row.w >> 16u));
+  return ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a * (1.0 + 0.16 * clamp(log2(max(across, 1.0)), 0.0, 6.0));
+}
 ";
+const PICTURE_HOLE: &str =
+    "  if (ws_cut_by_picture(v.ids.y, p) < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
+
+/// How far a material's own shader has come in, which `MaterialRow::comes` has written where its last picture would be.
+const COMES: &str = "
+fn ws_comes(material: u32) -> f32 {
+  if (material == BAKED) { return 1.0; }
+  let last = ws_materials[material].tex[15];
+  return select(1.0, f32(last & 0xffffu) / 65535.0, last >= 0xffff0000u);
+}
+";
+
+/// What to change in the text of what is cut out, each with what stands there instead, so that it comes softly over the
+/// painted look that stood there before: its colours, its holes and how it moves. The page does it with its own strings.
+pub fn comes_softly() -> [(&'static str, String); 4] {
+    const FAR: &str = "length(v.pos + base)), 0.0, bare);\n";
+    const NEAR: &str = "let keep = select(live, 0.0, bare);\n";
+    const HOLE: &str = "  if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
+    const START: &str = "@fragment fn fs(packed: Packed";
+    let soft = "  let comes = ws_comes(v.ids.y);\n  if (comes < 1.0) { there = mix(ws_cut_by_picture(v.ids.y, p), there, comes); }\n";
+    [
+        (FAR, FAR.replace(";", " * ws_comes(material);")),
+        (NEAR, NEAR.replace(";", " * ws_comes(v.ids.y);")),
+        (HOLE, format!("{soft}{HOLE}")),
+        (START, format!("{PICTURE}{COMES}{START}")),
+    ]
+}
 
 /// The painted look of what is cut out by its picture.
 pub fn cut_by_picture() -> String {
     let code = group(&[], Alpha::Mask);
     let whole = hole(&[]);
     // The first of the two: the other is the shadow picture's.
-    code.replacen(&whole, PICTURE_HOLE, 1)
+    code.replacen(&whole, PICTURE_HOLE, 1) + PICTURE
 }
 
 /// One text for all that the painted look draws, solid, cut out or see-through: which one a cluster is its flags say. The
@@ -333,7 +360,7 @@ pub fn every_look() -> String {
     // What is cut out has its level where a floor has the number of its picture.
     let code = once(code, "if (layer == 0u) {", &format!("if (layer == 0u || {cut_out}) {{"));
     let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}  }}\n");
-    once(code, "  p = ws_in_light(v, p);\n", &format!("{hole}  p = ws_in_light(v, p);\n"))
+    once(code, "  p = ws_in_light(v, p);\n", &format!("{hole}  p = ws_in_light(v, p);\n")) + PICTURE
 }
 
 const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
@@ -765,9 +792,19 @@ mod tests {
         for code in [cut_by_picture(), every_look()] {
             check(&halved(&code));
             assert_eq!(check(&code).entry_points.iter().filter(|e| e.name == "fs").count(), 1);
-            assert_eq!(code.matches("ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a").count(), 1);
+            assert_eq!(code.matches("ws_cut_by_picture(v.ids.y, p)").count(), 1);
         }
         assert!(!every_look().contains("var there"));
+        // A zone's leaf that comes softly: each of the four places is there once, whatever moves and mirrors.
+        for moves in [false, true] {
+            let code = group(&[shader("leaf", moves), shader("fern", false)], Alpha::Mask);
+            let soft = comes_softly().into_iter().fold(code, |code, (from, to)| {
+                assert_eq!(code.matches(from).count(), 1, "{from}");
+                code.replacen(from, &to, 1)
+            });
+            check(&soft);
+            check(&halved(&soft));
+        }
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             check(&group(&[], alpha));
             check(&halved(&group(&[], alpha)));

@@ -974,10 +974,56 @@ impl Kind {
             ..*m
         });
         let mut rows: Vec<_> = rows.collect();
+        for (i, part) in self.comes.iter().enumerate() {
+            self.soft_ones(i).for_each(|m| rows[m].textures[15] = MaterialRow::comes(*part));
+        }
         if let Some(f) = &self.floor {
             f.wear(&mut rows);
         }
         pools.write_materials(t.materials, &rows);
+    }
+
+    /// The materials of one of its jobs that come in softly: they are cut out. One with sixteen pictures has no room to say
+    /// how far, but none of ours has that many.
+    fn soft_ones(&self, job: usize) -> impl Iterator<Item = usize> {
+        let f = &self.facts;
+        let is_cut_out = |k: u32| k != SKY && Variant::from_bits(k as u8).alpha == Alpha::Mask;
+        let looks = f.looks.iter().zip(&f.materials).enumerate();
+        let all = looks.filter(move |(_, (l, m))| l.job == job as u32 && m.textures[15] == NONE);
+        all.filter(move |_| f.jobs.get(job).is_some_and(|j| is_cut_out(j.kind))).map(|(i, _)| i)
+    }
+
+    /// Can the look that all zones share draw all that one of its jobs does? That cuts by the first picture, unless it
+    /// repeats: strewn leaves and foam are cut by something else.
+    fn is_cut_by_picture(&self, job: usize) -> bool {
+        let repeats = |m: usize| match self.facts.materials[m].textures[0] {
+            NONE => false,
+            first => self.facts.textures.get(first as usize).is_some_and(|t| t[2] & 2 != 0),
+        };
+        let mut all = self.soft_ones(job).peekable();
+        all.peek().is_some() && !all.any(repeats)
+    }
+
+    /// Moves those of its shaders on that came after the first pictures: until then the painted look stood there.
+    pub(super) fn come_softly(&mut self, r: &Renderer, dt: f32) {
+        const SECONDS: f32 = 1.2;
+        let Some(t) = self.at.tables else { return };
+        // What nobody has written says that all is in.
+        self.comes.resize(self.jobs.len(), 1.0);
+        for (i, &h) in self.jobs.iter().enumerate().filter(|j| *j.1 != Handle::NONE) {
+            let part = match r.pipelines.state(h) {
+                State::Ready => (self.comes[i] + dt / SECONDS).min(1.0),
+                State::Dropped => self.comes[i],
+                _ => 0.0,
+            };
+            if part == self.comes[i] {
+                continue;
+            }
+            self.comes[i] = part;
+            for m in self.soft_ones(i) {
+                r.pools.write_comes(t.materials + m as u32, part * part * (3.0 - 2.0 * part));
+            }
+        }
     }
 
     /// Which draw list each material is on: that of its own shader, or a baked one.
@@ -1017,8 +1063,10 @@ impl Kind {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
         };
         self.own = own;
+        let shares = |job| r.shares_cuts && self.is_cut_by_picture(job);
+        let made: Vec<_> = (0..self.jobs.len()).map(|i| own.has(&self.facts, i) && !shares(i)).collect();
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| own.has(&self.facts, j.0) && needs::rung_of(j.1.0) == rung) {
+        for (i, (job, code)) in jobs.filter(|j| made[j.0] && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, uses, code, now)

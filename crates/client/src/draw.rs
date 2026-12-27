@@ -22,7 +22,7 @@ use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
-use crate::camera::{Camera, Edge, Input, WorldPos, keys};
+use crate::camera::{Camera, Edge, Input, WorldPos, further, keys};
 use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
@@ -38,7 +38,7 @@ use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
 use crate::needs::Shaders;
 use crate::others::Other;
-use crate::params::{Choice, Mode, Params};
+use crate::params::{Choice, Mode, Params, makers_of};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
 use crate::share::{Machine, Share, Taken};
@@ -66,6 +66,8 @@ const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
 /// so nobody sees the shape of one.
 const PLANT_ERROR: f32 = 6.0;
+/// Seconds from one picture to the next on most screens.
+const BEAT: f32 = 1.0 / 60.0;
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
@@ -351,6 +353,8 @@ struct App {
     /// `Params::between`, or what a test says, and so many pictures ago the world was drawn.
     between: u32,
     whole_ago: u32,
+    /// The camera of the frame before.
+    was_at: Option<(WorldPos, Quat)>,
     /// `Params::early`, or what a test says.
     early: bool,
     /// Judge detail from here and not from the camera.
@@ -1322,6 +1326,8 @@ impl App {
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.shown_time, self.clock];
             if !moves {
+                // Else that was for a picture that isn't between two worlds after all.
+                w.update_rest(r, &mut self.parts);
                 w.update(r, [here, eye], times, &mut self.parts, self.early);
             }
         }
@@ -1428,17 +1434,34 @@ impl App {
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
         r.pools.write_for_nothing(&r.gpu, self.writes);
+        // Pictures for comparing are of one moment. And what one sees through leaves no depth, so the water that somebody is in
+        // would lie under them: then each picture is drawn with its world.
+        let feet = self.camera.at.pos.y - touch::EYES;
+        let is_wet = self.walking && self.hero.water(r).is_some_and(|water| water > feet);
+        r.apart = self.between > 1 && !self.still && !is_wet;
+        // What is drawn now is seen in the pictures after this one, so it is drawn from where the camera is in the middle of
+        // them. If it goes another way after all, less than it has moved has to be drawn out at the picture's edge.
+        let times = (self.between as f32 + 1.0) / 2.0 * (BEAT / dt).min(1.0);
+        let (at, rotation) = further(self.was_at.unwrap_or((here, turn)), (here, turn), times);
+        self.was_at = Some((here, turn));
+        let next = View { cell: at.cell, pos: at.pos, rotation, ..view };
         let moved = if moves { r.draw_between(&view) } else { None };
         self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
-        let report = moved.unwrap_or_else(|| r.draw(&view, self.sent + 1));
+        let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
         if report.drawn {
             self.drawn_raf = raf;
         }
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r)) && self.thin.is_calm();
-        if let Some(w) = &mut self.world {
+        // The picture after a new world has time for it: that draws none.
+        let later = r.apart && report.drawn && self.whole_ago == 0;
+        if let Some(w) = self.world.as_mut().filter(|_| !later) {
+            let before = r.pools.written();
             w.update_rest(r, &mut self.parts);
+            if r.apart && r.pools.written() > before {
+                r.send_written();
+            }
         }
         let world = self.world.as_ref();
         let ready = r.pipelines.scheduler().counts().ready;
@@ -1886,7 +1909,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers, ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1954,6 +1977,9 @@ async fn run(
     let word = |name| get(data, name).as_string().unwrap_or_default();
     let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    let navigator = get(scope, "navigator");
+    let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
+    params.makers.get_or_insert(makers_of(&browser));
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
@@ -1964,7 +1990,7 @@ async fn run(
         .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
     tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
-    let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
+    let memory = get(&navigator, "deviceMemory").as_f64();
     let phone = get(data, "phone").is_truthy();
     // The files come in while the card gets ready.
     let loading = params
@@ -1985,7 +2011,7 @@ async fn run(
     let limits = Limits {
         live: params.cap,
         // A helper makes them one after another, and which is next is better said as late as can be.
-        outstanding: if params.makers > 0 { 1 } else { params.compiles },
+        outstanding: if params.makers > Some(0) { 1 } else { params.compiles },
         ..Limits::default()
     };
     let mut size;
@@ -1995,7 +2021,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers, ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
@@ -2007,6 +2033,7 @@ async fn run(
     renderer.most_in_flight = 1; // until everything is in, see `progress`
     (renderer.stop, renderer.reads) = (params.stop, u64::from(params.reads));
     renderer.edges = params.edges;
+    renderer.shares_cuts = params.shared && params.floors;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
@@ -2194,6 +2221,7 @@ async fn run(
         writes: 0,
         between: params.between,
         whole_ago: 0,
+        was_at: None,
         early: params.early,
         detail_from: None,
         hiding: Hiding::default(),

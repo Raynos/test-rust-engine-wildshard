@@ -42,6 +42,16 @@ impl WorldPos {
     }
 }
 
+/// Where a camera will be that goes on as it went from `was` to `is`, this many `times` as far. One that was put elsewhere,
+/// or thrown around, goes nowhere from there.
+pub fn further(was: (WorldPos, Quat), is: (WorldPos, Quat), times: f32) -> (WorldPos, Quat) {
+    let (step, turn) = (is.0.from(was.0), is.1 * was.1.inverse());
+    if step.length() > 3.0 || turn.w.abs() < 0.99 || !times.is_finite() {
+        return is;
+    }
+    (is.0.moved(step * times), (Quat::IDENTITY.slerp(turn, times) * is.1).normalize())
+}
+
 /// Held keys, as bits. The page and the drawing worker share them.
 pub mod keys {
     pub const FORWARD: i32 = 1;
@@ -270,6 +280,21 @@ impl Camera {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_camera_goes_on_as_it_went() {
+        let at = |x: f32, yaw: f32| (WorldPos::new([0, 0], Vec3::new(x, 2.0, 5.0)), Quat::from_rotation_y(yaw));
+        let (pos, turn) = further(at(1.0, 0.1), at(1.5, 0.14), 1.5);
+        assert!((pos.pos.x - 2.25).abs() < 1e-5 && turn.angle_between(at(0.0, 0.2).1) < 2e-3);
+        // Over the border of a cell too.
+        let edge = CELL_METRES / 2.0;
+        let (pos, _) = further(at(edge - 0.7, 0.0), at(edge - 0.2, 0.0), 1.0);
+        assert!(pos.cell == [1, 0] && (pos.pos.x - (0.3 - edge)).abs() < 1e-3);
+        // Put elsewhere, thrown around, or no time between the two.
+        for (was, times) in [(at(9.0, 0.14), 1.5), (at(1.5, 1.0), 1.5), (at(1.0, 0.1), f32::INFINITY)] {
+            assert_eq!(further(was, at(1.5, 0.14), times), at(1.5, 0.14));
+        }
+    }
+
     use super::*;
 
     #[test]

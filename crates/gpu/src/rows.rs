@@ -94,6 +94,14 @@ pub struct MaterialRow {
     pub textures: [u32; 16],
 }
 
+impl MaterialRow {
+    /// How far its own shader has come in over the painted look, 0 to 1, in the place of a last picture that it hasn't.
+    /// Whole is what stands there anyway. `ws_comes` reads it.
+    pub fn comes(part: f32) -> u32 {
+        0xffff_0000 | (part.clamp(0.0, 1.0) * 65535.0).round() as u32
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct InstanceRow {
@@ -878,10 +886,12 @@ impl View {
         let cells = [0, 1].map(|k| (self.cell[k] - old.cell[k]) as f32 * CELL_METRES);
         let step = Vec3::new(cells[0], 0.0, cells[1]) + self.pos - old.pos;
         let axis = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]) * old.near;
-        [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
+        let mut moves = [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
             let c = to_clip * v.extend(0.0);
             [c.x, c.y, 0.0, c.w]
-        })
+        });
+        moves[0][2] = self.near;
+        moves
     }
 }
 
