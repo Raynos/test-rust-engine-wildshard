@@ -2,7 +2,7 @@
 // engine, in the folders of a laid out release (`prepare.ts`). What a Mac makes in 0.2 s takes an iPhone 1 to 5 s, so a helper can be
 // made as slow, and a phone may be locked on the way: then all its workers stand still, what was on the line never comes, and the
 // graphics card forgets to answer.
-//   PLAYWRIGHT=... [WEBKIT=...] node tools/pages/cold.ts <site> <data> chrome|safari [--slow=<ms a shader>] [--refused] [--sleep=<from second>,<seconds>] [--line=<Mbit/s>] [--also=<more of the address>]
+//   PLAYWRIGHT=... [WEBKIT=...] node tools/pages/cold.ts <site> <data> chrome|safari [--slow=<ms a shader>] [--refused] [--sleep=<from second>,<seconds>] [--line=<Mbit/s>] [--also=<more of the address>] [--then=<seconds in flight>]
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -91,6 +91,14 @@ try {
   const took = flew ? flew - woke : Infinity;
   bad = Number(took > MOST);
   console.log(`${bad ? 'RED  ' : 'GREEN'} ${engine}, fresh=${fresh}${slow ? `, ${slow} ms more a shader` : ''}${refused ? ', the helper refused' : ''}${naps ? `, locked from ${from} for ${naps} s` : ''}: ${flew ? `could fly ${took.toFixed(1)} s after ${woke ? 'it woke' : 'it began'}` : `no flight in ${at().toFixed(0)} s`}; ${pipes.length} shaders until then, ${await ask('zoned[1]')} of them of zones; ${loads} loads; maker.js asked for ${s.asked.filter((a) => /maker\.js/.test(a.name)).length} times${whys.length ? `; the helper: ${whys.join(', ')}` : ''}; reports ${await ask('JSON.stringify(reports.map((r) => r.slice(0, 2)))')}`);
+  // In flight: how long no picture went to the card, and how it was between two shaders that the drawing card made itself.
+  if (flew && given('then')) {
+    await sleep(Number(given('then')) * 1000);
+    const all = JSON.parse(await ask('JSON.stringify(made)') ?? '[]') as any[], sent = all.flatMap((m) => m.sent ?? []).sort((a, b) => a - b), own = all.filter((m) => m.why === 'no helper').map((m) => [m.at, m.at + m.own_ms]).sort((a, b) => a[0] - b[0]);
+    const gaps = sent.slice(1).map((t, i) => t - sent[i]!), since = sent.at(-1)! - Number(given('then')) * 1000, late = own.filter(([from]) => from! > since);
+    const between = late.slice(1).map(([from], i) => Math.round(from! - late[i]![1]!)), drew = late.slice(1).map(([from], i) => sent.filter((t) => t > late[i]![1]! && t < from!).length);
+    console.log(`      then ${given('then')} s in flight: longest without a picture ${Math.max(...gaps.filter((_, i) => sent[i]! > since))} ms; ${late.length} shaders without a helper, longest ${Math.round(Math.max(0, ...late.map(([a, b]) => b! - a!)))} ms, between two of them ${between.length ? `${Math.min(...between)} to ${Math.max(...between)} ms and at least ${Math.min(...drew)} pictures` : 'nothing'}; ${all.filter((m) => m.helper_ms !== undefined && !m.why).length} by a helper`);
+  }
   // What came of the world's files more than once, as after a start anew.
   let twice = 0;
   for (const name of new Set(s.asked.map((a) => a.name).filter((n) => n.startsWith('data/')))) {

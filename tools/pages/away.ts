@@ -131,21 +131,35 @@ try {
   }
   says(big !== null && await pools() === big, `after them the pools are ${await pools()} bytes, before them ${big}`);
   // The card dies after a return. A new one may come at once, at the third try, or never, or it may never answer: then the page loads
-  // itself anew, twice, and the third time it says what is wrong.
+  // itself anew, twice, and the third time it says what is wrong. Somebody is far from where one starts, with the menu, hears of it
+  // while it lasts, and goes on at the same place without pressing anything.
+  await p.goto(`${s.url}?low=1&menu=1`, { waitUntil: 'commit' });
+  const FLYING = 'window.menu?.mode() === "flying" && window.engine2?.canFly?.() && window.loadingScreen.counts().frames > 30';
+  if (!await until('window.menu && window.engine2?.canFly?.()', 240_000)) says(false, 'with the menu: it never got there');
+  await ask('(window.menu.fly(), 0)');
+  await until(FLYING, 60_000);
+  await ask('window.menu.goTo("village", [0, 0, 0, 60, 14, -40, 1.2, -0.2]).then(() => 0)');
+  await sleep(3000);
+  type Place = { cell: number[]; x: number; y: number; z: number; heading: number };
+  const stood: Place = await ask('window.engine2.place()');
   for (const [refuses, ends, mutes] of [[0, 'stays', 0], [2, 'stays', 0], [0, 'anew', 1], [99, 'anew', 0], [99, 'says so', 0]] as const) {
     await ask('(window.stays = true, away(true), 0)');
     await sleep(LAST_MS);
     await ask('(away(false), 0)');
     await sleep(800);
     await ask(`(window.drew = window.loadingScreen.counts().frames, card.postMessage({ dies: ${refuses}, mutes: ${mutes} }), 0)`);
-    const from = Date.now(), what = `the card goes away after a return, and ${mutes ? 'the new one never answers' : refuses === 99 ? 'the page gets no other' : `${refuses} requests get none`}`, after = () => `${((Date.now() - from) / 1000).toFixed(1)} s`;
+    const line = async () => { for (const from = Date.now(); Date.now() - from < 3000; await sleep(50)) if (/Graphics card lost/.test(String(await ask('document.querySelector("#states[data-shown]")?.textContent ?? ""')))) return Date.now() - from; return null; };
+    const from = Date.now(), heard = ends === 'stays' ? 0 : await line(), what = `the card goes away after a return, and ${mutes ? 'the new one never answers' : refuses === 99 ? 'the page gets no other' : `${refuses} requests get none`}`, after = () => `${((Date.now() - from) / 1000).toFixed(1)} s`;
     if (ends === 'stays') {
       const flies = await until('["running", "loading"].includes(window.engine2.state()) && window.loadingScreen.counts().frames > window.drew + 30', 60_000);
       says(flies && await ask('window.stays') === true && await pools() === big, `${what}: ${flies ? `it flies again after ${after()}, in the same page, with ${await pools()} bytes of pools` : 'it never flies again'}`);
       if (!flies) break;
     } else if (ends === 'anew') {
-      const anew = await until('window.stays === undefined && document.readyState !== "loading"', 40_000), when = after(), flies = anew && await until('window.engine2?.canFly?.()', 240_000);
-      says(anew && flies, `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one can fly after ${after()}` : 'and nobody can fly'}`);
+      const anew = await until('window.stays === undefined && document.readyState !== "loading"', 40_000), when = after(), flies = anew && await until(FLYING, 240_000), at: Place | null = flies ? await ask('window.engine2.place()') : null;
+      const off = at?.cell?.join() === stood.cell?.join() && at ? Math.hypot(at.x - stood.x, at.y - stood.y, at.z - stood.z) : Infinity, turned = at ? Math.abs(at.heading - stood.heading) : Infinity;
+      says(heard !== null && heard < 1600, `${what}: ${heard === null ? 'the player hears nothing of it' : `the player hears of it after ${heard} ms`}`);
+      says(off < 1 && turned < 0.1, `${what}: the next page goes on ${off.toFixed(2)} m from there, turned by ${turned.toFixed(2)}, and says ${JSON.stringify(await ask('window.states?.healed() ?? null'))}`);
+      says(anew && flies, `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one flies after ${after()}` : 'and nobody can fly'}`);
       if (!flies) break;
     } else {
       const told = await until('window.stays === true && document.querySelector(".fault button")', 40_000);
