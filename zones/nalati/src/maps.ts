@@ -4,7 +4,7 @@ import type { Texture } from 'three';
 import { pixels } from '@engine2/sdk';
 import { DAY, paintOf } from '../shaders/common.ts';
 import { MAP, STONES } from '../shaders/land.ts';
-import { HILLS, KNOLLS, RANGE, type Wall } from '../shaders/sky.ts';
+import { CUTS, HILLS, KNOLLS, RANGE, type Wall } from '../shaders/sky.ts';
 import { G } from './room/gfx/globals.ts';
 import { baseHeight, farForest, farGully, WATER_Y } from './room/world/layout.ts';
 import { groundMaps, STONE_N } from './room/world/ground-paint.ts';
@@ -146,21 +146,36 @@ export function country(): { ranges: Texture; hills: Texture; knolls: Texture } 
   const SIDE = 144, LOOP = SIDE * 4, sizes: number[] = [250, 262, 276, 291]; for (let s = 307; s < 9000; s *= s < 700 ? 1.05 : s < 3600 ? 1.036 : 1.13) sizes.push(s);
   const place = (r: number, k: number): [number, number] => { const s = sizes[r], t = (k % SIDE) / SIDE * 2 - 1; return [[t * s, -s], [s, t * s], [-t * s, s], [-s, -t * s]][Math.floor(k / SIDE) % 4] as [number, number]; };
   const at = (r: number, k: number): number => Math.min(sizes.length - 1, Math.max(0, r)) * LOOP + ((k + LOOP) % LOOP);
-  /** The land's rings. Up to `full` metres it sinks away: what is cut off at its near side goes on downwards as land, not as streaks. */
-  const land = (full: number): Float64Array => {
-    const P = new Float64Array(sizes.length * LOOP * 9);
+  /** How far off one kind of land ends and the next begins, by direction (the turn from +x towards +z). */
+  type Cut = (turn: number) => number;
+  const TURNS = 1024, STEP = 10, height = (x: number, z: number): number => { const base = baseHeight(x, z); return base + farCrag(x, z, base); };
+  /** A closed line round the zone between two distances that runs behind the ridges, on ground that a hill hides from the middle: so each hill's face stays on one wall. Where all is in
+   *  sight it keeps to the lowest ground, and each metre in or out costs a little. */
+  const valleys = ([from, to]: readonly [number, number]): Cut => {
+    const n = Math.round((to - from) / STEP) + 1, cost = new Float64Array(TURNS * n), LOOPS = 3, back = new Uint8Array(TURNS * LOOPS * n); let sum = new Float64Array(n);
+    for (let t = 0; t < TURNS; t++) for (let i = 0, a = t / TURNS * Math.PI * 2, seen = -1; i < n; i++) { const d = from + i * STEP, y = height(Math.cos(a) * d, Math.sin(a) * d), rise = (y - eye) / d; cost[t * n + i] = Math.max(0, y + 10) * (rise < seen ? .1 : 1); seen = Math.max(seen, rise); }
+    // (three times round, and the middle one counts: so its end meets its beginning)
+    for (let t = 0; t < TURNS * LOOPS; t++) { const next = new Float64Array(n); for (let i = 0; i < n; i++) { let best = Infinity; for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { const c = sum[j] + Math.abs(i - j) * STEP * .1; if (c < best) { best = c; back[t * n + i] = j; } } next[i] = best + cost[t % TURNS * n + i]; } sum = next; }
+    const line = new Float64Array(TURNS); let i = sum.indexOf(Math.min(...sum)); for (let t = TURNS * LOOPS - 1; t >= TURNS; t--) { if (t < TURNS * 2) line[t - TURNS] = from + i * STEP; i = back[t * n + i]; }
+    return (turn) => { const u = ((turn / Math.PI / 2 % 1) + 1) % 1 * TURNS, k = Math.floor(u); return mix(line[k % TURNS], line[(k + 1) % TURNS], u - k); };
+  };
+  const own: Cut = () => CUTS.own, everywhere: Cut = () => Infinity, hills = valleys(CUTS.hills), beyond = valleys(CUTS.ranges);
+  /** The land's rings. Nearer than `from` it sinks away: what is cut off at its near side goes on downwards as land, not as streaks. */
+  const land = (from: Cut | null): Float64Array => {
+    const P = new Float64Array(sizes.length * LOOP * 9), low = new Float64Array(sizes.length * LOOP);
     for (let r = 0; r < sizes.length; r++) for (let k = 0; k < LOOP; k++) {
-      const [x, z] = place(r, k), base = baseHeight(x, z), top = r < 5 ? base : base + farCrag(x, z, base), y = full ? mix(-60, top, smooth(full * .7, full, Math.hypot(x, z))) : top;
-      P.set([x, y, z, farForest(x, z, y), farGully(x, z)], at(r, k) * 9);
-  }
-  for (let r = 0; r < sizes.length; r++) for (let k = 0; k < LOOP; k++) {
-    const o = at(r, k) * 9, near = [at(r, k + 1), at(r, k - 1), at(r - 1, k), at(r + 1, k)].map((i) => P.subarray(i * 9, i * 9 + 3));
-    const [e, w, i, f] = near, a = [e[0] - w[0], e[1] - w[1], e[2] - w[2]], b = [f[0] - i[0], f[1] - i[1], f[2] - i[2]];
-    let N = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const l = Math.hypot(...N) * (N[1] < 0 ? -1 : 1); N = N.map((v) => v / l);
-    const mean = near.reduce((s, q) => s + q[1] / 4, 0), far = near.reduce((s, q) => s + Math.hypot(q[0] - P[o], q[2] - P[o + 2]) / 4, 0);
-    P.set([...N, Math.min(1.12, Math.max(.5, .8 + (P[o + 1] - mean) * .045 * 26 / Math.max(far, 1)))], o + 5);
-  }
-  return P;
+      const [x, z] = place(r, k), base = baseHeight(x, z), top = r < 5 ? base : base + farCrag(x, z, base), cut = from?.(Math.atan2(z, x)), y = cut ? mix(-60, top, smooth(cut * .7, cut, Math.hypot(x, z))) : top;
+      P.set([x, top, z, farForest(x, z, top), farGully(x, z)], at(r, k) * 9); low[at(r, k)] = y;
+    }
+    for (let r = 0; r < sizes.length; r++) for (let k = 0; k < LOOP; k++) {
+      const o = at(r, k) * 9, near = [at(r, k + 1), at(r, k - 1), at(r - 1, k), at(r + 1, k)].map((i) => P.subarray(i * 9, i * 9 + 3));
+      const [e, w, i, f] = near, a = [e[0] - w[0], e[1] - w[1], e[2] - w[2]], b = [f[0] - i[0], f[1] - i[1], f[2] - i[2]];
+      let N = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; const l = Math.hypot(...N) * (N[1] < 0 ? -1 : 1); N = N.map((v) => v / l);
+      const mean = near.reduce((s, q) => s + q[1] / 4, 0), far = near.reduce((s, q) => s + Math.hypot(q[0] - P[o], q[2] - P[o + 2]) / 4, 0);
+      P.set([...N, Math.min(1.12, Math.max(.5, .8 + (P[o + 1] - mean) * .045 * 26 / Math.max(far, 1)))], o + 5);
+    }
+    low.forEach((y, i) => { P[i * 9 + 1] = y; });   // (its slopes and its wood are those of the land as it stands)
+    return P;
   };
   const colour = (q: Float64Array, d: number, dir: number[]): C => {
     away = d; const [x, y, z, forest, gully] = q, l = Math.hypot(q[5], q[6], q[7]), N = [q[5] / l, q[6] / l, q[7] / l];
@@ -189,53 +204,54 @@ export function country(): { ranges: Texture; hills: Texture; knolls: Texture } 
     return blend(c, blend(times(DAY.fog, blend([.7, .84, 1.02], [1, 1, 1], smooth(0, .8, f))), DAY.fogSun, warm), f);
   };
   const river = (q: Float64Array): boolean => q[2] > 96 && q[2] < 262 && Math.abs(q[0]) < 1500 && q[1] <= WATER_Y;
-  return { ranges: painted(RANGE, 4096, 512, 'ranges'), hills: painted(HILLS, 4096, 256, 'hills'), knolls: painted(KNOLLS, 4096, 256, 'knolls') };
-  function painted(wall: Wall, width: number, height: number, name: string): Texture {
-    const out = new Uint8Array(width * height * 4), P = land(wall.full);
+  return { ranges: painted(RANGE, 512, 'ranges', beyond, everywhere), hills: painted(HILLS, 256, 'hills', hills, beyond), knolls: painted(KNOLLS, 256, 'knolls', own, hills) };
+  /** The land from one cut to the next, as a picture for its wall. */
+  function painted(wall: Wall, height: number, name: string, from: Cut, until: Cut): Texture {
+    const width = 4096, out = new Uint8Array(width * height * 4), P = land(from);
     const q = new Float64Array(9), last = new Float64Array(9), here = new Float64Array(9);
     // Which way column `i` looks (a fraction lies within it), and between which two points of each ring. Texture u is the turn from +x towards +z.
     const way = (i: number): { cx: number; cz: number; k0: number; kf: number } => {
       const a = i / width * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), wide = Math.max(Math.abs(cx), Math.abs(cz)), ux = cx / wide, uz = cz / wide;
       const side = uz <= -1 + 1e-12 ? 0 : ux >= 1 - 1e-12 ? 1 : uz >= 1 - 1e-12 ? 2 : 3, k = side * SIDE + ([ux, uz, -ux, -uz][side] + 1) / 2 * SIDE, k0 = Math.floor(k); return { cx, cz, k0, kf: k - k0 };
-  };
-  const rowOf = (x: number, y: number, z: number): number => { const d = Math.hypot(x, z), rise = y - eye; return d >= wall.to ? 0 : (rise / Math.hypot(d, rise) - wall.low) / (wall.high - wall.low) * height; };
-  /** How high the skyline stands there, in rows. */
-  const skyline = (i: number): number => {
-    const { k0, kf } = way(i); let top = 0, a = [0, 0, 0];
-    for (let r = 0; r < sizes.length; r++) {
-      const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9, b = [0, 1, 2].map((c) => mix(P[p0 + c], P[p1 + c], kf));
-      for (let s = r ? 1 : 6; s <= 6; s++) top = Math.max(top, rowOf(mix(a[0], b[0], s / 6), mix(a[1], b[1], s / 6), mix(a[2], b[2], s / 6)));
-      a = b;
-    }
-    return top;
-  };
-  // A column is about 3 pixels wide on the screen. So each texel at the ridge says how much of it the ridge covers, or the skyline has steps.
-  const FINE = 8;
-  let highest = 0;
-  for (let i = 0; i < width; i++) {
-    const { cx, cz, k0, kf } = way(i + .5);
-    let row = 0;
-    for (let r = 0; r < sizes.length && row < height; r++) {
-      const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9; for (let c = 0; c < 9; c++) here[c] = mix(P[p0 + c], P[p1 + c], kf);
-      const parts = r ? 24 : 1;
-      for (let s = 1; s <= parts && row < height; s++) {
-        for (let c = 0; c < 9; c++) q[c] = r ? mix(last[c], here[c], s / parts) : here[c];
-        if (river(q)) q[1] = WATER_Y;
-        const d = Math.hypot(q[0], q[2]), rise = q[1] - eye, sine = rise / Math.hypot(d, rise), top = (sine - wall.low) / (wall.high - wall.low) * height;
-        if (top <= row || d >= wall.to) continue;
-        const flat = Math.sqrt(1 - sine * sine), c = colour(q, Math.hypot(d, rise), [cx * flat, sine, cz * flat]);
-        for (; row < top && row < height; row++) out.set([screen(c[0]), screen(c[1]), screen(c[2]), 255], (row * width + i) * 4);
+    };
+    const rowOf = (x: number, y: number, z: number, end: number): number => { const d = Math.hypot(x, z), rise = y - eye; return d >= end ? 0 : (rise / Math.hypot(d, rise) - wall.low) / (wall.high - wall.low) * height; };
+    /** How high the skyline stands there, in rows. */
+    const skyline = (i: number): number => {
+      const { k0, kf } = way(i), end = until(i / width * Math.PI * 2); let top = 0, a = [0, 0, 0];
+      for (let r = 0; r < sizes.length; r++) {
+        const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9, b = [0, 1, 2].map((c) => mix(P[p0 + c], P[p1 + c], kf));
+        for (let s = r ? 1 : 6; s <= 6; s++) top = Math.max(top, rowOf(mix(a[0], b[0], s / 6), mix(a[1], b[1], s / 6), mix(a[2], b[2], s / 6), end));
+        a = b;
       }
-      last.set(here);
+      return top;
+    };
+    // A column is about 3 pixels wide on the screen. So each texel at the ridge says how much of it the ridge covers, or the skyline has steps.
+    const FINE = 8;
+    let highest = 0;
+    for (let i = 0; i < width; i++) {
+      const { cx, cz, k0, kf } = way(i + .5), far = until((i + .5) / width * Math.PI * 2);
+      let row = 0;
+      for (let r = 0; r < sizes.length && row < height; r++) {
+        const p0 = at(r, k0) * 9, p1 = at(r, k0 + 1) * 9; for (let c = 0; c < 9; c++) here[c] = mix(P[p0 + c], P[p1 + c], kf);
+        const parts = r ? 24 : 1;
+        for (let s = 1; s <= parts && row < height; s++) {
+          for (let c = 0; c < 9; c++) q[c] = r ? mix(last[c], here[c], s / parts) : here[c];
+          if (river(q)) q[1] = WATER_Y;
+          const d = Math.hypot(q[0], q[2]), rise = q[1] - eye, sine = rise / Math.hypot(d, rise), top = (sine - wall.low) / (wall.high - wall.low) * height;
+          if (top <= row || d >= far) continue;
+          const flat = Math.sqrt(1 - sine * sine), c = colour(q, Math.hypot(d, rise), [cx * flat, sine, cz * flat]);
+          for (; row < top && row < height; row++) out.set([screen(c[0]), screen(c[1]), screen(c[2]), 255], (row * width + i) * 4);
+        }
+        last.set(here);
+      }
+      // Colour goes on above the skyline, so its edge never takes a dark rim.
+      const end = Math.max(0, row - 1) * width + i; for (let j = row; j < height; j++) out.set([out[end * 4], out[end * 4 + 1], out[end * 4 + 2], 0], (j * width + i) * 4);
+      const tops = Array.from({ length: FINE }, (_, f) => skyline(i + (f + .5) / FINE)), from = Math.max(0, Math.floor(Math.min(...tops))), to = Math.min(height, Math.max(row, Math.ceil(Math.max(...tops))));
+      highest = Math.max(highest, to);
+      for (let j = from; j < to; j++) out[(j * width + i) * 4 + 3] = Math.round(tops.reduce((s, t) => s + clamp(t - j), 0) / FINE * 255);
     }
-    // Colour goes on above the skyline, so its edge never takes a dark rim.
-    const end = Math.max(0, row - 1) * width + i; for (let j = row; j < height; j++) out.set([out[end * 4], out[end * 4 + 1], out[end * 4 + 2], 0], (j * width + i) * 4);
-    const tops = Array.from({ length: FINE }, (_, f) => skyline(i + (f + .5) / FINE)), from = Math.max(0, Math.floor(Math.min(...tops))), to = Math.min(height, Math.max(row, Math.ceil(Math.max(...tops))));
-    highest = Math.max(highest, to);
-    for (let j = from; j < to; j++) out[(j * width + i) * 4 + 3] = Math.round(tops.reduce((s, t) => s + clamp(t - j), 0) / FINE * 255);
-  }
-  if (highest > height * .97) throw new Error(`the painted ${name} reach row ${highest} of ${height}, where the sky fades them out`);
-  return asIs(pixels(out, width, height, { srgb: true, wrap: 'repeat', name }));
+    if (highest > height * .97) throw new Error(`the painted ${name} reach row ${highest} of ${height}, where the sky fades them out`);
+    return asIs(pixels(out, width, height, { srgb: true, wrap: 'repeat', name }));
   }
 }
 /** A picture at half its size, each pixel the mean of four. */

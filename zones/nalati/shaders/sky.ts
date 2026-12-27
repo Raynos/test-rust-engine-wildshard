@@ -1,18 +1,19 @@
 // The sky at the zone's one hour (common.ts), with the snow ranges painted into it (the room: world/sky.ts and world/ranges.ts).
 import { CLOUDS, DAY, shader, v3 } from './common.ts';
 
-/** A picture of far land: all the way round, from this far below the horizon to this far above (as sines), painted from the zone's middle at `eye` metres, of what lies
- *  up to `to` metres off; nearer than `full` it sinks away, for another picture has it. It stands `wall` metres away, so the land shifts as one walks. */
-export interface Wall { low: number; high: number; eye: number; wall: number; full: number; to: number }
+/** A picture of far land: all the way round, from this far below the horizon to this far above (as sines), painted from the zone's middle at `eye` metres. It stands
+ *  `wall` metres away, so the land shifts as one walks. */
+export interface Wall { low: number; high: number; eye: number; wall: number }
 /** An eye further out than `out`, or higher than `up`, counts as if it were there: then the look never runs off the picture, and from high up it doesn't sink under
  *  the horizon. */
 const EYE = { out: 360, up: 120 } as const;
 /** The snow ranges. Of 1.3 to 3.2 km, 2 km keeps the skyline nearest to the room's. */
-export const RANGE: Wall & typeof EYE = { low: -.06, high: .42, eye: 20, wall: 2000, full: 900, to: 1e5, ...EYE };
-/** The green hills before them, where our neighbours stand and the room has land of its own. On one wall they were off by half as much again as on two. */
-export const HILLS: Wall = { low: -.1, high: .4, eye: 20, wall: 680, full: 540, to: 900 };
-/** What lies right behind our border sinks away as well: it stands there as real land. */
-export const KNOLLS: Wall = { low: -.1, high: .4, eye: 20, wall: 430, full: 420, to: 540 };
+export const RANGE: Wall & typeof EYE = { low: -.06, high: .42, eye: 20, wall: 2000, ...EYE };
+/** The green hills before them, where our neighbours stand and the room has land of its own. One wall for all of them was much further off than two. */
+export const HILLS: Wall = { low: -.1, high: .4, eye: 20, wall: 850 }, KNOLLS: Wall = { low: -.1, high: .4, eye: 20, wall: 520 };
+/** Which land goes to which wall. Nearer than `own` metres it stands there as real land. The other two cuts run round the zone behind the ridges, between these two
+ *  distances: a hill cut through its face shows as two, for its halves part as one walks. */
+export const CUTS = { own: 420, hills: [440, 860], ranges: [880, 1300] } as const;
 const lit = v3(DAY.cloudLit.map((v) => v * 1.55)), shade = v3(DAY.cloudShade), fog = v3(DAY.fog), fogSun = v3(DAY.fogSun), th = (1 - (.12 + (CLOUDS.cover - .3) * .95)).toFixed(4);
 
 /** One wall of far land. Its picture holds the air between the land and the middle. From an eye nearer to it there is less air, from one further off more: what
