@@ -196,7 +196,7 @@ impl Cast {
             let url = p.beside(zone, "wslife");
             let read = later(async move {
                 let file = crate::hero::fetch(&url, false).await?;
-                crate::ready::aside(move || Read::new(file)).await
+                crate::ready::aside(move || Read::new(&file)).await
             });
             self.comes = Some((zone.to_owned(), Stage::Fetched(read)));
         }

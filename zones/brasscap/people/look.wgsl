@@ -35,8 +35,9 @@ fn edge_on(b: BodyIn, way: vec3f, own: vec3f, sky: f32) -> vec3f {
   let edge = EDGE * max(face, line) * (smoothstep(0.8, 3.6, b.dist) * 0.55 + 0.45);
   return edge * min(EDGE_MOST / max(max(edge.r, edge.g), max(edge.b, 1e-3)), 1.0) * smoothstep(0.1, 0.6, sky);
 }
-// The surface's own folds are in `sky` already. `own` is what the edge takes of its colour.
-fn in_that_light(b: BodyIn, made: BodyOut, own: f32) -> BodyOut {
+// The surface's own folds are in `sky` already. Cloth alone falls off on the side that looks away; of the edge skin has
+// 0.8, hair 0.45 and an eye none.
+fn in_that_light(b: BodyIn, made: BodyOut, kind: u32) -> BodyOut {
   var o = made;
   let sky = o.sky;
   let away = max(-dot(b.nrm.xz, normalize(b.to_sun.xz)), 0.0);
@@ -44,13 +45,15 @@ fn in_that_light(b: BodyIn, made: BodyOut, own: f32) -> BodyOut {
   let bounced = BOUNCED.x * away * away + BOUNCED.y * down * down + BOUNCED.z * (1.0 - away * away - down * down);
   let sees = b.open + smoothstep(0.0, 0.1, b.open) * 0.5 * (1.0 - b.open);
   let way = edge_way(b);
-  o.color *= edge_fall(b, way);
+  if (kind == CLOTH) { o.color *= edge_fall(b, way); }
+  var edge = vec3f(0.0);
+  if (kind != EYE) { edge = edge_on(b, way, o.color * select(1.0, 0.6, kind == CLOTH), sky) * select(select(0.45, 0.8, kind == SKIN), 1.0, kind == CLOTH); }
   o.sky = sky * SKY_TIMES * sees / max(b.open, 0.02);
-  o.glow += o.color * (1.0 - o.metal) * BOUNCE * bounced * sky + edge_on(b, way, o.color * own, sky);
+  o.glow += o.color * (1.0 - o.metal) * BOUNCE * bounced * sky + edge;
   return o;
 }
 
-fn body_look(b: BodyIn) -> BodyOut { return in_that_light(b, body_made(b), select(1.0, 0.6, (b.kind & 7u) == CLOTH)); }
+fn body_look(b: BodyIn) -> BodyOut { return in_that_light(b, body_made(b), b.kind & 7u); }
 fn body_made(b: BodyIn) -> BodyOut {
   let kind = b.kind & 7u;
   let dye = (b.kind >> 3u) & 7u;
