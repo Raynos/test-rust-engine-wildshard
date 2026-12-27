@@ -586,7 +586,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // picture, and `writes: 119` makes so many calls more that send 64 bytes to the card for nothing.
 // `lead: 0.25` and `early: 1` are the address's for as long as the mode holds. `skip` leaves out single parts of
 // a picture: 1 everybody with bones, 2 the sky's own picture, 4 what the zones' own shaders draw,
-// 8 what is painted, 16 the sky, 32 the glow, 64 the last step, 128 the depth picture for hiding.
+// 8 what is painted, 16 the sky, 32 the glow, 64 the last step, 128 the depth picture for hiding. With 256 what is cut out
+// is painted too, and with 512 the painted look is the one of the first pictures, where there is one (`makers`).
 // `between: 0` or `2` is the address's, if that has it too. `repeat: 4` chooses and draws four times for one picture, so
 // that the card has no pause and its time says what the work is.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`

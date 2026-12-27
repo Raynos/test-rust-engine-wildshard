@@ -233,20 +233,7 @@ fn assemble(
              alpha = mix(alpha, s.alpha, keep);\n  }\n",
         );
     }
-    let cut = match alpha {
-        // A solid pixel has no use for alpha, so it carries `Looks::code`.
-        Alpha::Solid | Alpha::Mask => "  alpha = z.sky_ground.w;\n",
-        Alpha::Blend | Alpha::Add => "",
-    };
-    let mist = match alpha {
-        // Two looks can't be mixed in one pixel, so each pixel has one of them.
-        Alpha::Solid | Alpha::Mask => {
-            "      let sky = ws_sky_behind(v.clip.xy);\n      \
-             light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
-             if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n"
-        }
-        Alpha::Blend | Alpha::Add => "      alpha *= clear;\n",
-    };
+    let [cut, mist] = ends(alpha);
     let holes = if alpha == Alpha::Mask {
         hole(shaders)
     } else {
@@ -272,6 +259,67 @@ fn assemble(
         entry.push_str(&SUN_HOLES.replace("//@HOLE\n", &hole(shaders).replace("return vec4f(0.0);", "return;")));
     }
     join(if text.is_empty() { shaders } else { text }, sky, &entry)
+}
+
+/// What a pixel does with its opacity, and what mist does to it.
+fn ends(alpha: Alpha) -> [&'static str; 2] {
+    match alpha {
+        Alpha::Solid | Alpha::Mask => [
+            // A solid pixel has no use for alpha, so it carries `Looks::code`.
+            "  alpha = z.sky_ground.w;\n",
+            // Two looks can't be mixed in one pixel, so each pixel has one of them.
+            "      let sky = ws_sky_behind(v.clip.xy);\n      \
+             light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
+             if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n",
+        ],
+        Alpha::Blend | Alpha::Add => ["", "      alpha *= clear;\n"],
+    }
+}
+
+/// The painted look of what is cut out, for where a zone's own shader isn't there yet, or never comes. In nearly every zone
+/// the holes are where a material's first picture is clear, so this look can cut them too. Far away a small copy of the
+/// picture is mostly half clear, and a leaf would be gone: zones' own shaders ask for less there, and so does this.
+/// Whoever says `u` below 0 has no picture there. A picture that repeats is no leaf's: two zones have a cut-out with one,
+/// leaves strewn on a street and a water spout, which only their own shaders know how to cut. They stay away until then.
+const PICTURE_HOLE: &str = "  if (v.ids.y != BAKED && p.uv.x >= 0.0) {
+    let m = ws_materials[v.ids.y];
+    if (m.tex[0] != NONE) {
+      let row = ws_tex_table[m.tex[0]];
+      if ((row.z & 2u) != 0u) { discard; return vec4f(0.0); }
+      let size = row.w;
+      let across = max(length(p.ddx_uv), length(p.ddy_uv)) * f32(max(size & 0xffffu, size >> 16u));
+      let there = ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a * (1.0 + 0.16 * clamp(log2(max(across, 1.0)), 0.0, 6.0));
+      if (there < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }
+    }
+  }
+";
+
+/// The painted look of what is cut out by its picture.
+pub fn cut_by_picture() -> String {
+    let code = group(&[], Alpha::Mask);
+    let whole = hole(&[]);
+    // The first of the two: the other is the shadow picture's.
+    code.replacen(&whole, PICTURE_HOLE, 1)
+}
+
+/// One text for all that the painted look draws, solid, cut out or see-through: which one a cluster is its flags say. The
+/// same picture as from the three texts for one of them each. The card takes longer to draw with it, since anything might
+/// have a hole, but a phone makes it in the time that one of those takes, so the first pictures wear it.
+pub fn every_look() -> String {
+    // `cluster_flags` MASK, and BLEND and ADD.
+    let (cut_out, through) = ("((v.ids.z >> 24u) & 8u) != 0u", "((v.ids.z >> 24u) & 48u) != 0u");
+    let ([solid, thick], [_, thin]) = (ends(Alpha::Solid), ends(Alpha::Blend));
+    let code = floored();
+    let once = |code: String, was: &str, is: &str| {
+        debug_assert_eq!(code.matches(was).count(), 1, "{was}");
+        code.replacen(was, is, 1)
+    };
+    let code = once(code, solid, &format!("  if (!({through})) {{\n  {solid}  }}\n"));
+    let code = once(code, thick, &format!("      if ({through}) {{\n  {thin}      }} else {{\n{thick}      }}\n"));
+    // What is cut out has its level where a floor has the number of its picture.
+    let code = once(code, "if (layer == 0u) {", &format!("if (layer == 0u || {cut_out}) {{"));
+    let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}  }}\n");
+    once(code, "  p = ws_in_light(v, p);\n", &format!("{hole}  p = ws_in_light(v, p);\n"))
 }
 
 const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
@@ -495,6 +543,8 @@ pub fn own() -> Vec<Own> {
         }
     }
     put("painted look with floors".into(), floored());
+    put("painted look, cut out by its picture".into(), cut_by_picture());
+    put("painted look of everything".into(), every_look());
     put("sky".into(), sky(None));
     put("heroes".into(), crate::hero::code());
     put("light of a hero".into(), crate::hero::light_code());
@@ -652,6 +702,12 @@ mod tests {
         let floored = super::floored();
         check(&floored);
         assert_eq!(floored.matches("ws_floor(v, p, unlit)").count(), 1);
+        for code in [cut_by_picture(), every_look()] {
+            check(&halved(&code));
+            assert_eq!(check(&code).entry_points.iter().filter(|e| e.name == "fs").count(), 1);
+            assert_eq!(code.matches("ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).a").count(), 1);
+        }
+        assert!(!every_look().contains("var there"));
         for alpha in [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add] {
             check(&group(&[], alpha));
             check(&halved(&group(&[], alpha)));
@@ -784,7 +840,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 88, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 90, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

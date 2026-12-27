@@ -48,6 +48,10 @@ pub mod part {
     pub const TONE: u32 = 64;
     /// The depth picture that says what is hidden.
     pub const HIDING: u32 = 128;
+    /// The zones' own shaders for what is cut out: it is painted instead.
+    pub const CUT_OUT: u32 = 256;
+    /// The painted look's three texts, where there is the one that does for all: `wgsl::every_look`.
+    pub const SINGLE: u32 = 512;
 }
 
 /// Sizes the glow is added up from, each half the last, starting from half the screen.
@@ -149,6 +153,10 @@ struct Engine {
     cut: Vec<Later>,
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<Later>,
+    /// The same from one text, only where that one has to do for the first pictures: `wgsl::every_look`.
+    early: Vec<Later>,
+    /// Even without its zone's shader what is cut out has its holes.
+    cuts: bool,
     sky: Later,
     warp: Option<Later>,
     warp_layout: GpuBindGroupLayout,
@@ -1338,17 +1346,20 @@ impl Renderer {
                 Some(g) => self.pipelines.draw_with(g, frame),
                 None => None,
             };
+            let ready = ready.filter(|_| l.variant.alpha != Alpha::Mask || with(part::CUT_OUT));
             report.baked_lists += (l.group.is_some() && ready.is_none()) as u32;
             // The painted look can't cut by a picture, so whole squares would stand there for the leaves.
             // Until the shader that does is ready, there is nothing. Where none will come, they stay.
-            if ready.is_none() && coming && l.variant.alpha == Alpha::Mask {
+            if ready.is_none() && coming && l.variant.alpha == Alpha::Mask && !self.engine.cuts {
                 continue;
             }
             if !with(if ready.is_some() { part::OWN } else { part::BAKED }) {
                 continue;
             }
-            let baked = self.engine.baked[l.variant.bits() as usize].get();
-            let Some(pipeline) = ready.or(baked) else { continue };
+            let bits = l.variant.bits() as usize;
+            let early = self.engine.early.get(bits).and_then(Later::get);
+            let baked = self.engine.baked[bits].get().filter(|_| early.is_none() || with(part::SINGLE));
+            let Some(pipeline) = ready.or(baked).or(early) else { continue };
             main.set_pipeline(pipeline);
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
@@ -1750,16 +1761,30 @@ impl Engine {
             })));
         }
         let cut = orders.len();
+        let has_early = making.is_aside() && gpu.setup.floors;
+        for bits in 0..if has_early { 8 } else { 0 } {
+            let (module, start, has_f16) = (module.clone(), start.clone(), gpu.has_f16);
+            let d = WorldDescriptor::new(gpu, &pipeline_layout, Variant::from_bits(bits));
+            orders.push((When::First, Order::new(format!("painted look {bits}"), move || {
+                let m = module(with_halves(has_f16, wgsl::every_look().into()));
+                d.set_module(&m);
+                start(&d.whole, m)
+            })));
+        }
+        let early = orders.len() - cut;
 
         for bits in 0..8 {
             let (module, start) = (module.clone(), start.clone());
             let variant = Variant::from_bits(bits);
-            let has_floors = gpu.setup.floors && variant.alpha == Alpha::Solid;
+            let low = gpu.setup.floors;
             let (d, has_f16) = (WorldDescriptor::new(gpu, &pipeline_layout, variant), gpu.has_f16);
-            // What is cut out waits for its zone's shader in any case: see `draw_world`.
-            let when = if variant.alpha == Alpha::Mask { When::Rest } else { When::First };
+            let when = if has_early { When::Rest } else { When::First };
             orders.push((when, Order::new(format!("baked look {bits}"), move || {
-                let code = if has_floors { wgsl::floored() } else { wgsl::group(&[], variant.alpha) };
+                let code = match variant.alpha {
+                    Alpha::Solid if low => wgsl::floored(),
+                    Alpha::Mask if low => wgsl::cut_by_picture(),
+                    alpha => wgsl::group(&[], alpha),
+                };
                 let m = module(with_halves(has_f16, code.into()));
                 d.set_module(&m);
                 start(&d.whole, m)
@@ -1824,7 +1849,8 @@ impl Engine {
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
         let all = orders.len() + Cover::PIPELINES + trunks;
         let mut steps = making.make(orders, 0, all).await?;
-        let mut done = steps.split_off(cut);
+        let mut done = steps.split_off(cut + early);
+        let early = steps.split_off(cut);
         let warp = done.pop_if(|_| between);
         let small_sky = done.pop_if(|_| is_small);
         let tone = done.pop().expect_throw("tone");
@@ -1849,6 +1875,8 @@ impl Engine {
             asked,
             cut: steps,
             baked: done,
+            early,
+            cuts: gpu.setup.floors,
             sky,
             warp,
             warp_layout,

@@ -83,6 +83,10 @@ impl Making {
         Making { aside, ..Making::default() }
     }
 
+    pub fn is_aside(&self) -> bool {
+        self.aside
+    }
+
     /// `before` are there already, of `all`.
     pub async fn make(&mut self, orders: Vec<(When, Order<'static>)>, before: usize, all: usize) -> Result<Vec<Later>, String> {
         if !self.aside {
