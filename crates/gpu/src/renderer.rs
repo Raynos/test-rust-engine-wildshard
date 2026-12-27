@@ -1089,8 +1089,9 @@ impl Renderer {
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
         let is_mist = view.mist.is_some();
-        let there = self.make_sky_picture(is_mist || self.engine.small_sky.is_some());
+        let there = self.make_sky_picture(is_mist || view.is_beyond() || self.engine.small_sky.is_some());
         row.mist_from[2] = (is_mist && there) as i32;
+        row.up[3] *= there as u32 as f32;
         let scaled = [
             w,
             h,

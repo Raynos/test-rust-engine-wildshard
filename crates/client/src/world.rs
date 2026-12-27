@@ -66,7 +66,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, record_page, space_row};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, beyond_of, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -1034,10 +1034,12 @@ impl World {
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
     fn mean_space(&self, side: f32) -> ZoneRow {
         let lit = self.kinds.iter().map(|k| &k.brief).filter(|b| b.spaces > 0);
-        let rows = lit.map(|b| space_row(&b.space, &b.head.bounds));
+        let rows = lit.map(|b| (space_row(&b.space, &b.head.bounds), b.head.bounds));
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
         let mut warm = 0.0;
-        for mut row in rows {
+        for (mut row, bounds) in rows {
+            // How high one zone's haze stands is its own affair.
+            row.box_max[1] = bounds[4];
             // A zone whose haze has one colour has it towards the sun too, and no say in the power.
             if row.sun_fog[3] > 0.0 {
                 warm += 1.0;
@@ -1297,6 +1299,7 @@ impl World {
                 material,
                 from: from(s.cell),
                 share: s.share,
+                beyond: beyond_of(&k.brief, s.share),
             };
             shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));

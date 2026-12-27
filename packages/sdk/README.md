@@ -258,6 +258,14 @@ from hiding more than nine tenths, so far lights still show.
 Looking at the sun, the haze has the second colour; further away it goes over into the first.
 The higher the power, the closer round the sun it stays. It needs a sun in the same space.
 
+**How high the haze stands:** `zone.fog({ colour, density, height: 120 })`, in metres over y 0. Without
+`height` it ends with the zone's highest thing, and from far above one sees through less of it.
+
+**A night that nothing bright looks into:** `zone.fog({ colour, density, height: 120, beyond: 1 })`. For whoever is
+inside the zone, its haze, `low` and `sun` included, then also lies on what stands past the border, as thick as on the
+zone's own things there. Where the haze hides them wholly, only the sky behind is left. By day in thin haze the neighbours
+stay as pale as one's own last trees. From above `height` one looks out over it. The view from outside stays as it was.
+
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.
 

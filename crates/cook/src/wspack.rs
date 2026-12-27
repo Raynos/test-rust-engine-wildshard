@@ -251,6 +251,12 @@ json! {
         most: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sun: Option<SunFog>,
+        /// Metres over y 0 to which it stands, if that is more than the zone's things reach.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        /// The share of it that lies on what stands past the zone's border, seen from inside.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beyond: Option<f32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         veil: Option<Veil>,
     }
@@ -604,7 +610,10 @@ impl Pack {
                     return Err(format!("spaces[{i}].fog.sun needs a power over 0, and a sun"));
                 }
             }
-            for (what, v) in [("fog.most", s.fog.most), ("glow", s.glow)] {
+            if s.fog.height.is_some_and(|h| !(h.is_finite() && h > 0.0)) {
+                return Err(format!("spaces[{i}].fog.height must be over 0"));
+            }
+            for (what, v) in [("fog.most", s.fog.most), ("fog.beyond", s.fog.beyond), ("glow", s.glow)] {
                 if v.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
                     return Err(format!("spaces[{i}].{what} must be 0 to 1"));
                 }
@@ -777,7 +786,7 @@ impl PackBuilder {
                     material: None,
                 },
                 ambient: Ambient { up: [0.6, 0.7, 0.9], down: [0.2; 3] },
-                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None, veil: None },
+                fog: Fog { color: [0.6, 0.7, 0.8], density: 0.0005, start: 50.0, low: None, most: None, sun: None, veil: None, height: None, beyond: None },
                 halo: [0.5, 0.6, 0.8],
                 exposure: 1.0,
                 glow: None,

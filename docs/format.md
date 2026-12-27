@@ -69,6 +69,10 @@ A reader refuses another `major` version, and a chunk it doesn't know that is ma
 and up, which is all a cell more than 500 m away needs; part 1 has the rest. Numbering
 runs on from part 0 into part 1. A far cell keeps only the root and part 0.
 
+**The fog's height and reach** lie in the first two of `Space.reserved`: metres over y 0 to which it stands, and the
+share of it, 0 to 1, that also lies on what stands past the zone's border, seen from inside. 0 is as it was before either
+existed: it ends with the zone's highest thing, and with its border.
+
 ## 2. The detail tree
 
 - A **cluster** is up to 64 points and 96 triangles of one material and one space.

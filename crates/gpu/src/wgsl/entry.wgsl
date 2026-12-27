@@ -310,7 +310,8 @@ fn ws_in_light(v: Varying, seen: PixelIn) -> PixelIn {
   if (ws_frame.cam_cell.z != 0) { return vec4f(v.baked.rgb, 1.0); }
   // For test tools: the tone pass turns this into cyan.
   if (bare && live > 0.0 && (ws_frame.cam_cell.w & 2) != 0) { return vec4f(0.0, 60000.0, 60000.0, 1.0); }
-  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); }
+  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(light, p, z); } else { light = ws_beyond(light, p, z); }
+//@LOOK
   light *= z.sun_col.w;
   if (ws_frame.mist_from.z != 0) {
     let mist = ws_mist(ws_home(ws_instances[v.ids.w]), p);

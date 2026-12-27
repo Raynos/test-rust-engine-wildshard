@@ -87,6 +87,18 @@ test('haze has a second colour towards the sun, and only there', async () => {
   warm.pack.spaces[0].fog.sun!.power = 8; warm.pack.spaces[0].sun = null; assert.match(checkPack(warm).join('\n'), /needs a sun/);
 });
 
+test('a zone says how high its fog stands', async () => {
+  const air = (height?: number) => build((zone) => { zone.fog({ colour: '#ffffff', density: 0.02, ...(height === undefined ? {} : { height }) }); zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); });
+  const high = await air(120), plain = await air();
+  assert.equal(high.pack.spaces[0].fog.height, 120); assert.deepEqual(checkPack(high), []);
+  assert.equal('height' in plain.pack.spaces[0].fog, false, 'nothing is written unless asked');
+  high.pack.spaces[0].fog.height = 0; assert.match(checkPack(high).join('\n'), /fog 0 m high, not above 0/);
+  const night = await build((zone) => { zone.fog({ colour: '#000000', density: 0.02, beyond: 1 }); zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); });
+  assert.equal(night.pack.spaces[0].fog.beyond, 1); assert.deepEqual(checkPack(night), []); assert.equal('beyond' in plain.pack.spaces[0].fog, false);
+  night.pack.spaces[0].fog.beyond = 2; assert.match(checkPack(night).join('\n'), /fog\.beyond 2, not 0 to 1/);
+  await refuses((zone) => { zone.fog({ colour: '#000000', density: 1, beyond: -1 }); }, /./, /fog beyond is -1/);
+});
+
 test('a veil lies over what is painted, and not beside a colour towards the sun', async () => {
   const wet = await build((zone) => { zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); zone.fog({ colour: '#fff', density: .01, veil: { colour: '#0f0', density: .03 } }); });
   assert.deepEqual(wet.pack.spaces[0].fog.veil, { color: [0, 1, 0], density: .03 }); assert.deepEqual(checkPack(wet), []);

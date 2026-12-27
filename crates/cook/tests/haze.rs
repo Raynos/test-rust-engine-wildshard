@@ -1,4 +1,4 @@
-//! The haze's colour towards the sun, from the pack into the finished file.
+//! The haze's colour towards the sun and its height, from the pack into the finished file.
 
 use ::cook::wspack::{IDENTITY, Kind, PackBuilder, Sun, SunFog, Veil};
 use ::cook::{Options, cook};
@@ -70,4 +70,25 @@ fn it_needs_a_power_and_a_sun() {
         let why = refused(sun, power).to_string();
         assert!(why.contains("fog.sun") || why.contains("null"), "{why}");
     }
+}
+
+#[test]
+fn how_high_and_how_far_it_reaches_gets_into_the_file() {
+    let with = |height: Option<f32>, beyond: Option<f32>| {
+        let mut b = PackBuilder::new("haze", [-250.0, 0.0, -250.0, 250.0, 60.0, 250.0]);
+        let corners = [[-250.0, 0.0, -250.0], [-250.0, 0.0, 250.0], [250.0, 0.0, 250.0], [250.0, 0.0, -250.0]];
+        let land = b.mesh("land", &corners, &[[0, 1, 2], [0, 2, 3]], &[[0.3, 0.5, 0.2, 1.0]; 4]);
+        b.place(land, 0, Kind::Static, &[IDENTITY]);
+        b.json.spaces[0].fog.height = height;
+        b.json.spaces[0].fog.beyond = beyond;
+        let file = cook(&b.finish(), &Options::default()).map_err(|e| e.to_string())?.file;
+        Ok::<_, String>(bytemuck::bytes_of(&Shard::parse(&file).unwrap().spaces[0]).to_vec())
+    };
+    let (high, plain) = (with(Some(120.0), Some(0.75)).unwrap(), with(None, None).unwrap());
+    assert_eq!(high[196..204], *bytemuck::bytes_of(&[120f32, 0.75]));
+    // Where nobody asks for it the file holds the zeros it always held.
+    assert_eq!(plain[196..], [0; 60]);
+    assert_eq!((&high[..196], &high[204..]), (&plain[..196], &plain[204..]));
+    assert!(with(Some(0.0), None).unwrap_err().contains("fog.height"));
+    assert!(with(None, Some(1.5)).unwrap_err().contains("fog.beyond"));
 }

@@ -110,6 +110,10 @@ export interface FogOptions { colour: ColorRepresentation; /** As FogExp2. */ de
   /** Haze that lies low: this thick at y 0, and thinner by e with every `height` metres up. */ low?: { density: number; height: number };
   /** The haze never hides more than this share, 0 to 1, so far lights still show. */ most?: number;
   /** Its colour towards the sun. The higher the power, the closer round the sun: at 8 half of it is left 24 degrees away. */ sun?: { colour: ColorRepresentation; power: number };
+  /** How high the haze stands, in metres over y 0. Without it, it ends with the zone's highest thing, and whoever flies above that sees
+   *  through less of it. */ height?: number;
+  /** For a night that nothing bright shall look into: this share of the haze, 0 to 1, also lies on all that stands past the zone's border,
+   *  seen from inside. At 1, whatever is far enough off goes over into the sky behind it. */ beyond?: number;
   /**
    * Lies only over what is painted, as all solid things are in Low graphics: 1 - exp(-density x metres). For a space whose own shaders lay a
    * veil of their own, such as water: without it the sand of a sea is as dry as a beach. Not together with `sun`.

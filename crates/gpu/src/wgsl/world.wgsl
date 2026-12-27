@@ -10,7 +10,7 @@ struct Frame {
   blend: vec4f,              // real shaders fully in at x metres, fully out at y; z = the sky's look;
                              // w = metres to the side of the camera in which the shadow picture is read
   right: vec4f, up: vec4f, forward: vec4f,   // right and up reach the edge of the view; forward.w
-                             // = metres to the near plane; right.w = how many times as far off as they are
+                             // = metres to the near plane; up.w = 1 if any of `beyond` counts; right.w = how many times as far off as they are
                              // copies count when it's asked whether they still stand: 1 where all find room
   world: vec4f,              // least x, z and greatest x, z of the land, relative to the camera
   cut: vec4f,                // x = metres of reach for each metre of error; z = the same for plants in
@@ -32,6 +32,7 @@ struct Frame {
   // Of each: metres from its middle to the camera, along it; the camera's depth, 1 nearest to the sun; its layer; is
   // it there?
   strips: array<vec4f, 11>,
+  beyond: array<vec4f, 4>,   // of each of `skies`: how its zone's haze lies on what stands past the border: `ws_beyond`
 }
 struct ZoneRow {
   sun_dir: vec4f, sun_col: vec4f, sky_zenith: vec4f, sky_horizon: vec4f,

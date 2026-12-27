@@ -135,7 +135,9 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
          sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/;
-         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/ };
+         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/;
+         height?: number /*metres over y 0 to which it stands; default: as high as the zone's things*/;
+         beyond?: number /*the share of it that lies on what stands past the border, seen from inside; default 0*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;
@@ -242,7 +244,7 @@ the same ones:
   through stacked levels, the air in between still counts. With the camera in the same zone
   that is the whole distance. From outside, the air of other zones doesn't count, so a night zone seen
   from a day zone isn't a black slab. It changes smoothly as the camera crosses the border.
-  A zone always keeps its own light: its look never bends towards the viewer's zone.
+  A zone always keeps its own light: its look never bends towards the viewer's zone, but for `beyond` below.
 - **Fog** amount is `1 - exp(-(density * max(0, dist - start))^2)`. The SDK fits linear fog
   to that. `low` adds haze that lies in the valleys: density `low.density * exp(-y / low.height)`
   summed along the line of sight, with y in zone metres, multiplied onto the same result.
@@ -254,6 +256,18 @@ the same ones:
   other. It lies over what is painted (Low graphics, `painted`), `1 - exp(-density * air)`, before the fog,
   and it is for water: under it a zone's own shaders tint by depth, and what is painted has lost that. It
   costs nothing in a space without one, and no byte in the file.
+  The zone's box ends with its highest thing. With `height` it goes up to so many metres over y 0, so that
+  whoever flies above the trees still sees through all the haze. A shader finds that in `air`.
+- **`beyond`** lets a zone's fog also lie on what isn't its own, for whoever is inside. Of a pixel of anything else
+  `left = max(exp(-(density * max(0, m - start))^2 - low), 1 - most)` still shows, as of the zone's own things: `ws_left`.
+  m is the metres of the view line inside the zone's square, up to `height`: whole ones in the lower half, thinning to none
+  at the top. `low` is added up along the same metres, without that thinning. On the border both are 0, and a zone's part
+  counts by `beyond` and by its share of the sky, so there is no step.
+  The rest turns into the fog's colour, that towards the sun included, so the neighbour's first tree looks as hazy as the
+  zone's last. Only what is all but gone goes on into the sky behind it: from `left` 0.015 on, wholly at 0.002. Until then
+  that sky is never brighter than twice the fog's colour, and from there on `left` lets go of it, or a sun's disc would
+  shine through whatever stands in front. `ws_beyond` in shade.wgsl does it, inside `ws_fog`. Where no zone in view says
+  `beyond`, that is one comparison, and the picture stays the same to the bit.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
