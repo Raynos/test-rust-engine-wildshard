@@ -16,13 +16,13 @@ As the clean room's licence paper reads them (not a lawyer's reading):
 
 | File | Who               | Bytes | SHA-256 begins |
 |---|---|---:|---|
-| 71_01 .mp3 | larkin            | 48176 | 89b3faa8e053 |
-| 71_02 .mp3 | larkin            | 46412 | 7b0b83332222 |
-| 71_04 .mp3 | larkin            | 40868 | 64f11112087a |
-| 73_02 .mp3 | sam               | 26252 | 1fab9ab3e22d |
-| 73_03 .mp3 | sam               | 30536 | 8b3599ceb969 |
-| 85_02 .mp3 | sato              | 37592 | f7a1438519a9 |
-| 85_03 .mp3 | sato              | 27260 | f761caaee1fd |
+| 71_01.mp3  | larkin            | 48176 | 89b3faa8e053 |
+| 71_02.mp3  | larkin            | 46412 | 7b0b83332222 |
+| 71_04.mp3  | larkin            | 40868 | 64f11112087a |
+| 73_02.mp3  | sam               | 26252 | 1fab9ab3e22d |
+| 73_03.mp3  | sam               | 30536 | 8b3599ceb969 |
+| 85_02.mp3  | sato              | 37592 | f7a1438519a9 |
+| 85_03.mp3  | sato              | 27260 | f761caaee1fd |
 | 104_02.mp3 | dance-2           | 23228 | d7aa7485501f |
 | 104_03.mp3 | dance-3           | 21464 | 6a51c7351b3c |
 | 104_04.mp3 | dance-4           | 20960 | 4a1444b13879 |
