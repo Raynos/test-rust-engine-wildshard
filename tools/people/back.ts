@@ -2,7 +2,7 @@
 // the flight may show home, if the player was elsewhere. Also how long it takes, from the load on: the first picture, the one from which on
 // nothing changes any more that one could see small, when one can fly, and the flight. And what the engine still waited for in between.
 //
-//   PAGE=<built page>[:<another>] DATA=<the zones' files> SERVER=<target/release/server> TURN=<file that says who has the graphics card> node tools/people/back.ts [zone,zone]
+//   PAGE=<built page>[:<another, to compare>] DATA=<the zones' files> SERVER=<target/release/server> TURN=<file that says who has the graphics card> node tools/people/back.ts [zone,zone]
 //
 // OUT=<folder> keeps one picture from the middle of the load and one of the flight. TIMES=<n> loads each place so often (2).
 import { spawn } from 'node:child_process';
@@ -50,7 +50,7 @@ const WATCH = `(() => {
   requestAnimationFrame(look);
 })()`;
 type Seen = { ms: number; cell: number[]; at: number[]; bare: boolean; can: boolean; mode: string };
-let bad = 0;
+let bad = 0, broken = false;
 const is = (what: string, good: boolean, more = '') => { if (!good) bad++; console.log(good ? 'ok   ' : 'WRONG', what, more); };
 const CELL = 562.5, far = (a: { cell: number[]; at: number[] }, b: { cell: number[]; at: number[] }) => Math.hypot(...a.at.map((x, i) => x - b.at[i]! + (i === 1 ? 0 : (a.cell[i / 2]! - b.cell[i / 2]!) * CELL)));
 
@@ -85,6 +85,8 @@ for (const [n, page] of PAGE.split(':').entries()) {
         const name = `${zone} ${time}`;
         is(`${name}: goes on where one was, and as one was`, flies && far(now, was) < 1 && now.way === was.way, `${far(now, was).toFixed(2)} m off, way ${was.way} and ${now.way}; ${Math.round(far({ cell: [0, 0], at: [0, 0, 0] }, was))} m from home`);
         is(`${name}: no picture from elsewhere between the load and the flight`, !!flight && strangers.length === 0, `${strangers.length} of ${seen.length} pictures, ${bare.length} of them with nothing over them`);
+        // The first page is the one in question. If it doesn't even draw there, the card's time is for others.
+        if (n === 0 && !(flies && seen.length > 0 && far(now, was) < 1)) throw new Error('the first page doesn\'t draw, or doesn\'t stand at the kept place: the rest is left out');
         const done = await chrome.evaluate<{ ms?: number; steps: number[][] }>('finished()');
         console.log(`       ${name}: first picture after ${s(seen[0]?.ms)}, the picture is finished after ${s(done.ms)}, one can fly after ${s(seen.find((x) => x.can)?.ms)}, flies after ${s(flight?.ms)}`);
         // Seconds, how far from the last picture, groups to come, shaders made, and those that wait.
@@ -95,7 +97,8 @@ for (const [n, page] of PAGE.split(':').entries()) {
         await chrome.evaluate('sessionStorage.removeItem("engine2.again"), sessionStorage.removeItem("engine2.still"), 1');
       }
     }
-  } catch (e) { bad++; console.log('WRONG', String(e)); } finally { await chrome.close(); ends(); process.off('exit', ends); }
+  } catch (e) { bad++; console.log('WRONG', String(e)); if (n === 0) broken = true; } finally { await chrome.close(); ends(); process.off('exit', ends); }
+  if (broken) break;
 }
 console.log(bad ? `${bad} WRONG` : 'ALL RIGHT');
 process.exit(bad ? 1 : 0);
