@@ -9,13 +9,16 @@
 //! The making itself doesn't need the zone: [`Today::order`] writes down what one page takes, and a [`Maker`]
 //! in any worker makes it from that, the packs and the zone's [`Kit`].
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use crate::batch::Batch;
 use crate::coder::Ways;
 use crate::coder::linked::Above;
 use crate::group::{self, Group, NO_AIM, NO_SOURCE, OWN, aim_parts, parts};
 use super::light::{SHOWN, falling, lamps_shown, unfinish};
 use crate::point::{TARGET_MAX, decode_channel, encode_channel, encode_glow};
-use crate::read::{Bundle, Error, Result, Things};
+use crate::read::{Bundle, Error, Result, Split, Things};
 use crate::types::*;
 use crate::write::{PackedSegment, ShardParts, segment_runs};
 use crate::zone::{
@@ -116,17 +119,97 @@ struct Held {
     linked: bool,
 }
 
+/// A [`Piece`] as it is kept, in half the room: a large zone has 90,000.
+#[derive(Clone, Copy)]
+struct Lies {
+    offset: u32,
+    /// Its length, and in the upper 4 bits its packing.
+    len: u32,
+    check: u32,
+    /// The number in [`Of`], and in the upper 2 bits which of them.
+    of: u32,
+}
+impl Lies {
+    fn new(entry: &Entry, of: Of) -> Result<Self> {
+        let offset = u32::try_from(entry.offset).map_err(|_| Error::Bad("a pack beyond 4 GB"))?;
+        let (kind, number) = match of {
+            Of::Group(n) => (0, n),
+            Of::Near(n) => (1, n),
+            Of::Tile(n) => (2, n),
+            Of::Solid(n) => (3, n),
+        };
+        if entry.len >> 28 != 0 || entry.packing >> 4 != 0 || number >> 30 != 0 {
+            return Err(Error::Bad("a pack's entry"));
+        }
+        Ok(Self { offset, len: entry.len | (entry.packing as u32) << 28, check: entry.check, of: kind << 30 | number })
+    }
+    fn piece(&self) -> Piece {
+        let number = self.of & (u32::MAX >> 2);
+        let of = match self.of >> 30 {
+            0 => Of::Group(number),
+            1 => Of::Near(number),
+            2 => Of::Tile(number),
+            _ => Of::Solid(number),
+        };
+        let (len, packing) = (self.len & (u32::MAX >> 4), (self.len >> 28) as u8);
+        Piece { entry: Entry { offset: self.offset as u64, len, check: self.check, packing }, of }
+    }
+}
+
+/// What is asked of a group once the zone is open. All else about it stands in the front.
+#[derive(Clone, Copy)]
+struct Brief {
+    model: u16,
+    clusters: u16,
+    /// Where the coarser groups of its own model begin in `Today::coarser`, and in the upper 8 bits how many there are.
+    /// `COPIES` for placements.
+    coarser: u32,
+}
+const COPIES: u32 = u32::MAX;
+
+fn briefs(groups: &Groups) -> Result<(Vec<Brief>, Vec<u16>)> {
+    let (mut out, mut coarser) = (Vec::with_capacity(groups.records.len()), Vec::new());
+    for (g, r) in groups.records.iter().enumerate() {
+        let from = coarser.len();
+        let copies = r.flags & group_flags::BATCH != 0;
+        if !copies {
+            let own = |p: &&u16| groups.records[**p as usize].model == r.model;
+            coarser.extend(groups.parents(g as u32).iter().filter(own));
+        }
+        let many = coarser.len() - from;
+        if from >> 24 != 0 || many > 254 {
+            return Err(Error::Bad("too many parents"));
+        }
+        let coarser = if copies { COPIES } else { from as u32 | (many as u32) << 24 };
+        out.push(Brief { model: r.model, clusters: r.clusters as u16, coarser });
+    }
+    coarser.shrink_to_fit();
+    Ok((out, coarser))
+}
+
+/// Which bytes of a front are these records.
+fn place(front: &[u8], rows: &[PageEntry]) -> Range<usize> {
+    let rows: &[u8] = cast_slice(rows);
+    let from = if rows.is_empty() { 0 } else { rows.as_ptr().addr() - front.as_ptr().addr() };
+    from..from + rows.len()
+}
+
 pub struct Today {
     pub head: ZoneHead,
     /// The file has fields of plants, but `read` had none yet: it was opened without them.
     pub lacks_plants: bool,
-    pieces: Vec<Piece>,
+    pieces: Vec<Lies>,
     /// By group: the pieces of its shape and of its near part, or `NONE`.
     of_group: Vec<[u32; 2]>,
     first_tile: u32,
     first_solid: u32,
-    groups: Groups,
-    pages: Vec<PageEntry>,
+    groups: Vec<Brief>,
+    coarser: Vec<u16>,
+    /// The front that `open` returned too, and where in it both parts of the page table lie.
+    front: Arc<Vec<u32>>,
+    pages: [Range<usize>; 2],
+    /// For the cook, which changes them: see [`Self::count`].
+    own_pages: Option<Vec<PageEntry>>,
     /// By page: which cluster of its first group is its first one.
     first_cluster: Vec<u16>,
     kit: Kit,
@@ -134,10 +217,18 @@ pub struct Today {
     stored: Vec<u8>,
 }
 
+/// The grid that the points of a model lie on.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+struct Grid {
+    origin: [f32; 3],
+    log2: i32,
+}
+
 /// What all pages of a zone are made with. It is small, so a worker can have it without opening the zone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Kit {
-    models: Vec<Model>,
+    models: Vec<Grid>,
     materials: Vec<Material>,
     tints: Vec<[f32; 4]>,
     spaces: Vec<Space>,
@@ -361,7 +452,7 @@ struct Raw {
 impl Today {
     /// Opens a zone file. `read` is asked for everything but the packs, in the order of the file.
     /// Returns the front of a shard with the same groups and pages too.
-    pub fn open(read: &mut Read<'_>, size: u64) -> Done<(Vec<u32>, Self)> {
+    pub fn open(read: &mut Read<'_>, size: u64) -> Done<(Arc<Vec<u32>>, Self)> {
         let mut start = vec![0u32; (size.min(FIRST_BLOCK as u64) as usize).div_ceil(4)];
         let len = size.min(FIRST_BLOCK as u64) as usize;
         read(0, &mut cast_slice_mut(&mut start)[..len]).map_err(Trouble::Read)?;
@@ -410,6 +501,8 @@ impl Today {
                 SOLIDS => first_solid = base,
                 _ => {}
             }
+            let mut good = Ok(());
+            pieces.reserve_exact(list.len());
             list.each(|i, entry| {
                 let of = match step {
                     TILES => Of::Tile(i as u32),
@@ -417,8 +510,12 @@ impl Today {
                     _ if i < records.len() => Of::Group((first + i) as u32),
                     _ => Of::Near(owners[i - records.len()]),
                 };
-                pieces.push(Piece { entry, of });
+                match Lies::new(&entry, of) {
+                    Ok(lies) => pieces.push(lies),
+                    Err(e) => good = Err(e),
+                }
             });
+            good?;
         }
         let page = front.find(part::PAGE, 0).ok_or(Error::MissingChunk(part::PAGE))?;
         let rows = open(part::PAGE, 0)?;
@@ -452,14 +549,16 @@ impl Today {
         };
         let tints: &[[u16; 4]] = cast_slice(&rest[..sizes[2]]);
         let mut made = tables_of(front.head, &groups, cast_slice(rows), &ball, near)?;
-        let solid_len = pieces[first_solid as usize..].iter().filter(|p| matches!(p.of, Of::Solid(_)));
+        let solid_len = pieces[first_solid as usize..].iter().map(Lies::piece).filter(|p| matches!(p.of, Of::Solid(_)));
         let solid_len: u64 = solid_len.map(|p| p.entry.len as u64).sum();
-        let front_words = made.front(front.head, far, &things, more, solid_len)?;
+        let (briefs, coarser) = briefs(&groups)?;
+        drop(groups);
+        let words = Arc::new(made.front(front.head, far, &things, more, solid_len)?);
+        let bytes: &[u8] = cast_slice(&words);
+        let table = crate::Shard::parse_front(bytes)?.tables.pages;
+        let pages = [table.far, table.near].map(|rows| place(bytes, rows));
         pieces.shrink_to_fit();
         of_group.shrink_to_fit();
-        groups.records.shrink_to_fit();
-        groups.parents.shrink_to_fit();
-        made.pages.shrink_to_fit();
         made.first_cluster.shrink_to_fit();
         let today = Self {
             head: *front.head,
@@ -468,11 +567,14 @@ impl Today {
             of_group,
             first_tile,
             first_solid,
-            groups,
+            groups: briefs,
+            coarser,
+            front: words.clone(),
+            pages,
+            own_pages: None,
             first_cluster: made.first_cluster,
-            pages: made.pages,
             kit: Kit {
-                models: made.models,
+                models: made.models.iter().map(|m| Grid { origin: m.origin, log2: m.grid_log2 }).collect(),
                 materials: things.materials.to_vec(),
                 tints: tints.iter().map(|t| t.map(half::decode)).collect(),
                 spaces: things.spaces.to_vec(),
@@ -482,16 +584,33 @@ impl Today {
             maker: Maker::default(),
             stored: Vec::new(),
         };
-        Ok((front_words, today))
+        Ok((words, today))
     }
 
     /// Everything that is fetched by itself, coarse first. Pieces of one step lie side by side.
-    pub fn pieces(&self) -> &[Piece] {
-        &self.pieces
+    pub fn pieces(&self) -> impl ExactSizeIterator<Item = Piece> {
+        self.pieces.iter().map(Lies::piece)
+    }
+    pub fn piece(&self, number: u32) -> Option<Piece> {
+        self.pieces.get(number as usize).map(Lies::piece)
     }
     /// The page table, as in the front.
-    pub fn pages(&self) -> &[PageEntry] {
-        &self.pages
+    pub fn pages(&self) -> Split<'_, PageEntry> {
+        if let Some(own) = &self.own_pages {
+            return Split { far: own, near: &[] };
+        }
+        let front: &[u8] = cast_slice(&self.front);
+        let [far, near] = [0, 1].map(|k| cast_slice(&front[self.pages[k].clone()]));
+        Split { far, near }
+    }
+    /// The coarser groups of a group that are of its own model.
+    fn coarser(&self, group: u32) -> impl Iterator<Item = u32> {
+        let at = match self.groups[group as usize].coarser {
+            COPIES => 0,
+            at => at,
+        };
+        let from = (at & (u32::MAX >> 8)) as usize;
+        self.coarser[from..from + (at >> 24) as usize].iter().map(|&g| g as u32)
     }
     pub fn tile_piece(&self, tile: u32) -> Option<u32> {
         (tile < self.head.tiles).then(|| self.first_tile + tile)
@@ -501,24 +620,23 @@ impl Today {
     }
     /// The page whose clusters a near page belongs to, or the page itself.
     fn owner(&self, page: u32) -> Result<(u32, PageEntry)> {
-        let e = *self.pages.get(page as usize).ok_or(Error::Bad("no such page"))?;
+        const NONE_SUCH: Error = Error::Bad("no such page");
+        let pages = self.pages();
+        let e = *pages.get(page).ok_or(NONE_SUCH)?;
         if e.kind != page_kind::NEAR {
             return Ok((page, e));
         }
-        Ok((e.first_group, self.pages[e.first_group as usize]))
+        Ok((e.first_group, *pages.get(e.first_group).ok_or(NONE_SUCH)?))
     }
     /// Adds the pieces that [`Self::page`] reads for a page to `out`: those of its groups, and of the coarser
     /// groups that they turn into. Some may not be read after all. The page and its near page need the same.
     pub fn needs(&self, page: u32, out: &mut Vec<u32>) -> Result<()> {
         let (_, e) = self.owner(page)?;
         for g in e.first_group..e.first_group + e.group_count as u32 {
-            let r = &self.groups.records[g as usize];
             out.extend(self.of_group[g as usize].iter().filter(|p| **p != NONE));
             if e.kind == page_kind::GEOMETRY {
-                for &p in self.groups.parents(g) {
-                    if self.groups.records[p as usize].model == r.model {
-                        out.extend(self.of_group[p as usize].iter().filter(|p| **p != NONE));
-                    }
+                for p in self.coarser(g) {
+                    out.extend(self.of_group[p as usize].iter().filter(|p| **p != NONE));
                 }
             }
         }
@@ -528,7 +646,7 @@ impl Today {
     }
     /// Checks the bytes of a piece that was fetched.
     pub fn check(&self, piece: u32, stored: &[u8]) -> Result<()> {
-        let e = &self.pieces.get(piece as usize).ok_or(Error::Bad("no such piece"))?.entry;
+        let e = self.piece(piece).ok_or(Error::Bad("no such piece"))?.entry;
         if stored.len() != e.len as usize {
             return Err(Error::Short("pack"));
         }
@@ -536,7 +654,7 @@ impl Today {
     }
 
     fn fetch(&mut self, piece: u32, read: &mut Read<'_>) -> Done<Entry> {
-        let e = self.pieces.get(piece as usize).ok_or(Error::Bad("no such piece"))?.entry;
+        let e = self.piece(piece).ok_or(Error::Bad("no such piece"))?.entry;
         self.stored.resize(e.len as usize, 0);
         read(e.offset, &mut self.stored).map_err(Trouble::Read)?;
         Ok(e)
@@ -551,7 +669,7 @@ impl Today {
         self.tile_piece(tile).map(|piece| self.pack(piece))
     }
     fn pack(&self, number: u32) -> Pack {
-        let e = &self.pieces[number as usize].entry;
+        let e = self.pieces[number as usize].piece().entry;
         Pack { at: crate::U64::new(e.offset), len: e.len, number, check: e.check, packing: e.packing as u32 }
     }
     /// The bytes of a solid page as `Solid::unpack` takes them.
@@ -564,6 +682,10 @@ impl Today {
 
     pub fn kit(&self) -> &Kit {
         &self.kit
+    }
+    /// For whoever keeps it elsewhere. After that [`Self::page`] makes no pages any more, only [`Maker::page`] does.
+    pub fn take_kit(&mut self) -> Kit {
+        std::mem::take(&mut self.kit)
     }
     /// What one page takes. Its packs lie where the file has them.
     pub fn order(&self, page: u32) -> Result<Order> {
@@ -580,10 +702,9 @@ impl Today {
         own.clone().for_each(|g| self.member(&mut order, g));
         if of.kind == page_kind::GEOMETRY {
             for g in own {
-                let model = self.groups.records[g as usize].model;
-                for &p in self.groups.parents(g) {
-                    if self.groups.records[p as usize].model == model && order.members.iter().all(|m| m.group != p as u32) {
-                        self.member(&mut order, p as u32);
+                for p in self.coarser(g) {
+                    if order.members.iter().all(|m| m.group != p) {
+                        self.member(&mut order, p);
                     }
                 }
             }
@@ -591,7 +712,7 @@ impl Today {
         Ok(order)
     }
     fn member(&self, order: &mut Order, group: u32) {
-        let r = &self.groups.records[group as usize];
+        let r = &self.groups[group as usize];
         let packs = self.of_group[group as usize].map(|number| {
             if number == NONE {
                 return NONE;
@@ -599,8 +720,8 @@ impl Today {
             order.packs.push(self.pack(number));
             order.packs.len() as u32 - 1
         });
-        let flags = if r.flags & group_flags::BATCH == 0 { NOT_COPIES } else { 0 };
-        order.members.push(Member { group, model: r.model, clusters: r.clusters as u16, flags, packs });
+        let flags = if r.coarser == COPIES { 0 } else { NOT_COPIES };
+        order.members.push(Member { group, model: r.model, clusters: r.clusters, flags, packs });
     }
 
     /// Makes one page as an old file has it, or a near page.
@@ -835,7 +956,7 @@ impl Sheet<'_> {
         &self,
         w: &mut Work,
         g: u32,
-        model: &Model,
+        model: &Grid,
         ci: usize,
         c: &group::Cluster,
         base: &Group,
@@ -912,12 +1033,12 @@ impl Sheet<'_> {
             }
         };
         let tint = self.kit.tints.get(c.material as usize).copied().unwrap_or([1.0; 4]);
-        let unit = 2f64.powi(model.grid_log2);
+        let unit = 2f64.powi(model.log2);
         let start = model.origin.map(|v| v as f64 * unit);
         let mut see = |raw: &Raw, unit_of: i8| -> Result<Seen> {
             let p = &raw.p;
             // Whole steps of the grid, so that points of different pages are in the very same place.
-            let shift = unit_of as i32 + model.grid_log2 - p.fine_bits as i32;
+            let shift = unit_of as i32 + model.log2 - p.fine_bits as i32;
             if !(0..=40).contains(&shift) {
                 return Err(Error::Bad("place"));
             }
@@ -1034,7 +1155,7 @@ impl Sheet<'_> {
             center: [ball[0], ball[1], ball[2]],
             radius: ball[3],
             origin: model.origin,
-            grid_log2: model.grid_log2 as i8,
+            grid_log2: model.log2 as i8,
             uv_log2: [frame as i8; 2],
             space: c.space,
             uv_offset: [0.0; 2],
@@ -1658,7 +1779,8 @@ impl Today {
             return Ok(None);
         }
         let counts = counts.map(|n| n as u16);
-        let e = &mut self.pages[owner as usize];
+        let own = self.own_pages.take().unwrap_or_else(|| self.pages().iter().copied().collect());
+        let e = &mut self.own_pages.insert(own)[owner as usize];
         (e.cluster_count, e.point_count, e.triangle_count) = (counts[0], counts[1], counts[2]);
         self.page(owner, read, &mut out)?;
         Ok(Some(counts))

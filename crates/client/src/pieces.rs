@@ -321,7 +321,7 @@ impl Pieces {
         }
         let mut out: Vec<usize> = Vec::with_capacity(packs.len());
         for p in packs {
-            let e = &today.pieces()[p as usize].entry;
+            let e = today.piece(p).ok_or("no such pack")?.entry;
             let (piece, _) = self
                 .at(e.offset, e.len as usize)
                 .ok_or("no such part of the file")?;

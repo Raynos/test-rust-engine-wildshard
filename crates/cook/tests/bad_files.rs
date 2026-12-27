@@ -495,7 +495,7 @@ fn read_today(file: &[u8], every: usize) -> bool {
     let mut out = Box::new([0u32; PAGE_WORDS]);
     let mut list = Vec::new();
     for page in (0..today.pages().len()).step_by(every) {
-        let entry = today.pages()[page];
+        let entry = *today.pages().get(page as u32).unwrap();
         list.clear();
         good &= today.needs(page as u32, &mut list).is_ok();
         if today.page(page as u32, &mut read, &mut out).is_err() {

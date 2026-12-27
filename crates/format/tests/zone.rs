@@ -485,7 +485,7 @@ fn a_tile_or_solid_page_that_there_isnt_is_none() {
         Ok(())
     };
     let (_, z) = Today::open(&mut read, file.len() as u64).map_err(|e| e.to_string()).unwrap();
-    let is = |piece: Option<u32>| piece.map(|p| z.pieces()[p as usize].of);
+    let is = |piece: Option<u32>| piece.map(|p| z.piece(p).unwrap().of);
     for i in 0..3 {
         assert_eq!(is(z.tile_piece(i)), (i < 2).then_some(Of::Tile(i)));
         assert_eq!(is(z.solid_piece(i)), Some(Of::Solid(i)));

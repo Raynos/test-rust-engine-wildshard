@@ -5,6 +5,8 @@
 //!
 //! Whoever has a [`Start`] needn't know which it is. All numbers of groups, pages and tiles are alike.
 
+use std::sync::Arc;
+
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::zone::today::Today;
 use format::zone::{FIRST_BLOCK, Front, SOLIDS, TILES, ZONE_MAJOR, part};
@@ -14,7 +16,7 @@ use crate::zone::Body;
 
 pub struct Start {
     /// Everything but the pages, as `Shard::parse_front` reads it. Made up for a zone file.
-    words: Vec<u32>,
+    words: Arc<Vec<u32>>,
     len: usize,
     /// Of a zone file: finds its packs.
     pub today: Option<Box<Today>>,
@@ -176,7 +178,7 @@ impl Start {
         let mut words = vec![0u32; len.div_ceil(4)];
         body.read(0, &mut cast_slice_mut(&mut words)[..len])?;
         let mut start = Start {
-            words,
+            words: words.into(),
             len,
             today: None,
             hash: [0; 32],
@@ -221,7 +223,7 @@ impl Start {
     }
 
     /// The words of the front, how many bytes of them count, and what finds the packs.
-    pub fn into_parts(self) -> (Vec<u32>, usize, Option<Box<Today>>) {
+    pub fn into_parts(self) -> (Arc<Vec<u32>>, usize, Option<Box<Today>>) {
         (self.words, self.len, self.today)
     }
 }

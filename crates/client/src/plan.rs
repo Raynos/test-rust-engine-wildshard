@@ -45,11 +45,11 @@ pub struct Kit {
 }
 
 impl Kit {
-    pub fn new(limits: PageLimits, models: &[Model], today: Option<&today::Kit>) -> Kit {
+    pub fn new(limits: PageLimits, models: &[Model], today: Option<today::Kit>) -> Kit {
         Kit {
             limits,
             balls: models.iter().map(|m| m.sphere).collect(),
-            today: today.cloned().unwrap_or_default(),
+            today: today.unwrap_or_default(),
         }
     }
 
