@@ -86,7 +86,7 @@ export function legsOf(o: { day: Day; paths: Paths; home: P3 }, n: Who, stage: S
   /** To a bench and onto it, and up again: legs, and the place where they end. */
   const sits = (p: P3, seat: P2, to: P2, seconds: number): Leg[] | undefined => {
     // A row of benches has gaps: then the nearest seat within a step.
-    const high = (q: P2): number => (ground.under(q[0], q[1], p[1] + 0.8, 0.9) ?? -1e9) - p[1], sat = (q: P2): boolean => { const h = high(q); return h > 0.3 && h < 0.65; };
+    const high = (q: P2): number => (ground.under(q[0], q[1], p[1] + 0.8, 0.9) ?? -1e9) - p[1], sat = (q: P2): boolean => { const h = high(q); return h > 0.22 && h < 0.65; };
     if (!sat(seat)) seat = [0.2, 0.4, 0.6, 0.8].flatMap((r) => Array.from({ length: 12 }, (_, k): P2 => [seat[0] + Math.sin(k * Math.PI / 6) * r, seat[1] + Math.cos(k * Math.PI / 6) * r])).find((q) => sat(q) && Math.hypot(q[0] - p[0], q[1] - p[2]) < 2.5) ?? seat;
     const yaw = Math.atan2(to[0] - seat[0], to[1] - seat[1]), top = p[1] + high(seat); if (!sat(seat)) { left.push(`${n.name}: nothing to sit on at ${seat.map((v) => v.toFixed(1)).join(', ')}`); return undefined; }
     const d: P2 = [seat[0] + Math.sin(yaw) * BEFORE, seat[1] + Math.cos(yaw) * BEFORE], near = Math.hypot(d[0] - p[0], d[1] - p[2]) < 0.25, there = near ? [] : paths.way([p[0], p[2]], d); if (!there) return undefined;
