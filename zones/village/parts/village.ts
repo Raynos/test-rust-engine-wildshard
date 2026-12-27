@@ -138,7 +138,7 @@ export function village(zone: Zone): void {
     for (const line of [[[-112, 100], [-104, 88], [-112, 72]], corner(F[4], 1), corner(F[7], 1.2).slice(1, 4), [[44, -6.5], [100, -13]], [[-62, 5], [-104, 12]], [[9, 62], [10, 100]], [[58, 20], [120, 18], [126, 46], [88, 52]], [[-24, -62], [-25, -110], [-48, -112]]]) rails(m, r, line);
   });
 
-  // Vegetables: two shapes of each kind, and a place and a tint for every plant.
+  // Vegetables: two shapes of each kind, and a place and the clouds' shade for every plant.
   const beds: Record<string, [number, number, number][]> = {};
   gardens({ put: (is: string, x: number, y: number, z: number) => void (beds[is] ??= []).push([x, y, z]) }, rng('gardens'));
   for (const [is, all] of Object.entries(beds)) for (const half of [0, 1]) {
@@ -146,8 +146,8 @@ export function village(zone: Zone): void {
     crop(m, dice, is, 0, 0, 0);
     const geometry = swing(m.geometry(), (_x, y, _z, extra) => extra * extra * Math.min(1, y * 2)); geometry.name = `${is} ${half}`;
     zone.scatter(geometry.name, new Mesh(geometry, mats.leafy), list.length, (at, i) => {
-      const [x, , z] = list[i], light = dice.range(0.55, 0.8), [r, g, b] = standLight(x, z);
-      at.position.set(x, height(x, z) + 0.03, z); at.rotation.y = dice() * 6.28; at.scale.setScalar(dice.range(0.85, 1.2)); at.tint.setRGB(light * r, light * g, light * 0.95 * b);
+      const [x, , z] = list[i], [r, g, b] = standLight(x, z);
+      at.position.set(x, height(x, z) + 0.03, z); at.rotation.y = dice() * 6.28; at.scale.setScalar(dice.range(0.85, 1.2)); at.tint.setRGB(r, g, b);
     }, { kind: 'plant' });
   }
 
