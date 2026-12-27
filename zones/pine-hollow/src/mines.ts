@@ -1,8 +1,8 @@
 // Brakkenhold: the dwarves' halls, market, forge, foundry and deep mines under the hollow, and the caves between them. All of it is the
 // room's own building code; ways.ts opens it to the surface. It is a space of its own: no sun, no sky, only lamps baked into the stone.
-import { BufferAttribute, Color, Group, Mesh, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, type Material, type Object3D, type MeshStandardMaterial, type ShaderMaterial, type Texture } from 'three';
+import { BufferAttribute, Color, Group, Mesh, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, type Material, type Object3D, MeshStandardMaterial, type ShaderMaterial, type Texture } from 'three';
 import { exact, far, solid, throwsShade, type SurfaceMaterial, type Zone } from '@engine2/sdk';
-import { behindMaterial, caveMaterial, crystalMaterial, lamplitMaterial, moltenMaterial, tarnMaterial, webMaterial } from '../shaders/mines.ts';
+import { behindMaterial, caveMaterial, crystalMaterial, lamplitMaterial, moltenMaterial, webMaterial } from '../shaders/mines.ts';
 import { grade } from '../shaders/sky.ts';
 import { convert, halved } from './convert.ts';
 import { askedOf, pending, texPair } from './cuts/gfx.ts';
@@ -88,7 +88,8 @@ function furnish(meshes: Mesh[]): void {
     if (m.name === 'mines:crystal') return crystalMaterial();
     if (m.name === 'mines:web') return webMaterial(m.map!);
     if (m.customProgramCacheKey?.() === 'kit-molten3') return moltenMaterial();
-    if (m.name === 'mines:water') return tarnMaterial();
+    // The tarn is still, black and smooth, with nothing of its own on it. (It keeps the room's plain material.)
+    if (m.name === 'mines:water') return Object.assign(new MeshStandardMaterial({ color: m.color, roughness: m.roughness, metalness: m.metalness }), { name: 'tarn water' });
     if (!m.isMeshStandardMaterial || askedOf(m)?.nra) return null;
     return lamplitMaterial({ name: `lamplit ${key || m.color.getHexString()}`, map: key.startsWith('kitcloth') ? halved(m.map!) : m.map ?? texPair('stone_blocks').map, pictured: !!m.map, tint: m.color, shine: m.emissive, repeat: m.map ? [m.map.repeat.x, m.map.repeat.y] : [1, 1], rough: m.roughness, metal: m.metalness, double: m.side === 2 });
   };

@@ -137,22 +137,6 @@ fn surface_pine_molten(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 export const moltenMaterial = (): SurfaceMaterial => surface(melt, {}, { name: 'molten metal' });
 
-/** The tarn: still black water that shows itself by the blue of the fungus round it, by slow rings, and by the lamps on its shore. */
-const tarn: Shader = wgsl({
-  name: 'pine_tarn',
-  code: /* wgsl */ `
-fn surface_pine_tarn(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
-  let q = p.pos; let t = p.time;
-  let a = sin(q.x * 0.9 + t * 0.35 + sin(q.z * 0.6 - t * 0.21) * 1.7); let b = sin(q.z * 1.1 - t * 0.29 + sin(q.x * 0.7 + t * 0.17) * 1.7);
-  let n = normalize(vec3f(a * 0.05, 1.0, b * 0.05)); let low = pow(1.0 - clamp(dot(n, p.view), 0.0, 1.0), 4.0); let net = pow(0.5 + 0.5 * a * b, 3.0);
-  var s: Surface;
-  s.color = vec3f(0.004, 0.012, 0.016); s.nrm = n; s.alpha = 1.0; s.rough = 0.08; s.metal = 0.0; s.lit = 0.0;
-  s.glow = vec3f(0.004, 0.015, 0.02) + vec3f(0.002, 0.009, 0.012) * net * (1.0 - low) + vec3f(0.035, 0.085, 0.1) * low * (0.75 + 0.25 * a * b);
-  return s;
-}`,
-});
-export const tarnMaterial = (): SurfaceMaterial => surface(tarn, {}, { name: 'tarn water' });
-
 /** Webs hang in the dark and show by themselves, as in the room. */
 const web: Shader = wgsl({
   name: 'pine_web', textures: ['threads'],
