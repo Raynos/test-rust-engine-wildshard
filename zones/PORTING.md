@@ -198,7 +198,9 @@ showed. What the room does, and what we had missed:
 - A material with `fog: false` gets no fog from afar either. Use it for things that glow, or for
   everything if your shader makes its own mist and stops using distance beyond 240 m.
 - A shader may move a point 2 m. Anything bigger has to be a mover or a gentler movement.
-- 600 steps is the limit for one shader (1,200 for one ground shader). Count as you write.
+- 1,200 steps is the limit for one shader and for one group of shaders, and a zone has 8 groups. Count as
+  you write. If the room's look needs more, the zone asks for it in `defineZone`, with the reason:
+  `budget: { groups: 10, steps: 1200, why: '…' }`, at most 12 groups and 1,600 steps.
 - Decoding a leaf picture turns see-through pixels black, and then every leaf seen small has a black
   rim. Fill them with the colour of the leaves beside them (`bled` in Nalati's `src/maps.ts`). This one
   step made the broadleaf trees match.

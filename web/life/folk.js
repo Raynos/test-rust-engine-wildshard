@@ -7,7 +7,7 @@
 // and in a report.
 
 self.onmessage = async ({ data: first }) => {
-  const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, began, every, seed, phone } = first;
+  const { counters, times, lengths, mine, news, name, place, says, ask, hello, eyes, world, files, began, every, seed, phone } = first;
   // As in live.rs. WANTED: so many there should be. THERE: so many there are, and -2 when this has ended.
   const CAME = 0, SAID = 1, STOP = 2, CALLED = 3, WANTED = 4, THERE = 5, places = times.length, say = mine.length / says;
 
@@ -34,6 +34,8 @@ self.onmessage = async ({ data: first }) => {
     end();                                                   // a real server answers by now, and nobody waits for these
     return new Promise(() => {});
   };
+  /** Online each file has a name of its own, which the engine knows. A page of release 50 tells only the world's. */
+  const beside = (ending) => files?.[ending] ?? `./data/${world}.${ending}`;
   let folk, texts, ways;
   /** The page's number of each zone, by the number here. */
   const numbers = new Map();
@@ -41,9 +43,9 @@ self.onmessage = async ({ data: first }) => {
   const open = new Map();
   try {
     const [code, plan, all, traits, ...told] = await Promise.all([
-      file("./life_bg.wasm", "arrayBuffer"), file(`./data/${world}.wsworld`, "arrayBuffer"), file(`./data/${world}.ways`, "arrayBuffer"),
-      file(`./data/${world}.traits`, "text").catch(() => ""),
-      ...["winds", "water", "carries"].map((e) => file(`./data/${world}.${e}`, "text").catch(() => "")),
+      file("./life_bg.wasm", "arrayBuffer"), file(beside("wsworld"), "arrayBuffer"), file(beside("ways"), "arrayBuffer"),
+      file(beside("traits"), "text").catch(() => ""),
+      ...["winds", "water", "carries"].map((e) => file(beside(e), "text").catch(() => "")),
     ]);
     await wasm_bindgen({ module_or_path: code });
     [texts, ways] = [told, new Uint8Array(all)];

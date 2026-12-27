@@ -229,7 +229,7 @@ fn main() {
             while t < 12.0 && !who.carried() {
                 let to = (mouth - who.at()).with_y(0.0);
                 nearest = nearest.min(to.length());
-                let jump = to.length() < 2.0 && (t * 60.0) as u32 % 60 == 0;
+                let jump = to.length() < 2.0 && ((t * 60.0) as u32).is_multiple_of(60);
                 world.step(&mut who, Wish { way: to.clamp_length_max(1.0), jump, ..Default::default() });
                 t += DT;
             }
@@ -277,7 +277,7 @@ fn main() {
                 } else {
                     // Into one that begins straight upwards one jumps.
                     let near = (who.at() - mouth).with_y(0.0).length() < 1.5;
-                    Wish { way, jump: near && (t * 60.0) as u32 % 60 == 0, ..still }
+                    Wish { way, jump: near && ((t * 60.0) as u32).is_multiple_of(60), ..still }
                 };
                 world.step(&mut who, wish);
                 t += DT;

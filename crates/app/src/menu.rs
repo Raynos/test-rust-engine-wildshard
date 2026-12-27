@@ -41,7 +41,7 @@ pub enum Act {
     Quit,
 }
 
-const FINER: &str = "Ready to fly. Finer detail is still arriving.";
+const FINER: &str = "Ready to fly. Detail is coming.";
 /// As in the page, where the server may be the reason too.
 const NO_HERO: &str =
     "The graphics card doesn't show anybody this time. You see through your own eyes.";

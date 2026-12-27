@@ -19,6 +19,7 @@ use web_sys::{DedicatedWorkerGlobalScope, Event, Worker, WorkerOptions};
 
 use crate::camera::WorldPos;
 use crate::others::Other;
+use crate::params::beside;
 use crate::pause::after_break;
 use crate::people::{Decks, Me, People, SERVER, Said, may_ask};
 use crate::report::heard;
@@ -189,9 +190,22 @@ fn nobody(why: &str) {
     let _ = scope().post_message(&obj(&[("nobody", text.as_str().into())]));
 }
 
+/// The address of a small script that fetches this one and runs it, for a browser that refuses it as a worker: `anyway.js`.
+fn anyway(script: &str) -> Result<String, JsValue> {
+    let page = get(&get(&js_sys::global(), "location"), "href");
+    let own = web_sys::Url::new_with_base(script, &page.as_string().unwrap_or_default())?.href();
+    let text = format!("const address = {own:?};\n{}", include_str!("anyway.js"));
+    let how = web_sys::BlobPropertyBag::new();
+    how.set_type("text/javascript");
+    let parts = js_sys::Array::of1(&text.into());
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &how)?;
+    web_sys::Url::create_object_url_with_blob(&blob)
+}
+
 impl Line {
     /// `script`: whose worker it is. `more` goes to it, too. Also gives the eyes, which only the inhabitants need.
-    fn open(script: &str, more: &[(&str, JsValue)]) -> Result<(Line, Float32Array), JsValue> {
+    /// `refused`: the browser has just refused that script, so it goes the other way. Nobody is told before both have failed.
+    fn open(script: &str, more: &[(&str, JsValue)], refused: bool) -> Result<(Line, Float32Array), JsValue> {
         let sizes = [
             COUNTERS * 4,
             EYES * 4,
@@ -212,7 +226,9 @@ impl Line {
             _worker: {
                 let options = WorkerOptions::new();
                 options.set_name(script);
-                Worker::new_with_options(&format!("./{script}.js"), &options)?
+                let own = format!("./{script}.js");
+                let address = if refused { anyway(&own)? } else { own };
+                Worker::new_with_options(&address, &options)?
             },
             counters: ints(counters, COUNTERS),
             times: Float64Array::new_with_byte_offset_and_length(&memory, times, PLACES),
@@ -223,9 +239,9 @@ impl Line {
         };
         // An error there is no reason to stop the engine: unheard, it would reach the page. Nobody comes from there.
         let counters = line.counters.clone();
-        let is_folk = script == "folk";
+        let tells = script == "folk" && refused;
         let heard = callback(move |e| {
-            if is_folk {
+            if tells {
                 let why = get(&e, "message").as_string();
                 nobody(why.as_deref().unwrap_or("its worker didn't start"));
             }
@@ -328,20 +344,28 @@ impl Side {
     }
 }
 
+/// Where the inhabitants find what they need of the world, by its ending. Online each file has a name of its own.
+fn files_of(world: &str, made: &str) -> [(&'static str, String); 6] {
+    ["wsworld", "ways", "traits", "winds", "water", "carries"].map(|end| (end, beside(made, world, end)))
+}
+
 impl Home {
-    fn open(now: f64, a: &Around) -> Result<Home, JsValue> {
+    fn open(now: f64, a: &Around, refused: bool) -> Result<Home, JsValue> {
         let phone = usize::from(a.is_phone);
         // Their clock goes on from the page's, or all lifts would jump.
         let began = CLOCK_START.with(|v| *v) + now - a.clock * 1000.0;
-        let world = a.name.unwrap_or_default().to_owned() + a.made;
+        let world = a.name.unwrap_or_default();
+        let files = files_of(world, a.made);
+        let files = files.each_ref().map(|(end, at)| (*end, at.as_str().into()));
         let more = [
             ("world", world.into()),
+            ("files", obj(&files).into()),
             ("began", began.into()),
             ("every", EVERY[phone].into()),
             ("phone", a.is_phone.into()),
             ("seed", (began as u64 as u32).into()),
         ];
-        let (line, eyes) = Line::open("folk", &more)?;
+        let (line, eyes) = Line::open("folk", &more, refused)?;
         let asks = Rc::<RefCell<VecDeque<[u32; 2]>>>::default();
         let to = asks.clone();
         let hears = callback(move |e| {
@@ -460,7 +484,7 @@ impl Live {
         self.watch.begin();
         self.server.get_or_insert_with(|| {
             let is_here = may_ask(&scope().location().hostname());
-            let line = is_here.then(|| Line::open("live", &[]).ok()).flatten();
+            let line = is_here.then(|| Line::open("live", &[], false).ok()).flatten();
             line.map(|l| Side::new(l.0, now))
         });
         self.page.resize(PLACE as usize, 0);
@@ -499,7 +523,7 @@ impl Live {
             Folk::Rests(at) if now > *at => self.folk = Folk::Waits,
             Folk::Since(_) if answers => self.folk = Folk::Waits,
             Folk::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
-                self.folk = match Home::open(now, a) {
+                self.folk = match Home::open(now, a, self.broke % 2 == 1) {
                     Ok(h) => Folk::Here(Box::new(h)),
                     Err(_) => {
                         nobody("no worker for them");
@@ -518,7 +542,11 @@ impl Live {
                 if there < 0 || answers && there == 0 {
                     let _ = Atomics::store(counters, STOP, 1);
                     self.folk = if there == -1 && !h.lived {
-                        let wait = after_break(self.broke, js_sys::Math::random());
+                        // The first time it may only be that the browser refused it, so the other way is tried at once.
+                        let wait = match self.broke {
+                            0 => 0.0,
+                            n => after_break(n - 1, js_sys::Math::random()),
+                        };
                         self.broke += 1;
                         Folk::Rests(now + wait * 1000.0)
                     } else if there < 0 {
@@ -595,5 +623,22 @@ impl Live {
     /// The server's clock at that time, in seconds, once it is known. Whatever has a path goes by it.
     pub fn time(&self, now: f64) -> Option<f64> {
         self.known(|p| p.time(now))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::files_of;
+
+    /// As `online.ts` writes them into the page. Up to release 50 all names had one ending, and then for a day the inhabitants asked
+    /// for a file that was called after the whole list.
+    #[test]
+    fn the_inhabitants_ask_for_the_names_that_the_files_have_online() {
+        let made = "brasscap-2c32f5a7.carries brasscap-50.floor world-50.carries world-50.kinds world-aff08d5b.traits \
+                    world-50.water world-0c3f2362.ways world-50.winds world-dbc3ed47.wsworld";
+        let online = files_of("world", made).map(|(_, at)| at);
+        let names = ["world-dbc3ed47.wsworld", "world-0c3f2362.ways", "world-aff08d5b.traits", "world-50.winds", "world-50.water", "world-50.carries"];
+        assert_eq!(online, names.map(|n| format!("./data/{n}")));
+        assert!(files_of("world", "").iter().all(|(end, at)| *at == format!("./data/world.{end}")));
     }
 }

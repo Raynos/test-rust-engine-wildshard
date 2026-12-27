@@ -3,14 +3,15 @@
 //   node tools/pages/prepare.ts <built page> <shard files> <world> <out> [the data of the release before]
 //
 // `<out>/site` is the page, `<out>/data` the big files. They travel apart, because git takes no
-// file over 100 MB: tools/pages/publish.sh puts the big ones in a release. The world's files get their names of this
-// release there, and those of the one before stay beside them for its pages: `names.ts`.
+// file over 100 MB: tools/pages/publish.sh puts the big ones in a release. The world's files get names there that say what
+// is in them, and those of the release before stay beside them for its pages: `names.ts`.
+import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
 import { inCode } from './fits.ts';
-import { lay, named, wrongNames } from './names.ts';
+import { TODAY, called, lay, today, wrongNames } from './names.ts';
 import { LATE, online } from './online.ts';
 import { lacksShade, shaded } from './shade.ts';
 import { lacksTraits } from './together.ts';
@@ -97,24 +98,31 @@ const empty = names.filter((n) => n.endsWith('.wshard') && !ways.includes(rootOf
 if (empty.length) console.log(`no ways in ${world}.ways for ${empty.join(' ')}: nobody will live there. \`cargo run --release -p bots --bin ways -- --data ${data}\` makes them, after \`tables\``);
 if (!names.some((n) => n.endsWith('.wshard'))) throw new Error(`${names[0]} names none of the shards in ${data}`);
 let bytes = 0;
+const own: string[] = [];
 const pack = promisify(zstdCompress), { ZSTD_c_compressionLevel: LEVEL, ZSTD_c_checksumFlag: SUM, ZSTD_c_windowLog: BACK } = constants;
 await Promise.all(names.map(async (name) => {
-  const to = join(out, 'data', named(name));
+  const as = (bytes: Buffer) => { const n = called(name, createHash('sha256').update(bytes).digest('hex')); own.push(n); return join(out, 'data', n); };
+  let to = join(out, 'data', name);
   if (/\.(wsworld|tables)$/.test(name)) {
     // GitHub Pages packs with gzip, which looks back 32 KB, and these repeat themselves over much longer stretches: the
     // world file is 2.4 MB so, and 0.4 with zstd. The engine unpacks it, and has to be told the length. Whoever unpacks
     // needs memory for as far as it looks back: 2 MB of that cost 40 KB more, and save a phone 12 MB.
     const plain = readFileSync(join(data, name)), packed = await pack(plain, { params: { [LEVEL]: 19, [SUM]: 1, [BACK]: 21 }, pledgedSrcSize: plain.length });
     if (!zstdDecompressSync(packed).equals(plain)) throw new Error(`${name} doesn't come out of its packing as it went in`);
-    writeFileSync(to, packed);
+    writeFileSync(to = as(packed), packed);
+  } else if (called(name, '0'.repeat(64)) !== name) {
+    const same = readFileSync(join(data, name));
+    writeFileSync(to = as(same), same);
   } else copyFileSync(join(data, name), to);
   bytes += statSync(to).size;
 }));
+writeFileSync(join(out, 'data', TODAY), own.sort().map((n) => `${n}\n`).join(''));
 const stay = lay(old, join(out, 'data')), odd = wrongNames(join(out, 'data'));
 if (odd.length) throw new Error(odd.join('\n'));
 for (const n of stay) bytes += statSync(join(out, 'data', n)).size;
+const online_ = today(join(out, 'data'));
 // Last of all: the page names what the files hold as they go out.
 for (const [name, text] of Object.entries(online(dist, join(out, 'data')))) writeFileSync(join(out, 'site', name), text);
-console.log(`${names.length + stay.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.map((n) => named(n)).join(' ')}${stay.length ? `; from the release before: ${stay.join(' ')}` : ''}`);
+console.log(`${names.length + stay.length} files, ${(bytes / 1e6).toFixed(0)} MB: ${names.map((n) => online_.get(n) ?? n).join(' ')}${stay.length ? `; from the release before: ${stay.join(' ')}` : ''}`);
 // GitHub Pages takes sites up to 1 GB.
 if (bytes > 950e6) throw new Error('too big for GitHub Pages');

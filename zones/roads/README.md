@@ -31,8 +31,9 @@ Build one with `node packages/sdk/src/cli.ts build zones/roads/strip` from the r
 1. **Read the edge.** For each side of a square, take the height of the solid ground every
    2.5 m, on the border itself, or 1.5 m in where the land ends short of it. Each sample is the middle one of five, 0.8 m apart, so a
    post doesn't count. No ground counts as -60 m.
-2. **Work out the verge.** It is the edge, held to 12 m up or down, and level within 6 m of the
-   gate, easing in until 16 m. Over the last 40 m it goes over to the corner's height.
+2. **Work out the verge.** It is the edge, held to 12 m up or down, at the gate as well: the turn-in climbs or falls
+   to the land. Over the last 40 m it goes over to the corner's height. Where a zone ends in water, `ashore` holds it
+   just under the still water, as a beach, and a cliff goes on down to the bed.
 3. **A corner's height** is the mean of the two edges of its own square that end there, each
    held to 12 m. The strip and the roundabout both use it, so their seam closes.
 4. **Move the points.** `slope(u)` is 0 up to 10 m from the road's middle and 1 at the border,
