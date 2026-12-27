@@ -2476,11 +2476,10 @@ fn content(job: &Job) -> u64 {
     job.hash[0] as u64 | (job.hash[1] as u64) << 32
 }
 
-/// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
-/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail. `share`: in fast flight it
-/// may be for fewer, and slides there as it does when the canvas changes.
+/// Detail for `steering::rows`, however many the world itself is drawn with just now. `share`: in fast flight it may be for
+/// fewer, and slides there as it does when the canvas changes.
 fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share: f32) {
-    let rows = (height as f32).min(Config::laptop().rows).min(most) * share;
+    let rows = steering::rows(height as f32, most) * share;
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
 }
 

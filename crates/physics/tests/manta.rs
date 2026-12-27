@@ -74,7 +74,8 @@ fn she_goes_where_one_looks_and_never_out_of_the_water() {
     assert!(r.velocity().x > 20.0, "{}", r.velocity());
     let inside = |r: &Rider| {
         let y = r.feet().y;
-        assert!((0.8..24.0 - 0.8).contains(&y), "{}", r.feet());
+        // Under the troughs of the waves too, with her rider.
+        assert!((0.8..24.0 - 2.8).contains(&y), "{}", r.feet());
         assert!(r.feet().x < 30.0 && r.feet().z < 60.5, "{}", r.feet());
     };
     // Up, down, against the wall, and to the shallow.
@@ -145,4 +146,26 @@ fn down_through_the_end_of_the_sea_one_glides_to_the_ground_below() {
     let mut r = call(&t, Vec3::new(0., 6., 0.)).unwrap();
     go(&t, &mut r, down, 4.0, |_| {});
     assert!(r.lets_through(&t, &HERE, &down).is_none());
+}
+
+#[test]
+fn into_the_shallows_she_lets_her_rider_go_and_along_a_cliff_she_does_not() {
+    let t = sea();
+    let mut r = call(&t, Vec3::new(0., 12., 40.)).unwrap();
+    let mut beached = 0;
+    let on = to(Vec3::Z, 0.0);
+    go(&t, &mut r, on, 6.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+    assert!(beached > 120, "{beached} {}", r.feet());
+    assert!(!r.is_beached(&t, &HERE, &Wish::default()), "nobody steers");
+    assert!(!r.is_beached(&t, &HERE, &to(Vec3::NEG_Z, 0.0)), "back out");
+    let (eyes, velocity) = r.gets_off(&t, &HERE).expect("room");
+    let mut w = Walker::new(eyes, velocity);
+    for _ in 0..(20.0 / DT) as u32 {
+        w.go(&t, &HERE, on, DT);
+    }
+    assert!(w.feet().z > 65.0, "they go on alone: {}", w.feet());
+    // Against the wall there is water of its full depth, or none.
+    let mut r = call(&t, Vec3::new(20., 12., 0.)).unwrap();
+    let on = to(Vec3::X, 0.0);
+    go(&t, &mut r, on, 6.0, |r| assert!(!r.is_beached(&t, &HERE, &on), "{}", r.feet()));
 }
