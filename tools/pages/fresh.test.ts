@@ -29,6 +29,8 @@ after(() => rmSync(work, { recursive: true, force: true }));
 mkdirSync(data);
 cpSync(WEB, dist, { recursive: true });
 writeFileSync(join(dist, 'client.js'), ENGINE);
+// These tests pick High, also when iPhones aren't offered it.
+writeFileSync(join(dist, 'phone.js'), readFileSync(join(WEB, 'phone.js'), 'utf8').replace(/HIGH_ON_IPHONES = \w+/, 'HIGH_ON_IPHONES = true'));
 writeFileSync(join(dist, 'worker.js'), 'postMessage({ here: true });');
 writeFileSync(join(dist, 'client_bg.wasm'), '');
 writeFileSync(join(dist, FRESH), readFileSync(join(WEB, FRESH), 'utf8').replace('<head>', `<head>${SAYS}`));

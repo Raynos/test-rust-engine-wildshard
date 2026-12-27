@@ -33,6 +33,10 @@ with any graphics, one worker loads there, and it goes ahead as little as in Low
 6,144 tiles, since its shaders read twice as many pictures: about 328 MB in all (reckoned). What it draws finer is
 the picture's size, the zones' own shaders, the sun's shadow and all plants. The land's shapes are Low's.
 
+**iPhones and iPads have no High for now** (`HIGH_ON_IPHONES` in `web/phone.js`). Their settings offer Low and Custom, whoever
+had picked High starts from Low, and Custom changes only its switches: the zones' own shaders stay off. `low=0` in the
+address still gives High, for tests.
+
 When the menu changes the graphics on a phone, the old page first stops its workers and gives the card's memory back
 (`engine2.leave`), and only then the new one loads. An iPhone 13 kept 320 to 410 MB of the old page all the same, since
 Safari goes on in the same process. So iPhones and iPads go by `fresh.html`, the only file without the two headers for
