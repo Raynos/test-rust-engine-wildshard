@@ -51,7 +51,7 @@ fn standard(alb: vec3f, rough: f32, metal: f32, b: BodyIn) -> vec3f {
 
 fn body_look(b: BodyIn) -> BodyOut {
   // Black metal without a shine takes no light from the engine.
-  var o = BodyOut(vec3f(0.0), 1.0, 1.0, 1.0, vec3f(0.0), true);
+  var o = BodyOut(vec3f(0.0), 1.0, 1.0, 1.0, vec3f(0.0), true, 0.0);
   let dye = b.colour.rgb * b.colour.rgb * 1.25;
   let tex = select(vec4f(1.0), body_picture(b, b.uv, vec4f(0.0, 0.0, 1.0, 1.0), vec2f(1.0)), (b.kind & 1u) != 0u);
   if ((b.kind & CARRIED) != 0u) {

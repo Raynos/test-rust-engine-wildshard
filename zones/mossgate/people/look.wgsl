@@ -47,7 +47,7 @@ fn by_fire(b: BodyIn, c: vec3f) -> vec3f {
 
 fn body_look(b: BodyIn) -> BodyOut {
   // Black metal without a shine takes no light from the engine.
-  var o = BodyOut(vec3f(0.0), 1.0, 1.0, 1.0, vec3f(0.0), true);
+  var o = BodyOut(vec3f(0.0), 1.0, 1.0, 1.0, vec3f(0.0), true, 0.0);
   let under = body_number(0u).w > 0.5;
   if ((b.kind & INK) != 0u) {
     o.there = !b.front;

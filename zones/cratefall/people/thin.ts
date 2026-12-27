@@ -92,15 +92,16 @@ type Spot = { p: number[]; n: number[]; c: number[]; stuff: number[]; from: numb
 /** A plain hose around each part, as wide as the part is there. It has no holes and loses no part, however few triangles there are. */
 function hoses(s: Soup, list: number[]): number[] {
   const out: number[] = [], P = s.position, of = (l: number): number[] => list.filter((_, i) => { const t = Math.floor(i / 3) * 3; return [0, 1, 2].some((k) => s.limb[list[t + k]!] === l); });
-  RINGS.forEach(([rings, sides], l) => {
-    const part = of(l); if (!part.length) return;
+  const held = of(HELD); RINGS.forEach(([many, sides], l) => {
+    // Whoever carries something has a ring less around the head and the arms.
+    const rings = many - (held.length && l > 0 && l < 4 ? 1 : 0), part = of(l); if (!part.length) return;
     // Up the body for all but the arms, which go from the shoulder to the hand.
     const mean = (vs: number[]): number[] => [0, 1, 2].map((k) => vs.reduce((m, v) => m + P[v * 3 + k]!, 0) / vs.length), mine = [...new Set(part)]; let up = [0, 1, 0];
     if (l === 2 || l === 3) { const m = mean(mine); let d = [l === 2 ? 1 : -1, -1, 0]; for (let r = 0; r < 20; r++) { const n = [0, 0, 0]; for (const v of mine) { const q = [0, 1, 2].map((k) => P[v * 3 + k]! - m[k]!), w = q[0]! * d[0]! + q[1]! * d[1]! + q[2]! * d[2]!; for (let k = 0; k < 3; k++) n[k]! += w * q[k]!; } const z = Math.hypot(...n) || 1; d = n.map((x) => x / z); } up = d[1]! < 0 ? d.map((x) => -x) : d; }
     const front = Math.abs(up[2]!) < 0.9 ? [0, 0, 1] : [1, 0, 0], dot = (a: number[], b: number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!, f0 = front.map((x, k) => x - up[k]! * dot(front, up)), fl = Math.hypot(...f0), fwd = f0.map((x) => x / fl), side = [up[1]! * fwd[2]! - up[2]! * fwd[1]!, up[2]! * fwd[0]! - up[0]! * fwd[2]!, up[0]! * fwd[1]! - up[1]! * fwd[0]!];
-    const flat = new Map(mine.map((v) => { const q = P.slice(v * 3, v * 3 + 3); return [v, [dot(q, side), dot(q, up), dot(q, fwd)]]; })), hs = [...flat.values()].map((q) => q[1]!), lo = Math.min(...hs), hi = Math.max(...hs), many = 40;
-    const cuts: Spot[][] = []; for (let h = 0; h < many; h++) {
-      const y = lo + (hi - lo) * (h + 0.5) / many, segs: { a: number[]; b: number[]; va: number[]; vb: number[]; wa: number; wb: number }[] = [];
+    const flat = new Map(mine.map((v) => { const q = P.slice(v * 3, v * 3 + 3); return [v, [dot(q, side), dot(q, up), dot(q, fwd)]]; })), hs = [...flat.values()].map((q) => q[1]!), lo = Math.min(...hs), hi = Math.max(...hs), slices = 40;
+    const cuts: Spot[][] = []; for (let h = 0; h < slices; h++) {
+      const y = lo + (hi - lo) * (h + 0.5) / slices, segs: { a: number[]; b: number[]; va: number[]; vb: number[]; wa: number; wb: number }[] = [];
       for (let i = 0; i < part.length; i += 3) {
         const ends: { x: number[]; v: number[]; w: number }[] = []; for (let k = 0; k < 3; k++) { const v0 = part[i + k]!, v1 = part[i + (k + 1) % 3]!, q0 = flat.get(v0)!, q1 = flat.get(v1)!; if ((q0[1]! < y) === (q1[1]! < y)) continue; const w = (y - q0[1]!) / (q1[1]! - q0[1]!); ends.push({ x: [q0[0]! + (q1[0]! - q0[0]!) * w, q0[2]! + (q1[2]! - q0[2]!) * w], v: [v0, v1], w }); }
         if (ends.length === 2) segs.push({ a: ends[0]!.x, b: ends[1]!.x, va: ends[0]!.v, vb: ends[1]!.v, wa: ends[0]!.w, wb: ends[1]!.w });
@@ -120,12 +121,12 @@ function hoses(s: Soup, list: number[]): number[] {
     const kept = [n - 1]; for (let r = rings - 1; r > 0; r--) kept.unshift(before[r]![kept[0]!]!);
     const first = s.kind.length; for (const [i, h] of kept.entries()) for (const o of cuts[h]!) {
       // The ends reach as far as the part does.
-      const end = i === 0 ? (lo - hi) / many / 2 : i === rings - 1 ? (hi - lo) / many / 2 : 0; s.position.push(...o.p.map((x, j) => x + up[j]! * end)); s.normal.push(...o.n); s.uv.push(0, 0); s.bones.push(...s.bones.slice(o.from * 4, o.from * 4 + 4)); s.weights.push(...s.weights.slice(o.from * 4, o.from * 4 + 4)); s.colour.push(...o.c); s.stuff.push(...o.stuff); s.kind.push(0); s.skin.push(false); s.limb.push(l);
+      const end = i === 0 ? (lo - hi) / slices / 2 : i === rings - 1 ? (hi - lo) / slices / 2 : 0; s.position.push(...o.p.map((x, j) => x + up[j]! * end)); s.normal.push(...o.n); s.uv.push(0, 0); s.bones.push(...s.bones.slice(o.from * 4, o.from * 4 + 4)); s.weights.push(...s.weights.slice(o.from * 4, o.from * 4 + 4)); s.colour.push(...o.c); s.stuff.push(...o.stuff); s.kind.push(0); s.skin.push(false); s.limb.push(l);
     }
     for (let r = 0; r + 1 < rings; r++) for (let k = 0; k < sides; k++) { const a = first + r * sides + k, b = first + r * sides + (k + 1) % sides; out.push(a, b, b + sides, a, b + sides, a + sides); }
     for (let k = 1; k + 1 < sides; k++) { out.push(first, first + k + 1, first + k); const t = first + (rings - 1) * sides; out.push(t, t + k, t + k + 1); }
   });
-  return [...out, ...fewer(s, of(HELD), HELD_MOST, null, true)];
+  return [...out, ...fewer(s, held, HELD_MOST, null, true)];
 }
 
 /** The levels of somebody: `most` triangles each. */
