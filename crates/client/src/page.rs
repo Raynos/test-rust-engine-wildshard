@@ -1053,6 +1053,10 @@ fn publish(page: &Rc<Page>) {
     set(&api, "stop", stop.as_ref());
     stop.forget();
     let p = page.clone();
+    let inhabit = Closure::<dyn FnMut()>::new(move || p.send(obj(&[("inhabit", true.into())]).into()));
+    set(&api, "inhabit", inhabit.as_ref());
+    inhabit.forget(); // lives as long as the page
+    let p = page.clone();
     let overlay = Closure::<dyn FnMut(bool)>::new(move |on: bool| p.numbers.set(on));
     set(&api, "overlay", overlay.as_ref());
     overlay.forget();

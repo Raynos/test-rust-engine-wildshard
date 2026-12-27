@@ -475,6 +475,8 @@ impl App {
                 (self.taken.clock, self.switching) = (on, true);
                 r.gpu.lose(None);
             }
+        } else if get(data, "inhabit").is_truthy() {
+            self.live.at_once();
         } else if get(data, "stop").is_truthy() {
             self.end_play(false);
         } else if let Some(mode) = n("mode") {

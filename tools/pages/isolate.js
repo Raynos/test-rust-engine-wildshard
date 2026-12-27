@@ -243,6 +243,8 @@ self.addEventListener("message", (e) => {
     }
   }
   if (e.data === "begin" || e.data === "begin tall") e.waitUntil(all);
+  // A page that has shared memory and no service worker: `loading.js`.
+  if (e.data === "take over") e.waitUntil(self.clients.claim());
 });
 
 /** Asked anew by address. When a page is loaded again, Safari asks for the worker's script with a condition of

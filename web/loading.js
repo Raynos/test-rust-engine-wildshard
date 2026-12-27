@@ -23,6 +23,8 @@
   const ROWS = 12, ROW_MS = 5000;
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
+  /** How often the page looks whether its service worker is there, how long it waits for one to take over, and how often it asks for one. */
+  const GUARD_LOOK_MS = 2000, GUARD_MS = 30_000, GUARD_TRIES = 5;
   /** After so long the page loads itself again, once in each tab. */
   /** A phone wakes up with all lost that was under way. What still gets something this long after that wasn't lost, and what is asked
    *  for again without anything coming for so long never will: then only a new start helps. */
@@ -71,7 +73,7 @@
   try {
     const began = Number(sessionStorage.getItem(BEGAN));
     if (began && Date.now() - began < 60_000) earlier = Math.max(0, performance.timeOrigin - began);
-    if (crossOriginIsolated) sessionStorage.removeItem(BEGAN);
+    if (crossOriginIsolated) for (const name of [BEGAN, "isolated-by-reload"]) sessionStorage.removeItem(name); // the second is `first.html`'s: it may try again
     else if (!began) sessionStorage.setItem(BEGAN, String(performance.timeOrigin));
   } catch { /* no storage: the clock starts again */ }
   /** Milliseconds since the page was opened. */
@@ -416,6 +418,15 @@
   function storeSaid() {
     const size = (n) => (n >= 1e10 ? `${count(n / 1e9)} GB` : Number.isFinite(n) ? mb(n) : "unknown"), { persisted, quota, usage } = room ?? {};
     return `store    persisted ${persisted === undefined ? "unknown" : persisted ? "yes" : "no"}, asked ${promise}, quota ${size(quota)}, usage ${size(usage)}, world ${kept ? mb(kept.bytes) : "none"}, emptied ${kept?.lost || 0} times`;
+  }
+  /** The browser has deleted everything while the page runs. What the loader says it keeps is in no store any more, and the next visit
+   *  shouldn't be surprised by that. */
+  function wasEmptied() {
+    emptied = `The browser deleted all that this page keeps, ${took(clock())} after its start. Touched before: ${navigator.userActivation?.hasBeenActive ? "yes" : "no"}`;
+    keeps = false;
+    write({ world: worldHash(), touched: !!kept?.touched, bytes: 0, lost: (kept?.lost || 0) + 1 });
+    note(emptied);
+    void askRoom().catch(() => {}).then(() => send("emptied", `build ${build}, engine ${engine}\n${emptied}\n${storeSaid()}\nbrowser  ${browser}`));
   }
   /** The player has removed the world by hand, so nobody has lost it. */
   hear.removed = () => write(null);
@@ -817,6 +828,40 @@
     if (data.slower) LOADER.slower({ wait: data.slower, quiet: true }); else if (slower) LOADER.faster();
   });
   navigator.serviceWorker?.startMessages();
+  /** Safari deletes all that a page keeps while it runs, if nobody has ever touched its site: the service worker, the caches, the store
+   *  and `localStorage`. Measured on an iPhone, some 5 s after the start. Online the headers for shared memory come from the service
+   *  worker alone, so each worker that starts later is refused then, like that of the inhabitants. So the page looks whether its
+   *  service worker is still there and asks for it anew, without a load and without a word on the screen. One touch, and Safari
+   *  keeps everything from then on. */
+  let guard = "", guarding = false, guarded = 0, hasGuard = false;
+  async function looksAfter() {
+    const all = navigator.serviceWorker, there = async () => !!(all.controller && (await all.getRegistration())?.active);
+    if (guarding || guarded === GUARD_TRIES) return;
+    guarding = true;
+    try {
+      if (await there()) return void (hasGuard = true);
+      const from = clock(), number = (await all.getRegistrations()).length;
+      guarded++;
+      note(hasGuard ? "The browser has deleted the service worker, so the page asks for it anew" : "No service worker is in control, so the page asks for one");
+      if (hasGuard) wasEmptied();
+      hasGuard = false;
+      await all.register("./isolate.js");
+      // One that was there already takes over nobody by itself.
+      void all.ready.then((r) => r.active?.postMessage("take over"));
+      while (!(hasGuard = await there()) && clock() - from < GUARD_MS) await new Promise((go) => setTimeout(go, 100));
+      guard += `; after ${took(from)} ${number} registered, asked for one, ${hasGuard ? `in control ${took(clock() - from)} later` : `none in control ${GUARD_MS / 1000} s later`}`;
+      if (hasGuard) window.engine2?.inhabit?.();
+    } catch (e) { guard += `; refused: ${e?.message ?? e}`; } finally { guarding = false; }
+  }
+  function standsGuard() {
+    if (!navigator.serviceWorker || !crossOriginIsolated || !document.getElementById("files") || window.held) return;
+    const [way] = performance.getEntriesByType("navigation");
+    guard = `${navigator.serviceWorker.controller ? "in control" : "none in control"}${way ? `, the page came as ${way.type}, ${way.workerStart > 0 ? "from a service worker" : "from none"}, with ${count(way.transferSize)} bytes` : ""}`;
+    const look = () => void looksAfter();
+    look();
+    setInterval(look, GUARD_LOOK_MS);
+    for (const touch of ["pointerdown", "keydown"]) addEventListener(touch, () => { look(); askToKeep().catch(() => {}); }, { capture: true, once: true, passive: true });
+  }
   function goOn() {
     if (slower) return;                      // it would end what is under way, and ask for it once more
     waits = false;
@@ -1322,7 +1367,7 @@
       ...(versions ? [`versions ${versions}`] : []), ...(chip ? [`chip     ${chip}`] : []),
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
-      `quiet    ${took(clock() - news)} since anything new`, seenSaid(), ...(helper ? [`helper   ${helper}`] : []), ...(near ? [`near     ${mb(near.done)} of ${mb(near.total)} of the first view`] : []), ...passSaid(), ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
+      `quiet    ${took(clock() - news)} since anything new`, seenSaid(), ...(helper ? [`helper   ${helper}`] : []), ...(near ? [`near     ${mb(near.done)} of ${mb(near.total)} of the first view`] : []), ...passSaid(), ...(guard ? [`worker   ${guard}`] : []), ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
       `memory   ${memory()}`, storeSaid(), ...(emptied ? [`         ${emptied}`] : []), ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
@@ -1727,6 +1772,7 @@
   });
   askAboutLast();
   if (phone) window.keepAwake?.("loading", true);
+  standsGuard();
   // Whoever leaves on purpose has no question about it.
   addEventListener("pagehide", forget);
   if (phone) document.addEventListener("visibilitychange", () => {
