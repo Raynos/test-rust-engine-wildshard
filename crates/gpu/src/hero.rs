@@ -1087,6 +1087,7 @@ mod card {
             .map_err(text)?
             .unchecked_into();
         let bitmap = JsFuture::from(read).await.map_err(text)?;
+        crate::device::free().await; // the copy below even waits for the browser's graphics process
         let side = |name| get(&bitmap, name).as_f64().unwrap_or(1.0) as u32;
         let (w, h) = (side("width"), side("height"));
         let mips = w.min(h).ilog2().min(7) + 1;

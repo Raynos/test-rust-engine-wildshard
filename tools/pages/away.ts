@@ -3,7 +3,7 @@
 // 15 s, for a buffer from before the sleep always, and for any until the card has answered after a return. Does anything go to the card
 // while the page is hidden, does anything touch it before its answer, how long do the pictures stand still, and what comes of a card
 // that never answers? With the real engine, in the folders of a laid out release, with one picture under way and with more.
-//   PLAYWRIGHT=... [WEBKIT=...] node tools/pages/away.ts <site> <data> chrome|safari
+//   PLAYWRIGHT=... [WEBKIT=...] [TURN=<the card's turn file>] node tools/pages/away.ts <site> <data> chrome|safari
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -15,6 +15,8 @@ const [site, data, engine] = process.argv.slice(2), sleep = (ms: number) => new 
 if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('Usage: away.ts <site> <data> chrome|safari');
 /** So long the pictures may stand still after a return. So long after the page is hidden the last work may go out. */
 const BACK_MS = 700, LAST_MS = 300;
+/** At the fourth silence in one visit the engine used to give up, and at the second it took smaller pools. */
+const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
 cpSync(site, own, { recursive: true });
 writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card"), owed = { reports: 0, numbers: 0 };
@@ -24,7 +26,7 @@ writeFileSync(join(own, 'worker.js'), `{ const card = new BroadcastChannel("card
     if (data.lose) Object.assign(owed, data.lose), kept = 0;
     else if (data === "?") card.postMessage({ sent, kept, maps, hung, early, asked });
     // The phone sleeps now, and the card will answer so many ms after the first question that follows, or never.
-    else if (data.sleeps !== undefined) { for (const b of away) old.add(b); away = []; stands = true; answers = data.sleeps; hung = early = asked = 0; }
+    else if (data.sleeps !== undefined) { Object.assign(owed, { reports: 0, numbers: 0 }); for (const b of away) old.add(b); away = []; stands = true; answers = data.sleeps; hung = early = asked = 0; }
   };
   const real = { report: Q.onSubmittedWorkDone, map: B.mapAsync, submit: Q.submit };
   Q.onSubmittedWorkDone = function () {
@@ -81,6 +83,7 @@ try {
     const at = await is();
     await ask('(card.postMessage({ lose: { reports: 2, numbers: 1 } }), away(true))');
     await sleep(LAST_MS);
+    await ask('(card.postMessage({ lose: { reports: 0, numbers: 0 } }), 0)');
     const first = await ask('askCard()');
     await sleep(3000);
     const last = await ask('askCard()'), back = await ask('(away(false), longest(2500))');
@@ -98,9 +101,13 @@ try {
     says(open?.maps > 0 && after?.hung === 0 && after?.asked === 1 && after?.early === 0 && after?.maps > open.maps && again <= BACK_MS + 300,
       `"${await is()}", asleep with ${after?.kept} answers under way, and the card stands for 0.3 s more: ${after ? `${after.hung} calls hung, ${after.early} writes or submits before its answer, asked ${after.asked} times` : 'the worker says nothing'}, the pictures stood still for ${again} ms`);
   }
-  // And a card that never answers again: a new one is opened, at the same place, and the page isn't loaded anew.
+  // And a card that never answers again: a new one is opened, at the same place, and the page isn't loaded anew. As often as somebody
+  // goes back and forth, and with the same pools.
+  const pools = () => ask('window.loadingScreen.counts().poolBytes ?? null'), big = await pools();
   const place = () => ask('(({ x, y, z }) => [x, y, z].map(Math.round).join(" "))(window.engine2.place())'), was = await place();
-  await ask('(window.stays = true, away(true), 0)');
+  await ask('(window.stays = true, 0)');
+  for (let n = 1; n <= RETURNS; n++) {
+  await ask('(away(true), 0)');
   await sleep(LAST_MS);
   await ask('(card.postMessage({ sleeps: -1 }), 0)');
   await sleep(500);
@@ -108,7 +115,11 @@ try {
   const opened = await until('window.engine2.state() !== "running" && window.engine2.state() !== "loading"', 20_000), gone = Math.round(await ask('performance.now()') - from), seen = await ask('askCard()');
   const flies = await until('["running", "loading"].includes(window.engine2.state()) && window.loadingScreen.counts().frames > window.drew + 30', 60_000);
   says(opened && flies && gone < 4500 && seen?.hung === 0 && seen?.early === 0 && await ask('window.stays') === true && await place() === was,
-    `a card that never answers: the worker ${seen ? 'still answers' : 'says nothing'}, ${opened ? `gives it up after ${gone} ms` : 'never gives it up'}, ${flies ? `and flies again ${Math.round(await ask('performance.now()') - from)} ms after the return, ${await place() === was ? 'at the same place' : `at ${await place()} and no longer at ${was}`}` : 'and never flies again'}`);
+    `a card that never answers, return ${n} of ${RETURNS}: the worker ${seen ? 'still answers' : 'says nothing'}, ${opened ? `gives it up after ${gone} ms` : 'never gives it up'}, ${flies ? `and flies again ${Math.round(await ask('performance.now()') - from)} ms after the return, ${await place() === was ? 'at the same place' : `at ${await place()} and no longer at ${was}`}` : 'and never flies again'}`);
+  if (!flies) break;
+  await sleep(1000);
+  }
+  says(big !== null && await pools() === big, `after them the pools are ${await pools()} bytes, before them ${big}`);
   if (said.length) says(false, `errors: ${said.join(' | ')}`);
 } finally { await ctx.close().catch(() => {}); s.close(); rmSync(work, { recursive: true, force: true, maxRetries: 3 }); }
 process.exit(Number(bad > 0));

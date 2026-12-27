@@ -17,6 +17,76 @@ pub fn silent(reason: &str) -> bool {
     reason.starts_with("silent")
 }
 
+/// The card hasn't answered since a phone's page came back. That is the sleep's doing and says nothing about the card.
+pub const SLEPT: &str = "silent: it hasn't answered since the page came back";
+
+/// So many losses within so many milliseconds are too many to go on.
+pub const MANY_LOSSES: usize = 4;
+const LOSSES_MS: f64 = 60_000.0;
+/// And so many silences, each of which takes too long to count by the minute, unless the card has drawn for so many seconds after one.
+const MANY_SILENCES: u32 = 3;
+const FORGETS_S: f32 = 60.0;
+
+/// What has been lost in this visit.
+pub struct Losses {
+    pub count: u32,
+    silences: u32,
+    at: [f64; MANY_LOSSES],
+    /// Seconds of pictures since the last silence.
+    drawn: f32,
+}
+impl Default for Losses {
+    fn default() -> Self {
+        Losses { count: 0, silences: 0, at: [f64::NEG_INFINITY; MANY_LOSSES], drawn: 0.0 }
+    }
+}
+
+/// What follows from a loss.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Follows {
+    pub blame: Blame,
+    /// A card that goes away by itself may be unable to bear all we take, so take less, if there is less.
+    pub takes_less: bool,
+    /// It has gone away too often, unless there is something to give up: that is tried first.
+    pub gives_up: bool,
+    /// Silent so often that nothing helps.
+    pub silent: Option<u32>,
+}
+
+impl Losses {
+    /// The card has drawn for so long.
+    pub fn drew(&mut self, seconds: f32) {
+        self.drawn += seconds;
+        if self.drawn > FORGETS_S {
+            self.silences = 0;
+        }
+    }
+
+    /// One more. `switching`: we wanted it, for another way of drawing.
+    pub fn one_more(&mut self, reason: &str, switching: bool, loading: bool, now: f64) -> Follows {
+        if reason == SLEPT {
+            return Follows { blame: Blame::Nobody, takes_less: false, gives_up: false, silent: None };
+        }
+        if silent(reason) {
+            (self.silences, self.drawn) = (self.silences + 1, 0.0);
+        }
+        // The first silence may be the browser's own fault. It costs this player no shader and no sharpness.
+        let excused = silent(reason) && self.silences == 1;
+        let blame = if excused { Blame::Nobody } else { blame(reason, loading, self.count) };
+        self.count += !switching as u32;
+        let first = match switching {
+            true => f64::NEG_INFINITY,
+            false => std::mem::replace(&mut self.at[self.count as usize % MANY_LOSSES], now),
+        };
+        Follows {
+            blame,
+            takes_less: !on_purpose(reason) && !excused,
+            gives_up: now - first < LOSSES_MS && !excused,
+            silent: (self.silences > MANY_SILENCES).then_some(self.silences),
+        }
+    }
+}
+
 /// Which shaders stay switched off. `loading`: not everything is there yet, so every shader is
 /// new and being new says nothing. `before`: losses before this one.
 pub fn blame(reason: &str, loading: bool, before: u32) -> Blame {
@@ -100,6 +170,45 @@ mod tests {
         assert_eq!(blame("unknown: hang", true, 1), Blame::Warming);
         assert_eq!(blame("unknown: hang", false, 0), Blame::New);
         assert!(silent("silent: 3 pictures sent") && !silent(METAL) && !on_purpose("silent: 3"));
+    }
+
+    /// A player who goes back and forth between apps: every return may find a silent card, seconds after the last.
+    #[test]
+    fn ten_silent_returns_cost_nothing() {
+        let nothing = Follows { blame: Blame::Nobody, takes_less: false, gives_up: false, silent: None };
+        let mut all = Losses::default();
+        for n in 0..10 {
+            assert_eq!(all.one_more(SLEPT, false, n % 2 == 0, n as f64 * 5000.0), nothing, "return {n}");
+        }
+        assert_eq!(all.count, 0);
+        // And they use up nothing of what a real silence is allowed.
+        assert_eq!(all.one_more("silent: 3 pictures sent", false, false, 60_000.0), nothing);
+    }
+
+    #[test]
+    fn silences_are_counted_until_the_card_has_drawn_for_a_minute() {
+        let mut all = Losses::default();
+        let one = |all: &mut Losses, n: u32| all.one_more("silent: 3 pictures sent", false, false, n as f64 * 100_000.0);
+        assert!(!one(&mut all, 0).takes_less);
+        assert!(one(&mut all, 1).takes_less && one(&mut all, 2).silent.is_none());
+        all.drew(59.0);
+        assert_eq!(one(&mut all, 3).silent, Some(4));
+        all.drew(59.0);
+        all.drew(2.0);
+        let again = one(&mut all, 4);
+        assert!(!again.takes_less && again.silent.is_none(), "{again:?}");
+    }
+
+    #[test]
+    fn four_losses_in_a_minute_are_too_many() {
+        let gives_up = |every: f64| {
+            let mut all = Losses::default();
+            (0..6).map(|n| all.one_more("unknown: hang", false, false, n as f64 * every).gives_up).collect::<Vec<_>>()
+        };
+        assert_eq!(gives_up(10_000.0), [false, false, false, false, true, true]);
+        assert_eq!(gives_up(20_000.0), [false; 6]);
+        let mut all = Losses::default();
+        assert!((0..9).all(|n| !all.one_more("destroyed: by us", true, false, n as f64).gives_up) && all.count == 0);
     }
 
     #[test]

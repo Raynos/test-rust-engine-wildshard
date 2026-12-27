@@ -184,6 +184,7 @@ pub(crate) async fn compile(
 /// all of them at once, and their memory would have to be found while Chrome's window waits.
 pub(crate) async fn first_use(gpu: &Gpu, buffers: &[(&str, &GpuBuffer)]) -> Result<(), String> {
     for (i, (name, b)) in buffers.iter().enumerate() {
+        crate::device::free().await;
         let encoder = gpu.device.create_command_encoder();
         encoder.clear_buffer(b);
         gpu.queue.submit(&[encoder.finish()]);
@@ -214,6 +215,7 @@ pub(crate) async fn first_use_of_tiles(
         ]);
         let to = obj(&[("texture", tiles.into()), ("origin", origin.into())]);
         let size = Array::of3(&tiles.width().into(), &tiles.height().into(), &count.into());
+        crate::device::free().await;
         let encoder = gpu.device.create_command_encoder();
         encoder
             .copy_buffer_to_texture_with_gpu_extent_3d_dict(

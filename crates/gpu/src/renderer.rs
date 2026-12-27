@@ -208,6 +208,11 @@ struct Waking {
     /// Seconds with the page in view.
     waited: f32,
 }
+impl Drop for Waking {
+    fn drop(&mut self) {
+        crate::device::wakes(false);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wakes {
@@ -377,6 +382,7 @@ impl Renderer {
         size: (u32, u32),
         setup: Setup,
     ) -> Result<Renderer, String> {
+        drop(self.back);
         self.pools.destroy();
         self.cover.destroy();
         self.trunks.iter().for_each(Trunks::destroy);
@@ -708,7 +714,7 @@ impl Renderer {
             return Ok(());
         }
         self.told.set(written);
-        crate::device::seen().await;
+        crate::device::free().await;
         let ms = self.gpu.rest().await?;
         crate::js::piece("fill", name, n, of, bytes, ms);
         Ok(())
@@ -727,11 +733,9 @@ impl Renderer {
         let ear = heard.clone();
         let ear = callback(move |_| ear.set(true));
         self.frame_queue.work_done().tell(&ear, &ear);
+        self.back = None; // one from before must not end this one
         self.back = Some(Waking { heard, waited: 0.0 });
-    }
-
-    pub fn is_waking(&self) -> bool {
-        self.back.is_some()
+        crate::device::wakes(true);
     }
 
     /// Before each picture, `seconds` after the last: may it be drawn, or has the card not answered since the page came back?
