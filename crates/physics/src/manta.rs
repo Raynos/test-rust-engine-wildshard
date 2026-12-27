@@ -48,12 +48,17 @@ pub static MANTA: Mount = Mount {
     }),
 };
 
-/// Metres that she keeps under the still top, and over the end of the water below. Her rider's eyes are 2 m over her middle,
-/// and stay in the water in all but the deepest troughs of the waves.
-const TOP: f32 = 3.4;
+/// Metres that she keeps under the still top: half of the water's depth, between these. Her rider's head ends 1.6 m over
+/// her middle, and the waves go up to 2 m lower than the still top, less so where it is shallow. And over the end of the
+/// water below.
+const TOP: [f32; 2] = [2.0, 3.4];
 const BED: f32 = 1.5;
 /// Water that is less deep than this is not for her.
-const LEAST: f32 = 5.5;
+const LEAST: f32 = 4.2;
+/// Into the shallows she is steered no further than there: so many metres on it is shallow too, and she hardly goes on,
+/// in metres a second. Where a cliff ends the water she slides along it.
+const SHALLOW: [f32; 2] = [2.0, 4.0];
+const STOPS: f32 = 3.0;
 /// She comes so far to the side at most.
 const COMES: f32 = 6.0;
 /// Radians that she goes up or down at most for where her rider looks.
@@ -73,7 +78,8 @@ impl Pages {
     /// How high and low she may be at a place. None: there is no water, or too little of it.
     fn depths(&self, near: &[Near], at: Vec3) -> Option<[f32; 2]> {
         let [low, high] = self.waters.column(near, at)?;
-        (high - low > LEAST).then_some([low + BED, high - TOP])
+        let deep = high - low;
+        (deep > LEAST).then(|| [low + BED, high - (deep * 0.5).clamp(TOP[0], TOP[1])])
     }
 }
 
@@ -136,6 +142,18 @@ impl Rider {
         let level = self.velocity.with_y(0.0) * 0.5;
         let feet = self.at.with_y(low - BELOW_END);
         Some((feet + Vec3::Y * crate::walker::EYES, level - Vec3::Y * SINKS))
+    }
+
+    /// Her rider steers her on into water that is too shallow for her: there they go on alone, swimming or on foot.
+    pub fn is_beached(&self, touch: &Touch, near: &[Near], wish: &Wish) -> bool {
+        let way = wish.way.with_y(0.0).normalize_or_zero();
+        self.mount().water == OnWater::Under
+            && way != Vec3::ZERO
+            && self.velocity.dot(way) < STOPS
+            && SHALLOW.iter().all(|far| {
+                let there = touch.waters.column(near, self.at + way * *far);
+                there.is_some_and(|[low, high]| high - low <= LEAST)
+            })
     }
 
     /// The way of a step under water, and how fast she goes up in it: `look` as in `Wish`. `goes`: metres a second.
