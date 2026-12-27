@@ -120,7 +120,7 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** Every rock, cliff and scree piece (the room: world/rocks.ts). Point colour: r how open, g the bed's tone, b a worn edge, a bare of snow. */
 export const rock = shader({
-  name: 'rock', uses: ['shade', 'lit', 'shine', 'end'], textures: ['soil', 'noise'], params: { granite: 0, joints: 1, wetTop: [0, -9999, 0], wetFoot: [0, -9999, 0] },
+  name: 'rock', uses: ['shade', 'lit', 'shine', 'end'], textures: ['soil', 'noise'], params: { granite: 0, joints: 1, wetTop: [0, -9999, 0], wetFoot: [0, -9999, 0], shown: 0 },
   code: /* wgsl */ `
 fn @h(p: vec2f) -> f32 {
   var q = fract(vec3f(p.xyx) * .1031);
@@ -266,7 +266,7 @@ fn surface_rock(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var lit = @lit(c, face, .08, 0.0, 0.0, ao, sun, 0.0, p, z);
   if (wet > .01) { lit += @shine(face, mix(.9, .38, wet * (.6 + .4 * streak)), ao, sun, p, z) * smoothstep(.01, .1, wet); }
   // (a far build hides as long as the full one stands; each changes over by itself)
-  return @end(lit, 1.0, face, p, z);
+  return @end(lit, select(1.0, 0.0, p.dist < $shown * (1.0 + .1 * p.seed)), face, p, z);
 }`,
 });
 

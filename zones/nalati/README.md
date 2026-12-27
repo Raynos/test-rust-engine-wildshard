@@ -21,7 +21,7 @@ commit in `source.json`; the room's code is in `src/room`.
 | Thing | Full one gone by | Then |
 | --- | ---: | --- |
 | Trees | spruce 128, poplar 122, elm 203 m, from where the room does it (95, 90, 150) | the room's own far cards; the cook closes them to four triangles, for good |
-| Cliffs | 500 m | a plain rock of about 140 points, for good |
+| Cliffs | 95 m, from 60 on | the room's own far build of 140 triangles at the same places, for good |
 | Loose rocks | 300 m | a plain rock of about 50 points, to 1.1 km |
 | Ferns, herbs, reeds, ledge grass, fallen blocks | 500 m | nothing |
 

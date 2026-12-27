@@ -28,8 +28,8 @@ const LEAVES: Record<string, { gone: number; thin: number }> = {
  *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
  *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
 const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { const at = TO[tree.split('-')[0]]; return { shown: at, thin: at, gone: at * 1.35 }; };
-/** A full cliff leaves, and how many points the plain one has that stays. */
-const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+/** The same for the walls and the scree (world/cliffs.ts: `midIn`), whose far build is the room's own. */
+const WALL = { shown: 55, thin: 60, gone: 95 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -116,14 +116,15 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   for (const s of w.cliffs.sets) for (const rim of [false, true]) {
     const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
-    const look = material(land.rock, wall ? fallen : { ...fallen, joints: 0 }, rim ? { side: 'double' } : {});
-    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, all ? 0 : rim ? 4 : 8, height)) {
-      const full = copies('cliffs', g, look, at);
+    if (!list.length) continue;
+    const kindOf = wall ? { ...fallen } : { ...fallen, joints: 0 }, sides = rim ? { side: 'double' } : {};
+    for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, all ? 0 : rim ? 4 : 8, height)) {
+      const full = copies('cliffs', g, material(land.rock, kindOf, sides), at);
       if (full && wall) kind(full, 'rock');
-      if (!full) continue;
-      // A cliff leaves, and a plain rock stays in its place.
-      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), look, at); if (rest) throwsShade(rest, false);
+      if (full) far(full, 'none', WALL);
     }
+    // Past that the room has a plain build at the very same places, 140 triangles a wall. The shader hides it as far as the full one stands.
+    const rest = copies('far cliffs', plain(s.far.geometry, 'aColor'), material(land.rock, { ...kindOf, shown: WALL.shown }, { ...sides, alpha: 'mask', cutoff: .5 }), list); if (rest) throwsShade(rest, false);
   }
   // (the room never draws these from more than its middle build)
   copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), loose, w.cliffs.talusAt.map((t: any) => t.m));
