@@ -1417,12 +1417,12 @@ impl App {
             }
         }
         // Whoever has something for E has offered it by now, and gets the press.
-        let (uses, hushes) = (self.shared.load(In::Use), self.shared.load(In::Hush));
-        let with = match self.reach.choose(uses) {
+        let presses = [In::Use, In::Hush, In::Answer].map(|k| self.shared.load(k));
+        let with = match self.reach.choose(presses[0]) {
             Some(What::Talk(n)) => Some(n as usize),
             _ => None,
         };
-        self.cast.hear(with, uses, hushes);
+        self.cast.hear(with, presses);
         if let Some(l) = self.cast.sounds(self.reach.at()) {
             let packets = js_sys::Uint8Array::from(&l.packets[..]);
             let _ = self.scope.post_message(&obj(&[
@@ -2336,7 +2336,7 @@ async fn run(
         leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
         reach: Reach::new(shared.load(In::Use)),
-        cast: Cast::new(params.folk, phone, [In::Use, In::Hush].map(|k| shared.load(k))),
+        cast: Cast::new(params.folk, phone, [In::Use, In::Hush, In::Answer].map(|k| shared.load(k))),
         offered: None,
         calls: None,
         no_mount_at: f64::NEG_INFINITY,

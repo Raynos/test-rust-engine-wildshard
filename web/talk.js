@@ -1,7 +1,7 @@
 // What somebody of a zone says, in a box that looks as the zone wants it. The engine knows who speaks and which line it
-// is: it sends `talk` (name, role, "line lines recording" and the text, each in a line of its own, or nothing when it is
-// over) and once for each zone `talk_look`, a name and a value in each line. All that is pressed here goes back as
-// keys: E is the next line, and `Hush` the end. It stands before menu.js, which would take Esc for a pause.
+// is: it sends `talk` (name, role, "line lines recording answers", each answer behind its number, and the text, each in a
+// line of its own, or nothing when it is over) and once for each zone `talk_look`, a name and a value in each line. All that is pressed here goes back as
+// keys: E is the next line, `Answer0` the first answer, and `Hush` the end. It stands before menu.js, which would take Esc for a pause.
 (() => {
   // A look that lacks something has it from here. Lengths are CSS pixels, but for the parts of the screen.
   const PLAIN = {
@@ -32,15 +32,20 @@
     #talk kbd { padding: 2px 7px; border: 1px solid var(--key-edge); border-bottom-width: 3px; border-radius: 4px; background: var(--key); color: var(--key-text); font: 700 14px/18px system-ui, sans-serif; }
     #talk .shut { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: none; color: inherit; font: 22px/1 system-ui, sans-serif; color: var(--text); opacity: .75; cursor: pointer; }
     #talk .shut + p { padding-right: 34px; }
+    #talk .asks { display: none; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    #talk .asks button { padding: 8px 14px; min-height: 36px; border: 1px solid var(--key-edge); border-radius: 4px; background: var(--key); color: var(--key-text); font: 600 16px/1.3 var(--font); text-align: left; cursor: pointer; }
+    #talk .asks button:hover, #talk .asks button:focus-visible { filter: brightness(1.35); }
+    @media (pointer: coarse) { #talk .asks button { min-height: 44px; } }
     @keyframes talk-more { to { transform: translateY(3px); } }
     @media (pointer: coarse) { #talk kbd { display: none; } }
     @media (prefers-reduced-motion: reduce) { #talk .more::after { animation: none; } #talk .talk { transition: none; } }
   `;
   const name = make("b", ""), role = make("small", ""), said = make("span", ""), rest = make("i", ""), word = make("span", "");
   const shut = make("button", "shut", "×"), line = make("p", "", said, rest), key = make("kbd", "", "E");
+  const asks = make("div", "asks"), more = make("div", "more", key, word);
   shut.type = "button";
   shut.setAttribute("aria-label", "Leave");
-  const talk = make("div", "talk", make("div", "plate", name, role), make("div", "box", shut, line, make("div", "more", key, word)));
+  const talk = make("div", "talk", make("div", "plate", name, role), make("div", "box", shut, line, asks, more));
   const root = make("div", "", talk);
   root.id = "talk";
   root.setAttribute("role", "dialog");
@@ -73,6 +78,8 @@
   function paint() {
     said.textContent = text.slice(0, shown);
     rest.textContent = text.slice(shown);
+    // They have their room from the start, so that nothing jumps when they come.
+    asks.style.visibility = shown < text.length ? "hidden" : "";
   }
   function type() {
     const [letter, comma, stop] = look.types.split(" ").map(Number);
@@ -93,19 +100,26 @@
 
   // ---- what is pressed --------------------------------------------------------------------------
 
-  let open = false;
+  // The numbers of the answers, as the engine counts them.
+  let open = false, answers = [];
   function press(code) {
     for (const kind of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(kind, { code, bubbles: true, cancelable: true }));
   }
-  const goOn = () => { if (!hurry()) press("KeyE"); };
+  // A question waits for one of its answers.
+  const goOn = () => { if (!hurry() && !answers.length) press("KeyE"); };
+  const reply = (n) => { if (!hurry() && answers[n] !== undefined) press(`Answer${answers[n]}`); };
   addEventListener("keydown", (e) => {
     if (!open || e.metaKey || e.ctrlKey || e.altKey) return;
+    const number = answers.length ? Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? 0) : 0;
+    // Whoever goes through the answers with Tab gives the one that has the focus.
+    if (e.code === "Enter" && asks.contains(e.target)) return;
     const next = e.code === "KeyE" || e.code === "Enter";
-    if (e.code === "Escape" || (next && (e.repeat || e.code === "Enter" || shown < text.length))) {
+    if (e.code === "Escape" || number || (next && (e.repeat || e.code === "Enter" || answers.length || shown < text.length))) {
       e.stopImmediatePropagation();
       e.preventDefault();
       if (e.repeat) return;
-      if (next) goOn();
+      if (number) reply(number - 1);
+      else if (next) goOn();
       else press("Hush");
     }
   }, { capture: true });
@@ -133,7 +147,20 @@
     root.classList.toggle("on", open);
     clearTimeout(timer);
     if (!open) return void window.voices?.say();
-    const [who, does, at, ...words] = news.split("\n"), [now, many, recording] = at.split(" ");
+    const [who, does, at, ...words] = news.split("\n"), [now, many, recording, choices] = at.split(" ");
+    const given = words.splice(0, Number(choices ?? 0)).map((l) => l.split(/ (.*)/s));
+    answers = given.map(([n]) => n);
+    asks.replaceChildren(...given.map(([, says], n) => {
+      const b = make("button", "", `${n + 1}. ${says}`);
+      b.type = "button";
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        reply(n);
+      });
+      return b;
+    }));
+    asks.style.display = given.length ? "flex" : "";
+    more.style.display = given.length ? "none" : "";
     window.voices?.say(recording);
     name.textContent = who;
     role.textContent = does;

@@ -407,6 +407,14 @@ impl Front {
                 }
                 // The first press shows the whole line, and the next one goes on.
                 "KeyE" | "Enter" if self.talk.hurry(Instant::now()) => return true,
+                "KeyE" | "Enter" if self.talk.asks() => return true,
+                _ if self.talk.answer(code).is_some() => {
+                    // Before all is said, the press only shows the rest.
+                    if let Some(key) = self.talk.answer(code).filter(|_| !self.talk.hurry(Instant::now())) {
+                        s.engine.key(&key, true);
+                    }
+                    return true;
+                }
                 "Enter" => {
                     s.engine.key("KeyE", true);
                     s.engine.key("KeyE", false);
@@ -508,7 +516,7 @@ impl Front {
         }
         self.is_touched = true;
         if !self.is_open() && self.talk.is_open() && is_down {
-            if !self.talk.hurry(Instant::now()) {
+            if !self.talk.hurry(Instant::now()) && !self.talk.asks() {
                 s.engine.key("KeyE", true);
                 s.engine.key("KeyE", false);
             }
