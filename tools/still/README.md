@@ -22,6 +22,15 @@ SHOTS=path.json Q_old='&trunks=0' Q_again='&trunks=0' \
   node stills.ts <folder> old=<page>:<data> new=<page>:<data> again=<page>:<data>
 ```
 
+A material that says "keep my picture" (`far_NAME` in docs/architecture.md) must show it at every
+distance. The gate for that measures it in real pictures of the places in `keeps.json`:
+
+```sh
+node keeps.ts path <folder>
+SIZE=1920x1080 SHOTS=<folder>/keeps.path.json node stills.ts <folder> new=<page>:<data>
+node keeps.ts judge <folder> new      # GREEN, or RED with the distances that show bare paint
+```
+
 | Setting          | Means                                         |
 |------------------|-----------------------------------------------|
 | `Q_OLD`, `Q_NEW` | goes behind the address, such as `&trunks=0`  |
