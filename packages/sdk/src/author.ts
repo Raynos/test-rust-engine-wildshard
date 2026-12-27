@@ -26,13 +26,14 @@ export interface SolidOptions {
   always?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
-export interface Marks { solid?: Required<SolidOptions>; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
+export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; motion?: Motion; pulse?: Pulse; live?: LiveValue }
 const MARKS = new WeakMap<Object3D, Marks>();
 export const marksOf = (o: Object3D): Marks => MARKS.get(o) ?? {};
 const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...MARKS.get(o), ...more }); return o; };
 
-/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. */
-export function solid<T extends Object3D>(object: T, options: SolidOptions = {}): T {
+/** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. With `false` they go through it, however whole it looks: the lower end of a sea, a curtain of water. */
+export function solid<T extends Object3D>(object: T, options: SolidOptions | false = {}): T {
+  if (options === false) return mark(object, { solid: false });
   return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? false } });
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
