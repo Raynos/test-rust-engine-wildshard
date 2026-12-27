@@ -5,7 +5,7 @@ import { joinClocks } from "./clock.ts";
 import { explain, type Diary } from "./explain.ts";
 import { analyseFrames, type FrameWindow } from "./frames.ts";
 import { analyseGlass, countHoles, Glass, type Recorded } from "./glass.ts";
-import { atFullSize, flyControl } from "./control.ts";
+import { atFullSize, flyControl, withLongLog } from "./control.ts";
 import { judgeControl, type ControlFacts, type Facts, type HoleFacts, type PageResults } from "./judge.ts";
 import { desk, LoadMeter, onMainsPower, CORES, type Desk, type LoadSample } from "./mac.ts";
 import { MemoryMeter, memoryTrend, SERIES, type MemorySample } from "./memory.ts";
@@ -101,7 +101,7 @@ export async function fly(o: RunOptions): Promise<Outcome> {
       // Nothing but frames to judge, and they can't be: don't waste anyone's time.
       if (status === "unfit" && !o.anyway && o.checks?.every((c) => c === "frames")) throw new Unfit(`the control failed, so the page was not flown (--anyway flies it): ${detail}`);
     }
-    await steps.within("loading the page", 90, () => chrome.goto(o.fullscreen && !o.holes ? atFullSize(o.url) : o.url));
+    await steps.within("loading the page", 90, () => chrome.goto(withLongLog(o.fullscreen && !o.holes ? atFullSize(o.url) : o.url)));
     const hook = await steps.within("looking for window.engine2", 80, () => chrome.waitFor<Hook>("window.engine2 && (engine2.play && engine2.ready ? 'full' : engine2.results && engine2.state ? 'basic' : 'none')", 10_000)) ?? "none";
     if (hook === "basic") {
       steps.say("the page flies itself: watching, not steering");

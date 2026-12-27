@@ -25,6 +25,13 @@ export function atFullSize(url: string): string {
   return u.href;
 }
 
+/** An address whose page keeps the numbers of 131,072 frames and not of 16,384. */
+export function withLongLog(url: string): string {
+  const u = new URL(url);
+  if (!u.searchParams.has("bench")) u.searchParams.set("bench", "1");
+  return u.href;
+}
+
 export async function flyControl(chrome: Chrome, steps: Steps, name: string, how: { record: boolean; trace: boolean; fill: boolean }): Promise<ControlFacts> {
   const site = await serve(join(import.meta.dirname, "..", "testpage"));
   const tracer = new Tracer(chrome);

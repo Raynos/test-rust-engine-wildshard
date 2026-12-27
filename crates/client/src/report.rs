@@ -39,10 +39,10 @@ pub mod frame {
     pub const PARTS: [&str; 9] = [
         "move", "stream", "pages", "tables", "list", "things", "draw", "rest", "others",
     ];
-    /// The last 18 minutes at 120 frames a second: 26 MB.
-    pub const ROWS: usize = 1 << 17;
-    /// Of a phone, where all memory counts: the last 9 minutes at 60 frames a second, 6.6 MB.
-    pub const ROWS_OF_PHONES: usize = 1 << 15;
+    /// The last two minutes at 120 frames a second, 3.3 MB. No report looks back further, and the benchmark takes one.
+    pub const ROWS: usize = 1 << 14;
+    /// For test tools, which ask with `bench`: the last 18 minutes at 120 frames a second, 26 MB.
+    pub const ROWS_OF_TESTS: usize = 1 << 17;
 }
 
 /// Times the parts of a frame on the drawing worker, always. Looking at the clock costs well under a microsecond.

@@ -1309,8 +1309,8 @@ pub fn start() -> Result<(), JsValue> {
         overlay.set_text_content(Some(text));
         return Err(text.into());
     }
-    let shared = Shared::new(if is_phone(&window) { frame::ROWS_OF_PHONES } else { frame::ROWS });
     let query = Params::ours(&window.location().search()?).to_string();
+    let shared = Shared::new(if query.contains("bench=") { frame::ROWS_OF_TESTS } else { frame::ROWS });
     let page = Rc::new(Page {
         shared: shared.clone(),
         query: query.clone(),

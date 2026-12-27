@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Chrome, SHARP, sleep } from "./chrome.ts";
 import { LoadMeter, type LoadSample } from "./mac.ts";
 import { CELL, type Scenario } from "./scenario.ts";
+import { withLongLog } from "./control.ts";
 import { poseAt } from "./popfly.ts";
 import type { Steps } from "./steps.ts";
 import { type Fill, type Held, heldBy, NAMES, POOLS } from "./limits.ts";
@@ -157,7 +158,7 @@ export async function ride(o: { url: string; scenario: Scenario; legs: Leg[]; mo
   try {
     await steps.within(`opening ${o.url}`, 240, async () => {
       await chrome.exactSize(o.width, o.height);
-      await chrome.goto(o.url);
+      await chrome.goto(withLongLog(o.url));
       if (!await chrome.waitFor("!!window.engine2", 20_000)) throw new Error("the page has no window.engine2");
       await chrome.evaluate("engine2.ready", 200_000);
     });

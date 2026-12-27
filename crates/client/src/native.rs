@@ -219,7 +219,7 @@ impl Engine {
         before: &Before,
         mut hear: impl FnMut(Said) + 'static,
     ) -> Result<Engine, String> {
-        let shared = Shared::new(crate::report::frame::ROWS);
+        let shared = Shared::new(crate::report::frame::ROWS_OF_TESTS);
         shared.store(In::Width, size[0] as i32);
         shared.store(In::Height, size[1] as i32);
         let mut fields = vec![

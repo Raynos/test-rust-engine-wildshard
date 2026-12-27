@@ -400,7 +400,7 @@
     img.alt = "";
     img.dataset.kind = kind;
     img.src = picture(kind, true);
-    if (!art.firstChild) img.decoding = "sync";              // the first picture, with the page itself
+    if (!art.firstChild && !entered) img.decoding = "sync";  // the first picture, with the page itself
     else if (!await img.decode().then(() => true, () => false)) return;
     img.className = art.firstChild ? "next" : "";
     art.append(img);
@@ -503,6 +503,7 @@
   function fly() {
     atStart = false;
     setMode("flying");
+    art.replaceChildren();                                   // unpacked it is 15 MB on a phone
     // Chrome may refuse, for a moment after Esc. A click on the picture takes the mouse as well.
     // Never for a finger: while the mouse is taken, a touch has no place, and the thumbs do nothing.
     if (!finger) document.getElementById("view").requestPointerLock?.()?.catch?.(() => {});
@@ -544,8 +545,8 @@
   async function arrive(kind, from, pose = spot(kind, from), soon = false) {
     const mine = ++turn;
     setMode("arriving");
-    root.classList.remove("live");
     await still(kind);
+    root.classList.remove("live");
     await fade();
     await untilItSteers();
     if (mine !== turn) return;
@@ -620,8 +621,8 @@
     }
     const mine = ++turn, from = way.poses[0];
     setMode("arriving");
-    root.classList.remove("live");
     await still(kindAt([from[1], from[2]]) ?? "");
+    root.classList.remove("live");
     await fade();
     await untilItSteers();
     if (mine !== turn) return;

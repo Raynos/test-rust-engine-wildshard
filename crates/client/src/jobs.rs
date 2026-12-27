@@ -139,9 +139,9 @@ impl Shared {
     }
 }
 
-/// The memory for the board, if there can be one.
-pub fn board() -> JsValue {
-    match get(&js_sys::global(), "SharedArrayBuffer").is_function() {
+/// The memory for the board, if there can be one. A single loader has nobody to share its work with.
+pub fn board(loaders: u32) -> JsValue {
+    match loaders > 1 && get(&js_sys::global(), "SharedArrayBuffer").is_function() {
         true => SharedArrayBuffer::new(board::SIZE).into(),
         false => JsValue::NULL,
     }

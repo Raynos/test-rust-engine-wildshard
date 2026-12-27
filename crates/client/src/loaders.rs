@@ -102,6 +102,7 @@ impl Loading {
     pub fn start(p: &Params, steps: &JsValue) -> Result<Loading, String> {
         let world = p.world.as_ref();
         let shares = world.map_or(p.zones.len() as u32, |_| LOADERS);
+        let shares = shares.clamp(1, p.loaders.unwrap_or(LOADERS));
         let start = Start {
             world: world.map_or(JsValue::NULL, |w| p.beside(w, "wsworld").into()),
             made: p.made.clone(),
@@ -110,8 +111,8 @@ impl Loading {
             packs: p.packs,
             gap: p.gap,
             gently: p.gently.unwrap_or(false),
-            shares: shares.clamp(1, p.loaders.unwrap_or(LOADERS)),
-            board: crate::jobs::board(),
+            shares,
+            board: crate::jobs::board(shares),
             steps: steps.dyn_ref::<MessagePort>().map(split),
         };
         let (mut workers, first) = (Vec::new(), Array::new());
