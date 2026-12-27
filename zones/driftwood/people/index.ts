@@ -7,11 +7,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BufferAttribute, BufferGeometry, Object3D } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { person, readWebp, writeWebp, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type OpenPack, type Page, type Place, type Step } from '@engine2/sdk/life';
+import { person, readWebp, steps, Walker, wallsOf, writeWebp, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type OpenPack, type P3, type Page, type Place, type Step } from '@engine2/sdk/life';
 import { DAY, DEEP, SEA, v3 } from '../shaders/common.ts';
 import { together, type Skin } from './charts.ts';
 import { sailing } from './sailors.ts';
-import { steps, Walker, wallsOf, type P3 } from './walk.ts';
 
 /** Their pace on their rounds (rounds.ts), and metres from which the far body is drawn (folk.ts). */
 const WALK = 1.35, FAR_FROM = 14;

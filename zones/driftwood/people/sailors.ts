@@ -3,10 +3,9 @@
 // other, and so many are at each as that game lets. Where they would fight something they don't land: nobody is fought here.
 import type { Matrix4 as Matrix } from 'three';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
-import { person, type Bone, type Form, type Ground, type Leg, type Life, type Look, type Move, type Place, type Step } from '@engine2/sdk/life';
+import { person, steps, Walker, type Bone, type Form, type Ground, type Leg, type Life, type Look, type Move, type P3, type Place, type Step } from '@engine2/sdk/life';
 import { SEA } from '../shaders/common.ts';
 import { thing, type Body, type Room, type Sheet, type Stays } from './index.ts';
-import { steps, Walker, type P3 } from './walk.ts';
 
 const SAILS = 7.5, WALKS = 1.7;
 /** Seconds from one stop to the next, all told, and how much later each leaves than the one behind them. */
