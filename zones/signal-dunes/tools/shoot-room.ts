@@ -17,7 +17,7 @@ const server = createServer((q, r) => {
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => server.once('listening', ok));
 mkdirSync(out, { recursive: true });
-const chrome = await Chrome.start({ headed: false, width: W, height: H, flags: ['--use-angle=metal', '--hide-scrollbars'] });
+const chrome = await Chrome.start({ headed: false, width: W, height: H, flags: ['--use-angle=metal', '--hide-scrollbars', '--mute-audio'] });
 try {
   await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await chrome.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/?fresh&tier=desktop&q=3&res=1`);
