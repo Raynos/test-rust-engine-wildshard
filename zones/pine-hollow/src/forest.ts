@@ -1,6 +1,6 @@
 // The trees: the room's own models and places, as copies whose crowns thin on to a few big sprays far away.
 import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, MeshBasicMaterial, Quaternion, Vector3, type InstancedMesh, type Material, type MeshStandardMaterial, type Texture } from 'three';
-import { far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
+import { castsShadow, far, kind as sort, leaves, solid, throwsShade, type Zone } from '@engine2/sdk';
 import { barkMaterial, birchMaterial, boughMaterial } from '../shaders/tree.ts';
 import { askedOf, tex, texPair, pending } from './cuts/gfx.ts';
 import { boughs as cut, FEW, SPRAY, spikes } from './fronds.ts';
@@ -171,7 +171,7 @@ export async function forest(zone: Zone): Promise<{ trees: number; left: number;
     o.material = crown ? giantLeaf : giantBark; o.geometry.name ||= 'giant wood'; o.userData = {}; o.name = crown ? 'giant boughs' : 'giant wood';
     if (!crown) solid(o, { surface: 'wood' });
     if (!crown) { const { trunk, limbs } = apart(o.geometry), rest = o.clone(); o.geometry = trunk; rest.geometry = limbs; rest.name = 'giant limbs'; group.add(o, solid(far(rest, 'none', LIMBS), { surface: 'wood' })); continue; }
-    for (const part of parts) { const copy = o.clone(); copy.geometry = part.geometry; copy.material = part.material; copy.name = part.name; if (part !== parts[0]) throwsShade(copy, false); group.add(parts.indexOf(part) > 1 ? copy : far(copy, 'none', part === parts[0] ? GIANT : GIANT_MIDDLE)); }
+    for (const part of parts) { const copy = o.clone(); copy.geometry = part.geometry; copy.material = part.material; copy.name = part.name; castsShadow(copy, false); /* as in the room: sun falls through the giants' crowns */ if (part !== parts[0]) throwsShade(copy, false); group.add(parts.indexOf(part) > 1 ? copy : far(copy, 'none', part === parts[0] ? GIANT : GIANT_MIDDLE)); }
   }
   zone.add(group);
   const distant = new Mesh(distantForest(stands, (x, z) => zone.heightAt(x, z), EDGE), boughMaterial(boughs, 30, FAR_SHOWN, 1)); distant.name = 'distant forest'; zone.add(sort(throwsShade(distant, false), 'tree'));
