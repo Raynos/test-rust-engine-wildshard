@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { fitsWorld } from './fits-world.ts';
 import { bareWebp, BESIDE, foldersIn, FORM, MADE_LATER, openHandIn, PICTURES, refusedName, writeHandIn } from './hand-in.ts';
 import { HOME, isPacked, program } from './kit.ts';
-import { limits } from './limits.ts';
+import { limits, warnings } from './limits.ts';
 import { readPack } from './read.ts';
 import { findZone, repoRoot } from './run.ts';
 
@@ -38,7 +38,7 @@ export async function handIn(target: string, { check, build }: { check: () => nu
 
   // Pictures and thanks lie with the zone's source.
   for (const path of PICTURES) {
-    if (existsSync(join(folder, path)))     try { files.set(path, bareWebp(readFileSync(join(folder, path)))); } catch (e) { faults.push(`${path}: ${(e as Error).message}`); }
+    if (existsSync(join(folder, path))) try { files.set(path, bareWebp(readFileSync(join(folder, path)))); } catch (e) { faults.push(`${path}: ${(e as Error).message}`); }
   }
   if (existsSync(join(folder, 'menu'))) for (const n of readdirSync(join(folder, 'menu'))) if (!n.startsWith('.') && !(PICTURES as readonly string[]).includes(`menu/${n}`)) faults.push(refusedName(`menu/${n}`, slug)!);
   const credits = existsSync(join(folder, 'credits.txt')) ? readFileSync(join(folder, 'credits.txt'), 'utf8') : '';
@@ -57,7 +57,8 @@ export async function handIn(target: string, { check, build }: { check: () => nu
   }
 
   // Sizes, and what has to be there: whoever takes it in asks the same.
-  faults.push(...limits([...files].map(([path, b]) => ({ path, bytes: b.byteLength })), open, traits));
+  const sizes = [...files].map(([path, b]) => ({ path, bytes: b.byteLength }));
+  faults.push(...limits(sizes, open, traits)); notes.push(...warnings(sizes, open));
 
   // Nothing of the author's own computer goes along.
   const mine = [...new Set([homedir(), root, folder, tmpdir(), HOME.replace(/[\\/]$/, '')])];

@@ -6,18 +6,20 @@
 
 ## Commands
 
-Run from the repo root as `node packages/sdk/src/cli.ts ...`, or as `pnpm wshard ...` inside
-a zone that depends on the SDK. `<zone>` is a folder or a slug.
+In a repository of your own: `npx wshard ...`, and [Build a zone](../../docs/build-a-zone.md) says how to begin.
+`<zone>` is a folder or a slug. Node has to be 24.18 or newer: older ones make other bytes of the same zone.
 
-First, once: `pnpm install` in the repo root, or `new` fails with "Cannot find package 'three'". For the cook,
-`cargo build --release -p cook`, with rustup's `cargo`: Homebrew's own doesn't follow the version in
-`rust-toolchain.toml`.
+In the engine's repository: `pnpm install` once in its root, then `pnpm wshard ...` inside a zone, or this program's
+file with Node. For the cook, `cargo build --release -p cook`, with rustup's `cargo`: Homebrew's own doesn't follow
+the version in `rust-toolchain.toml`.
 
 | Command | Does |
 | --- | --- |
 | `wshard new <slug>` | Makes a small working zone |
 | `wshard build <zone>` | Writes `out/<slug>.wspack`, then cooks it |
 | `wshard check <zone>` | Builds twice in fresh processes, compares |
+| `wshard map <zone>` | Draws it from above for the world's map |
+| `wshard hand-in <zone>` | Makes the one file that you send |
 | `wshard inspect <pack>` | Lists what a pack holds |
 | `wshard compare <old> <new>` | Finds surface that is gone, new or moved |
 | `wshard places <old> <new> <list>` | Finds named places that moved or were covered |
@@ -31,17 +33,19 @@ First, once: `pnpm install` in the repo root, or `new` fails with "Cannot find p
 - `inspect --png look.png --from 6,4,82 --to 2,1,40` draws a picture, and `--glb look.glb`
   writes a file for Blender. Neither runs your shaders, so those show a stand-in colour. Add
   `--exposure 4` for dark zones.
-- `build` cooks only if `WSHARD_COOK`, `target-cook/release/cook` or `target/release/cook`
-  exists. `cargo build --release -p cook` makes the last one. `watch` isn't built yet.
-- `check` says "Not checked: what shaders hide by distance" until you have built that tool with
-  `cargo build --release -p cook --example hides`. A zone without shaders of its own can do without.
+- The packed kit brings the cook, and `hides` and `above`, for some systems, and says so if it has none for yours.
+  `WSHARD_COOK`, `WSHARD_HIDES` and `WSHARD_ABOVE` name others. In the engine's repository cargo builds them:
+  `-p cook`, `-p cook --example hides`, `-p format --example above`. `watch` isn't built yet.
+- `check` says "Not checked: what shaders hide by distance" without `hides`. A zone without shaders of its own can do without.
+- Outside the engine's repository `check` also asks TypeScript. An option that doesn't exist, such as
+  `transparent: true` in a shader, does nothing and says nothing; only the types find it.
 - `build` has Chrome compile every shader of the pack, on its software adapter, and fails with the
   line Chrome refuses: naga lets through some that a browser then doesn't draw. It needs Chrome, or
   `CHROME` with its path; `WSHARD_SHADERS=off` builds without this check.
 
 ## A zone
 
-`zones/<slug>/zone.ts`, with `"@engine2/sdk": "workspace:*"` and `"three": "0.187.0"`:
+`zone.ts` in a folder of its own. `wshard new` makes one that works, with all that belongs beside it:
 
 ```ts
 import * as THREE from 'three';
@@ -539,8 +543,7 @@ const found = shareRepeats(zone.scene);   // { things, copies, before, after }: 
 
 `drawPicture` in `@engine2/sdk/picture` draws a pack without the engine: sun, shadows, haze,
 textures and fields. It can't run WGSL, so pass a stand-in per shader or material name as
-`looks`. `zones/village/looks.ts` and `zones/village/tools/compare.ts` show how. Use it to check
-a zone, not to judge the engine.
+`looks`. Use it to check a zone, not to judge the engine.
 
 ## Nothing goes missing unnoticed
 
@@ -579,7 +582,7 @@ gone, new or moved, for what is drawn and for what is solid.
 
 A zone's own simplifying can ask the same while it builds: `nearSurface(positions, index, metres)` from
 `@engine2/sdk/compare` tells for any point whether the shape has surface that close. Points of what is
-too far off can be locked, and the simplifier run again (`slim` in zones/driftwood/src/slim.ts).
+too far off can be locked, and the simplifier run again.
 
 Two faults it was made for, neither seen in the counts: meshoptimizer's simplifier with 'Permissive'
 folds a sheet with a front and a back up to nothing, as such a sheet has no rim; and a repeated
@@ -621,15 +624,8 @@ the roads and some places picked by hand had all looked right.
 
 ## A zone in a repository of its own
 
-Nothing has to be in this repository. `node tools/sdk/pack.ts <folder>` packs the SDK into one file, and there:
-
-    npm install <that file> three
-    npx wshard new mill
-    npx wshard build mill
-
-`check`, `traits` and the others work the same. The cook is a program of its own: say where it is with
-`WSHARD_COOK=<path>`, and with `WSHARD_HIDES=<path>` for the check of what shaders hide. Whoever puts a world together
-takes `mill.wshard` and the small files beside it, and for the pictures `MORE_ZONES=<path to mill> web/build.sh`.
+Nothing has to be in the engine's repository. `tools/sdk/pack.ts` packs the SDK into one file, and
+[Build a zone](../../docs/build-a-zone.md) says what to do with it.
 
 ## What the page takes from a zone's folder
 
@@ -640,6 +636,6 @@ plain square.
 | --- | --- |
 | `menu/card.webp` | its card in the menu |
 | `menu/wide.webp` | behind the menu |
-| `menu/above.webp` | the map, from `tools/map/pictures.ts` |
-| `map.txt` | roads and heights for the map, from the same tool |
+| `menu/above.webp` | the map, from `wshard map` |
+| `map.txt` | roads and heights for the map, from `wshard map` too |
 | `credits.txt` | whom the zone thanks, for the page's credits |
