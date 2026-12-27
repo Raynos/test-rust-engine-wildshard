@@ -858,9 +858,9 @@ fn a_thing_loads_further_than_it_is_drawn_if_its_author_says_so() {
         let shard = format::Shard::parse(file).expect("file");
         let mut out = vec![];
         let pages = shard.decode_all_pages().expect("pages");
-        for (page, entry) in pages.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(shard.tables.pages) {
+        for (page, entry) in pages.as_chunks::<{ format::PAGE_SIZE }>().0.iter().zip(shard.tables.pages.iter()) {
             let Ok((runs, _)) = format::Page::parse_instances(page) else { continue };
-            let to = shard.tables.groups[entry.first_group as usize].error * format::lod::K_OVER_LIMIT;
+            let to = shard.tables.groups.get(entry.first_group).expect("group").error * format::lod::K_OVER_LIMIT;
             out.extend(runs.iter().filter(|r| r.gone_at > 0.0).map(|r| (r.thin_from, r.gone_at, to.round(), r.count)));
         }
         out
