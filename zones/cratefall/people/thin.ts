@@ -174,7 +174,6 @@ export function levelsOf(s: Soup, paint: Paint, brim: number, most: readonly num
   // After that the head is a hose already: by its size alone it would lose its hair first.
   const up = hoses(s, split(whole, (t) => t.some((v) => s.limb[v] === 1))[0], HEAD_HOSE);
   out.push([...up, ...fewer(s, trunk, most[2]! - up.length / 3, null, true)], hoses(s, whole));
-  if (process.env.TELL) console.log(`  far ${s.far.length / 3}, seen ${all.length / 3}, face ${mask.length / 3} to ${front.length / 3}, eyes ${between.length / 3}, head ${up.length / 3}, ${out.map((l) => l.length / 3).join(' ')}`);
   return mended(s, out);
 }
 

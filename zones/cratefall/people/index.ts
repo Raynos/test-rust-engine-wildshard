@@ -184,7 +184,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   const picture = pictureOf(room, folder), sheet = new Sheet(), forms: Form[] = [], looks: Look[] = [], moves: Move[] = [], skeletons: Bone[][] = [], actors: Actor[] = [], left: string[] = [], used: string[] = [], counts: number[][] = [], many: number[] = [];
   const floor = (x: number, z: number, high: number): number | undefined => ground.under(x, z, high + 1.3, 2.4), paths: { who: string; at: V3[] }[] = [];
 
-  for (const [i, n] of (npcs.list as any[]).entries()) { if (process.env.ONLY && !process.env.ONLY.split(',').includes(n.id)) continue;
+  for (const [i, n] of (npcs.list as any[]).entries()) {
     const key = n.key || givers.includes(n.id), high = land.h(n.x, n.z), solid = floor(n.x, n.z, high); if (solid === undefined) { left.push(`${n.name}: nothing to stand on at ${n.x.toFixed(1)}, ${n.z.toFixed(1)}`); continue; }
     if (Math.abs(solid - high) > 0.12) console.log(`  ${n.name} stands ${(solid - high).toFixed(2)} m over the bare land`);
     // The game builds the body and puts the tool in the hand; it is caught before it first moves.
@@ -248,7 +248,6 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
 
     // ---- fewer bones, and the body itself
     const parent = (b: Object3D): number => { for (let p = b.parent; p; p = p.parent) { const k = bones.indexOf(p as any); if (k >= 0) return k; } return -1; }, order: Bone[] = [...bones.map((b, k): Bone => { const up = parent(b); return { joint: new Vector3().setFromMatrixPosition(rest[k]!).toArray(), name: b.name, ...(up >= 0 ? { parent: up } : {}) }; }), ...(held ? [{ joint: new Vector3().setFromMatrixPosition(held).toArray(), name: 'carried', parent: bones.findIndex((b) => b.name === (n.idle === 'carry' ? 'chest' : 'hand_R')) }] : [])];
-    if (process.env.TELL && !i) console.log(bones.map((b, k) => `${b.name}:${limbOf(bones, bones.map((o) => { for (let q: Object3D | null = o; q; q = q.parent) if (q.name === 'head') return true; return false; }), k)}`).join(' '));
     const lists = levelsOf(soup, picture.paint, (mesh.material as any).brim.value.y, MOST, HEADS), fold = foldBones(order, soup, films.flatMap((f) => f.moments), 64, (name) => (/^(eye|lid|brow|corner|jaw|cheek|nose)/.test(name) ? 20 : 1)); for (const l of fold.lost) console.log(`  ${n.name}: the bone ${l.bone} is folded, ${(l.off * 1000).toFixed(1)} mm off at most`); many.push(fold.kept.length);
     const skeleton = skeletons.push(fold.skeleton.map((b): Bone => ({ joint: b.joint, ...(b.parent !== undefined ? { parent: b.parent } : {}), ...(b.name === 'head' ? { name: 'head' } : {}) }))) - 1, { levels, tall, round } = bodyOf(sheet, soup, lists, (v) => foldPulls(soup.bones, soup.weights, v, fold)); counts.push(levels.map((l) => l.length / 3)); if (process.env.TELL) console.log(`  ${n.name}: ${soup.near.length / 3} and ${soup.far.length / 3} there, ${counts.at(-1)!.join(' ')}`);
     for (const f of films) moves.push({ name: f.name, seconds: f.seconds, loops: true, speed: f.speed, moments: f.moments.map((m) => foldMoment(m, fold)), skeleton });
