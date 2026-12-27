@@ -198,6 +198,22 @@ export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surfac
 /** The same on a mesh that carries `eave`. */
 export const eavesMaterial = (is: 'plaster' | 'wood' | 'glass'): SurfaceMaterial => surface(eaves, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: `${is} under eaves` });
 
+/** A hen looks about and pecks, each in its own time, as the trailer turns its hens: the whole body tips forward over its feet. */
+const hen = wgsl({
+  name: 'village_hen', params: matterParams, extra: ['body'], maxOffset: 0.6,
+  code: `fn move_village_hen(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
+  // A point's place in the body and in the zone say together which way the hen looks and how large it is.
+  let own = v.extra.xy; let to = v.pos - v.origin; let n = dot(own, own); if (n < 1e-6) { return vec3f(0.0); }
+  let ahead = vec2f(dot(own, to.xz), own.y * to.x - own.x * to.z) / n; let size = max(length(ahead), 0.1); let up = to.y / size;
+  let t = v.time + v.seed * 100.0; let turn = sin(t * 0.31) * 0.7; let tip = pow(max(sin(t * 1.1), 0.0), 8.0) * 0.75 * abs(sin(t * 7.0));
+  let x = own.x * cos(tip) + up * sin(tip); let y = up * cos(tip) - own.x * sin(tip);
+  let p = vec2f(x * cos(turn) + own.y * sin(turn), own.y * cos(turn) - x * sin(turn));
+  return vec3f(p.x * ahead.x + p.y * ahead.y - to.x, y * size - to.y, p.y * ahead.x - p.x * ahead.y - to.z);
+}
+${matterCode('village_hen')}`,
+});
+export const henMaterial = (): SurfaceMaterial => surface(hen, { kind: KIND.plain[0], moss: KIND.plain[1], rough: KIND.plain[2] }, { name: 'hen' });
+
 /** How the wind crosses the land, the same for all that bends. A shader's helpers must carry its own name. */
 const gust = (name: string): string => `
 fn ${name}_gust(xz: vec2f, t: f32) -> f32 {

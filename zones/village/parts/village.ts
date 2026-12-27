@@ -8,8 +8,9 @@ import { barrel, basket, cart, crop, gardens, hay, hen, hive, rails, sheep, sign
 import { rng } from '../trailer/rng.js';
 import { HOUSES, windmill } from '../trailer/village.js';
 import { noise2 } from '../trailer/rng.js';
-import { eavesMaterial, matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
+import { eavesMaterial, henMaterial, matterMaterial, plantMaterial, thatchMaterial } from '../shaders/index.ts';
 import { hayPicture, strawPicture, wrapped } from './straw.ts';
+import { HENS, SHEAVES, SHEEP } from './herd.ts';
 import { height } from './land.ts';
 import { smoke } from './smoke.ts';
 import { swing } from './trees.ts';
@@ -53,7 +54,7 @@ export function village(zone: Zone): void {
     glass: new MeshStandardMaterial({ name: 'glass', vertexColors: true, roughness: 0.12, metalness: 0.1 }),
   };
   mats.wisps = mats.straws;
-  const plain = matterMaterial('plain');
+  const plain = matterMaterial('plain'), pecking = henMaterial();
   /** Shapes from each mesher, one mesh for each material. */
   const shapes = (name: string, fn: (m: Kit) => void): Group => {
     const m = kit(), g = new Group(); g.name = name; fn(m);
@@ -126,9 +127,7 @@ export function village(zone: Zone): void {
   copies('cart', heaped(shapes('cart', (m) => cart(m, r)), LOAD), [{ x: -27, z: 33, turn: 2.3 }, { x: 13, z: -7.4, turn: -0.25 }]);
   copies('hive', shapes('hive', (m) => hive(m, r)), [[-45, 30], [-46.2, 31.2], [-47.6, 31.8], [52, -78], [53.4, -78.6]].map(([x, z]) => ({ x, z, turn: 2.2 })));
   copies('haystack', heaped(shapes('haystack', (m) => hay(m, r, 0, 0, 0, 2.1, 2.6, 2.1, 5000)), HEAP), [{ x: -51, z: 55, turn: 0.3 }, { x: 48, z: -34, turn: 1.4, size: 1.1 }, { x: -66, z: -24, turn: 2.7 }]);
-  const meadow = (FIELDS as any[]).find((f) => f.kind === 'hay'), sheaves: { x: number; z: number; turn: number }[] = [];
-  for (let u = -24; u <= 24; u += 8) for (let v = -18; v <= 18; v += 7) { const [x, z] = fromField(meadow, u + r.range(-1, 1), v + r.range(-1, 1)); sheaves.push({ x, z, turn: r() * 6 }); }
-  copies('sheaves', shapes('sheaves', (m) => stook(m, r)), sheaves);
+  copies('sheaves', shapes('sheaves', (m) => stook(m, r)), SHEAVES.map(([x, z, turn]) => ({ x, z, turn })));
   plot('washing', (m) => { for (const [a, b] of [[[-27.5, 44], [-20.5, 46.5]], [[-45, 4.5], [-49, 11]], [[26, 33], [33, 35]], [[-25.5, -22], [-28.5, -29]], [[26, -22], [26, -28]]]) washing(m, r, a as [number, number], b as [number, number]); });
 
   plot('fences', (m) => {
@@ -150,15 +149,10 @@ export function village(zone: Zone): void {
     }, { kind: 'plant' });
   }
 
-  // Hens and sheep stand still: two poses of a sheep, four colours of hen.
-  const beast = (name: string, g: BufferGeometry, places: { x: number; z: number; turn: number; size: number }[]): void => { g.deleteAttribute('extra'); g.name = name; copies(name, new Mesh(g, plain), places); };
-  const flock = (groups: number[][], squash: number, lo: number, hi: number, shapesOf: BufferGeometry[], name: string): void => {
-    const by: { x: number; z: number; turn: number; size: number }[][] = shapesOf.map(() => []);
-    for (const [cx, cz, n, w] of groups) for (let i = 0; i < n; i++) by[Math.floor(r() * shapesOf.length)].push({ x: cx + r.range(-w, w), z: cz + r.range(-w, w) * squash, turn: r() * 6.28, size: r.range(lo, hi) });
-    shapesOf.forEach((g, i) => by[i].length && beast(`${name} ${i}`, g, by[i]));
-  };
-  flock([[-31, 29, 6, 2.2], [10.5, -6, 4, 2.2], [-23, -8, 4, 2.2], [24, 6, 5, 2.2], [-9, 29.5, 4, 2.2]], 1, 0.9, 1.15, [0xb8763a, 0xeae0cc, 0x5a3a2a, 0xc98a4a].map((c, i) => hen(rng('hen' + i), hex(c))), 'hen');
-  flock([[104, 34, 22, 15], [-118, 84, 9, 8], [-42, -84, 13, 13]], 0.8, 0.85, 1.1, [sheep(rng('ewe'), true), sheep(rng('ram'), false)], 'sheep');
+  // Sheep stand still, in two poses. Hens peck, in four colours.
+  const beast = (name: string, g: BufferGeometry, material: Material, places: typeof HENS[number]): void => { g.name = name; copies(name, new Mesh(g, material), places.map(([x, z, turn, size]) => ({ x, z, turn, size }))); };
+  [0xb8763a, 0xeae0cc, 0x5a3a2a, 0xc98a4a].forEach((c, i) => beast(`hen ${i}`, pecks(hen(rng('hen' + i), hex(c))), pecking, HENS[i]));
+  [sheep(rng('ewe'), true), sheep(rng('ram'), false)].forEach((g: BufferGeometry, i) => { g.deleteAttribute('extra'); beast(`sheep ${i}`, g, plain, SHEEP[i]); });
 
   // The windmill on its knoll; its sails turn once in eleven seconds.
   let sails: any;
@@ -167,6 +161,13 @@ export function village(zone: Zone): void {
   const hub = new Group(), wheel = new Mesh(sails.geometry as BufferGeometry, new MeshStandardMaterial({ name: 'sails', vertexColors: true, roughness: 0.85 }));
   hub.position.copy(sails.at); hub.rotation.y = sails.facing; hub.add(wheel); zone.scene.add(hub);
   zone.mover('sails', wheel, { seconds: (2 * Math.PI) / 0.55, spin: { axis: [0, 0, -1], turns: 1 } });
+}
+
+/** Where a point of a hen lies in its own body, forward and to its right: the shader turns the hen from that. */
+function pecks(g: BufferGeometry): BufferGeometry {
+  const p = g.getAttribute('position');
+  g.setAttribute('body', new BufferAttribute(Float32Array.from({ length: p.count * 2 }, (_, i) => (i % 2 ? p.getZ(i >> 1) : p.getX(i >> 1))), 2));
+  g.deleteAttribute('extra'); return g;
 }
 
 /** The stone table on the green, its seats, and the nine stones asleep on it. */

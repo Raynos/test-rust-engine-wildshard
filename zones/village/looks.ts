@@ -29,6 +29,7 @@ export const looks: Record<string, Look> = {
   } },
   village_matter: { shade: (p) => { const k = p.dist > 150 ? 0.95 : 0.64 + 0.4 * fbm3(p.x * 2, p.y * 2, p.z * 2) + (p.dist < 60 ? 0.25 * noise3(p.x * 23, p.y * 7, p.z * 23) : 0.125); p.r *= k; p.g *= k; p.b *= k; } },
   village_eaves: { shade: (p) => { const k = p.dist > 150 ? 0.95 : 0.64 + 0.4 * fbm3(p.x * 2, p.y * 2, p.z * 2) + (p.dist < 60 ? 0.25 * noise3(p.x * 23, p.y * 7, p.z * 23) : 0.125); p.r *= k; p.g *= k; p.b *= k; } },
+  village_hen: { shade: (p) => { const k = 0.86 + 0.28 * fbm3(p.x * 3, p.y * 3, p.z * 3); p.r *= k; p.g *= k; p.b *= k; } },
   village_thatch: { shade: (p) => { p.r *= STRAW_MOST; p.g *= STRAW_MOST; p.b *= STRAW_MOST; } },
   village_plant: plant([1, 1, 1], 0), lawn: plant(AIR.grass), grass: plant(AIR.grass, 0.62, true, 0.8), stalk: plant(AIR.grass), corn: plant(AIR.corn),
 };
