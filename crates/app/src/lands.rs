@@ -544,7 +544,7 @@ pub mod tests {
     }
 
     /// The zones of this repository, as `wshard` and `tables` would write them: from each `zone.ts` the lines that matter here.
-    pub fn known() -> &'static Known {
+    pub(super) fn known() -> &'static Known {
         static ALL: std::sync::LazyLock<Known> = std::sync::LazyLock::new(|| {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let mut traits = std::fs::read_to_string(root.join("tools/world/world.head")).unwrap();

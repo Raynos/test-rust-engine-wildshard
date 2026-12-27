@@ -906,7 +906,7 @@ mod native {
                 let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
                 let mut places = vec![("start".to_string(), WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] }, 0.8f32)];
                 // `--more "zone,cellx,cellz,x,y,z,yaw;…"`: places where the card's list is what is full.
-                for more in text("--more").unwrap_or_default().split(';').filter(|m| !m.is_empty()) {
+                for more in text("--more").map_or("", |t| t.as_str()).split(';').filter(|m| !m.is_empty()) {
                     let (zone, at) = more.split_once(',').ok_or("--more has a zone and seven numbers")?;
                     let n: Vec<f64> = at.split(',').filter_map(|n| n.parse().ok()).collect();
                     let [cx, cz, x, y, z, yaw] = n[..] else { return Err("--more has a zone, a cell, a place and a turn".into()) };
