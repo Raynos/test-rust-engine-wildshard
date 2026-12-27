@@ -19,6 +19,10 @@ Cook it like any other. Use the travel version, which has four gates.
   nine kinds need nine sets, not one for every pair of neighbours. The world file needs no roads.
 - A zone whose land has a material named `land-and-verges` gets it on its verges and cliffs too, such as Glowfen, whose mist
   would otherwise end at a sharp line. The material has to use the points' colours.
+- `--shore -1.6` for a zone that ends in water: no verge goes lower than that, so the road's bank ends as a beach just under the
+  still water, and a cliff goes on down from there.
+- `--hollow 12` for a zone whose own bridges hang out over the strip (Sky Reach): the verge lies that many metres deeper under
+  them, the bridges end in the far bank, and the road itself stays where it is.
 - `<out.wspack>.from.json` beside the result names the source pack and its sha256, the same number
   that `wshard check` prints the start of. If they differ, ring the zone again.
 - `--look` takes the colour of the verges from an earlier cook of the zone, with

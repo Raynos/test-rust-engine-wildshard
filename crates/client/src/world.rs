@@ -1118,13 +1118,15 @@ impl World {
         Camera::new(WorldPos::new(cell, at), h.facing, 0.0)
     }
 
-    /// The space that lights whoever is in this cell, and the way to its sun.
-    pub fn light_at(&self, cell: [i32; 2]) -> (u32, glam::Vec3) {
-        let place = self.place_at.get(&cell).map_or(self.here, |&p| p as usize);
+    /// The space that lights whoever is here, and the way to its sun.
+    pub fn light_at(&self, at: WorldPos) -> (u32, glam::Vec3) {
+        let place = self.place_at.get(&at.cell).map_or(self.here, |&p| p as usize);
         let n = self.layout.places[place].kind as usize;
         let kind = &self.kinds[n];
-        let own = kind.at.spaces().zip(kind.spaces.first());
-        let own = own.map(|(space, row)| (space, row.sun_dir));
+        let own = kind.at.spaces().and_then(|first| {
+            let n = crate::looks::space_round(&kind.spaces, at.pos);
+            Some((first + n as u32, kind.spaces.get(n)?.sun_dir))
+        });
         // The same as the land there has.
         let shut = || Some((self.shut_space(n)?, kind.brief.space.sun_dir));
         let shared = (self.shared_space(), self.shared[0].sun_dir);
@@ -2484,11 +2486,10 @@ fn content(job: &Job) -> u64 {
     job.hash[0] as u64 | (job.hash[1] as u64) << 32
 }
 
-/// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
-/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail. `share`: in fast flight it
-/// may be for fewer, and slides there as it does when the canvas changes.
+/// Detail for `steering::rows`, however many the world itself is drawn with just now. `share`: in fast flight it may be for
+/// fewer, and slides there as it does when the canvas changes.
 fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share: f32) {
-    let rows = (height as f32).min(Config::laptop().rows).min(most) * share;
+    let rows = steering::rows(height as f32, most) * share;
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
 }
 

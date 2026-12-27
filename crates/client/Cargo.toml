@@ -47,7 +47,7 @@ wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }
 web-sys = { workspace = true, features = [
   "AbortController", "AbortSignal",
-  "AddEventListenerOptions", "Blob", "Cache", "CacheStorage", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
+  "AddEventListenerOptions", "Blob", "BlobPropertyBag", "Cache", "CacheStorage", "DedicatedWorkerGlobalScope", "Document", "Element", "Event",
   "EventTarget", "FileReaderSync", "FileSystemDirectoryHandle", "FileSystemFileHandle",
   "FileSystemGetDirectoryOptions", "FileSystemGetFileOptions", "FileSystemHandle",
   "FileSystemReadWriteOptions", "FileSystemSyncAccessHandle", "FileSystemSyncAccessHandleMode",

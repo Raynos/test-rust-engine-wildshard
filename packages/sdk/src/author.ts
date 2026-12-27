@@ -166,10 +166,10 @@ export interface FieldOptions {
   inShade?: { sunny: readonly [number, number, number]; turned: number };
 }
 
-/** Refused here, where the zone's own line is still known: a pack with such a place would only say that somewhere there is one. */
-export const triple = (p: Point): Vec3 => {
-  const all: Vec3 = 'isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]];
-  if (!all.every(Number.isFinite)) throw new ZoneError('A place', `[${all.join(', ')}] is not three ordinary numbers`, 'look at what is worked out in the line below: often something divided by 0, or a name that has no value');
+export const triple = (p: Point): Vec3 => ('isVector3' in p ? [p.x, p.y, p.z] : [p[0], p[1], p[2]]);
+/** A place that the author gives. Refused here, where the zone's own line is still known: the pack would only say that somewhere there is one. */
+const place = (who: string, p: Point): Vec3 => {
+  const all = triple(p); if (!all.every(Number.isFinite)) throw new ZoneError(who, `[${all.join(', ')}] is not three ordinary numbers`, 'look at what is worked out in the line below: often something divided by 0, or a name that has no value');
   return all;
 };
 export const share = (who: string, name: string, v: number): number => {
@@ -303,7 +303,7 @@ export class Space {
   sun(options: SunOptions | null): void {
     if (!options) { this.sunOptions = null; return; }
     const { azimuth = 180, elevation = 45, colour = '#ffffff', intensity = 1 } = options, a = (azimuth * Math.PI) / 180, e = (elevation * Math.PI) / 180;
-    const d = options.towards ? new Vector3(...triple(options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+    const d = options.towards ? new Vector3(...place(`${this.name} sun`, options.towards)) : new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     if (!(d.length() > 0)) throw new ZoneError(`${this.name} sun`, 'its direction has no length', 'point it somewhere');
     d.normalize();
     this.sunOptions = { dir: [d.x, d.y, d.z], color: linear(colour, number('sun', 'intensity', intensity)), ...sunOffset(`${this.name} sun`, options.offset) };
@@ -335,12 +335,12 @@ export class Space {
 
   /** A lamp. A PointLight or SpotLight added to the scene works as well. */
   light(options: LightOptions): PointLight | SpotLight {
-    const { at, colour = '#ffffff', intensity = 1, range, cone } = options, position = new Vector3(...triple(at));
+    const { at, colour = '#ffffff', intensity = 1, range, cone } = options, position = new Vector3(...place(`the lamp at [${triple(at).join(', ')}]`, at));
     let lamp: PointLight | SpotLight;
     if (cone) {
       const outer = (cone.outer * Math.PI) / 180;
       const spot = new SpotLight(colour, intensity, range, outer, 1 - (cone.inner ?? cone.outer * 0.8) / cone.outer, 2);
-      spot.target.position.set(...triple(cone.to));
+      spot.target.position.set(...place('a lamp\'s cone', cone.to));
       this.scene.add(spot.target);
       lamp = spot;
     } else lamp = new PointLight(colour, intensity, range, 2);
@@ -407,11 +407,12 @@ export class Zone extends Space {
     this.lives.push(live);
     return live;
   }
-  spawn(at: Point, facing = 0): void { this.spawns.push({ pos: triple(at), facing }); }
+  spawn(at: Point, facing = 0): void { this.spawns.push({ pos: place('zone.spawn', at), facing }); }
   /** Something to ride, waiting for anyone. */
   ride(name: string, options: RideOptions): void {
+    const at = place(`the ride '${name}'`, options.at);
     if (options.craft) {
-      options.craft.position.set(...triple(options.at));
+      options.craft.position.set(...at);
       options.craft.rotation.set(0, options.facing ?? 0, 0);
       this.mover(name, options.craft, { kind: 'craft' });
     }
@@ -423,7 +424,7 @@ export class Zone extends Space {
    *  `wshard traits` writes it, without a cook. */
   hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
   /** A good view of the zone: the menu begins there, and its picture is taken there. Metres in the zone, then radians: 0 looks north, and further goes left; up is positive. */
-  view(at: Point, yaw: number, pitch: number): void { this.traits.view(triple(at), yaw, pitch); }
+  view(at: Point, yaw: number, pitch: number): void { this.traits.view(place('zone.view', at), yaw, pitch); }
   /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
   music(seconds: number): void { this.traits.music(seconds); }
   /** The shaders that the ground wears, by name. The low graphics paint everything plainly but these, and make one picture of these floors: one stands
@@ -467,9 +468,13 @@ export interface ZoneIdentity {
   source?: string;
   /** Height of the main ground; the road is at 0. */
   ground?: number;
+  /** Room for more shaders: up to 12 groups (8 without this), and up to 1,600 steps for a shader and for a group (1,200). `why` stands in the cook's report. */
+  budget?: { groups?: number; steps?: number; why: string };
 }
 export interface ZoneDefinition { identity: ZoneIdentity; build: (zone: Zone) => void | Promise<void> }
 export function defineZone(identity: ZoneIdentity, build: ZoneDefinition['build']): ZoneDefinition {
   if (!/^[a-z][a-z0-9-]*$/.test(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'its slug is not usable as a file name', 'use small letters, digits and dashes, starting with a letter');
+  const b = identity.budget, between = (v: number | undefined, low: number, high: number): boolean => v === undefined || (Number.isInteger(v) && v >= low && v <= high);
+  if (b && !(between(b.groups, 8, 12) && between(b.steps, 1200, 1600) && b.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `its budget is ${JSON.stringify(b)}`, "give groups from 8 to 12, steps from 1200 to 1600, and why: what it needs them for");
   return { identity, build };
 }

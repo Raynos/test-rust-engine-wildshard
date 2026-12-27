@@ -7,7 +7,7 @@
 // `put-up.sh --send` is given, or `data` in the folder that it made.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { named } from './names.ts';
+import { lying } from './names.ts';
 
 /** What the traits say: who there is, in their order, and what each zone has. */
 export function read(traits: string) {
@@ -39,10 +39,10 @@ export function apart(out: string, people: string, data: string): string[] {
   else if (!commit.startsWith(built)) wrong.push(`the page's engine is of ${built} and the server of ${commit.slice(0, 8)}: it would turn the page away`);
   if (!existsSync(join(people, 'server'))) wrong.push(`${people} has no server`);
   for (const [name, why] of [['world.traits', 'the list of heroes'], ['world.winds', 'which mount is whose'], ['world.wsworld', 'the world']] as const) {
-    const here = join(out, 'data', named(name)), there = join(data, name);
+    const here = lying(join(out, 'data'), name), there = join(data, name);
     if (!existsSync(there)) wrong.push(`the server's data has no ${name}, ${why}`);
     // The world file is packed online, so only that it is there can be said of it.
-    else if (!existsSync(here)) wrong.push(`the page's data has no ${named(name)}, ${why}`);
+    else if (!existsSync(here)) wrong.push(`the page's data has no ${name}, ${why}`);
     else if (!name.endsWith('.wsworld') && !readFileSync(here).equals(readFileSync(there))) wrong.push(`${name} isn't the same for the page and for the server`);
   }
   return wrong;

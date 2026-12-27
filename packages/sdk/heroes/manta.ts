@@ -24,15 +24,16 @@ interface Builder {
 }
 interface Room { Builder: new (seed?: number) => Builder; T: (...at: number[]) => Turned }
 
-/** Bones: name, what each hangs on, and where it is. +Z is ahead, +X its left. */
+/** Bones: name, what each hangs on, where it is, and radians that it is turned ahead. +Z is ahead, +X its left. */
 const BONES = [
   ['body', '', 0, 0, 0],
   ['wing left', 'body', 0.85, 0.02, 0.1], ['wing right', 'body', -0.85, 0.02, 0.1],
   ['tail', 'body', 0, 0, -1.7],
-  // The rider's five. In the game they are down on their haunches, the left foot ahead, both fists on the harness.
-  ['seat', 'body', 0, 0.7, -0.2],
-  ['stirrup left', 'body', 0.13, 0.3, 0.26], ['stirrup right', 'body', -0.13, 0.3, -0.3],
-  ['rein left', 'body', 0.17, 0.64, 0.62], ['rein right', 'body', -0.17, 0.64, 0.62],
+  // The rider's five. In the game (its clip `ride`) they are down on their haunches and bent far ahead, the left foot
+  // before the other, the right heel up, both fists on the harness.
+  ['seat', 'body', 0, 0.84, -0.17, 1.3],
+  ['stirrup left', 'body', 0.18, 0.3, 0.3], ['stirrup right', 'body', -0.2, 0.27, -0.13, 0.7],
+  ['rein left', 'body', 0.14, 0.77, 0.53], ['rein right', 'body', -0.14, 0.77, 0.53],
 ] as const;
 type Bone = (typeof BONES)[number][0];
 
@@ -81,9 +82,9 @@ import 'data:text/javascript,document.documentElement = { dataset: {} };';
 export { Builder, T } from './src/render/geo';`,
 
   async make({ Builder, T }): Promise<Hero> {
-    const at = (name: Bone): number => BONES.findIndex((b) => b[0] === name), stands = BONES.map((b) => new Vector3(b[2], b[3], b[4]));
+    const at = (name: Bone): number => BONES.findIndex((b) => b[0] === name), stands = BONES.map((b) => new Vector3(b[2], b[3], b[4])), turns = BONES.map((b) => new Quaternion().setFromEuler(new Euler(b[5] ?? 0, 0, 0)));
     const parents = BONES.map((b) => (b[1] ? at(b[1]) : -1));
-    const rest: HeroBone[] = BONES.map((b, i) => ({ name: b[0], parent: parents[i]!, move: stands[i]!.clone().sub(parents[i]! < 0 ? new Vector3() : stands[parents[i]!]!), turn: new Quaternion(), scale: new Vector3(1, 1, 1), inverse: new Matrix4().makeTranslation(stands[i]!.clone().negate()) }));
+    const rest: HeroBone[] = BONES.map((b, i) => ({ name: b[0], parent: parents[i]!, move: stands[i]!.clone().sub(parents[i]! < 0 ? new Vector3() : stands[parents[i]!]!), turn: turns[i]!, scale: new Vector3(1, 1, 1), inverse: new Matrix4().compose(stands[i]!, turns[i]!, new Vector3(1, 1, 1)).invert() }));
     const paintOf = (name: Paint): number => PAINTS.findIndex((p) => p.name === name), V = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
 
     // ---- the shapes, each as the game makes it

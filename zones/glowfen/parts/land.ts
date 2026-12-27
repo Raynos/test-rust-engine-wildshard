@@ -75,12 +75,9 @@ export function mangroveSpots(): [number, number, number][] {
   return spots;
 }
 
-/** What the travel version changes about the land; the full version changes nothing. */
+/** The shape of the land and its colours. */
 export interface Land {
   height(x: number, z: number): number;
   colour(x: number, z: number, y: number): [number, number, number];
-  /** Metres from the middle of the nearest road. */
-  toRoad(x: number, z: number): number;
-  travel?: true;
 }
-export const FEN: Land = { height: fenHeight, colour: fenColour, toRoad: () => Infinity };
+export const FEN: Land = { height: fenHeight, colour: fenColour };

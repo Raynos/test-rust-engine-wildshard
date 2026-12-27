@@ -262,7 +262,7 @@ impl Company {
             &mut kinds,
             &mut herds,
             |cell| world.hero_of(cell),
-            |cell| world.light_at(cell).0,
+            |at| world.light_at(at).0,
             sea,
             dt,
             takes,
@@ -286,7 +286,7 @@ impl Company {
         let cone = sight.cone();
         people.nearest(sight.eye, |place, k, n| {
             let new = !stood.iter().any(|s| s[place] == n.id);
-            let (space, to_sun) = world.light_at(n.at.cell);
+            let (space, to_sun) = world.light_at(n.at);
             // Whoever comes back into the picture is as new here.
             if !cone.sees_near(n.from_camera, to_sun, n.round) {
                 return;
@@ -333,7 +333,7 @@ impl Company {
             let Some(painter) = steeds.get_mut(m.kind).and_then(|s| s.get_mut(place)) else {
                 return;
             };
-            let (space, to_sun) = world.light_at(m.at.cell);
+            let (space, to_sun) = world.light_at(m.at);
             if !cone.sees_near(m.at.from(sight.eye), to_sun, m.round) {
                 return;
             }

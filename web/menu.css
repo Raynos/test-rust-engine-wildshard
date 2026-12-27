@@ -203,6 +203,15 @@
   #menu .setting { flex-wrap: wrap; padding: 8px 0; gap: 8px 14px; }
   #menu .choice { min-width: 62px; padding: 11px 12px; }
 }
+/* With "Fly early" there is one button more, so on a low screen upright they step closer together, and never up over the title. */
+@media (max-width: 760px) and (min-height: 661px) and (max-height: 780px) and (max-aspect-ratio: 1/1) {
+  #menu nav:has(.early:not([hidden])) .play { height: 62px; }
+  #menu nav:has(.early:not([hidden])) .play b { font-size: 28px; }
+  #menu nav:has(.early:not([hidden])) .come { height: 24px; padding-top: 3px; margin-bottom: 4px; }
+  #menu nav:has(.early:not([hidden])) .early { min-height: 48px; padding-top: 5px; padding-bottom: 6px; margin-bottom: 4px; }
+  #menu nav:has(.early:not([hidden])) .early span { display: none; }
+  #menu .page:has(.early:not([hidden])) .cards { height: 120px; }
+}
 /* Upright and short: the four entries stand two by two, so that PLAY and the cards both show. */
 @media (max-width: 760px) and (max-height: 660px) and (max-aspect-ratio: 1/1) {
   #menu .page { padding-top: var(--top); }

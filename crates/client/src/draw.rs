@@ -26,6 +26,7 @@ use crate::camera::{Camera, Edge, Input, WorldPos, further, keys, wider};
 use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
+use crate::doors::Doors;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
@@ -279,6 +280,7 @@ struct App {
     cast: Cast,
     /// What the page was told that E does here.
     offered: Option<String>,
+    doors: Doors,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming<crate::winds::Give>,
@@ -445,17 +447,25 @@ impl App {
     }
 
     /// A request from the page. `web/README.md` lists them.
+    ///
+    /// Nothing in here may throw in JavaScript: that would go right through us and drop nothing, so the app would stay borrowed, and
+    /// every later frame and message would end at that. So nobody trusts what has come to be what was sent.
     fn message(&mut self, data: &JsValue) {
         let n = |name| get(data, name).as_f64();
         let id = n("id").unwrap_or(0.0) as u32;
         let panel = get(data, "panel");
         if !panel.is_undefined() {
+            // Safari hands on null for a picture that was sent while nobody saw the page. One that is closed has no size.
+            let has_size = |p: &&ImageBitmap| ["width", "height"].iter().all(|side| get(p, side).as_f64() > Some(0.0));
+            let Some(picture) = panel.dyn_ref::<ImageBitmap>().filter(has_size) else {
+                return;
+            };
             if let Some(r) = &mut self.renderer
                 && let Err(e) = r.set_panel(&panel, n("edge").unwrap_or(0.0) as u32)
             {
                 r.gpu.errors.borrow_mut().add(e);
             }
-            panel.unchecked_into::<ImageBitmap>().close();
+            picture.close();
         } else if let Some(on) = get(data, "clock").as_bool() {
             if let (Some(r), true) = (&self.renderer, on != self.taken.clock) {
                 (self.taken.clock, self.switching) = (on, true);
@@ -478,8 +488,7 @@ impl App {
             self.names = mode >> 14 & 1 != 0;
             self.show_missing = mode >> 23 & 1 != 0;
             self.lose_near = mode >> 24 & 1 != 0;
-            let from: Float64Array = get(data, "detailFrom").unchecked_into();
-            let from = from.to_vec();
+            let from = numbers_in(data, "detailFrom");
             self.detail_from = <&Pose>::try_from(&from[..]).ok().map(|p| camera_at(p).at);
             // The shadow picture in the same page with and without, to find out what it costs: `Params::sun`.
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
@@ -504,11 +513,13 @@ impl App {
             }
             self.modes.push(id);
         } else {
+            let list = numbers_in(data, "poses");
+            if list.is_empty() {
+                return self.refuse(id, "no poses in it");
+            }
             self.end_play(false);
             self.autopilot = false;
             self.go_free();
-            let list: Float64Array = get(data, "poses").unchecked_into();
-            let list = list.to_vec();
             if let Some(laps) = n("laps") {
                 match Route::new(&list, laps as u32, n("lapSeconds").unwrap_or(0.0)) {
                     Ok(route) => self.play(id, route),
@@ -627,6 +638,13 @@ impl App {
             self.route_time += dt as f64;
             self.camera = route(self.route_time);
         } else {
+            let sharp = self.world.as_ref().is_none_or(|w| w.unsettled() == 0);
+            if let Some((eyes, yaw)) = self.doors.step(raf / 1000.0, !self.feet.waits(), sharp)
+                && self.feet.put_at(eyes)
+            {
+                (self.camera.at, self.camera.yaw, self.camera.pitch) = (eyes, yaw, 0.0);
+            }
+            let input = if self.doors.is_dark() { Input::default() } else { input };
             self.choose(raf);
             let at = self.camera.at;
             let height = self.height_above(at);
@@ -1364,7 +1382,7 @@ impl App {
                 yaw: self.camera.yaw,
                 turn,
                 aspect: width as f32 / height as f32,
-                light: w.light_at(self.camera.at.cell),
+                light: w.light_at(self.camera.at),
                 waves: self.waved.map(|at| (self.time - at) as f32),
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
@@ -1426,9 +1444,20 @@ impl App {
                 tell(&self.scope, "warning", &why);
             }
         }
+        let doors = self.feet.doors();
+        if let Some((doors, middle)) = doors {
+            self.doors.offer(doors, middle, &mut self.reach);
+        }
         // Whoever has something for E has offered it by now, and gets the press.
         let presses = [In::Use, In::Hush, In::Answer].map(|k| self.shared.load(k));
-        let with = match self.reach.choose(presses[0]) {
+        let chosen = self.reach.choose(presses[0]);
+        if let Some(What::Enter(n) | What::Leave(n)) = chosen
+            && let Some((doors, middle)) = doors
+            && let Some(door) = doors.get(n as usize)
+        {
+            self.doors.go(door, middle, raf / 1000.0);
+        }
+        let with = match chosen {
             Some(What::Talk(n)) => Some(n as usize),
             _ => None,
         };
@@ -1880,7 +1909,7 @@ impl App {
                     waits => waits as u8 as f64,
                 },
             ),
-            (Now::Dark, self.feet.is_dark() as u8 as f64),
+            (Now::Dark, (self.feet.is_dark() || self.doors.is_dark()) as u8 as f64),
             (
                 Now::WalkRefused,
                 (self.last_raf - self.refused_at < 5000.0) as u8 as f64,
@@ -2348,6 +2377,7 @@ async fn run(
         reach: Reach::new(shared.load(In::Use)),
         cast: Cast::new(params.folk, phone, [In::Use, In::Hush, In::Answer].map(|k| shared.load(k))),
         offered: None,
+        doors: Doors::new(phone),
         calls: None,
         no_mount_at: f64::NEG_INFINITY,
         steed: Steed::first(),
@@ -2512,6 +2542,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// The numbers under this name, or none if it is anything else.
+fn numbers_in(data: &JsValue, name: &str) -> Vec<f64> {
+    get(data, name).dyn_ref::<Float64Array>().map(Float64Array::to_vec).unwrap_or_default()
 }
 
 /// So many pictures may be under way at the card. The app hears the screen's own beat, so for it a longer line would

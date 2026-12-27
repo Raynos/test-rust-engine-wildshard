@@ -14,7 +14,9 @@
   const FILES_FROM = 0.05, FILES_TO = 0.55;
   /** The picture after the files took so long on that laptop, in milliseconds. */
   const PICTURE_MS = 7000;
-  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab";
+  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab", KEPT = "loading-kept";
+  /** After so long without anything new, no time is said. */
+  const GROWS_MS = 5000;
   /** So often a phone writes down in flight what the next visit should know if the page is ended. */
   const FLIGHT_MS = 10_000;
   /** What a phone's last minute in flight was like is kept in so many rows, each over so long. */
@@ -257,6 +259,11 @@
   const HOST = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
+  /** A phone in low graphics. Nobody there waits for all of the world, 380 MB: this screen leaves as soon as one can fly,
+   *  as it does on a computer once all is here, and the rest comes in flight. */
+  const light = !!window.graphics?.phone && (query.get("low") ? query.get("low") !== "0" && query.get("low") !== "false" : !!window.graphics.low);
+  /** Nothing is left to wait for. */
+  const enough = () => (fit && !lacks()) || (light && stands());
   /** `{done, total}` of the first view, or null where nobody counts it. */
   let near = null, earlyKey = null;
   const coming = [];                        // [time, groups to come], once a second
@@ -348,6 +355,67 @@
     if (!zone.size && size >= zone.got && size > 1 && !head.get("content-encoding")) zone.size = size;
   }
 
+  // ---- the browser's store ---------------------------------------------------------------------
+
+  /** Which world this page has. What is kept of another one says nothing about this one. */
+  const worldHash = () => {
+    // Its name there says what is in it: `tools/pages/names.ts`.
+    try { return Object.entries(JSON.parse(document.getElementById("files").textContent)).find(([name]) => /^data\/world(-\w+)?\.wsworld$/.test(name))?.[1] ?? ""; } catch { return ""; }
+  };
+  /** Some browsers empty the store by themselves, and then all of the world comes again. So each visit writes down how much of it
+   *  is kept, and the next one compares. It stands in two places: Safari empties `localStorage` along with the store, but not
+   *  what the tab has in its history. `{world, bytes, touched, lost}`: `lost` is how often it was emptied. */
+  let kept = null, compared = false, keeps = true, writtenAt = -Infinity, askedToKeep = false, emptied = "";
+  /** What the browser says: whether it promises to keep it, how much it allows and how much there is. */
+  let room = null, promise = "not asked";
+  try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch { /* no storage, or not ours */ }
+  const inTab = !kept && history.state?.kept;
+  kept ||= inTab || null;
+  function write(to) {
+    kept = to;
+    try { history.replaceState({ ...history.state, kept: to }, ""); } catch { /* too often */ }
+    try { if (to) localStorage.setItem(KEPT, JSON.stringify(to)); else localStorage.removeItem(KEPT); } catch { /* no storage */ }
+  }
+  async function askRoom() {
+    const s = navigator.storage, [persisted, { quota, usage } = {}] = await Promise.all([s?.persisted?.(), s?.estimate?.()]);
+    room = { persisted, quota, usage };
+  }
+  /** Asks the browser to keep it. Nobody waits for the answer. Firefox would put the question to the player, so it isn't asked. */
+  async function askToKeep() {
+    if (!room?.persisted && /AppleWebKit\//.test(navigator.userAgent) && navigator.storage?.persist) promise = (await navigator.storage.persist()) ? "yes" : "no";
+    await askRoom();
+  }
+  /** Each time that the loader says how much is still to come. What it says first is what lay there before this visit. */
+  function stored({ missing, total, zones: each }) {
+    if (!keeps || !total) return;
+    const bytes = total - missing, world = worldHash(), old = kept?.world === world ? kept : null;
+    if (!compared) {
+      compared = true;
+      // So little that it can't be what was there. A browser may let go of a part, and then it isn't empty.
+      if (old?.bytes > 5e7 && bytes < old.bytes / 4) {
+        emptied = `${mb(old.bytes)} of the world lay in the store before, and ${mb(bytes)} now. ${inTab ? "All else that the page keeps was gone too" : "Only the store was emptied"}. Touched before: ${old.touched ? "yes" : "no"}`;
+        write({ ...old, bytes, lost: (old.lost || 0) + 1 });
+        note(emptied);
+        void askRoom().catch(() => {}).then(() => send("emptied", `build ${build}, engine ${engine}\n${emptied}\n${storeSaid()}\nbrowser  ${browser}`));
+      }
+    }
+    const now = clock(), first = !askedToKeep && each.some((n, i) => i % 2 === 0 && !n && each[i + 1]);
+    if (first) {
+      askedToKeep = true;
+      askToKeep().catch(() => {});
+    }
+    if (!first && missing && now - writtenAt < 10_000) return;
+    writtenAt = now;
+    write({ world, bytes, touched: !!(old?.touched || navigator.userActivation?.hasBeenActive), lost: kept?.lost || 0 });
+  }
+  function storeSaid() {
+    const size = (n) => (n >= 1e10 ? `${count(n / 1e9)} GB` : Number.isFinite(n) ? mb(n) : "unknown"), { persisted, quota, usage } = room ?? {};
+    return `store    persisted ${persisted === undefined ? "unknown" : persisted ? "yes" : "no"}, asked ${promise}, quota ${size(quota)}, usage ${size(usage)}, world ${kept ? mb(kept.bytes) : "none"}, emptied ${kept?.lost || 0} times`;
+  }
+  /** The player has removed the world by hand, so nobody has lost it. */
+  hear.removed = () => write(null);
+  askRoom().catch(() => {});
+
   let diskSays = "";
   /** What is wrong with the disk stays on the screen; a broken line shows as long as it is broken. */
   const hint = (text, passing = false) => {
@@ -357,6 +425,12 @@
   };
   /** The files come in parts, and the loader says how much of each it needs before the start. */
   let inParts = false;
+  /** What a zone that isn't open waits for, as `openings.rs` counts it. */
+  const LATE = ["was being opened", "waited until one can fly", "waited for a loader"];
+  /** Those that wait right now, and how long each did at the most, in seconds. */
+  let lateNow = [];
+  const lateMost = new Map();
+  const lateSaid = () => [...lateMost].map(([text, s]) => `late     ${text} for ${took(s * 1000)}${lateNow.includes(text) ? " and still does" : ""}`);
   /** The zone loader, on a port of its own: the drawing worker may be busy. */
   const line = new Phase("The line");
   const LOADER = {
@@ -365,8 +439,9 @@
     /** So much of it has to come before it opens. The bar shows the whole file where that is known. */
     size(bytes, zone) { if (zone) zone.size = lengths.get(zone.file) ?? bytes; },
     /** The whole world goes to the disk, or as much as the browser gives room for. */
-    short(bytes) { hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
+    short(bytes) { keeps = false; hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
     not_kept(why) {
+      keeps = false;
       note(`The browser's store said no: ${why}`);
       hint("This browser keeps nothing on disk, so it downloads again every time. Perhaps this is a private window, or the page is open twice.");
     },
@@ -385,25 +460,38 @@
       const all = zones.reduce((sum, z) => sum + z.of, 0), here = zones.reduce((sum, z) => sum + z.n, 0);
       rest = { missing: all - here, total: all };
       goesAt(line.amount(zones.reduce((sum, z) => sum + (z.cached ? 0 : z.n), 0)).speed(clock()));
-      if (!rest.missing && fit) leave();
+      if (enough()) leave();
+    },
+    /** Zones that have waited 10 s or more to be open: three numbers each, its place in the list, for what and for how many
+     *  seconds. Empty once there are none. Only for the report, and no news. */
+    late(all) {
+      lateNow = [];
+      for (let i = 0; i < all.length; i += 3) {
+        const text = `${zones[all[i]]?.name ?? `zone ${all[i]}`} ${LATE[all[i + 1]]}`;
+        lateNow.push(text);
+        lateMost.set(text, Math.max(lateMost.get(text) ?? 0, all[i + 2]));
+      }
     },
     /** What has to be here before one can fly early, in bytes: every zone in simple form, and what is seen
      *  from the start sharp enough. */
     near({ done, total }) {
       if (near?.done !== done) [news, near] = [clock(), { done, total }];
+      if (light && enough()) leave();
     },
     /** Zones are open, and the rest of their files comes by itself until all of it is there. */
     rest(all) {
       if (!all.total) return onlyNeeded();
+      stored(all);
       [rest, restTold] = [all, true];
       news = clock();
+      if (all.rate) grewAt = clock();         // bytes come, though perhaps none of those that are counted
       if (all.rate && !much?.stopped) goesAt(all.rate);
       zones.forEach((z, i) => {
         if (!all.zones[2 * i + 1]) return;
         z.rest = [all.zones[2 * i], all.zones[2 * i + 1]];
         if (z.later) [z.later] = [false, zoneBox.append(z.node)];
       });
-      if (!all.missing && fit) leave();
+      if (enough()) leave();
     },
     /** A visit may only download so much. The first message is a warning, and only for us. */
     too_much(v) {
@@ -854,7 +942,7 @@
     }
     if (data.ready) {
       [fit, fitAt] = [true, clock()];
-      if (!lacks()) leave();
+      if (enough()) leave();
     }
   }
 
@@ -933,9 +1021,18 @@
     else steady.is = now - steady.at > 4000;
   }
 
+  /** Something of what is counted has come in the last few seconds. Without that a time would only grow. */
+  let had = -1, grewAt = 0;
+  function grows(now) {
+    if (got() !== had) [had, grewAt] = [got(), now];
+    return now - grewAt < GROWS_MS;
+  }
+
   /** Milliseconds left, or nothing while there is too little to judge by. */
   function left(now) {
+    const comes = grows(now);
     if (!real || (!total() && !(rest && !reading()))) return null;
+    if (!comes && (rest?.missing || reading())) return null;
     if (rest?.missing) return steady.is && restRate ? rest.missing / restRate * 1000 : null;
     const zone = reading();
     if (zone) {
@@ -1050,7 +1147,7 @@
   function offerEarly() {
     earlyKey = button("", () => (window.menu?.fly ? window.menu.fly() : leave()));
     earlyKey.className = "early";
-    earlyKey.append(make("i"), make("b", "", "Fly early"), make("small"));
+    earlyKey.append(make("i"), make("b", "", light ? "Play" : "Fly early"), make("small"));
     el("keys").replaceChildren(earlyKey, make("span"));
     paintEarly();
   }
@@ -1060,7 +1157,7 @@
     const can = early(), [fill, , says] = earlyKey.children;
     if (earlyKey.disabled === can) earlyKey.disabled = !can;
     fill.style.transform = `scaleX(${can || !near ? 0 : (near.done / near.total).toFixed(4)})`;
-    set(earlyKey.nextSibling, much?.stopped ? "" : "Or wait: it starts by itself when all is here.");
+    set(earlyKey.nextSibling, much?.stopped ? "" : light ? "It starts by itself." : "Or wait: it starts by itself when all is here.");
     set(says, can && much?.stopped ? "With what is here so far." : can || !near ? "Without waiting for the download. It gets sharper while you fly." : nearSays());
   }
   const nearSays = () => `First view: ${Math.floor(near.done / near.total * 100)}%, ${near.done < near.total ? `${mb(near.total - near.done)} to go` : "almost ready"}`;
@@ -1154,10 +1251,11 @@
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
-      `memory   ${memory()}`, ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
+      `memory   ${memory()}`, storeSaid(), ...(emptied ? [`         ${emptied}`] : []), ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
+      ...lateSaid(),
       ...(reopened.times ? [`reopened ${reopened.times} zones, in ${took(reopened.ms)} altogether`] : []),
       ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
@@ -1291,6 +1389,7 @@
     } else if (!offered && n.frames && p.shaders.state === "done") {
       // Every zone shows its far look from the first frame on, and now with its own shaders.
       offered = true;
+      if (light && enough()) return leave();
       if (early()) offerEarly();
     }
   }
@@ -1332,7 +1431,7 @@
       // Early on nobody knows yet how much is missing, and the server may refuse all the same.
       if (slower) set(corner, `${HOST} has asked us to slow down. ${missing ? `${mb(missing)} to go, and it` : "It"} goes on by itself.`);
       else if (missing && restBroke) set(corner, `The download broke off, ${mb(missing)} to go. It goes on by itself.`);
-      else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${steady.is && restRate ? `, ${about(missing / restRate)}` : ""}`);
+      else if (missing) set(corner, `Loading the world: ${mb(missing)} to go${grows(clock()) && steady.is && restRate ? `, ${about(missing / restRate)}` : ""}`);
       else if (n) set(corner, `Sharpening: ${count(n.coming)} groups to come`);
     }, PAINT_MS);
   }
@@ -1382,8 +1481,7 @@
    *  world, or a server that goes on giving the old page would keep it loading for ever. */
   function newer() {
     try {
-      const made = document.querySelector("meta[name=made]")?.content ?? "";
-      const world = JSON.parse(document.getElementById("files").textContent)[`data/world${made}.wsworld`], done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
+      const world = worldHash(), done = JSON.parse(sessionStorage.getItem(NEWER) ?? "[]");
       if (!world || done.includes(world)) return false;
       sessionStorage.setItem(NEWER, JSON.stringify([...done, world]));
     } catch { return false; }                // on a page that isn't online, or without storage
@@ -1462,7 +1560,8 @@
     for (const z of zones) parts[`file ${z.file}`] = z;
     return Object.entries(parts).filter(([, s]) => s.from).map(([name, s]) => ({ name, from_ms: Math.round(s.from), to_ms: s.to || ended ? Math.round(s.to || ended) : null }));
   };
-  /** The same numbers as on the screen, for the menu. `ready`: one can fly and all of the world is here, also after an early start. */
+  /** The same numbers as on the screen, for the menu. `ready`: one can fly and all of the world is here, also after an early start.
+   *  `light`: nobody waits for all of it, only until `enough`, and `share` and `near` are about that. */
   let whole = false;
   /** There is a picture one can fly in. */
   const stands = () => (inParts ? fit && (much?.stopped || !(near?.done < near?.total)) : offered) && !gone && !faulty;
@@ -1471,7 +1570,7 @@
   hear.progress = () => {
     whole ||= gone && !lacks();
     const wait = whole ? 0 : left(clock());
-    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { light, enough: whole || (light && gone), share: whole ? 1 : light && !gone ? (near?.total ? near.done / near.total : 0) : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {

@@ -432,6 +432,9 @@ pub fn cook(bytes: &[u8], options: &Options) -> Result<Cooked> {
     let mut report = Report::new(&pack_file, &dags, &packed, &all, &src);
     report.notes.push(format!("switches of this cook: {}", crate::compare::switches(options)));
     report.notes.push(dags[0].note.clone());
+    if let Some(b) = &json.zone.budget {
+        report.notes.push(format!("the zone's shaders may take {} groups and {} steps: {}", b.groups, b.steps, b.why));
+    }
     report.notes.extend(solids.notes);
     shard.groups = packed.groups;
     shard.edges = packed.edges;

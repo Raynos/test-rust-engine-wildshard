@@ -37,6 +37,16 @@ export interface ClimbOptions {
   width?: number;
 }
 
+/** A door that only moves somebody: E in front of it, a moment of darkness, and they stand somewhere else. */
+export interface DoorOptions {
+  /** Where one stands to use it, on the floor, and from how many metres. */
+  at: Point; reach: number;
+  /** Where one stands afterwards, on the floor, and which way one looks then, in radians: 0 looks to -z, and it grows to the left. */
+  to: Point; facing: number;
+  /** It leads out again: the hint says "Leave" and not "Enter". */
+  out?: boolean;
+}
+
 /** A shaft through rock, from its middle at the bottom up to `top`. */
 export interface DarkOptions { at: Point; top: number; radius: number }
 
@@ -90,6 +100,11 @@ export class Winds {
   dark(name: string, o: DarkOptions): void {
     const at = triple(o.at); this.above('dark', name, { radius: o.radius, height: o.top - at[1] });
     this.add('dark', name, [...at, o.top, o.radius]);
+  }
+  /** A door that only moves somebody. It works one way: a way back is a second one. */
+  door(name: string, o: DoorOptions): void {
+    this.above('door', name, { reach: o.reach });
+    this.add('door', name, [...triple(o.at), o.reach, ...triple(o.to), o.facing, o.out ? 1 : 0]);
   }
   /** A straight ladder. */
   ladder(name: string, o: ClimbOptions): void { this.climb('ladder', name, o); }

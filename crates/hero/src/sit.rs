@@ -42,6 +42,8 @@ pub(crate) const STRAIGHT: f32 = 0.985;
 pub struct Saddle {
     pub seat: Affine3A,
     pub stirrups: [Vec3; 2],
+    /// How the soles are turned on them, as the resting mount has them: a heel may be up.
+    pub soles: [Quat; 2],
     pub reins: [Vec3; 2],
     /// Those are the handles of a helm.
     pub helm: bool,
@@ -61,9 +63,15 @@ impl Saddle {
             Some(tilt * places[i])
         };
         let point = |name: &str| at(name).map(|a| Vec3::from(a.translation));
+        let rests = hero.rests();
+        let sole = |name: &str| {
+            let i = hero.bones.iter().position(|b| b.name == name);
+            i.map_or(Quat::IDENTITY, |i| rests[i].0)
+        };
         Some(Self {
             seat: at(SEAT)?,
             stirrups: [point(STIRRUPS[0])?, point(STIRRUPS[1])?],
+            soles: STIRRUPS.map(sole),
             reins: [point(REINS[0])?, point(REINS[1])?],
             helm: hero.bones.iter().any(|b| b.name == HELM),
             yaw,
@@ -173,6 +181,10 @@ pub fn sit(hero: &Hero, pose: &mut Pose, on: &Saddle) {
     // The hips on the saddle, and the back over them.
     let (_, seat, at) = on.seat.to_scale_rotation_translation();
     let lean = LEANS[0] + (LEANS[1] - LEANS[0]) * on.fast * on.fast;
+    // Whom the saddle itself bends far ahead bends no further with speed.
+    let ahead = seat * Vec3::Y;
+    let bent = (ahead.z.atan2(ahead.y) - LEANS[1]).clamp(0.0, LEANS[1]);
+    let lean = (lean - bent).max(0.0);
     let back = Quat::IDENTITY.slerp(seat, GOES_ON);
     let stood = s.turn(hips);
     let turn = back * Quat::from_rotation_x(lean * 0.7) * stood;
@@ -212,7 +224,7 @@ pub fn sit(hero: &Hero, pose: &mut Pose, on: &Saddle) {
         s.reach([a, b, c], to, KNEE * mirror, Vec3::Z);
         // The sole stays level, the toes a little out and up.
         let foot = Quat::from_rotation_y(side * 0.22) * Quat::from_rotation_x(-0.12);
-        s.put(c, foot * s.rest[c].0, None);
+        s.put(c, on.soles[i] * foot * s.rest[c].0, None);
         thighs[i] = s.turn(a) * s.rest[a].0.inverse();
     }
     let arms = [

@@ -914,3 +914,24 @@ fn a_wind_that_carries_a_board_up_into_a_sea_leaves_a_swimmer_there() {
     assert!(rode && on.is_none() && g.feet.mounted().is_none());
     assert!(g.at.pos.y > 11.0 && !g.feet.stands(), "{:?}", g.at);
 }
+
+#[test]
+fn the_manta_leaves_her_rider_in_the_shallows() {
+    // 24 m deep, and from x = -4 on only 3 m.
+    let mut g = at_sea(Vec3::new(-10.0, 12.0, 0.0));
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -20..=20 {
+        text += &format!("row -20 {z} 0 24*18\nrow -2 {z} 21 24*5\n");
+    }
+    g.feet.put_water(ZONE, touch::Water::read(&text).expect("water"));
+    g.press(Way::Walking);
+    let mut on = Some(&touch::MANTA);
+    let mut rode = false;
+    for _ in 0..(8.0 / g.dt) as u32 {
+        on = on.filter(|_| !g.feet.strands());
+        g.feet.mount(on);
+        g.frame(if rode { Vec3::X } else { Vec3::ZERO }, false);
+        rode |= g.feet.mounted() == Some(&touch::MANTA);
+    }
+    assert!(rode && on.is_none() && g.feet.mounted().is_none(), "{:?}", g.at);
+}

@@ -86,9 +86,9 @@ Zones, heroes and music are [49's](release-49.md), byte for byte. The zones' tab
 ## Known faults
 
 - Those of release 49
-- **50's Mac app follows; until then 49's stays.** A trial option for iPhones calls something that only a browser has, and the app's build
-  stops there. That was found when the page was frozen. The mend is made, for the app and for 51. From 51 on `publish.sh` stops when
-  the app doesn't compile
+- **50's Mac app came 45 minutes after the page.** A trial option for iPhones calls something that only a browser has, and the app's build
+  stopped there. That was found when the page was frozen. The app is 0.50.0, 471 MB, for both chips, of 50's source with that one line
+  mended; its own 41 tests pass, and nobody has opened a window of it yet. From 51 on `publish.sh` stops when the app doesn't compile
 - **On an iPhone Sky Reach is coarse far off.** In Low distant trees there are thin, and some bushes are plain cones: 8,192 pages of shape
   hold no more. In High, which the menu doesn't offer there, the zone needs more pages at its coarsest than there are: far woods become
   large flat triangles, and 224 to 1,160 pieces stay waiting. No holes, at four places. It is the same in 49

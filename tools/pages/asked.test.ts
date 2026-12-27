@@ -1,11 +1,11 @@
 //   node --test tools/pages/asked.test.ts
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { renameSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
-import { check, inEngine, inPage, lives, spelled, zonesIn } from './asked.ts';
+import { inBytes, check, inEngine, inPage, lives, spelled, zonesIn } from './asked.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'asked-')), repo = join(import.meta.dirname, '../..');
 after(() => rmSync(work, { recursive: true, force: true }));
@@ -65,6 +65,19 @@ test('a name that only the built engine has is missed', () => {
   const r = release();
   put(join(r.page, 'engine_bg.wasm'), Buffer.from('./data/horse.wshero./data/elk.wshero./data/moves.wshero'));
   assert.deepEqual(r.wrong(), ['data/elk.wshero is missing. It stands in engine_bg.wasm']);
+});
+
+test("names that stand side by side in the engine's bytes are told apart", () => {
+  assert.deepEqual(inBytes('horse./data/horse.wsherocamel./data/camel.wsheroboat./data/x.wshard./data/world.ways, ./data/a.txt2'), ['data/horse.wshero', 'data/camel.wshero', 'data/x.wshard', 'data/world.ways']);
+});
+
+test("a whole name in the page has to be today's", () => {
+  const r = release(), today = 'world-520917355.kinds', old = 'world-50.kinds', page = join(r.page, 'page.html');
+  put(join(r.data, today), ''); put(join(r.data, old), ''); renameSync(join(r.data, 'world.wsworld'), join(r.data, 'world-114906633.wsworld'));
+  put(join(r.data, 'names.txt'), `${today}\nworld-114906633.wsworld\n`);
+  const says = (name: string) => { put(page, `<script id="files">["data/${name}"]</script>`); return r.wrong().filter((w) => /-\d+\.kinds/.test(w)); };
+  assert.deepEqual(says(today), []);
+  assert.deepEqual(says(old), [`data/${old} is missing. It stands in page.html`]);
 });
 
 test('a new way to put a name together is an error until somebody says which names it makes', () => {

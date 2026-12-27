@@ -22,21 +22,15 @@ const AS_THEY_ARE = ['.webp', '.png', '.jpg', '.m4a', '.mp3'], TICK_MS = 4, PART
 
 export interface Asked { /** Address without the first slash. */ name: string; at: number; /** First and last byte that went out. */ from: number | null; to: number | null; /** Bytes on the line, and which bytes of the plain file that is. */ sent: number; start: number; end: number; size: number; status: number; cut: boolean; /** The part that was asked for, `0-0` for the first byte. Empty: the whole file. */ range: string }
 export interface Heard { thread: string; load: number; heard: [kind: string, name: string, from: number, to: number | null, more: any][] }
-export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** One answer in `every`, always for the same requests, begins only after `ms`: GitHub Pages has to fetch some parts of a file from further away. */ late(ms: number, every: number): void; /** The line breaks when the first one asks for one of these, and is gone for so long: what is on its way ends, and whoever asks meanwhile gets an error at once. Says when that was, or 0. */ breaks(which: (name: string) => boolean, seconds: number): () => number; /** The server sends up to so many bytes ahead into the line, all answers in one row, and a new answer waits until those are through. From GitHub Pages on 2026-12-26 it was up to 1.2 s of the line. 0: no such row, and all answers share the line alike. */ queue(bytes: number): void; /** From now on whoever asks for a zone or its tables is sent on to this address, which ends in a slash, and gets them over the real line. */ sendOn(to: string): void; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
+export interface Site { url: string; /** What Chrome needs to trust this certificate: with errors only ignored, it would keep nothing in its cache. */ trust: string; asked: Asked[]; heard: Heard[]; /** When this server itself stood still for more than 0.1 s, and for how many ms. */ hung: [at: number, ms: number][]; /** Bytes on the line in each 50 ms, by the time they began. */ filled: Map<number, number>; /** The same, of what the browser didn't take though the line was free. */ held: Map<number, number>; line(mbit: number | null, delay: number, /** `name`, `name:bytes` or `name@ms`: the first request for this file gets no answer, or no more than that, or gets it so late. */ hang?: string): void; /** From now on every file has another mark (ETag) and another time, and is the same as before: GitHub Pages does that whenever another of its servers answers. */ another(): void; /** From now on, whoever asks more than `most` times in `seconds` gets status 429 and nothing else, until it is less again. What is refused counts too. As GitHub Pages on 2026-12-24, for everything that came from one address. */ refuse(most: number, seconds: number): void; /** One answer in `every`, always for the same requests, begins only after `ms`: GitHub Pages has to fetch some parts of a file from further away. */ late(ms: number, every: number): void; /** The line breaks when the first one asks for one of these, and is gone for so long: what is on its way ends, and whoever asks meanwhile gets an error at once. Says when that was, or 0. */ breaks(which: (name: string) => boolean, seconds: number): () => number; /** The server sends up to so many bytes ahead into the line, all answers in one row, and a new answer waits until those are through. From GitHub Pages on 2026-12-26 it was up to 1.2 s of the line. 0: no such row, and all answers share the line alike. */ queue(bytes: number): void; /** From now on whoever asks for a zone or its tables is sent on to this address, which ends in a slash, and gets them over the real line. */ sendOn(to: string): void; /** From now on this page and its world stand here in place of the ones before, as after an upload. */ goesOnlineWith(dist: string, data: string): Promise<void>; /** Refuses these as well, by name. */ refuseThese(which: (name: string) => boolean): void; /** A file that is there and has status 404 in `asked` hasn't been answered yet. */ has(name: string): boolean; close(): void }
 export const BIN = 50;
 
 interface File { path?: string; text?: Buffer; packed?: string; size: number; packedSize: number; tag: string; changed: string }
 interface Sending { /** Nothing more goes out from this byte on, and nobody says so. */ stops: number; asked: Asked; answer: Http2ServerResponse; fd: number | null; text: Buffer | null; at: number; end: number; packed: boolean; size: number; free: boolean; /** Its first line, which waits in the row too. */ head: (() => void) | null; done: () => void }
 
-/** `card: false`: the page and its workers find no graphics card. */
-export async function serve(dist: string, data: string, work: string, card = true): Promise<Site> {
-  const none = 'for (const N of [self.Navigator, self.WorkerNavigator]) if (N) Object.defineProperty(N.prototype, "gpu", { get: () => undefined });\n';
-  const ear = (card ? '' : none) + readFileSync(join(import.meta.dirname, 'ear.js'), 'utf8');
+/** Every file that such a page and its world consist of online, by name. */
+async function laid(dist: string, data: string, work: string, ear: string, card: boolean): Promise<Map<string, File>> {
   mustFit(dist, data);
-  mkdirSync(join(work, 'packed'), { recursive: true });
-  const key = join(work, 'key.pem'), cert = join(work, 'cert.pem');
-  if (!existsSync(cert)) execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
-
   const files = new Map<string, File>();
   const add = (name: string, path: string, text?: Buffer) => {
     const s = statSync(path);
@@ -47,7 +41,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
   // The folder of a page that is online already, as `prepare.ts` left it, goes out as it is.
   const ready = existsSync(join(dist, 'isolate.js')), given = givenOut(data);
   for (const n of readdirSync(dist)) add(n, join(dist, n));
-  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|traits|map|winds|water|carries|ways|folk|tables|wslife|wsvoice|wshero|m4a|json|bin)$/.test(n)) add(`data/${ready ? n : given(n)}`, join(data, n));
+  for (const n of readdirSync(data)) if (/\.(wshard|wsworld|kinds|traits|map|winds|water|carries|ways|folk|tables|floor|wslife|wsvoice|wshero|m4a|json|bin)$/.test(n)) add(`data/${ready ? n : given(n)}`, join(data, n));
   const pages = ready ? Object.fromEntries(['index.html', 'page.html', 'isolate.js'].filter((n) => files.has(n)).map((n) => [n, readFileSync(join(dist, n), 'utf8')])) : online(dist, data);
   // The page's workers get an ear, and it has to know them as they are then.
   for (const [n, f] of files) if (/(worker|download)[^/]*\.js$/.test(n)) {
@@ -70,7 +64,18 @@ export async function serve(dist: string, data: string, work: string, card = tru
   }));
 
   files.set('', files.get('index.html')!);
+  return files;
+}
 
+/** `card: false`: the page and its workers find no graphics card. */
+export async function serve(dist: string, data: string, work: string, card = true): Promise<Site> {
+  const none = 'for (const N of [self.Navigator, self.WorkerNavigator]) if (N) Object.defineProperty(N.prototype, "gpu", { get: () => undefined });\n';
+  const ear = (card ? '' : none) + readFileSync(join(import.meta.dirname, 'ear.js'), 'utf8');
+  mkdirSync(join(work, 'packed'), { recursive: true });
+  const key = join(work, 'key.pem'), cert = join(work, 'cert.pem');
+  if (!existsSync(cert)) execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
+
+  const files = await laid(dist, data, work, ear, card);
   let bytesPerMs: number | null = null, delay = 0, late = [0, 0], lost = '', most = Infinity, within = 0, refuses: (name: string) => boolean = () => false, elsewhere = '';
   const asked: Asked[] = [], heard: Heard[] = [], sending = new Set<Sending>(), filled = new Map<number, number>(), held = new Map<number, number>();
   const count = (map: Map<number, number>, at: number, bytes: number) => { const bin = Math.floor(at / BIN) * BIN; map.set(bin, (map.get(bin) ?? 0) + bytes); };
@@ -192,6 +197,7 @@ export async function serve(dist: string, data: string, work: string, card = tru
     trust: `--ignore-certificate-errors-spki-list=${spki}`,
     url: `https://localhost:${(server.address() as AddressInfo).port}/`, asked, heard, hung, filled, held,
     has: (name) => files.has(name),
+    async goesOnlineWith(d, w) { const next = await laid(d, w, work, ear, card); files.clear(); for (const [n, f] of next) files.set(n, f); },
     another() { for (const f of new Set(files.values())) Object.assign(f, { tag: f.tag.replace(/^[0-9a-f]+/, (t) => (parseInt(t, 16) + 8000).toString(16)), changed: new Date(Date.parse(f.changed) + 8000).toUTCString() }); },
     late(ms, every) { late = [ms, every]; },
     refuse(n, seconds) { [most, within] = [n, seconds * 1000]; },

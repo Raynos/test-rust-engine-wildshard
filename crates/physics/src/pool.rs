@@ -7,7 +7,7 @@ use crate::scene::Scene;
 use crate::tumble::Things;
 use crate::walk::{Line, Tri, copies, land};
 use crate::water::{Water, Waters};
-use crate::wind::{Air, Winds};
+use crate::wind::{Air, Door, Winds};
 use bytemuck::{cast_slice, cast_slice_mut};
 use format::solid::{COPIES, LAND, MAX_PAGES, MAX_TABLES, SHAPES, SLOT, Solid, SolidView};
 use glam::Vec3;
@@ -295,6 +295,11 @@ impl Pages {
     /// The winds of a zone, which stay from then on.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         self.air.put(zone, winds);
+    }
+
+    /// The doors of the zone that a place is in, and where that zone's middle is.
+    pub fn doors(&self, near: &[Near], at: Vec3) -> Option<(&[Door], Vec3)> {
+        self.air.doors(near, at)
     }
 
     /// Whether a place lies in rock that a wind carries people through: there is nothing to see there.

@@ -6,16 +6,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { inEngine, inPage } from './asked.ts';
 import { plain } from './get-world.ts';
-import { named } from './names.ts';
+import { asked, called } from './names.ts';
 
 const WORLD = ['wsworld', 'kinds', 'traits', 'map', 'winds', 'water', 'carries', 'ways', 'folk'], ZONE = ['tables', 'floor', 'wslife', 'wsvoice'];
 
-test("a release's name goes onto every file that has one, and comes off again", () => {
+test('every file but a zone itself is called after what is in it, and gets its plain name back', () => {
+  const sum = 'ab'.repeat(32), none = { release: 51, page: '', files: {}, zones: {} };
   for (const e of [...WORLD, ...ZONE]) {
-    assert.equal(named(`dunes.${e}`, '-52'), `dunes-52.${e}`, e);
-    assert.equal(plain(`dunes-52.${e}`, '-52'), `dunes.${e}`, e); assert.equal(plain(`dunes-51.${e}`, '-52'), null, e);
+    const online = called(`dunes.${e}`, sum, none); assert.match(online, new RegExp(`^dunes-\\d{9}\\.${e}$`), e);
+    assert.equal(asked(`world-123456789.ways ${online}`, `dunes.${e}`), online, e); assert.equal(plain(online, online), `dunes.${e}`, e); assert.equal(plain(`dunes-000000001.${e}`, online), null, e);
   }
-  assert.equal(named('dunes.wshard', '-52'), 'dunes.wshard');
+  assert.equal(called('dunes.wshard', sum, none), 'dunes.wshard');
 });
 
 test('every file that is asked for is found, in the text of the page or of the engine', () => {
@@ -25,9 +26,8 @@ test('every file that is asked for is found, in the text of the page or of the e
 });
 
 test('the two servers for trying a page give out all of them', () => {
-  // Nobody asks `line.ts` for a floor: what it measures is a page without a server of its own.
-  for (const [file, less] of [['like.ts', []], ['line.ts', ['floor']]] as const) {
+  for (const file of ['like.ts', 'line.ts']) {
     const list = /readdirSync\(data\)\) if \(\/\\\.\(([\w|]+)\)\$\//.exec(readFileSync(join(import.meta.dirname, file), 'utf8'))![1]!.split('|');
-    for (const e of [...WORLD, ...ZONE, 'wshard', 'wshero', 'm4a']) if (!(less as readonly string[]).includes(e)) assert.ok(list.includes(e), `${file} doesn't give out .${e}`);
+    for (const e of [...WORLD, ...ZONE, 'wshard', 'wshero', 'm4a']) assert.ok(list.includes(e), `${file} doesn't give out .${e}`);
   }
 });

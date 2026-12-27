@@ -40,7 +40,7 @@ test('red: a zone of another release, also when only the names of the page are o
   const zones = { 'village.wshard': zone(2), 'glowfen.wshard': zone(7) };
   assert.deepEqual(misfits(folder({ 'world.wsworld': OLD, ...zones }), '-45'), ['village.wshard is 02020202, and world.wsworld was made with 01010101']);
   assert.deepEqual(misfits(folder({ 'world-45.wsworld': NEW, 'world-441.wsworld': OLD, ...zones }), '-441'), ['village.wshard is 02020202, and world-441.wsworld was made with 01010101']);
-  assert.match(misfits(folder({ 'world-45.wsworld': NEW, ...zones }), '-46')[0]!, /has only world-45.wsworld, and this page asks for names with "-46"/);
+  assert.match(misfits(folder({ 'world-45.wsworld': NEW, ...zones }), '-46')[0]!, /has only world-45.wsworld, and this page asks for world-46.wsworld/);
 });
 
 test('red: like.ts ends with the zone in its words, and never listens', () => {
