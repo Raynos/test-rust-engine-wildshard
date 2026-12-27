@@ -204,11 +204,13 @@ impl Read {
         self.life.forms.iter().map(|f| f.levels.map(list)).collect()
     }
 }
-/// Another number for every zone's own text. What was compiled once is kept by its name.
-#[cfg(any(target_arch = "wasm32", feature = "native"))]
-fn mark(shading: &str) -> u32 {
+/// What a zone's own text is compiled into: `Maker::one_by_one` keeps that by its name for whoever comes later, so the text
+/// is in there. The bodies, those in the sun, and their shadows: the depth and the dark.
+#[cfg(any(test, target_arch = "wasm32", feature = "native"))]
+fn names(shading: &str) -> [String; 4] {
     let next = |h: u32, b: u8| (h ^ b as u32).wrapping_mul(0x0100_0193);
-    shading.bytes().fold(0x811c_9dc5, next)
+    let mark = shading.bytes().fold(0x811c_9dc5, next);
+    ["bodies", "bodies in the sun", "under bodies' shadows", "bodies' shadows"].map(|n| format!("{n} {mark:x}"))
 }
 /// The plainest look there is: each corner's own colour.
 pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
@@ -563,8 +565,7 @@ mod card {
                 ("arrayStride", (format::life::CORNER as u32).into()),
                 ("attributes", all(&parts)),
             ]);
-            let name = |what: &str| format!("{what} {:x}", crate::bodies::mark(&code));
-            let [name_solid, name_sun, name_under, name_shade] = ["bodies", "bodies in the sun", "under bodies' shadows", "bodies' shadows"].map(name);
+            let [name_solid, name_sun, name_under, name_shade] = names(&code);
             let code = super::code(&code);
             let order =
                 |name: &str, groups: &[&web_sys::GpuBindGroupLayout], [vertex, entry]: [&str; 2], depth: Option<Object>, target: Object| {
@@ -901,6 +902,13 @@ mod tests {
         assert_eq!(scene.shapes(), [shape; SUNS]);
         scene.clear();
         assert!(scene.shapes().is_empty());
+    }
+    #[test]
+    fn the_next_zones_people_are_not_drawn_with_the_last_ones_look() {
+        let other = PLAIN.replace("0.0", "0.5");
+        let [one, two, again] = [PLAIN, &other, PLAIN].map(names);
+        assert!(one.iter().zip(&two).all(|(a, b)| a != b));
+        assert_eq!(one, again);
     }
     #[test]
     fn a_shadow_goes_little_by_little() {
