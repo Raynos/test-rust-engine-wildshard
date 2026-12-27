@@ -54,6 +54,8 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 - **Now:** 48 saved 118 MB of the card at the start and 130 in the wood. Built for 50: opening a zone takes about half of what
   it did (36.6 MB in place of 65.9), and the pool of textures may be 50 MB smaller with the same picture.
 - **Next:** the browser runs for both, then a table of all that the iPhone's page holds, and three more cuts.
+- **The whole way down on computers** is [the memory plan](memory.md): 3.5 GB in all, then 2.5, then Jake's 1.5. Steps 1 to 3 are
+  online, step 4 begins with release 50, step 5 has only its first 50 MB. It goes on after the iPhone's page, also past 2.6.
 
 ### 6. A real iPhone 13
 
