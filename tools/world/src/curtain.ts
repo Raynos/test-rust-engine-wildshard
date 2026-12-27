@@ -21,10 +21,13 @@ class Faces {
   }
 }
 /** `UP`, `DOWN`: a face that is edge-on for whoever looks straight in, such as the step on top of a cliff. The number of its mesh stands above these bits. */
-const FROM_ROAD = 1, FROM_LAND = 2, RING = 4, UP = 8, DOWN = 16, MESH = 32;
+const FROM_ROAD = 1, FROM_LAND = 2, RING = 4, UP = 8, DOWN = 16, GOES = 32, MESH = 64;
 
 /** What a surface covers of an upright line at the border. `at`: how far in it stands at its lower and its upper end. A level one has one height, and its two ends stand so that `in` means the same as for all others: it looks up if the first is further in. */
-export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean }
+export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean; /** It isn't drawn from afar. */ goes: boolean }
+
+/** Whether these copies aren't drawn from afar. What stands in a space of its own, such as the rock under a sea, is there for whoever is in that space. */
+export const goesAfar = (g: OpenPack['pack']['instances'][number]): boolean => !g.space && (g.far === 'none' || g.gone !== undefined);
 
 /** For a shape: whether a copy of it may come as near to the border as `reach` metres, by its box. Most of a zone lies further in, and nobody has to turn all its triangles for that. */
 export function comesNear(p: ArrayLike<number>, reach: number): (xf: ArrayLike<number>, k: number) => boolean {
@@ -40,7 +43,7 @@ export class Curtain {
     this.#names = pack.meshes.map((m) => m.name);
     pack.instances.forEach((g, gi) => {
       if (g.mover !== undefined || (gi < ring && leafy(pack, g))) return;
-      const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double', near = comesNear(p, INSIDE), what = g.mesh * MESH + (gi >= ring ? RING : 0);
+      const m = pack.meshes[g.mesh], p = f32(m.pos, 3), idx = u32(m.idx), xf = f32(g.xf, 12), w = new Float64Array(p.length), both = pack.materials[g.material].side === 'double', near = comesNear(p, INSIDE), what = g.mesh * MESH + (gi >= ring ? RING : 0) + (goesAfar(g) ? GOES : 0);
       for (let k = 0; k < xf.length; k += 12) {
         if (!near(xf, k)) continue;
         for (let i = 0; i < p.length; i += 3) for (let r = 0; r < 3; r++) w[i + r] = xf[k + r * 4] * p[i] + xf[k + r * 4 + 1] * p[i + 1] + xf[k + r * 4 + 2] * p[i + 2] + xf[k + r * 4 + 3];
@@ -77,7 +80,7 @@ export class Curtain {
     for (let f = 0, i = 0; f < faces.n; f++, i += 9) {
       const l0 = v[i] <= s, l1 = v[i + 3] <= s, l2 = v[i + 6] <= s; if (l0 === l1 && l1 === l2) continue;
       const cut: [number, number][] = []; for (const [a, b] of [[0, 3], [3, 6], [6, 0]] as const) if ((v[i + a] <= s) !== (v[i + b] <= s)) { const t = (s - v[i + a]) / (v[i + b] - v[i + a]); cut.push([v[i + a + 1] + (v[i + b + 1] - v[i + a + 1]) * t, v[i + a + 2] + (v[i + b + 2] - v[i + a + 2]) * t]); }
-      const is = faces.is[f], level = is & UP ? 1 : is & DOWN ? -1 : 0; cut.sort((p, q) => (level ? level * (q[1] - p[1]) : p[0] - q[0])); out.push({ low: cut[0][0], high: level ? cut[0][0] : cut[1][0], at: [cut[0][1], cut[1][1]], out: (is & FROM_ROAD) !== 0, in: (is & FROM_LAND) !== 0, ring: (is & RING) !== 0 });
+      const is = faces.is[f], level = is & UP ? 1 : is & DOWN ? -1 : 0; cut.sort((p, q) => (level ? level * (q[1] - p[1]) : p[0] - q[0])); out.push({ low: cut[0][0], high: level ? cut[0][0] : cut[1][0], at: [cut[0][1], cut[1][1]], out: (is & FROM_ROAD) !== 0, in: (is & FROM_LAND) !== 0, ring: (is & RING) !== 0, goes: (is & GOES) !== 0 });
     }
     return out;
   }
