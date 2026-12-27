@@ -1,7 +1,7 @@
 // The houses and all that stands about them. What repeats (sheaves, hives, vegetables, animals) is stored once and copied.
 import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, Vector3, type Material } from 'three';
 import { castsShadow, far, solid, throwsShade, type Zone } from '@engine2/sdk';
-import { FIELDS, PLACES, WORN, fromField } from '../trailer/ground.js';
+import { FIELDS, PLACES, fromField } from '../trailer/ground.js';
 import { house } from '../trailer/house.js';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
 import { barrel, basket, cart, crop, gardens, hay, hen, hive, rails, sheep, signpost, stook, washing, wattle, well } from '../trailer/props.js';
@@ -20,7 +20,6 @@ import { standLight, underClouds } from './shade.ts';
 const STRAW_LIT = 1.38, OF_STRAW = new Set(['straw', 'thatch', 'straws', 'wisps']);
 const NAMES = ['wall', 'stone', 'wood', 'straw', 'thatch', 'straws', 'wisps', 'glass', 'cloth', 'leafy'] as const;
 type Kit = Record<(typeof NAMES)[number], any> & { eaves: Eave[]; turn(x: number, y: number, z: number, ry: number, fn: () => void): void };
-export type Clear = (x: number, z: number) => boolean;
 
 /** Loose straws stand up to 0.66 m off a roof, as in the trailer. From afar that is a ring of specks, so there they sink into the roof. */
 const STRAWS = { thin: 40, gone: 60 };
@@ -44,10 +43,7 @@ function kit(): Kit {
   return m;
 }
 
-/** Feet wear the grass away round the well. Call it before anything asks for the maps. */
-export function worn(): void { WORN.push([9.6, 8.4, 8, 6.6, 1.9] as never); }
-
-export function village(zone: Zone, clear: Clear): void {
+export function village(zone: Zone): void {
   const r = rng('village') as any;
   const mats: Record<string, Material> = {
     wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), eavesGlass: eavesMaterial('glass'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)), hay: thatchMaterial(hayPicture(256), 'hay'),
@@ -82,12 +78,12 @@ export function village(zone: Zone, clear: Clear): void {
   /** Something with a straw roof. How far away the straws are counts from their origin, which is the zone's middle: it moves into the roof's. */
   const roofed = (name: string, fn: (m: Kit) => void): void => {
     const g = lit(shapes(name, fn)), straws = g.children.find((c) => c.name === `${name} straws`) as Mesh | undefined;
-    if (zone.travel && straws) { straws.geometry.computeBoundingBox(); const c = straws.geometry.boundingBox!.getCenter(straws.position); straws.geometry.translate(-c.x, -c.y, -c.z); far(straws, 'none', STRAWS); }
+    if (straws) { straws.geometry.computeBoundingBox(); const c = straws.geometry.boundingBox!.getCenter(straws.position); straws.geometry.translate(-c.x, -c.y, -c.z); far(straws, 'none', STRAWS); }
     zone.scene.add(g);
   };
   /** Deals the loose stalks of a heap out to as many meshes as there are stretches: one to the first, one to the second, and so on. A stalk is one triangle with three corners of its own. */
   const heaped = (g: Group, stretches: Leave[]): Group => {
-    const straws = g.children.find((c) => c.name === `${g.name} straws`) as Mesh; if (!zone.travel) return g;
+    const straws = g.children.find((c) => c.name === `${g.name} straws`) as Mesh;
     // Seen from its back, a stalk asks for its sun a little way inside the heap, and its foot turned black. So the skin throws no shadow: a core a hand's breadth or two inside it does, down to the same foot, and the stalks throw none.
     const skin = g.children.find((c) => c.name === `${g.name} straw`) as Mesh, inner = (skin.geometry = wrapped(skin.geometry), skin.material = mats.hay, skin.geometry.clone()), box = (inner.computeBoundingBox(), inner.boundingBox!), mid = box.getCenter(new Vector3()), size = box.getSize(new Vector3()), foot = box.min.y;     // the box moves along with the shape
     inner.translate(-mid.x, -foot, -mid.z).scale(1 - 2 * CORE / size.x, 1 - CORE / size.y, 1 - 2 * CORE / size.z).translate(mid.x, foot, mid.z); inner.name = `${g.name} core`;
@@ -102,10 +98,9 @@ export function village(zone: Zone, clear: Clear): void {
     });
     return g;
   };
-  const stand = (name: string, x: number, z: number, ry: number, fn: (m: Kit) => void): void => { if (!clear(x, z)) plot(name, (m) => m.turn(x, height(x, z), z, ry, () => fn(m))); };
+  const stand = (name: string, x: number, z: number, ry: number, fn: (m: Kit) => void): void => plot(name, (m) => m.turn(x, height(x, z), z, ry, () => fn(m)));
   const copies = (name: string, thing: Object3D, places: { x: number; z: number; turn: number; size?: number; lift?: number }[], of?: 'plant'): void => {
-    const list = places.filter((p) => !clear(p.x, p.z));
-    if (list.length) zone.scatter(name, thing, list.length, (at, i) => { const p = list[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); const [r, g, b] = standLight(p.x, p.z); at.tint.setRGB(r, g, b); }, of ? { kind: of } : {});
+    zone.scatter(name, thing, places.length, (at, i) => { const p = places[i]; at.position.set(p.x, height(p.x, p.z) + (p.lift ?? 0), p.z); at.rotation.y = p.turn; at.scale.setScalar(p.size ?? 1); const [r, g, b] = standLight(p.x, p.z); at.tint.setRGB(r, g, b); }, of ? { kind: of } : {});
   };
 
   const mouths: [number, number, number][] = [];
@@ -126,12 +121,9 @@ export function village(zone: Zone, clear: Clear): void {
   }));
 
   smoke(zone, mouths);
-  // On the wide roads of the version one rides through, what stands in the way moves just outside instead of going. Dice of their own, so that nothing after them moves.
-  const aside = (x: number, z: number, X: number, Z: number): [number, number] => (clear(x, z) ? [X, Z] : [x, z]);
-  stand('well', ...aside(9.6, 8.4, 9.8, 9), 0.5, (m) => well(m, zone.travel ? rng('well') : r));
-  stand('signpost', ...aside(-6.4, -6.2, -8.75, -8.95), 0, (m) => signpost(m, zone.travel ? rng('signpost') : r));
-  const [cx, cz] = aside(13, -7.4, 13, -9.2);
-  copies('cart', heaped(shapes('cart', (m) => cart(m, r)), LOAD), [{ x: -27, z: 33, turn: 2.3 }, { x: cx, z: cz, turn: -0.25 }]);
+  stand('well', 9.6, 8.4, 0.5, (m) => well(m, r));
+  stand('signpost', -6.4, -6.2, 0, (m) => signpost(m, r));
+  copies('cart', heaped(shapes('cart', (m) => cart(m, r)), LOAD), [{ x: -27, z: 33, turn: 2.3 }, { x: 13, z: -7.4, turn: -0.25 }]);
   copies('hive', shapes('hive', (m) => hive(m, r)), [[-45, 30], [-46.2, 31.2], [-47.6, 31.8], [52, -78], [53.4, -78.6]].map(([x, z]) => ({ x, z, turn: 2.2 })));
   copies('haystack', heaped(shapes('haystack', (m) => hay(m, r, 0, 0, 0, 2.1, 2.6, 2.1, 5000)), HEAP), [{ x: -51, z: 55, turn: 0.3 }, { x: 48, z: -34, turn: 1.4, size: 1.1 }, { x: -66, z: -24, turn: 2.7 }]);
   const meadow = (FIELDS as any[]).find((f) => f.kind === 'hay'), sheaves: { x: number; z: number; turn: number }[] = [];
@@ -141,7 +133,7 @@ export function village(zone: Zone, clear: Clear): void {
 
   plot('fences', (m) => {
     const F = FIELDS as any[], A = (u: number, v: number) => fromField(F[1], u, v), corner = (f: any, s: number) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([u, v]) => fromField(f, u * (f.half[0] + s), v * (f.half[1] + s)));
-    for (const line of [[A(-16, 4), A(-16.2, -18.2)], [A(-16.2, -18.2), A(16, -18.2)], [[-30, zone.travel ? 6 : 5], [-30.5, 12], [-33, 19]], zone.travel ? [[-15, 43], [-4.5, 43.4]] : [[-15, 43], [-3, 43.5], [-1.5, 36]], [[13, 22], [24, 24], [29, 17]], [[10, -22], [10, -28]], [[-44, 35], [-46, 47]]]) wattle(m, r, line);
+    for (const line of [[A(-16, 4), A(-16.2, -18.2)], [A(-16.2, -18.2), A(16, -18.2)], [[-30, 5], [-30.5, 12], [-33, 19]], [[-15, 43], [-3, 43.5], [-1.5, 36]], [[13, 22], [24, 24], [29, 17]], [[10, -22], [10, -28]], [[-44, 35], [-46, 47]]]) wattle(m, r, line);
     for (const line of [[[-112, 100], [-104, 88], [-112, 72]], corner(F[4], 1), corner(F[7], 1.2).slice(1, 4), [[44, -6.5], [100, -13]], [[-62, 5], [-104, 12]], [[9, 62], [10, 100]], [[58, 20], [120, 18], [126, 46], [88, 52]], [[-24, -62], [-25, -110], [-48, -112]]]) rails(m, r, line);
   });
 
@@ -149,7 +141,7 @@ export function village(zone: Zone, clear: Clear): void {
   const beds: Record<string, [number, number, number][]> = {};
   gardens({ put: (is: string, x: number, y: number, z: number) => void (beds[is] ??= []).push([x, y, z]) }, rng('gardens'));
   for (const [is, all] of Object.entries(beds)) for (const half of [0, 1]) {
-    const m = new Mesher() as any, list = all.filter(([x, , z], i) => i % 2 === half && !clear(x, z)), dice = rng(`${is}${half}`) as any;
+    const m = new Mesher() as any, list = all.filter((_, i) => i % 2 === half), dice = rng(`${is}${half}`) as any;
     crop(m, dice, is, 0, 0, 0);
     const geometry = swing(m.geometry(), (_x, y, _z, extra) => extra * extra * Math.min(1, y * 2)); geometry.name = `${is} ${half}`;
     zone.scatter(geometry.name, new Mesh(geometry, mats.leafy), list.length, (at, i) => {

@@ -3,12 +3,12 @@
 import { Color } from 'three';
 import { defineZone, surface } from '@engine2/sdk';
 import { PLACES } from './trailer/ground.js';
+import { boards } from './parts/board.ts';
 import { ground } from './parts/ground.ts';
 import { height } from './parts/land.ts';
 import { plants } from './parts/plants.ts';
-import { crossing } from './parts/travel.ts';
 import { trees } from './parts/trees.ts';
-import { table, village, worn } from './parts/village.ts';
+import { table, village } from './parts/village.ts';
 import { SKY, heaped, sky } from './shaders/index.ts';
 import { AZIMUTH, ELEVATION } from './shaders/sun.ts';
 
@@ -19,9 +19,6 @@ export default defineZone({
   slug: 'village', name: 'Village', seed: 7,
   source: 'shard-showcase@65485a9eae81d17b8ed151f5bb06dcb715a9dc3e',
 }, (zone) => {
-  const clear = crossing(zone);
-  worn();
-
   // A clear late morning. The numbers are the trailer's: sunlight, and its sky added up over the half dome.
   zone.sun({ azimuth: AZIMUTH, elevation: ELEVATION, colour: colour([1, 0.9, 0.74]), intensity: 5 });
   zone.ambient(colour([0.368, 0.66, 1.387]), colour([0.34, 0.34, 0.17]));
@@ -31,9 +28,10 @@ export default defineZone({
   zone.exposure(1);
 
   ground(zone);
-  trees(zone, clear);
+  trees(zone);
   plants(zone);
-  village(zone, clear);
+  village(zone);
+  boards(zone);
   table(zone);
   const [x, z] = PLACES.walkIn[2];
   zone.spawn([x, height(x, z) + 0.1, z], -Math.PI / 4);

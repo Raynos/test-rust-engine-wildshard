@@ -1,7 +1,9 @@
 // The hoverboard that waits at the gates and by the well: the shape and colours of the one under the hero's feet, in some 400 triangles.
 import { BufferGeometry, Color, Group, Mesh, MeshStandardMaterial } from 'three';
 import { Mesher, hex, tint } from '../trailer/mesh.js';
+import type { Zone } from '@engine2/sdk';
 import { matterMaterial } from '../shaders/index.ts';
+import { height } from './land.ts';
 
 type C = [number, number, number];
 const WOOD = hex(0x86422b) as C, SAP = hex(0xf2ac58) as C, TRIM = hex(0xedb74d) as C, DARK = hex(0x4a2a2c) as C, SAIL = hex(0xf9dfad) as C, GLOW = new Color(0x78faff);
@@ -32,4 +34,10 @@ export function hoverboard(): Group {
   const mesh = (from: any, name: string, material: Mesh['material']): void => { const g = from.geometry() as BufferGeometry; g.deleteAttribute('extra'); if (name === 'board light') g.deleteAttribute('color'); g.name = name; g.rotateY(Math.PI).scale(BIG, BIG, BIG); const one = new Mesh(g, material); one.name = name; board.add(one); };
   mesh(m, 'board', matterMaterial('plain')); mesh(light, 'board light', new MeshStandardMaterial({ name: 'board light', color: '#000000', emissive: GLOW, emissiveIntensity: 1.6, roughness: 1 }));
   return board;
+}
+
+/** Free boards beside the roads near each border, and one past the well: small and in the shade from the film's path, in full view from the crossroads. */
+export function boards(zone: Zone): void {
+  const spots: [string, number, number, number][] = [['north', 3.5, -236, Math.PI], ['south', 3.5, 236, 0], ['east', 236, 3.5, Math.PI / 2], ['west', -236, 3.5, -Math.PI / 2], ['middle', 13.2, 8.7, -1.1]];
+  for (const [name, x, z, facing] of spots) zone.ride(`board-${name}`, { kind: 'board', at: [x, height(x, z) + 0.45, z], facing, craft: hoverboard() });
 }
