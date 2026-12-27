@@ -102,8 +102,9 @@ const cisternY = stairY(450);
 export const ROOMS: MissionRoom[] = [
   // west side: the long wall of skulls and the three sunset windows
   { id: 'ossuary', c: [73.4, ossuaryY + 3.6, 241.2], r: [6.6, 5.6, 9.2], floorY: ossuaryY, noise: 0.9 },
-  // under the cloister: the padres' water, gone green
-  { id: 'cistern', c: [92, cisternY + 2.6, 246.2], r: [7, 4.4, 6.4], floorY: cisternY, noise: 0.7 },
+  // under the cloister: the padres' water, gone green (long enough to the north to walk round the pool;
+  // no wider: at 7.4 across the east wall breaks into the stair)
+  { id: 'cistern', c: [92, cisternY + 2.6, 245.4], r: [7, 4.4, 7.2], floorY: cisternY, noise: 0.7 },
 ];
 
 /** The cloister well: a round hole from the garth down into the Cistern's roof, over its pool. */

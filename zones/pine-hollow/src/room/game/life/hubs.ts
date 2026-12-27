@@ -58,6 +58,8 @@ export function siteXZ(site: string, lx: number, lz: number): [number, number] {
   return [p.x + lx * c + lz * s, p.z - lx * s + lz * c];
 }
 const L = (lx: number, lz: number): [number, number] => siteXZ('lodge', lx, lz);
+const [tannerX,tannerZ] = L(-11.5,3.85);
+export const TACK_STAND = { x:tannerX, z:tannerZ, yaw:SITE_YAW.lodge - Math.PI / 2 };
 /** a spot from site-local points (the lodge) */
 const ls = (x: number, z: number, fx: number, fz: number, act: Act, seat?: [number, number]): Spot => {
   const [wx, wz] = L(x, z), [wfx, wfz] = L(fx, fz);
@@ -78,15 +80,17 @@ const LODGE: HubDef = {
     fire_w: ls(9.5, 0.7, 11.5, 0, 'fire'), fire_e: ls(13.5, -1.3, 11.5, 0, 'fire'),
     sit_n: ls(11.5, 3.6, 11.5, 0, 'sit', [11.5, 4.3]), sit_e: ls(13.5, 1.6, 11.5, 0, 'sit', [14.2, 1.2]),
     board: ls(9.4, 6.9, 8.2, 7.2, 'bench'),
-    crates: ls(12.2, -7.4, 12.9, -8.7, 'bench'), barrels: ls(8.0, -8.1, 7.8, -9.3, 'bench'),
+    // Work on the yard side of the awning. The back barrels crowd the sightline
+    // down the porch when the quartermaster and cook both call at the store.
+    crates: ls(12.2, -7.4, 12.9, -8.7, 'bench'), barrels: ls(7.8, -6.3, 7.8, -9.3, 'bench'),
     hides: ls(16.1, 1.2, 17.6, 1.5, 'bench'),
     road: ls(17.4, 7.4, 24, 10, 'lean'), lamp: ls(15.7, 5.0, 16.5, 6, 'lean'),
     // (the woodpiles and the paddock behind the hall are fenced off and the porch is too narrow to pass a
     // person on: the yard's own spots stand in; 'woodlot' is a hook for the lead, a log stack at the yard's edge)
     woodlot: ls(11.0, 10.4, 11.0, 12.4, 'bench'), woodlot2: ls(8.4, 10.5, 8.4, 12.5, 'bench'),
-    stall_s: ls(10.6, -5.6, 9.5, -7.5, 'lean'), rail: ls(6.1, -4.4, 4.7, -4.4, 'lean'), steps: ls(7.6, 2.2, 7.6, 0, 'lean'),
+    stall_s: ls(10.6, -5.6, 9.5, -7.5, 'lean'), rail: ls(6.9, -3.4, 4.7, -4.4, 'lean'), steps: ls(7.6, 2.2, 7.6, 0, 'lean'),
     lamp_s: ls(16.4, -3.6, 17.5, -3, 'lean'),
-    sw_a: ls(6.4, -2.6, 6.4, -2.6, 'sweep'), sw_b: ls(7.9, -4.8, 7.9, -4.8, 'sweep'), sw_c: ls(6.1, -6.4, 6.1, -6.4, 'sweep'),
+    sw_a: ls(6.4, -2.6, 6.4, -2.6, 'sweep'), sw_b: ls(7.9, -4.8, 7.9, -4.8, 'sweep'), sw_c: ls(7.2, -5.65, 7.2, -5.65, 'sweep'),
   },
   plans: [
     { id: 'warden', idles: ['lean', 'stand'], loop: [st('steps', 8, 12), st('road', 8, 14), st('fire_w', 6, 10)] },

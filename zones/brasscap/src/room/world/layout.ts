@@ -5,7 +5,6 @@
 // [0,500]^3. Mesa tops sit at y ~ 250, the canyon floor at y ~ 18, the river
 // at y ~ 8, the high rim and spires climb to ~490.
 
-import { cuts } from '../../travel.ts';
 import { CHAMBERS, GALLERIES, SHAFTS } from './mines.ts';
 import { HOUSES } from './houses.ts';
 import { MISSION, OCULUS, ROOMS, STAIR, WINDOWS } from './mission.ts';
@@ -116,11 +115,16 @@ export interface RiserDef {
   top: number;
   /** Width of the talus apron at the foot. */
   talus?: number;
+  /**
+   * Metres its carved faces stand out past its line (density.ts): for a butte with something inside
+   * it, where rock may be added and never taken, so its buttresses have to stand proud to show.
+   */
+  proud?: number;
 }
 
 export const RISERS: RiserDef[] = [
   // West mesa: the lone butte the mission stands on.
-  { name: 'mission-butte', spine: [[92, 236, 30]], base: 250, top: 336, talus: 16 },
+  { name: 'mission-butte', spine: [[92, 236, 30]], base: 250, top: 336, talus: 16, proud: 5.5 },
   { name: 'preacher', spine: [[30, 296, 7]], base: 250, top: 402, talus: 8 },
   // South mesa: the high rim and its spires.
   {
@@ -233,6 +237,8 @@ export const MAT = {
   SILVER: 4,
   RIVERBED: 5,
   PLANK: 6,
+  /** The pale cap bed over a tunnel's mouth (ledges.ts). */
+  CAP: 7,
 } as const;
 
 /** Materials whose surfaces are underground (rendered as the "interior" set). */
@@ -305,8 +311,6 @@ export function worldOps(): Op[] {
   for (const r of ROOMS) ops.push({ kind: 'cavern', c: r.c, r: r.r, floorY: r.floorY, noise: r.noise, mat: MAT.TUNNEL });
   ops.push({ kind: 'shaft', x: OCULUS.x, z: OCULUS.z, y0: OCULUS.y0, y1: OCULUS.y1, r: OCULUS.r, mat: MAT.TUNNEL });
   for (const w of WINDOWS) ops.push({ kind: 'tube', pts: [w.a, w.b], w: w.w, h: w.h, fill: 0, arch: true, mat: MAT.TUNNEL });
-  // travel: the four wide roads, cut last so nothing else reaches into them
-  for (const c of cuts()) ops.push(tube(c.pts, c.w, c.h, MAT.DIRT, { fill: c.fill, arch: c.arch }));
   _ops = ops;
   return ops;
 }

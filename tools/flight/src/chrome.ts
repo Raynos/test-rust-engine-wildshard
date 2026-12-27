@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Cdp, type Params } from "./cdp.ts";
 import { temporary } from "./temp.ts";
 
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+/** CHROME names another one, such as tools/shaders/soft-chrome.sh, which keeps off the graphics card. Ask the page which adapter it got before drawing without a turn on the card. */
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export interface ChromeOptions {

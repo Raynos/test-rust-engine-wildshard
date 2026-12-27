@@ -19,6 +19,7 @@ export const NO_RANDOM_DROP: ReadonlySet<string> = new Set([
   'knife_bowie',
   'rev_psalm_and_verse',
   'maul_firebox',
+  'crank_safety_valve',
   'dyn_wedding_powder',
   'lariat_reata',
   'charm_bell_clapper',
@@ -148,7 +149,7 @@ export const LOOT: LootTable[] = [
   },
   {
     id: 'boss_bess',
-    rolls: [money(1, 90, 130), e('maul_firebox', 1), e('throttle_key', 1), e('tonic_strong', 1, 1, 2), e('@equip:rare+', 0.5)],
+    rolls: [money(1, 90, 130), e('maul_firebox', 1), e('throttle_key', 1), e('tonic_strong', 1, 1, 2), e('@equip:rare+', 0.5), e('crank_safety_valve', 0.35)],
   },
   {
     id: 'boss_ma_hobb',
@@ -169,6 +170,7 @@ export const LOOT: LootTable[] = [
       e('coat_boiler_plate', 0.35),
       e('silver_ore', 1, 2, 4),
       e('@equip:epic', 0.6),
+      e('coach_hopper', 0.25),
     ],
     oneOf: [e('maul_last_spike', 0.5), e('coach_boiler_double', 0.5)],
   },
@@ -190,7 +192,7 @@ export const LOOT: LootTable[] = [
   {
     id: 'boss_hanged_judge',
     rolls: [money(1, 180, 260), e('boots_gallows', 0.3), e('wanted_scrap', 1, 2, 3), e('@gear:epic', 0.3)],
-    oneOf: [e('knife_last_rites', 0.4), e('@weapon:epic', 0.6)],
+    oneOf: [e('knife_last_rites', 0.4), e('crank_twelve', 0.3), e('@weapon:epic', 0.3)],
   },
   {
     id: 'boss_gentleman_ash',

@@ -25,10 +25,11 @@ fn surface_pine_flame(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // Smoke only lifts the dark a little, as light on it does.
   let drift = at - vec2f(0.08 * sin(t * 0.4 + own), 1.08 + 0.06 * sin(t * 0.7 + own)); glow += vec3f(0.03, 0.033, 0.037) * (1.0 - smoothstep(0.0, 1.0, length(drift * vec2f(2.3, 2.5))));
   var s: Surface;
-  s.color = glow; s.alpha = smoothstep(0.12, 0.55, abs(dot(p.nrm, p.view))) * (0.92 + 0.08 * sin(t * 9.0 + own));   // a sheet seen from its edge would press its puffs flat
+  // Haze takes light away from a fire. The engine's would lay its own colour on the whole sheet, which adds to what is behind.
+  s.color = glow * exp(-0.004 * p.dist); s.alpha = smoothstep(0.12, 0.55, abs(dot(p.nrm, p.view))) * (0.92 + 0.08 * sin(t * 9.0 + own));   // a sheet seen from its edge would press its puffs flat
   s.nrm = p.nrm; s.rough = 1.0; s.metal = 0.0; s.lit = 1.0; s.glow = vec3f(0.0);
   return s;
 }`,
   extra: ['aSheet'],
 });
-export const flameMaterial = (): SurfaceMaterial => surface(flame, {}, { name: 'flames', alpha: 'add', side: 'double' });
+export const flameMaterial = (): SurfaceMaterial => surface(flame, {}, { name: 'flames', alpha: 'add', side: 'double', fog: false });

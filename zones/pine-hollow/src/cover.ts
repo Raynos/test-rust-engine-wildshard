@@ -8,12 +8,13 @@ import { askedOf, pending, tex, texPair } from './cuts/gfx.ts';
 import { fit } from './pictures.ts';
 import { groundHeight } from './room/world/layout.ts';
 import { plainRock } from './middle.ts';
-import { rubble } from './rubble.ts';
 import { Scatter, type Solid } from './room/world/scatter.ts';
 import { solidHulls } from './room/world/solids.ts';
 
 /** How far the zone's own square runs from the middle. */
 const HALF = 250, STEP = 2, SIDE = HALF * 2 / STEP + 1;
+/** The room makes each tuft of grass lower or taller, wider or narrower than its shape, by where it stands. These are the means; how the sizes spread is in the field's own. */
+const TUFT = { tall: 0.835, wide: 1.125 };
 /** Points of a cliff's plain far rock. */
 const PLAIN = 110;
 interface Kind { mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>; items: Float32Array; count: number }
@@ -55,7 +56,7 @@ function maps(plants: Plants[], wide: number): { perM2: number; density: (x: num
 }
 
 /** Lays the cover and says how much of it there is. */
-export async function cover(zone: Zone, clear: (x: number, z: number, more?: number) => boolean = () => false, lift: (x: number, z: number) => number = () => 0, bare?: { at: (x: number, z: number) => boolean; near: (x: number, z: number) => boolean }): Promise<{ rocks: number; wood: number; cliffs: number; ferns: number; grass: number; past: number }> {
+export async function cover(zone: Zone, bare?: { at: (x: number, z: number) => boolean; near: (x: number, z: number) => boolean }): Promise<{ rocks: number; wood: number; cliffs: number; ferns: number; grass: number; past: number }> {
   const room = new Scatter(); await room.build(false); await Promise.all(pending);
   const fernMap = tex('tex/fern.webp', true, false), grassMap = tex('tex/grass.webp', true, false), rock = texPair('rock_mossy'), moss = texPair('ground_moss'), frond = fernMaterial(fernMap); await Promise.all(pending);
   const granite = rockMaterial(rock.map, rock.nra, moss.map), shell = rockMaterial(rock.map, rock.nra, moss.map, 1, 0.15, 'double'), scans = new Map<MeshStandardMaterial, ReturnType<typeof scanMaterial>>(), solids = Map.groupBy(room.solids as Solid[], (s) => s.part.geometry);
@@ -65,7 +66,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     g.computeBoundingBox(); const box = g.boundingBox!, corner = new Vector3(), list: number[] = [];
     for (let i = 0; i < kind.count; i++) {
       const o = i * 16, t = kind.items, x = t[o + 12], z = t[o + 14];
-      if (Math.abs(x) >= HALF || Math.abs(z) >= HALF || clear(x, z, plant ? 0.4 : 0.6 + kind.mesh.geometry.boundingBox!.max.length() * Math.hypot(t[o], t[o + 1], t[o + 2]))) continue;
+      if (Math.abs(x) >= HALF || Math.abs(z) >= HALF) continue;
       if (bare?.at(x, z)) continue;
       if (plant) { (key.startsWith('fern') ? ferns : tufts).push({ x, z, s: Math.hypot(t[o], t[o + 1], t[o + 2]) }); continue; }
       let past = 0;
@@ -74,7 +75,7 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
       list.push(o);
     }
     if (key.startsWith('fern')) { const one = new Mesh(g, frond); one.name = `fern ${shapes.length}`; shapes.push(one); continue; }
-    if (key.startsWith('grass')) { g.name = 'grass tuft'; tuft = new Mesh(g, grassMaterial(grassMap)); tuft.name = 'grass tuft'; continue; }
+    if (key.startsWith('grass')) { g.name = 'grass tuft'; g.scale(TUFT.wide, TUFT.tall, TUFT.wide); tuft = new Mesh(g, grassMaterial(grassMap)); tuft.name = 'grass tuft'; continue; }
     const cliff = key.startsWith('rock'), model = key.replace('model:', ''), name = `${cliff ? 'cliff' : model} ${number++}`;
     let material = cliff ? shell : granite;
     if (!cliff) { material = scans.get(m)!; if (!material) scans.set(m, (material = scanMaterial(model, paint(model, m.map!), bumps(model, m.normalMap!, m.roughnessMap!)))); }
@@ -92,13 +93,12 @@ export async function cover(zone: Zone, clear: (x: number, z: number, more?: num
     if (cliff) { const plain = await plainRock(g, PLAIN); plain.name = `${name} far`; firm(far(one, 'none'), { surface: 'stone' }); whole.add(throwsShade(new Mesh(plain, material), false)); }
     for (const solid of [true, false]) {
       const some = list.filter((o) => blocks(o) === solid);
-      if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, whole, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); at.position.y += lift(at.position.x, at.position.z); }, solid && !cliff ? { solid: { surface: model.startsWith('rock') ? 'stone' : 'wood' } } : {});
+      if (some.length) zone.scatter(`${name}${solid ? '' : ' low'}`, whole, some.length, (at, i) => { kind.mesh.matrix.fromArray(kind.items, some[i]).decompose(at.position, at.quaternion, at.scale); }, solid && !cliff ? { solid: { surface: model.startsWith('rock') ? 'stone' : 'wood' } } : {});
     }
     told[cliff ? 'cliffs' : model.startsWith('rock') ? 'rocks' : 'wood'] += list.length;
   }
-  zone.add(...rubble(rockMaterial(rock.map, rock.nra, moss.map, 0.3)));
   told.ferns = ferns.length; told.grass = tufts.length;
-  const height = (x: number, z: number): number => groundHeight(x, z) + lift(x, z), off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (clear(x, z, 0.2) || bare?.near(x, z) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
+  const height = groundHeight, off = (d: (x: number, z: number) => number) => (x: number, z: number): number => (bare?.near(x, z) ? 0 : d(x, z)), fern = maps(ferns, 3), blade = maps(tufts, 2.5);
   zone.field('ferns', shapes, { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: fern.perM2, density: off(fern.density), size: fern.size, tall: fern.tall, upright: 0.4, reach: 200 });
   zone.field('grass', [tuft!], { height: (x, z) => height(x, z) - 0.02, step: STEP, perM2: blade.perM2, density: off(blade.density), size: blade.size, tall: blade.tall, upright: 0, reach: 160 });
   console.log(`cover: ferns up to ${fern.perM2.toFixed(2)} a square metre, grass ${blade.perM2.toFixed(2)}`);

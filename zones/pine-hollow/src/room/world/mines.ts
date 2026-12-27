@@ -21,7 +21,7 @@ import { packedCave } from './cavepack.ts';
 import * as THREE from 'three';
 import type { Physics } from '../../cuts/types.ts';
 import { patchMaterial, shared, texPair } from '../../cuts/gfx.ts';
-import { bakeLampLightSliced, Kit, kitHold } from './kit.ts';
+import { bakeLampLightSliced, Kit, kitHold, molten } from './kit.ts';
 import type { MatId } from './kit.ts';
 import type { Lamps } from './lamps.ts';
 import { heightUnder } from './sdf.ts';
@@ -30,6 +30,7 @@ import { meshField, chunkGeometry, lastMeshStats } from './cavemesh.ts';
 import type { CaveChunk } from './cavemesh.ts';
 import { CART_PATH, cartDist } from './minerail.ts';
 export { CART_PATH } from './minerail.ts';
+import { marketLight } from './marketlight.ts';
 import { groundHeight } from './layout.ts';
 import { SHAFT, ledge, openRock } from '../../ways.ts';
 
@@ -38,11 +39,12 @@ import type { P3, Route, ARENA, helix } from './mineplan.ts';
 export { MINE_DOORS, DEEP_LIFT_PATH, placeMineLocs, mineRoutes, minesMap } from './mineplan.ts';
 
 /** Triplanar PBR for the cave mesh, blending texture pairs by the per-vertex material id. */
-function caveMaterial(): THREE.MeshStandardMaterial {
+function caveMaterial(market: THREE.Object3D): THREE.MeshStandardMaterial {
   const rock = texPair('rock_cave'), blk = texPair('stone_blocks'), flr = texPair('stone_floor'), peb = texPair('pebbles');
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.name = 'mines:cave';
   const uniforms: Record<string, THREE.IUniform> = {
+    tMarket: { value: marketLight(market, Y_MKT) },
     tCvRockA: { value: rock.map }, tCvRockN: { value: rock.nra }, tCvBlkA: { value: blk.map }, tCvBlkN: { value: blk.nra },
     tCvFlrA: { value: flr.map }, tCvFlrN: { value: flr.nra }, tCvPebA: { value: peb.map }, tCvPebN: { value: peb.nra },
     // per-material albedo tints: natural rock, masonry, worked ore rock, crystal-lit rock
@@ -53,7 +55,7 @@ function caveMaterial(): THREE.MeshStandardMaterial {
     uCvGlowA: { value: new THREE.Color(0.2, 1.5, 2.0) }, uCvGlowB: { value: new THREE.Color(1.3, 0.45, 2.2) },
   };
   return patchMaterial(m, {
-    key: 'minescave12', canopy: false, uniforms,
+    key: 'minescave13', canopy: false, uniforms,
     vertexPars: /* glsl */ `
       attribute vec2 aCave;
       attribute vec3 aCvLit;
@@ -70,6 +72,7 @@ function caveMaterial(): THREE.MeshStandardMaterial {
         vCvN = normalize( mat3( modelMatrix ) * objectNormal );
       }`,
     fragmentPars: /* glsl */ `
+      uniform sampler2D tMarket;
       uniform sampler2D tCvRockA; uniform sampler2D tCvRockN; uniform sampler2D tCvBlkA; uniform sampler2D tCvBlkN;
       uniform sampler2D tCvFlrA; uniform sampler2D tCvFlrN; uniform sampler2D tCvPebA; uniform sampler2D tCvPebN;
       uniform vec3 uCvTint0; uniform vec3 uCvTint1; uniform vec3 uCvTint2; uniform vec3 uCvTint3;
@@ -103,6 +106,27 @@ function caveMaterial(): THREE.MeshStandardMaterial {
         vec3 w = pow( abs( n ), vec3( 4.0 ) ); w /= dot( w, vec3( 1.0 ) );
         float up = smoothstep( 0.55, 0.85, n.y );                  // floor-ness
         float mR = vCvW.x, mM = vCvW.y, mO = vCvW.z, mC = vCvW.w;
+        // Ground down from the east stair past the thane, with a branch
+        // up to the terrace. The tracks split at the actual road junction.
+        vec2 hall = p.xz - vec2(64.,-22.);
+        float court = (1. - smoothstep(31.,37.,length(hall))) * (1. - smoothstep(0.15,0.75,abs(p.y + 58.))) * up;
+        vec2 tuv = (p.xz - vec2(18.,-62.)) / 80.;
+        float shadow = texture2D(tMarket, tuv).r * court;
+        hall += vec2(cvNoise(p*.34) - .5,cvNoise(p*.29 + 2.) - .5)*.45;
+        // The turn starts before the junction. A cart cannot pivot in place.
+        hall.y -= .95*exp(-.065*hall.x*hall.x);
+        float slope = dot(hall,vec2(0.723,0.691));
+        float mainRd = min(length(hall - vec2(clamp(hall.x,-27.,0.),0.)),
+                           length(hall - vec2(0.723,0.691) * clamp(slope,0.,30.)));
+        float flank = length(hall - vec2(0.7071,-0.7071) * clamp(dot(hall,vec2(0.7071,-0.7071)),0.,9.));
+        float path = min(mainRd,flank + .45);
+        float grit = cvNoise(p*2.2) - .5;
+        float silt = cvNoise(p*.68 + 65.)*.76 + .24*cvNoise(p*5.);
+        float lane = court * (1. - smoothstep(1.15,2.31,path + grit*.74 + silt*.36));
+        float rut = lane * smoothstep(.29,.59,silt) * (1. - smoothstep(.02,.157,abs(mainRd - .69 + grit*.065)));
+        float edging = lane * smoothstep(.4,.76,1.-silt) * (1. - smoothstep(.03,.17,abs(path - 1.31 + grit*.14)));
+        float pave = mR * lane * (.51 + silt*.34);
+        mR -= pave; mM += pave;
         float rockW = mR + mO + mC;
         vec3 alb = vec3( 0.0 ), dn = vec3( 0.0 ); vec2 ra = vec2( 0.0 );
         // rock face everywhere on natural / ore / crystal rock, gravel on natural floors
@@ -129,6 +153,8 @@ function caveMaterial(): THREE.MeshStandardMaterial {
         float cvTrod = smoothstep( 0.42, 0.6, cvNoise( p * vec3( 0.09, 0.0, 0.09 ) + 17.0 ) );
         float cvPud = smoothstep( mix( 0.6, 0.46, mC ), mix( 0.74, 0.6, mC ), cvNoise( p * vec3( 0.21, 0.0, 0.21 ) + 53.0 ) ) * smoothstep( 0.2, 0.6, ra.y );   // (the crystal cavern drips: more of its floor is wet)
         alb = mix( alb, mix( vec3( dot( alb, vec3( 0.3333 ) ) ) * vec3( 1.06, 1.0, 0.92 ), alb, 0.4 ), cvRf );   // (river pebbles in six colours under lamplight read as litter: a cave's gravel is one stone)
+        cvPud *= (1. - court*.93);
+        cvWorn = mix(cvWorn, .15 + .38*lane + .36*rut, court);
         alb *= mix( 1.0, mix( 0.5, 0.32, cvTrod ) * ( 0.85 + 0.3 * cvNoise( p * vec3( 0.7, 0.0, 0.7 ) + 3.0 ) ) * mix( 1.0, 0.6, cvPud ), cvRf );
         alb *= mix( 1.0, 0.54, mM * ( 1.0 - up ) );                 // walls stand back: the hall is lit at its floor and its fires
         // a wall is not one sheet: damp runs down it in streaks from the vault, and whole reaches of it are darker
@@ -137,6 +163,10 @@ function caveMaterial(): THREE.MeshStandardMaterial {
         alb *= mix( 1.0, mix( 1.0, 0.5, cvDamp ) * ( 0.74 + 0.5 * cvNoise( p * 0.09 + 2.0 ) ), cvWall );
         alb *= mix( 1.0, 0.6, cvVault );
         cvRough = clamp( ra.x * mix( 1.0, mix( 0.62, 0.3, cvWorn ), cvFl ) * mix( 1.0, 0.3, cvPud * cvRf ) * mix( 1.0, 0.62, cvTrod * cvRf ) * mix( 1.0, 0.5, cvDamp * cvWall ), 0.2, 1.0 );
+        // Powdery ash collects to either side of the cart ruts.
+        alb *= 1. - .31*rut - .39*edging;
+        alb = mix(alb, dot(alb,vec3(.333)) * vec3(.55,.69,.81), court * (.68 - lane*.38));
+        cvRough = mix(cvRough, .77 - .18*lane - .21*rut + .11*grit, court);
         cvMetal = 0.0;
         cvEmit = vec3( 0.0 );
         // worked ore rock: thin copper-gold veins
@@ -151,7 +181,7 @@ function caveMaterial(): THREE.MeshStandardMaterial {
         cvEmit += mix( uCvGlowA, uCvGlowB, cvNoise( p * 0.05 ) ) * seam * 0.9;
         alb = mix( alb, vec3( 0.25, 0.4, 0.5 ), seam * 0.6 );
         float ao = mix( 0.2, 1.0, vCvAO ) * mix( 1.0, ra.y, 0.7 );
-        diffuseColor.rgb = alb * ao;
+        diffuseColor.rgb = alb * ao * (1. - shadow*.84);
         // baked lamp light: firelight pooled on stone reads gold, not red, and never clips
         float cvLl = dot( vCvLit, vec3( 0.3333 ) );
         float cvWarm = smoothstep( 0.0, 0.3, ( vCvLit.r - vCvLit.b ) / max( cvLl, 1e-4 ) );
@@ -169,6 +199,8 @@ function caveMaterial(): THREE.MeshStandardMaterial {
           float cvTilt = smoothstep( 0.3, 0.8, dot( dn.xz, cvV.xz ) * 2.6 + 0.2 );     // faces that lean toward the eye
           cvEmit += cvLit * mix( vec3( 1.0 ), vec3( 1.2, 0.82, 0.5 ), cvWarm ) * ( 1.0 + 0.5 * mC * ( 1.0 - cvWarm ) ) * uCvBake * ( cvFl * ( 0.15 + 0.85 * cvWorn ) + cvRf * ( 0.1 + 0.9 * cvPud ) ) * ( cvFr * 1.6 + 0.03 ) * cvTilt * smoothstep( 0.25, 0.7, ra.y );
         }
+        cvEmit *= 1. - .68*shadow;
+        cvRough = mix(cvRough, .96, shadow);
       }`,
     fragmentNormal: /* glsl */ `
       normal = normalize( ( viewMatrix * vec4( cvNrm, 0.0 ) ).xyz );
@@ -680,7 +712,20 @@ function pennantLine(k: Kit, a: P3, b: P3, sag = 0.9): void {
     const p0 = at2(i / n), p1 = at2((i + 1) / n);
     k.log('black', p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.012, { seg: 3 });
     if (i % 5 === 2) { const m = at2((i + 0.5) / n); k.box('glow', m[0], m[1] - 0.16, m[2], 0.1, 0.15, 0.1, { solid: false }); k.box('black', m[0], m[1] - 0.07, m[2], 0.14, 0.03, 0.14, { solid: false }); }
-    else { const w = 0.13, h = 0.34 + R() * 0.1; k.tri(DYES[i % 3], [[p0[0] + dx * (0.4 - w) , p0[1] - 0.01, p0[2] + dz * (0.4 - w)], [p0[0] + dx * (0.4 + w), p0[1] - 0.01, p0[2] + dz * (0.4 + w)], [p0[0] + dx * 0.4 + (R() - 0.5) * 0.05, p0[1] - h, p0[2] + dz * 0.4 + (R() - 0.5) * 0.05]]); }
+    else {
+      // Keep all three seeded draws. Use the two actual suspension heights
+      // on a sagging line so the ears never detach from the wire.
+      const h = 0.35 + R() * 0.18, twist = (R() - .5) * .15, drift = (R() - .5) * .09;
+      const point = (t:number, v:number):P3 => {
+        const p = at2((i + t)/n);
+        return [p[0] + (dz*twist + dx*drift)*v,p[1] - h*v,p[2] + (-dx*twist + dz*drift)*v];
+      };
+      const dye = DYES[(i + Math.round(len)) % 3], u = point(.27,0), v = point(.73,0);
+      const tail = point(.5,.54);
+      if (i % 5 === 1) {
+        k.tri(dye,[u,v,tail]); k.tri(dye,[u,tail,point(.3,1)]); k.tri(dye,[tail,v,point(.7,1)]);
+      } else k.tri(dye,[u,v,point(.5,1)]);
+    }
   }
 }
 function webQuad(W: Webs, x: number, y: number, z: number, size: number): void {
@@ -1174,7 +1219,7 @@ function corridorAndForge(k: Kit, glow: Kit): void {
     for (let i = 0; i < 14; i++) glow.stone(i % 3 ? 'coals' : 'char', px - 0.9 + R() * 1.8, Y + 0.56 + R() * 0.22, pz + 0.3 + R() * 0.9, 0.34 + R() * 0.24, 0.22, 0.3, R() * 3);
     for (const dx of [-0.5, 0.45]) glow.fires.push({ x: px + dx, y: Y + 0.95, z: pz + 0.7, size: 1.5 });
     glow.lamp(px, Y + 1.4, pz + 1.9, 0xff7a28, 80, 24, 0.3);
-    k.smokes.push({ x: px, y: Y + 2.7, z: pz + 1.5, size: 0.6 });
+    glow.smokes.push({ x: px, y: Y + 2.7, z: pz + 1.5, size: 0.6 });
     // split wood in a rack, ends to the hall
     const wx = -24.6, wz = 40.6;
     for (const e of [-1, 1]) { k.box('dark', wx + e * 0.95, Y + 0.85, wz, 0.12, 1.7, 0.12); k.box('dark', wx + e * 0.95, Y + 0.85, wz + 0.8, 0.12, 1.7, 0.12); }
@@ -1297,6 +1342,15 @@ function deepGallery(k: Kit): void {
 function pumpHalls(k: Kit, G: Glow): void {
   const Y = Y_L2, cx = STOPE.x, cz = STOPE.z;
   const pitch = (STOPE.top - Y) / STOPE.turns, end = STOPE.turns * 360;
+  // The mouth of the drift and the last turn of the helix meet along one
+  // edge. A landing gives the return walk room to turn above the 16 m drop.
+  k.box('planks', 59.72, STOPE.top-0.09, 15.42, 4.5, 0.28, 5.72, { walk:true });
+  for (const x of [57.7,60.7]) {
+    k.box('dark', x, STOPE.top-0.37, 15.42, 0.24, 0.32, 5.65, { solid:false });
+    k.beam('dark', x, STOPE.top-3.15, 17.93, x, STOPE.top-0.49, 13.41, 0.19);
+  }
+  railing(k, [[57.62,STOPE.top,17.8],[57.62,STOPE.top,12.7],[60.1,STOPE.top,12.7]],0.96);
+  k.lamp(57.82,STOPE.top+1.19,13.04,0xffb05a,6,6,0.06,true);
   // ledge edge posts with rope
   const edge: P3[] = [];
   for (let a = end - 6; a >= 30; a -= 22) { const r = (a * Math.PI) / 180; edge.push([cx + Math.cos(r) * (STOPE.rin + 0.35), Y + (pitch * a) / 360, cz + Math.sin(r) * (STOPE.rin + 0.35)]); }
@@ -1691,6 +1745,23 @@ export async function buildMines(physics: Physics, lamps: Lamps, onProgress?: (f
     kits.push(k, glow);
     group.add(k.finish(physics, 'mines:forge'));
     const fg = glow.finish(null, 'forgeGlow'); fg.name = 'forgeGlow';
+    // Keep cold amber in the masonry bake. Only the live light, fire and
+    // running metal change when Dorrik pulls the bellows.
+    const front = { value: -6 };
+    (fg.getObjectByName('forgeGlow:molten') as THREE.Mesh).material = molten(front);
+    const coals = fg.getObjectByName('forgeGlow:coals') as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+    coals.material = coals.material.clone();
+    const bright = coals.material.color.clone(), dark = new THREE.Color(.03,.013,.008);
+    for (const lamp of glow.lamps) lamp.bare = true;
+    const fires = [...glow.fires, ...glow.smokes], initial = fires.map(f => f.size);
+    const intensities = glow.lamps.map(l => l.intensity);
+    fg.userData.heat = (t: number) => {
+      front.value = -6 + 39 * t;
+      const glowUp = Math.min(1, t * 4);
+      coals.material.color.lerpColors(dark, bright, glowUp);
+      fires.forEach((f, i) => { f.size = initial[i] * glowUp; });
+      glow.lamps.forEach((l, i) => { l.intensity = intensities[i] * (.16 + .84 * glowUp); });
+    };
     group.add(fg);
   }
   const wm = webs.mesh('mines:webs'); if (wm) group.add(wm);
@@ -1711,7 +1782,7 @@ export async function buildMines(physics: Physics, lamps: Lamps, onProgress?: (f
   const bakeMs = performance.now() - tb;
   for (const c of chunks) openRock(c);
   const cave = new THREE.Group(); cave.name = 'mines:cave';
-  const mat = caveMaterial();
+  const mat = caveMaterial(group.getObjectByName('mines:market')!);
   let slice = performance.now(), tris = 0;
   for (let i = 0; i < chunks.length; i++) {
     const c = chunks[i];

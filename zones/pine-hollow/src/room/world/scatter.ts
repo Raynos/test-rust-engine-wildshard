@@ -8,6 +8,8 @@ import { heightfield, groundHeight, groundNormal, GRID_HALF, CRAG, MANA, POIS } 
 import { keepOut, noGrowth } from './plan.ts';
 import { mulberry32, noise2, smoothstep, fbm2 } from '../core/noise.ts';
 import { cullOff, farFade } from './lod.ts';
+import { Terrain } from './terrain.ts';
+import { BREEZE } from './breeze.ts';
 
 interface Kind { mesh: THREE.InstancedMesh; radius: number; cap: number; items: Float32Array; cells: Map<number, number[]>; count: number }
 /** A scattered thing that stands in the way, with the matrix it is drawn with: World builds its collider from the drawn mesh. */
@@ -70,9 +72,9 @@ const PLANT_WIND = /* glsl */ `
     vec3 ip = instanceMatrix[3].xyz;
     float ph = ip.x * 0.7 + ip.z * 0.9;
     float w = max( position.y, 0.0 );
-    float g = sin( uTime * 1.4 + ph ) * 0.6 + sin( uTime * 2.9 + ph * 1.7 ) * 0.4;
-    transformed.x += g * w * w * 0.09 * uWind.z * uWind.x;
-    transformed.z += g * w * w * 0.09 * uWind.z * uWind.y;
+    float g = phBreeze(ip.xz) + 0.19*sin(uTime*3.6 + ph*2.2);
+    vec3 localWind = normalize(vec3(uWind.x,0.,uWind.y) * mat3(instanceMatrix));
+    transformed += localWind * (g * w * w * 0.31 * uWind.z);
   }`;
 
 /** A fern as it grows: a rosette of fronds, each a strip that climbs from the crown and arches over, on the
@@ -83,23 +85,33 @@ function fernPart(seed: number, material: THREE.MeshStandardMaterial): Part {
   const outer = 7, segs = 4;
   for (let f = 0; f < outer + 2; f++) {
     const young = f >= outer;
-    const az = (f / outer) * 6.283 + rnd() * 0.6, L = young ? 0.36 + rnd() * 0.1 : 0.6 + rnd() * 0.32, half = L * 0.32;
-    let ang = young ? 1.3 : 0.9 + rnd() * 0.32;             // from the ground
+    const az = (f / outer) * 6.283 + rnd() * 0.68, L = young ? 0.34 + rnd() * 0.16 : 0.52 + rnd() * 0.46, half = L * 0.248;
+    const startAngle = young ? 1.3 : 0.81 + rnd() * 0.52;
     const droop = young ? 0.6 : 1.3 + rnd() * 0.55;         // how far it bends over, in all
     const cx = Math.sin(az), cz = Math.cos(az), sx = cz, sz = -cx;
-    let r = 0.015, y = 0;
+    // Integrate a curved spine. Roll each pair of leaflets around that
+    // spine, leaving the crown fixed. Keep the placement random stream intact.
+    const turn = Math.sin(az * 3.2 + seed) * (young ? .26 : .54);
+    const radius = L / droop;
     const b = pos.length / 3;
     for (let j = 0; j <= segs; j++) {
-      const t = j / segs, nx = -Math.sin(ang) * cx, ny = Math.cos(ang), nz = -Math.sin(ang) * cz;
+      const t = j / segs, ang = startAngle - droop * t;
+      const nx = -Math.sin(ang) * cx, ny = Math.cos(ang), nz = -Math.sin(ang) * cz;
+      const r = .015 + radius * (Math.sin(startAngle) - Math.sin(ang));
+      const y = radius * (ny - Math.cos(startAngle));
+      const roll = turn * Math.sin(t * 2.23), width = half * Math.cos(roll);
+      const tip = turn * L * .13 * t * t;
       for (let k = -1; k <= 1; k++) {
-        pos.push(cx * r + sx * half * k, y - (k === 0 ? 0 : half * 0.2), cz * r + sz * half * k);
+        const edge = tip + width * k;
+        const offset = half * (Math.sin(roll) * k - Math.abs(k) * (.12 + .19 * t));
+        pos.push(cx * r + sx * edge + nx * offset, y + ny * offset, cz * r + sz * edge + nz * offset);
         uv.push(0.5 + k * 0.5, t);
-        const ax = nx * 0.55 + sx * k * 0.3, ay = ny * 0.55 + 0.55, az2 = nz * 0.55 + sz * k * 0.3, al = Math.hypot(ax, ay, az2);
+        const lateral = k * .3 - Math.sin(roll) * .55;
+        const ax = nx * .55 + sx * lateral, ay = ny * .55 + .55, az2 = nz * .55 + sz * lateral, al = Math.hypot(ax, ay, az2);
         nor.push(ax / al, ay / al, az2 / al);
         const shade = (0.42 + 0.66 * Math.sqrt(t)) * (young ? 1.12 : 0.92 + rnd() * 0.16);   // dark in the crown
         col.push(shade, shade, shade * 0.94);
       }
-      r += Math.cos(ang) * L / segs; y += Math.sin(ang) * L / segs; ang -= droop / segs;
     }
     for (let j = 0; j < segs; j++) for (let k = 0; k < 2; k++) { const a = b + j * 3 + k; idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); }
   }
@@ -162,20 +174,38 @@ export class Scatter {
     const fernMat = new THREE.MeshStandardMaterial({ map: fernTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.7, metalness: 0, vertexColors: true, color: new THREE.Color(0.56, 0.62, 0.42) });
     fernMat.alphaToCoverage = true;
     // lit as the ground under it is (a frond's underside would go black), its depth from the vertex shade; greyed like the grass
-    patchMaterial(fernMat, { softAlpha: true, canopy: true, nearFade: 1.6, key: 'fern3', vertexMain: PLANT_WIND,
+    patchMaterial(fernMat, { softAlpha: true, canopy: true, nearFade: 1.6, key: 'fern3', vertexPars: BREEZE, vertexMain: PLANT_WIND,
       fragmentColor: '{ float fl = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( vec3( fl ) * vec3( 0.98, 1.0, 0.8 ), diffuseColor.rgb, 0.62 ); }',
-      fragmentNormal: 'normal = normalize( mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 ) );' });
+      fragmentNormal: 'normal = normalize( mat3( viewMatrix ) * vec3(0.,1.,0.) + normal * (gl_FrontFacing ? 0.62 : -0.62) );' });
     const ferns = [fernPart(3, fernMat), fernPart(11, fernMat), fernPart(29, fernMat)];
     const rnd = mulberry32(909);
     const lists = new Map<Part | string, number[]>();
     const push = (key: Part | string, x: number, z: number, yaw: number, scale: number, sink = 0, align = 0) => {
+      // The shallow north bank cannot support a full cliff mesh. On this
+      // slope its lower edge projected out over the lake and the dock.
+      if(x>-103 && x<-60 && z>120 && z<148 && typeof key!=='string') {
+        if(key===cliffA[0] || key===cliffB[0] || key===face[0]) return;
+        if(logA.includes(key) || logB.includes(key)) sink+=key.size.y*scale*0.42;
+      }
+      // The run and uphill landing stay open through both visits. A
+      // broken band of low growth creeps into the verge between them.
+      if (x>-114 && x<-86 && z>125 && z<150 && (key==='grass'||typeof key!=='string' && ferns.includes(key))) {
+        const d=z-136.43+(x+103)*.53;
+        const root=Math.hypot(x+90.6,z-131.6);
+        if (root<2.08 || (d>-.88 && d<2.32 && x<-94)) return;
+        const edge=smoothstep(-.78,-2.53,d);
+        scale*=Math.min(.27+.73*smoothstep(1.9,4.1,root),x<-94?.32+.68*edge:1);
+        if (x<-91 && x>-95 && z>131 && z<135) scale*=.46;
+      }
       if (noGrowth(x, z, 1.0)) return; // nothing grows in a building, or through an open shed's boards, or in front of its door (src/world/plan.ts)
       // a camp's ground is trodden: grass only toward its edge (decided by place, so no shared dice are thrown)
       if (key === 'grass') for (const c of TROD) { const dd = Math.hypot(x - c.x, z - c.z); if (dd < c.r) { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; if (h - Math.floor(h) > smoothstep(c.r * 0.45, c.r, dd) * 0.85 + 0.06) return; } }
       let l = lists.get(key); if (!l) lists.set(key, (l = []));
       let tx = 0, tz = 0;
       if (align > 0) { const nn = { x: 0, y: 1, z: 0 }; groundNormal(x, z, nn); tx = (nn.x / nn.y) * align; tz = (nn.z / nn.y) * align; }
-      l.push(x, groundHeight(x, z) - sink, z, yaw, scale, tx, tz);
+      const plant = key==='grass' || typeof key!=='string' && ferns.includes(key);
+      const y = plant ? Terrain.heightAt(x, z) : groundHeight(x,z);
+      l.push(x, y - sink, z, yaw, scale, tx, tz);
     };
     const at = (a: Float32Array, x: number, z: number) => a[Math.round(z + hf.half) * hf.n + Math.round(x + hf.half)];
     const E = GRID_HALF - 40;
@@ -324,7 +354,8 @@ export class Scatter {
       for (let c = 0; c < 3; c++) {
         const a = (c / 3) * Math.PI, dx = Math.cos(a) * 0.55, dz = Math.sin(a) * 0.55;
         const b = pos.length / 3;
-        pos.push(-dx, 0, -dz, dx, 0, dz, -dx, 0.6, -dz, dx, 0.6, dz);
+        const h = [0.62, 0.43, 0.52][c], lean = [-0.32, 0.44, 0.26][c];
+        pos.push(-dx, -0.048, -dz, dx, -0.048, dz, -dx-dz*lean, h, -dz+dx*lean, dx-dz*lean, h, dz+dx*lean);
         const cell = c % 4, u0 = (cell % 2) * 0.5, v0 = cell < 2 ? 0.5 : 0;
         uv.push(u0 + 0.01, v0 + 0.01, u0 + 0.49, v0 + 0.01, u0 + 0.01, v0 + 0.49, u0 + 0.49, v0 + 0.49);
         nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
@@ -335,10 +366,20 @@ export class Scatter {
       const gt = tex('tex/grass.webp', true, false);
       const gm = new THREE.MeshStandardMaterial({ map: gt, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.8, color: new THREE.Color(0.42, 0.455, 0.31) });
       gm.alphaToCoverage = true;
-      patchMaterial(gm, { softAlpha: true, canopy: true, nearFade: 1.1, key: 'grass5', vertexMain: PLANT_WIND,
+      patchMaterial(gm, { softAlpha: true, canopy: true, nearFade: 1.1, key: 'grass5',
+        vertexPars: BREEZE + ' varying float phGold;', fragmentPars: 'varying float phGold;',
+        vertexMain: PLANT_WIND + `{
+          vec2 ground = instanceMatrix[3].xz;
+          float patchHue = sin(ground.x*.94 + sin(ground.y*1.4)) * sin(ground.y*.61);
+          float grain = fract(dot(ground,vec2(11.31,24.15)));
+          phGold = clamp(0.34 + 0.63*patchHue + 0.44*grain, 0., 1.);
+          transformed.y *= .57 + .53*grain - .25*patchHue;
+          transformed.xz *= .89 + .47*(1.-grain);
+          vMapUv = fract(vMapUv + .5*step(vec2(.5),fract(ground*2.23)));
+        }`,
         // dark where the blades crowd at the root, pale at the tips; one tuft in a few is dry
-        fragmentColor: `{ float gv = fract( vMapUv.y * 2.0 ); float gh = fract( sin( dot( floor( vPhWorld.xz * 0.7 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-          diffuseColor.rgb *= mix( vec3( 0.6, 0.66, 0.44 ), mix( vec3( 1.08, 1.14, 0.8 ), vec3( 1.34, 1.2, 0.72 ), gh * gh * gh ), smoothstep( 0.04, 0.8, gv ) );
+        fragmentColor: `{ float gv = fract( vMapUv.y * 2.0 );
+          diffuseColor.rgb *= mix( vec3( 0.61, 0.65, 0.51 ), mix( vec3( 1.04, 1.14, 0.88 ), vec3( 1.86, 1.29, 0.72 ), phGold * phGold ), smoothstep( 0.04, 0.8, gv ) );
           // (lit from straight above it out-shone the ground it grows from: greyer, and darker)
           float gl = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( vec3( gl ) * vec3( 0.98, 1.0, 0.8 ), diffuseColor.rgb, 0.6 ) * 0.96; }`,
         fragmentNormal: `normal = normalize( mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 ) );` });

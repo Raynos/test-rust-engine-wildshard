@@ -2,10 +2,13 @@
 // draw the near range from one layer and the static far range from another.
 import * as THREE from 'three';
 
-/** Objects on this layer cast into the near (per-frame) shadow map. */
+/** Still objects on this layer cast into the near shadow maps. */
 export const LAYER_SHADOW_NEAR = 1;
 /** Objects on this layer cast into the far (static) shadow map. */
 export const LAYER_SHADOW_FAR = 2;
+
+/** Moving casters: they have a map of their own over the near range, so the still one need not be redrawn for them. */
+export const LAYER_SHADOW_MOVE = 3;
 
 /** Static casters with a bound: the near pass leaves out a big one whose box is wide of its map (see `pickNear`). */
 const bounded: { o: THREE.Object3D; s: THREE.Sphere }[] = [];
@@ -61,7 +64,25 @@ const _wb = new THREE.Box3();
 const _lb = new THREE.Box3();
 const _p = new THREE.Vector3();
 
-/** Mark a moving object as a caster in the near range only. */
+/** Rooms with walls and a roof: their middles and halves (world/room-view.ts puts them here). */
+export const ROOFED: { mid: THREE.Vector3; half: THREE.Vector3; when?: unknown }[] = [];
+/** How near the lens has to be to a room for the shadows of those in it to be seen, m. */
+const PEER = 3;
+/** Whether `p` is in a room that a lens at `eye` is not near. */
+export function roomsAt(p: THREE.Vector3, eye: THREE.Vector3): boolean {
+  for (let i = 0; i < ROOFED.length; i++) {
+    const { mid, half, when } = ROOFED[i]!;
+    // (a room of one stage of the town only: before it is built people stand there under the sky)
+    if (when) continue;
+    if (Math.abs(p.x - mid.x) < half.x && Math.abs(p.y - mid.y) < half.y + 0.5 && Math.abs(p.z - mid.z) < half.z)
+      return Math.max(Math.abs(eye.x - mid.x) - half.x, Math.abs(eye.y - mid.y) - half.y, Math.abs(eye.z - mid.z) - half.z) > PEER;
+  }
+  return false;
+}
+
+/** Mark a moving object as a caster in the near range only. (A part with `userData.casts` false has another that casts for it.) */
 export function castsDynamic(o: THREE.Object3D): void {
-  o.traverse((c) => c.layers.enable(LAYER_SHADOW_NEAR));
+  o.traverse((c) => {
+    if (c.userData.casts !== false) c.layers.enable(LAYER_SHADOW_MOVE);
+  });
 }

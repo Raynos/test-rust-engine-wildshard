@@ -1,16 +1,10 @@
-// Cut: the room fetched its baked rock over the network. Here it is files in assets/, packed by tools/import-rock.ts.
-// The travel version keeps only the pieces of rock its roads change (assets/travel); the others come from the full version's.
-import { readFileSync } from 'node:fs';
+// Cut: the room fetched its baked rock and its packs of models over the network. Here they are files in assets/, put there by tools/import-rock.ts.
+import { existsSync, readFileSync } from 'node:fs';
 import { brotliDecompressSync } from 'node:zlib';
-import { travel } from '../travel.ts';
 
-const read = (path: string): Buffer => brotliDecompressSync(readFileSync(new URL(`../../assets/${path}.br`, import.meta.url)));
-interface Piece { v: number; i: number; vo: number; io: number; use: number }
-const SIZE: Record<string, (c: Piece) => [from: number, bytes: number]> = { 'terrain.pos.bin': (c) => [c.vo * 12, c.v * 12], 'terrain.att.bin': (c) => [c.vo * 4, c.v * 4], 'terrain.idx.bin': (c) => [c.io * 2, c.i * 2] };
+/** Paths as the room asks for them, '/world/height.bin' or '/packs/street.pack'. The packs are zipped already and stay as they are. */
 export async function fetch(path: string): Promise<Response> {
-  const name = path.replace(/^\/+world\//, '');
-  if (!travel.on) return new Response(new Uint8Array(read(`world/${name}`)));
-  const own = read(`travel/${name}`), size = SIZE[name]; if (!size) return new Response(new Uint8Array(own));
-  const pieces = (n: string): Piece[] => JSON.parse(read(`${n}/manifest.json`).toString()).chunks, shared = read(`world/${name}`), from = pieces('world'); let at = 0;
-  return new Response(new Uint8Array(Buffer.concat(pieces('travel').map((c) => { if (c.use >= 0) { const [a, n] = size(from[c.use]); return shared.subarray(a, a + n); } const n = size(c)[1]; return own.subarray(at, (at += n)); }))));
+  const file = new URL(`../../assets${path}`, import.meta.url), packed = new URL(`${file.href}.br`);
+  if (existsSync(packed)) return new Response(new Uint8Array(brotliDecompressSync(readFileSync(packed))));
+  return existsSync(file) ? new Response(new Uint8Array(readFileSync(file))) : new Response(null, { status: 404 });
 }

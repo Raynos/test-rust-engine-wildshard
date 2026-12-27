@@ -1,12 +1,11 @@
 // The giant tree in the middle: the room's own bark, roots, limbs and crown.
 import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
-import { far, leaves, solid, kind, throwsShade, type Zone } from '@engine2/sdk';
+import { castsShadow, far, leaves, solid, kind, throwsShade, type Zone } from '@engine2/sdk';
 import { boughMaterial, heartBarkMaterial } from '../shaders/tree.ts';
 import { pending, tex, texPair } from './cuts/gfx.ts';
 import { barkHoles } from './heartways.ts';
 import { Heartpine } from './room/world/heartpine.ts';
 import { heartPlan } from './room/world/heartwood.ts';
-import { groundHeight } from './room/world/layout.ts';
 import { SLIM, split } from './split.ts';
 import { cutHoles } from './ways.ts';
 
@@ -17,17 +16,10 @@ const STILL = 1e5;
  * Up to here a spray is the room's own card with its picture. From there on it is `flat`: the bend it loses is a pixel wide at most. The sprays of
  * the fifteen boughs that reach out furthest are three times as large and bend by three times as much, so they stay cards for longer.
  */
-const NEAR = { thin: 240, gone: 400 }, NEAR_WIDE = { thin: 600, gone: 1000 }, WIDE = 15, SHOWN = 155;
+const NEAR = { thin: 245, gone: 400 }, NEAR_WIDE = { thin: 600, gone: 1000 }, WIDE = 15, SHOWN = 155;
 
 let tree: Heartpine | null = null;
 const built = (): Heartpine => (tree ??= new Heartpine());
-/** Where its roots stand at the height of a body, or lie just under the turf: a road has to keep clear of these. */
-export function roots(): [x: number, z: number][] {
-  const g = built().group, p = (g.children[0] as Mesh).geometry.getAttribute('position'), out: [number, number][] = [];
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + g.position.x, z = p.getZ(i) + g.position.z, up = p.getY(i) + g.position.y - groundHeight(x, z); if (up > -4 && up < 3.6 && Math.hypot(x, z) > 40) out.push([x, z]); }
-  return out;
-}
-
 /** `Heartpine` leaves gaps in its crown for the treetop town: import the town's code before calling this. */
 export async function heart(zone: Zone): Promise<number> {
   const made = built(), [bark, crown] = made.group.children as Mesh[], old = texPair('bark_old'), boughs = tex('tex/boughs.webp', true, false);
@@ -58,7 +50,8 @@ export async function heart(zone: Zone): Promise<number> {
     mass.name = part.name;
     kind(mass, 'tree');
     const late = new Mesh(leaves(flat(part), { each: 3, last: 24 }), after); late.name = part.name + ' far'; kind(late, 'tree');
-    group.add(far(mass, 'none', index < WIDE ? NEAR_WIDE : NEAR), throwsShade(late, false));
+    // The room's Heartpine throws the shadow of its wood alone.
+    group.add(far(castsShadow(mass, false), 'none', index < WIDE ? NEAR_WIDE : NEAR), throwsShade(castsShadow(late, false), false));
     first = end;
   }
   if (first !== source.getAttribute('position').count) throw new Error('Heartpine has unassigned foliage');

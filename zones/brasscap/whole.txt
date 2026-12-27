@@ -1,17 +1,51 @@
 # What has to be in this zone's cooked file. tools/whole/README.md says how it is read.
 space outside
 mover train 1 loco
-mover driver 1
-mover driver 2
-mover rod 1
-mover rod 2
+mover wheels 1
+mover wheels 2
+mover wheels 3
+mover wheels 4
+mover rod 5
+mover rod 6
+mover rod 7
+mover rod 8
+mover rod 9
+mover rod 10
 mover train 2 tender
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover train 3 boxcar
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover train 4 flatcar
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover train 5 coach
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover train 6 boxcar
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover train 7 flatcar
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover train 8 caboose
+mover axle 1
+mover axle 2
+mover axle 3
+mover axle 4
 mover lift the Long Drop
 mover lift the Powder Hoist
 mover lift Consolidated No. 1
@@ -23,11 +57,6 @@ mover ore cart
 mover handcar
 mover trolley on the Old Wire
 mover trolley on the Longrope
-mover horse north
-mover horse east
-mover horse south
-mover horse west
-mover horse middle
 place The Hollow | -110,-130,-194 | outside
 place Hollis station, level 60 | -64,-190,-153 | outside
 place Pump house | 56,-190,-192 | outside

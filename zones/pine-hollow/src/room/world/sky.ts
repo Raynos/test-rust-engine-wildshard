@@ -8,10 +8,11 @@ export class Sky {
   constructor(fog: THREE.Fog) {
     this.mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
-      uniforms: { uFogColor: { value: fog.color }, uScatter: { value: 1 }, uTime: shared.uTime, uSun: { value: SUN_DIR } },
+      uniforms: { uFogColor: { value: fog.color }, uScatter: { value: 1 }, uTime: shared.uTime, uSun: { value: SUN_DIR }, uCloud: shared.uCloud },
       vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4( mat3( viewMatrix ) * position, 1.0 ); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
         uniform vec3 uFogColor; uniform float uScatter; uniform float uTime; uniform vec3 uSun; varying vec3 vDir;
+        uniform float uCloud;
         float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
         float noise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
           return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
@@ -35,8 +36,11 @@ export class Sky {
           // high thin cirrus above them
           float ci = fbm( cuv * vec2( 0.5, 3.4 ) + 11.0 + drift * 0.5 );
           sky = mix( sky, vec3( 1.9, 1.8, 1.7 ), smoothstep( 0.55, 0.85, ci ) * smoothstep( 0.2, 0.6, d.y ) * 0.3 * ( 1.0 - cl ) );
-          // sun disc
-          sky += vec3( 40.0, 28.0, 15.0 ) * smoothstep( 0.99955, 0.9998, s ) * uScatter;
+          // The underside of the passing cloud reaches the sun before the first rain.
+          float front = smoothstep(0.19, 0.94, uCloud + (c - 0.5)*0.56);
+          vec3 underside = mix(vec3(.27,.34,.43),vec3(.72,.81,.88), 0.42*lit + 0.58*ci);
+          sky = mix(sky, underside + s8*vec3(.41,.39,.33), front);
+          sky += vec3( 40.0, 28.0, 15.0 ) * smoothstep( 0.99955, 0.9998, s ) * uScatter * (1. - front);
           // haze toward the horizon
           vec3 fogC = uFogColor + vec3( 1.0, 0.62, 0.3 ) * ( s8 * 0.5 + s8 * s8 * s8 * s8 * 0.8 ) * uScatter;
           sky = mix( sky, fogC * 1.25, exp( - h * 5.5 ) * 0.92 );

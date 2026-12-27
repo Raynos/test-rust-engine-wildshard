@@ -92,6 +92,9 @@ export const PLACE_NAMES: Record<LocId, string> = {
   mossbough: 'Mossbough',
   lift_bridge: 'Whisper Bridge',
   ward_bridge: 'The Ward Bridge',
+  ward_east: 'Ward Bridge · East Arch',
+  ward_west: 'Ward Bridge · West Span',
+  ward_end: 'Ward Bridge · West Arch',
   fernbough: 'Fernbough',
   // Heartwood
   roothall: 'The Root Hall',

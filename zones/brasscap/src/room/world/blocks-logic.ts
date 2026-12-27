@@ -78,8 +78,14 @@ export function drawnRange<B extends Band>(reach: Reach<B>, base: boolean, wante
  * (all drawn), 'none' (none drawn), or 'inside'.
  */
 export function settle(dist: number, near: number, pieces: readonly PieceWant[]): 'whole' | 'none' | 'inside' {
-  if (dist <= near || pieces.length === 0) return 'inside';
+  return dist <= near ? 'inside' : agreed(pieces);
+}
+
+/** The same, of a block already known to be far enough. */
+export function agreed(pieces: readonly PieceWant[]): 'whole' | 'none' | 'inside' {
+  if (pieces.length === 0) return 'inside';
   const a = pieces[0]!;
-  for (const p of pieces) if (p.want !== a.want || (a.want && p.sees !== a.sees)) return 'inside';
+  // (counted, not `for of`: asked of every block twice a frame, and each loop's iterator was thrown away)
+  for (let i = 1; i < pieces.length; i++) if (pieces[i]!.want !== a.want || (a.want && pieces[i]!.sees !== a.sees)) return 'inside';
   return a.want ? 'whole' : 'none';
 }
