@@ -3,13 +3,12 @@ import type { Look } from '@engine2/sdk/picture';
 import type { Vec3 } from '@engine2/sdk/pack';
 import { fbm3, noise, noise3 } from './trailer/noise.js';
 import { map, mix3, smooth } from './parts/land.ts';
-import { AIR, BRIGHT, LAWN, SKY, heaped, STRAW_MOST, TALL, THIN } from './shaders/index.ts';
+import { AIR, LAWN, SKY, heaped, STRAW_MOST, TALL, THIN } from './shaders/index.ts';
 
 const SUN = [0.5856, 0.6691, 0.4575], POWER = [5, 4.5, 3.7];
 const plant = (air: readonly number[], lift = 0.4, turned = false, glow = 0.55): Look => ({ keepNormals: true, shade: (p) => {
     if (turned && p.nx * p.vx + p.ny * p.vy + p.nz * p.vz < 0) { p.nx = -p.nx; p.ny = -p.ny; p.nz = -p.nz; }
     const f = smooth(AIR.from, AIR.to, p.dist); p.r *= 1 + (air[0] - 1) * f; p.g *= 1 + (air[1] - 1) * f; p.b *= 1 + (air[2] - 1) * f;
-    if (turned) { const f2 = smooth(BRIGHT.from, BRIGHT.to, p.dist), k2 = (i: 0 | 1 | 2): number => BRIGHT.near[i] + (BRIGHT.far[i] - BRIGHT.near[i]) * f2; p.r *= k2(0); p.g *= k2(1); p.b *= k2(2); }
     const through = 0.35 + 0.65 * Math.min(1, Math.max(0, -(p.vx * SUN[0] + p.vy * SUN[1] + p.vz * SUN[2]) * 0.5 + 0.5)) ** 3, k = 0.3183 * glow, up = [0.37, 0.66, 1.39], g = (c: number, i: number, w: number): number => Math.max(0, c) ** 0.8 * w * (POWER[i] * p.sun * through + up[i] * p.sky * 0.25) * k;
     p.glowR = g(p.r, 0, 1.3); p.glowG = g(p.g, 1, 1.1); p.glowB = g(p.b, 2, 0.5);
     if (p.dist > 0) { p.nx *= 1 - lift; p.ny = p.ny * (1 - lift) + lift; p.nz *= 1 - lift; const l = Math.hypot(p.nx, p.ny, p.nz) || 1; p.nx /= l; p.ny /= l; p.nz /= l; }

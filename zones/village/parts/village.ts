@@ -51,7 +51,7 @@ export function village(zone: Zone): void {
     wall: matterMaterial('plaster'), eavesWall: eavesMaterial('plaster'), eavesWood: eavesMaterial('wood'), eavesGlass: eavesMaterial('glass'), stone: matterMaterial('stone'), wood: matterMaterial('wood'), straw: matterMaterial('straw'), thatch: thatchMaterial(strawPicture(512)), hay: thatchMaterial(hayPicture(256), 'hay'),
     // Wisps are loose straw too, but they don't leave with distance.
     // 'grass' in the name: the cook makes nothing solid of what grows. Without it every straw on a roof is something to stand on.
-    straws: plantMaterial('loose straw grass', { through: 0.12, rough: 0.75, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, rough: 0.9, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, rough: 0.6, sway: 0.3 }),
+    straws: plantMaterial('loose straw grass', { through: 0.12, sway: 0 }), cloth: plantMaterial('washing', { through: 0.45, sway: 0.62 }), leafy: plantMaterial('vegetables', { through: 0.4, sway: 0.3 }),
     glass: new MeshStandardMaterial({ name: 'glass', vertexColors: true, roughness: 0.12, metalness: 0.1 }),
   };
   mats.wisps = mats.straws;

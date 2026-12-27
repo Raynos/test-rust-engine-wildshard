@@ -15,8 +15,6 @@ export const TALLEST = 0.26;
 export const THIN = { from: 14, to: 45, earth: [0.102, 0.067, 0.038] } as const;
 /** Metres from the eye over which the dark between the blades goes. */
 const DEEP_TO = [8, 34] as const;
-/** What grass has to be brighter by, close to you and further off, since no gloss lies on it. */
-export const BRIGHT = { near: [1.6, 1.55, 2.2], far: [1.3, 1.25, 1.8], from: 20, to: 45 } as const;
 export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: [0.08, 0.05, 0.03], gravel: [0.187, 0.136, 0.082] } as const;
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
@@ -57,6 +55,14 @@ const FIELDS_FROM_AFAR = `  if (k.a > 0.25 && p.dist > 30.0) {
   col *= mix(vec3f(1.0), vec3f(1.03, 1.06, 1.35), k.b * smoothstep(90.0, 220.0, p.dist));
 `;
 
+/** Nothing in the trailer mirrors the sun: its three.js sets the strength of a highlight only where the scene has a light of its own, and the trailer's sun is not one. But the share that would be mirrored is missing from the matt light there.
+ * The engine adds a highlight to all that is lit. So this gives back what it is going to add, ws_light_from at rough = 1, and that share. */
+const MATT = `  let to_sun = dot(s.nrm, z.sun_dir.xyz); s.rough = 1.0;
+  if (to_sun > 0.0) {
+    let mirrored = 0.04 + 0.96 * pow(1.0 - max(dot(p.view, normalize(z.sun_dir.xyz + p.view)), 0.0), 5.0);
+    s.glow -= z.sun_col.rgb * p.sun * (to_sun * mirrored * 0.3183) * (0.5 / (to_sun + max(dot(s.nrm, p.view), 1e-3)) + s.color);
+  }
+`;
 const ground = wgsl({
   name: 'village_ground', textures: ['colour', 'mask', 'grain'],
   code: /* wgsl */ `
@@ -109,11 +115,11 @@ ${FIELDS_FROM_AFAR}  // A cloud's shade takes some of the sun and leaves the sky
   let sky = mix(z.amb_down.rgb, z.amb_up.rgb, p.nrm.y * 0.5 + 0.5) * p.sky; let sun = z.sun_col.rgb * p.sun * max(dot(p.nrm, z.sun_dir.xyz), 0.0);
   col *= (sky + sun * left) / max(sky + sun, vec3f(1e-4));
   var s: Surface;
-  s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = 0.96; s.metal = 0.0; s.lit = 0.0;
+  s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.metal = 0.0; s.lit = 0.0;
   s.glow = vec3f(0.0);
   // Small numbers here are the picture's own compression, where a way's edge changes the others: they gave each way a pale blue rim.
   if (k.g > 0.05) { s.glow = vec3f(0.75, 1.75, 1.6) * (k.g - 0.05) * 1.05 * (0.35 + 0.65 * ws_noise2(p.pos.xz * 0.22)); }
-  return s;
+${MATT}  return s;
 }`,
 });
 export const groundMaterial = (colour: Texture, mask: Texture, grain: Texture): SurfaceMaterial => surface(ground, { colour, mask, grain });
@@ -154,10 +160,10 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   }
   var left = p.col.a;     // of the sun: a cloud's shade, underClouds in parts/shade.ts
 ${last}${SHADED}  var s: Surface;
-  s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.rough = $rough; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
-  return s;
+  s.color = col; s.alpha = 1.0; s.nrm = p.nrm; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+${MATT}  return s;
 }`;
-const matterParams = { kind: 0, moss: 0, rough: 0.9 };
+const matterParams = { kind: 0, moss: 0 };
 const matter = wgsl({ name: 'village_matter', params: matterParams, code: matterCode('village_matter') });
 /** The same under an eave. The straws that hang from it are thinner than a pixel of the shadow picture, so their shade is drawn here: thin stripes from where the
  * shade of the solid straw ends, `eave` in parts/eaves.ts. Counted across the sun's rays, so that they go on over a shutter and a door as real ones do. Before a
@@ -201,15 +207,15 @@ fn surface_village_thatch(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var col = p.col.rgb * ws_tex(m, $straw, p.uv, p.ddx_uv, p.ddy_uv).rgb * ${STRAW_MOST.toFixed(1)}; let left = p.col.a;
 ${SHADED}  var s: Surface;
   s.color = col;
-  s.alpha = 1.0; s.nrm = p.nrm; s.rough = 1.0; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
-  return s;
+  s.alpha = 1.0; s.nrm = p.nrm; s.metal = 0.0; s.lit = 0.0; s.glow = vec3f(0.0);
+${MATT}  return s;
 }`,
 });
 export const thatchMaterial = (straw: Texture, name = 'thatch'): SurfaceMaterial => surface(thatch, { straw }, { name });
-const KIND = { plaster: [0, 0, 0.95], stone: [1, 0.22, 0.9], wood: [2, 0, 0.82], bark: [2, 0.3, 0.9], straw: [3, 0, 1], plain: [4, 0, 0.9], glass: [4, 0, 0.12] } as const;
-export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: is });
+const KIND = { plaster: [0, 0], stone: [1, 0.22], wood: [2, 0], bark: [2, 0.3], straw: [3, 0], plain: [4, 0], glass: [4, 0] } as const;
+export const matterMaterial = (is: keyof typeof KIND): SurfaceMaterial => surface(matter, { kind: KIND[is][0], moss: KIND[is][1] }, { name: is });
 /** The same on a mesh that carries `eave`. */
-export const eavesMaterial = (is: 'plaster' | 'wood' | 'glass'): SurfaceMaterial => surface(eaves, { kind: KIND[is][0], moss: KIND[is][1], rough: KIND[is][2] }, { name: `${is} under eaves` });
+export const eavesMaterial = (is: 'plaster' | 'wood' | 'glass'): SurfaceMaterial => surface(eaves, { kind: KIND[is][0], moss: KIND[is][1] }, { name: `${is} under eaves` });
 
 /** A hen looks about and pecks, each in its own time, as the trailer turns its hens: the whole body tips forward over its feet. */
 const hen = wgsl({
@@ -225,7 +231,7 @@ const hen = wgsl({
 }
 ${matterCode('village_hen')}`,
 });
-export const henMaterial = (): SurfaceMaterial => surface(hen, { kind: KIND.plain[0], moss: KIND.plain[1], rough: KIND.plain[2] }, { name: 'hen' });
+export const henMaterial = (): SurfaceMaterial => surface(hen, { kind: KIND.plain[0], moss: KIND.plain[1] }, { name: 'hen' });
 
 /** How the wind crosses the land, the same for all that bends. A shader's helpers must carry its own name. */
 const gust = (name: string): string => `
@@ -258,20 +264,15 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   s.nrm = normalize(mix(own, vec3f(0.0, 1.0, 0.0), $lift));
 ${combed}  // The sun and the sky through a leaf: greener and warmer than off it.
   let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  ${turned ? '' : 'let left = p.col.a; '}var col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE})${turned ? ` * mix(${vec(BRIGHT.near)}, ${vec(BRIGHT.far)}, smoothstep(${BRIGHT.from.toFixed(1)}, ${BRIGHT.to.toFixed(1)}, p.dist))` : ''};
+  ${turned ? '' : 'let left = p.col.a; '}var col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
 ${near}${combed ? '  col = mix(col, col * vec3f(1.35, 1.25, 1.05) + vec3f(0.007), smoothstep(0.45, 1.2, gust) * high * 0.7);\n' : ''}  let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
   s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
-${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}  s.color = col; s.alpha = 1.0; s.rough = $rough; s.metal = 0.0; s.lit = 0.0;
-  // In the trailer's pictures neither leaves nor grass have a white gloss, and the engine's laid a pale veil over crowns and meadow. So what is matt gives back what the engine is going to add: ws_light_from at rough = 1.
-  if ($rough >= 1.0) {
-    let ndl = max(dot(s.nrm, z.sun_dir.xyz), 0.0); let half = normalize(z.sun_dir.xyz + p.view); let gloss = 0.04 + 0.96 * pow(1.0 - max(dot(p.view, half), 0.0), 5.0);
-    s.glow -= z.sun_col.rgb * p.sun * (ndl * gloss * 0.5 / (ndl + max(dot(s.nrm, p.view), 1e-3))) * 0.3183;
-  }
-  return s;
+${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}  s.color = col; s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0;
+${MATT}  return s;
 }`;
 /** Everything thin that the wind bends and the sun shines through. `swing` says how freely a point moves. */
 const plant = wgsl({
-  name: 'village_plant', params: { through: 0.5, lift: 0, rough: 0.65, sway: 1, grown: 0, tip: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
+  name: 'village_plant', params: { through: 0.5, lift: 0, sway: 1, grown: 0, tip: 0, air: '#ffffff' }, extra: ['swing'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_plant')}${tufts('village_plant')}
 fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // A plant of a field bends by so many of its own heights. Counted in metres, short grass would lie flat.
@@ -285,13 +286,13 @@ fn move_village_plant(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
 }
 ${leafy('village_plant', false, deep('$tip'))}`,
 });
-export const plantMaterial = (name: string, o: { through: number; lift?: number; rough?: number; sway?: number; grown?: boolean; /** How bright its tips are at your feet, where its foot is half as bright. Without it nothing changes there. */ tip?: number; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, tip: o.tip ?? 0, lift: o.lift ?? 0, rough: o.rough ?? 0.65, sway: o.sway ?? 1, grown: o.grown ? 1 : 0 }, { name, side: 'double' });
+export const plantMaterial = (name: string, o: { through: number; lift?: number; sway?: number; grown?: boolean; /** How bright its tips are at your feet, where its foot is half as bright. Without it nothing changes there. */ tip?: number; air?: readonly [number, number, number] }): SurfaceMaterial => surface(plant, { air: new Color(...(o.air ?? [1, 1, 1])), through: o.through, tip: o.tip ?? 0, lift: o.lift ?? 0, sway: o.sway ?? 1, grown: o.grown ? 1 : 0 }, { name, side: 'double' });
 
 /** Metres that half a blade gains with distance, and between which distances. Close to you see how thin grass is. Farther off fewer blades stand, and thin ones would be less than a pixel. */
 export const WIDEN = { by: 0.0042, from: 4, to: 20 } as const;
 /** A blade of grass: `blade` is how freely a point moves, and which side of the blade it is on, times how wide the blade is there. */
 const blade = wgsl({
-  name: 'village_blade', params: { through: 0.8, lift: 0.62, rough: 1, sway: 1, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
+  name: 'village_blade', params: { through: 0.8, lift: 0.62, sway: 1, air: '#ffffff' }, extra: ['blade'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_blade')}${tufts('village_blade')}
 fn move_village_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   // It bends by so many of its own heights. Counted in metres, short grass would lie flat. A steady wind leans all blades one way.
@@ -313,7 +314,7 @@ export const bladeMaterial = (name: string, air: readonly [number, number, numbe
  * Nearer it is narrower by as much as it is nearer, so on the screen it stays as wide. That is the trailer's own rule, `fat` in hub/modules/grass, at two and a half times its least width. */
 export const SWELL = { perM2: 8, reach: 400, half: 0.18, full: 140, least: 0.05 } as const;
 const swell = wgsl({
-  name: 'village_swell', params: { through: 0.8, lift: 0.62, rough: 1, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
+  name: 'village_swell', params: { through: 0.8, lift: 0.62, sway: 1, air: '#ffffff' }, extra: ['broad'], maxOffset: 1.3,
   code: /* wgsl */ `${gust('village_swell')}${tufts('village_swell')}
 fn move_village_swell(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let tall = max(v.pos.y - v.origin.y, 0.0); let g = village_swell_gust(v.origin.xz + (v.pos.xz - v.origin.xz) * 0.5, v.time);

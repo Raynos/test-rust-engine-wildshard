@@ -31,7 +31,7 @@ function outward(g: BufferGeometry): BufferGeometry {
 }
 
 export function trees(zone: Zone): void {
-  const bark = matterMaterial('bark'), leaf = plantMaterial('leaf', { through: 0.55, rough: 1 }), all = plan() as Tree[], kinds = new Map<string, Tree[]>();
+  const bark = matterMaterial('bark'), leaf = plantMaterial('leaf', { through: 0.55 }), all = plan() as Tree[], kinds = new Map<string, Tree[]>();
   for (const t of all) { const id = t.kind + t.seed; kinds.set(id, [...(kinds.get(id) ?? []), t]); }
   const stand = (at: { position: { set(x: number, y: number, z: number): unknown }; rotation: { y: number }; scale: { setScalar(v: number): unknown }; tint?: { setRGB(r: number, g: number, b: number): unknown } }, t: Tree): void => { at.position.set(t.x, height(t.x, t.z), t.z); at.rotation.y = t.turn; at.scale.setScalar(t.size); const [r, g, b] = standLight(t.x, t.z); at.tint?.setRGB(r, g, b); };
   for (const [id, list] of kinds) {
