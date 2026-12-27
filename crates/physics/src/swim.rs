@@ -131,6 +131,14 @@ impl Swim {
         })
     }
 
+    /// How somebody swims whom something carries, `deep` metres under the top.
+    pub fn carried(deep: Option<f32>) -> Swim {
+        match deep {
+            Some(d) if d > FLOATS + UNDER => Swim::Under { rises: false },
+            _ => Swim::No,
+        }
+    }
+
     /// None out of the water, else whether it is under it.
     pub fn is_under(&self) -> Option<bool> {
         match self {

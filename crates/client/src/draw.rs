@@ -708,6 +708,9 @@ impl App {
         let boards = self.boards && self.walking;
         let waits = boards && self.hero.have(self.choice()) == LOADS;
         self.put(Now::BoardWaits, waits as u8 as f64);
+        if self.boards && self.feet.strands() {
+            (self.boards, self.no_mount_at) = (false, raf);
+        }
         self.horses &= !self.feet.strands();
         // The horse, too, and he is fetched at the first H. Until then one goes on as one was.
         let horses = self.horses && self.walking;
@@ -854,6 +857,7 @@ impl App {
         {
             web_sys::console::warn_1(&e.into());
         }
+        feet.knows_water(self.water.is_over());
         feet.set_time(self.clock);
         feet.load(w.places(), at, self.camera.velocity(), calm, dt, &mut |a, waits| {
             w.ask_solid(a, waits)

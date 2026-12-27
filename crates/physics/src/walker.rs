@@ -693,6 +693,17 @@ impl Walker {
         true
     }
 
+    fn is_below_water(&self, touch: Here, near: &[Near]) -> bool {
+        let ends = touch.waters.column(near, self.feet);
+        ends.is_some_and(|[low, _]| self.feet.y < low)
+    }
+
+    /// Glides without the key, until the ground or water.
+    pub fn glides_alone(mut self) -> Self {
+        self.glide.opens_alone();
+        self
+    }
+
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
         if self.climbs(touch, near, wish) {
             return;
@@ -731,10 +742,18 @@ impl Walker {
         let mut blown = self.velocity;
         let deep = touch.waters.over(near, self.feet);
         let deep = deep.map(|high| high - self.feet.y);
+        if self.swim.is_under() == Some(true) && deep.is_none() && self.is_below_water(touch, near) {
+            // Out of a sea at its lower end.
+            self.glide.opens_alone();
+        }
         if (self.blown).blow(&touch.air, near, self.feet, &mut blown, wish.way, goes) {
             self.ground = None;
             self.glide.fold();
-            self.swim = Swim::No;
+            // A river in the sea carries a swimmer.
+            self.swim = Swim::carried(deep);
+            if self.swim != Swim::No {
+                self.blown.swims_off(blown, wish.way + Vec3::Y * wish.up);
+            }
             // It may jump once more when the air lets go.
             (self.jumps, self.wedged, self.leans) = (1, 0.0, 0.0);
             if (self.blown).is_through(touch, near, &body(), middle(self.feet)) {

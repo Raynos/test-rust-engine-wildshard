@@ -148,6 +148,8 @@ const DEEP: [f32; 2] = [1.25, 2.55];
 /// Who is so many metres over water, on a board or in the air, is on it. And over the ground, no higher than so many.
 const OVER_WATER: f32 = 3.0;
 const HIGH: f32 = 12.0;
+/// And nobody waits longer than so many seconds to know whether they are in water.
+const NO_LONGER: f32 = 6.0;
 /// So near to a ship that they have left, in metres, its helm is theirs again. From further off it is called.
 const HELM: f32 = 6.0;
 /// Others' ships are solid this near.
@@ -247,6 +249,8 @@ pub struct Feet {
     clock: f64,
     /// What was called finds no water or no room here any more.
     strands: bool,
+    /// It isn't known yet where water is, for so many seconds. None: it is, or nobody has said.
+    dry_for: Option<f32>,
     /// They look for a place to get off, and how that stands after the last step.
     search: Option<GetsOff>,
     leaves: Option<(Leaves, &'static Mount)>,
@@ -414,6 +418,10 @@ impl Feet {
     pub fn look(&mut self, places: &[Place], at: WorldPos) {
         self.touch.get_or_insert_with(|| Box::new(Touch::new()));
         self.look_round(places, at);
+    }
+    /// Whether it is known where water is. Until then whoever is in the air waits there: they might be in it.
+    pub fn knows_water(&mut self, is_known: bool) {
+        self.dry_for = (!is_known).then(|| self.dry_for.unwrap_or(0.0));
     }
     /// Whether a mount can come here: what floats needs water near, and what flies needs room. `yaw` as in `walk`.
     pub fn can_have(&self, mount: &'static Mount, yaw: f32) -> bool {
@@ -944,6 +952,12 @@ impl Feet {
         };
         (self.goes, self.water, self.looks) = (wish.way, water, yaw);
         self.took = false;
+        let falls = self.rider.is_none() && w.stands_on().is_none();
+        if let Some(t) = self.dry_for.as_mut().filter(|t| falls && **t < NO_LONGER) {
+            *t += dt;
+            (self.holds, self.left_at) = (true, Some(at));
+            return at;
+        }
         let near = &self.near[..self.count];
         // From one mount to another it gets off first.
         let begun = self.search.take();
@@ -1008,6 +1022,9 @@ impl Feet {
                 // There is only one of them.
                 self.ship = self.ship.filter(|_| self.strands);
             }
+        } else if comes.is_some() && touch.under_water(near, w.feet()).is_some_and(|d| d > DEEP[1]) {
+            // What goes over land and water has no place under it.
+            self.strands = true;
         } else if let Some(mount) = comes {
             let mut feet = w.feet();
             let middle = WorldPos::new(self.cell.unwrap_or(at.cell), Vec3::ZERO);

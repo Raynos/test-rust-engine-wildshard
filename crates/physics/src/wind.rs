@@ -38,6 +38,9 @@ const DRAWN: [f32; 2] = [15.0, 9.0];
 /// Seconds ahead that somebody looks along a stream, and metres behind and before them that they may be on.
 const AHEAD: f32 = 0.12;
 const LOOKS: [f32; 2] = [3.0, 12.0];
+/// Seconds of strokes that go this little its way, as a cosine, after which a river in the sea lets a swimmer go.
+const STROKES: f32 = 0.6;
+const ACROSS: f32 = 0.6;
 /// Metres a second to the side that one steers with, in a stream and in a lift.
 const STEERS: [f32; 2] = [6.0, 8.0];
 /// From this part of its way on a stream slows down to what it lets go with.
@@ -477,6 +480,8 @@ pub(crate) struct Blown {
     free: f32,
     stalls: f32,
     hangs: f32,
+    /// Seconds that a swimmer has swum out of a river.
+    strokes: f32,
     /// Where it was last seen getting on, and the metres of a stream that were behind it then, and are now.
     was: Vec3,
     got: f32,
@@ -505,6 +510,7 @@ impl Default for Blown {
             free: 0.0,
             stalls: 0.0,
             hangs: 0.0,
+            strokes: 0.0,
             was: Vec3::ZERO,
             got: 0.0,
             gone: 0.0,
@@ -577,6 +583,18 @@ impl Blown {
             && !touch.inside(near, middle);
         self.passes = (!out).then_some(left);
         !out
+    }
+
+    /// A swimmer strokes this way in a river: across it, a few of them lead out. One that goes round would hold them for ever.
+    pub fn swims_off(&mut self, velocity: Vec3, stroke: Vec3) {
+        let across = stroke != Vec3::ZERO
+            && stroke.normalize().dot(velocity.normalize_or_zero()) < ACROSS;
+        let holds = matches!(self.by, By::Stream(_)) && across;
+        self.strokes = if holds { self.strokes + STEP } else { 0.0 };
+        if self.strokes > STROKES {
+            self.strokes = 0.0;
+            self.let_go(FREE[0]);
+        }
     }
 
     fn let_go(&mut self, free: f32) {
