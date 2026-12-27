@@ -10,9 +10,9 @@
 // once more out of the built engine itself. Where a name is put together, `NAMES` says which ones there can be. A new
 // way to put one together is an error until it stands there. What may be missing stands in `MAY_LACK`, with the reason.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
-import { lying, named } from './names.ts';
+import { lying, plain as named } from './names.ts';
 
 /** No files, or files that this release may do without, and why. */
 export const MAY_LACK: Record<string, string> = {
@@ -26,7 +26,9 @@ const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '')
 
 /** What a script, a style sheet or index.html names, with `*` for each part that is only known when it runs. */
 export function inPage(text: string): string[] {
-  const hole = String.raw`\$\{(?:[^{}"'\x60]|"[^"]*"|'[^']*')*\}`, found: string[] = [], bare = without(text);
+  const hole = String.raw`\$\{(?:[^{}"'\x60]|"[^"]*"|'[^']*')*\}`, found: string[] = [];
+  // `./data/${fileOf(file, "traits")}` in `menu.js`: under the name that it has online.
+  const bare = without(text).replace(/\$\{fileOf\(\w+, "(\w+)"\)\}/g, '${a}${b}.$1');
   for (const m of bare.matchAll(new RegExp(`(["'\`])((?:\\.?/)?(?:[\\w./-]|${hole})+\\.(?:${ENDS}|${hole}))(?:\\?[^"'\`]*)?\\1`, 'g'))) found.push(m[2]!.replace(new RegExp(hole, 'g'), '*'));
   for (const m of bare.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) if (!/^(data:|#|https?:)/.test(m[1]!)) found.push(m[1]!);
   return found.map(plain).filter((n) => !/^_bg\.wasm$/.test(n));
@@ -36,9 +38,9 @@ export function inPage(text: string): string[] {
 export function inEngine(text: string): string[] {
   const bare = without(text.split(/^#\[cfg\(test\)\]\s*\nmod /m)[0]!), found: string[] = [];
   for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
-  // `p.beside(name, "wsworld")` in `params.rs`, then `url.replace(".wsworld", ".kinds")`: beside the world's file.
-  for (const m of bare.matchAll(/\.beside\(\w+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
-  for (const m of bare.matchAll(/replace\("\.wsworld", "(\.\w+)"\)/g)) found.push(`data/**${m[1]}`);
+  // `p.beside(name, "wsworld")`, `beside(&made, name, "tables")` and, beside the world's file, `with(url, &made, "kinds")`: all in `params.rs`.
+  for (const m of bare.matchAll(/\bbeside\((?:&?[\w.]+, )?[\w:]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
+  for (const m of bare.matchAll(/\bwith\(\w+, &[\w.]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
   // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
   for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);
   return found.map(plain);
@@ -70,11 +72,12 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
   'data/**.carries': (k) => [`data/${k.world}.carries`],
-  // In `folk.js`, which gets the world's whole name, and in `params.rs`: the three before this one.
+  // In `params.rs`: the three before this one.
   'data/**.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wsworld': (k) => [`data/${k.world}.wsworld`],
   'data/world*.wsworld': (k) => [`data/${k.world}.wsworld`],
-  'data/*.*': (k) => ['winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
+  // In `folk.js`, for a page that doesn't tell each file's name.
+  'data/*.*': (k) => ['wsworld', 'ways', 'traits', 'winds', 'water', 'carries'].map((e) => `data/${k.world}.${e}`),
   'data/*.wshard': (k) => k.zones.map((z) => `data/${z}.wshard`),
   'data/**.tables': (k) => k.zones.map((z) => `data/${z}.tables`),
   'data/**.floor': (k) => k.zones.map((z) => `data/${z}.floor`),
@@ -104,6 +107,8 @@ export const pieces = (traits: string): [string, number][] => traits.split(/^zon
   return m ? [i ? [part.split('\n')[0]!.trim(), Number(m[1])] : [m[1]!, Number(m[2])]] : [];
 });
 
+/** The names in a built engine. Its texts lie there without anything between them, so `horse.wshero` may stand right before `camel`: our own endings end by themselves. */
+export const inBytes = (text: string): string[] => [...text.matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:ws(?:hero|hard|world)|(?:${ENDS})(?![\\w])))`, 'g'))].map((m) => m[1]!);
 const all = (folder: string, end: RegExp): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((n) => end.test(n)).map((n) => join(folder, n));
 /** What is wrong, and how many files were asked for. `crates` is the source that the engine was built from. */
 export function check(page: string, data: string, world: string, crates: string): { wrong: string[]; files: number } {
@@ -111,7 +116,7 @@ export function check(page: string, data: string, world: string, crates: string)
   const add = (names: string[], where: string) => { for (const n of names) if (!found.has(n)) found.set(n, where); };
   for (const f of all(page, /\.(js|css|html)$/)) add(inPage(readFileSync(f, 'utf8')), f.slice(page.length + 1));
   for (const c of ['client', 'life', 'bots']) for (const f of all(join(crates, c, 'src'), /\.rs$/)) if (!/(^|[/_])tests?\.rs$/.test(f)) add(inEngine(readFileSync(f, 'utf8')), f.slice(crates.length + 1));
-  for (const f of all(page, /\.wasm$/)) add([...readFileSync(f).toString('latin1').matchAll(new RegExp(`\\./(data/[\\w-]+\\.(?:${ENDS}))(?![\\w])`, 'g'))].map((m) => m[1]!), f.slice(page.length + 1));
+  for (const f of all(page, /\.wasm$/)) add(inBytes(readFileSync(f).toString('latin1')), f.slice(page.length + 1));
 
   // The head of the world's traits has all whom one can be, the spirit too: crates/net/src/heroes.rs.
   const told = lying(data, `${world}.traits`), head = existsSync(told) ? readFileSync(told, 'utf8').split(/^zone /m)[0]! : '';
@@ -124,7 +129,11 @@ export function check(page: string, data: string, world: string, crates: string)
   for (const [what, list] of Object.entries({ heroes, zones, home: home ? [home] : [], ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
 
   // In a folder that goes online only today's own names count: one of the release before is another file.
-  const online = existsSync(join(page, 'page.html')), where = (n: string) => join(data, online ? named(n) : n);
+  const online = existsSync(join(page, 'page.html')), where = (n: string): string => {
+    // The page itself may say a file's whole name, as in its list of files. That has to be today's.
+    const there = online ? lying(data, named(n)) : join(data, n);
+    return n === named(n) || basename(there) === n ? there : join(data, `${n}-not-of-today`);
+  };
   const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {

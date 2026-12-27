@@ -24,7 +24,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer as listen, type AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
-import { madeOf } from './names.ts';
+import { ASKED, asked, madeOf } from './names.ts';
 import { renamed } from './online.ts';
 import { temporary } from '../flight/src/temp.ts';
 
@@ -38,7 +38,7 @@ const ENGINE = `export default async () => {};
 export const page_main = () => {
   window.release = 1;
   window.engine2 = { state: () => "loading", overlay() {}, progress: () => ({}) };
-  fetch("./data/world" + (document.querySelector("meta[name=made]")?.content ?? "") + ".wsworld").then((r) => r.arrayBuffer()).then((b) => { window.world = new Uint8Array(b).at(-1); });
+  fetch("./data/" + ${ASKED}("world.wsworld")).then((r) => r.arrayBuffer()).then((b) => { window.world = new Uint8Array(b).at(-1); });
   if (window.begun?.draw) return void (window.said = "runs");
   const worker = new Worker("./worker.js", { type: "module", name: "draw" });
   worker.onmessage = () => { window.said = "runs"; };
@@ -57,7 +57,7 @@ for (const [name, engine, how] of BROWSERS) for (const [what, sites] of [['loade
   let words = '';
   const own: string[] = [];
   const server = createServer((ask, answer) => {
-    const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file), WORLD = `data/world${madeOf(site)}.wsworld`;
+    const file = decodeURIComponent(new URL(ask.url!, 'http://x').pathname).slice(1) || 'index.html', path = file.startsWith('data/') ? join(site, '..', file) : join(site, file), WORLD = `data/${asked(madeOf(site), 'world.wsworld')}`;
     if (what === BUSY && file !== 'index.html') busy ||= Date.now() + 7000;
     if (Date.now() < busy) return void answer.writeHead(429, { 'retry-after': '0', 'content-type': 'text/html' }).end('Rate limit exceeded');
     if (!existsSync(path) || statSync(path).isDirectory()) return void answer.writeHead(404).end('no such file');

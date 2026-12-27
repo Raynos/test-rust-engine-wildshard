@@ -12,7 +12,7 @@ and [docs/architecture.md](docs/architecture.md) how it works.
 | What | State |
 |---|---|
 | Page | release 50, `194668ba`, online since 27 December, 11:15 |
-| Mac app | 0.49.0, 472 MB, both chips, not offered for download (section 2) |
+| Mac app | 0.50.0, 471 MB, both chips, not offered for download (section 2) |
 | People's server | online since 26 December, 12:02: <https://rust-engine-test.wildshard.io> |
 | Proven | 22 of 48 boxes in [docs/DONE.md](docs/DONE.md) |
 | Notes and faults | [50](docs/release-50.md), [49](docs/release-49.md), [48](docs/release-48.md), [47](docs/release-47.md), [46](docs/release-46.md), [45](docs/release-45.md) |
@@ -149,8 +149,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
 ### A release
 
 1. Everything is committed. Page, tables, app and server come from that one commit.
-2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. Then raise `MADE` in
-   `tools/pages/names.ts`, if a single byte of the world's files changed.
+2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. The names of the world's files
+   follow from it: whatever has the bytes of the release online keeps its name, and all else is called after what is in it.
    After a change in `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file, and the page
    tests alone don't see when the two disagree. In 50 one test was red for it.
    Before the page is built, run `tools/app/builds.sh`: the Mac app has to compile from the same commit. 50 went online without its

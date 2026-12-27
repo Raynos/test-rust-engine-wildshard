@@ -25,7 +25,7 @@ const quick = (go: () => void, ms = 0) => setTimeout(go, ms / 1000);
 const STOP = 2, THERE = 5;
 
 /** The inhabitants' worker, until it has what it needs or has ended. */
-async function folk(net: Net, during: (counters: Int32Array) => void = () => {}) {
+async function folk(net: Net, during: (counters: Int32Array) => void = () => {}, files?: Record<string, string>) {
   const { fetch, asked } = network(net), counters = new Int32Array(16), said: string[] = [], opened: string[][] = [];
   let ended = false, began = 0;
   const self: any = { postMessage: (m: unknown) => said.push(String(m)), close: () => { ended = true; } };
@@ -37,7 +37,7 @@ async function folk(net: Net, during: (counters: Int32Array) => void = () => {})
   };
   const bind = Object.assign(async () => {}, { Folk });
   vm.runInNewContext(readFileSync(join(root, 'web/life/folk.js'), 'utf8'), { self, fetch, wasm_bindgen: bind, setTimeout: quick, setInterval: () => 0, Atomics, performance, Uint8Array, Int32Array, Float32Array, Math, console });
-  const first = { counters, times: new Float64Array(32), lengths: new Int32Array(32), mine: new Uint8Array(256), news: new Uint8Array(64), name: new Uint8Array(8), place: 2, says: 4, ask: 1, hello: new Uint8Array(1), eyes: new Float32Array(8), world: 'world', began: 0, every: 50, seed: 1, phone: false };
+  const first = { counters, times: new Float64Array(32), lengths: new Int32Array(32), mine: new Uint8Array(256), news: new Uint8Array(64), name: new Uint8Array(8), place: 2, says: 4, ask: 1, hello: new Uint8Array(1), eyes: new Float32Array(8), world: 'world', files, began: 0, every: 50, seed: 1, phone: false };
   void self.onmessage({ data: first });
   during(counters);
   for (let i = 0; i < 200 && !began && !ended; i++) await sleep(5);
@@ -64,6 +64,13 @@ test('a world without winds has inhabitants, and one without ways has none, once
   assert.deepEqual([still.began, still.ended], [1, false]);
   assert.deepEqual([none.began, none.ended, none.there, none.asked.get('data/world.ways')], [0, true, -2, 1]);
   assert.match(none.said[0]!, /world\.ways: 404/);
+});
+
+test('online they ask for each file by the name that the engine gives', async () => {
+  const files = Object.fromEntries(['wsworld', 'ways', 'traits', 'winds', 'water', 'carries'].map((e, i) => [e, `./data/world-${i}0c0a0b0.${e}`]));
+  const v = await folk((name) => (/data\/world\./.test(name) ? new Response('', { status: 404 }) : good()), undefined, files);
+  assert.deepEqual([v.began, v.ended, v.said], [1, false, []]);
+  for (const at of Object.values(files)) assert.equal(v.asked.get(at.slice(2)), 1, at);
 });
 
 test('they stop asking when a real server answers meanwhile', async () => {

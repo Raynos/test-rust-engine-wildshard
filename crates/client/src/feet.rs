@@ -8,8 +8,8 @@ use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    ADRIFT, Ask, AtHome, Body, Carries, Climbing, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On, OnWater,
-    Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
+    ADRIFT, Ask, AtHome, Body, Carries, Climbing, Door, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On,
+    OnWater, Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -150,6 +150,8 @@ const OVER_WATER: f32 = 3.0;
 const HIGH: f32 = 12.0;
 /// Seconds under water after which what goes over land and water lets its rider swim. Coming down hard it only dips in.
 const DIPS: f32 = 0.25;
+/// And seconds after which what swims under water lets its rider go, who steers it on into the shallows.
+const BEACHES: f32 = 0.5;
 /// And nobody waits longer than so many seconds to know whether they are in water.
 const NO_LONGER: f32 = 6.0;
 /// Seconds of holding down at the sea's lower end before a mount under water lets its rider through.
@@ -259,6 +261,7 @@ pub struct Feet {
     sinks: f32,
     /// What has no place under water has been there for so many seconds.
     dips: f32,
+    beaches: f32,
     /// It isn't known yet where water is, for so many seconds. None: it is, or nobody has said.
     dry_for: Option<f32>,
     /// They look for a place to get off, and how that stands after the last step.
@@ -329,6 +332,30 @@ impl Feet {
             self.cell = Some(eyes.cell);
             self.count = 0;
         }
+    }
+
+    /// The doors of the zone they walk in, and its middle.
+    pub fn doors(&self) -> Option<(&[Door], WorldPos)> {
+        let (w, cell) = (self.walker.as_ref()?, self.cell?);
+        let near = &self.near[..self.count];
+        let (doors, middle) = self.touch.as_ref()?.doors(near, w.feet())?;
+        Some((doors, WorldPos::new(cell, middle)))
+    }
+    /// Whoever walks stands with their eyes there from now on, and falls back to nowhere they were before. Not for
+    /// somebody on a ride. False: nobody walks.
+    pub fn put_at(&mut self, eyes: WorldPos) -> bool {
+        let Some(w) = &mut self.walker else {
+            return false;
+        };
+        let counts = w.counts;
+        *w = Walker::new(eyes.pos, Vec3::ZERO);
+        w.counts = counts;
+        self.left_at = Some(eyes);
+        self.ahead = None;
+        if self.cell != Some(eyes.cell) {
+            (self.cell, self.count) = (Some(eyes.cell), 0);
+        }
+        true
     }
 
     /// On foot: onto the hoverboard or the horse, or off it.
@@ -1100,7 +1127,9 @@ impl Feet {
             touch.under_water(near, r.feet()).is_some_and(|d| d > DEEP[1])
         });
         self.dips = if deep { self.dips + dt } else { 0.0 };
-        self.strands |= self.dips > DIPS;
+        let beached = self.rider.is_some_and(|r| r.is_beached(touch, near, &wish));
+        self.beaches = if beached { self.beaches + dt } else { 0.0 };
+        self.strands |= self.dips > DIPS || self.beaches > BEACHES;
         self.ended = false;
         let (eyes, holds) = if let Some(r) = &mut self.rider {
             let held = r.counts.held;

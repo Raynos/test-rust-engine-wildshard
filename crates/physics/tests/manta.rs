@@ -74,7 +74,8 @@ fn she_goes_where_one_looks_and_never_out_of_the_water() {
     assert!(r.velocity().x > 20.0, "{}", r.velocity());
     let inside = |r: &Rider| {
         let y = r.feet().y;
-        assert!((0.8..24.0 - 0.8).contains(&y), "{}", r.feet());
+        // Under the troughs of the waves too, with her rider.
+        assert!((0.8..24.0 - 2.8).contains(&y), "{}", r.feet());
         assert!(r.feet().x < 30.0 && r.feet().z < 60.5, "{}", r.feet());
     };
     // Up, down, against the wall, and to the shallow.
@@ -145,4 +146,100 @@ fn down_through_the_end_of_the_sea_one_glides_to_the_ground_below() {
     let mut r = call(&t, Vec3::new(0., 6., 0.)).unwrap();
     go(&t, &mut r, down, 4.0, |_| {});
     assert!(r.lets_through(&t, &HERE, &down).is_none());
+}
+
+#[test]
+fn into_the_shallows_she_lets_her_rider_go_and_along_a_cliff_she_does_not() {
+    let t = sea();
+    let mut r = call(&t, Vec3::new(0., 12., 40.)).unwrap();
+    let mut beached = 0;
+    let on = to(Vec3::Z, 0.0);
+    go(&t, &mut r, on, 6.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+    assert!(beached > 120, "{beached} {}", r.feet());
+    assert!(!r.is_beached(&t, &HERE, &Wish::default()), "nobody steers");
+    assert!(!r.is_beached(&t, &HERE, &to(Vec3::NEG_Z, 0.0)), "back out");
+    let (eyes, velocity) = r.gets_off(&t, &HERE).expect("room");
+    let mut w = Walker::new(eyes, velocity);
+    for _ in 0..(20.0 / DT) as u32 {
+        w.go(&t, &HERE, on, DT);
+    }
+    assert!(w.feet().z > 65.0, "they go on alone: {}", w.feet());
+    // Against the wall there is water of its full depth, or none.
+    let mut r = call(&t, Vec3::new(20., 12., 0.)).unwrap();
+    let on = to(Vec3::X, 0.0);
+    go(&t, &mut r, on, 6.0, |r| assert!(!r.is_beached(&t, &HERE, &on), "{}", r.feet()));
+}
+
+/// In a real zone the water is known to end far below, and a beach is ground in it.
+#[test]
+fn a_beach_is_ground_that_comes_up_through_the_water() {
+    let steep = |rises: f32| {
+        let mut all = floor(0.0);
+        // Ground that comes up from x = 0 on.
+        let far = 60.0 / rises;
+        let [a, b] = [-90.0, 90.0].map(|z| Vec3::new(0., 0., z));
+        let [c, d] = [-90.0, 90.0].map(|z| Vec3::new(far, 60., z));
+        all.extend([[a, b, d], [a, d, c]]);
+        let mut t = land(&all, false);
+        let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+        for z in -45..=45 {
+            text += &format!("row -45 {z} 0 24*91\n");
+        }
+        t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+        let mut r = call(&t, Vec3::new(-40., 20., 0.)).unwrap();
+        let on = to(Vec3::X, 0.0);
+        let mut beached = 0;
+        go(&t, &mut r, on, 20.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+        beached
+    };
+    assert!(steep(0.4) > 60, "{}", steep(0.4));
+    assert_eq!(steep(8.0), 0, "a cliff");
+}
+
+/// Where a sea ends in a hollow under the land, nobody is let go deep down for the ground that is high over them.
+#[test]
+fn deep_down_at_the_end_of_the_water_she_keeps_her_rider() {
+    let mut all = floor(0.0);
+    // The land, a little higher than the water, from where that ends.
+    let at = |x: f32, z: f32| Vec3::new(x, 24.5, z);
+    let [a, b, c, d] = [at(21., -90.), at(21., 90.), at(90., -90.), at(90., 90.)];
+    all.extend([[a, b, d], [a, d, c]]);
+    let mut t = land(&all, false);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -45..=45 {
+        text += &format!("row -45 {z} 0 24*56\n");
+    }
+    t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+    let on = to(Vec3::X, 0.0);
+    let beached = |deep: f32| {
+        let mut r = call(&t, Vec3::new(-20., deep, 0.)).unwrap();
+        let mut beached = 0;
+        go(&t, &mut r, on, 10.0, |r| beached += u32::from(r.is_beached(&t, &HERE, &on)));
+        assert!(r.feet().x > 15.0 && r.feet().x < 22.0, "{}", r.feet());
+        beached
+    };
+    assert_eq!(beached(5.0), 0, "deep down");
+    assert!(beached(20.0) > 60, "just under the top");
+}
+
+/// She fits under a ledge that is too low for somebody upright on her back. They get off all the same.
+#[test]
+fn under_a_low_ledge_one_gets_off_too() {
+    let mut all = floor(0.0);
+    all.extend(block(Vec3::new(0., 3.2, -90.), Vec3::new(40., 6., 90.)));
+    let mut t = land(&all, false);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -45..=45 {
+        text += &format!("row -45 {z} 0 24*91\n");
+    }
+    t.put_water(HERE[0].zone, Water::read(&text).expect("water"));
+    let mut r = call(&t, Vec3::new(-20., 1.6, 0.)).unwrap();
+    let on = to(Vec3::X, 0.0);
+    let mut under = 0;
+    go(&t, &mut r, on, 4.0, |r| {
+        under += u32::from(r.feet().x > 4.0 && r.feet().x < 36.0);
+        let (eyes, _) = r.gets_off(&t, &HERE).unwrap_or_else(|| panic!("no way off at {}", r.feet()));
+        assert!(!t.inside(&HERE, eyes) && eyes.y > 0.0, "{eyes}");
+    });
+    assert!(under > 20, "she was under it {under} times, and is at {}", r.feet());
 }

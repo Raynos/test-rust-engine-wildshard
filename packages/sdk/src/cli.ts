@@ -80,6 +80,7 @@ function describe(open: OpenPack): void {
   console.log(`  ${thousands(c.triangles)} triangles in ${p.meshes.length} meshes; ${thousands(c.placed)} placed in ${thousands(c.copies)} copies, ${p.instances.length} groups`);
   console.log(`  ${p.materials.length} materials, ${p.shaders.length} shaders, ${p.textures.length} textures, ${p.lights.length} lamps, ${p.movers.length} movers, ${p.colliders.length} solids`);
   console.log(`  ${p.spaces.length} spaces, ${p.openings.length} openings, ${p.live.length} live values, ${p.spawns.length} spawns, ${p.rides.length} rides, ${p.routes.length} routes`);
+  if (p.zone.budget) console.log(`  its shaders may take ${p.zone.budget.groups} groups and ${thousands(p.zone.budget.steps)} steps: ${p.zone.budget.why}`);
   for (const f of p.fields) console.log(`  field ${f.name}: about ${thousands(plantsIn(open, f))} plants, ${f.w} x ${f.h} samples ${f.step} m apart, gone at ${f.reach} m`);
   console.log(`  bounds ${p.zone.bounds.map((v) => v.toFixed(1)).join(', ')}`);
 }

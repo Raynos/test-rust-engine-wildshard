@@ -48,6 +48,12 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
     }
 }
 
+/// Detail for so many rows of pixels, of a picture that has `height` of them. More than the largest canvas the zones are
+/// planned for, or than the pools hold (`most`: `PoolSizes::rows`), get no more detail.
+pub fn rows(height: f32, most: f32) -> f32 {
+    height.min(Config::laptop().rows).min(most)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

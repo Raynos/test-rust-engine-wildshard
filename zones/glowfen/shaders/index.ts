@@ -57,7 +57,7 @@ fn surface_fen_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** The travel version's land, roads and verges: matt, in their points' colours, in the room's mist. Without it a night zone is a black slab from next door. */
+/** The land, and the verges of the roads round it: matt, in their points' colours, in the room's mist. Without it a night zone is a black slab from next door. */
 export const floor = wgsl({
   name: 'fen_floor',
   params: { rough: 0.95 },
@@ -69,7 +69,7 @@ fn surface_fen_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 
 /**
- * Bark and leaves of the travel version: matt, in the room's mist, with a trace of the light of the caps below, which `parts/fen.ts` puts into the
+ * Bark and leaves: matt, in the room's mist, with a trace of the light of the caps below, which `parts/fen.ts` puts into the
  * points' colours.
  */
 export const tree = wgsl({

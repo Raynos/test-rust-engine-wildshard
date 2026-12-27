@@ -25,10 +25,10 @@ own. `web/build.sh` warns when the last build in the folder came from somewhere 
 
 An address without options opens the one world, `data/world.wsworld`. `?zone=<name>` draws single
 zones; see below. For that, `out/<name>.wshard` is enough, as `wshard build <name>` writes it.
-Online the world's files and the tables have the release in their names, such as
-`world-43.wsworld` and `<zone>-43.tables`, so that the page of the release before goes on finding
-its own. `tools/pages/names.ts` has the number and says how long old names stay; the page reads the
-ending from `<meta name="made">`, which only a page that goes online has.
+Online the names of the world's files and of the tables say what is in them, such as `world-520917355.wsworld`. A file whose
+very bytes were online before keeps the name that it had, such as `<zone>-50.floor`. So nobody loads anything again
+that didn't change, and the page of the release before goes on finding its own. `tools/pages/names.ts` gives the names and
+says how long old ones stay; a page that goes online has the list in `<meta name="made">`.
 With `?mode=scene` and no zone or world the page draws a made-up test world of
 12 zones: 4 million triangles, about half of
 them in view, in 48 draw calls with 48 different pipelines. It is built as real geometry
@@ -356,6 +356,10 @@ nothing is loaded for it.
   the shape is wrong by more than 7.5% of the picture's height (`SHOWN` in world.rs). Until then it says how much of the first view is still to
   come, if the loader counts that (`near`). It isn't offered once all is downloaded or on the disk:
   then nothing is left to wait for but the first picture.
+- **On a phone in low graphics** there is no second button. Nobody there waits for 380 MB: PLAY and the benchmark are
+  ready when Fly early would be, the loading screen leaves by itself then, and what is said beside PLAY is about the
+  first view only. The rest comes in flight, with a line in the corner (`light` and `enough` in `loading.js`).
+- **A time** is only said while something comes: after 5 s without anything new there is none, or it would grow.
 - **Fly by itself** and **Benchmark** are `benchmark.js`: a calm way over all kinds of zone that any
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
@@ -490,6 +494,12 @@ open, and the browser removes no open file. So the button leaves a mark in `sess
 loads the page again. With that mark (`window.held`) nothing starts: no worker, no engine, no download. The menu
 removes the folders `shelf` and `zones`, and PLAY loads the page once more, as always. If another tab has the world
 open, it stays, and the menu says so.
+
+**A store that the browser has emptied.** Each visit writes down how much of which world is kept, in `localStorage`
+(`loading-kept`) and in the tab's `history.state`: Safari empties both `localStorage` and the store at once. If less than a
+quarter of that is there the next time, the page sends one report, `emptied`, and says in all others how often it happened. In
+a new tab after such a clearing nobody knows. Once the first zone is whole the page asks the browser to keep the store
+(`navigator.storage.persist()`), but not Firefox, which would ask the player.
 
 It leaves when all is there (`engine2.ready`, and nothing left to download), in one step, and takes
 itself out of the page. It never comes back while flying. "Fly early" stands on it as on the menu:
@@ -638,7 +648,7 @@ hero(who?: "auto" | "none" | name): string // whom one sees from behind on foot;
                                      // spirit. Fetches `data/<who>.wshero` when it may be wanted. Says "off",
                                      // "loading", "on" or, if it can't be had, "failed"
 push(right: number, ahead: number): void // a thumb, each -1 to 1; stays until the next call
-place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, people } | null // where the eye is, as of the
+place(): { x, y, z, heading, cell: [i, j], kind, walking, riding, clock, water, lifted, offers, people } | null // where the eye is, as of the
                                      // last frame, so it may be asked in every one; null while there is no world. x and z
                                      // are metres from the middle of the cell, heading is as in a pose: 0 north, growing
                                      // to the left. clock is the time in seconds by which lifts, ferries and all else

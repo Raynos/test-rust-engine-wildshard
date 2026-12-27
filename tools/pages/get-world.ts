@@ -3,7 +3,7 @@
 //
 //   node tools/pages/get-world.ts out/world      about 450 MB; then: web/run.sh --data out/world
 //
-// Online the world's own files carry the number of their release (names.ts). Here they get their plain names back, which
+// Online the names of the world's own files say what is in them (names.ts). Here they get their plain names back, which
 // a page built on this computer asks for, and those of the release before are left out: a folder with both kinds of
 // names opens the wrong ones. Every file is compared with its sum, and a large one that is there and right isn't fetched
 // again. Small ones travel packed. Only the page unpacks them itself, so they are unpacked here for the server and the app.
@@ -13,13 +13,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
+import { TODAY, asked, plain as bareOf } from './names.ts';
 
 const REPO = 'Raynos/test-rust-engine-wildshard', TAG = 'online-demo';
-/** The plain name of a file, or null if it belongs to another release than `made`, such as "-45". */
+/** The plain name of a file, or null if it belongs to another release than the page that says `made` of its names. */
 export function plain(name: string, made: string): string | null {
-  const end = /^(.+)(-\d+)(\.(?:wsworld|kinds|traits|map|winds|water|carries|ways|tables|floor))$/.exec(name);
-  if (!end) return name;
-  return end[2] === made ? end[1]! + end[3]! : null;
+  const bare = bareOf(name);
+  return bare === name || name === asked(made, bare) ? bare : null;
 }
 
 if (import.meta.main) {
@@ -37,7 +37,7 @@ if (import.meta.main) {
     writeFileSync(join(work, 'site.tar.gz'), await get(site.browser_download_url));
     execFileSync('tar', ['-xzf', join(work, 'site.tar.gz'), '-C', work]);
     made = ['page.html', 'index.html'].map((n) => join(work, n)).filter(existsSync).map((n) => /<meta name="made" content="([^"]*)">/.exec(readFileSync(n, 'utf8'))?.[1]).find((m) => m !== undefined) ?? '';
-    files = readFileSync(join(work, 'files.txt'), 'utf8').split('\n').filter(Boolean);
+    files = readFileSync(join(work, 'files.txt'), 'utf8').split('\n').filter((n) => n && n !== TODAY);
   } finally { rmSync(work, { recursive: true, force: true }); }
   mkdirSync(out, { recursive: true });
   const wanted = new Set(files.map((n) => plain(n, made)).filter((n) => n !== null)), strange = readdirSync(out).filter((n) => !wanted.has(n) && !n.startsWith('.'));
@@ -57,5 +57,5 @@ if (import.meta.main) {
     came += bytes.length;
     console.log(`${as} ${(bytes.length / 1e6).toFixed(1)} MB`);
   }
-  console.log(`${out}: the world of names "${made}", ${(came / 1e6).toFixed(0)} MB fetched, ${had} files were there. Now: web/run.sh --data ${out}`);
+  console.log(`${out}: the world that is online, ${(came / 1e6).toFixed(0)} MB fetched, ${had} files were there. Now: web/run.sh --data ${out}`);
 }

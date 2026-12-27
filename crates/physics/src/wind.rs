@@ -122,8 +122,23 @@ pub struct Winds {
     dark: Vec<(Vec3, f32, f32)>,
     /// What can be climbed hand over hand. It isn't air, but it comes in the same file.
     faces: Vec<Face>,
+    /// Doors that only move somebody. Whoever draws the hints asks for them; nobody is carried by one.
+    pub doors: Vec<Door>,
     /// Which mounts are at home here.
     mounts: Vec<AtHome>,
+}
+
+/// A door that moves whoever uses it. It works one way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Door {
+    /// Where one stands to use it, on the floor, and from how many metres.
+    pub at: Vec3,
+    pub reach: f32,
+    /// Where one stands afterwards, and the way one looks then: 0 is -z, and it grows to the left.
+    pub to: Vec3,
+    pub facing: f32,
+    /// It leads out again.
+    pub out: bool,
 }
 
 /// A mount of the zone's own, that comes when it is called.
@@ -148,6 +163,8 @@ impl Winds {
     /// - `dark name x y z top radius`: rock that a wind carries people through. The picture goes dark there
     /// - `ladder name x y z x y z nx nz half`: its foot and its head, the way out of it, half its width
     /// - `wall name ...`, the same: a wall that can be climbed, along it too
+    /// - `door name x y z reach x y z facing out`: where one stands to use it and from how far, where one stands
+    ///   afterwards, the way one looks then (0 is -z, and it grows to the left), and 1 if it leads out again
     /// - `mount name land water under air`: a mount of the zone's own, 1 where it comes to somebody and 0 where not. The
     ///   first that fits is the one
     pub fn read(text: &str) -> Result<Winds, String> {
@@ -192,12 +209,19 @@ impl Winds {
                 ("ladder" | "wall", 9) => {
                     all.faces.push(Face::read(&n, what == "wall").ok_or_else(odd)?);
                 }
+                ("door", 9) if n[3] > 0.0 => all.doors.push(Door {
+                    at: at(0),
+                    reach: n[3],
+                    to: at(4),
+                    facing: n[7],
+                    out: n[8] != 0.0,
+                }),
                 ("mount", 4) => all.mounts.push(AtHome {
                     name: name.to_string(),
                     comes: [n[0], n[1], n[2], n[3]].map(|n| n != 0.0),
                 }),
                 ("stream" | "lift" | "blast" | "lost" | "hard" | "deep" | "dark" | "mount", _)
-                | ("ladder" | "wall", _) => return Err(odd()),
+                | ("ladder" | "wall" | "door", _) => return Err(odd()),
                 _ => {}
             }
         }
@@ -393,6 +417,11 @@ impl Air {
                 goes + out * (least - goes.dot(out)).max(0.0)
             })
         })
+    }
+    /// The doors of the zone that a place is in, and where that zone's middle is.
+    pub fn doors(&self, near: &[Near], at: Vec3) -> Option<(&[Door], Vec3)> {
+        let (w, p) = self.under(near, at)?;
+        Some((&w.doors, at - p))
     }
     /// Whether nobody gets away from the ground there.
     pub fn is_lost(&self, near: &[Near], at: Vec3) -> bool {
