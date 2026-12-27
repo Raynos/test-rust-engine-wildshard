@@ -7,7 +7,7 @@ import { Matrix4, Vector3 } from 'three';
 // @ts-expect-error three.js ships this one without types.
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { person, writeWebp, type Actor, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type Page, type Place, type Step } from '@engine2/sdk/life';
-import { DAY, UP } from '../shaders/common.ts';
+import { UP } from '../shaders/common.ts';
 
 const imports = `
 export { B, buildHuman, buildWeapon, attachLongbow, NPC_LOOKS, newAnim, poseHuman } from './src/art/human';
@@ -219,7 +219,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     // What they say: the last stage of the story that has been reached.
     const set = room.GREETINGS[id]; let lines = set.lines as string[], stage = 'from the beginning';
     for (const a of set.after ?? []) { const flag = a.flag ?? a.quest; if (NOBODY_DID[flag]) { for (const l of a.lines) left.push(`${name}: “${l}” ${NOBODY_DID[flag]}`); continue; } if (!BY_NOW.includes(flag)) { for (const l of a.lines) left.push(`${name}: “${l}” belongs to a later part of the story (${flag})`); continue; } for (const l of lines) if (!a.lines.includes(l)) left.push(`${name}: “${l}” belongs to an earlier part of the story`); lines = a.lines; stage = flag; }
-    const says = lines.filter((l) => { const no = NOT_HERE.find(([begins]) => l.startsWith(begins)); if (no) left.push(`${name}: “${l}” needs a ${no[1]}`); return !no; }); void stage;
+    const says = lines.filter((l) => { const no = NOT_HERE.find(([begins]) => l.startsWith(begins)); if (no) left.push(`${name}: “${l}” needs a ${no[1]}`); return !no; });
     used.push(...says.map((l) => `${name}: ${l}`));
     actors.push(person({
       id, name, role: trade(role), form, look: under ? looks.push(light(p.x, p.y + size * 0.9, p.z)) - 1 : 0, size, plan, ahead: round ? round.stops[0].secs * (0.7 - ((i * 0.618) % 1) * 0.7) : i * 3.1, talks,
@@ -239,6 +239,8 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     for (const [i, tr] of sim.list.entries()) { const last = days[i]!.at(-1); if (!last || last.mode !== tr.mode || last.path !== tr.path) days[i]!.push({ mode: tr.mode, from: t, x: tr.x, z: tr.z, yaw: tr.yaw, path: tr.path, stand: tr.stand, exit: tr.exit }); }
     sim.tick(DT, facts);
   }
+  // Two who stop in one place would be seen at once.
+  const meet = (a: (t: number) => Place | undefined, b: (t: number) => Place | undefined): boolean => { for (let t = 0; t < LONG; t += 2) { const p = a(t), q = b(t); if (p && q && Math.hypot(p.x - q.x, p.z - q.z) < 0.4) return true; } return false; };
   const g = sim.map.graph, where: { who: string; at: (t: number) => Place | undefined }[] = [];
   for (const [i, tr] of sim.list.entries()) {
     const { def } = tr, look = room.lookOf(def), size = look.size ?? 1, rig = room.buildHuman(look), tier = Math.min(5, Math.floor(def.level / 4)), self = { onBack: (b: any, o: Object3D, tilt: number, x: number) => { b.rig.bones[B.Spine].add(o); o.position.set(x, 0.04, -0.33); o.rotation.order = 'ZXY'; o.rotation.set(-Math.PI / 2, 0, tilt * 1.15); } };
@@ -255,32 +257,37 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
       const a = day[k]!, b = first.d, from = a.exit?.node ?? g.nearest(a.x, a.z), to = b.exit?.node ?? g.nearest(b.x, b.z), pts = [[a.x, a.z], ...(a.exit?.via ?? []).slice().reverse()];
       for (const n of g.route(from, to)) pts.push([g.nodes[n].x, g.nodes[n].z]); return new room.Path([...pts, ...(b.exit?.via ?? []), [b.x, b.z]]);
     };
-    const last = stops.filter(({ k }) => k > first.k && end(k) + home(k).len / def.pace < LONG + first.d.from - 5).at(-1); if (!last) { left.push(`${def.name}: finds no way back in ${LONG} s`); continue; }
+    const lasts = stops.filter(({ k }) => k > first.k && end(k) + home(k).len / def.pace < LONG + first.d.from - 5).reverse(); if (!lasts.length) { left.push(`${def.name}: finds no way back in ${LONG} s`); continue; }
     const { form, skeleton } = body(rig, size), move = mover(rig, i * 1.7 + 0.3, skeleton, def.id), stride = 0.52 + Math.min(1, def.pace / 9) * 0.62, walks = move('walks', 2 * Math.PI * stride / def.pace, { speed: def.pace, stride }, 14);
-    const stands = (): number => move('stands', 2 * Math.PI / 0.43, {}), sits = (): number => move('sits', 2 * Math.PI / 0.43, { mode: 'sit' }), plan: Leg[] = []; let bad = '';
-    for (let k = first.k; k <= last.k && !bad; k++) {
-      const d = day[k]!, here = place(d); if (!here) { bad = `nothing to stand on at ${d.x.toFixed(0)}, ${d.z.toFixed(0)}`; break; }
-      if (d.mode === 'walk' && d.path.len < 0.5) continue;
-      if (d.mode === 'walk') { const next = place(day[k + 1]!), was = plan.at(-1), [bx, bz] = d.path.pts[0], way = next && over(d.path, 0.7, def.pace, was && 'at' in was && !was.hidden ? was.at : { ...here, x: bx, y: floor(bx, bz, H.h(bx, bz)) ?? here.y, z: bz }, next, walks); if (!way) { bad = `the way leaves the ground near ${d.x.toFixed(0)}, ${d.z.toFixed(0)}`; break; } plan.push(way); }
-      else plan.push({ at: here, seconds: Math.max(1, end(k) - d.from), does: d.mode === 'sit' ? sits() : stands(), ...(d.mode === 'away' ? { hidden: true } : {}), ...(d.mode === 'sit' ? { stays: true } : {}) });
+    const stands = (): number => move('stands', 2 * Math.PI / 0.43, {}), sits = (): number => move('sits', 2 * Math.PI / 0.43, { mode: 'sit' });
+    // As late as they can turn back over firm ground, without meeting anybody in the very place where both stop.
+    let taken: { plan: Leg[]; ahead: number; at: (t: number) => Place | undefined } | undefined, bad = '';
+    for (const last of lasts) {
+      const plan: Leg[] = []; bad = '';
+      for (let k = first.k; k <= last.k && !bad; k++) {
+        const d = day[k]!, here = place(d); if (!here) { bad = `nothing to stand on at ${d.x.toFixed(0)}, ${d.z.toFixed(0)}`; break; }
+        if (d.mode === 'walk' && d.path.len < 0.5) continue;
+        if (d.mode === 'walk') { const next = place(day[k + 1]!), was = plan.at(-1), [bx, bz] = d.path.pts[0], way = next && over(d.path, 0.7, def.pace, was && 'at' in was && !was.hidden ? was.at : { ...here, x: bx, y: floor(bx, bz, H.h(bx, bz)) ?? here.y, z: bz }, next, walks); if (!way) { bad = `the way leaves the ground near ${d.x.toFixed(0)}, ${d.z.toFixed(0)}`; break; } plan.push(way); }
+        else plan.push({ at: here, seconds: Math.max(1, end(k) - d.from), does: d.mode === 'sit' ? sits() : stands(), ...(d.mode === 'away' ? { hidden: true } : {}), ...(d.mode === 'sit' ? { stays: true } : {}) });
+      }
+      if (bad) continue;
+      // Back to where the round began, so that it takes as long as everybody else's: no two are ever sent to one stool.
+      const back = home(last.k), begins = (plan[0] as { at: Place }).at, at = (plan.at(-1) as { at: Place }).at, way = over(back, 0.7, def.pace, at, begins, walks); if (!way) { bad = 'the way back leaves the ground'; continue; }
+      plan.push(way); const long = plan.reduce((n, l) => n + ('at' in l ? l.seconds : l.way.slice(0, -1).reduce((m, s) => m + s.seconds, 0)), 0); (plan[0] as { seconds: number }).seconds += LONG - long;
+      const ahead = (LONG - first.d.from + (LONG - long)) % LONG;
+      const spot = (t: number): Place | undefined => { let u = (t + ahead) % LONG; for (const l of plan) { const s = 'at' in l ? l.seconds : l.way.slice(0, -1).reduce((m, p) => m + p.seconds, 0); if (u > s) { u -= s; continue; } return 'at' in l && !l.hidden ? l.at : undefined; } return undefined; }, alone = !where.some((o) => meet(o.at, spot));
+      if (!taken || alone) taken = { plan, ahead, at: spot }; if (alone) break;
     }
-    if (bad) { left.push(`${def.name}: ${bad}`); continue; }
-    // Back to where the round began, so that it takes as long as everybody else's: no two are ever sent to one stool.
-    const back = home(last.k), begins = (plan[0] as { at: Place }).at, at = (plan.at(-1) as { at: Place }).at, way = over(back, 0.7, def.pace, at, begins, walks); if (!way) { left.push(`${def.name}: the way back leaves the ground`); continue; }
-    plan.push(way); const long = plan.reduce((n, l) => n + ('at' in l ? l.seconds : l.way.slice(0, -1).reduce((m, s) => m + s.seconds, 0)), 0); (plan[0] as { seconds: number }).seconds += LONG - long;
-    const ahead = (LONG - first.d.from + (LONG - long)) % LONG;
-    actors.push(person({ id: def.id, name: def.name, role: def.trade, form, look: 0, size, plan, ahead, talks: stands(), manner: { notices: 0, eyes: 1.45 * size, hint: 1.95 * size } }));
-    where.push({ who: def.name, at: (t) => { let u = (t + ahead) % LONG; for (const l of plan) { const s = 'at' in l ? l.seconds : l.way.slice(0, -1).reduce((m, p) => m + p.seconds, 0); if (u > s) { u -= s; continue; } return 'at' in l && !l.hidden ? l.at : undefined; } return undefined; } });
+    if (!taken) { left.push(`${def.name}: ${bad}`); continue; }
+    actors.push(person({ id: def.id, name: def.name, role: def.trade, form, look: 0, size, plan: taken.plan, ahead: taken.ahead, talks: stands(), manner: { notices: 0, eyes: 1.45 * size, hint: 1.95 * size } })); where.push({ who: def.name, at: taken.at });
   }
-  // Two who stop in one place would be seen at once.
-  const met = new Set<string>(); for (let t = 0; t < LONG; t += 2) for (const [k, a] of where.entries()) for (const b of where.slice(k + 1)) { const p = a.at(t), q = b.at(t); if (p && q && Math.hypot(p.x - q.x, p.z - q.z) < 0.4) met.add(`${a.who} and ${b.who}`); }
+  const met = new Set<string>(); for (const [k, a] of where.entries()) for (const b of where.slice(k + 1)) if (meet(a.at, b.at)) met.add(`${a.who} and ${b.who}`);
   if (met.size) console.log(`  stop in one place: ${[...met].join(', ')}`);
 
   for (const l of left) console.log(`  left out: ${l}`);
   for (const l of used) console.log(`  says: ${l}`);
   console.log(`  ${actors.length} people, ${actors.filter((a) => a.says?.length).length} of them can be spoken to, ${used.length} lines; without a line: ${actors.filter((a) => !a.says?.length).map((a) => a.name).join(', ')}`);
   console.log(`  triangles by level: ${MOST.map((_, l) => `${Math.min(...counts.map((c) => c[l]!))} to ${Math.max(...counts.map((c) => c[l]!))}`).join(', ')}`);
-  void DAY;
   // The painter's noise that every surface there is touched with. Only its red is asked for.
   const noise = room.G.uNoiseTex.value.image as { data: Uint8Array; width: number; height: number }, grey = new Uint8Array(noise.data.length), screen = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
   for (let i = 0; i < grey.length; i++) grey[i] = i % 4 === 3 ? 255 : Math.round(screen(noise.data[i - (i % 4)]! / 255) * 255);
