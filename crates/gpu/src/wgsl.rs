@@ -344,6 +344,8 @@ const PICTURE_HOLE: &str =
 /// them; by the way that it faces, the underside of a fern would be black. So here an underside gets the light of its top.
 const BOTH_SIDES: &str = "  p.nrm.y = abs(p.nrm.y);\n";
 const LIT: &str = "  p = ws_in_light(v, p);\n";
+/// Where the haze is laid.
+const FOGGED: &str = "  if ((v.ids.z & NO_FOG) == 0u) { light = ws_fog(";
 /// And under a tree a plant gets as much of the sky's light back as its zone's own shader gives it: `ZoneRow::light`.
 /// What glows has that in its paint already.
 const SKY_BACK: &str = "  p.sky = mix(p.sky, 1.0, select(0.0, clamp(z.light.x, 0.0, 1.0), v.baked.a <= 0.0));\n";
@@ -388,7 +390,7 @@ pub fn cut_by_picture() -> String {
 pub fn every_look() -> String {
     // `cluster_flags` MASK, and BLEND and ADD.
     let (cut_out, through) = ("((v.ids.z >> 24u) & 8u) != 0u", "((v.ids.z >> 24u) & 48u) != 0u");
-    let ([solid, thick], [_, thin]) = (ends(Alpha::Solid), ends(Alpha::Blend));
+    let ([_, solid, thick], [_, _, thin]) = (ends(Alpha::Solid), ends(Alpha::Blend));
     let code = floored();
     let once = |code: String, was: &str, is: &str| {
         debug_assert_eq!(code.matches(was).count(), 1, "{was}");
@@ -396,6 +398,8 @@ pub fn every_look() -> String {
     };
     let code = once(code, solid, &format!("  if (!({through})) {{\n  {solid}  }}\n"));
     let code = once(code, thick, &format!("      if ({through}) {{\n  {thin}      }} else {{\n{thick}      }}\n"));
+    // Light that is only added says so before the haze, as `ends` has it for a text of its own.
+    let code = once(code, FOGGED, &format!("  ws_adds = ((v.ids.z >> 24u) & {}u) != 0u;\n{FOGGED}", format::cluster_flags::ADD));
     // What is cut out has its level where a floor has the number of its picture.
     let code = once(code, "if (layer == 0u) {", &format!("if (layer == 0u || {cut_out}) {{"));
     let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}{BOTH_SIDES}  }}\n");
@@ -936,6 +940,11 @@ mod tests {
             assert_eq!(code.matches("ws_cut_by_picture(v.ids.y, p)").count(), 1);
         }
         assert!(!every_look().contains("var there"));
+        // In the one text for all, added light says so before the haze, and only a solid pixel gets its look after it.
+        let every = every_look();
+        let at = |what: &str| (every.matches(what).count() == 1).then(|| every.find(what).unwrap()).expect(what);
+        let (adds, haze, look) = (at("ws_adds = ((v.ids.z >> 24u) & 32u) != 0u;"), at("light = ws_fog(light, p, z);"), at("alpha = ws_look_here("));
+        assert!(adds < haze && haze < look);
         // A zone's leaf that comes softly: each of the four places is there once, whatever moves and mirrors.
         for moves in [false, true] {
             let code = group(&[shader("leaf", moves), shader("fern", false)], Alpha::Mask);
