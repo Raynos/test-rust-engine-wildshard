@@ -101,6 +101,8 @@ pub struct Params {
     pub packs: Option<u32>,
     /// KB that nobody wants between two pieces of one request, at most.
     pub gap: Option<u32>,
+    /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `loads_gently`.
+    pub gently: Option<bool>,
     /// Until one can fly, only what that needs is asked for.
     pub only: bool,
     /// Until one can fly, so many times as much counts an outline that is wrong against the sky.
@@ -250,6 +252,7 @@ impl Default for Params {
             compiles: 4,
             packs: None,
             gap: None,
+            gently: None,
             only: false,
             sky: 1.0,
             shown: 7.5,
@@ -478,6 +481,7 @@ impl Params {
             "compiles" => self.compiles = between(value, 1, 48)?,
             "packs" => self.packs = Some(between(value, 1, 64)?),
             "gap" => self.gap = Some(between(value, 0, 64)?),
+            "gently" => self.gently = Some(value != "0"),
             "only" => self.only = on()?,
             "sky" => self.sky = between(value, 1.0, 4.0)?,
             "mist" => self.mist = between(value, 0.0, 10.0)?,
@@ -599,6 +603,12 @@ pub fn loaders_of(name: &str, low: bool) -> u32 {
     if low && is_safaris(name) { 1 } else { 4 }
 }
 
+/// Whether little is loaded ahead at once in the browser that calls itself `name`: with low graphics on an iPhone, for the same
+/// reason. How much a full line takes from a hot one's pictures nobody has measured yet.
+pub fn loads_gently(name: &str, low: bool) -> bool {
+    low && is_safaris(name)
+}
+
 /// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
 /// while its card makes one, on a Mac as on a phone: an iPhone 13 flew 57 s after a first visit began, and with a helper
 /// after 9. Every browser on an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
@@ -685,13 +695,14 @@ mod tests {
             format!("{mac} {KIT} Version/27.2 Safari/605.1.15"),
         ];
         assert!(safari.iter().all(|name| makers_of(name) == 1 && loaders_of(name, true) == 1 && loaders_of(name, false) == 4));
+        assert!(safari.iter().all(|name| loads_gently(name, true) && !loads_gently(name, false)));
         let others = [
             format!("{mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"),
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36".into(),
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) Gecko/20100101 Firefox/148.0".into(),
         ];
         // An Android phone has the pools of a card that takes more, and as many loaders as a computer.
-        assert!(others.iter().all(|name| makers_of(name) == 0 && loaders_of(name, true) == 4));
+        assert!(others.iter().all(|name| makers_of(name) == 0 && loaders_of(name, true) == 4 && !loads_gently(name, true)));
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }

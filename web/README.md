@@ -148,6 +148,9 @@ repeats what they say.
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4; 1 in low graphics   |
 |                 |          | in Safari's engine, so on every iPhone         |
+| `gently`        | 0        | 1: at most 4 requests of 4 MB go ahead, and    |
+|                 |          | none beside what is wanted; 1 in low graphics  |
+|                 |          | in Safari's engine                             |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |

@@ -80,14 +80,12 @@ self.onmessage = async ({ data }) => {
     open().catch(() => {}).then(() => self.postMessage({ here: true })); // what went wrong is heard below
     return;
   }
-  let why = "", from = performance.now();
+  let why = "";
   try {
-    const d = await open();
-    from = performance.now();
-    await make(d, data);
+    await make(await open(), data);
   } catch (error) {
     why = String(error?.message ?? error);
   }
   // Whatever went wrong, the card that draws makes it too and says so itself.
-  self.postMessage({ id: data.id, why, ms: performance.now() - from });
+  self.postMessage({ id: data.id, why });
 };

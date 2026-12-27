@@ -226,23 +226,6 @@ pub struct PipelineManager {
     last_error: Option<String>,
     /// Nobody flies yet, so a frame may be late.
     hurries: bool,
-    /// Pictures keep coming late. Then what something else stands in for waits: after each one, for as long as that took.
-    /// Making shaders warms a phone, and a hot one has less than half its power for the pictures.
-    pub is_late: bool,
-    /// Until then nothing of that kind is begun while pictures are late, in milliseconds.
-    calm_until: f64,
-}
-
-/// The longest rest: one may have waited behind the heroes' shaders, too. A hot iPhone 13 takes 3 to 5 s for one.
-const CALM_MOST_MS: f64 = 6000.0;
-
-/// For what is cut out a look that zones share stands in until it is there (`comes_softly`), and for a sky its neighbour's.
-fn can_wait(variant: u8) -> bool {
-    variant & SKY != 0 || is_cut_out(variant)
-}
-
-fn is_cut_out(variant: u8) -> bool {
-    variant & SKY == 0 && Variant::from_bits(variant & 7).alpha == Alpha::Mask
 }
 
 impl PipelineManager {
@@ -258,8 +241,6 @@ impl PipelineManager {
             log: VecDeque::with_capacity(JOB_LOG),
             last_error: None,
             hurries: true,
-            is_late: false,
-            calm_until: 0.0,
         }
     }
 
@@ -428,9 +409,6 @@ impl PipelineManager {
                 self.pipelines[i] = done.result.ok();
                 self.records[i].finished = done.at;
                 self.records[i].finish_cost = (now_ms() - begin) as f32;
-                if self.scheduler.key(ticket.handle).is_some_and(|k| can_wait(k.variant)) {
-                    self.calm_until = begin + (done.at - self.records[i].started).min(CALM_MOST_MS);
-                }
             }
             Finish::Stale => {}
             Finish::Failed => {
@@ -460,8 +438,7 @@ impl PipelineManager {
         let Some(job) = self.browser.jobs.iter().position(|j| j.ticket.is_none()) else {
             return false;
         };
-        let rests = self.softly && self.is_late && begin < self.calm_until;
-        let Some(start) = self.scheduler.next_start_of(frame, |key| !rests || !can_wait(key.variant)) else {
+        let Some(start) = self.scheduler.next_start(frame) else {
             return false;
         };
         if let Some(old) = start.evict {
@@ -477,7 +454,8 @@ impl PipelineManager {
         let code = uses
             .changes()
             .fold(code.clone(), |code, (from, to)| code.replace(from, to));
-        let code = match self.softly && is_cut_out(key.variant) {
+        let is_cut_out = key.variant & SKY == 0 && Variant::from_bits(key.variant & 7).alpha == Alpha::Mask;
+        let code = match self.softly && is_cut_out {
             true => comes_softly().iter().fold(code, |code, (from, to)| code.replace(from, to)),
             false => code,
         };

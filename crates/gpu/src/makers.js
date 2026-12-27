@@ -68,7 +68,6 @@ const done = (helper, data) => {
   const { job } = helper;
   if (job?.what.id !== data.id) return;
   clearTimeout(helper.silent);
-  job.ms = data.ms;
   job.taken = () => {
     helper.job = null;
     give();
@@ -121,7 +120,7 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
     }).then((why) => {
       const helped = performance.now(), made = make.call(this, d);
       // Only `fresh.js` listens.
-      made.then(() => device.says?.postMessage({ helper_ms: helped - from, own_ms: performance.now() - helped, at: helped, why, its_ms: job.ms }), () => {}).then(() => job.taken());
+      made.then(() => device.says?.postMessage({ helper_ms: helped - from, own_ms: performance.now() - helped, at: helped, why }), () => {}).then(() => job.taken());
       return made;
     });
   };

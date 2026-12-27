@@ -86,7 +86,6 @@ pub mod steering;
 pub mod steps;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
-pub mod strain;
 pub mod tally;
 pub mod under;
 pub mod ups;

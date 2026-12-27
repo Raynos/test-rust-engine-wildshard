@@ -250,7 +250,7 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
-        (first, files, gap): (&[u32], JsValue, Option<f64>),
+        (first, files, gap, gently): (&[u32], JsValue, Option<f64>, bool),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
@@ -258,6 +258,7 @@ impl Fetcher {
         // Beside the fronts only coarse looks come: see `has_opened`.
         line.open_first(f64::INFINITY);
         line.sharpens(true);
+        line.gently(gently);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         if let Some(kb) = gap {
@@ -1088,6 +1089,7 @@ impl Fetcher {
             let (now, mut answers) = (now_ms() / 1000.0, self.answers.borrow_mut());
             answers.retain(|a| now - a[0] < LATELY);
             answers.push([now, first_byte]);
+            self.line.borrow_mut().answered(first_byte, now);
         }
         let body = answer.body().ok_or("an empty answer")?;
         let reader: ReadableStreamDefaultReader = body.get_reader().unchecked_into();
@@ -1132,7 +1134,7 @@ impl Fetcher {
                 // So much less is under way, so what waited for that may go.
                 self.pump();
             }
-            self.measure(held.len(), first_byte);
+            self.measure(held.len());
         }
         // All of it is here. Its end comes with the last bytes or right behind them, and a request that isn't read to
         // its end is one that the browser breaks off.
@@ -1229,14 +1231,14 @@ impl Fetcher {
         self.steps.tell("too_much", obj(&say).into());
     }
 
-    fn measure(&self, bytes: usize, first_byte: f64) {
+    fn measure(&self, bytes: usize) {
         let now = now_ms() / 1000.0;
         self.came.set(self.came.get() + bytes as f64);
         let time = now - self.since.get();
         if time >= 0.5 {
             let rate = self.came.replace(0.0) / time;
             self.since.set(now);
-            self.line.borrow_mut().measured(rate, first_byte);
+            self.line.borrow_mut().measured(rate);
             // Whoever waits for a page can see that the line isn't dead.
             self.tell_rest(rate);
         }

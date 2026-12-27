@@ -2094,7 +2094,7 @@ async fn open(
                 lines,
                 (keeper, stash),
                 tally,
-                (&now, known, get(data, "gap").as_f64()),
+                (&now, known, get(data, "gap").as_f64(), get(data, "gently").is_truthy()),
             ));
             (files, Some(layout))
         }
