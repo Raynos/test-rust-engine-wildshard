@@ -99,12 +99,16 @@ memory goal grew on 27 December.
 4. **Under water in Driftwood:** a camera that stays, the Deep open to explore, the manta. The mount button never brings a stand-in:
    the zone's own mount that fits the place, or nothing.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
-6. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
+6. **No zone in the engine.** Two reviews of 27 December gave the engine 6 of 10: it streams real zone files, but mounts, heroes, some
+   light, one meadow, the menu, the map and the music are lists by zone name. All of it moves into the zones, and a test fails on any
+   name in `crates/` and `web/`. Done when a made-up zone in a git repo of its own gets hero, mount, light, map and music without a
+   change here, and when renaming one of ours changes nothing. Then one checked upload per zone, with all its side files.
+7. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
    tighter places) is measured on all ten, Sky Reach, Cratefall and Brasscap first. What changes no picture goes in. For the rest
    Jake sees pairs and decides. He set this aside on 26 December and asked for it again on the 27th.
-7. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
-8. **The city goes online** when size, speed and pictures hold.
-9. **Real devices:** the iPhone without its cable, an Android phone.
+8. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
+9. **The city goes online** when size, speed and pictures hold.
+10. **Real devices:** the iPhone without its cable, an Android phone.
 
 **Beside all of these runs [the memory plan](memory-plan.md).** Its steps ride with whichever release they are ready for.
 
