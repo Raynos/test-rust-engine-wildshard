@@ -689,6 +689,7 @@ interface Results1 {
     worst_missed_in_a_row: number;
     skipped: number;             // not drawn: the graphics card was 4 frames behind
     drawn: number;               // the others. `count` and `fps` count both
+    moved: number;               // of those drawn: the world's last picture, moved. See `between`
     most_allocations: number;    // Rust memory allocations in the worst frame
     gap_ms: Spread; cpu_ms: Spread; gpu_ms: Spread;
     // Where cpu_ms went, for the frames that were drawn. move: the camera and who walks. stream: what to
@@ -775,9 +776,9 @@ interface Results1 {
 ```
 
 `flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
-became ready, 16 the frame was skipped, 32 a group was first shown. `gpu_ms` is -1 in
-`series` until the card has answered, and for good unless its clock runs: see `clock`. The page keeps the
-last 131,072 frames and 16,384 compiles.
+became ready, 16 the frame was skipped, 32 a group was first shown, 64 the world's last picture
+was moved (`between`). `gpu_ms` is -1 in `series` until the card has answered, and for good unless
+its clock runs: see `clock`. The page keeps the last 131,072 frames and 16,384 compiles.
 
 `requestAnimationFrame` times show when our code ran, not what reached the glass. Judge
 dropped frames with `tools/flight`.

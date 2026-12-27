@@ -1586,6 +1586,7 @@ impl App {
             (flag::READY, report.work.became_ready > 0),
             (flag::SKIPPED, !report.drawn),
             (flag::FIRST_USE, first_use),
+            (flag::MOVED, report.drawn && self.whole_ago > 0),
         ] {
             flags |= if on { bit } else { 0 };
         }
