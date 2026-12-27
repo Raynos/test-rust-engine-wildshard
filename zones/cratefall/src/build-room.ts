@@ -58,8 +58,8 @@ const FAR_IN: Record<string, number> = { dl_in: 1, dl_stage: 2, dl_bilge: 3, hw_
 
 /** (The Crown's crane follows a visitor about with its load. Nobody is here, so it waits at the wall, clear of the hall's name.) */
 
-/** The one hour it always is here. */
-export const HOUR = Number(process.env.CRATEFALL_HOUR ?? 8.2);
+/** The one hour it always is here: the room's own when somebody begins (its src/systems/state.ts). shaders/sky.ts and common.ts hold numbers of this hour. */
+export const HOUR = Number(process.env.CRATEFALL_HOUR ?? 9.3);
 
 export async function buildRoom() {
   const chance = Math.random, back = useFiles(), trouble: string[] = [], quiet = { log: console.log, info: console.info, warn: console.warn };

@@ -1,6 +1,6 @@
 # Cratefall
 
-A quarry works and its town, Brasswick, at ten past eight on a clear morning. Ported from the
+A quarry works and its town, Brasswick, at twenty past nine on a clear morning, the hour at which the room begins. Ported from the
 clean room at the commit in `source.json`; the room's code is in `src/room`, and only `zone.ts`,
 `src/*.ts`, `src/cuts` and `shaders` are this zone's own.
 

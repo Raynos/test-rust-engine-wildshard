@@ -3,8 +3,8 @@ import { Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Space } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { roomGrade } from './src/grade.ts';
-import { HAZE, HAZE_COLOUR } from './shaders/common.ts';
-import { sky } from './shaders/sky.ts';
+import { HAZE } from './shaders/common.ts';
+import { SKY, sky } from './shaders/sky.ts';
 import { grass } from './shaders/things.ts';
 
 /** What the room lets somebody climb. */
@@ -15,6 +15,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   const [{ buildRoom }, { convert, INDOORS, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }, { doors }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts'), import('./src/doors.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
+  for (const [k, want] of Object.entries(SKY)) { const got = (room.light.sky as Record<string, any>)[k]; if ([want].flat().some((v: number, i: number) => Math.abs(v - [got].flat()[i]) > 2e-4)) throw new Error(`cratefall: shaders/sky.ts says ${k} is ${want}, the room at this hour says ${got}`); }
   const spaces = {} as Record<(typeof PLACES)[number], Space>;
   const worlds = Object.fromEntries(PLACES.map((p) => [p, Object.assign(new Group(), { name: p })])) as Record<(typeof PLACES)[number], Group>;
   for (const p of PLACES) {
@@ -22,7 +23,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     space.sun({ towards: l.towards, colour: plain(l.sun) }); space.ambient(plain(l.up), plain(l.down)); space.exposure(l.exposure); space.glow(.32); space.grade(roomGrade(l));
     if (p === 'outside') {
       space.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground), shader: surface(sky, { noise: maps.world.noise, cards: cloudPicture(room.scene, room.light.sky) }) });
-      space.fog({ colour: plain(HAZE_COLOUR), density: HAZE.even, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
+      space.fog({ colour: plain(HAZE.colour), low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most, sun: { colour: plain(HAZE.sun), power: HAZE.power } });
     } else {
       space.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground) });
       space.fog({ colour: plain(l.fog), low: { density: l.fogDensity + l.fogEven, height: 1e6 } });

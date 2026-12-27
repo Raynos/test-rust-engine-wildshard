@@ -3,9 +3,9 @@
 import { num, shader, v3 } from './common.ts';
 
 export interface SkyRow { sunDir: readonly number[]; zenith: readonly number[]; horizon: readonly number[]; haze: readonly number[]; sunColor: readonly number[]; sunset: number; ridge: readonly number[]; cirrus: number; cloudLit: readonly number[] }
-/** Read from the room's own code by src/light.ts at 8.2; `check` there fails if they part. */
+/** Read from the room's own code by src/light.ts at 9.3; zone.ts stops the build if the two part. */
 export const SKY: SkyRow = {
-  sunDir: [.778, .5087, .3687], zenith: [.0879, .1948, .3251], horizon: [.7424, .6359, .4718], haze: [.8005, .5963, .3906], sunColor: [1, .5906, .268], sunset: .3846, ridge: [.2334, .2418, .2426], cirrus: .3, cloudLit: [1, .8974, .7263],
+  sunDir: [.599, .6713, .4365], zenith: [.056, .1744, .366], horizon: [.5825, .6252, .6364], haze: [.6624, .6317, .5718], sunColor: [1, .7507, .4986], sunset: .1653, ridge: [.1786, .2317, .3018], cirrus: .3, cloudLit: [1, .9559, .8824],
 };
 const S = SKY, warm = Math.min(1, Math.max(0, (S.horizon[0] - S.horizon[2]) * 2.2)), l = S.horizon[0] * .3 + S.horizon[1] * .5 + S.horizon[2] * .2, mid = [.86, .95, 1.12].map((k, i) => (S.zenith[i] + l * k) / 2);
 const mix = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);

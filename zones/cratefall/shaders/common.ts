@@ -10,11 +10,11 @@ export const v3 = (v: readonly number[]): string => `vec3f(${v.map(n).join(', ')
 /** An sRGB colour as linear light. */
 export const hex = (c: number): string => v3([c >> 16, c >> 8 & 255, c & 255].map((b) => { const x = b / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }));
 
-/** The engine's haze that comes nearest to the room's: an even part, and one that thins with height. */
-export const HAZE = { even: .00125, low: .00207 * Math.exp(-.1), height: 20, most: .97, far: 200 } as const;
-/** The room's air at this hour (src/light.ts): far things turn to `deep`. */
-export const AIR = { fog: [.8393, .6383, .4168], deep: [.3679, .3786, .3827], rate: .0028 } as const;
-export const HAZE_COLOUR = AIR.fog.map((v, i) => v + (AIR.deep[i] - v) * (1 - Math.exp(-HAZE.far * AIR.rate)));
+/**
+ * The engine's haze that comes nearest to the room's at 9.3 (its gfx/material.ts, yardFog: pale near by, bluer far off, warm towards the sun).
+ * Fitted on lit and shaded rock and grass from 50 to 460 m, all round and up to 80 m high: off by 4.2 steps of 255 (rms), where one colour was off by 13.
+ */
+export const HAZE = { colour: [.3558, .3704, .3641], low: .002742, height: 59.1, most: .97, sun: [.6522, .5016, .3322], power: 10 } as const;
 
 const PIECES = {
   /** The room's tiling noise at a place, blurred to fit the pixel. */
