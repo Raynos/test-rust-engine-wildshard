@@ -29,12 +29,12 @@ export function round(bits: readonly Bit[], from: number): Bit[] | undefined {
 
 /** That game faces -z and the engine +z. */
 export const turned = (yaw: number): number => yaw + Math.PI;
-/** How high the ground of the zone is where that game has somebody at `y`. Its roads are graded a little otherwise. `off`: by how much, a step before. */
-export function floorAt(ground: Ground, x: number, y: number, z: number, off = 0): number | undefined { return ground.under(x, z, y + off + 0.42, 0.9) ?? ground.under(x, z, y + 1, 2.4) ?? ground.under(x, z, y + 5, 14); }
+/** How high the ground of the zone is where that game has somebody at `y`. Its roads are graded a little otherwise. What lies on the ground is walked through there too, so only what is lower than a step counts first. */
+export function floorAt(ground: Ground, x: number, y: number, z: number): number | undefined { return ground.under(x, z, y + 0.25, 0.75) ?? ground.under(x, z, y + 1, 2.4) ?? ground.under(x, z, y + 5, 14); }
 
 /** A way with no more steps than it needs: nowhere further off than some centimetres, and never a tenth of a second. */
 export function wayOf(ground: Ground, frames: readonly Frame[], end: { x: number; z: number }, longest = 5): Step[] | undefined {
-  let off = 0; const all = [...frames, { ...frames.at(-1)!, x: end.x, z: end.z }].filter((_, i, a) => i % 3 === 0 || i === a.length - 1).map((f) => { const y = floorAt(ground, f.x, f.y, f.z, off); if (y !== undefined) off = y - f.y; return { ...f, y }; });
+  const all = [...frames, { ...frames.at(-1)!, x: end.x, z: end.z }].filter((_, i, a) => i % 3 === 0 || i === a.length - 1).map((f) => ({ ...f, y: floorAt(ground, f.x, f.y, f.z) }));
   if (all.some((f) => f.y === undefined)) return undefined;
   const out: number[] = [0], dt = 3 / RATE;
   const fits = (a: number, b: number): boolean => {

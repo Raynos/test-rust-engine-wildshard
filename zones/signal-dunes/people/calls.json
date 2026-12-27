@@ -1,0 +1,338 @@
+{
+ "about": "What the residents call out to whoever comes by, without a talk. The engine has no such words yet, so nothing reads this file. The words and the rules are that game's own (src/quests/content/npcDialogue.ts, src/worldlogic/npcs.ts).",
+ "rule": {
+  "metres": 6,
+  "comes": "once, when somebody comes within that distance, and not during a talk",
+  "firstAfterSeconds": [
+   8,
+   18
+  ],
+  "againAfterSeconds": [
+   50,
+   80
+  ]
+ },
+ "when": "Without `when`: always. The others are later in the story; of the flags only `imra_at_lastwater` holds in our zone.",
+ "who": [
+  {
+   "id": "rahe",
+   "name": "Tamsin Rahe",
+   "calls": [
+    {
+     "says": [
+      "Water for the camels first.",
+      "Nobody sleeps on the wall.",
+      "Count the loads twice.",
+      "Fenn, your prices.",
+      "Another string due tonight. Due."
+     ]
+    },
+    {
+     "when": {
+      "flagMin": {
+       "voices_lit": 1
+      }
+     },
+     "says": [
+      "Hear that? Like a kettle, very far off.",
+      "The old ones say the spires sang them to sleep."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_awake",
+      "noFlag": "sleeper_defeated"
+     },
+     "says": [
+      "South gate. Go. Go!",
+      "Leave the furniture!",
+      "Keep the children off the wall."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_defeated"
+     },
+     "says": [
+      "Ticked. Ticked. Ticked.",
+      "Quiet night. I could get used to it."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nettle",
+   "name": "Old Nettle",
+   "calls": [
+    {
+     "says": [
+      "Rope that listens.",
+      "Mind the drying rack.",
+      "Nine strands, one opinion.",
+      "Too long? There is no such thing.",
+      "Hm. Frayed."
+     ]
+    },
+    {
+     "when": {
+      "flagMin": {
+       "voices_lit": 4
+      }
+     },
+     "says": [
+      "Stop humming. You. The braid."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_awake",
+      "noFlag": "sleeper_defeated"
+     },
+     "says": [
+      "Not leaving.",
+      "Let it come. I have whips."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "brask",
+   "name": "Brask Irontongue",
+   "calls": [
+    {
+     "says": [
+      "Never the wrong one twice.",
+      "Barrels, strings, edges.",
+      "Touch it, you bought it.",
+      "Hm. Needs a better grip.",
+      "Boy! The kites!"
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_awake",
+      "noFlag": "sleeper_defeated"
+     },
+     "says": [
+      "Take it, take it. Pay later.",
+      "Somebody hold this. No, the other end."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_defeated"
+     },
+     "says": [
+      "Prices are back to normal. Normal for me."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fenn",
+   "name": "Dalia Fenn",
+   "calls": [
+    {
+     "says": [
+      "Water! Cold water!",
+      "Salt-cake, fresh this morning. This week.",
+      "Shot and arrows, by the bundle.",
+      "No credit.",
+      "Fine. A little credit."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_awake",
+      "noFlag": "sleeper_defeated"
+     },
+     "says": [
+      "Take a skin. Take two."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_defeated"
+     },
+     "says": [
+      "Half price! Today only!"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hask",
+   "name": "Hask",
+   "calls": [
+    {
+     "says": [
+      "Easy. Easy.",
+      "Who left the gate open?",
+      "She bites. Only people.",
+      "Feed is extra.",
+      "Mind the back end."
+     ]
+    },
+    {
+     "when": {
+      "flagMin": {
+       "voices_lit": 4
+      }
+     },
+     "says": [
+      "Shh. Shh. Nothing there."
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_awake",
+      "noFlag": "sleeper_defeated"
+     },
+     "says": [
+      "Hold them! Hold them!"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "onnoway",
+   "name": "Per Onnoway",
+   "calls": [
+    {
+     "says": [
+      "Five lines. Four voices.",
+      "Hm. No. Hm.",
+      "Not now, I have it. I had it.",
+      "The ink is dry again.",
+      "Eleven years."
+     ]
+    },
+    {
+     "when": {
+      "flagMin": {
+       "voices_lit": 1
+      }
+     },
+     "says": [
+      "Listen. There. Hear it?"
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_awake",
+      "noFlag": "sleeper_defeated"
+     },
+     "says": [
+      "It was a lullaby. A lullaby!"
+     ]
+    },
+    {
+     "when": {
+      "flag": "sleeper_defeated"
+     },
+     "says": [
+      "The fifth line is the longest."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "imra",
+   "name": "Imra Voss",
+   "calls": [
+    {
+     "when": {
+      "flag": "imra_at_lastwater"
+     },
+     "says": [
+      "Old Salt would have smelled it coming.",
+      "Twenty years.",
+      "Leg is fine.",
+      "First light. Always first light.",
+      "Load it twice."
+     ]
+    },
+    {
+     "when": {
+      "atStep": {
+       "quest": "main_01_dead_air",
+       "step": "first_sight"
+      },
+      "noFlag": "imra_at_lastwater"
+     },
+     "says": [
+      "Go on.",
+      "I will follow.",
+      "Forty camels."
+     ]
+    },
+    {
+     "when": {
+      "beforeStep": {
+       "quest": "main_01_dead_air",
+       "step": "imra"
+      }
+     },
+     "says": [
+      "Mind the claws.",
+      "Keep clear of the axle."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ysolde",
+   "name": "Kite-Mother Ysolde",
+   "calls": [
+    {
+     "says": [
+      "Hsst. Off.",
+      "Good bird.",
+      "Wind is turning.",
+      "Do not touch the eggs."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "jun",
+   "name": "Jun Marrow",
+   "calls": [
+    {
+     "says": [
+      "One, two, three...",
+      "Strike.",
+      "Cut, stack, count.",
+      "Flat! Flat!"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "kesh",
+   "name": "Kesh",
+   "calls": [
+    {
+     "says": [
+      "Watch the rim.",
+      "Glint. Down.",
+      "Nobody followed you?"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pilgrim",
+   "name": "The Listening Pilgrim",
+   "calls": [
+    {
+     "says": [
+      "Shh.",
+      "Do you hear it?",
+      "Once a year, my mother said."
+     ]
+    }
+   ]
+  }
+ ]
+}
