@@ -1,6 +1,5 @@
 // Pictures of a pack through viewer/, from the same fixed cameras as the clean room.
 //   node tools/shoot-zone.ts <pack slug> <output folder> [camera,camera|all] [times.json]
-// CAMERAS=travel photographs the full version from the travel version's cameras, for before and after.
 // SOFT=1 draws on Chrome's software adapter, without the graphics card, and refuses to draw on any other.
 // FRESH=1 uses the shaders as they are in shaders/ now, not the ones in the pack.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -9,7 +8,7 @@ import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serve } from './serve.ts';
 const [pack = 'brasscap', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2);
 // CAMERAS=file.json looks from other places.
-const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL(pack.endsWith('.travel') ? 'travel-cameras.json' : 'room-cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
+const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('room-cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
 const { port, close } = await serve();
 mkdirSync(out, { recursive: true });
 const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--enable-unsafe-webgpu', '--hide-scrollbars', ...(process.env.SOFT ? ['--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader'] : [])] });

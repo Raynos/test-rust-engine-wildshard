@@ -1,23 +1,21 @@
 # Pine Hollow
 
-The clean-room Pine Hollow as an Engine 2 zone, world only. `source.json` names the room's commit.
-`wshard build pine-hollow` makes the full version, `--variant travel` the one for the grid.
+The clean-room Pine Hollow as an Engine 2 zone, world only and in its own shape. `source.json` names the
+room's commit. What the zone changes in the room's code is marked `(ours: ...)`.
 
-## How it stands (2026-12-22)
+## How it stands
 
-- Colours match the room at the floor, ferns, river bank and roof. Missing: the room's sun flecks,
-  warm haze and light shafts.
-- **With town, mines and hollow:** 76.0 MB as a file (65.8 in the new form, 32 of them pictures).
-  Checked clean with the cook as of 68ef469: no crack, no gap on the border. All 192 walks get to the end.
-- **Still too heavy:** by `cost --limits` a grid of such zones takes 105% of the triangles from 400 m
-  and 114% from the ground; 85% is the goal. Forest and land weigh most.
-- The new far trees haven't been looked at in the engine since they were moved inside the full ones.
+- **When**: the end of the story, with the bridge, the mill and the forge mended.
+- **Tints** of the wood and stone kit, plain colours and lamp light stand on the points (`src/fold.ts`), so
+  things of one kind are one model. What leaves soon is in squares of 120 m.
+- **Missing**: the room's sun flecks, warm haze and light shafts; rings of rain, ripples where things
+  stand in the water, the broken glint of a torch on it, tufts of different height.
+- **Canoe and zipline** stand there and can't be ridden.
 - **Pictures** have one size each, in `src/pictures.ts`; none is stored twice.
 - **Nothing grows** on what is built or in the ways down (`src/bare.ts`): the plants' maps have a point
   every 2 m and would spread there.
-- 400 walks met one place on the west road ring (-218, 9, -95) that nobody gets out of.
 
-## What stands for a tree far away (travel version; `src/forest.ts`, `src/middle.ts`)
+## What stands for a tree far away (`src/forest.ts`, `src/middle.ts`)
 
 One stand-in inside the other. Past 240 m the engine draws baked points, so no shader can hide a
 stand-in there: it has to lie inside what it stands for.

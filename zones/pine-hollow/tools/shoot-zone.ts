@@ -14,7 +14,7 @@ const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, fla
 try {
   await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   if (process.env.SOFT) {
-    await chrome.goto(`http://127.0.0.1:${port}/none`);
+    await chrome.goto(`http://127.0.0.1:${port}/helpers.wgsl`);
     const made = await chrome.evaluate(`(async () => (await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }))?.info.architecture ?? 'none')()`);
     if (made !== 'swiftshader') throw new Error(`SOFT=1 was asked for, and the adapter is '${made}'`);
   }
