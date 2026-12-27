@@ -377,6 +377,7 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
     let instance_count = batches.iter().map(|b| b.instances.len()).sum::<usize>();
     lap("placements");
 
+    let kept_to = lists.iter().flatten().filter_map(|p| loaded_to(models[p.model])).fold(0.0, f32::max);
     // What a round changes by holding a border is made anew in each, and nothing else.
     let mut open = options.open.clone();
     let mut once = None;
@@ -390,7 +391,10 @@ pub fn cook_again(bytes: &[u8], options: &Options, again: &mut dyn FnMut(&[u8]) 
         // What ends far away hangs from the zone's last group, together with the models it places,
         // so it has to end well within that group's reach. Larger movers are in the world file.
         if let Some(top) = zone_dag.top_group {
-            let most = zone_dag.groups[top].error * stream::meta::BAND * stream::meta::BAND * 0.98;
+            let share = stream::meta::BAND * stream::meta::BAND * 0.98;
+            // The better the last shape is, the nearer it could take over. What an author keeps loaded further than that comes first.
+            zone_dag.last_from(kept_to / K_OVER_LIMIT / share);
+            let most = zone_dag.groups[top].error * share;
             for g in &mut zone_dag.groups {
                 if g.batch.is_some_and(|b| batches[b].fades) {
                     g.error = g.error.min(most);

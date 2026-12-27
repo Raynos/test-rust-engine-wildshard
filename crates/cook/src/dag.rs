@@ -186,6 +186,16 @@ pub struct FarLeft {
 }
 
 impl Dag {
+    /// The last shape takes over no nearer than where an error of so many metres shows, though it may be better than that.
+    pub fn last_from(&mut self, error: f32) {
+        let Some(top) = self.top_group else { return };
+        let error = error.min(tier_error(LAST_TIER + 1));
+        if self.groups[top].error < error {
+            self.groups[top].error = error;
+            self.top.iter_mut().for_each(|c| c.source_error = error);
+        }
+    }
+
     /// Puts the spheres of a model's groups inside the sphere around its points. A sphere around spheres is wider than what
     /// they hold, more so with every step, and the page takes the model's own for its size: a wall of 500 m that ends far away
     /// began to shrink at 288 m instead of 314. Spheres stay nested, and each still holds all its group has.
