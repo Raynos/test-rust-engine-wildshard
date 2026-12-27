@@ -39,7 +39,7 @@ function pictures(size: number): { colour: Texture; mask: Texture } {
     c = mix3(c, soil.map((v) => v * DEEP.soil), soilHere);
     const w = 0.91 + 0.13 * nA + 0.1 * nB, d = 0.75 + 0.3 * grit;
     c = mix3(c, mix3([0.2 * d, 0.135 * d, 0.06 * d], [0.47 * w, 0.325 * w, 0.105 * w], 0.5).map((v) => v * DEEP.corn), wheat);
-    c = mix3(c, [0.05, 0.085, 0.03], flax * 0.8);
+    c = mix3(c, [0.09, 0.15, 0.05], flax * 0.8);
     // Rock where it is too steep to hold turf, and dark lips along the cracks.
     const bed = noise(height(x, z) * 1.7 + noise(x * 0.3, z * 0.3) * 2, x * 0.07 + z * 0.06);
     let rock = mix3([0.17, 0.145, 0.12], [0.39, 0.34, 0.275], bed * 0.7 + grit * 0.3);

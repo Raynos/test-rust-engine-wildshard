@@ -12,10 +12,10 @@ export const AIR = { grass: [1.7, 1.55, 0.9], corn: [1.8, 1.88, 1.6], from: 60, 
 /** Metres of grass at which the mask's red is full. */
 export const TALLEST = 0.26;
 /** The earth that a thin lawn leaves open, and the metres over which it closes. */
-export const THIN = { from: 14, to: 45, earth: [0.102, 0.067, 0.038] } as const;
+export const THIN = { from: 14, to: 45, earth: [0.1625, 0.1085, 0.0635] } as const;
 /** Metres from the eye over which the dark between the blades goes. */
 const DEEP_TO = [8, 34] as const;
-export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: [0.08, 0.05, 0.03], gravel: [0.187, 0.136, 0.082] } as const;
+export const LAWN = { under: [0.54, 0.6, 0.3], tone: [1.85, 1.42, 0.4], from: 9, to: 32, soil: [0.1175, 0.0725, 0.044], gravel: [0.2675, 0.195, 0.1175] } as const;
 export const TALL = { under: [0.78, 0.75, 0.42], tone: [1.25, 1.15, 0.6], from: 14, to: 45 } as const;
 const AIR_CODE = `smoothstep(${AIR.from.toFixed(1)}, ${AIR.to.toFixed(1)}, p.dist)`, vec = (c: readonly number[]): string => `vec3f(${c.join(', ')})`;
 
@@ -265,7 +265,7 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 ${combed}  // The sun and the sky through a leaf: greener and warmer than off it.
   let through = 0.35 + 0.65 * pow(clamp(dot(-p.view, z.sun_dir.xyz) * 0.5 + 0.5, 0.0, 1.0), 3.0);
   ${turned ? '' : 'let left = p.col.a; '}var col = p.col.rgb * mix(vec3f(1.0), $air, ${AIR_CODE});
-${near}${combed ? '  col = mix(col, col * vec3f(1.35, 1.25, 1.05) + vec3f(0.007), smoothstep(0.45, 1.2, gust) * high * 0.7);\n' : ''}  let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
+${near}${combed ? '  col = mix(col, col * vec3f(1.35, 1.25, 1.05) + vec3f(0.012), smoothstep(0.45, 1.2, gust) * high * 0.7);\n' : ''}  let leaf = pow(max(col, vec3f(0.0)), vec3f(0.8)) * vec3f(1.3, 1.1, 0.5);
   s.glow = leaf * (z.sun_col.rgb * p.sun * ${turned ? '' : 'left * '}through + z.amb_up.rgb * p.sky * 0.25) * $through * 0.3183;
 ${turned ? '' : SHADED.replaceAll('p.nrm', 's.nrm')}  s.color = col; s.alpha = 1.0; s.metal = 0.0; s.lit = 0.0;
 ${MATT}  return s;
