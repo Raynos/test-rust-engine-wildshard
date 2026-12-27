@@ -24,9 +24,9 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   page before stay in it. Now the third time goes by a small page in between. On an iPhone 13 in Low, all in one tab:
   - With it, ten loads and none ended. The 4th, 7th and 10th went by the small page, and each took a new process. The page took at most
     1,235 MB, and 793 to 861 after such a trip. iOS allows 1,536
-  - Without it, with a minute's flight in each visit, seven lived and the eighth was ended for its memory
-  - When it goes by the small page, the loading picture comes 3.1 to 6.0 s after the click, otherwise 1.1 to 3.0. One can fly no later:
-    after 8.6 to 14.6 s, otherwise 8.6 to 16.5
+  - The same build without it: the eighth load was ended for its memory. The page had grown from 775 to 1,332 MB, with peaks up to 1,594
+  - The trip isn't slower: one can fly 8.6 to 14.6 s after the click, and after 14 to 18 s without it. Only the loading picture comes
+    later, after 3.1 to 6.0 s and not 1.1 to 3.0
 - **An upright phone loads its own part of the start picture,** 89 KB in place of 162, and unpacked it holds 7 MB and not 15
 - **A first visit fills the line better.** What lies ahead comes in larger pieces, and little of it until the picture is sharp. On a
   simulated line of 66 Mbit/s with 50 ms, middle of six pairs in turns: "Fly early" comes after 4.7 s and not 5.1, the picture is sharp
@@ -81,5 +81,5 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 - **On an iPhone the page sometimes grows without end.** In High once in ten late visits, by 33 MB a second until iOS ended the page. In Low
   once in 166 visits of 15 s and more, 330 minutes in all, by 16 MB a second for at least 20 s. Nobody knows the cause. The numbers
   would fit if about every second picture of the canvas were kept
-- **Safari's process for graphics grows from visit to visit in one tab,** and iOS allows it 300 MB. Without the new process it came to 265 MB over
-  eight visits. With it, it lay between 103 and 230 over ten loads
+- **Safari's process for graphics isn't helped by the new process.** Over the same loads it lay between 103 and 230 MB with it, and between 99
+  and 215 without it. iOS allows it 300, and in another round it came to 265
