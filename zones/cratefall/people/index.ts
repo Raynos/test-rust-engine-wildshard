@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BufferAttribute, Mesh, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-// @ts-expect-error three.js ships this one without types.
+// @ts-ignore: three.js ships this one without types.
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { person, readWebp, writeWebp, type Actor, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type Page, type Place, type Step } from '@engine2/sdk/life';
 import { type Dots, type Region, repack } from './repack.ts';

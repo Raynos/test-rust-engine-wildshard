@@ -1,7 +1,7 @@
 // Fewer triangles for somebody further off. Near by a body keeps its corners as the game has them. Its paint lies in many small pieces in
 // one picture, and a triangle that reaches from one piece into another shows everything between them. So further off each corner takes the
 // paint around it as its own colour, corners in one place become one, and the surface can be thinned as a whole, without holes.
-// @ts-expect-error three.js ships this one without types.
+// @ts-ignore: three.js ships this one without types.
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 
 /** A corner's kind, as look.wgsl reads it. */
