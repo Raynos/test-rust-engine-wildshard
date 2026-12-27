@@ -87,7 +87,7 @@ async function visit(files: Map<string, string | Buffer>, kept: Map<string, Resp
 
 test('a second visit fetches no file of the world again', async () => {
   const names = ofWorld(), files = site(names), kept = new Map<string, Response>();
-  for (const f of ['world.wsworld', 'world.kinds', 'world.winds', 'world.ways', 'village.floor', 'dunes.floor', 'rook.wshero']) assert.ok(names.includes(`data/${f}`), `nobody asks for ${f}: this test no longer understands how`);
+  for (const f of ['world.wsworld', 'world.kinds', 'world.winds', 'world.ways', 'world.grain', 'village.floor', 'dunes.floor', 'rook.wshero']) assert.ok(names.includes(`data/${f}`), `nobody asks for ${f}: this test no longer understands how`);
   const asks = names.filter((n) => !ENGINES.test(n)).map((n) => `data/${named(n.slice(5))}`);
   const first = await visit(files, kept, asks), second = await visit(files, kept, asks);
   for (const n of asks) assert.ok(first.includes(n), `${n} has to come once`);

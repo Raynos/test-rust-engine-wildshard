@@ -40,6 +40,8 @@ export function inEngine(text: string): string[] {
   for (const m of bare.matchAll(/"(\.\/[^"\s]+)"/g)) found.push(m[1]!.replace(/\{[^}]*\}/g, '*'));
   // `p.beside(name, "wsworld")`, `beside(&made, name, "tables")` and, beside the world's file, `with(url, &made, "kinds")`: all in `params.rs`.
   for (const m of bare.matchAll(/\bbeside\((?:&?[\w.]+, )?[\w:]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
+  // `self.ask(&about(kind).0, "floor")` and `self.ask("world", "grain")` in `floors.rs`, which hands both on to `beside`.
+  for (const m of bare.matchAll(/\bself\.ask\((?:"(\w+)"|[^",]+), "(\w+)"\)/g)) found.push(`data/${m[1] ?? '**'}.${m[2]}`);
   for (const m of bare.matchAll(/\bwith\(\w+, &[\w.]+, "(\w+)"\)/g)) found.push(`data/**.${m[1]}`);
   // `Coming::text("carries")`: `winds.rs` puts that behind the world's name.
   for (const m of bare.matchAll(/(?:Coming::text|Self::new)\("([a-z]+)"/g)) if (/winds|water|carries|Coming/.test(bare)) found.push(`data/**.${m[1]}`);
