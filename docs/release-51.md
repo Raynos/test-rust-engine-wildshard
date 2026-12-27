@@ -1,6 +1,6 @@
 # Release 51
 
-Built and checked on 27 December 2026, not yet online.
+Online since 27 December 2026, 15:55.
 
 One zone is new, Glowfen: 3 MB, with a floor and tables of its own. The other nine, all heroes but the manta, and the music are those of
 [release 50](release-50.md), byte for byte.
