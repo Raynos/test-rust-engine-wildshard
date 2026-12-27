@@ -109,6 +109,31 @@ The card is no slower: in the wood, the Village and Brasscap the main step took 
 middle of three turns each. In pictures of all ten zones about 0.01 % of the dots differ at most, except on Mossgate's
 wood: its fine grain hangs on the last digits of the normal, which is a half float now, so there 0.7 to 1 % differ.
 
+### Middle against large buffers in motion
+
+`pools=middle` has 32,000 shape pages instead of 49,152, 12,288 tiles instead of 16,384 and 24 instead of 39 Mi
+of the triangle list: 411 MB less. One flight through the four heaviest places, at each a rest, a full turn in 5 s and
+a rest, 200 m/s between them, 3456 x 2234, the picture's scale and the frames ahead held. Three pairs in turns on 26
+December, other work on the machine. The middle of three; detail 1 is as fine as asked for:
+
+| Where             | Land, large / middle | Copies      | Late pages    |
+|-------------------|---------------------:|------------:|--------------:|
+| Sky Reach, rest   |          1.00 / 0.65 | 1.00 / 0.85 |         0 / 0 |
+| Sky Reach, turn   |          0.88 / 0.65 | 1.00 / 0.85 |     1602 / 14 |
+| To Cratefall      |          0.86 / 0.59 | 0.98 / 0.61 |   2429 / 2806 |
+| Cratefall, rest   |          0.85 / 0.63 | 0.98 / 0.71 |    2577 / 762 |
+| Cratefall, turn   |          0.86 / 0.77 | 0.99 / 0.85 |       118 / 4 |
+| To the wood       |          1.00 / 0.91 | 1.00 / 1.00 |     188 / 250 |
+| Wood, rest        |          1.00 / 1.00 | 1.00 / 1.00 |    1027 / 375 |
+| Wood, turn        |          1.00 / 1.00 | 1.00 / 1.00 |         5 / 0 |
+| To Brasscap       |          1.00 / 1.00 | 1.00 / 1.00 |   1958 / 2894 |
+| Brasscap, rest    |          1.00 / 1.00 | 1.00 / 1.00 |   3581 / 2155 |
+| Brasscap, turn    |          1.00 / 1.00 | 1.00 / 1.00 |    1664 / 289 |
+
+Nothing was left out in any of them. Wherever detail falls, the shape pages are what is full, never the tiles. Large
+has more late pages because it asks for finer ones. So a smaller buffer costs nothing in the wood and in Brasscap, and
+a third of the land's detail in Sky Reach and Cratefall: there the shapes must take fewer pages first.
+
 ## Where it has to go
 
 | When              | All, at most | Our buffers, at most |
