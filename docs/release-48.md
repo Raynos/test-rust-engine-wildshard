@@ -11,13 +11,16 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
   tiles find room on the card, 242 of 256 by reckoning
 - **In Brasscap small plants, stones and mine things no longer throw a shadow,** as in the original room. Far rock is made of other
   triangles, as coarse as before
-- **Pine Hollow:** OPEN, from whoever cooks it
+- **Pine Hollow's conifers have sprays cut to their leaf.** Half of each card was empty, and was painted and thrown away. No spray is
+  missing. The view of the wood costs 13.05 million clocks of the graphics card, and 13.48 with 47. OPEN: what one sees of it
+- **Brasscap is quicker to draw from far off:** 9.50 million clocks and not 10.59
 - **What rides on a lift, a ferry or a train counts by where that is,** not as near all along its way. So less is loaded for things
   that are far off just now. OPEN: how much, on the card
-- **A zone's colour tables lie in the shader itself,** not in each pixel's own memory. OPEN: the memory in Pine Hollow's wood, which was
+- **A zone's colour tables lie in the shader itself,** not in each pixel's own memory. That costs no time in the wood. OPEN: the memory in Pine Hollow's wood, which was
   red in 47
-- OPEN, not in yet: where not all copies of a thing find room, they stand a little less far, and none blinks
-- OPEN, not in yet: the rest of the world fills the line better on a first visit
+- **Where not all copies of a thing find room, they stand a little less far, and none blinks.** And only copies that may show take a
+  place: at most 26,000 in Sky Reach and not 97,000. It is at most about a tenth of a millisecond dearer, three runs can't tell it
+  from nothing
 - **For whoever makes zones:** the cook names pictures that a shader reads as numbers and nobody marked. The kit refuses whole numbers
   over 2,048 on a point, which the file can't hold exactly. A cooked file says which switches the cook had, and `cook compare`
   refuses two files that were cooked with different ones
@@ -25,8 +28,7 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
 ## In the world
 
 - Loaded again by whoever comes back: Brasscap and Pine Hollow with their tables, the world file, the list of kinds and the
-  ways of those who live there. OPEN: how many MB. About 88 with today's sizes, and as with every new zone file nobody needs
-  all of it before flying
+  ways of those who live there, 87.5 MB in all. As with every new zone file, nobody needs all of it before flying
 - The eight other zones and their tables stay on the disk of whoever has them
 - The files' names end in `-48`. 47's names stay online for this one release, so a page of 47 that is still open goes on
 - Three small files of the world, 0.4 MB, come under the new name though nothing in them changed
@@ -44,4 +46,5 @@ Brasscap and Pine Hollow are cooked anew. The other eight zones, all heroes and 
   (-128, -223, 151) and (-124, -71, -66). Their slope is almost exactly the steepest one can walk, 50 degrees, and the new cook
   tilts them by about 0.1
 - Those of [release 47](release-47.md), but for `world.kinds`, which is right now. OPEN: whether the memory in the wood is, too
-- Not in: Low for phones, and pages in two buffers. Both come with 49
+- Pine Hollow is not proven to reach 120 pictures a second: its wood still costs 13.05 million clocks, and 12.4 would be the most
+- Not in: Low for phones, pages in two buffers, and the first visit that fills the line better. They come with 49
