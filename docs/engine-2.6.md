@@ -56,7 +56,11 @@ memory goal grew on 27 December.
 - **The plan:** [from 5 GB to 1.5](memory-plan.md), seven pieces of work with a budget for each. What was measured: [memory.md](memory.md).
 - **Now:** the alarm and the thin corners are online since 47, about 1 GB less in Pine Hollow's wood. 48 took off about 120 MB more. In
   50, opening a zone takes about half of what it did, and the pictures' buffer is 50 MB smaller.
-- **Next:** weigh release 50 in full, cut the streamer's lists on the iPhone, and try the largest cut: corners of two numbers.
+- **Tried on 27 December:** corners of two numbers cost three times the time, so they are out. Corners of 56 bytes in place of 80 took a
+  third less in a test page. Tighter pages of shapes: 520 MB in place of 805 by count, with no number coarser and no new files.
+- **Next:** weigh 51 in full and Pine Hollow's wood directly, 33 MB less on the iPhone (52), the smaller buffers and the loaders, then
+  the thin corners and the tighter shapes. The room they give goes to the original zones' detail first. 2.5 GB is in doubt until the
+  wood is weighed.
 
 ### 6. A real iPhone 13
 
@@ -92,21 +96,30 @@ memory goal grew on 27 December.
 
 1. **Release 49:** online since 27 December, 09:05.
 2. **Release 50:** online since 27 December, 11:15. [What is in it](release-50.md). The hidden trees and High on iPhones aren't in it.
-3. **Release 51, the original zones:** the travel versions of 22 December, with roads and thinner land, are deleted. Every zone is its
-   clean room again, in one version, at the room's newest commit. Five of eight rooms had not changed since 22 December. Brasscap,
-   Driftwood and Pine Hollow are at V3.1 now and follow one by one. Cratefall stays at V3 until its V4 is done.
-   51 takes the zones that are ready, the rest and Driftwood come with 52. Beyond each room, 274 to 281 m from its middle, runs the
-   world's own ring road, so that neighbours fit. No road of ours leads into a room.
-4. **Under water in Driftwood:** a camera that stays, the Deep open to explore, the manta. The mount button never brings a stand-in:
-   the zone's own mount that fits the place, or nothing.
+3. **Release 51, phones and groundwork,** meant for 27 December, about 15:00. PLAY gets ready on phones with the first view. Each zone
+   names its own mounts, and the manta carries people in Driftwood. Light, heroes and Mossgate's meadow come from the zones' files. A file
+   is only loaded again if it changed. Coming from 50, about 8 MB of ground pictures still load twice, once: 50's service worker never
+   kept them. Only Glowfen is a new zone.
+4. **Release 52, the original zones:** the travel versions of 22 December are deleted, every zone is its clean room again, at the room's
+   newest commit (Cratefall at V3 until its V4 is done). Each one is laid beside its room first, same eyes, at 3456 x 2234 and at
+   1920 x 1080. That held Cratefall and Signal Dunes back from 51: far rock turns smooth, water is murky or pale, the mountains behind
+   are missing. The rock is a fault of the engine: a surface that asks to keep its picture far away loses it between 150 and 500 m.
+   Beyond each room, 274 to 281 m from its middle, runs the world's own ring road. No road of ours leads into a room.
+   With it: Driftwood's real water on phones, the dive into the Deep, and the cure for iPhones: Safari deletes what a site has stored
+   when nobody touches the page in its first seconds. From 52 on, the second visit after a release loads nothing of the world again.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
+   Brasscap first. Its 103 people take 3.3 MB, a made-up zone got people without new Rust. Open: their price, pictures, voices on a phone.
 6. **No zone in the engine.** Two reviews of 27 December gave the engine 6 of 10: it streams real zone files, but mounts, heroes, some
-   light, one meadow, the menu, the map and the music are lists by zone name. All of it moves into the zones, and a test fails on any
-   name in `crates/` and `web/`. Done when a made-up zone in a git repo of its own gets hero, mount, light, map and music without a
-   change here, and when renaming one of ours changes nothing. Then one checked upload per zone, with all its side files.
-7. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
-   tighter places) is measured on all ten, Sky Reach, Cratefall and Brasscap first. What changes no picture goes in. For the rest
-   Jake sees pairs and decides. He set this aside on 26 December and asked for it again on the 27th.
+   light, one meadow, the menu, the map and the music are lists by zone name. A test counts the names in `crates/` and `web/`: 325 at the
+   start, 275 with 51, 6 in the branch for 52, whose tests are running. After that:
+   - a made-up zone in a git repo of its own gets hero, mount, light, map and music without a change here, and renaming one of ours
+     changes nothing. That repo builds already, the engine hasn't drawn it yet.
+   - one checked upload per zone with all its side files, by one command, with our two tools ready built in the kit
+   - the cook stops guessing from names what a thing is made of; the zone says it
+   - not planned: a world without end. It stays a grid of 81 x 81.
+7. **The ten zones smaller:** 392 MB in 49. By count, all that changes no picture comes to about 360, softer surfaces close by to 285 to
+   295. 240 needs fewer triangles in every zone, and one would see that. The original zones add to it: Cratefall about 5 MB, Mossgate 20.
+   What changes no picture goes into each zone when it changes anyway. For the rest Jake sees pairs of Cratefall and Pine Hollow.
 8. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
 9. **The city goes online** when size, speed and pictures hold.
 10. **Real devices:** the iPhone without its cable, an Android phone.
