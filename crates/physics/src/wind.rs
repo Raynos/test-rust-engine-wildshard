@@ -24,9 +24,11 @@ const MOUTH: f32 = 12.0;
 /// In its last metres it takes nobody new, and of two it is the one that goes their way that does.
 const ENDS: f32 = 15.0;
 const AGREES: f32 = 0.5;
-/// Without getting on for so long it goes up over what is in the way, at so many metres a second.
+/// Without getting on for so long it goes up over what is in the way, at so many metres a second. Not where its way goes
+/// down more steeply than this, as a sine: there up is back.
 const SCRAPES: f32 = 0.2;
 const CLIMBS: f32 = 6.0;
+const FALLING: f32 = -0.5;
 /// It holds on this far out, in parts of its radius, and there at least so strongly.
 const REACHES: f32 = 2.2;
 const LEAST: f32 = 0.35;
@@ -765,7 +767,8 @@ impl Blown {
             + (to.with_y(0.0) * DRAWS[0]).clamp_length_max(DRAWN[0] * far)
             + Vec3::Y * (to.y * DRAWS[1]).clamp(-DRAWN[1] * far, DRAWN[1] * far)
             + beside.with_y(0.0) * STEERS[0];
-        let want = if self.stalls > SCRAPES { want.with_y(want.y.max(CLIMBS)) } else { want };
+        let over = self.stalls > SCRAPES && ahead.y > FALLING;
+        let want = if over { want.with_y(want.y.max(CLIMBS)) } else { want };
         *velocity += (want - *velocity) * part(FOLLOWS * strong);
         velocity.y -= GRAVITY * (1.0 - (strong * 2.5).min(1.0)) * STEP;
     }
