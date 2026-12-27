@@ -112,6 +112,10 @@ pub struct Config {
     /// nanoseconds of a laptop's fast core. A longer frame may take up to twice that. It is reckoned from how much
     /// there is to do, not timed. 0: the ceiling holds.
     pub slice_ns: u32,
+    /// For trials: nothing is asked for and nothing copied, and at most so many bytes copied in a frame, however long it
+    /// is. 0: as many as `frame_bytes` says.
+    pub hold: bool,
+    pub most_copied: u32,
     /// The most that `quality` loses and gains in a second of flight, as a share of itself.
     /// Nobody should see detail change by itself.
     pub coarser_per_s: f32,
@@ -193,6 +197,8 @@ impl Config {
             far_first: 0.75,
             want_budget: 3072,
             slice_ns: 0,
+            hold: false,
+            most_copied: 0,
             coarser_per_s: 0.04,
             finer_per_s: 0.03,
             back_px_per_s: 0.0,
@@ -1299,11 +1305,17 @@ impl Brain {
         }
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
         let left = left.saturating_sub(self.changed.len() as u32 * 20);
-        self.copy_in(if self.opening() { left.max(self.cfg.open_bytes) } else { left });
+        let left = if self.opening() { left.max(self.cfg.open_bytes) } else { left };
+        let left = if self.cfg.most_copied > 0 { left.min(self.cfg.most_copied) } else { left };
+        if !self.cfg.hold {
+            self.copy_in(left);
+        }
         if !self.copies.is_empty() || (self.held.is_empty() && self.queued.is_empty() && self.stats.in_flight == 0) {
             self.still_s = 0.0;
         }
-        self.ask();
+        if !self.cfg.hold {
+            self.ask();
+        }
         left_ns = left_ns.saturating_sub(wants * WANT_NS + self.kids_looked * KID_NS);
         self.measure(left_ns.max(sweep) / COUNT_NS);
         let [_, _, looks, counts, _] = self.stats.work;

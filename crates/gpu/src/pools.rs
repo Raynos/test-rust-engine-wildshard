@@ -1,6 +1,6 @@
 //! The engine's graphics memory: a fixed set of buffers and one tile texture, taken once.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
@@ -35,6 +35,8 @@ pub struct Pools {
     queue: web_sys::GpuQueue,
     /// Bytes sent to the card so far.
     written: Cell<f64>,
+    writes: Cell<f64>,
+    nothing: RefCell<Option<GpuBuffer>>,
     pub(crate) frame: GpuBuffer,
     pub(crate) pages: GpuBuffer,
     /// The pages from `PAGES_A_PIECE` on, on a card that can't bind them all at once.
@@ -499,6 +501,8 @@ impl Pools {
             sizes,
             queue: gpu.queue.clone(),
             written: Cell::default(),
+            writes: Cell::default(),
+            nothing: RefCell::default(),
             frame,
             pages,
             pages_on,
@@ -609,9 +613,25 @@ impl Pools {
     pub fn written(&self) -> f64 {
         self.written.get()
     }
+    /// And in how many calls.
+    pub fn writes(&self) -> f64 {
+        self.writes.get()
+    }
 
     pub(crate) fn count(&self, bytes: usize) {
         self.written.set(self.written.get() + bytes as f64);
+        self.writes.set(self.writes.get() + 1.0);
+    }
+
+    /// So many calls more, of 64 bytes each and into a buffer that nobody reads, to find out what a call costs.
+    pub fn write_for_nothing(&self, gpu: &Gpu, calls: u32) {
+        let mut to = self.nothing.borrow_mut();
+        if to.is_none() && calls > 0 {
+            *to = buffer(gpu, "nothing", 256 * 64, COPY_DST | STORAGE).ok();
+        }
+        if let Some(to) = to.as_ref() {
+            (0..calls).for_each(|n| self.write(to, n % 256, &[[n; 16]]));
+        }
     }
 
     pub(crate) fn write<T: bytemuck::NoUninit>(&self, to: &GpuBuffer, first: u32, rows: &[T]) {

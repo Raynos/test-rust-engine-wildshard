@@ -336,6 +336,8 @@ struct App {
     lose_near: bool,
     /// Size of the picture for tests, whatever the frames take.
     part: Option<f32>,
+    /// So many calls more in each picture that write to the card: `Pools::write_for_nothing`.
+    writes: u32,
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
@@ -423,6 +425,11 @@ impl App {
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
+            self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
+            if let Some(w) = &mut self.world {
+                // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
+                w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024));
+            }
             if let Some(r) = &mut self.renderer {
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
@@ -1368,6 +1375,7 @@ impl App {
         }
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
+        r.pools.write_for_nothing(&r.gpu, self.writes);
         let report = r.draw(&view, self.sent + 1);
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
@@ -1647,6 +1655,7 @@ impl App {
             (Now::CutLeft, s.cut_left as f64),
             (Now::WantLeft, s.want_left as f64),
             (Now::Written, r.pools.written()),
+            (Now::Writes, r.pools.writes()),
             (Now::PoolBytes, r.pools.bytes() as f64),
             (Now::LongestWait, r.gpu.longest_wait()),
             (Now::NearPx, s.near_px[0].max(s.near_px[1]) as f64),
@@ -2116,6 +2125,7 @@ async fn run(
         show_missing: false,
         lose_near: false,
         part: None,
+        writes: 0,
         detail_from: None,
         hiding: Hiding::default(),
         trunks: Trunks::default(),

@@ -1296,6 +1296,11 @@ impl World {
         self.rooms.all().fold([0; 2], sum)
     }
 
+    /// For trials: `Config::hold` and `Config::most_copied`.
+    pub fn try_out(&mut self, hold: bool, most_copied: u32) {
+        (self.brain.cfg.hold, self.brain.cfg.most_copied) = (hold, most_copied);
+    }
+
     /// The worst that came late is counted from now on.
     pub fn forget_late(&mut self) {
         self.brain.stats.late_px = 0.0;

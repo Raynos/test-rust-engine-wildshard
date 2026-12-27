@@ -4,6 +4,7 @@
 //   PHONE_QUEUE=<phone-queue.mjs> node tools/iphone/run.ts                      the Village alone, about a minute
 //   ... run.ts --zones village,pine-hollow,sky-reach,brasscap                    the whole tour
 //   ... run.ts --query 'pools=tiny&hiding=0' --name tiny                         the page's own options, and a name
+//   ... run.ts --does fly --trials 'as it is;held={hold:1};more={writes:119}'    one flight after another, each with a trial of `testMode`
 //   ... run.ts --empty                                                           a first visit: nothing of the world is on the phone yet
 //
 // The phone is shared. A run started by hand only puts itself into the phone's queue, whose keeper cools the phone, holds
@@ -21,7 +22,7 @@ import { served } from "./serve.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 const { values: o } = parseArgs({ options: {
   zones: { type: "string", default: "village" }, query: { type: "string", default: "" }, name: { type: "string", default: "run" },
-  out: { type: "string" }, seconds: { type: "string", default: "8" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" },
+  out: { type: "string" }, seconds: { type: "string", default: "8" }, start: { type: "string", default: "180" }, does: { type: "string", default: "stand,fly,walk" }, trials: { type: "string" },
   wait: { type: "string", default: "10" }, empty: { type: "boolean", default: false },
 } });
 const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
@@ -68,7 +69,8 @@ function round([cx, cz]: [number, number], [x, y, z]: number[]) {
 
 /** `results()` of web/README.md, as far as `say` reads it. */
 interface Numbers { frames: Record<string, any>; stream: Record<string, any>; memory: Record<string, number>; pools: string; width: number; height: number; device_losses: number; gpu_errors: number }
-interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers }
+/** `kbEach` and `writesEach`: what went to the card for each picture, and in how many calls. */
+interface Step { what: string; from: number; to: number; fps?: number; numbers?: Numbers; kbEach?: number; writesEach?: number }
 /** What the loading screen counts: pictures sent, shaders made, bytes sent to the card and more. */
 interface Counts { frames: number; shaders: number; warming: number; compiling: number; waiting: number; pages: number; sentBytes: number;
   /** On foot: held for want of ground. And where, in metres of the world. */
@@ -109,12 +111,13 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
   const wait = async (ms: number) => { for (const end = Date.now() + ms; Date.now() < end; await still()) await sleep(Math.min(1000, end - Date.now())); };
   const measure = async (what: string, ms: number) => {
     // The page's own `fps` begins only when all of the world is there, so the pictures are counted here.
-    const count = "[engine2.progress().frames, performance.now()]";
+    const count = "(({ frames, sentBytes, writes }) => [frames, performance.now(), sentBytes ?? 0, writes ?? 0])(engine2.progress())";
     await page.ask("engine2.reset(), 1");
     const a = await page.ask<number[]>(count);
     await step(what, () => wait(ms));
     const b = await page.ask<number[]>(count), n = await page.ask<Numbers>(READ, 30_000);
-    Object.assign(steps.at(-1)!, { fps: (b[0]! - a[0]!) / (b[1]! - a[1]!) * 1000, numbers: n });
+    const drawn = Math.max(1, b[0]! - a[0]!);
+    Object.assign(steps.at(-1)!, { fps: drawn / (b[1]! - a[1]!) * 1000, numbers: n, kbEach: (b[2]! - a[2]!) / drawn / 1024, writesEach: (b[3]! - a[3]!) / drawn });
   };
   /** Taken by the phone itself, so the page does nothing for it. Apple's own tool loses its line now and then; the one
    *  that reads the memory doesn't, but it takes longer. */
@@ -177,6 +180,13 @@ async function tour(page: Page, origin: string, at: Record<string, [number, numb
       await measure(`${zone}: fly`, secs * 1000);
       await shoot(`${zone}-fly`);
       await page.ask("engine2.stop(), 1");
+    }
+    // The same flight again and again in the same page, each time with something else: `engine2.testMode`.
+    for (const trial of o.trials ? o.trials.split(";") : []) {
+      const [name, what] = [trial.replace(/=.*/, ""), trial.replace(/^[^=]*=?/, "") || "{}"];
+      await page.ask(`engine2.testMode(${what}), engine2.play(${JSON.stringify(round(cell, spot))}).catch(() => {}), 1`);
+      await measure(`${zone}: ${name}`, secs * 1000);
+      await page.ask("engine2.stop(), engine2.testMode({}), 1");
     }
     if (does.includes("walk")) {
       await page.ask(go);

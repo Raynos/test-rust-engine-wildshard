@@ -558,6 +558,8 @@ state(): "loading" | "running" | "done" | "error" | "restarting"
 // `grow: 0..1` gives every tree that nothing coarser replaces this much of its width, at any
 // distance, and `paint: "crowns"` paints them red. 0 is without them.
 // `detailFrom: pose` picks all detail as seen from there, while the camera is elsewhere.
+// `hold` asks for nothing more and copies nothing, `send: 256` copies at most so many KiB in each
+// picture, and `writes: 119` makes so many calls more that send 64 bytes to the card for nothing.
 results(brief?: boolean): Results1   // any time; true leaves out `series` and `jobs`
 reset(): void                        // settle and measure again
 overlay(on: boolean): void           // the numbers in the corner

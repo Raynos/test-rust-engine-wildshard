@@ -953,6 +953,10 @@ fn publish(page: &Rc<Page>) {
                 ("sunEdge", get(&mode, "sunEdge")),
                 ("frame", get(&mode, "frame")),
                 ("detailFrom", Float64Array::new(&from).into()),
+                // For trials of what loading costs: `App::hold`.
+                ("hold", get(&mode, "hold")),
+                ("send", get(&mode, "send")),
+                ("writes", get(&mode, "writes")),
             ],
         )
     });
@@ -966,6 +970,8 @@ fn publish(page: &Rc<Page>) {
             ("t", n(Now::PlayTime)),
             ("lap", n(Now::Lap)),
             ("frames", n(Now::Sent)),
+            ("sentBytes", n(Now::Written)),
+            ("writes", n(Now::Writes)),
             ("wasmBytes", n(Now::WasmBytes)),
             ("way", n(Now::Way)),
             ("solidHere", n(Now::SolidHere)),

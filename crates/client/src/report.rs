@@ -235,8 +235,9 @@ pub enum Now {
     Easing,
     CutLeft,
     WantLeft,
-    /// Bytes sent to the graphics card so far.
+    /// Bytes sent to the graphics card so far, and in how many calls.
     Written,
+    Writes,
     /// The longest the card kept us waiting, in milliseconds.
     LongestWait,
     /// When one could fly, on the drawing worker's clock in milliseconds. 0 before that.
@@ -874,6 +875,7 @@ pub fn results(f: &Facts) -> String {
         ("cut_left", Now::CutLeft),
         ("want_left", Now::WantLeft),
         ("bytes_written", Now::Written),
+        ("writes", Now::Writes),
         ("longest_wait_ms", Now::LongestWait),
         ("flies_at_ms", Now::FliesAt),
         ("near_px", Now::NearPx),
