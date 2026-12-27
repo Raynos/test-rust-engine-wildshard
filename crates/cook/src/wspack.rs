@@ -307,6 +307,9 @@ json! {
         /// It holds people as it is, whatever is drawn there.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         always: bool,
+        /// Only whoever is on foot is held by it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not", rename = "onFoot")]
+        on_foot: bool,
     }
     Spawn { pos: V3, facing: f32, }
     Ride {

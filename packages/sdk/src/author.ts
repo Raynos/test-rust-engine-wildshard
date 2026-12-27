@@ -25,6 +25,8 @@ export interface SolidOptions {
   surface?: string;
   /** The cook makes solid what is drawn, not this shape. With `always` this very shape holds people, whatever is drawn there: for a bridge of light, or a floor of a stuff that is soft elsewhere. */
   always?: boolean;
+  /** This very shape holds whoever is on foot, and nobody else: no flyer, no glider, no boat, no camera. Only from its front: from behind it lets them in. For what stands unseen over a rail at a deadly drop. */
+  onFoot?: boolean;
 }
 export interface Pulse { /** Seconds for one beat. */ period: number; /** The dimmest it gets, 0 to 1. */ min: number }
 export interface Marks { solid?: Required<SolidOptions> | false; kind?: Kind; far?: Far; leaving?: Leaving; shade?: boolean; casts?: boolean; takes?: boolean; strands?: true; undergrowth?: true; motion?: Motion; pulse?: Pulse; live?: LiveValue }
@@ -35,7 +37,7 @@ const mark = <T extends Object3D>(o: T, more: Marks): T => { MARKS.set(o, { ...M
 /** People can stand on it and bump into it. On a group, it covers everything inside. Hidden objects can be solid too. With `false` they go through it, however whole it looks: the lower end of a sea, a curtain of water. */
 export function solid<T extends Object3D>(object: T, options: SolidOptions | false = {}): T {
   if (options === false) return mark(object, { solid: false });
-  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? false } });
+  return mark(object, { solid: { shape: options.shape ?? 'mesh', surface: options.surface ?? 'default', always: options.always ?? options.onFoot ?? false, onFoot: options.onFoot ?? false } });
 }
 /** Says what something is, so far copies can thin out: small copies on the ground can give their colour to it as they go. */
 export const kind = <T extends Object3D>(object: T, is: Kind): T => mark(object, { kind: is });

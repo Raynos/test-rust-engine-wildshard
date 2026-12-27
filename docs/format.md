@@ -563,7 +563,8 @@ A page unpacks to at most 16 KiB, with the boxes that `Solid::unpack` adds:
 0     32   PageHead         kind, points, count, boxes, origin, step
 .     6n   3 x u16          points, `origin + step * u16`          land and shapes
 .     6n   3 x u16          triangles, front counter-clockwise     land and shapes
-.     1n   u8               kind of surface; bit 7: from both sides
+.     1n   u8               kind of surface; bit 7: from both sides; bit 6: holds only
+.                           whoever is on foot, from its front, and never pushes
 .     52n  Copy             3 rows of 4 f32, and a shape's number  copies
 .     12n  Box16            not in the file: made by `Solid::unpack`
 ```

@@ -7,6 +7,8 @@ use glam::Vec3;
 pub struct Body {
     pub radius: f32,
     pub half: Vec3,
+    /// Somebody on foot: `format::solid::ON_FOOT` holds them.
+    pub on_foot: bool,
 }
 
 impl Body {
@@ -14,6 +16,7 @@ impl Body {
         Self {
             radius,
             half: Vec3::ZERO,
+            on_foot: false,
         }
     }
     /// Standing upright, `tall` metres in all.
@@ -21,6 +24,13 @@ impl Body {
         Self {
             radius,
             half: Vec3::new(0.0, (tall * 0.5 - radius).max(0.0), 0.0),
+            on_foot: false,
+        }
+    }
+    pub const fn on_foot(self) -> Self {
+        Self {
+            on_foot: true,
+            ..self
         }
     }
 }
@@ -42,6 +52,7 @@ pub struct Hit {
 }
 
 use crate::carry::On;
+use format::solid::ON_FOOT;
 use crate::{
     Near, Pages,
     walk::{Line, Tri},
@@ -104,7 +115,7 @@ impl Body {
             part: *most,
             point: from + g(h.witness1),
             normal: g(h.normal1),
-            kind,
+            kind: kind & !ON_FOOT,
             depth,
             on: None,
         })
@@ -241,11 +252,16 @@ impl Pages {
         let line = Line { from, way, wide };
         let close = self.close(near, &line);
         let mut best = None;
-        self.triangles(near, &close, &line, &mut |tri, most| {
+        let mut each = |tri: Tri, most: &mut f32| {
             if let Some(h) = body.meets(from, way, tri, most) {
                 best = Some(h);
             }
-        });
+        };
+        if body.on_foot {
+            self.triangles_on_foot(near, &close, &line, &mut each);
+        } else {
+            self.triangles(near, &close, &line, &mut each);
+        }
         best
     }
 }
