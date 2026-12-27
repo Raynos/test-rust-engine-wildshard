@@ -28,8 +28,13 @@ fn @plank(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, thin: f32) -> f32 {
   let line = mix(1.0 - smoothstep(.04, .13, min(f, 1.0 - f)), .17, smoothstep(.0012, .006, thin));
   return (1.0 + streak * .62) * (1.0 - line * .32);
 }
-fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32, upright: f32, g: f32) -> f32 {
+fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32, upright: f32, g: f32, n: vec3f) -> f32 {
   if (kind > .01) {
+    // Only boards that lie square to the map's axes show their grain in the room. It asks each pixel anew which way a face looks, a quarter of a kilometre from where it
+    // counts from, and on the least slope its sums throw the grain up to half a metre aside, another way in each pixel: lapped boards, troughs, barrels and
+    // turned posts are plain there, and what its frames blend them to is this.
+    let a = abs(n);
+    if (a.x + a.y + a.z - max(a.x, max(a.y, a.z)) > .002) { return mix(1.0, .971, min(kind, 1.0) * dull); }
     // The grain runs 30 to one, and the room looks 8 times across it in each pixel. One look as broad as the pixel takes in a yard of the plank's length:
     // from three metres off that left broad, blurred bands. Two looks, each a quarter as broad, are a third to a half as far off the room's grain, and flicker no more than it.
     let foot = length(vec2f(dx.y, dy.y));
@@ -72,7 +77,7 @@ ${air}
   let gloss = clamp(p.col.a, 0.0, 1.0);
   let dull = 1.0 - smoothstep(.12, .4, gloss);
 ${laid}
-  let alb = ${drawn ? 'select(@pale(p.col.rgb * end), max(p.col.rgb, vec3f(0.0)), $drawn > .5)' : '@pale(p.col.rgb * end)'} * (@mottle(m, at, g, 1.4) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g));
+  let alb = ${drawn ? 'select(@pale(p.col.rgb * end), max(p.col.rgb, vec3f(0.0)), $drawn > .5)' : '@pale(p.col.rgb * end)'} * (@mottle(m, at, g, 1.4) * @built(m, uv, dx, dy, kind, dull, select(.2, 0.0, abs(p.nrm.y) > .7), g, p.nrm));
   let n = p.nrm;
   let light = @ambient(n, sky, 1.0) + @sun(n, p.sun, shade, sky, @clouds(p, m)) + lamp${air.includes('@air(') ? ' + @thrown(p, m, p.pos, n) * mix(.55, 1.0, smoothstep(.3, .9, n.y))' : ''};
   // (and a painted board gives a little of the sky back whatever its paint)
