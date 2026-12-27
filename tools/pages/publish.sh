@@ -29,6 +29,7 @@
 # A release that is heavier on purpose needs --heavier with the megabytes and the reason in words, and prints both.
 # `tools/whole` compares each zone's file with its source: rooms, movers, places, walks.
 # `asked.ts` looks whether all is there that the page may ask for.
+# `tables check`, built from the last commit, looks whether this engine takes the zones' tables and `world.kinds`, and whether it would make the same ones.
 #
 # What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
 # the source, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
@@ -162,6 +163,20 @@ against_source() {
     exit 1
   }
 }
+the_tables() { once tables "$work/page.sums" "$work/data.sums" "$work/source.sums" -- made_by_this_code; }
+made_by_this_code() {
+  # An engine doesn't say when tables or kinds are of other code: it works them out itself, and everybody waits longer.
+  if [ -d /opt/homebrew/opt/rustup/bin ]; then PATH=/opt/homebrew/opt/rustup/bin:$PATH; fi
+  (cd "$root" && CARGO_TARGET_DIR=$root/target-tables cargo build -q --release --locked --manifest-path "$work/commit/Cargo.toml" -p client --bin tables) || {
+    echo "Not uploaded: the program that checks the tables didn't build. Why stands above."
+    exit 1
+  }
+  # The zones first: a world's kinds are read out of their tables.
+  "$root/target-tables/release/tables" check "$work/page/client_bg.wasm" "$work"/in/*.wshard "$work/in/$world.wsworld" || {
+    echo "Not uploaded: tables or kinds aren't what this commit's code makes. Which ones stands above. \`tables\` makes them, and then tools/pages/names.ts wants a new name for them."
+    exit 1
+  }
+}
 who_comes_back() {
   # Whoever was here before comes back with the service worker of the page that is online now.
   once back "${all[@]}" "$work/online.sums" -- comes_back
@@ -202,7 +217,7 @@ no_heavier() {
     exit 1
   }
 }
-sides="the_browsers the_source who_comes_back on_the_card"
+sides="the_browsers the_source the_tables who_comes_back on_the_card"
 for name in $sides; do side $name & done
 wait
 bad=
