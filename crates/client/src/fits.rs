@@ -163,8 +163,9 @@ pub fn corners(layout: &Layout, needs: &[Needs], names: &[&str]) -> Corners {
     if let Some(([x, z], here)) = over.iter().max_by_key(|(c, here)| (sum(here, &own), std::cmp::Reverse(*c))) {
         out.refused = Some(format!(
             "around the corner of the cells ({x}, {z}) and ({}, {}) the zones need {} shaders of their own, and {fit} fit: {}. \
-             It is so at {} corners, and there the furthest zone loses its own. Fewer groups of shaders in {}, or fewer ways \
-             of drawing in one group, help: a zone's `budget` may allow more groups that hold one way each",
+             It is so at {} corners, and there the furthest zone loses its own. What helps, in {} first: fewer \
+             ways of drawing (solid, cut out, blended, added, each from one side or both) among its shaders, or, where shaders \
+             of different ways share a group because all groups are taken, more groups by its `budget`",
             x + 1,
             z + 1,
             sum(here, &own),
@@ -274,7 +275,7 @@ mod tests {
         let said = corners(&world, &with_shaders(&over), &names).refused.expect("one too many");
         assert!(said.contains("cells (1, 1) and (2, 2)"), "{said}");
         assert!(said.contains(&format!("need {} shaders of their own, and {fit} fit: oak 20, elm 19, ash 19, fir {}. ", fit + 1, fit - 57)), "{said}");
-        assert!(said.contains("at 1 corners") && said.contains("shaders in oak") && !said.contains("yew"), "{said}");
+        assert!(said.contains("at 1 corners") && said.contains("What helps, in oak first: fewer ways") && !said.contains("yew"), "{said}");
         // Two of a kind share their shaders, whichever way round they lie.
         for rows in [[[0, 1], [2, 0]], [[1, 0], [0, 2]], [[2, 0], [0, 1]]] {
             let world = map(&[&rows[0], &rows[1]]);
