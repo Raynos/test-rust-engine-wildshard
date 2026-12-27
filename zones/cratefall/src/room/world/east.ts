@@ -1,3 +1,4 @@
+import { either } from '../../travel.ts';
 import * as THREE from 'three';
 import type { RAPIER } from '../core/physics.ts';
 import { TAU, damp, rand } from '../core/util.ts';
@@ -12,6 +13,7 @@ import { addGlow } from '../gfx/lighting.ts';
 import type { Glow } from '../gfx/lighting.ts';
 import { T } from '../gfx/textures.ts';
 import type { Mob } from '../../cuts/types.ts';
+import { noLift } from '../../travel.ts';
 import { BANDS, BAND_GATES, GAUNTLET, PAL, TITAN_GATE, VAULT_PORTAL } from './layout.ts';
 import type { BandGate } from './layout.ts';
 import { TransferLift } from './transferlift.ts';
@@ -32,7 +34,7 @@ function gateDir(g: BandGate): [number, number] {
 }
 export const TITAN_YARD = { x: TITAN_GATE.x, z: TITAN_GATE.z, side: 16, yaw: Math.atan2(26, -22) };
 export const BEACONS = [
-  { x: -11, z: -138, name: 'North Road Beacon' }, { x: -11, z: 146, name: 'South Road Beacon' },
+  { x: either(-11, -30), z: -138, name: 'North Road Beacon' }, { x: either(-11, -27), z: 146, name: 'South Road Beacon' },
   { x: -136, z: 150, name: 'Lakeshore Beacon' }, { x: 176, z: -62, name: 'Slagworks Beacon' },
 ];
 
@@ -68,6 +70,7 @@ export function buildEast(game: Game) {
       g.push().translate(-4.75, h - 2.6, iz); pixelIcon(g, 'skull', 0.16, { color: PAL.amber, emit: 1.8 }); g.pop();
       g.push().translate(4.75, h - 2.6, iz); pixelIcon(g, 'skull', 0.16, { color: PAL.amber, emit: 1.8 }); g.pop();
       g.pop();
+      if (noLift('arena')) return;            // (the travel version's stairs go down here: src/ways.ts)
       // floor + portal dais at the back
       g.box(s, 0.3, s, { at: [0, 0.05, 0], color: 0xa99d88, layer: T.PAVER, uvScale: 0.3 });
       g.cyl(4.6, 5, 0.5, 20, { at: [0, 0.35, -s / 2 + 5], color: 0xa99c83, layer: T.FREESTONE, col: true });
@@ -78,7 +81,7 @@ export function buildEast(game: Game) {
     });
   }
   // ---- vault portal plaza ----
-  {
+  if (!noLift('vault')) {
     const P = VAULT_PORTAL, y = 0.2, g = chunks.solid(P.x, P.z);
     g.at(P.x, y, P.z, -Math.PI / 2, () => {
       g.cyl(7.5, 8, 0.5, 24, { at: [0, 0.25, 0], color: PAL.concrete, layer: T.CONCRETE, col: true });
@@ -281,8 +284,8 @@ export class East implements System {
       this.snapDoor(this.titanDoor);
       const px = Y.x - sy * (s / 2 - 4.5), pz = Y.z - cy * (s / 2 - 4.5);
       const ready = () => !!st.flag('gauntlet_clear');
-      const lift = new TransferLift(g, g.scene, px, 1.20, pz, Y.yaw, 1.42, 'Titan Works', 'TEST HALL  ·  FREIGHT LIFT', true, +ready());
-      this.lifts.push({ lift, ready });
+      if (!noLift('arena')) { const lift = new TransferLift(g, g.scene, px, 1.20, pz, Y.yaw, 1.42, 'Titan Works', 'TEST HALL  ·  FREIGHT LIFT', true, +ready());
+      this.lifts.push({ lift, ready }); }
       addEmitter(g, { loop: 'portal', x:px, y:3, z:pz, r:15, vol:.32 });
       g.interact.add({ id: 'boss_portal', pos: new THREE.Vector3(Y.x - sy * (s / 2 - 5), 1, Y.z - cy * (s / 2 - 5)), radius: 4.5, icon: 'skull', priority: 1,
         label: () => "Enter the Titan's Arena", enabled: () => !!st.flag('gauntlet_clear'), onUse: () => g.hooks.enterArena?.() });
@@ -290,7 +293,7 @@ export class East implements System {
       g.pois.push({ id: 'titan', x: Y.x, z: Y.z, icon: 'skull', label: "Titan's Arena", color: '#ff7a3a', big: true, show: () => !!st.flag('gauntlet_clear') || st.d.level >= 16 });
     }
     // ---- vault portal ----
-    {
+    if (!noLift('vault')) {
       const P = VAULT_PORTAL;
       const ready = () => !!(st.count('vault_key') || st.flag('vault_open'));
       const lift = new TransferLift(g, g.scene, P.x + 1.1, 1.025, P.z, -Math.PI/2, 1.30, 'Training Vault', 'LOWER STATION  ·  PASSENGER LIFT', false, +ready());

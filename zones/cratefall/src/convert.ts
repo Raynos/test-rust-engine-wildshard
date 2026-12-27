@@ -2,7 +2,9 @@
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
 import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
 import { WIDE, sift, type Goes } from './petty.ts';
+import { OPEN, travel, unmissed } from './travel.ts';
 import { SQUARES, trimmed } from './firs.ts';
+import { cut, inWay } from './ways.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
 import { land } from '../shaders/land.ts';
@@ -72,12 +74,15 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   for (const part of chunks.parts as { st?: any; from: number; count: number; run?: any[]; size: number; name?: string; lit: boolean }[]) {
     const to = new Map<string, Map<number, number>>();
     if (part.st) {
+      // The travel version leaves out small pieces that nobody would miss from the road.
+      const first = part.st.I[part.from] * 3; if (!part.lit && !part.name && unmissed(part.st.P[first], part.st.P[first + 2], part.size)) { gone.small += part.count / 3; continue; }
       for (let t = part.from; t < part.from + part.count; t += 3) triangle(part, part.st, t, to, part.st.I[t], part.st.I[t + 1], part.st.I[t + 2]);
     } else for (let r = 0; r < part.run!.length; r += 5) { const [st, t, a, b, c] = part.run!.slice(r, r + 5); triangle(part, st, t, to, a, b, c); }
   }
   /** One triangle to the heap of its paint. `ids` are its points as the builder knew them, so that what was joined stays joined. */
   function triangle(part: { name?: string }, st: any, t: number, to: Map<string, Map<number, number>>, ...ids: [number, number, number]): void {
-    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', key = `${at} ${layer} ${SW ? 1 : 0}`;
+    const { P, U, NL, CE, AO, SW, I } = st, a = I[t], b = I[t + 1], c = I[t + 2], w = NL[a * 4 + 3], layer = w < 0 ? -1 - w : w, at = part.name?.endsWith('_way') ? part.name.slice(0, -4) as Place : part.name ? placeOf((P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3) : 'outside', way = part.name?.endsWith('_way') ? 1 : 0, key = `${at} ${layer} ${SW ? 1 : 0} ${way}`;
+    if (travel.on && at !== 'outside' && !OPEN.includes(at)) return;
     let h = heaps.get(key), m = to.get(key); if (!h) heaps.set(key, (h = new Heap())); if (!m) to.set(key, (m = new Map()));
     for (let n = 0; n < 3; n++) {
       const i = I[t + n]; let k = m.get(ids[n]);
@@ -90,11 +95,11 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     }
   }
   const under = (x: number, y: number, z: number): boolean => y > -30 && Math.abs(x) < 249 && Math.abs(z) < 249 && y < terrain.h(x, z) - .12;
-  /** Leaves out the triangles that are under the land wherever the shape stands, `each` by `each`: a leaf's card goes whole or stays whole. */
-  const above = (g: BufferGeometry, places: readonly Matrix4[], each = 1): void => {
+  /** Leaves out the triangles that are under the land wherever the shape stands. */
+  const above = (g: BufferGeometry, places: readonly Matrix4[]): void => {
     const P = g.attributes.position, I = g.index!.array, low = new Uint8Array(P.count).fill(1), keep: number[] = [];
     for (const m of places) for (let i = 0; i < P.count; i++) if (low[i]) { q.fromBufferAttribute(P, i).applyMatrix4(m); if (!under(q.x, q.y, q.z)) low[i] = 0; }
-    for (let t = 0; t < I.length; t += 3 * each) { const card = Array.from(I.slice(t, t + 3 * each)); if (card.every((i) => low[i])) gone.under += each; else keep.push(...card); }
+    for (let t = 0; t < I.length; t += 3) if (low[I[t]] && low[I[t + 1]] && low[I[t + 2]]) gone.under++; else keep.push(I[t], I[t + 1], I[t + 2]);
     if (keep.length < I.length) g.setIndex(keep);
   };
   const HOME = new Matrix4();
@@ -107,10 +112,10 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     // What the room built again and again is stored once. A copy shows the first one's shade in its creases, and its place in the paint.
     // (A way down is seen from the air as well, straight down its open shaft: it stays in one piece at every distance, and gets coarser as the yard does.)
     if (way === '1') { const mesh = own.children[0] as Mesh; if (at !== 'arena') shadeless(mesh); worlds[at].add(mesh); tell(`${at} ${name}`, h.I.length / 3, 1); continue; }
-    const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], shade: .16, error: .01 });
+    const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], ...(travel.on ? { shade: .16, error: .01 } : {}) });
     for (const mesh of [...own.children] as Mesh[]) {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
-      if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
+      if (at === 'outside') { above(mesh.geometry, places); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
       if (!mesh.geometry.index!.count) continue;
       if (s === '1') kind(mesh, 'static'); const what = `${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`;
       // Of what is built in the open, small and thin pieces go their own way: by 500 m they are gone.
@@ -122,7 +127,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       }
       // A crown is loose cards. The cook drops only what is closed, so without steps of their own every card would stay as far as 16 km.
       if (stays && layer >= 100) { const cards = stays.index!.count / 6; if (cards >= 8) leaves(stays, { each: 2, last: many ? 5 : Math.max(8, Math.round(cards / 40)) }); }
-      if (stays) { mesh.geometry = stays; if (at !== 'outside' && at !== 'arena') shadeless(mesh); if (at !== 'outside') far(mesh, 'none', s === '1' || layer >= 100 ? INDOORS : { ...INDOORS, from: 'own middle' }); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
+      if (stays) { mesh.geometry = stays; if (at !== 'outside' && at !== 'arena') shadeless(mesh); if (travel.on && at !== 'outside') far(mesh, 'none', s === '1' || layer >= 100 ? INDOORS : { ...INDOORS, from: 'own middle' }); worlds[at].add(mesh); tell(what, stays.index!.count / 3, places.length); }
     }
     if (process.env.CRATEFALL_TELL && found.before > 9000) console.log(`${at} ${name}: ${found.before} triangles, ${found.things} things in ${found.copies} copies, ${found.after} stored`);
   }
@@ -131,7 +136,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   // (its index holds a coarser set and one for shadows as well, behind the one that is drawn)
   const lands: Mesh[] = [];
   /** Cuts the land away where a shaft comes up. */
-  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
+  const holed = (g: BufferGeometry): void => { const P = g.attributes.position, I = g.index!.array, at = (i: number): [number, number] => [P.getX(i), P.getZ(i)], keep: number[] = []; for (let t = 0; t < I.length; t += 3) if (!cut(at(I[t]), at(I[t + 1]), at(I[t + 2]))) keep.push(I[t], I[t + 1], I[t + 2]); if (keep.length < I.length) g.setIndex(keep); };
+  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); holed(g); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
 
   // ---- everything else, by the material it was drawn with ----
   const shapes = new Map<string, { layer: number; g: BufferGeometry }[]>(), plains = new Map<string, BufferGeometry>(), pics = new Map<Texture, Texture>(), loose = new Map<Object3D, Object3D>(), box = new Vector3(), odd: Record<string, number> = {};
@@ -163,14 +169,14 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   const LEAVES: Record<string, { gone: number; thin: number }> = { herbs: { gone: 500, thin: 250 }, stones: { gone: 500, thin: 250 } };
   const seen = new Set<BufferGeometry>();
   const put = (from: Mesh, at: Place, name: string, g: BufferGeometry, m: Material): void => {
-    const im = from as InstancedMesh, stand: number[] = []; if (im.isInstancedMesh) { const x = new Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, x); x.premultiply(from.matrixWorld); stand.push(i); } }
+    const im = from as InstancedMesh, stand: number[] = []; if (im.isInstancedMesh) { const x = new Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, x); x.premultiply(from.matrixWorld); if (at !== 'outside' || !inWay(x.elements[12], x.elements[14])) stand.push(i); } }
     const copies = im.isInstancedMesh ? stand.length : 1; if (!copies || !g.index!.count) return;
     let mesh: Mesh;
     if (im.isInstancedMesh) { const many = new InstancedMesh(g, m, copies), x = new Matrix4(), c = new Color(); for (let i = 0; i < copies; i++) { im.getMatrixAt(stand[i], x); x.premultiply(from.matrixWorld); if (at === 'outside') inward(g, x); many.setMatrixAt(i, x); if (im.instanceColor) { im.getColorAt(stand[i], c); many.setColorAt(i, c); } } mesh = many; }
     else { mesh = new Mesh(at === 'outside' ? pressed(g, from.matrixWorld) : g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrixWorld); mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale); mesh.matrixAutoUpdate = true; }
-    if (at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
-    if (at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
-    if (at !== 'outside') far(mesh, 'none', { ...INDOORS, from: 'own middle' });
+    if (travel.on && at === 'outside' && name in LEAVES && !(name === 'herbs' && im.isInstancedMesh)) far(mesh, 'none', { ...LEAVES[name], from: 'own middle' });     // (herbs that are copies are firs, up to 11 m high)
+    if (travel.on && at === 'outside' && name === 'herbs' && im.isInstancedMesh) { const firs = mesh as InstancedMesh, slim = new InstancedMesh(trimmed(g), m, copies); shadeless(slim); slim.instanceMatrix.copy(firs.instanceMatrix); slim.instanceColor = firs.instanceColor; slim.name = 'firs'; worlds[at].add(slim); loose.set(slim, from); tell('firs', slim.geometry.index!.count / 3, copies, !seen.has(slim.geometry)); far(mesh, 'none', { ...SQUARES, from: 'own middle' }); }
+    if (travel.on && at !== 'outside') far(mesh, 'none', { ...INDOORS, from: 'own middle' });
     if (at !== 'outside' && !from.castShadow) shadeless(mesh);
     mesh.name = name; worlds[at].add(mesh); loose.set(mesh, from); tell(name, g.index!.count / 3, copies, !seen.has(g)); seen.add(g);
   };
@@ -185,7 +191,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     const g = o.geometry, m = (Array.isArray(o.material) ? o.material[0] : o.material) as any; if (!g.attributes.position?.count) return;
     if (!g.boundingBox) g.computeBoundingBox(); g.boundingBox!.getCenter(box).applyMatrix4(o.matrixWorld);
     if ((o as InstancedMesh).isInstancedMesh) { const x = new Matrix4(); if (!(o as InstancedMesh).count) return; (o as InstancedMesh).getMatrixAt(0, x); box.setFromMatrixPosition(x.premultiply(o.matrixWorld)); }
-    const at = placeOf(box.x, box.y, box.z); if (!shown || (at === 'outside' && indoors(o))) return;
+    const at = placeOf(box.x, box.y, box.z); if (!shown || (at === 'outside' && (indoors(o) || !(o as InstancedMesh).isInstancedMesh && inWay(box.x, box.z)))) return;
     if (Math.max(Math.abs(box.x), Math.abs(box.z)) > 252 || m.isMeshDepthMaterial) return;
     const key = String(m.customProgramCacheKey?.() ?? '');
     if (g.attributes.aLayer) { const basic = m.type === 'MeshBasicMaterial'; for (const s of split(g)) put(o, at, basic ? 'glow' : 'parts', s.g, basic ? material(things.glow, { base: maps.base(s.layer) }) : paint(s.layer, at, m.side === 2 ? 2 : 1, false)); return; }
