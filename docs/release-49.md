@@ -5,7 +5,7 @@
 ## Meant to come in
 
 - **Low graphics for phones,** in the menu as Low, and by themselves on a phone: one sample a pixel, plainer shaders, fewer plants, no
-  shadow of the sun, at most 60 pictures a second. The buffers for the world have sizes of their own there, 472, 395 or 176 MB. OPEN:
+  shadow of the sun, at most 60 pictures a second. The buffers for the world have sizes of their own there. OPEN: how large;
   no Android phone has drawn it yet, and what a computer sees has to stay as it is
 - **Pictures of the floors,** one for each zone, 2.1 MB each. Only the low graphics load them. Each knows the zone file it was made for,
   and the page refuses another's
