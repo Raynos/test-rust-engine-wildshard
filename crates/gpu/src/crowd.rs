@@ -315,7 +315,7 @@ mod card {
     use crate::device::Gpu;
     use crate::gently::Order;
     use crate::hero::{
-        COMPUTE, FRAGMENT, HeroPainter, Kind, Maker, VERTEX, all, corner, filled, one_by_one, whole,
+        COMPUTE, FRAGMENT, HeroPainter, Kind, Maker, VERTEX, all, corner, filled, whole,
     };
     use crate::js::{list, message, obj, set};
     use crate::pipelines::{blend_add, depth_state};
@@ -520,26 +520,25 @@ mod card {
             let (code, corner) = (code(), corner());
             let draws = [&world.0, &place.0, &looks_layout];
             let order = |name: &'static str, [vertex, entry]: [&str; 2], depth, target: Object| {
-                let m = t.module(&code);
-                let v = obj(&[("module", (&m).into()), ("entryPoint", vertex.into())]);
+                let v = obj(&[("entryPoint", vertex.into())]);
                 if vertex != "vs_crowd_spot" {
                     set(&v, "buffers", &list(&[&corner]));
                 }
-                let f = obj(&[
-                    ("module", (&m).into()),
-                    ("entryPoint", entry.into()),
-                    ("targets", list(&[&target])),
-                ]);
+                let f = obj(&[("entryPoint", entry.into()), ("targets", list(&[&target]))]);
                 let samples = obj(&[("count", t.samples.into())]);
                 let d = obj(&[
-                    ("vertex", v.into()),
-                    ("fragment", f.into()),
+                    ("vertex", (&v).into()),
+                    ("fragment", (&f).into()),
                     ("depthStencil", depth),
                     ("multisample", samples.into()),
                     ("layout", t.layouts(&draws)),
                 ]);
-                let t = &t;
-                Order::new(name, move || t.start(&d, m))
+                let (t, code) = (&t, &code);
+                Order::new(name, move || {
+                    let m = t.module(code);
+                    [&v, &f].into_iter().for_each(|s| set(s, "module", &m));
+                    t.start(&d, m)
+                })
             };
             let blended = |from, to| {
                 let blend = obj(&[
@@ -592,7 +591,7 @@ mod card {
                     blended("one", "one-minus-src-alpha"),
                 ));
             }
-            let mut done = one_by_one(jobs).await?.into_iter();
+            let mut done = t.one_by_one(jobs).await?.into_iter();
             let mut any = || done.next().expect_throw("as many pipelines as orders");
             let works = [any(), any(), any()].map(JsCast::unchecked_into);
             let (solid, spot) = (any().unchecked_into(), any().unchecked_into());

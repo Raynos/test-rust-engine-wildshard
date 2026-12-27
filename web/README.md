@@ -144,6 +144,8 @@ repeats what they say.
 | `swap`          | 1        | 0 compiles new groups but never shows them     |
 | `cold`          | 0        | 1 makes the first 48 groups new as well        |
 | `seed`          | random   | Seed of the new groups; the results name it    |
+| `makers`        | 0        | so many helpers make every pipeline first, on  |
+|                 |          | cards of their own (for Safari)                |
 | `fresh`         | 0        | a number: as if this card had never seen any   |
 |                 |          | shader of ours, anew for each number           |
 | `lacks`         | none     | As if the card lacked these: `astc`, `f16`,    |

@@ -181,6 +181,8 @@ pub struct Params {
     pub frame: bool,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
+    /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone.
+    pub makers: u32,
     /// Every shader is new to this card, another time for each number but 0.
     pub fresh: u32,
     /// The card times its passes, once all is loaded. Some Macs lose the card by that.
@@ -279,6 +281,7 @@ impl Default for Params {
             frame: true,
             lacks: Lacks::default(),
             fresh: 0,
+            makers: 0,
             clock: false,
             ms: 6.0,
             hide: 0,
@@ -518,6 +521,7 @@ impl Params {
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
+            "makers" => self.makers = between(value, 0, 6)?,
             "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,

@@ -436,6 +436,8 @@ pub struct Setup {
     pub between: bool,
     /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
+    /// So many helpers make every pipeline before this card does, each on a card of its own. See `makers.js`.
+    pub makers: u32,
     /// For tests: what the card has and we do as if it hadn't.
     pub lacks: Lacks,
     /// For tests: as if the card had never seen a shader of ours, another time for each number but 0. See `fresh.js`.

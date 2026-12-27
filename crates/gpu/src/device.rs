@@ -130,7 +130,11 @@ pub struct Gpu {
     /// How often in a row `rest` got no answer.
     silent: Cell<u32>,
     pub errors: Rc<RefCell<ErrorLog>>,
+    pub(crate) made: Made,
 }
+
+/// Pipelines that whoever comes later takes as they are, by their names: all heroes and all crowds are drawn alike.
+pub(crate) type Made = Rc<RefCell<std::collections::HashMap<String, JsValue>>>;
 
 /// What `web/worker.js` asked for before this code was here. An adapter opens only one device, so
 /// this gives it once.
@@ -296,9 +300,11 @@ impl Gpu {
             .await?
             .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
-        if setup.fresh > 0 {
-            js_sys::Function::new_with_args("device, number", include_str!("fresh.js"))
-                .call2(&JsValue::NULL, &device, &setup.fresh.into())
+        // `fresh` comes last, so the helpers get its changed texts.
+        let around = [(setup.makers, include_str!("makers.js")), (setup.fresh, include_str!("fresh.js"))];
+        for (number, code) in around.into_iter().filter(|a| a.0 > 0) {
+            js_sys::Function::new_with_args("device, number", code)
+                .call2(&JsValue::NULL, &device, &number.into())
                 .map_err(|e| message(&e))?;
         }
 
@@ -359,6 +365,7 @@ impl Gpu {
             longest_wait: Rc::default(),
             silent: Cell::default(),
             errors: errors.clone(),
+            made: Made::default(),
         })
     }
 
