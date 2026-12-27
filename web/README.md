@@ -169,7 +169,8 @@ repeats what they say.
 | `seed`          | random   | Seed of the new groups; the results name it    |
 | `makers`        | 0        | so many helpers make every pipeline first, on  |
 |                 |          | cards of their own; 1 in Safari on phones and  |
-|                 |          | tablets                                        |
+|                 |          | tablets. For tests: 6, all helpers fail; 7,    |
+|                 |          | they fail for the first 30 s                   |
 | `fresh`         | 0        | a number: as if this card had never seen any   |
 |                 |          | shader of ours, anew for each number           |
 | `lacks`         | none     | As if the card lacked these: `astc`, `f16`,    |

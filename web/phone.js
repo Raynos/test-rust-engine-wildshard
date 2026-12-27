@@ -12,6 +12,58 @@
     }
   };
 
+  // A phone that was locked, or whose browser lay behind another app, wakes up with everything lost that was under way: downloads,
+  // shaders, answers. Whoever waits for one of them hears `woke` here and asks again. `detail`: for how many seconds it was away.
+  const AWAY_MS = 5000, LOOK_MS = 1000;
+  let hiddenAt = document.hidden ? Date.now() : null, lookedAt = Date.now(), wokeAt = 0;
+  const wakes = (ms) => {
+    if (ms < AWAY_MS || document.hidden || Date.now() - wokeAt < AWAY_MS) return;
+    wokeAt = Date.now();
+    dispatchEvent(new CustomEvent("woke", { detail: ms / 1000 }));
+  };
+  const seen = () => {
+    if (document.hidden) return void (hiddenAt ??= Date.now());
+    const from = hiddenAt;
+    hiddenAt = null;
+    if (from !== null) wakes(Date.now() - from);
+  };
+  document.addEventListener("visibilitychange", seen);
+  addEventListener("pageshow", seen);
+  // And where nobody says so: then only the clock has jumped.
+  setInterval(() => {
+    const now = Date.now(), gap = now - lookedAt - LOOK_MS;
+    lookedAt = now;
+    wakes(gap);
+  }, LOOK_MS);
+
+  // Keeps the screen on for as long as somebody wants it: `keepAwake("loading", true)`, and `false` when that one is done. Safari
+  // gives it only in a tap, and every browser takes it back when the page is hidden, so it is asked for again each time.
+  const wants = new Set();
+  let lock = null, asks = false;
+  const ask = async () => {
+    if (lock || asks || !wants.size || document.hidden) return;
+    if (!navigator.wakeLock) return void (keepAwake.says = "not known here");
+    asks = true;
+    try {
+      const got = await navigator.wakeLock.request("screen");
+      if (!wants.size) return void got.release();
+      [lock, keepAwake.says] = [got, "given"];
+      got.addEventListener("release", () => { if (lock === got) [lock, keepAwake.says] = [null, "given and taken back"]; });
+    } catch (e) {
+      keepAwake.says = `refused, ${e.name}`;
+    } finally { asks = false; }
+  };
+  const keepAwake = window.keepAwake = (who, on) => {
+    wants[on ? "add" : "delete"](who);
+    if (wants.size) return void ask();
+    lock?.release();
+    lock = null;
+  };
+  /** For the report. */
+  keepAwake.says = "not asked for";
+  for (const name of ["pointerup", "touchend", "click", "keydown"]) addEventListener(name, ask, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", ask);
+
   // The engine gives a phone a size of its own: `share.rs`.
   const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches);
   // Whether iPhones and iPads have High in their settings. Without it they start from Low, whatever was picked before, and Custom

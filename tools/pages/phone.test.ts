@@ -17,7 +17,7 @@ function reads(userAgent: string, maxTouchPoints: number, coarse: boolean, kept:
   runInNewContext(high === undefined ? script : script.replace(line, `HIGH_ON_IPHONES = ${high};`), {
     window, ResizeObserver, navigator: { userAgent, maxTouchPoints }, matchMedia: () => ({ matches: coarse }),
     localStorage: { getItem: (name: string) => kept[name] ?? null, setItem() {}, removeItem() {} },
-    document: { createElement: () => style, head: { append() {} } }, setInterval: () => 0, clearInterval() {},
+    document: { createElement: () => style, head: { append() {} }, addEventListener() {} }, addEventListener() {}, setInterval: () => 0, clearInterval() {},
   });
   return window;
 }
