@@ -98,7 +98,7 @@ repeats what they say.
 |                 |          | where the camera is then. A trial, for `aa=1`  |
 | `worn`          | 0        | with `painted`: 1 loads no picture that no     |
 |                 |          | shader reads, and has room for half as many,   |
-|                 |          | 2 no near page either; 1 in the low graphics   |
+|                 |          | 2 no near page either; 2 in the low graphics   |
 | `bench`         |          | 180: flies three minutes by itself, and shows  |
 |                 |          | what it measured                               |
 | `stop`          | 0        | to find out what costs what: 1 only clears the |

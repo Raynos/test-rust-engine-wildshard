@@ -1453,7 +1453,7 @@ impl App {
                 self.shared.put(now, v as f64);
             }
             if n == s.frame {
-                let at = (row % frame::ROWS * frame::COLUMNS) as u32;
+                let at = (row % self.shared.frames_kept() * frame::COLUMNS) as u32;
                 for (c, v) in [
                     (frame::GPU, s.total),
                     (frame::GPU_WARM, s.warm),
@@ -1478,7 +1478,7 @@ impl App {
             if !self.taken.clock {
                 self.pace.answered(frame, r.busy(self.done_seen) as f32);
             }
-            let at = (row % frame::ROWS * frame::COLUMNS + frame::DONE) as u32;
+            let at = (row % self.shared.frames_kept() * frame::COLUMNS + frame::DONE) as u32;
             self.shared.frames.set_index(at, r.done_at(self.done_seen));
         }
         if report.drawn {
@@ -1540,7 +1540,7 @@ impl App {
         self.parts.was(part::REST, end);
         row[frame::PART..].copy_from_slice(&self.parts.ms);
         row[frame::CPU] = end - start;
-        Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
+        Shared::put_row(&self.shared.frames, self.rows % self.shared.frames_kept(), &row);
         self.rows += 1;
         self.put(Now::Frames, self.rows as f64);
         true

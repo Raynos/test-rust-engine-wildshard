@@ -342,7 +342,7 @@ impl Params {
         self.fps = 60.0;
         // Safari begins a picture only when the card is done with the last. A chip that has to wait in between slows its clock.
         self.early = true;
-        self.worn = 1;
+        self.worn = 2;
     }
 
     /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before

@@ -39,8 +39,10 @@ pub mod frame {
     pub const PARTS: [&str; 9] = [
         "move", "stream", "pages", "tables", "list", "things", "draw", "rest", "others",
     ];
-    /// The last 18 minutes at 120 frames a second.
+    /// The last 18 minutes at 120 frames a second: 26 MB.
     pub const ROWS: usize = 1 << 17;
+    /// Of a phone, where all memory counts: the last 9 minutes at 60 frames a second, 6.6 MB.
+    pub const ROWS_OF_PHONES: usize = 1 << 15;
 }
 
 /// Times the parts of a frame on the drawing worker, always. Looking at the clock costs well under a microsecond.

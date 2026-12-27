@@ -59,11 +59,12 @@ fn floats(n: usize) -> Float64Array {
 }
 
 impl Shared {
-    pub fn new() -> Shared {
+    /// With room for so many frames, of which the oldest go first.
+    pub fn new(frames: usize) -> Shared {
         Shared {
             input: Int32Array::new(&SharedArrayBuffer::new(In::Count as u32 * 4)),
             now: floats(Now::Count as usize),
-            frames: floats(frame::ROWS * frame::COLUMNS),
+            frames: floats(frames * frame::COLUMNS),
             jobs: floats(job::ROWS * job::COLUMNS),
         }
     }
@@ -80,6 +81,11 @@ impl Shared {
             frames: a.get(2).unchecked_into(),
             jobs: a.get(3).unchecked_into(),
         }
+    }
+
+    /// How many frames there is room for.
+    pub fn frames_kept(&self) -> usize {
+        self.frames.length() as usize / frame::COLUMNS
     }
 
     pub fn get(&self, n: Now) -> f64 {

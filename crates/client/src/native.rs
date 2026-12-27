@@ -219,7 +219,7 @@ impl Engine {
         before: &Before,
         mut hear: impl FnMut(Said) + 'static,
     ) -> Result<Engine, String> {
-        let shared = Shared::new();
+        let shared = Shared::new(crate::report::frame::ROWS);
         shared.store(In::Width, size[0] as i32);
         shared.store(In::Height, size[1] as i32);
         let mut fields = vec![
@@ -495,6 +495,6 @@ impl Engine {
     pub fn frames(&self, last: usize) -> Vec<FrameRow> {
         let to = self.now(Now::Frames) as usize;
         let from = to.saturating_sub(last);
-        Shared::rows(&self.shared.frames, frame::ROWS, from, to).1
+        Shared::rows(&self.shared.frames, self.shared.frames_kept(), from, to).1
     }
 }

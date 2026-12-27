@@ -221,7 +221,7 @@ impl Page {
     }
 
     fn frames(&self, from: usize, to: usize) -> (usize, Vec<FrameRow>) {
-        Shared::rows(&self.shared.frames, frame::ROWS, from, to)
+        Shared::rows(&self.shared.frames, self.shared.frames_kept(), from, to)
     }
 
     fn results(&self, brief: bool) -> String {
@@ -1085,7 +1085,7 @@ pub fn start() -> Result<(), JsValue> {
         overlay.set_text_content(Some(text));
         return Err(text.into());
     }
-    let shared = Shared::new();
+    let shared = Shared::new(if is_phone(&window) { frame::ROWS_OF_PHONES } else { frame::ROWS });
     let query = Params::ours(&window.location().search()?).to_string();
     let page = Rc::new(Page {
         shared: shared.clone(),
