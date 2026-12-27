@@ -12,6 +12,7 @@
 // ones cast shadows. (Far walls in nine meshes over the zone, to leave those behind the eye undrawn, cost more draws
 // and no fewer triangles: tried and dropped.)
 
+import { travel } from '../../travel.ts';
 import * as THREE from 'three';
 import type { Engine } from '../../cuts/types.ts';
 import { hash2 } from '../core/math.ts';
@@ -105,6 +106,12 @@ export function cliffPlaces(zone: Zone, keepOut: (x: number, z: number) => boole
   }
   // in a fixed order that is not the grid's
   cells.sort((a, b) => a[4] - b[4]);
+  // travel: the face where the mountains end inside the square is so steep that one of these cells spans 10 m of its height, and half of it stayed
+  // bare. So it is read again more finely, after all the others: they stand where they stood
+  if (travel.on) for (const [x, z, gx, gz, own] of [...cells]) {
+    if (gx * gx + gz * gz < 7 || Math.max(Math.abs(x), Math.abs(z)) < 195 || Math.max(Math.abs(x), Math.abs(z)) > 250) continue;
+    for (let k = 0; k < 9; k++) cells.push([x + ((k % 3) - 1) * 0.42, z + (Math.floor(k / 3) - 1) * 0.42, gx, gz, own]);
+  }
   const grid = new Map<number, Stood[]>();
   const key = (x: number, y: number, z: number): number => ((Math.floor(x / 8) + 64) * 128 + Math.floor(y / 8) + 64) * 128 + Math.floor(z / 8) + 64;
   const out: CliffPlace[] = [];
@@ -177,13 +184,14 @@ export function cliffPlaces(zone: Zone, keepOut: (x: number, z: number) => boole
     // the grass as a box, and a hill of them was a stair of cubes); on a cliff's face one of the two walls, which
     // overlap and keep the face covered
     const kind = (band < CLIFF_RISE || (rise < CROP_RISE && band < CROP_BAND) ? 2 : 0) + (hash2(ix, iz, 405) < 0.5 ? 0 : 1);
+    const stand = travel.on && gx * gx + gz * gz > 7 && Math.max(Math.abs(x), Math.abs(z)) > 195 ? 1 : 0;   // travel: further out of the new face, or its folds swallow them
     const back0 = Math.min(2.4, Math.max(0, (WALL * 0.5) / rise - WALL * 0.5 * Math.tan(lean) - 1.5));
     const deep = s * (0.85 + hash2(ix, iz, 404) * 0.3);
     const m = new THREE.Matrix4();
     // (laid on a bearing, `more` metres further into the hill; says how far over the ground its further-out end
     // hangs, m)
     const lay = (bearing: number, more: number): number => {
-      const out = (0.6 - back0 - more) * s;
+      const out = (0.6 + stand - back0 - more) * s;
       h.set(Math.sin(bearing), 0, Math.cos(bearing));
       f.set(h.x * Math.cos(lean), Math.sin(lean), h.z * Math.cos(lean));
       a.set(-h.z, 0, h.x);
@@ -201,6 +209,13 @@ export function cliffPlaces(zone: Zone, keepOut: (x: number, z: number) => boole
       // and no wall stands over the brink it is under: its top comes down to the ground behind it
       const over = o.y + u.y * WALL * s - zone.heightAt(x + u.x * WALL * 0.5 * s - h.x * 2.2 * s, z + u.z * WALL * 0.5 * s - h.z * 2.2 * s) - 0.5;
       if (over > 0) o.y -= Math.min(over, WALL * 0.45 * s);
+      // travel: where the mountains end inside the square, the crest is narrow, and from the valley a wall that stands over it shows its hollow
+      // back. So where the land falls away again behind a wall, its top comes down under the crest. On the face itself the land behind only climbs
+      if (travel.on && Math.max(Math.abs(x), Math.abs(z)) > 195 && h.x * x + h.z * z > 0) {
+        const top = o.y + u.y * WALL * s, tx = o.x + u.x * WALL * s, tz = o.z + u.z * WALL * s, behind = (d: number): number => zone.heightAt(tx - h.x * d * s, tz - h.z * d * s);
+        const crest = Math.max(behind(1), behind(2.5), behind(4), behind(6));
+        if (Math.min(behind(9), behind(13)) < crest - 1 && top > crest - 0.4) o.y -= top - crest + 0.4;
+      }
       m.makeBasis(a, u, f);
       q.setFromRotationMatrix(m);
       m.compose(o, q, new THREE.Vector3(s, s, deep));

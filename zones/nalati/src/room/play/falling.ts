@@ -1,10 +1,11 @@
+import { either } from '../../travel.ts';
 // Falling (order 5.12; V2-PLAN P6, "Levels and reward"): a fall costs a minute, never ten. The rider wakes at the
 // nearest fire with his horse beside him: the camp's, or one of the herders' fires out in the valley, so nowhere in
 // the valley is more than a short ride from where he fell. Pure: the game (game.ts) asks it where to wake.
 
 /** The herders' fires out in the valley (each has a herder's yurt-tent and a pot; their look is the Fable lane's). */
 export const HERDER_FIRES: ReadonlyArray<{ id: string; name: string; x: number; z: number }> = [
-  { id: 'fire_north', name: 'the Panlong herders\' fire', x: 22, z: -150 },
+  { id: 'fire_north', name: 'the Panlong herders\' fire', x: either(22, 37), z: either(-150, -152) },   // travel: off the wide road
   { id: 'fire_northwest', name: 'the lotus herders\' fire', x: -130, z: -95 },
   { id: 'fire_west', name: 'the Wolf Road fire', x: -165, z: 22 },
   { id: 'fire_southwest', name: 'the meadow fire', x: -150, z: 150 },
