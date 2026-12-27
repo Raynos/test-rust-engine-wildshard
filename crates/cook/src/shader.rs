@@ -10,9 +10,6 @@ pub const GROUP_NODES: u32 = 1_200;
 pub const GROUP_BYTES: usize = 64 * 1024;
 pub const MAX_GROUPS: usize = 8;
 pub const FUNCTION_NODES: u32 = 1_200;
-/// The functions that may take more steps, by zone and name; each gets a group of its own. Why stands in the SDK's own
-/// list (packages/sdk/src/shader.ts): Driftwood's land is painted stone by stone from its room's five drawings.
-pub const LONGER: [(&str, &str, u32); 1] = [("driftwood", "land", 1_600)];
 pub const FUNCTION_TEXTURES: u32 = 16;
 pub const MAX_OFFSET: f32 = 2.0;
 
@@ -33,13 +30,9 @@ pub fn group_shaders(pack: &Pack, out: &mut ShardParts) -> Result<Vec<u32>> {
         if !s.wgsl.contains(&format!("fn surface_{}(", s.name)) {
             return Err(format!("{what}: has no function surface_{}", s.name));
         }
-        let most = LONGER
-            .iter()
-            .find(|l| l.0 == pack.json.zone.slug && l.1 == s.name)
-            .map_or(FUNCTION_NODES, |l| l.2);
-        if s.nodes > most || s.textures > FUNCTION_TEXTURES {
+        if s.nodes > FUNCTION_NODES || s.textures > FUNCTION_TEXTURES {
             return Err(format!(
-                "{what}: {} nodes and {} textures; at most {most} and {FUNCTION_TEXTURES}",
+                "{what}: {} nodes and {} textures; at most {FUNCTION_NODES} and {FUNCTION_TEXTURES}",
                 s.nodes, s.textures
             ));
         }
