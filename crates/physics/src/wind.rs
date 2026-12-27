@@ -393,6 +393,11 @@ impl Air {
             })
         })
     }
+    /// The doors of the zone that a place is in, and where that zone's middle is.
+    pub fn doors(&self, near: &[Near], at: Vec3) -> Option<(&[Door], Vec3)> {
+        let (w, p) = self.under(near, at)?;
+        Some((&w.doors, at - p))
+    }
     /// Whether nobody gets away from the ground there.
     pub fn is_lost(&self, near: &[Near], at: Vec3) -> bool {
         self.under(near, at).is_some_and(|(w, p)| w.lost.iter().any(|l| is_on(l, p)))

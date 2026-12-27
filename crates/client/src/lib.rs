@@ -33,6 +33,7 @@ pub mod change;
 pub mod closing;
 pub mod crowd;
 pub mod desk;
+pub mod doors;
 pub mod feet;
 pub mod fit;
 pub mod fits;
