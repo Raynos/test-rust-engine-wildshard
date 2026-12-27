@@ -12,6 +12,7 @@ import { birdTable, campRing, forkPost, kiteTree, mushroomRing, owlPost, tinkerP
 import { postById } from './posts.ts';
 import type { Heights } from './heights.ts';
 import { roadDist } from './layout.ts';
+import { either } from '../../travel.ts';
 
 /** The way down under the Great Oak: the lead cuts this hole. */
 export const OAK_HOLE = { x: -170, z: -28, r: 4.2, keep: 4.6 } as const;
@@ -369,7 +370,7 @@ export function buildThicketDressing(ps: PropSet, H: Heights): void {
   put(-101, 34, 2.2, () => toppledCart(ps, 69), 0.1);
   put(-83, 106, 0, () => bootPost(ps));
   // a fallen log across a fern hollow, with toadstools along it
-  put(-182, -3, 0.6, () => {
+  put(-182, either(-3, -6.5), 0.6, () => {   // travel
     ps.wood.limb(-3.5, 0.45, 0, 3.5, 0.6, 0.3, 0.55, 0.45, 8, { color: BARK, colorTop: BARK_TOP, lumpy: 0.05 });
     ps.wood.cyl(0.5, 0.5, 0.03, 8, [3.52, 0.6, 0.3, 0, 0, -Math.PI / 2], { color: 0xc9a46e });
     for (let i = 0; i < 6; i++) toadstool(ps, -2.8 + i * 1.1, 0.95, 0.1, 0.7, i % 2 ? 0x9fe8d0 : null, 70 + i);

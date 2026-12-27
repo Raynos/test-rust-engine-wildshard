@@ -1,7 +1,7 @@
 // The oak's limbs carry groups of foliage, with a cool inner mass and smaller
 // sprays turning out toward the sun. The same limbs survive the distant mesh.
 import * as THREE from 'three';
-import type { Geo } from '../art/geo.ts';
+import { Geo } from '../art/geo.ts';
 import { mulberry32 } from '../core/math.ts';
 
 // The spreading form carries a long low shoulder. The ascending form divides
@@ -216,6 +216,16 @@ export function oldOakBough(
   g: Geo, x: number, y: number, z: number, radius: number, squash: number,
   yaw: number, seed: number, bottom: number, top: number, full: boolean, sway: [number, number],
 ): void {
+  if (g.stamping) {
+    // Three full boughs, one golden and two small ones stand for the 200 of the room, each tinted to its own green.
+    const gold = top === 0xf0c85a, name = gold ? 'old bough gold' : full ? `old bough ${Math.abs(Math.round(seed)) % 3}` : `old fork ${Math.abs(Math.round(seed)) % 2}`;
+    const [low, high] = gold ? [bottom, top] : full ? [0x4a8a3a, 0xa8cf5c] : [0x2d6344, 0x86a84d], of = new THREE.Color(bottom), up = new THREE.Color(top), a = new THREE.Color(low), b = new THREE.Color(high);
+    const part = (x: number, y: number, p: number, q: number) => Math.min(1, (x + 2 * y) / (p + 2 * q)), tint = new THREE.Color(part(of.r, up.r, a.r, b.r), part(of.g, up.g, a.g, b.g), part(of.b, up.b, a.b, b.b));
+    g.push().move(x, y, z).rot(0, yaw, 0).scale(radius, radius * squash, radius);
+    g.stamp(name, tint, () => { const one = new Geo(); oldOakBough(one, 0, 0, 0, 1, 1, 0, gold ? 3 : +name.at(-1)! + 1, low, high, full, full ? [0.05, 0.22] : [0.07, 0.28]); return one.build(); });
+    g.pop();
+    return;
+  }
   const random = mulberry32(seed * 29 + 6113);
   const pigment = new THREE.Color(top);
   const middle = pigment.clone().lerp(new THREE.Color(0x44783c), 0.52).getHex();

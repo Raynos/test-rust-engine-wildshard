@@ -82,40 +82,15 @@ export function apart(g: BufferGeometry, size: number, block = BLOCK): { rest: B
 
 /** Rings of points round a far crown, and points in each: with the two poles 56 points and 108 triangles, which fits one cluster. */
 const RINGS = 6, ROUND = 9;
-/** A shape seen from a middle and scaled to a ball: how far out its surface lies in LOOKS directions, and the nearest corner there. */
-function looked(g: BufferGeometry, mid: readonly number[], half: readonly number[]): { w: number[]; far: number; i: number }[] {
-  const P = g.attributes.position, ix = g.index!.array;
-  const v = Float64Array.from({ length: ix.length * 3 }, (_, i) => { const p = ix[(i / 3) | 0], k = i % 3; return ((k === 0 ? P.getX(p) : k === 1 ? P.getY(p) : P.getZ(p)) - mid[k]) / half[k]; });
-  const looks = Array.from({ length: LOOKS }, (_, i) => { const y = 1 - 2 * (i + .5) / LOOKS, r = Math.sqrt(1 - y * y), a = i * 2.39996323; return { w: [r * Math.cos(a), y, r * Math.sin(a)], far: 0, i: ix[0] }; });
-  for (let t = 0; t < v.length; t += 9) {
-    const [ax, ay, az, bx, by, bz, cx, cy, cz] = v.subarray(t, t + 9), ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
-    for (const l of looks) {
-      const [x, y, z] = l.w, px = y * vz - z * vy, py = z * vx - x * vz, pz = x * vy - y * vx, det = ux * px + uy * py + uz * pz; if (Math.abs(det) < 1e-12) continue;
-      const m = -(ax * px + ay * py + az * pz) / det; if (m < 0 || m > 1) continue;
-      const qx = -(ay * uz - az * uy), qy = -(az * ux - ax * uz), qz = -(ax * uy - ay * ux), n = (x * qx + y * qy + z * qz) / det; if (n < 0 || m + n > 1) continue;
-      const far = (vx * qx + vy * qy + vz * qz) / det; if (far > l.far) { l.far = far; l.i = ix[t / 3 + (m > .5 ? 1 : n > .5 ? 2 : 0)]; }
-    }
-  }
-  return looks;
-}
-/** How much of a skin lies outside its crown, as a share, and how large it is beside the crown. */
-export function outside(skin: BufferGeometry, crown: BufferGeometry): { shows: number; size: number } {
-  crown.computeBoundingBox(); const { min, max } = crown.boundingBox!, mid = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2], half = [(max.x - min.x) / 2, (max.y - min.y) / 2, (max.z - min.z) / 2];
-  const a = looked(skin, mid, half), b = looked(crown, mid, half), sum = (l: { far: number }[]): number => l.reduce((v, q) => v + q.far, 0);
-  return { shows: a.filter((q, i) => q.far > b[i].far + 1e-3).length / a.length, size: sum(a) / sum(b) };
-}
-
-/** How far to each side of a corner the crown is looked at, as a cosine: to the middle of the faces round it. Of what is there, the skin stays under all but `BARE`, and by `UNDER` of its reach. */
-const ASIDE = Math.cos(.3), BARE = .3, UNDER = .97, LOOKS = 700;
 /**
- * A crown from afar: one closed skin inside its leaf masses, for the engine draws it near by as well, and there it may not show.
- * So it goes by the crown's outer surface, looked for from the middle in all directions, and not by its corners, which are the tips of the masses.
+ * A crown from afar: one closed skin round all its leaf masses, a little inside them, so that the full crown hides it near by.
  * The cook simplifies each mass by itself, so a heap of thirty stayed at 575 triangles 1 km away.
  */
-export function crownSkin(g: BufferGeometry, bare = BARE, under = UNDER): BufferGeometry {
-  g.computeBoundingBox();
+export function crownSkin(g: BufferGeometry): BufferGeometry {
+  const P = g.attributes.position, n = P.count, used = new Set(g.index!.array); g.computeBoundingBox();
   const { min, max } = g.boundingBox!, mid = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2], half = [(max.x - min.x) / 2, (max.y - min.y) / 2, (max.z - min.z) / 2];
-  const looks = looked(g, mid, half);
+  // Seen from its middle and scaled to a ball: how far the crown reaches each way, and the point that does.
+  const at = [...used].filter((i) => i < n).map((i) => { const v = [(P.getX(i) - mid[0]) / half[0], (P.getY(i) - mid[1]) / half[1], (P.getZ(i) - mid[2]) / half[2]], far = Math.hypot(...v) || 1e-6; return { i, far, v: v.map((q) => q / far) }; });
   const ways = [[0, -1, 0]]; for (let j = 0; j < RINGS; j++) for (let k = 0; k < ROUND; k++) { const a = Math.PI * ((j + 1) / (RINGS + 1) - .5), b = 2 * Math.PI * (k + (j % 2) / 2) / ROUND; ways.push([Math.cos(a) * Math.cos(b), Math.sin(a), Math.cos(a) * Math.sin(b)]); } ways.push([0, 1, 0]);
   const index: number[] = [], top = ways.length - 1, id = (j: number, k: number): number => 1 + j * ROUND + (k + ROUND) % ROUND;
   for (let k = 0; k < ROUND; k++) {
@@ -124,8 +99,8 @@ export function crownSkin(g: BufferGeometry, bare = BARE, under = UNDER): Buffer
   }
   const from: number[] = [], pos: number[] = [];
   for (const w of ways) {
-    const near = looks.map((l) => ({ ...l, dot: l.w[0] * w[0] + l.w[1] * w[1] + l.w[2] * w[2] })).filter((l) => l.dot > ASIDE).sort((a, b) => a.far - b.far), pick = near[Math.floor(near.length * bare)];
-    from.push(near[near.length >> 1].i); w.forEach((d, k) => pos.push(mid[k] + half[k] * d * pick.far * under));
+    const close = at.map((q) => ({ ...q, dot: q.v[0] * w[0] + q.v[1] * w[1] + q.v[2] * w[2] })).sort((a, b) => b.dot - a.dot), near = close.filter((q, k) => q.dot > .93 || k < 8).sort((a, b) => a.far - b.far), pick = near[Math.floor(near.length * .85)];
+    from.push(pick.i); w.forEach((d, k) => pos.push(mid[k] + half[k] * d * pick.far * .98));
   }
   const out = new BufferGeometry(); out.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); out.setIndex(index); out.computeVertexNormals();
   for (const [name, a] of Object.entries(g.attributes)) if (name !== 'position' && name !== 'normal') { const v = new Float32Array(from.length * a.itemSize); from.forEach((i, k) => { for (let c = 0; c < a.itemSize; c++) v[k * a.itemSize + c] = a.getComponent(i, c); }); out.setAttribute(name, new BufferAttribute(v, a.itemSize)); }
