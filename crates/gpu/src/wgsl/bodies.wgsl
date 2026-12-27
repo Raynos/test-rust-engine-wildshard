@@ -28,6 +28,9 @@ struct BodySeen {
   @location(8) @interpolate(flat) does: vec3f, // own, talks and mouth, as in BodyIn
 }
 
+// How much of its gloss a surface has. `bodies.rs` puts it into `ws_light_from`, for these alone.
+var<private> ws_gloss: f32 = 1.0;
+
 // ---- what a zone's `fn body_look(b: BodyIn) -> BodyOut` gets and gives
 
 struct BodyIn {
@@ -57,6 +60,7 @@ struct BodyOut {
   sky: f32,          // times the zone's sky light: what its own folds let through, and what a zone adds
   glow: vec3f,       // light on top, colour and all
   there: bool,       // false: there is a hole
+  gloss: f32,        // how much of the usual gloss it has: 1 is all, as three.js' specularIntensity
 }
 var<private> body_whose: u32;
 // Number `i` of the twelve that the look of whoever is drawn has.
@@ -101,6 +105,7 @@ fn body_picture(b: BodyIn, uv: vec2f, tile: vec4f, wide: vec2f) -> vec4f {
   ws_first_live = ws_own(z).x;
   ws_lamps_here = hero_light.lamps.xyz;
   p.sky *= c.sky;
+  ws_gloss = c.gloss;
   var light = ws_shade(Surface(c.color, 1.0, nrm, clamp(c.rough, 0.2, 1.0), c.glow, c.metal, 0.0), p, z);
   light += c.color * c.metal * ws_space_sky(reflect(-p.view, nrm), z) * p.sky * (1.0 - 0.5 * c.rough);
   return vec4f(ws_fog(light, p, z) * z.sun_col.w, z.sky_ground.w);

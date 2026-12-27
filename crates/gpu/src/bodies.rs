@@ -156,13 +156,17 @@ impl Read {
 }
 /// The plainest look there is: each corner's own colour.
 pub const PLAIN: &str = "fn body_look(b: BodyIn) -> BodyOut {
-  return BodyOut(b.colour.rgb, 0.0, 1.0, 1.0, vec3f(0.0), true);
+  return BodyOut(b.colour.rgb, 0.0, 1.0, 1.0, vec3f(0.0), true, 1.0);
 }
 ";
 /// What draws them, with the zone's own `body_look`.
 pub fn code(shading: &str) -> String {
-    [crate::crowd::code().as_str(), include_str!("wgsl/bodies.wgsl"), shading].concat()
+    // The world's own shaders keep their text: a browser would compile all of them anew.
+    let light = crate::crowd::code().replacen(GLOSS[0], GLOSS[1], 1);
+    [light.as_str(), include_str!("wgsl/bodies.wgsl"), shading].concat()
 }
+/// In `ws_light_from`: a body says how much of its gloss it has.
+const GLOSS: [&str; 2] = ["fresnel * (vis * a2", "fresnel * (ws_gloss * vis * a2"];
 
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub use card::{BodyPainter, Parts};
@@ -641,6 +645,11 @@ mod card {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_body_says_how_much_gloss_it_has() {
+        assert_eq!(crate::crowd::code().matches(GLOSS[0]).count(), 1);
+        assert_eq!(code(PLAIN).matches(GLOSS[1]).count(), 1);
+    }
     #[test]
     fn no_more_than_there_is_room_for() {
         let mut scene = Scene::default();
