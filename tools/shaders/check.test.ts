@@ -29,6 +29,7 @@ test('the mist is the engine\'s, line by line', () => {
   for (const [line, alpha] of [
     ['let sky = ws_sky_behind(v.clip.xy);', 'opaque'], ['light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);', 'mask'],
     ['if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }', 'opaque'], ['alpha *= clear;', 'blend'],
+    ['alpha = ws_look_here(v.clip.xy, z);', 'opaque'], ['alpha = ws_look_here(v.clip.xy, z);', 'mask'], ['ws_adds = true;', 'add'],
   ] as const) {
     assert.ok(group.includes(line), `wgsl.rs no longer says '${line}': change packages/shader/src/check/engine.ts with it`);
     assert.ok(groupWgsl([], alpha).includes(line), `engine.ts doesn't say '${line}'`);

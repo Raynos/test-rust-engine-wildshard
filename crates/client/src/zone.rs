@@ -155,6 +155,17 @@ pub fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     row
 }
 
+/// `SkyView::beyond` of a zone whose sky has this share.
+pub fn beyond_of(b: &crate::brief::Brief, share: f32) -> [f32; 4] {
+    match b.space.fog_beyond * share {
+        part if part > 0.0 => {
+            let row = space_row(&b.space, &b.head.bounds);
+            [part, row.fog[3], row.sun_dir[3], row.box_max[1].max(1.0)]
+        }
+        _ => [0.0; 4],
+    }
+}
+
 /// The small facts about a zone that stay loaded while it is near.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Facts {
@@ -1281,6 +1292,17 @@ mod tests {
         };
         // Files from before have a 0 there.
         assert_eq!([0.0, 12.0, 120.0].map(top), [19.5, 19.5, 120.0]);
+    }
+
+    #[test]
+    fn haze_lies_beyond_its_border_only_where_its_zone_says_so() {
+        let mut b: crate::brief::Brief = bytemuck::Zeroable::zeroed();
+        b.head.bounds = [-281.25, -2.0, -281.25, 281.25, 19.5, 281.25];
+        (b.space.fog, b.space.fog_height) = ([0.1, 0.2, 0.3, 0.02], 120.0);
+        assert_eq!(beyond_of(&b, 1.0), [0.0; 4]);
+        (b.space.fog_beyond, b.space.sun_dir[3]) = (0.5, 7.0);
+        assert_eq!(beyond_of(&b, 0.5), [0.25, 0.02, 7.0, 120.0]);
+        assert_eq!(beyond_of(&b, 0.0), [0.0; 4]);
     }
     use crate::front::{cut, front_len, way};
     use crate::links::kid_words;

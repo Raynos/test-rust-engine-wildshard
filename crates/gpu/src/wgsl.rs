@@ -262,7 +262,7 @@ fn assemble(
              alpha = mix(alpha, s.alpha, keep);\n  }\n",
         );
     }
-    let [cut, mist] = ends(alpha);
+    let [cut, look, mist] = ends(alpha);
     let holes = if alpha == Alpha::Mask {
         hole(shaders)
     } else {
@@ -281,6 +281,7 @@ fn assemble(
         .replace("//@FAR\n", wear)
         .replace("//@KEPT\n", if wear.is_empty() { "" } else { KEPT })
         .replace("//@ALPHA\n", cut)
+        .replace("//@LOOK\n", look)
         .replace("//@MIST\n", mist);
     let mut entry = entry;
     if alpha == Alpha::Mask {
@@ -290,18 +291,20 @@ fn assemble(
     join(if text.is_empty() { shaders } else { text }, sky, &entry)
 }
 
-/// What a pixel does with its opacity, and what mist does to it.
-fn ends(alpha: Alpha) -> [&'static str; 2] {
+/// What a pixel does with its opacity, before the haze and after it, and what mist does to it.
+fn ends(alpha: Alpha) -> [&'static str; 3] {
     match alpha {
         Alpha::Solid | Alpha::Mask => [
+            "",
             // A solid pixel has no use for alpha, so it carries `Looks::code`.
-            "  alpha = z.sky_ground.w;\n",
+            "  alpha = ws_look_here(v.clip.xy, z);\n",
             // Two looks can't be mixed in one pixel, so each pixel has one of them.
             "      let sky = ws_sky_behind(v.clip.xy);\n      \
              light = mix(sky.rgb, mix(ws_fog_color(p.view, z) * z.sun_col.w, light, clear), clear);\n      \
              if (ws_grain(v.clip.xy) >= clear) { alpha = sky.a; }\n",
         ],
-        Alpha::Blend | Alpha::Add => ["", "      alpha *= clear;\n"],
+        Alpha::Blend => ["", "", "      alpha *= clear;\n"],
+        Alpha::Add => ["  ws_adds = true;\n", "", "      alpha *= clear;\n"],
     }
 }
 
@@ -809,6 +812,21 @@ mod tests {
         let [first, whole, half] = HALVES;
         assert_eq!(code.matches(whole).count(), 1);
         [first, &code.replace(whole, half)].concat()
+    }
+
+    /// Its spot lies nowhere: `p.pos` is the eye and `p.dist` a million metres. So the haze of a night zone, which goes by both,
+    /// must never be asked for there, nor the look of what that haze has turned into sky.
+    #[test]
+    fn the_sky_has_no_haze() {
+        let own = shader("dusk", false);
+        for code in [sky(None), sky(Some(&own)), small_sky()] {
+            let drawn = &code[code.find("@fragment fn fs(").unwrap()..];
+            assert!(["ws_fog(", "ws_beyond(", "ws_look_here("].iter().all(|f| !drawn.contains(f)), "{drawn}");
+        }
+        // The land asks once with the zone's fog and once without.
+        let land = group(&[], Alpha::Solid);
+        let drawn = &land[land.find("@fragment fn fs(").unwrap()..];
+        assert_eq!(["ws_fog(", "ws_beyond(", "ws_look_here("].map(|f| drawn.matches(f).count()), [1; 3]);
     }
 
     /// Everything a corner hands on lies in the card's memory for millions of triangles, so nobody adds to it unseen.

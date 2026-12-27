@@ -64,7 +64,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, record_page, space_row};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, beyond_of, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -1276,6 +1276,7 @@ impl World {
                 material,
                 from: from(s.cell),
                 share: s.share,
+                beyond: beyond_of(&k.brief, s.share),
             };
             shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));

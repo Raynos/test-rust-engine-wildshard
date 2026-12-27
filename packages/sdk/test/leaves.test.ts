@@ -93,6 +93,10 @@ test('a zone says how high its fog stands', async () => {
   assert.equal(high.pack.spaces[0].fog.height, 120); assert.deepEqual(checkPack(high), []);
   assert.equal('height' in plain.pack.spaces[0].fog, false, 'nothing is written unless asked');
   high.pack.spaces[0].fog.height = 0; assert.match(checkPack(high).join('\n'), /fog 0 m high, not above 0/);
+  const night = await build((zone) => { zone.fog({ colour: '#000000', density: 0.02, beyond: 1 }); zone.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())); });
+  assert.equal(night.pack.spaces[0].fog.beyond, 1); assert.deepEqual(checkPack(night), []); assert.equal('beyond' in plain.pack.spaces[0].fog, false);
+  night.pack.spaces[0].fog.beyond = 2; assert.match(checkPack(night).join('\n'), /fog\.beyond 2, not 0 to 1/);
+  await refuses((zone) => { zone.fog({ colour: '#000000', density: 1, beyond: -1 }); }, /./, /fog beyond is -1/);
 });
 
 test('fog can stop short of hiding things, and each space has its own glow', async () => {

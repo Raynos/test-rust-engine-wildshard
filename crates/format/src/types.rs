@@ -389,7 +389,9 @@ records! {
         sun_fog: [f32; 4],
         /// Metres over y 0 to which the fog stands. 0, or less than the zone's things reach: it ends with those.
         fog_height: f32,
-        reserved: [f32; 14],
+        /// The share of the fog that also lies on what stands past the zone's border, seen from inside. 0: none.
+        fog_beyond: f32,
+        reserved: [f32; 13],
     }
 
     Opening = 64 {

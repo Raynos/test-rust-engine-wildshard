@@ -247,6 +247,10 @@ The higher the power, the closer round the sun it stays. It needs a sun in the s
 **How high the haze stands:** `zone.fog({ colour, density, height: 120 })`, in metres over y 0. Without
 `height` it ends with the zone's highest thing, and from far above one sees through less of it.
 
+**A night that nothing bright looks into:** `zone.fog({ colour, density, height: 120, beyond: 1 })`. For whoever is
+inside the zone, its haze then also lies on what stands past the border: other zones go over into the sky behind
+them, all the way at 1. From above `height` one looks out over it. The view from outside stays as it was.
+
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.
 

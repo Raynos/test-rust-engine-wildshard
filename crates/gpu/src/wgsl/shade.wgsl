@@ -209,10 +209,61 @@ fn ws_sky_behind(at: vec2f) -> vec4f {
 }
 // Evenly spread over neighbouring pixels, 0 to 1.
 fn ws_grain(at: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(at), vec2f(0.06711056, 0.00583715)))); }
+// How much of this pixel `ws_beyond` has turned into sky.
+var<private> ws_gone: f32 = 0.0;
+// Light that is added to what is behind it. There the sky is already, so this only gets less.
+var<private> ws_adds: bool = false;
+// Metres of full haze up to a height: whole in the lower half, and from there it thins to nothing at `top`, or whoever
+// rises out of it would see all the land beyond come at once.
+fn ws_haze_below(y: f32, top: f32) -> f32 {
+  let up = clamp(y - top * 0.5, 0.0, top * 0.5);
+  return min(y, top * 0.5) + up - up * up / top;
+}
+// A zone may say that its haze also lies on what stands past its border: `Space::fog_beyond`. So many metres of it as the
+// line of sight has inside the zone's square turn that pixel into the sky behind it. On the border that is none.
+fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
+  if (ws_frame.up.w == 0.0) { return color; }
+  let look = -p.view;
+  // The middle of the zone that this belongs to, in the camera's cell. What is the night zone's own has its haze already.
+  let home = ws_frame.cam_pos.xz + look.xz * p.dist - p.pos.xz;
+  let way = select(look.xz, vec2f(1e-6), abs(look.xz) < vec2f(1e-6));
+  var gone = 0.0;
+  for (var i = 0u; i < 4u; i++) {
+    let haze = ws_frame.beyond[i];
+    let middle = ws_frame.skies[i].zw;
+    if (haze.x <= 0.0 || all(abs(home - middle) < vec2f(10.0))) { continue; }
+    let eye = ws_frame.cam_pos.xz - middle;
+    let a = (-CELL * 0.5 - eye) / way;
+    let b = (CELL * 0.5 - eye) / way;
+    let from_there = max(max(min(a.x, b.x), min(a.y, b.y)), 0.0);
+    let to_there = min(min(max(a.x, b.x), max(a.y, b.y)), p.dist);
+    if (to_there <= from_there) { continue; }
+    let y0 = ws_frame.cam_pos.y + look.y * from_there;
+    let y1 = ws_frame.cam_pos.y + look.y * to_there;
+    let level = abs(y1 - y0) < 0.05;
+    let thick = select((ws_haze_below(y1, haze.w) - ws_haze_below(y0, haze.w)) / select(y1 - y0, 1.0, level),
+                       clamp(2.0 - 2.0 * y0 / haze.w, 0.0, 1.0), level);
+    let depth = haze.y * max(0.0, (to_there - from_there) * thick - haze.z);
+    gone += haze.x * (1.0 - exp(-depth * depth));
+  }
+  if (gone <= 0.0) { return color; }
+  ws_gone = min(gone, 1.0);
+  if (ws_adds) { return color * (1.0 - ws_gone); }
+  // By its place and not by `p.px`: people are also drawn into a picture of another size.
+  let clip = ws_frame.view_proj * vec4f(look * p.dist, 1.0);
+  let at = (vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5) * ws_frame.screen.xy;
+  // Whoever calls this multiplies by the exposure of its own zone afterwards. The sky has its own already.
+  return mix(color, ws_sky_behind(at).rgb / max(z.sun_col.w, 1e-6), ws_gone);
+}
+// The code of a solid pixel's look, for its alpha, after `ws_fog` or `ws_beyond`. Two looks can't be mixed in one pixel, so
+// each has one of them.
+fn ws_look_here(at: vec2f, z: ZoneRow) -> f32 {
+  return select(z.sky_ground.w, ws_frame.blend.z, ws_gone > ws_grain(at));
+}
 fn ws_fog(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f {
   let depth = z.fog.w * max(0.0, p.air - z.sun_dir.w);
   let low = ws_low_fog(p.pos.y + p.view.y * p.air, p.pos.y, p.air, z.sky_zenith.w, z.sky_horizon.w);
-  return mix(ws_fog_color(p.view, z), color, max(exp(-depth * depth - low), z.amb_up.w));
+  return ws_beyond(mix(ws_fog_color(p.view, z), color, max(exp(-depth * depth - low), z.amb_up.w)), p, z);
 }
 // three.js light: diffuse is albedo / PI, highlights are GGX. `strength` arrives from `to`.
 fn ws_light_from(to: vec3f, strength: vec3f, s: Surface, view: vec3f) -> vec3f {

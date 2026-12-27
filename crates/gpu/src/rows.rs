@@ -49,6 +49,7 @@ pub struct FrameRow {
     pub mist: [[u32; 4]; 16],
     pub sun: [[f32; 4]; 4],
     pub strips: [[f32; 4]; STRIPS],
+    pub beyond: [[f32; 4]; SKIES],
 }
 
 /// Light and air of one space. The spare `w`s are given in architecture.md section 5.
@@ -738,6 +739,9 @@ pub struct SkyView {
     pub from: [f32; 2],
     /// All of them together make 1. The first is never 0, and after a 0 comes nothing.
     pub share: f32,
+    /// The haze of its zone, as it lies on what stands past the border: its share, density, metres where it starts, and
+    /// metres over y 0 to which it stands. The share is 0 for nearly every zone.
+    pub beyond: [f32; 4],
 }
 
 /// What waits in front of the sky until it has its right shape.
@@ -865,7 +869,7 @@ impl View {
             ],
             blend: [self.blend.0, self.blend.1, self.sky_look, 0.0],
             right: Vec4::from(axis(Vec3::X, aspect / f)).with_w(1.0 / self.copies_to).into(),
-            up: axis(Vec3::Y, 1.0 / f),
+            up: Vec4::from(axis(Vec3::Y, 1.0 / f)).with_w(self.is_beyond() as u32 as f32).into(),
             forward: (self.rotation * Vec3::NEG_Z).extend(self.near).into(),
             world,
             cut: [
@@ -891,7 +895,13 @@ impl View {
             mist: self.mist.map_or([[0; 4]; 16], |m| m.amounts),
             sun: [[0.0; 4]; 4],
             strips: [[0.0; 4]; STRIPS],
+            beyond: self.skies.map(|s| s.beyond),
         }
+    }
+
+    /// Does the haze of a zone in view lie on what stands past its border?
+    pub fn is_beyond(&self) -> bool {
+        self.skies.iter().any(|s| s.beyond[0] > 0.0)
     }
 
     /// For `wgsl/warp.wgsl`: takes (x, y, 1, depth) of a pixel in the picture `old` was drawn for to x, y and w in this one.
