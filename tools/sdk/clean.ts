@@ -12,6 +12,8 @@ export interface Private { /** Folders of this computer. */ folders?: string[]; 
 export function privateThings(folder: string, { folders = [homedir()], names = [userInfo().username] }: Private = {}): string[] {
   const looked: [string, RegExp][] = [
     ...folders.map((f): [string, RegExp] => ['a folder of this computer', new RegExp(f.replace(/[^\w]/g, '\\$&'))]),
+    // Whoever built the programs may be somebody else than who packs them.
+    ['a folder of somebody\'s computer', /\/Users\/(?!Shared\b)[\w.-]+\/|\/home\/(?!\.)[\w-]+\/|\/private\/(?:tmp|var)\/[\w.-]+|[A-Z]:\\Users\\[\w.-]+/],
     ...names.flatMap((n) => word(n).map((r): [string, RegExp] => ['a name', r])),
     ['a mail address', /(?<![\w.])[a-z0-9][\w.+-]*@[a-z0-9-]+\.(?:com|net|org|io|dev|app|me|eu|nl|uk|de|xyz)(?![\w-])/i],
     ['an address of a computer', /(?<![\d.])(?!127\.0\.0\.1|0\.0\.0\.0|255\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]|-)/],
@@ -19,7 +21,7 @@ export function privateThings(folder: string, { folders = [homedir()], names = [
   return files(folder).flatMap((file) => {
     // Numbers with four parts are versions of libraries in a program, and there is no telling them apart.
     const b = readFileSync(file), text = b.toString('latin1'), program = b.includes(0), path = relative(folder, file).replaceAll('\\', '/');
-    return looked.filter(([what]) => !program || !/^a mail|computer$/.test(what) || what === 'a folder of this computer').flatMap(([what, r]) => { const m = r.exec(text); return m ? [`${path} holds ${what}: ${m[0].slice(0, 80)}`] : []; });
+    return looked.filter(([what]) => !program || !/^a mail|^an address/.test(what)).flatMap(([what, r]) => { const m = r.exec(text); return m ? [`${path} holds ${what}: ${m[0].slice(0, 80)}`] : []; });
   });
 }
 
