@@ -11,7 +11,8 @@ use format::codec::Decoder;
 use format::zone::today::Today;
 use format::{NONE, PAGE_SIZE, Shard};
 use stream::meta::MAX_TEX;
-use stream::{ChildRef, TexRef, costs, real};
+use stream::runs::{self, Run};
+use stream::{ChildRef, costs, real};
 
 use crate::front::Start;
 use crate::zone::{Body, MOST_KIDS, words};
@@ -41,9 +42,9 @@ pub struct Links {
     /// By group number, and one more: where its finer groups begin in `kids`.
     first_kid: Vec<u32>,
     kids: Vec<[u32; 8]>,
-    /// The same for texture blocks: `TexRef` as plain words.
+    /// The same for texture blocks, in runs.
     first_tex: Vec<u32>,
-    tex: Vec<[u32; 3]>,
+    tex: Vec<Run>,
     /// Plants that wait for texture tiles: see `RealZone::field_blocks`.
     pub field_blocks: Vec<[u32; 2]>,
     /// `Costs` as plain words.
@@ -121,9 +122,9 @@ impl Making {
             l.first_kid.push(l.kids.len() as u32);
             l.kids.extend(real.kids(g).iter().map(kid_words));
             l.first_tex.push(l.tex.len() as u32);
-            let tex = real.tex(g).iter();
-            l.tex
-                .extend(tex.map(|t: &TexRef| [t.block, t.reach.to_bits(), t.tiles]));
+            for t in real.tex(g) {
+                runs::add(&mut l.tex, l.first_tex[g as usize] as usize, t);
+            }
         }
         l.first_kid.push(l.kids.len() as u32);
         l.first_tex.push(l.tex.len() as u32);
@@ -194,8 +195,10 @@ impl Links {
         row(&self.first_kid, &self.kids, group)
     }
 
-    pub fn tex(&self, group: u32) -> &[[u32; 3]] {
-        row(&self.first_tex, &self.tex, group)
+    /// `TexRef` as plain words.
+    pub fn tex(&self, group: u32) -> impl Iterator<Item = [u32; 3]> {
+        let all = row(&self.first_tex, &self.tex, group).iter().flat_map(Run::blocks);
+        all.map(|t| [t.block, t.reach.to_bits(), t.tiles])
     }
 
     /// Every group that is somebody's finer one.
@@ -265,6 +268,7 @@ impl Links {
         (b.is_empty()
             && fits(&l.first_kid, l.kids.len(), MOST_KIDS)
             && fits(&l.first_tex, l.tex.len(), MAX_TEX)
+            && (0..groups).all(|g| row(&l.first_tex, &l.tex, g).iter().map(Run::len).sum::<usize>() <= MAX_TEX)
             && known(&l.top)
             && l.kids.iter().all(known))
         .then_some(l)

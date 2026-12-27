@@ -40,8 +40,8 @@ pub fn config(sizes: &PoolSizes, shapes: u32, detail: f32, (back, view): (f32, b
         timeout_s: f64::INFINITY,
         // The rest is for the zones' records and what comes and goes.
         entries: sizes.entries / 8 * 7,
-        // A zone with a hundred textures fills a quarter of this by itself. 52 bytes each.
-        tex_chunks: 131_072,
+        // Four runs of texture blocks each, 68 bytes. In the ten zones a group takes one to three.
+        tex_chunks: 98_304,
         seats: SEATS,
         budgets: BUDGETS,
         ..usual

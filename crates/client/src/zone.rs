@@ -502,7 +502,7 @@ impl Zone {
             first_part: self.first_part[group as usize],
             kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
-            textures: self.links.tex(group).to_vec(),
+            textures: self.links.tex(group).collect(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
         })
     }

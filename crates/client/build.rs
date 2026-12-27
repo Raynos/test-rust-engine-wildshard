@@ -4,12 +4,13 @@
 /// Whatever decides what stands in the tables, and nothing else: each change here makes every
 /// player fetch all tables again. The `tables` program stops when they come out different although
 /// none of these has changed. Then a file is missing here.
-const MADE_BY: [&str; 16] = [
+const MADE_BY: [&str; 17] = [
     "src/links.rs",
     "../stream/src/costs.rs",
     "../stream/src/meta.rs",
     "../stream/src/pos.rs",
     "../stream/src/real.rs",
+    "../stream/src/runs.rs",
     "../format/src/check.rs",
     "../format/src/codec.rs",
     "../format/src/field.rs",

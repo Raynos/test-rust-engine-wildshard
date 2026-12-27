@@ -25,6 +25,7 @@ use crate::shaders::{LIVE_AT, PAINTED_FROM, live_until};
 use crate::costs::{Clump, cost};
 use crate::meta::MODEL;
 use crate::pos::{Box3, V3, WorldPos, box_dist, dot, len, scale};
+use crate::runs::Walk;
 use crate::view::{EYE, WIDE, PerView, VIEWS, Views, add, add_times, axes_of, planes, sees, worst};
 use crate::wheel::NONE;
 use std::cell::Cell;
@@ -802,9 +803,9 @@ impl Brain {
         if d > LIVE_AT * LIVE_MORE || !a.has_record || a.who != id && (n.same_next != NONE || n.same_prev != NONE) {
             return 0;
         }
-        let (mut tex, tex_n) = (a.tex, usize::from(a.tex_n));
+        let (mut tex, tex_n) = (Walk::from(a.tex), usize::from(a.tex_n));
         for i in 0..tex_n {
-            let t = self.tex_lists.step(&mut tex, i);
+            let t = self.tex_lists.next_block(&mut tex);
             let on = n.tex_on >> i & 1 == 1;
             // Near enough and still not wanted: finer groups stand in for all of it.
             if !t.is_near() || !on && d <= self.live[1] {
