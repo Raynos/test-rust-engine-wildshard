@@ -40,7 +40,7 @@ const WET = `
 /** `paint` may change the picture (ta: colour and roughness; tn: tilt and metal), lean the surface (tilt) or shade it. */
 const layer = (name: string, paint = '', more: { uses?: Piece[]; textures?: string[]; code?: string; params?: Record<string, any>; alpha?: string; wet?: boolean } = {}) => shader({
   name, uses: ['noise', 'clouds', 'bump', 'lit', 'lamps', 'corners', 'end', ...(more.wet ? ['streaks' as const] : []), ...(more.uses ?? [])], textures: ['base', 'detail', ...(more.textures ?? [])], extra: ['aGlow', 'aFoot', 'aEave', 'aKind'],
-  params: { lamps: .62, glow: .95, window: .1, under: -12, stray: 0, ...(more.wet ? { gloss: 0, grid: [0, 0, 1, 1], low: 0 } : {}), ...more.params },
+  params: { lamps: .44, slag: 0, glow: .95, under: -12, stray: 0, ...(more.wet ? { gloss: 0, grid: [0, 0, 1, 1], low: 0 } : {}), ...more.params },
   code: `${FALL}${more.code ?? ''}
 fn surface_@me(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var ta = ws_tex(m, $base, p.uv, p.ddx_uv, p.ddy_uv);
@@ -54,8 +54,8 @@ ${paint}
   ${more.wet ? 'var' : 'let'} nn = normalize(@bump(p.nrm, tn.xy * 2.0 - 1.0, p, p.ddx_uv, p.ddy_uv) + tilt);
   let open = @corners(nn, foot, eave) * shade;${more.wet ? WET : ''}
   var c = @lit(alb, nn, ta.a, tn.b, open, max(p.sun, $stray) * @clouds(p, m, z), p, z);
-  c += alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, $lamps, $under) * (.3183099 * mix(1.0, open, .6));${more.wet ? '\n  c += mirrored;' : ''}
-  return @end(c + p.col.rgb * ta.rgb * (max(p.extra.x, 0.0) * $glow) + vec3f(1.0, .53, .2) * (max(-p.extra.x, 0.0) * $window), ${more.alpha ?? '1.0'}, nn, p, z);
+  c += alb * (1.0 - .75 * tn.b) * @lamps(m, p, nn, $lamps + $slag * @slag(p.pos), $under) * (.3183099 * mix(1.0, open, .6));${more.wet ? '\n  c += mirrored;' : ''}
+  return @end(c + p.col.rgb * ta.rgb * (max(p.extra.x, 0.0) * $glow), ${more.alpha ?? '1.0'}, nn, p, z);
 }`,
 });
 

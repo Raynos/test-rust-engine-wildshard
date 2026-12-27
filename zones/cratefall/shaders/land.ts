@@ -3,8 +3,11 @@ import { shader } from './common.ts';
 import { STORY } from './world.ts';
 
 const turn = (c: number, s: number): string => `vec4f(${c}, ${-s}, ${s}, ${c})`;
+/** The great fractures of the ridges and the dark runs of water. One word takes them away again, near and far. */
+const FRACTURES = true;
+const cracked = (code: string): string => (FRACTURES ? code : '');
 export const land = shader({
-  name: 'land', uses: ['noise', 'clouds', 'lit', 'lamps', 'end'],
+  name: 'land', params: { lamps: .44, slag: 0 }, uses: ['noise', 'clouds', 'lit', 'lamps', 'end'],
   // (what the far look reads has to be among the first six)
   textures: ['noise', 'rock', 'ground', 'splat', 'story', 'track', 'grass', 'grass_n', 'dirt', 'dirt_n', 'gravel', 'gravel_n', 'sand', 'rock_n', 'litter'],
   code: STORY + /* wgsl */ `
@@ -12,6 +15,8 @@ fn @r(b: vec4f, v: vec2f) -> vec2f { return vec2f(dot(b.xy, v), dot(b.zw, v)); }
 fn @back(b: vec4f, v: vec2f) -> vec2f { return vec2f(b.x * v.x + b.z * v.y, b.y * v.x + b.w * v.y); }
 fn @z(m: MaterialRow, p: PixelIn, s: f32, o: f32) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 fn @y(m: MaterialRow, q: vec2f, g: f32) -> vec4f { return ws_tex(m, $noise, q, vec2f(g, 0.0), vec2f(0.0, g)); }
+${cracked(`// How much of a great fracture is here: dark clefts tens of metres apart, in two sets.
+fn @cleft(q: vec2f) -> f32 { let d = min(fract(q), 1.0 - fract(q)) * vec2f(27.0, 41.0); return 1.0 - smoothstep(.25, 1.5, min(d.x, d.y)); }`)}
 fn @box(a: f32, b: f32, c: f32, d: f32, x: f32) -> f32 { return smoothstep(a, b, x) * (1.0 - smoothstep(c, d, x)); }
 // The ridges from afar: the cracks of the rock's own picture, the lines of its beds and its ledges, at the same places as below. Blotches,
 // wet streaks and lime are as wide as the points lie apart, so the paint has them already. The joints have faded in the room by then.
@@ -45,9 +50,12 @@ fn far_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
     let lip = smoothstep(.875, .89, sf);
     c *= 1.0 - on * .42 * smoothstep(.3, .875, sf) * (1.0 - lip);
     c = mix(c, c * vec3f(1.46, 1.38, 1.22), on * lip);
+${cracked(`    let across = mix(at.z, at.x, smoothstep(-.25, .25, an.z - an.x));
+    let fw = @y(m, vec2f(across, at.y) * .0041, g * .0041).g * 2.2;
+    c *= 1.0 - .5 * wallK * @cleft(vec2f((across + at.y * .42) / 27.0 + fw, (across - at.y * .31) / 41.0 - fw * .7));`)}
   }
-  // The divisor is the mean of all this over the zone's faces.
-  return Far(vec3f(0.0), mix(vec3f(1.0), c / vec3f(.763, .754, .733), rw), 0.0);
+  // The divisor is the mean of all this over the zone's faces; the clefts take 4 % of it.
+  return Far(vec3f(0.0), mix(vec3f(1.0), c / vec3f(${(FRACTURES ? [.733, .724, .704] : [.763, .754, .733]).join(', ')}), rw), 0.0);
 }
 fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let at = p.pos;
@@ -126,7 +134,13 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       let lime = smoothstep(.6, .77, @y(m, vec2f(across * .017 + .63, at.y * .0019 + .71), g * .017).g) * (1.0 - wet);
       c *= mix(vec3f(1.0), vec3f(.6, .62, .68), wallK * wet * .8);
       c = mix(c, c * vec3f(1.36, 1.31, 1.2), wallK * lime * .6);
+${cracked(`      let fw = @y(m, vec2f(across, at.y) * .0041, g * .0041).g * 2.2;
+      let fq = vec2f((across + at.y * .42) / 27.0 + fw, (across - at.y * .31) / 41.0 - fw * .7);
+      let ft = @y(m, floor(fq) * vec2f(.317, .229) + vec2f(.11, .57), 0.0).r;
+      c *= 1.0 + wallK * ((ft - .5) * .5 - .5 * @cleft(fq));`)}
     }
+${cracked(`    let drip = smoothstep(.3, .6, slope) * (1.0 - topP);
+    if (drip > 0.0) { c *= 1.0 - .2 * drip * smoothstep(.56, .78, @y(m, vec2f(dot(xz, vec2f(.083, .061)), at.y * .0055 + .63), g * .103).r); }`)}
     c = mix(c, c * vec3f(1.13, 1.1, 1.04) + .01, topP);
     let survey = smoothstep(120.0, 140.0, at.x) * smoothstep(80.0, 101.0, at.z) * rw;
     if (survey > .001) {
@@ -226,6 +240,6 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let open = ws_tex(m, $track, mu, gx * .002, gy * .002).a;
   var sun = p.sun;
   if (sun > 0.0) { sun *= @clouds(p, m, z); }
-  let c = @lit(told.rgb, nn, told.a, 0.0, open, sun, p, z) + told.rgb * @lamps(m, p, nn, .62, -12.0) * (.3183099 * mix(1.0, open, .6));
+  let c = @lit(told.rgb, nn, told.a, 0.0, open, sun, p, z) + told.rgb * @lamps(m, p, nn, $lamps + $slag * @slag(p.pos), -12.0) * (.3183099 * mix(1.0, open, .6));
   return @end(c, 1.0, nn, p, z);
 }` });

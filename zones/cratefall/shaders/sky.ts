@@ -1,18 +1,19 @@
 // The room's fair-weather sky at this hour: its dome, high ice cloud, far painted ranges and its heaped clouds (the room: gfx/sky.ts).
 // The room draws 28 cloud cards over the dome; here the sky looks each up from a picture of them (src/cards.ts), so they cost one read.
+import { aroundWgsl } from '@engine2/sdk';
 import { num, shader, v3 } from './common.ts';
 
 export interface SkyRow { sunDir: readonly number[]; zenith: readonly number[]; horizon: readonly number[]; haze: readonly number[]; sunColor: readonly number[]; sunset: number; ridge: readonly number[]; cirrus: number; cloudLit: readonly number[] }
-/** Read from the room's own code by src/light.ts at 8.2; `check` there fails if they part. */
+/** Read from the room's own code by src/light.ts at 9.3; zone.ts stops the build if the two part. */
 export const SKY: SkyRow = {
-  sunDir: [.778, .5087, .3687], zenith: [.0879, .1948, .3251], horizon: [.7424, .6359, .4718], haze: [.8005, .5963, .3906], sunColor: [1, .5906, .268], sunset: .3846, ridge: [.2334, .2418, .2426], cirrus: .3, cloudLit: [1, .8974, .7263],
+  sunDir: [.599, .6713, .4365], zenith: [.056, .1744, .366], horizon: [.5825, .6252, .6364], haze: [.6624, .6317, .5718], sunColor: [1, .7507, .4986], sunset: .1653, ridge: [.1786, .2317, .3018], cirrus: .3, cloudLit: [1, .9559, .8824],
 };
 const S = SKY, warm = Math.min(1, Math.max(0, (S.horizon[0] - S.horizon[2]) * 2.2)), l = S.horizon[0] * .3 + S.horizon[1] * .5 + S.horizon[2] * .2, mid = [.86, .95, 1.12].map((k, i) => (S.zenith[i] + l * k) / 2);
 const mix = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);
 
 export const sky = shader({
-  name: 'sky', textures: ['noise', 'cards'],
-  code: /* wgsl */ `
+  name: 'sky', textures: ['noise', 'cards', 'country'], params: { wall: [0, 0, 1, 1], tall: [0, 1, .01, 0] },
+  code: /* wgsl */ `${aroundWgsl('sky', 'country')}
 fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = normalize(p.nrm);
   let h = d.y;
@@ -72,5 +73,11 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let card = ws_tex(m, $cards, uv, vec2f(gu * .16, 0.0), vec2f(0.0, gu * .9));
     c = c * (1.0 - card.a) + card.rgb * 2.0;
   }
-  return Surface(mix(c, ${v3(S.haze)}, 1.0 - smoothstep(-.22, 0.0, h)), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+  c = mix(c, ${v3(S.haze)}, 1.0 - smoothstep(-.22, 0.0, h));
+  // Hills, yard and range behind the rim: the room has them as land, here they are a picture of that land (src/beyond.ts).
+  if (h < .8) {
+    let far = sky_around(m, p.pos, d, $wall, $tall, max(length(p.ddx_pos), length(p.ddy_pos)));
+    c = mix(c, far.rgb, far.a);
+  }
+  return Surface(c, 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });

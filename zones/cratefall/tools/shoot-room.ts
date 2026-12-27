@@ -1,21 +1,24 @@
 // Pictures of the clean room itself, for comparing. Never an input to the zone.
 //   node tools/shoot-room.ts <built room folder> <output folder> [camera,camera|all] [hour]
+// SIZE=3456x2234 and CAMERAS=<other file> in the environment, as in Signal Dunes' tool.
+import { HOUR } from '../src/hour.ts';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 
-const [dist, out, only = 'all', hour = '9.3'] = process.argv.slice(2);
-const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number; inside?: string }>;
+const [dist, out, only = 'all', hour = `${HOUR}`] = process.argv.slice(2);
+const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number; inside?: string }>;
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png' };
 const server = createServer((q, r) => {
   try { const p = join(dist, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')), body = readFileSync(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); r.end(body); } catch { r.writeHead(404); r.end(); }
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => server.once('listening', ok));
 mkdirSync(out, { recursive: true });
-const chrome = await Chrome.start({ headed: false, width: 1280, height: 720, flags: ['--use-angle=metal', '--hide-scrollbars', '--mute-audio'] });
+const [W, H] = (process.env.SIZE ?? '1280x720').split('x').map(Number) as [number, number];
+const chrome = await Chrome.start({ headed: false, width: W, height: H, flags: ['--use-angle=metal', '--hide-scrollbars', '--mute-audio'] });
 try {
-  await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await chrome.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/?dev`);
   if (!await chrome.waitFor('!!(window.game && game.started && game.cameraRig && game.chunks)', 300_000)) throw new Error('the room did not start: ' + JSON.stringify(chrome.console.slice(0, 5)));
   await sleep(6000);

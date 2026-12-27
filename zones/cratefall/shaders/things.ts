@@ -1,5 +1,7 @@
 // Everything that isn't the room's one world paint: plain painted parts, cloth, herbs, stones, water, the hoverboard, lights and grass.
-import { shader } from './common.ts';
+import { aroundWgsl } from '@engine2/sdk';
+import { shader, v3 } from './common.ts';
+import { ARENA, HALL_GLAZING } from '../src/room/world/layout.ts';
 
 const LIT = ['noise', 'clouds', 'lit', 'end'] as const;
 /** three.js's standard material: one picture, one colour, one roughness. `shine` lights the picture itself, as on a sign; `flow` runs it along, as on a belt. */
@@ -54,6 +56,35 @@ fn surface_beam(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let dust = @n(m, vec2f(p.uv.x, y), vec2f(2.0, .5), vec2f(0.0, -p.time * .06), p.ddx_uv, p.ddy_uv).r;
   let a = deep * (.4 + .6 * dust) * pow(max(1.0 - y, .0001), 1.3) * $strength;
   return Surface(p.col.rgb, clamp(a, 0.0, 1.0), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}` });
+/** The slag that falls from the sluice in the slag yard (the room: world/dressing/ambient.ts). Its own light, holes at its edges. */
+export const slagfall = shader({
+  name: 'slagfall', uses: ['noise'],
+  code: `
+fn surface_slagfall(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let n = @n(m, p.uv, vec2f(.6, .22), vec2f(0.0, fract(p.time * .55)), p.ddx_uv, p.ddy_uv).r;
+  let q = @n(m, p.uv, vec2f(1.7, .5), vec2f(.3, fract(p.time * .9)), p.ddx_uv, p.ddy_uv).g;
+  let streak = smoothstep(.25, .75, n * .65 + q * .35); let edge = smoothstep(0.0, .08, p.uv.x) * (1.0 - smoothstep(.92, 1.0, p.uv.x));
+  let c = mix(vec3f(.5, .07, .01), vec3f(3.4, 1.25, .2), streak) * (.75 + .25 * sin(p.time * 3.0 + p.uv.y * 9.0));
+  return Surface(c, step(.3, edge * (.55 + streak)), p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
+}` });
+/** The arena's windows (the room: world/titan-windows.ts): a stored picture of the quarry's rim, 155 m from the hall's middle, behind dusty glass. */
+const f = (x: number): string => (Number.isInteger(x) ? `${x}.0` : `${x}`);
+export const pane = shader({
+  name: 'pane', textures: ['horizon'],
+  code: `
+fn surface_pane(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  let ray = -p.view; let eye = p.pos + p.view * p.dist - vec3f(${f(ARENA.x)}, ${f(ARENA.y)}, ${f(ARENA.z)});
+  let rr = max(dot(ray.xz, ray.xz), .0001); let b = dot(eye.xz, ray.xz);
+  let t = (sqrt(max(0.0, b * b + rr * (155.0 * 155.0 - dot(eye.xz, eye.xz)))) - b) / rr;
+  let rim = eye + ray * t - vec3f(0.0, 57.0, 0.0); let flat_ = length(rim.xz);
+  let ripple = sin(p.uv.x * 7.6 + p.uv.y * .63) * sin(p.uv.y * 2.1);
+  let uv = vec2f(.5 + atan2(rim.x, rim.z) / 6.2831853, (atan2(rim.y, flat_) + .349066) / 1.919862) + vec2f(.0006, .0008) * ripple;
+  // (how much of the picture one point covers, by hand: the angle jumps once round the hall)
+  let wide = length(p.ddx_pos - ray * dot(ray, p.ddx_pos)) / p.dist * t; let high = length(p.ddy_pos - ray * dot(ray, p.ddy_pos)) / p.dist * t;
+  let far_ = ws_tex(m, $horizon, uv, vec2f(wide / flat_ / 6.2831853, 0.0), vec2f(0.0, high / length(rim) / 1.919862)).rgb;
+  let low = 1.0 - smoothstep(${f(HALL_GLAZING.sill)}, ${f(HALL_GLAZING.sill + 1.6)}, p.uv.y); let edge = 1.0 - smoothstep(0.0, .28, ${f(HALL_GLAZING.halfWidth)} - abs(p.uv.x));
+  return Surface(mix(far_ * 2.2, vec3f(.54, .57, .54), .075 + .11 * low + .1 * edge + .022 * ripple), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
 }` });
 /** What only shines: lamps, painted light, dark mouths of pipes. */
 export const glow = shader({
@@ -115,8 +146,8 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }` });
 /** Open water. extra: metres of water over the bed. */
 export const water = shader({
-  name: 'water', uses: ['end'], textures: ['noise'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], bed: [.021, .063, .074], dye: [.5, .2, .24], bank: [.2, .17, .11], banks: 0 },
-  code: `
+  name: 'water', uses: ['end'], textures: ['noise', 'round'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], shore: 0, bed: [.021, .063, .074], dye: [.5, .2, .24], wall: [0, 0, 1, 1], tall: [0, 1, .01, 0], air: [.5, .5, .5] },
+  code: `${aroundWgsl('water', 'round')}
 fn @r(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o * p.time, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 /** The net of light on the bed: where two drifting fields of the noise are equal (the room's gfx/caustics.ts). */
 fn @net(m: MaterialRow, p: PixelIn, q: vec2f, soft: f32) -> f32 {
@@ -142,10 +173,10 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let through = max(d, 0.0) / max(p.view.y, .2);
   let pass_ = exp(-through * $dye);
   let keep = dot(pass_, vec3f(.3333));
-  let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.13 + .7 * day) * (.94 + .1 * n1.g));
+  let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.15 + .85 * day) * (.94 + .1 * n1.g));
   // The bed: sand at the edge, blue-green silt from 2.5 m down, and the net that the ripples throw on it. What stands
   // behind shows with one opacity for all colours, so what each colour has more or less of it is added here.
-  let bed = mix(vec3f(.3, .25, .17), vec3f(.069, .12, .143), smoothstep(.3, 2.5, d) * .8 * step(.001, $banks));
+  let bed = mix(vec3f(.3, .25, .17), vec3f(.069, .12, .143), smoothstep(.3, 2.5, d) * .8 * $shore);
   let light = z.sun_col.rgb * (z.sun_dir.y * p.sun * .3183);
   let soft = clamp(d / 5.0, 0.0, 1.0);
   let net = @net(m, p, q + (z.sun_dir.xz / max(z.sun_dir.y, .3) - p.view.xz / max(p.view.y, .3) * .7) * d, soft) * 1.25 - .22;
@@ -153,10 +184,13 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var a = 1.0 - keep;
   var c = max(body * (1.0 - pass_) + under * (pass_ - keep) + bed * light * pass_ * (net * smoothstep(0.0, .22, d) * (1.0 - soft * soft)), vec3f(0.0)) / max(a, .02);
   let shine = .025 + .975 * e * e * e * e * e;
-  let seen = mix(z.fog.rgb, sky, clamp(R.y * 1.7, 0.0, 1.0)) * (.82 + .22 * ws_tex(m, $noise, R.xz / (max(.16, R.y) + .15) * .19, vec2f(.02, 0.0), vec2f(0.0, .02)).b);
-  // what stands round it, mirrored: the room marches through its finished frame for this
-  let shore = (1.0 - smoothstep($banks * .55, $banks, R.y + .3 * (n2.r - .5) * $banks)) * step(.001, $banks);
-  let round_ = mix(seen, $bank * ((z.sun_col.rgb * .55 + z.amb_up.rgb) * .3183) * (.72 + .56 * n1.b), shore * .9);
+  let above = mix($air, sky, clamp(R.y * 1.7, 0.0, 1.0)) * (.82 + .22 * ws_tex(m, $noise, R.xz / (max(.16, R.y) + .15) * .19, vec2f(.02, 0.0), vec2f(0.0, .02)).b);
+  // What stands round it, mirrored. The room marches through its finished frame for this, here it is a picture (src/convert.ts). Far off a ripple
+  // is smaller than a pixel and its tilt averages out.
+  let tilt = .45 / (1.0 + p.dist * .05);
+  let Rm = reflect(-p.view, normalize(vec3f(rp.x * tilt, 1.0, rp.y * tilt)));
+  let stands = @around(m, p.pos, vec3f(Rm.x, max(Rm.y, .01), Rm.z), $wall, $tall, length(p.ddx_pos) / max(p.dist, 1.0));
+  let round_ = mix(above, stands.rgb, stands.a);
   let all = a + shine * (1.0 - a);
   c = (c * a * (1.0 - shine) + round_ * shine) / max(all, .02);
   a = all;

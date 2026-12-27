@@ -18,6 +18,9 @@ interface Face { v: number[]; out: boolean; in: boolean; mesh: string; ring: boo
 /** What a surface covers of an upright line at the border. `at`: how far in it stands at its lower and its upper end. A level one has one height, and its two ends stand so that `in` means the same as for all others: it looks up if the first is further in. */
 export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean }
 
+/** What a surface covers of an upright line at the border. `at`: how far in it stands at its lower and its upper end. */
+export interface Stretch { low: number; high: number; at: [number, number]; out: boolean; in: boolean; ring: boolean }
+
 export class Curtain {
   #faces = new Map<string, Face[]>();
   /** `ring` is the number of the first group of copies that belongs to the road ring, if the pack has one already. */

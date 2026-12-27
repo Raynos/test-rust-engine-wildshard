@@ -43,3 +43,7 @@ commit, and stops with a message if it isn't there (`src/files.ts`):
 - `tex/highland-herbs.webp`, `tex/highland-flags.webp`, `tex/highland-tracery.webp`
 - `tex/foundry-standards.webp`, `tex/quarry-pines.webp`, `tex/quarry-limestone.webp`
 - `models/world/kit.glb`
+
+One more is read the same way because it is a picture of the room itself, made by the room's
+`tools/highland/bake-hall-horizon.mjs`: `tex/titan-yard-horizon.webp`, the quarry behind the
+arena's windows.
