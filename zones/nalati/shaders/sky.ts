@@ -1,4 +1,4 @@
-// The sky at five in the afternoon, with the snow ranges painted into it (the room: world/sky.ts and world/ranges.ts).
+// The sky at the zone's one hour (common.ts), with the snow ranges painted into it (the room: world/sky.ts and world/ranges.ts).
 import { CLOUDS, DAY, shader, v3 } from './common.ts';
 
 /** The ranges picture: all the way round, from this far below the horizon to this far above (as sines). */

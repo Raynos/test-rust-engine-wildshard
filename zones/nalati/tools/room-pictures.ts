@@ -3,9 +3,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
+import { HOUR } from '../shaders/common.ts';
 import { serveRoom } from './serve-room.ts';
 
-const [dist, out, only = 'all', hour = '17'] = process.argv.slice(2);
+const [dist, out, only = 'all', hour = String(HOUR)] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('room-cameras.json', import.meta.url), 'utf8'));
 const { port, close } = await serveRoom(dist);
 // Each picture at each of SIZES, as PNG, with the size in its name. SIZES= (empty) gives one JPEG of 1280 x 720.

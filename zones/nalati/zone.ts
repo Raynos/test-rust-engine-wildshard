@@ -1,4 +1,4 @@
-// Nalati: a river meadow under snow ranges, late on a clear afternoon.
+// Nalati: a river meadow under snow ranges, on a clear day at the hour that shaders/common.ts names.
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Space, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
@@ -14,9 +14,10 @@ const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multi
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert }, { meadow, ranges }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
+  const [{ buildRoom }, { sameHour, clock }, { convert }, { meadow, ranges }, { WATER_Y }] = await Promise.all([import('./src/build-room.ts'), import('./src/hour.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/room/world/layout.ts')]);
   const room = await buildRoom(), maps = meadow(), T = maps.textures, world = new Group();
   world.name = 'world';
+  sameHour();
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.up), light(DAY.down));
   zone.sky({ zenith: plain(DAY.zenith), horizon: plain(DAY.horizon), ground: plain(DAY.fog), shader: surface(sky, { clouds: T.clouds, ranges: ranges() }) });
@@ -35,7 +36,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   (room.barrow as any).goldHandle.setEnabled(false);   // the door itself is solid, and moves
   solids(zone, room.physics.solids.filter((s) => !cave(s))); solids(barrow, room.physics.solids.filter(cave));
   zone.loss('people, horse herds, beasts, archery targets, the grates in the barrow and other things the game puts in the valley');
-  zone.loss('night and weather: it is always five on a clear afternoon, so torches, lanterns and hearths outside are unlit');
+  zone.loss(`night and weather: it is always ${clock()} on a clear ${DAY.words}, so torches, lanterns and hearths outside are unlit`);
   zone.loss('glow round bright things, light shafts, contact shadows, the dark frame and grain');
   zone.loss('far woods and hills beyond the square as solid land: they are painted in the sky');
   zone.loss('the land mirrored in the river and lake, grass pressed down by feet, drops thrown by the waterfall, sparks');
