@@ -5,8 +5,9 @@ import { MIDDLE } from '../shaders/common.ts';
 /** A road's bank climbs or falls this much at most, so nothing further from 0 is hidden by it (zones/roads/bend.ts). */
 export const BANK = 12;
 /** Where a wall meets the rock it lies on the rock's own points on the border, so that both are one edge and can't part when detail changes.
- *  The rest of it keeps this far off the border: the cook holds everything on it in place, however far away. */
-const TUCK = .02;
+ *  The rest of it keeps this far off the border: the cook holds everything on it in place, however far away. The road ring's own cliffs
+ *  and lips stand 2 cm in (`IN` in tools/world/src/bank.ts), and two sheets of rock in one plane flicker. */
+const TUCK = .05;
 /** The gates' half width. The rock has narrow hollows under its ledges that run out through the cut; the wall closes them, but not the tunnel over the south road
  *  and the gap above it: one looks right through that from the north. */
 const GATE = 14;
