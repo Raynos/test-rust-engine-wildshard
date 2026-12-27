@@ -1140,6 +1140,11 @@
     while (!allHere()) {
       if (mode === "gone") return;
       if (engine()?.state() === "error") return leave();
+      // Whoever flew already goes on as soon as one can fly there, in every kind of graphics: the first view, and never all of the world.
+      if (back?.pose && !entered && mode === "waiting" && early() && loading.begin()) {
+        enter();
+        void goBack(back);
+      }
       if (mode === "title") {
         engine()?.overlay?.(false);
         watchLoading();

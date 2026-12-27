@@ -27,6 +27,11 @@ const ENGINE = `export default async () => {}; export const page_main = () => {
     progress: () => ({ cell: cell(), at: at(), way, rides: false, heading: pose[6], frames: frames() }), says: () => "running", results: () => ({}) };
   document.getElementById("loading")?.remove();
   setTimeout(() => window.loadingScreen?.({ ready: "yes" }), 0);
+  // The first view is there, and the rest of the world never comes.
+  if (sessionStorage.getItem("rest never comes")) {
+    loadingScreen.progress = () => ({ early: true, enough: false, ready: false, light: false, share: .3, got: 1, total: 3, left: null });
+    loadingScreen.begin = () => { trial.early = true; return true; };
+  }
 };`;
 
 const server = createServer((ask, answer) => {
@@ -95,6 +100,16 @@ for (const [name, does] of WAYS) test(`the place is kept: ${name}`, async () => 
   await newPage();
   await until('menu.mode() === "title"', 'no title after an ordinary reload');
   assert.equal((await now()).began, null, 'an ordinary reload begins at home');
+});
+
+test('a return waits for the first view and not for all of the world', async () => {
+  await fliesThere();
+  await ask('sessionStorage.setItem("rest never comes", "1"), states.stood("slept"), location.reload(), 1').catch(() => {});
+  await newPage();
+  await until('menu.mode() === "flying" && engine2.progress().way === 2', `not flying: ${JSON.stringify(await now())}`);
+  assert.deepEqual((await now()).began, THERE);
+  assert.equal(await ask('trial.early'), true);
+  assert.equal(await ask('trial.trips'), 0);
 });
 
 test('a place of long ago doesn\'t count, and one of a page that wrote no time does', async () => {
