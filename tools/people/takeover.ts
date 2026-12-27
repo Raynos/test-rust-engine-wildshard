@@ -123,7 +123,7 @@ let from = Date.now(), pages = loads;
 await change('new', 'old');
 const refused = await until(15_000, async () => (await now()).people === -1);
 is('the old page is told to load again', refused !== null, refused === null ? JSON.stringify(await now()) : `after ${refused.toFixed(1)} s`);
-if (await hasStates()) is('in one line: the server is the newer one, and no other page is there yet', (await until(10_000, async () => /^Server is updating/.test(await states()))) !== null, await states());
+if (await hasStates()) is('in one line: the server is the newer one, and no other page is there yet', (await until(10_000, async () => /^server is updating/i.test(await states()))) !== null, await states());
 await shot('2-old-page-new-server');
 await sleep(40_000);
 let l = since(from);
@@ -143,7 +143,7 @@ is('loaded before the new page is there, it is told once more, and flies', again
 await change('new');
 from = Date.now(); pages = loads;
 if (await hasStates()) {
-  const offered = await until(150_000, async () => /^New version/.test(await states()));
+  const offered = await until(150_000, async () => /^new version/i.test(await states()));
   is('it says by itself that a new version is there, and doesn\'t load it', offered !== null && loads === pages, `${await states()}, after ${offered} s, loaded ${loads - pages} times`);
   await shot('3-a-new-version');
   await plays(() => c.evaluate(`document.querySelector('#states button[data-what=load]').click()`));
