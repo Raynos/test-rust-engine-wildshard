@@ -90,11 +90,11 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     }
   }
   const under = (x: number, y: number, z: number): boolean => y > -30 && Math.abs(x) < 249 && Math.abs(z) < 249 && y < terrain.h(x, z) - .12;
-  /** Leaves out the triangles that are under the land wherever the shape stands. */
-  const above = (g: BufferGeometry, places: readonly Matrix4[]): void => {
+  /** Leaves out the triangles that are under the land wherever the shape stands, `each` by `each`: a leaf's card goes whole or stays whole. */
+  const above = (g: BufferGeometry, places: readonly Matrix4[], each = 1): void => {
     const P = g.attributes.position, I = g.index!.array, low = new Uint8Array(P.count).fill(1), keep: number[] = [];
     for (const m of places) for (let i = 0; i < P.count; i++) if (low[i]) { q.fromBufferAttribute(P, i).applyMatrix4(m); if (!under(q.x, q.y, q.z)) low[i] = 0; }
-    for (let t = 0; t < I.length; t += 3) if (low[I[t]] && low[I[t + 1]] && low[I[t + 2]]) gone.under++; else keep.push(I[t], I[t + 1], I[t + 2]);
+    for (let t = 0; t < I.length; t += 3 * each) { const card = Array.from(I.slice(t, t + 3 * each)); if (card.every((i) => low[i])) gone.under += each; else keep.push(...card); }
     if (keep.length < I.length) g.setIndex(keep);
   };
   const HOME = new Matrix4();
@@ -110,7 +110,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], shade: .16, error: .01 });
     for (const mesh of [...own.children] as Mesh[]) {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
-      if (at === 'outside') { above(mesh.geometry, places); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
+      if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
       if (!mesh.geometry.index!.count) continue;
       if (s === '1') kind(mesh, 'static'); const what = `${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`;
       // Of what is built in the open, small and thin pieces go their own way: by 500 m they are gone.
