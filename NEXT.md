@@ -151,6 +151,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
 1. Everything is committed. Page, tables, app and server come from that one commit.
 2. `node tools/pages/names.ts note <data online now> <its release> <its page's commit>`. Then raise `MADE` in
    `tools/pages/names.ts`, if a single byte of the world's files changed.
+   After a change in `web/loading.js` also run `cargo test --release -p client --lib`: the client's tests read that file, and the page
+   tests alone don't see when the two disagree. In 50 one test was red for it.
 3. Write `docs/release-NN.md`. Its numbers have to be measured on the final files.
 4. `web/build.sh`, make the tables with that build, then `publish.sh ... --try`. It runs all checks in three browsers and
    uploads nothing. It wants turns at the graphics card.
