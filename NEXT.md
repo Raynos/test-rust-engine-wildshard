@@ -408,6 +408,8 @@ since the file stores half floats, which skip some from there on.
   Village (1.45 %). Each time its other picture is the same as 49's. With middle pools flat ovals on the ground of Signal Dunes
   sometimes have another tone: a dozen once in 48 (4.39 %), two once in 49 (1.41 %), and none in ten other pictures of both. The Mac was
   busy. Nobody has looked for the cause
+- **Shadow edges in Signal Dunes don't rest on a busy Mac.** The same page drawn twice differed there by up to 0.02 %, once 49 and 48 by
+  0.03 %, and the picture gate allows 0.01 %. By eye nothing is seen of it
 - **Three single places in Pine Hollow hold whoever gets there,** in 48 as in 49: one gets on and not off by walking or jumping, and
   mostly the game puts one back by itself. 110.61, 100.46, 18.58; -26.84, 223.85, 3.06; -11.21, -63.60, -145.29. F isn't tried
 - **A change of graphics on iPhones without stopping the engine first.** Today the old page stops its engine before it goes, and Safari

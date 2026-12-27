@@ -10,10 +10,10 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   the edges smoothed afterwards, no shadow of the sun, plainer ground, plants full only a third as far out, and at most 60 pictures a second.
   The world's buffers have sizes of their own there, and where a card binds less than all of them take, they lie in two.
   [How it works, and what stops which phone](low.md)
-  - A hot iPhone 13 has about 45 to 50 pictures a second, 42 at the lowest, flown on a build shortly before this one
+  - It has about 40 pictures a second on an iPhone 13 that has been working for hours: 40.5, 38.0 and 44.1 in three minutes straight.
+    99 of 100 pictures came within 76 ms, the longest wait was 204 ms, and the page took at most 903 MB
   - What the next step may bring: with the world drawn for every second picture only, which is NOT in, the same phone had 57 to 61 in
-    Pine Hollow, Sky Reach and Brasscap and 46 to 57 over the Village, and its page took at most 840 MB. In fast flight detail is
-    coarser since then, which brought the Village on a lap from 59 to 62
+    Pine Hollow, Sky Reach and Brasscap and 46 to 57 over the Village
   - **No Android phone has drawn it yet**
 - **On iPhones and iPads a helper makes the shaders,** so the picture no longer stands still for them. An iPhone 13 flew 9 s after
   a first visit began, and 57 s without the helper. When it is hot it still stutters on a first visit. Safari on a Mac makes its shaders
@@ -52,9 +52,18 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
 
 ## How it was checked
 
-- Page, server and app are of `460ee1aa`. OPEN
-- OPEN: tests on that commit. The 56 on the graphics card ran on `d3a36abf`; nothing in `crates/gpu` changed after it
-- OPEN: lints, pictures, play, coming back, weight, app
+- **Page, server and app are of `afaee6f1`.** Its engine is the same, byte for byte, as that of `c193b420`, and only three files of the menu
+  and the loading screen came after it. So what needs the graphics card and a computer ran on `c193b420`
+- **Tests:** 1,155 of Rust, 56 of the graphics crate and 3 with real zones on `c193b420`; TypeScript on `afaee6f1`; 56 on the graphics card on
+  `d3a36abf`, and nothing in `crates/gpu` changed after it. Both lints are clean
+- **Play:** five minutes through several zones, two people who meet, 48 and 49 together, the button, coming back from 48 in Chrome and
+  Safari's engine
+- **Pictures:** ten zones near and far beside 48, on 48's zones and on the new ones, with BC7 and with middle buffers. All these gates are
+  red, and each place that differs was looked at: Pine Hollow's new trees, and the states and shadow edges that 48 shows as well
+- **Walks:** 600 in each zone, nine the same as in 48. In Pine Hollow one walk was held, in 1,800 one in either release
+- **From 48 to 49 and back** with 48's service worker, in both engines, as at GitHub and as on the people's page
+- **An iPhone 13:** Low, High and the change between them. **No Android phone**
+- OPEN: coming back on the last bytes, weight, the trial of publishing
 
 ## Known faults
 
