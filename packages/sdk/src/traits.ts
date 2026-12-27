@@ -46,6 +46,27 @@ export class Traits {
     if (!called.trim() || /[\n\t]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
     this.lives = `hero ${name} ${called.trim()}`;
   }
+  private readonly said = new Map<string, string>();
+  private once(who: string, what: string, words: string): void {
+    if (this.said.has(what)) throw new ZoneError(who, 'it was said twice', 'say it once');
+    this.said.set(what, `${what} ${words}`);
+  }
+  /** See `Zone.view`. */
+  view(at: readonly number[], yaw: number, pitch: number): void {
+    const all = [...at, yaw, pitch];
+    if (all.length !== 5 || !all.every(Number.isFinite)) throw new ZoneError('zone.view()', `it is ${all.join(' ')}`, 'give a place and two ordinary numbers');
+    this.once('zone.view()', 'view', all.join(' '));
+  }
+  /** See `Zone.music`. */
+  music(seconds: number): void {
+    if (!(seconds > 0 && seconds < 3600)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, 'give the seconds of its loop');
+    this.once('zone.music()', 'music', String(seconds));
+  }
+  /** See `Zone.inside`. */
+  inside(words: string): void {
+    if (!words.trim() || /[\n\t]/.test(words)) throw new ZoneError('zone.inside()', `it is '${words}'`, 'give one line of text');
+    this.once('zone.inside()', 'inside', words.trim());
+  }
   private readonly must = new Set<Needed>();
   /** See `Zone.mustHave`. */
   mustHave(...what: Needed[]): void {
@@ -102,5 +123,5 @@ export class Traits {
     });
   }
   /** The text of `name.traits`. A zone with nothing to say has one too: without it nobody would know whether it was ever written. */
-  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
+  text(seed = 0, fields: readonly { name: string; options: FieldOptions }[] = []): string { return ['traits 1', ...(this.called ? [`called ${this.called}`] : []), ...(this.lives ? [this.lives] : []), ...this.said.values(), ...[...this.looks.values()].flat(), ...(this.must.size ? [`must ${[...this.must].sort().join(' ')}`] : []), ...this.fields(seed, fields), ''].join('\n'); }
 }

@@ -5,22 +5,6 @@
 // its zone is near, and at most two are unpacked at once: the one that plays and the one that comes. Whatever goes
 // wrong here ends in silence, never in an error. `window.music.now()` tells what goes on, `window.music.volume(0 to 1)` sets it.
 (() => {
-  /** Seconds of each loop. In the file a quarter of a second more stands before and after it. */
-  const LOOPS = {
-    // [tools/music/render.ts
-    'brasscap': 101.052625,
-    'cratefall': 114.2856875,
-    'driftwood': 110.76925,
-    'glowfen': 120,
-    'mossgate': 115.2,
-    'nalati': 120,
-    'pine-hollow': 112.9411875,
-    'roads': 109.0909375,
-    'signal-dunes': 118.153875,
-    'sky-reach': 91.4285625,
-    'village': 115.2,
-    // ]
-  };
   const EDGE = 0.25;
   const TICK_MS = 250, FADE = 2, QUIET = 0.35, FIRST_VOLUME = 0.7;
   /** A zone's own land ends 250 m from its middle. Its music comes a little inside of that and goes a little outside. */
@@ -44,6 +28,13 @@
   try { volume = JSON.parse(localStorage.getItem("engine2-settings"))?.music ?? volume; } catch { /* nothing saved */ }
   if (typeof volume !== "number" || !(volume >= 0 && volume <= 1)) volume = FIRST_VOLUME;
 
+  /** Seconds of a piece's loop, or undefined. In the file a quarter of a second more stands before and after it. A zone says it of its own,
+   *  `zone.music` in its TypeScript, and the world of the roads. */
+  function loop(name) {
+    const all = name === "roads" ? map.says("", "music")?.slice(1) : map.says(name, "music"), seconds = Number(all?.[0]);
+    return seconds > 0 ? seconds : undefined;
+  }
+
   // ---- where the player is ---------------------------------------------------------------------
 
   const steps = [];
@@ -52,7 +43,7 @@
 
   /** The piece for this place. `was` is the one that plays: at a border it stays a little longer. */
   function pieceAt({ kind, x, z }, was) {
-    if (fast || !(kind in LOOPS)) return "roads";
+    if (fast || !loop(kind)) return "roads";
     return Math.max(Math.abs(x), Math.abs(z)) < (was === kind ? GOES : COMES) ? kind : "roads";
   }
   function look(now) {
@@ -144,7 +135,7 @@
     for (const old of playing) old.level.gain.setValueCurveAtTime(wave(false), now, FADE);
     if (buffer) {
       const source = sound.createBufferSource(), level = sound.createGain();
-      Object.assign(source, { buffer, loop: true, loopStart: EDGE, loopEnd: EDGE + LOOPS[name] });
+      Object.assign(source, { buffer, loop: true, loopStart: EDGE, loopEnd: EDGE + loop(name) });
       level.gain.value = 0;
       level.gain.setValueCurveAtTime(wave(true), now, FADE);
       source.connect(level).connect(all);
@@ -169,7 +160,7 @@
     if (current === next) {
       // The piece of this cell, and that of the road when its border is close.
       const near = Math.max(Math.abs(at.x), Math.abs(at.z)) > 180 && next !== "roads" ? "roads" : at.kind;
-      if (!fast && near in LOOPS && !packed.has(near) && may(near)) fetched(near).catch(() => {});
+      if (!fast && loop(near) && !packed.has(near) && may(near)) fetched(near).catch(() => {});
       return;
     }
     if (current && now - since < STAYS_MS) return;

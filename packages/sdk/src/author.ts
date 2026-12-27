@@ -412,6 +412,12 @@ export class Zone extends Space {
   /** Who lives in the zone: one is them here, unless one chose somebody else. Their body is the file `name.wshero` beside the zone's. Without a hero one stays the spirit.
    *  `wshard traits` writes it, without a cook. */
   hero(name: string, options?: HeroOptions): void { this.traits.hero(name, options); }
+  /** A good view of the zone: the menu begins there, and its picture is taken there. Metres in the zone, then radians: 0 looks north, and further goes left; up is positive. */
+  view(at: Point, yaw: number, pitch: number): void { this.traits.view(triple(at), yaw, pitch); }
+  /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
+  music(seconds: number): void { this.traits.music(seconds); }
+  /** How one says that somebody is there: "in the village". Without it, "in" and the zone's name. */
+  inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
   look(options: LookOptions): void { this.traits.look(options, false); }
   /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */

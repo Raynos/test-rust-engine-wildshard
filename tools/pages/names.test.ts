@@ -20,7 +20,7 @@ const folder = (files: Record<string, string>) => {
 };
 /** Release 42 as it was online, and what 43 lays out: the Village is another one, Glowfen stays. */
 const OLD = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.ways': 'p42', 'village.tables': 'tv42', 'glowfen.tables': 'tg42', 'village.wshard': 'v42', 'glowfen.wshard': 'g' };
-const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'world-43.traits': 't43', 'world-43.ways': 'p43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
+const NEW = { 'world-43.wsworld': 'w43', 'world-43.kinds': 'k43', 'world-43.traits': 't43', 'world-43.map': 'm43', 'world-43.ways': 'p43', 'village-43.tables': 'tv43', 'glowfen-43.tables': 'tg43', 'village.wshard': 'v43', 'glowfen.wshard': 'g', 'rook.wshero': 'r' };
 const before = note(folder(OLD), 42, 'abc', '');
 const laid = () => { const old = folder(OLD), data = folder(NEW); lay(old, data, before); return data; };
 const wrong = (data: string, release?: number) => wrongNames(data, release, before, '-43');
@@ -74,7 +74,7 @@ test('a small release between two others: 44.1 ends in -441, comes after 44, and
   const as = (made: string) => Object.fromEntries(Object.entries(NEW).map(([name, text]) => [name.replace('-43.', `${made}.`), text]));
   const now = { ...as('-441'), 'world-441.wsworld': 'w441', 'village-441.tables': 'tv441', 'village.wshard': 'v441' };
   const online = note(folder(as('-44')), 44, 'def', '-44'), data = folder(now);
-  assert.deepEqual(lay(folder(as('-44')), data, online, '-441').sort(), ['glowfen-44.tables', 'world-44.kinds', 'world-44.traits', 'world-44.ways', 'world-44.wsworld']);
+  assert.deepEqual(lay(folder(as('-44')), data, online, '-441').sort(), ['glowfen-44.tables', 'world-44.kinds', 'world-44.map', 'world-44.traits', 'world-44.ways', 'world-44.wsworld']);
   assert.deepEqual(wrongNames(data, 44.1, online, '-441'), []);
   assert.match(wrongNames(data, 44.2, online, '-441').join(), /lists release 44, and this is 44\.2/);
   assert.match(wrongNames(data, 44, online, '-441').join(), /release 44 with the names of release 441/);
@@ -84,7 +84,7 @@ test('a small release between two others: 44.1 ends in -441, comes after 44, and
 });
 
 test('red: one of today\'s own names is missing, and no old one takes its place', () => {
-  for (const name of ['kinds', 'ways', 'traits']) {
+  for (const name of ['kinds', 'ways', 'traits', 'map']) {
     const data = laid();
     rmSync(join(data, `world-43.${name}`));
     assert.deepEqual(wrong(data), [`world-43.${name} is missing, which this release's page asks for`]);
@@ -150,6 +150,6 @@ test('a page says which names it goes with, and they are in its list', () => {
 test('the service worker keeps the world under every name', () => {
   const line = /DATA = (\/.*?\/), OWN/.exec(readFileSync(join(import.meta.dirname, 'isolate.js'), 'utf8'))![1]!;
   const kept = new RegExp(line.slice(1, -1));
-  for (const f of ['world.wsworld', 'world.kinds', 'world.traits']) { assert.match(`data/${f}`, kept); assert.match(`data/${named(f)}`, kept); }
+  for (const f of ['world.wsworld', 'world.kinds', 'world.traits', 'world.map']) { assert.match(`data/${f}`, kept); assert.match(`data/${named(f)}`, kept); }
   assert.doesNotMatch('data/worlds.kinds', kept);
 });

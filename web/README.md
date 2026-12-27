@@ -360,7 +360,7 @@ nothing is loaded for it.
   key ends, and one minute that ends in a report to copy.
 - **The cards** are the kinds of zone in the loaded world, read from the start of the world file. A
   new zone gets its card by itself; its picture and its good spot are made by hand:
-  `web/menu/<zone>.webp` for the card, `<zone>-wide.webp` behind the menu, and a line in `SPOTS`.
+  `menu/card.webp` and `menu/wide.webp` in the zone's folder, and `zone.view(...)` in its `zone.ts`.
   Without them the card shows only the name, and the camera looks over the zone from its south.
 - **At most 12 cards,** however many kinds the world has: the nearest ones, and the arrow keys move on
   through the others. In the pause the nearest are those round the camera.

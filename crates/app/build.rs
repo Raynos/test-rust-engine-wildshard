@@ -1,0 +1,37 @@
+//! Puts the pictures of the zones into the program: `menu/` in each zone's folder, under the names that the page asks for
+//! (`web/pictures.sh`). The wide one of the zone where one begins is the loading screen's.
+
+use std::fmt::Write;
+use std::path::Path;
+
+fn main() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let zones = root.join("zones");
+    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed={}", zones.display());
+    let mut all = Vec::new();
+    for folder in std::fs::read_dir(&zones).expect("the zones' folder") {
+        let folder = folder.expect("a zone's folder").path();
+        let zone = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        for (file, name) in [("card", zone.to_string()), ("wide", format!("{zone}-wide")), ("above", format!("above-{zone}"))] {
+            let path = folder.join("menu").join(file).with_extension("webp");
+            if path.exists() {
+                all.push((name, path));
+            }
+        }
+    }
+    let head = root.join("tools/world/world.head");
+    println!("cargo::rerun-if-changed={}", head.display());
+    let head = std::fs::read_to_string(head).expect("the world's head");
+    if let Some(home) = head.lines().find_map(|l| l.strip_prefix("home ")) {
+        all.push((format!("{home}-wide"), root.join("web/loading.webp")));
+    }
+    all.sort();
+    let mut out = String::from("static ALL: &[(&str, &[u8])] = &[\n");
+    for (name, path) in all {
+        writeln!(out, "    ({name:?}, include_bytes!({:?})),", path.display().to_string()).expect("a line");
+    }
+    out += "];\n";
+    let to = std::env::var("OUT_DIR").expect("cargo says where");
+    std::fs::write(Path::new(&to).join("pictures.rs"), out).expect("the list of pictures");
+}

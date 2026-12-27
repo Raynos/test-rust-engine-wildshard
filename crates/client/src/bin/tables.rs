@@ -226,12 +226,23 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
 /// What a zone's text of that kind has wrong.
 type Fault = fn(&str) -> Option<String>;
 /// Texts that a world has in one file, those of all its zones.
-const TEXTS: [(&str, Fault); 4] = [
+const TEXTS: [(&str, Fault); 5] = [
     ("traits", |t| Traits::read(t).err()),
     ("winds", |t| touch::Winds::read(t).err()),
     ("water", |t| touch::Water::read(t).err()),
     ("carries", |t| touch::Carries::read(t).err()),
+    ("map", |t| fault_of_map(t)),
 ];
+
+/// What a zone is from above, as `tools/map/pictures.ts` writes it. Only the page's map and the app's read it.
+fn fault_of_map(text: &str) -> Option<String> {
+    if text.lines().next() != Some("map 1") {
+        return Some("it doesn't begin with `map 1`".into());
+    }
+    let lacks = |what: &&str| !text.lines().any(|l| l.split_once(' ').is_some_and(|(w, _)| w == *what));
+    let what = ["colour", "wide", "roads", "low", "step", "tops", "stands"].into_iter().find(lacks)?;
+    Some(format!("it says nothing of its {what}"))
+}
 
 /// The head of `world.traits`: where people meet, and whom one can be, each with a place that stays. It is written by hand
 /// in `world.head` beside the world file. Heroes of zones that aren't in there come last, by their names, so that
@@ -274,10 +285,13 @@ fn head(world: &Path, zones: &[&str]) -> Result<String, String> {
         return Err(odd(format!("{} heroes, and {} are the most", all.len(), net::heroes::MOST_HEROES)));
     }
     let home = told.home.map_or(String::new(), |h| format!("home {h}\n"));
-    Ok(format!("world 1\n{home}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
+    // What only the page's scripts read, as how long the music of the roads is.
+    let rest = |l: &&str| !["world", "home", "hero", "zone"].contains(&l.split(' ').next().unwrap_or_default());
+    let rest: String = said.lines().skip(1).filter(rest).filter(|l| !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
+    Ok(format!("world 1\n{home}{rest}{}", all.iter().map(|h| format!("hero {h}\n")).collect::<String>()))
 }
 
-/// Writes or checks `name.traits`, `name.winds`, `name.water` or `name.carries` for a world: those of all its zones that have any, each with its
+/// Writes or checks `name.traits`, `name.winds`, `name.water`, `name.carries` or `name.map` for a world: those of all its zones that have any, each with its
 /// name before it. The winds have the loose things too.
 fn write_texts(name: &str, (what, fault): (&str, Fault), only_check: bool) -> Result<(), String> {
     let path = Path::new(name);

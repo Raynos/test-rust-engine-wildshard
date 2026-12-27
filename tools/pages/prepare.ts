@@ -50,6 +50,10 @@ if (!existsSync(join(data, traits))) throw new Error(`no ${traits}: no zone woul
   if (wrong.length) throw new Error(`${traits}:\n${wrong.join('\n')}`);
 }
 names.push(traits);
+// What the map shows before its pictures come. Without it all zones have one colour there, and no roads.
+const map = `${world}.map`;
+if (!existsSync(join(data, map))) throw new Error(`no ${map}: the map would have no roads. \`wshard traits\` writes each zone's, and then this build's program tables makes it`);
+names.push(map);
 const dim = shaded(readFileSync(join(data, traits), 'utf8'));
 /** The first half of a zone file's `root_hash`, by which its ways know it. */
 function rootOf(zone: string): Buffer {

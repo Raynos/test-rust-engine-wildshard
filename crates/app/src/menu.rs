@@ -7,7 +7,7 @@ use egui::{
     TextEdit, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
-use crate::lands::{HOME, Lands, inside, name_of};
+use crate::lands::{Lands, home, inside, name_of};
 use crate::look::{self, AMBER, CYAN, Face, NAVY, Pictures, TEXT, Type, dim, faint, glass, line};
 use crate::map::bright;
 use crate::saved::Saved;
@@ -1103,7 +1103,7 @@ fn does_name(a: &Act) -> &'static str {
 
 /// Which card stands open when somebody starts for the first time.
 pub fn first_card(row: &[String]) -> Option<String> {
-    row.iter().find(|k| *k == HOME).or(row.first()).cloned()
+    row.iter().find(|k| *k == home()).or(row.first()).cloned()
 }
 
 #[cfg(test)]

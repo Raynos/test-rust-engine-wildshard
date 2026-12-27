@@ -28,13 +28,13 @@ function release() {
   const at = join(work, String(n++)), page = join(at, 'page'), data = join(at, 'data'), crates = join(at, 'crates');
   put(join(page, 'index.html'), '<script src="./menu.js"></script><script>const w = new Worker("./worker.js"); // not "./gone.js"\n</script>');
   put(join(page, 'menu.js'), 'const p = `./menu/${kind}${wide ? "-wide" : ""}.webp`; fetch(`./data/${file}.wsworld`);');
-  put(join(page, 'music.js'), "const LOOPS = {\n 'roads': 12.5,\n}; const path = `data/music-${name}.m4a`;");
+  put(join(page, 'music.js'), "const path = `data/music-${name}.m4a`;");
   put(join(page, 'menu.css'), 'a { background: url(./menu/village.webp) }');
   put(join(page, 'engine_bg.wasm'), Buffer.from('\0\x01./data/horse.wshero./data/moves.wshero\x02'));
   for (const f of ['worker.js', 'menu/village.webp', 'menu/dunes.webp', 'menu/dunes-wide.webp']) put(join(page, f), '');
   put(join(data, 'world.wsworld'), world(['village', 'dunes']));
   for (const f of ['village.wshard', 'dunes.wshard', 'rook.wshero', 'horse.wshero', 'moves.wshero', 'music-roads.m4a']) put(join(data, f), '');
-  put(join(data, 'world.traits'), 'world 1\nhero rook\nzone dunes\ntraits 1\nhero other Other\n');
+  put(join(data, 'world.traits'), 'world 1\nhome village\nmusic roads 12.5\nhero rook\nzone dunes\ntraits 1\nhero other Other\n');
   put(join(crates, 'client/src/who.rs'), 'fn url() { format!("./data/{}.wshero", self.name()) }\n');
   put(join(crates, 'client/src/loader.rs'), '//! `"./data/{name}.old"`\nlet url = format!("./data/{name}.wshard");\n#[cfg(test)]\nmod tests { const A: &str = "./data/made-up.wshero"; }\n');
   for (const c of ['life', 'bots']) mkdirSync(join(crates, c, 'src'), { recursive: true });
@@ -77,16 +77,16 @@ test('an empty list of heroes, zones or music is no pass', () => {
   const r = release();
   put(join(r.data, 'world.traits'), 'zone dunes\ntraits 1\nhero rook Rook\n');
   put(join(r.page, 'music.js'), 'const path = `data/music-${name}.m4a`;');
-  assert.deepEqual(r.wrong().map((w) => w.split(':')[0]), ['no heroes found', 'no music found']);
+  assert.deepEqual(r.wrong().map((w) => w.split(':')[0]), ['no heroes found', 'no home found', 'no music found', 'menu/village-wide.webp is missing. Its name is put together']);
 });
 
 test("the repo's own page and engine: every way to put a name together is known, and the known ones are found", () => {
-  const found: string[] = [], known = { world: 'world', zones: ['dunes'], heroes: ['rook'], music: ['roads'] };
+  const found: string[] = [], known = { world: 'world', home: 'village', zones: ['dunes'], heroes: ['rook'], music: ['roads'] };
   for (const folder of ['web', 'web/life']) for (const f of readdirSync(join(repo, folder))) if (/\.(js|css|html)$/.test(f)) found.push(...inPage(readFileSync(join(repo, folder, f), 'utf8')));
   for (const f of readdirSync(join(repo, 'crates/client/src'))) if (f.endsWith('.rs')) found.push(...inEngine(readFileSync(join(repo, 'crates/client/src', f), 'utf8')));
   const { files, unknown } = spelled(found, known);
   assert.deepEqual(unknown, []);
-  for (const f of ['wsworld', 'kinds', 'ways', 'winds', 'water', 'carries'].map((e) => `data/world.${e}`)) assert.ok(files.has(f), f);
+  for (const f of ['wsworld', 'kinds', 'traits', 'map', 'ways', 'winds', 'water', 'carries'].map((e) => `data/world.${e}`)) assert.ok(files.has(f), f);
   for (const f of ['data/dunes.wshard', 'data/dunes.tables', 'data/rook.wshero', 'data/elk.wshero', 'data/moves.wshero', 'data/music-roads.m4a', 'menu/above-dunes.webp', 'folk.js', 'credits.txt', 'map.css']) assert.ok(files.has(f), f);
 });
 

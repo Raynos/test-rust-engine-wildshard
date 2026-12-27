@@ -82,6 +82,7 @@ async function build(): Promise<number> {
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
   const { hash } = writePack(out, pack, data); for (const what of ['winds', 'water', 'traits', 'loose'] as const) save(what, built[what], out);
+  saveMap(folder, out);
   await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
@@ -104,13 +105,15 @@ function shaders(pack: string): string | undefined {
 }
 
 /** The small text files beside the pack, or away with an old one if the zone has nothing to say there any more. */
-const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', traits: 'things that the zone says of itself', loose: 'things that can be pushed over' } as const;
+const besides = { winds: 'winds and lost places', water: 'rows of water to swim in', traits: 'things that the zone says of itself', loose: 'things that can be pushed over', map: 'lines of how it looks from above' } as const;
 type Beside = keyof typeof besides;
 function save(what: Beside, text: string | undefined, pack: string): void {
   const to = `${pack.replace(/\.wspack$/, '')}.${what}`;
   if (!text) { rmSync(to, { force: true }); return; }
   writeFileSync(to, text); console.log(`  wrote ${to}: ${text.split('\n').filter((l) => l && !/^((winds|water|cell|loose|traits) \S+$|box |drum |open )/.test(l)).length} ${besides[what]}, ${thousands(text.length)} bytes`);
 }
+/** How the zone looks from above, for the map: `tools/map/pictures.ts` writes `map.txt` in the zone's folder. */
+const saveMap = (folder: string, pack: string): void => { const from = join(folder, 'map.txt'); save('map', existsSync(from) ? readFileSync(from, 'utf8') : undefined, pack); };
 /** Beside the pack, or away with an old one if nothing carries people there. */
 async function saveCarries(open: OpenPack, folder: string, pack: string): Promise<void> {
   const to = pack.replace(/\.wspack$/, '') + '.carries', from = [join(folder, 'src', 'carries.ts'), join(folder, 'carries.ts')].find((f) => existsSync(f));
@@ -123,10 +126,10 @@ async function carries(): Promise<number> {
   await saveCarries(open, join(fileURLToPath(new URL('../../../zones', import.meta.url)), open.pack.zone.slug), resolve(flags.out ?? target));
   return 0;
 }
-const only = (what: Beside) => async (): Promise<number> => {
+const only = (what: Exclude<Beside, 'map'>) => async (): Promise<number> => {
   const { folder, file } = findZone(target), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough });
   const out = resolve(flags.out ?? join(repoRoot(folder), 'out', `${built.pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.${what}`)); mkdirSync(dirname(out), { recursive: true });
-  save(what, built[what], out.replace(/\.(winds|water|traits|loose)$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
+  save(what, built[what], out.replace(/\.(winds|water|traits|loose)$/, '.wspack')); if (what === 'traits') saveMap(folder, out.replace(/\.traits$/, '.wspack')); if (!built[what]) console.log(`This zone has no ${besides[what]}`);
   return 0;
 };
 

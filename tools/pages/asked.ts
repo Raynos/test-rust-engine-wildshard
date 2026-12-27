@@ -20,7 +20,7 @@ export const MAY_LACK: Record<string, string> = {
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
 };
 
-const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|ways|loose|shade|winds|water|carries';
+const ENDS = 'js|css|html|wasm|webp|png|jpe?g|svg|ico|txt|m4a|bin|json|ws[a-z]+|tables|kinds|traits|map|ways|loose|shade|winds|water|carries';
 const without = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
 const plain = (name: string) => name.replace(/^\.?\//, '').replace(/\?.*$/s, '');
 
@@ -56,7 +56,7 @@ export function zonesIn(sent: Buffer): string[] {
   throw new Error('this world file has no zones');
 }
 
-export interface Known { world: string; zones: string[]; heroes: string[]; music: string[] }
+export interface Known { world: string; home: string; zones: string[]; heroes: string[]; music: string[] }
 /** Which names there can be where one is put together. The second star of two is what `names.ts` puts there online. */
 const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.wsworld': (k) => [`data/${k.world}.wsworld`],
@@ -64,6 +64,8 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/**.traits': (k) => [`data/${k.world}.traits`],
   // `menu.js` asks for a single zone's only where the address names one, never online.
   'data/*.traits': (k) => [`data/${k.world}.traits`],
+  'data/**.map': (k) => [`data/${k.world}.map`],
+  'data/*.map': (k) => [`data/${k.world}.map`],
   'data/*.ways': (k) => [`data/${k.world}.ways`],
   'data/**.winds': (k) => [`data/${k.world}.winds`],
   'data/**.water': (k) => [`data/${k.world}.water`],
@@ -79,8 +81,8 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
   'menu/above-*.webp': (k) => k.zones.map((z) => `menu/above-${z}.webp`),
-  // The first zone's wide picture is loading.webp.
-  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === 'village' ? [] : [`menu/${z}-wide.webp`])]),
+  // The wide picture of the zone where one begins is loading.webp.
+  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === k.home ? [] : [`menu/${z}-wide.webp`])]),
   // `live.rs` starts one of these two.
   '*.js': () => ['live.js', 'folk.js'],
 };
@@ -96,6 +98,12 @@ export function spelled(found: Iterable<string>, known: Known): { files: Set<str
   return { files, unknown };
 }
 
+/** The pieces of music that a world's traits name, and the seconds of each loop. */
+export const pieces = (traits: string): [string, number][] => traits.split(/^zone /m).flatMap((part, i): [string, number][] => {
+  const m = i ? /^music ([\d.]+)$/m.exec(part) : /^music (roads) ([\d.]+)$/m.exec(part);
+  return m ? [i ? [part.split('\n')[0]!.trim(), Number(m[1])] : [m[1]!, Number(m[2])]] : [];
+});
+
 const all = (folder: string, end: RegExp): string[] => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((n) => end.test(n)).map((n) => join(folder, n));
 /** What is wrong, and how many files were asked for. `crates` is the source that the engine was built from. */
 export function check(page: string, data: string, world: string, crates: string): { wrong: string[]; files: number } {
@@ -108,15 +116,16 @@ export function check(page: string, data: string, world: string, crates: string)
   // The head of the world's traits has all whom one can be, the spirit too: crates/net/src/heroes.rs.
   const told = lying(data, `${world}.traits`), head = existsSync(told) ? readFileSync(told, 'utf8').split(/^zone /m)[0]! : '';
   const heroes = [...head.matchAll(/^hero ([\w-]+)$/gm)].map((m) => m[1]!);
-  const script = existsSync(join(page, 'music.js')) ? readFileSync(join(page, 'music.js'), 'utf8') : '';
-  const music = [...(/const LOOPS = \{([\s\S]*?)\};/.exec(script)?.[1] ?? '').matchAll(/["']?([a-z-]+)["']?: [\d.]+/g)].map((m) => m[1]!);
+  const script = existsSync(join(page, 'music.js')), home = /^home ([\w-]+)$/m.exec(head)?.[1] ?? '';
+  // Each zone says how long its loop is, and the world of the roads.
+  const music = pieces(existsSync(told) ? readFileSync(told, 'utf8') : '').map(([name]) => name);
   const zones = zonesIn(readFileSync(lying(data, `${world}.wsworld`)));
   // Nothing is asked for where a list is empty, so an empty one would pass.
-  for (const [what, list] of Object.entries({ heroes, zones, ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
+  for (const [what, list] of Object.entries({ heroes, zones, home: home ? [home] : [], ...(script ? { music } : {}) })) if (!list.length) wrong.push(`no ${what} found: this check no longer understands where they stand`);
 
   // In a folder that goes online only today's own names count: one of the release before is another file.
   const online = existsSync(join(page, 'page.html')), where = (n: string) => join(data, online ? named(n) : n);
-  const { files, unknown } = spelled(found.keys(), { world, zones, heroes, music });
+  const { files, unknown } = spelled(found.keys(), { world, home, zones, heroes, music });
   for (const n of unknown) wrong.push(`${n} in ${found.get(n)}: nobody has told tools/pages/asked.ts which names that can be`);
   for (const n of [...files].sort()) {
     if (MAY_LACK[n] || existsSync(n.startsWith('data/') ? where(n.slice(5)) : join(page, n))) continue;

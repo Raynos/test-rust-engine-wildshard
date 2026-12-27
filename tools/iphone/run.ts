@@ -12,7 +12,7 @@
 // its lock, starts this file again and parks Safari afterwards. The page is silent: its volume is 0 before its first line
 // runs, and it takes this for a test tool, which gets no music at all.
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -29,9 +29,11 @@ const { values: o } = parseArgs({ options: {
 const zones = o.zones.split(","), secs = Number(o.seconds), does = o.does.split(",");
 const out = resolve(ROOT, o.out ?? join("out/iphone", `${new Date().toISOString().slice(5, 19).replace(/[-:]/g, "").replace("T", "-")}-${o.name}`));
 
-/** Where the camera stands in each zone: the good spots of web/menu.js. */
-const SPOTS: Record<string, number[]> = Object.fromEntries([...readFileSync(join(ROOT, "web/menu.js"), "utf8").split("const SPOTS")[1]!.split("};")[0]!
-  .matchAll(/"?([a-z-]+)"?: \[([^\]]+)\]/g)].map((m) => [m[1]!, m[2]!.split(",").map(Number)]));
+/** Where the camera stands in each zone: what it says itself, `zone.view([x, y, z], yaw, pitch)` in its zone.ts. */
+const SPOTS: Record<string, number[]> = Object.fromEntries(readdirSync(join(ROOT, "zones")).flatMap((z) => {
+  const file = join(ROOT, "zones", z, "zone.ts"), said = existsSync(file) && /\bzone\.view\(([^)]+)\)/.exec(readFileSync(file, "utf8"));
+  return said ? [[z, said[1]!.replace(/[[\]\s]/g, "").split(",").map(Number)]] : [];
+}));
 
 /** For each kind of zone the cell nearest to the middle, from the start of the world's file. */
 function cells(file: string): Record<string, [number, number]> {

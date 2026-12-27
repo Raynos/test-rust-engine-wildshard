@@ -10,6 +10,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { lengths } from '../music/lengths.ts';
 
 const root = join(import.meta.dirname, '../..'), words = process.argv.slice(2), ENGINES = ['chromium', 'webkit', 'firefox'] as const;
 const only = words.find((w) => (ENGINES as readonly string[]).includes(w)), files = words.find((w) => w !== only) ?? join(root, 'out/music');
@@ -17,12 +18,12 @@ const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-
 
 // What the script says about the files.
 const script = readFileSync(join(root, 'web/music.js'), 'utf8'), EDGE = Number(/EDGE = ([\d.]+)/.exec(script)![1]);
-const LOOPS = [.../const LOOPS = \{([\s\S]*?)\};/.exec(script)![1]!.matchAll(/'([a-z-]+)': ([\d.]+)/g)].map((m) => [m[1]!, Number(m[2])] as [string, number]);
+const LOOPS = lengths();
 
 const PAGE = `<!doctype html><title>music</title><div id="menu" data-mode="title"></div><button style="position:fixed;inset:0;width:100%">PLAY</button><script>
   window.here = { cell: [0, 0], x: 0, y: 2, z: 0, kind: "village", walking: true };
   window.whole = window.sharp = false;
-  window.menuWorld = { place: () => window.here };
+  window.menuWorld = { place: () => window.here, says: (zone, what) => { const n = ${JSON.stringify(Object.fromEntries(LOOPS))}[zone || "roads"]; return what === "music" && n ? (zone ? [String(n)] : ["roads", String(n)]) : undefined; } };
   window.loadingScreen = { progress: () => ({ ready: window.whole, sharp: window.sharp }) };
   window.wrong = [];
   addEventListener("error", (e) => wrong.push(e.message));
