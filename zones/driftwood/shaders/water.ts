@@ -12,21 +12,42 @@ const AMP = WAVES.reduce((a, w) => a + w[3], 0) + SWELL_RIDE.reduce((a, r) => a 
 
 /** Extra numbers of the sea's points: how much of the long waves reach here, how open it is to the swell, and to the short waves; and the lift of the wash on a beach. */
 const MOVE = /* wgsl */ `
-/** One train of cusped waves that lean forward, wander along their crests and come in sets. */
-fn @train(j: f32, a: vec4f, q: vec2f, t: f32) -> f32 {
+/** A gentle sine: its height, and its slope along x and z. */
+fn @sine(a: vec4f, q: vec2f, t: f32) -> vec3f {
+  let ph = a.z * dot(q, a.xy) - a.w * t;
+  return vec3f(sin(ph), cos(ph) * a.z * a.xy);
+}
+/** One train of cusped waves that lean forward, wander along their crests and come in sets: height and slope. Where its set is calm it stops after two sines. */
+fn @train(j: f32, a: vec4f, q: vec2f, t: f32) -> vec3f {
   let al = dot(q, a.xy) * a.z;
   let uk = dot(q, vec2f(-a.y, a.x)) * a.z;
-  let w1 = sin(al * .13 + j * 1.9);
-  let ph = (al - a.w * t + 1.6 * sin(uk * .35 + 1.7 * w1 + j * 2.3) + .6 * sin(uk * .83 + al * .21 + j * 5.1)) * .15915494 + .5;
-  var c = fract(ph) - .5;
+  let wa = al * .13 + j * 1.9;
+  let w1 = sin(wa);
+  let sa = uk * .37 - 2.0 * w1 + (al - .5 * a.w * t) * .23 + j * 1.3;
+  let s = sin(sa);
+  if (s <= -.1) { return vec3f(0.0); }
+  let pa = uk * .35 + 1.7 * w1 + j * 2.3;
+  let pb = uk * .83 + al * .21 + j * 5.1;
+  var c = fract((al - a.w * t + 1.6 * sin(pa) + .6 * sin(pb)) * .15915494 + .5) - .5;
   c -= select(0.0, 1.0, c > .34);
-  let r = 1.0 - 2.0 * abs(c * select(.757576, 1.470588, c > 0.0));
-  return smoothstep(-.1, .7, sin(uk * .37 - 2.0 * w1 + (al - .5 * a.w * t) * .23 + j * 1.3)) * (r * r - .3333);
+  let k = select(-.757576, 1.470588, c > 0.0);
+  let r = 1.0 - 2.0 * c * k;
+  let w2 = cos(wa) * .13;
+  let ca = 1.6 * cos(pa);
+  let cb = .6 * cos(pb);
+  let u = min((s + .1) / .8, 1.0);
+  let sets = u * u * (3.0 - 2.0 * u);
+  // (its slope first along the train, then across it)
+  let d = 7.5 * u * (1.0 - u) * cos(sa) * (r * r - .3333) * vec2f(.23 - 2.0 * w2, .37)
+    - sets * 4.0 * r * k * .15915494 * vec2f(1.0 + 1.7 * ca * w2 + .21 * cb, .35 * ca + .83 * cb);
+  return vec3f(sets * (r * r - .3333), (d.x * a.xy + d.y * vec2f(-a.y, a.x)) * a.z);
 }
-fn @swell(q: vec2f, k: vec4f, t: f32) -> f32 {
-  return (${WAVES.map((w, i) => `${n(w[3])} * sin(${n(waveK(i))} * dot(q, vec2f(${n(w[0])}, ${n(w[1])})) - ${n(waveW(i))} * t)`).join('\n    + ')}) * k.x
+/** The swell's height over the still sea, and its slope along x and z. */
+fn @swell(q: vec2f, k: vec4f, t: f32) -> vec3f {
+  return (${WAVES.map((w, i) => `${n(w[3])} * @sine(vec4f(${[w[0], w[1], waveK(i), waveW(i)].map(n).join(', ')}), q, t)`).join('\n    + ')}) * k.x
     + (${SWELL_RIDE.map(([j, h]) => `${n(h)} * @train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t)`).join(' + ')}) * k.y
-    + (${SHORT.map((h, j) => `${n(h)} * (@train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t) + ${n(LIFT - 2 / 3)})`).join(' + ')}) * k.z + k.w;
+    + (${SHORT.map((h, j) => `${n(h)} * @train(${n(j)}, vec4f(${swellTab(j).map(n).join(', ')}), q, t)`).join(' + ')}) * k.z
+    + vec3f(${n(SHORT.reduce((a, h) => a + h, 0) * (LIFT - 2 / 3))} * k.z + k.w, 0.0, 0.0);
 }`;
 const CHOP = /* wgsl */ `
 /** Wavelets: three crossing trains with peaked crests. The slope, and the height from 0 to 1. */
@@ -56,7 +77,7 @@ const COL = { shore: srgb(0x9ff5e3), shallow: srgb(0x35d9c9), mid: srgb(0x1396c9
 export const sea = raw({
   name: 'sea', extra: ['aSea'], textures: ['noise', 'shore', 'foam'], maxOffset: 2,
   code: MOVE + CHOP + BOWL + piece('undo') + piece('haze') + /* wgsl */ `
-fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
+fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time).x, 0.0); }
 /** A sheet of wash: x metres out from its front, w how deep its lace runs, line how thick its edge is. */
 fn @sheet(x: f32, w: f32, line: f32, px: f32, lace: f32) -> f32 {
   // (holes open behind the edge until threads are left, and the threads go as one, by their own thinning)
@@ -86,7 +107,9 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let run = select(depth, off * fall, off < 0.0);
   let nz = ws_tex(m, $noise, q * .043 + t * vec2f(.011, .007), gx * .043, gy * .043).rgb;
   let big = ws_tex(m, $noise, q * .0037 + t * vec2f(.0011, -.0007), gx * .0037, gy * .0037).rgb;
-  let wind = ws_tex(m, $noise, vec2f(dot(q, vec2f(.8, .6)) * .008 - t * .03, dot(q, vec2f(-.6, .8)) * .06), vec2f(dot(gx, vec2f(.8, .6)) * .008, dot(gx, vec2f(-.6, .8)) * .06), vec2f(dot(gy, vec2f(.8, .6)) * .008, dot(gy, vec2f(-.6, .8)) * .06)).gb;
+  // (each of these pictures only where it shows: one look into a picture is a dozen reads)
+  var wind = vec2f(0.0);
+  if (depth > 2.0 || sh.a > .55) { wind = ws_tex(m, $noise, vec2f(dot(q, vec2f(.8, .6)) * .008 - t * .03, dot(q, vec2f(-.6, .8)) * .06), vec2f(dot(gx, vec2f(.8, .6)) * .008, dot(gx, vec2f(-.6, .8)) * .06), vec2f(dot(gy, vec2f(.8, .6)) * .008, dot(gy, vec2f(-.6, .8)) * .06)).gb; }
 
   // the Maelstrom: how near its middle, and its bowl's own depth and fall, which are no wave's
   let mp = q - vec2f(${n(M.x)}, ${n(M.z)});
@@ -97,8 +120,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // (their lean is worked out where it is seen: by the mesh's own triangles near water was blue polygons)
   var lean = vec2f(0.0);
   if (p.dist < 220.0) {
-    let h0 = @swell(q, p.extra, t);
-    lean = clamp(vec2f(@swell(q + vec2f(.12, 0.0), p.extra, t) - h0, @swell(q + vec2f(0.0, .12), p.extra, t) - h0) / .12, vec2f(-.5), vec2f(.5)) * (1.0 - smoothstep(120.0, 220.0, p.dist));
+    lean = clamp(@swell(q, p.extra, t).yz, vec2f(-.5), vec2f(.5)) * (1.0 - smoothstep(120.0, 220.0, p.dist));
   }
   let vd = normalize(V.xz + vec2f(1e-5));
 
@@ -107,7 +129,10 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let l0 = floor(lv);
   let sA = exp2(-l0);
   let warp = (ws_tex(m, $noise, q * (sA * .029) + .37, gx * (sA * .029), gy * (sA * .029)).rg - .5) * 1.6;
-  let ch = mix(@chop(q * sA + warp, t * sqrt(sA)), @chop(q * (sA * .5) + warp, t * sqrt(sA * .5)), smoothstep(.3, .7, lv - l0));
+  let coarser = smoothstep(.3, .7, lv - l0);
+  var ch = vec3f(0.0);
+  if (coarser < 1.0) { ch += @chop(q * sA + warp, t * sqrt(sA)) * (1.0 - coarser); }
+  if (coarser > 0.0) { ch += @chop(q * (sA * .5) + warp, t * sqrt(sA * .5)) * coarser; }
 
   // the colour, by depth
   let d1 = smoothstep(.02, .6, depth);
@@ -187,25 +212,28 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let bed = q - V.xz / max(V.y, .3) * depth * .7 + ch.xy * .2 + (nz.rg - .5) * 1.1;
   let fine = 1.0 - smoothstep(35.0, 80.0, p.dist);
   let ns = mix(.043, .11, step(.5, fine));
-  let nt = ws_tex(m, $foam, bed * ns, gx * ns, gy * ns);
+  var nt = vec4f(1.0);
+  if (depth > .1 && depth < 8.0) { nt = ws_tex(m, $foam, bed * ns, gx * ns, gy * ns); }
   c += vec3f(.92, 1.0, .9) * ((1.0 - select(smoothstep(.03, .11, nt.b), smoothstep(.012, .055, nt.r), fine > .5)) * mix(.3, .38, step(.5, fine)) * smoothstep(.1, .6, depth) * (1.0 - smoothstep(3.5, 8.0, depth)));
 
   // foam, each with its cause. Its lace is a net of threads round holes, thinned here and there by a slow field
   let zA = min(sA, 1.0) * .16;
-  let lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .16;
   // whitecaps: where a crest stands tall inside a gust
   let gust = wh * .9 + (big.r - .5) * 1.3 + (big.b - .5) * .9 + (nz.r - .5) * .2;
   let cap = smoothstep(.33, .55, gust) * smoothstep(2.0, 9.0, depth) * smoothstep(.12, .3, wh + ch.z * .2) * (1.0 - .4 * smoothstep(40.0, 150.0, p.dist));
+  var lace = 0.0;
+  if (cap > 0.0 || off < 7.5 || sh.b < .35 || sh.a > .55) { lace = 1.0 - ws_tex(m, $foam, q * zA + (nz.rg - .5) * .08, gx * zA, gy * zA).a + (nz.b - .5) * .16; }
   var foam = cap * smoothstep(.66, .74, lace + (wind.y - .5) * .4);
   // three sheets of wash that run up the sand and slide back
-  let out = off + (nz.r - .5) * .5 - ws_tex(m, $foam, q * .033 + vec2f(t * .004, 0.0), gx * .033, gy * .033).r * .75;
+  var out = off + (nz.r - .5) * .5;
+  if (off < 7.5) { out -= ws_tex(m, $foam, q * .033 + vec2f(t * .004, 0.0), gx * .033, gy * .033).r * .75; }
   let reach = min(.12 / fall, 2.6);
   let tau = t * .8 + big.r * 12.0 + nz.g * 3.0;
   let f1 = -reach * (.05 + .68 * (.5 + .5 * sin(tau))) + .2 * (nz.g - .5);
   let f2 = f1 + 1.0 + .45 * reach + .5 * sin(tau - 1.3);
   let f3 = f2 + 1.3 + .7 * sin(tau * .83 - 2.6);
   let near = (1.0 - smoothstep(6.0, 9.5, out)) * step(run, 3.4);
-  foam = max(foam, near * max(max(@sheet(out - f1, 1.25, max(.11, px * 3.0), px, lace), @sheet(out - f2, .8, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85));
+  if (off < 7.5 && near > 0.0) { foam = max(foam, near * max(max(@sheet(out - f1, 1.25, max(.11, px * 3.0), px, lace), @sheet(out - f2, .8, max(.055, px * 2.2), px, lace + .06) * .92), @sheet(out - f3, .5, max(.04, px * 1.6), px, lace + .12) * .85)); }
   // a collar of foam on what stands in the sea, deepest where the swell strikes it, and lace in its lee
   let cd = sh.b * 12.0;
   let hit = smoothstep(.04, .5, 1.0 - sh.a * 2.0);
@@ -235,7 +263,7 @@ fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 export const under = raw({
   name: 'under', extra: ['aSea'], textures: ['noise'], maxOffset: 2,
   code: MOVE + CHOP + piece('undo') + piece('haze') + piece('veil_sea') + /* wgsl */ `
-fn move_under(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time), 0.0); }
+fn move_under(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, @swell(v.pos.xz, v.extra, v.time).x, 0.0); }
 fn surface_under(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let q = p.pos.xz;
   let vy = max(abs(p.view.y), .02);
