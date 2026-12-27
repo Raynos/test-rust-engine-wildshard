@@ -130,10 +130,9 @@
     askedAt = now;
     const own = document.querySelector("meta[name=build]")?.content, before = () => { isNewest ??= kept(NEWEST) === build(); };
     if (!own) return before();
-    fetch(location.pathname, { cache: "no-store" }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((text) => {
-      const [, there] = /<meta name="build" content="([^"]*)"/.exec(text) ?? [];
-      if (there === undefined) before(); else isNewest = there === own;
-    }).catch(before);
+    const made = (address) => fetch(address, { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).then((text) => /<meta name="build" content="([^"]*)"/.exec(text)?.[1]);
+    // Online the address itself is only the first visit's page, and the real one lies beside it: `tools/pages/online.ts`.
+    made(location.pathname).then((there) => there ?? made("page.html")).then((there) => (there === undefined ? before() : isNewest = there === own)).catch(before);
   }
 
   /** Tries the line at once: somebody is back, or the network is. */
