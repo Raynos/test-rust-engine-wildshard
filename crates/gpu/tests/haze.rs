@@ -30,6 +30,7 @@ fn haze(zones: &[ZoneRow]) -> Option<Vec<[[f32; 4]; 4]>> {
         part(WORLD, "struct ZoneRow {"),
         part(SHADE, "fn ws_low_fog("),
         part(SHADE, "fn ws_fog_color("),
+        part(SHADE, "fn ws_left("),
         // Its own test is beyond.rs.
         "fn ws_beyond(color: vec3f, p: PixelIn, z: ZoneRow) -> vec3f { return color; }",
         part(SHADE, "fn ws_fog("),

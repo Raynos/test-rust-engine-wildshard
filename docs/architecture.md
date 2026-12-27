@@ -235,11 +235,16 @@ the same ones:
   don't get these four numbers: `ZoneRow` below is unchanged.
   The zone's box ends with its highest thing. With `height` it goes up to so many metres over y 0, so that
   whoever flies above the trees still sees through all the haze. A shader finds that in `air`.
-- **`beyond`** lets a zone's fog also lie on what isn't its own, for whoever is inside. A pixel of anything else
-  turns into the sky behind it by `beyond * (1 - exp(-(density * max(0, m - start))^2))`, where m is the metres of the
-  view line inside the zone's square, up to `height`: whole ones in the lower half, thinning to none at the top. On the
-  border m is 0, and a zone's part counts by its share of the sky, so there is no step. `ws_beyond` in shade.wgsl does it,
-  inside `ws_fog`. Where no zone in view says `beyond`, that is one comparison, and the picture stays the same to the bit.
+- **`beyond`** lets a zone's fog also lie on what isn't its own, for whoever is inside. Of a pixel of anything else
+  `left = max(exp(-(density * max(0, m - start))^2 - low), 1 - most)` still shows, as of the zone's own things: `ws_left`.
+  m is the metres of the view line inside the zone's square, up to `height`: whole ones in the lower half, thinning to none
+  at the top. `low` is added up along the same metres, without that thinning. On the border both are 0, and a zone's part
+  counts by `beyond` and by its share of the sky, so there is no step.
+  The rest turns into the fog's colour, that towards the sun included, so the neighbour's first tree looks as hazy as the
+  zone's last. Only what is all but gone goes on into the sky behind it: from `left` 0.015 on, wholly at 0.002. Until then
+  that sky is never brighter than twice the fog's colour, and from there on `left` lets go of it, or a sun's disc would
+  shine through whatever stands in front. `ws_beyond` in shade.wgsl does it, inside `ws_fog`. Where no zone in view says
+  `beyond`, that is one comparison, and the picture stays the same to the bit.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
