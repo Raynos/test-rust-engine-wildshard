@@ -29,12 +29,7 @@ const MOOD: Record<string, (typeof FACES)[number]> = {
 /** Second places of the same people, for one step of the story each. */
 const ONLY_THEN = new Set(['nana_rock', 'nana_strand', 'lumen_wall']);
 
-/** What this game takes for granted of a browser: a page's root, and addresses that begin at the page. */
-const PAGE = `const at = (u) => (typeof u === 'string' ? new URL(u, document.baseURI).href : u), { fetch: get, Request: Asks } = globalThis;
-document.documentElement = { dataset: {} }; globalThis.fetch = (u, o) => get(at(u), o); globalThis.Request = class extends Asks { constructor(u, o) { super(at(u), o); } };`;
-
 const imports = `
-import 'data:text/javascript,${encodeURIComponent(PAGE).replaceAll("'", '%27')}';
 export { loadChar, bodyOf } from './src/render/chars/load';
 export { CharBody } from './src/render/chars/body';
 export { Pose, sample } from './src/render/chars/clips';

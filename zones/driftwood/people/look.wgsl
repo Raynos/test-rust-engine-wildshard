@@ -242,7 +242,7 @@ fn body_look(b: BodyIn) -> BodyOut {
 
   if ((b.kind & 1u) == THINGS) {
     let paint = b.colour.rgb * b.colour.rgb * (b.colour.rgb * 0.305 + 0.683) + b.colour.rgb * 0.0125;
-    return BodyOut(vec3f(0.0), 0.0, 1.0, 0.0, cel(paint, n, b, l, ndl, sun, 0.6, curve) + paint * b.stuff.x * 4.0, true);
+    return BodyOut(vec3f(0.0), 0.0, 1.0, 0.0, cel(paint, n, b, l, ndl, sun, 0.6, curve) + paint * b.stuff.x * 4.0, true, 0.0);
   }
   let hair = b.colour.y;
   let gold = b.colour.w;
@@ -279,5 +279,5 @@ fn body_look(b: BodyIn) -> BodyOut {
   }
   // A lock seen from its end is all edge: hair keeps a fifth of the rim.
   let rim = 0.75 * (1.0 - 0.8 * hair) * smoothstep(2.2, 6.0, curve);
-  return BodyOut(vec3f(0.0), 0.0, 1.0, 0.0, cel(c, n, b, l, raw, sees, rim, curve) + c * glows, true);
+  return BodyOut(vec3f(0.0), 0.0, 1.0, 0.0, cel(c, n, b, l, raw, sees, rim, curve) + c * glows, true, 0.0);
 }
