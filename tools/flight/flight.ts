@@ -46,7 +46,6 @@ const HELP = `flight: does Engine 2 really hold 120 FPS?
                                     the Mac gives them
       --unmarked                    don't paint surfaces cyan that lack their near colours: the film
                                     shows what anybody sees, and doesn't count them
-      --share                       may film beside one other film that also says --share
   flight film-look <folder> ...     search those parts for things that pop in; needs no browser
       --keep                        keep the raw pictures, some GB
   flight film-floats <new> <old>    pieces that float in one searched film and not in the other
@@ -184,13 +183,13 @@ async function main(): Promise<number> {
     if (v.scenario) for (const name of v.scenario.split(",")) loadScenario(name);
     // All parts are loaded before the wait: one that is changed meanwhile wouldn't fit those that were loaded at the start.
     await Promise.all(LATER.map((part) => import(`./src/${part}.ts`)));
-    // Only a film whose files are held back by the engine's own clock doesn't care what else the Mac is doing.
-    const shares = !!v.share;
-    if (shares && !(command === "film" && filmDelivery())) throw new Error("--share is only for film, and not with --delivery 0");
+    // Only pictures whose files are held back by the engine's own clock don't care what else the Mac is doing.
+    const kind = ["twin", "shoot"].includes(command) || command === "film" && filmDelivery() || command === "pops" && Number(v.delivery) > 0 ? "picture" : "timing";
+    if (v.share && kind !== "picture") throw new Error("--share is only for film, and not with --delivery 0");
     const running = join(OUT, "running");
-    let busy = heldByParent(running) ? null : takeTurn(running, undefined, shares);
+    let busy = heldByParent(running) ? null : takeTurn(running, undefined, kind);
     if (busy && v.wait) console.log(`waiting for another flight to end (process ${busy.other})`);
-    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(running, undefined, shares); }
+    while (busy && v.wait) { await new Promise((r) => setTimeout(r, 2000)); busy = takeTurn(running, undefined, kind); }
     if (busy) throw new Error(`another flight is open, and two would spoil each other (process ${busy.other})`);
   }
   if (command === "run" || command === "series") {

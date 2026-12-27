@@ -43,7 +43,7 @@ const ZONES: Record<string, Zone> = {
 };
 const zones = process.argv[2]!.split(','), fault = process.argv[3] ?? '', { PAGE, DATA, SERVER, OUT, TURN } = process.env as Record<string, string>;
 const SOFT = !!process.env.SOFT; // software drawing, off the card: only to try the script
-if (!SOFT && !heldByParent(TURN)) for (let said = ''; ;) { const o = takeTurn(TURN!); if (!o) break; if (o.other !== said) console.log(new Date().toTimeString().slice(0, 8), 'waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
+if (!SOFT && !heldByParent(TURN)) for (let said = ''; ;) { const o = takeTurn(TURN!, undefined, 'timing'); if (!o) break; if (o.other !== said) console.log(new Date().toTimeString().slice(0, 8), 'waiting for', (said = o.other).slice(0, 60)); await sleep(1000); }
 const t0 = Date.now(), T = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6), say = (...a: unknown[]) => console.log(T(), ...a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)));
 const rows: string[] = []; let bad = 0;
 const is = (zone: string, what: string, good: boolean | null, more: unknown = '') => { if (good === false) bad++; const l = `${good === null ? 'none here' : good ? 'ok   ' : 'WRONG'} ${zone}: ${what} ${typeof more === 'string' ? more : JSON.stringify(more)}`; rows.push(l); say(l); };

@@ -8,14 +8,14 @@ import { join } from 'node:path';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 const ROOT = join(import.meta.dirname, '../..'), RUN = process.env.RUNNING ?? join(ROOT, 'out/flight/running'), SERVER = process.env.SERVER ?? join(ROOT, 'target/release/server'), CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [out, ...sides] = process.argv.slice(2) as [string, ...string[]];
 const shots = JSON.parse(readFileSync(process.env.SHOTS!, 'utf8')) as { name: string; poses: (number[] | null)[] }[], [W, H] = (process.env.SIZE ?? '2938x1670').split('x').map(Number) as [number, number], sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN)) await sleep(1000);
+if (!heldByParent(RUN) && !heldByParent(RUN, process.ppid)) while (takeTurn(RUN, undefined, 'picture')) await sleep(1000);
 const running = new Set<ChildProcess>(), t0 = Date.now(); process.on('exit', () => { for (const c of running) c.kill('SIGKILL'); }); for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => process.exit(143));
 setTimeout(() => { console.log('OVER TIME'); process.exit(1); }, Number(process.env.LIMIT ?? 290) * 1000).unref();
 mkdirSync(out, { recursive: true });
-const prof = mkdtempSync(join(tmpdir(), 'shots-')), port = 9400 + Math.floor(Math.random() * 400); let bad = 0;
-const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
+const prof = mkdtempSync(join(tmpdir(), 'shots-')); let bad = 0;
+const chrome = spawn(CHROME, ['--headless=new', '--mute-audio', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${prof}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' }); running.add(chrome);
 try {
-  let l: any[] = []; for (let i = 0; i < 200 && !l.length; i++) { l = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json() as any).catch(() => []); await sleep(100); }
+  let l: any[] = []; for (let i = 0; i < 200 && !l.length; i++) { try { l = await (await fetch(`http://127.0.0.1:${readFileSync(join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0]}/json`)).json() as any[]; } catch { /* not yet */ } await sleep(100); }
   const ws = new WebSocket(l.find((t) => t.type === 'page').webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
   let id = 0; const wait = new Map<number, (m: any) => void>(); ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); wait.get(m.id)?.(m); wait.delete(m.id); };
   const send = (method: string, params = {}): Promise<any> => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });

@@ -31,7 +31,7 @@ SHOTS=path.json Q_old='&trunks=0' Q_again='&trunks=0' \
 | `LIMIT`, `LAST`  | seconds at the card, last start of a load     |
 | `RUNNING`        | the file that says who has the card           |
 
-Only one may measure at a time: both scripts wait for the place in `out/flight/running`. In a
+`stills.ts` shares the card with up to two other pictures, `price.ts` has it alone: both wait for their turn in `out/flight/running`. In a
 second worktree set `RUNNING` to the first one's file, or two measure at once.
 
 `places.json` has the places: zone's cell and floor, camera, turn, tilt.

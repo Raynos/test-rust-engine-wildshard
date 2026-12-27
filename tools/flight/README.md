@@ -512,15 +512,37 @@ a build yet. One limit does: 6,500 MB at any time, what the page took on 2026-12
 `web/benchmark.js` is the same minute inside the page, for a Mac without any tools; `scenarios/bench.json`
 is the same path, and a test keeps the two alike.
 
-The place in `out/flight/running` is for everything that uses the card, not only for this tool: process
-number, a space, the command; made only if it isn't there, and removed at the end. `takeTurn` in
-`src/steps.ts` does that. Whoever calls it again every few seconds stands in a line
-(`out/flight/running.line/`) and gets the place in the order of asking; after 20 s without asking they are
-out of the line. A program that only looks at the file jumps the line.
+## The card's line
 
-`film --share` lets one other film with `--share` run beside it, which stands in `out/flight/running.2`. It
-refuses `--delivery 0`: then files come as fast as the Mac gives them, and a film would depend on its
-neighbour. When the first ends, the second takes over `running`, so whoever wants the card alone waits for both.
+Everything that uses the graphics card, not only this tool, asks `takeTurn(out/flight/running, undefined, kind)` in
+`src/steps.ts` for a turn, again every second or two. `src/card.ts` decides, and there are two kinds:
+
+- **picture**: comes out the same whatever runs beside it (films, stills, does it start). Up to three run side by side.
+- **timing**: tells milliseconds, clocks, memory or late frames, or gives something a few seconds. It has the card alone.
+  Who says nothing is a timing. `CARD_KIND=picture` or `timing` in the environment says it for a program that doesn't, and
+  timing wins where the two differ.
+
+Who goes first:
+
+- In the order of asking inside a kind. After 20 s without asking one is out of the line.
+- Pictures may join running pictures past a waiting timing, until that timing has been first in the line for 3 minutes.
+- After a timing up to three pictures go, if any wait, before the next timing.
+- A small number (3, 4, 6, 7) as the asking time is the chief's word: it goes before all others, of either kind.
+
+For any command, with a time limit:
+
+    node tools/flight/turn.ts picture --limit 300 -- node my-pictures.mjs old new
+    node tools/flight/turn.ts timing --wait 45 -- bash my-prices.sh
+
+A tool started by that command directly (`exec` in a script) flies in its turn, because `FLIGHT_TURN` names the holder.
+
+`out/flight/running` has the process number and command of a timing. While pictures run it says `1 keeps the place for pictures
+side by side: ...`, and `running.pictures/` has one file for each, which the kernel keeps locked until that picture's process ends. Copies
+of this code from before 27 December 2026 take the place when it isn't there or names a dead process. Process 1 never dies, so they
+never come in beside a picture, whichever of the three is killed. The last picture removes it; if that one is killed, a
+small process that waits for its lock does. If even that one is killed, the next new copy that asks does it, and an old one alone would
+wait: then remove `running` by hand, once nothing draws. An old film with `--share` still pairs with
+another old one, in `running.2`, and nobody new joins them. A program that only looks at the file jumps the line.
 
 ## Does a world of more different zones cost more?
 

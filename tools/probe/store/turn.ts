@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { takeTurn } from "../../flight/src/steps.ts";
 
 const place = join(import.meta.dirname, "../../../out/flight/running"), from = Date.now();
-for (let other = takeTurn(place); other; other = takeTurn(place)) {
+for (let other = takeTurn(place, undefined, "timing"); other; other = takeTurn(place, undefined, "timing")) {
   if (Date.now() - from > 45 * 60e3) { console.log("no place:", other.other); process.exit(75); }
   await new Promise((r) => setTimeout(r, 1000));
 }
