@@ -239,11 +239,11 @@ fn skies_are_there_two_zones_ahead_once_the_picture_is_good() {
     let mut rig = Rig::new(small(), net, &world, 1);
     rig.brain.line_brings(net.bytes_per_s as f32, 0.06);
     rig.brain.look([1.0, 0.0, 0.0]);
-    // By how many cells away: zones that have their coarse clouds.
-    let skies = |rig: &Rig| {
+    // By how many cells away: zones that have their coarse clouds, or their sharp ones.
+    let skies = |rig: &Rig, which: usize| {
         let mut n = [0; 4];
         for (i, p) in world.places.iter().enumerate() {
-            let there = rig.brain.tile_block(i as u32, SKY[0].block).is_some();
+            let there = rig.brain.tile_block(i as u32, SKY[which].block).is_some();
             n[p.origin.cell[0].abs().max(p.origin.cell[1].abs()) as usize] += u32::from(there);
         }
         n
@@ -253,11 +253,13 @@ fn skies_are_there_two_zones_ahead_once_the_picture_is_good() {
         rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], false, &mut |work| work());
         rig.check().unwrap();
         if fit.is_none() && rig.brain.fit_to_fly() {
-            fit = Some(skies(&rig));
+            fit = Some(skies(&rig, 0));
         }
     }
     assert_eq!(fit.expect("one can fly")[2..], [0, 0], "none of these before one can fly");
-    assert_eq!(skies(&rig), [1, 8, 16, 0]);
+    assert_eq!(skies(&rig, 0), [1, 8, 16, 0]);
+    // Those within 300 m of here, which is 20 m from the middle of the zone.
+    assert_eq!(skies(&rig, 1), [1, 3, 0, 0], "a sharp sky is large, and nobody sees it from two zones away");
 }
 
 #[test]

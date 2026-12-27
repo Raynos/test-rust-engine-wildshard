@@ -43,6 +43,8 @@ const STEP: f64 = 32.0;
 const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// Between the reaches of the two in `real.rs`: 844 m the coarse ones, 581 m the sharper ones.
+const SKY_SHARP: f32 = 1.25 * PITCH;
 /// The coarse ones come this far ahead once the picture is good: in the 5 x 5 cells round the camera. Until then only
 /// in the 3 x 3, as `reach` says.
 const SKY_AHEAD: f32 = 2.5 * PITCH;
@@ -550,7 +552,7 @@ impl Brain {
                     let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
                     // The sharper ones wait until the picture is that good, and so do those of zones further off.
                     let good = have || self.wanted_px() < SKY_PX[1];
-                    let is_coarse = t.reach > PITCH;
+                    let is_coarse = t.reach > SKY_SHARP;
                     let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
                     let gap = at[0].abs().max(at[2].abs()) - reach - more;
                     let due = is_coarse || good;
@@ -795,7 +797,7 @@ impl Brain {
         let reach = if t.is_near() {
             self.live[1] * self.line_share
         } else if t.tiles & SKY != 0 {
-            -SKY_PX[usize::from(t.reach < PITCH)]
+            -SKY_PX[usize::from(t.reach <= SKY_SHARP)]
         } else {
             t.reach * self.line_share
         };
