@@ -12,6 +12,8 @@ Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [
   [How it works, and what stops which phone](low.md)
   - It has about 40 pictures a second on an iPhone 13 that has been working for hours: 40.5, 38.0 and 44.1 in three minutes straight.
     99 of 100 pictures came within 76 ms, the longest wait was 204 ms, and the page took at most 903 MB
+  - Release 48 on the same phone: iOS ended a first visit after 26 s, with the page standing at 1,290 to 1,340 MB and peaks of 1,515. That is
+    one visit; more are being flown
   - What the next step may bring: with the world drawn for every second picture only, which is NOT in, the same phone had 57 to 61 in
     Pine Hollow, Sky Reach and Brasscap and 46 to 57 over the Village
   - **No Android phone has drawn it yet**
