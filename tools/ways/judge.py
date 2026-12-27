@@ -3,7 +3,8 @@
 The flood goes half a metre at a time and misses by a hair now and then. So each place it lost, and each way that became
 long, is walked 24 times in both files from starts up to a quarter metre aside. What walks in the old file and never in
 the new one is listed as SHUT. Places the new file lets one into and not out of again are listed as TRAP, if running and
-jumping to sixteen sides doesn't help either and it did in the old file. Ends with 1 if there is anything to look at.
+jumping to sixteen sides doesn't help either and it did in the old file. Ends with 1 if there is anything to look at,
+and with 2 if a trap is new or holds more than before: that one is never only a matter of looks.
 
 DIR/look.txt gets one line for each of those: x y z, how many places, and what. Look at them once, and give the list as
 WAYS_KNOWN the next time: what is on it at the same place and isn't larger is only counted then.
@@ -163,11 +164,15 @@ held = b.groups(stuck)
 rows = ['t%d_%d %s' % (k, j, b.text(n)) for k, g in enumerate(held) for j, n in enumerate(some(g, 5))]
 left = run('leave', rows)
 traps, same = [], []
+# How many places hold somebody within 4 m of one, in either file.
+holding = [[r[:3] for i, r in enumerate(g.at) if g.into[i] and not g.out[i]] for g in (a, b)]
+holds = lambda v, n: sum(sum((p - q) ** 2 for p, q in zip(at, b.at[n][:3])) < 16 for at in holding[v])
 for k, g in enumerate(held):
     for j, n in enumerate(some(g, 5)):
         free = [sum(int(q) for q in re.findall(r'(?:walk|jump) (\d+)', left[v]['t%d_%d' % (k, j)])) for v in (0, 1)]
         if not free[1]:
-            (traps if free[0] else same).append('%4d places round %s' % (len(g), b.text(n)))
+            (traps if free[0] else same).append('%4d places round %s; within 4 m %d hold somebody, %d before' % (
+                len(g), b.text(n), holds(1, n), holds(0, n)))
             if free[0]:
                 look.append((b.text(n).replace(',', ' '), len(g), 'TRAP ' + traps[-1]))
 print('%d new spots the flood finds no way out of, %d of them a TRAP:' % (len(held), len(traps)))
@@ -197,6 +202,9 @@ if known:
     print('%d of the %d are known. NEW:' % (len(look) - len(new), len(look)))
     print('\n'.join('  %s: %s' % (l[0], l[2]) for l in new))
 look = len(new)
+grew = [l[2] for l in new if l[2].startswith('TRAP')]
 print('TO LOOK AT: %d. A top one can no longer climb onto is fine; a floor, room, stair, ladder, bridge, gate or path is not, nor a trap.' % look
       if look else 'ALL WAYS OPEN' + (', but for %d known things' % (len(known)) if known else '') + (', of those tried. ' + note if small else ''))
-sys.exit(1 if look else 0)
+if grew:
+    print('STOP, traps grew:\n' + '\n'.join('  ' + l for l in grew))
+sys.exit(2 if grew else 1 if look else 0)

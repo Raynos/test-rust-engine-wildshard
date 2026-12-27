@@ -2,7 +2,7 @@
 # ways.sh OLD NEW START [DIR]: is every way on foot of the old .wshard still open in the new one?
 # START is x,z of a place to stand. DIR keeps the lists (default: a new folder under $TMPDIR).
 # Compares both files column by column, floods the changed columns and 4 m round them with the real walker in both,
-# and walks again whatever the new one lacks. Ends with 1 if there is something to look at.
+# and walks again whatever the new one lacks. Ends with 1 if there is something to look at, with 2 if a trap is new or grew.
 # Files whose solid shapes are the same byte for byte are only said to be so.
 # WAYS_KNOWN=FILE: a look.txt of an earlier run that somebody has been through; only what isn't on it counts.
 # Threads: WAYS_THREADS (6). Needs the toolchain of rust-toolchain.toml on the PATH.

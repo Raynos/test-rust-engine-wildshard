@@ -1147,7 +1147,8 @@ some 40 to 70 m of the player as near shade, and leaves it dark. Ours counts onl
 3. **Read these lines first:** `TRAP` (one gets in and not out), then `SHUT` with many
    places. A new trap stops the zone. So does a floor, path, room or bridge that can't be
    reached any more. Everything else gets looked at once and named.
-4. **"exit 0" in a log is not a pass.** Only `ALL WAYS OPEN` is.
+4. **"exit 0" in a log is not a pass.** Only `ALL WAYS OPEN` is. "exit 2" and a last line
+   `STOP, traps grew` mean a new trap, or one that holds more: such a file isn't put online.
 5. **Random walks don't replace it.** Mossgate had nobody stuck in 600 walks, and still had
    two new places without a way out on foot.
 6. **The number of parts that the walk is split into stays the same** from start to finish.
