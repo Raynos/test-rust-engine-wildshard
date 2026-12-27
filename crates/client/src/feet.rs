@@ -150,6 +150,8 @@ const OVER_WATER: f32 = 3.0;
 const HIGH: f32 = 12.0;
 /// And nobody waits longer than so many seconds to know whether they are in water.
 const NO_LONGER: f32 = 6.0;
+/// Seconds of holding down at the sea's lower end before a mount under water lets its rider through.
+const THROUGH: f32 = 0.7;
 /// So near to a ship that they have left, in metres, its helm is theirs again. From further off it is called.
 const HELM: f32 = 6.0;
 /// Others' ships are solid this near.
@@ -251,6 +253,8 @@ pub struct Feet {
     own: Vec<(u32, Vec<AtHome>)>,
     /// What was called finds no water or no room here any more.
     strands: bool,
+    /// Seconds that they have held down where their mount lets them through the sea's lower end.
+    sinks: f32,
     /// It isn't known yet where water is, for so many seconds. None: it is, or nobody has said.
     dry_for: Option<f32>,
     /// They look for a place to get off, and how that stands after the last step.
@@ -1077,6 +1081,15 @@ impl Feet {
             touch.put_ship(OWN_SHIP, self.clock, deck_of(s));
         } else {
             touch.keep_ships(|n| n != OWN_SHIP);
+        }
+        let through = self.rider.and_then(|r| r.lets_through(touch, near, &wish));
+        self.sinks = if through.is_some() { self.sinks + dt } else { 0.0 };
+        if let (Some(r), Some((eyes, velocity)), true) = (self.rider, through, self.sinks > THROUGH) {
+            let counts = w.counts;
+            *w = Walker::new(eyes, velocity).with_home(r.home()).glides_alone();
+            w.counts = counts;
+            // H is let go of for them: `strands` until the page has seen it.
+            (self.rider, self.strands, self.sinks) = (None, true, 0.0);
         }
         self.ended = false;
         let (eyes, holds) = if let Some(r) = &mut self.rider {

@@ -6,7 +6,7 @@
 use glam::{Quat, Vec3};
 use hero::Ride;
 use touch::mover::Pose;
-use touch::{AtHome, BOAR, BOAT, CAMEL, ELK, HORSE, Mount, OnWater, SHIP};
+use touch::{AtHome, BOAR, BOAT, CAMEL, ELK, HORSE, MANTA, Mount, OnWater, SHIP};
 
 /// Where somebody is who calls one, in the order of `AtHome::comes`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub struct Steed {
 /// `Steed::round` of what stands on four legs, with antlers.
 pub const LIKE_A_HORSE: f32 = 3.6;
 
-static STEEDS: [Steed; 6] = [
+static STEEDS: [Steed; 7] = [
     Steed {
         name: "horse",
         mount: &HORSE,
@@ -117,6 +117,18 @@ static STEEDS: [Steed; 6] = [
         round: 6.0,
         clears: 1.0,
     },
+    Steed {
+        name: "manta",
+        mount: &MANTA,
+        told: 8,
+        url: "./data/manta.wshero",
+        higher: 0.4,
+        // Her wings are 9 m wide.
+        farther: [1.6, 0.6],
+        leans: [0.7, 0.0],
+        round: 5.5,
+        clears: 0.0,
+    },
 ];
 
 /// How somebody rides, for a body with bones.
@@ -165,7 +177,8 @@ impl Steed {
         // Uphill its head goes up. To the side its legs make up for the slope.
         let [leans, heels] = self.leans;
         let lean = (ride.bank * leans - sail * heels) * ride.speed;
-        touch::tilt(ride.face, ride.yaw, nods, lean)
+        let climbs = self.mount.flies.map_or(0.0, |f| f.bows[1]);
+        touch::tilt(ride.face, ride.yaw, nods, lean, climbs.max(touch::CLIMBS))
     }
     /// People stand on its deck while it goes, and when nobody steers it.
     pub fn has_deck(&self) -> bool {
@@ -186,6 +199,7 @@ impl Steed {
     pub fn told_as(&self) -> i32 {
         match self.mount {
             m if m.water == OnWater::Floats => 2,
+            m if m.water == OnWater::Under => 4,
             m if m.flies.is_some() => 3,
             _ => 1,
         }
@@ -202,6 +216,7 @@ mod tests {
 
     #[test]
     fn a_zone_gives_its_own_for_the_place_or_nothing() {
+        use Spot::*;
         let said = "winds 1\nmount boat 1 1 0 0\nmount dragon 1 1 1 1\nmount horse 1 0 0 0\n";
         let winds = touch::Winds::read(said).unwrap();
         let of = |spot, can: fn(&Steed) -> bool| Steed::of(winds.mounts(), spot, can).map(|s| s.name);

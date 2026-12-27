@@ -869,7 +869,7 @@ fn it_knows_where_somebody_is_for_what_they_may_ride() {
 }
 
 #[test]
-fn under_water_the_board_does_not_come() {
+fn under_water_the_board_does_not_come_and_the_manta_does() {
     let mut g = at_sea(Vec3::new(-10.0, 12.0, 0.0));
     g.press(Way::Walking);
     g.go(Vec3::ZERO, 1.0);
@@ -877,4 +877,13 @@ fn under_water_the_board_does_not_come() {
     let [low, high] = g.go(Vec3::ZERO, 2.0);
     assert!(g.feet.strands() && g.feet.mounted().is_none());
     assert!(low > 11.7 && high < 12.3, "{low} {high}");
+    g.feet.mount(Some(&touch::MANTA));
+    let [low, high] = g.go(Vec3::ZERO, 10.0);
+    assert!(!g.feet.strands() && g.feet.mounted() == Some(&touch::MANTA));
+    assert!(g.feet.dives() && low > 11.0 && high < 14.0, "{low} {high}");
+    // She leaves nothing behind, and who gets off swims where they are.
+    g.feet.mount(None);
+    let [low, high] = g.go(Vec3::ZERO, 10.0);
+    assert!(g.feet.left_ship().is_none() && g.feet.mounted().is_none() && g.feet.dives());
+    assert!(high - low < 0.6, "{low} {high}");
 }
