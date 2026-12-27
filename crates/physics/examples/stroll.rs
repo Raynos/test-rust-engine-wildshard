@@ -14,10 +14,16 @@
 //! traps. Whoever hasn't got 0.7 m away in 3 s tries 16 ways from there for 5 s each: a trap
 //! is where none leads out, first without a jump and then with jumps too.
 //!
-//! HOLDS=1 only asks at each of the `places` whether it holds somebody who is there or half a metre beside it.
+//! What counts is 3 m on the level. IN SPACE also tells it with metres up and down: a well is left by its top.
+//!
+//! HOLDS=1 only asks at each of the `places` whether it holds somebody who is there or half a metre beside it, for 10 s
+//! and for 30 s.
 //!
 //! SEED=n walks from other starts, each with numbers of its own: the same try is the same walk in two versions of the
 //! walker until they differ. TRACE=n,n tells each picture of those tries and walks no others.
+//!
+//! NEED=1 also asks of each time that somebody was led out or freed whether they could have got away by themselves, with
+//! the best of steps and jumps.
 //!
 //! A start is thrown away, and told, if whoever is put down there slides off before they ever stood and falls where
 //! there is no ground at all: nobody gets there. Whoever just hangs there is walked, and counts.
@@ -155,11 +161,13 @@ fn secs() -> f32 {
 }
 
 /// After how many seconds somebody has got away on foot, if they do.
-fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker) -> Option<f32> {
-    let (mut from, steps) = (w.feet(), (TRIES / DT) as u32);
-    let each = steps / 16;
+fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker, led: &mut u32, long: f32) -> [Option<f32>; 2] {
+    let (mut from, steps) = (w.feet(), (long / DT) as u32);
+    let round = (TRIES / DT) as u32;
+    let mut after = [None; 2];
+    let each = round / 16;
     for k in 0..steps {
-        let (n, first) = ((k / each).min(15), k % each == 0);
+        let (n, first) = ((k % round / each).min(15), (k % round).is_multiple_of(each));
         let (s, c) = ((n % 8) as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
         fetch(touch, w.feet(), w.velocity(), false);
         let back = w.counts.rescued + w.counts.freed;
@@ -168,11 +176,18 @@ fn leaves(touch: &mut Touch, near: &[Near], fetch: &mut Fetch, mut w: Walker) ->
         if w.counts.rescued + w.counts.freed > back {
             from = w.feet();
         }
-        if (w.feet() - from).with_y(0.0).length() > AWAY {
-            return Some(k as f32 * DT);
+        let by = w.feet() - from;
+        for (after, by) in after.iter_mut().zip([by.with_y(0.0), by]) {
+            if after.is_none() && by.length() > AWAY {
+                *after = Some(k as f32 * DT);
+            }
+        }
+        if after[0].is_some() {
+            break;
         }
     }
-    None
+    *led += w.counts.led;
+    after
 }
 
 /// Whether F gets somebody out: to how many of 18 sides the flying camera is 3 m away and outside of everything after 4 s.
@@ -453,7 +468,10 @@ fn main() {
     let (mut metres, mut spent, mut climbed) = (0.0f64, 0.0f64, 0.0f64);
     let (mut lost, mut freed, mut overlaps, mut deepest) = (0, 0, 0, 0.0f32);
     let mut through = 0;
+    // Times somebody was led out by a way: on the walks, and by those who want to leave at their end.
+    let (mut led, mut led_after) = (0, 0);
     let (mut looked, mut stuck, mut known, mut slow, mut shut_in) = (0, 0, 0, 0.0f32, 0);
+    let mut in_space = 0;
     let (mut suspects, mut pits, mut rocks, mut shut) = (0, 0, 0, 0);
     let mut times: Vec<f32> = Vec::new();
     let (top, low) = (solid.pages.iter()).fold((f32::MIN, f32::MAX), |(t, l), p| {
@@ -469,17 +487,22 @@ fn main() {
             .collect();
         let feet = Vec3::from_slice(&v);
         if std::env::var("HOLDS").is_ok() {
+            let mut led = 0;
             // Whether somebody who is there, or half a metre beside it, gets away.
-            let mut held = 0;
+            let (mut held, mut long) = ([0; 2], [0; 2]);
             for k in 0..9 {
                 let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
                 let at = feet + Vec3::new(c, 0.0, s) * if k == 8 { 0.0 } else { 0.5 };
                 fetch(&mut touch, at, Vec3::ZERO, true);
                 let mut w = Walker::new(at + Vec3::Y * (EYES + 0.05), Vec3::ZERO);
                 (0..30).for_each(|_| w.go(&touch, &near, Wish::default(), DT));
-                held += u32::from(leaves(&mut touch, &near, &mut fetch, w).is_none());
+                let after = leaves(&mut touch, &near, &mut fetch, w, &mut led, 3.0 * TRIES);
+                for (i, after) in after.iter().enumerate() {
+                    held[i] += u32::from(after.is_none_or(|s| s > TRIES));
+                    long[i] += u32::from(after.is_none());
+                }
             }
-            println!("  HOLDS {held} of 9 at {line}");
+            println!("  HOLDS {} of 9 at {line}, led out {led} times, {} after 30 s; in space {}, {} after 30 s", held[0], long[0], held[1], long[1]);
             continue;
         }
         air.known(&mut touch, &near, &mut fetch, feet + Vec3::Y * 0.9);
@@ -558,6 +581,8 @@ fn main() {
         // The square that the second half of the walk is in, and how far the zone's middle has been moved.
         let (mut least, mut most, mut moved) = (Vec3::MAX, Vec3::MIN, Vec3::ZERO);
         let mut edge = f32::MAX;
+        // Where something helped them out.
+        let mut asked: Vec<Vec3> = vec![];
         let trace = std::env::var("TRACE").is_ok_and(|t| t.split(',').any(|n| n == tries.to_string()));
         for picture in 0..(secs() / DT) as u32 {
             fetch(&mut touch, w.feet(), w.velocity(), false);
@@ -585,7 +610,9 @@ fn main() {
                 if inside && !was_in || last {
                     looked += 1;
                     let (what, at) = (if inside { "inside something" } else { "in the open" }, w.feet());
-                    match leaves(&mut touch, &near, &mut fetch, w) {
+                    let [level, space] = leaves(&mut touch, &near, &mut fetch, w, &mut led_after, TRIES);
+                    in_space += u32::from(space.is_none());
+                    match level {
                         Some(t) => slow = slow.max(t),
                         None => {
                             stuck += 1;
@@ -622,8 +649,13 @@ fn main() {
                     behind.push((picture as f32 * DT, high, h.point, h.normal));
                 }
             }
+            if w.counts.led > counts.led {
+                println!("    led out {tries} at {:.1} s from {:.2}", picture as f32 * DT, before);
+                asked.push(before + moved);
+            }
             if w.counts.freed > counts.freed {
                 println!("    freed {tries} at {:.1} s from {:.1} to {:.1}", picture as f32 * DT, before, w.feet());
+                asked.push(before + moved);
             }
             // With its middle through a surface from the side that stops people.
             let leg = w.feet() - before;
@@ -716,6 +748,13 @@ fn main() {
             }
         }
         by_edge += u32::from(edge < 15.0);
+        // Whether they needed it.
+        for at in asked.iter().map(|p| *p - moved).filter(|_| std::env::var("NEED").is_ok()) {
+            match closed_in(&mut touch, &near, &mut fetch, at) {
+                Some((spots, _)) => println!("    try {tries}: needed help at {at:.2}, {spots} spots"),
+                None => println!("    try {tries}: NO NEED at {at:.2}"),
+            }
+        }
         if (most - least).with_y(0.0).max_element() < 10.0 {
             suspects += 1;
             if let Some((spots, falls)) = closed_in(&mut touch, &near, &mut fetch, w.feet()) {
@@ -739,6 +778,7 @@ fn main() {
         }
         waited += w.counts.held;
         freed += w.counts.freed;
+        led += w.counts.led;
         if w.counts.hopped > 0 {
             println!("    try {tries}: jumped by itself {} times, ends at {:.1}", w.counts.hopped, w.feet());
         }
@@ -762,6 +802,7 @@ fn main() {
         }
     }
     println!("  STUCK {stuck} of {looked} (ends of walks and places inside something), the slowest got away after {slow:.1} s; F frees nobody at {shut_in}");
+    println!("  HELD IN SPACE {in_space} of {looked}: the same if a way up or down counts as well");
     println!("  the old number: ended inside something {sank} of {walks}, never left again {lost}");
     println!("  {sank} walks ended inside something, and from {shut} of those places no way leads out");
     println!("  {by_edge} walks came within 15 m of the zone's edge, beside {} other kinds of zone", kinds.len() - 1);
@@ -770,6 +811,7 @@ fn main() {
     for c in &nowhere {
         println!("    nowhere {:.2} {:.2} {:.2}", c.x, c.y, c.z);
     }
+    println!("  LED OUT {led} times on the walks, {led_after} times at their ends");
     if !closed.is_empty() {
         println!(
             "  {} starts in closed space, not walked and not counted, and in {} of them somebody stood on a walk:",
@@ -779,6 +821,9 @@ fn main() {
         for c in &closed {
             println!("    closed {:.2} {:.2} {:.2}", c.x, c.y, c.z);
         }
+    }
+    if times.is_empty() {
+        return;
     }
     times.sort_by(f32::total_cmp);
     let at = |p: f64| times[((times.len() - 1) as f64 * p) as usize];
