@@ -47,7 +47,9 @@ Cook it like any other.
   Where two cliffs meet at a corner they share one upright, 2 cm outside both lines, so no slit stays open there.
 - **The check:** `ring` looks for holes under the land's edge, seen from the road, and for parts of the
   ring within 20 cm of a zone surface that faces the same way (`src/faults.ts`). If it finds any, it
-  lists them and leaves the pack as `<out>.faulty`. `--anyway` lists them and goes on.
+  lists them and leaves the pack as `<out>.faulty`. `--anyway` lists them and goes on,
+  but not past an open border: a place between verge and land that one sees through, from the road where
+  the land stands higher or from the land where it lies lower, longer than 0.5 m and higher than 5 cm.
 - A zone with roads fills its cell exactly, 281.25 m each way. The cook refuses neighbours that
   overlap at all.
 
