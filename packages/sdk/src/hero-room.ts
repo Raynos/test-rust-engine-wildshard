@@ -77,10 +77,11 @@ export async function openRoom<T>(folder: string, imports: string, tools = folde
     }],
   });
 
-  const world = globalThis as unknown as Record<string, unknown>, real = globalThis.fetch;
+  const world = globalThis as unknown as Record<string, unknown>, real = globalThis.fetch, Asked = globalThis.Request;
   world.__draco = dracoDecoder();
   world.document = {
     baseURI: HOME,
+    documentElement: { dataset: {} },
     createElementNS(_: string, kind: string) {
       if (kind !== 'img') throw new Error(`The game asks for a <${kind}>, which it can't have here`);
       return new Picture();
@@ -89,8 +90,10 @@ export async function openRoom<T>(folder: string, imports: string, tools = folde
   world.location = new URL(HOME);
   world.requestAnimationFrame = (f: (t: number) => void) => setTimeout(() => f(performance.now()), 0);
   world.ProgressEvent ??= class { type: string; constructor(type: string, more: object) { this.type = type; Object.assign(this, more); } };
+  // A browser takes an address like `./body.glb` from the page's own; Node takes none.
+  world.Request = class extends Asked { constructor(what: string | URL | Request, options?: RequestInit) { super(what instanceof Asked ? what : new URL(what, HOME), options); } };
   world.fetch = async (what: string | URL | Request, options?: RequestInit): Promise<Response> => {
-    const url = what instanceof Request ? what.url : String(what);
+    const url = what instanceof Asked ? what.url : new URL(what, HOME).href;
     if (!url.startsWith(HOME)) return real(what, options);
     const path = decodeURIComponent(new URL(url).pathname).slice(1);
     for (const at of [join(room, 'public'), room]) {

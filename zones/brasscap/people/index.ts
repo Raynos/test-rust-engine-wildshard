@@ -309,6 +309,8 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
       if (!stops.length) { none('nothing to dance on'); continue; }
     } else {
       const h = floor(p.at.x, y, p.at.z, p.y ? 1.6 : 3, 6); if (h === undefined) { none('nothing to stand on in this build of the zone'); continue; }
+      // The room puts crates under some. Without them they would stand in the air.
+      if (p.up && Math.abs((floor(p.at.x, h - HERE.y + p.up, p.at.z, 0.2, 0.4) ?? -1e9) - h - p.up) > 0.1) { none(`what they stand on there, ${p.up} m high, isn't in this build of the zone`); continue; }
       stops.push(stop(p.at.x, h + (p.up ?? 0), p.at.z, p.yaw ?? 0, 60, shared(skirt, d, p.act)));
     }
     const round = stops.reduce((s, o) => s + o.seconds, 0);
