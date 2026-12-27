@@ -277,6 +277,25 @@ impl Shelf {
         self.blocks.iter().filter(|b| b.turn == 0).count() < 2
     }
 
+    /// The same before anybody can say what a piece is worth: empties the block with the most in it that no zone of this
+    /// world has, and all else moves on. None if a block has at most a quarter of that.
+    ///
+    /// Until release 50 nothing was emptied before all zones round the player were open. The store of somebody who comes
+    /// back is full, so after a release only two blocks took what came until then, and at a reload the rest came again:
+    /// 20.9 MB on an iPhone.
+    pub fn leave_old(&mut self) -> Option<Leaving> {
+        let full = (0..self.blocks.len()).filter(|&b| b != self.open && self.blocks[b].turn > 0);
+        let least = full.map(|b| self.held(b)).min()?;
+        (least <= self.block / 4 * 3).then(|| self.leave(|_| 1.0))?
+    }
+
+    /// Bytes of the pieces that are read here and nowhere else.
+    fn held(&self, block: usize) -> u32 {
+        let list = (0..).zip(&self.blocks[block].entries);
+        let held = list.filter(|(i, e)| self.places.get(&e.id) == Some(&(block as u32, *i)));
+        held.map(|(_, e)| e.len).sum()
+    }
+
     /// Empties the block where that costs the least, by what `worth` says of a piece: 0 for one
     /// that may go, 1 for one that has to stay. What stays is copied to the open block, so the
     /// moves have to be made before anybody writes to this one: call `rested` then.
@@ -548,6 +567,39 @@ mod tests {
         }
         assert!(stay.iter().all(|&id| t.shelf.find(id).is_some()));
         assert!(t.disk.len() as u64 == t.shelf.size());
+    }
+
+    #[test]
+    fn a_full_store_takes_the_next_releases_zone_before_anybody_knows_what_is_worth_keeping() {
+        // Two zones of 40 pieces each, in as many blocks as the page takes for them.
+        let mut t = Test::new(12);
+        let all = |zone: u32| (0..40).map(move |i| (zone, i));
+        assert!(all(0).chain(all(1)).all(|id| t.put(id, 900)));
+        t.save();
+        for release in 3..9u8 {
+            t.zones[1] = [release; 32];
+            t.open_again();
+            assert_eq!(t.check(), 40, "the other zone stays in release {release}");
+            for (n, id) in all(1).enumerate() {
+                while t.shelf.is_short() {
+                    let Some(l) = t.shelf.leave_old() else { break };
+                    assert!(l.gone.is_empty());
+                    for m in &l.moves {
+                        let part = t.disk[m.from as usize..][..m.len as usize].to_vec();
+                        t.write(m.to, &part);
+                    }
+                    t.shelf.rested(l.block);
+                }
+                assert!(t.put(id, 900), "piece {n} of release {release} has a place");
+            }
+            t.save();
+            t.open_again();
+            assert_eq!(t.check(), 80, "and nothing comes again in release {release}");
+        }
+        // Where all is of use, nothing goes.
+        let mut t = Test::new(12);
+        assert!(all(0).chain(all(1)).all(|id| t.put(id, 900)));
+        assert_eq!(t.shelf.leave_old(), None);
     }
 
     #[test]
