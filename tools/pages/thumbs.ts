@@ -229,6 +229,19 @@ async function visit(engine: string, [width, height]: readonly [number, number])
       const cdp = await context.newCDPSession(p), touch = (type: string, ...points: number[][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
       for (const [x, y] of spots.slice(0, 3)) { await touch('touchStart', [x, y]); await sleep(900); await touch('touchEnd'); }
       same('a long press', await p.evaluate(calm), quiet);
+      // The left thumb runs, and the right one jumps meanwhile: real fingers, and both let go at once.
+      await put({ walking: true, way: 2 });
+      await sleep(600);
+      const ring = await p.locator('#touch .stick').boundingBox(), jump = await button('JUMP').boundingBox(), [sx, sy] = [ring.x + ring.width / 2, ring.y + ring.height / 2];
+      await touch('touchStart', [sx, sy]);
+      await touch('touchMove', [sx, sy - 52]);
+      await p.evaluate('void (heard.length = 0, turned = 0)');
+      await touch('touchStart', [sx, sy - 52], [jump.x + 38, jump.y + 38]);
+      await sleep(120);
+      const lit = await p.evaluate(`[document.querySelector('#touch .main').classList.contains('held'), heard.includes('Space'), pushes.at(-1)[1] > 0.9]`);
+      await touch('touchEnd');
+      await sleep(80);
+      same('a jump while running', [lit, await p.evaluate(`[document.querySelector('#touch .main').classList.contains('held'), heard.includes('-Space'), pushes.at(-1).map(Math.abs), turned]`)], [[true, true, true], [false, true, [0, 0, 0], 0]]);
       await touch('touchStart', [width * 0.4, height * 0.5], [width * 0.6, height * 0.5]);
       for (let i = 1; i <= 8; i++) await touch('touchMove', [width * (0.4 - i / 30), height * 0.5], [width * (0.6 + i / 30), height * 0.5]);
       await touch('touchEnd');
