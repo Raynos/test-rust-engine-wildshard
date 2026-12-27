@@ -35,7 +35,7 @@ const GLOW = +(0.1 * MOOD.bloom).toFixed(4);
 const light = (c: readonly number[], k = 1): Color => new Color(c[0] * k, c[1] * k, c[2] * k);
 
 export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7, source: `signal-dunes-clean-room@${source.commit}`, ground: 0,
-  budget: { groups: 10, why: "36 shaders of its own and 3 of the roads' take 10,154 steps, and 8 groups hold 9,600: one short shader for each stuff of the room, more of the room's marks in them, and the far country in sky and pool; the matt marks and stronger far cliffs still come" } }, async (zone) => {
+  budget: { groups: 10, why: "29 shaders of its own and 3 of the roads' take 9,347 steps, and 8 groups hold 9,600: no room for stronger far cliffs, nor for keeping solid, two-sided and see-through ones apart, which takes 11 pipelines instead of 17" } }, async (zone) => {
   // The room's own shaders multiply a colour by its light as it is; the engine divides by pi first.
   zone.sun({ towards: SUN_DIR, colour: light(SUN), intensity: Math.PI });
   zone.ambient(light(AMB_SKY), light(AMB_GROUND), Math.PI);

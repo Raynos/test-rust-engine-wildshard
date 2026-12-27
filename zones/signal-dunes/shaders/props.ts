@@ -5,7 +5,7 @@ import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { FENN_STALL } from '../src/room/world/townTrades.ts';
 import { AMBS, SKYH, SKYZ, SUNC, TRI, WIND, f } from './common.ts';
 
-interface Stuff { /** Its height, for `@worn`. `@` is the shader's name. */ relief?: string; /** On Fenn's stall it has the market's shade: a board gets warm light and spilt water too, all else only the dark round its foot. */ stall?: 'board' | 'foot' | 'pot'; /** No sand settles on it. */ bare?: true; /** Changes `c` (its colour), `g` (glow), `n` and `dustK` (how much sand it holds). */ code: string; textures?: string[]; sway?: boolean; double?: boolean }
+interface Stuff { /** Its height, for `@worn`. `@` is the shader's name. */ relief?: string; /** On Fenn's stall it has the market's shade: a board gets warm light and spilt water too, all else only the dark round its foot. */ stall?: 'board' | 'foot' | 'pot'; /** No sand settles on it. */ bare?: true; /** Changes `c` (its colour), `g` (glow), `n` and `dustK` (how much sand it holds). */ code: string; textures?: string[]; sway?: boolean; double?: boolean; /** The stuffs that share this code: `$kin` is the place in the list. */ kin?: string[] }
 const N = (name: string) => (uv: string, k: string): string => `ws_tex(m, $noise, ${uv}, p.ddx_uv * ${k}, p.ddy_uv * ${k})`;
 /** The room's place on the stuff: codes added to it by the room are already taken off. */
 const stuffs: Record<string, Stuff> = {
@@ -62,21 +62,25 @@ fn @high(m: MaterialRow, slab: vec2f, uv: vec2f, nB: vec4f, close: f32, ax: vec2
     g += SUNC * (((0.035 + 0.16 * spilt) * pow(shine, 32.0) + 0.46 * spilt * pow(shine, 92.0)) * p.sun + c * vec3f(0.106, 0.0525, 0.0197) * (1.0 - p.sun * max(0.0, dot(wN, L)))); c *= vec3f(1.115, 1.0, 0.92);
     let cover = 1.0 - 0.934 * trace.x; c *= vec3f(cover, cover * (1.0 - trace.x * 0.14), cover * (1.0 - trace.x * 0.21)); g *= cover;
   }` },
-  bone: { code: /* wgsl */ `
-  c *= (0.84 + 0.22 * nA.g) * (1.0 - 0.3 * smoothstep(0.62, 0.78, nB.r)) * (0.9 + 0.2 * ${N('')('uv * vec2f(2.3, 0.05)', 'vec2f(2.3, 0.05)')}.b); c = mix(c, c * vec3f(0.72, 0.62, 0.5), smoothstep(0.55, 0.75, nA.a) * 0.5); dustK = 0.8;` },
-  fossil: { code: /* wgsl */ `
-  c *= (0.84 + 0.22 * nA.g) * (1.0 - 0.3 * smoothstep(0.62, 0.78, nB.r)); c = mix(c, c * vec3f(0.72, 0.62, 0.5), smoothstep(0.55, 0.75, nA.a) * 0.5);
-  let field = ${N('')('uv * vec2f(1.0, 0.38) + 0.16 * nA.gb + 0.035 * nB.gb', 'vec2f(1.0, 0.38)')}; let cortex = ${N('')('uv * vec2f(4.0, 1.25) + 0.075 * field.ga', 'vec2f(4.0, 1.25)')};
-  let fissure = (1.0 - smoothstep(0.005, 0.03, abs(field.r + 0.23 * nB.a + 0.05 * cortex.g - 0.61))) * smoothstep(0.32, 0.54, field.a); let grit = smoothstep(0.56, 0.71, cortex.b) * smoothstep(0.35, 0.62, field.b);
-  c *= mix(vec3f(1.04, 1.04, 1.09), mix(vec3f(0.38, 0.196, 0.096), vec3f(0.86, 0.69, 0.5), field.g), smoothstep(0.41, 0.73, nA.g + 0.3 * (nB.a - 0.5)) * 0.8); c = mix(c, c * vec3f(1.04, 1.14, 1.31), smoothstep(0.41, 0.66, nB.b + 0.31 * (field.g - 0.5)));
-  c *= 0.97 + 0.47 * (cortex.r - 0.5) + 0.53 * (field.g - 0.5) - 0.45 * grit; c = mix(c, vec3f(0.052, 0.025, 0.018), fissure * 0.61 * smoothstep(0.29, 0.57, nA.a)); dustK = 0.8;` },
-  cloth: { sway: true, code: /* wgsl */ `
-  let weave = ${N('')('uv * 5.5', '5.5')}.r * 0.6 + ${N('')('uv * vec2f(23.0, 2.0)', 'vec2f(23.0, 2.0)')}.g * 0.4; c *= (0.8 + 0.34 * weave) * (0.9 + 0.16 * nA.b); g += c * SUNC * max(dot(-wN, L), 0.0) * p.col.a * 0.34; dustK = 0.25;` },
-  // Cloth by the yard: a dyed stripe, a seam at every length and its stitches.
-  yardage: { sway: true, code: /* wgsl */ `
-  let weave = ${N('')('uv * 5.5', '5.5')}.r * 0.6 + ${N('')('uv * vec2f(23.0, 2.0)', 'vec2f(23.0, 2.0)')}.g * 0.4; c *= (0.8 + 0.34 * weave) * (0.9 + 0.16 * nA.b); g += c * SUNC * max(dot(-wN, L), 0.0) * p.col.a * 0.34; dustK = 0.1;
-  let yard = vec2f(uv.x * 4.0, uv.y); let ys = vec2f(8.4, 9.7); let thread = ${N('')('uv * ys', 'ys')}; let rate = 1.0 - smoothstep(0.008, 0.047, max(abs(p.ddx_uv.y), abs(p.ddy_uv.y))); let stripe = abs(yard.y - 0.385 + 0.015 * (thread.a - 0.5)); let seam = abs(fract(yard.x + 0.5) - 0.5);
-  c = mix(c, c * vec3f(0.12, 0.27, 0.43), 0.81 * (1.0 - smoothstep(0.009, 0.023, min(stripe, abs(stripe - 0.047))))); c *= (0.79 + 0.33 * thread.r + 0.38 * (thread.b - 0.52) * rate) * (0.76 + 0.24 * smoothstep(0.012, 0.055, seam)); c += vec3f(0.19, 0.123, 0.056) * smoothstep(0.41, 0.7, sin(yard.y * 198.0)) * (1.0 - smoothstep(0.016, 0.039, seam)) * rate;` },
+  // $kin: 0 weathered bone, 1 stone-old bone.
+  bone: { kin: ['bone', 'fossil'], code: /* wgsl */ `
+  var wear = 1.0; if ($kin < 0.5) { wear = 0.9 + 0.2 * ${N('')('uv * vec2f(2.3, 0.05)', 'vec2f(2.3, 0.05)')}.b; }
+  c *= (0.84 + 0.22 * nA.g) * (1.0 - 0.3 * smoothstep(0.62, 0.78, nB.r)) * wear; c = mix(c, c * vec3f(0.72, 0.62, 0.5), smoothstep(0.55, 0.75, nA.a) * 0.5); dustK = 0.8;
+  if ($kin > 0.5) {
+    let field = ${N('')('uv * vec2f(1.0, 0.38) + 0.16 * nA.gb + 0.035 * nB.gb', 'vec2f(1.0, 0.38)')}; let cortex = ${N('')('uv * vec2f(4.0, 1.25) + 0.075 * field.ga', 'vec2f(4.0, 1.25)')};
+    let fissure = (1.0 - smoothstep(0.005, 0.03, abs(field.r + 0.23 * nB.a + 0.05 * cortex.g - 0.61))) * smoothstep(0.32, 0.54, field.a); let grit = smoothstep(0.56, 0.71, cortex.b) * smoothstep(0.35, 0.62, field.b);
+    c *= mix(vec3f(1.04, 1.04, 1.09), mix(vec3f(0.38, 0.196, 0.096), vec3f(0.86, 0.69, 0.5), field.g), smoothstep(0.41, 0.73, nA.g + 0.3 * (nB.a - 0.5)) * 0.8); c = mix(c, c * vec3f(1.04, 1.14, 1.31), smoothstep(0.41, 0.66, nB.b + 0.31 * (field.g - 0.5)));
+    c *= 0.97 + 0.47 * (cortex.r - 0.5) + 0.53 * (field.g - 0.5) - 0.45 * grit; c = mix(c, vec3f(0.052, 0.025, 0.018), fissure * 0.61 * smoothstep(0.29, 0.57, nA.a));
+  }` },
+  // $kin: 0 cloth, 1 cloth by the yard: a dyed stripe, a seam at every length and its stitches, 2 a leaf.
+  cloth: { sway: true, kin: ['cloth', 'yardage', 'leaf'], code: /* wgsl */ `
+  if ($kin > 1.5) { c *= 0.72 + 0.5 * nB.g; g += c * SUNC * max(dot(-wN, L), 0.0) * 0.4 * vec3f(1.0, 1.05, 0.6); dustK = 0.0; } else {
+    let weave = ${N('')('uv * 5.5', '5.5')}.r * 0.6 + ${N('')('uv * vec2f(23.0, 2.0)', 'vec2f(23.0, 2.0)')}.g * 0.4; c *= (0.8 + 0.34 * weave) * (0.9 + 0.16 * nA.b); g += c * SUNC * max(dot(-wN, L), 0.0) * p.col.a * 0.34; dustK = 0.25;
+    if ($kin > 0.5) {
+      dustK = 0.1; let yard = vec2f(uv.x * 4.0, uv.y); let ys = vec2f(8.4, 9.7); let thread = ${N('')('uv * ys', 'ys')}; let rate = 1.0 - smoothstep(0.008, 0.047, max(abs(p.ddx_uv.y), abs(p.ddy_uv.y))); let stripe = abs(yard.y - 0.385 + 0.015 * (thread.a - 0.5)); let seam = abs(fract(yard.x + 0.5) - 0.5);
+      c = mix(c, c * vec3f(0.12, 0.27, 0.43), 0.81 * (1.0 - smoothstep(0.009, 0.023, min(stripe, abs(stripe - 0.047))))); c *= (0.79 + 0.33 * thread.r + 0.38 * (thread.b - 0.52) * rate) * (0.76 + 0.24 * smoothstep(0.012, 0.055, seam)); c += vec3f(0.19, 0.123, 0.056) * smoothstep(0.41, 0.7, sin(yard.y * 198.0)) * (1.0 - smoothstep(0.016, 0.039, seam)) * rate;
+    }
+  }` },
   metal: { code: /* wgsl */ `
   c *= 0.7 + 0.4 * nB.r; g += (0.4 + c * 2.0) * SUNC * pow(max(dot(reflect(-V, wN), L), 0.0), 22.0) * 0.45; dustK = 0.5;` },
   copper: { code: /* wgsl */ `
@@ -90,8 +94,6 @@ fn @high(m: MaterialRow, slab: vec2f, uv: vec2f, nB: vec4f, close: f32, ax: vec2
   glass: { code: /* wgsl */ `
   let fr = pow(1.0 - abs(dot(wN, V)), 2.5); let rd = reflect(-V, wN); let sky = mix(${SKYH}, ${SKYZ}, clamp(rd.y * 1.3, 0.0, 1.0)); let base = c;
   g += sky * fr * 0.55 + SUNC * pow(max(dot(rd, L), 0.0), 48.0) * 1.4 + base * SUNC * pow(max(dot(-V, L), 0.0), 3.0) * 0.55; c = mix(base * (0.55 + 0.9 * nA.r * nB.g), sky * 0.6, fr * 0.5); dustK = 0.3;` },
-  leaf: { bare: true, sway: true, code: /* wgsl */ `
-  c *= 0.72 + 0.5 * nB.g; g += c * SUNC * max(dot(-wN, L), 0.0) * 0.4 * vec3f(1.0, 1.05, 0.6); dustK = 0.0;` },
   dark: { bare: true, code: 'c = vec3f(0.012, 0.01, 0.009); dustK = 0.0;' },
   // Glass trees that lightning drew in the salt.
   fulgurite: { code: /* wgsl */ `
@@ -137,6 +139,14 @@ fn @high(p: PixelIn, m: MaterialRow, uv: vec2f, slip: vec2f) -> f32 {
   c *= 0.875 + 0.147 * smoothstep(0.36, 0.69, 0.68 * nA.r + 0.32 * nB.b) + 0.080 * (grit.r - 0.5) - 0.121 * smoothstep(0.72, 0.89, grit.g) * smoothstep(0.40, 0.65, nB.r); c = mix(c, c * vec3f(1.04, 1.025, 0.984) + vec3f(0.022, 0.014, 0.008), 0.37 * smoothstep(0.46, 0.78, 0.66 * nA.a + 0.34 * nB.g)); dustK = 0.87;` },
 };
 
+/** Small stuffs that need the same of a shader, in one: each pixel runs its own part alone. Apart, each would bring its own copy of what `build` puts round them,
+ * and with the roads' three shaders the zone would need nine groups where eight are allowed. */
+const together = (name: string, ...kin: string[]): void => {
+  stuffs[name] = { kin, code: kin.map((k, i) => `${i ? ' else ' : '  '}${i < kin.length - 1 ? `if ($kin < ${f(i + 0.5)}) ` : ''}{${stuffs[k].code}\n  }`).join('') };
+  for (const k of kin) if (k !== name) delete stuffs[k];
+};
+together('glass', 'glass', 'metal', 'fulgurite'); together('earth', 'earth', 'flint', 'chest');
+
 const wind = `vec2f(${f(WIND.x)}, ${f(WIND.z)})`, amp = f(0.25 + WIND.gust * 0.9);
 /** The room's world/dressing/marketShade.ts for what stands on the market's floor: under the boards of Fenn's counter it is dark round the foot, on them it is warm and wet. $bench is the floor's height. */
 const STALL = (kind: 'board' | 'foot' | 'pot', wood: boolean): string => /* wgsl */ `
@@ -169,7 +179,7 @@ fn @worn(n: vec3f, p: PixelIn, step: vec2f, scale: f32, most: f32) -> vec3f {
 const build = (id: string, s: Stuff): Shader => {
   const name = `dunes_${id}`, yarn = id === 'yarn', loose = `v.extra.${yarn ? 'w' : 'y'}`;
   return wgsl({
-    name, params: { dust: '#cfa06a', mark: 0, glaze: 0, thin: 0, market_on: 0, bench: 0 }, textures: ['noise', ...(s.textures ?? []), ...(s.stall ? ['market'] : [])], extra: [yarn ? 'aDye' : 'aThing'], ...(s.sway ? { maxOffset: 0.8 } : {}),
+    name, params: { dust: '#cfa06a', mark: 0, glaze: 0, thin: 0, market_on: 0, bench: 0, ...(s.kin ? { kin: 0 } : {}) }, textures: ['noise', ...(s.textures ?? []), ...(s.stall ? ['market'] : [])], extra: [yarn ? 'aDye' : 'aThing'], ...(s.sway ? { maxOffset: 0.8 } : {}),
     code: /* wgsl */ `${id === 'dark' ? '' : TRI(name)}${s.relief ? (WORN + s.relief).replaceAll('@', `${name}_`) : ''}${s.sway ? `
 fn move_${name}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let ph = v.time * 2.1 + v.pos.x * 0.83 + v.pos.z * 0.71 + v.pos.y * 0.9; let gs = sin(ph) * 0.6 + sin(ph * 2.7 + 1.3) * 0.4; let k = ${amp} * ${loose}; let w = ${wind} * (gs * 0.22 + 0.3) * k;
@@ -188,7 +198,11 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 };
 /** Stuffs that the sun shines through: the alpha of their colour says how much of it the land lets by. */
 export const through: ReadonlySet<string> = new Set(['cloth', 'yardage', 'yarn']);
+/** Which shader draws a stuff, and as which of its kin. */
+const drawn = (stuff: string): [string, number] => { for (const [id, s] of Object.entries(stuffs)) { const k = s.kin?.indexOf(stuff) ?? -1; if (k >= 0) return [id, k]; } return [stuff, 0]; };
 export const onStall: ReadonlySet<string> = new Set(Object.keys(stuffs).filter((k) => stuffs[k].stall));
 export const shaders: Record<string, Shader> = Object.fromEntries(Object.entries(stuffs).map(([id, s]) => [id, build(id, s)]));
-export const propMaterial = (stuff: string, dust: Color, maps: { noise: Texture; weaving: Texture }, o: { mark?: number; glaze?: number; thin?: number; market?: Texture; bench?: number } = {}): SurfaceMaterial =>
-  surface(shaders[stuff], { dust, mark: o.mark ?? 0, glaze: o.glaze ?? 0, thin: o.thin ?? 0, market_on: o.market ? 1 : 0, bench: o.bench ?? 0, noise: maps.noise, ...(stuff === 'paving' || stuffs[stuff].stall ? { market: o.market ?? maps.noise } : {}), ...(stuff === 'yarn' ? { weaving: maps.weaving } : {}) } as any, { name: `${stuff}${o.mark ?? ''}${o.glaze ?? ''}${o.thin ? ' thin' : ''}${o.market ? ' market' : ''} ${dust.getHexString()}` });
+export const propMaterial = (stuff: string, dust: Color, maps: { noise: Texture; weaving: Texture }, o: { mark?: number; glaze?: number; thin?: number; market?: Texture; bench?: number } = {}): SurfaceMaterial => {
+  const [id, kin] = drawn(stuff), s = stuffs[id];
+  return surface(shaders[id], { dust, mark: o.mark ?? 0, glaze: o.glaze ?? 0, thin: o.thin ?? 0, market_on: o.market ? 1 : 0, bench: o.bench ?? 0, ...(s.kin ? { kin } : {}), noise: maps.noise, ...(stuff === 'paving' || s.stall ? { market: o.market ?? maps.noise } : {}), ...(stuff === 'yarn' ? { weaving: maps.weaving } : {}) } as any, { name: `${stuff}${o.mark ?? ''}${o.glaze ?? ''}${o.thin ? ' thin' : ''}${o.market ? ' market' : ''} ${dust.getHexString()}` });
+};
