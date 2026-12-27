@@ -157,6 +157,8 @@ const me = await now(), second = await heroOnTheLine();
 is('as the same hero', me.saved === HERO && me.hero !== 'failed' && first === Number(NUMBER) && second === Number(NUMBER), `saved ${me.saved}, ${me.hero}; number ${first} at the old server, ${second} at the new one, ${NUMBER} is right`);
 await shot('3-new-page-new-server');
 
+if (process.env.PART === '1') await ends();        // two minutes instead of four, where the line at the card is long
+
 // ---- between: the new page and the old server
 from = Date.now(); pages = loads;
 await change('old', 'new');
@@ -189,7 +191,11 @@ async function heroOnTheLine(): Promise<number | null> {
 }
 async function moves() { const a = (await c.evaluate<number>('engine2.place()?.clock ?? 0')), n = await c.evaluate<number>('new Promise((r) => { let k = 0; const t = performance.now(), go = () => { k++; performance.now() - t < 1000 ? requestAnimationFrame(go) : r(k); }; go(); })'); return n > 5 && (await c.evaluate<number>('engine2.place()?.clock ?? 0')) !== a; }
 
-console.log(`\n${rows.join('\n')}\n${bad ? `${bad} WRONG` : 'ALL RIGHT'}`);
-const faults = c.console.filter((x) => x.level !== 'warning'); if (faults.length) console.log(`errors in the console: ${faults.length}\n${[...new Set(faults.map((x) => x.text.slice(0, 200)))].join('\n')}`);
-await c.close();
-process.exit(bad ? 1 : 0);
+/** The whole list once more, and the end. */
+async function ends(): Promise<never> {
+  console.log(`\n${rows.join('\n')}\n${bad ? `${bad} WRONG` : 'ALL RIGHT'}`);
+  const faults = c.console.filter((x) => x.level !== 'warning'); if (faults.length) console.log(`errors in the console: ${faults.length}\n${[...new Set(faults.map((x) => x.text.slice(0, 200)))].join('\n')}`);
+  await c.close();
+  process.exit(bad ? 1 : 0);
+}
+await ends();
