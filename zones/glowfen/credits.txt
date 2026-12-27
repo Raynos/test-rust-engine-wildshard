@@ -1,0 +1,3 @@
+Glowfen was made for this game, all of it in code, without a picture or a model
+from elsewhere. Its music was written for this world and is played by our own
+instruments in code. No recorded sound is used.
