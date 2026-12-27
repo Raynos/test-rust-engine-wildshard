@@ -8,6 +8,8 @@ use glam::{Quat, Vec3};
 const AHEAD: f32 = 10.0;
 const SINKS: f32 = 2.0;
 const DIVES: [f32; 2] = [6.0, 4.0];
+/// And down for somebody who dropped out of a sea and touches no key.
+const DROPS: f32 = 9.0;
 /// A look down begins to count here, as the sine of its angle, and counts fully so much further down.
 const LOOKS_DOWN: [f32; 2] = [0.4, 0.4];
 /// Radians a second that it turns at most.
@@ -66,8 +68,11 @@ impl Glide {
 
         let dives = ((-look.y - LOOKS_DOWN[0]) / LOOKS_DOWN[1]).clamp(0.0, 1.0);
         let fast = level.length();
-        let fast = fast + (AHEAD + DIVES[0] * dives - fast) * part(FOLLOWS);
-        let sinks = SINKS + DIVES[1] * dives;
+        // Who dropped out of a sea and touches no key sinks straight down.
+        let still = self.alone && !self.asked && wish.way.with_y(0.0) == Vec3::ZERO;
+        let ahead = if still { 0.0 } else { AHEAD + DIVES[0] * dives };
+        let fast = fast + (ahead - fast) * part(FOLLOWS);
+        let sinks = if still { DROPS } else { SINKS + DIVES[1] * dives };
         let up = velocity.y + (-sinks - velocity.y) * part(CATCHES);
         Some((way * fast).with_y(up))
     }
