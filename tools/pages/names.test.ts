@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { ASKED, BEFORE, TODAY, asked, called, givenOut, lay, list as names, lying, madeOf, note, otherFiles, plain, stay, today, wrongNames } from './names.ts';
+import { ASKED, BEFORE, TODAY, asked, called, digits, givenOut, lay, list as names, lying, madeOf, note, otherFiles, plain, stay, today, wrongNames } from './names.ts';
 import { online } from './online.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'names-'));
@@ -19,7 +19,7 @@ const folder = (files: Record<string, string>) => {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(at, name), text);
   return at;
 };
-const sum = (text: string) => createHash('sha256').update(text).digest('hex'), as = (name: string, text: string) => name.replace('.', `-${sum(text).slice(0, 8)}.`);
+const sum = (text: string) => createHash('sha256').update(text).digest('hex'), as = (name: string, text: string) => name.replace('.', `-${digits(sum(text))}.`);
 /** Release 42 as it was online, with a number in its names, and what 43 has: other air and another Village, and all else as it was. */
 const PLAIN42 = { 'world.wsworld': 'w42', 'world.kinds': 'k42', 'world.traits': 't', 'world.ways': 'p', 'village.tables': 'tv42', 'glowfen.tables': 'tg', 'glowfen.floor': 'fg' };
 const PLAIN43 = { ...PLAIN42, 'world.wsworld': 'w43', 'world.kinds': 'k43', 'village.tables': 'tv43' };
@@ -40,7 +40,7 @@ test('a file whose bytes are online keeps its name, and any other is called afte
   assert.equal(called('world.kinds', sum('k43'), before), as('world.kinds', 'k43'));
   assert.equal(called('glowfen.floor', sum('p'), before), as('glowfen.floor', 'p'), 'the same bytes under another name are no reason');
   for (const n of ['village.wshard', 'rook.wshero', 'music-roads.m4a', 'begin.1f.bin', 'worlds.json']) assert.equal(called(n, sum(''), before), n);
-  for (const n of ['world.wsworld', 'pine-hollow.tables', 'village.floor', 'world.traits']) for (const end of ['-42', '-441', '-1f0c93ab', '-12345678']) assert.equal(plain(n.replace('.', `${end}.`)), n);
+  for (const n of ['world.wsworld', 'pine-hollow.tables', 'village.floor', 'world.traits']) for (const end of ['-42', '-441', '-520917355', '-123456789']) assert.equal(plain(n.replace('.', `${end}.`)), n);
   for (const n of ['pine-hollow.tables', '81-four.wsworld', 'village.wshard', 'music-sky-reach.m4a']) assert.equal(plain(n), n);
 });
 
@@ -140,12 +140,12 @@ test('red: one of today\'s own names is missing, and no old one takes its place'
 /** What a page says and what its scripts and tools make of it, in today's form and in that of a release up to 50. */
 test('a page of today and one of a release before find their own files', () => {
   const inPage = (made: string) => (name: string) => new Function('document', `return ${ASKED}(${JSON.stringify(name)});`)({ querySelector: () => ({ content: made }) }) as string;
-  const says = 'sky-1f0c93ab.floor sky-reach-50.floor world-50.ways';
-  for (const find of [(n: string) => asked(says, n), inPage(says)]) for (const [name, is] of [['sky.floor', 'sky-1f0c93ab.floor'], ['sky-reach.floor', 'sky-reach-50.floor'], ['world.ways', 'world-50.ways'], ['reach.floor', 'reach.floor'], ['world.kinds', 'world.kinds']] as const) assert.equal(find(name), is);
+  const says = 'sky-520917355.floor sky-reach-50.floor world-50.ways';
+  for (const find of [(n: string) => asked(says, n), inPage(says)]) for (const [name, is] of [['sky.floor', 'sky-520917355.floor'], ['sky-reach.floor', 'sky-reach-50.floor'], ['world.ways', 'world-50.ways'], ['reach.floor', 'reach.floor'], ['world.kinds', 'world.kinds']] as const) assert.equal(find(name), is);
   for (const find of [(n: string) => asked('-49', n), inPage('-49')]) assert.equal(find('sky-reach.floor'), 'sky-reach-49.floor');
   const menu = readFileSync(join(import.meta.dirname, '../../web/menu.js'), 'utf8'), named = /const fileOf = (\(name, ending\) =>[\s\S]*?\+ ending);/.exec(menu)![1]!;
   const inMenu = new Function('document', `return ${named};`)({ querySelector: () => ({ content: says }) }) as (n: string, e: string) => string;
-  assert.deepEqual([inMenu('sky', 'floor'), inMenu('sky-reach', 'floor'), inMenu('world', 'traits')], ['sky-1f0c93ab.floor', 'sky-reach-50.floor', 'world.traits']);
+  assert.deepEqual([inMenu('sky', 'floor'), inMenu('sky-reach', 'floor'), inMenu('world', 'traits')], ['sky-520917355.floor', 'sky-reach-50.floor', 'world.traits']);
 });
 
 /** A page before `prepare.ts` with the data after it: what `like.ts` and `line.ts` may be given. */
@@ -184,7 +184,7 @@ test('a page says which names it goes with, and they are in its list', () => {
   file.write('CELL', 160);
   [8, 272, 1].forEach((v, i) => file.writeUInt32LE(v, 164 + i * 4));
   file.write('dunes', 192 + 40);
-  const says = createHash('sha256').update(file).digest('hex').slice(0, 8), there = [`world-${says}.wsworld`, as('world.kinds', 'k')];
+  const says = digits(createHash('sha256').update(file).digest('hex')), there = [`world-${says}.wsworld`, as('world.kinds', 'k')];
   for (const own of [['world.wsworld', 'world.kinds'], there]) {
     const data = folder(own === there ? { [TODAY]: there.join('\n') } : {});
     writeFileSync(join(data, own[0]!), file);
@@ -208,4 +208,10 @@ test('the service worker keeps the world under every name', () => {
   const kept = new RegExp(line.slice(1, -1));
   for (const f of ['world.wsworld', 'world.kinds', 'world.traits']) for (const n of [f, f.replace('.', '-50.'), as(f, 'any')]) assert.match(`data/${n}`, kept);
   assert.doesNotMatch('data/worlds.kinds', kept);
+});
+
+test('the page worker of release 50 keeps the world file and the kinds under their new names', () => {
+  const DATA = /^data\/(world(-\d+)?\.(wsworld|kinds)|[\w-]+\.wshero|music-[\w-]+\.m4a)$/;   // as it stands in 50's isolate.js
+  for (let i = 0; i < 300; i++) for (const name of ['world.wsworld', 'world.kinds']) assert.match(`data/${called(name, sum(`${name} ${i}`))}`, DATA);
+  assert.equal(digits('0'.repeat(64)), '000000000');
 });

@@ -5,9 +5,10 @@
 // a tab that is still open would get a new one. That is true even where the form stays the same: from release 41 to 42
 // 16 bytes of `world.ways` changed, and with 41's file nobody lives in Mossgate.
 //
-// So a name says what is in the file. One whose very bytes are online already keeps the name that it has there. Any other gets the first
-// eight digits of its own sum: `world.kinds` in a working folder is `world-1f0c93ab.kinds` online. Whoever comes back only loads what
-// has other bytes. Up to release 50 all names ended in the release's number, and so all of them were loaded again with each one:
+// So a name says what is in the file. One whose very bytes are online already keeps the name that it has there. Any other gets nine
+// digits of its own sum: `world.kinds` in a working folder is `world-520917355.kinds` online. Whoever comes back only loads what
+// has other bytes. Digits alone, since the page's worker of release 50 is still there at the first visit after it, and that one keeps no
+// world file whose name has letters behind the hyphen: 11 MB would come twice. Up to release 50 all names ended in the release's number, and so all of them were loaded again with each one:
 // 25 MB in low graphics, 3 of them new. Names of that kind, such as `village-50.floor`, stay for as long as their bytes do.
 // Working folders, the people's server and all other tools know nothing of it: `prepare.ts` renames, and `online.ts` tells the page
 // today's names in <meta name="made">. The page and its engine look there for each file.
@@ -29,14 +30,14 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } fr
 import { join } from 'node:path';
 
 /** The world's own files, then what goes with a zone. In the middle what a name has online: a release's number, or digits of the file's sum. */
-const WORLD = /^([\w-]+?)(-(?:\d{2,3}|[\da-f]{8}))?\.(wsworld|kinds|traits|winds|water|carries|ways)$/, TABLES = /^([\w-]+?)(-(?:\d{2,3}|[\da-f]{8}))?\.(tables|floor)$/;
+const WORLD = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(wsworld|kinds|traits|winds|water|carries|ways)$/, TABLES = /^([\w-]+?)(-(?:\d{2,3}|\d{9}))?\.(tables|floor)$/;
 const parts = (name: string) => WORLD.exec(name) ?? TABLES.exec(name);
-/** `world.kinds` for `world-1f0c93ab.kinds`, and any other name as it is. */
+/** `world.kinds` for `world-520917355.kinds`, and any other name as it is. */
 export function plain(name: string): string {
   const m = parts(name);
   return m ? `${m[1]}.${m[3]}` : name;
 }
-/** What stands behind a name online: "-1f0c93ab" or "-50", or nothing. */
+/** What stands behind a name online: "-520917355" or "-50", or nothing. */
 const ending = (name: string) => parts(name)?.[2] ?? '';
 const put = (name: string, end: string) => name.replace(/(?=\.\w+$)/, end);
 
@@ -48,11 +49,13 @@ export interface Before { release: number; page: string; files: Record<string, s
 const LIST = join(import.meta.dirname, 'before.json');
 export const BEFORE: Before = JSON.parse(readFileSync(LIST, 'utf8'));
 
+/** Nine digits that a file's sum gives. */
+export const digits = (sum: string) => String(parseInt(sum.slice(0, 12), 16) % 1e9).padStart(9, '0');
 /** What a file with this sum is called online. */
 export function called(name: string, sum: string, before = BEFORE): string {
   if (!parts(name)) return name;
   const bare = plain(name), there = Object.keys(before.files).find((n) => plain(n) === bare && before.files[n] === sum);
-  return there ?? put(bare, `-${sum.slice(0, 8)}`);
+  return there ?? put(bare, `-${digits(sum)}`);
 }
 
 /** In a folder that goes online: today's names, one in each line. The files of the release before lie beside them. */

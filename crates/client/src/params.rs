@@ -685,7 +685,7 @@ fn is_safaris(name: &str) -> bool {
 }
 
 /// The address of a file by what a page says of its names in `<meta name="made">`: all that go with it, with a space between.
-/// Online each name says what is in the file, `world-1f0c93ab.kinds`: `tools/pages/names.ts`. Nothing is said for a page on this
+/// Online each name says what is in the file, `world-520917355.kinds`: `tools/pages/names.ts`. Nothing is said for a page on this
 /// computer, and the names are plain.
 pub fn beside(made: &str, name: &str, ending: &str) -> String {
     let own = |n: &&str| {
@@ -719,16 +719,16 @@ mod tests {
     fn names_of_a_release() {
         let mut p = Params::default();
         assert_eq!(p.beside("world", "kinds"), "./data/world.kinds");
-        p.made = "sky-1f0c93ab.floor sky-reach-50.floor sky-reach-0a0b0c0d.tables world-50.ways world-9be1a2f3.wsworld world-2.kinds".into();
-        assert_eq!(p.beside("world", "wsworld"), "./data/world-9be1a2f3.wsworld");
+        p.made = "sky-520917355.floor sky-reach-50.floor sky-reach-168430090.tables world-50.ways world-614902218.wsworld world-2.kinds".into();
+        assert_eq!(p.beside("world", "wsworld"), "./data/world-614902218.wsworld");
         assert_eq!(p.beside("world", "ways"), "./data/world-50.ways");
         // Of two zones one name may begin with the other's.
-        assert_eq!(p.beside("sky", "floor"), "./data/sky-1f0c93ab.floor");
+        assert_eq!(p.beside("sky", "floor"), "./data/sky-520917355.floor");
         assert_eq!(p.beside("sky-reach", "floor"), "./data/sky-reach-50.floor");
         assert_eq!(p.beside("sky", "tables"), "./data/sky.tables", "nobody has made that one");
         // What lies beside a file whose address one has.
-        assert_eq!(with("./data/world-9be1a2f3.wsworld", &p.made, "kinds"), "./data/world-2.kinds");
-        assert_eq!(with("./data/world-9be1a2f3.wsworld", &p.made, "traits"), "./data/world.traits");
+        assert_eq!(with("./data/world-614902218.wsworld", &p.made, "kinds"), "./data/world-2.kinds");
+        assert_eq!(with("./data/world-614902218.wsworld", &p.made, "traits"), "./data/world.traits");
         assert_eq!(with("./data/81-four.wsworld", &p.made, "kinds"), "./data/81-four.kinds");
         assert_eq!(with("./data/world.wsworld", "", "kinds"), "./data/world.kinds");
         assert_eq!(Params::parse("?zone=a&made=-42").unwrap_err(), "can't use made=…");

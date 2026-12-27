@@ -25,7 +25,7 @@ own. `web/build.sh` warns when the last build in the folder came from somewhere 
 
 An address without options opens the one world, `data/world.wsworld`. `?zone=glowfen` draws single
 zones; see below. For that, `out/glowfen.wshard` is enough, as `wshard build glowfen` writes it.
-Online the names of the world's files and of the tables say what is in them, such as `world-1f0c93ab.wsworld`. A file whose
+Online the names of the world's files and of the tables say what is in them, such as `world-520917355.wsworld`. A file whose
 very bytes were online before keeps the name that it had, such as `village-50.floor`. So nobody loads anything again
 that didn't change, and the page of the release before goes on finding its own. `tools/pages/names.ts` gives the names and
 says how long old ones stay; a page that goes online has the list in `<meta name="made">`.
