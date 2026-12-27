@@ -243,7 +243,8 @@ records! {
         fact: u32,
         is: u32,
         value: f32,
-        reserved: u32,
+        /// Not the fact itself is compared, but what is left of it after so many. 0: the fact itself.
+        of: u32,
     }
 }
 
@@ -435,7 +436,8 @@ impl Life {
             word(a.says)?;
             run(a.first_condition, a.conditions, conditions, "a condition")?;
         }
-        let known = |c: &Condition| c.is <= is::MORE && c.value.is_finite();
+        let can = |c: &Condition| c.of == 0 || (0.0..c.of as f32).contains(&c.value);
+        let known = |c: &Condition| c.is <= is::MORE && c.value.is_finite() && can(c);
         sound(self.conditions.iter().all(known), "a condition")?;
         for a in &self.actors {
             for w in [a.id, a.name, a.role] {

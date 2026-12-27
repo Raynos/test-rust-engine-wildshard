@@ -49,7 +49,7 @@ export type Leg = { does: number; /** The movement begins with the leg, for thos
   | { at: Place; seconds: number; /** Behind a door: nobody sees them. */ hidden?: boolean }
   | { /** The last step's seconds don't count. */ way: Step[]; /** From its end to its beginning. */ back?: boolean });
 
-export type Condition = readonly [fact: 'hour' | 'times' | (string & {}), is: '=' | '!=' | '<' | '>', value: number];
+export type Condition = readonly [fact: 'hour' | 'times' | (string & {}), is: '=' | '!=' | '<' | '>', value: number, /** Compares only what is left of the fact after so many: ['times', '=', 1, 3] is every third time. */ of?: number];
 export interface Answer { says: string; /** The page that it leads to, counted from 0. None: the talk is over. */ next?: number; when?: Condition[] }
 export interface Page {
   says: string;
@@ -176,7 +176,7 @@ export function writeLife(l: Life, say = (_: string): void => {}): Uint8Array {
     return t.WAYS.add(first, steps.length, NONE, 0);
   });
   const manner = once((m: Manner) => t.MANN.add(...word(m.word), m.reach, m.notices, m.leaves, m.ease, m.turns, m.hurries, m.eyes, m.hint, 0, 0));
-  const when = (c: Condition[] = []): [number, number] => { const first = t.COND.count; for (const [fact, is, value] of c) t.COND.add(named(fact), IS.indexOf(is), value, 0); return [first, c.length]; };
+  const when = (c: Condition[] = []): [number, number] => { const first = t.COND.count; for (const [fact, is, value, of = 0] of c) t.COND.add(named(fact), IS.indexOf(is), value, of); return [first, c.length]; };
 
   for (const a of l.actors) {
     const what = a.name || a.id, first = t.PLAN.count; if (!a.plan.length) throw new Error(`${what} is nowhere`);

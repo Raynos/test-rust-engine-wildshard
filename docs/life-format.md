@@ -56,7 +56,8 @@ person({
   its first. It names the actor and the movement. Behind a door, with `hidden`, anything goes.
 - **Whoever sits** has `stays` on that leg: they can be spoken to, and don't turn round on their seat.
 - **Conditions** compare a fact with a number. The engine knows `hour` and `times`, how often one
-  spoke to them. What it doesn't know is 0.
+  spoke to them. What it doesn't know is 0. A fourth number compares what is left after so many:
+  `['times', '=', 1, 3]` is said at the second, fifth and eighth time.
 - **Answers** are in the file and in `crates/actors`. The box doesn't show them yet.
 
 ## 3. The zone's shading
@@ -96,7 +97,7 @@ table of chunks with a hash each, and the chunks. A chunk with the flag `PACKED`
 | `TALK` | 16 | A talk: its pages |
 | `PAGE` | 48 | What is said, its recording, what comes next |
 | `ANSW` | 24 | An answer, and the page it leads to |
-| `COND` | 16 | A fact, a comparison, a number |
+| `COND` | 16 | A fact, a comparison, a number, after how many it goes round |
 | `WORD` | | All words, UTF-8 |
 | `THEM` | | The look of the talk box, name and value in each line |
 | `WGSL` | | The shading |

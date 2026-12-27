@@ -23,7 +23,10 @@ impl Facts {
     }
     fn hold(&self, life: &Life, first: u32, many: u32) -> bool {
         life.conditions[first as usize..][..many as usize].iter().all(|c: &Condition| {
-            let v = self.value(c.fact);
+            let mut v = self.value(c.fact);
+            if c.of > 0 {
+                v = v.rem_euclid(c.of as f32);
+            }
             match c.is {
                 is::EQUAL => v == c.value,
                 is::NOT => v != c.value,
@@ -83,7 +86,7 @@ mod tests {
     /// Good evening, or else good day; then a question with an answer that only those have who come again.
     fn life() -> Life {
         let page = |next, first_condition, conditions| Page { next, first_condition, conditions, ..Default::default() };
-        let when = |fact, is, value| Condition { fact: named(fact), is, value, reserved: 0 };
+        let when = |fact, is, value| Condition { fact: named(fact), is, value, of: 0 };
         let mut asks = page(NONE, 0, 0);
         asks.answers = 2;
         Life {
@@ -109,6 +112,17 @@ mod tests {
         assert_eq!(after(&l, 0, 3, Some(0), &evening), Some(0));
         assert_eq!(after(&l, 0, 3, Some(1), &evening), None);
         assert_eq!(first(&l, NONE, &day), None);
+    }
+    #[test]
+    fn what_is_said_goes_round() {
+        let mut l = life();
+        let third = |value| Condition { fact: named("times"), is: is::EQUAL, value, of: 3 };
+        l.conditions = vec![third(0.0), third(1.0), third(2.0)];
+        for (i, p) in l.pages[..3].iter_mut().enumerate() {
+            (p.first_condition, p.conditions) = (i as u32, 1);
+        }
+        let said = |times| first(&l, 0, &Facts { hour: 9.0, times }).unwrap();
+        assert_eq!([0.0, 1.0, 2.0, 3.0, 4.0, 300.0].map(said), [0, 1, 2, 0, 1, 0]);
     }
     #[test]
     fn a_ring_of_pages_that_never_hold_has_an_end() {
