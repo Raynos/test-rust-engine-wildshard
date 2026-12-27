@@ -309,15 +309,17 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   function meadow(): void {
     const [tuft, ...heads] = w.grass.group.children as Mesh[], at = new Group(); void at;
     const g = tuft.geometry, n = g.attributes.position.count, extra = new Float32Array(n * 4), blade = plain(g, new Color(1 / 3, 1 / 3, 1 / 3));
-    // (its height sets a tuft's size here; the room keeps short grass broader: .42 + half its height)
-    for (let i = 0; i < n; i++) { const t = g.attributes.aBlade.getX(i), side = g.attributes.aFold.getX(i), way = g.attributes.aFold.getY(i), wide = 1.5; extra.set([t, g.attributes.aBlade.getY(i), side, way], i * 4); blade.attributes.position.setXYZ(i, g.attributes.position.getX(i) * wide + Math.cos(0) * .22 * t * t, g.attributes.position.getY(i) * (1 - .06 * t * t), g.attributes.position.getZ(i) * wide); }
+    // The map says how tall a tussock is, by the room's own two noises. What differs from tuft to tuft is the shader's: how high it stands of that, its seed stalk, how broad
+    // it is and which way it is combed. For that each point carries its own height in the shape, by which the shader knows the tuft's size.
+    const ways = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const t = g.attributes.aBlade.getX(i), side = g.attributes.aFold.getX(i), way = g.attributes.aFold.getY(i), wide = 1.5; extra.set([t, g.attributes.aBlade.getY(i), side, g.attributes.position.getY(i) * (1 - .06 * t * t)], i * 4); ways[i] = way; blade.attributes.position.setXYZ(i, g.attributes.position.getX(i) * wide + Math.cos(0) * .22 * t * t, g.attributes.position.getY(i) * (1 - .06 * t * t), g.attributes.position.getZ(i) * wide); }
     // The normal of a blade says which way its flat side looks, for the two tones of its fold.
-    for (let i = 0; i < n; i++) { const way = extra[i * 4 + 3]; blade.attributes.normal.setXYZ(i, -Math.sin(way) * .7, .714, Math.cos(way) * .7); }
+    for (let i = 0; i < n; i++) { const way = ways[i]; blade.attributes.normal.setXYZ(i, -Math.sin(way) * .7, .714, Math.cos(way) * .7); }
     blade.setAttribute('aBlade', new BufferAttribute(extra, 4));
-    const LOWEST = .15, TALL = .575, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
+    const LOWEST = .144, TALL = .564, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
-      tall: (x, z) => top(.35 * (.75 + land.grass(x, z).lush * .4)) + .5 * (((x * 12.9898 + z * 78.233) % 1 + 1) % 1 - .5), height: (x, z) => w.H.h(x, z) - 250.03,
+      tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
     heads.forEach((h, k) => {
       const from = h.geometry, part = from.attributes.aPart, count = part.count, g2 = plain(from, new Color(1, 1, 1)), kindOf = from.attributes.aKind;

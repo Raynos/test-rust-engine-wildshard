@@ -82,18 +82,32 @@ fn surface_crown(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }`,
 });
 
-/** Grass, as fields. The field's tint is the turf's colour. aBlade: how far up, the blade's own tone, its side of the fold, its bearing. */
+/** Grass, as fields. The field's tint is the turf's colour. aBlade: how far up, the blade's own tone, its side of the fold, its height in the shape. */
 export const blade = shader({
-  name: 'blade', uses: ['nz', 'paint', 'under', 'end'], textures: ['lay', 'low'], extra: ['aBlade'], maxOffset: .9,
+  name: 'blade', uses: ['nz', 'paint', 'under', 'end'], textures: ['lay', 'low'], extra: ['aBlade'], maxOffset: 1.2,
   code: /* wgsl */ `
+/** Which way each of a tuft's three blades points, by its tone. */
+fn @bearing(tone: f32) -> f32 { return select(select(.24, 2.35, tone > .515), 4.28, tone > .785); }
+/** Tussocks comb one way, with some spread. */
+fn @comb(clump: f32, seed: f32) -> f32 { return clump * 3.1 + seed * 2.7; }
+/** One tuft in fourteen of a thick tussock is a stalk with a pale seed head, half as tall again. */
+fn @plume(clump: f32, seed: f32) -> f32 { return step(.93, fract(seed * 91.7)) * smoothstep(.35, .7, clump); }
 fn move_blade(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {
   let t = v.extra.x;
-  let up = v.pos.y - v.origin.y;
+  let near = distance(v.origin, v.eye);
+  // the tuft's size is its tussock's height. (.367: the room's mean where the turf is of common thickness.) Its own is .57 to 1.43 of that; right under the eye it shrinks away
+  let size = max(v.pos.y - v.origin.y, 0.0) / max(v.extra.w, .02);
+  let clump = clamp((size / .367 - .55) / .85, 0.0, 1.0);
+  let tall = size * mix(.571, 1.429, v.seed) * (1.0 + .55 * @plume(clump, v.seed)) * smoothstep(.5, 3.2, near);
+  let up = tall * v.extra.w;
+  // low grass is broader for its height, and close to the eye a blade is drawn half as broad
+  let wide = select(1.0, (.42 + .5 * tall) / (1.5 * max(size, .05)), v.extra.w > .02) * step(.004, tall + step(v.extra.w, .02)) * mix(.5, 1.0, smoothstep(2.5, 11.0, near));
+  let turn = @comb(clump, v.seed) + @bearing(v.extra.y) - atan2(-v.nrm.x, v.nrm.z);
+  let flat = v.pos.xz - v.origin.xz;
+  let to = mat2x2f(cos(turn), sin(turn), -sin(turn), cos(turn)) * flat * wide - flat;
   let g = ws_noise2(v.origin.xz * .07 - vec2f(.8, .6) * (v.time * .33));
   let k = ((g - .35) * 1.5 + sin(v.time * 3.1 + v.seed * 40.0 + v.origin.x * .7) * .12) * t * up * .9;
-  // close to the eye a blade is drawn half as broad
-  let slim = (v.origin.xz - v.pos.xz) * (.5 - .5 * smoothstep(2.5, 11.0, distance(v.origin, v.eye)));
-  return vec3f(.8 * k + slim.x, -.25 * abs(k), .6 * k + slim.y);
+  return vec3f(.8 * k + to.x, up - (v.pos.y - v.origin.y) - .25 * abs(k), .6 * k + to.y);
 }
 fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let t = p.extra.x;
@@ -104,11 +118,14 @@ fn surface_blade(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let body = p.col.rgb * mix(vec3f(.54, .82, .72), vec3f(.95, 1.01, .72), smoothstep(.37, .66, wash));
   let deep = body * mix(vec3f(.6, .74, .68), vec3f(.36, .54, .5), clump);
   var alb = mix(mix(deep, body, smoothstep(0.0, .5, t)), body * vec3f(1.55, 1.38, .8) + vec3f(.03, .03, 0.0), smoothstep(.45, 1.0, t) * (.35 + .65 * p.extra.y));
-  let facet = smoothstep(-.2, .3, dot(p.nrm.xz, z.sun_dir.xz) * p.extra.z);
+  let way = @comb(clump, p.seed) + @bearing(p.extra.y);
+  let side = vec2f(-sin(way), cos(way));
+  let facet = smoothstep(-.2, .3, dot(side, z.sun_dir.xz) * p.extra.z);
   alb *= mix(vec3f(.65, .77, .78), vec3f(1.18, 1.14, .96), facet * smoothstep(0.0, .42, t));
+  alb = mix(alb, vec3f(.86, .74, .44), @plume(clump, p.seed) * smoothstep(.72, .86, t));
   let low = ws_tex(m, $low, uv, vec2f(.002, 0.0), vec2f(0.0, .002));
   let lay = ws_tex(m, $lay, uv, vec2f(.002, 0.0), vec2f(0.0, .002));
-  let n = normalize(vec3f(p.nrm.x * .25, 1.0, p.nrm.z * .25));
+  let n = normalize(vec3f(side.x * .175, 1.0, side.y * .175));
   var c = @paint(alb, n, p.sun, p, z);
   let key = smoothstep(.085, .27, dot(n, z.sun_dir.xyz) + (wash - .5) * .11) * smoothstep(.25, .83, p.sun);
   c *= mix(vec3f(.397, .487, .73), vec3f(1.02, .984, .82), key);

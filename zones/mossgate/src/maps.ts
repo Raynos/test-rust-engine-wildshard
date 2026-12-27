@@ -36,7 +36,7 @@ export function asIs(t: Texture): Texture { t.flipY = false; return t; }
 export interface Land {
   textures: Record<'turf' | 'far' | 'lay' | 'low' | 'earth' | 'noise' | 'marks', Texture>;
   /** How likely a blade is to stand here, how lush the turf is, and the colour it takes from the ground. */
-  grass: (x: number, z: number) => { keep: number; lush: number; colour: C };
+  grass: (x: number, z: number) => { keep: number; lush: number; /** Where it stands in tussocks. */ clump: number; colour: C };
   /** Meadow flowers: how likely each of the three kinds is, how big they stand, and the colour of each. */
   flowers: (x: number, z: number) => { keep: number; big: number; kinds: [number, number, number]; petals: [C, C, C] };
 }
@@ -128,7 +128,7 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
     grass: (x, z) => {
       const p = place(x, z), m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.25, .6, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.6, .72, 1 - p.slope);
       const g = times(p.biome, mix(.84, 1.1, smooth(.44, .56, p.n2 * .75 + p.n1 * .45 - .08)));
-      return { keep: k * Math.min(1, p.biome[3] * 1.15), lush: p.biome[3], colour: blend(g, times(g, [1.12, 1.1, .8]), smooth(.58, .74, p.n1) * .55) };
+      return { keep: k * Math.min(1, p.biome[3] * 1.15), lush: p.biome[3], clump: smooth(.36, .7, n(x * .047, z * .047, 2) * .62 + n(x * .19, z * .19, 0) * .5), colour: blend(g, times(g, [1.12, 1.1, .8]), smooth(.58, .74, p.n1) * .55) };
     },
     flowers: (x, z) => {
       const p = place(x, z), b = p.biome, m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.2, .5, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.76, .84, 1 - p.slope);
