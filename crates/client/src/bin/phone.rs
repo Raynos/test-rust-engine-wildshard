@@ -27,6 +27,9 @@
 //!
 //! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
 //!
+//! `--skies-in-time [--speed M_PER_S] [--crossings N]` flies straight over the world, 40 m up, one zone after the other. It prints how many metres before
+//! each border all of the next zone's sky was there, its sharp textures too, or how many metres behind it.
+//!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
 //! It prints what the streamer needs, how much detail it had to give up, and how wrong the picture is while
@@ -666,6 +669,66 @@ mod native {
         Ok(())
     }
 
+    /// `--skies-in-time`: see above.
+    fn skies_in_time<'w>(anew: &dyn Fn() -> Result<Try<'w>, String>, speed: f32, many: usize) -> Result<(), String> {
+        let t = &mut anew()?;
+        let all: Vec<usize> = (0..t.world.names.len()).collect();
+        let mut blocks = Vec::new();
+        for &kind in &all {
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m: [0.0, 40.0, 0.0] }, dir(0.8, 0.0), 30.0, true);
+            let worn = t.brain.spread_worn().1.into_iter();
+            let its: Vec<[u32; 4]> = worn.filter(|w| w[0] == kind as u32 && w[3] & stream::meta::SKY != 0).collect();
+            println!("SKY {:13} {:4} tiles in {} blocks", t.world.names[kind], its.iter().map(|w| w[2]).sum::<u32>(), its.len());
+            blocks.push(its.iter().map(|w| w[1]).collect::<Vec<_>>());
+        }
+        let mut out = Vec::new();
+        for row in [3, -7, 12, 20, -15, 28] {
+            // Nothing is there from the flight before.
+            let t = &mut anew()?;
+            let kind_at = |x: i32| t.world.layout.places.iter().find(|p| p.cell == [x, row]).map(|p| p.kind as usize);
+            let kinds: Vec<usize> = (0..=many as i32 + 1).filter_map(|k| kind_at(k - many as i32 / 2)).collect();
+            let from = WorldPos { cell: [-(many as i32) / 2, row], m: [0.0, 40.0, 40.0] };
+            // Yaw -90 degrees looks along +x.
+            let d = dir(-std::f32::consts::FRAC_PI_2, 0.0);
+            t.settle(from, d, 60.0, true);
+            t.vel = [d[0] * speed, 0.0, d[2] * speed];
+            let is_whole = |t: &Try, kind: usize| blocks[kind].iter().all(|&b| t.brain.tile_block(kind as u32, b).is_some());
+            // Metres flown when each kind's sky became whole, while it is. Whatever is there before the flight says nothing.
+            let mut whole: Vec<Option<f32>> = all.iter().map(|&k| is_whole(t, k).then_some(f32::NEG_INFINITY)).collect();
+            let (mut far, mut next) = (0.0f32, 0usize);
+            let border = |k: usize| (k as f32 + 0.5) * stream::pos::PITCH;
+            while next < many {
+                far += speed * t.step as f32;
+                t.frame(from.moved([d[0] * far, 0.0, d[2] * far]), d, false);
+                for &kind in &all {
+                    whole[kind] = is_whole(t, kind).then(|| whole[kind].unwrap_or(far));
+                }
+                // Until the next border it may still come. After that it's of no use.
+                if far >= border(next) && (whole[kinds[next + 1]].is_some() || far >= border(next + 1)) {
+                    let at = whole[kinds[next + 1]].map_or(f32::NEG_INFINITY, |at| border(next) - at);
+                    out.push((at, kinds[next + 1]));
+                    next += 1;
+                }
+            }
+        }
+        // Those further off than three zones have been there from the start, or since the zone was here last.
+        out.retain(|o| o.0 < 3.0 * stream::pos::PITCH);
+        // Five of the ten have no picture in their sky.
+        out.retain(|o| !blocks[o.1].is_empty());
+        let mut sorted = out.clone();
+        sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let first: Vec<String> = sorted.iter().take(12).map(|(m, kind)| format!("{} {m:.0}", t.world.names[*kind])).collect();
+        println!("  metres before the border, worst first: {}", first.join(", "));
+        let count = |is: &dyn Fn(f32) -> bool| out.iter().filter(|o| is(o.0)).count();
+        if sorted.is_empty() {
+            println!("SKIES none came in flight");
+        }
+        println!("SKIES {} borders at {speed} m/s: {} whole 31 m before, {} up to 562 m behind it, {} never", out.len(), count(&|m| m >= 31.0), count(&|m| m < 31.0 && m.is_finite()), count(&|m| m.is_infinite()));
+        Ok(())
+    }
+
     /// `--starts`: see above.
     fn starts(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
         println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | quality");
@@ -802,7 +865,7 @@ mod native {
             t.slow = slow;
             return pace(&mut t, &kinds, num("--fps", 60.0)?, slow, args.iter().any(|a| a == "--trace"));
         }
-        if args.iter().any(|a| a == "--rounds" || a == "--starts" || a == "--spread") {
+        if args.iter().any(|a| a == "--rounds" || a == "--starts" || a == "--spread" || a == "--skies-in-time") {
             let only = text("--zones");
             let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
             let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
@@ -810,6 +873,11 @@ mod native {
             t.step = 1.0 / num("--fps", 45.0)?;
             if args.iter().any(|a| a == "--spread") {
                 return spread(&mut t, &kinds, num("--up", 26.7)? as f32);
+            }
+            if args.iter().any(|a| a == "--skies-in-time") {
+                let step = t.step;
+                let anew = || Try::new(&world, &sizes, [rows, aspect], mb_s, tries).map(|t| Try { step, ..t });
+                return skies_in_time(&anew, num("--speed", 100.0)? as f32, num("--crossings", 14.0)? as usize);
             }
             if args.iter().any(|a| a == "--starts") {
                 return starts(&mut t, &kinds);
