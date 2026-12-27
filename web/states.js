@@ -30,7 +30,7 @@
 
   /** What to say now, or null. `see`: what the page sees, times in ms. `was`: `memory()`, which this keeps. */
   function judge(see, was) {
-    const say = (id, tone, title, text = "", more = {}) => ({ id, tone, title, text, aloud: /\d\u00a0s$/.test(text) ? `${title}. It is tried again by itself.` : undefined, ...more });
+    const say = (id, tone, title, text = "", more = {}) => ({ id, tone, title, text, aloud: /\d\u00a0s$/.test(text) ? `${title}. Trying again soon.` : undefined, ...more });
     const next = pick();
     if (next?.id !== was.shown?.id) was.from = see.now;
     was.shown = next;
@@ -42,7 +42,7 @@
       if (see.hidden) return null;
       // From the moment it loads itself again until one is back, on both pages.
       if (see.loads === "slept") return say("wakes", "info", "One moment", `Your ${see.isPhone ? "phone" : "browser"} put the game to sleep`, { spins: true });
-      if (see.loads) return say("wakes", "info", "One moment", "The picture had stopped", { spins: true });
+      if (see.loads) return say("wakes", "info", "One moment", "The game froze", { spins: true });
       if (!see.flies) return null;
       was.card = see.card ? was.card ?? see.now : null;
       if (see.stands >= STANDS_S) {

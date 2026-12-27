@@ -44,7 +44,7 @@ test('a short break says nothing; a longer one what happens and when it is tried
   assert.equal(see(15, { line: down(0, waits) }).said, 'Connection lost. Next try in 5 s');
   assert.deepEqual([...see(15, { line: down(0, waits) }).keys], ['now']);
   assert.match(see(15, { line: down(0, waits) }).text, /5\u00a0s/);
-  assert.equal(see(15, { line: down(0, waits) }).aloud, 'Connection lost. It is tried again by itself.', 'nobody wants to hear seconds count down');
+  assert.equal(see(15, { line: down(0, waits) }).aloud, 'Connection lost. Trying again soon.', 'nobody wants to hear seconds count down');
   assert.equal(see(19.9, { line: down(0, { state: 3, wait: 1000, next: at(20) }) }).said, 'Connection lost. You can keep playing');
   assert.equal(see(21).said, 'Reconnected');
   assert.equal(see(23).said, 'Reconnected');
@@ -99,7 +99,7 @@ test('while the page loads itself again, one word stands from before it goes unt
   // The page that goes, and the one that comes: there nobody flies yet.
   assert.equal(see(1, { loads: 'slept', isPhone: true, stands: 5 }).said, 'One moment. Your phone put the game to sleep');
   assert.equal(see(2, { loads: 'slept', flies: false }).said, 'One moment. Your browser put the game to sleep');
-  assert.equal(see(3, { loads: 'stood', flies: false }).said, 'One moment. The picture had stopped');
+  assert.equal(see(3, { loads: 'stood', flies: false }).said, 'One moment. The game froze');
   assert.equal(see(4, { loads: 'slept', hidden: true }), null);
   assert.equal(see(5, { flies: false }), null);
 });
