@@ -6,6 +6,8 @@ window.benchmark = (() => {
   /** The flight never changes, or two reports couldn't be compared: tools/flight/scenarios/bench.json is the same. */
   const LEGS = [["8 m", 0, 18], ["60 m", 21, 39], ["400 m", 42, 60]];
   const HEIGHTS = [8, 60, 400], SPEEDS = [30, 70, 110], PITCHES = [-0.02, -0.12, -0.3];
+  /** The long flight, `bench=180`: whether a phone holds its pace once it is warm. It is judged in pieces. */
+  const LONG = 180, PIECE = 30;
   /** Pictures so close to a leg's ends don't count: the menu writes its line between the legs. */
   const EDGE = 0.4;
   let stopping = null;
@@ -126,9 +128,77 @@ window.benchmark = (() => {
     return report("this computer", verdict, wrong.length || error ? false : null, rows, data);
   }
 
+  /** The same bit of work once a second in a worker of its own. If that takes longer too, the phone has got slower, and
+   *  not the engine. Where a page may make no worker of its own, it has no times. */
+  function yardstick() {
+    const times = [];
+    let worker = null, address = null;
+    try {
+      const work = "setInterval(() => { const t = performance.now(); let x = 1; for (let i = 0; i < 400000; i++) x = Math.imul(x ^ i, 16777619); postMessage([performance.now() - t, x]); }, 1000);";
+      address = URL.createObjectURL(new Blob([work], { type: "text/javascript" }));
+      worker = new Worker(address);
+      worker.onmessage = (e) => times.push([performance.now(), e.data[0]]);
+    } catch { /* then without */ }
+    return { times, stop: () => { worker?.terminate(); if (address) URL.revokeObjectURL(address); } };
+  }
+
+  // ---- the long flight ---------------------------------------------------------------------------
+
+  /** Three minutes over one zone after another, low, in pieces of 30 s. Nobody has to hold a cable or a second computer:
+   *  what counts is on the screen at the end. */
+  async function long(engine, known, tell, over) {
+    const way = tour(60, 15) ?? flight(), scenario = { ...way, name: "long" }, yard = yardstick(), pieces = [];
+    try {
+      tell(0, "Three minutes: going to the start");
+      await Promise.race([engine.pose(scenario.poses[0]), wait(60_000), over.ended]);
+      if (over.isStopped()) return report("three minutes", "Stopped before it began.", null, known.rows, known.data);
+      const hidden = engine.results(true).times_hidden ?? 0;
+      engine.reset();
+      const from = performance.now();
+      engine.play(scenario).catch(() => {});
+      for (let i = 0; i < LONG / PIECE && !over.isStopped(); i++) {
+        tell(3 * i * PIECE / LONG, `Three minutes: ${i * PIECE} s flown. Esc stops.`);
+        const a = from + i * PIECE * 1000, b = a + PIECE * 1000;
+        await Promise.race([wait(b - performance.now()), over.ended]);
+        const r = engine.results(false), s = r.series, shown = s.raf_ms.map((_, k) => k).filter((k) => s.number[k] > 0);
+        const to = Math.min(b, performance.now()) - EDGE * 1000;
+        if (to - a < 3000) break;
+        const j = judge(shown.map((k) => s.raf_ms[k]), shown.map((k) => s.gpu_ms[k]), a + EDGE * 1000, to, 1000 / 60);
+        const own = spread(yard.times.filter(([t]) => t > a && t <= b).map(([, ms]) => ms)).p50;
+        pieces.push({ from: i * PIECE, to: Math.round((to - from) / 1000 + EDGE), fps: round(j.fps, 1), late: j.late, gap: j.gap, yard: own === null ? null : round(own, 2) });
+      }
+      const r = engine.results(true);
+      return longResult(known, r, pieces, { stopped: over.isStopped(), hidden: (r.times_hidden ?? 0) > hidden });
+    } finally { engine.stop(); yard.stop(); }
+  }
+
+  /** So many pictures a second are as good as 60: a browser's clock isn't the screen's. */
+  const AS_GOOD_AS_60 = 59;
+
+  function longResult({ rows, data }, r, pieces, m) {
+    const ms = (x) => (x === null ? "not known" : `${x.toFixed(1)} ms`), own = [];
+    for (const p of pieces) {
+      own.push({ name: `${p.from} to ${p.to} s`, value: `${p.fps.toFixed(1)} pictures a second, ${p.late} late; 99 of 100 within ${ms(p.gap.p99)}, longest ${ms(p.gap.max)}; yardstick ${ms(p.yard)}`, ...(p.fps >= AS_GOOD_AS_60 ? {} : { bad: true }) });
+    }
+    own.push({ name: "Picture", value: `${r.width} x ${r.height}` });
+    if (r.memory) own.push({ name: "Memory the engine asked for", value: `${mb(r.memory.pool_bytes + r.memory.target_bytes)} on the card, ${mb(r.memory.wasm_bytes)} beside it`, note: "the browser takes more, which no page can see" });
+    if (r.device_losses) own.push({ name: "Graphics card lost", value: `${r.device_losses} times`, bad: true });
+    if (r.gpu_errors) own.push({ name: "Errors of the card", value: String(r.gpu_errors), bad: true });
+    const worst = pieces.reduce((a, p) => (!a || p.fps < a.fps ? p : a), null), whole = pieces.length === LONG / PIECE;
+    const slower = pieces.length > 1 && pieces[0].yard && pieces.at(-1).yard ? pieces.at(-1).yard / pieces[0].yard : null;
+    let good = whole && worst.fps >= AS_GOOD_AS_60 && !r.device_losses && !r.gpu_errors, verdict;
+    if (m.stopped) [good, verdict] = [null, "Stopped. The numbers are from what was flown."];
+    else if (m.hidden) [good, verdict] = [null, "The page was hidden for a while, so these numbers say nothing. Please run it again."];
+    else if (!whole) [good, verdict] = [false, "It didn't fly to its end."];
+    else verdict = `${good ? "Steady" : "Not steady"}: ${worst.fps.toFixed(1)} pictures a second in the worst half minute, ${pieces.at(-1).fps.toFixed(1)} in the last.`;
+    if (slower !== null) verdict += ` At the end the same work took this device ${slower.toFixed(1)} times as long as at the start.`;
+    return report("three minutes", verdict, good, [...own, ...rows], { ...data, pieces, stopped: m.stopped, hidden: m.hidden, engine: r.memory ?? null, width: r.width, height: r.height });
+  }
+
   // ---- the minute --------------------------------------------------------------------------------
 
-  async function start({ onProgress = () => {} } = {}) {
+  /** `isLong`: the three minutes instead of the minute. */
+  async function start({ onProgress = () => {}, isLong = false } = {}) {
     const engine = window.engine2;
     if (stopping) throw new Error("the benchmark runs already");
     if (!engine || !["running", "done"].includes(engine.state())) return facts("the engine isn't running");
@@ -138,6 +208,7 @@ window.benchmark = (() => {
     const tell = (n, text) => onProgress({ part: n / 3, text });
     try {
       const scenario = flight(), known = await know();
+      if (isLong) return await long(engine, known, tell, { ended, isStopped: () => stopped });
       tell(0, "Benchmark: going to the start");
       const asked = performance.now();
       await Promise.race([engine.pose(scenario.poses[0]), wait(60_000), ended]);
@@ -200,8 +271,9 @@ window.benchmark = (() => {
 
   // ---- the tour ----------------------------------------------------------------------------------
 
-  /** Once round over every kind of zone in the world, back to where it began. Null while the world isn't known. */
-  function tour() {
+  /** Once round over every kind of zone in the world, back to where it began, so many metres up, give or take `sway`.
+   *  Null while the world isn't known. */
+  function tour(height = 150, sway = 40) {
     const kinds = window.menuWorld?.kinds;
     if (!kinds?.size) return null;
     // Of each kind the cell nearest to the middle; then always on to the nearest one that is left.
@@ -245,7 +317,7 @@ window.benchmark = (() => {
       if (i) t += Math.hypot(x - line[i - 1][0], z - line[i - 1][1]) / SPEED;
       let yaw = 0;
       for (let j = -25; j <= 25; j++) yaw += yawAt(i + j) / 51;
-      poses.push(pose(t, x, 150 - 40 * Math.cos(6 * Math.PI * i / STEPS), z, yaw, -0.28));
+      poses.push(pose(t, x, height - sway * Math.cos(6 * Math.PI * i / STEPS), z, yaw, -0.28));
     }
     return { name: "tour", laps: 100, lapSeconds: poses[poses.length - 1][0], poses };
   }

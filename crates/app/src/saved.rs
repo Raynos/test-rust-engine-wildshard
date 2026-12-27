@@ -299,7 +299,8 @@ mod tests {
 
     #[test]
     fn it_comes_back_as_it_was() {
-        let folder = std::env::temp_dir().join(format!("wildshard-saved-{}", std::process::id()));
+        let temp = crate::temp::Temp::new("saved");
+        let folder = &temp.0;
         let file = folder.join("saved.json");
         let (mut shelf, first) = Shelf::open(Some(file.clone()));
         assert_eq!(first, Saved::default());
@@ -309,7 +310,6 @@ mod tests {
         let whole = fs::read_to_string(&file).unwrap();
         fs::write(&file, &whole[..whole.len() / 2]).unwrap();
         assert_eq!(Shelf::open(Some(file)).1, Saved::default());
-        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

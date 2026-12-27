@@ -47,7 +47,7 @@ use crate::loaders::{LOADERS, Loaders};
 use crate::looks::{frame_of, light_of, light_of_all, takes_shadows, wide_of};
 use crate::maps;
 use crate::mover::{Pose, pose};
-use crate::needs::{self, SEATS};
+use crate::needs::{self, SEATS, Shaders};
 use crate::numbers::Numbers;
 use crate::openings::BESIDE;
 use crate::order::AROUND;
@@ -58,12 +58,13 @@ use crate::plants::{self, Eye, Tile};
 use crate::pushed::{Pushed, WIDE, WIDE_AT};
 use crate::ready::{self, Made};
 use crate::report::{Parts, part};
+use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page, space_row};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -81,6 +82,13 @@ const ROOM_BYTES: u32 = 1 << 18;
 /// Movers up to so many zones away get a new pose in every frame, others in one of so many.
 const NEAR_CELLS: i32 = 3;
 const FAR_TURNS: usize = 16;
+/// In one of so many frames somebody looks which pictures of floors are needed.
+const FLOORS_EVERY: u32 = 8;
+/// Metres a second: slower than the first nobody flies fast any more, and faster than the second somebody does. Horses and
+/// boards are between them. See `Params::swift`.
+const SWIFT: [f32; 2] = [12.0, 25.0];
+/// Seconds in which detail halves then, and comes back.
+const SWIFT_S: f64 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
@@ -146,8 +154,12 @@ struct Kind {
     is_open: bool,
     /// Its file was opened without its fields of plants. They come once one can fly.
     is_bare: bool,
+    /// The materials that its own shaders draw, if near pages come only for those: see `World::only_read`.
+    wears_own: Option<Wears>,
     facts: Facts,
     codes: Vec<JsString>,
+    /// Which of its shaders were asked for.
+    own: Shaders,
     /// The blocks of tiles without which its sky has no clouds.
     clouds: Vec<u32>,
     /// What it has on the card.
@@ -157,6 +169,8 @@ struct Kind {
     /// Where its jobs begin when those of all kinds are counted.
     first_job: u32,
     jobs: Vec<Handle>,
+    /// How far each of them has come in, 0 to 1, where it does so softly: `Renderer::comes_softly`. Else empty.
+    comes: Vec<f32>,
     /// The draw list of each job, or `NONE`.
     lists: Vec<u32>,
     /// The draw list of each see-through material, or `NONE`: they are drawn in the order of the zone's file.
@@ -169,11 +183,27 @@ struct Kind {
     poses: Vec<Pose>,
     /// How much of its reach each field of plants has: `plants::spread`.
     spread: Vec<f32>,
+    /// The picture of its floors, while that is on the card.
+    floor: Option<Worn>,
+}
+
+/// How the camera moved from one picture to the next.
+#[derive(Clone, Copy)]
+struct Step {
+    at: WorldPos,
+    eye: WorldPos,
+    now: f64,
+    /// Of all that has a path.
+    clock: f64,
+    dt: f32,
+    vel: glam::Vec3,
+    jump: bool,
 }
 
 pub struct World {
-    /// Otherwise everything is drawn with its baked look.
-    pub own_shaders: bool,
+    pub own_shaders: Shaders,
+    /// `Params::worn`.
+    worn: u32,
     kinds: Vec<Kind>,
     layout: Layout,
     source: Source,
@@ -293,6 +323,16 @@ pub struct World {
     /// `Params::back` and `Params::view`.
     back: f32,
     view: bool,
+    /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
+    /// Whoever knows the pools sets it.
+    pub swift: f32,
+    is_swift: bool,
+    /// When detail has slid to where it belongs since that changed. 0: it has.
+    slides_until: f64,
+    /// `Params::slice`, `Params::lead` and `Params::behind`.
+    slice: u32,
+    lead: f32,
+    behind: f32,
     grades: Grades,
     /// How far away each table's nearest zone is, in cells, squared.
     grades_far: Vec<u32>,
@@ -321,6 +361,7 @@ pub struct World {
     shared: [ZoneRow; 2],
     first_shared: u32,
     skies: Skies,
+    floors: Floors,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
     /// The sun of the zone in `skies` that has most of the sky, of those in `SHADOWS`.
@@ -333,6 +374,8 @@ pub struct World {
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
     last_at: Option<WorldPos>,
+    /// Left over by `update`, for `update_rest`.
+    rest: Option<Step>,
     last_eye: Option<WorldPos>,
     last_time: f64,
     /// When something was last on its way.
@@ -409,7 +452,7 @@ impl World {
         p: &Params,
         r: &mut Renderer,
         l: Loading,
-        own_shaders: bool,
+        own_shaders: Shaders,
     ) -> Result<World, String> {
         let mut layout = None;
         let mut briefs = None;
@@ -534,13 +577,14 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view))?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.slice, p.lead, p.behind))?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
         let here = layout.places.iter().position(|p| p.cell == [0, 0]);
         let mut world = World {
             own_shaders,
+            worn: p.worn,
             here: here.unwrap_or(0),
             tables: Tables::new(&r.pools.sizes, plant_slots(r)),
             was_near: vec![false; zones_of.len()],
@@ -556,7 +600,8 @@ impl World {
             visited: 0,
             shared: Default::default(),
             first_shared: r.pools.sizes.spaces - 2,
-            skies: Skies::default(),
+            skies: Skies::new(p.low),
+            floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
             sun_share: 0.0,
@@ -610,6 +655,12 @@ impl World {
             detail: p.detail,
             back: p.back,
             view: p.view,
+            slice: p.slice,
+            lead: p.lead,
+            behind: p.behind,
+            swift: 1.0,
+            is_swift: false,
+            slides_until: 0.0,
             page_part: vec![NO_PART; brain.cfg.page_slots as usize],
             pushed: Pushed::new(brain.cfg.page_slots as usize),
             asked_of: vec![[NONE; 2]; TICKETS],
@@ -639,6 +690,7 @@ impl World {
             moved: Vec::with_capacity(gpu::rows::CELLS as usize),
             block_counts: (0, 0, 0),
             last_at: None,
+            rest: None,
             last_eye: None,
             last_time: 0.0,
             busy_at: 0.0,
@@ -649,9 +701,19 @@ impl World {
             ("blocks", (threes + blocks).into()),
         ];
         gpu::js::step("laid", gpu::js::obj(&laid).into());
+        (0..world.kinds.len()).for_each(|k| world.only_read(k));
         world.stand_whole();
         world.fill(r).await?;
         Ok(world)
+    }
+
+    /// Tells the streamer which pictures of a kind that is open anything reads, where few shaders are made.
+    fn only_read(&mut self, kind: usize) {
+        let k = &self.kinds[kind];
+        if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
+            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts));
+            self.kinds[kind].wears_own = (self.worn > 1).then(|| self.own_shaders.wears_own(&self.kinds[kind].facts));
+        }
     }
 
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
@@ -663,7 +725,7 @@ impl World {
 
     /// The canvas has another size.
     pub fn resized(&mut self, size: (u32, u32)) {
-        set_picture(&mut self.brain, size, self.most_rows);
+        set_picture(&mut self.brain, size, self.most_rows, if self.is_swift { self.swift } else { 1.0 });
     }
 
     /// Takes over a zone that a loader has opened since the last frame. One in each frame: its facts can be a
@@ -686,6 +748,7 @@ impl World {
         let kind = o.kind;
         let _piece = budget::piece("facts of a zone");
         self.kinds[kind].open(o);
+        self.only_read(kind);
         self.stand_whole();
         self.brain.opened(kind as u32);
         self.measure_grades(at.cell);
@@ -713,10 +776,11 @@ impl World {
         self.came.forget();
         self.pushed.forget();
         self.numbers.forget();
+        self.floors.forget();
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view))?;
+        self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), (self.slice, self.lead, self.behind))?;
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
         let mist = if self.fit_here { 0.0 } else { self.mist };
@@ -727,6 +791,7 @@ impl World {
         self.stand_whole();
         for k in &mut self.kinds {
             k.at = At::default();
+            k.floor = None;
             k.jobs.fill(Handle::NONE);
             k.lists.fill(NONE);
             k.through.fill(NONE);
@@ -1108,26 +1173,38 @@ impl World {
         [s.all, s.far, s.start]
     }
 
-    /// The skies of all kinds with a seat stay on the card, though nobody sees most of them, and what belongs to the
-    /// camera's place is made first.
+    /// The skies of all kinds with a seat stay on the card, though nobody sees most of them. And of all shaders that are
+    /// still to be made, those of the nearest zone go first.
     fn keep_skies(&mut self, r: &mut Renderer) {
         let frame = r.frame_number();
         for i in 0..self.tables.sits(TABLES).len() {
             let n = self.tables.sits(TABLES)[i];
-            let is_here = self.kind_away(n) <= BESIDE;
+            let away = self.kind_away(n);
             let k = &mut self.kinds[n as usize];
             if let Some(h) = k.sky_job() {
                 r.pipelines.draw_with(h, frame);
             }
-            if is_here {
-                k.hurry_sky(r, self.own_shaders);
+            if away <= BESIDE {
+                k.keep_sky(r, self.own_shaders, away);
             }
+        }
+        if r.pipelines.scheduler().counts().queued == 0 {
+            return;
+        }
+        for (n, k) in self.kinds.iter().enumerate().filter(|(_, k)| !k.jobs.is_empty()) {
+            k.hurry(r, self.kind_away(n as u32));
         }
     }
 
     /// Moves the skies to where the camera is and gives them to the renderer.
     fn move_skies(&mut self, r: &mut Renderer, at: WorldPos, dt: Option<f32>) {
         self.keep_skies(r);
+        if r.comes_softly() {
+            for i in 0..self.tables.sits(SHADERS).len() {
+                let n = self.tables.sits(SHADERS)[i];
+                self.kinds[n as usize].come_softly(r, dt.unwrap_or(0.0));
+            }
+        }
         if self.jumped {
             self.skies.jump();
         }
@@ -1284,6 +1361,13 @@ impl World {
         self.rooms.all().fold([0; 2], sum)
     }
 
+    /// For trials: `Config::hold`, `Config::most_copied`, `Params::lead` and `Params::behind`, if others are to hold.
+    pub fn try_out(&mut self, hold: bool, most_copied: u32, lead: Option<f32>, behind: Option<f32>) {
+        (self.brain.cfg.hold, self.brain.cfg.most_copied) = (hold, most_copied);
+        self.brain.set_lead(lead.unwrap_or(self.lead));
+        self.brain.cfg.behind_in_flight = behind.unwrap_or(self.behind);
+    }
+
     /// The worst that came late is counted from now on.
     pub fn forget_late(&mut self) {
         self.brain.stats.late_px = 0.0;
@@ -1344,11 +1428,16 @@ impl World {
         if waits {
             return false;
         }
+        if !r.can_draw() {
+            return false;
+        }
         let good = self.brain.fit_to_fly();
         self.fit_here = self.fit_here
             || self.frames_here > 3
                 && (good || self.idle_for > NO_MORE[0])
-                && self.has_near_shaders(r)
+                // Where nearly all is painted, and shaders are made beside the pictures, nothing is missing until then: the
+                // sky is a plain one, and leaves are painted too.
+                && (r.makes_aside() && self.own_shaders != Shaders::All || self.has_near_shaders(r))
             || self.frames_here > 3 && self.waited_enough();
         self.brain.flies(self.fit_here);
         self.fit_here
@@ -1370,18 +1459,18 @@ impl World {
     }
 
     /// The same for the zones beside the camera. Those further away show their baked look until their own shaders
-    /// are ready, as all do that have no seat.
+    /// are ready, as all do that have no seat. Where the painted look is all that most things have, only for the zone that
+    /// the camera is in: a phone makes one after another, each in 1 to 3 s.
     fn has_near_shaders(&self, r: &Renderer) -> bool {
-        self.has_shaders_within(r, BESIDE)
+        self.has_shaders_within(r, if self.own_shaders == Shaders::All { BESIDE } else { 0.0 })
     }
 
     fn has_shaders_within(&self, r: &Renderer, metres: f32) -> bool {
         let done = |&j: &Handle| matches!(r.pipelines.state(j), State::Ready | State::Dropped);
-        let kinds = [TABLES, SHADERS].into_iter();
-        let mut kinds = kinds
-            .flat_map(|r| self.tables.sits(r))
-            .filter(|&&k| self.kind_away(k) <= metres);
-        self.tables.calm() && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done))
+        let mut kinds = [TABLES, SHADERS].into_iter().flat_map(|r| self.tables.sits(r));
+        // How far a kind is takes a look at every place of the world, so that is asked only of one that isn't done.
+        self.tables.calm()
+            && kinds.all(|&k| self.kinds[k as usize].jobs.iter().all(done) || self.kind_away(k) > metres)
     }
 
     /// In how many metres the camera would be in a zone of this kind.
@@ -1402,7 +1491,7 @@ impl World {
     /// True once nothing more is on its way for this view, and that for a while: after a jump
     /// the streamer needs a few frames to ask for everything, and its steering comes in steps.
     pub fn settled(&self, r: &Renderer) -> bool {
-        self.last_time - self.busy_at >= CALM && self.frames_here > 3 && self.has_shaders(r)
+        self.last_time - self.busy_at >= CALM && self.frames_here > 3 && r.can_draw() && self.has_shaders(r)
     }
 
     /// Is the picture still coming together after a jump? Nobody has seen this place yet.
@@ -1416,34 +1505,25 @@ impl World {
     /// `now` is the real clock, `time` the one of the picture, which may be put back, and `clock` that of all that has a path, in seconds.
     ///
     /// `eye` is where detail is judged from: the camera, but for tests.
+    ///
+    /// `early`: the picture is to be sent first, so all that is only for the next one waits for `update_rest`, which has to
+    /// come right after it. Not after a jump: there the picture needs what is chosen now.
     pub fn update(
         &mut self,
         r: &mut Renderer,
         [at, eye]: [WorldPos; 2],
         [now, time, clock]: [f64; 3],
         parts: &mut Parts,
+        early: bool,
     ) {
-        let took = self.budget.begin();
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        crate::native::loading_took(took);
-        #[cfg(target_arch = "wasm32")]
-        let _ = took;
-        self.budget.starts(now_ms());
-        self.take_answers();
-        self.take_opened(at);
-        self.budget.stops(now_ms());
-        if !self.budget.is_endless() {
-            let most = self.budget.most_copies().saturating_mul(PAGE_BYTES);
-            let [frame, open] = self.most_bytes.map(|b| b.min(most));
-            (self.brain.cfg.frame_bytes, self.brain.cfg.open_bytes) = (frame, open);
-        }
-        if let Some([rate, answer]) = self.line_brings.take() {
-            self.brain.line_brings(rate, answer);
-        }
         let dt = (now - self.last_time) as f32;
         let step = self.last_eye.map_or(glam::Vec3::ZERO, |l| eye.from(l));
         // Further than any flight could take it: somebody has put the camera elsewhere.
         let jump = self.last_eye.is_none() || step.length() > 2500.0 * dt.max(0.004);
+        let early = early && !jump;
+        if !early {
+            self.hear(at);
+        }
         self.jumped = jump;
         let before = std::mem::replace(&mut self.time, time as f32);
         for i in crate::shown::put_back(&mut self.late, before, self.time) {
@@ -1469,7 +1549,71 @@ impl World {
             self.load_grade(r);
         }
         (self.last_at, self.last_eye, self.last_time) = (Some(at), Some(eye), now);
+        let step = Step { at, eye, now, clock, dt, vel, jump };
+        if !early {
+            self.stream(r, step, parts);
+        }
+        self.move_things(r, clock);
+        let known = !self.still && self.skies.shown[0].share > 0.0;
+        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+        if early {
+            self.rest = Some(step);
+        } else {
+            self.look_for_floors(r, at);
+        }
+    }
+
+    /// The rest of `update` with `early`: what came in, and what is drawn and loaded from the next picture on. The graphics
+    /// card draws the one before in the meantime.
+    pub fn update_rest(&mut self, r: &mut Renderer, parts: &mut Parts) {
+        let Some(step) = self.rest.take() else { return };
+        self.hear(step.at);
+        self.stream(r, step, parts);
+        self.look_for_floors(r, step.at);
+    }
+
+    /// Takes what the loaders have sent, as far as there is time.
+    fn hear(&mut self, at: WorldPos) {
+        let took = self.budget.begin();
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        crate::native::loading_took(took);
+        #[cfg(target_arch = "wasm32")]
+        let _ = took;
+        self.budget.starts(now_ms());
+        self.take_answers();
+        self.take_opened(at);
+        self.budget.stops(now_ms());
+        if !self.budget.is_endless() {
+            let most = self.budget.most_copies().saturating_mul(PAGE_BYTES);
+            let [frame, open] = self.most_bytes.map(|b| b.min(most));
+            (self.brain.cfg.frame_bytes, self.brain.cfg.open_bytes) = (frame, open);
+        }
+        if let Some([rate, answer]) = self.line_brings.take() {
+            self.brain.line_brings(rate, answer);
+        }
+    }
+
+    /// Chooses what is drawn and what is loaded, and copies what came to the graphics card.
+    fn stream(&mut self, r: &mut Renderer, step: Step, parts: &mut Parts) {
+        let Step { at, eye, now, clock, dt, vel, jump } = step;
+        // Pictures under way still need the pages of before. Early or not, this counts at most all but one of them as done.
         let done = self.brain.frame.saturating_sub(r.in_flight() as u32);
+        let is_swift = self.swift < 1.0 && vel.length() > SWIFT[!self.is_swift as usize];
+        if is_swift != self.is_swift && !jump {
+            self.is_swift = is_swift;
+            let share = if is_swift { self.swift } else { 1.0 };
+            set_picture(&mut self.brain, r.size(), self.most_rows, share);
+            // Quicker than for another canvas: nobody sees it in such flight, and whoever stops wants to look.
+            self.slides_until = now + SWIFT_S;
+            let cfg = &mut self.brain.cfg;
+            let quick = 1.1 * std::f32::consts::LN_2 / SWIFT_S as f32;
+            (cfg.coarser_per_s, cfg.finer_per_s) = (quick, quick);
+        } else if self.slides_until > 0.0 && now > self.slides_until {
+            self.slides_until = 0.0;
+            let usual = Config::laptop();
+            (self.brain.cfg.coarser_per_s, self.brain.cfg.finer_per_s) = (usual.coarser_per_s, usual.finer_per_s);
+        }
+        let began = now_ms();
         self.brain.update(&FrameInput {
             cam: stream_pos(eye),
             vel: vel.into(),
@@ -1480,6 +1624,7 @@ impl World {
             pose_bytes: self.pose_bytes.min(self.brain.cfg.frame_bytes / 2),
             jump,
         });
+        self.brain.took(((now_ms() - began) * 1.0e6) as f32);
         parts.was(part::STREAM, now_ms());
         let s = &self.brain.stats;
         let under_way = s.in_flight.saturating_sub(s.lost_pages);
@@ -1635,9 +1780,50 @@ impl World {
         }
         self.order_lists(r);
         parts.was(part::LIST, now_ms());
-        self.move_things(r, clock);
-        let known = !self.still && self.skies.shown[0].share > 0.0;
-        self.move_skies(r, at, known.then_some(dt.clamp(0.0, 0.1)));
+    }
+
+    fn look_for_floors(&mut self, r: &Renderer, at: WorldPos) {
+        // Not before one can fly: all that is needed for that comes first.
+        let looks = self.brain.frame.is_multiple_of(FLOORS_EVERY) || self.floors.has_come();
+        if self.floors.is_on() && self.fit_here && looks {
+            self.bring_floors(r, at);
+        }
+    }
+
+    /// What the page's report has to say about a floor that came, once.
+    pub fn floor_wrong(&mut self) -> Option<String> {
+        self.floors.take_wrong()
+    }
+
+    /// The pictures of floors of the zones near by come, one after another.
+    fn bring_floors(&mut self, r: &Renderer, at: WorldPos) {
+        let cells = (-1..=1).flat_map(|x| (-1..=1).map(move |z| [at.cell[0] + x, at.cell[1] + z]));
+        let mut near: Vec<(f32, u32)> = Vec::new();
+        for cell in cells {
+            let Some(kind) = self.kind_at(cell).filter(|&k| self.kinds[k as usize].is_open) else {
+                continue;
+            };
+            let from = |k: usize| (cell[k] - at.cell[k]) as f32 * CELL_METRES;
+            let out = |k: usize, v: f32| ((v - from(k)).abs() - CELL_METRES / 2.0).max(0.0);
+            near.push((out(0, at.pos.x).hypot(out(1, at.pos.z)), kind));
+        }
+        near.retain(|n| n.0 < floors::NEAR);
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut kinds: Vec<u32> = Vec::new();
+        for (_, k) in near {
+            if !kinds.contains(&k) {
+                kinds.push(k);
+            }
+        }
+        let about = |k: u32| (self.kinds[k as usize].name.clone(), self.kinds[k as usize].brief.hash);
+        let Some(came) = self.floors.step(&kinds, about) else { return };
+        if let Some(left) = came.left {
+            self.kinds[left as usize].wear(r, None, self.tables.baked());
+        }
+        if let Some(floor) = format::coder::floor::read(&came.file) {
+            r.pools.write_floor(came.worn.layer, floor.blocks);
+            self.kinds[came.kind as usize].wear(r, Some(came.worn), self.tables.baked());
+        }
     }
 
     /// Tells the worker that downloads where the camera is, so that it can load ahead.
@@ -1772,14 +1958,21 @@ impl World {
                 return;
             };
             done += 1;
-            let brain = &mut self.brain;
+            let (brain, kinds) = (&mut self.brain, &self.kinds);
             let Some(made) = made else {
                 brain.arrived(ticket, None);
                 continue;
             };
             made.head(|head| match head {
                 None => brain.arrived(ticket, Some(Record::default())),
-                Some(h) => brain.arrived_with(ticket, Some(h.record()), h.coarser()),
+                Some(h) => {
+                    let own = brain.content_of(ticket).and_then(|k| kinds[k as usize].wears_own.as_ref());
+                    let h = match own {
+                        Some(own) => h.near_only_for(own),
+                        None => h,
+                    };
+                    brain.arrived_with(ticket, Some(h.record()), h.coarser())
+                }
             });
             self.came.hold(ticket, made);
         }
@@ -2091,6 +2284,7 @@ impl World {
             let Some(first) = k.at.lamps() else {
                 continue;
             };
+            let mut moved: Option<[usize; 2]> = None;
             for (i, &m) in f.lamp_movers.iter().enumerate() {
                 let Some(p) = usize::try_from(m).ok().and_then(|m| k.poses.get(m)) else {
                     continue;
@@ -2098,7 +2292,11 @@ impl World {
                 let was = &f.lamps[i];
                 k.lamps[i].pos = (p.pos + p.turn * glam::Vec3::from(was.pos)).into();
                 k.lamps[i].dir = (p.turn * glam::Vec3::from(was.dir)).into();
-                r.pools.write_lamps(first + i as u32, &k.lamps[i..=i]);
+                moved = Some([moved.map_or(i, |m| m[0]), i]);
+            }
+            // In one piece: a browser takes each write for itself. Those between stay what they are.
+            if let Some([from, to]) = moved {
+                r.pools.write_lamps(first + from as u32, &k.lamps[from..=to]);
             }
         }
         self.turn_of_far = (self.turn_of_far + 1) % FAR_TURNS;
@@ -2162,16 +2360,19 @@ impl Kind {
             brief,
             is_open: false,
             is_bare: false,
+            wears_own: None,
             facts: Facts {
                 head: brief.head,
                 ..Facts::default()
             },
             codes: Vec::new(),
+            own: Shaders::All,
             clouds: Vec::new(),
             at: At::default(),
             moved_at: f64::NAN,
             first_job: 0,
             jobs: Vec::new(),
+            comes: Vec::new(),
             lists: Vec::new(),
             through: Vec::new(),
             lamps: Vec::new(),
@@ -2179,6 +2380,7 @@ impl Kind {
             first_grade: 0,
             poses: Vec::new(),
             spread: Vec::new(),
+            floor: None,
         }
     }
 
@@ -2189,6 +2391,7 @@ impl Kind {
         self.spread = (0..facts.fields.len() as u32).map(bare).collect();
         self.clouds = facts.clouds();
         self.jobs = vec![Handle::NONE; facts.jobs.len()];
+        self.comes.clear();
         self.lists = vec![NONE; facts.jobs.len()];
         self.through = vec![NONE; facts.looks.len()];
         self.poses = vec![Pose::NONE; facts.movers.len()];
@@ -2226,9 +2429,10 @@ fn content(job: &Job) -> u64 {
 }
 
 /// Detail for so many rows of pixels, however many the world itself is drawn with just now. More
-/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail.
-fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32) {
-    let rows = (height as f32).min(Config::laptop().rows).min(most);
+/// than the largest canvas the zones are planned for, or than the pools hold, get no more detail. `share`: in fast flight it
+/// may be for fewer, and slides there as it does when the canvas changes.
+fn set_picture(brain: &mut Brain, (width, height): (u32, u32), most: f32, share: f32) {
+    let rows = (height as f32).min(Config::laptop().rows).min(most) * share;
     brain.set_picture(rows, width as f32 / height.max(1) as f32);
 }
 
@@ -2239,11 +2443,15 @@ fn new_brain(
     shapes: u32,
     detail: f32,
     (back, view): (f32, bool),
+    (slice, lead, behind): (u32, f32, f32),
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;
-    let config = steering::config(&sizes, shapes, detail, (back, view));
+    let mut config = steering::config(&sizes, shapes, detail, (back, view));
+    config.slice_ns = slice * 1000;
+    (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
+    config.behind_in_flight = behind;
     let mut brain = Brain::new(config, source)?;
-    set_picture(&mut brain, r.size(), sizes.rows());
+    set_picture(&mut brain, r.size(), sizes.rows(), 1.0);
     if brain.entries().len() > sizes.entries as usize {
         return Err("more pages in the cut than the pools have room for".into());
     }

@@ -15,6 +15,7 @@ use crate::load::LADDER_PX;
 use crate::meta::{BAND, MODEL, SKY};
 use crate::pool::State;
 use crate::pos::{Box3, PITCH, V3, WorldPos, box_dist, dot, len};
+use crate::runs::Walk;
 use crate::seats::{Needing, tighter};
 use crate::skyline::Sight;
 
@@ -429,9 +430,9 @@ impl Brain {
         let at = self.local(n.cell);
         let sure = self.sure(n);
         let away = box_dist(at, &n.bx);
-        let mut tex = a.tex;
-        let blurred = (0..usize::from(a.tex_n)).any(|i| {
-            let t = self.tex_lists.step(&mut tex, i);
+        let mut tex = Walk::from(a.tex);
+        let blurred = (0..a.tex_n).any(|_| {
+            let t = self.tex_lists.next_block(&mut tex);
             let due = !t.is_near() && t.tiles & SKY == 0 && away < (t.reach * self.stats.sharp).min(self.whole(n.reach));
             due && self.tiles.table.get(key(content, t.block)).is_none_or(|h| self.tiles.assets[h as usize].state != State::Live)
         });

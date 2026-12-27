@@ -107,7 +107,7 @@ impl Loading {
             copies: p.copies,
             packs: p.packs,
             gap: p.gap,
-            shares: shares.clamp(1, p.loaders),
+            shares: shares.clamp(1, p.loaders.unwrap_or(LOADERS)),
             board: crate::jobs::board(),
             steps: steps.dyn_ref::<MessagePort>().map(split),
         };

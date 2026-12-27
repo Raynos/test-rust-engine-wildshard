@@ -221,7 +221,7 @@ impl Page {
     }
 
     fn frames(&self, from: usize, to: usize) -> (usize, Vec<FrameRow>) {
-        Shared::rows(&self.shared.frames, frame::ROWS, from, to)
+        Shared::rows(&self.shared.frames, self.shared.frames_kept(), from, to)
     }
 
     fn results(&self, brief: bool) -> String {
@@ -357,6 +357,10 @@ impl Page {
                 ("wasmBytes", Now::WasmBytes),
                 ("sentBytes", Now::Written),
                 ("cardWait", Now::LongestWait),
+                ("listsFull", Now::ListsFull),
+                ("crowded", Now::Crowded),
+                ("crowdedFrom", Now::CrowdedFrom),
+                ("roomsShort", Now::ModelRoomsShort),
             ];
             let numbers = fields.map(|(name, n)| (name, p.shared.get(n).into()));
             let numbers = obj(&numbers);
@@ -502,13 +506,13 @@ fn say_why(window: &Window, shared: &Shared) {
 fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
     let (w, shared, line) = (window.clone(), shared.clone(), RefCell::new(None));
     let line: RefCell<Option<(&str, web_sys::Element)>> = line;
-    let told = Cell::new(false);
+    let (told, glass) = (Cell::new(false), is_phone(window));
     let look = Closure::<dyn FnMut()>::new(move || {
         if shared.get(Now::AtEnd) == 1.0 && !told.replace(true) {
             note(&w, "The world ends here.");
         }
         let (waits, way) = (shared.get(Now::SolidWaits), shared.get(Now::Way) as u32);
-        let text = (waits > 0.0).then(|| crate::feet::waits_for(way, waits == 2.0));
+        let text = (waits > 0.0).then(|| crate::feet::waits_for(way, waits == 2.0, glass));
         let comes = shared.get(Now::BoardWaits) == 1.0;
         let text = text.or(comes.then_some("The hoverboard is on its way."));
         let text = text.or(match shared.get(Now::HorseWaits) as u32 {
@@ -681,6 +685,8 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
             s.add(In::LookY, e.movement_y());
         }
     });
+    let s = shared.clone();
+    listen(document, "pointerdown", move |_: MouseEvent| s.add(In::Touched, 1));
     let s = shared.clone();
     let wheel = Closure::<dyn FnMut(web_sys::WheelEvent)>::new(move |e: web_sys::WheelEvent| {
         e.prevent_default();
@@ -953,6 +959,17 @@ fn publish(page: &Rc<Page>) {
                 ("sunEdge", get(&mode, "sunEdge")),
                 ("frame", get(&mode, "frame")),
                 ("detailFrom", Float64Array::new(&from).into()),
+                // For trials of what loading costs: `App::hold`.
+                ("hold", get(&mode, "hold")),
+                ("send", get(&mode, "send")),
+                ("lead", get(&mode, "lead")),
+                ("behind", get(&mode, "behind")),
+                ("swift", get(&mode, "swift")),
+                ("early", get(&mode, "early")),
+                ("between", get(&mode, "between")),
+                ("repeat", get(&mode, "repeat")),
+                ("skip", get(&mode, "skip")),
+                ("writes", get(&mode, "writes")),
             ],
         )
     });
@@ -966,6 +983,8 @@ fn publish(page: &Rc<Page>) {
             ("t", n(Now::PlayTime)),
             ("lap", n(Now::Lap)),
             ("frames", n(Now::Sent)),
+            ("sentBytes", n(Now::Written)),
+            ("writes", n(Now::Writes)),
             ("wasmBytes", n(Now::WasmBytes)),
             ("way", n(Now::Way)),
             ("solidHere", n(Now::SolidHere)),
@@ -1073,7 +1092,7 @@ pub fn start() -> Result<(), JsValue> {
         overlay.set_text_content(Some(text));
         return Err(text.into());
     }
-    let shared = Shared::new();
+    let shared = Shared::new(if is_phone(&window) { frame::ROWS_OF_PHONES } else { frame::ROWS });
     let query = Params::ours(&window.location().search()?).to_string();
     let page = Rc::new(Page {
         shared: shared.clone(),
@@ -1135,6 +1154,8 @@ pub fn start() -> Result<(), JsValue> {
             ("died", died),
             ("known", known),
             ("phone", is_phone(&window).into()),
+            ("low", get(&window, "lowGraphics")),
+            ("picked", get(&window, "pickedGraphics")),
             ("begin", begin.into()),
             ("made", made.into()),
         ],

@@ -124,7 +124,7 @@ fn every_model_of_a_zone_is_cut_by_its_own_groups() {
             kid_parts: kids.iter().map(|k| first_part[k.group as usize]).collect(),
             ..Default::default()
         };
-        patch(&mut page, &around, part).unwrap();
+        patch(&mut page, &around, part, &mut Default::default()).unwrap();
         pages[group as usize * PAGE..][..PAGE].copy_from_slice(&page);
         // What the first step of the cut writes for a page that is drawn.
         let row = &mut parts[part as usize];

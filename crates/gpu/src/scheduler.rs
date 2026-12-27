@@ -353,6 +353,11 @@ impl Scheduler {
     ///
     /// `frame` protects pipelines drawn this frame or the last from being evicted.
     pub fn next_start(&mut self, frame: u64) -> Option<Start> {
+        self.next_start_of(frame, |_| true)
+    }
+
+    /// The same among those that `may` be made now, by what they are. The others go on waiting.
+    pub fn next_start_of(&mut self, frame: u64, may: impl Fn(PipelineKey) -> bool) -> Option<Start> {
         if self.in_browser >= self.limits.outstanding {
             return None;
         }
@@ -360,6 +365,7 @@ impl Scheduler {
         let mut live = 0;
         for (i, e) in self.entries.iter().enumerate() {
             match e.state {
+                State::Queued if !may(e.key) => {}
                 State::Queued => {
                     let sooner = best.is_none_or(|b| {
                         let b = &self.entries[b];
@@ -560,6 +566,22 @@ mod tests {
         let w = s.next_warm().unwrap();
         assert!(s.warmed(w, frame, 0.0));
         h
+    }
+
+    #[test]
+    fn what_may_not_be_made_yet_waits_and_holds_up_nobody() {
+        let mut s = Scheduler::new(Limits::default());
+        let first = s.request(1, 0, 1.0).unwrap();
+        let second = s.request(2, 1, 2.0).unwrap();
+        let third = s.request(3, 1, 9.0).unwrap();
+        let some = |key: PipelineKey| key.variant == 0;
+        assert_eq!(s.next_start_of(1, some).unwrap().ticket.handle, first);
+        assert!(s.next_start_of(2, some).is_none());
+        assert_eq!((s.state(second), s.state(third)), (State::Queued, State::Queued));
+        // Somebody came nearer to the other one.
+        s.set_deadline(third, 1.0);
+        assert_eq!(s.next_start_of(3, |_| true).unwrap().ticket.handle, third);
+        assert_eq!(s.next_start(4).unwrap().ticket.handle, second);
     }
 
     #[test]

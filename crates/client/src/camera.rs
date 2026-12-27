@@ -42,6 +42,24 @@ impl WorldPos {
     }
 }
 
+/// Where a camera will be that goes on as it went from `was` to `is`, this many `times` as far. One that was put elsewhere,
+/// or thrown around, goes nowhere from there.
+pub fn further(was: (WorldPos, Quat), is: (WorldPos, Quat), times: f32) -> (WorldPos, Quat) {
+    let (step, turn) = (is.0.from(was.0), is.1 * was.1.inverse());
+    if step.length() > 3.0 || turn.w.abs() < 0.99 || !times.is_finite() {
+        return is;
+    }
+    (is.0.moved(step * times), (Quat::IDENTITY.slerp(turn, times) * is.1).normalize())
+}
+
+/// How high a picture has to look, in radians, that is shown from up to this far beside where it was drawn: radians across
+/// and up. It is `aspect` times as wide as high. At most a quarter more, or it would get too soft.
+pub fn wider(fov_y: f32, aspect: f32, [across, up]: [f32; 2]) -> f32 {
+    let high = (fov_y / 2.0).tan();
+    let need = |half: f32, by: f32| (half.atan() + by.min(0.3)).tan() / half;
+    2.0 * (high * need(high * aspect, across).max(need(high, up)).min(1.25)).atan()
+}
+
 /// Held keys, as bits. The page and the drawing worker share them.
 pub mod keys {
     pub const FORWARD: i32 = 1;
@@ -270,6 +288,34 @@ impl Camera {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_picture_that_is_shown_from_beside_looks_further() {
+        let fov = 60f32.to_radians();
+        assert!((wider(fov, 0.56, [0.0; 2]) - fov).abs() < 1e-6);
+        // An upright phone sees 35.8 degrees across. Two more on each side are 39.8.
+        let more = wider(fov, 0.56, [2f32.to_radians(), 0.0]);
+        let across = 2.0 * ((more / 2.0).tan() * 0.56).atan();
+        assert!((across.to_degrees() - 39.8).abs() < 0.1, "{}", across.to_degrees());
+        let up = wider(fov, 1.6, [0.0, 2f32.to_radians()]);
+        assert!((up.to_degrees() - 64.0).abs() < 0.1);
+        assert!(wider(fov, 0.56, [1.0, 0.0]) < 1.21 * fov);
+    }
+
+    #[test]
+    fn a_camera_goes_on_as_it_went() {
+        let at = |x: f32, yaw: f32| (WorldPos::new([0, 0], Vec3::new(x, 2.0, 5.0)), Quat::from_rotation_y(yaw));
+        let (pos, turn) = further(at(1.0, 0.1), at(1.5, 0.14), 1.5);
+        assert!((pos.pos.x - 2.25).abs() < 1e-5 && turn.angle_between(at(0.0, 0.2).1) < 2e-3);
+        // Over the border of a cell too.
+        let edge = CELL_METRES / 2.0;
+        let (pos, _) = further(at(edge - 0.7, 0.0), at(edge - 0.2, 0.0), 1.0);
+        assert!(pos.cell == [1, 0] && (pos.pos.x - (0.3 - edge)).abs() < 1e-3);
+        // Put elsewhere, thrown around, or no time between the two.
+        for (was, times) in [(at(9.0, 0.14), 1.5), (at(1.5, 1.0), 1.5), (at(1.0, 0.1), f32::INFINITY)] {
+            assert_eq!(further(was, at(1.5, 0.14), times), at(1.5, 0.14));
+        }
+    }
+
     use super::*;
 
     #[test]

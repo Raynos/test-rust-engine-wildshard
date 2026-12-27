@@ -4,6 +4,8 @@
 //! group, or a row of texture tiles, at a time, as the streamer asks for them. Pages are changed a little on the way, so
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::field::{FieldRow, Fields, ShapeRow};
 use format::solid::{SLOT, Solid};
@@ -24,6 +26,7 @@ use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
 use stream::{Costs, ZoneInfo};
 
+use crate::breath::breathe;
 use crate::front::Start;
 use crate::links::{Links, kid_from};
 use crate::maps::CutMap;
@@ -42,7 +45,19 @@ pub const FAR: u32 = 16;
 pub const MOST_KIDS: usize = 32;
 pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
 pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
-pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+/// A bit for each material that the group's clusters wear; from the 256th on, all bits.
+pub const WEARS_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+pub const PAGES_AT: usize = WEARS_AT + 32;
+/// See `WEARS_AT`.
+pub type Wears = [u32; 8];
+
+/// Adds a material to those that are worn.
+pub fn wear(wears: &mut Wears, material: usize) {
+    match wears.get_mut(material / 32) {
+        Some(w) => *w |= 1 << (material % 32),
+        None => *wears = [u32::MAX; 8],
+    }
+}
 
 /// Where a zone's file is. It's never in memory as a whole.
 pub trait Body {
@@ -75,7 +90,7 @@ pub fn check_all(body: &dyn Body) -> Result<(), String> {
     }
     let mut stored = Vec::new();
     if let Some(today) = &start.today {
-        for (i, p) in today.pieces().iter().enumerate() {
+        for (i, p) in today.pieces().enumerate() {
             stored.resize(p.entry.len as usize, 0);
             body.read(p.entry.offset, &mut stored)?;
             let checked = today.check(i as u32, &stored);
@@ -149,6 +164,8 @@ pub struct Facts {
     pub skies: Vec<u32>,
     /// The first material of each look that keeps its picture far away: `material_flags::KEEPS`.
     pub keeps: Vec<u32>,
+    /// The materials that its ground wears: `is_ground`.
+    pub grounds: Vec<u32>,
     pub materials: Vec<MaterialRow>,
     pub looks: Vec<Look>,
     pub jobs: Vec<Job>,
@@ -246,6 +263,7 @@ impl Facts {
         put(cast_slice(&self.grades));
         put(cast_slice(&self.skies));
         put(cast_slice(&self.keeps));
+        put(cast_slice(&self.grounds));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
         put(cast_slice(&self.jobs));
@@ -282,6 +300,7 @@ impl Facts {
             grades: take(b)?,
             skies: take(b)?,
             keeps: take(b)?,
+            grounds: take(b)?,
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
@@ -310,7 +329,7 @@ impl Facts {
 pub struct Zone {
     /// Without its pages: they stay in `body`. Borrows from `_front`, so it must be dropped first.
     shard: Shard<'static>,
-    _front: Vec<u32>,
+    _front: Arc<Vec<u32>>,
     /// Finds the packs, if the file has any: see `front`.
     today: Option<Box<Today>>,
     hash: [u8; 32],
@@ -346,10 +365,10 @@ impl Zone {
     pub fn from_start(
         start: Start,
         body: Box<dyn Body>,
-        links: Links,
+        mut links: Links,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
         let hash = start.hash;
-        let (words, front, today) = start.into_parts();
+        let (words, front, mut today) = start.into_parts();
         // SAFETY: the words live on the heap, are never changed, and the zone drops them after
         // `shard`. Nothing with this lifetime is given away: `shard()` shortens it.
         let kept = unsafe { std::slice::from_raw_parts(words.as_ptr(), words.len()) };
@@ -358,6 +377,7 @@ impl Zone {
         let (mut facts, codes) = looks(&shard)?;
         let header = &shard.root.header;
         let groups = shard.tables.groups.len() as u32;
+        breathe();
         let ups = Ups::of(&links, groups);
         let mut errors = vec![f32::INFINITY; groups as usize];
         let top = kid_from(&links.top);
@@ -366,6 +386,7 @@ impl Zone {
             errors[k.group as usize] = k.error;
         }
         let (models, parts, first_part, part_steps) = models(&shard.tables, &errors);
+        breathe();
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
             bounds: std::array::from_fn(|k| match k {
@@ -400,15 +421,19 @@ impl Zone {
             m.dark = dark(i);
         }
         (facts.textures, facts.mips) = textures(&shard);
+        breathe();
         facts.record = record_page(shard.far)?;
         add_fields(&shard, &mut facts)?;
         for (i, f) in facts.fields.iter_mut().enumerate() {
             f.reserved[0] = dark(count + i);
         }
         facts.field_blocks = links.field_blocks.clone();
-        facts.costs = links.costs.clone();
+        // Only who steers the streamer asks for them.
+        facts.costs = std::mem::take(&mut links.costs);
+        breathe();
         let costs = Costs::from_words(&facts.costs);
         facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
+        breathe();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,
@@ -416,7 +441,7 @@ impl Zone {
             models: shard.tables.models.len() as u32,
             movers: shard.movers.len() as u32,
         };
-        let kit = Kit::new(limits, shard.tables.models, today.as_ref().map(|t| t.kit()));
+        let kit = Kit::new(limits, shard.tables.models, today.as_mut().map(|t| t.take_kit()));
         let zone = Zone {
             shard,
             _front: words,
@@ -506,7 +531,7 @@ impl Zone {
             first_part: self.first_part[group as usize],
             kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
-            textures: self.links.tex(group).to_vec(),
+            textures: self.links.tex(group).collect(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
         })
     }
@@ -590,7 +615,7 @@ impl Zone {
         let mut stored = Vec::new();
         if let Some(today) = &self.today {
             let pack = today.solid_piece(page).ok_or("no such solid page")?;
-            let e = &today.pieces()[pack as usize].entry;
+            let e = today.piece(pack).ok_or("no such pack")?.entry;
             stored.resize(e.len as usize, 0);
             self.body.read(e.offset, &mut stored)?;
             today.check(pack, &stored).map_err(bad)?;
@@ -640,7 +665,7 @@ pub fn path(shard: &Shard<'_>, mover: usize, seconds: f64) -> Option<stream::nea
 ///   number of its bit in `DrawEntry::hidden`;
 /// - its `group`, which we know, becomes the part that `source` was, for models;
 /// - clusters of other groups that share the page are marked with `SKIP`.
-pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), String> {
+pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32, wears: &mut Wears) -> Result<(), String> {
     let (group, kids) = (around.group, &around.kids);
     let (head, _) = page.split_at_mut(size_of::<PageHeader>() / 4);
     let head: &mut PageHeader = &mut cast_slice_mut(head)[0];
@@ -660,6 +685,9 @@ pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), 
         if c.group != group {
             (c.source, c.triangle_count) = (SKIP, 0);
             continue;
+        }
+        if c.material != format::BAKED {
+            wear(wears, c.material.into());
         }
         let finer = c.source;
         c.group = NONE;
@@ -822,6 +850,12 @@ fn lamps(shard: &Shard) -> (Vec<LampRow>, Vec<i32>) {
     )
 }
 
+/// TRIAL: does the ground wear a shader with this name? The files don't say it yet, only authors do.
+fn is_ground(name: &str) -> bool {
+    let mut words = name.split('_');
+    words.any(|w| matches!(w, "ground" | "land" | "floor" | "bed" | "heartwood"))
+}
+
 /// Materials, and the pipelines they need. A group of shaders in the file can hold solid and
 /// see-through ones, which can't share a pipeline, so each kind that is used gets its own.
 fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
@@ -913,6 +947,12 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
         plans.push(Plan { group, kind: FAR, functions });
     }
     facts.keeps = keeps;
+    let wears = |m: &format::Material| {
+        let f = shard.shader_functions.get(m.shader as usize);
+        f.is_some_and(|f| is_ground(String::from_utf8_lossy(&f.name).trim_end_matches('\0')))
+    };
+    let grounds = shard.materials.iter().enumerate().filter(|(_, m)| wears(m));
+    facts.grounds = grounds.map(|(i, _)| i as u32).collect();
     let part = |f: u32, wgsl: &str| -> ZoneShader {
         let f = &shard.shader_functions[f as usize];
         let name = String::from_utf8_lossy(&f.name);
@@ -1325,7 +1365,10 @@ mod tests {
             space: 1,
             ..Default::default()
         };
-        let clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        let mut clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        for (c, material) in clusters.iter_mut().zip([40, format::BAKED, 7]) {
+            c.material = material;
+        }
         let kids = [kid(8), kid(9)];
 
         let mut page = page_with(&clusters);
@@ -1335,20 +1378,25 @@ mod tests {
             kid_parts: vec![NONE, 21],
             ..Default::default()
         };
-        patch(&mut page, &around, 20).unwrap();
+        let mut wears = Wears::default();
+        patch(&mut page, &around, 20, &mut wears).unwrap();
         let head: &PageHeader = &cast_slice(&page[..16])[0];
         assert_eq!(head.stamp.0, [PageUse::Model as u32, 20]);
         let c: &[Cluster] = cast_slice(&page[16..64]);
         assert_eq!((c[0].source, c[0].group, c[0].triangle_count), (1, 21, 5));
         assert_eq!((c[1].source, c[1].space), (NONE, 0));
         assert_eq!((c[2].source, c[2].triangle_count), (SKIP, 0));
+        // What another group on the page wears isn't its own, and the baked look is no material.
+        assert_eq!(wears, [0, 1 << 8, 0, 0, 0, 0, 0, 0]);
+        wear(&mut wears, 256);
+        assert_eq!(wears, [u32::MAX; 8], "more than there are bits for");
 
         // A finer group nobody listed would never be hidden, so the page is refused.
         let fewer = Around {
             kids: around.kids[..1].to_vec(),
             ..around
         };
-        assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
+        assert!(patch(&mut page_with(&clusters), &fewer, NONE, &mut wears).is_err());
     }
 
     /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one, of either form.
@@ -1368,7 +1416,9 @@ mod tests {
         let (zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
         // Tables from a file of their own say the same, and those of another shard are refused.
         let root = zone.hash();
-        let tables = zone.links.to_bytes(&root);
+        let mut whole = zone.links.clone();
+        whole.costs = facts.costs.clone();
+        let tables = whole.to_bytes(&root);
         let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();
         assert!(again.links == zone.links && all_bytes(&same) == all_bytes(&facts));
         let n = zone.shard.tables.groups.len() as u32;
@@ -1405,7 +1455,7 @@ mod tests {
         // Every tile and every solid page is where its number says.
         if let Some(today) = zone.today() {
             use format::zone::today::Of;
-            let is = |p: Option<u32>| today.pieces()[p.unwrap() as usize].of;
+            let is = |p: Option<u32>| today.piece(p.unwrap()).unwrap().of;
             let (solid, tiles) = (pages_of_solid(&zone), zone.shard.root.header.tile_count);
             assert!((0..tiles).all(|t| is(today.tile_piece(t)) == Of::Tile(t)));
             assert!((0..solid).all(|p| is(today.solid_piece(p)) == Of::Solid(p)));

@@ -11,6 +11,7 @@
 
 pub mod astc;
 pub mod bc7;
+pub mod floor;
 pub mod linked;
 pub mod model;
 pub mod picture;

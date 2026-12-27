@@ -311,10 +311,25 @@ mod tests {
     use super::*;
     use crate::throttle::Throttle;
 
+    /// Gone when it goes out of use.
+    struct Temp(std::path::PathBuf);
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    thread_local! {
+        /// Each test has a thread of its own, and that ends with it, also when it fails.
+        static FOLDERS: std::cell::RefCell<Vec<Temp>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     /// A folder with a page, a shard file and a secret beside them.
     fn site(name: &str) -> Site {
         let root =
             std::env::temp_dir().join(format!("engine2-server-{name}-{}", std::process::id()));
+        FOLDERS.with(|f| f.borrow_mut().push(Temp(root.clone())));
         let (dir, data) = (root.join("dist"), root.join("out"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(&data).unwrap();

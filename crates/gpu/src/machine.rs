@@ -37,6 +37,8 @@ const LIMITS: [&str; 13] = [
 pub(crate) struct Ours<'a> {
     pub blocks: Blocks,
     pub sizes: &'a PoolSizes,
+    /// The pages lie in two buffers.
+    pub in_two: bool,
     /// Features that would help and aren't there.
     pub without: Vec<&'static str>,
 }
@@ -65,6 +67,7 @@ pub(crate) fn tell(adapter: Option<&GpuAdapter>, ours: Option<Ours>) {
         let blocks = if o.blocks == Blocks::Astc { "ASTC" } else { "BC7" };
         let without = if o.without.is_empty() { "nothing".into() } else { o.without.join(", ") };
         lines.push(format!("uses {blocks} textures and {} MB of pools, lacks {without}", o.sizes.bytes() >> 20));
+        lines.push(format!("pages {} in {}", o.sizes.pages, if o.in_two { "2 buffers" } else { "1 buffer" }));
     }
     if let Some(a) = adapter {
         let info = a.info();

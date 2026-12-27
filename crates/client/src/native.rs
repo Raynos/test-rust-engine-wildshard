@@ -219,7 +219,7 @@ impl Engine {
         before: &Before,
         mut hear: impl FnMut(Said) + 'static,
     ) -> Result<Engine, String> {
-        let shared = Shared::new();
+        let shared = Shared::new(crate::report::frame::ROWS);
         shared.store(In::Width, size[0] as i32);
         shared.store(In::Height, size[1] as i32);
         let mut fields = vec![
@@ -464,7 +464,7 @@ impl Engine {
                 "This zone has no solid shapes yet. You can't walk here."
             }
             way if is(Now::SolidWaits) > 0 => {
-                crate::feet::waits_for(way, is(Now::SolidWaits) == 2)
+                crate::feet::waits_for(way, is(Now::SolidWaits) == 2, false)
             }
             _ if is(Now::BoardWaits) == 1 => "The hoverboard is on its way.",
             _ if is(Now::HorseWaits) == 1 => "Your ride is on its way.",
@@ -495,6 +495,6 @@ impl Engine {
     pub fn frames(&self, last: usize) -> Vec<FrameRow> {
         let to = self.now(Now::Frames) as usize;
         let from = to.saturating_sub(last);
-        Shared::rows(&self.shared.frames, frame::ROWS, from, to).1
+        Shared::rows(&self.shared.frames, self.shared.frames_kept(), from, to).1
     }
 }

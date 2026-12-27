@@ -17,6 +17,10 @@ const HELPERS: &str = include_str!("../../../packages/shader/prelude/helpers.wgs
 pub const FAR: f32 = 400.0;
 /// Where a zone's own shader still has all of its say.
 pub const NEAR: f32 = 12.0;
+/// The least and the most metres that a point of a mesh stands for. A shader draws no line thinner than that.
+const OF_POINTS: [f32; 2] = [0.25, 4.0];
+/// The same for a texel's looks.
+pub const OF_LOOKS: [f32; 2] = [0.01, 4.0];
 
 /// Spots in one job.
 const BATCH: usize = 128 * 1024;
@@ -344,7 +348,7 @@ impl Evaluator {
             }
             let pipeline = build(&self.device, s, &moves_entry(&s.name), "ws_moves")?;
             for ids in all.chunks(BATCH) {
-                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&corners[i], FAR)).collect();
+                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&corners[i], FAR, OF_POINTS)).collect();
                 for (&i, r) in ids.iter().zip(self.job(&pipeline, &input)?) {
                     out[i] = r.lit;
                 }
@@ -355,6 +359,10 @@ impl Evaluator {
 
     /// Looks of many spots, all of materials that have shaders, from so many metres away.
     pub fn run(&self, pack: &Pack, spots: &[(u32, Spot)], dist: f32) -> Result<Vec<SpotOut>> {
+        self.run_as(pack, spots, dist, OF_POINTS)
+    }
+
+    pub fn run_as(&self, pack: &Pack, spots: &[(u32, Spot)], dist: f32, sizes: [f32; 2]) -> Result<Vec<SpotOut>> {
         let shader = |m: u32| {
             let m = m as usize;
             let s = pack.json.materials[m].surface.as_ref().map_or(0, |s| s.shader);
@@ -367,7 +375,7 @@ impl Evaluator {
             let (s, mirror) = shader(spots[same[0] as usize].0);
             let pipeline = self.pipelines[s][mirror].as_ref().ok_or("shader wasn't built")?;
             for ids in same.chunks(BATCH) {
-                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&spots[i as usize], dist)).collect();
+                let input: Vec<SpotIn> = ids.iter().map(|&i| spot_in(&spots[i as usize], dist, sizes)).collect();
                 for (&i, r) in ids.iter().zip(self.job(pipeline, &input)?) {
                     let bad = r.color.iter().chain(&r.glow).any(|v| !v.is_finite());
                     out[i as usize] = if bad { SpotOut::default() } else { r };
@@ -426,7 +434,7 @@ impl Evaluator {
     }
 }
 
-fn spot_in((material, s): &(u32, Spot), dist: f32) -> SpotIn {
+fn spot_in((material, s): &(u32, Spot), dist: f32, [least, most]: [f32; 2]) -> SpotIn {
     SpotIn {
         pos: s.pos.to_array(),
         material: *material,
@@ -436,7 +444,7 @@ fn spot_in((material, s): &(u32, Spot), dist: f32) -> SpotIn {
         extra: s.extra.to_array(),
         uv: s.uv.to_array(),
         uv_size: s.uv_size,
-        size: s.size.clamp(0.25, 4.0),
+        size: s.size.clamp(least, most),
         origin: s.origin.to_array(),
         sun: s.light[0],
         sky: s.light[1],

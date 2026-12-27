@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readSeen } from "../src/glass.ts";
 import { writeBroken } from "../src/report.ts";
 import { Unfit } from "../src/run.ts";
 import { heldByParent, Steps, takeTurn } from "../src/steps.ts";
+import { temporary } from "../src/temp.ts";
 
-const temp = () => mkdtempSync(join(tmpdir(), "flight-test-"));
+const temp = () => temporary("flight-test-");
 
 test("a wait that never ends is given up, named, and spoken of meanwhile", async () => {
   const said: string[] = [], steps = new Steps((l) => said.push(l), 20);

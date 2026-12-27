@@ -96,6 +96,15 @@ fn data() -> PathBuf {
     std::env::var("WORLD_DATA").expect("WORLD_DATA").into()
 }
 
+/// A folder that is gone when this goes out of use, also when the test fails.
+struct Temp(std::path::PathBuf);
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 #[ignore = "it needs the zone files"]
 fn two_pages_have_every_crate_at_the_same_place() {
@@ -230,6 +239,7 @@ fn a_crate_rides_on_every_real_deck() {
             let at = pose.pos + pose.turn * Vec3::new(x, high, z);
             // The same list with one thing more, for the server too.
             let folder = std::env::temp_dir().join(format!("crates-{}-{number}", real.name));
+            let _gone = Temp(folder.clone());
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).expect("a folder");
             for f in std::fs::read_dir(&data).expect("the folder").flatten() {
@@ -309,7 +319,6 @@ fn a_crate_rides_on_every_real_deck() {
                 real.name,
                 most * 1000.0
             );
-            let _ = std::fs::remove_dir_all(&folder);
         }
     }
     assert_eq!(wrong, 0);

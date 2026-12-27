@@ -47,6 +47,9 @@ pub struct Skies {
     jumped: bool,
     /// Seconds since something of them is missing.
     waited: f32,
+    /// After a jump the engine's own sky, in the colours of the place, stands in at once, and not the one from before. A
+    /// card with little room waits up to `PATIENCE` for clouds, and so long nobody should fly under another zone's sky.
+    plain_first: bool,
 }
 
 /// How much of the neighbour beyond the nearer edge belongs to a place, from 0 to a half.
@@ -106,6 +109,10 @@ fn only(mut skies: [Sky; 4], stays: impl Fn(&Sky) -> bool) -> Option<[Sky; 4]> {
 }
 
 impl Skies {
+    pub fn new(plain_first: bool) -> Skies {
+        Skies { plain_first, ..Skies::default() }
+    }
+
     /// Skies that belong here and aren't whole, or came late and are still on their way in. One that takes longer
     /// than `PATIENCE` may never come: its zone's file can't be had. Nothing else waits for it.
     pub fn unsettled(&self) -> u32 {
@@ -152,10 +159,16 @@ impl Skies {
         };
         let misses = |s: &&Sky| s.share > 0.0 && !is_whole(s.cell);
         self.missing = wanted.iter().filter(misses).count() as u32;
+        let stands_in = self.plain_first && (self.jumped || self.shown[0].plain);
         if self.missing > 0 {
-            wanted = self.until_then(wanted, is_whole);
+            wanted = match stands_in {
+                true => only(wanted, |s| is_whole(s.cell)).unwrap_or(wanted.map(|s| Sky { plain: true, ..s })),
+                false => self.until_then(wanted, is_whole),
+            };
             self.late = true;
         }
+        // All else in the picture is new too, so this one doesn't come softly.
+        let dt = dt.filter(|_| !(stands_in && self.jumped && wanted[0].plain));
         let takes = match (self.late, self.jumped) {
             (false, _) => LEAST,
             (true, true) => JUMPED,
@@ -262,6 +275,22 @@ mod tests {
         let (jumped, flown) = (secs_to_come_in(true), secs_to_come_in(false));
         assert!((0.4..=0.5).contains(&jumped), "{jumped}");
         assert!((1.4..=1.6).contains(&flown), "{flown}");
+    }
+
+    #[test]
+    fn where_room_is_short_a_plain_sky_stands_in_after_a_jump() {
+        let mut s = Skies { plain_first: true, ..at([0, 0], 0.0, 0.0) };
+        s.jump();
+        let own = |c| if c == [0, 0] { Own::Whole } else { Own::NoClouds };
+        s.step([5, 5], [0.0; 2], |_| true, own, Some(1.0 / 60.0));
+        assert_eq!((share(&s, [0, 0]), share(&s, [5, 5]), s.shown[0].plain, s.missing), (0.0, 1.0, true, 1));
+        // The zone's own comes in softly as soon as it's whole, and is then all there is.
+        let most = steps(&mut s, [5, 5], |_| true, 1.0);
+        assert!(most > 0.0 && most < 0.04, "{most}");
+        assert!(!s.shown[0].plain && s.shown[0].share > 0.999 && s.unsettled() == 0);
+        // Who flies over a border keeps the neighbour's until then, as ever.
+        assert_eq!(steps(&mut s, [6, 5], |c| c == [5, 5], 1.0), 0.0);
+        assert!(!s.shown[0].plain && share(&s, [5, 5]) == 1.0);
     }
 
     #[test]

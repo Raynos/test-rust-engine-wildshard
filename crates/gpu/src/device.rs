@@ -6,11 +6,11 @@ use std::rc::Rc;
 use js_sys::Object;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue};
+use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
 
 use crate::js::{get, list, message, now_ms, obj, set};
 use crate::machine::{self, Ours};
-use crate::rows::{PAGE_BYTES, PoolSizes, Setup, TILES_PER_LAYER};
+use crate::rows::{Card, PoolSizes, Setup, TILES_PER_LAYER};
 use format::zone::Blocks;
 
 const KEPT_ERRORS: usize = 8;
@@ -121,6 +121,8 @@ pub struct Gpu {
     pub(crate) small_format: &'static str,
     pub canvas_format: String,
     pub setup: Setup,
+    /// The pages lie in two buffers, since this card binds too little at once.
+    pub(crate) in_two: bool,
     lost: Rc<Cell<bool>>,
     lost_reason: Rc<RefCell<String>>,
     /// The longest the card has kept us waiting for something we sent, in milliseconds.
@@ -128,7 +130,11 @@ pub struct Gpu {
     /// How often in a row `rest` got no answer.
     silent: Cell<u32>,
     pub errors: Rc<RefCell<ErrorLog>>,
+    pub(crate) made: Made,
 }
+
+/// Pipelines that whoever comes later takes as they are, by their names: all heroes and all crowds are drawn alike.
+pub(crate) type Made = Rc<RefCell<std::collections::HashMap<String, JsValue>>>;
 
 /// What `web/worker.js` asked for before this code was here. An adapter opens only one device, so
 /// this gives it once.
@@ -137,6 +143,32 @@ fn early_adapter() -> Option<js_sys::Promise> {
     let asked = get(&global, "earlyAdapter").dyn_into().ok()?;
     set(&global, "earlyAdapter", &JsValue::UNDEFINED);
     Some(asked)
+}
+
+/// A module of any shader that reads the world, as this card needs it.
+pub(crate) fn world_module(device: &GpuDevice, in_two: bool, code: JsValue) -> GpuShaderModule {
+    let code = match code.as_string().filter(|_| in_two) {
+        Some(code) => crate::wgsl::in_two(&code).into(),
+        None => code,
+    };
+    device.create_shader_module(obj(&[("code", code)]).unchecked_ref())
+}
+
+impl Card {
+    /// Of what `web/worker.js` asked for, which `Gpu::open` still opens. None if nobody asked, or nothing came.
+    pub async fn asked() -> Option<Card> {
+        let asked = get(&js_sys::global(), "earlyAdapter").dyn_into().ok()?;
+        let adapter = heard(asked, 1).await.ok()?.ok()?;
+        if adapter.is_null() {
+            return None;
+        }
+        let adapter: GpuAdapter = adapter.unchecked_into();
+        let vendor = adapter.info().vendor().to_lowercase();
+        // A browser may keep the name to itself. Among computers only Apple's chips read ASTC.
+        let apple = vendor.contains("apple")
+            || (vendor.is_empty() && adapter.features().has("texture-compression-astc"));
+        Some(Card { apple })
+    }
 }
 
 impl Gpu {
@@ -194,6 +226,8 @@ impl Gpu {
             return Err(NO_CARD.into());
         }
         let adapter: GpuAdapter = adapter.unchecked_into();
+        let binds = get(&adapter.limits(), "maxStorageBufferBindingSize").as_f64().unwrap_or(0.0);
+        let in_two = sizes.in_two(binds);
         machine::tell(Some(&adapter), None);
 
         let has = |name: &str| adapter.features().has(name) && !setup.lacks.has(name);
@@ -219,7 +253,7 @@ impl Gpu {
             features.push("shader-f16".into());
         }
 
-        let biggest = (sizes.pages as f64 * PAGE_BYTES as f64).max(sizes.indices as f64 * 4.0);
+        let biggest = sizes.biggest(in_two);
         let needs = [
             ("maxBufferSize", biggest),
             ("maxStorageBufferBindingSize", biggest),
@@ -227,6 +261,8 @@ impl Gpu {
                 "maxTextureArrayLayers",
                 sizes.tiles.div_ceil(TILES_PER_LAYER) as f64,
             ),
+            // Several steps use all eight that every card has.
+            ("maxStorageBuffersPerShaderStage", 8.0 + in_two as u32 as f64),
         ];
         let limits = Object::new();
         for (name, need) in needs {
@@ -241,17 +277,17 @@ impl Gpu {
                 return Err(format!("{NEED}{name} of {need}, but it is {have} here"));
             }
             // Never ask for less than the default, or other limits could trip over it.
-            let default: f64 = if name == "maxTextureArrayLayers" {
-                256.0
-            } else {
-                268_435_456.0
+            let default: f64 = match name {
+                "maxTextureArrayLayers" => 256.0,
+                "maxStorageBuffersPerShaderStage" => 8.0,
+                _ => 268_435_456.0,
             };
             set(&limits, name, &need.max(default.min(have)).into());
         }
         // Sent before the card is opened, since that may go wrong.
         let helps = ["shader-f16", "rg11b10ufloat-renderable"];
         let without = helps.into_iter().filter(|f| !has(f)).collect();
-        machine::tell(Some(&adapter), Some(Ours { blocks, sizes, without }));
+        machine::tell(Some(&adapter), Some(Ours { blocks, sizes, in_two, without }));
         let ask = obj(&[
             (
                 "requiredFeatures",
@@ -264,6 +300,13 @@ impl Gpu {
             .await?
             .map_err(|e| format!("the graphics card refused to open: {}", message(&e)))?;
         let device: GpuDevice = device.unchecked_into();
+        // `fresh` comes last, so the helpers get its changed texts.
+        let around = [(setup.makers, include_str!("makers.js")), (setup.fresh, include_str!("fresh.js"))];
+        for (number, code) in around.into_iter().filter(|a| a.0 > 0) {
+            js_sys::Function::new_with_args("device, number", code)
+                .call2(&JsValue::NULL, &device, &number.into())
+                .map_err(|e| message(&e))?;
+        }
 
         let lost = Rc::new(Cell::new(false));
         let lost_reason = Rc::new(RefCell::new(String::new()));
@@ -316,11 +359,13 @@ impl Gpu {
             small_format,
             canvas_format,
             setup,
+            in_two,
             lost,
             lost_reason,
             longest_wait: Rc::default(),
             silent: Cell::default(),
             errors: errors.clone(),
+            made: Made::default(),
         })
     }
 

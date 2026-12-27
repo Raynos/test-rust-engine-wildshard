@@ -79,7 +79,7 @@ pub const SKY: u32 = 1 << 17;
 
 /// Up to 16 texture tiles in a row that load together: one sharpness step of a texture, or
 /// a run of a big one. 12 bytes.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 pub struct TexRef {
     /// Number of its first tile, in the zone's file.

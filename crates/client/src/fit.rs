@@ -34,6 +34,15 @@ const TRIES: [u32; 2] = [5, 160];
 /// So many frames are judged together.
 const FRAMES: u32 = 60;
 
+/// Where so many pictures a second are to be held: the smallest and the first picture, how much it may give way in a second,
+/// and the fewest frames that are judged together. A phone starts in the middle, for a whole picture may take it 140 ms.
+const HELD_SMALLEST: f32 = 0.5;
+const HELD_FIRST: f32 = 0.7;
+const HELD_SMALLER: f32 = 0.1;
+const HELD_FRAMES: u32 = 8;
+/// This part of the time between two pictures is the card's. The rest is for a frame that takes longer than the others.
+const HELD_SHARE: f64 = 0.85;
+
 /// The window's size, or one of the same shape with at most so many pixels.
 pub fn within((width, height): (u32, u32), pixels: f64) -> (u32, u32) {
     let part = (pixels / (width as f64 * height as f64)).sqrt();
@@ -42,6 +51,16 @@ pub fn within((width, height): (u32, u32), pixels: f64) -> (u32, u32) {
     }
     let less = |n: u32| ((n as f64 * part) as u32).max(1);
     (less(width), less(height))
+}
+
+/// A beat of the screen comes this many milliseconds early or late.
+const JITTER: f64 = 3.0;
+
+/// Does this beat of the screen get a picture? `last`: when the last picture was drawn, both in milliseconds. `most`: so
+/// many a second are enough, 0 for all there can be. A phone that draws 45 one second and 25 the next looks worse than
+/// one that always draws 30, and it gets hot. A beat without room for a picture doesn't count, so the next one is due.
+pub fn is_due(now: f64, last: f64, most: f64) -> bool {
+    most <= 0.0 || now - last > 1000.0 / most - JITTER
 }
 
 /// Steers by the time that frames take on the card. Many are judged together, by the quickest:
@@ -53,6 +72,10 @@ pub struct Pace {
     /// The picture's width and height, as a part of the screen's.
     pub part: f32,
     pub smallest: f32,
+    /// It holds so many pictures a second, see `held`, and doesn't just give way to what takes too long.
+    holds: bool,
+    /// The times of the frames that are judged together, where the one in the middle counts.
+    times: Vec<f32>,
     quickest: f32,
     frames: u32,
     seconds: f32,
@@ -79,8 +102,21 @@ pub struct Pace {
 }
 
 impl Pace {
+    /// The largest picture that lets the card draw so many a second. The quickest of many frames says what they cost at
+    /// best, and on a phone that is far from what one gets. So here half of them have to be in time.
+    pub fn held(fps: f64) -> Self {
+        Pace {
+            part: HELD_FIRST,
+            smallest: HELD_FIRST,
+            holds: true,
+            ..Pace::new((1000.0 / fps * HELD_SHARE) as f32)
+        }
+    }
+
     pub fn new(aim: f32) -> Self {
         Pace {
+            holds: false,
+            times: Vec::new(),
             aim,
             part: 1.0,
             smallest: 1.0,
@@ -181,13 +217,20 @@ impl Pace {
             }
             return;
         }
-        if self.seconds < 1.0 || self.frames < FRAMES {
+        let [least, smaller] = if self.holds { [HELD_SMALLEST, HELD_SMALLER] } else { [SMALLEST, SMALLER] };
+        if self.seconds < 1.0 || self.frames < if self.holds { HELD_FRAMES } else { FRAMES } {
             return;
         }
-        let over = self.quickest / self.aim;
+        let half = self.times.len() / 2;
+        let took = match self.holds {
+            true => *self.times.select_nth_unstable_by(half, f32::total_cmp).1,
+            false => self.quickest,
+        };
+        self.times.clear();
+        let over = took / self.aim;
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
         let was = self.part;
-        self.stuck = if over > 1.15 && was == SMALLEST {
+        self.stuck = if over > 1.15 && was == least {
             self.stuck + 1
         } else {
             0
@@ -195,7 +238,7 @@ impl Pace {
         if over > 1.05 {
             // Not every part of a frame shrinks with the picture, so this never goes too far.
             let fits = self.part * (1.0 / over).sqrt();
-            self.part = fits.max(self.part - SMALLER).max(SMALLEST);
+            self.part = fits.max(self.part - smaller).max(least);
         } else if self.part < 1.0 {
             let next = (self.part + LARGER).min(1.0);
             if over * (next / self.part).powi(2) < 0.92 {
@@ -213,12 +256,13 @@ impl Pace {
     /// the picture can give way again. Call `starts_over` with the new canvas.
     pub fn canvas(&self, pixels: f64) -> Option<f64> {
         let fewer = pixels * (SMALLEST * SMALLEST) as f64;
-        (self.stuck >= STUCK && fewer >= FEWEST_PIXELS).then_some(fewer)
+        (!self.holds && self.stuck >= STUCK && fewer >= FEWEST_PIXELS).then_some(fewer)
     }
 
     /// All of a new canvas is drawn. `next` is the number of the first frame on it.
     pub fn starts_over(&mut self, next: u64) {
-        (self.part, self.stuck, self.since) = (1.0, 0, next);
+        (self.part, self.stuck, self.since) = (if self.holds { self.part } else { 1.0 }, 0, next);
+        self.times.clear();
         (self.quickest, self.frames, self.seconds) = (f32::INFINITY, 0, 0.0);
         self.beats = self.beats.map(|_| [0; 2]);
         (self.slow, self.calm, self.tried) = (0, 0, false);
@@ -237,6 +281,9 @@ impl Pace {
         if self.aim > 0.0 && ms > 0.0 && frame >= self.since {
             self.quickest = self.quickest.min(ms);
             self.frames += 1;
+            if self.holds {
+                self.times.push(ms);
+            }
         }
     }
 }
@@ -244,6 +291,60 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone whose card takes `fixed` ms for each picture, and `whole` more for a whole one. Every fourth takes half as
+    /// long again. The picture's part after so many seconds, and pictures in the last ten of them.
+    fn on_a_phone(pace: &mut Pace, fixed: f32, whole: f32, seconds: f32) -> (f32, f32) {
+        let (mut now, mut n, mut late) = (0.0, 1u64, 0);
+        while now < seconds {
+            let ms = (fixed + whole * pace.part * pace.part) * if n % 4 == 0 { 1.5 } else { 1.0 };
+            pace.took(n, ms);
+            pace.passed(ms / 1000.0, n + 1);
+            (now, n) = (now + ms / 1000.0, n + 1);
+            late += (now > seconds - 10.0) as u32;
+        }
+        (pace.part, late as f32 / 10.0)
+    }
+
+    #[test]
+    fn a_phone_gets_the_largest_picture_that_holds_thirty() {
+        // The Village painted, as measured: whole pictures at 14 a second.
+        let (part, fps) = on_a_phone(&mut Pace::held(30.0), 5.0, 65.0, 60.0);
+        assert!((0.54..0.64).contains(&part) && fps > 29.0, "{part}, {fps} a second");
+        // One with little to do has a whole picture, and it takes no more than half a minute.
+        let (part, _) = on_a_phone(&mut Pace::held(30.0), 3.0, 12.0, 30.0);
+        assert_eq!(part, 1.0);
+        // Never under half, however long it takes, and there at once: at four a second that is no more than eight frames
+        // for each step.
+        let mut pace = Pace::held(30.0);
+        assert_eq!(on_a_phone(&mut pace, 150.0, 200.0, 8.0).0, HELD_SMALLEST);
+        assert_eq!(pace.canvas(2_450_000.0), None, "the canvas stays, and with it the names' and the menu's sharpness");
+        // Where it holds, it stays where it is.
+        let mut pace = Pace::held(30.0);
+        on_a_phone(&mut pace, 5.0, 65.0, 60.0);
+        let was = pace.part;
+        on_a_phone(&mut pace, 5.0, 65.0, 30.0);
+        assert!((pace.part - was).abs() < 0.03, "{was} and then {}", pace.part);
+    }
+
+    #[test]
+    fn thirty_a_second_on_every_screen() {
+        let drawn = |beats: f64, most: f64| {
+            let (mut last, mut n) = (-1e9, 0);
+            for i in 0..(beats as u32 * 10) {
+                // Beats are never quite on time.
+                let now = i as f64 * 1000.0 / beats + [0.0, 1.2, -1.1][i as usize % 3];
+                if is_due(now, last, most) {
+                    (last, n) = (now, n + 1);
+                }
+            }
+            n / 10
+        };
+        assert_eq!([60.0, 90.0, 120.0].map(|beats| drawn(beats, 30.0)), [30; 3]);
+        assert_eq!(drawn(60.0, 0.0), 60);
+        // A slower screen gets all it can show.
+        assert_eq!(drawn(24.0, 30.0), 24);
+    }
 
     const FRAME: f32 = 1.0 / 60.0;
 

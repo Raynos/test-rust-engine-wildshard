@@ -15,7 +15,7 @@ use web_sys::{GpuPipelineLayout, GpuRenderPipeline};
 use crate::device::Gpu;
 use crate::js::{Answer, callback, get, list, message, now_ms, obj, set, with_halves};
 use crate::scheduler::*;
-use crate::wgsl::{Alpha, Uses, Variant};
+use crate::wgsl::{Alpha, Uses, Variant, comes_softly};
 
 /// Finished jobs waiting to be read. At most one can finish its hidden draw in each frame.
 const JOB_LOG: usize = 64;
@@ -158,7 +158,7 @@ struct Browser {
     device: web_sys::GpuDevice,
     /// One for each `Variant::bits`, then the sky's.
     descriptors: Vec<WorldDescriptor>,
-    module_descriptor: js_sys::Object,
+    in_two: bool,
     halves: bool,
     jobs: Vec<Job>,
     inbox: Inbox,
@@ -195,7 +195,7 @@ impl Browser {
                 .map(descriptor)
                 .chain([WorldDescriptor::sky(gpu, layout)])
                 .collect(),
-            module_descriptor: obj(&[]),
+            in_two: gpu.in_two,
             halves: gpu.has_f16,
             jobs: (0..outstanding).map(make_job).collect(),
             inbox,
@@ -217,6 +217,8 @@ pub struct PipelineManager {
     /// One place for each scheduler entry.
     pipelines: Box<[Option<GpuRenderPipeline>]>,
     code: Box<[Option<JsString>]>,
+    /// What is cut out was painted before, and changes over softly: `wgsl::comes_softly`.
+    pub(crate) softly: bool,
     records: Box<[JobRecord]>,
     /// Hidden draws the graphics card hasn't finished, with the submit they went in.
     warming: Vec<(Ticket, u64)>,
@@ -224,6 +226,23 @@ pub struct PipelineManager {
     last_error: Option<String>,
     /// Nobody flies yet, so a frame may be late.
     hurries: bool,
+    /// Pictures keep coming late. Then what something else stands in for waits: after each one, for as long as that took.
+    /// Making shaders warms a phone, and a hot one has less than half its power for the pictures.
+    pub is_late: bool,
+    /// Until then nothing of that kind is begun while pictures are late, in milliseconds.
+    calm_until: f64,
+}
+
+/// The longest rest: one may have waited behind the heroes' shaders, too. A hot iPhone 13 takes 3 to 5 s for one.
+const CALM_MOST_MS: f64 = 6000.0;
+
+/// For what is cut out a look that zones share stands in until it is there (`comes_softly`), and for a sky its neighbour's.
+fn can_wait(variant: u8) -> bool {
+    variant & SKY != 0 || is_cut_out(variant)
+}
+
+fn is_cut_out(variant: u8) -> bool {
+    variant & SKY == 0 && Variant::from_bits(variant & 7).alpha == Alpha::Mask
 }
 
 impl PipelineManager {
@@ -233,11 +252,14 @@ impl PipelineManager {
             browser: Browser::new(gpu, layout, limits.outstanding),
             pipelines: vec![None; limits.table].into(),
             code: vec![None; limits.table].into(),
+            softly: false,
             records: vec![JobRecord::default(); limits.table].into(),
             warming: Vec::with_capacity(limits.live),
             log: VecDeque::with_capacity(JOB_LOG),
             last_error: None,
             hurries: true,
+            is_late: false,
+            calm_until: 0.0,
         }
     }
 
@@ -406,6 +428,9 @@ impl PipelineManager {
                 self.pipelines[i] = done.result.ok();
                 self.records[i].finished = done.at;
                 self.records[i].finish_cost = (now_ms() - begin) as f32;
+                if self.scheduler.key(ticket.handle).is_some_and(|k| can_wait(k.variant)) {
+                    self.calm_until = begin + (done.at - self.records[i].started).min(CALM_MOST_MS);
+                }
             }
             Finish::Stale => {}
             Finish::Failed => {
@@ -435,7 +460,8 @@ impl PipelineManager {
         let Some(job) = self.browser.jobs.iter().position(|j| j.ticket.is_none()) else {
             return false;
         };
-        let Some(start) = self.scheduler.next_start(frame) else {
+        let rests = self.softly && self.is_late && begin < self.calm_until;
+        let Some(start) = self.scheduler.next_start_of(frame, |key| !rests || !can_wait(key.variant)) else {
             return false;
         };
         if let Some(old) = start.evict {
@@ -451,11 +477,12 @@ impl PipelineManager {
         let code = uses
             .changes()
             .fold(code.clone(), |code, (from, to)| code.replace(from, to));
+        let code = match self.softly && is_cut_out(key.variant) {
+            true => comes_softly().iter().fold(code, |code, (from, to)| code.replace(from, to)),
+            false => code,
+        };
         let b = &mut self.browser;
-        set(&b.module_descriptor, "code", &with_halves(b.halves, code));
-        let module = b
-            .device
-            .create_shader_module(b.module_descriptor.unchecked_ref());
+        let module = crate::device::world_module(&b.device, b.in_two, with_halves(b.halves, code).into());
         let d = &b.descriptors[(key.variant & ((1 << USES) - 1)) as usize];
         d.set_module(&module);
         let promise = b

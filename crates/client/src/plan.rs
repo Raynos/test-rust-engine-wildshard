@@ -10,7 +10,7 @@ use format::zone::today::{self, Maker, Order, Pack, Trouble};
 use format::{Model, NONE, PAGE_SIZE, PageEntry, PageLimits, SEGMENT_PAGES, Segment, U64};
 
 use crate::zone::{
-    COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, note_ball, patch, words as list_from,
+    COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, WEARS_AT, Wears, note_ball, patch, words as list_from,
 };
 
 /// Unpacked segments kept in case a neighbour is asked for next: up to 4 MiB. Segments of a
@@ -47,11 +47,11 @@ pub struct Kit {
 }
 
 impl Kit {
-    pub fn new(limits: PageLimits, models: &[Model], today: Option<&today::Kit>) -> Kit {
+    pub fn new(limits: PageLimits, models: &[Model], today: Option<today::Kit>) -> Kit {
         Kit {
             limits,
             balls: models.iter().map(|m| m.sphere).collect(),
-            today: today.cloned().unwrap_or_default(),
+            today: today.unwrap_or_default(),
         }
     }
 
@@ -334,6 +334,7 @@ impl Bench {
                 if let Some(a) = around {
                     write_head(head, a)?;
                 }
+                let mut wears = Wears::default();
                 let rooms = room.as_chunks_mut::<{ PAGE_SIZE / 4 }>().0;
                 for (i, ((entry, sheet), to)) in pages.iter().zip(rooms).enumerate() {
                     let number = self.page(zone, kit, sheet, read, to)?;
@@ -345,10 +346,11 @@ impl Bench {
                             NONE => NONE,
                             first => first + i as u32,
                         };
-                        patch(to, a, part).map_err(|e| bad(&e))?;
+                        patch(to, a, part, &mut wears).map_err(|e| bad(&e))?;
                         note_ball(to, &kit.balls);
                     }
                 }
+                head[WEARS_AT / 4..].copy_from_slice(&wears);
                 Ok(out)
             }
             Plan::Tiles(tiles, blocks) => {
@@ -466,7 +468,7 @@ fn write_head(out: &mut [u32], a: &Around) -> Result<(), Wrong> {
     let most = [
         MOST_KIDS,
         (COARSER_AT - TEXTURES_AT) / 12,
-        (PAGES_AT - COARSER_AT) / 32,
+        (WEARS_AT - COARSER_AT) / 32,
     ];
     let counts = [a.kids.len(), a.textures.len(), a.coarser.len()];
     if counts.iter().zip(most).any(|(n, most)| *n > most) {

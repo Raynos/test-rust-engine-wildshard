@@ -26,7 +26,7 @@ const laid = () => { const old = folder(OLD), data = folder(NEW); lay(old, data,
 const wrong = (data: string, release?: number) => wrongNames(data, release, before, '-43');
 
 test('only the names of the world and the tables get the release, and only once', () => {
-  for (const [is, will] of [['world.wsworld', 'world-43.wsworld'], ['world.kinds', 'world-43.kinds'], ['pine-hollow.tables', 'pine-hollow-43.tables'], ['world-43.ways', 'world-43.ways']] as const) assert.equal(named(is, '-43'), will);
+  for (const [is, will] of [['world.wsworld', 'world-43.wsworld'], ['village.floor', 'village-43.floor'], ['world.kinds', 'world-43.kinds'], ['pine-hollow.tables', 'pine-hollow-43.tables'], ['world-43.ways', 'world-43.ways']] as const) assert.equal(named(is, '-43'), will);
   for (const name of ['village.wshard', 'rook.wshero', 'music-roads.m4a', 'begin.1f.bin', 'worlds.json']) assert.equal(named(name, '-43'), name);
   assert.equal(named('world.kinds', ''), 'world.kinds');
 });

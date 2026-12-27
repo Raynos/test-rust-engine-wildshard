@@ -22,12 +22,12 @@ use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
-use crate::camera::{Camera, Edge, Input, WorldPos, keys};
+use crate::camera::{Camera, Edge, Input, WorldPos, further, keys, wider};
 use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
-use crate::fit::{Pace, within};
+use crate::fit::{Pace, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
 use crate::hero::{GONE, LOADS, OnFoot, Walks};
 use crate::hiding::{Hiding, Trunks};
@@ -36,12 +36,14 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::needs::Shaders;
 use crate::others::Other;
-use crate::params::{Choice, Mode, Params};
+use crate::params::{Choice, Mode, Params, loaders_of, makers_of};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part};
-use crate::share::{Share, Taken};
+use crate::share::{Machine, Share, Taken};
 use crate::shared::{In, Shared};
+use crate::strain::Strain;
 use crate::shown::Shown;
 use crate::source::Recipe;
 use crate::steeds::Steed;
@@ -65,6 +67,12 @@ const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
 /// so nobody sees the shape of one.
 const PLANT_ERROR: f32 = 6.0;
+/// Seconds from one picture to the next on most screens.
+const BEAT: f32 = 1.0 / 60.0;
+/// Nobody knows of a turn before its first picture, and the world for that is drawn already. But a finger goes down a moment
+/// before it moves: for so many milliseconds the world looks further, by these radians across and up.
+const TOUCHED_MS: f64 = 500.0;
+const TOUCHED: [f32; 2] = [0.045, 0.02];
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
@@ -279,6 +287,9 @@ struct App {
     ahead: Follows,
     route_time: f64,
     last_raf: f64,
+    strain: Strain,
+    /// The beat of the last picture that was sent to the card.
+    drawn_raf: f64,
     /// Where the time of this frame went.
     parts: Parts,
     rows: usize,
@@ -343,6 +354,19 @@ struct App {
     lose_near: bool,
     /// Size of the picture for tests, whatever the frames take.
     part: Option<f32>,
+    /// So many calls more in each picture that write to the card: `Pools::write_for_nothing`.
+    writes: u32,
+    /// `Params::between`, or what a test says, and so many pictures ago the world was drawn.
+    between: u32,
+    whole_ago: u32,
+    /// The camera of the frame before.
+    was_at: Option<(WorldPos, Quat)>,
+    /// `In::Touched` as it was, and when it last went up.
+    touched: (i32, f64),
+    /// Where the lift or ferry was that carried them in the frame before.
+    was_on: Option<Vec3>,
+    /// `Params::early`, or what a test says.
+    early: bool,
     /// Judge detail from here and not from the camera.
     detail_from: Option<WorldPos>,
     hiding: Hiding,
@@ -431,7 +455,17 @@ impl App {
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
+            self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
+            self.early = n("early").map_or(self.params.early, |e| e != 0.0);
+            self.writes = n("writes").map_or(0, |n| n.clamp(0.0, 5000.0) as u32);
+            if let Some(w) = &mut self.world {
+                // Nothing is asked for and nothing copied any more, and at most so many KiB in a picture.
+                w.try_out(n("hold").is_some_and(|h| h != 0.0), n("send").map_or(0, |k| k as u32 * 1024), n("lead").map(|s| s.clamp(0.0, 4.0) as f32), n("behind").map(|h| h.clamp(0.0, 2.0) as f32));
+                w.swift = n("swift").map_or(self.params.swift_on(self.taken.share), |s| s.clamp(0.25, 1.0) as f32);
+            }
             if let Some(r) = &mut self.renderer {
+                r.skip = n("skip").map_or(0, |bits| bits as u32);
+                r.repeat = n("repeat").map_or(1, |n| n.clamp(1.0, 16.0) as u32);
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
             self.modes.push(id);
@@ -947,6 +981,14 @@ impl App {
             _ => all_ready,
         };
         self.put(Now::CanFly, fit as u8 as f64);
+        if let Some(r) = &mut self.renderer {
+            if r.can_draw() && (fit || self.world.is_none()) {
+                r.make_rest();
+            }
+            if let Some(why) = r.wrong() {
+                fail(&self.scope, &self.shared, &why);
+            }
+        }
         self.loaded |= all_ready;
         if let Some(r) = &self.renderer {
             r.run_clock(self.taken.clock && self.loaded);
@@ -1078,6 +1120,11 @@ impl App {
         let gap = (raf - self.last_raf) / 1000.0;
         let dt = gap.clamp(0.0, 0.1) as f32;
         self.last_raf = raf;
+        let due = if self.params.fps > 0.0 { 1.0 / self.params.fps as f32 } else { BEAT };
+        let is_late = self.strain.took(gap as f32, due.max(BEAT));
+        if let Some(r) = &mut self.renderer {
+            r.pipelines.is_late = is_late;
+        }
         self.parts.begin(start);
         self.time = if self.still {
             self.still_at
@@ -1275,6 +1322,8 @@ impl App {
         if let Some(why) = self.over_heads.go(r, others, here, scale) {
             tell(&self.scope, "warning", &why);
         }
+        // The last picture once more, from here? Then the world stands still for it, and nothing is chosen or copied.
+        let moves = self.whole_ago + 1 < self.between && !self.still && r.has_room() && r.may_move(here.cell, here.pos, turn);
         if let Some(w) = &mut self.world
             && r.has_room()
         {
@@ -1292,7 +1341,11 @@ impl App {
             let eye = self.detail_from.unwrap_or(here);
             self.parts.was(part::MOVE, now_ms());
             let times = [raf / 1000.0, self.shown_time, self.clock];
-            w.update(r, [here, eye], times, &mut self.parts);
+            if !moves {
+                // Else that was for a picture that isn't between two worlds after all.
+                w.update_rest(r, &mut self.parts);
+                w.update(r, [here, eye], times, &mut self.parts, self.early);
+            }
         }
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
@@ -1386,8 +1439,9 @@ impl App {
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
             ),
+            blades: self.params.blades,
         };
-        if let Some(w) = &mut world {
+        if let Some(w) = world.as_mut().filter(|_| !moves) {
             let (width, height) = r.size();
             let planes = view.row(width, height).planes;
             let px = height as f32 * 0.5 / (view.fov_y * 0.5).tan();
@@ -1395,10 +1449,58 @@ impl App {
         }
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
-        let report = r.draw(&view, self.sent + 1);
+        r.pools.write_for_nothing(&r.gpu, self.writes);
+        // Pictures for comparing are of one moment. And what one sees through leaves no depth, so the water that somebody is in
+        // would lie under them: then each picture is drawn with its world.
+        let feet = self.camera.at.pos.y - touch::EYES;
+        let is_wet = self.walking && self.hero.water(r).is_some_and(|water| water > feet);
+        // A lift or a ferry is the world's too, and that is drawn half as often: it would shake under their feet. A board, a
+        // mount and a ship belong to the bodies.
+        let on = self.feet.deck().filter(|d| self.walking && !d.0.is_ship()).map(|d| d.2.pos);
+        let is_carried = on.zip(self.was_on).is_some_and(|(on, was)| on.distance(was) > 1e-4);
+        self.was_on = on;
+        r.apart = self.between > 1 && !self.still && !is_wet && !is_carried;
+        // What is drawn now is seen in the pictures after this one, so it is drawn from where the camera is in the middle of
+        // them. If it goes another way after all, less than it has moved has to be drawn out at the picture's edge.
+        let times = (self.between as f32 + 1.0) / 2.0 * (BEAT / dt).min(1.0);
+        let (at, rotation) = further(self.was_at.unwrap_or((here, turn)), (here, turn), times);
+        self.was_at = Some((here, turn));
+        // Half a picture's way is still missing on one side or the other, and a hand never goes on quite as it went. So the
+        // world's picture is wider then. A step to the side counts as with something three metres away.
+        let (width, height) = r.size();
+        let off = (self.between as f32 - 1.0) / (self.between as f32 + 1.0) * 1.5;
+        let [ahead, step] = [rotation * Vec3::NEG_Z, at.from(here)].map(|v| turn.inverse() * v);
+        let beside = [(ahead.x.abs(), step.x), (ahead.y.abs(), step.y)].map(|(a, s)| (a + s.abs() / 3.0) * off);
+        let touched = self.shared.load(In::Touched);
+        if touched != self.touched.0 {
+            self.touched = (touched, raf);
+        }
+        let least = if raf - self.touched.1 < TOUCHED_MS { TOUCHED } else { [0.0; 2] };
+        let beside = [beside[0].max(least[0]), beside[1].max(least[1])];
+        let fov_y = wider(view.fov_y, width as f32 / height as f32, beside);
+        let next = View { cell: at.cell, pos: at.pos, rotation, fov_y, ..view };
+        let moved = if moves { r.draw_between(&view) } else { None };
+        self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
+        let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
+        if report.drawn {
+            self.drawn_raf = raf;
+        }
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r)) && self.thin.is_calm();
+        // The picture after a new world has time for it: that draws none.
+        let later = r.apart && report.drawn && self.whole_ago == 0;
+        if let Some(w) = self.world.as_mut().filter(|_| !later) {
+            let before = r.pools.written();
+            w.update_rest(r, &mut self.parts);
+            if r.apart && r.pools.written() > before {
+                r.send_written();
+            }
+            if let Some(why) = w.floor_wrong() {
+                tell(&self.scope, "warning", &why);
+            }
+        }
+        let world = self.world.as_ref();
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
         let errors = r.gpu.errors.borrow().count;
@@ -1457,7 +1559,7 @@ impl App {
                 self.shared.put(now, v as f64);
             }
             if n == s.frame {
-                let at = (row % frame::ROWS * frame::COLUMNS) as u32;
+                let at = (row % self.shared.frames_kept() * frame::COLUMNS) as u32;
                 for (c, v) in [
                     (frame::GPU, s.total),
                     (frame::GPU_WARM, s.warm),
@@ -1482,7 +1584,7 @@ impl App {
             if !self.taken.clock {
                 self.pace.answered(frame, r.busy(self.done_seen) as f32);
             }
-            let at = (row % frame::ROWS * frame::COLUMNS + frame::DONE) as u32;
+            let at = (row % self.shared.frames_kept() * frame::COLUMNS + frame::DONE) as u32;
             self.shared.frames.set_index(at, r.done_at(self.done_seen));
         }
         if report.drawn {
@@ -1521,6 +1623,7 @@ impl App {
             (flag::READY, report.work.became_ready > 0),
             (flag::SKIPPED, !report.drawn),
             (flag::FIRST_USE, first_use),
+            (flag::MOVED, report.drawn && self.whole_ago > 0),
         ] {
             flags |= if on { bit } else { 0 };
         }
@@ -1544,7 +1647,7 @@ impl App {
         self.parts.was(part::REST, end);
         row[frame::PART..].copy_from_slice(&self.parts.ms);
         row[frame::CPU] = end - start;
-        Shared::put_row(&self.shared.frames, self.rows % frame::ROWS, &row);
+        Shared::put_row(&self.shared.frames, self.rows % self.shared.frames_kept(), &row);
         self.rows += 1;
         self.put(Now::Frames, self.rows as f64);
         true
@@ -1677,6 +1780,7 @@ impl App {
             (Now::CutLeft, s.cut_left as f64),
             (Now::WantLeft, s.want_left as f64),
             (Now::Written, r.pools.written()),
+            (Now::Writes, r.pools.writes()),
             (Now::PoolBytes, r.pools.bytes() as f64),
             (Now::LongestWait, r.gpu.longest_wait()),
             (Now::NearPx, s.near_px[0].max(s.near_px[1]) as f64),
@@ -1723,8 +1827,10 @@ impl App {
 /// The window's size in real pixels, but no more than `most` of them. A size from the address
 /// stands as it is.
 fn wanted_size(shared: &Shared, p: &Params, most: f64) -> (u32, u32) {
+    let ratio = shared.load(In::Ratio).max(100) as f32 / 100.0;
+    let part = p.scale * if p.density > 0.0 { (p.density / ratio).min(1.0) } else { 1.0 };
     let size = |fixed: Option<u32>, place| {
-        fixed.unwrap_or((shared.load(place).max(16) as f32 * p.scale) as u32)
+        fixed.unwrap_or((shared.load(place).max(16) as f32 * part).round() as u32)
     };
     let all = (size(p.width, In::Width), size(p.height, In::Height));
     match (p.width, p.height) {
@@ -1834,15 +1940,14 @@ async fn restart(app: Rc<RefCell<App>>) {
     }
     let (sizes, size, taken) = {
         let a = app.borrow();
-        let sizes = a.taken.share.sizes();
+        let sizes = a.params.sizes(a.taken.share);
         let size = wanted_size(&a.shared, &a.params, a.most_pixels);
         a.put(Now::PoolBytes, sizes.bytes() as f64);
         a.put(Now::Width, size.0 as f64);
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let block = old.counter_block();
-    let setup = Setup { lacks: params.lacks, ..taken.setup(params.aa) };
+    let (block, setup) = (old.counter_block(), Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -1854,7 +1959,8 @@ async fn restart(app: Rc<RefCell<App>>) {
         let mut r = old.reopen(blame, !on_purpose, sizes, size, setup).await?;
         let filled = match &mut world {
             Some(w) => {
-                w.own_shaders = taken.own_shaders();
+                w.own_shaders = Shaders::of(taken.own_shaders(), params.painted);
+                w.swift = params.swift_on(taken.share); // the pools may be smaller now
                 w.refill(&mut r).await
             }
             None => fill(&mut r, &params, &groups).map(|_| ()),
@@ -1907,8 +2013,13 @@ async fn run(
     shared: &Shared,
     data: &JsValue,
 ) -> Result<(), String> {
-    let mut params = Params::parse(&get(data, "query").as_string().unwrap_or_default())?;
+    let word = |name| get(data, name).as_string().unwrap_or_default();
+    let mut params = Params::on_page(&word("query"), get(data, "low").is_truthy(), &word("picked"))?;
     params.made = get(data, "made").as_string().unwrap_or_default();
+    let navigator = get(scope, "navigator");
+    let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
+    params.makers.get_or_insert(makers_of(&browser));
+    params.loaders.get_or_insert(loaders_of(&browser, params.low));
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
@@ -1919,35 +2030,38 @@ async fn run(
         .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
     tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
-    let memory = get(&get(scope, "navigator"), "deviceMemory").as_f64();
+    let memory = get(&navigator, "deviceMemory").as_f64();
     let phone = get(data, "phone").is_truthy();
+    // The files come in while the card gets ready.
+    let loading = params
+        .real()
+        .then(|| Loading::start(&params, &get(data, "steps")))
+        .transpose()?;
+    let card = gpu::rows::Card::asked().await;
+    let machine = Machine { memory, phone, card };
     let known = get(data, "known").as_string();
     let died = get(data, "died").as_string();
     let (mut taken, news) = match params.pools {
         Some(share) => (Taken::new(share, params.clock, known.as_deref()), None),
-        None => Taken::begin(memory, phone, params.clock, known.as_deref(), died.as_deref()),
+        None => Taken::begin(machine, params.clock, known.as_deref(), died.as_deref()),
     };
     if let Some(news) = news {
         tell(scope, "known", &news);
     }
     let limits = Limits {
         live: params.cap,
-        outstanding: params.compiles,
+        // A helper makes them one after another, and which is next is better said as late as can be.
+        outstanding: if params.makers > Some(0) { 1 } else { params.compiles },
         ..Limits::default()
     };
-    // The files come in while the card gets ready.
-    let loading = params
-        .real()
-        .then(|| Loading::start(&params, &get(data, "steps")))
-        .transpose()?;
     let mut size;
     let mut renderer = loop {
         tell(scope, "pools", taken.share.name());
         tell(scope, "takes", &taken.says());
         size = wanted_size(shared, &params, taken.share.pixels());
-        let (canvas, sizes) = (canvas.clone(), taken.share.sizes());
+        let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { lacks: params.lacks, ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
@@ -1957,11 +2071,17 @@ async fn run(
         }
     };
     renderer.most_in_flight = 1; // until everything is in, see `progress`
+    (renderer.stop, renderer.reads) = (params.stop, u64::from(params.reads));
+    renderer.edges = params.edges;
+    renderer.shares_cuts = params.shared && params.floors;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {
-        let world = match World::open(&params, &mut renderer, loading, taken.own_shaders()).await {
-            Ok(w) => w,
+        let world = match World::open(&params, &mut renderer, loading, Shaders::of(taken.own_shaders(), params.painted)).await {
+            Ok(mut w) => {
+                w.swift = params.swift_on(taken.share);
+                w
+            }
             Err(e) => {
                 let Some(why) = renderer.gpu.lost() else {
                     return Err(e);
@@ -2027,7 +2147,7 @@ async fn run(
     for (n, v) in [
         (Now::Width, size.0 as f64),
         (Now::Height, size.1 as f64),
-        (Now::PoolBytes, taken.share.sizes().bytes() as f64),
+        (Now::PoolBytes, params.sizes(taken.share).bytes() as f64),
         (Now::TargetBytes, renderer.target_bytes() as f64),
         (Now::SceneTriangles, triangles as f64),
         (Now::Lists, renderer.lists() as f64),
@@ -2097,6 +2217,8 @@ async fn run(
         ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
+        strain: Strain::default(),
+        drawn_raf: 0.0,
         parts: Parts::default(),
         rows: 0,
         job_rows: 0,
@@ -2124,7 +2246,7 @@ async fn run(
         lost_rows: 0.0,
         crowded: 0.0,
         copies_lowest: 1.0,
-        pace: Pace::new(params.ms),
+        pace: if params.hold > 0.0 { Pace::held(params.hold) } else { Pace::new(params.ms) },
         canvas: Canvas::default(),
         most_pixels: taken.share.pixels(),
         test: (params.hide, params.within),
@@ -2140,6 +2262,13 @@ async fn run(
         show_missing: false,
         lose_near: false,
         part: None,
+        writes: 0,
+        between: params.between,
+        whole_ago: 0,
+        was_at: None,
+        touched: (0, f64::NEG_INFINITY),
+        was_on: None,
+        early: params.early,
         detail_from: None,
         hiding: Hiding::default(),
         thin: Thin::default(),
@@ -2158,6 +2287,9 @@ async fn run(
         a.beat = (a.beat.0 + 1.0, start);
         a.put(Now::Beat, a.beat.0);
         a.ask_for_frame();
+        if !is_due(raf, a.drawn_raf, a.params.fps) {
+            return;
+        }
         if let (Some(after), Some(since)) = (a.lose, a.measuring_since)
             && raf - since >= after * 1000.0
         {

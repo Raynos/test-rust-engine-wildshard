@@ -1,0 +1,64 @@
+# Low: how the engine runs on phones
+
+For a plain Galaxy S24 with either chip first, an iPhone 13 beside it, and then as far down as it goes,
+to a Galaxy S10. The same zones, shaders and files as everywhere, only less of them at once.
+**Nobody has tried this on an Android phone yet.** What a phone can't hold gets coarser. It never gets a hole.
+
+## What stops a phone
+
+| Phone            | What stops it                        | Our answer         |
+|------------------|--------------------------------------|--------------------|
+| S24, Snapdragon  | binds 128 MiB at once, we wanted 393 | pages in 2 buffers |
+| S24, Exynos      | Chrome has WebGPU off for its chip   | none, page says so |
+| S10 and its like | Chrome or its driver, by chip        | page says which    |
+| iPhone 13        | Safari ends a page at 1.5 GB in all  | 395 MB of buffers  |
+
+## The sizes
+
+`crates/client/src/share.rs` picks one before the card opens, and goes one down when the card refuses,
+when it is lost twice, or when the last visit died while loading.
+
+| Size     |  Pages | Tiles | In all | Who starts with it                 |
+|----------|-------:|------:|-------:|------------------------------------|
+| `phone`  | 16,384 | 6,144 | 472 MB | phones whose chip isn't Apple's    |
+| `iphone` | 12,288 | 6,144 | 395 MB | iPhones, and phones nobody knows   |
+| `tiny`   |  4,096 | 1,024 | 176 MB | nobody: the last way out, in lumps |
+
+Every other list holds at least twice the most that the ten zones put into it. Should one be full, what is farthest
+is left out, and the phone sends a report.
+
+- **Two buffers for pages.** Where a card binds less than all pages take, they lie in two buffers of 128 MiB
+  at most, and each shader's text is changed for it as its module is made (`wgsl::in_two`). A word of a page
+  then costs one comparison more. Every other card gets the text it always got. It takes nine storage buffers
+  in a stage instead of eight.
+- **Rows of pixels.** Detail is asked for the rows that are really drawn, but never for more than `pages / 25`:
+  491 with `iphone` and 655 with `phone`. More rows only make everything coarser, since the pages don't get more.
+
+## What Low draws
+
+The aim: 60 pictures a second, steady through three minutes of flight. The menu has Low, High and Custom, and
+Custom has switches for plants, shadow, glow and smooth edges. One sample a pixel and the lists are built;
+the rest is being built and tried on an iPhone 13.
+
+Beside it what starwild.io does, a game in the browser that runs well on phones.
+
+| What              | Low                                 | starwild.io        |
+|-------------------|-------------------------------------|--------------------|
+| Pictures a second | 60 at most, and steady              | not known          |
+| Pixels drawn      | 1 to 2 for a CSS pixel, by speed    | 1.15 each way      |
+| Smooth edges      | none, one sample for each pixel     | none               |
+| Glow              | a switch                            | none               |
+| Shadow of the sun | none                                | small map, 2 taps  |
+| Plants            | nearer to the eye, and fewer        | 0.35 of them       |
+| Far away          | far shapes, to the horizon          | ends at 1,800 m    |
+| Shaders of a zone | its own near by, else painted look  | not known          |
+| To download       | the first picture's zones, then on  | 1.9 MB, land 10 MB |
+
+When a phone is too slow, it shall step down by itself in this order: size of the picture, detail of what is
+far, plants. It goes back up slowly. Whoever picks a setting by hand keeps it.
+
+## What we would like to know from a phone
+
+Every failure sends a report by itself, with the chip and its limits, never the phone's model. In this order:
+does it open, which size did it end with, how long is a picture on the card, and does it get slower after ten
+minutes, when it is warm.

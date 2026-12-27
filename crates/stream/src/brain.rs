@@ -6,9 +6,10 @@ use crate::gaps::Fill;
 use crate::nearest::{Nearest, Stands};
 use crate::winners::Winners;
 use crate::seats::{Needing, Needs, RUNGS, Seats};
-use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, Placement, TexRef, WorldSource, ZoneInfo};
+use crate::meta::{BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, Placement, WorldSource, ZoneInfo};
 use crate::pool::{Chunks, Pool, State, Table};
 use crate::pos::{Box3, V3, WorldPos, box_dist, len, top_speed, travel};
+use crate::runs::{Run, Walk};
 use crate::shaders::{LIVE_AT, ShaderInput, Shaders};
 use crate::steer::Sizes;
 use crate::wheel::{Due, NONE, Wheel};
@@ -87,6 +88,11 @@ pub struct Config {
     pub lead_s: f32,
     /// The same margin for texture tiles.
     pub tile_lead_s: f32,
+    /// Metres a second. Above 0 both leads go by the speed really flown, but no less than this, and not by top speed: near
+    /// the ground that is 100 m/s, also for somebody who walks. It grows at once and goes slowly, by `PACE_GOES`.
+    pub least_pace: f32,
+    /// A trial: no group is loaded whose error is smaller than so many metres, as if the cook had left it out. 0: all are.
+    pub finest: f32,
     /// And for near pages, at the speed flown and not at top speed: they fill more of the pool than
     /// anything else at eye height.
     pub near_lead_s: f32,
@@ -108,10 +114,14 @@ pub struct Config {
     /// How much of a loss of quality far detail takes before near detail does, 0 to 1.
     pub far_first: f32,
     pub want_budget: u32,
-    /// What a frame of 1/120 s may take of the processor, in nanoseconds of a laptop's fast core. A longer
-    /// frame may take up to twice that. What is left over goes on in the next one. It is reckoned from
-    /// how much there is to do, not timed. 0: only the budgets above hold.
+    /// A try with another ceiling than [`CEILING_NS`]: what a frame of 1/120 s may take of the processor, in
+    /// nanoseconds of a laptop's fast core. A longer frame may take up to twice that. It is reckoned from how much
+    /// there is to do, not timed. 0: the ceiling holds.
     pub slice_ns: u32,
+    /// For trials: nothing is asked for and nothing copied, and at most so many bytes copied in a frame, however long it
+    /// is. 0: as many as `frame_bytes` says.
+    pub hold: bool,
+    pub most_copied: u32,
     /// The most that `quality` loses and gains in a second of flight, as a share of itself.
     /// Nobody should see detail change by itself.
     pub coarser_per_s: f32,
@@ -157,6 +167,9 @@ pub struct Config {
     pub fill_gaps: Fill,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
+    /// The least it gives in flight, and until [`crate::steer::STOOD_S`] after: what nobody sees then isn't loaded so fine.
+    /// Turning on the spot isn't flight. 0: no other least.
+    pub behind_in_flight: f32,
     pub sabotage: Sabotage,
 }
 
@@ -181,6 +194,8 @@ impl Config {
             lead_mul: 1.0,
             lead_s: 1.0,
             tile_lead_s: 1.0,
+            least_pace: 0.0,
+            finest: 0.0,
             near_lead_s: 1.0,
             // The queue (56 groups at 11 a second) plus the last compile's own 1.6 s.
             ahead_s: 6.5,
@@ -193,6 +208,8 @@ impl Config {
             far_first: 0.75,
             want_budget: 3072,
             slice_ns: 0,
+            hold: false,
+            most_copied: 0,
             coarser_per_s: 0.04,
             finer_per_s: 0.03,
             back_px_per_s: 0.0,
@@ -210,6 +227,7 @@ impl Config {
             view_first: false,
             fill_gaps: Fill::InTurns,
             behind: crate::winners::BEHIND,
+            behind_in_flight: 0.0,
             sabotage: Sabotage::None,
         }
     }
@@ -373,6 +391,21 @@ pub(crate) const UNSEEN: u8 = 128;
 pub(crate) const MAX_PARENTS_BITS: u32 = 5;
 /// Marks a tile's asset: `load::TILE`.
 pub(crate) const TILE_MARK: u32 = crate::load::TILE;
+
+/// A group of pages that is needed: see `Brain::spread`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spread {
+    /// Metres to the nearest place that needs it.
+    pub away: f32,
+    /// Metres that it is wrong by.
+    pub error: f32,
+    pub pages: u32,
+    pub triangles: u32,
+    /// In view from any of those places. Drawn at any of them: finer ones don't replace all of it. Part of a model.
+    pub seen: bool,
+    pub drawn: bool,
+    pub model: bool,
+}
 
 /// One group of pages in one placed zone, wanted now.
 #[derive(Clone, Copy)]
@@ -634,6 +667,26 @@ const SHIFT: f32 = 0.06;
 pub(crate) const GROW_WAY: f32 = 100.0;
 /// A change of so few pixels may come in one frame.
 const EASY_PX: f32 = 0.25;
+/// What the choice of pages may take of one frame, in nanoseconds of the machine it runs on, whatever machine that is.
+/// Without it a slow one got up to four times the work of a quick one in each frame, because its frames are longer,
+/// and so they stayed long. An iPhone 13 needs 4 to 6 ms for the rest of a frame's work on this thread, and 60 frames
+/// a second leave 16.7 for that, this, and what other threads take of the same few cores. In flight there it draws 39
+/// frames a second in place of 30 with this, and no more of the picture comes late. What is left over goes on in the
+/// next frame.
+pub const CEILING_NS: f32 = 3.0e6;
+/// What a frame takes on a laptop's fast core however little there is to do, and what it may do at least, though a
+/// machine is so slow that this takes longer than the ceiling. With 30,000 12 to 18 % of the picture stayed coarse in
+/// flight on a machine 20 times slower than a laptop, with this 4 to 11 %.
+const OWN_NS: f32 = 50_000.0;
+const LEAST_NS: f32 = 80_000.0;
+/// Whoever draws a frame in so many seconds keeps up, and has only the budgets of [`Config`].
+const KEEPS_UP_S: f32 = 1.0 / 100.0;
+/// So many times the ceiling while much is missing in view, or when the camera has just come to rest, but only for so many
+/// seconds. Then it must have ended first.
+const HURRY: f32 = 3.0;
+const HURRY_S: f32 = 1.0;
+/// How much is much: shares of the picture that aren't as fine as they should be, to begin and to have ended.
+const MUCH_IS_MISSING: [f32; 2] = [0.15, 0.05];
 /// The most that a long frame does at once, in frames of a 120th of a second.
 pub(crate) const MOST_PACE: f32 = 4.0;
 /// What each step takes, in nanoseconds: measured over a tour of the online world with many quick turns,
@@ -656,6 +709,8 @@ const SWEEP_PART: u32 = 15;
 const NEAR_SPARE: f32 = 12.0;
 /// Metres a second by which the lead of near pages shrinks when the camera slows down.
 const LEAD_GOES: f32 = 20.0;
+/// So many metres a second less in a second, at most, may `Config::least_pace` count with.
+const PACE_GOES: f32 = 50.0;
 /// A slide is looked at once in so many frames at least.
 const SLIDE_EVERY: u32 = 6;
 
@@ -682,7 +737,11 @@ pub struct Brain {
     pub(crate) pages: Pool,
     pub(crate) tiles: Pool,
     pub(crate) kid_lists: Chunks<ChildRef>,
-    pub(crate) tex_lists: Chunks<TexRef>,
+    pub(crate) tex_lists: Chunks<Run>,
+    /// Room for the runs of one record.
+    pub(crate) runs: Vec<Run>,
+    /// For each kind of zone, what reads each of its tiles: see `Brain::read_only`. Empty: all of them are read.
+    pub(crate) reads: Vec<Vec<u8>>,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
     pub(crate) stands: Vec<Stands>,
@@ -755,6 +814,8 @@ pub struct Brain {
     pub(crate) speed: f32,
     pub(crate) vel: V3,
     pub(crate) top: f32,
+    /// What the leads count with: `top`, or see `Config::least_pace`.
+    pub(crate) pace: f32,
     pub(crate) now: f64,
     /// Seconds since something came in, while something is waiting.
     still_s: f32,
@@ -762,11 +823,20 @@ pub struct Brain {
     /// For a moment after a jump nothing slides. The new place would else take a slide for
     /// each step of detail to appear.
     pub(crate) snap: bool,
+    /// Seconds that are left of [`HURRY`], and whether its reason has ended since.
+    hurry_s: f32,
+    calmed: bool,
+    /// What the last frame's work should have taken on a laptop's fast core, in nanoseconds, and how many times longer
+    /// it takes here: see [`Brain::took`].
+    reckoned_ns: f32,
+    slowness: f32,
     snap_until: f64,
     /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
     pub(crate) settling: bool,
     /// Seconds that the camera has neither moved nor turned.
     pub(crate) rested_s: f32,
+    /// Seconds in one place, turning or not.
+    pub(crate) stood_s: f32,
     /// Was the picture good enough to fly once since the last jump?
     pub(crate) landed: bool,
     /// Seconds since the frame before, at most a tenth.
@@ -964,6 +1034,7 @@ impl Brain {
             tiles: Pool::new(cfg.tile_slots),
             kid_lists: Chunks::new(cfg.kid_chunks as usize),
             tex_lists: Chunks::new(cfg.tex_chunks as usize),
+            runs: Vec::with_capacity(MAX_TEX),
             entry_next: vec![NONE; entries_n],
             free_entries: ((fixed + places.len()) as u32..entries_n as u32).rev().collect(),
             changed: Vec::with_capacity(entries_n),
@@ -982,6 +1053,7 @@ impl Brain {
             easing: Vec::with_capacity(count),
             ease_at: 0,
             live: [0.0; 2],
+            reads: Vec::new(),
             live_lead: 0.0,
             kids_looked: 0,
             cut_wheel: Wheel::new(count),
@@ -1016,10 +1088,15 @@ impl Brain {
             speed: 0.0,
             vel: [0.0; 3],
             top: 100.0,
+            pace: 100.0,
             now: 0.0,
             still_s: 0.0,
             jump: false,
             snap: false,
+            hurry_s: 0.0,
+            calmed: true,
+            reckoned_ns: 0.0,
+            slowness: 1.0,
             snap_until: 0.0,
             reach: cfg.reach(),
             soft: Soft::NONE,
@@ -1039,6 +1116,7 @@ impl Brain {
             blur: 0.0,
             blur_at: 0.0,
             rested_s: 0.0,
+            stood_s: f32::MAX,
             settling: true,
             landed: false,
             dt: 0.0,
@@ -1156,6 +1234,21 @@ impl Brain {
     }
     pub fn far_shape_pages(&self) -> u32 {
         self.fixed_pages
+    }
+    /// Where few of a zone's own shaders are made, most of its pictures are read by nobody. `reads` has a byte for each of
+    /// its tiles: 0 and it isn't asked for. For groups that come from now on.
+    pub fn read_only(&mut self, content: u32, reads: Vec<u8>) {
+        let at = content as usize;
+        if self.reads.len() <= at {
+            self.reads.resize(at + 1, Vec::new());
+        }
+        self.reads[at] = reads;
+    }
+    /// Of which kind of zone the answer to this ticket is a part. Nothing for an old one.
+    pub fn content_of(&self, ticket: u32) -> Option<u32> {
+        let i = ticket % TICKETS as u32;
+        let t = self.tickets[i as usize];
+        (t.open && self.number(i) == ticket).then(|| (self.asset(t.asset).key >> 32) as u32)
     }
     /// The slots of a loaded texture block and how sharp it is, for the texture table.
     pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[u16], f32)> {
@@ -1279,13 +1372,22 @@ impl Brain {
         }
         // Last, because changed entries share the budget. What comes in now is drawn next frame.
         let left = left.saturating_sub(self.changed.len() as u32 * 20);
-        self.copy_in(if self.opening() { left.max(self.cfg.open_bytes) } else { left });
+        let left = if self.opening() { left.max(self.cfg.open_bytes) } else { left };
+        let left = if self.cfg.most_copied > 0 { left.min(self.cfg.most_copied) } else { left };
+        if !self.cfg.hold {
+            self.copy_in(left);
+        }
         if !self.copies.is_empty() || (self.held.is_empty() && self.queued.is_empty() && self.stats.in_flight == 0) {
             self.still_s = 0.0;
         }
-        self.ask();
+        if !self.cfg.hold {
+            self.ask();
+        }
         left_ns = left_ns.saturating_sub(wants * WANT_NS + self.kids_looked * KID_NS);
         self.measure(left_ns.max(sweep) / COUNT_NS);
+        let [_, _, looks, counts, _] = self.stats.work;
+        self.reckoned_ns = [(self.queued.len() as u32, QUEUED_NS), (looks, LOOK_NS), (cuts, CUT_NS), (self.changed.len() as u32, CHANGED_NS), (wants, WANT_NS), (self.kids_looked, KID_NS), (counts, COUNT_NS)]
+            .iter().map(|&(n, ns)| n as f32 * ns as f32).sum();
         self.shaders.update(&ShaderInput {
             frame: self.frame,
             now: self.now,
@@ -1301,11 +1403,50 @@ impl Brain {
         self.report(cuts, wants);
     }
 
-    /// What this frame may take, in nanoseconds. Right after a jump nothing is there yet, and a longer
-    /// frame shows less than a coarse picture.
-    fn slice(&self) -> u32 {
+    /// Looks so many seconds ahead from now on, pages and tiles alike: `Config::lead_s`.
+    pub fn set_lead(&mut self, seconds: f32) {
+        let most = (seconds - self.cfg.lead_s).abs().max((seconds - self.cfg.tile_lead_s).abs());
+        if most > 0.0 {
+            (self.cfg.lead_s, self.cfg.tile_lead_s) = (seconds, seconds);
+            self.want_wheel.advance(f64::from(most * self.pace), &mut self.want_due);
+        }
+    }
+
+    /// How long the last [`Brain::update`] took, in nanoseconds. Who never says so has a laptop's fast core.
+    pub fn took(&mut self, ns: f32) {
+        let times = ns / (self.reckoned_ns + OWN_NS);
+        // Now and then the thread is put aside for a while, which says nothing.
+        self.slowness += (times.clamp(self.slowness / 4.0, self.slowness * 4.0) - self.slowness) * 0.05;
+    }
+
+    /// See [`Brain::took`].
+    pub fn slowness(&self) -> f32 {
+        self.slowness
+    }
+
+    /// See [`HURRY`].
+    fn may_hurry(&mut self) -> bool {
+        let still = self.moved < 0.001;
+        let rough = self.stats.rough;
+        if self.jump || self.calmed && (still || rough > MUCH_IS_MISSING[0]) {
+            (self.hurry_s, self.calmed) = (HURRY_S, false);
+        } else if !still && rough < MUCH_IS_MISSING[1] {
+            self.calmed = true;
+        }
+        self.hurry_s -= self.dt;
+        self.hurry_s > 0.0
+    }
+
+    /// What this frame may take, in nanoseconds of a laptop's fast core. Right after a jump nothing is there yet, and a
+    /// longer frame shows less than a coarse picture.
+    fn slice(&mut self) -> u32 {
+        let hurry = self.may_hurry();
         if self.cfg.slice_ns == 0 {
-            return u32::MAX;
+            if self.dt < KEEPS_UP_S {
+                return u32::MAX;
+            }
+            let all = CEILING_NS / self.slowness * if hurry { HURRY } else { 1.0 };
+            return (all - OWN_NS).max(LEAST_NS) as u32;
         }
         let pace = (self.dt * 120.0).clamp(1.0, 2.0) * if self.snap { 4.0 } else { 1.0 };
         (self.cfg.slice_ns as f32 * pace) as u32
@@ -1331,6 +1472,43 @@ impl Brain {
         }
         self.shifted = NONE;
         None
+    }
+
+    /// For tools: every group of pages that is needed, once.
+    pub fn spread(&self) -> Vec<Spread> {
+        let mut all: std::collections::HashMap<u32, Spread> = std::collections::HashMap::new();
+        for id in self.supers..self.nodes.len() as u32 {
+            let n = self.nodes[id as usize];
+            if !n.is(USED) || n.is(FIXED) || n.pages == 0 {
+                continue;
+            }
+            let away = box_dist(self.local(n.cell), &n.bx);
+            let new = Spread { away, error: n.reach / self.reach, pages: u32::from(n.pages), triangles: u32::from(n.tris), ..Default::default() };
+            let one = all.entry(n.asset).or_insert(new);
+            one.away = one.away.min(away);
+            one.seen |= !n.is(UNSEEN);
+            one.drawn |= n.is(ON) && n.net > 0.0;
+            one.model |= n.tier & crate::meta::MODEL != 0;
+        }
+        all.into_values().collect()
+    }
+
+    /// For tools: near pages in use, and every block of tiles in use: its zone, its first tile, how many, and what `TexRef::tiles` says.
+    pub fn spread_worn(&self) -> (u32, Vec<[u32; 4]>) {
+        let mut near = std::collections::HashMap::new();
+        let mut tiles = std::collections::HashMap::new();
+        for n in self.nodes.iter().filter(|n| n.is(USED) && n.tex_on != 0) {
+            let a = &self.pages.assets[n.asset as usize];
+            let content = self.places[n.cell as usize].content;
+            let mut at = Walk::from(a.tex);
+            for i in 0..usize::from(a.tex_n) {
+                let t = self.tex_lists.next_block(&mut at);
+                if n.tex_on >> i & 1 == 1 {
+                    if t.is_near() { near.insert((content, t.block), t.count()); } else { tiles.insert((content, t.block), t); }
+                }
+            }
+        }
+        (near.values().sum(), tiles.iter().map(|(k, t)| [k.0, k.1, t.count(), t.tiles]).collect())
     }
 
     fn begin(&mut self, i: &FrameInput) {
@@ -1367,7 +1545,12 @@ impl Brain {
         self.surface = i.surface;
         self.speed = len(i.vel);
         self.vel = i.vel;
-        let old_top = std::mem::replace(&mut self.top, top_speed(i.surface));
+        self.top = top_speed(i.surface);
+        let old_pace = self.pace;
+        self.pace = match self.cfg.least_pace {
+            least if least > 0.0 => self.speed.max(least).max(old_pace - PACE_GOES * self.dt).min(self.top),
+            _ => self.top,
+        };
         let old_path = self.path;
         let share = (self.speed / self.top).min(1.0);
         let closing = self.closing.max(0.0);
@@ -1384,7 +1567,7 @@ impl Brain {
         // It grows at once with the speed, and goes slowly.
         let old_lead = self.live_lead;
         self.live_lead = (self.speed * self.cfg.near_lead_s).clamp(NEAR_SPARE, LIVE_AT).max(old_lead - LEAD_GOES * self.dt);
-        let grew = ((self.top - old_top).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
+        let grew = ((self.pace - old_pace).abs() * self.cfg.lead_s.max(self.cfg.tile_lead_s)).max((self.live_lead - old_lead).abs());
         self.cut_wheel.advance(f64::from(self.moved), &mut self.cut_due);
         self.want_wheel.advance(f64::from(self.moved.max(end) + grew), &mut self.want_due);
         self.turn_gaps();

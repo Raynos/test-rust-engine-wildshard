@@ -2,10 +2,30 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--quick]`
+//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--swift SHARE] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
+//! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
+//!
+//! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
+//! file, kind (0 the zone's own shape, 1 fixed things, 2 plants, 3 trees, 4 rocks), shapes in view, shapes around, near pages.
 //!
 //! `--rests [--card PART] [--zones A,B]` does something else: at each kind's start it comes to rest in seven ways, and prints the
 //! detail and what is missing 10 s later. The card's count is then PART of what the streamer reckons with, 0.25 if not said.
+//!
+//! `--pace [--fps N] [--slice US] [--slow TIMES] [--rows R] [--zones A,B] [--trace]` flies: at each kind's start it settles, flies
+//! 20 s at 40 m/s and 60 m up, and then jumps to the next kind. It prints how long the choice of pages took for each picture, what
+//! part of the picture wasn't as fine as it should be, and how long after the jump that lasts. With `--slow` a picture takes as
+//! long as the choice of pages does on a processor so many times slower, and 10 ms more, but never less than `--fps` says.
+//! With `--trace` it prints a hash of everything chosen: two programs that print the same one chose the same.
+//!
+//! `--rounds [N] [--radius METRES] [--fps N] [--slice US] [--zones A,B]` flies the round of tools/iphone/run.ts N times at each kind's start, a circle
+//! of 90 m at 40 m/s, looking ahead. For each round it prints how many pages were copied, how many of those had been thrown out
+//! before, and what the pool held on the way: needed, spare, and what of it was in view.
+//!
+//! `--starts [--fps N] [--zones A,B]` walks 6 s at each kind's start, 5 m/s at eye height, and is then in full flight within half a
+//! second: 100 m/s, straight on and up to 25 m. It prints how much of the picture wasn't as fine as it should be in the 5 s after
+//! that, and how far off, and how many pages were copied while walking and while flying.
+//!
+//! `--spread [--zones A,B] [--up METRES]` stands 25 m over each kind's start and counts the pages needed there by distance and by error.
 //!
 //! For each kind it takes the place nearest to the middle and the one among the heaviest neighbours, stands
 //! at the start of the zone, at a corner of four and high above, looks round, and then turns by half a circle.
@@ -53,6 +73,8 @@ mod native {
         riders: Vec<Vec<(usize, glam::Vec3, f32)>>,
         movers: Vec<format::Mover>,
         keys: Vec<format::ClipKey>,
+        /// `Shaders::tiles_read` for the few shaders of low graphics.
+        read: Vec<u8>,
     }
 
     pub struct World {
@@ -105,6 +127,7 @@ mod native {
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
                 let mut stands = Stands::default();
                 let (mut riders, mut movers, mut keys) = (Vec::new(), Vec::new(), Vec::new());
+                let mut read = Vec::new();
                 if let Ok(body) = std::fs::read(folder.join(format!("{name}.wshard"))) {
                     let start = client::front::Start::read(&body)?;
                     let (_, facts, _) = Zone::open(Box::new(body), Some(&tables))?;
@@ -127,6 +150,7 @@ mod native {
                         by_model[c.curve as usize].push((m, at, c.radius));
                     }
                     riders = shard.tables.groups.iter().map(|g| by_model[usize::from(g.model)].clone()).collect();
+                    read = client::needs::Shaders::Few.tiles_read(&facts);
                 }
                 let ups = Ups::of(&links, groups);
                 names.push(name);
@@ -138,6 +162,7 @@ mod native {
                     riders,
                     movers,
                     keys,
+                    read,
                 });
             }
             let place = |p: &layout::Place| Placement {
@@ -195,6 +220,34 @@ mod native {
         }
     }
 
+    /// Which models of which zones hold how many pages.
+    fn holds(folder: &Path, world: &World, brain: &Brain, place: &str) -> Result<(), String> {
+        let mut of = std::collections::BTreeMap::<(u32, u8, u32), [u32; 3]>::new();
+        let mut models = std::collections::HashMap::new();
+        for (content, group, near, view, pages) in check::holders(brain) {
+            if let std::collections::hash_map::Entry::Vacant(e) = models.entry(content) {
+                let path = folder.join(format!("{}.wshard", world.names[content as usize]));
+                let file = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let (words, front, _) = client::front::Start::read(&file)?.into_parts();
+                let shard = format::Shard::parse_front(&bytemuck::cast_slice(&words)[..front]).map_err(|e| format!("{e:?}"))?;
+                let of: Vec<(u8, u32)> = shard.tables.groups.iter().map(|g| {
+                    let m = &shard.tables.models[g.model as usize];
+                    (m.kind, m.name)
+                }).collect();
+                e.insert(of);
+            }
+            // The far record and the like have no group of the file.
+            let (kind, name) = models[&content].get(group as usize).copied().unwrap_or((255, 0));
+            of.entry((content, kind, name)).or_default()[if near { 2 } else { usize::from(!view) }] += pages;
+        }
+        let mut list: Vec<_> = of.into_iter().collect();
+        list.sort_by_key(|(_, n)| std::cmp::Reverse(n.iter().sum::<u32>()));
+        for ((content, kind, name), [view, around, near]) in list {
+            println!("HOLDS {place} {} {kind} {name:08x} {view} {around} {near}", world.names[content as usize]);
+        }
+        Ok(())
+    }
+
     /// The disk and the workers: every answer comes in the order it was asked for.
     struct Line {
         bytes_per_s: f64,
@@ -210,10 +263,21 @@ mod native {
         /// `Config::behind`: both numbers, or only the most.
         behind: Option<f32>,
         behind_most: Option<f32>,
+        /// `Config::behind_in_flight`.
+        behind_in_flight: f32,
+        swift: f32,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
         /// Seconds that the movers' clock is ahead.
         clock: f64,
+        /// `Config::lead_s` and `tile_lead_s`.
+        lead: Option<f32>,
+        /// `Config::least_pace`.
+        least_pace: Option<f32>,
+        /// `Config::finest`.
+        finest: f32,
+        /// 1: only tiles that low graphics read.
+        worn: u32,
     }
 
     pub struct Try<'w> {
@@ -221,10 +285,18 @@ mod native {
         pub brain: Brain,
         line: Line,
         now: f64,
+        /// Seconds from one picture to the next.
+        step: f64,
+        /// Nanoseconds that the last choice of pages took.
+        took: u64,
+        /// The streamer hears that it took so many times longer.
+        slow: Option<f64>,
         vel: [f32; 3],
         /// The card counts this part of what the streamer reckons with. Without it there is no card that answers.
         card: Option<f32>,
         clock: f64,
+        /// `Params::worn` is 2: no near pages. The page has them for the few groups that its zones' own shaders draw.
+        no_near: bool,
     }
 
     impl<'w> Try<'w> {
@@ -242,11 +314,22 @@ mod native {
             if let Some(b) = tries.behind_most {
                 config.behind[1] = b;
             }
+            config.behind_in_flight = tries.behind_in_flight;
             if let Some(f) = tries.fill {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
             }
+            if let Some(s) = tries.lead {
+                (config.lead_s, config.tile_lead_s) = (s, s);
+            }
+            config.finest = tries.finest;
+            config.least_pace = tries.least_pace.unwrap_or(config.least_pace);
             let mut brain = Brain::new(config, world)?;
-            brain.set_picture(rows, aspect);
+            if tries.worn > 0 {
+                for (k, zone) in world.zones.iter().enumerate() {
+                    brain.read_only(k as u32, zone.read.clone());
+                }
+            }
+            brain.set_picture(rows * tries.swift, aspect);
             Ok(Try {
                 world,
                 brain,
@@ -258,9 +341,13 @@ mod native {
                     shaders: Vec::new(),
                 },
                 now: 1.0,
+                step: FRAME,
+                took: 0,
+                slow: None,
                 vel: [0.0; 3],
                 clock: tries.clock,
                 card: None,
+                no_near: tries.worn > 1,
             })
         }
 
@@ -276,13 +363,14 @@ mod native {
                 }
                 let z = &self.world.zones[a.content as usize];
                 let kids: Vec<_> = z.links.kids(a.what).iter().map(kid_from).collect();
-                let tex = z.links.tex(a.what).iter().take(MAX_TEX);
+                let tex = z.links.tex(a.what).take(MAX_TEX);
                 let tex: Vec<TexRef> = tex
-                    .map(|&[block, reach, tiles]| TexRef {
+                    .map(|[block, reach, tiles]| TexRef {
                         block,
                         reach: f32::from_bits(reach),
                         tiles,
                     })
+                    .filter(|t| !self.no_near || !t.is_near())
                     .collect();
                 let ups: Vec<_> = z.ups.of_group(&z.links, a.what).map(kid_from).collect();
                 let record = Record {
@@ -310,12 +398,12 @@ mod native {
         }
 
         pub fn frame(&mut self, at: WorldPos, dir: [f32; 3], jump: bool) {
-            self.now += FRAME;
+            self.now += self.step;
             self.answers();
             self.brain.look(dir);
             let kind = self.world.kind_at(at.cell).unwrap_or(0);
             let ground = self.world.briefs[kind].head.ground;
-            self.brain.update(&FrameInput {
+            let input = FrameInput {
                 cam: at,
                 vel: self.vel,
                 surface: (at.m[1] - ground).abs().max(2.0),
@@ -324,7 +412,13 @@ mod native {
                 gpu_done: self.brain.frame.saturating_sub(2),
                 pose_bytes: 24_000,
                 jump,
-            });
+            };
+            let from = std::time::Instant::now();
+            self.brain.update(&input);
+            self.took = from.elapsed().as_nanos() as u64;
+            if let Some(times) = self.slow {
+                self.brain.took((self.took as f64 * times) as f32);
+            }
             if let Some(part) = self.card {
                 check::card(&mut self.brain, part);
             }
@@ -457,6 +551,202 @@ mod native {
         restless: u32,
     }
 
+    /// What was chosen in one picture, mixed into a hash of all before.
+    fn mix(hash: u64, brain: &Brain) -> u64 {
+        let mut h = hash;
+        let mut add = |v: u64| h = (h.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+        for &i in brain.changed() {
+            let e = &brain.entries()[i as usize];
+            add(u64::from(i) << 32 | u64::from(e.slot) << 16 | u64::from(e.morph));
+            add(u64::from(e.hidden) << 32 | u64::from(e.cell) << 16 | u64::from(e.shader));
+        }
+        for a in brain.asks() {
+            add(u64::from(a.ticket) << 32 | u64::from(a.what));
+            add(u64::from(a.content) << 32 | u64::from(a.due_in.to_bits()));
+        }
+        for c in brain.copies() {
+            add(u64::from(c.ticket) << 32 | u64::from(c.part) << 16 | u64::from(c.slot));
+        }
+        brain.drops().iter().for_each(|&d| add(u64::from(d)));
+        add(u64::from(brain.stats.quality.to_bits()));
+        h
+    }
+
+    /// `--pace`: see above.
+    fn pace(t: &mut Try, kinds: &[usize], fps: f64, slow: Option<f64>, trace: bool) -> Result<(), String> {
+        let least = 1.0 / fps;
+        let next = |t: &mut Try, took: u64| {
+            if let Some(times) = slow {
+                t.step = (took as f64 / 1.0e9 * times + 0.010).clamp(least, 0.1);
+            }
+        };
+        let mut hash = 0;
+        println!("PACE zone | fps | choice ms p50 p95 p99 max | not fine in flight, mean and worst % | px off p50 p95 | s after the jump until 5 % and 1 % are left | detail");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            let start = WorldPos { cell, m: [h.spawn[0], h.ground + 60.0, h.spawn[2]] };
+            let d = dir(0.8, -0.2);
+            (t.step, t.vel) = (least, [0.0; 3]);
+            let (from, mut after) = (t.now, [0.0f64; 2]);
+            while t.now - from < 8.0 {
+                let first = t.now == from;
+                t.frame(start, d, first);
+                hash = mix(hash, &t.brain);
+                next(t, t.took);
+                let rough = t.brain.stats.rough;
+                for (left, a) in [0.05, 0.01].into_iter().zip(&mut after) {
+                    if rough > left {
+                        *a = t.now - from;
+                    }
+                }
+            }
+            t.vel = [d[0], 0.0, d[2]].map(|v| v * 40.0);
+            let (from, mut took, mut rough, mut off) = (t.now, Vec::new(), Vec::new(), Vec::new());
+            while t.now - from < 20.0 {
+                let gone = (t.now - from) as f32;
+                t.frame(start.moved(t.vel.map(|v| v * gone)), d, false);
+                hash = mix(hash, &t.brain);
+                next(t, t.took);
+                took.push(t.took as f64 / 1.0e6);
+                rough.push(f64::from(t.brain.stats.rough) * 100.0);
+                off.push(f64::from(t.brain.stats.seen_px[0]));
+            }
+            let frames = took.len() as f64;
+            let mean = rough.iter().sum::<f64>() / frames;
+            let sorted = |mut v: Vec<f64>| {
+                v.sort_unstable_by(f64::total_cmp);
+                move |p: f64| v[((v.len() - 1) as f64 * p) as usize]
+            };
+            let (took, rough, off) = (sorted(took), sorted(rough), sorted(off));
+            println!("PACE {:13} | {:5.1} | {:5.2} {:5.2} {:5.2} {:6.2} | {mean:5.2} {:5.1} | {:5.1} {:5.1} | {:4.2} {:4.2} | {:.2} | slowness {:.2}",
+                t.world.names[kind], frames / 20.0, took(0.5), took(0.95), took(0.99), took(1.0), rough(1.0), off(0.5), off(0.95),
+                after[0], after[1], t.brain.stats.quality, t.brain.slowness());
+        }
+        if trace {
+            println!("TRACE {hash:016x}");
+        }
+        Ok(())
+    }
+
+    /// `--spread`: see above.
+    fn spread(t: &mut Try, kinds: &[usize], up: f32) -> Result<(), String> {
+        const AWAY: [f32; 9] = [4.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0, f32::INFINITY];
+        const ERROR: [f32; 8] = [0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.64, f32::INFINITY];
+        println!("SPREAD zone | pages needed, of them in view | by metres away: 4 16 32 64 128 256 512 1024 more | by metres of error: .005 .01 .02 .04 .08 .16 .64 more");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m: [h.spawn[0], h.spawn[1] + up, h.spawn[2]] }, dir(0.0, -0.15), 30.0, true);
+            let (mut away, mut error, mut sums) = ([0u32; 9], [0u32; 8], [0u32; 2]);
+            let mut kinds_of = [[0u32; 2]; 4];
+            for s in t.brain.spread() {
+                let (m, e, pages, seen) = (s.away, s.error, s.pages, s.seen);
+                let of = &mut kinds_of[usize::from(s.model) * 2 + usize::from(s.drawn)];
+                *of = [of[0] + pages, of[1] + s.triangles];
+                away[AWAY.iter().position(|&a| m < a).unwrap_or(8)] += pages;
+                error[ERROR.iter().position(|&a| e < a).unwrap_or(7)] += pages;
+                sums = [sums[0] + pages, sums[1] + if seen { pages } else { 0 }];
+            }
+            let list = |all: &[u32]| all.iter().map(|n| format!("{n:5}")).collect::<Vec<_>>().join("");
+            println!("SPREAD {:13} | {:5} {:5} |{} |{}", t.world.names[kind], sums[0], sums[1], list(&away), list(&error));
+            let named = ["land, replaced", "land, drawn", "models, replaced", "models, drawn"];
+            for (name, [pages, triangles]) in named.iter().zip(kinds_of) {
+                println!("  FILL {name:16} {pages:5} pages, {:7} triangles, {:4} a page", triangles, triangles / pages.max(1));
+            }
+            let (near, tiles) = t.brain.spread_worn();
+            let mut by = [0u32; 5];
+            for [content, block, n, _] in tiles {
+                let read = t.world.zones[content as usize].read.get(block as usize).copied().unwrap_or(0);
+                by[[1, 2, 4, 8].iter().position(|bit| read & bit != 0).unwrap_or(4)] += n;
+            }
+            println!("  WORN near pages {near:5}; tiles: skies {}, own shaders {}, far looks {}, ground {}, READ BY NOBODY {}", by[0], by[1], by[2], by[3], by[4]);
+        }
+        Ok(())
+    }
+
+    /// `--starts`: see above.
+    fn starts(t: &mut Try, kinds: &[usize]) -> Result<(), String> {
+        println!("START zone | needed walking | copied walking, flying | flying: not fine %, mean and worst | px off, mean and worst | quality");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            let (d, dt) = (dir(0.8, 0.0), t.step as f32);
+            let mut m = [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]];
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m }, d, 30.0, true);
+            let (mut copied, mut worst, mut sums, mut flown, mut needed) = ([0u32; 2], [0.0f32; 2], [0.0f64; 2], 0.0, 0);
+            let (from, mut speed) = (t.now, 5.0f32);
+            while t.now - from < 11.5 {
+                let flies = t.now - from > 6.0;
+                if flies {
+                    speed = (speed + 190.0 * dt).min(100.0);
+                }
+                let up = if flies && m[1] < h.spawn[1] + 25.0 { 25.0 } else { 0.0 };
+                t.vel = [d[0] * speed, up, d[2] * speed];
+                m = std::array::from_fn(|k| m[k] + t.vel[k] * dt);
+                t.frame(WorldPos { cell, m }, d, false);
+                copied[usize::from(flies)] += t.brain.copies().iter().filter(|c| !c.tiles).count() as u32;
+                let s = &t.brain.stats;
+                if !flies {
+                    needed = s.pages_needed;
+                    continue;
+                }
+                flown += 1.0;
+                for (k, v) in [s.rough * 100.0, s.seen_px[0]].into_iter().enumerate() {
+                    (worst[k], sums[k]) = (worst[k].max(v), sums[k] + f64::from(v));
+                }
+            }
+            let [rough, off] = sums.map(|s| s / flown);
+            println!("START {:13} | {needed:5} | {:5} {:5} | {rough:4.1} {:4.1} | {off:4.1} {:4.1} | {:.2}", t.world.names[kind], copied[0], copied[1], worst[0], worst[1], t.brain.stats.quality);
+        }
+        Ok(())
+    }
+
+    /// `--rounds`: see above.
+    fn rounds(t: &mut Try, kinds: &[usize], many: u32, r: f32) -> Result<(), String> {
+        println!("ROUND zone | copied pages, tiles | of them again | needed, mean | spare, mean | in view, mean | limit | not fine %, mean and worst | margin | quality");
+        for &kind in kinds {
+            let h = &t.world.briefs[kind].head;
+            let cell = *t.world.cells(kind).first().ok_or("a kind without a place")?;
+            let speed = 40.0f32;
+            let [x, y, z] = [h.spawn[0], h.spawn[1] + 26.7, h.spawn[2]];
+            t.vel = [0.0; 3];
+            t.settle(WorldPos { cell, m: [x, y, z] }, dir(0.0, -0.15), 30.0, true);
+            let (mut seen, mut names) = (std::collections::HashSet::new(), std::collections::HashMap::new());
+            for round in 1..=many {
+                let (from, lap) = (t.now, std::f64::consts::TAU * f64::from(r / speed));
+                let (mut copied, mut again, mut sums, mut frames, mut worst) = ([0u32; 2], 0, [0.0f64; 6], 0.0, 0.0f32);
+                while t.now - from < lap {
+                    let a = ((t.now - from) / lap * std::f64::consts::TAU) as f32;
+                    let m = [x + r * (a.cos() - 1.0), y, z - r * a.sin()];
+                    t.vel = [-a.sin() * speed, 0.0, -a.cos() * speed];
+                    t.frame(WorldPos { cell, m }, dir(a, -0.15), false);
+                    for q in t.brain.asks() {
+                        names.insert(q.ticket, (q.content, q.what, q.near, q.first_page));
+                    }
+                    for c in t.brain.copies() {
+                        copied[usize::from(c.tiles)] += 1;
+                        if let (false, Some(&n)) = (c.tiles, names.get(&c.ticket)) {
+                            again += u32::from(!seen.insert((n, c.part)));
+                        }
+                    }
+                    let s = &t.brain.stats;
+                    let ([won, view, ..], _) = if (frames as u32).is_multiple_of(30) { check::held_for(&t.brain) } else { ([0; 5], [0; 6]) };
+                    for (sum, n) in sums.iter_mut().zip([f64::from(s.pages_needed), f64::from(s.pages_spare), f64::from(won + view) * 30.0, f64::from(s.rough) * 100.0, f64::from(s.margin), f64::from(s.quality)]) {
+                        *sum += n;
+                    }
+                    worst = worst.max(s.rough * 100.0);
+                    frames += 1.0;
+                }
+                let [needed, spare, view, rough, margin, quality] = sums.map(|s| s / frames);
+                println!("ROUND {:13} {round} | {:5} {:5} | {again:5} | {needed:5.0} | {spare:5.0} | {view:5.0} | {} | {rough:.1} {worst:.1} | {margin:.2} | {quality:.2}", t.world.names[kind], copied[0], copied[1], t.brain.cfg.page_limit);
+            }
+        }
+        Ok(())
+    }
+
     pub fn run() -> Result<(), String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let folder = args.first().ok_or("phone <folder> [--pages N] …")?;
@@ -468,7 +758,12 @@ mod native {
             let given = text(name).map(|t| t.parse::<f64>());
             given.unwrap_or(Ok(or)).map_err(|e| format!("{name}: {e}"))
         };
-        let small = PoolSizes::SMALL;
+        let small = match text("--pools").map(String::as_str) {
+            Some("laptop") => PoolSizes::LAPTOP,
+            Some("iphone") => PoolSizes::IPHONE,
+            Some("tiny") => PoolSizes::TINY,
+            _ => PoolSizes::SMALL,
+        };
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
             tiles: num("--tiles", f64::from(small.tiles))? as u32,
@@ -481,14 +776,46 @@ mod native {
             let n = text(name).map(|_| num(name, 0.0)).transpose()?;
             Ok(n.map(|n| n as f32))
         };
+        if let Some(n) = given("--longer")? {
+            stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        }
         let tries = Tries {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
+            behind_in_flight: given("--behind-in-flight")?.unwrap_or(0.0),
+            swift: given("--swift")?.unwrap_or(1.0),
             fill: given("--fill")?,
             clock: num("--clock", 0.0)?,
+            lead: given("--lead")?,
+            least_pace: given("--least-pace")?,
+            finest: given("--finest")?.unwrap_or(0.0),
+            worn: num("--worn", 0.0)? as u32,
         };
         let quick = args.iter().any(|a| a == "--quick");
         let world = World::read(Path::new(folder))?;
+        if args.iter().any(|a| a == "--pace") {
+            let only = text("--zones");
+            let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
+            let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+            t.brain.cfg.slice_ns = num("--slice", 0.0)? as u32 * 1000;
+            let slow = text("--slow").map(|_| num("--slow", 1.0)).transpose()?;
+            t.slow = slow;
+            return pace(&mut t, &kinds, num("--fps", 60.0)?, slow, args.iter().any(|a| a == "--trace"));
+        }
+        if args.iter().any(|a| a == "--rounds" || a == "--starts" || a == "--spread") {
+            let only = text("--zones");
+            let kinds: Vec<usize> = (0..world.names.len()).filter(|&k| only.is_none_or(|o| o.split(',').any(|z| z == world.names[k]))).collect();
+            let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
+            t.brain.cfg.slice_ns = num("--slice", 0.0)? as u32 * 1000;
+            t.step = 1.0 / num("--fps", 45.0)?;
+            if args.iter().any(|a| a == "--spread") {
+                return spread(&mut t, &kinds, num("--up", 26.7)? as f32);
+            }
+            if args.iter().any(|a| a == "--starts") {
+                return starts(&mut t, &kinds);
+            }
+            return rounds(&mut t, &kinds, num("--rounds", 3.0)? as u32, num("--radius", 90.0)? as f32);
+        }
         println!(
             "{} pages, {} of them for what never leaves, {} tiles, {rows} rows, {aspect:.2} wide, half a turn in {turn} s, {mb_s} MB/s",
             sizes.pages,
@@ -596,6 +923,9 @@ mod native {
         let mut worst = vec![Worst::default(); world.names.len()];
         for (kind, sum) in worst.iter_mut().enumerate() {
             (sum.detail, sum.models, sum.sharp) = (1.0, 1.0, 1.0);
+            if text("--zones").is_some_and(|o| !o.split(',').any(|z| z == world.names[kind])) {
+                continue;
+            }
             for cell in world.cells(kind) {
                 let h = &world.briefs[kind].head;
                 let [x, y, z] = h.spawn;
@@ -655,6 +985,9 @@ mod native {
                         s.full[6],
                         s.sharp,
                     );
+                    if args.iter().any(|a| a == "--holds") {
+                        holds(Path::new(folder), &world, &t.brain, name)?;
+                    }
                     sum.needed = sum.needed.max(needed);
                     sum.tiles = sum.tiles.max(tiles);
                     sum.detail = sum.detail.min(detail);

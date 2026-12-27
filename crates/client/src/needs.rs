@@ -2,10 +2,11 @@
 //! each kind of zone" in `docs/architecture.md`; the streamer adds them up and says who sits.
 
 use format::field::FieldRow;
+use gpu::wgsl::{Alpha, Variant};
 use stream::seats::{FILE, MODELS, Needs, PLANTS, RUNGS, SHADERS, TABLES};
 
 use crate::maps;
-use crate::zone::{Facts, Job, SKY};
+use crate::zone::{FAR, Facts, Job, SKY};
 
 const PAGE_WORDS: usize = gpu::rows::PAGE_BYTES as usize / 4;
 
@@ -64,6 +65,58 @@ pub fn of(f: &Facts) -> Needs {
     needs[MODELS][PART_SHAPES] = n(f.parts.len());
     needs[SHADERS][0] = n(f.jobs.iter().filter(|j| rung_of(j) == SHADERS).count());
     needs
+}
+
+/// Which of the zones' own shaders are made. What has none draws as baked, in the painted look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shaders {
+    All,
+    /// Skies, which one sees most of, and what is cut out of its picture: painted, a leaf would be the whole square that
+    /// it lies on. On an iPhone 13 each shader takes 1 to 3 s in which nothing is drawn, and the Village's own ones
+    /// took more than half of every frame.
+    Few,
+    /// Those too that the ground wears. One stands on it and looks at it from a metre and a half, and its picture has
+    /// far more in it than its points know: without it Pine Hollow lost the rings in its wood.
+    Ground,
+    /// They were blamed for a lost card.
+    None,
+}
+
+impl Shaders {
+    /// `painted`: 0 for all of them, 1 for few, 2 for the ground's too.
+    pub fn of(may: bool, painted: u32) -> Shaders {
+        match (may, painted) {
+            (false, _) => Shaders::None,
+            (true, 0) => Shaders::All,
+            (true, 1) => Shaders::Few,
+            (true, _) => Shaders::Ground,
+        }
+    }
+
+    /// Is this one of its jobs made?
+    pub fn has(self, f: &Facts, job: usize) -> bool {
+        let kind = f.jobs[job].kind;
+        let few = || kind == SKY || kind != FAR && Variant::from_bits(kind as u8).alpha == Alpha::Mask;
+        match self {
+            Shaders::All => true,
+            Shaders::Few => few(),
+            Shaders::Ground => few() || is_grounds(f, job as u32),
+            Shaders::None => false,
+        }
+    }
+
+    /// A shader is made for up to eight looks at once. Is this material no more than the ground's neighbour in one, and
+    /// stays painted though the shader is there?
+    pub fn passes_by(self, f: &Facts, material: usize) -> bool {
+        let look = &f.looks[material];
+        let cut_out = Variant::from_bits(look.variant as u8).alpha == Alpha::Mask;
+        self == Shaders::Ground && !cut_out && is_grounds(f, look.job) && !f.grounds.contains(&(material as u32))
+    }
+}
+
+/// Is this the job of something that the ground wears?
+fn is_grounds(f: &Facts, job: u32) -> bool {
+    f.grounds.iter().any(|&m| f.looks[m as usize].job == job)
 }
 
 /// With which seat a kind's shader is asked for. A sky is what one sees most of, and coming to a zone nobody should
@@ -128,6 +181,7 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zone::Look;
 
     #[test]
     fn a_sky_is_asked_for_long_before_its_zone_is_near() {
@@ -144,6 +198,32 @@ mod tests {
         assert_eq!(needs[PLANTS], [0; 8], "plants only sit in the 3 x 3 cells");
         // All that have a seat for their tables can have their skies.
         assert_eq!(BUDGETS[TABLES][SKIES], SEATS[TABLES]);
+    }
+
+    #[test]
+    fn a_painted_world_keeps_its_skies_and_its_leaves() {
+        // Solid, cut out, seen through, adding light, cut out and seen from both sides, a sky, a far look, and what the
+        // ground wears together with a wall.
+        let kinds = [0, 1, 2, 3, 5, SKY, FAR, 0];
+        let look = |job, variant| Look { job, variant, bits: 0 };
+        let f = Facts {
+            jobs: kinds.map(|kind| Job { kind, ..Default::default() }).to_vec(),
+            looks: vec![look(0, 0), look(7, 0), look(7, 0), look(1, 1)],
+            grounds: vec![2],
+            ..Default::default()
+        };
+        let has = |s: Shaders| std::array::from_fn(|job| s.has(&f, job));
+        let few = [false, true, false, false, true, true, false, false];
+        assert_eq!(has(Shaders::of(true, 0)), [true; 8]);
+        assert_eq!(has(Shaders::of(true, 1)), few);
+        assert_eq!(has(Shaders::of(false, 1)), [false; 8], "a card that was lost over them gets none");
+        let mut with_ground = few;
+        with_ground[7] = true;
+        assert_eq!(has(Shaders::of(true, 2)), with_ground);
+        // The wall shares the ground's shader and stays painted all the same.
+        let passes_by = |s: Shaders| [0, 1, 2, 3].map(|m| s.passes_by(&f, m));
+        assert_eq!(passes_by(Shaders::Ground), [false, true, false, false]);
+        assert_eq!([passes_by(Shaders::All), passes_by(Shaders::Few)], [[false; 4]; 2]);
     }
 
     #[test]

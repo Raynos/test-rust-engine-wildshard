@@ -27,6 +27,7 @@ use web_sys::{
 use format::Shard;
 use format::zone::Blocks;
 
+use crate::breath::on_breath;
 use crate::brief;
 use crate::closing::{Closing, Next, ROOM};
 use crate::desk::Key;
@@ -881,6 +882,20 @@ struct Opened {
 
 /// Milliseconds until plants that couldn't be had are asked for again.
 const DRESS_AGAIN_MS: i32 = 10_000;
+
+/// Milliseconds between two signs of life in long work.
+const BREATH_MS: f64 = 1_000.0;
+
+/// In the middle of work no message is heard, so it is said without being asked.
+fn say_alive() {
+    thread_local!(static SAID: Cell<f64> = const { Cell::new(0.0) });
+    let now = js_sys::Date::now();
+    if (now - SAID.get()).abs() >= BREATH_MS {
+        SAID.set(now);
+        let scope: DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+        let _ = scope.post_message(&ALIVE.into());
+    }
+}
 
 /// A zone that was opened without its fields of plants.
 struct Bare {
@@ -2192,6 +2207,7 @@ pub async fn start(data: &JsValue) {
         }
     });
     scope.set_onmessage(Some(lives.as_ref().unchecked_ref()));
+    on_breath(say_alive);
     let mut lines: Vec<MessagePort> = Vec::new();
     let line = match get(data, "line").dyn_into::<MessagePort>() {
         Ok(port) => port,

@@ -769,6 +769,8 @@
     },
     piece: (v) => PIECES[v.what]?.(v),
   };
+  /** Engine shaders without which there is no picture, and that aren't there yet. */
+  let ownLeft = 0;
   /** Adds memory to the pool of this name, and says how much there is by now. */
   function grow(name, bytes) {
     const old = pools.find((pool) => pool[1] === name);
@@ -789,8 +791,12 @@
     },
     pipeline({ name, n, of, ms }) {
       p.own.at(n / of).amount(n, of);
+      // Where a helper makes them, number 0 comes first, and then the world comes in beside them.
+      ownLeft = of - n;
+      if (!n) return;
       if (ms > slowest[0]) slowest = [ms, name];
       note(`Engine shader ${n} of ${of}, ${name}: ${count(ms)} ms`);
+      if (!ownLeft && cardName) p.own.done();
     },
     fill({ name, n, of, bytes, ms }) {
       sentToCard += bytes;
@@ -832,9 +838,11 @@
     if (typeof data.card === "string") {
       p.card.done(cardName = data.card);
       p.pools.done();
-      p.own.done();
       if (!real) p.frame.start();
-      note("Engine's own shaders ready");
+      if (!ownLeft) {
+        p.own.done();
+        note("Engine's own shaders ready");
+      }
     }
     if (typeof data.zones === "string") {
       p.lay.done();
@@ -1069,6 +1077,13 @@
     return [card && `${mb(card)} on the card`, n.wasmBytes && `${mb(n.wasmBytes)} in the drawing worker`, heap && `${mb(heap)} in the page's scripts`].filter(Boolean).join(", ") || "not known";
   }
 
+  /** What found no room in a list on the card, so that something far away was left out. "" if all did. */
+  function full() {
+    const n = hear.counts?.() ?? numbers ?? {};
+    return [n.listsFull && `${count(n.listsFull)} things were left out`, n.crowded && `in ${count(n.crowded)} pictures zones far away went without what stands on them, last from ${count(n.crowdedFrom)} m on`,
+      n.roomsShort && `${count(n.roomsShort)} zones have no room for their models`].filter(Boolean).join(", ");
+  }
+
   /** Older browsers on Android name the phone's model in their line. Nobody needs that. */
   const browser = navigator.userAgent.replace(/(Android [\d.]+)[^)]*/, "$1");
   /** What the browser says of itself: its line hides the real version of Android and its own. Never the phone's model. */
@@ -1109,7 +1124,7 @@
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
-      `memory   ${memory()}`,
+      `memory   ${memory()}`, ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
@@ -1260,7 +1275,12 @@
     ended = clock();
     clearInterval(timer);
     saved = -FLIGHT_MS;                      // the first moments of a flight are the likeliest to end it
-    if (phone) flight = setInterval(() => (faulty ? clearInterval(flight) : remember(clock())), 1000);
+    if (phone) flight = setInterval(() => {
+      if (faulty) return clearInterval(flight);
+      remember(clock());
+      // The lists of a phone are small, and nobody would write to us of something that isn't there.
+      if (full()) send("full", report());
+    }, 1000);
     // In one step: a fade would have the card draw both pictures, just when it has most to do.
     root.remove();
     if (!sharp || lacks()) inCorner();
@@ -1312,7 +1332,7 @@
     [/has no WebGPU/, "This browser can't draw this world", ["The engine needs WebGPU, and this browser has none, or it is switched off.", BROWSER]],
     [/ASTC/, "This graphics card can't show this world", ["The world's textures need a card that reads ASTC or BC7, and the browser says that this one reads neither. Nearly every computer's card reads one of them.", "Nothing you set here changes that. Open this page on another computer."]],
     // Both only come after the engine has tried its smallest size by itself.
-    [/the pools need/, "This graphics chip can't open the world yet", ["The world needs larger pieces of graphics memory than this chip gives. That is so on many phones, and nothing you set here changes it.", "Open this page on a computer."]],
+    [/the pools need/, "This graphics chip can't open the world yet", ["Even its smallest form needs larger pieces of graphics memory than this chip gives, and nothing you set here changes it.", "Open this page on a computer."]],
     [/no room for the pools/, "This graphics card has too little room", ["The world needs more memory than this card or this browser gives.", "Close other programs and pages that draw a lot."]],
     [/^(?!.*(HTTP status|MIME)).*(CompileError|WebAssembly)/i, "This browser is too old", ["It can't read the engine's code.", BROWSER]],
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],

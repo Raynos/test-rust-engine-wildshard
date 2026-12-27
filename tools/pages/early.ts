@@ -27,11 +27,12 @@
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { cpus, loadavg, tmpdir } from 'node:os';
+import { cpus, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { takeTurn } from '../flight/src/steps.ts';
+import { temporary } from '../flight/src/temp.ts';
 import { serve, type Site } from './line.ts';
 import { madeOf } from './names.ts';
 import { askerOf, pausesIn, silentIn, wholeOnes } from './pauses.ts';
@@ -57,7 +58,7 @@ const REST = o.refuse ? 420 : 150;
  * In visits with half a turn, release 39 took 6,200 and more in the first minute alone, and GitHub Pages refused. */
 const REQUESTS: Record<string, [number, number]> = { chrome: [3200, 3150], safari: [3469, 1900] };
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/early'), work = mkdtempSync(join(tmpdir(), 'early-'));
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/early'), work = temporary('early-');
 mkdirSync(out, { recursive: true });
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
 

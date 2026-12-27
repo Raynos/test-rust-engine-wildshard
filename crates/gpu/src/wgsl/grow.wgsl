@@ -12,6 +12,8 @@ struct Job { field_block: u32, x: i32, z: i32, cell: u32 }   // field row, then 
 
 const FIELD_WORDS = 32u;
 const SHAPES_AT = 4096u;   // after 128 fields
+const NARROW = 0.02;       // metres; wider ones are petals and leaves
+const MOST_WIDE = 4.0;
 const TALL = 1u;
 const BLOCK_ROW = 128u;   // samples; the last one is the next block's first
 const BLOCK_STEP = vec2u(127u, 63u);
@@ -56,7 +58,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let from_eye = pos + vec3f(away.x, 0.0, away.y) - ws_frame.cam_pos.xyz;
   let far = length(from_eye - ws_frame.detail.xyz);
   let own = ws_ff(f + 21u);   // how much further out this field stands whole: `FURTHER` in crates/client/src/plants.rs
-  let thin = ws_thin(far, reach, ws_frame.cut.y * select(1.0, own, own > 0.0), plant.rank);
+  var thin = ws_thin(far, reach, ws_frame.cut.y * select(1.0, own, own > 0.0), plant.rank);
   let grown = ws_grown(thin.x, plant.rank);
   if (grown <= 0.0) { return; }
   let tall = select(plant.tall, dot(vec4f(a >> vec4u(24u)), mixed) / 255.0, (ws_fields[f + 6u] & TALL) != 0u);
@@ -73,6 +75,15 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
     // Not all at one distance, or a line would run over the field.
     if (ws_ff(shape + s * 4u + 2u) * size * ws_frame.cut.z * (0.8 + 0.4 * plant.tall) < far) { chosen = shape + s * 4u; }
   }
+  let count = ws_fields[chosen + 1u];
+  let blade = f32((count >> 8u) & 255u) * 0.0005;
+  if (blade > 0.0 && blade < NARROW) {
+    // Fewer of them are wider, so that a meadow stays closed. And none is narrower than a pixel, or with one sample for
+    // each it shows as single dots.
+    let wide = thin.y * clamp(1.0 / max(ws_frame.cut.y, 0.01), 1.0, 1.75);
+    let pixel = far * 2.0 * length(ws_frame.up.xyz) * ws_frame.screen.w;
+    thin.y = min(max(wide, ws_frame.mist_eye.w * pixel / (blade * size)), max(wide, MOST_WIDE));
+  }
   let radius = ws_ff(chosen + 3u) * size * max(1.0, thin.y) + 0.5;
   if (!ws_ball_in_view(from_eye, radius)) { return; }
   if (ws_hidden(from_eye, radius)) { atomicAdd(&ws_chores_next.hidden, 1u); return; }
@@ -85,7 +96,6 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let z = cross(x, up);
   let tallness = size * grown;
   // Wider but no further over: a head on a bent stalk would lie down.
-  let count = ws_fields[chosen + 1u];
   let lean = unpack4x8snorm(count >> 16u).xy;
   let more = (thin.y - 1.0) * lean.x * lean;
   let more_z = (thin.y - 1.0) * lean.y * lean;
@@ -106,7 +116,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   inst.cell = ws_with_dark(cell.cell, ws_fields[f + 20u], min(sun / 255.0, 1.0));
   inst.seed = ws_unit(ws_pcg(plant.last));
   ws_instances[mine] = inst;
-  for (var k = 0u; k < (count & 0xffffu); k++) {
+  for (var k = 0u; k < (count & 255u); k++) {
     ws_offer(ws_fields[chosen] + k * 16u, mine, job.cell, 65535u);
   }
 }

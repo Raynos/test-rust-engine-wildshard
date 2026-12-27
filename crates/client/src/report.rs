@@ -39,8 +39,10 @@ pub mod frame {
     pub const PARTS: [&str; 9] = [
         "move", "stream", "pages", "tables", "list", "things", "draw", "rest", "others",
     ];
-    /// The last 18 minutes at 120 frames a second.
+    /// The last 18 minutes at 120 frames a second: 26 MB.
     pub const ROWS: usize = 1 << 17;
+    /// Of a phone, where all memory counts: the last 9 minutes at 60 frames a second, 6.6 MB.
+    pub const ROWS_OF_PHONES: usize = 1 << 15;
 }
 
 /// Times the parts of a frame on the drawing worker, always. Looking at the clock costs well under a microsecond.
@@ -98,6 +100,8 @@ pub mod flag {
     pub const SKIPPED: u32 = 16;
     /// A new pipeline was drawn on screen for the first time.
     pub const FIRST_USE: u32 = 32;
+    /// The world's last picture was moved, with everybody drawn anew: `Params::between`.
+    pub const MOVED: u32 = 64;
 }
 
 /// One row for each finished compile.
@@ -237,8 +241,9 @@ pub enum Now {
     Easing,
     CutLeft,
     WantLeft,
-    /// Bytes sent to the graphics card so far.
+    /// Bytes sent to the graphics card so far, and in how many calls.
     Written,
+    Writes,
     /// The longest the card kept us waiting, in milliseconds.
     LongestWait,
     /// When one could fly, on the drawing worker's clock in milliseconds. 0 before that.
@@ -679,6 +684,7 @@ pub fn results(f: &Facts) -> String {
     // Only pictures: what is skipped takes no time and would hide what the others take.
     let drawn = || f.frames.iter().filter(|r| !has(r, flag::SKIPPED));
     j.key("drawn").number(drawn().count() as f64);
+    j.key("moved").number(drawn().filter(|r| has(r, flag::MOVED)).count() as f64);
     j.key("cpu_parts_ms").open('{');
     for (i, name) in frame::PARTS.iter().enumerate() {
         j.spread(name, spread(drawn().map(|r| r[frame::PART + i])));
@@ -878,6 +884,7 @@ pub fn results(f: &Facts) -> String {
         ("cut_left", Now::CutLeft),
         ("want_left", Now::WantLeft),
         ("bytes_written", Now::Written),
+        ("writes", Now::Writes),
         ("longest_wait_ms", Now::LongestWait),
         ("flies_at_ms", Now::FliesAt),
         ("near_px", Now::NearPx),
@@ -994,6 +1001,7 @@ mod tests {
         rows[4][frame::PART..].copy_from_slice(&parts.ms);
         // One that drew nothing doesn't count among the parts.
         rows[1][frame::FLAGS] = flag::SKIPPED as f64;
+        rows[3][frame::FLAGS] = flag::MOVED as f64;
         let text = results(&Facts {
             now: &vec![0.0; Now::Count as usize],
             first_frame: 0,
@@ -1008,7 +1016,7 @@ mod tests {
         check_json(&text);
         let said = "\"longest_part_before\":\"pages\",\"longest_part_before_ms\":251";
         assert!(text.replace(' ', "").contains(said), "{text}");
-        assert!(text.replace(' ', "").contains("\"drawn\":5"), "{text}");
+        assert!(text.replace(' ', "").contains("\"drawn\":5,\"moved\":1,"), "{text}");
     }
 
     #[test]

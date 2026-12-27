@@ -166,7 +166,7 @@ impl Shapes {
         if self.busy.is_some() || self.made.contains_key(&name) {
             return;
         }
-        let module = gpu.device.create_shader_module(obj(&[("code", with_halves(gpu.has_f16, code()).into())]).unchecked_ref());
+        let module = crate::device::world_module(&gpu.device, gpu.in_two, with_halves(gpu.has_f16, code()).into());
         let vertex = obj(&[("module", (&module).into()), ("entryPoint", "vs".into())]);
         let shape = obj(&[("topology", "triangle-list".into()), ("cullMode", if self.screen { "back" } else { "none" }.into())]);
         let depth = obj(&[
