@@ -38,16 +38,18 @@ never loads a zone again. `world.folk` lists them. The game loads neither before
 | Tag    | In    | Holds                                                     |
 |--------|-------|-----------------------------------------------------------|
 | `BODY` | life  | shapes in pages, pieces, four levels, palettes            |
-| `BONE` | life  | skeletons of up to 64 bones, names only for a few of them |
-| `MOVE` | life  | clips: turn and shift by keys, speed of the feet, beats   |
-| `SPOT` | life  | places: parent, spot, facing, seats, tool; ways as points |
+| `BONE` | life  | skeletons of up to 64 bones, the face's among them        |
+| `MOVE` | life  | clips: turn and shift by keys, a small track for the face |
+| `SPOT` | life  | places: parent, spot, facing, seats, light there; ways    |
 | `PLAN` | life  | per actor: legs of place, seconds, movement; scenes       |
 | `TALK` | life  | pages, answers, conditions, theme of the box              |
 | `TEXT` | life  | the picture, as in a zone                                 |
 | `SHDR` | life  | the zone's own shading of its bodies, as in a zone        |
 | `VOIC` | voice | bare Opus packets, one stretch per actor, index by line   |
 
+- Where a room has more than 64 bones (Cratefall 98, Nalati 67), the SDK folds small ones into their parents, the face last.
 - A **scene** is several actors and things on one timeline, recorded in Node: a dance, a hug, one cloth through four hands.
+  It goes on when somebody speaks to one of them; they answer with a line over the head.
 - Conditions are fact, operator and value, joined by "and". Facts: hour, place, times seen, and what the zone sets. No script.
 - What reacts to a player beyond that (somebody who leads you, a merchant who lands where you are) waits for zone scripts.
 
@@ -64,21 +66,25 @@ a second pass picks those that stand as a story. Special cases are sorted before
 | Card, ten zones          |    0.3 ms |    1 ms |
 | Card, the city's streets |    0.8 ms |    2 ms |
 | Processor                |    0.3 ms |    1 ms |
-| Full, middle, far bodies | 12/40/200 |  3/8/40 |
+| Finest body: in a talk   |         1 |       1 |
+| Close, middle, far       |  8/40/200 |  2/8/40 |
 | Specks, only in the city |     1,500 |     300 |
-| Triangles in all         |   150,000 |  25,000 |
+| Triangles in all         |   170,000 |  25,000 |
 | Memory, one fixed pool   |     25 MB |    3 MB |
 
-Download: 3 MB a zone, 25 MB for the ten. Brasscap's 103 people are 3.26 MB packed (counted; that it unpacks to the same is still
-being proved). A spoken line is about 12 KB at 24 kbit/s and comes when somebody is near that person.
+Triangles: up to 15,000 in a talk (6,000 on phones), 6,000 close with the face kept, 1,500 in the middle, 100 to 300 far.
+
+Download: 3 to 5 MB a zone; the goal of 25 MB for the ten needs shared bodies, as one of one's own is about 0.11 MB (reckoned).
+Brasscap's 103 people are 3.25 MB packed, proved equal: places to 0.21 mm, normals to 0.93 degrees, 1,626 triangles without area gone. A spoken line is about 12 KB at 24 kbit/s and comes when somebody is near that person.
 
 Poses at 60, 30, 15 or 8 a second by distance, blended; the place moves every frame. Nobody near and in sight changes level hard.
+What stands hidden behind houses isn't drawn: the world's own test. People push a player softly and are never solid.
 Bones in a compute step, weighing in the vertex shader; whether a pool of finished corners is better on an iPhone gets measured.
 
 ## Voices
 
-Brasscap has 566 recorded lines, Driftwood 505, Pine Hollow 374, Nine Dragon 2,890. Usable without quests: 112, 92 and 108 of the first
-three. The other five rooms have none: text there, and the mouth follows the letters as in Sky Reach's room. `AudioDecoder` takes bare
+Brasscap has 566 recorded lines, Driftwood 505, Pine Hollow 374, Nine Dragon 2,890. Usable without quests: 92 in Driftwood, 108 in
+Pine Hollow. Brasscap has 112 such lines, but only 35 of them are recorded (matched by number and words), so its quest lines come first. The other five rooms have none: text there, and the mouth follows the letters as in Sky Reach's room. `AudioDecoder` takes bare
 Opus in Chrome and in Safari from 26; where it is missing, the line stays text. Decode at play, keep a few lines, never a whole set (a
 minute is 11.5 MB). No sound file goes into git, and nothing goes online before the licences of the voice tools are read.
 
