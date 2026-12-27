@@ -51,7 +51,9 @@ export default defineZone({ slug: 'signal-dunes', name: 'Signal Dunes', seed: 7,
   // One by the start, one beside the room's road near each other border, and one north of the town. [name, x, z, facing, seed]
   camels(zone, noise, height, [['south', PLAYER_START.x + 3.5, PLAYER_START.z - 4, PLAYER_START.yaw, 1], ['north', 0.5, -230, Math.PI, 3], ['east', 229, 2.5, Math.PI / 2, 2], ['west', -230, -2, -Math.PI / 2, 5], ['crossing', -8, -46, -2.2, 7]]);
   const fires: [number, number, number][] = []; room.scene.traverse((o) => { for (const p of o.userData.hearths ?? []) if (!fires.some((q) => Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 0.65)) fires.push([p.x, p.y, p.z]); });
-  for (const [x, y, z] of fires) zone.light({ at: [x, y + 0.6, z], colour: '#ff8a3c', intensity: 26, range: 11 });
+  // The room's own fall (render/firelight.ts) is 2.61 / (r2 + 0.46), softened at the bed and gone at 6.8 m. A lamp here falls as 1 / r2, so it hangs
+  // higher: at 1 m and 9.0 it is the room's to a fifth from 1 to 4 m. A third less, for the ring of stones shades the sand close by and a lamp here has no shadow.
+  for (const [x, y, z] of fires) zone.light({ at: [x, y + 1, z], colour: '#ffa055', intensity: 6.5, range: 7.5 });
   const flame = flames(), hot = fireMaterial(noise);
   {
     const under = zone.space('undercroft'), dark = new Color(0.014, 0.019, 0.024); under.ambient(dark, dark, 1); under.sky({ zenith: dark, horizon: dark, ground: dark }); under.exposure(MOOD.exposure); under.glow(0.09); under.grade(grade);
