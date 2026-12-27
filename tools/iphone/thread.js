@@ -58,7 +58,10 @@ async function draw(canvas, { cpu, work, secs, ahead, later = 0, fill = 0 }) {
 }
 
 /** The same for a worker whose picture waits for the chip, in turns: every `piece` ms it goes on with the next of `turns`, all of them
- *  `rounds` times, so that heat and the chip's clock treat all alike. Of each the middle distance between two pictures, by round. */
+ *  `rounds` times, so that heat and the chip's clock treat all alike. Of each the middle distance between two pictures, by round.
+ *  `world`: so much more work for the chip in every second picture, painted into a picture of its own, which is what a world drawn
+ *  30 times a second and moved in between comes to. `how` it is sent: with the picture (`same`), by itself `before` or `after` it,
+ *  or in `halves`, one with each picture, and `halves after` it. `slow`: of each round the distance that one in twenty is over. */
 async function inTurns(canvas, { work, turns, piece = 1200, rounds = 6 }) {
   const adapter = await navigator.gpu.requestAdapter(), device = await adapter.requestDevice();
   const context = canvas.getContext("webgpu"), format = navigator.gpu.getPreferredCanvasFormat();
@@ -70,7 +73,22 @@ async function inTurns(canvas, { work, turns, piece = 1200, rounds = 6 }) {
     const pipeline = await device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint: "main" } });
     return [pipeline, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: room } }] })];
   };
-  const main = await make(work), burn = new Map();
+  const main = await make(work), burn = new Map(), worlds = new Map(), size = [390, 699];
+  const land = device.createTexture({ size, format: "rgba16float", usage: GPUTextureUsage.RENDER_ATTACHMENT }).createView();
+  for (const { world } of turns) {
+    if (!world || worlds.has(world)) continue;
+    const module = device.createShaderModule({ code: `@vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4 - 1, f32(i >> 1u) * 4 - 1, 0, 1); }
+      @fragment fn f(@builtin(position) p: vec4f) -> @location(0) vec4f { var x = u32(p.x) + 1u; for (var i = 0u; i < ${world}u; i++) { x = (x ^ i) * 16777619u; } return vec4f(f32(x & 255u)); }` });
+    worlds.set(world, await device.createRenderPipelineAsync({ layout: "auto", vertex: { module, entryPoint: "v" }, fragment: { module, entryPoint: "f", targets: [{ format: "rgba16float" }] } }));
+  }
+  /** The world, or its upper or lower half. */
+  const paint = (encoder, world, from = 0, high = size[1]) => {
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: land, loadOp: from ? "load" : "clear", storeOp: "store" }] });
+    pass.setPipeline(worlds.get(world));
+    pass.setScissorRect(0, from, size[0], high);
+    pass.draw(3);
+    pass.end();
+  };
   for (const { fill } of turns) if (fill && !burn.has(fill)) burn.set(fill, await make(fill));
   const compute = (encoder, [pipeline, group]) => {
     const pass = encoder.beginComputePass();
@@ -80,10 +98,10 @@ async function inTurns(canvas, { work, turns, piece = 1200, rounds = 6 }) {
     pass.end();
   };
   const busy = (ms) => { for (const end = performance.now() + ms; performance.now() < end;); };
-  const gaps = turns.map(() => []);
+  const gaps = turns.map(() => []), slow = turns.map(() => []);
   let n = 0;
   for (let k = 0; k < rounds * turns.length; k++) {
-    const { cpu = 0, later = 0, fill = 0 } = turns[k % turns.length], at = [];
+    const { cpu = 0, later = 0, fill = 0, world = 0, how = "same" } = turns[k % turns.length], at = [], half = size[1] >> 1;
     await new Promise((over) => {
       const from = performance.now();
       const next = () => {
@@ -92,10 +110,21 @@ async function inTurns(canvas, { work, turns, piece = 1200, rounds = 6 }) {
         if (now - from > piece) return over();
         requestAnimationFrame(next);
         busy(cpu);
-        const encoder = device.createCommandEncoder();
+        const encoder = device.createCommandEncoder(), isDue = world && n % 2 === 0, alone = (paints) => {
+          const own = device.createCommandEncoder();
+          paints(own);
+          device.queue.submit([own.finish()]);
+        };
+        const part = (to) => (n % 2 ? paint(to, world, half, size[1] - half) : paint(to, world, 0, half));
+        if (isDue && how === "same") paint(encoder, world);
+        if (isDue && how === "before") alone((own) => paint(own, world));
+        if (world && how === "halves") part(encoder);
         compute(encoder, main);
         encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: [n++ % 60 / 60, 0.3, 0.2, 1] }] }).end();
         device.queue.submit([encoder.finish()]);
+        // `n` is the next picture's by now.
+        if (isDue && how === "after") alone((own) => paint(own, world));
+        if (world && how === "halves after") alone(part);
         if (fill) {
           const more = device.createCommandEncoder();
           compute(more, burn.get(fill));
@@ -108,9 +137,10 @@ async function inTurns(canvas, { work, turns, piece = 1200, rounds = 6 }) {
     // Without the first third, in which the chip's clock still goes by the turn before.
     const all = at.slice(1).map((t, i) => t - at[i]), kept = all.slice(Math.ceil(all.length / 3));
     gaps[k % turns.length].push(kept.reduce((a, b) => a + b, 0) / kept.length);
+    slow[k % turns.length].push(kept.toSorted((a, b) => b - a)[Math.floor(kept.length / 20)]);
   }
   device.destroy();
-  return { gaps };
+  return { gaps, slow };
 }
 
 /** What single things cost: pictures one after the other, each begun when the card is done with the last, and nothing on the

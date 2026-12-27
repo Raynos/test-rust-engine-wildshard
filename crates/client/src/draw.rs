@@ -22,7 +22,7 @@ use touch::Wish;
 use wasm_bindgen::prelude::*;
 use web_sys::{DedicatedWorkerGlobalScope, ImageBitmap, MessageEvent, OffscreenCanvas, Worker};
 
-use crate::camera::{Camera, Edge, Input, WorldPos, keys};
+use crate::camera::{Camera, Edge, Input, WorldPos, further, keys};
 use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
@@ -65,6 +65,8 @@ const NEAR: f32 = 0.1;
 /// How much more error a plant in a field may have than anything else. They stand close together,
 /// so nobody sees the shape of one.
 const PLANT_ERROR: f32 = 6.0;
+/// Seconds from one picture to the next on most screens.
+const BEAT: f32 = 1.0 / 60.0;
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
@@ -350,6 +352,8 @@ struct App {
     /// `Params::between`, or what a test says, and so many pictures ago the world was drawn.
     between: u32,
     whole_ago: u32,
+    /// The camera of the frame before.
+    was_at: Option<(WorldPos, Quat)>,
     /// `Params::early`, or what a test says.
     early: bool,
     /// Judge detail from here and not from the camera.
@@ -1420,9 +1424,17 @@ impl App {
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
         r.pools.write_for_nothing(&r.gpu, self.writes);
+        // Pictures for comparing are of one moment.
+        r.apart = self.between > 1 && !self.still;
+        // What is drawn now is seen in the pictures after this one, so it is drawn from where the camera is in the middle of
+        // them. If it goes another way after all, less than it has moved has to be drawn out at the picture's edge.
+        let times = (self.between as f32 + 1.0) / 2.0 * (BEAT / dt).min(1.0);
+        let (at, rotation) = further(self.was_at.unwrap_or((here, turn)), (here, turn), times);
+        self.was_at = Some((here, turn));
+        let next = View { cell: at.cell, pos: at.pos, rotation, ..view };
         let moved = if moves { r.draw_between(&view) } else { None };
         self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
-        let report = moved.unwrap_or_else(|| r.draw(&view, self.sent + 1));
+        let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
         self.parts.was(part::DRAW, now_ms());
         self.sent += report.drawn as u32;
         if report.drawn {
@@ -2183,6 +2195,7 @@ async fn run(
         writes: 0,
         between: params.between,
         whole_ago: 0,
+        was_at: None,
         early: params.early,
         detail_from: None,
         hiding: Hiding::default(),

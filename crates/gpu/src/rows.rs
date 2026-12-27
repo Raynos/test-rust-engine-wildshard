@@ -883,10 +883,12 @@ impl View {
         let cells = [0, 1].map(|k| (self.cell[k] - old.cell[k]) as f32 * CELL_METRES);
         let step = Vec3::new(cells[0], 0.0, cells[1]) + self.pos - old.pos;
         let axis = |v: [f32; 4]| Vec3::new(v[0], v[1], v[2]) * old.near;
-        [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
+        let mut moves = [axis(old_row.right), axis(old_row.up), axis(old_row.forward), -step].map(|v| {
             let c = to_clip * v.extend(0.0);
             [c.x, c.y, 0.0, c.w]
-        })
+        });
+        moves[0][2] = self.near;
+        moves
     }
 }
 

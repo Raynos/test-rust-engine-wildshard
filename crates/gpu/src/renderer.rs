@@ -119,6 +119,7 @@ struct Targets {
 /// For `Renderer::draw_between`: the last picture, seen from somewhere else.
 struct Warp {
     light: GpuTexture,
+    depth: GpuTexture,
     pass: Object,
     bind: GpuBindGroup,
     tone_bind: GpuBindGroup,
@@ -254,7 +255,9 @@ pub struct Renderer {
     /// So many times a picture's pages are chosen and drawn, in one go. An iPhone's card lowers its clock when it has pauses, so
     /// only without any does the time of a picture tell what is in it.
     pub repeat: u32,
-    /// The view of the last picture that was drawn: `draw_between`.
+    /// The world is drawn by itself for the pictures after it, and whoever is in it anew for each: `is_apart`.
+    pub apart: bool,
+    /// The view of the world's last picture, while nobody is in that: `draw_between`.
     last: Option<View>,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
@@ -477,6 +480,7 @@ impl Renderer {
             reads: 1,
             edges: false,
             shares_cuts: false,
+            apart: false,
             told: Cell::default(),
             frame: 0,
             counter: 0,
@@ -526,6 +530,7 @@ impl Renderer {
         old.light.destroy();
         if let Some(warp) = old.warp {
             warp.light.destroy();
+            warp.depth.destroy();
         }
         old.cover.destroy();
         old.passing.iter().for_each(GpuTexture::destroy);
@@ -884,8 +889,9 @@ impl Renderer {
         }
     }
 
-    /// Draws one frame. `number` counts the frames sent, for `show_counter`.
-    pub fn draw(&mut self, view: &View, number: u32) -> FrameReport {
+    /// Draws one frame. `number` counts the frames sent, for `show_counter`. `next`: from where the world is drawn if that is
+    /// for the pictures after this one, see `apart`.
+    pub fn draw(&mut self, view: &View, next: &View, number: u32) -> FrameReport {
         self.frame += 1;
         let frame = self.frame;
         let work = self.pipelines.update(frame, self.reports.done());
@@ -908,6 +914,122 @@ impl Renderer {
             report.work.started = self.pipelines.start(frame);
             return report;
         }
+        let skip = self.skip;
+        let with = |part: u32| skip & part == 0;
+        let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];
+        // Safari begins the next picture when the card is done with this one, and only what the picture is sent with counts:
+        // on an iPhone 13 a world sent after it left 60 pictures a second where one sent with it left 48.
+        let apart = self.is_apart(view);
+        let ahead = apart && self.may_move(view.cell, view.pos, view.rotation) && self.last.is_some_and(|l| l.fov_y == view.fov_y);
+        if ahead {
+            let row = self.row(view);
+            self.pools.write(&self.pools.frame, 0, &[row]);
+            self.write_test(view, number);
+            let encoder = self.gpu.device.create_command_encoder();
+            self.show(&encoder, view, people);
+            self.send(&encoder, &mut report);
+        }
+        let view = if ahead { next } else { view };
+        let mut row = self.row(view);
+        let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there();
+        row.soft[3] = hiding as u32 as f32;
+        let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
+        let sunned = sun.is_some();
+        self.pools.write(&self.pools.frame, 0, &[row]);
+        self.write_test(view, number);
+
+        let encoder = self.gpu.device.create_command_encoder();
+        if let Some(sun) = sun {
+            self.draw_sun(&encoder, &sun, &row);
+        }
+        let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
+        for _ in 1..self.repeat {
+            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
+            self.draw_sky_picture(&encoder, view, frame);
+            self.draw_world(&encoder, view, frame, apart, &mut FrameReport::default());
+        }
+        if self.stop != 1 {
+            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
+        }
+        if self.stop == 0 {
+            if people && !apart {
+                self.ask_for_waves();
+                self.prepare_people(&encoder);
+            }
+            self.draw_sky_picture(&encoder, view, frame);
+            self.draw_world(&encoder, view, frame, apart, &mut report);
+            if glow {
+                self.draw_glow(&encoder);
+            }
+        }
+        self.last = Some(*view).filter(|_| apart);
+        if !apart {
+            self.draw_tone(&encoder, &self.targets.tone_bind);
+        } else if !ahead {
+            self.show(&encoder, view, people);
+        }
+        // With the picture on its way already, this is done when the next one is.
+        let submit = self.reports.done() + self.reports.in_flight() + 1;
+        report.warmed = self.draw_warm(&encoder, frame, submit);
+
+        if frame.is_multiple_of(self.reads.max(1)) {
+            self.timers.record(
+                &encoder,
+                &self.pools.args,
+                hiding.then_some(match &self.trunks {
+                    Some(t) if groups.is_some() => (&t.args, ASKED),
+                    _ => (&self.cover.args, 4),
+                }),
+                frame,
+                Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
+            );
+        }
+        if ahead {
+            self.submit_list.set(0, encoder.finish().into());
+            self.frame_queue.submit_array(&self.submit_list);
+        } else {
+            self.send(&encoder, &mut report);
+        }
+        self.timers.submitted();
+        report.work.started = self.pipelines.start(frame);
+        report
+    }
+
+    /// Is the world drawn by itself, and everybody in it only into the picture that is shown?
+    fn is_apart(&self, view: &View) -> bool {
+        self.apart && self.stop == 0 && self.part >= 1.0 && !view.names && self.engine.warp.as_ref().is_some_and(Later::is_there)
+    }
+
+    /// The world's last picture, moved to where the camera is now, with everybody in it: what is shown.
+    fn show(&mut self, encoder: &web_sys::GpuCommandEncoder, view: &View, people: bool) {
+        if people {
+            self.ask_for_waves();
+            self.prepare_people(encoder);
+        }
+        let (Some(last), Some(to)) = (self.last, &self.targets.warp) else { return };
+        let warp = self.engine.warp.as_ref().and_then(Later::get::<GpuRenderPipeline>);
+        let Some(warp) = warp else { return };
+        let [width, height] = [self.targets.width, self.targets.height];
+        self.pools.write(&self.engine.moves, 0, &[view.moves_from(&last, width, height)]);
+        let Ok(pass) = encoder.begin_render_pass(to.pass.unchecked_ref()) else { return };
+        pass.set_pipeline(warp);
+        pass.set_bind_group(0, Some(&to.bind));
+        pass.draw(3);
+        pass.set_bind_group(0, Some(&self.pools.world));
+        pass.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
+        if people {
+            self.draw_people(&pass);
+            self.draw_lit_people(&pass);
+        }
+        if let Some(names) = &self.names {
+            names.draw(&pass);
+        }
+        pass.end();
+        self.draw_tone(encoder, &to.tone_bind);
+    }
+
+    /// What the shaders know of the view, and of the picture that they paint.
+    fn row(&mut self, view: &View) -> FrameRow {
         let mut row = view.row(self.targets.width, self.targets.height);
         let [w, h] = self.picture().map(|n| n as f32);
         row.screen = [w, h, 1.0 / w, 1.0 / h];
@@ -925,65 +1047,12 @@ impl Renderer {
             self.pools.write(&self.engine.looks, after, &[scaled]);
             self.scaled = scaled;
         }
-        row.counts = [frame as u32, self.entries, self.first_copy, self.jobs];
-        let with = |part: u32| self.skip & part == 0;
-        let [people, glow] = [with(part::PEOPLE), with(part::GLOW)];
+        row.counts = [self.frame as u32, self.entries, self.first_copy, self.jobs];
         if self.making.is_aside() {
             let has_plants = self.engine.cut[GROW].is_there();
             row.cut[1] *= came_in(&mut self.grows, has_plants);
         }
-        let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there();
-        row.soft[3] = hiding as u32 as f32;
-        let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
-        let sunned = sun.is_some();
-        self.pools.write(&self.pools.frame, 0, &[row]);
-        self.write_test(view, number);
-
-        let encoder = self.gpu.device.create_command_encoder();
-        if let Some(sun) = sun {
-            self.draw_sun(&encoder, &sun, &row);
-        }
-        let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
-        for _ in 1..self.repeat {
-            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
-            self.draw_sky_picture(&encoder, view, frame);
-            self.draw_world(&encoder, view, frame, &mut FrameReport::default());
-        }
-        if self.stop != 1 {
-            self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
-        }
-        if self.stop == 0 {
-            if people {
-                self.ask_for_waves();
-                self.prepare_people(&encoder);
-            }
-            self.draw_sky_picture(&encoder, view, frame);
-            self.draw_world(&encoder, view, frame, &mut report);
-            if glow {
-                self.draw_glow(&encoder);
-            }
-        }
-        self.draw_tone(&encoder, &self.targets.tone_bind);
-        self.last = Some(*view).filter(|_| self.stop == 0);
-        let submit = self.reports.done() + self.reports.in_flight() + 1;
-        report.warmed = self.draw_warm(&encoder, frame, submit);
-
-        if frame.is_multiple_of(self.reads.max(1)) {
-            self.timers.record(
-                &encoder,
-                &self.pools.args,
-                hiding.then_some(match &self.trunks {
-                    Some(t) if groups.is_some() => (&t.args, ASKED),
-                    _ => (&self.cover.args, 4),
-                }),
-                frame,
-                Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
-            );
-        }
-        self.send(&encoder, &mut report);
-        self.timers.submitted();
-        report.work.started = self.pipelines.start(frame);
-        report
+        row
     }
 
     fn send(&mut self, encoder: &web_sys::GpuCommandEncoder, report: &mut FrameReport) {
@@ -1008,26 +1077,19 @@ impl Renderer {
             })
     }
 
-    /// In place of a new picture the last one again, moved to where the camera is now. Whatever moves by itself stands still
-    /// in it. `None` if there is none that fits: then it takes a new one.
+    /// A picture without a new world: the last one, moved to where the camera is now, with everybody drawn anew. What else moves
+    /// by itself stands still in it. `None` if there is no world that fits: then it takes a new one.
     pub fn draw_between(&mut self, view: &View) -> Option<FrameReport> {
-        let (warp, last) = (self.engine.warp.as_ref()?.get::<GpuRenderPipeline>()?.clone(), self.last?);
-        let to = &self.targets;
-        let moved = to.warp.as_ref()?;
-        if !self.has_room() || self.part < 1.0 || last.fov_y != view.fov_y {
+        if !self.has_room() || !self.is_apart(view) || self.last?.fov_y != view.fov_y {
             return None;
         }
         self.frame += 1;
         let work = self.pipelines.update(self.frame, self.reports.done());
         let mut report = FrameReport { work, in_flight: self.in_flight(), ..Default::default() };
-        self.pools.write(&self.engine.moves, 0, &[view.moves_from(&last, to.width, to.height)]);
+        let row = self.row(view);
+        self.pools.write(&self.pools.frame, 0, &[row]);
         let encoder = self.gpu.device.create_command_encoder();
-        let pass = encoder.begin_render_pass(moved.pass.unchecked_ref()).ok()?;
-        pass.set_pipeline(&warp);
-        pass.set_bind_group(0, Some(&moved.bind));
-        pass.draw(3);
-        pass.end();
-        self.draw_tone(&encoder, &moved.tone_bind);
+        self.show(&encoder, view, self.skip & part::PEOPLE == 0);
         self.send(&encoder, &mut report);
         report.work.started = self.pipelines.start(self.frame);
         Some(report)
@@ -1315,6 +1377,7 @@ impl Renderer {
         encoder: &web_sys::GpuCommandEncoder,
         view: &View,
         frame: u64,
+        apart: bool,
         report: &mut FrameReport,
     ) {
         let Ok(main) = encoder.begin_render_pass(self.targets.main_pass.unchecked_ref()) else {
@@ -1326,23 +1389,12 @@ impl Renderer {
         main.set_index_buffer(&self.pools.indices, GpuIndexFormat::Uint32);
         let skies = self.skies_now(view, frame, &mut report.baked_lists);
         let with = |part: u32| self.skip & part == 0;
-        let draw_skies = || {
-            // After everything solid. A picture of names has numbers for colours, so nobody is in it.
-            let heroes = || {
-                let near = self.others.iter().flatten();
-                let near = near.chain(self.steeds.iter().flatten());
-                let all = self.heroes.iter().flatten().chain(near).chain(&self.mount);
-                all.filter(|_| !view.names && with(part::PEOPLE))
-            };
-            let crowds = || {
-                let all = self.crowds.iter().chain(&self.herds).flatten();
-                all.filter(|_| !view.names && with(part::PEOPLE))
-            };
-            for hero in heroes() {
-                hero.draw(&main, &self.pools);
-            }
-            for crowd in crowds() {
-                crowd.draw(&main, &self.pools);
+        // A picture of names has numbers for colours, so nobody is in it.
+        let people = !view.names && !apart && with(part::PEOPLE);
+        let draw_skies = |all: &Self| {
+            // After everything solid.
+            if people {
+                all.draw_people(&main);
             }
             match self.engine.small_sky.as_ref().and_then(Later::get).filter(|_| with(part::SKY)).filter(|_| self.targets.sky.is_some()) {
                 Some(small) => {
@@ -1353,11 +1405,8 @@ impl Renderer {
                 None if with(part::SKY) => Self::lay_skies(&self.engine.whole, &main, &skies, view),
                 None => {}
             }
-            for crowd in crowds() {
-                crowd.draw_light(&main, &self.pools);
-            }
-            for hero in heroes() {
-                hero.draw_light(&main, &self.pools);
+            if people {
+                all.draw_lit_people(&main);
             }
         };
         let mut sky_done = false;
@@ -1365,7 +1414,7 @@ impl Renderer {
         for i in free.chain(self.order.iter().map(|&i| i as usize)) {
             let l = &self.lists[i];
             if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
-                draw_skies();
+                draw_skies(self);
                 sky_done = true;
             }
             if l.idle {
@@ -1395,12 +1444,33 @@ impl Renderer {
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
         }
         if !sky_done {
-            draw_skies();
+            draw_skies(self);
         }
-        if let Some(names) = self.names.as_ref().filter(|_| !view.names) {
+        if let Some(names) = self.names.as_ref().filter(|_| !view.names && !apart) {
             names.draw(&main);
         }
         main.end();
+    }
+
+    fn near_people(&self) -> impl Iterator<Item = &HeroPainter> {
+        let near = self.others.iter().flatten().chain(self.steeds.iter().flatten());
+        self.heroes.iter().flatten().chain(near).chain(&self.mount)
+    }
+
+    fn far_people(&self) -> impl Iterator<Item = &CrowdPainter> {
+        self.crowds.iter().chain(&self.herds).flatten()
+    }
+
+    /// Everybody's shadow, and what of them is solid.
+    fn draw_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
+        self.near_people().for_each(|n| n.draw(pass, &self.pools));
+        self.far_people().for_each(|c| c.draw(pass, &self.pools));
+    }
+
+    /// What of them one sees through: after the sky, or that would be missing behind it.
+    fn draw_lit_people(&self, pass: &web_sys::GpuRenderPassEncoder) {
+        self.far_people().for_each(|c| c.draw_light(pass, &self.pools));
+        self.near_people().for_each(|n| n.draw_light(pass, &self.pools));
     }
 
     fn draw_glow(&self, encoder: &web_sys::GpuCommandEncoder) {
@@ -1692,8 +1762,17 @@ impl Targets {
                     ("storeOp", "store".into()),
                 ]);
                 let parts = [view(&light)?, view(depth)?, obj(&[("buffer", (&engine.moves).into())]).into()];
+                let passing = RENDER_ATTACHMENT | if gpu.setup.transient { TRANSIENT_ATTACHMENT } else { 0 };
+                let own = texture(gpu, "moved depth", "depth32float", width, height, passing)?;
+                let far = obj(&[
+                    ("view", view(&own)?),
+                    ("depthLoadOp", "clear".into()),
+                    ("depthStoreOp", "discard".into()),
+                    ("depthClearValue", 0.into()),
+                ]);
                 Some(Warp {
-                    pass: obj(&[("colorAttachments", list(&[&target]))]),
+                    depth: own,
+                    pass: obj(&[("colorAttachments", list(&[&target])), ("depthStencilAttachment", far.into())]),
                     bind: bind(&engine.warp_layout, &parts),
                     tone_bind: tone_bind(gpu, engine, &moved, glow_textures.first())?,
                     light: moved,
@@ -1895,7 +1974,13 @@ impl Engine {
 
         let between = gpu.setup.keeps_depth();
         if between {
-            orders.push((When::Rest, Order::new("moved picture", over(wgsl::WARP.into(), &warp_layout, gpu.light_format))));
+            let (module, start, layout, format) = (module.clone(), start.clone(), JsValue::from(layout_of(&warp_layout)), gpu.light_format);
+            orders.push((When::Rest, Order::new("moved picture", move || {
+                let m = module(wgsl::WARP.into());
+                let d = simple(&m, &layout, format);
+                set(&d, "depthStencil", &crate::pipelines::depth_state(true, "always"));
+                start(&d, m)
+            })));
         }
 
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
