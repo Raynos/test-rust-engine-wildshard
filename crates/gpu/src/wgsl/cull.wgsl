@@ -10,6 +10,7 @@
 
 // The draw list for a cluster with the baked look, by how it is blended and its sides.
 const CUT_OUT = 8u;
+const ASKS = true;   // what hides it
 const FAR_LOOK = 256u;
 const FAR_LOOK_END = 1100.0;   // FAR_LOOK_ENDS.y in shade.wgsl
 fn ws_baked_list(flags: u32) -> u32 {
@@ -141,11 +142,13 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
   }
   // Behind near ground and buildings. The steps before asked for ground with 2 m to spare, and for copies and plants
   // as a whole. Here each cluster is asked for by itself, and has room to move only if a shader moves it.
-  if (ws_hidden(at, radius) || ws_points_hidden(c, inst, base, placed.material >> 16u, room)) {
+  //@first
+  if (ASKS && (ws_hidden(at, radius) || ws_points_hidden(c, inst, base, placed.material >> 16u, room))) {
     atomicAdd(&ws_lists.hidden[0], 1u);
     atomicAdd(&ws_lists.hidden[1], triangles);
     return;
   }
+  //@second
   // Past the blend its own shader would do nothing, so the cheap baked one draws it. But what one sees
   // through is drawn in the order of the lists, and a sheet must not be on one with half of its clusters
   // and on another with the rest. So there the whole zone changes, once it is no neighbour any more.
@@ -172,6 +175,7 @@ fn cull(@builtin(global_invocation_id) id: vec3u) {
     }
   }
 
+  //@drawn
   let mine = WARM_CLUSTERS + atomicAdd(&ws_lists.seen, 1u);
   if (mine >= arrayLength(&ws_seen)) { atomicAdd(&ws_lists.lost, 1u); return; }
   if ((c.flags & SEE_THROUGH) == 0u) { bits |= ws_list_step(length(at) - radius) << 12u; }

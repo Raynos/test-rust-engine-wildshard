@@ -341,7 +341,7 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | --- | ---: |
 | Page | 16,384 bytes |
 | Page pool, laptop | 49,152 slots; fail above 41,779 |
-| Texture tile pool | 16,384 slots |
+| Texture tile pool | 13,312 slots |
 | Always-loaded records | 40 MiB |
 | Cluster | up to 64 points, 96 triangles |
 | Detail tiers | T0 to T9; error doubles from 1/64 m |
@@ -427,12 +427,12 @@ still downloaded ahead at full speed, seen or not.
 - *What a loader drops* is its own affair, and the page isn't told. The one unused longest goes first,
   even if it has a seat: up to 640 kinds have one on rung 0. What the seat has on the card stays. A
   question or an `open` for a dropped kind opens it again.
-- *How much stays open* in all loaders is fixed by the page's size: 64 MB on phones, 96 MB on
+- *How much stays open* in all loaders is fixed by the page's size: 40 MB on phones, 60 MB on
   computers. All loaders share that room and see on the board what the others have. None of the 3 x 3
   round the camera is dropped, even over the limit, and none that was asked about in the last 2 s
-  until half as much again is open. Our ten zones have 56 MB in the new form. With 48 MB in four
-  fixed shares, three zones of one loader kept dropping each other, and a phone's picture never got
-  sharp (2026-12-23).
+  until half as much again is open. Our ten zones have 25 MB, and a whole city 8. As long as each
+  loader had a fixed share, three zones of one loader kept dropping each other, and a phone's picture
+  never got sharp (2026-12-23).
 - *How long opening takes:* a whole zone 47 to 86 ms from disk with its tables, in Safari's engine
   (nine zones, one run), and 4.5 MB on average. No frame waits for it: the far record stands in.
   Without a disk, front and tables come from the 64 MB that the first loader keeps in memory, or are
@@ -470,7 +470,7 @@ still downloaded ahead at full speed, seen or not.
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
 | *4:* own pipelines with a draw list; skies | 80; 24 | 20; 1 |
-| *0 and 1:* fronts and links, four loaders | 64 MB, 96 on computers | 5.4 MB |
+| *0 and 1:* what stays of fronts, links; all loaders | 40 MB, 60 on computers | 3.8 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is
 between 9 and 1,000 kinds, or between 33 x 33 and 81 x 81 cells.

@@ -240,6 +240,7 @@ impl Timers {
         encoder: &GpuCommandEncoder,
         args: &GpuBuffer,
         hiders: Option<(&GpuBuffer, u32)>,
+        first: Option<(&GpuBuffer, u32)>,
         frame: u64,
         ran: Ran,
     ) {
@@ -266,14 +267,16 @@ impl Timers {
             TIME_BYTES,
             (self.lists * size_of::<DrawArgs>()) as u32,
         );
-        if let Some((hiders, from)) = hiders {
-            let at = (self.lists - NOTES) * size_of::<DrawArgs>() + offset_of!(DrawArgs, base);
+        // What the world's first pass drew goes where the last note has nothing.
+        for (note, from, bytes) in [(0, hiders, 4), (2, first, 8)] {
+            let Some((buffer, from)) = from else { continue };
+            let at = (self.lists - NOTES + note) * size_of::<DrawArgs>() + offset_of!(DrawArgs, base);
             let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
-                hiders,
+                buffer,
                 from,
                 &slot.buffer,
                 TIME_BYTES + at as u32,
-                4,
+                bytes,
             );
         }
     }
@@ -330,7 +333,7 @@ impl Timers {
             bloom: timed(some(Pass::Bloom)),
             tone: timed(span(Pass::Tone)),
             warm: timed(some(Pass::Warm)),
-            triangles: args[..self.lists - NOTES].iter().map(|a| a.count / 3).sum(),
+            triangles: args[..self.lists - NOTES].iter().map(|a| a.count / 3).sum::<u32>() + args[self.lists - NOTES + 2].first_instance,
             // The last rows are notes from share.wgsl.
             of_copies: args[self.lists - NOTES].count,
             hidden: args[self.lists - NOTES].instances,
@@ -341,7 +344,7 @@ impl Timers {
             hiders: args[self.lists - NOTES].base as u32,
             short: args[self.lists - NOTES].first_instance,
             copies_looked_at: args[self.lists - NOTES + 1].count,
-            seen: args[self.lists - NOTES + 1].instances,
+            seen: args[self.lists - NOTES + 1].instances + args[self.lists - NOTES + 2].base as u32,
             lost: args[self.lists - NOTES + 1].first,
             looked_at: args[self.lists - NOTES + 1].base as u32,
             copies: args[self.lists - NOTES + 1].first_instance,

@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, Marks, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -43,6 +43,16 @@ const STEP: f64 = 32.0;
 const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// Between the reaches of the two in `real.rs`: 844 m the coarse ones, 581 m the sharper ones.
+const SKY_SHARP: f32 = 1.25 * PITCH;
+/// In flight nobody waits for a good picture: the sharper ones come for the zone one is in, and for the one that is this many
+/// seconds ahead, but at most one zone. Faster than this they'd need the whole line, and nobody has time to look at a sky.
+const SKY_SOON_S: f32 = 6.0;
+const SKY_FLIES: std::ops::RangeInclusive<f32> = 10.0..=150.0;
+/// Then a sky counts for so many pixels: after what one flies over, before what is only finer.
+const SKY_FLOWN_PX: f32 = 64.0;
+/// A sky goes over into the next one within 31 m of the border.
+const SKY_EDGE: f32 = 40.0;
 /// The coarse ones come this far ahead once the picture is good: in the 5 x 5 cells round the camera. Until then only
 /// in the 3 x 3, as `reach` says.
 const SKY_AHEAD: f32 = 2.5 * PITCH;
@@ -173,7 +183,7 @@ impl Brain {
     /// Near pages that nobody has asked for lately may still be there. Holds on to them, before room is made.
     pub(crate) fn keep_near(&mut self, id: u32) {
         let n = &self.nodes[id as usize];
-        if let Some((i, t)) = self.near_ref(n.asset) && n.tex_on >> i & 1 == 0
+        if let Some((i, t)) = self.near_ref(n.asset) && !n.tex_on.has(i as usize)
             && self.pages.table.get(self.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).is_some() {
             self.use_tiles(id, i as usize, &t, true);
         }
@@ -542,7 +552,7 @@ impl Brain {
             }
             for i in 0..tex_n {
                 let t = self.tex_lists.next_block(&mut tex);
-                let have = n.tex_on >> i & 1 == 1;
+                let have = n.tex_on.has(i);
                 // Nothing needs a texture before the group that wears it is drawn.
                 let (want, s) = if t.is_near() {
                     self.near_wanted(at, &n, t.reach, have)
@@ -550,11 +560,18 @@ impl Brain {
                     let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
                     // The sharper ones wait until the picture is that good, and so do those of zones further off.
                     let good = have || self.wanted_px() < SKY_PX[1];
-                    let is_coarse = t.reach > PITCH;
+                    let is_coarse = t.reach > SKY_SHARP;
                     let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
                     let gap = at[0].abs().max(at[2].abs()) - reach - more;
-                    let due = is_coarse || good;
-                    if due { (gap <= 0.0, gap.abs()) } else { (false, LONG) }
+                    if is_coarse || good && !SKY_FLIES.contains(&self.speed) {
+                        (gap <= 0.0, gap.abs())
+                    } else if SKY_FLIES.contains(&self.speed) {
+                        let gap = self.sky_ahead(at) - SKY_EDGE - if have { 60.0 } else { 0.0 };
+                        // A turn moves what is ahead by more than the camera.
+                        (gap <= 0.0, gap.abs().min(30.0))
+                    } else {
+                        (false, 30.0)
+                    }
                 } else {
                     let reach = (t.reach * sharp).min(n.reach);
                     match leads {
@@ -577,6 +594,13 @@ impl Brain {
         }
         self.want_wheel.sleep(id, slack);
         self.gaps.sleep(id);
+    }
+
+    /// How many metres one is from the zone whose middle is at `-at`, or will be in the next seconds of this flight.
+    fn sky_ahead(&self, at: V3) -> f32 {
+        let ahead = if SKY_FLIES.contains(&self.speed) { SKY_SOON_S.min(PITCH / self.speed) } else { 0.0 };
+        let to = |s: f32| (at[0] + self.vel[0] * s).abs().max((at[2] + self.vel[2] * s).abs()) - PITCH * 0.5;
+        (0..=4).map(|k| to(ahead * k as f32 * 0.25)).fold(f32::MAX, f32::min)
     }
 
     /// A finer group's reach, and the cap on it if it's a part of a model.
@@ -737,12 +761,12 @@ impl Brain {
 
     fn remove(&mut self, id: u32) {
         let n = self.nodes[id as usize];
-        if n.tex_on != 0 {
+        if n.tex_on != Marks::NONE {
             let a = &self.pages.assets[n.asset as usize];
             let (mut at, count) = (Walk::from(a.tex), usize::from(a.tex_n));
             for i in 0..count {
                 let t = self.tex_lists.next_block(&mut at);
-                if n.tex_on >> i & 1 == 1 {
+                if n.tex_on.has(i) {
                     self.use_tiles(id, i, &t, false);
                 }
             }
@@ -781,11 +805,11 @@ impl Brain {
                 return;
             };
             pool.assets[a as usize].picture = flag == TILE && t.tiles & PICTURE != 0;
-            self.nodes[id as usize].tex_on |= 1 << i;
+            self.nodes[id as usize].tex_on.set(i, true);
             let reach = self.tex_reach(id, t);
             self.acquire(a | flag, have.is_none(), id, reach);
         } else if let Some(a) = have {
-            self.nodes[id as usize].tex_on &= !(1 << i);
+            self.nodes[id as usize].tex_on.set(i, false);
             self.release(a | flag);
         }
     }
@@ -795,7 +819,7 @@ impl Brain {
         let reach = if t.is_near() {
             self.live[1] * self.line_share
         } else if t.tiles & SKY != 0 {
-            -SKY_PX[usize::from(t.reach < PITCH)]
+            -SKY_PX[usize::from(t.reach <= SKY_SHARP)]
         } else {
             t.reach * self.line_share
         };
@@ -987,7 +1011,9 @@ impl Brain {
         if reach < 0.0 {
             let to = at[0].abs().max(at[2].abs()) - PITCH * 0.5;
             let need_at = self.now + f64::from(to / self.pace);
-            return if to > 0.0 { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from((-reach).log2()), -reach) };
+            let px = if SKY_FLIES.contains(&self.speed) { SKY_FLOWN_PX.max(-reach) } else { -reach };
+            let soon = self.sky_ahead(at) <= SKY_EDGE;
+            return if to > 0.0 && !soon { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from(px.log2()), px) };
         }
         let need_at = self.need_at(who, reach);
         let away = box_dist(at, &n.bx).max(self.nearest(at, n.cell, n.group, false));

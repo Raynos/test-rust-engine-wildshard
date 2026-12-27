@@ -471,6 +471,7 @@ impl Engine {
             _ if is(Now::HorseWaits) == 1 => "Your ride is on its way.",
             _ if is(Now::HorseWaits) == 2 => "Your ride can't come: its file isn't here.",
             _ if is(Now::HorseWaits) == 3 => "No room to get off here.",
+            _ if is(Now::HorseWaits) == 4 => "No mount here.",
             _ => return None,
         })
     }

@@ -37,13 +37,13 @@ struct Sea {
     corners: Vec<Vec3>,
 }
 
-fn sea_of(zone: &Zone, facts: &Facts) -> Sea {
+fn sea_of(shard: &Shard, zone: &Zone, facts: &Facts) -> Sea {
     let mut sea = Sea {
         job: usize::MAX,
         ..Sea::default()
     };
     let bench = &mut Bench::default();
-    let tables = &zone.shard.tables;
+    let tables = &shard.tables;
     for g in (0..tables.groups.len() as u32).filter(|&g| tables.groups.get(g).unwrap().model == 0) {
         let group = tables.groups.get(g).unwrap();
         let middle = Vec3::from_slice(&group.sphere[..3]);
@@ -359,8 +359,10 @@ fn the_sea_of_a_real_file_lifts_swimmers_and_boats() {
     };
     // Where the zone says that one can swim there is a sea. A lake to wade in only trembles.
     let swims = std::path::Path::new(&path).with_extension("water").exists();
-    let (zone, facts, codes) = Zone::open(Box::new(std::fs::read(path).unwrap()), None).unwrap();
-    let sea = sea_of(&zone, &facts);
+    let file = std::fs::read(path).unwrap();
+    let start = Start::read(&file).unwrap();
+    let (zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
+    let sea = sea_of(&start.shard().unwrap(), &zone, &facts);
     if sea.clusters.is_empty() {
         return println!("no water that moves");
     }

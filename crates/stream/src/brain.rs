@@ -178,8 +178,8 @@ impl Config {
         Self {
             page_slots: 49_152,
             page_limit: 41_779,
-            tile_slots: 16_384,
-            tile_limit: 13_926,
+            tile_slots: 13_312,
+            tile_limit: 11_315,
             nodes: 73_728,
             entries: 114_688,
             kid_chunks: 98_304,
@@ -449,7 +449,8 @@ pub(crate) struct Node {
     pub thins: bool,
     /// Something carries it, or what it places: `Stands::wakes`.
     pub wakes: bool,
-    pub tex_on: u64,
+    /// Which blocks of its list it holds, near pages among them.
+    pub tex_on: Marks,
     /// Finer groups that the card named, in the epoch `epoch` and in the one before.
     pub won: u32,
     pub was: u32,
@@ -459,6 +460,31 @@ pub(crate) struct Node {
     pub called: u32,
     /// The frame it came on.
     pub on_at: u32,
+}
+
+/// One mark for each block that a group's list may name: as many as [`MAX_TEX`] says, whatever that is. In a word of 64 bits the
+/// 65th block would take the first one's mark. What comes last in the list, the near pages, would then count as held as
+/// soon as the first is, and nobody would ever ask for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Marks([u64; MAX_TEX.div_ceil(64)]);
+
+// The lists' lengths are bytes.
+const _: () = assert!(MAX_TEX <= u8::MAX as usize);
+
+impl Marks {
+    pub const NONE: Self = Self([0; MAX_TEX.div_ceil(64)]);
+    #[inline]
+    pub fn has(&self, i: usize) -> bool {
+        self.0[i / 64] >> (i % 64) & 1 == 1
+    }
+    #[inline]
+    pub fn set(&mut self, i: usize, on: bool) {
+        let bit = 1 << (i % 64);
+        if on { self.0[i / 64] |= bit } else { self.0[i / 64] &= !bit }
+    }
+    pub fn count(&self) -> u32 {
+        self.0.iter().map(|w| w.count_ones()).sum()
+    }
 }
 
 impl Node {
@@ -491,7 +517,7 @@ impl Node {
         pages: 0,
         thins: false,
         wakes: false,
-        tex_on: 0,
+        tex_on: Marks::NONE,
         won: 0,
         was: 0,
         epoch: 0,
@@ -1497,13 +1523,13 @@ impl Brain {
     pub fn spread_worn(&self) -> (u32, Vec<[u32; 4]>) {
         let mut near = std::collections::HashMap::new();
         let mut tiles = std::collections::HashMap::new();
-        for n in self.nodes.iter().filter(|n| n.is(USED) && n.tex_on != 0) {
+        for n in self.nodes.iter().filter(|n| n.is(USED) && n.tex_on != Marks::NONE) {
             let a = &self.pages.assets[n.asset as usize];
             let content = self.places[n.cell as usize].content;
             let mut at = Walk::from(a.tex);
             for i in 0..usize::from(a.tex_n) {
                 let t = self.tex_lists.next_block(&mut at);
-                if n.tex_on >> i & 1 == 1 {
+                if n.tex_on.has(i) {
                     if t.is_near() { near.insert((content, t.block), t.count()); } else { tiles.insert((content, t.block), t); }
                 }
             }

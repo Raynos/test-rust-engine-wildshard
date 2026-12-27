@@ -120,6 +120,32 @@ browsers > "$work/browsers.sums" 2>/dev/null || : > "$work/browsers.sums"
 git ls-tree -r HEAD -- zones crates tools/whole Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
 all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
 
+# The start keeps what it has reached: when the download begins, and that nothing comes twice.
+# A busy Mac only makes it later, never earlier, so one good run of three is enough, and each waits up to 10 minutes for a calmer Mac.
+# It comes before all other checks: it takes seconds, and what it finds makes a new page.
+quiet() {
+  local tries
+  for tries in $(seq 120); do
+    [ "$(sysctl -n vm.loadavg | awk '{ print int($2) }')" -ge 15 ] || return 0
+    [ "$tries" != 1 ] || echo "The start is measured when the load is under 15. Now: $(sysctl -n vm.loadavg)"
+    sleep 5
+  done
+  echo "The Mac didn't get calmer in 10 minutes, so the start is measured at load $(sysctl -n vm.loadavg)"
+}
+good=
+for run in 1 2 3; do
+  quiet
+  if node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt"; then good=1; break; fi
+  grep LOST "$work/start.txt" || true
+  sleep 10
+done
+grep "NOT JUDGED" "$work/start.txt" || true
+if [ -z "$good" ]; then
+  cat "$work/start.txt"
+  echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
+  exit 1
+fi
+
 # The page that is online now, for who comes back to it, and to weigh it beside the new one.
 mkdir "$work/was" "$work/was/site" "$work/was/data"
 ln -s "$work/data"/* "$work/was/data/"
@@ -236,20 +262,6 @@ for name in $sides; do
 done
 [ -z "$bad" ] || { echo "Not uploaded:$bad. What is wrong stands above."; exit 1; }
 
-# The start keeps what it has reached: when the download begins, and that nothing comes twice.
-# A busy Mac only makes it later, never earlier, so one good run of three is enough.
-good=
-for run in 1 2 3; do
-  if node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt"; then good=1; break; fi
-  grep LOST "$work/start.txt" || true
-  sleep 10
-done
-grep "NOT JUDGED" "$work/start.txt" || true
-if [ -z "$good" ]; then
-  cat "$work/start.txt"
-  echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
-  exit 1
-fi
 if [ -n "$try" ]; then echo "Only tried: nothing is uploaded."; exit 0; fi
 if [ -n "$gate" ]; then
   echo "All checks passed, $(date +%T). Nothing is uploaded before $gate says yes."

@@ -6,7 +6,7 @@ use crate::data::{PITCH, Spots, World};
 use crate::finder::{Answer, Ask, Finder};
 use crate::paths::{Found, Goal, Need};
 use crate::ways::{Ways, What};
-use client::steeds::Steed;
+use client::steeds::{Spot, Steed};
 use client::who::Who;
 use glam::Vec3;
 use std::collections::HashMap;
@@ -458,10 +458,11 @@ impl Bot {
             Travels::Board => Pace::Rides(&BOARD),
             Travels::Steed => {
                 let zone = Who::of_zone(&now.world.kinds[kind].name);
-                let steed = Steed::of(zone, |s| {
+                let steed = Steed::of(zone, Spot::Land, |s| {
                     s.mount.water != OnWater::Floats && s.mount.flies.is_none()
                 });
-                Pace::Rides(steed.mount)
+                // Where the zone has none, they take their board.
+                Pace::Rides(steed.map_or(&BOARD, |s| s.mount))
             }
         };
         let goal = Goal {

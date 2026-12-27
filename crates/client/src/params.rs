@@ -170,6 +170,11 @@ pub struct Params {
     pub low: bool,
     /// It runs on a phone or a tablet: `on_machine`. High graphics there are drawn finer, but take no more memory.
     pub phone: bool,
+    /// So many of the zones' own shaders may be there at once, and those of a zone that loses its seat are dropped. Without it
+    /// `needs::BUDGETS` says how many sit, and they stay as long as there is room. See `own_of`.
+    pub own: Option<u32>,
+    /// So many megabytes of garbage are left whenever shaders were made or dropped. A trial: `World::leave_garbage`.
+    pub litter: u32,
     /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
     pub painted: u32,
     /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
@@ -180,6 +185,8 @@ pub struct Params {
     pub hiding: bool,
     /// The least size of a near trunk that hides things, in thousandths of half the screen's height. 0: none does.
     pub trunks: u32,
+    /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
+    pub passes: u32,
     /// Every zone's own light and picture, whoever has looked at it, and how strong the wide glow is. For trials: `looks::try_out`.
     pub looks: bool,
     pub wide: f32,
@@ -284,11 +291,14 @@ impl Default for Params {
             view: true,
             low: false,
             phone: false,
+            own: None,
+            litter: 0,
             painted: 0,
             skies: 1,
             floors: false,
             hiding: true,
             trunks: 20,
+            passes: 0,
             looks: false,
             wide: 1.0,
             sun: 1,
@@ -347,6 +357,8 @@ impl Params {
         self.makers.get_or_insert(makers_of(browser, phone));
         self.loaders.get_or_insert(loaders_of(browser, less));
         self.gently.get_or_insert(loads_gently(browser, less));
+        // The painted look has few shaders anyway.
+        self.own = self.own.or_else(|| own_of(browser, phone).filter(|_| self.painted == 0));
     }
 
     /// Real zones, and not the made-up test world.
@@ -550,11 +562,14 @@ impl Params {
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "low" => _ = on()?, // `on_page` has read it before all others
+            "own" => self.own = Some(between(value, 1, 80)?),
+            "litter" => self.litter = between(value, 0, 256)?,
             "painted" => self.painted = between(value, 0, 2)?,
             "floors" => self.floors = on()?,
             "skies" => self.skies = between(value, 1, 8)?,
             "hiding" => self.hiding = on()?,
             "trunks" => self.trunks = between(value, 0, 1000)?,
+            "passes" => self.passes = between(value, 0, 2)?,
             "frame" => self.frame = on()?,
             "looks" => self.looks = on()?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
@@ -638,6 +653,14 @@ pub fn is_phone(name: &str, touch_points: i32) -> bool {
 /// was sharp far later with it.
 pub fn makers_of(name: &str, phone: bool) -> u32 {
     (phone && is_safaris(name)) as u32
+}
+
+/// How many of the zones' own shaders may be there at once in the browser that calls itself `name`, if fewer than elsewhere.
+/// Safari ends a page whose graphics process takes 300 MB, and there each shader stays with all that was read of it: an
+/// iPhone 13 came to 290 MB. The largest of the ten zones has 20 of its own beside its sky. One twelfth stays free, so 40
+/// hold that one and, but for one pair, any second zone. What has no seat keeps its painted look.
+pub fn own_of(name: &str, phone: bool) -> Option<u32> {
+    (phone && is_safaris(name)).then_some(40)
 }
 
 fn is_safaris(name: &str) -> bool {
@@ -762,10 +785,20 @@ mod tests {
         }
         // All others have what they had.
         let full = (Some(4), Some(false), Some(0));
-        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 16_384, 4), full));
-        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 8_192, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 13_312, 4), full));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 6_656, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 3_072, 1), full));
+        // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.
+        let own = |browser: &str, phone, query: &str| {
+            let mut p = Params::parse(query).unwrap();
+            p.on_machine(browser, phone);
+            let most = crate::needs::budgets(p.own)[stream::seats::SHADERS][0];
+            (p.own, stream::seats::most_of(most))
+        };
+        assert_eq!([own(&iphone, true, ""), own(&mac, true, "")], [(Some(40), 37); 2]);
+        assert_eq!([own(&iphone, true, "?low"), own(&mac, false, ""), own(android, true, "")], [(None, 74); 3]);
+        assert_eq!(["?own=22", "?own=32", "?own=80"].map(|q| own(&iphone, true, q).1), [21, 30, 74]);
         // The address goes before it.
         let mut p = Params::parse("?pages=12288&loaders=4&gently=0&makers=0").unwrap();
         p.on_machine(&iphone, true);

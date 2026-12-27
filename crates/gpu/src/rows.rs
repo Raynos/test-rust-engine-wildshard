@@ -279,6 +279,8 @@ impl PlacedRow {
 pub const SHEETS: u32 = 8192;
 /// So many of them, the nearest, are drawn from far to near.
 pub const SHEETS_IN_ORDER: u32 = 2048;
+/// With `Setup::passes` three tables of names of so many words lie behind the lists, and then two counts: passes.wgsl.
+pub const NAME_WORDS: u32 = 131_072;
 /// `Lists` in wgsl/cut.wgsl, in words.
 pub const LIST_WORDS: u32 = 262 + 64 + 4 * SHEETS + LIST_STEPS;
 /// Buckets in which the clusters of a list get their order: wgsl/order.wgsl. Two words for each and one for each
@@ -443,6 +445,9 @@ pub struct Setup {
     pub sky_smaller: u32,
     /// Keeps the depth of a picture, so that it can be shown once more from where the camera is then: `Renderer::draw_between`.
     pub between: bool,
+    /// Draws the world in two passes, the second only what the first doesn't hide: passes.wgsl. Not on phones: depth and
+    /// samples are kept in between, 48 bytes a pixel.
+    pub passes: bool,
     /// Has room for `FLOOR_LAYERS` pictures of floors, and the painted look wears them: `format::coder::floor`.
     pub floors: bool,
     /// So many helpers make every pipeline before this card does, each on a card of its own. See `makers.js`.
@@ -480,6 +485,9 @@ impl Lacks {
 }
 
 impl Setup {
+    pub fn two_passes(&self) -> bool {
+        self.passes && self.samples > 1
+    }
     /// Only with one sample for each pixel: there is no one depth of four.
     pub fn keeps_depth(&self) -> bool {
         self.between && self.samples == 1
@@ -590,7 +598,8 @@ impl PoolSizes {
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
-        tiles: 16_384,
+        // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
+        tiles: 13_312,
         // 4 MiB. Brasscap's roads have 121.
         numbers: 256,
         placed: 393_216,
@@ -789,6 +798,8 @@ pub struct View {
     pub copies_to: f32,
     /// Leave out what near ground and buildings hide. The picture is the same without.
     pub hiding: bool,
+    /// Where `Setup::passes` allows it, and only with `hiding`: draw this world in two passes. The picture is the same.
+    pub two_passes: bool,
     /// Trunks, rocks and houses hide things too: the least radius of one as a share of half the screen's height. None: only the
     /// land does.
     pub trunks: Option<f32>,
@@ -925,6 +936,7 @@ pub(crate) mod tests {
             detail_from: Vec3::ZERO,
             copies_to: 1.0,
             hiding: true,
+            two_passes: false,
             trunks: None,
             sun: None,
             sun_always: false,
@@ -1089,7 +1101,7 @@ pub(crate) mod tests {
         let p = PoolSizes::LAPTOP;
         assert!(p.pages < 65_535, "a slot's number has 16 bits");
         assert!(p.pages as u64 * PAGE_BYTES as u64 <= 1_016 << 20);
-        assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_580 << 20, "{} bytes", p.bytes());
+        assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 208 << 20);
+        assert!(p.bytes() <= 1_532 << 20, "{} bytes", p.bytes());
     }
 }

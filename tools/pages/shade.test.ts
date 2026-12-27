@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { darkOf, lacksShade, needsShade, SHADED } from './shade.ts';
 
 /** Tables as `Links::to_bytes` writes them, with nothing in them but the head and the shade numbers. */
-function tables(dark: number[], parts = 8): Buffer {
+function tables(dark: number[], parts = 9): Buffer {
   const part = (words: number[]) => { const b = Buffer.alloc(4 + 4 * words.length); b.writeUInt32LE(4 * words.length); words.forEach((w, i) => b.writeUInt32LE(w, 4 + 4 * i)); return b; };
   const rest = Array.from({ length: parts - 2 }, (_, i) => part(Array(i).fill(7)));
   return Buffer.concat([Buffer.from('WSTABLE1'), Buffer.alloc(40, 1), part(Array(12).fill(3)), ...rest, part(dark)]);
@@ -28,7 +28,7 @@ test('the others may do without', () => {
 });
 test('tables of another form are no yes', () => {
   assert.deepEqual(darkOf(tables([5, 6])), [5, 6]);
-  assert.throws(() => darkOf(tables([5], 9)), /9 parts/);
+  assert.throws(() => darkOf(tables([5], 8)), /8 parts/);
   assert.throws(() => darkOf(tables([5, 6]).subarray(0, -2)), /cut short/);
   assert.throws(() => darkOf(Buffer.from('something else')), /no tables/);
 });

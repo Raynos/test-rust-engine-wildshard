@@ -1,4 +1,4 @@
-// An iPhone keeps 80 to 90 MB of a page each time that it loads again. So each tab counts, and from the third time on the page goes
+// An iPhone keeps 80 to 90 MB of a page each time that it loads again. So each tab counts, and each time the page goes
 // by `web/fresh.html` first, where Safari takes a new process: the first script of index.html. In Chrome without a window and
 // without a graphics card, with a stand-in for the engine. Whether Safari really takes a new process only an iPhone can say.
 //   node --test tools/pages/renew.test.ts
@@ -78,9 +78,18 @@ class Tab {
   stand = () => this.is<[number, string | null]>('[Number(localStorage.getItem("between")), sessionStorage.getItem("engine2.loads")]');
 }
 
-test('the third time that an iPhone loads the page again it goes by the page between, and then counts anew', async () => {
+test('each time that an iPhone loads the page again it goes by the page between', async () => {
   await visits(await site(), IPHONE, async (tab) => {
-    const more = '?menu=1&x=%2F%2Felsewhere.example%2F#//elsewhere.example';
+    await tab.open('?menu=1');
+    const seen = [await tab.stand()];
+    for (let i = 0; i < 3; i++) { await tab.again(); seen.push(await tab.stand()); }
+    assert.deepEqual(seen, [[0, '0'], [1, '0'], [2, '0'], [3, '0']]);
+  });
+});
+
+test('with renew=3 it goes there the third time, and then counts anew', async () => {
+  await visits(await site(), IPHONE, async (tab) => {
+    const more = '?menu=1&renew=3&x=%2F%2Felsewhere.example%2F#//elsewhere.example';
     await tab.open(more);
     const steps = await tab.is('history.length'), seen = [await tab.stand()];
     for (let i = 0; i < 7; i++) { await tab.again(); seen.push(await tab.stand()); }
@@ -155,16 +164,16 @@ test('where storage is closed the page simply starts', async () => {
   });
 });
 
-test('online the first visit is one load, and the third again goes by the page between', async () => {
+test('online the first visit is one load, and each one after it goes by the page between', async () => {
   await visits(await site({ online: true }), IPHONE, async (tab) => {
-    await tab.open('?menu=1');
+    await tab.open('?menu=1&renew=3');
     assert.equal(tab.on.asked[0], 'index.html');
     const seen = [await tab.stand()];
     for (let i = 0; i < 4; i++) { await tab.again(); seen.push(await tab.stand()); }
     assert.deepEqual(seen, [[0, '0'], [0, '1'], [0, '2'], [1, '0'], [1, '1']]);
   });
   await visits(await site({ online: true }), IPHONE, async (tab) => {
-    await tab.open('?menu=1&renew=1');
+    await tab.open('?menu=1');
     assert.deepEqual(await tab.stand(), [0, '0'], 'the load for shared memory is none');
     await tab.again();
     assert.deepEqual(await tab.stand(), [1, '0']);
@@ -202,7 +211,7 @@ test('back from another page all is as before', async () => {
 
 test('a change in the menu counts anew', async () => {
   await visits(await site(), IPHONE, async (tab) => {
-    await tab.open('?menu=1');
+    await tab.open('?menu=1&renew=3');
     for (let i = 0; i < 2; i++) await tab.again();
     assert.deepEqual(await tab.stand(), [0, '2']);
     await tab.is('window.old = true');

@@ -16,7 +16,7 @@ use crate::camera::WorldPos;
 use crate::crowd::Sight;
 use crate::layout::Place;
 use crate::others::Other;
-use crate::steeds::{Steed, ride_of};
+use crate::steeds::{Spot, Steed, ride_of};
 use crate::waiting::REACH;
 
 /// The flying camera is a ball this large, in metres.
@@ -142,6 +142,12 @@ const ROOM: f32 = 12.0;
 /// of `Other::id`. Those of zones are lower.
 pub const OWN_SHIP: u16 = u16::MAX;
 const IDS: u32 = 0x1fff;
+/// Water over the feet of somebody that is too deep to stand in, and from which they are under it, in metres. As in
+/// `touch::swim`.
+const DEEP: [f32; 2] = [1.25, 2.55];
+/// Who is so many metres over water, on a board or in the air, is on it. And over the ground, no higher than so many.
+const OVER_WATER: f32 = 3.0;
+const HIGH: f32 = 12.0;
 /// So near to a ship that they have left, in metres, its helm is theirs again. From further off it is called.
 const HELM: f32 = 6.0;
 /// Others' ships are solid this near.
@@ -362,7 +368,7 @@ impl Feet {
     }
     /// The deck of their own ship, with them or without, in metres of a cell.
     pub fn own_deck(&self, cell: [i32; 2]) -> Option<Pose> {
-        let steers = |r: &&Rider| r.mount().flies.is_some();
+        let steers = |r: &&Rider| r.mount().has_deck();
         let ship = (self.rider.as_ref().filter(steers)).or(self.ship.as_ref())?;
         let pose = deck_of(ship);
         let at = WorldPos::new(self.cell?, pose.pos);
@@ -396,6 +402,43 @@ impl Feet {
         };
         self.ship.as_ref().is_some_and(near)
     }
+    /// Where somebody is whose eyes are there, for what they may ride. None: what is under them
+    /// isn't here yet.
+    pub fn spot(&self, eyes: WorldPos) -> Option<Spot> {
+        let near = &self.near[..self.count];
+        let feet = eyes.from(self.middle()) - Vec3::Y * EYES;
+        if self.dives() {
+            return Some(Spot::Under);
+        }
+        let touch = self.touch.as_ref()?;
+        let falls = |far: f32| {
+            let (from, way) = (feet + Vec3::Y * EYES, Vec3::NEG_Y * (far + EYES));
+            touch.sweep(near, &Body::ball(HEAD), from, way).is_none()
+        };
+        if let Some(deep) = touch.under_water(near, feet) {
+            return Some(match deep {
+                d if d > DEEP[1] => Spot::Under,
+                d if self.swims().is_some() || d > DEEP[0] && !self.stands() => Spot::Water,
+                _ => Spot::Land,
+            });
+        }
+        // Over water, with nothing between that one could stand on.
+        let over = touch.water_at(near, feet).map(|[_, high]| feet.y - high);
+        if over.is_some_and(|o| (0.0..OVER_WATER).contains(&o) && falls(o + 1.0)) {
+            return Some(Spot::Water);
+        }
+        if self.stands() {
+            return Some(Spot::Land);
+        }
+        let below = Vec3::new(1.0, HIGH / 2.0, 1.0);
+        let known = touch.has(near, feet - Vec3::Y * below.y, Vec3::ZERO, below);
+        known.then(|| if falls(HIGH) { Spot::Air } else { Spot::Land })
+    }
+    /// Knows the zones round a place from now on, also while nothing solid matters.
+    pub fn look(&mut self, places: &[Place], at: WorldPos) {
+        self.touch.get_or_insert_with(|| Box::new(Touch::new()));
+        self.look_round(places, at);
+    }
     /// Whether a mount can come here: what floats needs water near, and what flies needs room. `yaw` as in `walk`.
     pub fn can_have(&self, mount: &'static Mount, yaw: f32) -> bool {
         let near = &self.near[..self.count];
@@ -403,7 +446,10 @@ impl Feet {
             || self.is_at_helm(mount)
             || match (self.walker, &self.touch) {
                 (Some(w), Some(t)) if has_round(t, near, mount, w.feet()) => {
-                    Rider::called(mount, t, near, (w.feet(), w.velocity()), yaw).is_some()
+                    // On the board they are where that is.
+                    let on_foot = (w.feet(), w.velocity());
+                    let who = (self.rider).map_or(on_foot, |r| (r.feet(), r.velocity()));
+                    Rider::called(mount, t, near, who, yaw).is_some()
                 }
                 // Nobody knows yet. In the air there mostly is room.
                 _ => mount.flies.is_some(),
@@ -650,6 +696,15 @@ impl Feet {
     pub fn swims(&self) -> Option<bool> {
         let on_foot = self.walker.filter(|_| self.rider.is_none());
         on_foot?.swims()
+    }
+    /// They are under water, on foot or on what swims there.
+    pub fn dives(&self) -> bool {
+        self.swims() == Some(true) || self.mounted().is_some_and(|m| m.water == OnWater::Under)
+    }
+    /// Where the water round a place ends below, and its top. The place counts from `middle`.
+    pub fn water_round(&self, at: Vec3) -> Option<[f32; 2]> {
+        let near = &self.near[..self.count];
+        self.touch.as_ref()?.water_round(near, at)
     }
     /// Metres from a place up to the still water over it. The place counts from `middle`.
     pub fn under_water(&self, at: Vec3) -> Option<f32> {
@@ -951,7 +1006,7 @@ impl Feet {
         if let (Some(r), Some((eyes, velocity))) = (leaves, place) {
             let counts = w.counts;
             let walker = Walker::new(eyes, velocity).with_home(r.home());
-            *w = if r.mount().needs_room() && r.mount().flies.is_none() {
+            *w = if r.mount().needs_room() && !r.mount().has_deck() {
                 walker
             } else {
                 walker.with_ride(r.ride())
@@ -960,7 +1015,7 @@ impl Feet {
             w.counts.held += r.counts.held;
             w.counts.rescued += r.counts.rescued;
             self.rider = None;
-            if r.mount().flies.is_some() {
+            if r.mount().has_deck() {
                 self.ship = Some(r);
                 touch.put_ship(OWN_SHIP, self.clock - f64::from(dt), deck_of(&r));
             }

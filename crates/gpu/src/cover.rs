@@ -42,6 +42,8 @@ pub(crate) struct Cover {
     pick: ([Later; 2], GpuBindGroup),
     draw: (Later, GpuBindGroup),
     pyramid: (Later, GpuBindGroupLayout),
+    /// The same from the depth of the world's first pass: `Setup::passes`.
+    whole: Option<Later>,
     hiders: GpuBuffer,
     /// How many hiders there are is its second word.
     pub(crate) args: GpuBuffer,
@@ -59,6 +61,15 @@ pub(crate) struct Screen {
     pyramid: GpuBindGroup,
     groups: [u32; 2],
     /// For the steps of the cut that ask: see `asked`.
+    pub(crate) seen: GpuBindGroup,
+}
+
+/// What the world's first pass hides, for the cut of the second.
+pub(crate) struct Grid {
+    texture: GpuTexture,
+    pyramid: Later,
+    parts: GpuBindGroup,
+    groups: [u32; 2],
     pub(crate) seen: GpuBindGroup,
 }
 
@@ -127,7 +138,9 @@ pub(crate) fn world_group(
 }
 
 impl Cover {
-    pub(crate) const PIPELINES: usize = 4;
+    pub(crate) fn pipelines(gpu: &Gpu) -> usize {
+        4 + gpu.setup.two_passes() as usize
+    }
 
     /// `before` of the engine's own pipelines are there already.
     pub(crate) async fn new(
@@ -213,12 +226,15 @@ impl Cover {
             let p = device.create_render_pipeline_async(d.unchecked_ref());
             (p.unchecked_into(), m)
         };
-        let orders = vec![
+        let mut orders = vec![
             compute("large hiders", wgsl::cover, &pick_layout, Some(&SIZES[1..])),
             compute("small hiders", wgsl::cover, &pick_layout, Some(&SIZES[..2])),
             compute("depth in steps", || wgsl::PYRAMID.into(), &pyramid_layout, None),
             Order::new("hiders' depth", draw),
         ];
+        if gpu.setup.two_passes() {
+            orders.push(compute("whole depth in steps", wgsl::whole_pyramid, &pyramid_layout, None));
+        }
         let orders = orders.into_iter().map(|o| (When::Rest, o)).collect();
         let done = making.make(orders, before, all).await?;
         // Timed together with the cut, which ends the time.
@@ -231,6 +247,7 @@ impl Cover {
             pick: ([large, small], pick_group),
             draw: (draw, draw_group),
             pyramid: (pyramid, pyramid_layout),
+            whole: done.next(),
             hiders,
             args,
             fresh,
@@ -305,6 +322,35 @@ impl Cover {
         })
     }
 
+    /// With `Setup::passes`. `depth`: the world's own, with all its samples.
+    pub(crate) fn grid(&self, gpu: &Gpu, asked: &GpuBindGroupLayout, depth: Option<&GpuTexture>, size: [u32; 2]) -> Result<Option<Grid>, String> {
+        let (Some(pyramid), Some(depth)) = (&self.whole, depth) else { return Ok(None) };
+        let groups = size.map(|n| n.div_ceil(64));
+        let [width, height] = groups.map(|n| JsValue::from(n * 8));
+        let d = obj(&[
+            ("label", "hidden beyond the first pass".into()),
+            ("size", Array::of2(&width, &height).into()),
+            ("format", "r32float".into()),
+            ("usage", (STORAGE_BINDING | TEXTURE_BINDING).into()),
+            ("mipLevelCount", LEVELS.into()),
+        ]);
+        let texture = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
+        let mut parts = vec![(0, depth.create_view().map_err(|e| message(&e))?.into())];
+        for level in 0..LEVELS {
+            let d = obj(&[("baseMipLevel", level.into()), ("mipLevelCount", 1.into())]);
+            let v = texture.create_view_with_descriptor(d.unchecked_ref());
+            parts.push((level + 1, v.map_err(|e| message(&e))?.into()));
+        }
+        let all = texture.create_view().map_err(|e| message(&e))?;
+        Ok(Some(Grid {
+            pyramid: pyramid.clone(),
+            parts: bind(gpu, &self.pyramid.1, parts),
+            groups,
+            seen: bind(gpu, asked, vec![(0, all.into())]),
+            texture,
+        }))
+    }
+
     /// Everything up to the grid. `pages` is the number of pages in the cut, `size` that of the
     /// picture, which may be smaller than the screen.
     pub(crate) fn draw(
@@ -358,6 +404,25 @@ impl Cover {
         for b in [&self.hiders, &self.args, &self.fresh] {
             b.destroy();
         }
+    }
+}
+
+impl Grid {
+    pub(crate) fn is_there(&self) -> bool {
+        self.pyramid.is_there()
+    }
+
+    pub(crate) fn make(&self, encoder: &GpuCommandEncoder) {
+        let Some(pyramid) = self.pyramid.get() else { return };
+        let pass = encoder.begin_compute_pass();
+        pass.set_pipeline(pyramid);
+        pass.set_bind_group(0, Some(&self.parts));
+        pass.dispatch_workgroups_with_workgroup_count_y(self.groups[0], self.groups[1]);
+        pass.end();
+    }
+
+    pub(crate) fn destroy(&self) {
+        self.texture.destroy();
     }
 }
 
