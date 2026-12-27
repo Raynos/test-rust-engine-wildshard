@@ -1,5 +1,5 @@
 // Takes the small loose pieces out of a merged shape and puts them in blocks. Such blocks are gone at 500 m, where a piece is a pixel or two. The room does the same: it draws no small thing further than 60 to 320 m.
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 
 /**
  * Metres across a block, and triangles in it. A block with more is halved each way, down to `LEAST` metres. Few and full blocks matter: every
@@ -63,4 +63,21 @@ export function tiles(g: BufferGeometry, across: number, over: number): BufferGe
     for (let a = Math.floor((x - over) / across); a <= Math.floor((x + over) / across); a++) for (let b = Math.floor((z - over) / across); b <= Math.floor((z + over) / across); b++) { const key = `${a} ${b}`, list = all.get(key); if (list) list.push(t); else all.set(key, [t]); }
   }
   return [...all.values()].map((l) => part(g, l));
+}
+
+/** From here on, in metres, the zone's middle is no good origin for a small thing. */
+const ASIDE = 30, PLAIN = new Matrix4();
+/**
+ * Small things leave by the distance from their origin. One that `keepShade` welded from copies in the zone's own metres has it at the zone's middle, and at
+ * Stiltwick, 240 m away, it would never be seen. It goes round its own middle here, and doesn't move. The shape has the thing's name ("thing 11 welded"), the
+ * object that of its group ("built copies welded"). Says which went, and where they stand.
+ */
+export function roundOwn(root: Object3D): string[] {
+  const went: string[] = [];
+  root.traverse((o) => {
+    const m = o as Mesh; if (!m.isMesh || (o as InstancedMesh).isInstancedMesh || !/^thing .*welded$/.test(m.geometry.name) || !m.matrix.equals(PLAIN)) return;
+    m.geometry.computeBoundingBox(); const at = m.geometry.boundingBox!.getCenter(new Vector3()); if (Math.hypot(at.x, at.z) < ASIDE) return;
+    m.geometry.translate(-at.x, -at.y, -at.z); m.position.copy(at); m.updateMatrix(); went.push(`${m.geometry.name} at ${at.toArray().map(Math.round).join(' ')}`);
+  });
+  return went;
 }

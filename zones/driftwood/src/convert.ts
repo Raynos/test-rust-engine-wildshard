@@ -17,7 +17,7 @@ import { TILE } from './room/render/tiles.ts';
 import { beachOf, outside } from './beach.ts';
 import { sides } from './edge.ts';
 import { hem } from './hem.ts';
-import { apart, tiles, trunkAndCrown } from './small.ts';
+import { apart, tiles, trunkAndCrown, roundOwn } from './small.ts';
 import { large, shadeEdges } from './shade-edges.ts';
 import { floorsOf } from './under-floors.ts';
 import { HALF, inTrench, water } from './sea-mesh.ts';
@@ -398,8 +398,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     s.scene.traverse((o: any) => { if (o.isMesh && !o.isInstancedMesh && /(^piece |copies ).*welded$/.test(o.name)) out.push(o); });
     for (const { geometry: g } of out) { const C = g.attributes.color; if (C.itemSize === 4) g.setAttribute('color', new BufferAttribute(Float32Array.from({ length: C.count * 3 }, (_, i) => C.getComponent(Math.floor(i / 3), i % 3)), 3)); }
     if (where !== 'air') { for (const o of out) o.name = 'buildings and props'; continue; }
-    // (small things leave by the distance from their origin. What was welded from copies in the zone's own metres has it at the zone's middle, and at Stiltwick would never be seen: it goes round its own. The shape has the thing's name, the object that of its group)
-    s.scene.traverse((o: any) => { if (!o.isMesh || o.isInstancedMesh || !/^thing .*welded$/.test(o.geometry.name) || !o.matrix.equals(new Matrix4())) return; o.geometry.computeBoundingBox(); const at = o.geometry.boundingBox.getCenter(new Vector3()); if (Math.hypot(at.x, at.z) < 30) return; o.geometry.translate(-at.x, -at.y, -at.z); o.position.copy(at); o.updateMatrix(); });
+    roundOwn(s.scene);
     const quiet = new Map<Material, BufferGeometry[]>(), silent = (o: Object3D | null): boolean => o !== null && (!!o.userData.silent || silent(o.parent));
     for (const o of out) if (o.name.startsWith('piece ')) { const to = silent(o.parent) ? quiet : by; let l = to.get(o.material as Material); if (!l) to.set(o.material as Material, (l = [])); l.push(o.geometry); o.removeFromParent(); }
     for (const [some, casts] of [[by, true], [quiet, false]] as const) for (const [m, l] of some) for (const b of apart(mergeGeometries(l)!, Infinity).blocks) { const o = add('small things in half shade', where, b, m, true, true); if (o) castsShadow(o, casts); }
