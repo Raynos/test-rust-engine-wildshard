@@ -13,6 +13,8 @@ changes in it is marked `(ours: ...)`.
 - **Ten groups of shaders, not eight**, of up to 1,560 steps: `budget` in `zone.ts`, with the reason.
   Left out to keep within it: boot prints and loose stones on Main Street, scrub and scree far away.
 - **What people built** is `shaders/things.ts`, ported by hand, and the sky `shaders/sky.ts`.
+- **The country past the edge** is land in the room and a picture in the sky here: `src/beyond.ts` paints it
+  while the zone is built, from the room's own far land and in its colours (`shaders/beyond.ts`).
 - **Signs** are painted in Node by the room's own code, which needs `Path2D` (`src/node-world.ts`).
 - **Baked rock**: `assets/world` is the room's own, brought in by `tools/import-rock.ts`.
 - **Movers**: `src/movers.ts`. The train goes round by itself. The five lifts run by a timetable: 8 s at every

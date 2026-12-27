@@ -1,10 +1,12 @@
-// The room's sky (base/air.ts `skyBackground`): the low sun, two decks of torn cloud, three ranks of evening cumulus, stars away from the sun, and far mesas on the skyline.
+// The room's sky (base/air.ts `skyBackground`): the low sun, two decks of torn cloud, three ranks of evening cumulus and stars away from the sun. On its skyline
+// lies a picture of the country past the edge (src/beyond.ts), which the room has as land.
+import { aroundWgsl } from '@engine2/sdk';
 import { shader, SKY, v3 } from './common.ts';
 
 const SUN = v3(SKY.towards), s = Math.hypot(SKY.towards[0], SKY.towards[2]), S2 = `vec2f(${(SKY.towards[0] / s).toFixed(6)}, ${(SKY.towards[2] / s).toFixed(6)})`;
 export const sky = shader({
-  name: 'sky', uses: ['fall', 'dome'], textures: ['cloud'],
-  code: /* wgsl */ `
+  name: 'sky', uses: ['fall', 'dome'], textures: ['cloud', 'beyond'], params: { wall: [0, 0, 1, 1], tall: [0, 1, 0, 0] },
+  code: /* wgsl */ `${aroundWgsl('sky', 'beyond')}
 fn @C(m: MaterialRow, uv: vec2f) -> vec4f { return ws_tex(m, $cloud, uv, vec2f(.0015, 0.0), vec2f(0.0, .0015)); }
 fn @r(x: f32, o: f32) -> f32 { return fract(sin(x * 12.9898 + o) * 43758.5453); }
 fn @deck(m: MaterialRow, d: vec3f, lift: f32, k: vec2f, speed: f32, off: f32, t: f32) -> vec2f {
@@ -48,23 +50,6 @@ fn @heaps(m: MaterialRow, d: vec3f, brg: f32, t: f32, k: f32, N: f32, y0: f32, w
   let top = mix(vec3f(1.48, .8, .46), vec3f(1.9, 1.0, .42), warm);
   return vec4f(mix(mix(under, mid, smoothstep(0.0, .5, l)), top, smoothstep(.45, 1.0, l)), inside * .95);
 }
-/** One rank of far country. x: how high the skyline stands here; y: a number of that mesa's own; z: where across it this is. */
-fn @mesa(turn: f32, cells: f32, seed: f32) -> vec3f {
-  let u = turn * cells;
-  let c = floor(u);
-  let q = c - floor(c / cells) * cells;
-  let o = seed * 7.13;
-  let r1 = @r(q, o + .3);
-  let r3 = @r(q, o + 7.7);
-  let r4 = @r(q, o + 11.9);
-  let butte = step(.6, @r(q, o + 3.1));
-  let wd = mix(mix(.1, .3, r3), mix(.03, .07, r3), butte);
-  let x = fract(u) - .5 - (@r(q, o + 5.3) - .5) * .14;
-  let cliff = clamp((wd - abs(x)) / mix(.012, .02, butte), 0.0, 1.0);
-  let one = 1.0 - step(wd * .5, x * sign(r1 - .5)) * (r4 * .25 + .08);
-  let skirt = clamp((wd * 1.35 + .03 - abs(x)) / (wd * .35 + .03), 0.0, 1.0) * .2;
-  return vec3f(max(cliff * one, skirt) * mix(mix(.42, .8, r4), mix(.5, 1.0, r4), butte) * step(.38, r1), r3, x / wd);
-}
 fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let d = p.nrm;
   let az = @az(d);
@@ -98,25 +83,9 @@ fn surface_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     c = mix(c, cl, smoothstep(.48, .57, den) * smoothstep(.008, .1, d.y) * .96 * clear);
   }
   let hz = @horizon(d);
-  if (d.y < .12) {
-    let x = normalize(d.xz + 1e-5);
-    let side = sign(x.x * ${SKY.towards[2].toFixed(5)} - x.y * ${SKY.towards[0].toFixed(5)});
-    for (var i = 0; i < 3; i++) {
-      let k = f32(i);
-      let q = @mesa(brg, select(select(19.0, 29.0, i == 1), 41.0, i == 0), 3.7 + k * 11.3);
-      let tall = .11 * (.5 + k * .25);
-      let top = q.x * tall - .001;
-      let face = smoothstep(.1, .9, sin(x.x * (83.0 + k * 17.0) + x.y * 47.0 + k * 2.1) * sin(x.y * (31.0 + k * 9.0) - x.x * 19.0) * .5 + .5);
-      let lit = clamp(smoothstep(-.7, .7, q.z * side) * .7 + face * .3, 0.0, 1.0);
-      let at = (q.y - .5) * .16;
-      let hn = d.y / tall;
-      let bed = ((1.0 - smoothstep(.012, .03, abs(hn - at - .3))) * .55 + (1.0 - smoothstep(.008, .022, abs(hn + at * 1.4 - .5))) * .4) * step(top * .24, d.y);
-      let rock = mix(mix(vec3f(.2, .09, .13), vec3f(.42, .16, .1), az) * (q.y * .24 + .88) * mix(vec3f(.66, .62, .88), vec3f(1.45, 1.24, 1.02), lit), vec3f(.95, .7, .6), bed);
-      c = mix(c, mix(rock, hz, .86 - k * .2) + vec3f(1.3, .6, .2) * (pow(az, 6.0) * smoothstep(top - .012, top, d.y) * .22), @fall(top - .0012, top + .0012, d.y) * step(.0005, q.x));
-    }
-  }
   let floor_ = mix(hz * vec3f(.62, .5, .56), hz * vec3f(.3, .22, .34), @fall(-.4, 0.0, d.y));
   c = mix(c, mix(floor_, hz * .92, smoothstep(-.03, -.004, d.y)), @fall(-.002, .002, d.y));
+  if (d.y < .2) { let land = sky_around(m, p.pos, d, $wall, $tall, max(length(p.ddx_pos), length(p.ddy_pos))); c = mix(c, land.rgb, land.a); }
   return Surface(c, 1.0, -d, 1.0, vec3f(0.0), 0.0, 1.0);
 }`,
 });

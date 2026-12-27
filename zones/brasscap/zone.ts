@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
 import { defineZone, solid, surface, type Zone } from '@engine2/sdk';
 import source from './source.json' with { type: 'json' };
 import { buildRoom } from './src/build-room.ts';
+import { beyond } from './src/beyond.ts';
 import { convert, pictures } from './src/convert.ts';
 import { fires } from './src/fires.ts';
 import { LADDERS } from './src/room/world/houses.ts';
@@ -21,7 +22,8 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   world.name = 'world';
   zone.sun({ towards: SKY.towards, colour: light(SKY.sun) });
   zone.ambient(light([.62, .41, .54]), light(SKY.ground));
-  zone.sky({ zenith: plain(SKY.zenith), horizon: plain(SKY.horizon), ground: plain(SKY.fog), shader: surface(sky, { cloud: T.cloud }) });
+  const { picture, wall, tall } = beyond(zone, T);
+  zone.sky({ zenith: plain(SKY.zenith), horizon: plain(SKY.horizon), ground: plain(SKY.fog), shader: surface(sky, { cloud: T.cloud, beyond: picture, wall, tall }) });
   // Dusty mauve away from the sun and warm towards it: fitted to the room's own haze within the country, to 0.03.
   zone.fog({ colour: plain([.48, .29, .31]), sun: { colour: plain([.66, .38, .29]), power: 2 }, density: HAZE.density, low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most });
   zone.exposure(SKY.exposure);

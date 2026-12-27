@@ -16,8 +16,10 @@ for (const c of m.chunks) {
   all['terrain.idx.bin']!.kept.push(all['terrain.idx.bin']!.from.subarray(c.io * 2, (c.io + c.i) * 2));
   chunks.push({ ...c, vo, io }); vo += c.v; io += c.i;
 }
-const { far: _far, stream: _stream, ...ground } = m;   // (the land far away and the order it is streamed in are the room's own business)
-const files: Record<string, Buffer> = { 'manifest.json': Buffer.from(JSON.stringify({ ...ground, verts: vo, indices: io, chunks })), ...Object.fromEntries(Object.entries(all).map(([n, a]) => [n, Buffer.concat(a.kept)])), 'height.bin': read('height.bin'), 'probe.bin': read('probe.bin') };
+const { stream: _stream, ...ground } = m;   // (the order it is streamed in is the room's own business)
+const files: Record<string, Buffer> = { 'manifest.json': Buffer.from(JSON.stringify({ ...ground, verts: vo, indices: io, chunks })), ...Object.fromEntries(Object.entries(all).map(([n, a]) => [n, Buffer.concat(a.kept)])), 'height.bin': read('height.bin'), 'probe.bin': read('probe.bin'),
+  // (the land past the edge, for the picture src/beyond.ts paints of it)
+  ...Object.fromEntries(['far.pos.bin', 'far.att.bin', 'far.idx.bin', 'far.map.bin'].map((n) => [n, read(n)])) };
 mkdirSync(out, { recursive: true }); mkdirSync(packs, { recursive: true });
 for (const [name, b] of Object.entries(files)) writeFileSync(join(out, `${name}.br`), brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: b.length } }));
 const names = readdirSync(join(room, 'public/packs')).filter((f) => /^[a-z]+\.pack$/.test(f)); for (const f of names) copyFileSync(join(room, 'public/packs', f), join(packs, f));
