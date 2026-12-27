@@ -319,19 +319,10 @@ export class Zone {
 
   /** The road beyond a gate: a causeway out into the haze, barred a little way along. */
   roadOut(id: string, edge: Vector3, dx: number, dz: number): void {
-    const k = this.kit(id);
     const far = V(edge.x + dx * 46, edge.y - 3, edge.z + dz * 46);
     // the road to the rest of the world: barred for now, it leads nowhere in the zone
     this.ways.add({ id: `road:${id}`, kind: 'road', from: { place: id, pos: edge.clone() }, to: { place: null, pos: far }, open: () => false });
-    const span = ropeBridge(k, edge, far, { width: 2.6, sag: 2.4, lanterns: true });
-    this.h.physics.addTrimesh(span.vertices, span.indices, { surface: 'wood' });
-    for (const r of span.rails) this.h.physics.addBox(r.x, r.y, r.z, r.hx, r.hy, r.hz, r.yaw);
-    const yaw = Math.atan2(dx, dz);
-    k.at(edge.x + dx * 7, edge.y - 0.75, edge.z + dz * 7, yaw);
-    k.fence(-1.4, 0, 1.4, 0, 1.2, false);
-    k.banner(0, 1.9, 0, 1.1, 0.9, C.red, C.mustard, 0);
-    k.b.boxOn(0.1, 2.0, 0.1, { color: C.timber }, 0, 0, 0);
-    this.h.physics.addBox(edge.x + dx * 7, edge.y + 1, edge.z + dz * 7, 2.2, 3, 0.3, yaw);
+    // Left out here: the rope bridge to it, 46 m long, and its bar. They stand past the zone's border, where the road between the zones runs.
   }
 
   // ───────────────────────── build ─────────────────────────

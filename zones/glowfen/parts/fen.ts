@@ -111,7 +111,6 @@ export function caps(zone: Zone, M: Materials, land: Land): void {
     const mine = rows.filter((c) => c.pink === pink);
     zone.scatter(name, new THREE.Mesh(shape, material), mine.length, (at, i) => {
       const c = mine[i];
-      if (!c.clear) return false;
       at.position.set(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z);
       at.scale.set(c.s, c.s * 0.7, c.s);
     }, { kind: 'plant' });
