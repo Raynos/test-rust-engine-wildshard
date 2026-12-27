@@ -2,6 +2,7 @@
 //! what they hear.
 
 use net::{Hello, Mine, News, State, Welcome, Why};
+use server::live::RESTARTS;
 use server::wire::{Gone, WebSocket, Wire};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -267,7 +268,7 @@ fn told_to_end_it_says_to_everybody_that_it_starts_again() {
     assert!(kill.unwrap().success());
     let since = Instant::now();
     for page in &mut pages {
-        assert_eq!(last_word(page), is(Why::RESTARTS));
+        assert_eq!(last_word(page), is(RESTARTS));
     }
     assert!(s.0.wait().unwrap().success());
     assert!(since.elapsed() < Duration::from_secs(3), "{:?}", since.elapsed());

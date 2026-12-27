@@ -84,6 +84,35 @@ answer. Others are drawn 100 to 350 ms in the past.
 
 A server that is told to end (SIGTERM, Ctrl-C) says 4003 to everybody, waits 0.4 s, and goes.
 
+### Releases: does the server have to change?
+
+Two releases fit together if `RELEASE` and the list of heroes are the same. `RELEASE` is a print of the text
+of `crates/net` and `crates/physics`, so a comment there is another release too. This says it:
+
+```sh
+node tools/people/release.ts <commit of the release before>   # exit 0: they fit, 3: another release
+```
+
+**They fit: only the page goes out.** The server stays as it is. Pages of both releases are in one world and
+see each other, and nobody is told anything. The new server can come at any later time.
+
+**They don't fit: first the server, right after it the page.** Both are ready before the first step.
+
+| Who | Between the two | After it |
+| --- | --- | --- |
+| Has the old page open | flies on alone, "Server is updating" | "New version" |
+| Opens the page | gets the old one, the same | gets the new one, is in |
+
+The other way round, page first, a new page flies alone with "Server is updating", and is in by itself within
+75 s of the new server's start.
+
+No page ever loads itself again for this. A refused page looks once a minute whether a newer one is there: if
+so it says "New version" with the button, else "Server is updating". A page of release 51 can't look: it says
+"load again to see others" under the small map all the time, and asks again after about 5 minutes.
+
+So what only the server says or does, such as the code 4003, stands in `crates/server` and not in `crates/net`.
+What changes in `crates/net` or `crates/physics` waits for a release that changes the server anyway.
+
 ## 3. The states of a line
 
 ```text
@@ -254,3 +283,5 @@ Amber under 50 pictures a second and over 250 ms of line, red under 30 or when o
 | No answer, frames, pictures, or waking | `asleep.rs` |
 | The server's goodbye | `crates/server/tests/door.rs` |
 | All of it with a real server and card | `tools/people/faults.ts` |
+| Whether two releases fit | `tools/people/release.ts` |
+| An open page while the server changes | `tools/people/takeover.ts` |

@@ -250,17 +250,16 @@
   const ROOM = 10, NAME = 36;
   /** `radius` in CSS pixels, `dots`: the screen's pixels for each of them. */
   let radius = 0, dots = 1, reach = 0, middle = null, painted = -1, ticking = 0, lit = false, soil = null, people = 1;
-  /** With two thumbs there is one small line under it: how many frames a second, `#fps`. A new zone's name, or what the server says of
-   *  others, takes its place for a moment. */
+  /** With two thumbs there is one small line under it: how many frames a second, `#fps`. A new zone's name, or how many
+   *  others are here, takes its place for a moment. */
   const NEWS_MS = 3500, thumbs = () => "thumbs" in document.documentElement.dataset;
   let line = "", news = { text: "", until: 0 }, zone = null, met = 1;
   function lineNow(now, at) {
     const kind = kindAt(...at.cell);
     if (kind !== zone) [zone, news] = [kind, { text: kind ? nameOf(kind).toUpperCase() : "", until: now + NEWS_MS }];
     if (at.people !== met) {
-      const word = { "-1": "LOAD AGAIN TO SEE OTHERS", "-2": "TOO MANY PEOPLE" }[at.people] ?? (met <= 1 && at.people > 1 ? `${at.people} PEOPLE HERE` : "");
+      if (met <= 1 && at.people > 1) news = { text: `${at.people} PEOPLE HERE`, until: now + NEWS_MS };
       met = at.people;
-      if (word) news = { text: word, until: now + NEWS_MS * (at.people < 0 ? 2 : 1) };
     }
     return now < news.until ? news.text : "";
   }
@@ -288,10 +287,9 @@
       g.fillRect(Math.round(c - wide / 2), Math.round(top), Math.round(wide), high);
       g.fillStyle = "#e6f2f8";
       g.fillText(text, c, top + high * 0.54, frame.width - 8 * dots);
-      // The server's word that this page can't come in: another release, or it is full.
-      const word = { "-1": "load again to see others", "-2": "too many people" }[people];
-      if (!thumbs() && (people > 1 || word)) {
-        const who = word ?? `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
+      // Why nobody else is here is `states.js`'s to say.
+      if (!thumbs() && people > 1) {
+        const who = `${people} people here`, low = 17 * dots, over = top - low - 3 * dots;
         g.font = `600 ${(narrow ? 11 : 12.5) * dots}px ${WIDE}`;
         if ("letterSpacing" in g) g.letterSpacing = "0px";
         const wide = Math.min(frame.width, g.measureText(who).width + 12 * dots);

@@ -281,7 +281,7 @@ impl Line {
             ("place", PLACE.into()),
             ("says", SAYS.into()),
             ("ask", Ask::KIND.into()),
-            ("answer", Answer::KIND.into()),
+            ("answer", Answer { time: 0, sent: 0.0 }.write()[0].into()),
             ("server", SERVER.into()),
             ("tick", net::TICK_MS.into()),
             ("hello", Uint8Array::from(&Hello::with(crate::who::print()).write()[..]).into()),

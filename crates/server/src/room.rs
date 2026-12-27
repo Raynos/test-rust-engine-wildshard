@@ -5,6 +5,7 @@
 //! slowly misses what was old by then, and nobody waits for them.
 
 use crate::check::{Check, Verdict};
+use crate::live::RESTARTS;
 use crate::wire::{Gone, Wire};
 use crate::yards::{CELLS, Knows, Walks, Yards};
 use net::say::Writer;
@@ -399,7 +400,7 @@ impl Room {
     pub fn close(&mut self, now: u32) {
         for i in 0..self.wires.len() {
             if let Some(mut wire) = self.wires[i].take() {
-                wire.end(Why::RESTARTS);
+                wire.end(RESTARTS);
                 self.slots[i].known = None;
                 self.free.push_back(i as u16);
                 self.goes(wire, now);

@@ -66,6 +66,8 @@
       const quiet = see.now - see.returned < QUIET_MS || see.now - see.returned < FIRST_TRY_MS && l.tries === 0;
       if (l.why === OTHER_RELEASE) {
         if (see.now - see.returned < QUIET_MS) return null;
+        // It is being asked which of the two is the older one.
+        if (see.isNewest === undefined) return null;
         // The page is new already: then it is the server that comes later.
         if (see.isNewest) return say("updates", "info", "Server is updating", "Others are back soon", { small: SAID_MS });
         return was.later ? null : say("release", "warn", "New version", "Load again to see others", { keys: ["load", "later"] });
@@ -119,6 +121,20 @@
     return { ...all, wait: waited.wait };
   }
   let waited = { next: null, wait: 0 };
+
+  /** Refused as of another release: is there a newer page than this one, or is the server behind? Whoever loaded the newest page
+   *  can't mend it by loading again. Asked once a minute; undefined until the first answer. */
+  let isNewest, askedAt = -Infinity;
+  function askNewest(now) {
+    if (now - askedAt < 60_000) return;
+    askedAt = now;
+    const own = document.querySelector("meta[name=build]")?.content, before = () => { isNewest ??= kept(NEWEST) === build(); };
+    if (!own) return before();
+    fetch(location.pathname, { cache: "no-store" }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((text) => {
+      const [, there] = /<meta name="build" content="([^"]*)"/.exec(text) ?? [];
+      if (there === undefined) before(); else isNewest = there === own;
+    }).catch(before);
+  }
 
   /** Tries the line at once: somebody is back, or the network is. */
   function call() {
@@ -261,7 +277,9 @@
       }
     }
     if (here === "title") flown = false;
-    const see = { now, flies: flies && flown, loads: begun?.how, isPhone, gaveUp, hidden: document.hidden, returned, back, stands: e.stands?.() ?? 0, card: e.state?.() === "restarting" || !!e.reopens?.(), offline: navigator.onLine === false, isNewest: kept(NEWEST) === build(), line: line() };
+    const l = line();
+    if (l?.why === OTHER_RELEASE) askNewest(now);
+    const see = { now, flies: flies && flown, loads: begun?.how, isPhone, gaveUp, hidden: document.hidden, returned, back, stands: e.stands?.() ?? 0, card: e.state?.() === "restarting" || !!e.reopens?.(), offline: navigator.onLine === false, isNewest, line: l };
     paint(judge(see, was));
   }
   setInterval(look, LOOK_MS);

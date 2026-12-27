@@ -5,6 +5,8 @@
 //   between   a new page while the old server still runs: it goes on flying, and is in by itself once the new server stands
 //   too soon  the server changes first, and somebody loads the page again before the new page is there: refused once more, and still no loop
 //
+// SAME=1 is for two releases that fit together, as `release.ts` says: then nobody may be refused or told anything, in either pair.
+//
 //   OLD_PAGE=<built page> OLD_SERVER=<its server> NEW_PAGE=<..> NEW_SERVER=<..> DATA=<the zones' files> OUT=<folder for the pictures> \
 //     TURN=<file that says who has the graphics card> [HERO=name NUMBER=its choice in a message] node tools/people/takeover.ts
 //
@@ -72,6 +74,30 @@ async function plays(how: () => Promise<unknown>) {
 const until = async (ms: number, so: () => Promise<boolean>) => { const from = Date.now(); while (Date.now() - from < ms) { if (await so().catch(() => false)) return (Date.now() - from) / 1000; await sleep(250); } return null; };
 const isIn = async () => (await stats())?.people === 1 && ((await now()).people ?? 0) >= 1;
 const url = `http://127.0.0.1:${port}/`;
+
+if (process.env.SAME) {
+  const states = () => c.evaluate<string>(`document.querySelector('#states[data-shown]')?.innerText.replace(/\\s+/g, ' ') ?? ''`).catch(() => '');
+  for (const [page, first, then] of [['new', 'old', 'new'], ['old', 'new', 'old']] as const) {
+    await change(first, page);
+    let from = Date.now();
+    await plays(() => c.goto(url));
+    const comes = await until(20_000, isIn);
+    is(`the ${page} page is in at the ${first} server`, comes !== null, comes === null ? told(since(from)) : `${comes.toFixed(1)} s after PLAY`);
+    const said = new Set<string>();
+    for (let i = 0; i < 40; i++) { const l = await states(); if (l) said.add(l); await sleep(250); }
+    is('and is told nothing', said.size === 0, [...said].join(' | '));
+    await shot(`same-${page}-page-${first}-server`);
+    const pages = loads;
+    from = Date.now();
+    await change(then, page);
+    const back = await until(45_000, isIn);
+    is(`and in by itself at the ${then} server that comes after it`, back !== null && loads === pages, `${back} s, ${told(since(from))}, loaded ${loads - pages} times`);
+    is('never refused', !since(0).some((x) => /another release/.test(x.ended ?? '')));
+  }
+  await c.close(); server?.kill();
+  say(bad ? `${bad} WRONG` : 'All is well.');
+  process.exit(bad ? 1 : 0);
+}
 
 // ---- before: the old page is open
 await change('old');

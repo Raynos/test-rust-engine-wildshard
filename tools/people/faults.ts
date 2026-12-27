@@ -97,7 +97,7 @@ try {
       if (time === 3) {
         await photo('stuck');
         is('the third time in five minutes: no new load, but a line with a button', s === null && said(/stands still.*didn.t help.*load again/i), seen.join(' | '));
-        await chrome.evaluate('sessionStorage.removeItem("engine2.again"); document.querySelector("#states button").click(); 1');
+        await chrome.evaluate('sessionStorage.removeItem("engine2.again"); sessionStorage.removeItem("engine2.still"); document.querySelector("#states button").click(); 1');
         await sleep(3000);
       } else is(`never woke after a return (${time}): loaded again after 5 s in view`, s !== null && s > 4.5 && s < 7, `${s} s`);
       if (time === 1) { await sleep(300); await photo('wakes'); }
@@ -162,7 +162,7 @@ try {
   for (const [how, most] of [['dumb', 26], ['noframes', 26], ['nopictures', 26], ['throws', 5]] as const) {
     if (!steps.includes(how)) continue;
     // Three loads in a minute are the limit, and each of these is a visit of its own.
-    await chrome.evaluate('sessionStorage.removeItem("engine2.again"); window.before = 1');
+    await chrome.evaluate('sessionStorage.removeItem("engine2.again"); sessionStorage.removeItem("engine2.still"); window.before = 1');
     seen.length = 0;
     // Somewhere else than at the start, so that one sees whether the place is kept.
     await chrome.evaluate('window.menu.goTo("village", [0, 0, 0, 60, 14, -40, 1.2, -0.2]).then(() => 1)', 40_000);

@@ -100,7 +100,8 @@ people's server. The page's options stand in [web/README.md](web/README.md).
 machine of its own: `tools/people/put-up.sh --build <folder>`, then `--send`; then that machine's owner starts it.
 
 - The server lets in only pages with the same `crates/net` and `crates/physics`. So page, app and server always come from
-  one commit, and the server goes up right before the page.
+  one commit, and the server goes up right before the page. Only if `node tools/people/release.ts <the release before>` says that
+  they fit, the page may go out alone.
 - A folder laid out for a release has names like `world-45.ways`. The server looks for `world.ways` and says "no shared
   crates" otherwise: put the four `world.*` files there under both names (46's list has the cure).
 - **The public one** is <https://rust-engine-test.wildshard.io>, with its line at `wss://rust-engine-test.wildshard.io/live`. It

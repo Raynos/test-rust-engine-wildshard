@@ -91,6 +91,7 @@ test('another release: a button, "Later" holds, and a page that is new already w
   was.later = true;
   assert.equal(judge({ now: at(5), flies: true, returned: -Infinity, back: -Infinity, stands: 0, line: { ...LINE, ...old.line } }, was), null);
   assert.equal(visit()(5, { ...old, isNewest: true }).said, 'Server is updating. Others are back soon');
+  assert.equal(visit()(5, { ...old, isNewest: undefined }), null, 'which one is older is still being asked');
 });
 
 test('while the page loads itself again, one word stands from before it goes until one flies', () => {
