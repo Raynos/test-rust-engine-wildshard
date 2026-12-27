@@ -16,7 +16,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 /** The room's light has no 1/pi in it, so the same light in the pack is pi times larger. */
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
-export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0 }, async (zone) => {
+export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, source: source.commit, ground: 0, budget: { groups: 10, why: "its rock and ground wear the room's own shader code, one group for each of eight kinds" } }, async (zone) => {
   const room = await buildRoom(), T = pictures(), world = new Group();
   world.name = 'world';
   zone.sun({ towards: SKY.towards, colour: light(SKY.sun) });
@@ -32,7 +32,7 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   const { report, rock } = convert(room, world, T);
   for (const m of rock) solid(m, { surface: 'stone' });
   solids(zone, room.physics.solids);
-  const moving = surface(mover, { cloud: T.cloud, air: T.air } as any);
+  const moving = surface(mover, { cloud: T.cloud, air: T.air, thrown: T.thrown } as any);
   movers(zone, moving, (x, z) => room.terrain.heightAt(x, z));
   fires(zone, room.world.dresser.fires);
   for (const l of LADDERS) {

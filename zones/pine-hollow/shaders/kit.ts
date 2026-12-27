@@ -18,4 +18,16 @@ fn surface_pine_kit(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   return s;
 }`,
 });
+/** Whatever has no picture: its colour stands on the points, with what shines on it or from it, how rough it is and (in uv) how much of a metal. */
+const bare: Shader = wgsl({
+  name: 'pine_bare', params: {}, textures: [], extra: ['aGlow'],
+  code: /* wgsl */ `
+fn surface_pine_bare(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
+  var s: Surface;
+  s.color = p.col.rgb; s.nrm = p.nrm; s.alpha = 1.0; s.rough = p.extra.w; s.metal = p.uv.x; s.lit = 0.0; s.glow = p.extra.xyz;
+  ${SKYLIGHT}
+  return s;
+}`,
+});
+export const plainMaterial = (double: boolean): SurfaceMaterial => surface(bare, {}, { name: double ? 'plain colours, both sides' : 'plain colours', side: double ? 'double' : 'front' });
 export const kitMaterial = (name: string, o: { map: Texture; nra: Texture; tint: Color; rough: number; metal: number; keep: number }): SurfaceMaterial => surface(kit, o, { name });

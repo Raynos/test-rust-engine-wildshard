@@ -10,7 +10,7 @@ import { isSoft } from './cuts/soft.ts';
 import { SIDES, cutsOf, walls, type Cut, type Side } from './edge.ts';
 import { KEPT, STONE, way, whole } from './grain.ts';
 import { hueOf, strength } from './hues.ts';
-import { airPicture, cliffShade, lampLight, skyAt, table } from './light.ts';
+import { airPicture, cliffShade, lampLight, skyAt, table, thrownBack, thrownOnto, thrownPicture } from './light.ts';
 import { LAYER_SHADOW_FAR, LAYER_SHADOW_NEAR } from './room/render/shadows.ts';
 import { cloudTexture, detailTexture } from './room/base/detail.ts';
 import { noiseTexture } from './room/render/noiseTex.ts';
@@ -95,6 +95,18 @@ const SMALL = 1, THIN = .2, WIRE = .03;
 const BLOCK = 25;
 /** The mines where they see no sky, in blocks of so many metres: nobody sees them from outside. */
 const DEEP = 50;
+/** Rock and ground, in squares of so many metres. */
+const LAND = 125;
+/** Which kind of ground a triangle is that people didn't dig: by how it lies (its corners' rounded normals and its own), and on the flats by the soil (the room: base/grounds.ts, whose ovals end 23 parts in a hundred further out at most). */
+const OVALS: [string, number, number, number, number][] = [['soils', 268, 6, 104, 42], ['soils', 148, 228, 50, 46], ['soils', 92, 236, 80, 76], ['slabs', 442, 48, 84, 74], ['slabs', 428, 250, 74, 52], ['soils', 338, 104, 82, 76]];
+function lying(at: number[][], up: number[], [x, y, z]: number[], road: boolean): string {
+  const u = at[1].map((v, k) => v - at[0][k]), v = at[2].map((w, k) => w - at[0][k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], level = n[1] / (Math.hypot(...n) || 1);
+  if (Math.max(...up) <= .3 && level <= .4) return 'wall'; if (Math.min(...up) < .75 || level < .55) return 'slope';
+  if (Math.abs(x - 228) < 12 && z > 19 && z < 119 && Math.abs(y - 250.5) < 3) return 'street';
+  if (y < 39) return road ? 'flat' : 'slabs';
+  const soil = y > 199 ? OVALS.find(([, ox, oz, rx, rz]) => Math.hypot((x - ox) / rx, (z - oz) / rz) < 1.24)?.[0] ?? (y > 296 && z > 290 ? 'slabs' : null) : null;
+  return soil === 'slabs' && road ? 'flat' : soil ?? 'flat';
+}
 /** Only rock ends on the line itself. A thing's edge there would count as the top of the land, and the sky would show under it. */
 const SHORT = MIDDLE - .02;
 function blocks(g: BufferGeometry, rock: boolean, near: number, inner: boolean): (t: number) => string {
@@ -134,7 +146,7 @@ const near = (v: number, by = 1000): number => Math.round(v * by);
 export function convert(room: Room, world: Object3D, T: Record<string, Texture>): { report: Report; rock: Mesh[] } {
   const rock: Mesh[] = [];
   const { terrain, scene } = room, report: Report = {}, sky = skyAt(), shade = cliffShade(room), shed = lampLight(room), light = [0, 0, 0];
-  T.air = airPicture(room, sky, shade, shed); Object.assign(T, roadPictures(terrain.material.uniforms.tRoads.value));
+  const thrown = thrownOnto(); T.air = airPicture(room, sky, shade, shed); T.thrown = thrownPicture(); Object.assign(T, roadPictures(terrain.material.uniforms.tRoads.value));
   const made = new Map<string, SurfaceMaterial>();
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
     const key = `${s.module.name} ${JSON.stringify(settings, (_k, v) => (v?.isTexture ? v.uuid : v))} ${JSON.stringify(look)}`; let m = made.get(key);
@@ -150,38 +162,36 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
   /** Something that is gone from 500 m on. It shrinks into its own middle as it goes. */
   const fading = (name: string, g: BufferGeometry, m: Material): Mesh | null => { g.computeBoundingBox(); const at = g.boundingBox!.getCenter(new Vector3()), mesh = add(name, g.translate(-at.x, -at.y, -at.z), m); if (mesh) { mesh.position.copy(at); far(mesh, 'none'); } return mesh; };
 
-  // ---- the rock, by what it is where: the room asks the first corner of each triangle ----
-  const ROCK = [...PLACE, ['color', 4], ['aOpen', 1], ['aEarth', 1], ['aSky', 1], ['aShade', 1]] as const;
-  const stuff = [['land', material(land.land)], ['tunnel', material(land.mine)], ['mine', material(land.mine, { hewn: 1 })], ['lode', material(land.lode)]] as const, which = [0, 0, 1, 2, 3, 0];
-  const cuts = Object.fromEntries(SIDES.map((k) => [k, []])) as unknown as Record<Side, Cut[]>;
-  for (const c of room.chunks) {
-    const A = c.mesh.geometry.attributes.att, N = c.mesh.geometry.attributes.sn, P = c.positions, I = c.indices, shapes = stuff.map(() => new Shape(ROCK));
+  // ---- the rock, by what it is and how it lies: each kind of ground has a shader of its own (shaders/rock.ts) ----
+  const ROCK = [...PLACE, ['color', 4], ['uv', 2], ['aTone', 1], ['aWest', 1], ['aSky', 1], ['aShade', 1]] as const;
+  const cuts = Object.fromEntries(SIDES.map((k) => [k, []])) as unknown as Record<Side, Cut[]>, grounds = new Map<string, Shape>(), roads = T.roads.image as unknown as { data: Uint8Array; width: number };
+  const road = (x: number, z: number): boolean => { const at = (v: number): number => Math.min(roads.width - 1, Math.max(0, Math.floor(v / 500 * roads.width))); return roads.data[(at(z) * roads.width + at(x)) * 4] > 5; };
+  for (const [nth, c] of room.chunks.entries()) {
+    const A = c.mesh.geometry.attributes.att, N = c.mesh.geometry.attributes.sn, P = c.positions, I = c.indices;
     for (let t = 0; t < I.length; t += 3) {
-      const s = shapes[which[Math.round(A.getZ(I[t]) * 255)] ?? 0], tri: number[] = [];
-      for (let k = 0; k < 3; k++) {
-        const i = I[t + k], [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
-        tri.push(s.point(String(i), () => {
-          const n = [N.getX(i), N.getY(i), N.getZ(i)], l = Math.hypot(...n) || 1; for (let q = 0; q < 3; q++) n[q] /= l;
-          shed(x, y, z, n[0], n[1], n[2], light);
-          return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, ...light, 1, A.getX(i), Math.max(1 - Math.abs(A.getZ(i) * 255 - 1), 0), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
-        }));
-      }
-      s.index.push(tri[0], tri[1], tri[2]);
+      const at = [0, 1, 2].map((k) => { const i = I[t + k] * 3; return [P[i], P[i + 1], P[i + 2]]; }), mid = [0, 1, 2].map((k) => (at[0][k] + at[1][k] + at[2][k]) / 3), made = Math.round(A.getZ(I[t]) * 255);
+      const what = made === 5 ? 'channel' : made >= 2 && made <= 4 ? 'under' : lying(at, [0, 1, 2].map((k) => { const i = I[t + k]; return N.getY(i) / (Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1); }), mid, road(mid[0], mid[2]));
+      const dark = what === 'under' && [0, 1, 2].every((k) => sky(at[k][0], at[k][1], at[k][2]) < .01), cell = dark ? DEEP : LAND, key = `${what}|${dark ? 'deep' : ''}|${[0, 1, 2].map((k) => (k === 1 && !dark ? 0 : Math.floor(mid[k] / cell))).join()}`;
+      let s = grounds.get(key); if (!s) grounds.set(key, (s = new Shape(ROCK)));
+      s.index.push(...at.map(([x, y, z], k) => { const i = I[t + k]; return s.point(`${nth} ${i}`, () => {
+        const n = [N.getX(i), N.getY(i), N.getZ(i)], l = Math.hypot(...n) || 1; for (let q = 0; q < 3; q++) n[q] /= l;
+        shed(x, y, z, n[0], n[1], n[2], light); const back = thrownBack(y, n, A.getY(i), A.getX(i)), stuff = Math.round(A.getZ(i) * 255);
+        return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, light[0] + back[0], light[1] + back[1], light[2] + back[2], A.getX(i), stuff === 7 ? 0 : stuff, 0, A.getW(i), N.getW(i), sky(x, y, z), shade(x + n[0], y + n[1], z + n[2])];
+      }); }));
     }
-    shapes.forEach((s, k) => {
-      cutsOf(s.clip().row, s.width, s.index, cuts); const [seen, deep] = k ? s.split(DEEP) : [s, []];
-      const m = add(stuff[k][0], seen.geometry(), stuff[k][1]); if (m) rock.push(m);
-      for (const d of deep) { const m = fading(`deep ${stuff[k][0]}`, d.geometry(), stuff[k][1]); if (m) rock.push(m); }
-    });
+  }
+  for (const [key, s] of grounds) {
+    const [what, deep] = key.split('|'); cutsOf(s.clip().row, s.width, s.index, cuts);
+    const m = (deep ? fading : add)(`${deep ? 'deep ' : ''}${what === 'under' ? 'mine' : 'land'}`, s.geometry(), material(land.lands[what])); if (m) rock.push(m);
   }
   // ---- the cut at the zone's edge. Outside it the room had more rock, so the light there is made up: open sky, and the sun wherever it reaches ----
   for (const side of SIDES) for (const w of walls(side, cuts[side])) {
     const g = new BufferGeometry(), n = w.points.length / 3, fill = (size: number, at: (i: number, k: number) => number): BufferAttribute => new BufferAttribute(Float32Array.from({ length: n * size }, (_, q) => at(Math.floor(q / size), q % size)), size), P = (i: number, k: number): number => w.points[i * 3 + k] + MIDDLE;
     g.setAttribute('position', new BufferAttribute(Float32Array.from(w.points), 3)); g.setIndex(new BufferAttribute(Uint32Array.from(w.index), 1)); g.computeVertexNormals();
-    g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('aOpen', fill(1, () => 1)); g.setAttribute('aEarth', fill(1, () => 0));
+    g.setAttribute('color', fill(4, (_, k) => (k === 3 ? 1 : 0))); g.setAttribute('uv', fill(2, () => 0)); g.setAttribute('aTone', fill(1, () => .5)); g.setAttribute('aWest', fill(1, () => 0));
     g.setAttribute('aSky', fill(1, (i) => (w.mouth ? sky(P(i, 0), P(i, 1), P(i, 2)) : .62))); g.setAttribute('aShade', fill(1, (i) => (w.mouth ? shade(P(i, 0), P(i, 1), P(i, 2)) : 0)));
     // The road ring takes a wall of the zone's for a reason to end its own bank there. It passes over what is called a leaf (tools/world/src/solid.ts).
-    const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, stuff[0][1]); if (m) rock.push(m);
+    const m = add(w.leaf ? 'rock leaf' : w.mouth ? 'canyon mouth' : 'edge', g, material(land.lands.wall)); if (m) rock.push(m);
   }
 
   // ---- what stands once: every face its own points, so its normal is its own ----
@@ -197,6 +207,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     const list = known.get(at) ?? known.set(at, []).get(at)!, same = list.find(([s, l]) => Math.abs(s - shade) < .03 && Math.abs(Math.sqrt(l) - Math.sqrt(lamp)) < .02); if (same) return same;
     list.push([shade, lamp]); return [shade, lamp];
   };
+  /** Small things stand in one shape for each block of the zone, whatever mesh of the room they come from: a zone may only have so many shapes. */
+  const heaps = new Map<string, { name: string; casts: boolean; shape: Shape; sight: number }>(); let nth = 0;
   scene.traverse((o: any) => {
     // (the pieces of the packs come below, each once with a list of its places; here is only what the room draws of them near the eye)
     if (!o.isMesh || !there(o) || o.userData.twin || o.userData.cost === 'packs') return;
@@ -207,31 +219,39 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     casts = throws(o);
     if (o.isInstancedMesh) return copies(o);
     if (g.attributes.grain) {
-      const tint = u.uTint.value.r, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near, o.userData.sight > 0), known = new Map<string, [number, number][]>();
+      const tint = u.uTint.value.r, me = nth++, both = new Map<string, Shape>(), hues = new Map<string, Set<number>>(), of = blocks(g, o.userData.rock, o.userData.near, o.userData.sight > 0), known = new Map<string, [number, number][]>();
       faces(g, (tri, n, lay, w, end, first, runs) => {
         const mx = (P.getX(tri[0]) + P.getX(tri[1]) + P.getX(tri[2])) / 3, my = P.getY(tri[0]), mz = (P.getZ(tri[0]) + P.getZ(tri[1]) + P.getZ(tri[2])) / 3; if (!inside(mx, mz)) return;
         const corners = tri.map((i) => [P.getX(i), P.getY(i), P.getZ(i)] as const), soft = isSoft(corners);
-        const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, new Shape(BUILT)).get(id)!;
+        const grain = way(corners, n as [number, number, number], runs, lay), blue = inLode(mx, my, mz), id = soft ? `soft|${of(first)}` : `${blue ? 'lode' : ''}|${of(first)}`, s = both.get(id) ?? both.set(id, heapFor(o, id, me)).get(id)!;
         // the colour of the lamps' light on this face, and at each corner how strong it is
-        const lit = corners.map(([x, y, z]) => [...shed(x, y, z, n[0], n[1], n[2], light)]), about = corners.map((c) => hues.get(c.join(' ')) ?? hues.set(c.join(' '), new Set()).get(c.join(' '))!), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), about.flatMap((h) => [...h])); for (const h of about) h.add(hue);
+        const lit = corners.map(([x, y, z]) => [...thrown(x, y, z, n, shed(x, y, z, n[0], n[1], n[2], light))]), about = corners.map((c) => hues.get(c.join(' ')) ?? hues.set(c.join(' '), new Set()).get(c.join(' '))!), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), about.flatMap((h) => [...h])); for (const h of about) h.add(hue);
         const face = `${near(n[0], 50)} ${near(n[1], 50)} ${near(n[2], 50)} ${w} ${hue} ${grain ?? 'kept'}`;
-        s.index.push(...tri.map((i, q) => s.point(`${i} ${face}`, () => {
+        s.index.push(...tri.map((i, q) => s.point(`${me} ${i} ${face}`, () => {
           const x = P.getX(i), y = P.getY(i), z = P.getZ(i), dull = 1 - Math.min(1, Math.max(0, ((C.itemSize > 3 ? C.getW(i) : 0) - .12) / .28)), k = tint * (grain ? 1 : 1 - end * .22 * w * dull);
           return [x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k, C.itemSize > 3 ? C.getW(i) : 0, ...(grain ?? lay(x, y, z)), Math.max(w, -1) + (grain ? 0 : KEPT) + STONE * Math.max(-w - 1, 0), sky(x, y, z), ...alike(known, `${x} ${y} ${z} ${hue}`, shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q])), hue];
         })));
       });
       for (const [id, s] of both) {
-        const [lode, block] = id.split('|'), shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } if (!block) { add(lode ? 'props of the lode' : 'props', shape, painted); continue; }
-        // (a shop's shelves are seen from its door and its windows, and the room draws them from as near as that)
-        const m = fading(o.userData.sight ? 'rooms to enter' : o.userData.rock ? 'mine props' : 'small props', shape, painted); if (m && o.userData.sight) far(m, 'none', { thin: o.userData.sight + 20, gone: o.userData.sight + 45 });
+        const [lode, block] = id.split('|'); if (block && lode !== 'soft') continue; const shape = whole(s.clip(SHORT).geometry()); if (lode === 'soft') { if (block) fading('water and cloth', shape, limp); else add('water and cloth', shape, limp); continue; } add(lode ? 'props of the lode' : 'props', shape, painted);
       }
     } else if (o.name === 'river') river(o);
     else if (g.attributes.uv && u.uTint) {
       const s = new Shape([...PLACE, ['color', 4], ['uv', 2], ['aSky', 1], ['aShade', 1], ['aLamp', 1], ['aHue', 1]]), U = g.attributes.uv, whole = g.index ? g : g.clone().setIndex([...Array(P.count).keys()]);
-      faces(whole, (tri, n) => { if (!inside(P.getX(tri[0]), P.getZ(tri[0]))) return; const lit = tri.map((i) => [...shed(P.getX(i), P.getY(i), P.getZ(i), n[0], n[1], n[2], light)]), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), []); s.index.push(...tri.map((i, q) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q]), hue]); })); });
+      faces(whole, (tri, n) => { if (!inside(P.getX(tri[0]), P.getZ(tri[0]))) return; const lit = tri.map((i) => [...thrown(P.getX(i), P.getY(i), P.getZ(i), n, shed(P.getX(i), P.getY(i), P.getZ(i), n[0], n[1], n[2], light))]), hue = hueOf([0, 1, 2].map((c) => (lit[0][c] + lit[1][c] + lit[2][c]) / 3), []); s.index.push(...tri.map((i, q) => { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); return s.loose([x - MIDDLE, y - MIDDLE, z - MIDDLE, ...n, C.getX(i), C.getY(i), C.getZ(i), 1, U.getX(i), U.getY(i), sky(x, y, z), shadeOn(x + n[0], y + n[1], z + n[2]), strength(lit[q]), hue]); })); });
       const map = o.material.userData.map as Texture; map.colorSpace = SRGBColorSpace; add('signs', s.geometry(), material(things.sign, { map }, { side: 'double' }));
     } else throw new Error(`brasscap: nothing here draws '${o.name || o.parent?.name}'`);
   });
+  function heapFor(o: any, id: string, me: number): Shape {
+    const [lode, block] = id.split('|'); if (!block || lode === 'soft') return new Shape(BUILT);
+    const sight = o.userData.sight > 0 ? o.userData.sight as number : 0, name = sight ? 'rooms to enter' : o.userData.rock ? 'mine props' : 'small props', key = `${name}|${id}|${casts}|${sight ? me : ''}`;
+    let h = heaps.get(key); if (!h) heaps.set(key, (h = { name, casts, shape: new Shape(BUILT), sight })); return h.shape;
+  }
+  for (const h of heaps.values()) {
+    casts = h.casts; const m = fading(h.name, whole(h.shape.clip(SHORT).geometry()), painted);
+    // (a shop's shelves are seen from its door and its windows, and the room draws them from as near as that)
+    if (m && h.sight) far(m, 'none', { thin: h.sight + 20, gone: h.sight + 45 });
+  }
 
   // ---- what stands in many copies ----
   function copies(o: InstancedMesh): void {

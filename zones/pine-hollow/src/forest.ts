@@ -77,7 +77,7 @@ const FULL = { thin: 120, gone: 340 }, SHOWN = 105;
 const MIDDLE = { thin: 330, gone: 490 }, FAR_SHOWN = 230;
 const FAR = [{ rings: 6, round: 8, blunt: 0.4, wide: 0.95 }, { rings: 5, round: 6, blunt: 0.7, wide: 0.95 }, { rings: 6, round: 8, blunt: 0.4, wide: 0.95 }];
 /** The same for a giant's full crown and for its middle one. The last one stays: its triangles lie along the crown's own sprays, or it would show through the others from where no shader hides it. */
-const GIANT = { thin: 175, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin: 500, gone: 850 };
+const GIANT = { thin: 190, gone: 500 }, GIANT_SHOWN = 155, GIANT_MIDDLE = { thin: 500, gone: 850 };
 /** After this the distant forest stands for all but the giants (src/middle.ts), whose bare trunks show: their far crowns stay. */
 const LAST = { thin: 700, gone: 1100 }, YOUNG = { thin: 250, gone: 600 }, LIMBS = { thin: 300, gone: 800 };
 

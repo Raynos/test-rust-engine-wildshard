@@ -31,7 +31,7 @@ import { CRAG_HOLES, cutHoles, lineHoles } from './ways.ts';
 
 type P3 = [number, number, number];
 /** What is slim leaves where it is two pixels wide, as in the town; what furnishes a room leaves sooner, since only its windows and door show it. */
-const FINE: readonly Fineness[] = [{ wide: 0.13, gone: 130 }, { wide: 0.5, gone: 330 }, { wide: 1, gone: 850, thin: 530 }, { wide: 2, gone: 1700, thin: 1060 }], ROOM: readonly Fineness[] = [{ wide: 0.13, gone: 60 }, { wide: Infinity, gone: 140 }];
+const FINE: readonly Fineness[] = [{ wide: 0.13, gone: 130 }, { wide: 0.5, gone: 330 }, { wide: 1, gone: 850, thin: 530, cell: 120 }, { wide: 2, gone: 1700, thin: 1060, cell: 120 }], ROOM: readonly Fineness[] = [{ wide: 0.13, gone: 60 }, { wide: Infinity, gone: 140 }];
 /** What a foot hears, by the picture a thing is made of. */
 const sound = (name: string): string => (/^(wood|bark|spar)/.test(name) ? 'wood' : /^metal/.test(name) ? 'metal' : 'stone');
 

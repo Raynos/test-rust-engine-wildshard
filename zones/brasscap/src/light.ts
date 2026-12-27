@@ -8,14 +8,36 @@ import { lighting } from './room/render/lit.ts';
 
 const SUN = SKY.towards, clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v)), smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-/** The baked probe of sky seen, read between its points as the room's graphics card does. */
-export function skyAt(): (x: number, y: number, z: number) => number {
+/** The baked probe, read between its points as the room's graphics card does: 0 the sky seen; 1 to 3 the root of the sunlight that has bounced there, on a face turned from the sun, one that looks down, and any other. */
+export function skyAt(channel = 0): (x: number, y: number, z: number) => number {
   const { data, width: nx, height: ny, depth: nz } = lighting.uProbe.value!.image as { data: Uint8Array; width: number; height: number; depth: number }, O = lighting.uProbeO.value, I = lighting.uProbeInv.value;
   return (x, y, z) => {
     const u = clamp((x - O.x) * I.x * nx - .5, 0, nx - 1.001), v = clamp((y - O.y) * I.y * ny - .5, 0, ny - 1.001), w = clamp((z - O.z) * I.z * nz - .5, 0, nz - 1.001), i = Math.floor(u), j = Math.floor(v), k = Math.floor(w), a = u - i, b = v - j, c = w - k;
-    const at = (p: number, q: number, r: number): number => data[(r * ny + q) * nx + p], line = (q: number, r: number): number => at(i, q, r) * (1 - a) + at(i + 1, q, r) * a;
+    const at = (p: number, q: number, r: number): number => data[((r * ny + q) * nx + p) * 4 + channel], line = (q: number, r: number): number => at(i, q, r) * (1 - a) + at(i + 1, q, r) * a;
     return ((line(j, k) * (1 - b) + line(j + 1, k) * b) * (1 - c) + (line(j, k + 1) * (1 - b) + line(j + 1, k + 1) * b) * c) / 255;
   };
+}
+
+/** The sunlight the rock across the way throws back onto rock (the room: base/light.ts, `BOUNCE`). `shine`: how much comes, baked at the point; `open`: how open the point stands. */
+const WEST = [-1, 0.2, -0.035], BACK = [4.1, 2, 1.45], LOW_LEE = [.22, .62, 1.6];
+export function thrownBack(y: number, n: readonly number[], shine: number, open: number): number[] {
+  const l = Math.hypot(...WEST), to = (n[0] * WEST[0] + n[1] * WEST[1] + n[2] * WEST[2]) / l, low = (1 - smooth(.5, .85, n[1])) * (1 - smooth(-.2, .45, to)) * (1 - smooth(80, 150, y));
+  return BACK.map((b, k) => b * shine * shine * .6 * open * (1 + (LOW_LEE[k] - 1) * low));
+}
+
+/** The same onto things (the room: `bounceTo`, and what a built wall keeps of it): added to `out`. */
+export function thrownOnto(): (x: number, y: number, z: number, n: readonly number[], out: number[]) => number[] {
+  const all = [1, 2, 3].map((c) => skyAt(c)), l = Math.hypot(SUN[0], SUN[2]);
+  return (x, y, z, n, out) => {
+    const away = Math.max(-(n[0] * SUN[0] + n[2] * SUN[2]) / l, 0) ** 2, down = Math.max(-n[1], 0) ** 2, k = (all[0](x, y, z) ** 2 * away + all[1](x, y, z) ** 2 * down + all[2](x, y, z) ** 2 * (1 - away - down)) * (.55 + .45 * smooth(.3, .9, n[1]));
+    for (let c = 0; c < 3; c++) out[c] += BACK[c] * k; return out;
+  };
+}
+/** The bounced light every 5 m, for things that stand in many copies, laid out as `airPicture` is. */
+export function thrownPicture() {
+  const { n, wide, cell } = AIR, W = n * wide, data = new Uint8Array(W * W * 4).fill(255), all = [1, 2, 3].map((c) => skyAt(c));
+  for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) all.forEach((at, c) => { data[((Math.floor(j / wide) * n + k) * W + (j % wide) * n + i) * 4 + c] = at(i * cell, j * cell, k * cell) * 255; });
+  return table(data, W, W, 'thrown');
 }
 
 /** What the sun's light meets, rock and things, along lines half a metre apart. A far cliff's shade glows; whatever stands close by takes the glow away. */
