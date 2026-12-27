@@ -31,7 +31,7 @@ fn main() {
                 }
             }
             if spots.is_empty() { continue; }
-            let (_, more) = looks.with_near(&spots, &[], |_| true).unwrap();
+            let (_, more) = looks.with_near(&spots, |_| true).unwrap();
             let n = more.len() as f32;
             let mean: [f32; 3] = std::array::from_fn(|k| more.iter().map(|m| m[k] as f32).sum::<f32>() / n);
             let off: Vec<f32> = more.iter().map(|m| (0..3).map(|k| (m[k] as f32 - mean[k]).abs()).fold(0.0, f32::max)).collect();

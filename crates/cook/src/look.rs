@@ -88,7 +88,7 @@ impl<'a> Looks<'a> {
     }
     /// Looks of many spots, each with its material.
     pub fn many(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
-        Ok(self.with_near(list, &[], |_| false)?.0)
+        Ok(self.with_near(list, |_| false)?.0)
     }
     /// How spots look from close by, where a shader still shows all it has.
     pub fn from_near(&self, list: &[(u32, Spot)]) -> Result<Vec<Look>> {
@@ -108,40 +108,20 @@ impl<'a> Looks<'a> {
         self.pack.json.materials[material as usize].surface.is_some()
     }
     /// The same, and for the materials that `near` names how much more they show from near: `SpotOut::more_near`.
-    /// `around` has more places of spots whose material `has_shader`, each with the number of its spot in `list`. Such a
-    /// spot looks as all of its places do in the mean: a shader draws lines far thinner than a point stands for, and one
-    /// that fell on a line would paint all of its triangles with it.
-    pub fn with_near(
-        &self,
-        list: &[(u32, Spot)],
-        around: &[(u32, Spot)],
-        near: impl Fn(u32) -> bool,
-    ) -> Result<(Vec<Look>, Vec<[i8; 3]>)> {
+    pub fn with_near(&self, list: &[(u32, Spot)], near: impl Fn(u32) -> bool) -> Result<(Vec<Look>, Vec<[i8; 3]>)> {
         let mut more = vec![[0; 3]; list.len()];
         let mut out: Vec<Look> =
             list.par_iter().map(|(m, s)| self.standard(*m as usize, s)).collect();
         if let Some(e) = &self.shaders {
-            let ids: Vec<usize> = (0..list.len()).filter(|&i| self.has_shader(list[i].0)).collect();
+            let has = |m: u32| self.pack.json.materials[m as usize].surface.is_some();
+            let ids: Vec<usize> = (0..list.len()).filter(|&i| has(list[i].0)).collect();
             let spots: Vec<_> = ids.iter().map(|&i| list[i]).collect();
             let far = e.run(self.pack, &spots, FAR)?;
             let (at, spots): (Vec<usize>, Vec<_>) = spots.into_iter().enumerate().filter(|s| near(s.1.0)).unzip();
             for (k, r) in at.into_iter().zip(e.run(self.pack, &spots, NEAR)?) {
                 more[ids[k]] = r.more_near(&far[k]);
             }
-            let mut sums = vec![(SpotOut::default(), 0.0); if around.is_empty() { 0 } else { list.len() }];
-            let more: Vec<_> = around.iter().map(|&(i, s)| (list[i as usize].0, s)).collect();
-            for (&(i, _), r) in around.iter().zip(e.run(self.pack, &more, FAR)?) {
-                sums[i as usize].0.add(&r);
-                sums[i as usize].1 += 1.0;
-            }
             for (i, r) in ids.into_iter().zip(far) {
-                let r = match sums.get(i).filter(|s| s.1 > 0.0) {
-                    Some(&(mut sum, n)) => {
-                        sum.add(&r);
-                        sum.part(1.0 / (n + 1.0))
-                    }
-                    None => r,
-                };
                 out[i] = SpotOut::look(&r, self.unlit[list[i].0 as usize]);
             }
         }
