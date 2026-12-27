@@ -42,6 +42,9 @@ const NOT_HERE: [string, string][] = [
   ['Sunshine makes the paint pop!', 'shop'], ['Blades, bows and burny', 'shop'], ['New stock comes in', 'shop'], ['That staff of Wren', 'shop'], ['Bring me a weapon', 'shop'],
   ['Your pack looks full', 'shop'], ['Bounty board', 'fight'], ['Shiny things for Tuft', 'shop'], ['Lanterns! Lovely', 'shop'], ['Buy two', 'shop'], ['Ferry’s a penny', 'price'],
 ];
+/** Lines from before that morning that are as true on it: no gloom, no errand and no shop in them. They come after the morning's own, so that who talks again hears more. */
+const STILL_TRUE = ['You look peaky.', 'Wipe your feet, dear.', 'Hm.', 'The stones speak to those who listen.', 'What has a face but no mouth', 'I read the stones.', 'Hobb sees you.', 'The crag is Hobb’s.', 'Last quarryman, that’s me.',
+  'Flour everywhere!', 'Wheel turns, stones grind', 'Hm-hm. Up-top walks down.', 'Sit, sprout.', 'A lantern tells where you are.', 'Up or down? Lift goes both.', 'Hold the rail.'];
 /** What they are, without what the player gets from them. */
 const trade = (role: string): string => role.split(' · ').filter((w) => !/^(quests|levels .*|weapons|upgrades|packs|trinkets)$/i.test(w)).join(' · ');
 
@@ -163,7 +166,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
   await MeshoptSimplifier.ready;
   const quality = { name: 'high', dprCap: 2, msaa: 4, shadowSize: 2048, shadowRange: 70, bloomLevels: 5, grassDensity: 0, drawDistance: 1 };
   const world = new room.World({ scene: new room.Scene(), camera: new room.PerspectiveCamera(), quality, post: {}, detail: 1, shadowsOn: true }, { on: () => () => {}, off() {}, emit() {} }), H = world.H, { B } = room, light = caveLight(world);
-  const sheet = new Sheet(), forms: Form[] = [], looks: Look[] = [[[0, 0, 0, 0]]], moves: Move[] = [], skeletons: Bone[][] = [], actors: Actor[] = [], left: string[] = [], counts: number[][] = [], used: string[] = [];
+  const sheet = new Sheet(), forms: Form[] = [], looks: Look[] = [[[0, 0, 0, 0]]], moves: Move[] = [], skeletons: Bone[][] = [], actors: Actor[] = [], left: string[] = [], counts: number[][] = [], used: string[] = []; let backed = 0;
 
   /** The zone's ground at a place that the room has at this height, and that is where one stands. */
   const floor = (x: number, z: number, high: number): number | undefined => ground.under(x, z, high - UP + 0.9, 2.4);
@@ -217,9 +220,9 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     }
 
     // What they say: the last stage of the story that has been reached.
-    const set = room.GREETINGS[id]; let lines = set.lines as string[], stage = 'from the beginning';
-    for (const a of set.after ?? []) { const flag = a.flag ?? a.quest; if (NOBODY_DID[flag]) { for (const l of a.lines) left.push(`${name}: “${l}” ${NOBODY_DID[flag]}`); continue; } if (!BY_NOW.includes(flag)) { for (const l of a.lines) left.push(`${name}: “${l}” belongs to a later part of the story (${flag})`); continue; } for (const l of lines) if (!a.lines.includes(l)) left.push(`${name}: “${l}” belongs to an earlier part of the story`); lines = a.lines; stage = flag; }
-    const says = lines.filter((l) => { const no = NOT_HERE.find(([begins]) => l.startsWith(begins)); if (no) left.push(`${name}: “${l}” needs a ${no[1]}`); return !no; });
+    const set = room.GREETINGS[id]; let lines = set.lines as string[]; const still: string[] = [];
+    for (const a of set.after ?? []) { const flag = a.flag ?? a.quest; if (NOBODY_DID[flag]) { for (const l of a.lines) left.push(`${name}: “${l}” ${NOBODY_DID[flag]}`); continue; } if (!BY_NOW.includes(flag)) { for (const l of a.lines) left.push(`${name}: “${l}” belongs to a later part of the story (${flag})`); continue; } for (const l of lines) if (!a.lines.includes(l)) { if (STILL_TRUE.some((b) => (b === 'Hm.' ? l === b : l.startsWith(b)))) still.push(l); else left.push(`${name}: “${l}” belongs to an earlier part of the story`); } lines = a.lines; }
+    backed += still.length; const says = [...lines, ...still].filter((l) => { const no = NOT_HERE.find(([begins]) => l.startsWith(begins)); if (no) left.push(`${name}: “${l}” needs a ${no[1]}`); return !no; });
     used.push(...says.map((l) => `${name}: ${l}`));
     actors.push(person({
       id, name, role: trade(role), form, look: under ? looks.push(light(p.x, p.y + size * 0.9, p.z)) - 1 : 0, size, plan, ahead: round ? round.stops[0].secs * (0.7 - ((i * 0.618) % 1) * 0.7) : i * 3.1, talks,
@@ -228,6 +231,7 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
       manner: { reach: seated ? 2.4 : 2.7, notices: round ? 4.5 : 3.4, eyes: (seated ? 1.05 : 1.45) * size, hint: (seated ? 1.5 : 1.95) * size },
     }));
   }
+  if (backed !== STILL_TRUE.length) throw new Error(`${backed} lines of before are said, and ${STILL_TRUE.length} are named`);
   for (const l of room.LINES) if (l.folk) left.push(`${room.NPCS[l.folk].name}: “${l.text}” is called out over the zone's channel, to nobody`);
 
   // ---- the wayfarers: that game's own planner sends them about, and it has no fights here
