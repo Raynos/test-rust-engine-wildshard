@@ -44,4 +44,21 @@ export function standIns(open: OpenPack): StandIn[] {
   return out.sort((a, b) => b.shows - a.shows);
 }
 
+/** Metres from which a thing thins out if its author gives none, as a share of `gone`: the cook's THIN_FROM. And how much earlier its stand-in may start. */
+const THIN = .35, EARLY = .9;
+/** A stand-in that starts at a distance has to be whole when the thing begins to thin out. The cook asks the same at every single place, this only where both have the same list of places. */
+export function startFaults(open: OpenPack): string[] {
+  const { pack } = open, name = (i: number): string => pack.meshes[pack.instances[i]!.mesh]!.name, all = [...pack.instances.keys()], out: string[] = [];
+  for (const i of all) {
+    const s = pack.instances[i]!, { starts } = s; if (starts === undefined) continue;
+    const own = Buffer.from(open.f32(s.xf, 12).slice().buffer);
+    for (const j of all) {
+      const t = pack.instances[j]!; if (t.gone === undefined || t.space !== s.space || t.xf.n !== s.xf.n) continue;
+      const thin = t.thin ?? t.gone * THIN; if (starts <= thin * 1.0001 && starts >= thin * EARLY * .9999) continue;
+      if (own.equals(Buffer.from(open.f32(t.xf, 12).slice().buffer))) out.push(`${name(i)} starts at ${starts} m, and ${name(j)} in its place thins out from ${+thin.toFixed(1)} m. Let it start there, or up to a tenth before`);
+    }
+  }
+  return out;
+}
+
 export const standInFaults = (list: readonly StandIn[]): string[] => list.filter((s) => s.shows > SHOWS).map((s) => `${s.name}: ${(s.shows * 100).toFixed(0)} % of it lies outside ${s.of} (${s.copies} ${s.copies === 1 ? 'copy' : 'copies'}), so near by it shows as one smooth lump. Make it smaller, or shape it after the thing's own skin`);

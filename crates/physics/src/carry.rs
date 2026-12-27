@@ -873,6 +873,7 @@ fn gives_way(
     let roomy = Body {
         half: body.half - body.half.normalize_or_zero() * ROOM,
         radius: body.radius + ROOM,
+        ..*body
     };
     let Some(hit) = (up.y.abs() > 0.001)
         .then(|| still.sweep(near, &roomy, at, up))

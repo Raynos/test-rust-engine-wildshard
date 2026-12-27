@@ -100,6 +100,39 @@ fn overlap(a: &Source, b: &Source) -> bool {
     min.cmple(max).all() && fills(min, max) * 2.0 > fills(a.min, a.max).max(fills(b.min, b.max))
 }
 
+/// A stand-in may start so much nearer by than its thing begins to thin out, as a share. `stream::fulls` finds the pairs by it.
+const EARLY: f32 = 0.9;
+
+/// A stand-in with a distance has to be whole where the first of what it stands for begins to thin out, or nothing would stand there.
+/// So at each of its places something has to leave that it can stand for, and all of that from the same distance on, or up to a
+/// tenth further off. Else this says what is wrong, with the names.
+pub fn starts(sources: &[Source], sets: &[Set], name: impl Fn(&Set) -> String) -> crate::wspack::Result<()> {
+    if sets.iter().all(|s| s.starts.is_none()) {
+        return Ok(());
+    }
+    let there = places(sets, |_| true);
+    for s in sets {
+        let Some(from) = s.starts else { continue };
+        for p in &s.list {
+            let others = there.get(&place_key(s.space, &p.to)).map(|list| replaced(s, list, sources, sets)).unwrap_or_default();
+            let who = || format!("{} at {:.1?} starts at {from} m", name(s), p.to.translation.to_array());
+            if others.is_empty() {
+                return Err(format!("{}, but nothing leaves at its place that it could stand in for", who()));
+            }
+            for (i, _) in others {
+                let what = name(&sets[i]);
+                let Some([thin, _]) = sets[i].leave else {
+                    return Err(format!("{}, but {what} in its place has no distance of its own: give that a `gone` and a `thin`", who()));
+                };
+                if !(from <= thin * 1.0001 && from >= thin * EARLY * 0.9999) {
+                    return Err(format!("{}, and {what} in its place thins out from {thin} m: let it start there, or up to a tenth before", who()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Every place of the sets that `take` accepts, with what stands there.
 fn places(sets: &[Set], take: impl Fn(&Set) -> bool) -> FxHashMap<Place, Vec<(usize, usize)>> {
     let mut there: FxHashMap<Place, Vec<(usize, usize)>> = FxHashMap::default();

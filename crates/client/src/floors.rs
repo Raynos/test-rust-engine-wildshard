@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use format::coder::floor::{self, Row};
+use format::coder::grain;
 use gpu::rows::{FLOOR_LAYERS, MaterialRow};
 
 use crate::params::Params;
@@ -18,6 +19,8 @@ const LAYERS: usize = FLOOR_LAYERS as usize;
 pub struct Worn {
     pub layer: u32,
     pub rows: Vec<Row>,
+    /// Which materials have a tile for close by, and which.
+    pub grain: Vec<(u32, u32)>,
 }
 
 impl Worn {
@@ -34,7 +37,8 @@ impl Worn {
             let Some(m) = materials.get_mut(r.material as usize) else { continue };
             let [[a, b], [c, d]] = [r.scale, r.from];
             m.params[5] = [a, b, c, d];
-            m.params[6] = [r.low, r.glow, r.light, 0.0];
+            let tile = self.grain.iter().find(|g| g.0 == r.material).map_or(0.0, |g| (g.1 + 1) as f32);
+            m.params[6] = [r.low, r.glow, r.light, tile];
             m.params[7] = r.part;
         }
     }
@@ -64,11 +68,25 @@ pub struct Floors {
     without: Vec<u32>,
     /// For the page's report.
     wrong: Option<String>,
+    grain: Grain,
+}
+
+/// `world.grain`, one file for all zones.
+#[derive(Default)]
+enum Grain {
+    /// Nobody wants it, or it isn't there.
+    #[default]
+    Without,
+    Wanted,
+    Asked,
+    /// The file, and whether the card has it.
+    Here(Vec<u8>, bool),
 }
 
 impl Floors {
     pub fn new(p: &Params) -> Floors {
-        Floors { on: p.floors, made: p.made.clone(), ..Floors::default() }
+        let grain = if p.floors && p.grain { Grain::Wanted } else { Grain::Without };
+        Floors { on: p.floors, made: p.made.clone(), grain, ..Floors::default() }
     }
 
     pub fn is_on(&self) -> bool {
@@ -88,11 +106,27 @@ impl Floors {
     /// The card has lost them.
     pub fn forget(&mut self) {
         self.layers = Default::default();
+        if let Grain::Here(_, is_on) = &mut self.grain {
+            *is_on = false;
+        }
     }
 
     /// `near`: the kinds of zone within `NEAR`, the nearest first. `about` gives the name of one and its file's `root_hash`.
     pub fn step(&mut self, near: &[u32], about: impl Fn(u32) -> (String, [u8; 32])) -> Option<Came> {
         let near = &near[..near.len().min(LAYERS)];
+        // It is small, and a floor that is put on asks whether there is a tile for it: so it comes first.
+        match self.grain {
+            Grain::Wanted if !near.is_empty() => {
+                self.grain = Grain::Asked;
+                self.ask("world", "grain");
+                return None;
+            }
+            Grain::Asked => {
+                let got = self.got.borrow_mut().take()?;
+                self.grain = got.ok().filter(|f| grain::read(f).is_some()).map_or(Grain::Without, |f| Grain::Here(f, false));
+            }
+            _ => {}
+        }
         if let Some(kind) = self.asked {
             let got = self.got.borrow_mut().take()?;
             self.asked = None;
@@ -101,7 +135,7 @@ impl Floors {
         let is_new = |k: &&u32| !self.layers.contains(&Some(**k)) && !self.without.contains(k);
         let &kind = near.iter().find(is_new)?;
         self.asked = Some(kind);
-        self.ask(&about(kind).0);
+        self.ask(&about(kind).0, "floor");
         None
     }
 
@@ -131,20 +165,31 @@ impl Floors {
         let is_free = |l: &Option<u32>| l.is_none_or(|k| !near.contains(&k));
         let layer = self.layers.iter().position(Option::is_none).or(self.layers.iter().position(is_free))?;
         let left = self.layers[layer].replace(kind);
-        Some(Came { kind, worn: Worn { layer: layer as u32, rows }, file, left })
+        let grain = match &self.grain {
+            Grain::Here(file, _) => grain::read(file).map_or(Vec::new(), |g| g.rows),
+            _ => Vec::new(),
+        };
+        let grain = grain.iter().filter(|r| r.of == zone).map(|r| (r.material, r.tile)).collect();
+        Some(Came { kind, worn: Worn { layer: layer as u32, rows, grain }, file, left })
+    }
+
+    /// The file with the tiles, if the card has yet to get them.
+    pub fn take_grain(&mut self) -> Option<&[u8]> {
+        let Grain::Here(file, is_on) = &mut self.grain else { return None };
+        (!std::mem::replace(is_on, true)).then_some(file)
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn ask(&self, name: &str) {
+    fn ask(&self, name: &str, ending: &str) {
         let p = Params { made: self.made.clone(), ..Params::default() };
-        let (url, got) = (p.beside(name, "floor"), self.got.clone());
+        let (url, got) = (p.beside(name, ending), self.got.clone());
         wasm_bindgen_futures::spawn_local(async move {
             let file = crate::hero::fetch(&url, false).await;
             got.replace(Some(file));
         });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    fn ask(&self, _: &str) {
+    fn ask(&self, _: &str, _: &str) {
         let _ = &self.made;
     }
 }
@@ -202,12 +247,34 @@ mod tests {
     }
 
     #[test]
+    fn the_grain_comes_before_the_first_floor_and_once() {
+        let mut f = Floors { on: true, grain: Grain::Wanted, ..Floors::default() };
+        assert!(f.step(&[], about).is_none() && matches!(f.grain, Grain::Wanted), "nobody is near a zone");
+        assert!(f.step(&[5], about).is_none() && f.asked.is_none(), "asks for the grain");
+        assert!(f.step(&[5], about).is_none() && f.asked.is_none(), "waits for it");
+        let rows = [grain::Row { of: ZONE, material: 3, tile: 0 }, grain::Row { of: [1; 32], material: 2, tile: 0 }];
+        let tiles = grain::write(&rows, &[vec![9; grain::SIDE * grain::SIDE]]);
+        f.got.replace(Some(Ok(tiles.clone())));
+        assert!(f.step(&[5], about).is_none() && f.asked == Some(5), "then for the floor");
+        assert_eq!(f.take_grain(), Some(&tiles[..]));
+        assert_eq!(f.take_grain(), None);
+        f.got.replace(Some(Ok(file(3))));
+        assert_eq!(f.step(&[5], about).unwrap().worn.grain, [(3, 0)], "only what is this zone's");
+        f.forget();
+        assert!(f.take_grain().is_some(), "the card has lost it");
+        // Without the file all goes on as before.
+        let mut f = Floors { on: true, grain: Grain::Asked, ..Floors::default() };
+        f.got.replace(Some(Err("404".into())));
+        assert!(f.step(&[5], about).is_none() && f.asked == Some(5) && f.take_grain().is_none());
+    }
+
+    #[test]
     fn a_standard_material_stays_as_rough_as_it_was() {
         let row = MaterialRow { params: [[2.0; 4]; 8], textures: [0; 16] };
         let mut all = [row; 2];
         let r = Row { material: 1, low: 5.0, glow: 6.0, light: 7.0, scale: [1.0, 2.0], from: [3.0, 4.0], part: [8.0; 4] };
-        Worn { layer: 0, rows: vec![r, Row { material: 9, ..r }] }.wear(&mut all);
+        Worn { layer: 0, rows: vec![r, Row { material: 9, ..r }], grain: vec![(1, 4), (0, 2)] }.wear(&mut all);
         assert_eq!((all[0], &all[1].params[..5]), (row, &row.params[..5]));
-        assert_eq!(all[1].params[5..], [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 0.0], [8.0; 4]]);
+        assert_eq!(all[1].params[5..], [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 5.0], [8.0; 4]]);
     }
 }

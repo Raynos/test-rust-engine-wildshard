@@ -74,6 +74,7 @@ impl Hull {
         Body {
             radius: self.radius,
             half: way_of(yaw) * self.long,
+            on_foot: false,
         }
     }
     /// All that is solid of it, and where that is from the hull's middle.
@@ -83,6 +84,7 @@ impl Hull {
             let body = Body {
                 radius: s.radius,
                 half: left * s.across + ahead * s.along,
+                on_foot: false,
             };
             (body, ahead * s.ahead + Vec3::Y * (s.above - self.above))
         };

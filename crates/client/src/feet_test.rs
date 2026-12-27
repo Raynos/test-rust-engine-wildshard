@@ -7,7 +7,7 @@ use format::solid::{LAND, SLOT, Solid, SolidPage, write_tables, write_triangles}
 use glam::Vec3;
 use touch::{Ask, Wish};
 
-use super::{Feet, Leaves, Way, ask_of, ticket, waits_for};
+use super::{DIPS, Feet, Leaves, Way, ask_of, ticket, waits_for};
 use crate::camera::WorldPos;
 use crate::layout::Place;
 use crate::steeds::Spot;
@@ -913,6 +913,52 @@ fn a_wind_that_carries_a_board_up_into_a_sea_leaves_a_swimmer_there() {
     }
     assert!(rode && on.is_none() && g.feet.mounted().is_none());
     assert!(g.at.pos.y > 11.0 && !g.feet.stands(), "{:?}", g.at);
+}
+
+#[test]
+fn a_wind_that_carries_a_board_right_through_a_sea_keeps_its_rider_on() {
+    // Dry below, water from 10 to 24 m, and a wind through it that ends high over it.
+    let mut g = Game::new(&zone(), Vec3::new(-10.0, 1.7, 0.0), |_, _| (0.0, true));
+    g.feet.look(&HOME, g.at);
+    let mut text = String::from("water 1\ncell 2\nlater 1 2\n");
+    for z in -20..=20 {
+        text += &format!("row -20 {z} 10 24*23\n");
+    }
+    g.feet.put_water(ZONE, touch::Water::read(&text).expect("water"));
+    let wind = "winds 1\nlift riser -10 0 0 50 2.5 22\n";
+    g.feet.put_winds(ZONE, touch::Winds::read(wind).expect("a wind"));
+    g.press(Way::Walking);
+    let mut wet = 0.0;
+    for _ in 0..(8.0 / g.dt) as u32 {
+        assert!(!g.feet.strands(), "it lets its rider off at {:?}", g.at);
+        g.feet.mount(Some(&touch::BOARD));
+        g.frame(Vec3::ZERO, false);
+        wet += if (11.5..21.0).contains(&g.at.pos.y) { g.dt } else { 0.0 };
+        if g.at.pos.y > 40.0 {
+            break;
+        }
+    }
+    assert!(g.at.pos.y > 40.0 && g.feet.mounted() == Some(&touch::BOARD), "{:?}", g.at);
+    assert!(wet > DIPS, "only {wet} s under water");
+}
+
+#[test]
+fn a_board_under_water_without_a_wind_lets_its_rider_off_after_a_quarter_of_a_second() {
+    let mut g = Game::new(&zone(), Vec3::new(-10.0, 1.7, 0.0), |_, _| (0.0, true));
+    g.feet.look(&HOME, g.at);
+    g.press(Way::Walking);
+    g.feet.mount(Some(&touch::BOARD));
+    g.go(Vec3::ZERO, 2.0);
+    assert!(g.feet.mounted() == Some(&touch::BOARD) && !g.feet.strands());
+    // The sea comes over them.
+    g.feet.put_water(ZONE, sea());
+    let mut secs = 0.0;
+    while !g.feet.strands() && secs < 2.0 {
+        g.feet.mount(Some(&touch::BOARD));
+        g.frame(Vec3::ZERO, false);
+        secs += g.dt;
+    }
+    assert!((DIPS..DIPS + 0.1).contains(&secs), "after {secs} s");
 }
 
 #[test]

@@ -28,6 +28,7 @@ What is built goes into `out/`.
 
 - End the ground in one sheet exactly on the 250 m line. The world's own roads run past it.
 - Put `zone.spawn` where somebody can stand.
+- People on foot can jump over a rail. Where the drop behind it is deadly, put a hidden wall over it: `solid(wall, { onFoot: true })`.
 - `zone.hero` is only for a body that you bring as a `.wshero`. Leave it out if you have none.
 
 ## Look

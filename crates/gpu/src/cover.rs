@@ -12,10 +12,11 @@ use web_sys::{
 use crate::device::{Gpu, world_module};
 use crate::gently::{Later, Making, Order, When};
 use crate::js::{list, message, obj, set};
-use crate::pools::{COPY_SRC, INDIRECT, Pools, STORAGE, buffer};
+use crate::layouts::{Layout, Painter};
+use crate::pools::{COPY_SRC, INDIRECT, Pools, STORAGE, bind, buffer, in_order, layout};
 use crate::rows::{PlacedRow, PoolSizes};
 use crate::timers::{Pass, Timers};
-use crate::wgsl::{self, PAGES_ON};
+use crate::wgsl;
 
 /// Clusters that may hide others. The nearest ones come from the first pages of the cut.
 pub const HIDERS: u32 = 65_536;
@@ -30,9 +31,7 @@ pub(crate) const SAMPLES: u32 = 4;
 const SIZES: [f64; 3] = [0.02, 0.08, 1e9];
 const DRAW_BYTES: u32 = 16;
 
-// GPUShaderStage and GPUTextureUsage values, from the WebGPU specification.
-const VERTEX: u32 = 1;
-pub(crate) const COMPUTE: u32 = 4;
+// GPUTextureUsage values, from the WebGPU specification.
 const TEXTURE_BINDING: u32 = 0x4;
 const STORAGE_BINDING: u32 = 0x8;
 const RENDER_ATTACHMENT: u32 = 0x10;
@@ -73,67 +72,12 @@ pub(crate) struct Grid {
     pub(crate) seen: GpuBindGroup,
 }
 
-/// The second bind group of those steps of the cut that ask what is hidden.
-pub(crate) fn asked(gpu: &Gpu) -> GpuBindGroupLayout {
-    let texture = obj(&[("sampleType", "unfilterable-float".into())]);
-    layout(gpu, &[(COMPUTE, "texture", texture.into())])
-}
-
-fn layout(gpu: &Gpu, parts: &[(u32, &str, JsValue)]) -> GpuBindGroupLayout {
-    let entries = Array::new();
-    for (binding, (stage, kind, what)) in parts.iter().enumerate() {
-        entries.push(&obj(&[
-            // Bindings 0 and 1 are the frame and the pages in every world shader, and 2 is
-            // only for drawing.
-            ("binding", (binding as u32).into()),
-            ("visibility", (*stage).into()),
-            (kind, what.clone()),
-        ]));
-    }
-    let d = obj(&[("entries", entries.into())]);
-    gpu.device
-        .create_bind_group_layout(d.unchecked_ref())
-        .expect_throw("bind group layout")
-}
-
-fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: Vec<(u32, JsValue)>) -> GpuBindGroup {
-    let entries = Array::new();
-    for (binding, resource) in parts {
-        entries.push(&obj(&[("binding", binding.into()), ("resource", resource)]));
-    }
-    let d = obj(&[("layout", layout.into()), ("entries", entries.into())]);
-    gpu.device.create_bind_group(d.unchecked_ref())
-}
-
-/// Frame and pages at 0 and 1, then these buffers from 3 on, as in the steps of the cut.
-pub(crate) fn world_group(
-    gpu: &Gpu,
-    pools: &Pools,
-    stage: u32,
-    parts: &[(&GpuBuffer, &str)],
-) -> (GpuBindGroupLayout, GpuBindGroup) {
-    let ro = "read-only-storage";
-    let all = [(&pools.frame, "uniform"), (&pools.pages, ro)];
-    let numbers = [0, 1].into_iter().chain(3..);
-    let on = pools.pages_on.as_ref().map(|b| (b, ro));
-    let on = on.iter().map(|b| (PAGES_ON, b));
-    let all: Vec<_> = numbers.zip(all.iter().chain(parts)).chain(on).collect();
-    let entries = Array::new();
-    for (binding, (_, kind)) in &all {
-        entries.push(&obj(&[
-            ("binding", (*binding).into()),
-            ("visibility", stage.into()),
-            ("buffer", obj(&[("type", (*kind).into())]).into()),
-        ]));
-    }
-    let d = obj(&[("entries", entries.into())]);
-    let layout = gpu
-        .device
-        .create_bind_group_layout(d.unchecked_ref())
-        .expect_throw("bind group layout");
-    let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
-    let parts = all.iter().map(|(n, (b, _))| (*n, whole(b))).collect();
-    let group = bind(gpu, &layout, parts);
+/// The frame, the pages and these buffers, for a painter that has only this group.
+pub(crate) fn world_group(gpu: &Gpu, pools: &Pools, what: &Layout, parts: &[&GpuBuffer]) -> (GpuBindGroupLayout, GpuBindGroup) {
+    let first = [&pools.frame, &pools.pages];
+    let all: Vec<_> = first.into_iter().chain(parts.iter().copied()).chain(&pools.pages_on).collect();
+    let layout = layout(gpu, what);
+    let group = bind(gpu, &layout, &in_order(what, &all));
     (layout, group)
 }
 
@@ -150,7 +94,6 @@ impl Cover {
         making: &mut Making,
         [before, all]: [usize; 2],
     ) -> Result<Cover, String> {
-        let (ro, rw) = ("read-only-storage", "storage");
         let room = if pools.sizes.pages < PoolSizes::LAPTOP.pages { FEW_HIDERS } else { HIDERS };
         let bytes = room as u64 * size_of::<PlacedRow>() as u64;
         let hiders = buffer(gpu, "hiders", bytes, STORAGE)?;
@@ -165,29 +108,12 @@ impl Cover {
             let d = obj(&[("bindGroupLayouts", list(&[l]))]);
             device.create_pipeline_layout(d.unchecked_ref())
         };
-        let parts = [
-            (&pools.entries, ro),
-            (&pools.tables, ro),
-            (&hiders, rw),
-            (&args, rw),
-        ];
-        let (pick_layout, pick_group) = world_group(gpu, pools, COMPUTE, &parts);
-        let parts = [(&hiders, ro), (&pools.instances, ro)];
-        let (draw_layout, draw_group) = world_group(gpu, pools, VERTEX, &parts);
-
-        let depth = obj(&[
-            ("sampleType", "depth".into()),
-            ("multisampled", true.into()),
-        ]);
-        let mut parts = vec![(COMPUTE, "texture", depth.into())];
-        for _ in 0..LEVELS {
-            let d = obj(&[
-                ("access", "write-only".into()),
-                ("format", "r32float".into()),
-            ]);
-            parts.push((COMPUTE, "storageTexture", d.into()));
-        }
-        let pyramid_layout = layout(gpu, &parts);
+        let on = pools.pages_on.is_some();
+        let parts = [&pools.entries, &pools.tables, &hiders, &args];
+        let (pick_layout, pick_group) = world_group(gpu, pools, &Painter::Cover.group("", on, 0), &parts);
+        let parts = [&hiders, &pools.instances];
+        let (draw_layout, draw_group) = world_group(gpu, pools, &Painter::CoverDraw.group("", on, 0), &parts);
+        let pyramid_layout = layout(gpu, &Painter::Pyramid.group("", on, 0));
 
         let compute = |name: &str, code: fn() -> String, layout: &GpuBindGroupLayout, sizes: Option<&[f64]>| {
             let step = obj(&[]);
@@ -292,8 +218,8 @@ impl Cover {
             let v = grid.create_view_with_descriptor(d.unchecked_ref());
             parts.push((level + 1, v.map_err(|e| message(&e))?.into()));
         }
-        let pyramid = bind(gpu, &self.pyramid.1, parts);
-        let seen = bind(gpu, asked, vec![(0, view(&grid)?)]);
+        let pyramid = bind(gpu, &self.pyramid.1, &parts);
+        let seen = bind(gpu, asked, &[(0, view(&grid)?)]);
         let attachment = obj(&[
             ("view", view(&depth)?),
             ("depthLoadOp", "clear".into()),
@@ -344,9 +270,9 @@ impl Cover {
         let all = texture.create_view().map_err(|e| message(&e))?;
         Ok(Some(Grid {
             pyramid: pyramid.clone(),
-            parts: bind(gpu, &self.pyramid.1, parts),
+            parts: bind(gpu, &self.pyramid.1, &parts),
             groups,
-            seen: bind(gpu, asked, vec![(0, all.into())]),
+            seen: bind(gpu, asked, &[(0, all.into())]),
             texture,
         }))
     }

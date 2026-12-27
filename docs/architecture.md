@@ -110,6 +110,8 @@ interface Instances { mesh: number; material: number; space: number; xf: Ref /*f
   far?: "auto" | "none" | "card";
   gone?: number; thin?: number;                 // with far "none": metres by which it is gone, and where it
                                                 // starts to thin out (0.8 of gone at most)
+  loads?: number;                               // metres up to which it is loaded at full detail, if further
+  starts?: number;                              // of what stands in for such a thing: nearer than this it isn't drawn
   shade?: false;                                // throws no shade on its space; it is still lit
   casts?: false;                                // throws no shadow: the sun shines through it
   solid?: false;                                // people go through it; without it the cook decides
@@ -135,7 +137,9 @@ interface Space { name: string; sun: { dir: Vec3 /*towards the sun*/; color: Vec
   ambient: { up: Vec3; down: Vec3 }; fog: { color: Vec3; density: number; start: number; low?: { density: number; height: number };
          most?: number /*fog never hides more than this share, 0 to 1; default 1*/;
          sun?: { color: Vec3; power: number } /*its colour towards the sun; needs a sun*/;
-         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/ };
+         veil?: { color: Vec3; density: number } /*over what is painted, 1 - exp(-density x metres); not with sun*/;
+         height?: number /*metres over y 0 to which it stands; default: as high as the zone's things*/;
+         beyond?: number /*the share of it that lies on what stands past the border, seen from inside; default 0*/ };
   halo: Vec3; exposure: number; glow?: number /*bloom strength, 0 to 1; default 0*/;
   grade?: Ref /*u8x4, 32 x 32 x 32: this space's final colours; default ACES as in three.js*/;
   mist?: [number, number] /*what the zone's own mist hides: metres, share; only quiets the cook's warning*/;
@@ -232,6 +236,21 @@ the same ones:
 - The graphics card grows them each frame into the same lists as copies of models. The rule
   lives in `crates/format/src/field.rs`, and a test compares the shader's version with it.
 
+### Plain shapes that stand in from afar
+
+A tree that leaves with distance has a plain shape at its place, which stays and hides inside it near by. With `starts` that shape
+isn't drawn at all while the tree is there. In the file it is the `thin_from` of a run without `gone_at` (`format::batch::starts`).
+
+- `cut_copies.wgsl` draws it from `min(starts * View::copies_to, View::whole_to)` on. Over the last 5 m before that it grows out of
+  its axis, so it is whole where the tree begins to thin out: there is never a place with neither.
+- `whole_to` is one number for each picture, from `Brain::whole_to` in `crates/stream/src/fulls.rs`: no tree in view that has such a
+  shape is missing, or only partly there, nearer than this. It falls at once and rises by 10 m a second. That file lists all
+  that can leave out a tree, also what only the client knows: no room for its model, or room that came only just now.
+- The sun's shadow picture gets 0 and so draws all such shapes, whatever is loaded.
+- Nobody writes down which tree belongs to which shape. The cook refuses a `starts` that isn't where the things at its place begin
+  to thin out, or up to a tenth before. So the streamer finds them by their distance and place (`Costs::mark`).
+- Where copies have become part of the land's shape, from some distance on, `starts` can't hold. The cook refuses it there.
+
 ### What the numbers mean
 
 - **Light** uses three.js units. `sun.color` and `ambient` are colour times intensity. A
@@ -242,7 +261,7 @@ the same ones:
   through stacked levels, the air in between still counts. With the camera in the same zone
   that is the whole distance. From outside, the air of other zones doesn't count, so a night zone seen
   from a day zone isn't a black slab. It changes smoothly as the camera crosses the border.
-  A zone always keeps its own light: its look never bends towards the viewer's zone.
+  A zone always keeps its own light: its look never bends towards the viewer's zone, but for `beyond` below.
 - **Fog** amount is `1 - exp(-(density * max(0, dist - start))^2)`. The SDK fits linear fog
   to that. `low` adds haze that lies in the valleys: density `low.density * exp(-y / low.height)`
   summed along the line of sight, with y in zone metres, multiplied onto the same result.
@@ -254,6 +273,18 @@ the same ones:
   other. It lies over what is painted (Low graphics, `painted`), `1 - exp(-density * air)`, before the fog,
   and it is for water: under it a zone's own shaders tint by depth, and what is painted has lost that. It
   costs nothing in a space without one, and no byte in the file.
+  The zone's box ends with its highest thing. With `height` it goes up to so many metres over y 0, so that
+  whoever flies above the trees still sees through all the haze. A shader finds that in `air`.
+- **`beyond`** lets a zone's fog also lie on what isn't its own, for whoever is inside. Of a pixel of anything else
+  `left = max(exp(-(density * max(0, m - start))^2 - low), 1 - most)` still shows, as of the zone's own things: `ws_left`.
+  m is the metres of the view line inside the zone's square, up to `height`: whole ones in the lower half, thinning to none
+  at the top. `low` is added up along the same metres, without that thinning. On the border both are 0, and a zone's part
+  counts by `beyond` and by its share of the sky, so there is no step.
+  The rest turns into the fog's colour, that towards the sun included, so the neighbour's first tree looks as hazy as the
+  zone's last. Only what is all but gone goes on into the sky behind it: from `left` 0.015 on, wholly at 0.002. Until then
+  that sky is never brighter than twice the fog's colour, and from there on `left` lets go of it, or a sun's disc would
+  shine through whatever stands in front. `ws_beyond` in shade.wgsl does it, inside `ws_fog`. Where no zone in view says
+  `beyond`, that is one comparison, and the picture stays the same to the bit.
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
   offset are baked into the points.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
@@ -395,7 +426,8 @@ A world of 9, 32, 100 or 1,000 kinds takes the same memory, disk and time. So:
    thin out towards it unseen.
 4. **Five rungs, each with a line of its own:**
    - *0, the file,* 640 kinds: its coarse groups (over 1 m wrong), its light, its ground's picture.
-   - *1, the seat,* 24 kinds: all that isn't named elsewhere, and own skies.
+   - *1, the seat,* 24 kinds: all that isn't named elsewhere, own skies, and own looks from afar. So every zone near
+     enough has its look from afar before any has its near shaders. On phones the look from afar comes with those.
    - *2, round the camera,* the 3 x 3 cells at any speed: plants.
    - *3, copies,* 96 kinds: rows of models and parts, for forests seen from afar.
    - *4, own shaders,* within 1,000 m if one stays (under 150 m/s, or 3 s).
@@ -492,7 +524,8 @@ still downloaded ahead at full speed, seen or not.
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
 | *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
-| *4:* own pipelines with a draw list; skies | 80; 24 | 20; 1 |
+| *4:* own pipelines with a draw list | 80 | 20 |
+| Skies; looks from afar, with a draw list | 24; 24 | 1; 1 |
 | *0 and 1:* what stays of fronts, links; all loaders | 40 MB, 60 on computers | 3.8 MB |
 
 **What grows today, who cures it, and the check that fails when it grows again.** "Same" is

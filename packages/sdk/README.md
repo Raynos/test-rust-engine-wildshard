@@ -71,6 +71,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.field(name, shapes, options)` | Grass and crops, grown from a map |
 | `zone.scatter(name, thing, n, place, ...)` | Copies, see below |
 | `zone.sun / sky / ambient / fog` | The light and air |
+| `zone.fog({ ..., height?, beyond? })` | Haze to a height and past the border |
 | `zone.exposure / halo` | Brightness, and the glow seen from afar |
 | `zone.glow(0.8)` | Bloom, 0 to 1; or `glow` in a space's options |
 | `zone.grade((light) => ...)` | The last colour step; also per space |
@@ -88,6 +89,9 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.music(seconds)` | How long the loop of its piece is |
 | `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
 | `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
+| `solid(object, { onFoot: true })` | Holds only people on foot: over a rail |
+| `far(object, 'none', { gone, loads? })` | Leaves with distance, may load on |
+| `wgsl({ matt: true, ... })` | Your own shader, with no highlight at all |
 | `strands(object)` | Hanging plants: beads go before strands |
 | `undergrowth(object)` | Small plants in a crowd, not of `kind` 'plant' |
 | `zone.look({ shade, frame, ... })` | How its light and picture are finished |
@@ -100,7 +104,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.winds.dark(name, { at, top, radius })` | Rock on a wind's way: black |
 | `zone.winds.deep(y)` | A fall ends at this height |
 | `zone.loose(/crate/, { shape, kg })` | Things to push over, by shape name |
-| `zone.water.add({ high, bed, low? })` | Water to swim in |
+| `zone.water.add({ high, bed, low?, past? })` | Water to swim in |
 | `zone.winds.ladder(name, { foot, ... })` | A ladder, up and down |
 | `zone.winds.wall(name, { foot, ... })` | A wall to climb, sideways too |
 | `zone.mount(name, { where })` | What H calls here, such as a horse |
@@ -170,7 +174,8 @@ zone.light({ at: [0, 12, 0], range: 25, intensity: 80, cone: { to: [0, 0, 0], ou
 
 **Water.** `zone.water.add` is for swimming only, and draws nothing. `high` and `bed` are functions of x and z:
 how high the water stands, or `undefined` where there is none, and the ground under it. Water less than 1 m deep
-is left out, so dig the bowl into your ground first. If all of it is too shallow, `build` writes no
+is left out, so dig the bowl into your ground first. It ends with the zone's square, 250 m from the middle, unless `past` says
+by how many metres it goes on, at most 24: a sea whose beach lies out there. The road round the zone stays dry. If all of it is too shallow, `build` writes no
 `<zone>.water` and doesn't say so. With `?zone=` alone people swim there too. The surface that one sees is a mesh of your own, see-through or with a shader:
 
 ```ts
@@ -189,6 +194,15 @@ not these shapes: they serve the checks here and trunks of trees. It leaves out 
 what is seen through, and the pieces that their shader really moves. For a floor that must hold all the same, such as a
 bridge of light, say `solid(object, { always: true })`: then this very shape holds people, from the
 side it faces. The cook warns of floors that you made solid and that people fall through.
+
+**A rail over a deadly drop:** people on foot can jump over it. Put a wall that nobody sees over the rail, its front to
+those who stand there, and say that it holds only them. Whoever glides, rides or flies goes through, and so does the camera:
+
+```ts
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(8, 10), new THREE.MeshBasicMaterial());
+wall.position.set(0, 25, -4); wall.visible = false;
+part.add(solid(wall, { onFoot: true }));
+```
 
 `solid(object, false)` is for what people go through, however whole it looks: the lower end of a sea,
 a curtain of water. The cook still takes it from the word water in a material's name too, with a warning.
@@ -263,6 +277,14 @@ from hiding more than nine tenths, so far lights still show.
 **Haze towards the sun:** `zone.fog({ colour, density, sun: { colour: '#ffb070', power: 8 } })`.
 Looking at the sun, the haze has the second colour; further away it goes over into the first.
 The higher the power, the closer round the sun it stays. It needs a sun in the same space.
+
+**How high the haze stands:** `zone.fog({ colour, density, height: 120 })`, in metres over y 0. Without
+`height` it ends with the zone's highest thing, and from far above one sees through less of it.
+
+**A night that nothing bright looks into:** `zone.fog({ colour, density, height: 120, beyond: 1 })`. For whoever is
+inside the zone, its haze, `low` and `sun` included, then also lies on what stands past the border, as thick as on the
+zone's own things there. Where the haze hides them wholly, only the sky behind is left. By day in thin haze the neighbours
+stay as pale as one's own last trees. From above `height` one looks out over it. The view from outside stays as it was.
 
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.
@@ -341,6 +363,8 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
 - `extra` names geometry attributes, four numbers in all. They reach the shader as `p.extra`. The file holds whole
   numbers up to 2,048 in each: a zone that packs more into one value isn't built.
 - `move_<name>` moves points; set `maxOffset`, at most 2 m.
+- `matt: true` takes away every highlight, near and far, as with a `MeshLambertMaterial`: even `rough: 1` has a dull sheen
+  towards a low sun. If the shader has a shine of its own in `glow`, `matt: { far: 1.2 }` gives it one of that roughness far away.
 - Water and glass say `screen: 'mirror'` or `'refract'` in the last argument of `surface()`, and
   read that picture with `ws_screen(p, bend)`.
 - A sky is a surface too: `zone.sky({ zenith, horizon, ground, shader: surface(sky, settings) })`.
@@ -483,8 +507,12 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Small phones:** they load a thing less far than a computer does, and what isn't loaded isn't drawn. `loads` says up to where it is
+  loaded at full detail, if that should be further than `gone`: `{ gone: 128, thin: 95, loads: 430 }`. It costs memory, no drawing.
 - **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
   hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
+  With `far(shape, 'auto', { starts: 95 })` it isn't drawn nearer than 95 m, as long as all the things it stands for are really
+  there. Give the thing's `thin`, or up to a tenth less; the build and the cook refuse anything else.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
   puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
   its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its
