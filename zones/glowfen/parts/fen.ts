@@ -25,10 +25,11 @@ export type Materials = ReturnType<typeof materials>;
 
 /** One shape of one material, such as a tree's six roots and trunk. */
 const joined = (geos: THREE.BufferGeometry[]): THREE.BufferGeometry => mergeGeometries(geos);
-const hiddenSolid = (geometry: THREE.BufferGeometry, material: THREE.Material, what: string): THREE.Mesh => {
+/** The room's own solid shapes. `always`: nothing is drawn there that holds people by itself. */
+const hiddenSolid = (geometry: THREE.BufferGeometry, material: THREE.Material, what: string, always = false): THREE.Mesh => {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.visible = false;
-  return solid(mesh, { surface: what });
+  return solid(mesh, { surface: what, always });
 };
 /**
  * The live engine wavers a lamp with two sines: (0.6 sin 2.1rt + 0.4 sin 5.3rt) x amount. A pulse has one, so it keeps the slow
@@ -97,7 +98,7 @@ export function mangroves(part: THREE.Group, M: Materials, land: Land): void {
     const trunkMesh = new THREE.Mesh(lit(joined(bark), false), M.litBark), crown = new THREE.Mesh(lit(joined(leaf), true), M.litLeaf);
     trunkMesh.name = 'bark'; crown.name = 'crown';
     tree.add(trunkMesh, crown);
-    const post = hiddenSolid(new THREE.CylinderGeometry(1.2 * s, 1.2 * s, 3, 8), M.bark, 'wood');
+    const post = hiddenSolid(new THREE.CylinderGeometry(1.2 * s, 1.2 * s, 3, 8), M.bark, 'wood', true);   // else one runs in between the roots and is held there
     post.name = `${tree.name}-post`;
     post.position.set(x, 1.5, z);
     part.add(tree, post);
@@ -111,7 +112,6 @@ export function caps(zone: Zone, M: Materials, land: Land): void {
     const mine = rows.filter((c) => c.pink === pink);
     zone.scatter(name, new THREE.Mesh(shape, material), mine.length, (at, i) => {
       const c = mine[i];
-      if (!c.clear) return false;
       at.position.set(c.x, Math.max(WATER_LEVEL, land.height(c.x, c.z)) + c.lift, c.z);
       at.scale.set(c.s, c.s * 0.7, c.s);
     }, { kind: 'plant' });

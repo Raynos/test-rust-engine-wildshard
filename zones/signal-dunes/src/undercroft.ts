@@ -1,6 +1,6 @@
-// The Undercroft under the Sink, built by the room's own src/dungeon/layout.ts and src/render/dungeonVisual.ts, with the way into it that
-// the room doesn't have: there one is put on the landing by a touch at the Sink. Here a well is open in the Sink's floor, above the room's
-// first ramp, and a stair goes down its east side to the landing. The five chords are found: all doors are open. The chimes hang high, as the room holds them until its wardens are beaten.
+// The Undercroft under the Sink, built by the room's own src/dungeon/layout.ts and src/render/dungeonVisual.ts. As in the room one is put on
+// the landing by a touch at the Sink, and climbs out by the rope: both are `doors`. The five chords are found: all doors inside are
+// open. The chimes hang high, as the room holds them until its wardens are beaten.
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, Quaternion, Vector3, type Material, type Texture } from 'three';
 import { far, solid, type Space, type Zone } from '@engine2/sdk';
 import { lookOf, undercroftLooks, type Look } from '../shaders/undercroft.ts';
@@ -10,66 +10,31 @@ import { beamMaterial } from '../shaders/beam.ts';
 import { UNDERCROFT_LAYOUT as PLAN, type BoxShape } from './room/dungeon/layout.ts';
 import { VOICE_COLOR } from './room/dungeon/signals.ts';
 import { G } from './room/core/g.ts';
+import { DUNGEON } from './room/world/zone.ts';
 import { DungeonVisual } from './room/render/dungeonVisual.ts';
 import { Builder, MAT_ID } from './room/render/undercroftStone.ts';
 
-/** The well: open from the Sink's floor to the ramp below. `south` is where the stair begins. */
-export const WELL = { west: 60, east: 68, north: 90, south: 98.5 };
-/** The stair in it: 3 m wide, from the Sink's floor to the landing. */
-const STAIR = { x0: 65, x1: 68, top: -24, foot: -30, steps: 19, end: 89.7 };
-/** Above this the stair stands in daylight, and below it in the Undercroft's own light. */
-const DAY = -27;
 /** Gone by here: nobody looks in from farther away. */
 const INDOORS = { gone: 260, thin: 180 };
 
-/** The height of the room's first ramp, which runs on under the stair. */
-const ramp = (z: number): number => { const r = PLAN.ramps.find((q) => q.id === 'ramp_sink')!; return r.y0 + (r.y1 - r.y0) * Math.min(1, Math.max(0, (z - r.z0) / (r.z1 - r.z0))); };
-
-/** The land without the well. Triangles across its rim are cut along it, so the sand ends exactly at the walls. */
-export function holed(g: BufferGeometry): BufferGeometry {
-  const P = g.getAttribute('position'), N = g.getAttribute('normal'), I = g.index!.array, pos = [...P.array], nrm = [...N.array], idx: number[] = [], R = { x0: WELL.west - .5, x1: WELL.east + .5, z0: WELL.north - .5, z1: WELL.south };
-  const mid = (a: number, b: number, axis: 0 | 2, at: number): number => { const t = (at - pos[a * 3 + axis]) / (pos[b * 3 + axis] - pos[a * 3 + axis]); for (const v of [pos, nrm]) for (let k = 0; k < 3; k++) v.push(v[a * 3 + k] + (v[b * 3 + k] - v[a * 3 + k]) * t); pos[pos.length - 3 + axis] = at; return pos.length / 3 - 1; };
-  /** The part of a face below (or, with -1, above) a line. */
-  const part = (face: number[], axis: 0 | 2, at: number, side: 1 | -1): number[] => {
-    const out: number[] = []; for (let i = 0; i < face.length; i++) { const a = face[i], b = face[(i + 1) % face.length], da = (at - pos[a * 3 + axis]) * side, db = (at - pos[b * 3 + axis]) * side; if (da >= 0) out.push(a); if (da * db < 0) out.push(mid(a, b, axis, at)); } return out;
-  };
-  const fan = (f: number[]): void => { for (let i = 1; i + 1 < f.length; i++) idx.push(f[0], f[i], f[i + 1]); };
-  for (let t = 0; t < I.length; t += 3) {
-    const f = [I[t], I[t + 1], I[t + 2]], xs = f.map((i) => pos[i * 3]), zs = f.map((i) => pos[i * 3 + 2]);
-    if (Math.max(...xs) <= R.x0 || Math.min(...xs) >= R.x1 || Math.max(...zs) <= R.z0 || Math.min(...zs) >= R.z1) { idx.push(...f); continue; }
-    fan(part(f, 0, R.x0, 1)); fan(part(f, 0, R.x1, -1)); const between = part(part(f, 0, R.x0, -1), 0, R.x1, 1); if (between.length < 3) continue; fan(part(between, 2, R.z0, 1)); fan(part(between, 2, R.z1, -1));
-  }
-  const out = new BufferGeometry(); out.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); out.setAttribute('normal', new BufferAttribute(Float32Array.from(nrm), 3)); out.setIndex(new BufferAttribute(Uint32Array.from(idx), 1)); return out;
+/** The room's ways in and out: where one touches, from how far, and where one stands then. `height` is the land's. */
+export function doors(winds: Zone['winds'], height: (x: number, z: number) => number): void {
+  const { entry, exit_rope: rope, exit_shortcut: supply } = PLAN.points, up = PLAN.surface, SINK = DUNGEON.entrance, out = { to: [up.x, height(up.x, up.z), up.z] as const, facing: up.yaw + Math.PI, out: true };
+  winds.door('the Sink', { at: [SINK.x, height(SINK.x, SINK.z), SINK.z], reach: 7, to: [entry.x, entry.y, entry.z], facing: entry.yaw + Math.PI });
+  winds.door('the rope out', { at: [rope.x, rope.y, rope.z], reach: 3, ...out });
+  winds.door('the supply rope', { at: [supply.x, supply.y, supply.z], reach: 3, ...out });
 }
 
-/** Boxes in one shape, each `[x0, y0, z0, x1, y1, z1]`. */
-function boxes(list: readonly (readonly number[])[]): BufferGeometry {
-  const pos: number[] = [], nrm: number[] = [], idx: number[] = [];
-  for (const [x0, y0, z0, x1, y1, z1] of list) { const g = new BoxGeometry(x1 - x0, y1 - y0, z1 - z0, Math.ceil((x1 - x0) / 2), Math.ceil((y1 - y0) / 2), Math.ceil((z1 - z0) / 2)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), base = pos.length / 3; pos.push(...g.getAttribute('position').array); nrm.push(...g.getAttribute('normal').array); for (const i of g.index!.array) idx.push(base + i); }
-  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('normal', new BufferAttribute(Float32Array.from(nrm), 3)); g.setIndex(idx); return g;
-}
-
-/** Builds it all. `rock` is the pale sandstone of the land, for what stands in daylight. Says where the braziers burn. */
-export function undercroft(zone: Zone, space: Space, noise: Texture, rock: Material, height: (x: number, z: number) => number): { fires: [number, number, number][]; triangles: number } {
-  // ---- the room's plan, but for the well
-  const lid = PLAN.shapes.findIndex((s) => s.id === 'descent_ceiling'), c = PLAN.shapes[lid] as BoxShape, piece = (id: string, x0: number, z0: number, x1: number, z1: number): BoxShape => ({ ...c, id: `${c.id}_${id}`, cx: (x0 + x1) / 2, hx: (x1 - x0) / 2, cz: (z0 + z1) / 2, hz: (z1 - z0) / 2 });
-  PLAN.shapes.splice(lid, 1, piece('s', c.cx - c.hx, WELL.south, c.cx + c.hx, c.cz + c.hz), piece('w', c.cx - c.hx, c.cz - c.hz, WELL.west, WELL.south), piece('e', WELL.east, c.cz - c.hz, c.cx + c.hx, WELL.south), piece('n', WELL.west, c.cz - c.hz, WELL.east, WELL.north));
+/** Builds it all. Says where the braziers burn. */
+export function undercroft(space: Space, noise: Texture): { fires: [number, number, number][]; triangles: number } {
+  // ---- the room's plan
   G.dungeon = { layout: PLAN };
   const room = new DungeonVisual(new Group()) as any, root = room.root as Group, weight = new Counterweight(PLAN), not = new Set<unknown>([room.heart, room.dust.mesh, ...room.doors.map((d: any) => d.mesh), ...room.lids.map((l: any) => l.mesh.parent)]);
   for (const [i, rack] of room.frameRooms.entries()) rack.position.y = i === 0 ? 3.85 : 5.7;
   room.balance.position.set(weight.x, weight.y, weight.z); room.balance.rotation.y = weight.yaw;
 
-  // ---- the stair, on a block of its own that stands on the ramp
-  const b = new Builder(), open: number[][] = [], run = (WELL.south - STAIR.end) / STAIR.steps, drop = (STAIR.top - STAIR.foot) / STAIR.steps;
-  for (let i = 0; i < STAIR.steps; i++) {
-    const z1 = WELL.south - i * run, z0 = z1 - run, y = STAIR.top - (i + 1) * drop, low = ramp(z0) - .3;
-    const put = (x0: number, x1: number, bottom: number, top: number, kind: number): void => { if (bottom < DAY) b.box((x0 + x1) / 2, (bottom + Math.min(top, DAY)) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (Math.min(top, DAY) - bottom) / 2, run / 2, 0, 0, kind, 1.2); if (top > DAY) open.push([x0, Math.max(bottom, DAY), z0, x1, top, z1]); };
-    put(STAIR.x0, STAIR.x1, low, y, MAT_ID.stair); put(STAIR.x0 - .35, STAIR.x0, low, y + .95, MAT_ID.stone_block);     // (and a parapet on the side of the drop)
-  }
-  const stair = new Mesh(b.build(), room.mat); root.add(stair);
-
   // ---- light: what the room's own shader works out at each point, with every lamp as bright as it is on average
-  const lamps = [...PLAN.lights.map((l) => ({ ...l, k: l.kind === 'brazier' ? .86 : l.kind === 'signal' ? .85 : l.kind === 'crack' ? .5 : 1 })), { x: 63.5, y: -25.5, z: 94, color: 0xffe2b0, intensity: 3.2, range: 9, k: 1 }].map((l) => ({ ...l, rgb: new Color(l.color).multiplyScalar(l.k * l.intensity * 1.15), r: l.range * 1.9 }));
+  const lamps = PLAN.lights.map((l) => ({ ...l, k: l.kind === 'brazier' ? .86 : l.kind === 'signal' ? .85 : l.kind === 'crack' ? .5 : 1 })).map((l) => ({ ...l, rgb: new Color(l.color).multiplyScalar(l.k * l.intensity * 1.15), r: l.range * 1.9 }));
   const heaps = {} as Record<Look, { pos: number[]; nrm: number[]; col: number[]; mat: number[]; ray: number[]; idx: number[] }>, v = new Vector3(), n = new Vector3(), LUMA = [.23, .61, .16];
   root.updateMatrixWorld(true); root.traverse((o) => {
     const mesh = o as Mesh; if (!mesh.isMesh || !(mesh.material as any).uniforms?.uLPos) return; for (let q: any = o; q; q = q.parent) if (not.has(q)) return;
@@ -115,28 +80,10 @@ export function undercroft(zone: Zone, space: Space, noise: Texture, rock: Mater
     const g = new BufferGeometry(), put = (name: string, a: number[], size: number): void => void g.setAttribute(name, new BufferAttribute(Float32Array.from(a), size)); put('position', pos, 3); put('normal', nrm, 3); put('color', col, 4); put('aBeam', at, 3); g.setIndex(idx);
     const m = new Mesh(g, beamMaterial(noise)); m.name = 'undercroft beams'; space.add(far(m, 'none', { ...INDOORS, from: 'own middle' })); triangles += idx.length / 3; }
 
-  // ---- what stands in daylight: the well's walls up to the sand, the stair's upper steps, and two posts at its head
-  const { west, east, north, south } = WELL, rim = (x0: number, z0: number, x1: number, z1: number): void => {
-    const long = Math.max(x1 - x0, z1 - z0), k = Math.ceil(long / .9), alongX = x1 - x0 > z1 - z0;
-    for (let i = 0; i < k; i++) { const a = i / k, e = (i + 1) / k, q = alongX ? [x0 + long * a, z0, x0 + long * e, z1] : [x0, z0 + long * a, x1, z0 + long * e]; open.push([q[0], c.cy + c.hy, q[1], q[2], Math.max(height(q[0], q[1]), height(q[2], q[1]), height(q[0], q[3]), height(q[2], q[3])) + .55, q[3]]); }
-  };
-  rim(west - 1, north - 1, west, south + 1); rim(east, north - 1, east + 1, south); rim(west, north - 1, east, north); rim(west, south, STAIR.x0 - .35, south + 1);
-  for (const x of [STAIR.x0 - .75, STAIR.x1 + .15]) { const y = height(x, south + .4); open.push([x - .1, y - 1.5, south - .1, x + .7, y + 2.6, south + .7], [x - .2, y + 2.6, south - .2, x + .8, y + 2.85, south + .8]); }
-  // The sill follows the sand, which slopes across the stair's head and away from it: two strips deep, with a half step before it, so nobody has to climb half a metre at once.
-  const tread = STAIR.top - (STAIR.top - STAIR.foot) / STAIR.steps, STRIP = .4;
-  for (let i = 0; i < 7; i++) {
-    const x0 = STAIR.x0 - .35 + i * .5, x1 = x0 + .5, over = (z: number): number => Math.max(tread + .3, ...[x0, x1].flatMap((x) => [height(x, z), height(x, z + STRIP / 2), height(x, z + STRIP)])) + .04, first = over(south);
-    open.push([x0, STAIR.top - 1.6, south, x1, first, south + STRIP], [x0, STAIR.top - 1.6, south + STRIP, x1, over(south + STRIP), south + STRIP * 2]);
-    if (first - tread > .4 && x1 > STAIR.x0 && x0 < STAIR.x1) open.push([Math.max(x0, STAIR.x0), tread - .1, south - .23, Math.min(x1, STAIR.x1), (tread + first) / 2, south]);
-  }
-  const g = boxes(open), count = g.getAttribute('position').count; g.setAttribute('aDust', new BufferAttribute(new Float32Array(count), 1)); g.setAttribute('aHollow', new BufferAttribute(new Float32Array(count * 2), 2));
-  const mouth = new Mesh(g, rock); mouth.name = 'undercroft mouth'; zone.add(solid(mouth, { surface: 'stone' })); triangles += g.index!.count / 3;
-
-  // ---- what one stands on and bumps into: the room's own colliders and the stair
+  // ---- what one stands on and bumps into: the room's own colliders
   const pos: number[] = [], idx: number[] = [], add = (s: BufferGeometry, m: Matrix4): void => { const base = pos.length / 3; s.applyMatrix4(m); pos.push(...s.getAttribute('position').array); for (const i of s.index!.array) idx.push(base + i); };
   for (const s of PLAN.shapes) if (s.solid && s.role !== 'door') { if (s.kind === 'box') add(new BoxGeometry(s.hx * 2, s.hy * 2, s.hz * 2), new Matrix4().compose(new Vector3(s.cx, s.cy, s.cz), new Quaternion().setFromEuler(new Euler(s.pitch, s.yaw, 0, 'YXZ')), new Vector3(1, 1, 1))); else add(new CylinderGeometry(s.r, s.r, s.hh * 2, 10), new Matrix4().makeTranslation(s.cx, s.cy, s.cz)); }
   for (const t of PLAN.traps) if (t.kind === 'collapse') add(new BoxGeometry((t.hx ?? t.r) * 2, .4, (t.hz ?? t.r) * 2), new Matrix4().makeTranslation(t.x, t.y - .2, t.z));
-  const own = b.build(); own.deleteAttribute('aMat'); own.deleteAttribute('aShade'); add(own, new Matrix4());
   const hull = new BufferGeometry(); hull.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); hull.setIndex(idx); hull.computeVertexNormals(); const firm = solid(new Mesh(hull), { surface: 'stone' }); firm.name = 'solid undercroft'; firm.visible = false; space.add(firm);
   return { fires: PLAN.lights.filter((l) => l.kind === 'brazier').map((l) => [l.x, l.y - .3, l.z]), triangles };
 }

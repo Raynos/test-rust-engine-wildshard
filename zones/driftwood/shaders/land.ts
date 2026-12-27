@@ -1,7 +1,8 @@
 // The islands' ground, the sea's bed, and the floor and roots of the Dry Deep (the room: terrainMesh.ts GROUND_PAINT, groundShade.ts, tiles.ts).
 // The point's extra numbers: the stone's colour and how much of the ground is stone. The point colour is the ground's own.
 import { on, PLACES } from '../src/room/world/layout.ts';
-import { DAY, DEEP, SEA, TRENCH, n, shader, v3 } from './common.ts';
+import { DAY, DEEP, MOOD, SEA, TRENCH, n, shader, v3 } from './common.ts';
+import { BANK, CLIFF, DRAWN, KIND } from './stone.ts';
 
 /** The layers a ground may wear, with the metres one painting covers and how hard it is laid on. */
 export const SPAN = {
@@ -21,20 +22,8 @@ fn @open(m: MaterialRow, p: PixelIn, ny: f32) -> f32 {
   let k = vec2f(.5, 1.0) / 560.0;
   return mix(1.0, ws_tex(m, $shade, vec2f(q.x * .5${deep ? ' + .5' : ''}, q.y), p.ddx_pos.xz * k, p.ddy_pos.xz * k).r, smoothstep(-.2, .3, ny));
 }`;
-/** Stone in slanting planes some three metres across, each turned its own way, about half of them catching the light. */
-const PLANES = (sun: readonly number[]): string => `
-fn @planes(p: PixelIn, nn: vec3f, w: vec3f) -> f32 {
-  let o = vec3f(p.pos.x * .3 + p.pos.y * .2, p.pos.y * .33 + p.pos.z * .12 - p.pos.x * .1, p.pos.z * .3 - p.pos.y * .18) + w * .8;
-  let f = fract(o);
-  let s = f.x + f.y + f.z - 1.5;
-  let h = @hash3(floor(o) + step(0.0, s) * vec3f(.31, .53, .17));
-  let l = dot(normalize(nn + (vec3f(h, fract(h * 7.13), fract(h * 13.7)) - .5) * 1.3), ${v3(sun)});
-  let j = abs(f - .5);
-  let far = 1.0 - smoothstep(90.0, 230.0, p.dist);
-  let tone = .62 + .56 * smoothstep(-.03, .03, l - dot(nn, ${v3(sun)})) + .08 * step(.6, h);
-  return mix(.9, tone * (1.0 - .22 * max(smoothstep(.46, .49, max(j.x, max(j.y, j.z))), smoothstep(.05, .02, abs(s)))), far);
-}
-/** Beds and blocks, wider than tall. */
+/** Beds and blocks of stone, wider than tall. */
+const BLOCKS = (sun: readonly number[]): string => `
 fn @blocks(p: PixelIn, nn: vec3f, w: vec3f) -> f32 {
   let q = p.pos * vec3f(.37, .55, .37) + w * 1.3;
   let h = @hash3(floor(q));
@@ -45,7 +34,7 @@ fn @blocks(p: PixelIn, nn: vec3f, w: vec3f) -> f32 {
 }`;
 
 /** A steep face stands in its own plane: chiselled stone, while the points keep the round form (the room: terrainMesh.ts tri). A shelf (src/ledges.ts)
- * is told by its full share of stone, and all its sides are flat. A share past 1 is a bank made for the travel version, which stays round. The eye tells
+ * is told by its full share of stone, and all its sides are flat. The eye tells
  * which way a side faces: at a shelf's end the round form points along the side, not out of it. A shelf's underside leans further down than its plane, as in the room. */
 const STAND = `
 fn @stand(p: PixelIn) -> vec3f {
@@ -54,7 +43,7 @@ fn @stand(p: PixelIn) -> vec3f {
   let own = f / max(length(f), 1e-12);
   let face = own * select(-1.0, 1.0, dot(own, p.view) > 0.0);
   let shelf = step(.975, p.extra.w);
-  let steep = max(1.0 - smoothstep(.6, .72, abs(face.y)), shelf) * step(p.extra.w, 1.02) * step(1e-12, length(f));
+  let steep = max(1.0 - smoothstep(.6, .72, abs(face.y)), shelf) * step(1e-12, length(f));
   return normalize(mix(n, face - vec3f(0.0, .4 * shelf * step(face.y, -.4), 0.0), steep));
 }`;
 /** An island's middle, where this version has it. */
@@ -91,8 +80,8 @@ const [QX, QZ] = on('port', 0, -192), PORT = on('port', 0, -212);
 const QUAY = { x: QX, z: QZ, hx: 15.5, hz: 10.5, top: 3.7 };
 
 export const land = shader({
-  name: 'land', place: 'air', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...AIR, 'noise', 'leaf', 'shade'],
-  code: STAND + tiles(AIR) + SHADE(false) + PLANES(DAY.towards) + VN_SUM + /* wgsl */ `
+  name: 'land', place: 'air', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...AIR, ...DRAWN, 'noise', 'leaf', 'shade'],
+  code: STAND + tiles(AIR) + SHADE(false) + KIND + CLIFF + BANK + VN_SUM + /* wgsl */ `
 /** One course of blocks: x along it, y up it, both in blocks. */
 fn @course(q: vec2f, sz: vec2f, px: f32) -> vec3f {
   let row = floor(q.y);
@@ -145,7 +134,6 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var gf = .5;
   if (edge > .32) { gf = ws_tex(m, $noise, p.pos.xz * .11 + p.pos.y * .07, p.ddx_pos.xz * .11, p.ddy_pos.xz * .11).r; }
   let rock = smoothstep(.47, .53, edge + (gf - .5) * .3);
-  let lean = vec3f(gn.r, gf, gn.g);
   let own = p.col.rgb;
   let green = smoothstep(.05, .16, own.g - max(own.r, own.b));
   var c = own * (.94 + .12 * smoothstep(.38, .62, gn.g));
@@ -172,7 +160,7 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     if (speck > 0.0) { speck *= smoothstep(.5, .62, @N(m, p, .009, vec2f(.23)).g); }
     c = mix(c, select(select(vec3f(1.0, .88, .4), vec3f(1.0, .98, .92), fh > .8), vec3f(1.0, .62, .78), fh > .9), speck);
   }
-  if (rock > 0.0) { c = mix(c, p.extra.rgb * @planes(p, nn, lean), rock); }
+  if (rock > 0.0) { c = mix(c, @bank(m, p, nn, p.extra.rgb, gf), rock); }
   c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
 
   // the painted tiles: one to a pixel, picked by the ground's colour, its height over the sea, and its steepness
@@ -196,7 +184,8 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   if (stone) { t = select(${at(AIR, 'rock')}, ${at(AIR, 'cliff')}, nn.y < .55 && !quay); }
   if (quay) { c = vec3f(.539, .456, .361); }
   let s = @span(t);
-  let near = select(select(1.0 - smoothstep(60.0, 100.0, p.dist), 0.0, grass), 1.0 - smoothstep(220.0, 340.0, p.dist), built);
+  // (nor over the islands' own stone: the cliff tile's strata, a hand apart, broke its big shapes into stripes)
+  let near = select(select(1.0 - smoothstep(60.0, 100.0, p.dist), 0.0, grass || stone), 1.0 - smoothstep(220.0, 340.0, p.dist), built);
   let size = select(s.x, s.x * .3, wide > .5);
   let laid = select(near * (1.0 - wide), wide * select(select(1.0, .75, grass), .6, stone) * select(1.0, .35, t < 2u), wide > .5);
   if (laid > 0.0) {
@@ -214,11 +203,10 @@ fn surface_land(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 });
 
 const BED = ['sand', 'rock', 'coral'] as const;
-/** (A share of stone past 1 is a bank made for the travel version: a wide even face, where the planes would show as tiles, so they are laid on lightly.) */
 /** What the land is under the sea: ribbed sand, reef, stone, and the walls of the Trench. */
 export const bed = shader({
-  name: 'bed', place: 'sea', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...BED, 'noise', 'shade'],
-  code: STAND + tiles(BED) + SHADE(false) + PLANES(DAY.towards) + VN + /* wgsl */ `
+  name: 'bed', place: 'sea', uses: ['hash', 'noise', 'tile'], extra: ['aRock'], textures: [...BED, ...DRAWN, 'noise', 'shade'],
+  code: STAND + tiles(BED) + SHADE(false) + BLOCKS(DAY.towards) + KIND + CLIFF + BANK + VN + /* wgsl */ `
 fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
@@ -232,7 +220,11 @@ fn surface_bed(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var gf = .5;
   if (rock > 0.0 || amp > 0.0) { gf = @vn(m, p, .11, 3.1); }
   var c = own * (.94 + .12 * smoothstep(.38, .62, gn.g));
-  if (rock > 0.0) { c = mix(c, p.extra.rgb * mix(@planes(p, nn, vec3f(gn.r + gf, gf * 1.6, gn.g - gf)), .84 + (gf - .5) * .5, .65 * saturate(p.extra.w - 1.0)), rock); }
+  if (rock > 0.0) {
+    var cut = p.extra.rgb;
+    if (p.pos.y > -60.0) { cut = @bank(m, p, nn, cut, gf); } else { cut *= @blocks(p, nn, vec3f(gn.r, gf, gn.g)); }
+    c = mix(c, cut, rock);
+  }
   c *= mix(vec3f(.5, .44, .6), vec3f(1.0), @open(m, p, nn.y));
   let t = select(select(${at(BED, 'sand')}, ${at(BED, 'coral')}, reef), ${at(BED, 'rock')}, rock > .5 || lum < .12);
   let s = @span(t);
@@ -257,10 +249,10 @@ const LOW = ['sand', 'rock', 'cliff'] as const;
 const NEAR = (id: [number, number, number], k0 = .75, k1 = 1.25): string => `smoothstep(${n(id[2] * k0)}, ${n(id[2] * k1)}, length(p.pos.xz - vec2f(${n(id[0])}, ${n(id[1])})))`;
 /** Places of the Deep that treat the net of light their own way: x, z, radius. */
 const at_ = (id: string): [number, number, number] => { const p = (PLACES as readonly { id: string; x: number; z: number; r: number }[]).find((e) => e.id === id)!; return [p.x, p.z, p.r]; };
-const place = { falls: at_('falls'), dunes: at_('dunes'), lanternroot: at_('lanternroot'), throne: at_('throne') };
+const place = { falls: at_('falls'), forge: at_('forge'), dunes: at_('dunes'), lanternroot: at_('lanternroot'), throne: at_('throne') };
 export const floor = shader({
   name: 'floor', place: 'deep', uses: ['hash', 'noise', 'tile', 'net'], extra: ['aRock'], textures: [...LOW, 'noise', 'shade', 'caustic', 'lamps'],
-    code: STAND + tiles(LOW) + SHADE(true) + PLANES(DEEP.towards) + VN + /* wgsl */ `
+    code: STAND + tiles(LOW) + SHADE(true) + BLOCKS(DEEP.towards) + VN + /* wgsl */ `
 fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = @stand(p);
   let gn = ws_tex(m, $noise, p.pos.xz * .021 + p.pos.y * .013, p.ddx_pos.xz * .021, p.ddy_pos.xz * .021).rg;
@@ -307,10 +299,11 @@ fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var o = @cel(c, nn, p, m, .03, 0.0, .35);
   // the net of light the sea throws on what faces up: broad soft cells with a fine sparkle in them, in patches
   let up = smoothstep(.84, .95, nn.y) * smoothstep(.62, .84, dot(nn, ${v3(DEEP.towards)}));
-  var spot = mix(.36, .6, ${NEAR(place.falls)});
+  var spot = mix(.3, .26, ${NEAR(place.falls)});
+  spot = mix(0.0, spot, ${NEAR(place.forge)});
   spot = mix(0.0, spot, ${NEAR(place.dunes)});
   spot = mix(0.0, spot, ${NEAR(place.lanternroot, 1, 1.5)});
-  spot = mix(1.0, spot, ${NEAR(place.throne)});
+  spot = mix(.5, spot, ${NEAR(place.throne)});
   if (spot * up * smoothstep(.3, .7, p.sun) > 0.0) {
     let l = @lamp(m, p, nn.y);
     let q = p.pos.xz + p.pos.y * vec2f(.31, .17);
@@ -318,7 +311,7 @@ fn surface_floor(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let b = @net(m, p, q / 4.4, .227, p.time * .55);
     let broad = smoothstep(.08, .5, a.x) * .46 + smoothstep(.1, .56, a.y) * .38 + smoothstep(.5, .92, a.x) * .36 + smoothstep(0.0, .5, a.x) * .36 + smoothstep(0.0, .55, a.y) * .3;
     let fine = smoothstep(.14, .4, b.x) * .3 + smoothstep(.16, .44, b.y) * .26 + smoothstep(.5, .9, b.x) * .42 + (b.x + b.y) * .16;
-    o += (c * .6 + .4) * vec3f(.52, .95, 1.0) * ((broad * 1.05 + fine * (.14 + .3 * min(broad, 1.0))) * (.1 + 1.35 * smoothstep(.34, .66, @N(m, p, .0075, vec2f(p.time * .0015, 0.0)).g)) * mix(.5, 1.0, smoothstep(10.0, 45.0, p.dist)) * spot * up * smoothstep(.3, .7, p.sun) * (1.0 - .9 * smoothstep(.55, 1.05, l.a)) * open * open);
+    o += (c * .6 + .4) * mix(vec3f(.52, .95, 1.0), @mood(m, p, ${MOOD.sun}.0).rgb * 1.25, .65) * ((broad * 1.05 + fine * (.14 + .3 * min(broad, 1.0))) * (.1 + 1.35 * smoothstep(.34, .66, @N(m, p, .0075, vec2f(p.time * .0015, 0.0)).g)) * mix(.5, 1.0, smoothstep(10.0, 45.0, p.dist)) * spot * up * smoothstep(.3, .7, p.sun) * (1.0 - .9 * smoothstep(.55, 1.05, l.a)) * open * open);
   }
   return @end(@veil(o, vec3f(0.0), p, z), 1.0, nn);
 }`,

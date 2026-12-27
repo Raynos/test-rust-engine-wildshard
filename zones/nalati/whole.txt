@@ -7,6 +7,8 @@ mover horse north
 mover horse east
 mover horse west
 mover horse middle
+mover horse corral
+mover horse herd
 mover gold door
 place Barrow, antechamber | 112,-6,46 | barrow
 place Barrow, gold chamber | 168,-10,78 | barrow

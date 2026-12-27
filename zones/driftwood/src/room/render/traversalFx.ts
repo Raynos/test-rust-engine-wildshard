@@ -101,12 +101,17 @@ function seamGeometry(T: { upperAt(x: number, z: number): number }, vents: reado
   return g;
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 export class TraversalFx {
+  private readonly tie = new THREE.Vector3();
   readonly group = new THREE.Group();
   timber: THREE.BufferGeometry;
   private mats: THREE.ShaderMaterial[] = [];
   private manta = new THREE.Group();
   private wingL: THREE.Mesh; private wingR: THREE.Mesh; private tail: THREE.Mesh;
+  /** she is in the pirates' nets here, held by these lines (null: she is free) */
+  captive: { at: THREE.Vector3; lines: readonly THREE.Vector3[]; fight: number } | null = null;
+  private readonly lines: THREE.Mesh[] = []; private snare!: THREE.Mesh;
   private mantaK = 0; private wasAir = false; private flap = 0;
   private pod: THREE.Mesh;
   private dome: THREE.Mesh;
@@ -245,6 +250,14 @@ export class TraversalFx {
     this.manta.add(bodyM, this.wingL, this.wingR, this.tail);
     this.manta.visible = false;
     this.group.add(this.manta);
+    // Marin's harness, a red strap over her shoulders; and the net she is caught in, with a line to each anchor
+    const hoop: THREE.Vector3[] = [];
+    for (let i = 0; i <= 18; i++) { const a = (i / 18) * Math.PI * 2; hoop.push(V(Math.cos(a) * 1.27, 0.03 + Math.sin(a) * 0.35, 0.55)); }
+    this.manta.add(new THREE.Mesh(new Builder(87).tube(hoop, 0.1, 0.1, 5, 0xe2382e).build(), mat));
+    const cord = new THREE.MeshBasicMaterial({ color: 0xb89a62 });
+    this.snare = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0xc9ad74, wireframe: true, transparent: true, opacity: 0.75 }));
+    this.snare.scale.set(2.7, 0.55, 2.3); this.snare.visible = false; this.manta.add(this.snare);
+    for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 5), cord); l.visible = false; this.lines.push(l); this.group.add(l); }
 
     // ---- the diving bell: a glass dome that seals over the Sandpiper
     const dm = new THREE.MeshBasicMaterial({ color: 0xbff4ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
@@ -286,9 +299,32 @@ export class TraversalFx {
 
     // Skimmer
     const M = tr.manta;
-    this.mantaK += ((M.active ? 1 : 0) - this.mantaK) * Math.min(1, dt * 4);
-    this.manta.visible = this.mantaK > 0.02;
-    if (this.manta.visible) {
+    const C = M.active ? null : this.captive;
+    this.snare.visible = !!C;
+    this.lines.forEach((l, i) => { const a = C?.lines[i]; l.visible = !!a && this.manta.visible; });
+    this.mantaK += ((M.active || C ? 1 : 0) - this.mantaK) * Math.min(1, dt * 4);
+    if (C) {
+      // she heaves against it, harder with every line that goes, then hangs and gets her breath
+      const near = Math.abs(cam.x - C.at.x) + Math.abs(cam.z - C.at.z) < 160;
+      this.manta.visible = near; this.mantaK = 1;
+      if (near) {
+        const heave = Math.max(0, Math.sin(this.t * 0.9)) ** 3 * (0.5 + C.fight);
+        this.manta.position.set(C.at.x + Math.sin(this.t * 7) * 0.1 * heave, C.at.y + Math.sin(this.t * 0.7) * 0.25 + heave * 0.5, C.at.z);
+        this.manta.rotation.set(-0.12 - heave * 0.35, Math.PI + Math.sin(this.t * 0.4) * 0.18, Math.sin(this.t * 5) * 0.16 * heave);
+        this.manta.scale.setScalar(1);
+        this.flap += dt * (1.1 + heave * 7);
+        const amp = 0.14 + heave * 0.3;
+        this.wingL.rotation.z = -0.18 + Math.sin(this.flap) * amp; this.wingR.rotation.z = 0.18 - Math.sin(this.flap) * amp;
+        this.tail.rotation.y = Math.sin(this.flap * 0.5) * 0.3;
+        if (Math.random() < dt * (2 + heave * 22)) vfx.bubbles(C.at.x + (Math.random() - 0.5) * 6, C.at.y + 0.3, C.at.z + (Math.random() - 0.5) * 3, 1);
+        C.lines.forEach((a, i) => {
+          const l = this.lines[i], b = this.manta.position; if (!l) return;
+          l.position.copy(a).lerp(b, 0.5); l.scale.y = a.distanceTo(b);
+          l.quaternion.setFromUnitVectors(UP, this.tie.copy(b).sub(a).normalize());
+        });
+      }
+    } else this.manta.visible = this.mantaK > 0.02;
+    if (!C && this.manta.visible) {
       this.manta.position.copy(M.pos);
       this.eul.set(-M.pitch, M.yaw, -M.roll);
       this.manta.quaternion.setFromEuler(this.eul);

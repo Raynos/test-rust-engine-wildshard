@@ -1,4 +1,3 @@
-import { noLift } from '../../halls.ts';
 import { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
 import { worldMat } from '../gfx/material.ts';
@@ -38,8 +37,7 @@ export function receivingPassage(g: Geo, width: number, height: number) {
     g.cyl(.045,.045,.95,6,{at:[0,7.75,z],...iron});
     lanternBody(g,0,7.00,z,0xffdaac,2);
   }
-  if(noLift('arena')){for(const s of [-1,1])g.box(4.7,8.6,1.5,{at:[s*4.85,4.3,17.4],color:0xb1a28d,layer:T.BRICK,uvScale:.27,col:true});g.box(5,3.6,1.5,{at:[0,6.8,17.4],color:0xb1a28d,layer:T.BRICK,uvScale:.27,col:true});}
-  else g.box(14.4,8.6,1.5,{at:[0,4.3,17.4],color:0xb1a28d,layer:T.BRICK,uvScale:.27,col:true});
+  g.box(14.4,8.6,1.5,{at:[0,4.3,17.4],color:0xb1a28d,layer:T.BRICK,uvScale:.27,col:true});
   g.box(6.44,.99,.22,{at:[0,9.72,-.46],...oak});
   g.at(0,9.74,-.59,Math.PI,()=>pixelText(g,'TEST HALL',.12,{color:0xdccbaa}));
 }

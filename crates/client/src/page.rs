@@ -339,10 +339,15 @@ impl Page {
                 Some(now(Now::WaterHere)).filter(|h| *h > -1e5).into(),
             ),
             ("lifted", now(Now::Lifted).into()),
+            (
+                "offers",
+                crate::reach::What::word(now(Now::Offers) as u32).into(),
+            ),
             ("eye", {
                 let [x, y, z] = [Now::EyeX, Now::EyeY, Now::EyeZ].map(|n| now(n).into());
                 Array::of3(&x, &y, &z).into()
             }),
+            ("dark", (now(Now::Dark) == 1.0).into()),
             ("swims", now(Now::Swims).into()),
             ("mount", now(Now::Mount).into()),
             ("people", (now(Now::Others) + 1.0).into()),
@@ -506,7 +511,8 @@ fn key_bit(code: &str) -> i32 {
         "KeyA" => keys::LEFT,
         "KeyD" => keys::RIGHT,
         "KeyQ" => keys::DOWN,
-        "KeyE" => keys::UP,
+        // `Up` is a button on a phone, which has another one for what E does.
+        "KeyE" | "Up" => keys::UP,
         "ShiftLeft" | "ShiftRight" => keys::RUN,
         "Space" => keys::JUMP,
         _ => 0,
@@ -669,6 +675,7 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
                 say_why(&w, &s);
             }
             "KeyV" => s.add(In::Wave, 1),
+            "KeyE" => s.add(In::Use, 1),
             "Space" => {
                 // Else the browser scrolls, or presses whatever was clicked last.
                 e.prevent_default();

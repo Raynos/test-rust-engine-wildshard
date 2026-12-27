@@ -8,8 +8,8 @@ use format::solid::SLOT;
 use glam::{Quat, Vec3};
 use touch::mover::Pose;
 use touch::{
-    ADRIFT, Ask, Body, Carries, Climbing, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On, OnWater,
-    Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
+    ADRIFT, Ask, Body, Carries, Climbing, Door, EYES, GetsOff, Hit, Lie, Loose, Mount, Near, On,
+    OnWater, Pusher, Rider, Riding, Stats, TALL, Told, Touch, Tumble, Walker, Water, Winds, Wish,
 };
 
 use crate::camera::WorldPos;
@@ -315,6 +315,30 @@ impl Feet {
             self.cell = Some(eyes.cell);
             self.count = 0;
         }
+    }
+
+    /// The doors of the zone they walk in, and its middle.
+    pub fn doors(&self) -> Option<(&[Door], WorldPos)> {
+        let (w, cell) = (self.walker.as_ref()?, self.cell?);
+        let near = &self.near[..self.count];
+        let (doors, middle) = self.touch.as_ref()?.doors(near, w.feet())?;
+        Some((doors, WorldPos::new(cell, middle)))
+    }
+    /// Whoever walks stands with their eyes there from now on, and falls back to nowhere they were before. Not for
+    /// somebody on a ride. False: nobody walks.
+    pub fn put_at(&mut self, eyes: WorldPos) -> bool {
+        let Some(w) = &mut self.walker else {
+            return false;
+        };
+        let counts = w.counts;
+        *w = Walker::new(eyes.pos, Vec3::ZERO);
+        w.counts = counts;
+        self.left_at = Some(eyes);
+        self.ahead = None;
+        if self.cell != Some(eyes.cell) {
+            (self.cell, self.count) = (Some(eyes.cell), 0);
+        }
+        true
     }
 
     /// On foot: onto the hoverboard or the horse, or off it.

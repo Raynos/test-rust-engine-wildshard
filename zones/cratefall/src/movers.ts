@@ -1,5 +1,5 @@
 // What moves in Cratefall, as plain loops. The room's own code sets each pose and this reads it back, so nothing here repeats its numbers.
-// Doors, gates, the express lift and the wagon crane wait at their first stop: they are switches, and nobody is here to throw them.
+// Doors, gates and the wagon crane wait at their first stop: they are switches, and nobody is here to throw them.
 import { Box3, Group, Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from 'three';
 import { far, solid, type Space, type Zone } from '@engine2/sdk';
 import { rng } from './chance.ts';
@@ -52,7 +52,8 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   for (const [i, seconds] of [[0, 7], [2, 9], [3, 9]]) track(places.vault, `vault shuttle ${i ? i : 1}`, hold(list[i].obj, null, [], true), seconds, 90, put(list[i]));
   const vault = system('liftDrives'), gallery = list[1], pinion = gallery.obj.children.at(-1), drive = (t: number): void => { put(gallery)(t); vault.liftDrives[0](-70); };
   drive(0); { const h = hold(gallery.obj, null, [pinion], true), p = hold(pinion, h); track(places.vault, 'gallery lift', h, 8, 80, drive); places.vault.mover('gallery lift’s pinion', p.group, { seconds: 8, samples: 160, pose: (t, o) => { drive(t * 8); poseOf(p, o); } }); drive(0); }
-  { const e = vault.express, at = put(e); at(0); vault.liftDrives[1](-70); const h = hold(e.obj, null, [], true), low = h.group.position.toArray(), high: [number, number, number] = [low[0], low[1] + 8.7, low[2]]; places.vault.mover('express lift', h.group, { kind: 'switch', seconds: 2.7, ease: 'smooth', stops: [{ position: low }, { position: high }] }); }
+  // (the express lift runs, as in the room once somebody has reached the gallery)
+  { const e = vault.express, run = (t: number): void => { put(e)(t); vault.liftDrives[1](-70); }; run(0); track(places.vault, 'express lift', hold(e.obj, null, [], true), 9, 90, run); }
 
   // ---- the two rope bridges: nineteen planks that sway behind one another
   const sway = TAU / .3;      // (0.9 and 2.1 turns a second meet again after three and seven rounds)
@@ -96,7 +97,7 @@ export function movers(zone: Zone, places: Record<Place, Space>, room: Room, loo
   { const h = hold(jib, null, [tyres], true), l = hold(tyres, h, [], true), turn = h.group.quaternion.clone(), p = l.group.position.toArray(), spin = (a: number): Quaternion => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), a - 1.17).multiply(turn);
     waiting('wagon crane', h, 4.4, 'smooth', [{ rotation: spin(1.17) }, { rotation: spin(1.49) }]);
     waiting('wagon crane’s tyres', l, 5.6, 'smooth', [29.2, 1.48, 5.8, .88].map((y) => ({ position: [p[0], y, p[2]] as [number, number, number] }))); }
-  told.push(`${vault.doors.length * 2} vault door leaves, the gates, the express lift and the wagon crane wait at their first stop`);
+  told.push(`${vault.doors.length * 2} vault door leaves, the gates and the wagon crane wait at their first stop`);
 
   // ---- the air: the freighter goes round over the yards and lets its crates fall; nine drones fly between the landmarks
   air(zone, room, dress, told);

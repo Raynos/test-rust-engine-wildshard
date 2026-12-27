@@ -3,7 +3,6 @@
 // Mean sea level is y = 0. North is -z.
 
 import { MOVES } from './moves.ts';
-import { clear } from '../../travel.ts';
 
 export const HALF = 250;            // zone cube half-size
 export const EXTENT = 280;          // terrain is baked a little past the cube as scenery
@@ -96,6 +95,11 @@ export function pin<A extends readonly [number, number, ...unknown[]]>(at: A): A
 export const MAELSTROM = { x: 140, z: -145, rHole: 28, rWall: 32, rOuter: 74, dishDepth: 14, floorY: -120 };
 /** The Crown Stones ring and the Throne of Tides below it (final arena). */
 export const THRONE = { x: 0, z: 0, rArena: 44, rStones: 50, floorY: -212 };
+/** the ways down into the Throne's bowl: a ramp up through its rings at each of these bearings (rad), between its pillars */
+export const THRONE_RAMPS = [-1.047, 0.349, 1.745, -2.443] as const;
+/** nothing is strewn on those ramps */
+export const rampClear = (): { x: number; z: number; r: number; layer: 'lower' }[] =>
+  THRONE_RAMPS.flatMap((a) => [46, 51, 56, 61, 66, 71].map((r) => ({ x: THRONE.x + Math.sin(a) * r, z: THRONE.z + Math.cos(a) * r, r: 5, layer: 'lower' as const })));
 /** The trench massif: lower terrain that rises through the water ceiling; water fills its slot canyon. */
 export const TRENCH = { x: 160, z: 165, rx: 84, rz: 58, topY: -48, floorY: -246 };
 
@@ -118,13 +122,15 @@ const CHART_PADS: Pad[] = [
   { x: 70, z: 105, r: 4.5, blend: 4, y: 1.8, layer: 'upper' },     // Atoll bell islet
   { x: -3, z: 172, r: 9, blend: 6, y: 3, layer: 'upper' },         // Mossback landing
   { x: 4, z: 205, r: 10, blend: 6, y: 16, layer: 'upper' },        // Mossback ruins
+  { x: -1, z: 231, r: 6.4, blend: 2.8, y: 8.5, layer: 'upper' },   // Mossback's sunken glade, round the Old Fig
   // Emberpeak vent ledges (game/traversal.ts VENTS climb from the landing to the caldera)
   { x: 169, z: 24, r: 3.5, blend: 3, y: 38, layer: 'upper' },      // ledge 1
   { x: 180, z: 19, r: 3.5, blend: 2.5, y: 72, layer: 'upper' },    // ledge 2
   { x: 188, z: 9, r: 3.5, blend: 2.5, y: 133, layer: 'upper' },    // ledge 3
   { x: 192.8, z: 1, r: 3.4, blend: 1.5, y: 190, layer: 'upper' },  // ledge 4
+  { x: 213, z: 5, r: 13, blend: 2.6, y: 219, layer: 'upper' },       // the caldera's floor: Cindermaw's arena, walled by the rim
   // lower world (the Dry Deep)
-  { x: -80, z: 95, r: 24, blend: 10, y: -168, layer: 'lower' },    // Lanternroot village
+  { x: -80, z: 95, r: 24, blend: 4, y: -168, layer: 'lower' },     // Lanternroot village
   { x: 0, z: 0, r: 44, blend: 6, y: -212, layer: 'lower' },        // Throne of Tides arena
   { x: 140, z: -145, r: 27, blend: 4, y: -120, layer: 'lower' },   // Maelstrom Keep
   { x: 75, z: 60, r: 26, blend: 14, y: -214, layer: 'lower' },     // Bonefields
@@ -177,7 +183,16 @@ const CHART_TRAILS: readonly TrailDef[] = [
   // Two legs zig-zag up it to Keeper Fitch's door
   // Port Barnacle's grand stair from the quay to the upper town: the terraces had buried it to the knee
   // Mossback: from the landing beach up the bank to the ruins' terrace (the bank stopped every walker)
+  // from the south gate up into the sunken glade
+  { id: 'jungle_road', isle: 'mossback', verb: 'Follow', name: 'the jungle road', w: 1.8, blend: 2.6, pts: [[0, 248, 4.6], [-0.4, 244, 7.4], [-1, 236.4, 8.5]] },
+  // round the temple's west side to the root over the glade
+  { id: 'root_path', isle: 'mossback', verb: 'Follow', name: 'the root path', w: 1.2, blend: 0.8, pts: [[-3.7, 206.5, 16], [-3.6, 212.6, 16], [-1.4, 217, 15.9]] },
+  // from the ruins' terrace onto the ledge that winds up the west peak, and so to the rope bridge
+  { id: 'peak_path', isle: 'mossback', verb: 'Climb', name: 'the peak path', w: 1.3, blend: 1.3, treads: true, pts: [[-6.6, 202.6, 16], [-9, 212.4, 21.6], [-8, 219.6, 24.8]] },
   { id: 'mossback_steps', isle: 'mossback', verb: 'Climb', name: 'the jungle steps', w: 1.6, blend: 3.6, treads: true, pts: [[1.5, 174.5], [4.5, 195, 16]] },
+  // Tarpot Lane, Port's back street: off the plaza, along the west terrace, and down a stair to the Careenage
+  { id: 'tarpot_lane', isle: 'port', verb: 'Follow', name: 'Tarpot Lane', w: 2.6, blend: 1.6, pts: [[-14.5, -222.6, 9], [-20.5, -221.2, 8], [-27, -219, 7.7], [-30.4, -214.6, 7.6], [-30.4, -210, 7.5]] },
+  { id: 'lane_stair', isle: 'port', verb: 'Climb', name: 'the lane stair', w: 1.8, blend: 2.2, treads: true, pts: [[-30.4, -199.4, 2.2], [-30.4, -209.2, 7.5]] },
   { id: 'port_stair', isle: 'port', verb: 'Climb', name: 'the grand stair', w: 2.6, blend: 1.2, pts: [[0, -204.5, 3.45], [0, -214.5, 8.6], [0, -217, 9]] },
   // from the Strand up the west face to the headland's grass: the short way to Fitch
   { id: 'strand_stair', isle: 'lighthouse', verb: 'Climb', name: 'the Strand stair', w: 1.2, blend: 1.8, treads: true, pts: [[-147.5, -112, 2.3], [-142.5, -101.5, 7.4], [-127, -108]] },
@@ -188,14 +203,34 @@ export const TRAILS: readonly TrailDef[] = CHART_TRAILS.map((t) => ({ ...t, pts:
 
 /** Discs nothing is planted in, [island, x, z, r]: where a way or a view would be lost behind a bush. */
 const CLEARINGS: readonly (readonly [IsleId, number, number, number])[] = [
+  ['port', -30, -192, 7], ['port', -40, -197, 6], ['port', -22, -222, 4], ['port', -31, -217, 4],
+  ['mossback', -1, 231, 9], ['mossback', -11, 227, 3], ['mossback', -6, 219, 3], ['mossback', -1, 220, 3],
+  ['shoals', -69, -50, 6], ['shoals', -78, -54, 4], ['shoals', -88, -37, 5],
   ['lighthouse', -131, -166, 3], ['lighthouse', -156, -101, 7], ['lighthouse', -149, -101, 6],
   ['driftwood', -62, 21, 4.6], ['driftwood', -68.5, 38, 3.2], ['driftwood', -52.5, 91, 4.2], ['driftwood', -38.5, 67, 3],
 ];
 
+/** Every dock's deck (render/sites*.ts lay them): where it meets the shore, the bearing out to sea (rad), its length (m). */
+const seaward = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
+export const DOCKS: readonly { name: string; x: number; z: number; yaw: number; len: number }[] = [
+  { name: 'camp', x: -58.5, z: 111.5, yaw: seaward(-58.5, 111.5, -49, 121), len: 13 },
+  { name: 'Lighthouse Rock', x: -126.2, z: -165.5, yaw: Math.PI / 2, len: 11 },
+  { name: 'Stiltwick', x: -214.5, z: -4, yaw: Math.PI / 2, len: 15 },
+  { name: 'Port Barnacle, west', x: -8, z: -184.5, yaw: 0, len: 15 },
+  { name: 'Port Barnacle, east', x: 9, z: -184.5, yaw: 0, len: 15 },
+  { name: 'Skull Cove', x: 88, z: -56.5, yaw: seaward(88, -56.5, 84, -44), len: 10 },
+  { name: 'Emberpeak', x: 143, z: 22, yaw: -Math.PI / 2, len: 14 },
+  { name: 'Mossback', x: -3, z: 163.5, yaw: Math.PI, len: 13 },
+  { name: 'the hermit', x: -203, z: 203, yaw: seaward(-203, 203, -196, 212), len: 8 },
+];
+/** Circles along every dock: no boulder comes up through a deck. */
+export function dockClear(): { x: number; z: number; r: number; layer: 'upper' }[] {
+  return DOCKS.flatMap((d) => Array.from({ length: Math.ceil(d.len / 1.5) + 1 }, (_, i) => ({ x: d.x + Math.sin(d.yaw) * i * 1.5, z: d.z + Math.cos(d.yaw) * i * 1.5, r: 3, layer: 'upper' as const })));
+}
+
 /** Circles along every trail, and the clearings, that nothing is planted in (src/render/scatter.ts keeps clear of them). */
 export function trailClear(): { x: number; z: number; r: number; layer: 'upper' }[] {
   const out: { x: number; z: number; r: number; layer: 'upper' }[] = CLEARINGS.map(([isle, x, z, r]) => ({ ...onIsle(isle, { x, z }), r, layer: 'upper' }));
-  out.push(...clear());
   for (const t of TRAILS) for (let i = 0; i < t.pts.length - 1; i++) {
     const [ax, az] = t.pts[i], [bx, bz] = t.pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 1.5));
     for (let k = 0; k <= n; k++) out.push({ x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n, r: t.w + 1.2, layer: 'upper' });

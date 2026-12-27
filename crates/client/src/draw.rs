@@ -26,6 +26,7 @@ use crate::camera::{Camera, Edge, Input, WorldPos, further, keys, wider};
 use crate::canvas::Canvas;
 use crate::company::Company;
 use crate::crowd::Sight;
+use crate::doors::Doors;
 use crate::feet::{Feet, Known, Leaves, OWN_SHIP, Way};
 use crate::fit::{Pace, is_due, within};
 use crate::flight::{POSE, Pose, Route, camera_at};
@@ -36,6 +37,7 @@ use crate::live::{Around, Live};
 use crate::loss;
 use crate::made_up::MadeUp;
 use crate::names::{NamesOnCard, Scale};
+use crate::reach::{Reach, What};
 use crate::needs::Shaders;
 use crate::others::Other;
 use crate::params::{Choice, Mode, Params};
@@ -271,6 +273,9 @@ struct App {
     /// Nothing came: when.
     no_mount_at: f64,
     steed: &'static Steed,
+    /// What E does here.
+    reach: Reach,
+    doors: Doors,
     swings: f32,
     feet: Feet,
     winds: crate::winds::Coming<crate::winds::Give>,
@@ -619,6 +624,13 @@ impl App {
             self.route_time += dt as f64;
             self.camera = route(self.route_time);
         } else {
+            let sharp = self.world.as_ref().is_none_or(|w| w.unsettled() == 0);
+            if let Some((eyes, yaw)) = self.doors.step(raf / 1000.0, !self.feet.waits(), sharp)
+                && self.feet.put_at(eyes)
+            {
+                (self.camera.at, self.camera.yaw, self.camera.pitch) = (eyes, yaw, 0.0);
+            }
+            let input = if self.doors.is_dark() { Input::default() } else { input };
             self.choose(raf);
             let at = self.camera.at;
             let height = self.height_above(at);
@@ -1346,7 +1358,7 @@ impl App {
                 yaw: self.camera.yaw,
                 turn,
                 aspect: width as f32 / height as f32,
-                light: w.light_at(self.camera.at.cell),
+                light: w.light_at(self.camera.at),
                 waves: self.waved.map(|at| (self.time - at) as f32),
             });
             if let Some(seat) = self.hero.go(r, on_foot, dt, self.params.change) {
@@ -1387,6 +1399,25 @@ impl App {
                 tell(&self.scope, "warning", &why);
             }
         }
+        let on_feet = self.walking && self.feet.mounted().is_none() && !self.autopilot;
+        let looks = self.camera.rotation() * Vec3::NEG_Z;
+        self.reach.begin(self.camera.at, looks, on_feet);
+        // Whoever has something for E offers it here, and then gets the press.
+        let doors = self.feet.doors();
+        if let Some((doors, middle)) = doors {
+            Doors::offer(doors, middle, &mut self.reach);
+        }
+        match self.reach.choose(self.shared.load(In::Use)) {
+            Some(What::Enter(n) | What::Leave(n)) => {
+                if let Some((doors, middle)) = doors
+                    && let Some(door) = doors.get(n as usize)
+                {
+                    self.doors.go(door, middle, raf / 1000.0);
+                }
+            }
+            Some(What::Talk(_)) | None => {}
+        }
+        self.shared.put(Now::Offers, self.reach.number().into());
         let [_, high] = r.picture().map(|n| n as f32);
         // The picture may have fewer pixels than the screen.
         let less = high / self.shared.load(In::Height).max(1) as f32;
@@ -1394,7 +1425,7 @@ impl App {
             metre: high * 0.5 / (fov_y * 0.5).tan(),
             point: self.shared.load(In::Ratio).max(100) as f32 / 100.0 * less,
         };
-        if let Some(why) = self.over_heads.go(r, others, here, scale) {
+        if let Some(why) = self.over_heads.go(r, others, self.reach.hint(), here, scale) {
             tell(&self.scope, "warning", &why);
         }
         // The last picture once more, from here? Then the world stands still for it, and nothing is chosen or copied.
@@ -1813,7 +1844,7 @@ impl App {
                     waits => waits as u8 as f64,
                 },
             ),
-            (Now::Dark, self.feet.is_dark() as u8 as f64),
+            (Now::Dark, (self.feet.is_dark() || self.doors.is_dark()) as u8 as f64),
             (
                 Now::WalkRefused,
                 (self.last_raf - self.refused_at < 5000.0) as u8 as f64,
@@ -2277,6 +2308,8 @@ async fn run(
         horses: false,
         leaves_for: None,
         no_room_at: f64::NEG_INFINITY,
+        reach: Reach::new(shared.load(In::Use), phone),
+        doors: Doors::default(),
         calls: None,
         no_mount_at: f64::NEG_INFINITY,
         steed: Steed::first(),

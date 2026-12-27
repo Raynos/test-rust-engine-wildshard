@@ -1,4 +1,3 @@
-import { stock } from '../../stock.ts';
 import { Rng, vnoise } from '../core/util.ts';
 import type { Geo } from '../gfx/geo.ts';
 import { T } from '../gfx/textures.ts';
@@ -611,7 +610,7 @@ function placeHouse(c: Ctx, x: number, z: number, ry: number, sp: HouseSpec, ext
 }
 function tree(c: Ctx, x: number, z: number, s: number, kind: 'ember' | 'poplar' = 'ember', y = 0) {
   const lg = c.chunks.leaf(x, z);
-  lg.at(x, y, z, c.r.range(0, 6), () => { if (kind === 'ember') stock(lg, c.r, 4, 6, s, (q, k) => emberTree(lg, q, k)); else stock(lg, c.r, 5, 5, s, (q, k) => poplar(lg, q, k)); });
+  lg.at(x, y, z, c.r.range(0, 6), () => { if (kind === 'ember') emberTree(lg, c.r, s); else poplar(lg, c.r, s); });
   c.chunks.solid(x, z).colCyl(0.3 * s, 3, { at: [x, y + 1.5, z] });
 }
 
