@@ -23,6 +23,8 @@ three.js scene once, in one file.** Don't rewrite the room piece by piece.
 | `zone.ts`               | Puts it together: movers, solids, lamps, light    |
 | `viewer/`, `tools/`     | Pictures beside the room's, and the checks        |
 
+After copying from a newer room: `node tools/world/src/rooms.ts --write <zone>`. A test keeps a merge from putting the zone back.
+
 `convert.ts` and `shaders/` are where the work is. `zone.ts` is 70 lines.
 
 ## What the zone says of itself
