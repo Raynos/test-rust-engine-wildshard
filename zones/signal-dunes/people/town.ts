@@ -29,6 +29,8 @@ import { Discovery } from './src/worldlogic/discovery';
 import { WorldScript } from './src/worldlogic/world';
 import { Caravans } from './src/mounts/caravans';
 import { makeCamel } from './src/render/creatures/camel';
+import { Hoofbeats } from './src/mounts/hoofbeats';
+import { CAMEL_TUNING } from './src/mounts/camel';
 import { DROVER_BARKS } from './src/mounts/data';
 import { NPCS } from './src/world/cast';
 import { NPC_SCRIPTS } from './src/quests/content/npcDialogue';
@@ -37,7 +39,7 @@ import { makeHumanKind, makeNpc } from './src/render/humans';
 import { BONE_NAMES } from './src/entities/humanoidBody';
 import * as THREE from 'three';
 export { G, Events, buildTerrainCollider, initPhysics, prepareGeology, makeNoiseTexture, hideGrain, MOODS, TerrainData, TerrainMesh, buildLandforms, sleepingGround, buildTown, buildWatchChute, buildSites, buildSetPieces,
-  Interactables, Npcs, Routes, LastwaterLife, DesertSocial, QuestGate, Weather, Discovery, WorldScript, Caravans, makeCamel, DROVER_BARKS, NPCS, NPC_SCRIPTS, Dialogue, makeHumanKind, makeNpc, BONE_NAMES, THREE };`;
+  Interactables, Npcs, Routes, LastwaterLife, DesertSocial, QuestGate, Weather, Discovery, WorldScript, Caravans, makeCamel, Hoofbeats, CAMEL_TUNING, DROVER_BARKS, NPCS, NPC_SCRIPTS, Dialogue, makeHumanKind, makeNpc, BONE_NAMES, THREE };`;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Room = any;

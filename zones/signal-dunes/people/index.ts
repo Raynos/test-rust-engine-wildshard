@@ -9,7 +9,7 @@ import { person, writeWebp, type Actor, type Bone, type Form, type Ground, type 
 import { all, carried, fewer, Frame as Rig, joined, Sheet, type Shot } from './body.ts';
 import { build, imports, watch, type Room, type Someone } from './town.ts';
 import { bitsOf, floorAt, RATE, round, secondsOf, strayed, together, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
-import { camels, Herd } from './camel.ts';
+import { camels, Herd, manner } from './camel.ts';
 import { talkOf } from './words.ts';
 
 /** The browser that a room is given: with canvases, unlike the engine's own. */
@@ -111,11 +111,13 @@ async function make(room: Room, _folder: string, ground: Ground): Promise<Life> 
     actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead, talks: words ? talk('') : plan[0]!.does, says, manner: words ? { reach: 2.8, notices: 5, leaves: 5 } : { notices: 0 } }));
     if (p.id === 'dima') left.push('nobody, but Dima is half a round ahead of Bayu: in that game the two stand in one spot');
   }
+  // Camels go through stones on the road there, so what stands out of the land doesn't count for their feet.
+  const land = (x: number, _y: number, z: number): number => { const h: number = G.terrain.heightAt(x, z), y = floorAt(ground, x, h, z); return y !== undefined && y - h < 0.045 ? y : h; };
   const herd = new Herd(room, sheet, forms, moves, skeletons);
   for (const p of caravans) {
     const { bits: r, late } = together(p.frames, p.def.begins, p.def.lasts), from = (plan: Leg[]): number => ((-late / RATE) % secondsOf(plan) + secondsOf(plan)) % secondsOf(plan);
     if (p.def.kind === 'camel') {
-      if (!camels.there) continue; const c = await herd.one(p.def.seed), plan = planOf(`${p.title}, a camel`, r, (bit) => ({ n: bit.goes ? c.walk : c.stand, once: false })); if (plan) actors.push(person({ id: p.id, form: c.form, look: 0, size: c.size, plan, ahead: from(plan), talks: c.stand })); continue;
+if (!camels.there) continue; const c = await herd.one(p.def.seed), plan = herd.plan(r, c.size, land); actors.push(person({ id: p.id, form: c.form, look: 0, size: c.size, plan, ahead: from(plan), talks: c.talks, manner })); continue;
     }
     const v = room.makeHumanKind(p.def.kind, p.def.seed), b = await bodyOf(v, r.map(middle)), plan = planOf(p.name, r, (bit) => does(b, p.id, bit)); if (!plan) continue;
     const words = talkOf(room, p, left); actors.push(person({ id: p.id, name: p.name, role: p.title, form: b.form, look: 0, plan, ahead: from(plan), talks: record(b, `${p.id} talks`, { ...middle(r[0]!), action: 'talk', task: '', gesture: '', speed: 0 }, { most: 9 }), says: words?.map(({ gesture: _, ...page }) => page), manner: { reach: 2.6, notices: 5, leaves: 5 } }));

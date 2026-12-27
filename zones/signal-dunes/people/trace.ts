@@ -43,15 +43,18 @@ export function floorAt(ground: Ground, x: number, y: number, z: number): number
 /** A way with no more steps than it needs: nowhere further off than some centimetres, and never a tenth of a second. */
 export function wayOf(ground: Ground, frames: readonly Frame[], end: { x: number; z: number }, longest = 5): Step[] | undefined {
   const all = [...frames, { ...frames.at(-1)!, x: end.x, z: end.z }].map((f, i) => ({ ...f, t: i / RATE })).filter((_, i, a) => i % 3 === 0 || i === a.length - 1).map((f) => ({ ...f, y: floorAt(ground, f.x, f.y, f.z) }));
-  if (all.some((f) => f.y === undefined)) return undefined;
+  return all.some((f) => f.y === undefined) ? undefined : thinned(all as (Frame & { t: number })[], longest);
+}
+/** Of points with their times, those that a way needs so that none of the others is further from it than `aside`, and `up` in height. */
+export function thinned(all: readonly { x: number; y: number; z: number; yaw: number; t: number }[], longest = 5, aside = 0.07, up = 0.035): Step[] {
   const out: number[] = [0];
   const fits = (a: number, b: number): boolean => {
     const [A, B] = [all[a]!, all[b]!]; if (Math.hypot(A.x - B.x, A.z - B.z) > longest) return false;
-    for (let i = a + 1; i < b; i++) { const t = (i - a) / (b - a), p = all[i]!; if (Math.hypot(A.x + (B.x - A.x) * t - p.x, A.z + (B.z - A.z) * t - p.z) > 0.07 || Math.abs(A.y! + (B.y! - A.y!) * t - p.y!) > 0.035) return false; }
+    for (let i = a + 1; i < b; i++) { const t = (i - a) / (b - a), p = all[i]!; if (Math.hypot(A.x + (B.x - A.x) * t - p.x, A.z + (B.z - A.z) * t - p.z) > aside || Math.abs(A.y + (B.y - A.y) * t - p.y) > up) return false; }
     return true;
   };
   while (out.at(-1)! < all.length - 1) { const a = out.at(-1)!; let b = a + 1; while (b + 1 < all.length && fits(a, b + 1)) b++; out.push(b); }
-  return out.map((i, k) => { const p = all[i]!, n = all[out[k + 1] ?? i]!, far = Math.hypot(n.x - p.x, n.z - p.z), yaw = far > 0.02 ? Math.atan2(n.x - p.x, n.z - p.z) : turned(p.yaw); return { x: p.x, y: p.y!, z: p.z, yaw, seconds: Math.max(0.02, n.t - p.t) }; });
+  return out.map((i, k) => { const p = all[i]!, n = all[out[k + 1] ?? i]!, far = Math.hypot(n.x - p.x, n.z - p.z), yaw = far > 0.02 ? Math.atan2(n.x - p.x, n.z - p.z) : turned(p.yaw); return { x: p.x, y: p.y, z: p.z, yaw, seconds: Math.max(0.02, n.t - p.t) }; });
 }
 export const secondsOf = (plan: readonly Leg[]): number => plan.reduce((n, l) => n + ('way' in l ? l.way.slice(0, -1).reduce((k, s) => k + s.seconds, 0) : l.seconds), 0);
 /** Who of those that go together needs longer or shorter for a round than the first of them. They would drift apart. */
