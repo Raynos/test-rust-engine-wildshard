@@ -15,6 +15,9 @@ export const SHORE = -3.2;
 export const SEA_PAST = 14;
 /** The sand lies this much over the verge at the least, so the two never flicker, and in low swells up to so much more. */
 const OVER = .35, SWELLS = .25;
+/** Under water the sand and the top of the rock lean over the zone's edge by so much, over the rock's last `BROW` metres: whoever stands under them close to
+ * the wall and looks straight up would else see past them. */
+export const LEANS = .012, BROW = .9;
 /** It ends where the verge is this high, in a small brim that dips under the grass, up to so many metres sooner here and there. */
 const END = -.15, UNEVEN = 2.6, BRIM = .4;
 /** Metres: from the room's own bed the sand gets to its full height within this. */
@@ -91,8 +94,9 @@ export function beachOf(land: Terrain): Beach {
       type P = [number, number, number];
       const line = ({ x, z, dx, dz, end }: typeof round[number]): P[] => {
         const at = (d: number, y?: number): P => { const px = x + dx * d, pz = z + dz * d; return [px, y ?? bed(px, pz), pz]; }, first = start(x, z), full = Math.max(RISE, end - BRIM);
-        const under = flush(x, z) ? at(-.3, first - .15) : at(.02, first - .4); if (!end) return Array.from({ length: ROWS + 4 }, () => at(.02, first - .1));
-        const last = at(end); last[1] = verge(last[0], last[2]) - .15; return [under, at(.02, first), ...Array.from({ length: ROWS + 1 }, (_, j) => at(mix(RISE, full, j / ROWS))), last];
+        // (it goes in under the room's bed only where that comes up to the sand from below: under higher land the road's ring would take it for the land's edge)
+        const rises = flush(x, z) && raw(held(x), held(z)) <= first + 1e-6, under = rises ? at(-.3, first - .15) : at(-LEANS, first - .4); if (!end) return Array.from({ length: ROWS + 4 }, () => at(.02, first - .1));
+        const last = at(end); last[1] = verge(last[0], last[2]) - .15; return [under, at(rises ? .02 : -LEANS, first), ...Array.from({ length: ROWS + 1 }, (_, j) => at(mix(RISE, full, j / ROWS))), last];
       };
       const corner = ([x, y, z]: P): number[] => {
         const e = .6, gx = (bed(x + e, z) - bed(x - e, z)) / (2 * e), gz = (bed(x, z + e) - bed(x, z - e)) / (2 * e), near = past(x, z) < 1 || Math.hypot(gx, gz) > .6, l = Math.hypot(gx, 1, gz), up = near ? [0, 1, 0] : [-gx / l, 1 / l, -gz / l];

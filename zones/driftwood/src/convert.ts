@@ -16,6 +16,7 @@ import { noiseTex } from './room/render/noiseTex.ts';
 import { TILE } from './room/render/tiles.ts';
 import { beachOf } from './beach.ts';
 import { sides } from './edge.ts';
+import { hem } from './hem.ts';
 import { apart, tiles, trunkAndCrown } from './small.ts';
 import { large, shadeEdges } from './shade-edges.ts';
 import { floorsOf } from './under-floors.ts';
@@ -304,6 +305,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (const [w, part] of Object.entries(deal(rock, false)) as [Where, Soup][]) if (part.n && w !== 'deep') add(o.castShadow ? 'the sea arch' : 'skin of the cliffs', w, part.geometry(), make(SKIN[w === 'air' ? 'air' : 'sea'], {}, BOTH), o.castShadow);
     const { air } = deal(turf, false); if (air?.n) for (const b of apart(air.geometry(), Infinity, false, 48).blocks) add('fringe of the cliffs', 'air', b, make(fringe, {}, { ...BOTH, alpha: 'mask', cutoff: .5 }), false, true);
   }
+  { const strips = new Soup(GROUND), shown = (['air', 'sea'] as const).flatMap((w) => (spaces[w].scene.children as Mesh[]).filter((o) => /^(ground|ground in deep water|skin of the cliffs)$/.test(o.name)).map((o) => o.geometry)), { metres, strips: many } = hem(shown, room.world.terrain, beach, (r) => strips.row(r));
+    add('ground under the peaks at the edge', 'air', strips.geometry(), ground.air, true); report['stone hung under peaks at the edge, metres'] = { shapes: many, copies: Math.round(metres), stored: 0, placed: 0 }; }
   for (const [what, g] of [['the land under the cliffs', landUnder(room)], ['walls of the coast', room.walls]] as const) { const m = new Mesh(g); m.name = what; m.visible = false; spaces.air.add(m); solids.push(m); }
   room.shore.traverse((o: any) => {
     if (!o.isMesh) return; if (o.material.type !== 'ShaderMaterial') return built(o.geometry, false, 'shore');
