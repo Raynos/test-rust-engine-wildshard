@@ -9,6 +9,8 @@ import { person, writeWebp, type Actor, type Bone, type Form, type Ground, type 
 import { all, carried, fewer, Frame as Rig, joined, Sheet, type Shot } from './body.ts';
 import { build, imports, watch, type Room, type Someone } from './town.ts';
 import { bitsOf, floorAt, RATE, round, secondsOf, strayed, together, turned, wayOf, type Bit, type Frame, type Pose } from './trace.ts';
+import type { OpenPack } from '@engine2/sdk/read';
+import { bends, goRound, Solids } from './bend.ts';
 import { camels, Herd, manner } from './camel.ts';
 import { talkOf } from './words.ts';
 
@@ -27,10 +29,10 @@ class Body {
   constructor(v: any, rig: Rig, form: number, held: Object3D[]) { this.v = v; this.rig = rig; this.form = form; this.held = held; }
 }
 
-async function make(room: Room, _folder: string, ground: Ground): Promise<Life> {
+async function make(room: Room, _folder: string, ground: Ground, pack: OpenPack): Promise<Life> {
   await build(room, page); const { G, THREE } = room;
   const sheet = new Sheet(), forms: Form[] = [], moves: Move[] = [], left: string[] = [], actors: Actor[] = [], had = new Map<string, number>(); const skeletons: Bone[][] = [];
-  const { people } = watch(room, 1500, RATE), caravans = caravanFolk(room);
+  const { people } = watch(room, 1500, RATE), caravans = caravanFolk(room, pack);
 
   /** Which bone something is moved to while they work, if any. */
   const inHand = (v: any, jobs: Pose[]): Set<Object3D> => {
@@ -153,24 +155,30 @@ function pictureOf(room: Room): Uint8Array {
 }
 
 /** Two strings of camels go round the roads. The people with them, over two rounds. */
-function caravanFolk(room: Room): Someone[] {
+function caravanFolk(room: Room, pack: OpenPack): Someone[] {
   const out: Someone[] = [], strings = new room.Caravans(); void strings;
   for (const c of strings.list ?? strings.caravans ?? []) {
     if (c.def.requires) continue;
-    const folk = c.members.map((m: any): Someone & { m: any } => ({ id: `${c.id}-${m.kind}-${m.index}`, name: m.kind === 'camel' ? '' : m.kind === 'guard' ? 'Guard' : 'Drover', title: c.name, kind: 'caravan', def: { kind: m.kind, seed: m.seed, id: c.id, index: m.index }, frames: [], m }));
+    const folk = c.members.map((m: any): Someone & { m: any; s: number[] } => ({ id: `${c.id}-${m.kind}-${m.index}`, name: m.kind === 'camel' ? '' : m.kind === 'guard' ? 'Guard' : 'Drover', title: c.name, kind: 'caravan', def: { kind: m.kind, seed: m.seed, id: c.id, index: m.index }, frames: [], s: [], m }));
     // Ten steps a second are enough for them, and three pictures of each.
     const rests: { i: number; s: number }[] = []; let was = c.resting;
     for (let t = 0; c.travelled < c.loop.len * 2.4 && t < 9000; t += 3 / RATE) {
-      const before = folk.map((f: any) => ({ x: f.m.x, y: f.m.y, z: f.m.z, yaw: f.m.yaw })); room.G.time.now = t; c.update(3 / RATE); if (c.resting && !was) rests.push({ i: folk[0]!.frames.length, s: c.s }); was = c.resting;
-      folk.forEach((f: any, i: number) => { const { x, y, z } = before[i], { m } = f, speed = m.speed < 0.1 ? 0 : m.speed; for (const w of [1 / 3, 2 / 3, 1]) f.frames.push({ x: x + (m.x - x) * w, y: y + (m.y - y) * w, z: z + (m.z - z) * w, yaw: m.yaw, pose: { action: c.resting && !speed && m.index % 2 === 0 ? 'sit' : 'idle', task: '', gesture: '', speed, aimYaw: 0, aimPitch: 0, progress: 0, taskTime: 0, actionT: 1 } }); });
+      const before = folk.map((f: any) => ({ x: f.m.x, y: f.m.y, z: f.m.z, yaw: f.m.yaw, s: metre(c, f.m) })); room.G.time.now = t; c.update(3 / RATE); if (c.resting && !was) rests.push({ i: folk[0]!.frames.length, s: c.s }); was = c.resting;
+      folk.forEach((f: any, i: number) => { const { x, y, z, s: was } = before[i], { m } = f, on = ((metre(c, m) - was) % c.loop.len + c.loop.len) % c.loop.len, gone = on > c.loop.len / 2 ? on - c.loop.len : on, speed = m.speed < 0.1 ? 0 : m.speed; for (const w of [1 / 3, 2 / 3, 1]) f.s.push(was + gone * w), f.frames.push({ x: x + (m.x - x) * w, y: y + (m.y - y) * w, z: z + (m.z - z) * w, yaw: m.yaw, pose: { action: c.resting && !speed && m.index % 2 === 0 ? 'sit' : 'idle', task: '', gesture: '', speed, aimYaw: 0, aimPitch: 0, progress: 0, taskTime: 0, actionT: 1 } }); });
     }
     // All of a string go round in the same time, from one rest at a place to the next one there.
     const a = rests[1]!, b = rests.slice(2).find((r) => Math.abs(r.s - a.s) < 1); if (!b) throw new Error(`${c.name} never comes back`); for (const f of folk) Object.assign(f.def, { begins: a.i, lasts: b.i - a.i });
     for (const f of folk) eased(f.frames);
-    out.push(...folk.map(({ m: _, ...f }: any) => f));
+    if (bends.on && c.id === 'ochre') {
+      const road = { len: c.loop.len as number, at: (s: number) => { const p = { x: 0, z: 0, tx: 0, tz: 0 }; c.sample(s, p, true); return p; } }, cells = new Set<string>(), cell = (v: number): number => Math.floor(v / 16); for (let s = 0; s < road.len; s += 4) { const p = road.at(s); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cells.add(`${cell(p.x) + i},${cell(p.z) + j}`); }
+      goRound(road, new Solids(pack, (x, z) => cells.has(`${cell(x)},${cell(z)}`)), (x, z) => room.G.terrain.heightAt(x, z), folk.map((f: any) => ({ id: f.id, camel: f.m.kind === 'camel', aside: f.m.lat, s: f.s, frames: f.frames })));
+    }
+    out.push(...folk.map(({ m: _, s: _s, ...f }: any) => f));
   }
   return out;
 }
+/** At which metre of their road somebody is. */
+const metre = (c: any, m: any): number => (m.kind === 'camel' ? m.s : c.members[Math.min(m.anchor, c.members.filter((q: any) => q.kind === 'camel').length - 1)].s + m.ds);
 /** The one with the rope steps aside at once there when the string stops, and back when it goes on. Here it takes them three seconds of their way. */
 function eased(frames: Frame[]): void {
   const n = RATE * 3;

@@ -2,6 +2,7 @@
 // Uphill and downhill that game tilts them and sets each foot on the sand. Here somebody's way only turns them. So they
 // stand and walk once for every few degrees, and each stretch of their way takes what fits it.
 import type { Bone, Form, Leg, Move } from '@engine2/sdk/life';
+import { bends } from './bend.ts';
 import { all, fewer, Frame as Rig, Sheet, type Shot } from './body.ts';
 import type { Room } from './town.ts';
 import { RATE, thinned, turned, type Bit } from './trace.ts';
@@ -67,6 +68,8 @@ export class Herd {
       const n = Math.max(1, Math.floor(points.at(-1)!.t / STRETCH)), of = (k: number): number => Math.min(n - 1, Math.floor(points[k]!.t / STRETCH)), felt = (k: number): number => Math.max(0, Math.min(n - 1, Math.floor((points[k]!.t - CHANGE * 0.4) / STRETCH))), cost = Array.from({ length: n }, () => TILTS.map(() => 0)); all.forEach((a, k) => a.forEach((f, t) => { const cm = f.off * 100; cost[felt(k)]![t]! += cm ** 2 * (1 + (cm / 2) ** 6); }));
       const sum = cost.map((c) => [...c]), from = cost.map(() => TILTS.map((_, t) => t)); for (let k = 1; k < n; k++) TILTS.forEach((_, t) => { let least = Infinity; TILTS.forEach((_, u) => { const c = sum[k - 1]![u]! + (u === t ? 0 : 12 * Math.abs(u - t)); if (c < least) { least = c; from[k]![t] = u; } }); sum[k]![t]! += least; });
       const tilts: number[] = [sum[n - 1]!.indexOf(Math.min(...sum[n - 1]!))]; for (let k = n - 1; k > 0; k--) tilts.unshift(from[k]![tilts[0]!]!);
+      // A mended way sets off and stops with one tilt for as long as the change takes.
+      if (bends.on && n > 4) { if (before) tilts[1] = tilts[0]!; if (after) tilts[n - 2] = tilts[n - 1]!; }
       // Its height is the one for the tilt that it has while it goes over from one to the next, and leads softly into its rest.
       const begins = tilts.map((t, k) => { let b = k; while (b > 0 && tilts[b - 1] === t) b--; return b; }), high = points.map((p, k) => { const now = of(k), b = begins[now]!, was = b > 0 ? tilts[b - 1]! : before?.t ?? tilts[now]!; let e = now + 1; while (e < n && tilts[e] === tilts[now]) e++; const w = Math.min(1, (p.t - b * STRETCH) / Math.min(CHANGE, (e < n ? e * STRETCH : points.at(-1)!.t) - b * STRETCH)), part = w * w * (3 - 2 * w); return fit(lands[k]!, slope(was) * (1 - part) + slope(tilts[now]!) * part).y; }), soft = high.map((_, k) => { const a = Math.max(0, k - 1), b = Math.min(high.length - 1, k + 1), w = Math.min(k - a, b - k); let s = 0; for (let j = k - w; j <= k + w; j++) s += high[j]!; return s / (2 * w + 1); }), last = points.at(-1)!.t;
       const y = soft.map((h, k) => { const t = points[k]!.t, a = before ? Math.max(0, 1 - t / CHANGE) : 0, b = after ? Math.max(0, 1 - (last - t) / CHANGE) : 0; return h + (before ? (before.y - soft[0]!) * a : 0) + (after ? (after.y - soft.at(-1)!) * b : 0); });
