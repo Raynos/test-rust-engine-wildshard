@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { beside, MARKS, marksIn, oldZones, strangers } from '../src/old.ts';
 import { LIST, roomOf, travels, zonesIn, type Room } from '../src/rooms.ts';
 
 const ZONES = resolve(import.meta.dirname, '../../../zones'), list = JSON.parse(readFileSync(LIST, 'utf8')) as Record<string, Room>;
@@ -31,8 +32,8 @@ test('no zone gets its travel version back', () => {
 // `tools/whole` compares each cooked file with it, and that check comes at the very end of a release.
 test('every zone in the world has the print of its last good build', () => {
   for (const z of Object.keys(list)) {
-    const has = (name: string): boolean => existsSync(join(ZONES, z, name)); if (!has('whole.txt')) continue;
-    assert.ok(has('fingerprint.json') || (STILL.includes(z) && has('fingerprint.travel.json')), `zones/${z}/fingerprint.json isn't there: wshard build zones/${z} --no-cook writes it, and it is committed with the zone`);
+    const has = (name: string): boolean => beside(z, name) !== undefined; if (!has('whole.txt')) continue;
+    assert.ok(has('fingerprint.json') || ((STILL.includes(z) || z in oldZones()) && has('fingerprint.travel.json')), `zones/${z}/fingerprint.json isn't there: wshard build zones/${z} --no-cook writes it, and it is committed with the zone`);
   }
 });
 
@@ -40,8 +41,8 @@ test('every zone in the world has the print of its last good build', () => {
 test('whole.txt names the spaces and movers of each zone as its last good build had them', () => {
   const plain = (name: string): string => name.replace(/\d+/g, '#'), behind: string[] = [];
   for (const z of Object.keys(list)) {
-    const at = join(ZONES, z, 'fingerprint.json'), told = join(ZONES, z, 'whole.txt'); if (!existsSync(at) || !existsSync(told)) continue;
-    const print = JSON.parse(readFileSync(at, 'utf8')) as Record<'light' | 'movers', Record<string, number[]>>, lines = readFileSync(told, 'utf8').split('\n');
+    const at = beside(z, 'fingerprint.json') ?? (z in oldZones() ? beside(z, 'fingerprint.travel.json') : undefined), told = beside(z, 'whole.txt'); if (!at || !told) continue;
+    const print = JSON.parse(String(at)) as Record<'light' | 'movers', Record<string, number[]>>, lines = String(told).split('\n');
     const count = (what: string): Map<string, number> => { const m = new Map<string, number>(); for (const l of lines) if (l.startsWith(`${what} `)) { const n = plain(l.slice(what.length + 1).trim()); m.set(n, (m.get(n) ?? 0) + 1); } return m; };
     const spaces = count('space'), movers = count('mover');
     for (const [what, has, is] of [['space', spaces, Object.fromEntries(Object.keys(print.light).map((n) => [plain(n), 1]))], ['mover', movers, Object.fromEntries(Object.entries(print.movers).map(([n, r]) => [n, r[0]!]))]] as const)
@@ -53,7 +54,8 @@ test('whole.txt names the spaces and movers of each zone as its last good build 
 /** Their map is still drawn from the travel version. It may only get shorter, and is empty before a release. */
 const OLD_MAPS = ['brasscap', 'cratefall', 'driftwood', 'glowfen', 'mossgate', 'nalati', 'pine-hollow', 'signal-dunes', 'sky-reach', 'village'];
 test('the map of each zone is drawn from its last good build', () => {
-  for (const z of Object.keys(list)) {
+  // (a marked zone's map is the one that was online with its file)
+  for (const z of Object.keys(list).filter((z) => !(z in oldZones()))) {
     const map = join(ZONES, z, 'map.txt'), print = join(ZONES, z, 'fingerprint.json'); if (!existsSync(map) || !existsSync(print)) continue;
     const says = /^build (\w+)$/m.exec(readFileSync(map, 'utf8'))?.[1], is = createHash('sha256').update(readFileSync(print)).digest('hex').slice(0, 16);
     if (OLD_MAPS.includes(z)) assert.notEqual(says, is, `the map of ${z} is new: take it off OLD_MAPS`);
@@ -72,4 +74,33 @@ test('the guard sees one changed line, one lost file and one road', () => {
     writeFileSync(join(zone, 'src/own.ts'), "zone.road('east road', {});\n"); assert.deepEqual(travels(zone), ['src/own.ts says zone.road(']);
     writeFileSync(join(zone, 'src/travel.ts'), ''); assert.equal(travels(zone).length, 2);
   } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+// A zone may go out for one release in the state of an earlier one: tools/world/src/old.ts.
+const HASH = 'a'.repeat(40), SUM = createHash('sha256').update('the old file').digest('hex');
+test('a mark without its end, its commit or its file is refused', () => {
+  const read = (mark: object): unknown => marksIn(JSON.stringify({ mill: mark }), (z) => z === 'mill'), whole = { until: '52.1', from: HASH, file: SUM };
+  assert.deepEqual(read(whole), { mill: whole });
+  assert.throws(() => read({ ...whole, until: undefined }), /mill has no "until"/);
+  assert.throws(() => read({ ...whole, until: '' }), /mill has no "until"/);
+  assert.throws(() => read({ ...whole, from: 'dad473ff' }), /mill has no "from"/);
+  assert.throws(() => read({ ...whole, file: undefined }), /mill has no "file"/);
+  assert.throws(() => marksIn(JSON.stringify({ gone: whole }), () => false), /gone is no zone/);
+});
+
+test('a marked zone with another file than the marked one is refused', () => {
+  const data = mkdtempSync(join(tmpdir(), 'old-')), marks = { mill: { until: '52.1', from: HASH, file: SUM } };
+  try {
+    assert.match(strangers(data, marks)[0]!, /isn't there/);
+    writeFileSync(join(data, 'mill.wshard'), 'the old file'); assert.deepEqual(strangers(data, marks), []);
+    writeFileSync(join(data, 'mill.wshard'), 'a new cook'); assert.match(strangers(data, marks)[0]!, /is another file/);
+    assert.deepEqual(strangers(data, {}), [], 'nobody is marked');
+  } finally { rmSync(data, { recursive: true, force: true }); }
+});
+
+test('the marks that stand now are whole, and the world here has the marked files', () => {
+  const marks = oldZones();
+  for (const z of Object.keys(marks)) for (const name of ['whole.txt', 'map.txt', 'menu/card.webp', 'menu/wide.webp', 'menu/above.webp']) assert.ok(beside(z, name, marks), `${z}: ${name} isn't in ${marks[z]!.from}`);
+  const folders = process.env.DATA ? [process.env.DATA] : ['out', 'out/play'].map((f) => resolve(MARKS, '../../..', f)).filter((f) => Object.keys(marks).some((z) => existsSync(join(f, `${z}.wshard`))));
+  assert.deepEqual(folders.flatMap((f) => strangers(f, marks)), []);
 });

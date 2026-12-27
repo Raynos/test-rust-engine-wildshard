@@ -117,6 +117,12 @@ test compares them. A merge can put a zone back to an older state without a conf
 same test fails if a zone gets a travel version or roads of its own again. After taking a zone from a newer
 room: `node tools/world/src/rooms.ts --write <zone>`.
 
+`old-zones.json` names zones that go out for one release in the state of an earlier one, with their finished file of
+then, while the source here is newer. Most often it is `{}`. `src/old.ts` says what the words mean and who reads them.
+
+- **On:** `{ "<zone>": { "until": "<release>", "from": "<commit with its old files>", "file": "<shasum -a 256 of its old .wshard>" } }`, and that file into the data folder.
+- **Off:** `{}` again. The tests and the upload refuse any other file of that zone until then.
+
 ## Tests
 
 `node --test 'tools/world/test/*.test.ts'`. The tool needs no packages of its own.

@@ -69,12 +69,26 @@ impl List {
 
 /// A file of the repo as it was committed last, or as it lies there.
 fn source(repo: &Path, name: &str, here: bool) -> Option<String> {
-    if here {
-        return std::fs::read_to_string(repo.join(name)).ok();
-    }
+    if here { std::fs::read_to_string(repo.join(name)).ok() } else { source_at(repo, "HEAD", name) }
+}
+
+fn source_at(repo: &Path, commit: &str, name: &str) -> Option<String> {
     let out =
-        Command::new("git").arg("-C").arg(repo).args(["show", &format!("HEAD:{name}")]).output().ok()?;
+        Command::new("git").arg("-C").arg(repo).args(["show", &format!("{commit}:{name}")]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The commit whose files count for a zone that goes out in an older state: `tools/world/old-zones.json`, see
+/// `tools/world/src/old.ts`. Most often none does.
+fn marked(marks: &str, zone: &str) -> Result<Option<String>, String> {
+    let bad = |why: &str| format!("tools/world/old-zones.json: {why}");
+    let marks: serde_json::Value = serde_json::from_str(marks).map_err(|e| bad(&e.to_string()))?;
+    let Some(mark) = marks.get(zone) else { return Ok(None) };
+    if mark["until"].as_str().is_none_or(str::is_empty) {
+        return Err(bad(&format!("{zone} has no \"until\"")));
+    }
+    let from = mark["from"].as_str().filter(|f| f.len() == 40);
+    from.map(|f| Some(f.to_string())).ok_or(bad(&format!("{zone} has no \"from\"")))
 }
 
 /// As the fingerprint writes a name: each number in it is `#`.
@@ -166,11 +180,16 @@ fn look(repo: &Path, path: &str, slugs: &[String], how: &mut Looks) -> Result<Ve
     let zone =
         slugs.iter().filter(|s| stem == **s || stem.ends_with(&format!("-{s}"))).max_by_key(|s| s.len());
     let zone = zone.ok_or(format!("no zone on main is called {stem}"))?;
-    let text = source(repo, &format!("zones/{zone}/whole.txt"), here);
+    let old = source(repo, "tools/world/old-zones.json", here).map_or(Ok(None), |m| marked(&m, zone))?;
+    let source = |name: &str| {
+        let name = format!("zones/{zone}/{name}");
+        old.as_ref().map_or_else(|| source(repo, &name, here), |commit| source_at(repo, commit, &name))
+    };
+    let text = source("whole.txt");
     let list = List::read(&text.ok_or(format!("zones/{zone}/whole.txt isn't there"))?)?;
     // (the zones that still have a travel version have their print under that name, until it goes)
     let print = ["fingerprint.json", "fingerprint.travel.json"];
-    let print = print.iter().find_map(|name| source(repo, &format!("zones/{zone}/{name}"), here));
+    let print = print.iter().find_map(|name| source(name));
     let print =
         print.ok_or(format!("zones/{zone}/fingerprint.json isn't there: build the zone and commit it"))?;
     let file = Zone::open(path)?;
@@ -289,6 +308,18 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_marked_zone_is_compared_with_its_old_files() {
+        let from = "0123456789".repeat(4);
+        let mark = format!(
+            r#"{{"a":{{"until":"1.1","from":"{from}"}},"b":{{"from":"{from}"}},"c":{{"until":"1.1"}}}}"#
+        );
+        assert_eq!(marked(&mark, "a"), Ok(Some(from)));
+        assert_eq!((marked(&mark, "d"), marked("{}", "a")), (Ok(None), Ok(None)));
+        assert!(marked(&mark, "b").unwrap_err().contains("until"));
+        assert!(marked(&mark, "c").unwrap_err().contains("from"));
+    }
 
     #[test]
     fn a_list_that_lags_behind_the_source_is_told() {

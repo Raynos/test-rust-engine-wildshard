@@ -61,7 +61,11 @@ cp -R "$dist" "$work/page"
 
 # Is the page made of these page files? Only the name of the build may differ.
 web=$work/commit/web
-"$web/zones.sh" "$web" "$work/commit"/zones/*/ ${MORE_ZONES:-}
+# A zone that goes out in an older state (tools/world/old-zones.json) has to be exactly the file that was marked, with its old pictures.
+old_zones() { REPO=$root node --no-warnings "$work/commit/tools/world/src/old.ts" "$@"; }
+old_zones check "$data" || { echo "Not uploaded: a zone is marked as old, and its file isn't the marked one. Which one stands above."; exit 1; }
+old_zones lay "$work/old-zones" > /dev/null
+"$web/zones.sh" "$web" "$work/commit"/zones/*/ "$work/old-zones"/*/ ${MORE_ZONES:-}
 python3 "$web/one-worker.py" "$work/page/client.js" "$web/worker.js" "$work/worker.js"
 mv "$work/worker.js" "$web/worker.js"
 plain() { sed -E 's/<meta name="(build|engine)" content="[^"]*">//' "$1" > "$2"; }
@@ -123,7 +127,7 @@ passed=$root/out/passed.txt
 . "$work/commit/tools/pages/passed.sh"
 things "$work/commit" "$work/page" "$work/index-page" "$work/data" "$world" "$work" || { echo "Not uploaded: what the checks depend on can't be read."; exit 1; }
 browsers > "$work/browsers.sums" 2>/dev/null || : > "$work/browsers.sums"
-git ls-tree -r HEAD -- zones crates tools/whole Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
+git ls-tree -r HEAD -- zones crates tools/whole tools/world/old-zones.json tools/world/src/old.ts Cargo.toml Cargo.lock rust-toolchain.toml > "$work/source.sums"
 all=("$work/page.sums" "$work/data.sums" "$work/tools.sums" "$work/browsers.sums")
 
 # The start keeps what it has reached: when the download begins, and that nothing comes twice.
@@ -232,7 +236,7 @@ made_by_this_code() {
 the_app() { once app "$work/page.sums" "$work/source.sums" -- app_compiles; }
 app_compiles() {
   # The Mac app is made of the same crates and lies outside the workspace.
-  CARGO_TARGET_DIR=$root/target-app "$work/commit/tools/app/builds.sh" || {
+  REPO=$root CARGO_TARGET_DIR=$root/target-app "$work/commit/tools/app/builds.sh" || {
     echo "Not uploaded: the Mac app doesn't compile from this commit. Why stands above."
     exit 1
   }
