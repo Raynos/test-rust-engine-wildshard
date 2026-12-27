@@ -35,6 +35,11 @@ impl Bvh {
         self.tris.is_empty()
     }
 
+    /// All of it, in an order that depends on nothing else.
+    pub fn triangles(&self) -> &[[Vec3; 3]] {
+        &self.tris
+    }
+
     /// Distance to the nearest triangle, and which one. Gives up beyond `limit`.
     pub fn nearest(&self, p: Vec3, limit: f32) -> Option<(f32, u32)> {
         self.near_enough(p, limit, 0.0)

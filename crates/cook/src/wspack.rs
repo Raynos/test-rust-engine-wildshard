@@ -79,7 +79,12 @@ json! {
         ground: f32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         budget: Option<Budget>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<Vec<MeantOpen>>,
     }
+    /// Where the zone's shape is meant to be open at the line where the road ring begins, such as at a water or a gate:
+    /// `west`, `east`, `north` or `south`, from where to where along it, and what for.
+    MeantOpen { side: String, from: f32, to: f32, why: String, }
     /// What the zone asks for its shaders, when the usual isn't enough, and what for.
     Budget { groups: usize, steps: u32, why: String, }
     Mesh {
@@ -352,6 +357,7 @@ json! {
 }
 
 /// A pack whose references have all been checked.
+#[derive(Clone)]
 pub struct Pack {
     pub json: Json,
     data: Vec<u8>,
@@ -411,6 +417,14 @@ impl Pack {
         let pack = Self { json, data: bytes[data_at..].to_vec() };
         pack.check()?;
         Ok(pack)
+    }
+
+    /// Puts more behind the data and says where it lies.
+    pub fn add(&mut self, bytes: &[u8]) -> u64 {
+        self.data.resize(self.data.len().next_multiple_of(16), 0);
+        let at = self.data.len() as u64;
+        self.data.extend_from_slice(bytes);
+        at
     }
 
     fn raw<const N: usize>(&self, r: Ref, element: usize, what: &str) -> Result<&[[u8; N]]> {
@@ -776,6 +790,7 @@ impl PackBuilder {
                 bounds,
                 ground: 0.0,
                 budget: None,
+                open: None,
             },
             meshes: vec![],
             materials: vec![Material {

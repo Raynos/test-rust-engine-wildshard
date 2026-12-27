@@ -161,14 +161,13 @@ impl Shape {
             budget *= 2.0;
             let Some(s) = simplify(&mesh, &all, &|_| false, &|_| false, goal) else { continue };
             let place = |v: u32| mesh.verts[v as usize].pos;
+            // Those that came to lie on one another count once, as the simplifier counts them.
+            let mut there = rustc_hash::FxHashSet::default();
             let left: Vec<([u32; 3], u32)> = self
                 .tris
                 .iter()
                 .map(|(t, f)| (t.map(|v| s.to[v as usize]), *f))
-                .filter(|(t, _)| {
-                    let [a, b, c] = t.map(place);
-                    a != b && b != c && c != a
-                })
+                .filter(|(t, f)| crate::prove::canonical(t.map(place)).is_some_and(|k| there.insert((k, *f))))
                 .collect();
             let mut used: Vec<u32> = left.iter().flat_map(|t| t.0).collect();
             used.sort_unstable();
@@ -280,6 +279,7 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
     if !matches!(Front::parse(file), Err(format::Error::Version { .. })) {
         let z = ZoneFile::read(file).map_err(say)?;
         let h = z.front.head;
+        crate::near::refuse(h.cook_changed, "No world takes it.")?;
         let things = z.things().map_err(say)?;
         let kind = Kind {
             root_hash: h.root_hash,
@@ -307,6 +307,7 @@ fn zone(name: &str, file: &[u8]) -> Result<Zone, String> {
         return Ok(Zone { look: Some((z.look, kind)), ..zone });
     }
     let s = Shard::parse(file).map_err(say)?;
+    crate::near::refuse(s.root.header.cook_changed, "No world takes it.")?;
     let h = &s.root.header;
     let pinned = s.tables.pages.iter().take_while(|p| p.flags & page_flags::PINNED != 0).count();
     let entry = WorldShard {
@@ -754,13 +755,16 @@ mod tests {
         let (small, to) = s.reduced(CELL_POINTS, CELL_TRIANGLES, HALF_CELL).expect("fits");
         assert!(!small.tris.is_empty() && small.points.len() <= CELL_POINTS);
         assert!(small.tris.len() <= CELL_TRIANGLES);
-        // The finer shape with its points moved is the coarser one, triangle by triangle.
+        // The finer shape with its points moved is the coarser one, triangle by triangle. Those that came together are one.
         let place = |p: &(DVec3, Point)| p.0.to_array().map(f64::to_bits);
+        let mut there = std::collections::HashSet::new();
+        let first = |t: &[[u64; 3]; 3]| (0..3).min_by_key(|&k| t[k]).unwrap();
         let moved: Vec<_> = s
             .tris
             .iter()
             .map(|(t, f)| (t.map(|v| place(&s.points[to[v as usize] as usize])), *f))
             .filter(|(t, _)| t[0] != t[1] && t[1] != t[2] && t[2] != t[0])
+            .filter(|(t, f)| there.insert(([0, 1, 2].map(|k| t[(first(t) + k) % 3]), *f)))
             .collect();
         let drawn: Vec<_> = small
             .tris

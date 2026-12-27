@@ -9,7 +9,7 @@
 //! or there is a crack. Those are the ones of which neither is a coarser form of the other. They all
 //! take the finest unit among them.
 
-use crate::dag::Dag;
+use crate::dag::{Dag, GroupOut};
 use crate::bvh::triangle_distance2;
 use crate::mesh::{Cluster, Vert, grid_vec};
 use crate::cook::{HALF_CELL, HALF_LAND};
@@ -149,6 +149,39 @@ impl Line {
     }
 }
 
+/// A triangle of the shape that a group becomes: its box, its corners, and which one it is.
+type Piece = ([glam::Vec3; 2], [glam::Vec3; 3], [u32; 2]);
+
+type Nearest = Option<(f32, [u32; 2])>;
+
+fn coarser_shape(row: &GroupOut) -> Vec<Piece> {
+    let each = row.clusters.iter().zip(&row.targets).enumerate();
+    each.flat_map(|(c, (own, to))| {
+        own.tris.iter().enumerate().map(move |(n, tri)| {
+            let p = tri.map(|k| grid_vec(to[k as usize].pos).as_vec3());
+            ([p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2])], p, [c as u32, n as u32])
+        })
+    })
+    .collect()
+}
+
+/// The first of the nearest triangles, and the square of its distance.
+fn nearest(p: glam::Vec3, shape: &[Piece]) -> Nearest {
+    let mut best: Nearest = None;
+    for ([min, max], tri, which) in shape {
+        let least = best.map_or(f32::MAX, |b| b.0);
+        // A hair less, so that no sum that comes out a little too large skips one.
+        if p.clamp(*min, *max).distance_squared(p) * 0.999 > least {
+            continue;
+        }
+        let d = triangle_distance2(p, tri);
+        if d < least {
+            best = Some((d, *which));
+        }
+    }
+    best
+}
+
 /// Rounds every place of a tree. `lines` are those of the zone's border: nothing on them may move.
 /// Returns the farthest that a place moved, in metres, and how many triangles fell together.
 pub fn round(dag: &mut Dag, lines: &[Line]) -> (f64, usize) {
@@ -254,6 +287,9 @@ pub fn round(dag: &mut Dag, lines: &[Line]) -> (f64, usize) {
     };
     // Two places that can be seen side by side must not become one: they may part again at the next
     // step, and nothing in the file would say which is which. Both keep more bits then.
+    // By group: which triangle of the coarser shape a point that slides was nearest to, and how near. The rounds ask again
+    // and again, and it is about the places before any was rounded.
+    let mut slides: Vec<FxHashMap<(u32, u32), Nearest>> = vec![FxHashMap::default(); dag.groups.len()];
     for round in 0.. {
         let mut at: Vec<([u32; 3], u32)> = uses.par_iter().zip(&bits).enumerate()
             .map(|(i, (u, &b))| (place(crate::mesh::key_pos(u.0), b), i as u32)).collect();
@@ -285,10 +321,11 @@ pub fn round(dag: &mut Dag, lines: &[Line]) -> (f64, usize) {
             }
         }
         // Nor may a point travel farther than its group's error says.
-        finer.par_extend(dag.groups.par_iter().enumerate().flat_map_iter(|(g, row)| {
+        finer.par_extend(dag.groups.par_iter().zip(&mut slides).enumerate().flat_map_iter(|(g, (row, slides))| {
             let mut out = vec![];
-            for (c, to) in row.clusters.iter().zip(&row.targets) {
-                for (v, t) in c.verts.iter().zip(to) {
+            let mut shape = vec![];
+            for (n, (c, to)) in row.clusters.iter().zip(&row.targets).enumerate() {
+                for (k, (v, t)) in c.verts.iter().zip(to).enumerate() {
                     let (i, j) = (own[&(v.key(), g as u32, c.source)] as usize, aim(t, g as u32));
                     let now = place(v.pos, bits[i]);
                     let most = row.error as f64 * 0.9999;
@@ -298,17 +335,14 @@ pub fn round(dag: &mut Dag, lines: &[Line]) -> (f64, usize) {
                     // It may slide farther than that along the coarser shape, which has to pass close by.
                     // Where it did, it still has to.
                     let at = |p: [u32; 3]| grid_vec(p).as_vec3();
-                    let (mut least, mut by) = (f32::MAX, None);
-                    for (c, to) in row.clusters.iter().zip(&row.targets) {
-                        for tri in &c.tris {
-                            let tri = tri.map(|k| &to[k as usize]);
-                            let d = triangle_distance2(at(v.pos), &tri.map(|t| at(t.pos)));
-                            if d < least {
-                                (least, by) = (d, Some(tri));
-                            }
+                    let near = slides.entry((n as u32, k as u32)).or_insert_with(|| {
+                        if shape.is_empty() {
+                            shape = coarser_shape(row);
                         }
-                    }
-                    let Some(tri) = by else { continue };
+                        nearest(at(v.pos), &shape)
+                    });
+                    let Some((least, [c, n])) = *near else { continue };
+                    let tri = row.clusters[c as usize].tris[n as usize].map(|k| &row.targets[c as usize][k as usize]);
                     let ends = tri.map(|t| aim(t, g as u32));
                     let shape: [glam::Vec3; 3] = std::array::from_fn(|k| at(place(tri[k].pos, bits[ends[k]])));
                     let far = triangle_distance2(at(now), &shape).sqrt() as f64 * grid.step();

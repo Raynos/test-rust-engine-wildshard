@@ -440,7 +440,7 @@ pub fn segments(pages: &[PageEntry], bytes: &[u8]) -> Vec<PackedSegment> {
                 filter_page(p, &mut filtered);
             }
             PackedSegment {
-                stored: zstd::bulk::compress(&filtered, 17).expect("zstd into memory"),
+                stored: crate::store::packed(&filtered, 17),
                 codec: codec_id::FILTER_ZSTD,
                 page_count: run.len() as u16,
                 tier: pages[run.start].tier,

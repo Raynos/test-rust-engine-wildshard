@@ -1835,6 +1835,14 @@ fn broken_rules_are_noticed() {
         println!("{how:?}: noticed in {} of 60 cuts, e.g. {:?}", caught.len(), caught.first());
         assert!(caught.len() > 10, "{how:?} was noticed only {} times", caught.len());
     }
+    // The last shape alone, where equal triangles count as one: a missing one is noticed all the same.
+    let mut p = Prover::new(&cooked.file).expect("prover");
+    let cut = p.camera_cut([0.0; 3], &|_| false, &|_| 1.0);
+    assert!(cut.iter().all(|w| *w <= 0.0));
+    assert!(!p.check(&cut).expect("the last shape").is_empty());
+    p.sabotage = Sabotage::LoseCluster;
+    let e = p.check(&cut).expect_err("a triangle of the last shape is gone");
+    assert!(e.contains("(-1)"), "{e}");
 }
 
 #[test]

@@ -25,6 +25,9 @@ zstd = { version = "0.14", default-features = false }
 wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgsl"] }
 pollster = "1.0.3"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # Reads BC7 blocks, to hold ours against.
 texture2ddecoder = "0.1.2"

@@ -1121,7 +1121,7 @@ fn keep_lamps(src: &Source<'_>, o: &Old<'_>, c: &mut Cluster, points: &[Point], 
 }
 
 fn pack(raw: &[u8]) -> Pack {
-    let packed = zstd::bulk::compress(raw, 19).expect("zstd into memory");
+    let packed = crate::store::packed(raw, 19);
     if packed.len() < raw.len() {
         Pack { packing: packing::ZSTD, stored: packed }
     } else {
@@ -1164,7 +1164,7 @@ pub fn relink(file: &[u8]) -> Result<Vec<u8>, String> {
     let words = aligned(file);
     let z = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).map_err(text)?;
     let mut parts = z.parts().map_err(text)?;
-    let zip = |b: &[u8]| zstd::bulk::compress(b, 19).expect("zstd into memory");
+    let zip = |b: &[u8]| crate::store::packed(b, 19);
     let n = parts.groups.len();
     let shapes: Vec<Option<Shape>> = (0..n)
         .into_par_iter()
@@ -1238,7 +1238,7 @@ pub fn shown_from(file: &[u8], hides: &[(String, usize)]) -> Result<(Vec<u8>, St
     let words = aligned(file);
     let z = format::zone::ZoneFile::read(&bytemuck::cast_slice(&words)[..file.len()]).map_err(text)?;
     let mut parts = z.parts().map_err(text)?;
-    let zip = |b: &[u8]| zstd::bulk::compress(b, 19).expect("zstd into memory");
+    let zip = |b: &[u8]| crate::store::packed(b, 19);
     if parts.write(&zip).map_err(text)? != file {
         return Err("this packer doesn't write the file as it is, so it can't say what it changed".into());
     }
@@ -1499,7 +1499,7 @@ fn numbers_in(s: &Shard) -> rustc_hash::FxHashSet<u32> {
 /// A tile of numbers, without loss. In no other way, even if one is shorter: a reader that doesn't know such tiles
 /// has to refuse it.
 fn pack_numbers(tile: &[u8]) -> Pack {
-    Pack { packing: packing::EXACT, stored: zstd::bulk::compress(tile, 19).expect("zstd into memory") }
+    Pack { packing: packing::EXACT, stored: crate::store::packed(tile, 19) }
 }
 
 /// As it lies in memory, which is how the page passes it between its workers.
@@ -1672,7 +1672,7 @@ fn renew_with(file: &[u8], form: Form, tiles: &[Pack]) -> Result<(Vec<u8>, Strin
     };
     let pages = crate::back::part(&src);
     let mut parts = ZoneParts { head, look, groups, tiles: tiles.to_vec(), solids, tables, more, fields: s.fields.to_vec(), pages };
-    let zip = |b: &[u8]| if form.plain { b.to_vec() } else { zstd::bulk::compress(b, 19).expect("zstd into memory") };
+    let zip = |b: &[u8]| if form.plain { b.to_vec() } else { crate::store::packed(b, 19) };
     // Only a reader knows how many points a page of its own has. Pages with more than fit are spread over two
     // until all fit, then the file is written with the right counts.
     let mut more = 0;

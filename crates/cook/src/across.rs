@@ -22,7 +22,7 @@ pub struct Sight {
     faces: Vec<(Vec3, bool)>,
 }
 
-enum Met {
+pub(crate) enum Met {
     Front(f32),
     Back(f32),
     Nothing,
@@ -35,19 +35,26 @@ impl Sight {
         Self { tree: Bvh::new(&tris), faces }
     }
 
-    fn met(&self, from: Vec3, to: Vec3) -> Met {
+    pub(crate) fn met(&self, from: Vec3, to: Vec3) -> Met {
         let Some((t, i)) = self.tree.hit(from, to, FAR) else { return Met::Nothing };
         let (normal, both) = self.faces[i as usize];
         if both || normal.dot(to) < 0.0 { Met::Front(t) } else { Met::Back(t) }
     }
 
+    /// How far off a look first meets something, and which triangle, if that is a back that isn't drawn.
+    pub(crate) fn first_back(&self, from: Vec3, to: Vec3) -> Option<(f32, u32)> {
+        let (t, i) = self.tree.hit(from, to, FAR)?;
+        let (normal, both) = self.faces[i as usize];
+        (!both && normal.dot(to) >= 0.0).then_some((t, i))
+    }
+
     /// Whether the first thing above is seen from behind: the place is under the ground, or inside something.
-    fn under(&self, at: Vec3) -> bool {
+    pub(crate) fn under(&self, at: Vec3) -> bool {
         matches!(self.met(at, Vec3::Y), Met::Back(_))
     }
 
     /// Whether a look from `eye` along `to` slips through at `gap`, which is `r` metres off.
-    fn through(&self, eye: Vec3, to: Vec3, r: f32, gap: Vec3, over: Vec3) -> bool {
+    pub(crate) fn through(&self, eye: Vec3, to: Vec3, r: f32, gap: Vec3, over: Vec3) -> bool {
         match self.met(eye, to) {
             // A back before the line: nobody can stand there.
             Met::Back(t) => t > r - 0.01,

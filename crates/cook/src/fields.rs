@@ -163,7 +163,7 @@ pub fn fields(
         maps.push(map);
         first_shape += (f.meshes.len() * STEPS) as u32;
     }
-    let zstd = |b: &[u8]| zstd::bulk::compress(b, 17).expect("zstd into memory");
+    let zstd = |b: &[u8]| crate::store::packed(b, 17);
     let bytes = write(&rows, &shapes, &pages, &maps, zstd);
     // Read back, as a client would.
     let (materials, spaces) = (pack.json.materials.len() as u32, pack.json.spaces.len() as u32);
@@ -216,7 +216,7 @@ fn one_group(grid: Grid, mut clusters: Vec<Cluster>) -> Dag {
         batch: None,
         vanished: vec![],
     };
-    Dag { grid, groups: vec![group], top: vec![], top_group: Some(0), scale: 1.0, ball: None, note: String::new() }
+    Dag { grid, groups: vec![group], top: vec![], top_group: Some(0), scale: 1.0, ball: None, note: String::new(), holes: vec![], far_left: None }
 }
 
 /// Puts every page's near page right behind it, or a plain one. Also gives the new number
