@@ -78,7 +78,7 @@ fn worn(b: BodyIn, own: vec3f) -> BodyOut {
     * (0.36 + 0.65 * pores.a + t.b * 0.27) * (0.36 + 0.64 * scuff.b) * (1.0 - metal);
   c = mix(c, vec3f(0.46, 0.285, 0.14) * (0.56 + 0.44 * dark), sand);
 
-  var o = BodyOut(max(c, vec3f(0.0)), 0.0, 0.9, 1.0, vec3f(0.0), true);
+  var o = BodyOut(max(c, vec3f(0.0)), 0.0, 0.9, 1.0, vec3f(0.0), true, 1.0);
   o.rough = mix(o.rough, 0.62 + 0.3 * (pores.a - 0.5) - 0.14 * rub, leather);
   o.rough = mix(o.rough, 0.62, skin);
   o.rough = mix(o.rough, 0.3, metal);
@@ -106,7 +106,8 @@ fn thing(b: BodyIn, own: vec3f) -> BodyOut {
   let fine = grain(b, NOISE, vec3f(0.71, 0.0, 0.3), vec3f(0.0, 0.71, 0.3), 0.2);
   let close = grain(b, NOISE, vec3f(5.5, 0.0, 3.3), vec3f(0.0, 5.5, 2.1), 0.0);
   let long = grain(b, NOISE, vec3f(23.0, 0.0, 13.0), vec3f(0.0, 2.0, 0.0), 0.0);
-  var o = BodyOut(own, 0.0, 0.9, 1.0, vec3f(0.0), true);
+  // Painted things are dull there. Only leather, tools and brushed metal shine.
+  var o = BodyOut(own, 0.0, 0.9, 1.0, vec3f(0.0), true, select(0.0, 1.0, surface >= 7u));
   if (surface == 0u) {
     o.color *= (0.8 + 0.36 * broad.r) * (0.9 + 0.2 * fine.g);
   } else if (surface == 1u) {
