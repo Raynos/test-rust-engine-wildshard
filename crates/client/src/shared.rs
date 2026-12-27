@@ -42,6 +42,8 @@ pub enum In {
     Called,
     /// Hundredths of a real pixel to a point of the screen.
     Ratio,
+    /// Goes up by one when a finger or the mouse goes down: a turn may be about to begin.
+    Touched,
     Name,
     Count = In::Name as isize + MOST_LETTERS as isize,
 }

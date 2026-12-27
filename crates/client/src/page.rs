@@ -686,6 +686,8 @@ fn controls(document: &Document, window: &Window, canvas: &HtmlCanvasElement, sh
         }
     });
     let s = shared.clone();
+    listen(document, "pointerdown", move |_: MouseEvent| s.add(In::Touched, 1));
+    let s = shared.clone();
     let wheel = Closure::<dyn FnMut(web_sys::WheelEvent)>::new(move |e: web_sys::WheelEvent| {
         e.prevent_default();
         s.add(In::Wheel, (-e.delta_y()).clamp(-300.0, 300.0) as i32);

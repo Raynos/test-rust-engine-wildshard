@@ -67,6 +67,10 @@ const NEAR: f32 = 0.1;
 const PLANT_ERROR: f32 = 6.0;
 /// Seconds from one picture to the next on most screens.
 const BEAT: f32 = 1.0 / 60.0;
+/// Nobody knows of a turn before its first picture, and the world for that is drawn already. But a finger goes down a moment
+/// before it moves: for so many milliseconds the world looks further, by these radians across and up.
+const TOUCHED_MS: f64 = 500.0;
+const TOUCHED: [f32; 2] = [0.045, 0.02];
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
 /// Groups of shader text kept ready to use.
@@ -354,6 +358,8 @@ struct App {
     whole_ago: u32,
     /// The camera of the frame before.
     was_at: Option<(WorldPos, Quat)>,
+    /// `In::Touched` as it was, and when it last went up.
+    touched: (i32, f64),
     /// Where the lift or ferry was that carried them in the frame before.
     was_on: Option<Vec3>,
     /// `Params::early`, or what a test says.
@@ -1450,6 +1456,12 @@ impl App {
         let off = (self.between as f32 - 1.0) / (self.between as f32 + 1.0) * 1.5;
         let [ahead, step] = [rotation * Vec3::NEG_Z, at.from(here)].map(|v| turn.inverse() * v);
         let beside = [(ahead.x.abs(), step.x), (ahead.y.abs(), step.y)].map(|(a, s)| (a + s.abs() / 3.0) * off);
+        let touched = self.shared.load(In::Touched);
+        if touched != self.touched.0 {
+            self.touched = (touched, raf);
+        }
+        let least = if raf - self.touched.1 < TOUCHED_MS { TOUCHED } else { [0.0; 2] };
+        let beside = [beside[0].max(least[0]), beside[1].max(least[1])];
         let fov_y = wider(view.fov_y, width as f32 / height as f32, beside);
         let next = View { cell: at.cell, pos: at.pos, rotation, fov_y, ..view };
         let moved = if moves { r.draw_between(&view) } else { None };
@@ -2223,6 +2235,7 @@ async fn run(
         between: params.between,
         whole_ago: 0,
         was_at: None,
+        touched: (0, f64::NEG_INFINITY),
         was_on: None,
         early: params.early,
         detail_from: None,
