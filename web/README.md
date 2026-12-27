@@ -159,6 +159,8 @@ repeats what they say.
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
 | `loaders`       | 4        | Workers that load, 1 to 4; in Safari's engine  |
 |                 |          | 1 on phones, tablets and in low graphics       |
+| `rests`         | 0        | After so many seconds without work all loaders |
+|                 |          | but one end, until there is work. 0: never     |
 | `gently`        | 0        | 1: at most 4 requests of 4 MB go ahead, and    |
 |                 |          | none beside what is wanted; in Safari's engine |
 |                 |          | 1 on phones, tablets and in low graphics       |

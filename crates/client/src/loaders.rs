@@ -1,21 +1,24 @@
 //! The workers that load zones, as the drawing worker sees them: it starts them, asks them, hears their
 //! answers and finds out when one has died. All but the first can be replaced: what was asked and not
 //! answered is asked anew, and only a report says so. The first one downloads and writes to disk for all,
-//! so without it loading can't go on.
+//! so without it loading can't go on. It is also the one that stays when the others end for lack of work: `rest`
+//! says when.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gpu::js::{get, message, obj};
+use gpu::js::{get, message, now_ms, obj};
 use js_sys::{Array, Function, Uint32Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{MessageChannel, MessageEvent, MessagePort, Worker};
 
+use crate::hands::{Answer, Asked, Book, Hands};
 use crate::lives::Lives;
 use crate::loader::ALIVE;
 use crate::params::Params;
+use crate::rest::{self, Rest, Turn};
 use crate::spawn_worker;
 
 /// More would only wait for the same disk, network and processor. `Now::LoaderMs` has a place for each.
@@ -29,6 +32,8 @@ const AGAIN: u32 = 0;
 const STUCK_S: f64 = 3.0;
 /// How often somebody looks for such questions, in seconds.
 const STUCK_LOOK_S: f64 = 0.5;
+/// Loaders start again one after another, so many seconds apart: each costs a picture a little time.
+const APART_S: f64 = 0.1;
 /// Room for so many open questions from the start.
 const ROOM: usize = 2048;
 
@@ -58,7 +63,9 @@ struct Start {
     /// Where they leave work for each other.
     board: JsValue,
     /// Makes ways to the loading screen, if there is one.
-    steps: Option<Box<dyn Fn() -> MessagePort>>,
+    steps: Option<Box<dyn Fn(u32) -> MessagePort>>,
+    /// `Params::rests`, where they can.
+    rests: Option<f64>,
 }
 
 impl Start {
@@ -71,7 +78,7 @@ impl Start {
         lines: Array,
         instead: Option<&str>,
     ) -> Result<Worker, String> {
-        let port = self.steps.as_ref().map(|more| more());
+        let port = self.steps.as_ref().map(|more| more(share));
         let given = lines
             .iter()
             .chain(port.iter().chain(&line).map(JsValue::from));
@@ -114,6 +121,9 @@ impl Loading {
             shares,
             board: crate::jobs::board(shares),
             steps: steps.dyn_ref::<MessagePort>().map(split),
+            // The app's threads share one memory, and without a world file the first one can't do it all.
+            rests: Some(p.rests)
+                .filter(|&s| s > 0.0 && world.is_some() && cfg!(target_arch = "wasm32")),
         };
         let (mut workers, first) = (Vec::new(), Array::new());
         let later = Later::default();
@@ -128,7 +138,7 @@ impl Loading {
                 _ => Array::new(),
             };
             let worker = start.spawn(share, line, all, None)?;
-            first.push(&opened(&worker, share, later.clone()));
+            first.push(&opened(&worker, share, later.clone(), LOOKS));
             workers.push(worker);
         }
         Ok(Loading {
@@ -144,10 +154,13 @@ impl Loading {
 const LOOK_MS: i32 = 5_000;
 /// One that hasn't said a word after so many times won't. A page that was asleep has only missed them.
 const LOOKS: u32 = 6;
+/// The same for one that starts again and hasn't even begun. Nothing has to be downloaded for that.
+const LOOKS_AGAIN: u32 = 2;
 
 /// Settles with the message that a loader sends once its zones are open. Without somebody who
-/// listens for errors, one that fails for lack of memory would leave the page waiting for ever.
-fn opened(worker: &Worker, share: u32, later: Later) -> js_sys::Promise {
+/// listens for errors, one that fails for lack of memory would leave the page waiting for ever. `begins`: after so
+/// many looks it has to have begun.
+fn opened(worker: &Worker, share: u32, later: Later, begins: u32) -> js_sys::Promise {
     js_sys::Promise::new(&mut |done, refuse| {
         let later = later.clone();
         let fail = Rc::new(move |why: &str| {
@@ -186,8 +199,9 @@ fn opened(worker: &Worker, share: u32, later: Later) -> js_sys::Promise {
         let worker = worker.clone();
         spawn_local(async move {
             while let Some(times) = silent.get() {
-                if times >= LOOKS {
-                    let s = LOOKS * LOOK_MS as u32 / 1000;
+                let most = if started.get() { LOOKS } else { begins };
+                if times >= most {
+                    let s = most * LOOK_MS as u32 / 1000;
                     return match started.get() {
                         true => fail(&format!("broke: not a word for {s} s")),
                         false => fail(&format!("didn't start within {s} s")),
@@ -201,12 +215,12 @@ fn opened(worker: &Worker, share: u32, later: Later) -> js_sys::Promise {
     })
 }
 
-/// Makes more ports that all lead to `to`, and hear everything it says.
-fn split(to: &MessagePort) -> Box<dyn Fn() -> MessagePort> {
-    let ours: Rc<RefCell<Vec<MessagePort>>> = Rc::default();
+/// Makes a port for each loader. All of them lead to `to`, and hear everything it says.
+fn split(to: &MessagePort) -> Box<dyn Fn(u32) -> MessagePort> {
+    let ours: Rc<RefCell<HashMap<u32, MessagePort>>> = Rc::default();
     let (all, out) = (ours.clone(), to.clone());
     let down = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-        for p in all.borrow().iter() {
+        for p in all.borrow().values() {
             let _ = p.post_message(&e.data());
         }
     });
@@ -216,25 +230,14 @@ fn split(to: &MessagePort) -> Box<dyn Fn() -> MessagePort> {
         let _ = out.post_message(&e.data());
     });
     let hear = up.into_js_value().unchecked_into::<Function>();
-    Box::new(move || {
+    Box::new(move |share| {
         let both = MessageChannel::new().expect_throw("a browser with workers has channels");
         both.port1().set_onmessage(Some(&hear));
-        ours.borrow_mut().push(both.port1());
+        if let Some(old) = ours.borrow_mut().insert(share, both.port1()) {
+            old.close();
+        }
         both.port2()
     })
-}
-
-/// A question by its turn and its ticket.
-type Question = (u32, u32);
-
-struct Asked {
-    /// The loader that it went to.
-    of: usize,
-    ask: Array,
-    /// On the loaders' `clock`.
-    at: f64,
-    /// It is counted among the stuck ones.
-    is_stuck: bool,
 }
 
 pub struct Loaders {
@@ -245,7 +248,7 @@ pub struct Loaders {
     /// How often each was replaced.
     replaced: RefCell<Vec<u32>>,
     /// Whom each question went to that has no answer yet.
-    asked: RefCell<HashMap<Question, Asked>>,
+    asked: RefCell<Book<Array>>,
     /// Seconds, without those in which the page slept.
     clock: Cell<f64>,
     looked: Cell<f64>,
@@ -258,6 +261,15 @@ pub struct Loaders {
     told: RefCell<JsValue>,
     /// One died that nobody can replace.
     is_over: Cell<bool>,
+    rest: RefCell<Rest>,
+    /// Who has ended because there was nothing to do, until it is there again.
+    hands: Hands,
+    /// Those of them that start next, how many are just starting, and when the last one began.
+    due: RefCell<Vec<usize>>,
+    starting: Cell<u32>,
+    started_at: Cell<f64>,
+    /// Something was asked since the last frame.
+    is_asked: Cell<bool>,
 }
 
 impl Loaders {
@@ -273,7 +285,7 @@ impl Loaders {
             workers: RefCell::new(l.workers),
             lives: RefCell::new(Lives::new(count)),
             replaced: RefCell::new(vec![0; count]),
-            asked: RefCell::new(HashMap::with_capacity(ROOM)),
+            asked: RefCell::new(Book::new(ROOM)),
             clock: Cell::default(),
             looked: Cell::default(),
             stuck: Cell::default(),
@@ -281,7 +293,23 @@ impl Loaders {
             hear: Box::new(hear),
             told: RefCell::new(JsValue::UNDEFINED),
             is_over: Cell::default(),
+            rest: RefCell::new(Rest::new(None)),
+            hands: Hands::new(count),
+            due: RefCell::default(),
+            starting: Cell::default(),
+            started_at: Cell::default(),
+            is_asked: Cell::default(),
         });
+        // Without a script that fits for the whole visit nobody could start again, so then nobody ends.
+        #[cfg(target_arch = "wasm32")]
+        if all.start.rests.is_some() && count > 1 {
+            let me = all.clone();
+            spawn_local(async move {
+                if let Ok(true) = crate::start::keep_script().await {
+                    me.rest.replace(Rest::new(me.start.rests));
+                }
+            });
+        }
         (0..count).for_each(|i| all.listen(i));
         for (i, said) in l.later.take() {
             all.says(i, said);
@@ -311,16 +339,19 @@ impl Loaders {
     fn says(&self, i: usize, said: JsValue) {
         if let Some(answer) = said.dyn_ref::<Array>() {
             let n = |i| answer.get(i).as_f64().unwrap_or(0.0) as u32;
-            let asked = self.asked.borrow_mut().remove(&(n(0), n(1)));
-            // Its bytes would keep others from lying where the card can read them.
-            if cfg!(feature = "native") && asked.is_none() {
-                return; // nobody waits for it any more
+            match self.asked.borrow_mut().answered((n(0), n(1))) {
+                Answer::Second => return,
+                // Its bytes would keep others from lying where the card can read them.
+                Answer::Nobodys if cfg!(feature = "native") => return,
+                _ => {}
             }
         } else if let Some(kinds) = get(&said, "kinds").dyn_ref::<Array>() {
             // One without its plants counts only when they are there, so whoever takes over opens it anew.
             let kinds = kinds.iter().filter(|k| !get(k, "bare").is_truthy());
             let kinds = kinds.filter_map(|k| get(&k, "kind").as_f64());
             self.open.borrow_mut().extend(kinds.map(|k| k as u32));
+        } else if let Some(may) = get(&said, "may_rest").as_bool() {
+            return self.rest.borrow_mut().may(may);
         }
         (self.hear)(i, said);
     }
@@ -328,7 +359,8 @@ impl Loaders {
     /// Sends a question about a kind of zone, as `loader::start` has it, to whoever has that kind.
     pub fn ask(&self, kind: u32, ask: Array) {
         let workers = self.workers.borrow();
-        let i = kind as usize % workers.len();
+        let i = self.hands.of(kind as usize);
+        self.is_asked.set(true);
         // One that is starting hears nothing yet. It gets all of them as soon as it can.
         if self.lives.borrow().is_there(i) {
             let _ = workers[i].post_message(&ask);
@@ -338,11 +370,12 @@ impl Loaders {
         let key = (n(0), n(1));
         let asked_now = Asked {
             of: i,
+            kind: kind as usize,
             ask,
             at: self.clock.get(),
             is_stuck: false,
         };
-        asked.insert(key, asked_now);
+        asked.open.insert(key, asked_now);
     }
 
     /// Something for the first one, which downloads.
@@ -352,7 +385,7 @@ impl Loaders {
 
     /// A question that was asked already has another rank now. Whoever takes over later hears only that one.
     pub fn sooner(&self, [turn, ticket]: [u32; 2], rank: f32) {
-        if let Some(a) = self.asked.borrow().get(&(turn, ticket)) {
+        if let Some(a) = self.asked.borrow().open.get(&(turn, ticket)) {
             a.ask.set(6, rank.into());
             if self.lives.borrow().is_there(a.of) {
                 let news = Array::of3(&turn.into(), &ticket.into(), &rank.into());
@@ -371,7 +404,7 @@ impl Loaders {
 
     /// Nobody waits for this answer any more.
     pub fn give_up(&self, turn: u32, ticket: u32) {
-        if let Some(a) = self.asked.borrow_mut().remove(&(turn, ticket)) {
+        if let Some(a) = self.asked.borrow_mut().open.remove(&(turn, ticket)) {
             let _ =
                 self.workers.borrow()[a.of].post_message(&Array::of2(&turn.into(), &ticket.into()));
         }
@@ -387,7 +420,7 @@ impl Loaders {
         self.looked.set(now);
         let (mut count, mut longest) = self.stuck.get();
         let old = count;
-        for a in self.asked.borrow_mut().values_mut() {
+        for a in self.asked.borrow_mut().open.values_mut() {
             // What came over the line until now may be what it waited for.
             if comes {
                 a.at = now;
@@ -405,13 +438,145 @@ impl Loaders {
         }
     }
 
+    /// Ends the loaders that nobody needs, and starts them again. `hurry`: see `rest::Now`.
+    fn look_who_rests(self: &Rc<Self>, dt: f64, hurry: bool) {
+        if !self.rest.borrow().is_on() {
+            return;
+        }
+        let clock = self.clock.get();
+        let now = {
+            let asked = &self.asked.borrow().open;
+            let since = asked.values().map(|a| a.at).fold(clock, f64::min);
+            // One that is starting counts as work, so nobody ends before it is there.
+            let is_starting = self.starting.get() > 0 || !self.due.borrow().is_empty();
+            rest::Now {
+                open: asked.len(),
+                longest: clock - since,
+                asked: self.is_asked.take(),
+                hurry: hurry || is_starting,
+            }
+        };
+        let turn = self.rest.borrow_mut().pass(dt, now);
+        match turn {
+            Some(Turn::Ask) => self.tell_first(&obj(&[("may_rest", true.into())])),
+            Some(Turn::End) => self.end_others(),
+            Some(Turn::Start) => {
+                let count = self.workers.borrow().len();
+                let all = (1..count).rev().filter(|&i| self.hands.has_ended(i));
+                self.due.borrow_mut().extend(all);
+            }
+            None => {}
+        }
+        if clock - self.started_at.get() < APART_S {
+            return;
+        }
+        let next = self.due.borrow_mut().pop();
+        if let Some(i) = next {
+            self.started_at.set(clock);
+            self.start_again(i);
+        }
+    }
+
+    fn kinds_open(&self) -> JsValue {
+        let open = self.open.borrow().iter().copied().collect::<Vec<_>>();
+        Uint32Array::from(&open[..]).into()
+    }
+
+    /// No question is open now, so none of them has anything in its hands.
+    fn end_others(&self) {
+        for (i, worker) in self.workers.borrow().iter().enumerate().skip(1) {
+            worker.set_onmessage(None);
+            worker.set_onerror(None);
+            worker.terminate();
+            self.hands.ends(i);
+            self.lives.borrow_mut().ended(i);
+        }
+        self.asked.borrow_mut().others_ended();
+        self.tell_first(&obj(&[("ended", self.kinds_open())]));
+        web_sys::console::debug_1(&"all loaders but one have ended".into());
+    }
+
+    /// Until it is there, the first one goes on with its work.
+    fn start_again(self: &Rc<Self>, i: usize) {
+        self.starting.set(self.starting.get() + 1);
+        let me = self.clone();
+        spawn_local(async move {
+            #[cfg(target_arch = "wasm32")]
+            let fits = crate::start::script_fits().await;
+            #[cfg(not(target_arch = "wasm32"))]
+            let fits = true;
+            let begun = match fits {
+                true => me.spawn_again(i),
+                false => Err("the server has another release now".into()),
+            };
+            let begun = match begun {
+                Ok(begun) => begun.await.map_err(|e| message(&e)),
+                Err(e) => Err(e),
+            };
+            me.starting.set(me.starting.get() - 1);
+            match begun {
+                Ok(_) => me.is_there_again(i),
+                Err(e) => me.didnt_start(i, &e),
+            }
+        });
+    }
+
+    /// Settles when it is there.
+    fn spawn_again(&self, i: usize) -> Result<JsFuture, String> {
+        let began = now_ms();
+        let line = MessageChannel::new().map_err(|e| message(&e))?;
+        let share = i as u32;
+        let worker = self
+            .start
+            .spawn(share, Some(line.port2()), Array::new(), None)?;
+        let begun = opened(&worker, share, Later::default(), LOOKS_AGAIN);
+        self.workers.borrow_mut()[i] = worker;
+        let news = obj(&[("line", line.port1().into()), ("share", share.into())]);
+        let sent =
+            self.workers.borrow()[0].post_message_with_transfer(&news, &Array::of1(&line.port1()));
+        sent.map_err(|e| message(&e))?;
+        let took = now_ms() - began;
+        web_sys::console::debug_1(&format!("loader {i} starts again, {took:.2} ms").into());
+        Ok(begun.into())
+    }
+
+    /// It takes its kinds back, with all that is open of them. It tells the first one itself: see `hands`.
+    fn is_there_again(self: &Rc<Self>, i: usize) {
+        let began = now_ms();
+        self.listen(i);
+        self.lives.borrow_mut().heard(i);
+        self.hands.is_there(i);
+        let workers = self.workers.borrow();
+        let _ = workers[i].post_message(&self.told.borrow());
+        let _ = workers[i].post_message(&obj(&[("known", self.kinds_open())]));
+        for ask in self.asked.borrow_mut().goes_back(&self.hands, i) {
+            let _ = workers[i].post_message(&ask);
+        }
+        let took = now_ms() - began;
+        web_sys::console::debug_1(&format!("loader {i} is there again, {took:.2} ms").into());
+    }
+
+    /// Everything goes on without it, only slower.
+    fn didnt_start(&self, i: usize, why: &str) {
+        web_sys::console::warn_1(&format!("loader {i} didn't start again: {why}").into());
+        let worker = &self.workers.borrow()[i];
+        worker.set_onmessage(None);
+        worker.set_onerror(None);
+        worker.terminate();
+        self.due.borrow_mut().clear();
+        self.rest.borrow_mut().failed();
+        #[cfg(target_arch = "wasm32")]
+        crate::start::refuse_script();
+    }
+
     /// Nobody waits any more for what was asked before this turn.
     pub fn forget(&self, turn: u32) {
-        self.asked.borrow_mut().retain(|q, _| q.0 >= turn);
+        self.asked.borrow_mut().forget(turn);
     }
 
     /// `dt` seconds have passed, and something `comes` over the line or not. Returns why loading can't go on, once.
-    pub fn look_after(self: &Rc<Self>, dt: f32, comes: bool) -> Option<String> {
+    /// `hurry`: see `rest::Now`.
+    pub fn look_after(self: &Rc<Self>, dt: f32, comes: bool, hurry: bool) -> Option<String> {
         self.clock.set(self.clock.get() + dt as f64);
         self.look_for_stuck(comes);
         for i in self.lives.borrow_mut().pass(dt) {
@@ -420,6 +585,7 @@ impl Loaders {
         if self.is_over.get() {
             return None;
         }
+        self.look_who_rests(dt as f64, hurry);
         let (i, why) = self.lives.borrow_mut().dead()?;
         // Without a world file nobody downloads for the others, and none can be replaced.
         let may = i > 0 && self.start.world.is_string();
@@ -453,7 +619,7 @@ impl Loaders {
         let sent =
             self.workers.borrow()[0].post_message_with_transfer(&news, &Array::of1(&line.port1()));
         sent.map_err(|e| message(&e))?;
-        let begun = JsFuture::from(opened(&worker, i as u32, Later::default()));
+        let begun = JsFuture::from(opened(&worker, i as u32, Later::default(), LOOKS));
         self.workers.borrow_mut()[i] = worker;
         let me = self.clone();
         spawn_local(async move {
@@ -464,7 +630,7 @@ impl Loaders {
             me.lives.borrow_mut().heard(i);
             let worker = me.workers.borrow()[i].clone();
             let _ = worker.post_message(&me.told.borrow());
-            for a in me.asked.borrow().values().filter(|a| a.of == i) {
+            for a in me.asked.borrow().open.values().filter(|a| a.of == i) {
                 let _ = worker.post_message(&a.ask);
             }
         });

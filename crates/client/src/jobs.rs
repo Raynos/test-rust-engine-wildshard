@@ -229,6 +229,18 @@ impl Jobs {
         self.board.iter().for_each(|b| b.has_open(bytes));
     }
 
+    /// The other loaders have ended.
+    pub fn others_ended(&self) {
+        self.board.iter().for_each(Board::others_ended);
+    }
+
+    /// What waits here about these zones goes. Returns the questions.
+    pub fn drop_those(&self, is_its: impl Fn(usize) -> bool) -> Vec<Array> {
+        let lists = [&self.ready, &self.left];
+        let gone = lists.map(|l| l.borrow_mut().extract_if(.., |r| is_its(r.kind)).collect::<Vec<_>>());
+        gone.into_iter().flatten().map(|r| r.ask).collect()
+    }
+
     /// Bytes of zones that the others have open, if they can say so.
     pub fn others_have_open(&self) -> Option<u64> {
         self.board.as_ref().map(Board::others_have_open)

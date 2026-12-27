@@ -38,6 +38,14 @@ impl Lives {
         self.0[worker].why.get_or_insert_with(why);
     }
 
+    /// It ends because nobody needs it now.
+    pub fn ended(&mut self, worker: usize) {
+        self.0[worker] = Life {
+            is_gone: true,
+            ..Life::default()
+        };
+    }
+
     pub fn is_there(&self, worker: usize) -> bool {
         !self.0[worker].is_gone
     }
@@ -108,6 +116,20 @@ mod tests {
         assert_eq!(l.dead(), Some((3, last.into())));
         assert_eq!(l.dead(), None);
         assert!(!l.is_there(3) && l.is_there(0));
+    }
+
+    #[test]
+    fn one_that_was_ended_isnt_dead() {
+        let mut l = Lives::new(2);
+        l.ended(1);
+        for _ in 0..100 {
+            assert!(!l.pass(1.0).contains(&1));
+            l.heard(0);
+            assert_eq!(l.dead(), None);
+        }
+        assert!(!l.is_there(1));
+        l.heard(1);
+        assert!(l.is_there(1), "it started again");
     }
 
     #[test]
