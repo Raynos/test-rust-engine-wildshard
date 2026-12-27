@@ -12,7 +12,7 @@ type Climb = { id: string; kind: 'wall' | 'ladder'; x: number; z: number; nx: nu
 const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert, INDOORS, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }, { doors }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts'), import('./src/doors.ts')]);
+  const [{ buildRoom }, { convert, INDOORS, PLACES }, { pictures }, { cloudPicture }, { meadow }, { movers }, { walls, rim }, { solids }, { fewer }, { doors }, { beyond }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/cards.ts'), import('./src/meadow.ts'), import('./src/movers.ts'), import('./src/edge.ts'), import('./src/solids.ts'), import('./src/fewer.ts'), import('./src/doors.ts'), import('./src/beyond.ts')]);
   const room = await buildRoom(), maps = pictures(room), light = room.light.spaces;
   if (room.trouble.length || room.missing.length) throw new Error(`cratefall: ${[...room.trouble, ...room.missing].join('; ')}`);
   for (const [k, want] of Object.entries(SKY)) { const got = (room.light.sky as Record<string, any>)[k]; if ([want].flat().some((v: number, i: number) => Math.abs(v - [got].flat()[i]) > 2e-4)) throw new Error(`cratefall: shaders/sky.ts says ${k} is ${want}, the room at this hour says ${got}`); }
@@ -22,7 +22,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     const space: Space = (spaces[p] = p === 'outside' ? zone : zone.space(p)), l = light[p];
     space.sun({ towards: l.towards, colour: plain(l.sun) }); space.ambient(plain(l.up), plain(l.down)); space.exposure(l.exposure); space.glow(.32); space.grade(roomGrade(l));
     if (p === 'outside') {
-      space.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground), shader: surface(sky, { noise: maps.world.noise, cards: cloudPicture(room.scene, room.light.sky) }) });
+      space.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground) });
       space.fog({ colour: plain(HAZE.colour), low: { density: HAZE.low, height: HAZE.height }, most: HAZE.most, sun: { colour: plain(HAZE.sun), power: HAZE.power } });
     } else {
       space.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground) });
@@ -30,12 +30,16 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
     }
     space.add(worlds[p]);
   }
+  {
+    const l = light.outside, { picture, wall, tall } = beyond(zone, room, maps);
+    zone.sky({ zenith: plain(l.zenith), horizon: plain(l.horizon), ground: plain(l.ground), shader: surface(sky, { noise: maps.world.noise, cards: cloudPicture(room.scene, room.light.sky), country: picture, wall, tall }) });
+  }
   zone.halo(plain(room.light.sky.horizon));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-10, 3, 1.5], 1.541, 0.08); zone.music(114.2856875);
   zone.underfoot('land');
   zone.hero('rook'); zone.tryLook({ frame: { dark: .166, from: .2 } });
-  const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds);
+  const { report, land, loose, dress, material, picture, board } = convert(room, maps, worlds, spaces);
   const moving = movers(zone, spaces, room, loose, dress);
   for (const p of PLACES) if (p !== 'outside') { const f = fewer(worlds[p], INDOORS); moving.push(`${p}: ${f.things} little things in ${f.shapes} shapes, ${f.more} triangles more`); }
   meadow(zone, room, maps.world.noise, material(grass, { base: picture(room.tufts) }, { side: 'double', alpha: 'mask', cutoff: .36 }));
@@ -57,7 +61,7 @@ export default defineZone({ slug: 'cratefall', name: 'Cratefall', seed: 5447, so
   zone.loss('people, robots, enemies, quests and what they need');
   zone.loss('the eye that adapts, sun shafts, vignette, sharpening, grain and shade in creases drawn over the finished picture');
   zone.loss('worn pale edges on what is built; streaks of lamps on wet ground in the open');
-  zone.loss('the hills, firs and yards the room paints beyond its square');
+  zone.loss('the firs, lights and traffic beyond the square; its hills, yard and mountains are a picture in the sky');
   zone.spawn([-30, .1, 6], Math.PI / 2);
   if (process.env.CRATEFALL_TELL) { console.log(moving.join('\n')); console.log(stood); console.table(report); console.table(lifted); const sum = Object.values(report).reduce((s, r) => [s[0] + r.stored, s[1] + r.placed], [0, 0]); console.log('triangles stored', sum[0], 'placed', sum[1]); }
 });

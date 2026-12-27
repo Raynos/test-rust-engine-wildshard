@@ -1,7 +1,7 @@
 // Date palms and reeds, from the room's src/world/dressing/groveLight.ts: cut trunks, whole fronds from a picture, loose leaflets, dates and reeds.
 import type { Texture } from 'three';
-import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
-import { AMBS, SUNC, WIND, f } from './common.ts';
+import { aroundWgsl, surface, wgsl, type Around, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { AMBS, SKYH, SKYZ, SUNC, WIND, f } from './common.ts';
 
 const wind = `vec2f(${f(WIND.x)}, ${f(WIND.z)})`;
 /** `aPalm`: how far it bends, its own beat, how loose it hangs, and how much sun the land alone lets through to it (src/hill.ts): that much shines through a leaf. A gust crosses the whole basin. */
@@ -96,8 +96,8 @@ fn surface_dunes_casting(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 
 /** The well's two pools (src/world/dressing/water.ts). `aDepth` is the metres of water under a point. */
 export const pool: Shader = wgsl({
-  name: 'dunes_pool', params: { shallow: '#3fa39a', deep: '#0d3b46' }, textures: ['noise'], extra: ['aDepth'],
-  code: /* wgsl */ `
+  name: 'dunes_pool', params: { shallow: '#3fa39a', deep: '#0d3b46', wall: [0, 0, 1, 1], tall: [0, 1, 0.01, 0] }, textures: ['noise', 'round'], extra: ['aDepth'],
+  code: /* wgsl */ `${aroundWgsl('dunes_pool', 'round')}
 fn surface_dunes_pool(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let V = p.view; let L = z.sun_dir.xyz; let SUNC = ${SUNC}; let d = max(0.0, p.extra.x); let wind = ${f(0.48 + 0.59 * WIND.gust)}; let t = p.time * ${f(0.78 + 0.24 * (0.48 + 0.59 * WIND.gust))}; const w = ${wind}; let al = vec2f(-w.y, w.x); let q0 = vec2f(dot(p.pos.xz, w), dot(p.pos.xz, al));
   let dx = p.ddx_pos.xz; let dy = p.ddy_pos.xz; let n1 = ws_tex(m, $noise, q0 * 0.089 - vec2f(0.024, 0.009) * t, dx * 0.089, dy * 0.089).rgb; let n2 = ws_tex(m, $noise, q0 * 0.32 + vec2f(-0.033, 0.027) * t, dx * 0.32, dy * 0.32).rgb; let n3 = ws_tex(m, $noise, p.pos.xz * 0.971 + vec2f(-0.055, 0.021) * t, dx * 0.971, dy * 0.971).rgb;
@@ -107,11 +107,14 @@ fn surface_dunes_pool(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let ndv = max(dot(N, V), 0.0); let fres = 0.045 + 0.88 * pow(1.0 - ndv, 4.4); let sd = max(dot(reflect(-V, N), L), 0.0); let light = ${AMBS} * 0.78 + SUNC * max(0.045, L.y) * p.sun * 0.77;
   let trans = exp(-vec3f(2.46, 1.04, 1.18) * d * (1.0 + 0.97 * smoothstep(0.49, 1.15, d)) / max(0.72, ndv)); let ca = (1.0 - smoothstep(0.015, 0.071, abs(0.5 - mix(n3.b, n2.r, 0.49)))) * smoothstep(0.37, 0.66, n1.r) * p.sun;
   let body = mix($deep * light * 1.28, $shallow * light * (0.6 + 1.07 * n3.r + 0.35 * n2.b) + SUNC * ca * 0.113, trans);
-  var s: Surface; s.color = mix(body, ws_screen(p, sl * 0.5) * 0.79, fres) + SUNC * (pow(sd, 4200.0) * 24.0 + pow(sd, 220.0) * 0.085) * p.sun; s.alpha = mix(1.0 - exp(-d * 3.8), 1.0, fres) * smoothstep(0.0, 0.048, d); s.nrm = N; s.rough = 0.1; s.glow = vec3f(0.0); s.metal = 0.0; s.lit = 1.0; return s;
+  // The room draws grove, houses and bank once more upside down for this; here they are a picture (src/convert.ts), pulled about by the ripples as little as there.
+  let R = reflect(-V, N); let sky = mix(${SKYH}, ${SKYZ}, pow(clamp(abs(R.y), 0.0, 1.0), 0.43)) * 0.79; let Rm = reflect(-V, normalize(vec3f(sl.x * 0.2, 1.0, sl.y * 0.2)));
+  let stands = dunes_pool_around(m, p.pos, vec3f(Rm.x, max(Rm.y, 0.005), Rm.z), $wall, $tall, length(p.ddx_pos) / max(p.dist, 1.0));
+  var s: Surface; s.color = mix(body, mix(sky, stands.rgb, stands.a), fres) + SUNC * (pow(sd, 4200.0) * 24.0 + pow(sd, 220.0) * 0.085) * p.sun * (1.0 - stands.a); s.alpha = mix(1.0 - exp(-d * 3.8), 1.0, fres) * smoothstep(0.0, 0.048, d); s.nrm = N; s.rough = 0.1; s.glow = vec3f(0.0); s.metal = 0.0; s.lit = 1.0; return s;
 }` });
 
 export const barkMaterial = (noise: Texture, crown: number): SurfaceMaterial => surface(bark, { noise, crown }, { name: crown ? 'palm crown' : 'palm trunk', side: 'double' });
 export const frondMaterial = (spray: Texture): SurfaceMaterial => surface(frond, { spray }, { name: 'palm frond', alpha: 'mask', cutoff: 0.36, side: 'double' });
 export const greenMaterial = (noise: Texture, kind: number): SurfaceMaterial => surface(green, { noise, kind }, { name: `palm ${['dates', 'leaflets', 'stalks', 'blossom', 'reeds', 'reed heads', 'reed roots'][kind - 3]}`, side: 'double' });
 export const castingMaterial = (noise: Texture, kind: number, hue: import('three').Color, foot: number): SurfaceMaterial => surface(casting, { noise, kind, hue, foot }, { name: `tower ${kind} ${hue.getHexString()}` });
-export const poolMaterial = (noise: Texture, shallow: import('three').Color, deep: import('three').Color): SurfaceMaterial => surface(pool, { noise, shallow, deep }, { name: 'pool', alpha: 'blend', screen: 'mirror' });
+export const poolMaterial = (noise: Texture, shallow: import('three').Color, deep: import('three').Color, bank: Around): SurfaceMaterial => surface(pool, { noise, shallow, deep, round: bank.picture, wall: bank.wall, tall: bank.tall }, { name: 'pool', alpha: 'blend' });

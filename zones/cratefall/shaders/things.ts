@@ -1,5 +1,6 @@
 // Everything that isn't the room's one world paint: plain painted parts, cloth, herbs, stones, water, the hoverboard, lights and grass.
-import { shader } from './common.ts';
+import { aroundWgsl } from '@engine2/sdk';
+import { shader, v3 } from './common.ts';
 import { ARENA, HALL_GLAZING } from '../src/room/world/layout.ts';
 
 const LIT = ['noise', 'clouds', 'lit', 'end'] as const;
@@ -145,8 +146,8 @@ fn surface_board(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 }` });
 /** Open water. extra: metres of water over the bed. */
 export const water = shader({
-  name: 'water', uses: ['end'], textures: ['noise'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], bed: [.021, .063, .074], dye: [.5, .2, .24], bank: [.2, .17, .11], banks: 0 },
-  code: `
+  name: 'water', uses: ['end'], textures: ['noise', 'round'], extra: ['aDeep'], params: { shallow: [.14, .19, .13], shore: 0, bed: [.021, .063, .074], dye: [.5, .2, .24], wall: [0, 0, 1, 1], tall: [0, 1, .01, 0], air: [.5, .5, .5] },
+  code: `${aroundWgsl('water', 'round')}
 fn @r(m: MaterialRow, p: PixelIn, s: f32, o: vec2f) -> vec4f { return ws_tex(m, $noise, p.pos.xz * s + o * p.time, p.ddx_pos.xz * s, p.ddy_pos.xz * s); }
 /** The net of light on the bed: where two drifting fields of the noise are equal (the room's gfx/caustics.ts). */
 fn @net(m: MaterialRow, p: PixelIn, q: vec2f, soft: f32) -> f32 {
@@ -172,10 +173,10 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let through = max(d, 0.0) / max(p.view.y, .2);
   let pass_ = exp(-through * $dye);
   let keep = dot(pass_, vec3f(.3333));
-  let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.13 + .7 * day) * (.94 + .1 * n1.g));
+  let body = mix($shallow, $bed, 1.0 - exp(-through * .5)) * ((.15 + .85 * day) * (.94 + .1 * n1.g));
   // The bed: sand at the edge, blue-green silt from 2.5 m down, and the net that the ripples throw on it. What stands
   // behind shows with one opacity for all colours, so what each colour has more or less of it is added here.
-  let bed = mix(vec3f(.3, .25, .17), vec3f(.069, .12, .143), smoothstep(.3, 2.5, d) * .8 * step(.001, $banks));
+  let bed = mix(vec3f(.3, .25, .17), vec3f(.069, .12, .143), smoothstep(.3, 2.5, d) * .8 * $shore);
   let light = z.sun_col.rgb * (z.sun_dir.y * p.sun * .3183);
   let soft = clamp(d / 5.0, 0.0, 1.0);
   let net = @net(m, p, q + (z.sun_dir.xz / max(z.sun_dir.y, .3) - p.view.xz / max(p.view.y, .3) * .7) * d, soft) * 1.25 - .22;
@@ -183,10 +184,13 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var a = 1.0 - keep;
   var c = max(body * (1.0 - pass_) + under * (pass_ - keep) + bed * light * pass_ * (net * smoothstep(0.0, .22, d) * (1.0 - soft * soft)), vec3f(0.0)) / max(a, .02);
   let shine = .025 + .975 * e * e * e * e * e;
-  let seen = mix(z.fog.rgb, sky, clamp(R.y * 1.7, 0.0, 1.0)) * (.82 + .22 * ws_tex(m, $noise, R.xz / (max(.16, R.y) + .15) * .19, vec2f(.02, 0.0), vec2f(0.0, .02)).b);
-  // what stands round it, mirrored: the room marches through its finished frame for this
-  let shore = (1.0 - smoothstep($banks * .55, $banks, R.y + .3 * (n2.r - .5) * $banks)) * step(.001, $banks);
-  let round_ = mix(seen, $bank * ((z.sun_col.rgb * .55 + z.amb_up.rgb) * .3183) * (.72 + .56 * n1.b), shore * .9);
+  let above = mix($air, sky, clamp(R.y * 1.7, 0.0, 1.0)) * (.82 + .22 * ws_tex(m, $noise, R.xz / (max(.16, R.y) + .15) * .19, vec2f(.02, 0.0), vec2f(0.0, .02)).b);
+  // What stands round it, mirrored. The room marches through its finished frame for this, here it is a picture (src/convert.ts). Far off a ripple
+  // is smaller than a pixel and its tilt averages out.
+  let tilt = .45 / (1.0 + p.dist * .05);
+  let Rm = reflect(-p.view, normalize(vec3f(rp.x * tilt, 1.0, rp.y * tilt)));
+  let stands = @around(m, p.pos, vec3f(Rm.x, max(Rm.y, .01), Rm.z), $wall, $tall, length(p.ddx_pos) / max(p.dist, 1.0));
+  let round_ = mix(above, stands.rgb, stands.a);
   let all = a + shine * (1.0 - a);
   c = (c * a * (1.0 - shine) + round_ * shine) / max(all, .02);
   a = all;

@@ -14,10 +14,10 @@ export const MOST = .86;
 const THICK = MOOD.fogDensity, FALL = 1 / 46, FLOOR = 4;
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k, dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const smooth = (a: number, b: number, v: number): number => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-interface Sight { e: number; y: number; d: number; dir: V3 }
+export interface Sight { e: number; y: number; d: number; dir: V3 }
 
-/** The room's: `atmoFog`. */
-function room(c: V3, { e, y, d, dir }: Sight): number[] {
+/** The room's: `atmoFog`. From `e` metres up to a point `y` up and `d` off. Its far country (src/beyond.ts) is painted through it. */
+export function room(c: V3, { e, y, d, dir }: Sight): number[] {
   const y0 = clamp(e - FLOOR, -30, 160), y1 = clamp(y - FLOOR, -30, 160), dy = (y1 - y0) * FALL, path = Math.exp(-y0 * FALL) * (Math.abs(dy) < .001 ? 1 - .5 * dy : (1 - Math.exp(-dy)) / dy);
   const flat = Math.hypot(dir[0], dir[2]) || 1e-5, low = Math.hypot(SUN_DIR[0], SUN_DIR[2]), s = Math.max(0, (dir[0] * SUN_DIR[0] + dir[2] * SUN_DIR[2]) / flat / low) ** 3 * .76 + .24 * Math.max(0, dot(dir, SUN_DIR)) ** 16;
   const basin = Math.exp(-Math.max(0, (y0 + y1) * .5) * .056), k = (.22 + .5 * basin) * (.67 + .33 * s), far = smooth(360, 1390, d), amount = mix(Math.min(MOST, 1 - Math.exp(-Math.max(0, d - 12) * THICK * (.3 + .7 * path))), 1, far);

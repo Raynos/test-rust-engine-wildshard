@@ -1,13 +1,13 @@
 // The room's sky (src/render/air.ts, clouds.ts) at the zone's one hour, and its last colour step (src/render/post.ts).
-import { wgsl, type Shader } from '@engine2/sdk';
+import { aroundWgsl, wgsl, type Shader } from '@engine2/sdk';
 import { AMB_SKY, FOG, FOG_SUN, HORIZON, MOOD, STARS, SUN, WIND, ZENITH, f, v3 } from './common.ts';
 
 /** What the coming night takes from a thing in the sky. */
 const less = (k: number): string => (STARS ? ` * ${f(1 - k * STARS)}` : '');
 const wind = `vec2f(${f(WIND.x)}, ${f(WIND.z)})`;
 export const sky: Shader = wgsl({
-  name: 'dunes_sky', textures: ['cloud'],
-  code: /* wgsl */ `
+  name: 'dunes_sky', params: { wall: [0, 0, 1, 1], tall: [0, 1, 0.01, 0], wall2: [0, 0, 1, 1], tall2: [0, 1, 0.01, 0] }, textures: ['cloud', 'country', 'behind'],
+  code: /* wgsl */ `${aroundWgsl('dunes_sky', 'country')}${aroundWgsl('dunes_sky_behind', 'behind')}
 fn dunes_sky_rand(p: vec2f) -> f32 { var q = fract(p.xyx * vec3f(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn dunes_sky_at(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, s: vec2f) -> vec4f { return ws_tex(m, $cloud, uv, dx * s, dy * s); }
 fn dunes_sky_vapour(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> f32 {
@@ -69,11 +69,11 @@ fn surface_dunes_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
       c = mix(c, bodyC, edges * on * (0.49 + low * 0.18) * (1.0 - smoothstep(0.077, 0.24, d.y) * 0.72)${less(0.72)});
     }
   }
-  // Far country past the square: a rank of mesas in the haze and one of dunes before it. The room has them as land.
-  if (d.y < 0.085 && d.y > -0.03) {
-    let u = atan2(d.z, d.x) / 6.2831853; let none = vec2f(0.0); let far = ws_tex(m, $cloud, vec2f(u * 5.0, 0.13), none, none); let mid = ws_tex(m, $cloud, vec2f(u * 3.0, 0.61), none, none); let aa = max(0.0008, length(vec2f(p.ddx_pos.y, p.ddy_pos.y)));
-    let mesa = 0.012 + 0.034 * smoothstep(0.49, 0.6, far.g) + 0.01 * smoothstep(0.5, 0.62, far.r) + 0.004 * far.a; let dune = 0.004 + 0.034 * smoothstep(0.3, 0.75, mid.r * 0.7 + far.b * 0.3);
-    let haze = mix(HOR, FOGS, s * 0.8); c = mix(c, haze * vec3f(0.74, 0.71, 0.76), (1.0 - smoothstep(mesa - aa, mesa + aa, d.y)) * 0.5); c = mix(c, haze * vec3f(0.72, 0.62, 0.55), (1.0 - smoothstep(dune - aa, dune + aa, d.y)) * 0.85);
+  // The country past the square: the room has it as land, here it is two pictures of that land, one behind the other (src/beyond.ts).
+  if (d.y < 0.75) {
+    let wide = max(length(p.ddx_pos), length(p.ddy_pos)); let near = dunes_sky_around(m, p.pos, d, $wall, $tall, wide);
+    if (near.a < 1.0) { let behind = dunes_sky_behind_around(m, p.pos, d, $wall2, $tall2, wide); c = mix(c, behind.rgb, behind.a); }
+    c = mix(c, near.rgb, near.a);
   }
   var o: Surface; o.color = c; o.alpha = 1.0; o.nrm = p.nrm; o.rough = 1.0; o.glow = vec3f(0.0); o.metal = 0.0; o.lit = 1.0; return o;
 }`,

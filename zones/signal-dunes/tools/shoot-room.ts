@@ -1,5 +1,6 @@
 // Pictures of the clean room itself, for comparing. Never an input to the zone.
 //   node tools/shoot-room.ts <built room folder> <output folder> [camera,camera|all]
+// CAMERAS=<file> takes other eyes than cameras.json, SIZE=1920x1080 another size than 1280x720.
 // The room is built from the pinned commit with one thing added in src/stage.ts, beside `__ready`: window.__G = G
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,13 +10,13 @@ import { MOOD_NAME } from '../src/hour.ts';
 
 const [dist, out, only = 'all'] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('cameras.json', import.meta.url), 'utf8')) as Record<string, { eye: number[]; at: number[]; fov: number }>;
+const [W, H] = (process.env.SIZE ?? '1280x720').split('x').map(Number) as [number, number];
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
 const server = createServer((q, r) => {
   try { const p = join(dist, new URL(q.url!, 'http://x').pathname.replace(/\/$/, '/index.html')), body = readFileSync(p); r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'application/octet-stream' }); r.end(body); } catch { r.writeHead(404); r.end(); }
 }).listen(0, '127.0.0.1');
 await new Promise((ok) => server.once('listening', ok));
 mkdirSync(out, { recursive: true });
-const [W, H] = (process.env.SIZE ?? '1280x720').split('x').map(Number) as [number, number];
 const chrome = await Chrome.start({ headed: false, width: W, height: H, flags: ['--use-angle=metal', '--hide-scrollbars'] });
 try {
   await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });

@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room hides twenty stuffs behind one number on each point; here every
 // shape is split by that number, and each part gets the short shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, ShaderLib, Vector3, type Material, type Object3D, type Texture } from 'three';
-import { castsShadow, type SurfaceMaterial } from '@engine2/sdk';
+import { around, castsShadow, type Space, type SurfaceMaterial } from '@engine2/sdk';
 import { kiteMaterial } from '../shaders/kite.ts';
 import { barkMaterial, castingMaterial, frondMaterial, greenMaterial, poolMaterial } from '../shaders/palms.ts';
 import { onStall, propMaterial, through } from '../shaders/props.ts';
@@ -50,14 +50,15 @@ class Part {
 }
 const visible = (o: Object3D): boolean => { for (let p: Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
-export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: Record<Side, Cut[]>): Report {
+/** `later`: what can only be made once all else stands, such as water, which mirrors it. `past`: the rock that stands or reaches past the square, whole. */
+export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: Record<Side, Cut[]>, later: ((space: Space) => void)[] = [], past: Mesh[] = []): Report {
   const report: Report = {}, made = new Map<string, SurfaceMaterial>(); room.scene.updateMatrixWorld(true);
   const once = (key: string, make: () => SurfaceMaterial): SurfaceMaterial => { let m = made.get(key); if (!m) made.set(key, (m = make())); return m; };
   /** Whether the mesh at hand throws a shadow in the room: into three's own sun map, or into the room's second one for what stands far. The Sleeper's stones do it through their batches. */
   const throws = (o: Object3D): boolean => { if (o.castShadow || o.userData.sunCaster) return true; for (let p: Object3D | null = o; p; p = p.parent) if (p === room.sleeper) return true; return false; };
   let casts = true;
   const put = (what: string, name: string, whole: BufferGeometry, m: SurfaceMaterial, at: Matrix4): void => {
-    const g = clip(whole, at); if (!g) return;
+    const g = clip(whole, at); if (g !== whole && what === 'rock') { const all = new Mesh(whole, m); at.decompose(all.position, all.quaternion, all.scale); all.updateMatrixWorld(true); past.push(all); } if (!g) return;
     const mesh = new Mesh(g, m); mesh.name = name; at.decompose(mesh.position, mesh.quaternion, mesh.scale);
     if (cuts && what === 'rock' && g !== whole) cutAt(g, at, cuts);
     const r = (report[what] ??= { meshes: 0, triangles: 0 }); r.meshes++; r.triangles += g.index!.count / 3; add(casts ? mesh : castsShadow(mesh, false));
@@ -85,7 +86,10 @@ export function convert(room: Room, maps: Maps, add: (m: Mesh) => void, cuts?: R
     if (g.getAttribute('aDepth')) {
       const p = split(g, () => '').get('')!, out = new BufferGeometry(), n = p.from.length; out.setAttribute('position', p.take(g.getAttribute('position') as Attr)); out.setAttribute('normal', new BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3));
       out.setAttribute('aDepth', p.take(g.getAttribute('aDepth') as Attr)); out.setIndex(new BufferAttribute(Uint32Array.from(p.index), 1)); const u = m.uniforms;
-      put('water', 'pool', out, once(`pool ${u.uShallow.value.getHexString()} ${u.uDeep.value.getHexString()}`, () => poolMaterial(maps.noise, u.uShallow.value, u.uDeep.value)), at); return;
+      const own = casts, where = at.clone(); later.push((space) => { casts = own; out.computeBoundingSphere(); const ball = out.boundingSphere!.clone().applyMatrix4(where), c = ball.center, r = ball.radius;
+        // Its bank as it stands round it, for it to mirror. Palms lean over the water, so the wall stands no further off than they do.
+        const bank = around(space, space.scene, { name: 'bank of a pool', from: [c.x, c.y + .02, c.z], radius: r + 5, low: c.y, high: c.y + (r + 5) * 2.2, width: 1024, height: 256, near: .2, reach: 130, leave: (q) => q.name === 'pool' });
+        put('water', 'pool', out, poolMaterial(maps.noise, u.uShallow.value, u.uDeep.value, bank), where); }); return;
     }
     if (name === 'Lastwater • witness notices') { const p = split(g, () => '').get('')!, out = shape(p, g), n = p.from.length; out.setAttribute('uv', p.take(g.getAttribute('uv') as Attr)); out.setAttribute('color', p.take(g.getAttribute('color') as Attr, (r) => { r[3] = 1; }, 4)); out.setAttribute('aTail', new BufferAttribute(new Float32Array(n * 4), 4)); put('notices', 'notices', out, once('notices', () => kiteMaterial(m.map, 'paper')), at); return; }
     if (m.uniforms?.uStrata) return rock(name, mesh, g, m);

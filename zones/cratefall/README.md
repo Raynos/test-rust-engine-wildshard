@@ -50,6 +50,9 @@ the same way. Nothing of the land was cut for it.
 - **Wet floors** mirror the lamps as streaks (`WET` in `shaders/world.ts`). Working out every lamp at every point costs too much,
   so the build lists for each 6 m of floor the twelve lamps that show most there, and the shader reads that list
   (`src/streaks.ts`, `src/patches.ts`).
+- **The lake and the lock** mirror their banks from a picture that the build paints (`around` in the kit, `src/convert.ts`).
+- **Hills, freight yard and mountains behind the rim** are a picture round the sky (`src/beyond.ts`), painted from the room's own land
+  and seen only by who is in this zone. Near hills loom a little less than in the room: neighbours stand there.
 - **Beams of daylight** in the arena and at the Benches are the room's own shapes, drawn by `beam` in `shaders/things.ts`.
 - **The bake's floors**: the vault's light is worked out for its own floor (`floorY` in `src/build-room.ts`). Without that line
   the shafts down to the arena, far below, count as its floor, and the halls go dark.
@@ -131,7 +134,7 @@ points between the ends are in `PARK.rails` (`src/room/world/west/kitB.ts`).
 ## Not here
 
 People, robots, quests, weather and sound; the eye that adapts, the sun's rays round what stands
-before it, and shade in creases drawn over the finished picture; streaks of lamps on wet ground in the open; the far hills beyond the square, where the neighbours stand. The build
+before it, and shade in creases drawn over the finished picture; streaks of lamps on wet ground in the open; firs, lights and traffic beyond the square. The build
 prints the whole list.
 
 ## Its hero
