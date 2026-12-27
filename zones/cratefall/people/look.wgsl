@@ -2,7 +2,7 @@
 // eight (gfx/material.ts and three.js's standard light, with the numbers that src/light.ts reads there). The light is finished here: the
 // engine adds only the air, the shade and the picture's own tones.
 //
-// A corner's kind: bit 0 has a place in the picture, 1 a face, 2 hair, 3 what one carries, 4 belongs to the head. Its colour is the dye,
+// A corner's kind: bit 0 has a place in the picture (without it the colour is all of its paint), 1 a face, 2 hair, 3 what one carries, 4 belongs to the head. Its colour is the dye,
 // as the root of 0.8 of it. A face and an eye keep where they are on the head as it was drawn, from -0.2 to 0.2 m, in stuff.x, colour.a
 // and stuff.z; on everything else those are how metallic it is and how bright it shines. stuff.y is how rough it is.
 // A look: 0 = how deep the shade of the hat's brim is.
@@ -53,7 +53,7 @@ fn body_look(b: BodyIn) -> BodyOut {
   // Black metal without a shine takes no light from the engine.
   var o = BodyOut(vec3f(0.0), 1.0, 1.0, 1.0, vec3f(0.0), true);
   let dye = b.colour.rgb * b.colour.rgb * 1.25;
-  let tex = body_picture(b, b.uv, vec4f(0.0, 0.0, 1.0, 1.0), vec2f(1.0));
+  let tex = select(vec4f(1.0), body_picture(b, b.uv, vec4f(0.0, 0.0, 1.0, 1.0), vec2f(1.0)), (b.kind & 1u) != 0u);
   if ((b.kind & CARRIED) != 0u) {
     o.glow = standard(dye * tex.rgb, b.stuff.y, b.stuff.x, b) + dye * tex.rgb * b.colour.a * 4.0 * GLOWS;
     return o;

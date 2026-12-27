@@ -8,6 +8,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { person, readWebp, writeWebp, type Actor, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type Page, type Place, type Step } from '@engine2/sdk/life';
 import { foldBones, foldMoment, foldPulls } from './bones.ts';
+import { CARRIED, FACE, HAIR, HEAD, levelsOf, PICTURED, type Paint, type Soup } from './thin.ts';
 
 const imports = `
 export { makeHumanoid } from './src/entities/humanoid/rig';
@@ -59,12 +60,13 @@ function tableOf(folder: string, file: string, name: string): any {
 
 const WIDE = 2048, HALF = 1024, TILE = 128, BODY_TALL = 1792, ROW = 512;
 type Pixels = { data: Uint8Array | Uint8ClampedArray; width: number; height: number };
-function pictureOf(room: Room, folder: string): { bytes: Uint8Array; tile(layer: number): { u: number; v: number; rough: number; metal: number } } {
+function pictureOf(room: Room, folder: string): { bytes: Uint8Array; paint: Paint; tile(layer: number): { u: number; v: number; rough: number; metal: number } } {
   const data = new Uint8Array(WIDE * WIDE * 4), put = (p: Pixels, x: number, y: number, solid: boolean): void => { for (let j = 0; j < p.height; j++) for (let i = 0; i < p.width; i++) { const o = ((y + j) * WIDE + x + i) * 4, s = (j * p.width + i) * 4; data.set([p.data[s]!, p.data[s + 1]!, p.data[s + 2]!, solid ? 255 : p.data[s + 3]!], o); } };
   put(readWebp(join(folder, 'public/models/folk.webp')) as Pixels, 0, 0, false); put(readWebp(join(folder, 'public/tex/cast-faces.webp')) as Pixels, HALF, 0, true);
   const base = room.buildTextureArrays(1), A0 = base.albedo.image, N0 = base.normal.image, many = A0.data.length / (base.size * base.size * 4), A = new Uint8Array(TILE * TILE * 4 * many), N = new Uint8Array(A.length), files = room.paintedFiles(), tiles = new Map<number, { u: number; v: number; rough: number; metal: number }>();
   const read = (f?: string): Uint8ClampedArray | null => (f ? new Uint8ClampedArray((readWebp(join(folder, `public/tex/${f}.webp`), [TILE, TILE]) as Pixels).data) : null);
   return {
+    paint: { data, width: WIDE, height: WIDE },
     get bytes() { return new Uint8Array(writeWebp({ data, width: WIDE, height: WIDE }, 82).bytes); },
     tile(layer) {
       let t = tiles.get(layer); if (t) return t; if (tiles.size === 8) throw new Error('There is room for eight tiles');
@@ -77,32 +79,35 @@ function pictureOf(room: Room, folder: string): { bytes: Uint8Array; tile(layer:
 
 // ---- bodies
 
-const PICTURED = 1, FACE = 2, HAIR = 4, CARRIED = 8, HEAD = 16, HEADROOM = 0.8, ON_HEAD = 0.4;
-/** Triangles at each level, how much of them the head has, and metres up to which each is wanted. */
-const MOST = [6000, 1500, 600, 300] as const, HEADS = [0.55, 0.46, 0.4, 0.34] as const, UNTIL = [8, 18, 38] as const;
+const HEADROOM = 0.8, ON_HEAD = 0.4;
+/** Triangles at each level, how much of the first the head has, and metres up to which each is wanted. */
+const MOST = [6000, 1500, 600, 300] as const, HEADS = 0.55, UNTIL = [8, 18, 38] as const;
 class Sheet {
   position: number[] = []; normal: number[] = []; uv: number[] = []; bones: number[] = []; weights: number[] = []; colour: number[] = []; stuff: number[] = []; kind: number[] = [];
   done(): Corners { return { position: Float32Array.from(this.position), normal: Float32Array.from(this.normal), uv: Float32Array.from(this.uv), bones: Uint8Array.from(this.bones), weights: Float32Array.from(this.weights), colour: Float32Array.from(this.colour), stuff: Float32Array.from(this.stuff), kind: Uint16Array.from(this.kind) }; }
 }
-/** One body at rest with what it carries: corners as the sheet will have them, and the triangles near by and far off. */
-interface Soup { position: number[]; normal: number[]; uv: number[]; bones: number[]; weights: number[]; colour: number[]; stuff: number[]; kind: number[]; head: boolean[]; near: number[]; far: number[] }
-const empty = (): Soup => ({ position: [], normal: [], uv: [], bones: [], weights: [], colour: [], stuff: [], kind: [], head: [], near: [], far: [] });
+const empty = (): Soup => ({ position: [], normal: [], uv: [], bones: [], weights: [], colour: [], stuff: [], kind: [], skin: [], limb: [], near: [], far: [] });
 const clamp = (v: number): number => Math.min(1, Math.max(0, v)), placed = (v: number): number => clamp(v / ON_HEAD + 0.5);
 
 /** Every bone as it stands, without the size of whoever it is. */
 const standing = (rig: any, bones: Object3D[]): Matrix4[] => { rig.root.updateWorldMatrix(true, true); const back = rig.root.children[0].matrixWorld.clone().invert(); return bones.map((b) => back.clone().multiply(b.matrixWorld)); };
 
+/** Which part of the body a bone moves: 0 the trunk, 1 the head, 2 and 3 the arms, 4 and 5 the legs. */
+function limbOf(bones: Object3D[], onHead: boolean[], k: number): number {
+  if (onHead[k]) return 1; for (let b: Object3D | null = bones[k]!; b; b = b.parent) { const m = /^(thigh|shin|foot|upperarm|upper_arm|arm|forearm|hand).*_?([LR])$/i.exec(b.name); if (m) return (/^(thigh|shin|foot)/i.test(m[1]!) ? 4 : 2) + (m[2]!.toUpperCase() === 'L' ? 0 : 1); } return 0;
+}
+
 /** The body as it stands before it first moves, with the shape of whoever it is in it: those shapes are in the bones' bindings there. */
 function soupOf(room: Room, rig: any, look: any, prop: Mesh | null, held: Matrix4 | null, tile: ReturnType<typeof pictureOf>['tile']): Soup {
   const s = empty(), mesh = rig.root.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh & { material: any }, g = mesh.geometry, A = g.attributes as Record<string, BufferAttribute>, { bones, boneInverses } = mesh.skeleton, rest = standing(rig, bones), index = g.index!;
   const full = g.drawRange.count, bind = bones.map((_, i) => rest[i]!.clone().multiply(boneInverses[i]!).multiply(mesh.bindMatrix)), pal = mesh.material.palette.value as Float32Array, row = mesh.material.skinRow as number, middle = mesh.material.headY.value as number;
-  const onHead = bones.map((b) => { for (let p: Object3D | null = b; p; p = p.parent) if (p.name === 'head') return true; return false; }), hair = room.SLOTS.indexOf('hair'), p = new Vector3(), q = new Vector3(), v = new Vector3(), n = new Vector3(), own = new Vector3(), known = new Map<string, number>();
+  const onHead = bones.map((b) => { for (let p: Object3D | null = b; p; p = p.parent) if (p.name === 'head') return true; return false; }), hair = room.SLOTS.indexOf('hair'), skin = room.SLOTS.indexOf('skin'), limbs = bones.map((b, k) => limbOf(bones as Object3D[], onHead, k)), p = new Vector3(), q = new Vector3(), v = new Vector3(), n = new Vector3(), own = new Vector3(), known = new Map<string, number>();
   const put = (i: number, kind: number): number => {
     const key = `${i} ${kind}`, had = known.get(key); if (had !== undefined) return had; const at = s.kind.length; known.set(key, at);
     p.fromBufferAttribute(A.position!, i); own.fromBufferAttribute(A.normal!, i); v.set(0, 0, 0); n.set(0, 0, 0);
     for (let k = 0; k < 4; k++) { const w = A.skinWeight!.getComponent(i, k); if (w <= 0) continue; const m = bind[A.skinIndex!.getComponent(i, k)]!; v.addScaledVector(q.copy(p).applyMatrix4(m), w); n.addScaledVector(q.copy(own).applyMatrix4(new Matrix4().extractRotation(m)), w); }
     n.normalize(); const slot = Math.floor((A.aSlot!.getX(i) + 0.5) % 32), metal = A.aMRE!.getX(i), rough = A.aMRE!.getY(i), glow = A.aMRE!.getZ(i), y = p.y - middle;
-    s.position.push(v.x, v.y, v.z); s.normal.push(n.x, n.y, n.z); s.kind.push(kind); s.head.push(!!(kind & HEAD));
+    s.position.push(v.x, v.y, v.z); s.normal.push(n.x, n.y, n.z); s.kind.push(kind); s.skin.push(slot === skin); s.limb.push(limbs[A.skinIndex!.getComponent(i, 0)]!);
     s.uv.push(...(kind & FACE ? [0.5 + A.aSkinChart!.getX(i) / 2, (A.aSkinChart!.getY(i) + row) * ROW / WIDE] : [A.uv!.getX(i) / 2, A.uv!.getY(i) * BODY_TALL / WIDE]));
     for (let k = 0; k < 4; k++) { s.bones.push(A.skinIndex!.getComponent(i, k)); s.weights.push(Math.max(0, A.skinWeight!.getComponent(i, k))); }
     // Teeth stand behind the lips, in their shade.
@@ -128,38 +133,21 @@ function soupOf(room: Room, rig: any, look: any, prop: Mesh | null, held: Matrix
     for (let j = 0; j < B.position!.count; j++) {
       const layer = Math.round(B.aLayer!.getX(j)), t = tile(layer), off = first.get(j) ?? [0, 0, 0], u = clamp(B.uv!.getX(j) - off[0]), w = clamp(B.uv!.getY(j) - off[1]), inset = 2;
       s.position.push(...v.fromBufferAttribute(B.position!, j).applyMatrix4(held).toArray()); s.normal.push(...n.fromBufferAttribute(B.normal!, j).applyMatrix4(turn).normalize().toArray());
-      s.uv.push((t.u + inset + u * (TILE - inset * 2)) / WIDE, (t.v + inset + w * (TILE - inset * 2)) / WIDE); s.kind.push(PICTURED | CARRIED); s.head.push(false);
+      s.uv.push((t.u + inset + u * (TILE - inset * 2)) / WIDE, (t.v + inset + w * (TILE - inset * 2)) / WIDE); s.kind.push(PICTURED | CARRIED); s.skin.push(false); s.limb.push(9);
       s.bones.push(bones.length, 0, 0, 0); s.weights.push(1, 0, 0, 0); s.colour.push(...[0, 1, 2].map((k) => Math.sqrt(clamp(B.color!.getComponent(j, k) * HEADROOM))), clamp((B.aEmit?.getX(j) ?? 0) / 4)); s.stuff.push(t.metal, t.rough, 0);
     }
     const all = list.map((j) => j + from); s.near.push(...all); s.far.push(...all);
   }
   return s;
 }
-/** Fewer triangles on the same corners. Those in `held` stay where they are. */
-function fewer(s: Soup, list: number[], most: number, held: Uint8Array): number[] {
-  if (list.length <= most * 3) return list;
-  const n = s.kind.length, wide = 10, more = new Float32Array(n * wide), at = Float32Array.from(s.position);
-  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { more[i * wide + k] = s.normal[i * 3 + k]!; more[i * wide + 2 + 3 + k] = s.colour[i * 4 + k]!; } more[i * wide + 3] = s.uv[i * 2]!; more[i * wide + 4] = s.uv[i * 2 + 1]!; more[i * wide + 8] = s.kind[i]! & (HAIR | CARRIED) ? 1 : 0; more[i * wide + 9] = s.kind[i]! & FACE ? 1 : 0; }
-  const cut = (from: Uint32Array, error: number, flags: string[]): Uint32Array => MeshoptSimplifier.simplifyWithAttributes(from, at, 3, more, wide, [0.05, 0.05, 0.05, 1, 1, 0.3, 0.3, 0.3, 1, 1], held, most * 3, error, flags)[0];
-  let out = cut(Uint32Array.from(list), 1, []); if (out.length > most * 3) out = cut(Uint32Array.from(list), 1, ['Permissive']);
-  // Then small parts may go whole, the smallest first. Asked for too much at once, it would drop all of somebody.
-  for (const error of [0.01, 0.02, 0.03, 0.045, 0.065, 0.09, 0.12, 0.16, 0.2]) { if (out.length <= most * 3) break; const next = cut(out, error, ['Permissive', 'Prune']); if (next.length < most * 1.5) break; out = next; }
-  if (out.length > most * 3.6) out = MeshoptSimplifier.simplifySloppy(Uint32Array.from(list), at, 3, null, most * 3, 1)[0];
-  return [...out];
-}
-function bodyOf(sheet: Sheet, s: Soup, map: (v: number) => { bones: number[]; weights: number[] }): { levels: Uint32Array[]; tall: number; round: number } {
-  const known = new Map<number, number>(), place = (v: number): string => s.position.slice(v * 3, v * 3 + 3).map((c) => Math.round(c * 20000)).join();
-  const put = (v: number): number => {
+/** A body's levels, on the corners that all of them share. */
+function bodyOf(sheet: Sheet, s: Soup, lists: number[][], map: (v: number) => { bones: number[]; weights: number[] }): { levels: Uint32Array[]; tall: number; round: number } {
+  const known = new Map<number, number>(), put = (v: number): number => {
     const had = known.get(v); if (had !== undefined) return had; const n = sheet.kind.length, pulls = map(v); known.set(v, n);
     sheet.position.push(...s.position.slice(v * 3, v * 3 + 3)); sheet.normal.push(...s.normal.slice(v * 3, v * 3 + 3)); sheet.uv.push(s.uv[v * 2]!, s.uv[v * 2 + 1]!); sheet.bones.push(...pulls.bones); sheet.weights.push(...pulls.weights);
     sheet.colour.push(...s.colour.slice(v * 4, v * 4 + 4)); sheet.stuff.push(...s.stuff.slice(v * 3, v * 3 + 3)); sheet.kind.push(s.kind[v]!); return n;
   };
-  const levels = MOST.map((most, l) => {
-    // Head and body each have their share, so the seam between them has to stay as it is: else there would be a hole.
-    const list = l ? s.far : s.near, head: number[] = [], body: number[] = []; for (let i = 0; i < list.length; i += 3) { const t = list.slice(i, i + 3); (t.every((v) => s.head[v] || s.kind[v]! & HAIR) ? head : body).push(...t); }
-    const there = new Set(head.map(place)), held = new Uint8Array(s.kind.length); for (const v of body) if (there.has(place(v))) held[v] = 1; const both = new Set(body.filter((v) => held[v]).map(place)); for (const v of head) if (both.has(place(v))) held[v] = 1;
-    const top = fewer(s, head, Math.round(most * HEADS[l]!), held), low = fewer(s, body, most - top.length / 3, held); return Uint32Array.from([...top, ...low].map(put));
-  });
+  const levels = lists.map((l) => Uint32Array.from(l.map(put)));
   let tall = 0, round = 0; for (let i = 0; i < s.position.length; i += 3) { tall = Math.max(tall, s.position[i + 1]!); round = Math.max(round, Math.hypot(s.position[i]!, s.position[i + 2]!)); }
   return { levels, tall: tall + 0.05, round: Math.max(round + 0.35, 1.2) };
 }
@@ -190,7 +178,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   const picture = pictureOf(room, folder), sheet = new Sheet(), forms: Form[] = [], looks: Look[] = [], moves: Move[] = [], skeletons: Bone[][] = [], actors: Actor[] = [], left: string[] = [], used: string[] = [], counts: number[][] = [], many: number[] = [];
   const floor = (x: number, z: number, high: number): number | undefined => ground.under(x, z, high + 1.3, 2.4), paths: { who: string; at: V3[] }[] = [];
 
-  for (const [i, n] of (npcs.list as any[]).entries()) {
+  for (const [i, n] of (npcs.list as any[]).entries()) { if (process.env.ONLY && !process.env.ONLY.split(',').includes(n.id)) continue;
     const key = n.key || givers.includes(n.id), high = land.h(n.x, n.z), solid = floor(n.x, n.z, high); if (solid === undefined) { left.push(`${n.name}: nothing to stand on at ${n.x.toFixed(1)}, ${n.z.toFixed(1)}`); continue; }
     if (Math.abs(solid - high) > 0.12) console.log(`  ${n.name} stands ${(solid - high).toFixed(2)} m over the bare land`);
     // The game builds the body and puts the tool in the hand; it is caught before it first moves.
@@ -254,8 +242,9 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
 
     // ---- fewer bones, and the body itself
     const parent = (b: Object3D): number => { for (let p = b.parent; p; p = p.parent) { const k = bones.indexOf(p as any); if (k >= 0) return k; } return -1; }, order: Bone[] = [...bones.map((b, k): Bone => { const up = parent(b); return { joint: new Vector3().setFromMatrixPosition(rest[k]!).toArray(), name: b.name, ...(up >= 0 ? { parent: up } : {}) }; }), ...(held ? [{ joint: new Vector3().setFromMatrixPosition(held).toArray(), name: 'carried', parent: bones.findIndex((b) => b.name === (n.idle === 'carry' ? 'chest' : 'hand_R')) }] : [])];
-    const fold = foldBones(order, soup, films.flatMap((f) => f.moments), 64, (name) => (/^(eye|lid|brow|corner|jaw|cheek|nose)/.test(name) ? 20 : 1)); for (const l of fold.lost) console.log(`  ${n.name}: the bone ${l.bone} is folded, ${(l.off * 1000).toFixed(1)} mm off at most`); many.push(fold.kept.length);
-    const skeleton = skeletons.push(fold.skeleton.map((b): Bone => ({ joint: b.joint, ...(b.parent !== undefined ? { parent: b.parent } : {}), ...(b.name === 'head' ? { name: 'head' } : {}) }))) - 1, { levels, tall, round } = bodyOf(sheet, soup, (v) => foldPulls(soup.bones, soup.weights, v, fold)); counts.push(levels.map((l) => l.length / 3)); if (process.env.TELL) console.log(`  ${n.name}: ${soup.near.length / 3} and ${soup.far.length / 3} there, ${counts.at(-1)!.join(' ')}`);
+    if (process.env.TELL && !i) console.log(bones.map((b, k) => `${b.name}:${limbOf(bones, bones.map((o) => { for (let q: Object3D | null = o; q; q = q.parent) if (q.name === 'head') return true; return false; }), k)}`).join(' '));
+    const lists = levelsOf(soup, picture.paint, (mesh.material as any).brim.value.y, MOST, HEADS), fold = foldBones(order, soup, films.flatMap((f) => f.moments), 64, (name) => (/^(eye|lid|brow|corner|jaw|cheek|nose)/.test(name) ? 20 : 1)); for (const l of fold.lost) console.log(`  ${n.name}: the bone ${l.bone} is folded, ${(l.off * 1000).toFixed(1)} mm off at most`); many.push(fold.kept.length);
+    const skeleton = skeletons.push(fold.skeleton.map((b): Bone => ({ joint: b.joint, ...(b.parent !== undefined ? { parent: b.parent } : {}), ...(b.name === 'head' ? { name: 'head' } : {}) }))) - 1, { levels, tall, round } = bodyOf(sheet, soup, lists, (v) => foldPulls(soup.bones, soup.weights, v, fold)); counts.push(levels.map((l) => l.length / 3)); if (process.env.TELL) console.log(`  ${n.name}: ${soup.near.length / 3} and ${soup.far.length / 3} there, ${counts.at(-1)!.join(' ')}`);
     for (const f of films) moves.push({ name: f.name, seconds: f.seconds, loops: true, speed: f.speed, moments: f.moments.map((m) => foldMoment(m, fold)), skeleton });
     const form = forms.push({ levels, until: UNTIL, tall, round, shade: [60, 80], skeleton }) - 1, look = looks.push([[(mesh.material as any).brim.value.y, 0, 0, 0]]) - 1, sits = n.idle === 'sit' && !walks ? 0.5 : 0;
     actors.push(person({
