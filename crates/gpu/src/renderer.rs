@@ -487,6 +487,10 @@ impl Renderer {
         self.pools.write_fresh(0);
     }
 
+    pub fn first_copy(&self) -> u32 {
+        self.first_copy
+    }
+
     /// Plants of fields near the camera, for the next frame. Only with `show_cut`.
     pub fn grow(&mut self, jobs: &[FieldJob]) {
         self.pools.write_jobs(jobs);

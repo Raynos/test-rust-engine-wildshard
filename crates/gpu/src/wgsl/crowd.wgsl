@@ -66,11 +66,11 @@ fn crowd(@builtin(local_invocation_index) i: u32) {
   atomicStore(&ws_spots_next.instances, 0u);
   atomicStore(&ws_spots_next.lost, 0u);
   atomicStore(&ws_spots_next.of_copies, 0u);
-  atomicStore(&ws_spots_next.hidden, 0u);
+  atomicStore(&ws_spots_next.hidden, spots);   // how many there were, for the notes: see share.wgsl
   atomicStore(&ws_chores_next.items, 0u);
   atomicStore(&ws_chores_next.instances, 0u);
   atomicStore(&ws_chores_next.lost, 0u);
-  atomicStore(&ws_chores_next.of_copies, 0u);
+  atomicStore(&ws_chores_next.of_copies, u32(f32(chores) * more_chores));
   atomicStore(&ws_chores_next.hidden, 0u);
   atomicStore(&ws_clusters_next.items, 0u);
   atomicStore(&ws_clusters_next.instances, 0u);

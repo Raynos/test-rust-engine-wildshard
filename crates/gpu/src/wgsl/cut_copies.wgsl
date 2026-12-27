@@ -40,7 +40,7 @@ fn place(@builtin(global_invocation_id) id: vec3u) {
   let gone_at = ws_f32(spot.run + 3u);
   if (gone_at > 0.0) {
     let thin_from = ws_f32(spot.run + 2u);
-    let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz);
+    let far = length(ws_from_eye(carrier, pos) - ws_frame.detail.xyz) * ws_frame.right.w;
     grow = min(ws_left(far, thin_from, gone_at, rank, big * ball.w), batch);
     if (tree && (test & 127u) != 0u) { grow = f32((test & 127u) - 1u) / 100.0; }
     grow = round(grow * 255.0) / 255.0;

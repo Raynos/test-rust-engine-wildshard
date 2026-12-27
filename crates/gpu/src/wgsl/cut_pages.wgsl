@@ -105,7 +105,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         // Its batch has only just come, or is all but gone: less than half of one of the 255 steps that a copy grows in.
         if (morph <= 128u) { continue; }
         // The page's ball is round all of its copies' balls, and so round their feet too if those lie in them.
-        if (off <= own.w && page_far > some.gone_at + ROUNDED) { continue; }
+        if (off <= own.w && (page_far - ROUNDED) * ws_frame.right.w > some.gone_at) { continue; }
       }
     }
     var listed = 0u;
@@ -142,7 +142,7 @@ const ROUNDED = 0.01;
 fn ws_may_show(run: Run, i: u32) -> bool {
   let r = run.records + i * 8u;
   let at = vec3f(ws_f32(r), ws_f32(r + 1u), ws_f32(r + 2u)) + run.corner - ws_frame.cam_pos.xyz;
-  let far = length(at - ws_frame.detail.xyz) - ROUNDED;
+  let far = (length(at - ws_frame.detail.xyz) - ROUNDED) * ws_frame.right.w;
   if (run.gone_at > 0.0 && far >= run.gone_at) { return false; }
   let w6 = ws_pages[r + 6u];
   let size = vec3f(unpack2x16float(ws_pages[r + 5u]), unpack2x16float(w6).x);

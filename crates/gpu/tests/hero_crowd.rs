@@ -68,6 +68,7 @@ fn view(rotation: Quat) -> View {
         crowns: 0,
         names: false,
         detail_from: Vec3::ZERO,
+        copies_to: 1.0,
         hiding: false,
         trunks: None,
         sun: None,

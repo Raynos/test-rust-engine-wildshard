@@ -194,6 +194,8 @@ fn the_list_has_every_copy_that_is_drawn_and_few_others() {
         frame.cam_pos = [dice.from(-200.0, 200.0), dice.from(-5.0, 60.0), dice.from(-200.0, 200.0), 100.0];
         frame.cut = [1.0, 1.0, 1.0, 0.0];
         frame.soft = [1.0, 0.0, 1.0, 0.0];
+        // Now and then not all find room, and the distances are shorter.
+        frame.right[3] = [1.0, 1.0, 1.3, 1.0, 4.0][look % 5];
         // Where detail is judged from isn't always the camera; and with `View::crowns` trees don't leave.
         if look % 4 == 1 { frame.detail = [15.0, 0.0, -8.0, 0.0] }
         if look % 8 == 2 { frame.detail[3] = 51.0 }
