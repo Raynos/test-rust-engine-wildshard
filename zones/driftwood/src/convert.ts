@@ -214,7 +214,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   /** What throws no shadow in the room (`castShadow` in room/render): sheets, falls and light, the roots, the rocks against the cliffs, for which the land behind them does it, and what lies on the shore. */
   const SILENT = /^(small )?(roots|sea$|sea from below|the Maelstrom|open sea floor|ceiling|falls|risers|hot air|molten seam|prints|skin|fringe|shore)/;
   /** What one goes through, however whole it looks: one swims through the lower end of the sea and falls out of the Deep's ceiling, and hangs from a cable instead of walking on it. */
-  const THROUGH = /^(open sea floor|ceiling of the Deep|cables of the lines)$/;
+  const THROUGH = /^(open sea floor|ceiling of the Deep|cables of the lines|brim of the bed|lift roots)$/;
   const open = (m: Mesh): Mesh => solid(m, false);
   /** What can be seen from above through clear water, and what lies deeper. The two overlap, so no slit opens between them. */
   const add2 = (what: string, where: Where, part: Soup, m: Material, solid: boolean): void => {
@@ -245,6 +245,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     for (let i = 0; i < P.count; i++) { const l = Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1; all.row([P.getX(i), P.getY(i), P.getZ(i), N.getX(i) / l, N.getY(i) / l, N.getZ(i) / l, C.getX(i), C.getY(i), C.getZ(i), R.getX(i), R.getY(i), R.getZ(i), R.getW(i)]); }
     // (more than the simplifier may take back)
     const sunk = lower ? .15 : .08; for (let i = 0; i < all.n; i++) { const o = i * all.width, d = all.data; if (floors[lower ? 1 : 0](d[o], d[o + 1], d[o + 2])) { d[o + 1] -= sunk; under++; } }
+    // (where the bed runs out, its last triangles lie flat in the sea's lower end. The room draws them and lets people through: nothing stands on the water's ceiling)
+    const brim = new Soup(GROUND); if (!lower) { const firm = new Soup(GROUND), W = all.width; for (let t = 0; t < all.n; t += 3) { const rows = [0, 1, 2].map((k) => all.data.subarray((t + k) * W, (t + k + 1) * W)), to = rows.every((r) => r[1] <= CEIL + .001) ? brim : firm; for (const r of rows) to.row(r); } all.data = firm.data; all.n = firm.n; }
+    if (brim.n) add('brim of the bed', 'sea', brim.inside().geometry(), ground.sea);
     for (const [w, part] of Object.entries(deal(all, lower)) as [Where, Soup][]) add2('ground', w, part, ground[w], true);
   }
   for (const o of room.terrain.roots.children as Mesh[]) if (o.geometry?.attributes.aRock) {
@@ -350,7 +353,9 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     all.backs(); add('molten seam', 'air', all.inside().geometry(), make(sheets.seam, {}, { alpha: 'blend' }), false, true);
     const bed = add('bed of the molten seam', 'air', seamBed(room.ways.seam).geometry(), make(things.BUILT.air, {}, BOTH)); if (bed) throwsShade(bed, false); }
   for (const [w, part] of Object.entries(through(rowsOf(room.ways.timber, 'built', 'air', kitHigh, undefined, gone.get(room.ways.timber)))) as [Where, Soup][]) if (part.n) {
-    retile(part, 'air', lit(w)); const [cables, rest] = apartBy(part, onCable(room.ways.travel.zips)); add('lifts and lines', w, rest.geometry(), make(things.BUILT[lit(w)], {}, BOTH));
+    retile(part, 'air', lit(w)); const [cables, rest] = apartBy(part, onCable(room.ways.travel.zips)); if (w === 'air') add('lifts and lines', w, rest.geometry(), make(things.BUILT[lit(w)], {}, BOTH));
+    // (the root that a lift goes along is solid for nobody in the room. With us it pushed people off the lift's way, and the Lighthouse's lost them)
+    else add('lift roots', w, lighter(rest.geometry(), true), make(things.BUILT[lit(w)], {}, BOTH));
     // (one hangs from a cable and doesn't walk along it, as in the room)
     add('cables of the lines', w, cables.geometry(), make(things.BUILT[lit(w)], {}, BOTH));
   }
@@ -394,19 +399,19 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
   // nobody outside sees the Deep, the Trench, the bed under deep water or the sheets that face down: all that is gone from 500 m on
   // (each thing is simplified by itself, so what wears one material is one thing: slits could open between its parts)
   for (const where of ['sea', 'trench', 'deep'] as const) {
-    const by = new Map<Material, Mesh[]>(), [x, y, z] = MIDST[where];
+    const by = new Map<Material, Mesh[]>(), airy = new Map<Material, Mesh[]>(), [x, y, z] = MIDST[where];
     spaces[where].scene.traverse((o: any) => {
       if (!o.isMesh) return;
       if (o.isInstancedMesh) { far(o, 'none'); return; }
-      if (!o.position.equals(NOWHERE)) throw new Error(`${o.name} doesn't stand at the zone's middle`); const list = by.get(o.material); if (list) list.push(o); else by.set(o.material, [o]);
+      if (!o.position.equals(NOWHERE)) throw new Error(`${o.name} doesn't stand at the zone's middle`); const kin = THROUGH.test(o.name) ? airy : by, list = kin.get(o.material); if (list) list.push(o); else kin.set(o.material, [o]);
     });
-    for (const [m, list] of by) {
+    for (const [m, list] of [...by, ...airy]) {
       const joined = mergeGeometries(list.map((o) => o.geometry)); if (!joined) throw new Error(`${list[0].name} can't be joined`);
       // (the ground's corners are joined across its squares, then points go that nobody misses)
       const land = list.some((o) => /^(ground|roots)/.test(o.name)), g = land ? mergeVertices(joined, 1e-4) : joined;
       if (land) slim(g, SLIM, g.attributes.aRock ? { normal: .1, color: .3, aRock: .15 } : { normal: .1, color: .3 }, shadeEdges(spaces[where], [{ geometry: g }])[0]);
       // (each thing has to end in one group of about 2,500 triangles, so loose pieces come in blocks, and wide solid sheets in tiles that overlap)
-      const loose = list.some((o) => /^(buildings|shore|lifts|cliff)/.test(o.name)), wide = !m.transparent && list.some((o) => /^(ground|roots|open sea floor)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
+      const loose = list.some((o) => /^(buildings|shore|lift|cliff)/.test(o.name)), wide = !m.transparent && list.some((o) => /^(ground|roots|open sea floor)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
       // (from beside the zone the shoals are near when its middle is far, so what lies in the sea goes by its own middle: the water over it is closed by then)
       const own = where === 'sea' && !m.transparent && !list.some((o) => /^sea from below/.test(o.name));
       const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
