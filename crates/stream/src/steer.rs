@@ -68,6 +68,8 @@ const REST_STEP: f32 = 0.01;
 const FORGETS_S: f32 = 4.0;
 /// Seconds of quiet rest after which detail stays as it is.
 const FREEZES_S: f32 = 6.0;
+/// Whoever stood for so many seconds may turn round soon: [`Config::behind_in_flight`] ends.
+pub const STOOD_S: f32 = 2.0;
 /// And in flight detail that stands gives way over this. The gap is room for a look aside.
 const GIVES: f32 = 0.985;
 /// And going up, where part of what will come isn't known yet.
@@ -1301,7 +1303,8 @@ impl Brain {
             } else if now < ROOMY && behind > 0.0 && real <= POOLS_FULL {
                 behind = fits.max(z.behind_least);
             }
-            behind = behind.max(self.cfg.behind[0]);
+            let flies = self.stood_s < STOOD_S;
+            behind = behind.max(self.cfg.behind[0]).max(if flies { self.cfg.behind_in_flight.min(self.cfg.behind[1]) } else { 0.0 });
         }
         // Such a goal would only throw out what comes next, and with that room load it again, for ever.
         if new > halvings && self.holds() {
@@ -1505,6 +1508,8 @@ impl Brain {
         let still = self.moved == 0.0 && !self.sizes.turned;
         let quiet = still && !self.settling && self.cfg.back_px_per_s > 0.0 && self.still();
         self.sizes.quiet_s = if quiet { self.sizes.quiet_s + self.dt } else if still { self.sizes.quiet_s } else { 0.0 };
+        // A jump isn't flight either.
+        self.stood_s = if self.moved == 0.0 || self.jump { self.stood_s + self.dt } else { 0.0 };
         let was = self.rested_s;
         self.rested_s = if still { was + self.dt } else { 0.0 };
         let z = &mut self.sizes;

@@ -2,7 +2,7 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1] [--quick] [--zones A,B] [--holds]
+//! [--behind-most HALVINGS] [--behind-in-flight HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1] [--quick] [--zones A,B] [--holds]
 //! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
@@ -237,6 +237,8 @@ mod native {
         /// `Config::behind`: both numbers, or only the most.
         behind: Option<f32>,
         behind_most: Option<f32>,
+        /// `Config::behind_in_flight`.
+        behind_in_flight: f32,
         /// The share of the slots that may be needed at once.
         fill: Option<f32>,
         /// `Config::lead_s` and `tile_lead_s`.
@@ -280,6 +282,7 @@ mod native {
             if let Some(b) = tries.behind_most {
                 config.behind[1] = b;
             }
+            config.behind_in_flight = tries.behind_in_flight;
             if let Some(f) = tries.fill {
                 config.page_limit = (config.page_slots as f32 * f) as u32;
             }
@@ -728,6 +731,7 @@ mod native {
         let tries = Tries {
             behind: given("--behind")?,
             behind_most: given("--behind-most")?,
+            behind_in_flight: given("--behind-in-flight")?.unwrap_or(0.0),
             fill: given("--fill")?,
             lead: given("--lead")?,
             least_pace: given("--least-pace")?,

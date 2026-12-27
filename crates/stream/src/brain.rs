@@ -166,6 +166,9 @@ pub struct Config {
     pub fill_gaps: Fill,
     /// The least and the most halvings of its distance that it gives.
     pub behind: [f32; 2],
+    /// The least it gives in flight, and until [`crate::steer::STOOD_S`] after: what nobody sees then isn't loaded so fine.
+    /// Turning on the spot isn't flight. 0: no other least.
+    pub behind_in_flight: f32,
     pub sabotage: Sabotage,
 }
 
@@ -223,6 +226,7 @@ impl Config {
             view_first: false,
             fill_gaps: Fill::InTurns,
             behind: crate::winners::BEHIND,
+            behind_in_flight: 0.0,
             sabotage: Sabotage::None,
         }
     }
@@ -820,6 +824,8 @@ pub struct Brain {
     pub(crate) settling: bool,
     /// Seconds that the camera has neither moved nor turned.
     pub(crate) rested_s: f32,
+    /// Seconds in one place, turning or not.
+    pub(crate) stood_s: f32,
     /// Was the picture good enough to fly once since the last jump?
     pub(crate) landed: bool,
     /// Seconds since the frame before, at most a tenth.
@@ -1096,6 +1102,7 @@ impl Brain {
             blur: 0.0,
             blur_at: 0.0,
             rested_s: 0.0,
+            stood_s: f32::MAX,
             settling: true,
             landed: false,
             dt: 0.0,

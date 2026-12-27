@@ -208,3 +208,41 @@ fn the_counter_finds_each_group_that_is_taken_away() {
         rig.check().unwrap();
     }
 }
+
+/// Flies straight on, stands still, and turns round. Returns the pages asked for in flight, the halvings behind the camera
+/// in flight and after the rest, and how many pixels what is in view is off by, right after the half turn.
+fn straight(world: &World, behind_in_flight: f32) -> (u32, [f32; 2], f32) {
+    let cfg = Config { view_first: true, page_slots: 20_000, page_limit: 17_000, behind_in_flight, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, Net { bytes_per_s: 60.0e6, ..Net::local() }, world, 7);
+    rig.step = 1.0 / 60.0;
+    let (mut asked, mut behind) = (0, [0.0; 2]);
+    let at = |f: usize| WorldPos::new(0, 0, [270.0, 30.0, -600.0 + f as f32]);
+    for f in 0..600 + 1200 + 600 {
+        let flies = (600..1800).contains(&f);
+        rig.brain.look([0.0, -0.1, 1.0]);
+        let v = [0.0, 0.0, if flies { 60.0 } else { 0.0 }];
+        rig.frame(at(f.clamp(600, 1800) - 600), v, f == 0, &mut |f| f());
+        rig.check().unwrap();
+        if flies {
+            let pages = |a: &stream::brain::Ask| if a.near { a.first_page.count_ones() } else { a.pages.into() };
+            asked += rig.brain.asks().iter().map(pages).sum::<u32>();
+            behind[0] = rig.brain.stats.behind;
+        }
+    }
+    behind[1] = rig.brain.stats.behind;
+    rig.brain.look([0.0, -0.1, -1.0]);
+    rig.frame(at(1200), [0.0; 3], false, &mut |f| f());
+    (asked, behind, check::absent(&rig.brain).1)
+}
+
+/// A phone loads less in flight when nothing fine is kept behind the camera. Whoever has stood for a while has it all again.
+#[test]
+fn what_lies_behind_a_flight_is_coarser_until_it_ends() {
+    let world = world();
+    let (all, less) = (straight(&world, 0.0), straight(&world, 2.0));
+    println!("pages, halvings in flight and at rest, pixels after a turn: {less:?}, without {all:?}");
+    assert_eq!(all.1, [0.0; 2]);
+    assert_eq!(less.1, [2.0, 0.0]);
+    assert!(less.0 < all.0, "it must load less");
+    assert!(less.2 <= all.2 + 0.5, "after a rest a turn shows the same");
+}
