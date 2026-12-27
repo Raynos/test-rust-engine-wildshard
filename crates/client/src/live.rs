@@ -190,9 +190,22 @@ fn nobody(why: &str) {
     let _ = scope().post_message(&obj(&[("nobody", text.as_str().into())]));
 }
 
+/// The address of a small script that fetches this one and runs it, for a browser that refuses it as a worker: `anyway.js`.
+fn anyway(script: &str) -> Result<String, JsValue> {
+    let page = get(&get(&js_sys::global(), "location"), "href");
+    let own = web_sys::Url::new_with_base(script, &page.as_string().unwrap_or_default())?.href();
+    let text = format!("const address = {own:?};\n{}", include_str!("anyway.js"));
+    let how = web_sys::BlobPropertyBag::new();
+    how.set_type("text/javascript");
+    let parts = js_sys::Array::of1(&text.into());
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &how)?;
+    web_sys::Url::create_object_url_with_blob(&blob)
+}
+
 impl Line {
     /// `script`: whose worker it is. `more` goes to it, too. Also gives the eyes, which only the inhabitants need.
-    fn open(script: &str, more: &[(&str, JsValue)]) -> Result<(Line, Float32Array), JsValue> {
+    /// `refused`: the browser has just refused that script, so it goes the other way. Nobody is told before both have failed.
+    fn open(script: &str, more: &[(&str, JsValue)], refused: bool) -> Result<(Line, Float32Array), JsValue> {
         let sizes = [
             COUNTERS * 4,
             EYES * 4,
@@ -213,7 +226,9 @@ impl Line {
             _worker: {
                 let options = WorkerOptions::new();
                 options.set_name(script);
-                Worker::new_with_options(&format!("./{script}.js"), &options)?
+                let own = format!("./{script}.js");
+                let address = if refused { anyway(&own)? } else { own };
+                Worker::new_with_options(&address, &options)?
             },
             counters: ints(counters, COUNTERS),
             times: Float64Array::new_with_byte_offset_and_length(&memory, times, PLACES),
@@ -224,9 +239,9 @@ impl Line {
         };
         // An error there is no reason to stop the engine: unheard, it would reach the page. Nobody comes from there.
         let counters = line.counters.clone();
-        let is_village = script == "village";
+        let tells = script == "village" && refused;
         let heard = callback(move |e| {
-            if is_village {
+            if tells {
                 let why = get(&e, "message").as_string();
                 nobody(why.as_deref().unwrap_or("its worker didn't start"));
             }
@@ -335,7 +350,7 @@ fn files_of(world: &str, made: &str) -> [(&'static str, String); 6] {
 }
 
 impl Home {
-    fn open(now: f64, a: &Around) -> Result<Home, JsValue> {
+    fn open(now: f64, a: &Around, refused: bool) -> Result<Home, JsValue> {
         let phone = usize::from(a.is_phone);
         // Their clock goes on from the page's, or all lifts would jump.
         let began = CLOCK_START.with(|v| *v) + now - a.clock * 1000.0;
@@ -350,7 +365,7 @@ impl Home {
             ("phone", a.is_phone.into()),
             ("seed", (began as u64 as u32).into()),
         ];
-        let (line, eyes) = Line::open("village", &more)?;
+        let (line, eyes) = Line::open("village", &more, refused)?;
         let asks = Rc::<RefCell<VecDeque<[u32; 2]>>>::default();
         let to = asks.clone();
         let hears = callback(move |e| {
@@ -469,7 +484,7 @@ impl Live {
         self.watch.begin();
         self.server.get_or_insert_with(|| {
             let is_here = may_ask(&scope().location().hostname());
-            let line = is_here.then(|| Line::open("live", &[]).ok()).flatten();
+            let line = is_here.then(|| Line::open("live", &[], false).ok()).flatten();
             line.map(|l| Side::new(l.0, now))
         });
         self.page.resize(PLACE as usize, 0);
@@ -508,7 +523,7 @@ impl Live {
             Village::Rests(at) if now > *at => self.village = Village::Waits,
             Village::Since(_) if answers => self.village = Village::Waits,
             Village::Since(at) if a.is_quiet || now - *at > WAITS * 1000.0 => {
-                self.village = match Home::open(now, a) {
+                self.village = match Home::open(now, a, self.broke % 2 == 1) {
                     Ok(h) => Village::Here(Box::new(h)),
                     Err(_) => {
                         nobody("no worker for them");
@@ -527,7 +542,11 @@ impl Live {
                 if there < 0 || answers && there == 0 {
                     let _ = Atomics::store(counters, STOP, 1);
                     self.village = if there == -1 && !h.lived {
-                        let wait = after_break(self.broke, js_sys::Math::random());
+                        // The first time it may only be that the browser refused it, so the other way is tried at once.
+                        let wait = match self.broke {
+                            0 => 0.0,
+                            n => after_break(n - 1, js_sys::Math::random()),
+                        };
                         self.broke += 1;
                         Village::Rests(now + wait * 1000.0)
                     } else if there < 0 {

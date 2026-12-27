@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import vm from 'node:vm';
+import { runs, sums, wrong, type Visit } from './again.ts';
 import { inEngine, inPage, spelled } from './asked.ts';
 import { called } from './names.ts';
 import { online } from './online.ts';
@@ -123,4 +124,26 @@ test('the worker of the last release keeps what the next one goes with, also fil
   for (const n of [named('village.floor'), named('world.wsworld'), 'world-123456789.paths']) assert.ok(first.includes(`data/${n}`), `${n} is new`);
   // The next worker takes over, or the old one is still there: neither fetches any of it again.
   for (const worker of [old, undefined]) assert.deepEqual((await visit(files, kept, all, worker)).filter((n) => n.startsWith('data/')), []);
+});
+
+/** Answers for one zone's file: from which byte to which, and when the last one came. */
+const zone = (...all: [start: number, end: number, to: number][]) => all.map(([start, end, to]) => ({ name: 'data/dunes.wshard', at: to - 100, from: to - 50, to, sent: end - start, start, end, size: 5e7, status: 206, cut: false, range: '' }));
+const MB = 1e6, visits = (...all: ReturnType<typeof zone>[]): Visit[] => all.map((asked, i) => ({ from: i * 10_000, asked }));
+
+test('the sum of ranges: what comes twice within a visit, and what was here before it', () => {
+  assert.deepEqual(runs([{ start: 5, end: 9 }, { start: 0, end: 5 }, { start: 7, end: 8 }, { start: 20, end: 30 }, { start: 3, end: 3 }]), [[0, 9], [20, 30]]);
+  // As on the iPhone on 2026-12-27: 20.9 MB, a reload, and then all 38.6 MB.
+  const phone = sums(visits(zone([0, 20.9 * MB, 7000]), zone([0, 38.6 * MB, 15_000]), []));
+  assert.deepEqual(phone.map((s) => [s.loaded, s.twice, s.again]), [[20.9 * MB, 0, 0], [38.6 * MB, 0, 20.9 * MB], [0, 0, 0]]);
+  assert.match(wrong(phone).join(), /^after the reload 20\.90 MB came again/);
+  // What came in the last second may come again, and what was still on its way.
+  assert.deepEqual(wrong(sums(visits(zone([0, 10 * MB, 7000], [10 * MB, 14 * MB, 9500]), zone([10 * MB, 38 * MB, 15_000]), []))), []);
+  // A big one brings what small ones have brought: 3 % is too much, and 1 % isn't.
+  const twice = (n: number) => wrong(sums(visits([], zone([0, n * MB, 11_000], [0, 100 * MB, 15_000]), [])));
+  assert.match(twice(3).join(), /^visit 2 loaded 3\.00 MB of its 103\.00 MB twice/);
+  assert.deepEqual(twice(1.5), []);
+  // With all of it here, not one byte of what was asked for before. A file that nobody has asked for yet may come.
+  assert.match(wrong(sums(visits([], zone([0, 38 * MB, 15_000]), zone([0, 1, 20_500])))).join(), /asked again for dunes\.wshard/);
+  const figure = zone([0, 1.6 * MB, 28_000]).map((a) => ({ ...a, name: 'data/castaway.wshero' }));
+  assert.deepEqual(wrong(sums(visits([], zone([0, 38 * MB, 15_000]), figure))), []);
 });
