@@ -47,20 +47,27 @@ The chip keeps every corner of every triangle that is in view until the picture 
 
 The 2,000 MB are measured: the release gates weighed the wood 14 times between releases 47 and 50, and the middle is 1,912 MB for 7.4
 million triangles, the least 1,201 and the most 2,232. At the start it is about 850 MB for 2.8 million. Reckoned from that, 52 bytes
-for trees and 48 for the painted look take 550 to 760 MB off the wood, and 940 to 1,230 stay. So handing on less doesn't reach mark 1
-(650) alone.
+for trees and 48 for the painted look take 550 to 760 MB off the wood, and 940 to 1,230 stay. That is a hope and not a promise, because the
+weight doesn't follow the bytes in a straight line, see below. Handing on less doesn't reach mark 1 (650) alone.
 
-**Two leads, unproven.** Neither would change a picture. Nobody writes a cure before it is known which it is.
+**Two causes looked for, and both are out.**
 
-- **Our triangles seem to share almost no corners.** By the weighings a triangle weighs like 2.7 corners, where a closed smooth shape
-  needs less than one. The draw has an index list, so sharing is possible. The cause may be hard edges and own normals, colours or
-  picture coordinates that split a corner, the order in which triangles reach the card, or other memory: this row counts
-  every region of exactly 0.5 MB in the graphics process, and with corners that hand on nothing 420 MB of them stayed in the wood. It
-  is counted by zone and by kind of thing first.
-- **The driver may keep the corners of several pictures.** We let four be on their way at once, the test page had one. That would
-  explain why the same page weighs 1,200 MB in one run and 2,000 in another. It also goes within one page, in large
-  steps: on 27 December nine pages went from the wood to Cratefall. Three of them gave back 1,000 to 2,050 MB there, in one or two steps
-  of 930 to 1,220 MB, and the other six kept it all. One, two and four are weighed by turns, each time with late frames, FPS and the delay from input to picture: fewer on their way must not cost smoothness.
+- **Our triangles do share their corners.** Counted over release 51's ten zones with the engine's own choice of what is drawn: 1.20 corners a
+  triangle, at the start and in the wood. Own normals, colours and picture coordinates split about 15 %. A better order in the cook
+  would save about 28 MB in the wood, which isn't worth cooking all zones again.
+- **Pictures on their way at once hardly count.** On 26 December, release 45 with 144 bytes, the wood ended at 3,020 and 2,751 MB with
+  one ahead, 2,999 with two, 3,123 with four.
+
+**What is open: one picture needs about 525 to 580 MB in the wood by that count, and 1,912 are weighed.** At the start it is 220 to 245
+against 845. Even if no corner were shared it would be 1,120 and 460. The likely cause, not proven: the driver's store grows in large
+steps and is seldom given back.
+
+- In the wood it grew by exactly 979 MB in two runs, one with one picture ahead and one with four.
+- On 27 December nine pages went from the wood to Cratefall. Three gave back 1,000 to 2,050 MB, in one or two steps of 930 to
+  1,220 MB. The other six kept it all.
+- One page of 26 December gave 302 MB back within a quarter of a second, while standing still in the wood.
+
+So the next question is what makes the store take such a step, and what makes the driver give it back.
 
 ### 2. Our fixed buffers: 1,325 to 1,005
 
