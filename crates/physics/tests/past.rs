@@ -4,8 +4,9 @@
 mod made;
 
 use glam::Vec3;
-use made::{Tri, land};
-use physics::{BOAT, EYES, MANTA, Near, Rider, Touch, Walker, Water, Wish};
+use format::solid::write_tables;
+use made::{Tri, land, words};
+use physics::{Ask, BOAT, EYES, MANTA, Near, Rider, Touch, Walker, Water, Wish};
 
 const DT: f32 = 1.0 / 60.0;
 const HERE: [Near; 2] = [
@@ -30,6 +31,17 @@ fn sea(ground: &[[f32; 2]], to: i32, low: impl Fn(f32) -> f32) -> Touch {
         ]
     });
     let mut t = land(&all.collect::<Vec<Tri>>(), false);
+    // The neighbour is there and has nothing solid: before that, whoever comes near its border waits.
+    let nothing = words(&write_tables(0.05, &[], &[], &[]));
+    let mut asks = [Ask::Tables { zone: 0 }; 4];
+    for _ in 0..4 {
+        let n = t.plan(&HERE, Vec3::X * 225., Vec3::ZERO, &mut asks);
+        for a in &asks[..n] {
+            if let Ask::Tables { zone: 4 } = *a {
+                t.put_tables(4, bytemuck::cast_slice(&nothing));
+            }
+        }
+    }
     let mut text = String::from("water 1\ncell 2\n");
     for z in -30..=30 {
         for x in 95..=to {

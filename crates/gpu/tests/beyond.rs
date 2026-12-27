@@ -231,7 +231,7 @@ fn both_sides_of_the_border_look_alike() {
             let Some(all) = beyond(&asks, &zone, DISC, 1.0, false) else {
                 return eprintln!("no graphics card here: nothing checked");
             };
-            for (two, at) in all.chunks_exact(2).zip(asks.chunks_exact(2)) {
+            for (two, at) in all.as_chunks::<2>().0.iter().zip(asks.as_chunks::<2>().0) {
                 // What is all but gone has the sky behind it, on both sides: there the picture shows no thing any more.
                 if two[1][3] < 0.985 {
                     assert!((0..3).all(|k| (two[0][k] - two[1][k]).abs() < 0.05), "{:?}: {two:?}", at[0]);
