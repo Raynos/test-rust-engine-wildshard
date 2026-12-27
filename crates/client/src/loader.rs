@@ -902,7 +902,7 @@ struct Bare {
     kind: usize,
     /// Its front, as far as it is here, without the coarse look.
     bytes: Vec<u8>,
-    links: Links,
+    links: Rc<Links>,
     hash: Hash,
     kept: Rc<Kept>,
 }
@@ -932,7 +932,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
     for (number, part) in sealed(FRONT, &file.bytes) {
         loader.keep(kind, number, &part);
     }
-    let opened = Zone::from_start(start, Box::new(bare.kept.clone()), bare.links.clone());
+    let opened = Zone::again(start, Box::new(bare.kept.clone()), bare.links.clone());
     let (zone, facts, _) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok((zone, facts))
 }
@@ -1036,10 +1036,7 @@ async fn open_front(
         }
     };
     let kept = Rc::new(kept);
-    let fits = |tables: &[u8]| {
-        let tables = unpacked(tables.to_vec())?;
-        Links::for_start(&tables, &start)
-    };
+    let fits = |tables: &[u8]| Links::for_start(tables, &start);
     let links = match old_tables.and_then(|t| fits(&t).ok()) {
         Some(links) => links,
         None => {
@@ -1073,11 +1070,13 @@ async fn open_front(
             links
         }
     };
+    let opened = Zone::from_start(start, Box::new(kept.clone()), links);
+    let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
     if let Some(bytes) = rest {
         let bare = Bare {
             kind,
             bytes,
-            links: links.clone(),
+            links: zone.links(),
             hash: *hash,
             kept: kept.clone(),
         };
@@ -1086,8 +1085,6 @@ async fn open_front(
         ones.retain(|b| b.kind != kind);
         ones.push_back(bare);
     }
-    let opened = Zone::from_start(start, Box::new(kept.clone()), links);
-    let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
         size: kept.size(),
         held: Held {
@@ -1137,7 +1134,6 @@ async fn open_whole(
     steps.at(&format!("loading the tables of {name}"));
     let tables = tables(ask_for_tables(loader, steps, name, false)).await;
     let tables = tables.ok().flatten();
-    let tables = tables.and_then(|t| unpacked(t).ok());
     steps.at(&format!("unpacking {name}"));
     let zone = Zone::open(body, tables.as_deref());
     let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;

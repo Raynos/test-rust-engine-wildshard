@@ -269,7 +269,7 @@ impl Pieces {
     }
 }
 
-const ZSTD: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+pub(crate) const ZSTD: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
 /// More than this no packed file may say it holds: a damaged one could ask for any amount.
 const MOST_UNPACKED: u64 = 1 << 28;

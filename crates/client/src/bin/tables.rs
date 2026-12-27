@@ -26,7 +26,7 @@ use client::front::{self, Start};
 use client::layout;
 use client::links::{Links, WANTED};
 use client::needs::ENGINE_TEXT;
-use client::pieces::{PACKS, Pieces, unpacked};
+use client::pieces::{PACKS, Pieces};
 use client::pushed;
 use client::zone::{Body, Zone, check_all};
 use format::Shard;
@@ -115,7 +115,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<(), String> {
     let pieces = Pieces::cut(&start, PACKS)?;
     drop(bytes);
     let came = tables.clone();
-    let links = Links::for_start(&unpacked(came.clone())?, &start)?;
+    let links = Links::for_start(&came, &start)?;
     drop(came);
     let (zone, facts, codes) = Zone::from_start(start, body, links)?;
     let mut sent = 0;

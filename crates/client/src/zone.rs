@@ -5,6 +5,7 @@
 //! that the graphics card can use each one without looking anything else up. `patch` says how.
 
 use std::cell::OnceCell;
+use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable, cast_slice, cast_slice_mut};
 use format::field::{FieldRow, Fields, ShapeRow};
@@ -332,7 +333,7 @@ pub struct Zone {
     stays: Stays,
     hash: [u8; 32],
     body: Box<dyn Body>,
-    links: Links,
+    links: Rc<Links>,
     ups: Ups,
     /// `Kit` as every job has it.
     kit_words: Vec<u32>,
@@ -365,6 +366,32 @@ impl Zone {
         start: Start,
         body: Box<dyn Body>,
         mut links: Links,
+    ) -> Result<(Zone, Facts, Vec<String>), String> {
+        // Only who steers the streamer asks for them.
+        let costs = std::mem::take(&mut links.costs);
+        Zone::with(start, body, links.into(), costs)
+    }
+
+    /// Opens a zone once more, now that more of its front is here. Its facts are the same but for the plants, and lack
+    /// the costs.
+    pub fn again(
+        start: Start,
+        body: Box<dyn Body>,
+        links: Rc<Links>,
+    ) -> Result<(Zone, Facts, Vec<String>), String> {
+        Zone::with(start, body, links, Vec::new())
+    }
+
+    /// For `again`.
+    pub fn links(&self) -> Rc<Links> {
+        self.links.clone()
+    }
+
+    fn with(
+        start: Start,
+        body: Box<dyn Body>,
+        links: Rc<Links>,
+        costs: Vec<u32>,
     ) -> Result<(Zone, Facts, Vec<String>), String> {
         let hash = start.hash;
         let (words, front, mut today) = start.into_parts();
@@ -427,8 +454,7 @@ impl Zone {
             f.reserved[0] = dark(count + i);
         }
         facts.field_blocks = links.field_blocks.clone();
-        // Only who steers the streamer asks for them.
-        facts.costs = std::mem::take(&mut links.costs);
+        facts.costs = costs;
         breathe();
         let costs = Costs::from_words(&facts.costs);
         facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c, &|m, s| path(&shard, m, s)).to_words());
@@ -530,13 +556,13 @@ impl Zone {
         if group >= self.first_part.len() as u32 {
             return Err("no such group".into());
         }
-        let kids = self.links.kids(group);
+        let kids: Vec<_> = self.links.kids(group).copied().collect();
         let part = |k: &[u32; 8]| self.first_part[kid_from(k).group as usize];
         Ok(Around {
             group,
             first_part: self.first_part[group as usize],
-            kids: kids.to_vec(),
             kid_parts: kids.iter().map(part).collect(),
+            kids,
             textures: self.links.tex(group).collect(),
             coarser: self.ups.of_group(&self.links, group).copied().collect(),
         })
@@ -1429,7 +1455,7 @@ mod tests {
         let (zone, facts, codes) = Zone::open(Box::new(file.clone()), None).unwrap();
         // Tables from a file of their own say the same, and those of another shard are refused.
         let root = zone.hash();
-        let mut whole = zone.links.clone();
+        let mut whole = (*zone.links).clone();
         whole.costs = facts.costs.clone();
         let tables = whole.to_bytes(&root);
         let (again, same, _) = Zone::open(Box::new(file.clone()), Some(&tables)).unwrap();

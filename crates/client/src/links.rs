@@ -6,21 +6,27 @@
 //! the work where that file is missing or belongs to another shard or program. It takes the pages one
 //! piece after another then, as they come.
 
+use std::io::Read;
+
 use bytemuck::{Pod, cast_slice, cast_slice_mut};
 use format::codec::Decoder;
 use format::zone::today::Today;
 use format::{NONE, PAGE_SIZE, Shard};
+use ruzstd::decoding::StreamingDecoder;
 use stream::meta::MAX_TEX;
 use stream::runs::{self, Run};
 use stream::{ChildRef, costs, real};
 
 use crate::breath::breathe;
 use crate::front::Start;
-use crate::zone::{Body, MOST_KIDS, words};
+use crate::pieces::ZSTD;
+use crate::zone::{Body, MOST_KIDS};
 
 /// `WSTABLE1`, and then the fingerprint of the code that works these tables out: see `build.rs`.
 /// Whoever steers the streamer doesn't change it.
 const MAGIC: [u8; 8] = *b"WSTABLE1";
+/// No list is longer. A damaged file could say that it is, and then the worker would be out of memory.
+const MOST_BYTES: usize = 64 << 20;
 
 /// Stands in the page's program as it is, so that `tables check` can look for it there.
 pub const WANTED: &str = concat!(
@@ -40,9 +46,11 @@ pub struct Links {
     pub far_pages: u32,
     /// The first tile of each mip of the picture of its ground, or `NONE`s.
     pub picture: [u32; 3],
-    /// By group number, and one more: where its finer groups begin in `kids`.
+    /// By group number: what is said of it wherever it is somebody's finer group. As `top` for the one on top.
+    said: Vec<[u32; 8]>,
+    /// By group number, and one more: where its finer groups begin in `kids`, which has their numbers.
     first_kid: Vec<u32>,
-    kids: Vec<[u32; 8]>,
+    kids: Vec<u32>,
     /// The same for texture blocks, in runs.
     first_tex: Vec<u32>,
     tex: Vec<Run>,
@@ -124,9 +132,19 @@ impl Making {
             ..Links::default()
         };
         breathe();
-        for g in 0..shard.tables.groups.len() as u32 {
+        let groups = shard.tables.groups.len();
+        l.said = vec![[0; 8]; groups];
+        *l.said.get_mut(real.info.top.group as usize).ok_or("no such group on top")? = l.top;
+        for g in 0..groups as u32 {
             l.first_kid.push(l.kids.len() as u32);
-            l.kids.extend(real.kids(g).iter().map(kid_words));
+            for k in real.kids(g) {
+                let (said, words) = (&mut l.said[k.group as usize], kid_words(k));
+                if *said != [0; 8] && *said != words {
+                    return Err(format!("two groups say different things of group {}", k.group));
+                }
+                *said = words;
+                l.kids.push(k.group);
+            }
             l.first_tex.push(l.tex.len() as u32);
             for t in real.tex(g) {
                 runs::add(&mut l.tex, l.first_tex[g as usize] as usize, t);
@@ -178,6 +196,7 @@ impl Links {
             first("top", &a.top, &b.top),
             first("far pages", &[a.far_pages], &[b.far_pages]),
             first("picture", &a.picture, &b.picture),
+            first("said", &a.said, &b.said),
             first("first_kid", &a.first_kid, &b.first_kid),
             first("kids", &a.kids, &b.kids),
             first("first_tex", &a.first_tex, &b.first_tex),
@@ -190,15 +209,21 @@ impl Links {
         (!parts.is_empty()).then(|| parts.join("; "))
     }
 
-    /// The tables of a file, if they are its own and made for this program.
+    /// The tables of a file, if they are its own and made for this program. They may be packed.
     pub fn for_start(tables: &[u8], start: &Start) -> Result<Links, String> {
         let groups = start.shard()?.tables.groups.len() as u32;
         Links::from_bytes(tables, &start.hash, groups).ok_or(WANTED.into())
     }
 
     /// Finer groups, in the order of the bits in `DrawEntry::hidden`.
-    pub fn kids(&self, group: u32) -> &[[u32; 8]] {
-        row(&self.first_kid, &self.kids, group)
+    pub fn kids(&self, group: u32) -> impl ExactSizeIterator<Item = &[u32; 8]> {
+        let numbers = row(&self.first_kid, &self.kids, group);
+        numbers.iter().map(|&k| self.said(k))
+    }
+
+    /// What is said of a group, as `kid_from` reads it.
+    pub fn said(&self, group: u32) -> &[u32; 8] {
+        &self.said[group as usize]
     }
 
     /// `TexRef` as plain words.
@@ -210,13 +235,13 @@ impl Links {
     /// How many bytes it takes in memory.
     pub fn bytes(&self) -> usize {
         let firsts = size_of_val(&self.first_kid[..]) + size_of_val(&self.first_tex[..]);
-        let lists = size_of_val(&self.kids[..]) + size_of_val(&self.tex[..]);
+        let lists = size_of_val(&self.said[..]) + size_of_val(&self.kids[..]) + size_of_val(&self.tex[..]);
         firsts + lists + size_of_val(&self.field_blocks[..]) + (self.costs.len() + self.dark.len()) * 4
     }
 
     /// Every group that is somebody's finer one.
     pub fn all_kids(&self) -> impl Iterator<Item = ChildRef> {
-        self.kids.iter().map(kid_from)
+        self.kids.iter().map(|&k| kid_from(self.said(k)))
     }
 
     /// `root` is the shard's root hash, which leads to every other checksum in it.
@@ -233,6 +258,7 @@ impl Links {
             out.extend(bytes);
         };
         put(cast_slice(&head));
+        put(cast_slice(&self.said));
         put(cast_slice(&self.first_kid));
         put(cast_slice(&self.kids));
         put(cast_slice(&self.first_tex));
@@ -245,22 +271,37 @@ impl Links {
 
     /// Reads what `to_bytes` wrote for this shard and this program. None if it is anything else.
     pub fn from_bytes(bytes: &[u8], root: &[u8; 32], groups: u32) -> Option<Links> {
-        fn take<T: Pod>(from: &mut &[u8]) -> Option<Vec<T>> {
-            let (len, rest) = from.split_first_chunk::<4>()?;
-            let (part, rest) = rest.split_at_checked(u32::from_le_bytes(*len) as usize)?;
-            *from = rest;
-            let whole = part.len().is_multiple_of(size_of::<T>());
-            whole.then(|| words(part))
+        match bytes.starts_with(&ZSTD) {
+            true => Links::read(&mut StreamingDecoder::new(bytes).ok()?, root, groups),
+            false => Links::read(&mut &bytes[..], root, groups),
         }
-        let mut b = bytes.strip_prefix(&MAGIC)?;
-        b = b.strip_prefix(&made_by().to_le_bytes())?;
-        b = b.strip_prefix(root)?;
-        let b = &mut b;
+    }
+
+    /// List by list, so that nothing stands in memory twice.
+    fn read(b: &mut dyn Read, root: &[u8; 32], groups: u32) -> Option<Links> {
+        fn take<T: Pod>(from: &mut dyn Read) -> Option<Vec<T>> {
+            let mut len = [0; 4];
+            from.read_exact(&mut len).ok()?;
+            let len = u32::from_le_bytes(len) as usize;
+            if !len.is_multiple_of(size_of::<T>()) || len > MOST_BYTES {
+                return None;
+            }
+            let mut list = vec![T::zeroed(); len / size_of::<T>()];
+            from.read_exact(cast_slice_mut(&mut list)).ok()?;
+            breathe();
+            Some(list)
+        }
+        let mut head = [0; 48];
+        b.read_exact(&mut head).ok()?;
+        if head[..] != [&MAGIC[..], &made_by().to_le_bytes(), root].concat() {
+            return None;
+        }
         let head: [u32; 12] = take::<u32>(b)?.try_into().ok()?;
         let l = Links {
             top: head[..8].try_into().ok()?,
             far_pages: head[8],
             picture: head[9..].try_into().ok()?,
+            said: take(b)?,
             first_kid: take(b)?,
             kids: take(b)?,
             first_tex: take(b)?,
@@ -277,13 +318,14 @@ impl Links {
                     .windows(2)
                     .all(|w| w[0] <= w[1] && (w[1] - w[0]) as usize <= most)
         };
-        let known = |k: &[u32; 8]| k[3] < groups;
-        (b.is_empty()
+        let ends = b.read(&mut [0]).is_ok_and(|n| n == 0);
+        (ends
             && fits(&l.first_kid, l.kids.len(), MOST_KIDS)
             && fits(&l.first_tex, l.tex.len(), MAX_TEX)
             && (0..groups).all(|g| row(&l.first_tex, &l.tex, g).iter().map(Run::len).sum::<usize>() <= MAX_TEX)
-            && known(&l.top)
-            && l.kids.iter().all(known))
+            && l.said.len() == groups as usize
+            && l.top[3] < groups
+            && l.kids.iter().all(|&k| k < groups && l.said(k)[3] == k))
         .then_some(l)
     }
 }

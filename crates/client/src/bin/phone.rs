@@ -116,12 +116,11 @@ mod native {
             for (k, b) in kinds.iter().zip(&briefs) {
                 let name = k.name.trim_end_matches(".wshard").to_string();
                 let tables = file(&format!("{name}.tables"))?;
-                // Behind the hash and the head stands the length of a list with one number for each group,
-                // and one more.
+                // Behind the hash and the head stands the length of a list with eight numbers for each group.
                 let at = 8 + 8 + 32 + 4 + 12 * 4;
                 let len = tables.get(at..at + 4).ok_or("a short file of tables")?;
                 let len = u32::from_le_bytes(len.try_into().map_err(|_| "no length")?);
-                let groups = (len / 4).saturating_sub(1);
+                let groups = len / 32;
                 let links = Links::from_bytes(&tables, &b.hash, groups)
                     .ok_or(format!("{name}.tables: {}", client::links::WANTED))?;
                 let mut costs = Costs::from_words(&links.costs).ok_or("no costs")?;
@@ -362,7 +361,7 @@ mod native {
                     continue;
                 }
                 let z = &self.world.zones[a.content as usize];
-                let kids: Vec<_> = z.links.kids(a.what).iter().map(kid_from).collect();
+                let kids: Vec<_> = z.links.kids(a.what).map(kid_from).collect();
                 let tex = z.links.tex(a.what).take(MAX_TEX);
                 let tex: Vec<TexRef> = tex
                     .map(|[block, reach, tiles]| TexRef {
