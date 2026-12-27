@@ -15,7 +15,7 @@ const plain = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 const light = (c: readonly number[]): Color => plain(c).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'driftwood', name: 'Driftwood', seed: 1717, source: source.commit, ground: 0,
-  budget: { steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay" } }, async (zone) => {
+  budget: { groups: 9, steps: 1600, why: "the land's cliffs are painted stone by stone from the room's five drawings, on one sheet with sand, turf and quay; and there are three places, air, sea and Deep, with light of their own" } }, async (zone) => {
   const [{ buildRoom }, { pictures }, { convert, craft, maker, missing }, { skyPicture }, { sail }, { swimming, OPENING }, { SEA_PAST }, { skyLife, rainbow }, { air }, { groundCover }, { glimmer }, { KEEP_RISER }] = await Promise.all([import('./src/build-room.ts'), import('./src/pictures.ts'), import('./src/convert.ts'), import('./src/sky-picture.ts'), import('./src/ways.ts'), import('./src/sea-mesh.ts'), import('./src/beach.ts'), import('./src/sky-life.ts'), import('./src/air.ts'), import('./src/ground-cover.ts'), import('./src/glimmer.ts'), import('./src/ways.ts')]);
   const room = await buildRoom(), { T, shore, kitHigh } = await pictures(room); T.panorama = await skyPicture(room.world.env);
   const make = maker(T), dome = surface(sky, { panorama: T.panorama, noise: T.noise, mood: T.mood } as any);
