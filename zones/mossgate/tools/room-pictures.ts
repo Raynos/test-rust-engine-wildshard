@@ -7,19 +7,19 @@ import { join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
 import { serveRoom } from './serve-room.ts';
 
-const [dist, out, only = 'all', hour = '10'] = process.argv.slice(2);
+const [dist, out, only = 'all', hour = '7.5'] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('room-cameras.json', import.meta.url), 'utf8'));
 const { port, close } = await serveRoom(dist);
 // Each picture at each of SIZES, as PNG, with the size in its name. SIZES= (empty) gives one JPEG of 1280 x 720.
 const sizes = (process.env.SIZES ?? '3456x2234,1920x1080').split(',').filter(Boolean).map((s) => s.split('x').map(Number));
 mkdirSync(out, { recursive: true });
 
-// The whole land awake, every fire lit, the clock stopped, clear weather, nobody about, and nothing on the screen but the picture.
+// The whole land awake (ASLEEP=1: as a new player finds it), every fire lit, the clock stopped, clear weather, nobody about, and nothing on the screen but the picture.
 const STAGE = `(() => {
   const g = __mg, s = document.createElement('style'); s.textContent = '#ui{display:none!important}'; document.head.append(s);
   const sky = g.world.sky, V = g.player.pos.constructor;
-  sky.running = false; g.world.map.baseWake = 1; g.world.map.dirty = true;
-  for (const f of g.world.fires.all()) g.world.fires.light(f.id, true);
+  sky.running = false;
+  if (!${!!process.env.ASLEEP}) { g.world.map.baseWake = 1; g.world.map.dirty = true; for (const f of g.world.fires.all()) g.world.fires.light(f.id, true); }
   // Everything the game added to the scene after the world: people, beasts, chests, rigs.
   const kids = g.engine.scene.children, last = kids.indexOf(g.world.particles.group);
   window.__added = kids.slice(last + 1).map((o) => (o.name || o.type) + ':' + o.children.length);
