@@ -109,6 +109,9 @@ repeats what they say.
 |                 |          | least; 1 in the low graphics                   |
 | `edges`         | 0        | 1 smooths the stairs of edges in the last      |
 |                 |          | step. For `aa=1`, and low graphics have it     |
+| `shared`        | 0        | with `low`: 1 lets what is cut out of a        |
+|                 |          | picture keep the look that all zones share,    |
+|                 |          | with fewer shaders to make. A trial            |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |

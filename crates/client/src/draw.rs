@@ -1995,6 +1995,7 @@ async fn run(
     renderer.most_in_flight = 1; // until everything is in, see `progress`
     (renderer.stop, renderer.reads) = (params.stop, u64::from(params.reads));
     renderer.edges = params.edges;
+    renderer.shares_cuts = params.shared && params.floors;
     tell(scope, "card", &renderer.gpu.name);
     let groups = vec![None; params.pipelines];
     let world = if let Some(loading) = loading {

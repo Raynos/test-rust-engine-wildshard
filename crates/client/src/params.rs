@@ -198,6 +198,8 @@ pub struct Params {
     pub reads: u32,
     /// `Renderer::edges`.
     pub edges: bool,
+    /// `Renderer::shares_cuts`, for low graphics.
+    pub shared: bool,
     /// `View::blades`.
     pub blades: f32,
     /// The glow round things brighter than white.
@@ -290,6 +292,7 @@ impl Default for Params {
             stop: 0,
             reads: 1,
             edges: false,
+            shared: false,
             blades: 0.0,
             bloom: false,
             lose: None,
@@ -537,6 +540,7 @@ impl Params {
             "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
             "edges" => self.edges = on()?,
+            "shared" => self.shared = on()?,
             "blades" => self.blades = between(value, 0.0, 4.0)?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {

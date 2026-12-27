@@ -993,6 +993,17 @@ impl Kind {
         all.filter(move |_| f.jobs.get(job).is_some_and(|j| is_cut_out(j.kind))).map(|(i, _)| i)
     }
 
+    /// Can the look that all zones share draw all that one of its jobs does? That cuts by the first picture, unless it
+    /// repeats: strewn leaves and foam are cut by something else.
+    fn is_cut_by_picture(&self, job: usize) -> bool {
+        let repeats = |m: usize| match self.facts.materials[m].textures[0] {
+            NONE => false,
+            first => self.facts.textures.get(first as usize).is_some_and(|t| t[2] & 2 != 0),
+        };
+        let mut all = self.soft_ones(job).peekable();
+        all.peek().is_some() && !all.any(repeats)
+    }
+
     /// Moves those of its shaders on that came after the first pictures: until then the painted look stood there.
     pub(super) fn come_softly(&mut self, r: &Renderer, dt: f32) {
         const SECONDS: f32 = 1.2;
@@ -1052,8 +1063,10 @@ impl Kind {
             numbers: self.facts.textures.iter().any(|t| t[2] & 4 != 0),
         };
         self.own = own;
+        let shares = |job| r.shares_cuts && self.is_cut_by_picture(job);
+        let made: Vec<_> = (0..self.jobs.len()).map(|i| own.has(&self.facts, i) && !shares(i)).collect();
         let jobs = self.facts.jobs.iter().zip(&self.codes).enumerate();
-        for (i, (job, code)) in jobs.filter(|j| own.has(&self.facts, j.0) && needs::rung_of(j.1.0) == rung) {
+        for (i, (job, code)) in jobs.filter(|j| made[j.0] && needs::rung_of(j.1.0) == rung) {
             let hash = content(job);
             let handle = if job.kind == SKY {
                 r.pipelines.request_sky(hash, uses, code, now)

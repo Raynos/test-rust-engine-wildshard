@@ -260,6 +260,9 @@ pub struct Renderer {
     pub reads: u64,
     /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
     pub edges: bool,
+    /// What is cut out keeps the look that all zones share, wherever that can cut it. For low graphics, where that look has
+    /// holes: else nothing would be there.
+    pub shares_cuts: bool,
     /// Of `Pools::written`, what `lot` has told the page.
     told: Cell<f64>,
     frame: u64,
@@ -336,7 +339,7 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
-        let (stop, reads, edges, skip) = (self.stop, self.reads, self.edges, self.skip);
+        let (stop, reads, edges, skip, shares) = (self.stop, self.reads, self.edges, self.skip, self.shares_cuts);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
@@ -349,7 +352,7 @@ impl Renderer {
         .await?;
         fresh.frame = frame;
         fresh.most_in_flight = ahead;
-        (fresh.stop, fresh.reads, fresh.edges, fresh.skip) = (stop, reads, edges, skip);
+        (fresh.stop, fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts) = (stop, reads, edges, skip, shares);
         if gently {
             fresh.reports.be_patient();
         }
@@ -473,6 +476,7 @@ impl Renderer {
             last: None,
             reads: 1,
             edges: false,
+            shares_cuts: false,
             told: Cell::default(),
             frame: 0,
             counter: 0,
