@@ -105,6 +105,10 @@ fn goes(zone: &str, all: bool) -> Goes {
         .unwrap_or(none)
 }
 
+/// Zones whose own shaders give things in the shade this part of the sky's light back, since the cook dims it more than their
+/// authors did. In what it paints the cook has that too, but for plants: it can't know what they will stand under.
+const BACK: [(&str, f32); 1] = [("pine-hollow", 0.75)];
+
 /// In `ZoneRow::light`'s second number.
 const SHADOW: u32 = 1;
 const GLOW: u32 = 2;
@@ -120,7 +124,7 @@ fn light(zone: &str, space: usize, all: bool) -> [f32; 4] {
         .iter()
         .find(|c| goes.crowns && space == 0 && c.0 == zone);
     [
-        shade.map_or(0.0, |s| s.1),
+        shade.map_or(BACK.iter().find(|b| b.0 == zone).map_or(0.0, |b| b.1), |s| s.1),
         bits as f32 + crown.map_or(0.0, |c| c.1),
         0.0,
         0.0,
@@ -184,7 +188,9 @@ mod tests {
     #[test]
     fn what_nobody_has_looked_at_stays_as_it_was() {
         for (zone, frame) in FRAMES.into_iter().filter(|f| f.0 != "signal-dunes") {
-            assert_eq!(light(zone, 0, false), [0.0; 4], "{zone}");
+            let back = BACK.iter().find(|b| b.0 == zone).map_or(0.0, |b| b.1);
+            assert_eq!(light(zone, 0, false), [back, 0.0, 0.0, 0.0], "{zone}");
+            assert!(back < 1.0, "from 1 on it is a shade of its own");
             assert!(frame[0] > 0.0 && !goes(zone, false).frame && goes(zone, true).frame);
         }
         assert_eq!(light("signal-dunes", 0, false), [1.0, 3.0, 0.0, 0.0]);

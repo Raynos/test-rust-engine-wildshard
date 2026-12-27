@@ -310,6 +310,14 @@ fn ws_cut_by_picture(material: u32, p: PixelIn) -> f32 {
 const PICTURE_HOLE: &str =
     "  if (ws_cut_by_picture(v.ids.y, p) < f32((v.ids.z >> 16u) & 255u) / 255.0) { discard; return vec4f(0.0); }\n";
 
+/// Leaves and fronds are thin, and light comes through them. Pine Hollow's own shaders light its plants as the ground under
+/// them; by the way that it faces, the underside of a fern would be black. So here an underside gets the light of its top.
+const BOTH_SIDES: &str = "  p.nrm.y = abs(p.nrm.y);\n";
+const LIT: &str = "  p = ws_in_light(v, p);\n";
+/// And under a tree a plant gets as much of the sky's light back as its zone's own shader gives it: `ZoneRow::light`.
+/// What glows has that in its paint already.
+const SKY_BACK: &str = "  p.sky = mix(p.sky, 1.0, select(0.0, clamp(z.light.x, 0.0, 1.0), v.baked.a <= 0.0));\n";
+
 /// How far a material's own shader has come in, which `MaterialRow::comes` has written where its last picture would be.
 const COMES: &str = "
 fn ws_comes(material: u32) -> f32 {
@@ -339,8 +347,9 @@ pub fn comes_softly() -> [(&'static str, String); 4] {
 pub fn cut_by_picture() -> String {
     let code = group(&[], Alpha::Mask);
     let whole = hole(&[]);
+    debug_assert_eq!(code.matches(LIT).count(), 1);
     // The first of the two: the other is the shadow picture's.
-    code.replacen(&whole, PICTURE_HOLE, 1) + PICTURE
+    code.replacen(&whole, PICTURE_HOLE, 1).replacen(LIT, &format!("{BOTH_SIDES}{LIT}{SKY_BACK}"), 1) + PICTURE
 }
 
 /// One text for all that the painted look draws, solid, cut out or see-through: which one a cluster is its flags say. The
@@ -359,8 +368,8 @@ pub fn every_look() -> String {
     let code = once(code, thick, &format!("      if ({through}) {{\n  {thin}      }} else {{\n{thick}      }}\n"));
     // What is cut out has its level where a floor has the number of its picture.
     let code = once(code, "if (layer == 0u) {", &format!("if (layer == 0u || {cut_out}) {{"));
-    let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}  }}\n");
-    once(code, "  p = ws_in_light(v, p);\n", &format!("{hole}  p = ws_in_light(v, p);\n")) + PICTURE
+    let hole = format!("  if ({cut_out}) {{\n{PICTURE_HOLE}{BOTH_SIDES}  }}\n");
+    once(code, LIT, &format!("{hole}{LIT}  if ({cut_out}) {{\n{SKY_BACK}  }}\n")) + PICTURE
 }
 
 const SUN_HOLES: &str = include_str!("wgsl/sun_holes.wgsl");
