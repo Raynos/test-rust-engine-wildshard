@@ -1,4 +1,5 @@
 // The ground, the rock and the water.
+import { FORD } from '../src/room/world/layout.ts';
 import { hex, shader, v3, DAY } from './common.ts';
 
 /** Metres a side of the square the zone's maps cover (the room's grid), and of the two pictures of bare ground. */
@@ -16,10 +17,13 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let gy = p.ddy_pos.xz;
   let far = smoothstep(36.0, 70.0, p.dist);
   let near = 1.0 - smoothstep(22.0, 70.0, p.dist);
-  let slow = ws_tex(m, $noise, xz * .019, gx * .019, gy * .019);
+  let slow = ws_tex(m, $noise, xz * .045, gx * .045, gy * .045);
+  let mid = ws_tex(m, $noise, xz * .06, gx * .06, gy * .06);
   let fine = ws_tex(m, $noise, xz * .11, gx * .11, gy * .11);
-  // The edge between two grounds wanders, by metres and by a pace.
-  let uv = (xz + (slow.rb - .5) * 4.2 + (fine.rg - .5) * 1.6) / ${MAP}.0 + .5;
+  // The edge between two grounds wanders, by metres and by a pace. Both ways by the noise's first, soft kind: its third is streaks a hand
+  // high, and pushed by those the edge jumps by metres from one pace to the next, in patches with square corners.
+  let push = vec2f(ws_tex(m, $noise, xz * .019 + .53, gx * .019, gy * .019).r, ws_tex(m, $noise, xz.yx * .019 + .17, gx.yx * .019, gy.yx * .019).r) - .5;
+  let uv = (xz + push * 4.2 + (fine.rg - .5) * 1.6) / ${MAP}.0 + .5;
   let ux = gx / ${MAP}.0;
   let uy = gy / ${MAP}.0;
   let mead = ws_tex(m, $meadow, uv, ux, uy);
@@ -33,20 +37,35 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var lean = vec4f(.5);
   if (p.dist < 70.0) { lean = ws_tex(m, $relief, xz / ${SOIL}, fx, fy); }
   let mot = sf.r * .45 + sm.r * .55;
-  let e = slow.g - .5 + (fine.b - .5) * .35;
-  // The meadow: under the blades a short dark turf, past them the canopy's own colour.
-  let turf = smoothstep(.3, .72, fine.r * .5 + lean.b * .5) * (1.0 - smoothstep(9.0, 26.0, p.dist));
-  var c = mead.rgb * mix(mix(vec3f(.34, .42, .34), vec3f(.68, .75, .5), turf), vec3f(1.0), far);
-  c *= mix(.8, 1.12, slow.a);
+  let e = mid.g - .5;
+  // The meadow: between the blades a short turf, lit and shaded a finger apart, with dark loam in it; past them the canopy's own colour.
+  var turf = 0.0;
+  if (p.dist < 26.0) {
+    let grain = ws_tex(m, $noise, xz * 2.3 + sf.rg * .4, gx * 2.3, gy * 2.3).r * .6 + ws_tex(m, $noise, xz * .61 + .27, gx * .61, gy * .61).g * .4;
+    turf = smoothstep(.3, .72, grain) * (1.0 - smoothstep(9.0, 26.0, p.dist));
+  }
+  var c = mead.rgb * mix(mix(vec3f(.24, .32, .26), vec3f(.62, .7, .46), turf), vec3f(1.0), far);
+  c = mix(c, @earth(mot, sm.g, ${hex(46, 38, 29)}, ${hex(70, 56, 40)}, ${hex(88, 66, 42)}), .2 * (1.0 - far) * smoothstep(.2, .8, sf.r + (sm.g - .5) * .4));
+  c *= mix(.8, 1.12, mid.r);
   // Trodden earth: two ruts and a crown of grass on a cart road, one line on a trail, all of it in a camp.
   let dirt_v = what.r + e * .45 + (fine.g - .5) * .35;
-  let dirt = mix(@q(.5, dirt_v), smoothstep(.3, .7, dirt_v), far);
+  var dirt_at = .525;
+  if (far < 1.0) { dirt_at = mix(.58, .47, @q(.56, ws_tex(m, $noise, (xz + 17.3) * .13, gx * .13, gy * .13).b)); }
+  var dirt = mix(@q(dirt_at, dirt_v), smoothstep(.3, .7, dirt_v), far);
+  // The way the herds take to the ford is bare earth down its trodden middle, along a line that wanders.
+  var drove = 0.0;
+  if (xz.y > ${FORD.south.toFixed(1)} && xz.y < 216.0 && abs(xz.x - ${(FORD.x - .45).toFixed(2)}) < 3.2) {
+    let line_at = ws_tex(m, $noise, xz * .031 + .4, vec2f(.0156, 0.0), vec2f(0.0, .0156)).r;
+    let wide = ws_tex(m, $noise, vec2f(xz.y * .023, .37), vec2f(.0312, 0.0), vec2f(0.0, .0312)).g;
+    drove = @q(0.0, mix(.12, .62, smoothstep(.34, .66, wide)) * smoothstep(216.0, 208.0, xz.y) - abs(xz.x - ${(FORD.x - .45).toFixed(2)} + (line_at - .5) * 2.2) - .03 + e * .3);
+    dirt = max(dirt, drove);
+  }
   let rd = line.rg * 12.0;
   let rag = (sm.r - .5) * .9 + (sf.g - .5) * .5;
   let rut = (1.0 - smoothstep(.15, .34, abs(rd.x - .95 + rag * .12))) * (1.0 - smoothstep(2.6, 3.4, rd.x));
   let crown = 1.0 - smoothstep(.34, .62, rd.x + rag * .25);
-  let tread = 1.0 - smoothstep(.3, .85, rd.y + rag * .3);
-  let pad = smoothstep(2.6, 4.0, rd.x) * smoothstep(1.2, 2.0, rd.y);
+  let tread = max(1.0 - smoothstep(.3, .85, rd.y + rag * .3), drove);
+  let pad = smoothstep(2.6, 4.0, rd.x) * smoothstep(1.2, 2.0, rd.y) * (1.0 - drove);
   let packed = max(max(rut, tread), pad * .75) * dirt;
   var road = mix(@earth(mot, sf.r, ${hex(96, 78, 58)}, ${hex(132, 108, 80)}, ${hex(150, 116, 78)}), @earth(mot, sm.g, ${hex(74, 60, 46)}, ${hex(102, 84, 62)}, ${hex(112, 88, 60)}), packed);
   let tuft = crown * smoothstep(.32, .6, sf.r + (sm.r - .5) * .5) * (1.0 - tread);
@@ -109,7 +128,7 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let n = normalize(p.nrm - vec3f(slope.x, 0.0, slope.y));
   let blades = (1.0 - far) * (1.0 - bare) * (1.0 - snow);
   var shadow = p.sun;
-  if (shadow > 0.0) { shadow *= @clouds(p, m) * (1.0 - .4 * blades); }
+  if (shadow > 0.0) { shadow *= @clouds(p, m) * (1.0 - .5 * blades); }
   let ao = 1.0 - line.a * .45;
   let rough = mix(.9, .35, wet * max(bare, silt));
   c = @lit(c, n, mix(.55, .12, bare), 0.0, 0.0, ao, shadow, 0.0, p, z) + @shine(n, rough, ao, shadow, p, z);
