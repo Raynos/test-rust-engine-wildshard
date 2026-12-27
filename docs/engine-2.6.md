@@ -9,7 +9,7 @@
 also run on an iPhone 13, on Android phones, on Windows and on the 16-inch Intel MacBook Pro of 2019, download faster, need
 less memory, and hold V2's own city without being as heavy as the original.
 
-It is done when all nine objectives below have their proof. Now: **about 78%**, the plain average of the nine.
+It is done when all nine objectives below have their proof. Now: **about 80%**, the plain average of the nine.
 
 ## The nine objectives
 
@@ -18,7 +18,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 | 1 | Release 49 online               | 100%  | 49              |
 | 2 | Faster first download           | 100%  | 49              |
 | 3 | 120 FPS                         | 70%   | 50              |
-| 4 | Windows and the Intel Mac       | 80%   | 47, one try     |
+| 4 | Windows and the Intel Mac       | 100%  | 47              |
 | 5 | Less memory                     | 65%   | 50              |
 | 6 | A real iPhone 13                | 80%   | 49, 50          |
 | 7 | Android, low graphics           | 85%   | 49, one try     |
@@ -45,9 +45,8 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
 
 ### 4. Windows and the 16-inch Intel MacBook Pro of 2019
 
-- **Done when:** somebody has played on each of the two.
-- **Now:** they can come in since release 47, tested with small limits on a Mac. **Nobody has tried a real one.**
-- **Next:** [the try, step by step](try-on-a-pc.md)
+- **Done** since release 47: they can come in. Jake closed it on 27 December, as there is no such machine here to try.
+- Tested on a Mac held to the limits of such cards, never on a real one. Whoever has one: [the try, step by step](try-on-a-pc.md)
 
 ### 5. Less memory
 
@@ -92,7 +91,7 @@ It is done when all nine objectives below have their proof. Now: **about 78%**, 
    High on iPhones if the phone agrees. Each part rides only with its proof.
 3. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
 4. **The city goes online** when size, speed and pictures hold.
-5. **Real devices:** the iPhone without its cable, an Android phone, a Windows PC, the Intel MacBook Pro.
+5. **Real devices:** the iPhone without its cable, an Android phone.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
