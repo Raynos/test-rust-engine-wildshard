@@ -14,7 +14,7 @@ const put = (name: string, text: string) => { const file = join(at, name); mkdir
 let n = 0;
 beforeEach(() => {
   at = join(work, String(n++));
-  for (const name of ['chrome', 'steps', 'cdp']) put(`commit/tools/flight/src/${name}.ts`, name);
+  for (const name of ['chrome', 'steps', 'card', 'cdp']) put(`commit/tools/flight/src/${name}.ts`, name);
   for (const name of ['early.ts', 'line.ts', 'waterfall.ts', 'line.test.ts']) put(`commit/tools/pages/${name}`, name);
   put('page/index.html', 'build a'); put('page/client_bg.wasm', 'engine'); put('page/menu/map.webp', 'map'); put('index', 'build');
   put('data/village.wshard', 'a village'); put('data/a name with spaces.wshero', 'horse'); put('browsers.sums', 'Chrome 1');
@@ -41,7 +41,7 @@ const changes: [string, () => void][] = [
   ['one byte of a zone', () => put('data/village.wshard', 'a Village')], ['a file whose name has spaces', more('data/a name with spaces.wshero')],
   ['another name for the same bytes', () => renameSync(join(at, 'data/village.wshard'), join(at, 'data/village-44.wshard'))],
   ['one file more', () => put('data/new.wshero', '')], ['one file less', () => rmSync(join(at, 'data/village.wshard'))],
-  ['a tool of the checks', more('commit/tools/pages/line.ts')], ['how Chrome is driven', more('commit/tools/flight/src/cdp.ts')], ['another browser', more('browsers.sums')],
+  ['a tool of the checks', more('commit/tools/pages/line.ts')], ['how Chrome is driven', more('commit/tools/flight/src/cdp.ts')], ['how the card is shared', more('commit/tools/flight/src/card.ts')], ['another browser', more('browsers.sums')],
 ];
 for (const [what, change] of changes) test(`it runs again after a change: ${what}`, () => {
   assert.equal(check().ran, true); assert.equal(check().ran, false);
