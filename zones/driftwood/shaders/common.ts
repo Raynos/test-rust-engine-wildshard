@@ -27,8 +27,9 @@ export const DEEP = {
   towards: unit([-.5, 1, -.34]) as [number, number, number], sun: lin(DEEP_BASE.sun, DEEP_BASE.sunK), ambSky: lin(DEEP_BASE.sky, DEEP_BASE.skyK), ambGround: lin(DEEP_BASE.ground, DEEP_BASE.groundK), fog: lin(DEEP_BASE.air), high: lin(0x1a6aa4), zenith: mix3(lin(0x1a6aa4), lin(DEEP_BASE.air), .6), mid: lin(DEEP_BASE.air, 1.12),
 } as const;
 /** Each place of the Deep has light, shade and air of its own, by where the lens is (the room: render/palettes.ts). They lie side by side in one
- * picture, each square the whole Deep: a colour is kept as its square root, and beside the air's lies how thick it is. */
-export const MOOD = { across: 64, half: 280, most: 1.2, thick: .0064, sun: 0, sky: 1, ground: 2, air: 3, rim: 4, count: 5 } as const;
+ * picture, each square the whole Deep: a colour is kept as its square root, and beside the air's lies how thick it is. The last three are the sky
+ * over each place of the islands. */
+export const MOOD = { across: 64, half: 280, most: 1.2, thick: .0064, sun: 0, sky: 1, ground: 2, air: 3, rim: 4, zenith: 5, mid: 6, horizon: 7, count: 8 } as const;
 /** The sea's belly sags over the three great lanterns, which nobody has lit (the room: deep/lanternSky.ts, lanternGlsl.ts). */
 export const LANTERNS = [[-140, -10], [-150, -150], [-15, 170]] as const, SAG = { deep: 21, across: 118 } as const;
 export const sagAt = (x: number, z: number): number => LANTERNS.reduce((s, [a, b]) => s + SAG.deep * Math.max(0, 1 - (Math.hypot(x - a, z - b) / SAG.across) ** 2) ** 2, 0);

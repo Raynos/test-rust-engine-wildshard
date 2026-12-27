@@ -1,12 +1,13 @@
+import { Color } from 'three';
 // The pictures the shaders read: the room's own small ones, made in code, its painted tiles, and what it bakes about its world.
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import type { Texture } from 'three';
 import { pixels } from '@engine2/sdk';
-import { MOOD, SEA } from '../shaders/common.ts';
+import { DAY, MOOD, SEA } from '../shaders/common.ts';
 import type { buildRoom } from './build-room.ts';
 import { roomFile } from './cuts/files.ts';
 import { cliffDrawing } from './room/render/cliffDraw.ts';
-import { deepPalette } from './room/render/palettes.ts';
+import { deepPalette, skyPalette } from './room/render/palettes.ts';
 import { causticTex } from './room/render/causticTex.ts';
 import { bakeGroundShadeData } from './room/render/groundShade.ts';
 import { KIT_ATLAS_MAT } from './room/render/kit/atlas.ts';
@@ -87,11 +88,13 @@ export async function pictures(room: Room): Promise<{ T: Record<string, Texture>
   T.kit = table(sheet, S * KIT_WIDE, S * high, 'kit');
   for (const name of Object.keys(SPAN) as TileName[]) { const t = await tile(name); T[name] = SOFT.has(name) ? half(t) : t; }
   { const N = 256, all = cliffDrawing(N); DRAWN.forEach((name, k) => { T[name] = table(all.slice(k * N * N * 4, (k + 1) * N * N * 4), N, N, name, 'repeat'); }); }
-  { // the light, shade and air of every place of the Deep
+  { // the light, shade and air of every place of the Deep, and the sky over every place above
     const { across: N, half, most, thick, count } = MOOD, all = new Uint8Array(N * count * N * 4).fill(255);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const p = deepPalette(((i + .5) / N * 2 - 1) * half, ((j + .5) / N * 2 - 1) * half);
-      for (const [k, c] of [[MOOD.sun, p.sun], [MOOD.sky, p.sky], [MOOD.ground, p.ground], [MOOD.air, p.air], [MOOD.rim, p.rim]] as const) all.set([...[c.r, c.g, c.b].map((v) => Math.round(Math.sqrt(Math.min(1, v / most)) * 255)), Math.round(p.thick / thick * 255)], (j * N * count + k * N + i) * 4);
+      const day = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]), over = { zenith: day(DAY.zenith), mid: day(DAY.mid), horizon: day(DAY.horizon), sun: day(DAY.sun), shade: day(DAY.ambSky) };
+      skyPalette(((i + .5) / N * 2 - 1) * half, ((j + .5) / N * 2 - 1) * half, 1, over);
+      for (const [k, c] of [[MOOD.zenith, over.zenith], [MOOD.mid, over.mid], [MOOD.horizon, over.horizon], [MOOD.sun, p.sun], [MOOD.sky, p.sky], [MOOD.ground, p.ground], [MOOD.air, p.air], [MOOD.rim, p.rim]] as const) all.set([...[c.r, c.g, c.b].map((v) => Math.round(Math.sqrt(Math.min(1, v / most)) * 255)), Math.round(p.thick / thick * 255)], (j * N * count + k * N + i) * 4);
     }
     T.mood = table(all, N * count, N, 'mood');
   }
