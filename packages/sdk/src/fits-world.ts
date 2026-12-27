@@ -4,7 +4,9 @@ import type { OpenPack } from './read.ts';
 
 /** Half of a zone's own square, and half of its cell. Between the two lie the roads of the world. */
 export const SQUARE = 250, CELL = 281.25;
-/** As tall as somebody is who arrives, and how far their feet may be off the ground: they are set down on it. */
+/** How far past its cell a zone may reach where that is allowed. The cook says the same of neighbours: `crates/cook/src/world.rs`. */
+export const PAST = 24;
+/** Chosen, not given by the engine: how tall somebody is who arrives, and how far over and under the ground a spawn may lie. Tried on nine real zones. */
 const TALL = 1.8, OVER = 1.5, UNDER = .5;
 
 /** Heights of all that is drawn whole or marked solid, on the vertical line through a place. Not of what moves, plants, nor what one goes or sees through. */
@@ -22,18 +24,44 @@ function heightsAt(open: OpenPack, x: number, z: number): number[] {
   };
   p.instances.forEach((g, i) => {
     const m = p.materials[g.material]!;
-    if (g.mover === undefined && (solid.has(i) || (g.kind !== 'plant' && g.solid !== false && m.alpha === 'opaque' && !m.surface?.screen))) look(g.mesh, open.f32(g.xf, 12));
+    if (g.mover === undefined && (solid.has(i) || (g.kind !== 'plant' && g.solid !== false && m.alpha === 'opaque' && !m.screen))) look(g.mesh, open.f32(g.xf, 12));
   });
   for (const c of p.colliders) if (c.mover === undefined && c.instances === undefined) look(c.mesh, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
   return out;
 }
 
+const SIDES = [['west', 0, -1], ['north', 2, -1], ['east', 0, 1], ['south', 2, 1]] as const;
+/** What reaches out farthest on one side, by name, the farthest first. */
+function reaching(open: OpenPack, axis: 0 | 2, sign: 1 | -1, past: number): string[] {
+  const { pack: p } = open, far = new Map<string, number>(), boxes = p.meshes.map((m) => {
+    const pos = open.f32(m.pos, 3), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3]!, pos[i]!); hi[i % 3] = Math.max(hi[i % 3]!, pos[i]!); }
+    return [lo, hi] as const;
+  });
+  for (const g of p.instances) {
+    if (g.mover !== undefined) continue;
+    const xf = open.f32(g.xf, 12), [lo, hi] = boxes[g.mesh]!;
+    for (let k = 0; k < xf.length; k += 12) {
+      let at = sign * xf[k + axis * 4 + 3]!;
+      for (let c = 0; c < 3; c++) { const v = sign * xf[k + axis * 4 + c]!; at += Math.max(v * lo[c]!, v * hi[c]!); }
+      if (at > past) far.set(p.meshes[g.mesh]!.name, Math.max(at, far.get(p.meshes[g.mesh]!.name) ?? 0));
+    }
+  }
+  return [...far].sort((a, b) => b[1] - a[1]).map(([name, at]) => `${name || 'something without a name'} (${at.toFixed(1)} m)`);
+}
+
 /** `faults`: with these it can't stand in a world. `notes`: what its author should know. */
 export function fitsWorld(open: OpenPack): { faults: string[]; notes: string[] } {
-  const { pack: p } = open, faults: string[] = [], notes: string[] = [], b = p.zone.bounds, far = Math.max(-b[0], -b[2], b[3], b[5]);
-  const box = `x ${b[0].toFixed(1)} to ${b[3].toFixed(1)}, z ${b[2].toFixed(1)} to ${b[5].toFixed(1)}`;
-  if (far > CELL) faults.push(`it reaches ${far.toFixed(1)} m from its middle (${box}), and past ${CELL} m its neighbours begin: keep everything within that, and best within ${SQUARE} m`);
-  else if (far > SQUARE + 1) notes.push(`it reaches past its own ${SQUARE} m (${box}): that may be, up to ${CELL} m, but the world's roads run there`);
+  const { pack: p } = open, faults: string[] = [], notes: string[] = [], b = p.zone.bounds;
+  // Here a zone's permission to reach past its cell will be read, once there is a way to give one: then `most` is CELL + PAST for it.
+  const most: number = CELL;
+  for (const [side, axis, sign] of SIDES) {
+    const at = sign * b[axis + (sign > 0 ? 3 : 0)]!;
+    if (at <= SQUARE + 1) continue;
+    const isOver = at > most, all = reaching(open, axis, sign, isOver ? most : SQUARE + 1), who = all.length ? `${all.slice(0, 5).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}` : 'something that moves';
+    if (isOver) faults.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle, ${(at - most).toFixed(1)} m too far: past ${most} m its neighbour begins. What reaches out there: ${who}`);
+    else notes.push(`in the ${side} it reaches ${at.toFixed(1)} m from its middle. Up to ${most} m that may be, but past its own ${SQUARE} m the world's roads run. What reaches out there: ${who}`);
+  }
   if (!p.spawns.length) faults.push("nobody can arrive: say zone.spawn([x, y, z]) where one begins");
   p.spawns.forEach(({ pos: [x, y, z] }, i) => {
     const who = `spawn ${i + 1} at ${[x, y, z].map((v) => v.toFixed(1)).join(', ')}`;

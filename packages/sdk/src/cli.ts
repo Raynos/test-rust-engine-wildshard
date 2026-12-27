@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './node-version.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,13 +16,18 @@ import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
 import { buildZone, findZone, repoRoot, reopen } from './run.ts';
 import { drawPicture } from './picture.ts';
+import { fitsWorld } from './fits-world.ts';
+import { program } from './kit.ts';
+import { createZone, isOurs, otherCopy, typeFaults } from './own-repo.ts';
+import { handIn } from './send.ts';
 import { toGlb } from './view.ts';
 import { hiddenFaults, readHidden } from './hidden.ts';
 import { tooNear, tooNearFaults } from './reach.ts';
 
-const HELP = `wshard new <slug>       makes a small working zone in zones/<slug>
+const HELP = `wshard new <slug>       makes a small working zone in a folder of that name
 wshard build <zone>     runs the zone, writes out/<slug>.wspack, then cooks it if the cook exists
-wshard check <zone>     builds twice in fresh processes and compares; checks the travel rules too
+wshard check <zone>     builds twice in fresh processes, compares, and looks for faults
+wshard hand-in <zone>   checks, builds and cooks it, and puts all that others need of it into one file, out/<slug>-hand-in.tgz. Sends nothing
 wshard winds <zone>     writes only out/<slug>.winds, the air that carries somebody. build writes it too
 wshard loose <zone>     writes only out/<slug>.loose, the things that can be pushed over. build writes it too
 wshard water <zone>     the same for out/<slug>.water, the water that somebody can swim in
@@ -73,6 +79,8 @@ function describe(open: OpenPack): void {
   console.log(`  bounds ${p.zone.bounds.map((v) => v.toFixed(1)).join(', ')}`);
 }
 
+/** The pack that `build` wrote last. */
+let written: string | undefined;
 async function build(): Promise<number> {
   const { folder, file } = findZone(target), start = now(), variant = flags.variant as Variant, built = await buildZone(file, { variant, rough: flags.rough }), ran = now();
   const { pack, data, notes } = built, root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${pack.zone.slug}${variant === 'travel' ? '.travel' : ''}.wspack`));
@@ -81,7 +89,7 @@ async function build(): Promise<number> {
   // A trial, with --out, is compared too, but leaves the file as it is. `check` compares for its two builds.
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
-  const { hash } = writePack(out, pack, data); for (const what of ['winds', 'water', 'traits', 'loose'] as const) save(what, built[what], out);
+  const { hash } = writePack(out, pack, data); written = out; for (const what of ['winds', 'water', 'traits', 'loose'] as const) save(what, built[what], out);
   saveMap(folder, out);
   await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
@@ -101,7 +109,7 @@ function shaders(pack: string): string | undefined {
   const run = spawnSync(process.execPath, ['--no-warnings', fileURLToPath(new URL(`../../../tools/shaders/check${SELF}`, import.meta.url)), pack], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (run.status === 0) { console.log(`  shaders: ${run.stdout.trim().replace(/^.*?: /, '')}`); return undefined; }
   return run.stdout.includes('Chrome refuses') ? `The pack is no good, a browser would draw nothing with these shaders:\n${run.stdout.trimEnd()}`
-    : `Whether Chrome takes the shaders couldn't be checked: ${run.error?.message ?? run.stderr.trim()}\nSet CHROME to its path, or WSHARD_SHADERS=off to build without this check.`;
+    : `Whether a browser takes this zone's shaders couldn't be checked: ${run.error?.message ?? run.stderr.trim()}.\n  Fix: install Chrome, or set CHROME to the path of its program. WSHARD_SHADERS=off builds without this check`;
 }
 
 /** The ending of this program's own files: packed for others it is JavaScript. */
@@ -139,8 +147,8 @@ const only = (what: Exclude<Beside, 'map'>) => async (): Promise<number> => {
 
 /** What the zone's shaders hide by distance, run by the cook's own evaluator. Set WSHARD_HIDES to choose a tool. */
 function hidden(root: string, pack: string): string[] {
-  const tool = [process.env.WSHARD_HIDES, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'examples', 'hides'))].find((p) => p && existsSync(p));
-  if (!tool) { console.log('Not checked: what shaders hide by distance. Build the tool with: cargo build --release -p cook --example hides'); return []; }
+  const { path: tool, why } = program('hides', root);
+  if (!tool) { console.log(`Not checked: what shaders hide by distance. The tool for it isn't there: ${why}`); return []; }
   const run = spawnSync(tool, [pack, '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (run.status !== 0 && run.status !== 1) return [`What shaders hide by distance couldn't be checked (${run.error?.message ?? `exit ${run.status}`}): ${run.stderr.trim()}`];
   try { return hiddenFaults(readHidden(run.stdout)); } catch { return [`What shaders hide by distance couldn't be checked: ${run.stderr.trim() || 'the tool gave no list'}`]; }
@@ -148,20 +156,22 @@ function hidden(root: string, pack: string): string[] {
 
 /** The Rust cook, once it is built. Set WSHARD_COOK to choose one. */
 function cook(root: string, pack: string): number {
-  const tool = [process.env.WSHARD_COOK, ...['target-cook', 'target'].map((t) => join(root, t, 'release', 'cook'))].find((p) => p && existsSync(p));
-  if (!tool) { console.log('  not cooked: there is no cook at target-cook/release/cook yet'); return 0; }
+  const { path: tool, why } = program('cook', root);
+  if (!tool) { console.log(`  NOT COOKED, so there is only the pack: ${why}`); return 0; }
   const run = spawnSync(tool, [pack, pack.replace(/\.wspack$/, '.wshard')], { stdio: 'inherit' });
   if (run.status !== 0) console.error(`The cook failed (${run.error?.message ?? `exit ${run.status}`}): ${tool}`);
   return run.status ?? 1;
 }
 
 function check(): number {
-  const { folder, file } = findZone(target), dir = mkdtempSync(join(tmpdir(), 'wshard-check-')), faults: string[] = [];
+  const { folder, file } = findZone(target), dir = mkdtempSync(join(tmpdir(), 'wshard-check-')), faults: string[] = [], theirs = !isOurs(repoRoot(folder));
   try {
+    // A misspelled option is no fault for a program that runs, only for the types. Our own zones have `pnpm typecheck` for that.
+    if (theirs) faults.push(...typeFaults(folder));
     // Fresh processes in different time zones and folders, one after the other, so nothing is carried over.
     const hashes = [['a', 'UTC', folder], ['b', 'Asia/Tokyo', dir]].map(([name, TZ, cwd]) => {
       const out = join(dir, `${name}.wspack`), args = [fileURLToPath(import.meta.url), 'build', file, '--no-cook', '--out', out, '--variant', flags.variant!, ...(flags.rough ? ['--rough'] : [])];
-      const run = spawnSync(process.execPath, args, { cwd, env: { ...process.env, TZ, WSHARD_FINGERPRINT: 'off' }, encoding: 'utf8' });
+      const run = spawnSync(process.execPath, args, { cwd, env: { ...process.env, TZ, WSHARD_FINGERPRINT: 'off', ...(name === 'b' ? { WSHARD_SHADERS: 'off' } : {}) }, encoding: 'utf8' });
       if (run.status !== 0) throw new Error(`The build failed:\n${run.stdout}${run.stderr}`);
       if (name === 'a') console.log(run.stdout.trimEnd());
       return createHash('sha256').update(readFileSync(out)).digest('hex');
@@ -172,6 +182,7 @@ function check(): number {
     const open = readPack(join(dir, 'a.wspack'));
     faults.push(...checkPack(open), ...tooNearFaults(tooNear(open)), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
     if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
+    if (theirs) { const fits = fitsWorld(open); faults.push(...fits.faults); print('In a world', fits.notes); }
     if (flags.variant === 'travel') { const rules = checkTravel(open); faults.push(...rules); if (!rules.length) console.log('Travel rules: four gates, joined roads, slope, width, ground, clearance and rides are fine'); const over = overRoads(open); print('Drawn over the roads (look at each; nothing here fails the check)', over.slice(0, 20).concat(over.length > 20 ? [`and ${over.length - 20} more`] : [])); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
@@ -259,17 +270,6 @@ function places(): number {
   return bad || empty.length ? 1 : 0;
 }
 
-function create(): number {
-  if (!/^[a-z][a-z0-9-]*$/.test(target)) throw new Error(`'${target}' can't name a zone.\n  Fix: use small letters, digits and dashes`);
-  // In this repository it goes to the others. Anywhere else a zone is a folder of its own, right here.
-  const root = repoRoot(process.cwd()), isOurs = existsSync(join(root, 'zones')) && existsSync(join(root, 'packages', 'sdk')), folder = isOurs ? join(root, 'zones', target) : resolve(target), template = fileURLToPath(new URL('../template/', import.meta.url));
-  if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
-  mkdirSync(folder, { recursive: true });
-  for (const name of ['zone.ts', 'package.json', 'tsconfig.json']) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)).replace('workspace:*', isOurs ? 'workspace:*' : '*'));
-  console.log(`Made ${folder}\nNext: ${isOurs ? `pnpm install --filter ./zones/${target} && pnpm --dir zones/${target} build` : `npx wshard build ${target}`}`);
-  return 0;
-}
-
 async function hero(): Promise<number> {
   const name = basename(target ?? '', '.ts'), file = target?.endsWith('.ts') ? resolve(target) : fileURLToPath(new URL(`../heroes/${name}.ts`, import.meta.url));
   if (!/^[a-z][a-z0-9-]*$/.test(name) || !existsSync(file)) throw new Error(`There is no recipe '${target}'.\n  Fix: name its file, such as heroes/${name || 'fox'}.ts in the zone's folder`);
@@ -302,15 +302,19 @@ async function moves(): Promise<number> {
 }
 
 // `watch` goes here: keep this process alive, rerun buildZone in a child on each save, and hand changed parts to the cook.
-const commands: Record<string, () => number | Promise<number>> = { new: create, build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
+const commands: Record<string, () => number | Promise<number>> = { new: () => createZone(target), 'hand-in': () => handIn(target, { check, build: async () => ((await build()) === 0 ? written : undefined) }), build, check, inspect, compare, places, hero, moves, carries, winds: only('winds'), water: only('water'), traits: only('traits'), loose: only('loose') };
 try {
   const run = commands[command ?? ''];
   if (flags.help || !run || !target) { console.log(HELP); process.exitCode = flags.help ? 0 : 1; }
   else if (flags.variant !== 'full' && flags.variant !== 'travel') throw new Error(`There is no variant '${flags.variant}'.\n  Fix: use full or travel`);
-  else process.exitCode = await run();
+  else {
+    const other = command === 'new' ? undefined : ((): string | undefined => { try { return otherCopy(findZone(target).file); } catch { return undefined; } })();
+    if (other) throw new Error(`This zone's code gets another copy of the SDK than this program, ${other}, and what it marks would be lost.\n  Fix: remove the folder node_modules inside the zone, or work in the zone's own folder: \`npx wshard ${command} .\``);
+    process.exitCode = await run();
+  }
 } catch (error) {
   // Mistakes in the zone read as plain sentences; anything unexpected keeps its stack.
-  const e = error as Error;
-  console.error(e.message.includes('\n  Fix: ') ? `${e.message}\n${(e.stack ?? '').split('\n').filter((l) => /\/zones\//.test(l) && !/node_modules/.test(l)).slice(0, 3).join('\n')}`.trimEnd() : e.stack);
+  const e = error as Error, own = ((): string => { try { return pathToFileURL(findZone(target).folder).href; } catch { return '/zones/'; } })();
+  console.error(e.message.includes('\n  Fix: ') ? `${e.message}\n${(e.stack ?? '').split('\n').filter((l) => l.includes(own) && !/node_modules/.test(l)).slice(0, 3).join('\n')}`.trimEnd() : e.stack);
   process.exitCode = 1;
 }

@@ -18,7 +18,10 @@ export const PICTURES = ['menu/card.webp', 'menu/wide.webp', 'menu/above.webp'] 
 /** More than this no archive holds unpacked. */
 const MOST = 2 ** 31 - 1;
 
-export interface Listed { path: string; bytes: number; sha256: string }
+/** What whoever takes it in can make again out of the pack, and what only the author has: that is taken from here, and only looked at. */
+const FROM = ['made from the pack', "the author's"] as const;
+const fromOf = (path: string): Listed['from'] => FROM[path.endsWith('.wshard') ? 0 : 1];
+export interface Listed { path: string; bytes: number; sha256: string; from: typeof FROM[number] }
 export interface HandIn {
   form: number; slug: string;
   /** What made it. `pack` is the form of the scene pack, its first eight letters. */
@@ -82,7 +85,7 @@ function header(path: string, size: number): Buffer {
 /** Packs the files behind their list. The same files give the same bytes. */
 export function writeHandIn(about: Omit<HandIn, 'form' | 'files'>, files: Files): Buffer {
   for (const path of files.keys()) { const why = refusedName(path, about.slug); if (why) throw new Error(why); }
-  const listed = [...files].map(([path, b]) => ({ path, bytes: b.byteLength, sha256: sha(b) })), list: HandIn = { form: FORM, ...about, files: listed };
+  const listed = [...files].map(([path, b]) => ({ path, bytes: b.byteLength, sha256: sha(b), from: fromOf(path) })), list: HandIn = { form: FORM, ...about, files: listed };
   const faults = faultsOfList(list); if (faults.length) throw new Error(faults.join('\n'));
   const parts: Uint8Array[] = [];
   for (const [path, b] of [[LIST, Buffer.from(`${JSON.stringify(list, null, 2)}\n`)] as const, ...files]) parts.push(header(path, b.byteLength), b, Buffer.alloc((512 - (b.byteLength % 512)) % 512));
@@ -96,10 +99,10 @@ function faultsOfList(l: HandIn): string[] {
   const short = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length < 300 && !/[\0-\x1f]/.test(v);
   if (!short(l.slug) || !SLUG.test(l.slug)) return [`${LIST}: its slug isn't a zone's`];
   if (![l.sdk, l.node, l.pack, l.cook?.by].every(short) || !/^[0-9a-f]{64}$/.test(l.cook.sha256) || !Array.isArray(l.cook.options) || !l.cook.options.every(short)) return [`${LIST} doesn't say what made it`];
-  if (!Array.isArray(l.files) || !l.files.every((f) => f && short(f.path) && Number.isSafeInteger(f.bytes) && f.bytes >= 0 && /^[0-9a-f]{64}$/.test(f.sha256))) return [`${LIST}: its list of files isn't whole`];
+  if (!Array.isArray(l.files) || !l.files.every((f) => f && short(f.path) && Number.isSafeInteger(f.bytes) && f.bytes >= 0 && /^[0-9a-f]{64}$/.test(f.sha256) && f.from === fromOf(f.path))) return [`${LIST}: its list of files isn't whole`];
   const names = l.files.map((f) => f.path), out = names.flatMap((n) => refusedName(n, l.slug) ?? []);
   if (new Set(names).size !== names.length) out.push(`${LIST} names a file twice`);
-  for (const must of [...MUST.map((e) => `${l.slug}.${e}`), 'credits.txt']) if (!names.includes(must)) out.push(`${must} is missing`);
+  for (const must of MUST.map((e) => `${l.slug}.${e}`)) if (!names.includes(must)) out.push(`${must} is missing`);
   // Options: a word, or a word and a file of the archive.
   for (const o of l.cook.options) if (!/^(rounded|shut)$/.test(o) && !(/^(held|light)=cook\/\1$/.test(o) && names.includes(o.slice(o.indexOf('=') + 1)))) out.push(`${LIST}: the cook's option '${o}' isn't known, or its file isn't here`);
   return out;

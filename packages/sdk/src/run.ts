@@ -37,7 +37,7 @@ export function findZone(name: string): { folder: string; file: string } {
     const file = existsSync(guess) && statSync(guess).isDirectory() ? join(guess, 'zone.ts') : guess;
     if (existsSync(file) && statSync(file).isFile()) return { folder: dirname(file), file };
   }
-  throw new Error(`There is no zone at ${name}.\n  Fix: give a folder that holds a zone.ts, such as zones/glowfen, or make one with \`wshard new <slug>\``);
+  throw new Error(`There is no zone at ${name}.\n  Fix: give a folder that holds a zone.ts, such as mill, or make one with \`wshard new <slug>\``);
 }
 
 /** The top of the workspace; packs go in its out/ folder. */
