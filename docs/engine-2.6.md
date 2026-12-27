@@ -98,7 +98,7 @@ memory goal grew on 27 December.
    Driftwood and Pine Hollow are at V3.1 now and follow one by one. Cratefall stays at V3 until its V4 is done.
 4. **Under water in Driftwood:** a camera that stays, the Deep open to explore, the manta. The mount button never brings a stand-in:
    the zone's own mount that fits the place, or nothing.
-5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops.
+5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
 6. **The ten zones smaller:** 392 MB now, the goal is 240. The city's new packing (rectangles, repeated shapes, plants as numbers,
    tighter places) is measured on all ten, Sky Reach, Cratefall and Brasscap first. What changes no picture goes in. For the rest
    Jake sees pairs and decides. He set this aside on 26 December and asked for it again on the 27th.
