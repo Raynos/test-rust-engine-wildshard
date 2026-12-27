@@ -26,6 +26,7 @@ use stream::meta::{MAX_PAGES, MAX_PARENTS, MAX_TEX};
 use stream::nearest::Stands;
 use stream::{Costs, ZoneInfo};
 
+use crate::breath::breathe;
 use crate::front::Start;
 use crate::links::{Links, kid_from};
 use crate::maps::CutMap;
@@ -357,6 +358,7 @@ impl Zone {
         let (mut facts, codes) = looks(&shard)?;
         let header = &shard.root.header;
         let groups = shard.tables.groups.len() as u32;
+        breathe();
         let ups = Ups::of(&links, groups);
         let mut errors = vec![f32::INFINITY; groups as usize];
         let top = kid_from(&links.top);
@@ -365,6 +367,7 @@ impl Zone {
             errors[k.group as usize] = k.error;
         }
         let (models, parts, first_part, part_steps) = models(&shard.tables, &errors);
+        breathe();
         let spawn = shard.spawns.first().copied().unwrap_or_default();
         facts.head = Head {
             bounds: std::array::from_fn(|k| match k {
@@ -398,6 +401,7 @@ impl Zone {
             m.dark = dark(i);
         }
         (facts.textures, facts.mips) = textures(&shard);
+        breathe();
         facts.record = record_page(shard.far)?;
         add_fields(&shard, &mut facts)?;
         for (i, f) in facts.fields.iter_mut().enumerate() {
@@ -406,8 +410,10 @@ impl Zone {
         facts.field_blocks = links.field_blocks.clone();
         // Only who steers the streamer asks for them.
         facts.costs = std::mem::take(&mut links.costs);
+        breathe();
         let costs = Costs::from_words(&facts.costs);
         facts.stands = costs.map_or(Vec::new(), |c| Stands::of(&shard, &c).to_words());
+        breathe();
         let limits = PageLimits {
             groups: shard.tables.groups.len() as u32,
             materials: shard.materials.len() as u32,

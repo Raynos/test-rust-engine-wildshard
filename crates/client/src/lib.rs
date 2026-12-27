@@ -23,6 +23,7 @@ extern crate stand as web_sys;
 
 pub mod asleep;
 pub mod board;
+pub mod breath;
 pub mod brief;
 pub mod budget;
 pub mod came;

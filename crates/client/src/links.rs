@@ -14,6 +14,7 @@ use stream::meta::MAX_TEX;
 use stream::runs::{self, Run};
 use stream::{ChildRef, costs, real};
 
+use crate::breath::breathe;
 use crate::front::Start;
 use crate::zone::{Body, MOST_KIDS, words};
 
@@ -82,7 +83,9 @@ impl Making {
         let done = self.decoder.decode(s, stored, raw);
         done.map_err(|e| e.to_string())?;
         self.real.add(shard, s, raw)?;
-        self.costs.add(shard, s, raw)
+        self.costs.add(shard, s, raw)?;
+        breathe();
+        Ok(())
     }
 
     /// The same for the pages of a zone file, which has no segments: they are made from its packs.
@@ -101,6 +104,7 @@ impl Making {
         for (page, to) in (s.first_page..).zip(pages) {
             let made = today.page(page, &mut |at, out| body.read(at, out), to);
             made.map_err(|e| format!("page {page}: {e}"))?;
+            breathe();
         }
         let raw = cast_slice(&self.room);
         self.real.add(shard, &s, raw)?;
@@ -110,6 +114,7 @@ impl Making {
     /// Once it has all segments of pages.
     pub fn end(self, shard: &Shard) -> Result<Links, String> {
         let real = self.real.end(shard)?;
+        breathe();
         let mut l = Links {
             top: kid_words(&real.info.top),
             far_pages: real.info.far_pages as u32,
@@ -118,6 +123,7 @@ impl Making {
             costs: self.costs.end().to_words(),
             ..Links::default()
         };
+        breathe();
         for g in 0..shard.tables.groups.len() as u32 {
             l.first_kid.push(l.kids.len() as u32);
             l.kids.extend(real.kids(g).iter().map(kid_words));
