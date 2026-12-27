@@ -33,8 +33,8 @@ mod play;
 mod quit;
 mod saved;
 mod screen;
-#[cfg(test)]
 mod talk;
+#[cfg(test)]
 mod temp;
 mod ui;
 mod folk;
