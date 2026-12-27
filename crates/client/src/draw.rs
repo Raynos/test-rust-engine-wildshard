@@ -2011,7 +2011,8 @@ async fn run(
     params.made = get(data, "made").as_string().unwrap_or_default();
     let navigator = get(scope, "navigator");
     let browser = get(&navigator, "userAgent").as_string().unwrap_or_default();
-    params.makers.get_or_insert(makers_of(&browser));
+    let phone = get(data, "phone").is_truthy();
+    params.makers.get_or_insert(makers_of(&browser, phone));
     params.loaders.get_or_insert(loaders_of(&browser, params.low));
     params.gently.get_or_insert(loads_gently(&browser, params.low));
     crate::looks::try_out(&params);
@@ -2025,7 +2026,6 @@ async fn run(
     tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
     let memory = get(&navigator, "deviceMemory").as_f64();
-    let phone = get(data, "phone").is_truthy();
     // The files come in while the card gets ready.
     let loading = params
         .real()
