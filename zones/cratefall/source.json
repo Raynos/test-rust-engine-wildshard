@@ -1,6 +1,6 @@
 {
  "room": "../showcase-zone-clean-room",
- "commit": "eef6244d78d24a79e0f2b9ad7978e8c430450e9f",
+ "commit": "544788c865dd42c6c299fae551236e5a6c20c86f",
  "files": [
   "core/camocc.ts",
   "core/loadstats.ts",
