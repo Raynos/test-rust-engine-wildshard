@@ -168,8 +168,10 @@ fn look(repo: &Path, path: &str, slugs: &[String], how: &mut Looks) -> Result<Ve
     let zone = zone.ok_or(format!("no zone on main is called {stem}"))?;
     let text = source(repo, &format!("zones/{zone}/whole.txt"), here);
     let list = List::read(&text.ok_or(format!("zones/{zone}/whole.txt isn't there"))?)?;
-    let print = source(repo, &format!("zones/{zone}/fingerprint.travel.json"), here);
-    let print = print.ok_or(format!("zones/{zone}/fingerprint.travel.json isn't there"))?;
+    // A zone online as its easy-to-cross version has that one's print. One that is its room again has only its own.
+    let names = ["fingerprint.travel.json", "fingerprint.json"].map(|f| format!("zones/{zone}/{f}"));
+    let print = names.iter().find_map(|n| source(repo, n, here));
+    let print = print.ok_or(format!("neither {} nor {} is there", names[0], names[1]))?;
     let file = Zone::open(path)?;
     let mut faults = vec![];
     kept_up(&list, &print, &mut faults)?;

@@ -36,6 +36,8 @@ those of [release 51](release-51.md), byte for byte, so nobody loads any of them
 
 GATES-OPEN
 
+- **All ten zones** open alone and in the whole world, on the real page in Chrome, and stay without an error in five places each
+- **Tests of the page:** 173 are green, and 2 were left out, since they need files that aren't in the repository
 - After a sleep, in Safari's engine and in Chrome on a Mac: ten silent returns in a row fly on in the same page after 5 to 6 s. Without a card
   the page loads anew, and one flies after 3.9 s in Safari's engine and 3.1 s in Chrome, the middle one of three each. The ground is there in
   the first picture, and nobody on foot falls
