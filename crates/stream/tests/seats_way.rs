@@ -46,24 +46,32 @@ const START: WorldPos = WorldPos::new(0, 0, [0.0, 60.0, 0.0]);
 const HERE: WorldPos = WorldPos::new(0, 1, [-20.0, 45.0, 150.0]);
 const NEAR: WorldPos = WorldPos::new(0, 1, [-137.0, 6.5, 31.0]);
 const AWAY: WorldPos = WorldPos::new(0, -1, [150.0, 50.0, 150.0]);
+/// Whoever jumps here from `AWAY` needs two kinds that aren't there, and three have to go for them.
+const TWO: WorldPos = WorldPos::new(-1, 0, [-9.9, -11.1, 54.3]);
 
-/// The kinds that have a seat for their shaders after a rest at each of these places, one jump after another. `behind`: so many
-/// frames until the card is through with one.
-fn sit(world: &World, way: &[WorldPos], behind: u32) -> Vec<BTreeSet<u32>> {
+/// A visit with seats for shaders only. `behind`: so many frames until the card is through with one.
+fn visit(world: &World, behind: u32) -> Rig<'_> {
     let mut seats = [0; RUNGS];
     seats[SHADERS] = 24;
     let mut cfg = Config { page_slots: 12_000, page_limit: 11_000, tile_slots: 6000, tile_limit: 5500, nodes: 30_000, kid_chunks: 30_000, tex_chunks: 12_000, seats, ..Config::laptop() };
     cfg.budgets[SHADERS][0] = MAY;
-    let mut rig = Rig::new(cfg, Net { gpu_delay: behind, ..Net::local() }, world, 1);
-    let rests = way.iter().map(|&at| {
-        for f in 0..120 * 6 {
-            rig.frame(at, [0.0; 3], f == 0, &mut |work| work());
-        }
-        rig.check().unwrap();
-        check::books(&rig.brain).unwrap();
-        rig.host.gpu.seat_of.keys().filter(|k| usize::from(k.1) == SHADERS).map(|k| k.0).collect()
-    });
-    rests.collect()
+    Rig::new(cfg, Net { gpu_delay: behind, ..Net::local() }, world, 1)
+}
+
+/// Who has a seat for their shaders after a rest here.
+fn rest(rig: &mut Rig, at: WorldPos) -> BTreeSet<u32> {
+    for f in 0..120 * 6 {
+        rig.frame(at, [0.0; 3], f == 0, &mut |work| work());
+    }
+    rig.check().unwrap();
+    check::books(&rig.brain).unwrap();
+    rig.host.gpu.seat_of.keys().filter(|k| usize::from(k.1) == SHADERS).map(|k| k.0).collect()
+}
+
+/// The same after each of these places, one jump after another.
+fn sit(world: &World, way: &[WorldPos], behind: u32) -> Vec<BTreeSet<u32>> {
+    let mut rig = visit(world, behind);
+    way.iter().map(|&at| rest(&mut rig, at)).collect()
 }
 
 fn shaders(who: &BTreeSet<u32>) -> u32 {
@@ -109,4 +117,31 @@ fn nobody_loses_a_seat_that_nobody_needs() {
         }
     }
     assert!(lost.is_empty(), "frames behind, kind, its shaders, and the room there is without it going: {lost:?}");
+}
+
+/// Two kinds need room in the same frame. The second waits for the first, but not for long: the card is waited for once for
+/// each of them, and one frame goes for each kind that leaves. No seat is asked for before the card is through with its last one.
+#[test]
+fn two_that_need_room_at_once_both_get_it_soon() {
+    let world = world();
+    for behind in 1..=4 {
+        let mut rig = visit(&world, behind);
+        let before = rest(&mut rig, AWAY);
+        let (mut came, mut went) = (Vec::new(), Vec::new());
+        for f in 0..120 {
+            rig.frame(TWO, [0.0; 3], f == 0, &mut |work| work());
+            rig.check().unwrap();
+            check::books(&rig.brain).unwrap();
+            came.extend(rig.brain.table_asks().iter().filter(|s| usize::from(s.rung) == SHADERS).map(|s| (f, s.content)));
+            went.extend(rig.brain.tables_gone().iter().filter(|s| usize::from(s.rung) == SHADERS).map(|s| (f, s.content)));
+        }
+        let after = rest(&mut rig, TWO);
+        println!("card {behind} frames behind: {came:?} came, {went:?} went, {before:?} before, {after:?} after");
+        assert_eq!(came.len(), 2, "both come, and each once");
+        assert!(went.len() >= 2, "without somebody who goes the test says nothing");
+        assert!(came.iter().all(|c| after.contains(&c.1)), "both sit in the end");
+        assert_eq!(rig.host.gpu.overwrites, 0, "a seat was given away while the card still drew from it");
+        let most = 2 * (behind + 3) + 4;
+        assert!(came[1].0 <= most, "the second came after {} frames, {most} at most", came[1].0);
+    }
 }
