@@ -14,7 +14,7 @@
   const FILES_FROM = 0.05, FILES_TO = 0.55;
   /** The picture after the files took so long on that laptop, in milliseconds. */
   const PICTURE_MS = 7000;
-  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab";
+  const BEGAN = "loading-began", LAST = "loading-last", LOST = "loading-lost", TAB = "loading-tab", KEPT = "loading-kept";
   /** So often a phone writes down in flight what the next visit should know if the page is ended. */
   const FLIGHT_MS = 10_000;
   /** What a phone's last minute in flight was like is kept in so many rows, each over so long. */
@@ -348,6 +348,66 @@
     if (!zone.size && size >= zone.got && size > 1 && !head.get("content-encoding")) zone.size = size;
   }
 
+  // ---- the browser's store ---------------------------------------------------------------------
+
+  /** Which world this page has. What is kept of another one says nothing about this one. */
+  const worldHash = () => {
+    try { return JSON.parse(document.getElementById("files").textContent)[`data/world${document.querySelector("meta[name=made]")?.content ?? ""}.wsworld`] ?? ""; } catch { return ""; }
+  };
+  /** Some browsers empty the store by themselves, and then all of the world comes again. So each visit writes down how much of it
+   *  is kept, and the next one compares. It stands in two places: Safari empties `localStorage` along with the store, but not
+   *  what the tab has in its history. `{world, bytes, touched, lost}`: `lost` is how often it was emptied. */
+  let kept = null, compared = false, keeps = true, writtenAt = -Infinity, askedToKeep = false, emptied = "";
+  /** What the browser says: whether it promises to keep it, how much it allows and how much there is. */
+  let room = null, promise = "not asked";
+  try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch { /* no storage, or not ours */ }
+  const inTab = !kept && history.state?.kept;
+  kept ||= inTab || null;
+  function write(to) {
+    kept = to;
+    try { history.replaceState({ ...history.state, kept: to }, ""); } catch { /* too often */ }
+    try { if (to) localStorage.setItem(KEPT, JSON.stringify(to)); else localStorage.removeItem(KEPT); } catch { /* no storage */ }
+  }
+  async function askRoom() {
+    const s = navigator.storage, [persisted, { quota, usage } = {}] = await Promise.all([s?.persisted?.(), s?.estimate?.()]);
+    room = { persisted, quota, usage };
+  }
+  /** Asks the browser to keep it. Nobody waits for the answer. Firefox would put the question to the player, so it isn't asked. */
+  async function askToKeep() {
+    if (!room?.persisted && /AppleWebKit\//.test(navigator.userAgent) && navigator.storage?.persist) promise = (await navigator.storage.persist()) ? "yes" : "no";
+    await askRoom();
+  }
+  /** Each time that the loader says how much is still to come. What it says first is what lay there before this visit. */
+  function stored({ missing, total, zones: each }) {
+    if (!keeps || !total) return;
+    const bytes = total - missing, world = worldHash(), old = kept?.world === world ? kept : null;
+    if (!compared) {
+      compared = true;
+      // So little that it can't be what was there. A browser may let go of a part, and then it isn't empty.
+      if (old?.bytes > 5e7 && bytes < old.bytes / 4) {
+        emptied = `${mb(old.bytes)} of the world lay in the store before, and ${mb(bytes)} now. ${inTab ? "All else that the page keeps was gone too" : "Only the store was emptied"}. Touched before: ${old.touched ? "yes" : "no"}`;
+        write({ ...old, bytes, lost: (old.lost || 0) + 1 });
+        note(emptied);
+        void askRoom().catch(() => {}).then(() => send("emptied", `build ${build}, engine ${engine}\n${emptied}\n${storeSaid()}\nbrowser  ${browser}`));
+      }
+    }
+    const now = clock(), first = !askedToKeep && each.some((n, i) => i % 2 === 0 && !n && each[i + 1]);
+    if (first) {
+      askedToKeep = true;
+      askToKeep().catch(() => {});
+    }
+    if (!first && missing && now - writtenAt < 10_000) return;
+    writtenAt = now;
+    write({ world, bytes, touched: !!(old?.touched || navigator.userActivation?.hasBeenActive), lost: kept?.lost || 0 });
+  }
+  function storeSaid() {
+    const size = (n) => (n >= 1e10 ? `${count(n / 1e9)} GB` : Number.isFinite(n) ? mb(n) : "unknown"), { persisted, quota, usage } = room ?? {};
+    return `store    persisted ${persisted === undefined ? "unknown" : persisted ? "yes" : "no"}, asked ${promise}, quota ${size(quota)}, usage ${size(usage)}, world ${kept ? mb(kept.bytes) : "none"}, emptied ${kept?.lost || 0} times`;
+  }
+  /** The player has removed the world by hand, so nobody has lost it. */
+  hear.removed = () => write(null);
+  askRoom().catch(() => {});
+
   let diskSays = "";
   /** What is wrong with the disk stays on the screen; a broken line shows as long as it is broken. */
   const hint = (text, passing = false) => {
@@ -365,8 +425,9 @@
     /** So much of it has to come before it opens. The bar shows the whole file where that is known. */
     size(bytes, zone) { if (zone) zone.size = lengths.get(zone.file) ?? bytes; },
     /** The whole world goes to the disk, or as much as the browser gives room for. */
-    short(bytes) { hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
+    short(bytes) { keeps = false; hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
     not_kept(why) {
+      keeps = false;
       note(`The browser's store said no: ${why}`);
       hint("This browser keeps nothing on disk, so it downloads again every time. Perhaps this is a private window, or the page is open twice.");
     },
@@ -395,6 +456,7 @@
     /** Zones are open, and the rest of their files comes by itself until all of it is there. */
     rest(all) {
       if (!all.total) return onlyNeeded();
+      stored(all);
       [rest, restTold] = [all, true];
       news = clock();
       if (all.rate && !much?.stopped) goesAt(all.rate);
@@ -1154,7 +1216,7 @@
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
       `quiet    ${took(clock() - news)} since anything new`, ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
-      `memory   ${memory()}`, ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
+      `memory   ${memory()}`, storeSaid(), ...(emptied ? [`         ${emptied}`] : []), ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
