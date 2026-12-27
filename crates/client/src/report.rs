@@ -336,6 +336,8 @@ pub enum Now {
     BoardWaits,
     /// H was pressed, and the horse isn't here yet: 1. It can't be had: 2. There was no room to get off, just now: 3.
     HorseWaits,
+    /// What E does here, by `reach::What::number`. 0: nothing.
+    Offers,
     /// On the horse. Then `Rides` is 1, too.
     Horse,
     /// The player waits for solid shapes: 1 while noclip doesn't go off yet, or they are held. 2 if the server has
