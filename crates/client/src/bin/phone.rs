@@ -551,20 +551,29 @@ mod native {
                 let h = &world.briefs[kind].head;
                 let cell = *world.cells(kind).first().ok_or("a kind without a place")?;
                 let start = WorldPos { cell, m: [h.spawn[0], h.spawn[1] + 1.7, h.spawn[2]] };
-                for (place, fast) in [("stands", 0.0f32), ("flies", 60.0)] {
+                for (place, fast) in [("stands", 0.0f32), ("flies", 60.0), ("crosses", 60.0)] {
                     let mut t = Try::new(&world, &sizes, [rows, aspect], mb_s, tries)?;
                     let up = if fast > 0.0 { start.moved([0.0, 60.0, 0.0]) } else { start };
                     t.settle(up, dir(0.8, 0.0), 30.0, true);
                     let (mut held, mut least, mut most, mut px, mut wrong) = (0u64, u32::MAX, 0, 0.0f32, 0);
                     let (mut land, mut models, mut restless, mut behind) = ([1.0f32, 0.0], [1.0f32, 0.0], 0, 0.0);
                     let frames = (f64::from(seconds) / FRAME) as u32;
+                    let (mut came, mut late) = ([0u32; 2], 0.0);
                     for k in 0..frames {
                         // Round and round over the zone.
                         let a = k as f32 * FRAME as f32 * fast / 150.0;
-                        let at = if fast > 0.0 { up.moved([150.0 * a.sin(), 0.0, 150.0 * (1.0 - a.cos())]) } else { up };
+                        let (way, a) = match place {
+                            "flies" => ([150.0 * a.sin(), 0.0, 150.0 * (1.0 - a.cos())], a),
+                            // Straight on, over one zone after the other.
+                            _ => ([150.0 * a * 0.7f32.cos(), 0.0, 150.0 * a * 0.7f32.sin()], 0.7),
+                        };
                         t.vel = if fast > 0.0 { [fast * a.cos(), 0.0, fast * a.sin()] } else { [0.0; 3] };
                         let yaw = if fast > 0.0 { (-a.cos()).atan2(-a.sin()) } else { 0.8 };
-                        t.frame(at, dir(yaw, 0.0), false);
+                        t.frame(up.moved(way), dir(yaw, 0.0), false);
+                        for c in t.brain.copies() {
+                            came[usize::from(c.tiles)] += 1;
+                        }
+                        late += f64::from(t.brain.stats.rough) / f64::from(frames);
                         let s = t.brain.stats;
                         let (many, by) = t.riders_off();
                         (px, wrong) = (px.max(by), wrong + u32::from(many > 0));
@@ -576,8 +585,10 @@ mod native {
                         behind += s.behind / frames as f32;
                         restless += u32::from(s.queued + s.in_flight + s.easing > 0);
                     }
-                    println!("RIDES {name} {place}: land {:.2} mean {:.2}, models {:.2} mean {:.2}; pages {least} to {most}, mean {}; movers wrong by {px:.1} px at most, in {wrong} of {frames} frames; busy in {restless}; {behind:.2} halvings coarser behind",
-                        land[0], land[1], models[0], models[1], held / u64::from(frames.max(1)));
+                    println!("RIDES {name} {place}: land {:.2} mean {:.2}, models {:.2} mean {:.2}; pages {least} to {most}, mean {}; movers wrong by {px:.1} px at most, in {wrong} of {frames} frames; busy in {restless}; {behind:.2} halvings coarser behind; {:.1} MB a second copied, of it tiles {:.1}; {:.2} % of the picture late",
+                        land[0], land[1], models[0], models[1], held / u64::from(frames.max(1)),
+                        f64::from(came[0] + came[1]) * f64::from(gpu::rows::PAGE_BYTES) / 1.0e6 / f64::from(seconds),
+                        f64::from(came[1]) * f64::from(gpu::rows::PAGE_BYTES) / 1.0e6 / f64::from(seconds), late * 100.0);
                 }
             }
             return Ok(());
