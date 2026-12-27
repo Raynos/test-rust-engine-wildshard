@@ -51,10 +51,10 @@ pub const FRONT: u32 = 1 << 31;
 pub const TABLES: u32 = FRONT | 1 << 30;
 const PART: usize = 256 << 10;
 
-/// `bytes` in parts that say themselves whether they are right.
-pub fn sealed(first: u32, bytes: &[u8]) -> Vec<(u32, Vec<u8>)> {
+/// `bytes` in parts that say themselves whether they are right, one after the other.
+pub fn sealed(first: u32, bytes: &[u8]) -> impl Iterator<Item = (u32, Vec<u8>)> {
     let count = bytes.len().div_ceil(PART) as u32;
-    let part = |(i, part): (u32, &[u8])| {
+    let part = move |(i, part): (u32, &[u8])| {
         let mut out = vec![0; 16];
         out.extend(count.to_le_bytes());
         out.extend((first | i).to_le_bytes());
@@ -63,7 +63,7 @@ pub fn sealed(first: u32, bytes: &[u8]) -> Vec<(u32, Vec<u8>)> {
         out[..16].copy_from_slice(&sum);
         (first | i, out)
     };
-    (0..).zip(bytes.chunks(PART)).map(part).collect()
+    (0..).zip(bytes.chunks(PART)).map(part)
 }
 
 /// Puts `sealed` parts together again. None if one is missing or wrong.
@@ -78,6 +78,9 @@ pub fn unsealed(first: u32, part: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Vec
             return None;
         }
         count = u32::from_le_bytes(*n);
+        if i == 0 {
+            all.reserve_exact(count as usize * PART);
+        }
         all.extend(rest);
         i += 1;
     }

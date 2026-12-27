@@ -47,6 +47,9 @@ const SKIN: f32 = 0.02;
 const DRY: f32 = 0.35;
 const RISES: f32 = 5.0;
 const SINKS: f32 = 1.5;
+/// With somebody under water it stays so far from both ends of it. Whoever goes under takes it along this fast.
+const WET: f32 = 0.4;
+const DIVES: f32 = 6.0;
 /// Nearer to the chest than the first, the body isn't drawn; from the second on, all of it is.
 const SHOWS: [f32; 2] = [0.8, 1.3];
 /// But who stands still always sees at least so much of themselves. It takes about so many seconds.
@@ -84,6 +87,8 @@ pub struct Look {
     pub aspect: f32,
     /// The height of the water that they stand in.
     pub water: Option<f32>,
+    /// They are under water: where that ends below, and its top. The camera stays in it with them.
+    pub within: Option<[f32; 2]>,
     /// On a board, the part of its greatest speed. 0 on foot.
     pub fast: f32,
 }
@@ -322,11 +327,20 @@ impl Follow {
             (self.out + OUT * dt).min(to)
         };
         let eye = aim + back * self.out;
-        let lift = look.water.map_or(0.0, |w| (w + DRY - eye.y).max(0.0));
+        let (lift, sinks) = match look.within {
+            // Where the water is too low for that, the top counts.
+            Some([low, high]) => {
+                (eye.y.max(low + WET).min(high - WET) - eye.y, DIVES)
+            }
+            None => {
+                let dry = look.water.map_or(0.0, |w| (w + DRY - eye.y).max(0.0));
+                (dry, if self.lift < 0.0 { RISES } else { SINKS })
+            }
+        };
         self.lift = if first {
             lift
         } else {
-            lift.clamp(self.lift - SINKS * dt, self.lift + RISES * dt)
+            lift.clamp(self.lift - sinks * dt, self.lift + RISES.max(sinks) * dt)
         };
         let up = Vec3::Y * self.lift;
         let eye = eye + up.normalize_or_zero() * gets(eye, up);

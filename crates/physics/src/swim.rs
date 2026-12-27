@@ -43,11 +43,14 @@ fn part(each: f32) -> f32 {
     1.0 - (-each * STEP).exp()
 }
 
-/// The way of a stroke for where the eyes look, as a slope.
-fn slope(look: Vec3) -> f32 {
+/// The way of a stroke for where the eyes look: radians upwards.
+pub(crate) fn pitch(look: Vec3) -> f32 {
     let up = look.normalize_or_zero().y.clamp(-1.0, 1.0).asin();
-    let up = (up - up.clamp(LEVEL[0], LEVEL[1])) * 1.3;
-    up.clamp(-1.4, 1.4).tan()
+    (up - up.clamp(LEVEL[0], LEVEL[1])) * 1.3
+}
+/// The same as a slope.
+fn slope(look: Vec3) -> f32 {
+    pitch(look).clamp(-1.4, 1.4).tan()
 }
 
 impl Swim {
@@ -82,7 +85,13 @@ impl Swim {
             return None;
         }
         if *self == Swim::No {
-            *self = Swim::Top;
+            // Whoever comes in at the top is on top of it. Whoever is put under water, or gets off something there, stays
+            // as deep as they are.
+            *self = if deep > FLOATS + UNDER {
+                Swim::Under { rises: false }
+            } else {
+                Swim::Top
+            };
         }
         if *self == Swim::Top {
             let ahead = wish.look.with_y(0.0).normalize_or_zero();
@@ -90,6 +99,7 @@ impl Swim {
             if wish.up < -0.5 || dives {
                 *self = Swim::Under { rises: false };
             } else if deep > FLOATS + UNDER {
+                // On top nobody gets so deep but by a fall from high up.
                 *self = Swim::Under { rises: true };
             }
         }

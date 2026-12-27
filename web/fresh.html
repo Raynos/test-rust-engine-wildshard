@@ -2,15 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<style>html { background: #0d1a26; }</style>
 <title>Wildshard Engine 2</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 // Between the old page and the new one when an iPhone changes its graphics: `menu.js`. Safari goes on in the same process when a
 // page loads again, and up to 410 MB of the old one stay in it. This page is the only one without the two headers for shared
 // memory, and between such a page and one with them Safari takes a new process, so the old one goes as a whole.
-// It goes on at once and waits for nothing below. It only ever goes to the page beside it: what stands behind the question mark
-// goes along, and is no address.
-location.replace("./" + location.search + location.hash);
+// It goes on once its picture is on the screen, and after 0.3 s at the latest: when it went on at once, an iPhone 13 showed a
+// white screen meanwhile, for 0.6 to 1.9 s. Until the picture is there it is dark, which the first two lines of this page say,
+// and those of index.html, where the way here begins. It only ever goes to the page beside it: what stands behind the question
+// mark goes along, and is no address.
+let gone = false;
+const go = () => { if (!gone) location.replace("./" + location.search + location.hash); gone = true; };
+setTimeout(go, 300);
+addEventListener("DOMContentLoaded", async () => {
+  await document.querySelector("#loading img").decode().catch(() => {});
+  requestAnimationFrame(() => requestAnimationFrame(go));
+});
 </script>
 <link rel="icon" href="data:,">
 <style>

@@ -112,6 +112,8 @@ struct Targets {
     /// What the main pass needs only while it runs.
     passing: Vec<GpuTexture>,
     main_pass: Object,
+    /// The world's second pass, and what the first one hides: `Setup::passes`.
+    second: Option<Second>,
     tone_bind: GpuBindGroup,
     /// Empty when bloom is off.
     glow: Vec<GlowPass>,
@@ -121,6 +123,21 @@ struct Targets {
     sky: Option<SkyPicture>,
     /// With `Setup::between`.
     warp: Option<Warp>,
+}
+
+/// What a world in two passes needs of the size of the screen.
+struct Second {
+    first: Object,
+    pass: Object,
+    grid: cover::Grid,
+}
+
+/// Which part of the world is drawn: all of it, or the first or second pass of two.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Whole,
+    First,
+    Second,
 }
 
 /// For `Renderer::draw_between`: the last picture, seen from somewhere else.
@@ -172,6 +189,8 @@ struct Engine {
     moves: GpuBuffer,
     /// Lays the small picture of the sky behind everything, with `Setup::sky_smaller`.
     small_sky: Option<Later>,
+    /// The step `cull` for each of the two passes: `wgsl::cull_in_two`.
+    culls: Option<[Later; 2]>,
     /// Stands in for `tone` until that is there: `wgsl::first_tone`.
     first_tone: Option<Later>,
     tone: Later,
@@ -268,6 +287,10 @@ pub struct Renderer {
     pub apart: bool,
     /// The view of the world's last picture, while nobody is in that: `draw_between`.
     last: Option<View>,
+    /// For a test: the first pass goes on with the names it has, wherever the camera goes. The picture has to be the same.
+    pub keep_names: bool,
+    /// Worlds drawn in two passes. Odd ones and even ones each have a table of names.
+    worlds: u32,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
     /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
@@ -410,10 +433,10 @@ impl Renderer {
             .map_err(|e| message(&e))?;
         let has_trunks = Trunks::fit(&pools);
         let own = engine.cut.len() + engine.baked.len() + engine.glow.len() + 2;
-        let all = own + Cover::PIPELINES + if has_trunks { Trunks::PIPELINES } else { 0 };
+        let all = own + Cover::pipelines(&gpu) + if has_trunks { Trunks::PIPELINES } else { 0 };
         let cover = Cover::new(&gpu, &pools, &timers, &mut making, [own, all]).await?;
         let trunks = match has_trunks {
-            true => Some(Trunks::new(&gpu, &pools, &mut making, [own + Cover::PIPELINES, all]).await?),
+            true => Some(Trunks::new(&gpu, &pools, &mut making, [own + Cover::pipelines(&gpu), all]).await?),
             false => None,
         };
         let targets = Targets::new(&gpu, &engine, &timers, &cover, width, height)?;
@@ -487,6 +510,8 @@ impl Renderer {
             skip: 0,
             repeat: 1,
             last: None,
+            keep_names: false,
+            worlds: 0,
             reads: 1,
             edges: false,
             shares_cuts: false,
@@ -543,6 +568,9 @@ impl Renderer {
             warp.depth.destroy();
         }
         old.cover.destroy();
+        if let Some(second) = &old.second {
+            second.grid.destroy();
+        }
         old.passing.iter().for_each(GpuTexture::destroy);
         for t in old.glow_textures {
             t.destroy();
@@ -844,10 +872,12 @@ impl Renderer {
         } else {
             8
         };
+        // What the main pass keeps between its two halves.
+        let kept = if self.targets.second.is_some() { (light + 4) * self.gpu.setup.samples as u64 } else { 0 };
         let screen = self.targets.width as u64 * self.targets.height as u64;
         let glow = self.targets.glow_textures.iter();
         let glow: u64 = glow.map(|t| t.width() as u64 * t.height() as u64 * 4).sum();
-        screen * (light + 4) + glow
+        screen * (light + 4 + kept) + glow
     }
 
     /// The step that says how high the water around them is drawn, once that water has its shader.
@@ -960,6 +990,11 @@ impl Renderer {
         row.soft[3] = hiding as u32 as f32;
         let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
         let sunned = sun.is_some();
+        let two = hiding && view.two_passes && self.stop == 0 && self.repeat <= 1 && self.has_two_passes();
+        if two {
+            self.worlds += !self.keep_names as u32;
+            row.mist_from[3] = (self.worlds & 1) as i32;
+        }
         self.pools.write(&self.pools.frame, 0, &[row]);
         self.write_test(view, number);
 
@@ -967,13 +1002,15 @@ impl Renderer {
         if let Some(sun) = sun {
             self.draw_sun(&encoder, &sun, &row);
         }
-        let groups = view.trunks.filter(|_| hiding).and_then(|least| self.trunks_due(least));
+        let groups = view.trunks.filter(|_| hiding && !two).and_then(|least| self.trunks_due(least));
         for _ in 1..self.repeat {
             self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
             self.draw_sky_picture(&encoder, view, frame);
-            self.draw_world(&encoder, view, frame, apart, &mut FrameReport::default());
+            self.draw_world(&encoder, view, frame, apart, Part::Whole, &mut FrameReport::default());
         }
-        if self.stop != 1 {
+        if two {
+            self.draw_first(&encoder, view, frame, apart);
+        } else if self.stop != 1 {
             self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
         }
         if self.stop == 0 {
@@ -982,7 +1019,8 @@ impl Renderer {
                 self.prepare_people(&encoder);
             }
             self.draw_sky_picture(&encoder, view, frame);
-            self.draw_world(&encoder, view, frame, apart, &mut report);
+            let part = if two { Part::Second } else { Part::Whole };
+            self.draw_world(&encoder, view, frame, apart, part, &mut report);
             if glow {
                 self.draw_glow(&encoder);
             }
@@ -1005,6 +1043,7 @@ impl Renderer {
                     Some(t) if groups.is_some() => (&t.args, ASKED),
                     _ => (&self.cover.args, 4),
                 }),
+                two.then_some((&self.pools.lists, (LIST_WORDS + 3 * NAME_WORDS) * 4)),
                 frame,
                 Ran { warm: report.warmed, bloom: !self.targets.glow.is_empty(), sun: sunned },
             );
@@ -1128,14 +1167,40 @@ impl Renderer {
         Some(report)
     }
 
+    pub fn has_two_passes(&self) -> bool {
+        let culls = self.engine.culls.as_ref().is_some_and(|c| c.iter().all(Later::is_there));
+        culls && self.targets.second.as_ref().is_some_and(|s| s.grid.is_there())
+    }
+
+    /// The world's first pass, what it hides, and the lists of the second: see passes.wgsl.
+    fn draw_first(&mut self, encoder: &web_sys::GpuCommandEncoder, view: &View, frame: u64, apart: bool) {
+        // The tables of this world and of the first pass are empty.
+        for (table, counts) in [(self.worlds & 1, 0), (2, 2)] {
+            let at = (LIST_WORDS + table * NAME_WORDS) * 4;
+            encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, at, (NAME_WORDS + counts) * 4);
+        }
+        self.cut_part(encoder, true, false, None, Part::First);
+        self.draw_world(encoder, view, frame, apart, Part::First, &mut FrameReport::default());
+        if let Some(second) = &self.targets.second {
+            second.grid.make(encoder);
+        }
+        self.cut_part(encoder, true, false, None, Part::Second);
+    }
+
     /// From pages to draws, all on the graphics card. `wgsl::cut_steps` lists the steps.
     /// `sun`: for the shadow picture, without the fields of plants. It has only depth, so its lists need no order, and
     /// there is no second round for what found no room. Each step costs the card a pause, however little it does.
     /// `trunks`: what copies of models hide counts too, see `trunks.rs`. With it the group of each slot from 1 on.
     fn cut(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool, trunks: Option<(&Trunks, &[u64])>) {
+        self.cut_part(encoder, hiding, sun, trunks, Part::Whole);
+    }
+
+    /// The first pass places the clusters and lists some of them, the second lists the rest of those.
+    fn cut_part(&self, encoder: &web_sys::GpuCommandEncoder, hiding: bool, sun: bool, trunks: Option<(&Trunks, &[u64])>, part: Part) {
         let steps = &self.pools.steps;
         let first = [&steps.spots, &steps.chores, &steps.clusters];
-        for (i, to) in first.into_iter().enumerate() {
+        let first = first.into_iter().filter(|_| part != Part::Second);
+        for (i, to) in first.enumerate() {
             let _ = encoder.copy_buffer_to_buffer_with_u32_and_u32_and_u32(
                 &steps.fresh,
                 i as u32 * STEP_BYTES,
@@ -1144,19 +1209,19 @@ impl Renderer {
                 STEP_BYTES,
             );
         }
-        encoder.clear_buffer(&self.pools.lists);
+        encoder.clear_buffer_with_u32_and_u32(&self.pools.lists, 0, LIST_WORDS * 4);
         if !sun {
             encoder.clear_buffer_with_u32_and_u32(&self.pools.order, 0, ORDER_CLEARED * 4);
         }
         let mut timed = &self.cull_pass;
-        if hiding {
+        if hiding && part != Part::Second {
             self.cover
                 .draw(encoder, &self.targets.cover, self.picture(), self.entries);
             timed = &self.cull_last;
         }
         let mut pass = if sun {
             encoder.begin_compute_pass_with_descriptor(self.sun_cut.unchecked_ref())
-        } else if trunks.is_some() {
+        } else if trunks.is_some() || part == Part::Second {
             encoder.begin_compute_pass()
         } else {
             encoder.begin_compute_pass_with_descriptor(timed.unchecked_ref())
@@ -1184,7 +1249,13 @@ impl Renderer {
         for (step, again) in ORDER {
             let placed = self.entries == 0 && (step < 3 || step == 5 || again);
             let unasked = sun && (again || matches!(step, 3 | 5 | 7 | 8 | 9));
-            if placed || unasked || step == 3 && self.jobs.is_empty() {
+            // Whether all found room only the second pass can tell. It lists again if not.
+            let elsewhere = match part {
+                Part::Whole => false,
+                Part::First => again || step == 5,
+                Part::Second => !again && step < 4,
+            };
+            if elsewhere || placed || unasked || step == 3 && self.jobs.is_empty() {
                 continue; // the clusters are already placed, or nothing grows here
             }
             if let (Some((trunks, groups)), 4, false) = (trunks, step, again) {
@@ -1197,9 +1268,18 @@ impl Renderer {
                 pass.set_bind_group(1, Some(&screen.seen));
             }
             // Of the first picture's only the one that lets plants grow may still be on its way.
-            let Some(pipeline) = self.engine.cut[step].get() else { continue };
+            let own = match (part, &self.engine.culls) {
+                (Part::First, Some(two)) if step == 4 => &two[0],
+                (Part::Second, Some(two)) if step == 4 => &two[1],
+                _ => &self.engine.cut[step],
+            };
+            let Some(pipeline) = own.get() else { continue };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, Some(&self.pools.cut[step].1));
+            if let (Part::Second, Some(second)) = (part, &self.targets.second) {
+                let by = if step == 4 { &second.grid.seen } else { &self.targets.cover.seen };
+                pass.set_bind_group(1, Some(by));
+            }
             match step {
                 0 if again => pass.dispatch_workgroups_indirect_with_u32(&steps.again, 0),
                 3 if again => pass.dispatch_workgroups_indirect_with_u32(&steps.again, 16),
@@ -1411,9 +1491,15 @@ impl Renderer {
         view: &View,
         frame: u64,
         apart: bool,
+        part: Part,
         report: &mut FrameReport,
     ) {
-        let Ok(main) = encoder.begin_render_pass(self.targets.main_pass.unchecked_ref()) else {
+        let pass = match &self.targets.second {
+            Some(second) if part == Part::Second => &second.pass,
+            Some(second) if part == Part::First => &second.first,
+            _ => &self.targets.main_pass,
+        };
+        let Ok(main) = encoder.begin_render_pass(pass.unchecked_ref()) else {
             return;
         };
         main.set_bind_group(0, Some(&self.pools.world));
@@ -1446,7 +1532,11 @@ impl Renderer {
         let free = 0..self.lists.len().min(self.in_order_from);
         for i in free.chain(self.order.iter().map(|&i| i as usize)) {
             let l = &self.lists[i];
-            if matches!(l.variant.alpha, Alpha::Blend | Alpha::Add) && !sky_done {
+            let through = matches!(l.variant.alpha, Alpha::Blend | Alpha::Add);
+            if through && part == Part::First {
+                continue;
+            }
+            if through && !sky_done {
                 draw_skies(self);
                 sky_done = true;
             }
@@ -1475,6 +1565,10 @@ impl Renderer {
             let Some(pipeline) = ready.or(baked).or(early) else { continue };
             main.set_pipeline(pipeline);
             main.draw_indexed_indirect_with_u32(&self.pools.args, (i * ARGS) as u32);
+        }
+        if part == Part::First {
+            main.end();
+            return;
         }
         if !sky_done {
             draw_skies(self);
@@ -1627,6 +1721,27 @@ fn grade_size(tables: u32) -> Array {
     Array::of3(&side, &side, &(GRADE_SIDE * tables).into())
 }
 
+/// The same in two passes: the first keeps every sample and the depth, the second goes on from there.
+fn world_in_two(light: &GpuTexture, kept: &[GpuTexture]) -> Result<[Object; 2], String> {
+    let view = |t: &GpuTexture| -> Result<JsValue, String> {
+        Ok(t.create_view().map_err(|e| message(&e))?.into())
+    };
+    let half = |load: &str, keep: &str| -> Result<Object, String> {
+        let target = obj(&[("view", view(&kept[0])?), ("loadOp", load.into()), ("storeOp", keep.into())]);
+        if keep == "discard" {
+            set(&target, "resolveTarget", &view(light)?);
+        }
+        let depth = obj(&[
+            ("view", view(&kept[1])?),
+            ("depthLoadOp", load.into()),
+            ("depthStoreOp", keep.into()),
+            ("depthClearValue", 0.into()),
+        ]);
+        Ok(obj(&[("colorAttachments", list(&[&target])), ("depthStencilAttachment", depth.into())]))
+    };
+    Ok([half("clear", "store")?, half("load", "discard")?])
+}
+
 /// The pass that draws the world into `light`. Its depth, and every sample but the finished
 /// picture, live only in the card's own small memory where it has some, and are never stored.
 fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>), String> {
@@ -1636,7 +1751,9 @@ fn world_pass(gpu: &Gpu, light: &GpuTexture) -> Result<(Object, Vec<GpuTexture>)
     let size = [light.width(), light.height()];
     let setup = gpu.setup;
     let mut usage = RENDER_ATTACHMENT;
-    if setup.transient {
+    if setup.two_passes() {
+        usage |= TEXTURE_BINDING;
+    } else if setup.transient {
         usage |= TRANSIENT_ATTACHMENT;
     }
     let passing = |label, format| sampled_texture(gpu, label, format, size, usage, setup.samples);
@@ -1683,6 +1800,7 @@ fn bind(gpu: &Gpu, layout: &GpuBindGroupLayout, parts: &[JsValue]) -> GpuBindGro
 
 /// The step of `Engine::cut` that lets plants grow.
 const GROW: usize = 3;
+const CULL: usize = 4;
 /// So long takes whatever comes after the first pictures until it is wholly in.
 const COMES_MS: f64 = 1200.0;
 
@@ -1752,6 +1870,15 @@ impl Targets {
         let light = texture(gpu, "light", gpu.light_format, width, height, usage)?;
         let (main_pass, passing) = world_pass(gpu, &light)?;
         timers.time(&main_pass, Pass::Main, true, true);
+        let second = match cover.grid(gpu, &engine.asked, passing.last(), [width, height])? {
+            Some(grid) => {
+                let [first, pass] = world_in_two(&light, &passing)?;
+                timers.time(&first, Pass::Main, true, false);
+                timers.time(&pass, Pass::Main, false, true);
+                Some(Second { first, pass, grid })
+            }
+            None => None,
+        };
         let view = |t: &GpuTexture| -> Result<JsValue, String> {
             Ok(t.create_view().map_err(|e| message(&e))?.into())
         };
@@ -1840,6 +1967,7 @@ impl Targets {
             light,
             passing,
             main_pass,
+            second,
             tone_bind,
             glow,
             glow_textures,
@@ -2036,11 +2164,27 @@ impl Engine {
             })));
         }
 
+        let two = gpu.setup.two_passes();
+        if two {
+            let (layout, _) = &pools.cut[CULL];
+            for (name, code) in ["cull, first pass", "cull, second pass"].into_iter().zip(wgsl::cull_in_two(&pools.sizes)) {
+                let (module, device) = (module.clone(), device.clone());
+                let d = obj(&[("bindGroupLayouts", list(&[&JsValue::from(layout), &JsValue::from(&asked)]))]);
+                let layout = device.create_pipeline_layout(d.unchecked_ref());
+                orders.push((When::Rest, Order::new(name, move || {
+                    let m = module(code.into());
+                    let d = obj(&[("layout", layout.into()), ("compute", obj(&[("module", (&m).into())]).into())]);
+                    (device.create_compute_pipeline_async(d.unchecked_ref()).unchecked_into(), m)
+                })));
+            }
+        }
+
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
-        let all = orders.len() + Cover::PIPELINES + trunks;
+        let all = orders.len() + Cover::pipelines(gpu) + trunks;
         let mut steps = making.make(orders, 0, all).await?;
         let mut done = steps.split_off(cut + early);
         let early = steps.split_off(cut);
+        let culls = two.then(|| [done.pop(), done.pop()].map(|p| p.expect_throw("cull"))).map(|[second, first]| [first, second]);
         let warp = done.pop_if(|_| between);
         let small_sky = done.pop_if(|_| is_small);
         let first_tone = done.pop_if(|_| making.is_aside());
@@ -2073,6 +2217,7 @@ impl Engine {
             sky,
             warp,
             warp_layout,
+            culls,
             moves: buffer(gpu, "moves", 64, UNIFORM | COPY_DST)?,
             small_sky,
             first_tone,

@@ -283,6 +283,15 @@ impl Pages {
     pub fn under_water(&self, near: &[Near], at: Vec3) -> Option<f32> {
         Some(self.waters.over(near, at)? - at.y)
     }
+    /// Where the water round a place ends below, and its top. None: the place isn't in water.
+    pub fn water_round(&self, near: &[Near], at: Vec3) -> Option<[f32; 2]> {
+        self.waters.over(near, at)?;
+        self.waters.column(near, at)
+    }
+    /// The same for a place in the water, or over or under it.
+    pub fn water_at(&self, near: &[Near], at: Vec3) -> Option<[f32; 2]> {
+        self.waters.column(near, at)
+    }
     /// The winds of a zone, which stay from then on.
     pub fn put_winds(&mut self, zone: u32, winds: Winds) {
         self.air.put(zone, winds);

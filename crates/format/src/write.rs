@@ -1,4 +1,5 @@
-//! Puts a shard file together. Allocates freely; only the cook uses it.
+//! Puts a shard file together: for the cook a whole one, and for whoever opens a zone file its front (`zone::today`).
+//! The latter runs in a phone, so all is written straight to its place, and nothing is copied on the way.
 
 use crate::read::{Result, Shard, root_hash};
 use crate::types::*;
@@ -82,13 +83,52 @@ pub fn segment_runs(pages: &[PageEntry]) -> Vec<std::ops::Range<usize>> {
     runs
 }
 
-struct Chunk {
-    entry: ChunkEntry,
-    bytes: Vec<u8>,
+/// The same as [`ShardParts`], wherever each of them lies.
+#[derive(Default)]
+pub(crate) struct Lists<'a> {
+    pub header: Header,
+    pub far: Option<&'a FarRecord>,
+    pub models: &'a [Model],
+    pub groups: &'a [Group],
+    pub edges: &'a [u32],
+    pub far_edges: u32,
+    pub pages: &'a [PageEntry],
+    pub segments: &'a [PackedSegment],
+    pub tile_segments: &'a [PackedSegment],
+    pub spaces: &'a [Space],
+    pub grades: &'a [GradeTable],
+    pub openings: &'a [Opening],
+    pub materials: &'a [Material],
+    pub shader_groups: &'a [ShaderGroup],
+    pub shader_functions: &'a [ShaderFunction],
+    pub wgsl: &'a str,
+    pub textures: &'a [Texture],
+    pub texture_mips: &'a [TextureMip],
+    pub ground: Option<&'a Ground>,
+    pub movers: &'a [Mover],
+    pub clip_keys: &'a [ClipKey],
+    pub lights: &'a [Light],
+    pub live: &'a [LiveValue],
+    pub spawns: &'a [Spawn],
+    pub rides: &'a [Ride],
+    pub routes: &'a [Route],
+    pub route_points: &'a [RoutePoint],
+    pub colliders: &'a [Collider],
+    pub collider_points: &'a [RoutePoint],
+    pub collider_indices: &'a [u32],
+    pub fields: &'a [u8],
+    pub solid: &'a [u8],
+    pub solid_pages: &'a [u8],
 }
 
-fn table<T: Pod>(tag: [u8; 4], part: u16, records: &[T]) -> Chunk {
-    let bytes = cast_slice::<T, u8>(records).to_vec();
+struct Chunk<'a> {
+    entry: ChunkEntry,
+    bytes: &'a [u8],
+}
+
+/// Without its hash, which `put_together` adds once nothing in it changes any more.
+fn table<T: Pod>(tag: [u8; 4], part: u16, records: &[T]) -> Chunk<'_> {
+    let bytes = cast_slice::<T, u8>(records);
     Chunk {
         entry: ChunkEntry {
             tag,
@@ -97,7 +137,6 @@ fn table<T: Pod>(tag: [u8; 4], part: u16, records: &[T]) -> Chunk {
             len: bytes.len() as u32,
             count: records.len() as u32,
             stride: size_of::<T>() as u32,
-            hash: hash16(&bytes),
             ..Default::default()
         },
         bytes,
@@ -183,33 +222,81 @@ impl ShardParts {
 
     /// The file's bytes. Reads them back and checks them before returning.
     pub fn write(&self) -> Result<Vec<u8>> {
-        let out = self.put_together(self.solid_pages.len() as u64)?;
+        let mut out = Vec::new();
+        self.lists().put_together(self.solid_pages.len() as u64, |len| {
+            out.resize(len, 0);
+            &mut out
+        });
         Shard::parse(&out)?;
         Ok(out)
     }
+    fn lists(&self) -> Lists<'_> {
+        Lists {
+            header: self.header,
+            far: self.far.as_deref(),
+            models: &self.models,
+            groups: &self.groups,
+            edges: &self.edges,
+            far_edges: self.far_edges,
+            pages: &self.pages,
+            segments: &self.segments,
+            tile_segments: &self.tile_segments,
+            spaces: &self.spaces,
+            grades: &self.grades,
+            openings: &self.openings,
+            materials: &self.materials,
+            shader_groups: &self.shader_groups,
+            shader_functions: &self.shader_functions,
+            wgsl: &self.wgsl,
+            textures: &self.textures,
+            texture_mips: &self.texture_mips,
+            ground: self.ground.as_ref(),
+            movers: &self.movers,
+            clip_keys: &self.clip_keys,
+            lights: &self.lights,
+            live: &self.live,
+            spawns: &self.spawns,
+            rides: &self.rides,
+            routes: &self.routes,
+            route_points: &self.route_points,
+            colliders: &self.colliders,
+            collider_points: &self.collider_points,
+            collider_indices: &self.collider_indices,
+            fields: &self.fields,
+            solid: &self.solid,
+            solid_pages: &self.solid_pages,
+        }
+    }
+}
+
+impl Lists<'_> {
     /// The first [`Root::front_len`] bytes of a file whose segments and solid pages aren't here: `solid_len`
     /// says how long the latter are. For `today`.
     pub(crate) fn write_front(&self, solid_len: u64) -> Result<Vec<u32>> {
-        let out = self.put_together(solid_len)?;
-        let mut words = vec![0u32; out.len().div_ceil(4)];
-        cast_slice_mut::<u32, u8>(&mut words)[..out.len()].copy_from_slice(&out);
-        Shard::parse_front(&cast_slice(&words)[..out.len()])?;
+        let (mut words, mut all) = (Vec::new(), 0);
+        self.put_together(solid_len, |len| {
+            all = len;
+            words = vec![0u32; len.div_ceil(4)];
+            &mut cast_slice_mut(&mut words)[..len]
+        });
+        Shard::parse_front(&cast_slice(&words)[..all])?;
         Ok(words)
     }
-    fn put_together(&self, solid_len: u64) -> Result<Vec<u8>> {
+    /// `room` is asked once, for as many zeros as the file has bytes.
+    fn put_together<'o>(&self, solid_len: u64, room: impl FnOnce(usize) -> &'o mut [u8]) {
         let far = |t: u8| t >= FAR_TIER;
         let far_groups = self.groups.partition_point(|g| far(g.tier));
         let far_pages = self.pages.partition_point(|p| far(p.tier));
         let far_segments = self.segments.partition_point(|s| far(s.tier));
         let far_edges = self.far_edges as usize;
-        let mut segs = segment_table(&self.segments);
+        let mut segs = segment_table(self.segments);
         for (i, p) in self.pages.iter().enumerate() {
             debug_assert!({
                 let s = &segs[p.segment as usize];
                 (s.first_page..s.first_page + s.page_count as u32).contains(&(i as u32))
             });
         }
-        let mut tile_segs = segment_table(&self.tile_segments);
+        let mut tile_segs = segment_table(self.tile_segments);
 
         let mut h = self.header;
         h.magic = MAGIC;
@@ -232,69 +319,70 @@ impl ShardParts {
         h.tile_count = self.tile_segments.iter().map(|s| s.page_count as u32).sum();
         h.model_count = self.models.len() as u32;
         h.tier_pages = [0; 12];
-        for p in &self.pages {
+        for p in self.pages {
             h.tier_pages[(p.tier as usize).min(11)] += 1;
         }
 
         // The order a client wants them: what far cells need, then the rest.
-        let far_record: Vec<FarRecord> = self.far.iter().map(|f| **f).collect();
-        let build = |segs: &[Segment], tile_segs: &[Segment]| {
+        fn tables<'a>(l: &Lists<'a>, [far_groups, far_edges, far_pages, far_segments]: [usize; 4], [segs, tile_segs]: [&'a [Segment]; 2]) -> Vec<Chunk<'a>> {
             // Not required: a reader that doesn't know them leaves the plants out, and keeps
             // the ground's own colours.
-            let optional = |c: Chunk| Chunk { entry: ChunkEntry { flags: 0, ..c.entry }, ..c };
-            let fields = optional(table(tag::FELD, 0, &self.fields));
-            let solid = optional(table(tag::SOLI, 0, &self.solid));
-            let ground = optional(table(tag::GRND, 0, self.ground.as_slice()));
+            let optional = |c: Chunk<'a>| Chunk { entry: ChunkEntry { flags: 0, ..c.entry }, ..c };
+            let fields = optional(table(tag::FELD, 0, l.fields));
+            let solid = optional(table(tag::SOLI, 0, l.solid));
+            let ground = optional(table(tag::GRND, 0, l.ground.map_or(&[], std::slice::from_ref)));
             let mut v = vec![
-                table(tag::WRLD, 0, &far_record),
-                table(tag::SPAC, 0, &self.spaces),
-                table(tag::MODL, 0, &self.models),
-                table(tag::GRUP, 0, &self.groups[..far_groups]),
-                table(tag::EDGE, 0, &self.edges[..far_edges]),
-                table(tag::PTAB, 0, &self.pages[..far_pages]),
+                table(tag::WRLD, 0, l.far.map_or(&[], std::slice::from_ref)),
+                table(tag::SPAC, 0, l.spaces),
+                table(tag::MODL, 0, l.models),
+                table(tag::GRUP, 0, &l.groups[..far_groups]),
+                table(tag::EDGE, 0, &l.edges[..far_edges]),
+                table(tag::PTAB, 0, &l.pages[..far_pages]),
                 table(tag::SEGS, 0, &segs[..far_segments]),
-                table(tag::MOVR, 0, &self.movers),
-                table(tag::CLIP, 0, &self.clip_keys),
-                table(tag::LITE, 0, &self.lights),
-                table(tag::LIVE, 0, &self.live),
-                table(tag::MATL, 0, &self.materials),
-                table(tag::OPEN, 0, &self.openings),
-                table(tag::GRUP, 1, &self.groups[far_groups..]),
-                table(tag::EDGE, 1, &self.edges[far_edges..]),
-                table(tag::PTAB, 1, &self.pages[far_pages..]),
+                table(tag::MOVR, 0, l.movers),
+                table(tag::CLIP, 0, l.clip_keys),
+                table(tag::LITE, 0, l.lights),
+                table(tag::LIVE, 0, l.live),
+                table(tag::MATL, 0, l.materials),
+                table(tag::OPEN, 0, l.openings),
+                table(tag::GRUP, 1, &l.groups[far_groups..]),
+                table(tag::EDGE, 1, &l.edges[far_edges..]),
+                table(tag::PTAB, 1, &l.pages[far_pages..]),
                 table(tag::SEGS, 1, &segs[far_segments..]),
-                table(tag::GRAD, 0, &self.grades),
-                table(tag::SHDR, 0, &self.shader_groups),
-                table(tag::SHFN, 0, &self.shader_functions),
-                table(tag::WGSL, 0, self.wgsl.as_bytes()),
-                table(tag::TEXT, 0, &self.textures),
-                table(tag::TMIP, 0, &self.texture_mips),
+                table(tag::GRAD, 0, l.grades),
+                table(tag::SHDR, 0, l.shader_groups),
+                table(tag::SHFN, 0, l.shader_functions),
+                table(tag::WGSL, 0, l.wgsl.as_bytes()),
+                table(tag::TEXT, 0, l.textures),
+                table(tag::TMIP, 0, l.texture_mips),
                 table(tag::TSEG, 0, tile_segs),
                 ground,
-                table(tag::SPWN, 0, &self.spawns),
-                table(tag::RIDE, 0, &self.rides),
-                table(tag::ROUT, 0, &self.routes),
-                table(tag::ROPT, 0, &self.route_points),
-                table(tag::COLL, 0, &self.colliders),
-                table(tag::COLP, 0, &self.collider_points),
-                table(tag::COLI, 0, &self.collider_indices),
+                table(tag::SPWN, 0, l.spawns),
+                table(tag::RIDE, 0, l.rides),
+                table(tag::ROUT, 0, l.routes),
+                table(tag::ROPT, 0, l.route_points),
+                table(tag::COLL, 0, l.colliders),
+                table(tag::COLP, 0, l.collider_points),
+                table(tag::COLI, 0, l.collider_indices),
                 fields,
                 solid,
             ];
             v.retain(|c| c.entry.count > 0);
             v
-        };
-        let mut chunks = build(&segs, &tile_segs);
-        let data = [(tag::GEOM, &self.segments), (tag::TEXD, &self.tile_segments)];
+        }
+        let far = [far_groups, far_edges, far_pages, far_segments];
+        let mut offsets = Vec::new();
+        let data = [(tag::GEOM, self.segments), (tag::TEXD, self.tile_segments)];
         let data: Vec<_> = data.into_iter().filter(|d| !d.1.is_empty()).collect();
+        let chunks = tables(self, far, [&segs, &tile_segs]);
         let root_len = size_of::<Header>() + (chunks.len() + data.len() + usize::from(solid_len > 0)) * size_of::<ChunkEntry>();
         let mut at = root_len as u64;
-        for c in &mut chunks {
+        for c in &chunks {
             at = at.next_multiple_of(16);
-            c.entry.offset = U64::new(at);
+            offsets.push(U64::new(at));
             at += c.entry.len as u64;
         }
-        // Table sizes are known, so segment offsets are too. Fill them in and rebuild.
+        // Table sizes are known, so segment offsets are too. Fill them in.
         let mut data_entries = Vec::new();
         for (tag, list) in &data {
             at = at.next_multiple_of(4096);
@@ -323,10 +411,9 @@ impl ShardParts {
             data_entries.push(ChunkEntry { tag, offset, len, count: len, stride: 1, ..Default::default() });
             at = solid_at + len as u64;
         }
-        let offsets: Vec<_> = chunks.iter().map(|c| c.entry.offset).collect();
-        chunks = build(&segs, &tile_segs);
+        let mut chunks = tables(self, far, [&segs, &tile_segs]);
         for (c, o) in chunks.iter_mut().zip(offsets) {
-            c.entry.offset = o;
+            (c.entry.offset, c.entry.hash) = (o, hash16(c.bytes));
         }
 
         h.root_len = root_len as u32;
@@ -339,23 +426,22 @@ impl ShardParts {
 
         // A front ends before its solid pages.
         let here = if self.solid_pages.len() as u64 == solid_len { at } else { solid_at };
-        let mut out = vec![0u8; here as usize];
+        let out = room(here as usize);
         let mut put = |at: u64, bytes: &[u8]| {
             out[at as usize..at as usize + bytes.len()].copy_from_slice(bytes)
         };
         put(0, bytes_of(&h));
         put(size_of::<Header>() as u64, cast_slice(&entries));
         for c in &chunks {
-            put(c.entry.offset.get(), &c.bytes);
+            put(c.entry.offset.get(), c.bytes);
         }
-        for (list, table) in [(&self.segments, &segs), (&self.tile_segments, &tile_segs)] {
+        for (list, table) in [(self.segments, &segs), (self.tile_segments, &tile_segs)] {
             for (p, s) in list.iter().zip(table) {
                 put(s.offset.get(), &p.stored);
             }
         }
         if !self.solid_pages.is_empty() {
-            out[solid_at as usize..][..self.solid_pages.len()].copy_from_slice(&self.solid_pages);
+            out[solid_at as usize..][..self.solid_pages.len()].copy_from_slice(self.solid_pages);
         }
-        Ok(out)
     }
 }

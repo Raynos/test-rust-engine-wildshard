@@ -21,6 +21,7 @@ const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
 const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
+const PASSES: &str = include_str!("wgsl/passes.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
 const TRUNKS: &str = include_str!("wgsl/trunks.wgsl");
 const COVER_DRAW: &str = include_str!("wgsl/cover_draw.wgsl");
@@ -466,6 +467,26 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
     ]
 }
 
+/// The step `cull` for a world drawn in two passes, see passes.wgsl: for what showed in the last world, and for all others.
+pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
+    let key = "  let name = ws_key(placed.cluster, inst);\n";
+    let first = format!("{key}  if ((c.flags & SEE_THROUGH) != 0u || !ws_has(ws_showed(), name)) {{ return; }}\n");
+    let second = "  ws_put(ws_shows_now(), name);\n  if ((c.flags & SEE_THROUGH) == 0u && ws_has(DRAWN, name)) { return; }\n";
+    let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
+    [
+        whole
+            .replacen("const ASKS = true;", "const ASKS = false;", 1)
+            .replacen("  //@first\n", &first, 1)
+            .replacen("  //@drawn\n", "  if (!ws_fits(triangles)) { return; }\n  ws_put(DRAWN, name);\n", 1),
+        whole.replacen("  //@first\n", key, 1).replacen("  //@second\n", second, 1),
+    ]
+}
+
+/// The picture of what hides, from the depth of the world's first pass, which has a sample for each of its own.
+pub fn whole_pyramid() -> String {
+    PYRAMID.replacen("vec2i(id.xy) * 4;", "vec2i(id.xy) * 8;", 1).replace("<= 4; ", "<= 8; ")
+}
+
 /// Which steps of the cut ask what is hidden, and so have a second bind group.
 pub const ASKS: [bool; 11] = [
     true, true, false, true, true, false, false, false, false, false, false,
@@ -652,6 +673,9 @@ pub fn own() -> Vec<Own> {
             put(format!("{step}, {pools} pools"), code);
         }
     }
+    let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
+    let own = |name: &str, code: String| Own { name: name.into(), code, given: &[] };
+    all.extend([own("cull, first pass", first), own("cull, second pass", second), own("whole pyramid", whole_pyramid())]);
     all.push(Own { name: "cover".into(), code: cover(), given: &[("LEAST", 0.05), ("MOST", 9.0)] });
     // And as a card gets them that needs the pages in two buffers, which only phones' sizes ever have.
     let two = all.iter().filter(|o| o.code.contains("ws_pages[") && !["large", "middle", "small"].iter().any(|n| o.name.ends_with(&format!(", {n} pools"))));
@@ -949,7 +973,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 92, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 95, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

@@ -44,6 +44,13 @@ pub const BUDGETS: Needs = [
     [80, 0, 0, 0, 0, 0, 0, 0],
 ];
 
+/// `own`: `Params::own`, so many shaders of zones instead.
+pub fn budgets(own: Option<u32>) -> Needs {
+    let mut all = BUDGETS;
+    all[SHADERS][0] = own.map_or(all[SHADERS][0], |n| n.min(all[SHADERS][0]));
+    all
+}
+
 pub fn of(f: &Facts) -> Needs {
     let n = |len: usize| len as u32;
     let mut needs = Needs::default();

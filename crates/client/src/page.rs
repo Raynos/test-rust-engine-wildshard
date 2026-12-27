@@ -345,6 +345,12 @@ impl Page {
                 "offers",
                 Some(self.offers.borrow().as_str()).filter(|w| !w.is_empty()).into(),
             ),
+            ("eye", {
+                let [x, y, z] = [Now::EyeX, Now::EyeY, Now::EyeZ].map(|n| now(n).into());
+                Array::of3(&x, &y, &z).into()
+            }),
+            ("swims", now(Now::Swims).into()),
+            ("mount", now(Now::Mount).into()),
             ("people", (now(Now::Others) + 1.0).into()),
         ])
         .into()
@@ -549,6 +555,7 @@ fn say_waits(window: &Window, shared: &Shared) -> Result<(), JsValue> {
             1 => Some("Your ride is on its way."),
             2 => Some("Your ride can't come: the graphics card or the server doesn't show it."),
             3 => Some("No room to get off here."),
+            4 => Some("No mount here."),
             _ => None,
         });
         let line = &mut *line.borrow_mut();
@@ -998,6 +1005,8 @@ fn publish(page: &Rc<Page>) {
                 ("between", get(&mode, "between")),
                 ("repeat", get(&mode, "repeat")),
                 ("skip", get(&mode, "skip")),
+                ("keepNames", get(&mode, "keepNames")),
+                ("passes", get(&mode, "passes")),
                 ("writes", get(&mode, "writes")),
             ],
         )

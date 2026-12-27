@@ -83,6 +83,7 @@ pub mod skies;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]
 pub mod stash;
+pub mod stays;
 pub mod steering;
 pub mod steps;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

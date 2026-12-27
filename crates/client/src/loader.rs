@@ -376,7 +376,7 @@ impl Front<'_> {
                 return Ok(());
             }
             self.bytes.truncate(all);
-            let start = Start::of(&front::mended(self.bytes.clone()))?;
+            let start = Start::of_cut(&self.bytes)?;
             let pieces = Pieces::cut(&start, self.packs)?;
             (self.front, self.wanted) = (all, *end as u64);
             self.steps.tell("size", (start.size as f64).into());
@@ -902,7 +902,7 @@ struct Bare {
     kind: usize,
     /// Its front, as far as it is here, without the coarse look.
     bytes: Vec<u8>,
-    links: Links,
+    links: Rc<Links>,
     hash: Hash,
     kept: Rc<Kept>,
 }
@@ -932,7 +932,7 @@ async fn bring_plants(loader: &Loader, bare: &Bare, name: &str) -> Result<(Zone,
     for (number, part) in sealed(FRONT, &file.bytes) {
         loader.keep(kind, number, &part);
     }
-    let opened = Zone::from_start(start, Box::new(bare.kept.clone()), bare.links.clone());
+    let opened = Zone::again(start, Box::new(bare.kept.clone()), bare.links.clone());
     let (zone, facts, _) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok((zone, facts))
 }
@@ -956,7 +956,7 @@ async fn open_front(
     // From an earlier visit.
     let old = unsealed(FRONT, on_disk).and_then(|cut| {
         let len = cut.len() as u64;
-        let start = Start::of(&front::mended(cut)).ok()?;
+        let start = Start::of_cut(&cut).ok()?;
         let pieces = Pieces::cut(&start, loader.packs.get()).ok()?;
         (start.hash == *hash).then_some((start, pieces, len))
     });
@@ -1000,15 +1000,10 @@ async fn open_front(
                 return Err(changed(&url));
             }
             let kept = Kept::new(kind, reader.clone(), pieces, start.size);
-            let cut = match file.way {
-                Some(_) => file.bytes.clone(),
-                None => front::cut(&file.bytes[..file.front]),
-            };
-            if start.lacks_plants() {
-                // On disk goes only a whole one.
-                rest = Some(cut);
-            } else {
-                for (number, part) in sealed(FRONT, &cut) {
+            let mut bytes = file.bytes.len() as u64;
+            if !start.lacks_plants() {
+                // Only a zone file has something to cut out, and that one came without it.
+                for (number, part) in sealed(FRONT, &file.bytes[..file.front]) {
                     loader.keep(kind, number, &part);
                 }
             }
@@ -1025,7 +1020,6 @@ async fn open_front(
                 loader.keep(kind, i, piece);
                 loader.remember(kind, i, piece.to_vec());
             }
-            let mut bytes = file.bytes.len() as u64;
             if let Some(way) = &file.way {
                 let from = way.hole.start as u64;
                 let mut cutter = Cutter::from(from, &kept.pieces.list);
@@ -1036,16 +1030,13 @@ async fn open_front(
                 });
                 ahead = cutter.begun();
             }
+            // On disk goes only a whole one.
+            rest = start.lacks_plants().then_some(file.bytes);
             (start, kept, bytes)
         }
     };
     let kept = Rc::new(kept);
-    let taken = Cell::new(0);
-    let fits = |tables: &[u8]| {
-        let tables = unpacked(tables.to_vec())?;
-        taken.set(tables.len() as u64);
-        Links::for_start(&tables, &start)
-    };
+    let fits = |tables: &[u8]| Links::for_start(tables, &start);
     let links = match old_tables.and_then(|t| fits(&t).ok()) {
         Some(links) => links,
         None => {
@@ -1079,11 +1070,13 @@ async fn open_front(
             links
         }
     };
+    let opened = Zone::from_start(start, Box::new(kept.clone()), links);
+    let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
     if let Some(bytes) = rest {
         let bare = Bare {
             kind,
             bytes,
-            links: links.clone(),
+            links: zone.links(),
             hash: *hash,
             kept: kept.clone(),
         };
@@ -1092,12 +1085,10 @@ async fn open_front(
         ones.retain(|b| b.kind != kind);
         ones.push_back(bare);
     }
-    let opened = Zone::from_start(start, Box::new(kept.clone()), links);
-    let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
         size: kept.size(),
         held: Held {
-            bytes: zone.front_bytes() + taken.get(),
+            bytes: zone.bytes(),
             id: loader.jobs.new_zone(),
             zone,
             kept: Some(kept),
@@ -1143,13 +1134,12 @@ async fn open_whole(
     steps.at(&format!("loading the tables of {name}"));
     let tables = tables(ask_for_tables(loader, steps, name, false)).await;
     let tables = tables.ok().flatten();
-    let tables = tables.and_then(|t| unpacked(t).ok());
     steps.at(&format!("unpacking {name}"));
     let zone = Zone::open(body, tables.as_deref());
     let (zone, facts, codes) = zone.map_err(|e| format!("{url}: {e}"))?;
     Ok(Opened {
         held: Held {
-            bytes: zone.front_bytes() + tables.map_or(0, |t| t.len() as u64),
+            bytes: zone.bytes(),
             id: loader.jobs.new_zone(),
             zone,
             kept: None,
@@ -1454,7 +1444,7 @@ impl Loader {
         };
         let mut place = 0;
         if let Some(kept) = kept {
-            let needs = match kept.pieces.needs(zone.shard(), zone.today(), &wants) {
+            let needs = match kept.pieces.needs(zone.rows(), &wants) {
                 Ok(needs) => needs,
                 Err(e) => return self.answer(ask, Err(e)),
             };
@@ -1485,7 +1475,7 @@ impl Loader {
             return self.is_damaged(ask, kind, piece, kept.as_deref());
         }
         let shares = zone.today().is_some() || SHARE_SHARDS;
-        let pages = pages_of(zone.shard(), &wants).map_or(0, |p| p.len() as u32);
+        let pages = pages_of(zone.rows(), &wants).map_or(0, |p| p.len() as u32);
         drop(zones);
         if self.jobs.is_given_up(kind, wants) {
             return self.refuse_left(ask, kind, wants);
@@ -1595,7 +1585,7 @@ impl Loader {
         // It may have been closed meanwhile, and be open again with all it has.
         let mut zones = self.zones.borrow_mut();
         if let Some(held) = zones.get_mut(&kind).filter(|h| h.zone.lacks_plants()) {
-            let more = zone.front_bytes().saturating_sub(held.zone.front_bytes());
+            let more = zone.bytes().saturating_sub(held.zone.bytes());
             held.zone = zone;
             held.bytes += more;
             let mut closing = self.closing.borrow_mut();

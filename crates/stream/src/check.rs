@@ -250,7 +250,7 @@ pub fn books(b: &Brain) -> Result<(), String> {
         if !n.is(FIXED) {
             let a = &b.pages.assets[n.asset as usize];
             refs[n.asset as usize] += 1;
-            tile_refs += n.tex_on.count_ones();
+            tile_refs += n.tex_on.count();
             if n.is(ON) && a.state != State::Live {
                 return bad("on, but its pages aren't loaded");
             }
@@ -489,7 +489,7 @@ pub fn tiles_by_step(b: &Brain) -> [[u32; 3]; 13] {
         let mut at = Walk::from(a.tex);
         for i in 0..usize::from(a.tex_n) {
             let t = b.tex_lists.next_block(&mut at);
-            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on.has(i)) else { continue };
             let class = if t.tiles & crate::meta::PICTURE != 0 { 0 } else { 1 + usize::from(n.is(crate::brain::UNSEEN)) };
             let old = of.entry(h).or_insert((usize::from(n.tier.min(12)), class));
             *old = (old.0.max(usize::from(n.tier.min(12))), old.1.min(class));
@@ -509,7 +509,7 @@ pub fn tiles_of_winners(b: &Brain) -> [u32; 2] {
         let mut at = Walk::from(a.tex);
         for i in 0..usize::from(a.tex_n) {
             let t = b.tex_lists.next_block(&mut at);
-            if !t.is_near() && n.tex_on >> i & 1 == 1 {
+            if !t.is_near() && n.tex_on.has(i) {
                 all.extend(b.tiles.table.get(crate::brain::key(content, t.block)));
             }
         }
@@ -539,7 +539,7 @@ pub fn held_for(b: &Brain) -> ([u32; 5], [u32; 6]) {
         let mut at = Walk::from(a.tex);
         for i in 0..usize::from(a.tex_n) {
             let t = b.tex_lists.next_block(&mut at);
-            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on >> i & 1 == 1) else { continue };
+            let Some(h) = b.tiles.table.get(crate::brain::key(content, t.block)).filter(|_| !t.is_near() && n.tex_on.has(i)) else { continue };
             let c = if t.tiles & crate::meta::PICTURE != 0 { 0 } else if t.tiles & crate::meta::SKY != 0 { 1 } else { 2 + class(n) };
             let old = of.entry(h).or_insert(c);
             *old = (*old).min(c);
@@ -956,4 +956,27 @@ fn gaps(b: &Brain, mut found: impl FnMut([u32; 2], f32)) {
 pub fn card(b: &mut Brain, part: f32) {
     let real = b.sizes.expected.map(|e| e * part);
     b.drawn(real[0] / 96.0, real[1], false);
+}
+
+/// Why groups that a zone's own shader draws lack their near pages: nobody holds them (and of those, how many are wanted at
+/// this distance), or they are queued, sent or held, or lost. Groups, not pages: in view and outside.
+pub fn near_why(b: &Brain) -> [[u32; 5]; 2] {
+    let mut out = [[0; 5]; 2];
+    for n in b.nodes.iter().filter(|n| n.is(USED) && n.is(ON) && !n.is(FIXED)) {
+        let at = b.local(n.cell);
+        if !b.lacks_near(n, box_dist(at, &n.bx).max(b.nearest(at, n.cell, n.group, false))) {
+            continue;
+        }
+        let near = b.pages.table.get(b.pages.assets[n.asset as usize].key ^ u64::from(NEAR)).map(|i| &b.pages.assets[i as usize]);
+        let Some((i, _)) = b.near_ref(n.asset) else { continue };
+        let why = match near {
+            None => 0,
+            Some(_) if !n.tex_on.has(i as usize) => 1,
+            Some(m) if m.lost => 4,
+            Some(m) if m.state == State::Queued => 2,
+            Some(_) => 3,
+        };
+        out[usize::from(!b.bare_in_view(n))][why] += 1;
+    }
+    out
 }

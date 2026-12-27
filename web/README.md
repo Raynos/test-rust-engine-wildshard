@@ -119,6 +119,14 @@ repeats what they say.
 | `shared`        | 0        | with `low`: 1 lets what is cut out of a        |
 |                 |          | picture keep the look that all zones share,    |
 |                 |          | with fewer shaders to make. A trial            |
+| `own`           | 80       | so many of the zones' own shaders at once, 1   |
+|                 |          | to 80; one in twelve stays free. 40 in high    |
+|                 |          | graphics in Safari on phones and tablets. If   |
+|                 |          | it is set, those of a zone without a seat are  |
+|                 |          | dropped                                        |
+| `litter`        | 0        | megabytes of garbage left whenever shaders     |
+|                 |          | were made or dropped, so that the browser      |
+|                 |          | clears up. A trial                             |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |
@@ -168,7 +176,7 @@ repeats what they say.
 |                 |          | `light` for the small format of light, `times`,|
 |                 |          | `limits` for all beyond what each one has, and |
 |                 |          | `apple` for being an Apple chip                |
-| `renew`         | 3        | iPhones and iPads: loaded again so many times, |
+| `renew`         | 1        | iPhones and iPads: loaded again so many times, |
 |                 |          | the page goes by `fresh.html`, for a new       |
 |                 |          | process of Safari's; 1: each time, 0: never    |
 | `clock`         | 0        | 1 times the card's passes once all is loaded   |
@@ -552,8 +560,10 @@ stands still meanwhile. Its pictures: `tools/map/README.md`.
 **V**, or WAVE on a phone, waves to others for 2.4 s, on foot or on a ride. What one is called stands in the menu's
 settings, but only on a page from this computer, since only that one looks for others: `docs/people.md`.
 
-**H** calls the zone's own mount, and sends it away again: in Signal Dunes its camel, in Mossgate its boar, in Pine
-Hollow its elk, and Nalati's horse wherever a zone has none (`crates/client/src/steeds.rs`). All have four paces. With
+**H** calls the zone's own mount for where one is, on land, on the water, under it or in the air, and sends it away
+again: in Nalati, Brasscap and Cratefall the horse, in Signal Dunes the camel, in Mossgate the boar, in Pine Hollow the elk
+(`crates/client/src/steeds.rs`). Where a zone has none for the place, nothing comes, the page says "No mount here.", and
+one goes on as before; so it is on the roads between the zones. All four have four paces. With
 a key held the horse canters (8.6 m/s), with Shift he gallops (14.8); the camel does 7.5 and 11.5, the boar 12.5 and
 16.5, the elk 7.3 and 9.5. On a phone the thumb chooses, at the edge of its stick the gallop. They jump about a metre
 high, once, the elk two and the boar more, go into water up to the belly and no further, and stop at walls. The files,
@@ -562,7 +572,7 @@ MB), are fetched at the first H that needs them. Without one the page says so, a
 them: `crates/hero/src/sit.rs`.
 
 In Driftwood, H within 40 m of deep water, or in it, brings the Sandpiper (`data/boat.wshero`, 0.6 MB) and seats one at
-her helm; further inland it brings the horse. She only goes on the still water of `driftwood.water`, and is drawn on the
+her helm; further inland, and under water, nothing comes. She only goes on the still water of `driftwood.water`, and is drawn on the
 waves. She does 13 m/s, 16 with Shift, about half of that against the wind, turns slowly and slides. The beach and
 rocks stop her, and a jetty's posts. Between the posts she passes under a high deck, and her mast goes through it. H again gets off: onto dry ground within 6 m, or else into the water beside her. Her numbers are
 in `crates/physics/src/boat.rs`.

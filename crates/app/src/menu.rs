@@ -116,7 +116,7 @@ const KEYS: [(&[&str], &str); 15] = [
     ),
     (
         &["H"],
-        "onto a horse, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, or a flying ship in Sky Reach, or off it; the ship waits where you leave it, and others can stand on it",
+        "onto the zone's own mount, or off it: a horse in Nalati, Brasscap and Cratefall, a camel in the desert, a boar in Mossgate, an elk in Pine Hollow, a boat by Driftwood's sea, a flying ship in Sky Reach; elsewhere there is none; the ship waits where you leave it, and others can stand on it",
     ),
     (&["Shift"], "run, on foot; gallop; sail or fly faster"),
     (

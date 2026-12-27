@@ -157,6 +157,31 @@ Tiles are another matter. The wood needs 9,850 of them now, by `full.tiles` time
 Nine Dragon about 12,700. 8,192 tiles would allow 6,963. When they run short only the textures get less sharp, so that is
 a choice for step 5: 134 MB against textures that stay sharp to about 80 % of the distance.
 
+### What the leaner loaders brought
+
+What a zone takes of a loader's memory in MB, as `tables` measures it: it does what the page does, step by step. A
+loader's memory never shrinks, so the most while a zone opens stays for the visit. Measured on 27 December:
+
+| Zone                      | Opens, before | Now  | Keeps, before | Now  |
+|---------------------------|--------------:|-----:|--------------:|-----:|
+| Brasscap                  |          20.2 |  8.2 |           5.0 |  2.5 |
+| Cratefall                 |          23.4 | 14.4 |           6.5 |  3.7 |
+| Driftwood                 |          16.9 |  7.3 |           4.0 |  2.1 |
+| Glowfen                   |           1.9 |  1.0 |           0.4 |  0.2 |
+| Mossgate                  |          27.8 | 15.5 |           6.0 |  3.8 |
+| Nalati                    |          20.8 | 11.8 |           4.5 |  3.1 |
+| Pine Hollow               |          18.0 |  7.9 |           3.9 |  2.0 |
+| Signal Dunes              |          15.4 |  5.8 |           3.7 |  1.6 |
+| Sky Reach                 |          24.4 |  9.5 |           5.6 |  2.6 |
+| Village                   |          23.5 | 15.1 |           4.5 |  3.4 |
+| All ten in one loader     |          65.9 | 36.6 |          44.0 | 24.9 |
+| Nine Dragon as a whole    |          54.2 | 27.4 |          16.0 |  8.3 |
+
+`tables` refuses a zone that takes more than 32 MB to open or keeps more than 10. What brought it: the front is written
+straight to its place, the tables of an open zone go and leave 20 bytes a page, and what is said of a finer group stands
+once. Every answer to every question is the same, for all of these zones. Not in the numbers: a zone that opened without
+its plants opens once more while the first is still there.
+
 ## Where it has to go, and the steps
 
 That is [the memory plan](memory-plan.md) since 27 December. This file keeps what was measured. Of the first five steps of
