@@ -69,6 +69,13 @@ if (typeof document === "undefined") {
       kept.push(img);
     },
     "the start picture taken away": () => { kept.pop().remove(); },
+    "the upright phone's start picture": async () => {
+      const img = document.body.appendChild(document.createElement("img"));
+      img.src = "./loading-tall.webp";
+      await img.decode();
+      kept.push(img);
+    },
+    "that one taken away": () => { kept.pop().remove(); },
   };
   window.names = Object.keys(steps);
   window.step = (name) => {

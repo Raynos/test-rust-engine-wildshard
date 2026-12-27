@@ -70,7 +70,8 @@
   const kindOf = (file, world) => (file.startsWith(`${world}-`) ? file.slice(world.length + 1) : file).replace(/\.travel$/, "");
   const nameOf = (kind) => kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   const inside = (kind) => (kind === HOME ? "in the village" : `in ${nameOf(kind)}`);
-  const picture = (kind, wide) => (wide && kind === HOME ? "./loading.webp" : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
+  const homeWide = matchMedia("(max-aspect-ratio: 62/100)").matches ? "./loading-tall.webp" : "./loading.webp"; // as in index.html
+  const picture = (kind, wide) => (wide && kind === HOME ? homeWide : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
 
   // ---- what the menu knows -------------------------------------------------------------------
 
