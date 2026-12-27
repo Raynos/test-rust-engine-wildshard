@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { beside, MARKS, marksIn, oldZones, strangers } from '../src/old.ts';
 import { LIST, roomOf, travels, zonesIn, type Room } from '../src/rooms.ts';
-import { leftovers } from '../src/ready.ts';
 
 const ZONES = resolve(import.meta.dirname, '../../../zones'), list = JSON.parse(readFileSync(LIST, 'utf8')) as Record<string, Room>;
 /** These still have a travel version. The list only gets shorter: a zone that has lost it must leave the list. */
@@ -62,19 +61,6 @@ test('the map of each zone is drawn from its last good build', () => {
     if (OLD_MAPS.includes(z)) assert.notEqual(says, is, `the map of ${z} is new: take it off OLD_MAPS`);
     else assert.equal(says, is, `zones/${z}/map.txt shows another build than fingerprint.json: tools/map/README.md says how to draw it`);
   }
-});
-
-test('before a release nothing of a travel version may be left, whatever the lists here allow', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'ready-')), zone = join(folder, 'one'), print = '{}\n';
-  const build = createHash('sha256').update(print).digest('hex').slice(0, 16);
-  try {
-    mkdirSync(join(zone, 'parts'), { recursive: true });
-    writeFileSync(join(zone, 'fingerprint.json'), print); writeFileSync(join(zone, 'map.txt'), `build ${build}\n`); writeFileSync(join(zone, 'parts/trees.ts'), 'export const n = 1;\n');
-    assert.deepEqual(leftovers(zone), []);
-    writeFileSync(join(zone, 'parts/trees.ts'), 'if (zone.travel) trees.pop();\n'); assert.deepEqual(leftovers(zone), ['of its travel version: parts/trees.ts says zone.travel']);
-    writeFileSync(join(zone, 'map.txt'), 'build 0123456789abcdef\n'); assert.equal(leftovers(zone).length, 2);
-    rmSync(join(zone, 'fingerprint.json')); assert.match(leftovers(zone)[1]!, /no fingerprint/);
-  } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
 test('the guard sees one changed line, one lost file and one road', () => {

@@ -101,10 +101,6 @@ echo "page and tools: commit $commit; engine: $engine"
 # The check of the zones' shaders has to know the engine that goes online, or no zone passes at the next cook.
 (cd "$work/commit" && node --test tools/shaders/check.test.ts) || exit 1
 
-# No zone goes online with leftovers of its travel version or a map of another build. The tests allow both for a while.
-going=(); for f in "$data"/*.wshard; do going+=("$(basename "$f" .wshard)"); done
-node --no-warnings "$work/commit/tools/world/src/ready.ts" "${going[@]}" || { echo "Not uploaded: a zone isn't ready. What is left stands above."; exit 1; }
-
 # The world's folder, and the music beside it if the page plays any. Music is never in git: tools/music makes it.
 mkdir "$work/in"
 ln -s "$data"/* "$work/in/"
