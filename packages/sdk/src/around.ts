@@ -77,14 +77,35 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
   }
 
   // Seen from over the ground, each thing further down in a picture is nearer. What lies further off there is seen from under the land's edge.
-  if (o.land) for (let x = 0; x < W; x++) {
-    let last = -1, begins = -1;
-    for (let y = H - 1; y >= 0; y--) {
-      const i = y * W + x, c = cover[i]!; if (ground[i] && c >= .5 && (last < 0 || far[i]! <= far[last]! * 1.03)) { last = i; if (begins < 0) begins = y; if (c >= .99) continue; }
-      if (last < 0 || last === i) continue;
-      const own = far[i]! > 0 && far[i]! <= far[last]! * 1.03 ? c : 0; for (let k = 0; k < 3; k++) light[i * 3 + k] = light[i * 3 + k]! * own + light[last * 3 + k]! * (1 - own); cover[i] = 1;
+  if (o.land) apron();
+
+  /** The ground's near edge goes on downwards, its colours running into each other more the further down they are. */
+  function apron(): void {
+    const hidden = new Uint8Array(W * H), edge = new Int32Array(W).fill(-1), from = new Float64Array(W), base = Float64Array.from(light);
+    for (let x = 0; x < W; x++) {
+      let last = 0, begins = -1;
+      for (let y = H - 1; y >= 0; y--) {
+        const i = y * W + x, solid = cover[i]! >= .5;
+        if (ground[i] && solid && (!last || far[i]! <= last * 1.03)) {
+          // A sliver, less than four pixels high with something further off right under it, is the rim of a sheet seen from below.
+          let n = 1; while (n < 4 && y - n >= 0 && ground[i - n * W] && cover[i - n * W]! >= .5 && far[i - n * W]! <= far[i - (n - 1) * W]! * 1.03) n++;
+          const next = i - n * W, sliver = n < 4 && y - n >= 0 && cover[next]! >= .5 && far[next]! > far[i]! * 1.03;
+          if (!sliver) { last = far[i]!; edge[x] = y; from[x] = last; if (begins < 0) begins = y; if (cover[i]! >= .99) continue; }
+          else if (!last) continue;
+        }
+        if (last && edge[x] !== y) hidden[i] = 1;
+      }
+      if (bits) for (let r = 0; r < begins * smooth; r++) bits.fill(1, (r * W + x) * smooth, (r * W + x) * smooth + smooth);
     }
-    if (bits) for (let r = 0; r < begins * smooth; r++) bits.fill(1, (r * W + x) * smooth, (r * W + x) * smooth + smooth);
+    const run = new Int32Array(W);
+    for (let y = H - 2; y >= 0; y--) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (!hidden[i]) { run[x] = 0; if (cover[i]! < 1 && cover[i]! > 0 && y < edge[x]!) cover[i] = 1; continue; }
+      const wide = Math.min(16, ++run[x]!), up = i + W; let r = 0, g = 0, c = 0, n = 0;
+      for (let k = -wide; k <= wide; k++) { const q = (y + 1) * W + (x + k + W) % W; if (k && !(hidden[q] || (ground[q] && cover[q]! >= .5 && far[q]! < from[x]! * 1.5))) continue; r += base[q * 3]!; g += base[q * 3 + 1]!; c += base[q * 3 + 2]!; n++; }
+      if (!n) { r = base[up * 3]!; g = base[up * 3 + 1]!; c = base[up * 3 + 2]!; n = 1; }
+      // What stands before it, such as a pillar, stays.
+      const own = far[i]! > 0 && !ground[i] && far[i]! <= from[x]! * 1.03 ? cover[i]! : 0; [r / n, g / n, c / n].forEach((v, k) => { base[i * 3 + k] = v; light[i * 3 + k] = light[i * 3 + k]! * own + v * (1 - own); }); cover[i] = 1;
+    }
   }
 
   /** Follows a ray to the first thing that doesn't let it through; what it saw, times how much, is in `got`. */
@@ -141,12 +162,12 @@ export function around(space: Space, things: Object3D | readonly Object3D[], o: 
 }
 
 /** The look-up's WGSL, for a shader called `name` whose picture is called `picture`. It gives light, and in alpha how much of it is there:
- *  `<name>_around(m, from, way, wall, tall, soft)`. `soft`: how wide the look is, in parts of its distance; a pixel's own width at least. */
+ *  `<name>_around(m, spot, way, wall, tall, soft)`. `soft`: how wide the look is, in parts of its distance; a pixel's own width at least. */
 export const aroundWgsl = (name: string, picture: string): string => `
-fn ${name}_around(m: MaterialRow, from: vec3f, way: vec3f, wall: vec4f, tall: vec4f, soft: f32) -> vec4f {
-  let o = from.xz - wall.xy; let a = max(dot(way.xz, way.xz), 1e-6); let b = dot(o, way.xz);
+fn ${name}_around(m: MaterialRow, spot: vec3f, way: vec3f, wall: vec4f, tall: vec4f, soft: f32) -> vec4f {
+  let o = spot.xz - wall.xy; let a = max(dot(way.xz, way.xz), 1e-6); let b = dot(o, way.xz);
   let far = (sqrt(max(b * b - a * (dot(o, o) - wall.z * wall.z), 0.0)) - b) / a;
-  let on = o + way.xz * far; let v = (from.y + way.y * far - tall.x) / (tall.y - tall.x);
+  let on = o + way.xz * far; let v = (spot.y + way.y * far - tall.x) / (tall.y - tall.x);
   if (v >= 1.0) { return vec4f(0.0); }
   let wide = soft * far;
   let c = ws_tex(m, $${picture}, vec2f(fract(atan2(on.y, on.x) * 0.15915494), clamp(v, tall.z, 1.0 - tall.z)), vec2f(wide * 0.15915494 / wall.z, 0.0), vec2f(0.0, wide / (tall.y - tall.x)));
