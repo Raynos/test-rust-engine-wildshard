@@ -14,7 +14,7 @@ import { serve } from './line.ts';
 const [site, data, engine] = process.argv.slice(2), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('Usage: away.ts <site> <data> chrome|safari');
 /** So long the pictures may stand still after a return. So long after the page is hidden the last work may go out. */
-const BACK_MS = 700, LAST_MS = 300;
+const BACK_MS = 500, LAST_MS = 300;
 /** At the fourth silence in one visit the engine used to give up, and at the second it took smaller pools. */
 const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
