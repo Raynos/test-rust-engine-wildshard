@@ -1075,7 +1075,7 @@
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
     steers();
     root.dataset.flies = "";
-    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Finer detail is still arriving.");
+    set(comeText, whole() ? "Ready to fly" : "Ready to fly. Detail is coming.");
     if (mode === "title") set(playFact, startFact());
     // Until all of the world is there, nothing may fade: see `menu.css`.
     void (async () => {
