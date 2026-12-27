@@ -54,11 +54,13 @@ for trees and 48 for the painted look take 550 to 760 MB off the wood, and 940 t
 
 - **Our triangles seem to share almost no corners.** By the weighings a triangle weighs like 2.7 corners, where a closed smooth shape
   needs less than one. The draw has an index list, so sharing is possible. The cause may be hard edges and own normals, colours or
-  picture coordinates that split a corner, the order in which triangles reach the card, or other memory that this row holds because it
-  is what is left over. It is counted by zone and by kind of thing first.
+  picture coordinates that split a corner, the order in which triangles reach the card, or other memory: this row counts
+  every region of exactly 0.5 MB in the graphics process, and with corners that hand on nothing 420 MB of them stayed in the wood. It
+  is counted by zone and by kind of thing first.
 - **The driver may keep the corners of several pictures.** We let four be on their way at once, the test page had one. That would
-  explain why the same page weighs 1,200 MB in one run and 2,000 in another. One, two and four are weighed by turns, each time with
-  late frames, FPS and the delay from input to picture: fewer on their way must not cost smoothness.
+  explain why the same page weighs 1,200 MB in one run and 2,000 in another. It also goes within one page, in large
+  steps: on 27 December nine pages went from the wood to Cratefall. Three of them gave back 1,000 to 2,050 MB there, in one or two steps
+  of 930 to 1,220 MB, and the other six kept it all. One, two and four are weighed by turns, each time with late frames, FPS and the delay from input to picture: fewer on their way must not cost smoothness.
 
 ### 2. Our fixed buffers: 1,325 to 1,005
 
