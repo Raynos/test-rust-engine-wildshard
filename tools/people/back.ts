@@ -1,5 +1,6 @@
 // A page that loads itself again goes on where the player was, and at once: with the real engine and server. No picture between the load and
-// the flight may show home, if the player was elsewhere. Also how long it takes: from the load to the first picture, and to the flight.
+// the flight may show home, if the player was elsewhere. Also how long it takes, from the load on: the first picture, the one from which on
+// nothing changes any more that one could see small, when one can fly, and the flight. And what the engine still waited for in between.
 //
 //   PAGE=<built page>[:<another>] DATA=<the zones' files> SERVER=<target/release/server> TURN=<file that says who has the graphics card> node tools/people/back.ts [zone,zone]
 //
@@ -19,12 +20,30 @@ if (OUT) mkdirSync(OUT, { recursive: true });
 /** In each new page, from its first line on: every picture that the engine has drawn, and from where. */
 const WATCH = `(() => {
   const seen = window.seen = [];
-  let was = 0;
+  let was = 0, looked = 0;
+  const small = Object.assign(document.createElement("canvas"), { width: 64, height: 40 }), pen = small.getContext("2d", { willReadFrequently: true });
+  window.looks = [];
+  /** The engine's own picture, whatever lies over it, four times a second until the flight. */
+  const keep = (ms) => {
+    if (ms - looked < 250 || looks.at(-1)?.flies) return;
+    looked = ms;
+    pen.drawImage(document.getElementById("view"), 0, 0, 64, 40);
+    const n = window.loadingScreen?.counts?.() ?? {};
+    looks.push({ ms, flies: window.menu?.mode() === "flying", rgb: pen.getImageData(0, 0, 64, 40).data, coming: n.coming, shaders: n.shaders, waiting: n.waiting + n.compiling + n.warming });
+  };
+  /** From when on the picture is as it is at the flight: 4 of 255 apart in the middle at most. */
+  window.finished = () => {
+    const last = looks.at(-1), apart = (a) => a.rgb.reduce((sum, x, i) => sum + Math.abs(x - last.rgb[i]), 0) / a.rgb.length;
+    let from = last;
+    for (const a of [...looks].reverse()) { if (apart(a) > 4) break; from = a; }
+    return { ms: from?.ms, steps: looks.map(({ ms, coming, shaders, waiting, rgb }) => [ms / 1000, +apart({ rgb }).toFixed(1), coming, shaders, waiting]) };
+  };
   const look = () => {
     requestAnimationFrame(look);
     const p = window.engine2?.progress?.();
     if (!p?.at || !(p.frames > was)) return;
     was = p.frames;
+    keep(performance.now());
     const cover = document.getElementById("loading"), art = document.querySelector("#menu:not([hidden]):not(.live) img");
     seen.push({ ms: performance.now(), cell: [...p.cell], at: [...p.at], bare: !cover?.checkVisibility() && !art?.checkVisibility(), can: !!engine2.canFly?.(), mode: window.menu?.mode() });
   };
@@ -66,7 +85,10 @@ for (const [n, page] of PAGE.split(':').entries()) {
         const name = `${zone} ${time}`;
         is(`${name}: goes on where one was, and as one was`, flies && far(now, was) < 1 && now.way === was.way, `${far(now, was).toFixed(2)} m off, way ${was.way} and ${now.way}; ${Math.round(far({ cell: [0, 0], at: [0, 0, 0] }, was))} m from home`);
         is(`${name}: no picture from elsewhere between the load and the flight`, !!flight && strangers.length === 0, `${strangers.length} of ${seen.length} pictures, ${bare.length} of them with nothing over them`);
-        console.log(`       ${name}: first picture after ${s(seen[0]?.ms)}, one can fly after ${s(seen.find((x) => x.can)?.ms)}, flies after ${s(flight?.ms)}`);
+        const done = await chrome.evaluate<{ ms?: number; steps: number[][] }>('finished()');
+        console.log(`       ${name}: first picture after ${s(seen[0]?.ms)}, the picture is finished after ${s(done.ms)}, one can fly after ${s(seen.find((x) => x.can)?.ms)}, flies after ${s(flight?.ms)}`);
+        // Seconds, how far from the last picture, groups to come, shaders made, and those that wait.
+        if (time === 1) console.log(`       ${done.steps.map((x) => x.map((v) => (Number.isInteger(v) ? v : v?.toFixed(1))).join('/')).join('  ')}`);
         if (OUT && time === 1) writeFileSync(join(OUT, `back-${n + 1}-${zone}.png`), await chrome.screenshot());
         await sleep(1000);
         // Three loads in a short time are the limit of the page itself.
