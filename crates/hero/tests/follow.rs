@@ -94,8 +94,8 @@ fn it_stands_behind_and_turns_round_them() {
 #[test]
 fn it_stays_in_the_water_with_whoever_dives() {
     let mut s = Scene::new(&floor(0.0), Vec3::ZERO);
-    // Steeply down, so the camera would be over the top of water 3 m deep, and steeply up, so it would be under its end.
-    for (pitch, water) in [(-1.2, [-1.0, 3.0]), (1.2, [0.5, 9.0])] {
+    // Steeply down, so the camera would be over the top of water 3.6 m deep, and steeply up, so it would be under its end.
+    for (pitch, water) in [(-1.2, [-1.0, 3.6]), (1.2, [0.5, 9.0])] {
         s.pitch = pitch;
         s.within = None;
         let was = (0..90).map(|_| s.go(Vec3::ZERO, false)).last().unwrap();
@@ -105,7 +105,7 @@ fn it_stays_in_the_water_with_whoever_dives() {
             let shot = s.go(Vec3::ZERO, false);
             assert!(shot.eye.distance(before) < 0.12, "it jumps: {before} {shot:?}");
             before = shot.eye;
-            let inside = shot.eye.y > water[0] + 0.39 && shot.eye.y < water[1] - 0.39;
+            let inside = shot.eye.y > water[0] + 0.39 && shot.eye.y < water[1] - 0.99;
             assert!(i < 60 || inside, "{shot:?}");
         }
         s.within = None;
