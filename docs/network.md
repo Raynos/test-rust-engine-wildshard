@@ -91,7 +91,11 @@ of `crates/net` and `crates/physics`, so a comment there is another release too.
 
 ```sh
 node tools/people/release.ts <commit of the release before>   # exit 0: they fit, 3: another release
+# ... --heroes <its world.traits> <the new one>                and the list of heroes too
 ```
+
+`tools/pages/publish.sh` asks it for every page with a server, and stops if they don't fit and nobody said
+`--server`.
 
 **They fit: only the page goes out.** The server stays as it is. Pages of both releases are in one world and
 see each other, and nobody is told anything. The new server can come at any later time.

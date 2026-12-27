@@ -1,9 +1,11 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--server] [--no-card] [--heavier='<MB> <why>'] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
+# If its code or its list of heroes isn't the one of the page online, the server of now would turn it away (docs/network.md): then it
+# only goes up with --server, which says that the new server is started right before it.
 #
 # With --try it does everything but upload. With --gate it does all its checks and then waits, before it uploads anything, until
 # that program, given the folder that goes online, ends with 0.
@@ -43,8 +45,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= card=1 gate= old= heavier= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
+try= people= newserver= card=1 gate= old= heavier= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --server ]; then newserver=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier=}" != "$word" ]; then heavier=${word#--heavier=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 if [ -n "$heavier" ] && ! [[ $heavier =~ ^[1-9][0-9]*\ +[^\ ]+\ +[^\ ]+\ +[^\ ] ]]; then echo "--heavier wants the megabytes and then the reason in words."; exit 1; fi
 full() { case "$1" in /*) echo "$1" ;; *) echo "$root/$1" ;; esac; }
@@ -170,6 +172,23 @@ elif gh release view $tag >/dev/null 2>&1; then
 fi
 # It belongs to the checks that compare with it: after the next upload that is another page.
 { if [ -n "$was" ]; then shasum -a 256 < "$work/was/site.tar.gz"; else echo "nobody was here"; fi; } > "$work/online.sums"
+
+# Does the server that runs now let this page in? release.ts ends with 0 if so, and with 3 if not.
+if [ -n "$people" ] && [ -n "$was" ]; then
+  # The engine's commit as the page online says it: "1b13043d", or with what was added behind it.
+  before=$(sed -nE 's/.*<meta name="engine" content="([0-9a-f]+).*/\1/p' "$was/index.html" | head -1)
+  traits=$(names list | grep -E '^world(-[0-9]+)?\.traits$' | head -1 || true)
+  for from in "$work/was/data" "$old" "$work/data"; do [ -z "$traits" ] || [ -z "$from" ] || [ ! -e "$from/$traits" ] || { traits=$from/$traits; break; }; done
+  [ -e "$traits" ] && [ -e "$work/in/$world.traits" ] || { echo "Not uploaded: the list of heroes online and the new one can't be compared."; exit 1; }
+  fits=0
+  # In the repository, since both commits are read out of it.
+  node "$root/tools/people/release.ts" "$before" HEAD --heroes "$traits" "$work/in/$world.traits" || fits=$?
+  case $fits in
+  0) ;;
+  3) [ -n "$newserver" ] || { echo "Not uploaded: the server that runs now would turn this page away. If the new one goes up right before it, say --server."; exit 1; } ;;
+  *) echo "Not uploaded: whether the server that runs now lets this page in can't be said. Why stands above."; exit 1 ;;
+  esac
+fi
 
 # Do the zones' textures fit into the pools? Before the others: some of them measure times.
 textures_fit() {
