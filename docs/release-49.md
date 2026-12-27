@@ -14,8 +14,9 @@ All ten zone files are [48's](release-48.md), byte for byte, and so are the hero
     over the Village, and its page took at most 840 MB. That was with the world drawn for every second picture only, which is NOT in.
     In fast flight detail is coarser since then, which brought the Village on a lap from 59 to 62
   - **No Android phone has drawn it yet**
-- **In Safari a helper makes the shaders,** on a Mac as on a phone, so the picture no longer stands still for them. A hot iPhone 13 still
-  stutters on its first visit
+- **On iPhones and iPads a helper makes the shaders,** so the picture no longer stands still for them. An iPhone 13 flew 9 s after
+  a first visit began, and 57 s without the helper. When it is hot it still stutters on a first visit. Safari on a Mac makes its shaders
+  itself, as in 48: in the one visit that was tried there, all was sharp far later with the helper
 - **A first visit fills the line better.** What lies ahead comes in larger pieces, and little of it until the picture is sharp. On a
   simulated line of 66 Mbit/s with 50 ms, middle of six pairs in turns: "Fly early" comes after 4.7 s and not 5.1, the picture is sharp
   after 23.8 s and not 27.7, and all is there after 53.3 s and not 57.7. From the real line there is no number yet: our own
