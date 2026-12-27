@@ -677,12 +677,15 @@ pub fn makers_of(name: &str, phone: bool) -> u32 {
     (phone && is_safaris(name)) as u32
 }
 
+/// See `own_of`.
+pub const PHONES_OWN: u32 = 40;
+
 /// How many of the zones' own shaders may be there at once in the browser that calls itself `name`, if fewer than elsewhere.
 /// Safari ends a page whose graphics process takes 300 MB, and there each shader stays with all that was read of it: an
 /// iPhone 13 came to 290 MB. The largest of the ten zones has 20 of its own beside its sky. One twelfth stays free, so 40
 /// hold that one and, but for one pair, any second zone. What has no seat keeps its painted look.
 pub fn own_of(name: &str, phone: bool) -> Option<u32> {
-    (phone && is_safaris(name)).then_some(40)
+    (phone && is_safaris(name)).then_some(PHONES_OWN)
 }
 
 fn is_safaris(name: &str) -> bool {

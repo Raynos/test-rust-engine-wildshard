@@ -198,8 +198,15 @@ fn write_kinds(name: &str, only_check: bool) -> Result<(), String> {
         let zone = path.with_file_name(format!("{}.wshard", f.name));
         all.push(brief_of(&zone, hash).map_err(|e| format!("{}: {e}", zone.display()))?);
     }
+    let needs: Vec<_> = all.iter().map(|b| b.needs).collect();
+    let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+    let corners = fits::corners(&layout, &needs, &names);
+    corners.warnings.iter().for_each(|w| println!("WARNING: {w}"));
+    if let Some(said) = corners.refused {
+        return Err(said);
+    }
     // The page would say so only when somebody opens it, or leave out what has no room.
-    let crowded = fits::crowded(&layout, &all.iter().map(|b| b.needs).collect::<Vec<_>>());
+    let crowded = fits::crowded(&layout, &needs);
     if !crowded.is_empty() {
         return Err(format!(
             "neighbours need more than there is room for: {}",
