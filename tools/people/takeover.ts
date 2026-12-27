@@ -146,7 +146,8 @@ if (await hasStates()) {
   const offered = await until(150_000, async () => /^new version/i.test(await states()));
   is('it says by itself that a new version is there, and doesn\'t load it', offered !== null && loads === pages, `${await states()}, after ${offered} s, loaded ${loads - pages} times`);
   await shot('3-a-new-version');
-  await plays(() => c.evaluate(`document.querySelector('#states button[data-what=load]').click()`));
+  // The page that is pressed can still fly until the new one begins: so first the load, then the rest.
+  await plays(async () => { await c.evaluate(`document.querySelector('#states button[data-what=load]').click()`); await until(20_000, async () => loads > pages); });
   is('its button loads once', loads - pages === 1, `${loads - pages} times`);
 } else await plays(() => c.goto(url));
 const came = await until(20_000, isIn);
