@@ -21,13 +21,22 @@ fn @rim(p: PixelIn, sky: f32, much: f32) -> vec3f {
 }`;
 /** Timber grain and masonry cracks. \`uv\` is metres on the face: along and across the piece for timber, plainly laid for the rest. */
 const BUILT = /* wgsl */ `
+fn @plank(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, thin: f32) -> f32 {
+  let streak = ws_tex(m, $cloud, uv * vec2f(.23, 6.1), dx * vec2f(.23, 6.1), dy * vec2f(.23, 6.1)).r - .5;
+  let f = fract(ws_tex(m, $cloud, uv * vec2f(.1, 3.3) + vec2f(.37, .21), dx * vec2f(.1, 3.3), dy * vec2f(.1, 3.3)).b * 6.0);
+  // (a line is 3 mm wide: the room blends many frames, and here a line much thinner than a pixel becomes its average)
+  let line = mix(1.0 - smoothstep(.04, .13, min(f, 1.0 - f)), .17, smoothstep(.0012, .006, thin));
+  return (1.0 + streak * .62) * (1.0 - line * .32);
+}
 fn @built(m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f, kind: f32, dull: f32, upright: f32, g: f32) -> f32 {
   if (kind > .01) {
-    let streak = ws_tex(m, $cloud, uv * vec2f(.23, 6.1), dx * vec2f(.23, 6.1), dy * vec2f(.23, 6.1)).r - .5;
-    let f = fract(ws_tex(m, $cloud, uv * vec2f(.1, 3.3) + vec2f(.37, .21), dx * vec2f(.1, 3.3), dy * vec2f(.1, 3.3)).b * 6.0);
-    // (a line is 3 mm wide: the room blends many frames, and here a line thinner than a pixel becomes its average)
-    let line = mix(1.0 - smoothstep(.04, .13, min(f, 1.0 - f)), .17, smoothstep(.0012, .006, length(vec2f(dx.y, dy.y))));
-    return mix(1.0, (1.0 + streak * .62) * (1.0 - line * .32), min(kind, 1.0) * dull);
+    // The grain runs 30 to one, and the room looks 8 times across it in each pixel. One look as broad as the pixel takes in a yard of the plank's length:
+    // from three metres off that left broad, blurred bands. Two looks, each a quarter as broad, are a third to a half as far off the room's grain, and flicker no more than it.
+    let foot = length(vec2f(dx.y, dy.y));
+    let across = vec2f(1.0, .25);
+    let aside = vec2f(0.0, foot * .25);
+    let grain = (@plank(m, uv - aside, dx * across, dy * across, foot * .25) + @plank(m, uv + aside, dx * across, dy * across, foot * .25)) * .5;
+    return mix(1.0, grain, min(kind, 1.0) * dull);
   }
   let runs = (@c(m, uv * vec2f(.8, .06), g * .4).b - .5) * upright;
   if (kind > -.01) { return 1.0 + runs * dull; }

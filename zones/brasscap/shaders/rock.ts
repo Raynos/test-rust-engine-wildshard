@@ -716,6 +716,22 @@ fn @stone(m: MaterialRow, a0: vec2f, a1: vec2f, a2: f32, a3: f32, a4: f32, a5: f
   let v203 = @fall(0.85, 1.15, v82);
   return @stone_out(v168, v27, vec2f(((v181.x * a3) + (v181.y * a4)), ((v181.y * a3) - (v181.x * a4))), ((v164 * v203) * (1.0 - v168)));
 }
+struct @dice_out { a: f32 }
+fn @dice(m: MaterialRow, a0: vec2f, a1: f32) -> @dice_out {
+  let v0 = fract((vec3f(a0.x, a0.y, (a1 + 930.0)) * vec3f(0.1031, 0.103, 0.0973)));
+  let v5 = v0 + dot(v0, (v0.yzx + 33.33));
+  return @dice_out(fract(((v5.x + v5.y) * v5.z)));
+}
+struct @stalk_out { a: f32 }
+fn @stalk(m: MaterialRow, a0: vec2f, a1: vec2f, a2: f32, a3: f32, a4: f32) -> @stalk_out {
+  let v2 = @dice(m, a0, (a4 + 5.0)).a;
+  let v3 = (a2 + ((a4 - 2.5) * 0.21)) + ((v2 - 0.5) * 0.78);
+  let v14 = a1 - ((vec2f(@dice(m, a0, (a4 + 11.0)).a, @dice(m, a0, (a4 + 17.0)).a) - 0.5) * 0.095);
+  let v20 = cos(v3);
+  let v22 = sin(v3);
+  let v28 = (v2 * 0.043) + 0.032;
+  return @stalk_out(((@fall(a3, (a3 * 2.1), abs(((v14.y * v20) - (v14.x * v22)))) * @fall((v28 * 0.72), v28, abs(((v14.x * v20) + (v14.y * v22))))) * ((v2 * 0.35) + 0.65)));
+}
 fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f) -> vec3f {
   var v39 = 0.0;
   let v6 = @noise(m, wp.xz, 0.02173913, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y;
@@ -944,66 +960,160 @@ fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f
       }
     }
   }
-  let v838 = wp.y < 10.8;
-  if (v838) {
-    let v846 = 1.0 - v39;
-    v268 = mix(v268, (mix(vec3f(0.08690125, 0.05112205, 0.03287592), vec3f(0.2590273, 0.1767743, 0.1011452), ((v26 * 0.4) + 0.34)) * mix(0.55, 1.0, smoothstep(4.0, 9.0, wp.y))), (@fall(8.5, 10.8, wp.y) * v846));
+  let v838 = p.dist < 13.0;
+  let v841 = abs((wp.y - 250.4)) < 0.6;
+  let v842 = v838 && v841;
+  let v845 = abs((wp.x - 214.0)) < 23.0;
+  let v846 = v842 && v845;
+  let v849 = abs((wp.z - 90.0)) < 38.0;
+  let v850 = v846 && v849;
+  if (v850) {
+    let v894 = min(min(length(vec2f((wp.x - 221.7), min(max((abs((wp.z - 56.0)) - 1.6), 0.0), min(max((abs((wp.z - 81.5)) - 4.1), 0.0), max((abs((wp.z - 107.0)) - 1.6), 0.0))))), length(vec2f((wp.x - 234.3), min(max((abs((wp.z - 70.5)) - 3.2), 0.0), min(max((abs((wp.z - 78.5)) - 1.6), 0.0), max((abs((wp.z - 97.0)) - 1.6), 0.0)))))), min(length(((wp.xz - vec2f(205.8, 112.0)) * 0.42)), length(((wp.xz - vec2f(193.0, 124.0)) * 0.56))));
+    let v851 = @fall(0.5, 1.13, v894) * @fall(6.0, 13.0, p.dist);
+    let v898 = v851 > 0.004;
+    if (v898) {
+      let v899 = wp.xz * 1.162791;
+      let v903 = floor(v899) - vec2f(220.0, 60.0);
+      let v905 = (fract(v899) - ((vec2f(@dice(m, v903, 2.0).a, @dice(m, v903, 3.0).a) * 0.54) + 0.23)) * 0.86;
+      let v914 = length(v905) < 0.18;
+      let v915 = @dice(m, v903, 1.0).a > 0.36;
+      let v916 = v914 && v915;
+      if (v916) {
+        let v918 = @dice(m, v903, 4.0).a * 6.283;
+        let v920 = (p.dist * 0.00038) + 0.003;
+        var v923 = 0.0;
+        v923 = max(0.0, @stalk(m, v903, v905, v918, v920, 0.0).a);
+        v923 = max(v923, @stalk(m, v903, v905, v918, v920, 1.0).a);
+        v923 = max(v923, @stalk(m, v903, v905, v918, v920, 2.0).a);
+        v923 = max(v923, @stalk(m, v903, v905, v918, v920, 3.0).a);
+        v923 = max(v923, @stalk(m, v903, v905, v918, v920, 4.0).a);
+        v923 = max(v923, @stalk(m, v903, v905, v918, v920, 5.0).a);
+        v268 = v268 * (1.0 - ((@fall(0.01, 0.12, length((v905 + vec2f(-0.01435381, 0.008074019)))) * v851) * 0.31));
+        let v943 = v923 * v851;
+        v268 = mix(v268, vec3f(0.5989418, 0.325037, 0.1036341), (v943 * 0.92));
+      }
+    }
   }
-  let v851 = v39 * 0.85;
-  let v855 = normalize(mix(ng, v9.xyz, v851));
-  var v856 = vec3f(0.0);
-  let v860 = (v855.y * 0.5) + 0.5;
-  var v858 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v860 * v860) * ((v860 * -2.0) + 3.0)));
-  var v866 = 0.0;
-  var v869 = vec3f(1.0);
-  let v871 = normalize(v9.xyz);
-  let v873 = length((wp - eye));
-  let v875 = smoothstep(45.0, 170.0, v873) * 0.4;
-  let v877 = normalize(mix(v855, v871, v875));
-  let v870 = dot(v877, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v880 = dot(v855, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v888 = @fall(0.5, 0.85, v855.y);
-  v856 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(v880, 0.0) / max(dot(v871, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v875)) * v888;
-  v866 = smoothstep(-0.15, 0.8, v870);
-  v858 = v858 * @tint(vec3f(0.48, 0.56, 0.78), (v888 * @fall(-0.35, 0.25, v870)));
-  let v897 = @fall(80.0, 150.0, wp.y);
-  v869 = @tint(vec3f(0.22, 0.62, 1.6), ((v888 * @fall(-0.2, 0.45, v870)) * v897));
-  v858 = v858 * v869;
-  let v904 = normalize(mix(v855, v871, (v875 * 0.6)));
-  let v913 = vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x);
-  let v914 = v913.w - 0.5;
-  let v901 = max(dot(v904, vec3f(0.9, 0.12, 0.42)), (dot(v904, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v914 * 0.3);
-  v856 = v856 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v901)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v901)) * ((v914 * 1.1) + 1.0)) * ((v888 * v897) * smoothstep(0.0, 0.12, p.extra.z)));
-  v858 = v858 * (((dot(v877, vec3f(-0.2, 0.25, -0.95)) * v888) * 0.6) + 1.0);
-  let v937 = (dot(v855, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
-  var v934 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v937 * v937));
-  v934 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v866);
-  let v941 = smoothstep(0.0, 0.1, p.extra.z);
-  let v942 = 1.0 - p.extra.z;
-  let v946 = (((v941 * v942) * v942) * 5.5) * v869;
-  v934 = v934 * v946;
-  let v951 = (dot(v855, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
-  let v959 = v858 * (p.extra.z + ((v941 * 0.5) * v942));
-  v856 = v856 + (((v959 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v951 * v951)) * (1.0 - v941))) * 1.8);
-  v856 = v856 + v934;
-  let v965 = vec3f(0.03637973, 0.01774621, 0.012866) * v869;
-  v856 = v856 + v965;
-  var v967 = vec3f(0.0);
-  let v968 = max(dot(v855, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
-  let v973 = v968 > 0.0;
-  if (v973) {
-    let v992 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
-    v967 = (((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * @tint(vec3f(0.22, 0.6, 1.5), ((@fall(0.15, 0.65, v880) * @fall(0.35, 0.7, v855.y)) * v897))) * vec3f(4.6895, 3.1295, 1.992)) * v968) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v992, vec2f(-0.8715755, 0.4902612)), dot(v992, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v873)) * 0.5));
+  let v946 = wp.y < 10.8;
+  if (v946) {
+    let v954 = 1.0 - v39;
+    v268 = mix(v268, (mix(vec3f(0.08690125, 0.05112205, 0.03287592), vec3f(0.2590273, 0.1767743, 0.1011452), ((v26 * 0.4) + 0.34)) * mix(0.55, 1.0, smoothstep(4.0, 9.0, wp.y))), (@fall(8.5, 10.8, wp.y) * v954));
   }
-  let v1007 = v268.xyz;
-  let v1008 = v856 * v913.x;
-  let v1010 = (v1008 + p.col.rgb) + v967;
-  return v1007 * v1010;
+  let v959 = v39 * 0.85;
+  let v963 = normalize(mix(ng, v9.xyz, v959));
+  var v964 = vec3f(0.0);
+  let v968 = (v963.y * 0.5) + 0.5;
+  var v966 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v968 * v968) * ((v968 * -2.0) + 3.0)));
+  var v974 = 0.0;
+  var v977 = vec3f(1.0);
+  let v979 = normalize(v9.xyz);
+  let v981 = length((wp - eye));
+  let v983 = smoothstep(45.0, 170.0, v981) * 0.4;
+  let v985 = normalize(mix(v963, v979, v983));
+  let v978 = dot(v985, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v988 = dot(v963, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v996 = @fall(0.5, 0.85, v963.y);
+  v964 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(v988, 0.0) / max(dot(v979, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v983)) * v996;
+  v974 = smoothstep(-0.15, 0.8, v978);
+  v966 = v966 * @tint(vec3f(0.48, 0.56, 0.78), (v996 * @fall(-0.35, 0.25, v978)));
+  let v1005 = @fall(80.0, 150.0, wp.y);
+  v977 = @tint(vec3f(0.22, 0.62, 1.6), ((v996 * @fall(-0.2, 0.45, v978)) * v1005));
+  v966 = v966 * v977;
+  let v1012 = normalize(mix(v963, v979, (v983 * 0.6)));
+  let v1021 = vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x);
+  let v1022 = v1021.w - 0.5;
+  let v1009 = max(dot(v1012, vec3f(0.9, 0.12, 0.42)), (dot(v1012, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v1022 * 0.3);
+  v964 = v964 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v1009)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v1009)) * ((v1022 * 1.1) + 1.0)) * ((v996 * v1005) * smoothstep(0.0, 0.12, p.extra.z)));
+  v966 = v966 * (((dot(v985, vec3f(-0.2, 0.25, -0.95)) * v996) * 0.6) + 1.0);
+  let v1045 = (dot(v963, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
+  var v1042 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1045 * v1045));
+  v1042 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v974);
+  let v1049 = smoothstep(0.0, 0.1, p.extra.z);
+  let v1050 = 1.0 - p.extra.z;
+  let v1054 = (((v1049 * v1050) * v1050) * 5.5) * v977;
+  v1042 = v1042 * v1054;
+  let v1059 = (dot(v963, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
+  let v1067 = v966 * (p.extra.z + ((v1049 * 0.5) * v1050));
+  v964 = v964 + (((v1067 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v1059 * v1059)) * (1.0 - v1049))) * 1.8);
+  v964 = v964 + v1042;
+  let v1073 = vec3f(0.03637973, 0.01774621, 0.012866) * v977;
+  v964 = v964 + v1073;
+  var v1075 = vec3f(0.0);
+  let v1076 = max(dot(v963, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
+  let v1081 = v1076 > 0.0;
+  if (v1081) {
+    let v1100 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
+    v1075 = (((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * @tint(vec3f(0.22, 0.6, 1.5), ((@fall(0.15, 0.65, v988) * @fall(0.35, 0.7, v963.y)) * v1005))) * vec3f(4.6895, 3.1295, 1.992)) * v1076) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1100, vec2f(-0.8715755, 0.4902612)), dot(v1100, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v981)) * 0.5));
+  }
+  let v1115 = v268.xyz;
+  let v1116 = v964 * v1021.x;
+  let v1118 = (v1116 + p.col.rgb) + v1075;
+  return v1115 * v1118;
 }` },
   soils: { textures: ["cloud","detail","noise","roadHeight","roadMiddle","roads","strata"], code: `fn @noise(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $noise, q * s + o, x * s, y * s); }
 fn @fall(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }
 fn @tint(c: vec3f, k: f32) -> vec3f { return (c - 1.0) * k + 1.0; }
 fn @detail(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $detail, q * s + o, x * s, y * s); }
+fn @die(x: f32) -> f32 { return fract(sin(x) * 43758.5453); }
+struct @stone_out { a: f32, b: f32, c: vec2f, d: f32 }
+fn @stone(m: MaterialRow, a0: vec2f, a1: vec2f, a2: f32, a3: f32, a4: f32, a5: f32, a6: f32) -> @stone_out {
+  let v0 = vec2f(((a0.x * a3) - (a0.y * a4)), ((a0.x * a4) + (a0.y * a3))) / a2;
+  let v9 = floor(v0.y);
+  let v11 = v0.x + @die(((v9 * 12.9898) + ((a5 + 5.0) * 37.719)));
+  let v18 = floor(v11);
+  let v23 = (v18 * 12.9898) + (v9 * 78.233);
+  let v20 = @die((v23 + (a5 * 37.719)));
+  let v27 = @die((v23 + ((a5 + 1.0) * 37.719)));
+  let v32 = @die((v23 + ((a5 + 2.0) * 37.719)));
+  let v37 = (v20 * 0.24) + 0.2;
+  let v40 = (vec2f((v11 - v18), (v0.y - v9)) - 0.5) - ((vec2f(v27, v32) - 0.5) * (0.96 - (v37 * 2.0)));
+  let v52 = v27 * 6.283;
+  let v51 = cos(v52);
+  let v54 = sin(v52);
+  let v56 = vec2f(((v40.x * v51) + (v40.y * v54)), ((v40.y * v51) - (v40.x * v54)));
+  let v73 = v40 + (vec2f(((a1.x * a3) - (a1.y * a4)), ((a1.x * a4) + (a1.y * a3))) * 0.11);
+  let v64 = vec2f(((v73.x * v51) + (v73.y * v54)), ((v73.y * v51) - (v73.x * v54)));
+  var v81 = vec3f(-9.0, 0.0, 0.0);
+  var v82 = -9.0;
+  let v85 = v20 * 5.0;
+  let v83 = v37 * ((fract(((v32 * 3.7) + v85)) * 0.42) + 0.58);
+  let v91 = dot(v56, vec2f(0.9800666, 0.1986693)) / v83;
+  let v95 = v91 > -9.0;
+  v81 = select(vec3f(-9.0, 0.0, 0.0), vec3f(v91, 0.9800666, 0.1986693), v95);
+  v82 = max(-9.0, (dot(v64, vec2f(0.9800666, 0.1986693)) / v83));
+  let v100 = v37 * ((fract(((v32 * 6.0) + v85)) * 0.42) + 0.58);
+  let v107 = dot(v56, vec2f(0.5763019, 0.8172369)) / v100;
+  let v111 = v107 > v81.x;
+  v81 = select(v81, vec3f(v107, 0.5763019, 0.8172369), v111);
+  v82 = max(v82, (dot(v64, vec2f(0.5763019, 0.8172369)) / v100));
+  let v116 = v37 * ((fract(((v32 * 8.3) + v85)) * 0.42) + 0.58);
+  let v123 = dot(v56, vec2f(-0.8636185, 0.5041459)) / v116;
+  let v127 = v123 > v81.x;
+  v81 = select(v81, vec3f(v123, -0.8636185, 0.5041459), v127);
+  v82 = max(v82, (dot(v64, vec2f(-0.8636185, 0.5041459)) / v116));
+  let v132 = v37 * ((fract(((v32 * 10.6) + v85)) * 0.42) + 0.58);
+  let v139 = dot(v56, vec2f(-0.5585104, -0.8294975)) / v132;
+  let v143 = v139 > v81.x;
+  v81 = select(v81, vec3f(v139, -0.5585104, -0.8294975), v143);
+  v82 = max(v82, (dot(v64, vec2f(-0.5585104, -0.8294975)) / v132));
+  let v148 = v37 * ((fract(((v32 * 12.9) + v85)) * 0.42) + 0.58);
+  let v155 = dot(v56, vec2f(0.06396732, -0.997952)) / v148;
+  let v159 = v155 > v81.x;
+  v81 = select(v81, vec3f(v155, 0.06396732, -0.997952), v159);
+  v82 = max(v82, (dot(v64, vec2f(0.06396732, -0.997952)) / v148));
+  let v164 = step(fract((v20 * 7.3)), a6);
+  let v169 = @fall(0.96, 1.03, v81.x);
+  let v168 = v164 * v169;
+  let v171 = (fract(((v32 * 5.3) + v27)) * 0.56) + 0.3;
+  let v177 = smoothstep((v171 - 0.03), (v171 + 0.03), v81.x);
+  let v185 = v81.y * v51;
+  let v186 = v81.z * v54;
+  let v188 = v81.y * v54;
+  let v189 = v81.z * v51;
+  let v181 = mix(((vec2f(v20, v32) - 0.5) * 0.6), (vec2f((v185 - v186), (v188 + v189)) * ((v171 * 0.55) + 0.25)), v177);
+  let v203 = @fall(0.85, 1.15, v82);
+  return @stone_out(v168, v27, vec2f(((v181.x * a3) + (v181.y * a4)), ((v181.y * a3) - (v181.x * a4))), ((v164 * v203) * (1.0 - v168)));
+}
 fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f) -> vec3f {
   var v258 = 0.0;
   var v309 = 0.0;
@@ -1219,112 +1329,128 @@ fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f
         let v747 = clamp(v643.w, 0.0, 0.5);
         v238 = v238 * ((1.0 + (v744 * 0.9)) - (v747 * 0.9));
       }
+      let v751 = p.dist < 11.0;
+      if (v751) {
+        let v754 = @fall(6.0, 11.0, p.dist) * v39;
+        let v752 = v754 * smoothstep(0.55, 0.8, ng.y);
+        let v758 = v239 * -0.45;
+        let v763 = 1.0 - v241;
+        let v757 = ((v593 * (v758 + 1.0)) * smoothstep(0.8, 0.93, v28)) * v763;
+        v238 = v238 * ((((dot(@noise(m, wp.xz, 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6)) - dot(@noise(m, (wp.xz + vec2f(-0.01394521, 0.00784418)), 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6))) * ((v757 * 1.1) + 0.45)) * v752) + 1.0);
+        let v777 = v757 > 0.02;
+        if (v777) {
+          let v778 = @stone(m, wp.xz, vec2f(-0.8715755, 0.4902612), 0.12, 0.8775826, 0.4794255, 71.0, (v757 * 0.6));
+          v238 = v238 * (((v778.d * v752) * -0.42) + 1.0);
+          let v787 = v238 * mix(vec3f(0.72, 0.68, 0.74), vec3f(1.26, 1.24, 1.2), v778.b);
+          v238 = mix(v238, (v787 * ((dot(v778.c, vec2f(-0.8715755, 0.4902612)) * 0.9) + 1.0)), (v778.a * v752));
+        }
+      }
     }
-    let v753 = v39 * smoothstep(0.62, 0.86, v9.y);
-    let v754 = 1.0 - v241;
-    let v751 = v753 * v754;
-    let v756 = @fall(12.0, 48.0, p.dist);
-    let v758 = @fall(60.0, 190.0, p.dist);
-    let v760 = v258 * v751;
-    let v761 = v760 > 0.01;
-    if (v761) {
-      let v762 = v760;
-      let v773 = (((wp.z + (sin((wp.x * 0.047)) * 2.4)) + (sin(((wp.x * 0.019) + 1.1)) * 4.0)) * 0.2173913) + (sin(((wp.x * 0.033) + (wp.z * 0.06))) * 0.3);
-      let v781 = p.dist * 0.0016;
-      let v785 = fract(v773) - 0.5;
-      let v789 = abs((abs((v785 * 4.6)) - 0.74));
-      let v800 = smoothstep(0.3, 0.48, ws_tex(m, $noise, vec2f((wp.x * 0.0212766), (floor(v773) * 0.37)), vec2f((p.ddx_pos.x * 0.0212766), 0.0), vec2f((p.ddy_pos.x * 0.0212766), 0.0)).y);
-      v238 = v238 * @tint(vec3f(0.5, 0.42, 0.44), (((((@fall((v781 + 0.02), (v781 + 0.12), v789) * v800) * smoothstep(0.24, 0.5, @noise(m, wp.xz, 0.1886792, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y)) * v758) * v762) * 0.9));
-      v238 = v238 * (((((@fall(0.03, 0.12, abs((v789 - 0.21))) * v800) * v756) * v762) * 0.34) + 1.0);
-      let v819 = @detail(m, wp.xz, 0.2941176, 0.19, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5;
-      let v824 = abs(v819);
-      let v832 = ((smoothstep(0.32, 0.5, abs(v785)) * 0.8) + 0.2) * smoothstep(0.36, 0.6, @noise(m, wp.xz, 0.05263158, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).x);
-      v238 = mix(v238, mix(vec3f(0.183549, 0.1636407, 0.1975164), vec3f(0.6253447, 0.5356416, 0.4205079), step(0.0, v819)), ((((smoothstep(0.06, 0.12, v824) * v832) * v762) * v756) * 0.85));
-      v238 = v238 * (1.0 - ((((max((abs((@detail(m, (wp.xz + vec2f(-0.01917466, 0.01078575)), 0.2941176, 0.19, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5)) - v824), 0.0) * v832) * v762) * v756) * 1.5));
+    let v795 = v39 * smoothstep(0.62, 0.86, v9.y);
+    let v796 = 1.0 - v241;
+    let v793 = v795 * v796;
+    let v798 = @fall(12.0, 48.0, p.dist);
+    let v800 = @fall(60.0, 190.0, p.dist);
+    let v802 = v258 * v793;
+    let v803 = v802 > 0.01;
+    if (v803) {
+      let v804 = v802;
+      let v815 = (((wp.z + (sin((wp.x * 0.047)) * 2.4)) + (sin(((wp.x * 0.019) + 1.1)) * 4.0)) * 0.2173913) + (sin(((wp.x * 0.033) + (wp.z * 0.06))) * 0.3);
+      let v823 = p.dist * 0.0016;
+      let v827 = fract(v815) - 0.5;
+      let v831 = abs((abs((v827 * 4.6)) - 0.74));
+      let v842 = smoothstep(0.3, 0.48, ws_tex(m, $noise, vec2f((wp.x * 0.0212766), (floor(v815) * 0.37)), vec2f((p.ddx_pos.x * 0.0212766), 0.0), vec2f((p.ddy_pos.x * 0.0212766), 0.0)).y);
+      v238 = v238 * @tint(vec3f(0.5, 0.42, 0.44), (((((@fall((v823 + 0.02), (v823 + 0.12), v831) * v842) * smoothstep(0.24, 0.5, @noise(m, wp.xz, 0.1886792, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y)) * v800) * v804) * 0.9));
+      v238 = v238 * (((((@fall(0.03, 0.12, abs((v831 - 0.21))) * v842) * v798) * v804) * 0.34) + 1.0);
+      let v861 = @detail(m, wp.xz, 0.2941176, 0.19, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5;
+      let v866 = abs(v861);
+      let v874 = ((smoothstep(0.32, 0.5, abs(v827)) * 0.8) + 0.2) * smoothstep(0.36, 0.6, @noise(m, wp.xz, 0.05263158, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).x);
+      v238 = mix(v238, mix(vec3f(0.183549, 0.1636407, 0.1975164), vec3f(0.6253447, 0.5356416, 0.4205079), step(0.0, v861)), ((((smoothstep(0.06, 0.12, v866) * v874) * v804) * v798) * 0.85));
+      v238 = v238 * (1.0 - ((((max((abs((@detail(m, (wp.xz + vec2f(-0.01917466, 0.01078575)), 0.2941176, 0.19, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5)) - v866), 0.0) * v874) * v804) * v798) * 1.5));
     }
-    let v850 = v269 * v751;
-    let v851 = v850 > 0.01;
-    if (v851) {
-      let v852 = v850;
-      v238 = v238 * (((((@detail(m, wp.xz, 0.02439024, 0.33, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.5) * v852) * v758) + 1.0);
-      let v861 = smoothstep(0.5, 0.62, ((@noise(m, wp.xz, 0.9090909, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z * 0.6) + (@noise(m, wp.xz, 0.3703704, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.4)));
-      v238 = v238 * @tint(vec3f(0.6, 0.55, 0.6), ((v861 * v852) * v756));
-      let v872 = wp.xz - vec2f(-0.04357878, 0.02451306);
-      v238 = v238 * ((((max((smoothstep(0.5, 0.62, ((@noise(m, v872, 0.9090909, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z * 0.6) + (@noise(m, v872, 0.3703704, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.4))) - v861), 0.0) * v852) * v756) * 0.5) + 1.0);
-      let v886 = (smoothstep(0.4, 0.62, @noise(m, wp.xz, 0.07142857, 0.83, p.ddx_pos.xz, p.ddy_pos.xz).y) * 0.8) + 0.2;
-      v238 = mix(v238, vec3f(0.666117, 0.5731589, 0.4534565), ((((smoothstep(0.05, 0.1, abs((@detail(m, wp.xz, 0.4761905, 0.27, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5))) * v886) * v852) * v756) * 0.8));
-      v238 = mix(v238, vec3f(0.3992933, 0.3203815, 0.2758328), (((v886 * v852) * (1.0 - v756)) * 0.22));
+    let v892 = v269 * v793;
+    let v893 = v892 > 0.01;
+    if (v893) {
+      let v894 = v892;
+      v238 = v238 * (((((@detail(m, wp.xz, 0.02439024, 0.33, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.5) * v894) * v800) + 1.0);
+      let v903 = smoothstep(0.5, 0.62, ((@noise(m, wp.xz, 0.9090909, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z * 0.6) + (@noise(m, wp.xz, 0.3703704, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.4)));
+      v238 = v238 * @tint(vec3f(0.6, 0.55, 0.6), ((v903 * v894) * v798));
+      let v914 = wp.xz - vec2f(-0.04357878, 0.02451306);
+      v238 = v238 * ((((max((smoothstep(0.5, 0.62, ((@noise(m, v914, 0.9090909, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z * 0.6) + (@noise(m, v914, 0.3703704, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.4))) - v903), 0.0) * v894) * v798) * 0.5) + 1.0);
+      let v928 = (smoothstep(0.4, 0.62, @noise(m, wp.xz, 0.07142857, 0.83, p.ddx_pos.xz, p.ddy_pos.xz).y) * 0.8) + 0.2;
+      v238 = mix(v238, vec3f(0.666117, 0.5731589, 0.4534565), ((((smoothstep(0.05, 0.1, abs((@detail(m, wp.xz, 0.4761905, 0.27, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5))) * v928) * v894) * v798) * 0.8));
+      v238 = mix(v238, vec3f(0.3992933, 0.3203815, 0.2758328), (((v928 * v894) * (1.0 - v798)) * 0.22));
     }
-    let v905 = v309 * v751;
-    let v906 = v905 > 0.01;
-    if (v906) {
-      let v908 = v239 * 0.8;
-      let v907 = v905 * (1.0 - v908);
-      let v911 = (dot(wp.xz, vec2f(0.83, 0.56)) + (@noise(m, wp.xz, 0.03225806, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.45)) + (@noise(m, wp.xz, 0.1754386, 0.3, p.ddx_pos.xz, p.ddy_pos.xz).x * 0.07);
-      let v919 = fract((v911 * 5.2));
-      let v922 = smoothstep(0.34, 0.52, @noise(m, wp.xz, 0.03448276, 0.66, p.ddx_pos.xz, p.ddy_pos.xz).y);
-      let v931 = @fall(9.0, 30.0, p.dist);
-      v238 = v238 * ((((((@fall(0.08, 0.45, v919) * smoothstep(0.0, 0.08, v919)) * 0.12) * v922) * v907) * v931) + 1.0);
-      v238 = v238 * @tint(vec3f(0.84, 0.76, 0.8), ((((smoothstep(0.5, 0.88, v919) * @fall(0.9, 1.0, v919)) * v922) * v907) * v931));
-      v238 = mix(v238, vec3f(0.6800203, 0.2427964, 0.09151835), ((smoothstep(0.45, 0.95, ((sin(((v911 * 0.55) + (@noise(m, wp.xz, 0.01408451, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).x * 5.0))) * 0.5) + 0.5)) * v907) * 0.4));
-      v238 = v238 * @tint(vec3f(0.82, 0.74, 0.76), ((((1.0 - v922) * smoothstep(0.42, 0.6, @noise(m, wp.xz, 0.4761905, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z)) * v907) * v758));
+    let v947 = v309 * v793;
+    let v948 = v947 > 0.01;
+    if (v948) {
+      let v950 = v239 * 0.8;
+      let v949 = v947 * (1.0 - v950);
+      let v953 = (dot(wp.xz, vec2f(0.83, 0.56)) + (@noise(m, wp.xz, 0.03225806, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.45)) + (@noise(m, wp.xz, 0.1754386, 0.3, p.ddx_pos.xz, p.ddy_pos.xz).x * 0.07);
+      let v961 = fract((v953 * 5.2));
+      let v964 = smoothstep(0.34, 0.52, @noise(m, wp.xz, 0.03448276, 0.66, p.ddx_pos.xz, p.ddy_pos.xz).y);
+      let v973 = @fall(9.0, 30.0, p.dist);
+      v238 = v238 * ((((((@fall(0.08, 0.45, v961) * smoothstep(0.0, 0.08, v961)) * 0.12) * v964) * v949) * v973) + 1.0);
+      v238 = v238 * @tint(vec3f(0.84, 0.76, 0.8), ((((smoothstep(0.5, 0.88, v961) * @fall(0.9, 1.0, v961)) * v964) * v949) * v973));
+      v238 = mix(v238, vec3f(0.6800203, 0.2427964, 0.09151835), ((smoothstep(0.45, 0.95, ((sin(((v953 * 0.55) + (@noise(m, wp.xz, 0.01408451, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).x * 5.0))) * 0.5) + 0.5)) * v949) * 0.4));
+      v238 = v238 * @tint(vec3f(0.82, 0.74, 0.76), ((((1.0 - v964) * smoothstep(0.42, 0.6, @noise(m, wp.xz, 0.4761905, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z)) * v949) * v800));
     }
   }
-  let v963 = wp.y < 10.8;
-  if (v963) {
-    let v971 = 1.0 - v39;
-    v238 = mix(v238, (mix(vec3f(0.08690125, 0.05112205, 0.03287592), vec3f(0.2590273, 0.1767743, 0.1011452), ((v26 * 0.4) + 0.34)) * mix(0.55, 1.0, smoothstep(4.0, 9.0, wp.y))), (@fall(8.5, 10.8, wp.y) * v971));
+  let v1005 = wp.y < 10.8;
+  if (v1005) {
+    let v1013 = 1.0 - v39;
+    v238 = mix(v238, (mix(vec3f(0.08690125, 0.05112205, 0.03287592), vec3f(0.2590273, 0.1767743, 0.1011452), ((v26 * 0.4) + 0.34)) * mix(0.55, 1.0, smoothstep(4.0, 9.0, wp.y))), (@fall(8.5, 10.8, wp.y) * v1013));
   }
-  let v976 = v39 * 0.85;
-  let v980 = normalize(mix(ng, v9.xyz, v976));
-  var v981 = vec3f(0.0);
-  let v985 = (v980.y * 0.5) + 0.5;
-  var v983 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v985 * v985) * ((v985 * -2.0) + 3.0)));
-  var v991 = 0.0;
-  var v994 = vec3f(1.0);
-  let v996 = normalize(v9.xyz);
-  let v998 = length((wp - eye));
-  let v1000 = smoothstep(45.0, 170.0, v998) * 0.4;
-  let v1002 = normalize(mix(v980, v996, v1000));
-  let v995 = dot(v1002, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v1005 = dot(v980, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v1013 = @fall(0.5, 0.85, v980.y);
-  v981 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(v1005, 0.0) / max(dot(v996, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v1000)) * v1013;
-  v991 = smoothstep(-0.15, 0.8, v995);
-  v983 = v983 * @tint(vec3f(0.48, 0.56, 0.78), (v1013 * @fall(-0.35, 0.25, v995)));
-  let v1022 = @fall(80.0, 150.0, wp.y);
-  v994 = @tint(vec3f(0.22, 0.62, 1.6), ((v1013 * @fall(-0.2, 0.45, v995)) * v1022));
-  v983 = v983 * v994;
-  let v1029 = normalize(mix(v980, v996, (v1000 * 0.6)));
-  let v1038 = vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x);
-  let v1039 = v1038.w - 0.5;
-  let v1026 = max(dot(v1029, vec3f(0.9, 0.12, 0.42)), (dot(v1029, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v1039 * 0.3);
-  v981 = v981 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v1026)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v1026)) * ((v1039 * 1.1) + 1.0)) * ((v1013 * v1022) * smoothstep(0.0, 0.12, p.extra.z)));
-  v983 = v983 * (((dot(v1002, vec3f(-0.2, 0.25, -0.95)) * v1013) * 0.6) + 1.0);
-  let v1062 = (dot(v980, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
-  var v1059 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1062 * v1062));
-  v1059 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v991);
-  let v1066 = smoothstep(0.0, 0.1, p.extra.z);
-  let v1067 = 1.0 - p.extra.z;
-  let v1071 = (((v1066 * v1067) * v1067) * 5.5) * v994;
-  v1059 = v1059 * v1071;
-  let v1076 = (dot(v980, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
-  let v1084 = v983 * (p.extra.z + ((v1066 * 0.5) * v1067));
-  v981 = v981 + (((v1084 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v1076 * v1076)) * (1.0 - v1066))) * 1.8);
-  v981 = v981 + v1059;
-  let v1090 = vec3f(0.03637973, 0.01774621, 0.012866) * v994;
-  v981 = v981 + v1090;
-  var v1092 = vec3f(0.0);
-  let v1093 = max(dot(v980, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
-  let v1098 = v1093 > 0.0;
-  if (v1098) {
-    let v1117 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
-    v1092 = (((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * @tint(vec3f(0.22, 0.6, 1.5), ((@fall(0.15, 0.65, v1005) * @fall(0.35, 0.7, v980.y)) * v1022))) * vec3f(4.6895, 3.1295, 1.992)) * v1093) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1117, vec2f(-0.8715755, 0.4902612)), dot(v1117, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v998)) * 0.5));
+  let v1018 = v39 * 0.85;
+  let v1022 = normalize(mix(ng, v9.xyz, v1018));
+  var v1023 = vec3f(0.0);
+  let v1027 = (v1022.y * 0.5) + 0.5;
+  var v1025 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v1027 * v1027) * ((v1027 * -2.0) + 3.0)));
+  var v1033 = 0.0;
+  var v1036 = vec3f(1.0);
+  let v1038 = normalize(v9.xyz);
+  let v1040 = length((wp - eye));
+  let v1042 = smoothstep(45.0, 170.0, v1040) * 0.4;
+  let v1044 = normalize(mix(v1022, v1038, v1042));
+  let v1037 = dot(v1044, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v1047 = dot(v1022, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v1055 = @fall(0.5, 0.85, v1022.y);
+  v1023 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(v1047, 0.0) / max(dot(v1038, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v1042)) * v1055;
+  v1033 = smoothstep(-0.15, 0.8, v1037);
+  v1025 = v1025 * @tint(vec3f(0.48, 0.56, 0.78), (v1055 * @fall(-0.35, 0.25, v1037)));
+  let v1064 = @fall(80.0, 150.0, wp.y);
+  v1036 = @tint(vec3f(0.22, 0.62, 1.6), ((v1055 * @fall(-0.2, 0.45, v1037)) * v1064));
+  v1025 = v1025 * v1036;
+  let v1071 = normalize(mix(v1022, v1038, (v1042 * 0.6)));
+  let v1080 = vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x);
+  let v1081 = v1080.w - 0.5;
+  let v1068 = max(dot(v1071, vec3f(0.9, 0.12, 0.42)), (dot(v1071, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v1081 * 0.3);
+  v1023 = v1023 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v1068)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v1068)) * ((v1081 * 1.1) + 1.0)) * ((v1055 * v1064) * smoothstep(0.0, 0.12, p.extra.z)));
+  v1025 = v1025 * (((dot(v1044, vec3f(-0.2, 0.25, -0.95)) * v1055) * 0.6) + 1.0);
+  let v1104 = (dot(v1022, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
+  var v1101 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1104 * v1104));
+  v1101 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v1033);
+  let v1108 = smoothstep(0.0, 0.1, p.extra.z);
+  let v1109 = 1.0 - p.extra.z;
+  let v1113 = (((v1108 * v1109) * v1109) * 5.5) * v1036;
+  v1101 = v1101 * v1113;
+  let v1118 = (dot(v1022, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
+  let v1126 = v1025 * (p.extra.z + ((v1108 * 0.5) * v1109));
+  v1023 = v1023 + (((v1126 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v1118 * v1118)) * (1.0 - v1108))) * 1.8);
+  v1023 = v1023 + v1101;
+  let v1132 = vec3f(0.03637973, 0.01774621, 0.012866) * v1036;
+  v1023 = v1023 + v1132;
+  var v1134 = vec3f(0.0);
+  let v1135 = max(dot(v1022, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
+  let v1140 = v1135 > 0.0;
+  if (v1140) {
+    let v1159 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
+    v1134 = (((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * @tint(vec3f(0.22, 0.6, 1.5), ((@fall(0.15, 0.65, v1047) * @fall(0.35, 0.7, v1022.y)) * v1064))) * vec3f(4.6895, 3.1295, 1.992)) * v1135) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1159, vec2f(-0.8715755, 0.4902612)), dot(v1159, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v1040)) * 0.5));
   }
-  let v1132 = v238.xyz;
-  let v1133 = v981 * v1038.x;
-  let v1135 = (v1133 + p.col.rgb) + v1092;
-  return v1132 * v1135;
+  let v1174 = v238.xyz;
+  let v1175 = v1023 * v1080.x;
+  let v1177 = (v1175 + p.col.rgb) + v1134;
+  return v1174 * v1177;
 }` },
   slabs: { textures: ["cloud","detail","noise","strata"], code: `fn @noise(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $noise, q * s + o, x * s, y * s); }
 fn @fall(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }
@@ -1681,7 +1807,7 @@ fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f
   let v1216 = (v1214 + p.col.rgb) + v1173;
   return v1213 * v1216;
 }` },
-  street: { textures: ["cloud","detail","noise","roadHeight","roadMiddle","roads","strata"], code: `fn @noise(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $noise, q * s + o, x * s, y * s); }
+  street: { textures: ["cloud","detail","noise","roadHeight","roadMiddle","roads"], code: `fn @noise(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $noise, q * s + o, x * s, y * s); }
 fn @fall(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }
 fn @tint(c: vec3f, k: f32) -> vec3f { return (c - 1.0) * k + 1.0; }
 fn @detail(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $detail, q * s + o, x * s, y * s); }
@@ -1706,371 +1832,405 @@ fn @print(m: MaterialRow, a0: f32, a1: f32, a2: f32, a3: f32, a4: f32, a5: f32, 
   v0 = v0 + ((@fall(0.03, 0.062, v36) * v63) * 0.3);
   return @print_out(v0, v1);
 }
+struct @stone_out { a: f32, b: f32, c: vec2f, d: f32 }
+fn @stone(m: MaterialRow, a0: vec2f, a1: vec2f, a2: f32, a3: f32, a4: f32, a5: f32, a6: f32) -> @stone_out {
+  let v0 = vec2f(((a0.x * a3) - (a0.y * a4)), ((a0.x * a4) + (a0.y * a3))) / a2;
+  let v9 = floor(v0.y);
+  let v11 = v0.x + @die(((v9 * 12.9898) + ((a5 + 5.0) * 37.719)));
+  let v18 = floor(v11);
+  let v23 = (v18 * 12.9898) + (v9 * 78.233);
+  let v20 = @die((v23 + (a5 * 37.719)));
+  let v27 = @die((v23 + ((a5 + 1.0) * 37.719)));
+  let v32 = @die((v23 + ((a5 + 2.0) * 37.719)));
+  let v37 = (v20 * 0.24) + 0.2;
+  let v40 = (vec2f((v11 - v18), (v0.y - v9)) - 0.5) - ((vec2f(v27, v32) - 0.5) * (0.96 - (v37 * 2.0)));
+  let v52 = v27 * 6.283;
+  let v51 = cos(v52);
+  let v54 = sin(v52);
+  let v56 = vec2f(((v40.x * v51) + (v40.y * v54)), ((v40.y * v51) - (v40.x * v54)));
+  let v73 = v40 + (vec2f(((a1.x * a3) - (a1.y * a4)), ((a1.x * a4) + (a1.y * a3))) * 0.11);
+  let v64 = vec2f(((v73.x * v51) + (v73.y * v54)), ((v73.y * v51) - (v73.x * v54)));
+  var v81 = vec3f(-9.0, 0.0, 0.0);
+  var v82 = -9.0;
+  let v85 = v20 * 5.0;
+  let v83 = v37 * ((fract(((v32 * 3.7) + v85)) * 0.42) + 0.58);
+  let v91 = dot(v56, vec2f(0.9800666, 0.1986693)) / v83;
+  let v95 = v91 > -9.0;
+  v81 = select(vec3f(-9.0, 0.0, 0.0), vec3f(v91, 0.9800666, 0.1986693), v95);
+  v82 = max(-9.0, (dot(v64, vec2f(0.9800666, 0.1986693)) / v83));
+  let v100 = v37 * ((fract(((v32 * 6.0) + v85)) * 0.42) + 0.58);
+  let v107 = dot(v56, vec2f(0.5763019, 0.8172369)) / v100;
+  let v111 = v107 > v81.x;
+  v81 = select(v81, vec3f(v107, 0.5763019, 0.8172369), v111);
+  v82 = max(v82, (dot(v64, vec2f(0.5763019, 0.8172369)) / v100));
+  let v116 = v37 * ((fract(((v32 * 8.3) + v85)) * 0.42) + 0.58);
+  let v123 = dot(v56, vec2f(-0.8636185, 0.5041459)) / v116;
+  let v127 = v123 > v81.x;
+  v81 = select(v81, vec3f(v123, -0.8636185, 0.5041459), v127);
+  v82 = max(v82, (dot(v64, vec2f(-0.8636185, 0.5041459)) / v116));
+  let v132 = v37 * ((fract(((v32 * 10.6) + v85)) * 0.42) + 0.58);
+  let v139 = dot(v56, vec2f(-0.5585104, -0.8294975)) / v132;
+  let v143 = v139 > v81.x;
+  v81 = select(v81, vec3f(v139, -0.5585104, -0.8294975), v143);
+  v82 = max(v82, (dot(v64, vec2f(-0.5585104, -0.8294975)) / v132));
+  let v148 = v37 * ((fract(((v32 * 12.9) + v85)) * 0.42) + 0.58);
+  let v155 = dot(v56, vec2f(0.06396732, -0.997952)) / v148;
+  let v159 = v155 > v81.x;
+  v81 = select(v81, vec3f(v155, 0.06396732, -0.997952), v159);
+  v82 = max(v82, (dot(v64, vec2f(0.06396732, -0.997952)) / v148));
+  let v164 = step(fract((v20 * 7.3)), a6);
+  let v169 = @fall(0.96, 1.03, v81.x);
+  let v168 = v164 * v169;
+  let v171 = (fract(((v32 * 5.3) + v27)) * 0.56) + 0.3;
+  let v177 = smoothstep((v171 - 0.03), (v171 + 0.03), v81.x);
+  let v185 = v81.y * v51;
+  let v186 = v81.z * v54;
+  let v188 = v81.y * v54;
+  let v189 = v81.z * v51;
+  let v181 = mix(((vec2f(v20, v32) - 0.5) * 0.6), (vec2f((v185 - v186), (v188 + v189)) * ((v171 * 0.55) + 0.25)), v177);
+  let v203 = @fall(0.85, 1.15, v82);
+  return @stone_out(v168, v27, vec2f(((v181.x * a3) + (v181.y * a4)), ((v181.y * a3) - (v181.x * a4))), ((v164 * v203) * (1.0 - v168)));
+}
 struct @dice_out { a: f32 }
 fn @dice(m: MaterialRow, a0: vec2f, a1: f32) -> @dice_out {
   let v0 = fract((vec3f(a0.x, a0.y, (a1 + 930.0)) * vec3f(0.1031, 0.103, 0.0973)));
   let v5 = v0 + dot(v0, (v0.yzx + 33.33));
   return @dice_out(fract(((v5.x + v5.y) * v5.z)));
 }
+struct @stalk_out { a: f32 }
+fn @stalk(m: MaterialRow, a0: vec2f, a1: vec2f, a2: f32, a3: f32, a4: f32) -> @stalk_out {
+  let v2 = @dice(m, a0, (a4 + 5.0)).a;
+  let v3 = (a2 + ((a4 - 2.5) * 0.21)) + ((v2 - 0.5) * 0.78);
+  let v14 = a1 - ((vec2f(@dice(m, a0, (a4 + 11.0)).a, @dice(m, a0, (a4 + 17.0)).a) - 0.5) * 0.095);
+  let v20 = cos(v3);
+  let v22 = sin(v3);
+  let v28 = (v2 * 0.043) + 0.032;
+  return @stalk_out(((@fall(a3, (a3 * 2.1), abs(((v14.y * v20) - (v14.x * v22)))) * @fall((v28 * 0.72), v28, abs(((v14.x * v20) + (v14.y * v22))))) * ((v2 * 0.35) + 0.65)));
+}
 fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f) -> vec3f {
-  var v39 = 0.0;
   let v6 = @noise(m, wp.xz, 0.02173913, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y;
   let v9 = vec4f(sn.x, sn.y, sn.z, p.extra.y);
-  let v12 = abs(v9.x) > abs(v9.z);
-  let v8 = select(wp.x, wp.z, v12);
-  let v15 = vec2f(v8, wp.y);
-  let v16 = ng.y > 0.6;
-  let v14 = select(v15, wp.xz, v16);
-  let v19 = select(p.ddx_pos.x, p.ddx_pos.z, v12);
-  let v20 = vec2f(v19, p.ddx_pos.y);
-  let v21 = select(v20, p.ddx_pos.xz, v16);
-  let v22 = select(p.ddy_pos.x, p.ddy_pos.z, v12);
-  let v23 = vec2f(v22, p.ddy_pos.y);
-  let v24 = select(v23, p.ddy_pos.xz, v16);
-  let v18 = @noise(m, v14, 0.2, 0.31, v21, v24).z;
-  let v26 = @noise(m, v14, 0.3030303, 0.17, v21, v24).z;
-  let v28 = mix(ng.y, v9.y, 0.85);
-  var v30 = v18;
-  var v31 = v26;
-  let v32 = ng.y < 0.75;
-  if (v32) {
-    let v33 = @noise(m, v15, 0.3030303, 0.17, v20, v23);
-    let v35 = smoothstep(0.4, 0.75, ng.y);
-    v30 = mix(v33.y, @noise(m, wp.xz, 0.2, 0.31, p.ddx_pos.xz, p.ddy_pos.xz).z, v35);
-    v31 = mix(v33.z, @noise(m, wp.xz, 0.3030303, 0.17, p.ddx_pos.xz, p.ddy_pos.xz).z, v35);
-  }
-  let v40 = v30 - 0.5;
-  let v43 = v31 - 0.5;
-  let v46 = v6 - 0.5;
-  v39 = smoothstep(0.5, 0.9, (((v28 + (v40 * 0.16)) + (v43 * 0.3)) + (v46 * 0.24)));
-  let v51 = v39 > 0.001;
-  var v69 = vec3f(0.0);
-  let v70 = v39 < 0.999;
-  let v71 = v28 < 0.97;
-  let v72 = v70 || v71;
-  if (v72) {
-    let v64 = (sin(((wp.x * 0.042) + (wp.z * 0.024))) * 1.9) + (sin(((wp.z * 0.055) - (wp.x * 0.028))) * 1.15);
-    let v53 = (wp.y - v64) + ((v18 - 0.5) * 0.5);
-    v69 = ws_tex(m, $strata, vec2f(0.5, (v53 * 0.001953125)), vec2f(0.0, (p.ddx_pos.y * 0.001953125)), vec2f(0.0, (p.ddy_pos.y * 0.001953125))).xyz;
-    let v83 = wp.x + wp.z;
-    let v88 = p.ddx_pos.x + p.ddx_pos.z;
-    let v92 = p.ddy_pos.x + p.ddy_pos.z;
-    let v98 = vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x);
-    let v101 = smoothstep(0.36, 0.66, ws_tex(m, $noise, vec2f((v8 * 0.01351351), ((v64 * 0.2) + (v83 * 0.001639344))), vec2f((v19 * 0.01351351), (v88 * 0.001639344)), vec2f((v22 * 0.01351351), (v92 * 0.001639344))).y) * ((v98.w * 0.5) + 0.75);
-    let v102 = v101 * 4.6;
-    let v103 = v102 * 0.5;
-    let v107 = v98.w - 0.5;
-    let v108 = v107 * 2.6;
-    v69 = mix(v69, vec3f(0.4534565, 0.2427964, 0.1390225), ((@fall((v103 - 0.5), (v103 + 0.12), abs(((v53 - 286.8) + v108))) * smoothstep(0.35, 1.3, v102)) * 0.72));
-    let v116 = v101 * 3.6;
-    let v117 = v116 * 0.5;
-    v69 = mix(v69, vec3f(0.4534565, 0.2427964, 0.1390225), ((@fall((v117 - 0.5), (v117 + 0.12), ((v53 - 110.5) + v108)) * smoothstep(0.35, 1.3, v116)) * 0.72));
-    let v144 = fract(((((v53 + (sin((v8 * 0.04347826)) * 1.3)) + ((ws_tex(m, $noise, vec2f((v8 * 0.004761905), 0.43), vec2f((v19 * 0.004761905), 0.0), vec2f((v22 * 0.004761905), 0.0)).y - 0.5) * 9.0)) + (v107 * 1.1)) * 0.0212766));
-    v69 = mix(v69, mix(vec3f(0.2348953, 0.08241421, 0.09151835), vec3f(0.5234432, 0.183549, 0.04455263), (smoothstep(0.36, 0.366, v144) * @fall(0.43, 0.436, v144))), ((smoothstep(0.3, 0.306, v144) * @fall(0.5, 0.506, v144)) * 0.62));
-    v69 = v69 * @tint(mix(vec3f(1.14, 1.12, 0.84), vec3f(0.84, 0.74, 1.12), smoothstep(0.2, 0.8, v98.w)), 0.75);
-    v69 = v69 * ((v107 * 0.405) + 1.0);
-    v69 = v69 * (1.0 - (smoothstep(0.56, 0.78, ws_tex(m, $noise, (vec2f(v83, wp.y) * vec2f(0.04347826, 0.01111111)), (vec2f(v88, p.ddx_pos.y) * vec2f(0.04347826, 0.01111111)), (vec2f(v92, p.ddy_pos.y) * vec2f(0.04347826, 0.01111111))).y) * 0.22));
-    v69 = v69 * ((v18 * 0.28) + 0.86);
-  }
-  var v214 = v69;
-  var v215 = 0.0;
-  let v223 = (smoothstep(20.0, 27.0, wp.z) * @fall(112.0, 118.0, wp.z)) * @fall(8.5, 10.5, abs((wp.x - 228.0)));
-  let v226 = step(abs((wp.y - 250.5)), 3.0);
-  let v216 = v223 * v226;
-  let v229 = select(0.0, 1.0, v51) > 0.5;
-  if (v229) {
-    var v230 = vec3f(0.4995053, 0.183549, 0.07382777);
-    v230 = mix(vec3f(0.4995053, 0.183549, 0.07382777), vec3f(0.4995053, 0.1701384, 0.07805659), smoothstep(170.0, 235.0, wp.y));
-    v230 = mix(v230, vec3f(0.4205079, 0.2309981, 0.1332085), smoothstep(290.0, 350.0, wp.y));
-    let v313 = v230 * vec3f(0.84, 0.62, 0.5);
-    v230 = mix(v230, v313, ((smoothstep(0.42, 0.66, @noise(m, wp.xz, 0.008333333, 0.37, p.ddx_pos.xz, p.ddy_pos.xz).x) * 0.45) * @fall(2500.0, 8000.0, p.dist)));
-    let v320 = v230 * vec3f(1.14, 1.1, 1.02);
-    v230 = mix(v230, v320, (@fall(0.3, 0.55, @noise(m, wp.xz, 0.003225806, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).x) * 0.55));
-    v230 = v230 * vec3f(0.776, 0.752, 0.776);
-    v230 = v230 * (((mix(0.5, v6, @fall(900.0, 3000.0, p.dist)) * 0.16) + (mix(0.5, v26, @fall(90.0, 360.0, p.dist)) * 0.14)) + 0.86);
-    v230 = v230 * @tint(vec3f(0.72, 0.62, 0.58), (((smoothstep(0.42, 0.68, @noise(m, wp.xz, 0.02702703, 0.71, p.ddx_pos.xz, p.ddy_pos.xz).y) * 0.6) * @fall(800.0, 2600.0, p.dist)) + ((smoothstep(0.46, 0.64, @noise(m, wp.xz, 0.08, 0.23, p.ddx_pos.xz, p.ddy_pos.xz).x) * 0.4) * @fall(280.0, 900.0, p.dist))));
-    v230 = v230 * ((mix(0.5, @detail(m, wp.xz, 0.02631579, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y, @fall(700.0, 2400.0, p.dist)) * 0.12) + 0.94);
-    let v354 = mix(v230, v69, 0.85);
-    v230 = mix(v230, v354, @fall(0.78, 0.97, v28));
-    v214 = mix(v69, v230, v39);
-    let v358 = wp.xz * 0.002;
-    let v359 = p.ddx_pos.xz * 0.002;
-    let v360 = p.ddy_pos.xz * 0.002;
-    let v361 = vec4f(ws_tex(m, $roads, v358, v359, v360).r, ws_tex(m, $roadHeight, v358, v359, v360).r, ws_tex(m, $roadMiddle, v358, v359, v360).r, 1.0);
-    let v367 = (v361.x * step(abs((wp.y - (v361.y * 512.0))), 8.0)) * v39;
-    let v375 = v367 * (((step(0.0, wp.x) * step(wp.x, 500.0)) * step(0.0, wp.z)) * step(wp.z, 500.0));
-    let v378 = v26 - 0.5;
-    v215 = smoothstep(0.08, 0.8, ((v375 + (v46 * 0.5)) + (v378 * 0.2))) * step(0.01, v375);
-    var v384 = 0.0;
-    var v385 = 0.0;
-    var v386 = vec2f(0.0);
-    let v387 = v215 > 0.001;
-    if (v387) {
-      let v388 = @noise(m, wp.xz, 0.5263158, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y;
-      let v393 = v215 * 0.72;
-      v214 = mix(v214, (vec3f(0.5234432, 0.2758328, 0.1572807) * ((v388 * 0.34) + 0.8)), v393);
-      let v401 = wp.xz - vec2f(228.0, 88.0);
-      let v407 = exp(((v401.y * v401.y) * -0.01111111)) * step(abs(v401.x), 14.0);
-      v385 = (((v361.z - 0.5) * 12.0) + ((@noise(m, wp.xz, 0.03448276, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).x - 0.5) * 0.5)) + (v407 * 2.5);
-      let v411 = (wp.xz + vec2f(0.8, 0.0)) * 0.002;
-      let v412 = vec4f(ws_tex(m, $roads, v411, v359, v360).r, ws_tex(m, $roadHeight, v411, v359, v360).r, ws_tex(m, $roadMiddle, v411, v359, v360).r, 1.0);
-      let v414 = (wp.xz + vec2f(-0.8, 0.0)) * 0.002;
-      let v415 = vec4f(ws_tex(m, $roads, v414, v359, v360).r, ws_tex(m, $roadHeight, v414, v359, v360).r, ws_tex(m, $roadMiddle, v414, v359, v360).r, 1.0);
-      let v418 = (wp.xz + vec2f(0.0, 0.8)) * 0.002;
-      let v419 = vec4f(ws_tex(m, $roads, v418, v359, v360).r, ws_tex(m, $roadHeight, v418, v359, v360).r, ws_tex(m, $roadMiddle, v418, v359, v360).r, 1.0);
-      let v421 = (wp.xz + vec2f(0.0, -0.8)) * 0.002;
-      let v422 = vec4f(ws_tex(m, $roads, v421, v359, v360).r, ws_tex(m, $roadHeight, v421, v359, v360).r, ws_tex(m, $roadMiddle, v421, v359, v360).r, 1.0);
-      v386 = vec2f((v412.z - v415.z), (v419.z - v422.z));
-      let v426 = v215 * step(0.03, v361.z);
-      let v432 = length(v386);
-      v384 = (v426 * step(0.03, min(min(v412.z, v415.z), min(v419.z, v422.z)))) * @fall(1.5, 2.4, (v432 * 7.5));
-      let v436 = v384 * (1.0 - v216);
-      let v439 = v436 > 0.001;
-      if (v439) {
-        let v440 = abs(v385);
-        let v442 = abs((v440 - 0.74));
-        let v446 = @noise(m, wp.xz, 0.5882353, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z * 0.3;
-        let v456 = smoothstep(0.3, 0.62, (@noise(m, wp.xz, 0.1639344, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y + v446)) * (1.0 - (smoothstep(0.42, 0.6, ((@noise(m, wp.xz, 0.4347826, 0.71, p.ddx_pos.xz, p.ddy_pos.xz).x * 0.7) + (v388 * 0.3))) * 0.85));
-        let v461 = v385 + ((@noise(m, wp.xz, 0.05882353, 0.4, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.9);
-        v214 = v214 * ((1.0 - (v436 * ((max((@fall(0.04, 0.2, v442) * v456), (((@fall(0.04, 0.17, abs((abs((abs(v461) - 2.7)) - 0.74))) * smoothstep(0.36, 0.66, (@noise(m, wp.xz, 0.1369863, 0.31, p.ddx_pos.xz, p.ddy_pos.xz).y + v446))) * 0.8) * (1.0 - v407))) * 0.36) + ((@fall(0.15, 0.5, v440) * v388) * 0.1)))) + ((v436 * (@fall(0.06, 0.2, abs((v442 - 0.36))) * v456)) * 0.12));
-      }
-      let v491 = p.dist < 70.0;
-      if (v491) {
-        let v494 = @fall(0.37, 0.43, @detail(m, wp.xz, 0.2439024, 0.53, p.ddx_pos.xz, p.ddy_pos.xz).z) * v215;
-        v214 = v214 * (1.0 - ((v494 * @fall(25.0, 70.0, p.dist)) * 0.3));
-      }
-    }
-    let v501 = step(0.5, v216);
-    let v502 = 1.0 - v501;
-    let v503 = v384 * v502;
-    let v500 = max(v503, (v216 * v501)) * @fall(3.0, 13.0, p.dist);
-    let v508 = v500 > 0.001;
-    if (v508) {
-      var v509 = 0.0;
-      var v510 = 0.0;
-      let v522 = mix(v385, (wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65))), v501);
-      let v524 = smoothstep(0.38, 0.6, @noise(m, wp.xz, 2.702703, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y);
-      let v525 = v386.x + 0.00001;
-      let v526 = atan2(v386.y, v525);
-      let v531 = (floor(((v526 * 2.546479) + 0.5)) * 0.3926991) * v502;
-      let v532 = sin(v531);
-      let v534 = cos(v531);
-      let v535 = vec2f((v532 * -1.0), v534);
-      let v536 = vec2f(v534, v532);
-      let v511 = @print(m, 0.18, 0.92, 0.0, 1.0, v501, v522, v501, v524, v535, v536, wp);
-      v509 = v511.a;
-      v510 = v511.b;
-      let v537 = @print(m, -1.45, 1.05, 7.3, -1.0, 0.0, v522, v501, v524, v535, v536, wp);
-      v509 = v509 + v537.a;
-      v510 = v510 + v537.b;
-      let v540 = min(v509, 1.0);
-      let v544 = min(v510, 1.0);
-      v214 = v214 * ((1.0 - ((v540 * v500) * 0.72)) + ((v544 * v500) * 0.62));
-    }
-    let v549 = (1.0 - abs(((vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x).z * 255.0) - 1.0))) + (v378 * 0.5);
-    let v558 = v549 > 0.07;
-    if (v558) {
-      let v570 = v39 * ((smoothstep(0.7, 0.95, v28) * 0.7) + 0.3);
-      v214 = mix(v214, (vec3f(0.4423229, 0.2195197, 0.1061561) * ((v26 * 0.26) + 0.86)), (smoothstep(0.32, 0.68, (v549 + ((@noise(m, wp.xz, 0.1111111, 0.17, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.5))) * v570));
+  let v17 = @noise(m, wp.xz, 0.3030303, 0.17, p.ddx_pos.xz, p.ddy_pos.xz).z;
+  var v42 = vec3f(0.0);
+  var v43 = 0.0;
+  let v51 = (smoothstep(20.0, 27.0, wp.z) * @fall(112.0, 118.0, wp.z)) * @fall(8.5, 10.5, abs((wp.x - 228.0)));
+  let v54 = step(abs((wp.y - 250.5)), 3.0);
+  let v44 = v51 * v54;
+  var v57 = vec3f(0.4995053, 0.183549, 0.07382777);
+  v57 = vec3f(0.4995053, 0.1701384, 0.07805659);
+  v57 = vec3f(0.4995053, 0.1701384, 0.07805659);
+  v57 = vec3f(0.4995053, 0.1701384, 0.07805659);
+  v57 = mix(vec3f(0.4995053, 0.1701384, 0.07805659), vec3f(0.4195844, 0.1054858, 0.03902829), ((smoothstep(0.42, 0.66, @noise(m, wp.xz, 0.008333333, 0.37, p.ddx_pos.xz, p.ddy_pos.xz).x) * 0.45) * @fall(2500.0, 8000.0, p.dist)));
+  let v128 = v57 * vec3f(1.14, 1.1, 1.02);
+  v57 = mix(v57, v128, (@fall(0.3, 0.55, @noise(m, wp.xz, 0.003225806, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).x) * 0.55));
+  v57 = v57 * vec3f(0.776, 0.752, 0.776);
+  v57 = v57 * (((mix(0.5, v6, @fall(900.0, 3000.0, p.dist)) * 0.16) + (mix(0.5, v17, @fall(90.0, 360.0, p.dist)) * 0.14)) + 0.86);
+  v57 = v57 * @tint(vec3f(0.72, 0.62, 0.58), (((smoothstep(0.42, 0.68, @noise(m, wp.xz, 0.02702703, 0.71, p.ddx_pos.xz, p.ddy_pos.xz).y) * 0.6) * @fall(800.0, 2600.0, p.dist)) + ((smoothstep(0.46, 0.64, @noise(m, wp.xz, 0.08, 0.23, p.ddx_pos.xz, p.ddy_pos.xz).x) * 0.4) * @fall(280.0, 900.0, p.dist))));
+  v57 = v57 * ((mix(0.5, @detail(m, wp.xz, 0.02631579, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y, @fall(700.0, 2400.0, p.dist)) * 0.12) + 0.94);
+  v42 = v57;
+  let v162 = wp.xz * 0.002;
+  let v163 = p.ddx_pos.xz * 0.002;
+  let v164 = p.ddy_pos.xz * 0.002;
+  let v165 = vec4f(ws_tex(m, $roads, v162, v163, v164).r, ws_tex(m, $roadHeight, v162, v163, v164).r, ws_tex(m, $roadMiddle, v162, v163, v164).r, 1.0);
+  let v178 = (v165.x * step(abs((wp.y - (v165.y * 512.0))), 8.0)) * (((step(0.0, wp.x) * step(wp.x, 500.0)) * step(0.0, wp.z)) * step(wp.z, 500.0));
+  let v182 = v17 - 0.5;
+  v43 = smoothstep(0.08, 0.8, ((v178 + ((v6 - 0.5) * 0.5)) + (v182 * 0.2))) * step(0.01, v178);
+  let v191 = v43 > 0.001;
+  if (v191) {
+    let v197 = v43 * 0.72;
+    v42 = mix(v42, (vec3f(0.5234432, 0.2758328, 0.1572807) * ((@noise(m, wp.xz, 0.5263158, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y * 0.34) + 0.8)), v197);
+    let v240 = p.dist < 70.0;
+    if (v240) {
+      let v243 = @fall(0.37, 0.43, @detail(m, wp.xz, 0.2439024, 0.53, p.ddx_pos.xz, p.ddy_pos.xz).z) * v43;
+      v42 = v42 * (1.0 - ((v243 * @fall(25.0, 70.0, p.dist)) * 0.3));
     }
   }
-  if (v229) {
-    let v589 = ng.y > 0.55;
-    if (v589) {
-      let v601 = p.dist < 170.0;
-      if (v601) {
-        let v602 = @detail(m, wp.xz, 0.1428571, 0.13, p.ddx_pos.xz, p.ddy_pos.xz);
-        let v614 = ((((((v602.y - 0.5) * 0.1) + ((@detail(m, wp.xz, 0.04347826, 0.57, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.1)) - (v602.x * 0.035)) * 2.4) * @fall(50.0, 170.0, p.dist)) * v39;
-        v214 = v214 * ((v614 * smoothstep(0.55, 0.8, ng.y)) + 1.0);
-      }
+  let v249 = v44 * @fall(3.0, 13.0, p.dist);
+  let v252 = v249 > 0.001;
+  if (v252) {
+    var v253 = 0.0;
+    var v254 = 0.0;
+    let v265 = wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65));
+    let v267 = smoothstep(0.38, 0.6, @noise(m, wp.xz, 2.702703, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).y);
+    let v255 = @print(m, 0.18, 0.92, 0.0, 1.0, 1.0, v265, 1.0, v267, vec2f(0.0, 1.0), vec2f(1.0, 0.0), wp);
+    v253 = v255.a;
+    v254 = v255.b;
+    let v268 = @print(m, -1.45, 1.05, 7.3, -1.0, 0.0, v265, 1.0, v267, vec2f(0.0, 1.0), vec2f(1.0, 0.0), wp);
+    v253 = v253 + v268.a;
+    v254 = v254 + v268.b;
+    let v271 = min(v253, 1.0);
+    let v275 = min(v254, 1.0);
+    v42 = v42 * ((1.0 - ((v271 * v249) * 0.72)) + ((v275 * v249) * 0.62));
+  }
+  let v282 = vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x);
+  let v280 = (1.0 - abs(((v282.z * 255.0) - 1.0))) + (v182 * 0.5);
+  let v289 = v280 > 0.07;
+  if (v289) {
+    v42 = mix(v42, (vec3f(0.4423229, 0.2195197, 0.1061561) * ((v17 * 0.26) + 0.86)), smoothstep(0.32, 0.68, (v280 + ((@noise(m, wp.xz, 0.1111111, 0.17, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.5))));
+  }
+  let v306 = v43 * 0.62;
+  let v308 = smoothstep(0.35, 0.6, @noise(m, wp.xz, 0.05882353, 0.63, p.ddx_pos.xz, p.ddy_pos.xz).x);
+  var v313 = vec4f(0.0);
+  let v314 = p.dist < 170.0;
+  if (v314) {
+    let v311 = @fall(50.0, 170.0, p.dist);
+    let v315 = @detail(m, wp.xz, 0.1428571, 0.13, p.ddx_pos.xz, p.ddy_pos.xz);
+    v42 = v42 * (((((((v315.y - 0.5) * 0.1) + ((@detail(m, wp.xz, 0.04347826, 0.57, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.1)) - (v315.x * 0.035)) * 2.4) * v311) + 1.0);
+    let v330 = @detail(m, wp.xz, 0.04761905, 0.63, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5;
+    let v334 = abs(v330);
+    let v342 = abs((ws_tex(m, $detail, (((wp.xz * 0.04761905) + 0.63) + vec2f(-0.003486302, 0.001961045)), (p.ddx_pos.xz * 0.04761905), (p.ddy_pos.xz * 0.04761905)).z - 0.5));
+    v313 = (vec4f(smoothstep(0.06, 0.12, v330), smoothstep(0.06, 0.12, (v330 * -1.0)), max((v334 - v342), 0.0), max((v342 - v334), 0.0)) * ((v308 * 0.85) + 0.15)) * v311;
+  }
+  let v352 = p.dist < 420.0;
+  if (v352) {
+    let v355 = @detail(m, wp.xz, 0.125, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5;
+    let v359 = abs(v355);
+    let v366 = abs((ws_tex(m, $detail, ((wp.xz * 0.125) + vec2f(-0.004357878, 0.002451306)), (p.ddx_pos.xz * 0.125), (p.ddy_pos.xz * 0.125)).z - 0.5));
+    let v375 = (vec4f(smoothstep(0.06, 0.12, v355), smoothstep(0.06, 0.12, (v355 * -1.0)), max((v359 - v366), 0.0), max((v366 - v359), 0.0)) * ((v308 * 0.75) + 0.25)) + v313;
+    let v377 = @detail(m, wp.xz, 0.1960784, 0.27, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5;
+    let v381 = abs(v377);
+    let v389 = abs((ws_tex(m, $detail, (((wp.xz * 0.1960784) + 0.27) + vec2f(-0.005229453, 0.002941567)), (p.ddx_pos.xz * 0.1960784), (p.ddy_pos.xz * 0.1960784)).z - 0.5));
+    var v353 = v375 + (vec4f(smoothstep(0.06, 0.12, v377), smoothstep(0.06, 0.12, (v377 * -1.0)), max((v381 - v389), 0.0), max((v389 - v381), 0.0)) * v308);
+    let v397 = @fall(14.0, 60.0, p.dist) * smoothstep(6.0, 11.0, p.dist);
+    let v400 = v397 > 0.001;
+    if (v400) {
+      let v402 = @detail(m, wp.xz, 0.3703704, 0.41, p.ddx_pos.xz, p.ddy_pos.xz).z - 0.5;
+      let v406 = abs(v402);
+      let v414 = abs((ws_tex(m, $detail, (((wp.xz * 0.3703704) + 0.41) + vec2f(-0.005229453, 0.002941567)), (p.ddx_pos.xz * 0.3703704), (p.ddy_pos.xz * 0.3703704)).z - 0.5));
+      v353 = v353 + (vec4f(smoothstep(0.06, 0.12, v402), smoothstep(0.06, 0.12, (v402 * -1.0)), max((v406 - v414), 0.0), max((v414 - v406), 0.0)) * v397);
+    }
+    v353 = v353 * (((1.0 - v306) * 1.6) * @fall(252.0, 420.0, p.dist));
+    let v426 = dot(v42, vec3f(0.3, 0.5, 0.2));
+    let v430 = v42 * 1.22;
+    let v431 = v43 * 0.75;
+    let v433 = clamp(v353.x, 0.0, 1.0);
+    v42 = mix(v42, mix(((vec3f(v426) * vec3f(1.12, 1.04, 0.96)) + 0.03), v430, v431), (v433 * 0.7));
+    let v436 = clamp(v353.y, 0.0, 1.0);
+    v42 = v42 * (1.0 - (v436 * 0.25));
+    let v440 = clamp(v353.z, 0.0, 0.5);
+    let v443 = clamp(v353.w, 0.0, 0.5);
+    v42 = v42 * ((1.0 + (v440 * 0.9)) - (v443 * 0.9));
+  }
+  let v447 = p.dist < 11.0;
+  if (v447) {
+    let v448 = @fall(6.0, 11.0, p.dist);
+    let v451 = v43 * -0.45;
+    let v450 = v308 * (v451 + 1.0);
+    v42 = v42 * ((((dot(@noise(m, wp.xz, 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6)) - dot(@noise(m, (wp.xz + vec2f(-0.01394521, 0.00784418)), 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6))) * ((v450 * 1.1) + 0.45)) * v448) + 1.0);
+    let v466 = v450 > 0.02;
+    if (v466) {
+      let v467 = @stone(m, wp.xz, vec2f(-0.8715755, 0.4902612), 0.12, 0.8775826, 0.4794255, 71.0, (v450 * 0.6));
+      v42 = v42 * (((v467.d * v448) * -0.42) + 1.0);
+      let v476 = v42 * mix(vec3f(0.72, 0.68, 0.74), vec3f(1.26, 1.24, 1.2), v467.b);
+      v42 = mix(v42, (v476 * ((dot(v467.c, vec2f(-0.8715755, 0.4902612)) * 0.9) + 1.0)), (v467.a * v448));
     }
   }
-  let v653 = v216 > 0.004;
-  if (v653) {
-    var v654 = v214;
-    let v655 = v223 * v226;
-    v654 = v654 * @tint(vec3f(1.4, 1.06, 0.76), v655);
-    let v668 = wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65));
-    let v671 = clamp(((wp.z - 46.64) * 0.128866), 0.0, 1.0);
-    let v677 = clamp(((wp.z - 54.4) * 0.0862069), 0.0, 1.0);
-    let v684 = clamp(((wp.z - 66.0) * 0.04545455), 0.0, 1.0);
-    let v688 = (((v671 * (1.0 - v671)) * -2.551546) + ((v677 * (1.0 - v677)) * 0.8793103)) + ((v684 * (1.0 - v684)) * -0.7227273);
-    let v691 = sqrt(((v688 * v688) + 1.0));
-    let v658 = v668 / v691;
-    let v693 = (v658 - mix(-0.7, 0.7, step(0.0, v658))) + ((@noise(m, wp.xz, 0.2702703, 0.31, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.075);
-    let v711 = v693 * 10.30928;
-    let v733 = vec3f(@fall(0.035, 0.093, abs(v693)), (@fall(0.009, 0.055, abs((v693 - 0.105))) + (@fall(0.0, 0.043, abs((v693 + 0.125))) * 0.28)), ((v711 * exp(((v711 * v711) * -1.0))) * -1.0)) * (((((smoothstep(0.36, 0.57, ws_tex(m, $noise, vec2f((wp.z * 0.02702703), 0.13), vec2f((p.ddx_pos.z * 0.02702703), 0.0), vec2f((p.ddy_pos.z * 0.02702703), 0.0)).x) * 0.34) + 0.66) * smoothstep(24.0, 31.0, wp.z)) * @fall(95.0, 97.0, wp.z)) * v655);
-    v654 = v654 * ((1.0 - (v733.x * 0.36)) + (v733.y * 0.37));
-    v654 = v654 * (vec3f(1.0) - (vec3f(0.02, 0.06, 0.0) * v733.x));
-    let v742 = wp.z - 49.14;
-    let v744 = abs(v742) < 1.0;
-    let v747 = abs((wp.x - 227.0)) < 1.5;
-    let v748 = v744 && v747;
-    if (v748) {
-      let v749 = ws_tex(m, $noise, (wp.xz * 0.6756757), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625));
-      let v769 = ((v749.y - 0.5) * 0.084) + ((v749.z - 0.5) * 0.054);
-      let v752 = ((length(vec2f((((v668 / v691) + 0.668) + ((ws_tex(m, $noise, ((wp.xz * 0.2702703) + 0.31), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625)).y - 0.5) * 0.075)), (v742 * 0.273913))) - 0.126) + v769) + (@fall(0.01, 0.095, abs((v742 + 0.185))) * 0.048);
-      let v776 = vec3f(@fall(-0.023, 0.006, v752), v752, @fall(0.008, 0.085, (v752 + (v769 * 0.42))));
-      v654 = v654 * @tint(vec3f(0.36, 0.31, 0.33), v776.z);
-      v654 = v654 * (1.0 - (v776.x * 0.22));
+  let v488 = v44 > 0.004;
+  if (v488) {
+    var v489 = v42;
+    let v490 = v51 * v54;
+    v489 = v489 * @tint(vec3f(1.4, 1.06, 0.76), v490);
+    let v503 = wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65));
+    let v506 = clamp(((wp.z - 46.64) * 0.128866), 0.0, 1.0);
+    let v512 = clamp(((wp.z - 54.4) * 0.0862069), 0.0, 1.0);
+    let v519 = clamp(((wp.z - 66.0) * 0.04545455), 0.0, 1.0);
+    let v523 = (((v506 * (1.0 - v506)) * -2.551546) + ((v512 * (1.0 - v512)) * 0.8793103)) + ((v519 * (1.0 - v519)) * -0.7227273);
+    let v526 = sqrt(((v523 * v523) + 1.0));
+    let v493 = v503 / v526;
+    let v528 = (v493 - mix(-0.7, 0.7, step(0.0, v493))) + ((@noise(m, wp.xz, 0.2702703, 0.31, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.075);
+    let v546 = v528 * 10.30928;
+    let v568 = vec3f(@fall(0.035, 0.093, abs(v528)), (@fall(0.009, 0.055, abs((v528 - 0.105))) + (@fall(0.0, 0.043, abs((v528 + 0.125))) * 0.28)), ((v546 * exp(((v546 * v546) * -1.0))) * -1.0)) * (((((smoothstep(0.36, 0.57, ws_tex(m, $noise, vec2f((wp.z * 0.02702703), 0.13), vec2f((p.ddx_pos.z * 0.02702703), 0.0), vec2f((p.ddy_pos.z * 0.02702703), 0.0)).x) * 0.34) + 0.66) * smoothstep(24.0, 31.0, wp.z)) * @fall(95.0, 97.0, wp.z)) * v490);
+    v489 = v489 * ((1.0 - (v568.x * 0.36)) + (v568.y * 0.37));
+    v489 = v489 * (vec3f(1.0) - (vec3f(0.02, 0.06, 0.0) * v568.x));
+    let v577 = wp.z - 49.14;
+    let v579 = abs(v577) < 1.0;
+    let v582 = abs((wp.x - 227.0)) < 1.5;
+    let v583 = v579 && v582;
+    if (v583) {
+      let v584 = ws_tex(m, $noise, (wp.xz * 0.6756757), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625));
+      let v604 = ((v584.y - 0.5) * 0.084) + ((v584.z - 0.5) * 0.054);
+      let v587 = ((length(vec2f((((v503 / v526) + 0.668) + ((ws_tex(m, $noise, ((wp.xz * 0.2702703) + 0.31), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625)).y - 0.5) * 0.075)), (v577 * 0.273913))) - 0.126) + v604) + (@fall(0.01, 0.095, abs((v577 + 0.185))) * 0.048);
+      let v611 = vec3f(@fall(-0.023, 0.006, v587), v587, @fall(0.008, 0.085, (v587 + (v604 * 0.42))));
+      v489 = v489 * @tint(vec3f(0.36, 0.31, 0.33), v611.z);
+      v489 = v489 * (1.0 - (v611.x * 0.22));
     }
-    v214 = v654;
+    v42 = v489;
   }
-  let v787 = p.dist < 13.0;
-  let v790 = abs((wp.y - 250.4)) < 0.6;
-  let v791 = v787 && v790;
-  let v794 = abs((wp.x - 214.0)) < 23.0;
-  let v795 = v791 && v794;
-  let v798 = abs((wp.z - 90.0)) < 38.0;
-  let v799 = v795 && v798;
-  if (v799) {
-    let v843 = min(min(length(vec2f((wp.x - 221.7), min(max((abs((wp.z - 56.0)) - 1.6), 0.0), min(max((abs((wp.z - 81.5)) - 4.1), 0.0), max((abs((wp.z - 107.0)) - 1.6), 0.0))))), length(vec2f((wp.x - 234.3), min(max((abs((wp.z - 70.5)) - 3.2), 0.0), min(max((abs((wp.z - 78.5)) - 1.6), 0.0), max((abs((wp.z - 97.0)) - 1.6), 0.0)))))), min(length(((wp.xz - vec2f(205.8, 112.0)) * 0.42)), length(((wp.xz - vec2f(193.0, 124.0)) * 0.56))));
-    let v800 = @fall(0.5, 1.13, v843) * @fall(6.0, 13.0, p.dist);
-    let v847 = v800 > 0.004;
-    if (v847) {
-      let v848 = wp.xz * 1.162791;
-      let v852 = floor(v848) - vec2f(220.0, 60.0);
-      let v854 = (fract(v848) - ((vec2f(@dice(m, v852, 2.0).a, @dice(m, v852, 3.0).a) * 0.54) + 0.23)) * 0.86;
-      let v863 = length(v854) < 0.18;
-      let v864 = @dice(m, v852, 1.0).a > 0.36;
-      let v865 = v863 && v864;
-      if (v865) {
-        let v867 = @dice(m, v852, 4.0).a * 6.283;
-        let v869 = (p.dist * 0.00038) + 0.003;
-        var v872 = 0.0;
-        let v874 = @dice(m, v852, 5.0).a;
-        let v875 = (v867 + -0.525) + ((v874 - 0.5) * 0.78);
-        let v882 = v854 - ((vec2f(@dice(m, v852, 11.0).a, @dice(m, v852, 17.0).a) - 0.5) * 0.095);
-        let v887 = v869 * 2.1;
-        let v888 = cos(v875);
-        let v890 = sin(v875);
-        let v896 = (v874 * 0.043) + 0.032;
-        v872 = max(0.0, ((@fall(v869, v887, abs(((v882.y * v888) - (v882.x * v890)))) * @fall((v896 * 0.72), v896, abs(((v882.x * v888) + (v882.y * v890))))) * ((v874 * 0.35) + 0.65)));
-        let v909 = @dice(m, v852, 6.0).a;
-        let v910 = (v867 + -0.315) + ((v909 - 0.5) * 0.78);
-        let v917 = v854 - ((vec2f(@dice(m, v852, 12.0).a, @dice(m, v852, 18.0).a) - 0.5) * 0.095);
-        let v922 = cos(v910);
-        let v924 = sin(v910);
-        let v930 = (v909 * 0.043) + 0.032;
-        v872 = max(v872, ((@fall(v869, v887, abs(((v917.y * v922) - (v917.x * v924)))) * @fall((v930 * 0.72), v930, abs(((v917.x * v922) + (v917.y * v924))))) * ((v909 * 0.35) + 0.65)));
-        let v943 = @dice(m, v852, 7.0).a;
-        let v944 = (v867 + -0.105) + ((v943 - 0.5) * 0.78);
-        let v951 = v854 - ((vec2f(@dice(m, v852, 13.0).a, @dice(m, v852, 19.0).a) - 0.5) * 0.095);
-        let v956 = cos(v944);
-        let v958 = sin(v944);
-        let v964 = (v943 * 0.043) + 0.032;
-        v872 = max(v872, ((@fall(v869, v887, abs(((v951.y * v956) - (v951.x * v958)))) * @fall((v964 * 0.72), v964, abs(((v951.x * v956) + (v951.y * v958))))) * ((v943 * 0.35) + 0.65)));
-        let v977 = @dice(m, v852, 8.0).a;
-        let v978 = (v867 + 0.105) + ((v977 - 0.5) * 0.78);
-        let v985 = v854 - ((vec2f(@dice(m, v852, 14.0).a, @dice(m, v852, 20.0).a) - 0.5) * 0.095);
-        let v990 = cos(v978);
-        let v992 = sin(v978);
-        let v998 = (v977 * 0.043) + 0.032;
-        v872 = max(v872, ((@fall(v869, v887, abs(((v985.y * v990) - (v985.x * v992)))) * @fall((v998 * 0.72), v998, abs(((v985.x * v990) + (v985.y * v992))))) * ((v977 * 0.35) + 0.65)));
-        let v1011 = @dice(m, v852, 9.0).a;
-        let v1012 = (v867 + 0.315) + ((v1011 - 0.5) * 0.78);
-        let v1019 = v854 - ((vec2f(@dice(m, v852, 15.0).a, @dice(m, v852, 21.0).a) - 0.5) * 0.095);
-        let v1024 = cos(v1012);
-        let v1026 = sin(v1012);
-        let v1032 = (v1011 * 0.043) + 0.032;
-        v872 = max(v872, ((@fall(v869, v887, abs(((v1019.y * v1024) - (v1019.x * v1026)))) * @fall((v1032 * 0.72), v1032, abs(((v1019.x * v1024) + (v1019.y * v1026))))) * ((v1011 * 0.35) + 0.65)));
-        let v1045 = @dice(m, v852, 10.0).a;
-        let v1046 = (v867 + 0.525) + ((v1045 - 0.5) * 0.78);
-        let v1053 = v854 - ((vec2f(@dice(m, v852, 16.0).a, @dice(m, v852, 22.0).a) - 0.5) * 0.095);
-        let v1058 = cos(v1046);
-        let v1060 = sin(v1046);
-        let v1066 = (v1045 * 0.043) + 0.032;
-        v872 = max(v872, ((@fall(v869, v887, abs(((v1053.y * v1058) - (v1053.x * v1060)))) * @fall((v1066 * 0.72), v1066, abs(((v1053.x * v1058) + (v1053.y * v1060))))) * ((v1045 * 0.35) + 0.65)));
-        v214 = v214 * (1.0 - ((@fall(0.01, 0.12, length((v854 + vec2f(-0.01435381, 0.008074019)))) * v800) * 0.31));
-        let v1085 = v872 * v800;
-        v214 = mix(v214, vec3f(0.5989418, 0.325037, 0.1036341), (v1085 * 0.92));
+  let v622 = p.dist < 13.0;
+  let v625 = abs((wp.y - 250.4)) < 0.6;
+  let v626 = v622 && v625;
+  let v629 = abs((wp.x - 214.0)) < 23.0;
+  let v630 = v626 && v629;
+  let v633 = abs((wp.z - 90.0)) < 38.0;
+  let v634 = v630 && v633;
+  if (v634) {
+    let v678 = min(min(length(vec2f((wp.x - 221.7), min(max((abs((wp.z - 56.0)) - 1.6), 0.0), min(max((abs((wp.z - 81.5)) - 4.1), 0.0), max((abs((wp.z - 107.0)) - 1.6), 0.0))))), length(vec2f((wp.x - 234.3), min(max((abs((wp.z - 70.5)) - 3.2), 0.0), min(max((abs((wp.z - 78.5)) - 1.6), 0.0), max((abs((wp.z - 97.0)) - 1.6), 0.0)))))), min(length(((wp.xz - vec2f(205.8, 112.0)) * 0.42)), length(((wp.xz - vec2f(193.0, 124.0)) * 0.56))));
+    let v635 = @fall(0.5, 1.13, v678) * @fall(6.0, 13.0, p.dist);
+    let v682 = v635 > 0.004;
+    if (v682) {
+      let v683 = wp.xz * 1.162791;
+      let v687 = floor(v683) - vec2f(220.0, 60.0);
+      let v689 = (fract(v683) - ((vec2f(@dice(m, v687, 2.0).a, @dice(m, v687, 3.0).a) * 0.54) + 0.23)) * 0.86;
+      let v698 = length(v689) < 0.18;
+      let v699 = @dice(m, v687, 1.0).a > 0.36;
+      let v700 = v698 && v699;
+      if (v700) {
+        let v702 = @dice(m, v687, 4.0).a * 6.283;
+        let v704 = (p.dist * 0.00038) + 0.003;
+        var v707 = 0.0;
+        v707 = max(0.0, @stalk(m, v687, v689, v702, v704, 0.0).a);
+        v707 = max(v707, @stalk(m, v687, v689, v702, v704, 1.0).a);
+        v707 = max(v707, @stalk(m, v687, v689, v702, v704, 2.0).a);
+        v707 = max(v707, @stalk(m, v687, v689, v702, v704, 3.0).a);
+        v707 = max(v707, @stalk(m, v687, v689, v702, v704, 4.0).a);
+        v707 = max(v707, @stalk(m, v687, v689, v702, v704, 5.0).a);
+        v42 = v42 * (1.0 - ((@fall(0.01, 0.12, length((v689 + vec2f(-0.01435381, 0.008074019)))) * v635) * 0.31));
+        let v727 = v707 * v635;
+        v42 = mix(v42, vec3f(0.5989418, 0.325037, 0.1036341), (v727 * 0.92));
       }
     }
   }
-  let v1089 = v39 * 0.85;
-  var v1088 = normalize(mix(ng, v9.xyz, v1089));
-  let v1092 = v223 * v226;
-  let v1093 = v1092 > 0.004;
-  if (v1093) {
-    let v1107 = clamp(((wp.z - 46.64) * 0.128866), 0.0, 1.0);
-    let v1113 = clamp(((wp.z - 54.4) * 0.0862069), 0.0, 1.0);
-    let v1120 = clamp(((wp.z - 66.0) * 0.04545455), 0.0, 1.0);
-    let v1124 = (((v1107 * (1.0 - v1107)) * -2.551546) + ((v1113 * (1.0 - v1113)) * 0.8793103)) + ((v1120 * (1.0 - v1120)) * -0.7227273);
-    let v1094 = (wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65))) / sqrt(((v1124 * v1124) + 1.0));
-    let v1129 = (v1094 - mix(-0.7, 0.7, step(0.0, v1094))) + ((@noise(m, wp.xz, 0.2702703, 0.31, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.075);
-    let v1147 = v1129 * 10.30928;
-    let v1169 = vec3f(@fall(0.035, 0.093, abs(v1129)), (@fall(0.009, 0.055, abs((v1129 - 0.105))) + (@fall(0.0, 0.043, abs((v1129 + 0.125))) * 0.28)), ((v1147 * exp(((v1147 * v1147) * -1.0))) * -1.0)) * (((((smoothstep(0.36, 0.57, ws_tex(m, $noise, vec2f((wp.z * 0.02702703), 0.13), vec2f((p.ddx_pos.z * 0.02702703), 0.0), vec2f((p.ddy_pos.z * 0.02702703), 0.0)).x) * 0.34) + 0.66) * smoothstep(24.0, 31.0, wp.z)) * @fall(95.0, 97.0, wp.z)) * v1092);
-    let v1176 = v1088 + (vec3f((v1169.z * 0.42), 0.0, 0.0) * @fall(16.0, 45.0, length((wp - eye))));
-    v1088 = normalize(v1176);
+  var v730 = normalize(mix(ng, v9.xyz, 0.85));
+  let v733 = v51 * v54;
+  let v734 = v733 > 0.004;
+  if (v734) {
+    let v748 = clamp(((wp.z - 46.64) * 0.128866), 0.0, 1.0);
+    let v754 = clamp(((wp.z - 54.4) * 0.0862069), 0.0, 1.0);
+    let v761 = clamp(((wp.z - 66.0) * 0.04545455), 0.0, 1.0);
+    let v765 = (((v748 * (1.0 - v748)) * -2.551546) + ((v754 * (1.0 - v754)) * 0.8793103)) + ((v761 * (1.0 - v761)) * -0.7227273);
+    let v735 = (wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65))) / sqrt(((v765 * v765) + 1.0));
+    let v770 = (v735 - mix(-0.7, 0.7, step(0.0, v735))) + ((@noise(m, wp.xz, 0.2702703, 0.31, p.ddx_pos.xz, p.ddy_pos.xz).y - 0.5) * 0.075);
+    let v788 = v770 * 10.30928;
+    let v810 = vec3f(@fall(0.035, 0.093, abs(v770)), (@fall(0.009, 0.055, abs((v770 - 0.105))) + (@fall(0.0, 0.043, abs((v770 + 0.125))) * 0.28)), ((v788 * exp(((v788 * v788) * -1.0))) * -1.0)) * (((((smoothstep(0.36, 0.57, ws_tex(m, $noise, vec2f((wp.z * 0.02702703), 0.13), vec2f((p.ddx_pos.z * 0.02702703), 0.0), vec2f((p.ddy_pos.z * 0.02702703), 0.0)).x) * 0.34) + 0.66) * smoothstep(24.0, 31.0, wp.z)) * @fall(95.0, 97.0, wp.z)) * v733);
+    let v817 = v730 + (vec3f((v810.z * 0.42), 0.0, 0.0) * @fall(16.0, 45.0, length((wp - eye))));
+    v730 = normalize(v817);
   }
-  var v1178 = vec3f(0.0);
-  let v1179 = wp.z - 49.14;
-  let v1181 = abs(v1179) < 1.0;
-  let v1184 = abs((wp.x - 227.0)) < 1.5;
-  let v1185 = v1181 && v1184;
-  let v1186 = v1185 && v1093;
-  if (v1186) {
-    let v1187 = ws_tex(m, $noise, (wp.xz * 0.6756757), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625));
-    let v1203 = clamp(((wp.z - 46.64) * 0.128866), 0.0, 1.0);
-    let v1209 = clamp(((wp.z - 54.4) * 0.0862069), 0.0, 1.0);
-    let v1216 = clamp(((wp.z - 66.0) * 0.04545455), 0.0, 1.0);
-    let v1220 = (((v1203 * (1.0 - v1203)) * -2.551546) + ((v1209 * (1.0 - v1209)) * 0.8793103)) + ((v1216 * (1.0 - v1216)) * -0.7227273);
-    let v1240 = ((v1187.y - 0.5) * 0.084) + ((v1187.z - 0.5) * 0.054);
-    let v1190 = ((length(vec2f(((((wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65))) / sqrt(((v1220 * v1220) + 1.0))) + 0.668) + ((ws_tex(m, $noise, ((wp.xz * 0.2702703) + 0.31), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625)).y - 0.5) * 0.075)), (v1179 * 0.273913))) - 0.126) + v1240) + (@fall(0.01, 0.095, abs((v1179 + 0.185))) * 0.048);
-    let v1247 = vec3f(@fall(-0.023, 0.006, v1190), v1190, @fall(0.008, 0.085, (v1190 + (v1240 * 0.42))));
-    let v1254 = wp.xz - vec2f(226.9585, 49.14);
-    let v1257 = normalize(((vec2f(226.9585, 49.14) - eye.xz) + vec2f(0.00001, 0.0)));
-    let v1253 = dot(v1254, v1257) * 2.173913;
-    let v1260 = dot(v1254, vec2f((v1257.y * -1.0), v1257.x)) * 2.173913;
-    let v1265 = (v1253 + (v1260 * 0.28)) + (sin(((v1260 * 19.0) + (v1253 * 5.0))) * 0.026);
-    let v1299 = (mix(vec3f(0.1165758, 0.06381487, 0.1390225), vec3f(0.5989418, 0.3066348, 0.3440257), smoothstep(-0.55, 0.62, v1265)) + (vec3f(1.38, 0.71, 0.24) * ((@fall(0.0, 0.047, abs((v1265 - 0.25))) + (@fall(0.0, 0.022, abs((v1265 - 0.15))) * 0.45)) * @fall(0.025, 0.22, abs((v1260 + 0.08)))))) * (mix(0.12, 1.0, @fall(0.16, 0.94, abs(normalize((eye - wp)).y))) * ((@fall(-0.07, 0.008, v1247.y) * 0.63) + 0.37));
-    v1178 = v1299 * v1247.x;
+  var v819 = vec3f(0.0);
+  let v820 = wp.z - 49.14;
+  let v822 = abs(v820) < 1.0;
+  let v825 = abs((wp.x - 227.0)) < 1.5;
+  let v826 = v822 && v825;
+  let v827 = v826 && v734;
+  if (v827) {
+    let v828 = ws_tex(m, $noise, (wp.xz * 0.6756757), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625));
+    let v844 = clamp(((wp.z - 46.64) * 0.128866), 0.0, 1.0);
+    let v850 = clamp(((wp.z - 54.4) * 0.0862069), 0.0, 1.0);
+    let v857 = clamp(((wp.z - 66.0) * 0.04545455), 0.0, 1.0);
+    let v861 = (((v844 * (1.0 - v844)) * -2.551546) + ((v850 * (1.0 - v850)) * 0.8793103)) + ((v857 * (1.0 - v857)) * -0.7227273);
+    let v881 = ((v828.y - 0.5) * 0.084) + ((v828.z - 0.5) * 0.054);
+    let v831 = ((length(vec2f(((((wp.x - (((228.53 + (smoothstep(46.64, 54.4, wp.z) * -3.3)) + (smoothstep(54.4, 66.0, wp.z) * 1.7)) + (smoothstep(66.0, 88.0, wp.z) * -2.65))) / sqrt(((v861 * v861) + 1.0))) + 0.668) + ((ws_tex(m, $noise, ((wp.xz * 0.2702703) + 0.31), vec2f(0.00390625, 0.0), vec2f(0.0, 0.00390625)).y - 0.5) * 0.075)), (v820 * 0.273913))) - 0.126) + v881) + (@fall(0.01, 0.095, abs((v820 + 0.185))) * 0.048);
+    let v888 = vec3f(@fall(-0.023, 0.006, v831), v831, @fall(0.008, 0.085, (v831 + (v881 * 0.42))));
+    let v895 = wp.xz - vec2f(226.9585, 49.14);
+    let v898 = normalize(((vec2f(226.9585, 49.14) - eye.xz) + vec2f(0.00001, 0.0)));
+    let v894 = dot(v895, v898) * 2.173913;
+    let v901 = dot(v895, vec2f((v898.y * -1.0), v898.x)) * 2.173913;
+    let v906 = (v894 + (v901 * 0.28)) + (sin(((v901 * 19.0) + (v894 * 5.0))) * 0.026);
+    v819 = ((mix(vec3f(0.1165758, 0.06381487, 0.1390225), vec3f(0.5989418, 0.3066348, 0.3440257), smoothstep(-0.55, 0.62, v906)) + (vec3f(1.38, 0.71, 0.24) * ((@fall(0.0, 0.047, abs((v906 - 0.25))) + (@fall(0.0, 0.022, abs((v906 - 0.15))) * 0.45)) * @fall(0.025, 0.22, abs((v901 + 0.08)))))) * (mix(0.12, 1.0, @fall(0.16, 0.94, abs(normalize((eye - wp)).y))) * ((@fall(-0.07, 0.008, v888.y) * 0.63) + 0.37))) * v888.x;
   }
-  let v1301 = v1088;
-  var v1302 = vec3f(0.0);
-  let v1306 = (v1301.y * 0.5) + 0.5;
-  var v1304 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v1306 * v1306) * ((v1306 * -2.0) + 3.0)));
-  var v1312 = 0.0;
-  let v1317 = normalize(v9.xyz);
-  let v1319 = length((wp - eye));
-  let v1321 = smoothstep(45.0, 170.0, v1319) * 0.4;
-  let v1323 = normalize(mix(v1301, v1317, v1321));
-  let v1316 = dot(v1323, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v1334 = @fall(0.5, 0.85, v1301.y);
-  v1302 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(dot(v1301, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.0) / max(dot(v1317, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v1321)) * v1334;
-  v1312 = smoothstep(-0.15, 0.8, v1316);
-  v1304 = v1304 * @tint(vec3f(0.48, 0.56, 0.78), (v1334 * @fall(-0.35, 0.25, v1316)));
-  v1304 = v1304 * (((dot(v1323, vec3f(-0.2, 0.25, -0.95)) * v1334) * 0.6) + 1.0);
-  v1304 = v1304 * @tint(vec3f(0.52, 0.9, 1.34), (v1092 * smoothstep(0.7, 0.95, ng.y)));
-  let v1369 = (dot(v1301, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
-  var v1366 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1369 * v1369));
-  v1366 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v1312);
-  let v1373 = smoothstep(0.0, 0.1, p.extra.z);
-  let v1374 = 1.0 - p.extra.z;
-  v1366 = v1366 * vec3f((((v1373 * v1374) * v1374) * 5.5));
-  let v1383 = (dot(v1301, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
-  let v1391 = v1304 * (p.extra.z + ((v1373 * 0.5) * v1374));
-  v1302 = v1302 + (((v1391 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v1383 * v1383)) * (1.0 - v1373))) * 1.8);
-  v1302 = v1302 + v1366;
-  v1302 = v1302 + vec3f(0.03637973, 0.01774621, 0.012866);
-  var v1398 = vec3f(0.0);
-  let v1399 = max(dot(v1301, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
-  let v1404 = v1399 > 0.0;
-  if (v1404) {
-    let v1417 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
-    v1398 = ((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * vec3f(4.6895, 3.1295, 1.992)) * v1399) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1417, vec2f(-0.8715755, 0.4902612)), dot(v1417, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v1319)) * 0.5));
+  let v942 = v730;
+  var v943 = vec3f(0.0);
+  let v947 = (v942.y * 0.5) + 0.5;
+  var v945 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v947 * v947) * ((v947 * -2.0) + 3.0)));
+  var v953 = 0.0;
+  let v958 = normalize(v9.xyz);
+  let v960 = length((wp - eye));
+  let v962 = smoothstep(45.0, 170.0, v960) * 0.4;
+  let v964 = normalize(mix(v942, v958, v962));
+  let v957 = dot(v964, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v975 = @fall(0.5, 0.85, v942.y);
+  v943 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(dot(v942, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.0) / max(dot(v958, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v962)) * v975;
+  v953 = smoothstep(-0.15, 0.8, v957);
+  v945 = v945 * @tint(vec3f(0.48, 0.56, 0.78), (v975 * @fall(-0.35, 0.25, v957)));
+  v945 = v945 * (((dot(v964, vec3f(-0.2, 0.25, -0.95)) * v975) * 0.6) + 1.0);
+  v945 = v945 * @tint(vec3f(0.52, 0.9, 1.34), v733);
+  let v1006 = (dot(v942, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
+  var v1003 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1006 * v1006));
+  v1003 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v953);
+  let v1010 = smoothstep(0.0, 0.1, p.extra.z);
+  let v1011 = 1.0 - p.extra.z;
+  v1003 = v1003 * vec3f((((v1010 * v1011) * v1011) * 5.5));
+  let v1020 = (dot(v942, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
+  let v1028 = v945 * (p.extra.z + ((v1010 * 0.5) * v1011));
+  v943 = v943 + (((v1028 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v1020 * v1020)) * (1.0 - v1010))) * 1.8);
+  v943 = v943 + v1003;
+  v943 = v943 + vec3f(0.03637973, 0.01774621, 0.012866);
+  var v1035 = vec3f(0.0);
+  let v1036 = max(dot(v942, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
+  let v1041 = v1036 > 0.0;
+  if (v1041) {
+    let v1054 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
+    v1035 = ((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * vec3f(4.6895, 3.1295, 1.992)) * v1036) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1054, vec2f(-0.8715755, 0.4902612)), dot(v1054, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v960)) * 0.5));
   }
-  let v1432 = v214.xyz;
-  let v1433 = v1302 * vec4f(p.col.a, 0.3, (p.uv.x * 0.003921569), p.extra.x).x;
-  let v1435 = (v1433 + p.col.rgb) + v1398;
-  let v1437 = (v1432 * v1435) + v1178;
-  return v1437;
+  let v1069 = v42.xyz;
+  let v1070 = v943 * v282.x;
+  let v1072 = (v1070 + p.col.rgb) + v1035;
+  let v1074 = (v1069 * v1072) + v819;
+  return v1074;
 }` },
   under: { textures: ["detail","noise","strata"], code: `fn @noise(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $noise, q * s + o, x * s, y * s); }
 fn @fall(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }
 fn @tint(c: vec3f, k: f32) -> vec3f { return (c - 1.0) * k + 1.0; }
 fn @detail(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $detail, q * s + o, x * s, y * s); }
 fn @die(x: f32) -> f32 { return fract(sin(x) * 43758.5453); }
+struct @stone_out { a: f32, b: f32, c: vec2f, d: f32 }
+fn @stone(m: MaterialRow, a0: vec2f, a1: vec2f, a2: f32, a3: f32, a4: f32, a5: f32, a6: f32) -> @stone_out {
+  let v0 = vec2f(((a0.x * a3) - (a0.y * a4)), ((a0.x * a4) + (a0.y * a3))) / a2;
+  let v9 = floor(v0.y);
+  let v11 = v0.x + @die(((v9 * 12.9898) + ((a5 + 5.0) * 37.719)));
+  let v18 = floor(v11);
+  let v23 = (v18 * 12.9898) + (v9 * 78.233);
+  let v20 = @die((v23 + (a5 * 37.719)));
+  let v27 = @die((v23 + ((a5 + 1.0) * 37.719)));
+  let v32 = @die((v23 + ((a5 + 2.0) * 37.719)));
+  let v37 = (v20 * 0.24) + 0.2;
+  let v40 = (vec2f((v11 - v18), (v0.y - v9)) - 0.5) - ((vec2f(v27, v32) - 0.5) * (0.96 - (v37 * 2.0)));
+  let v52 = v27 * 6.283;
+  let v51 = cos(v52);
+  let v54 = sin(v52);
+  let v56 = vec2f(((v40.x * v51) + (v40.y * v54)), ((v40.y * v51) - (v40.x * v54)));
+  let v73 = v40 + (vec2f(((a1.x * a3) - (a1.y * a4)), ((a1.x * a4) + (a1.y * a3))) * 0.11);
+  let v64 = vec2f(((v73.x * v51) + (v73.y * v54)), ((v73.y * v51) - (v73.x * v54)));
+  var v81 = vec3f(-9.0, 0.0, 0.0);
+  var v82 = -9.0;
+  let v85 = v20 * 5.0;
+  let v83 = v37 * ((fract(((v32 * 3.7) + v85)) * 0.42) + 0.58);
+  let v91 = dot(v56, vec2f(0.9800666, 0.1986693)) / v83;
+  let v95 = v91 > -9.0;
+  v81 = select(vec3f(-9.0, 0.0, 0.0), vec3f(v91, 0.9800666, 0.1986693), v95);
+  v82 = max(-9.0, (dot(v64, vec2f(0.9800666, 0.1986693)) / v83));
+  let v100 = v37 * ((fract(((v32 * 6.0) + v85)) * 0.42) + 0.58);
+  let v107 = dot(v56, vec2f(0.5763019, 0.8172369)) / v100;
+  let v111 = v107 > v81.x;
+  v81 = select(v81, vec3f(v107, 0.5763019, 0.8172369), v111);
+  v82 = max(v82, (dot(v64, vec2f(0.5763019, 0.8172369)) / v100));
+  let v116 = v37 * ((fract(((v32 * 8.3) + v85)) * 0.42) + 0.58);
+  let v123 = dot(v56, vec2f(-0.8636185, 0.5041459)) / v116;
+  let v127 = v123 > v81.x;
+  v81 = select(v81, vec3f(v123, -0.8636185, 0.5041459), v127);
+  v82 = max(v82, (dot(v64, vec2f(-0.8636185, 0.5041459)) / v116));
+  let v132 = v37 * ((fract(((v32 * 10.6) + v85)) * 0.42) + 0.58);
+  let v139 = dot(v56, vec2f(-0.5585104, -0.8294975)) / v132;
+  let v143 = v139 > v81.x;
+  v81 = select(v81, vec3f(v139, -0.5585104, -0.8294975), v143);
+  v82 = max(v82, (dot(v64, vec2f(-0.5585104, -0.8294975)) / v132));
+  let v148 = v37 * ((fract(((v32 * 12.9) + v85)) * 0.42) + 0.58);
+  let v155 = dot(v56, vec2f(0.06396732, -0.997952)) / v148;
+  let v159 = v155 > v81.x;
+  v81 = select(v81, vec3f(v155, 0.06396732, -0.997952), v159);
+  v82 = max(v82, (dot(v64, vec2f(0.06396732, -0.997952)) / v148));
+  let v164 = step(fract((v20 * 7.3)), a6);
+  let v169 = @fall(0.96, 1.03, v81.x);
+  let v168 = v164 * v169;
+  let v171 = (fract(((v32 * 5.3) + v27)) * 0.56) + 0.3;
+  let v177 = smoothstep((v171 - 0.03), (v171 + 0.03), v81.x);
+  let v185 = v81.y * v51;
+  let v186 = v81.z * v54;
+  let v188 = v81.y * v54;
+  let v189 = v81.z * v51;
+  let v181 = mix(((vec2f(v20, v32) - 0.5) * 0.6), (vec2f((v185 - v186), (v188 + v189)) * ((v171 * 0.55) + 0.25)), v177);
+  let v203 = @fall(0.85, 1.15, v82);
+  return @stone_out(v168, v27, vec2f(((v181.x * a3) + (v181.y * a4)), ((v181.y * a3) - (v181.x * a4))), ((v164 * v203) * (1.0 - v168)));
+}
 fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f) -> vec3f {
   var v738 = vec3f(0.0);
   var v39 = 0.0;
@@ -2300,73 +2460,90 @@ fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f
         let v980 = clamp(v889.w, 0.0, 0.5);
         v189 = v189 * ((1.0 + (v977 * 0.9)) - (v980 * 0.9));
       }
+      let v984 = p.dist < 11.0;
+      let v985 = v28 > 0.6;
+      let v986 = v984 && v985;
+      let v987 = v986 && v887;
+      if (v987) {
+        let v990 = @fall(6.0, 11.0, p.dist) * v39;
+        let v988 = v990 * smoothstep(0.55, 0.8, ng.y);
+        let v993 = v852 * smoothstep(0.8, 0.93, v28);
+        v189 = v189 * ((((dot(@noise(m, wp.xz, 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6)) - dot(@noise(m, (wp.xz + vec2f(-0.01394521, 0.00784418)), 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6))) * ((v993 * 1.1) + 0.45)) * v988) + 1.0);
+        let v1008 = v993 > 0.02;
+        if (v1008) {
+          let v1009 = @stone(m, wp.xz, vec2f(-0.8715755, 0.4902612), 0.12, 0.8775826, 0.4794255, 71.0, (v993 * 0.6));
+          v189 = v189 * (((v1009.d * v988) * -0.42) + 1.0);
+          let v1018 = v189 * mix(vec3f(0.72, 0.68, 0.74), vec3f(1.26, 1.24, 1.2), v1009.b);
+          v189 = mix(v189, (v1018 * ((dot(v1009.c, vec2f(-0.8715755, 0.4902612)) * 0.9) + 1.0)), (v1009.a * v988));
+        }
+      }
     }
   }
-  let v994 = v39 * 0.85;
-  let v998 = normalize(mix(ng, v9.xyz, v994));
-  var v999 = vec3f(0.0);
-  let v1003 = (v998.y * 0.5) + 0.5;
-  var v1001 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v1003 * v1003) * ((v1003 * -2.0) + 3.0)));
-  var v1009 = 0.0;
-  var v1012 = vec3f(1.0);
-  let v1014 = normalize(v9.xyz);
-  let v1018 = smoothstep(45.0, 170.0, length((wp - eye))) * 0.4;
-  let v1020 = normalize(mix(v998, v1014, v1018));
-  let v1013 = dot(v1020, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v1031 = @fall(0.5, 0.85, v998.y);
-  v999 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(dot(v998, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.0) / max(dot(v1014, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v1018)) * v1031;
-  v1009 = smoothstep(-0.15, 0.8, v1013);
-  v1001 = v1001 * @tint(vec3f(0.48, 0.56, 0.78), (v1031 * @fall(-0.35, 0.25, v1013)));
-  let v1040 = @fall(80.0, 150.0, wp.y);
-  v1012 = @tint(vec3f(0.22, 0.62, 1.6), ((v1031 * @fall(-0.2, 0.45, v1013)) * v1040));
-  v1001 = v1001 * v1012;
-  let v1047 = normalize(mix(v998, v1014, (v1018 * 0.6)));
-  let v1044 = max(dot(v1047, vec3f(0.9, 0.12, 0.42)), (dot(v1047, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v104 * 0.3);
-  v999 = v999 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v1044)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v1044)) * ((v104 * 1.1) + 1.0)) * ((v1031 * v1040) * smoothstep(0.0, 0.12, p.extra.z)));
-  v1001 = v1001 * (((dot(v1020, vec3f(-0.2, 0.25, -0.95)) * v1031) * 0.6) + 1.0);
-  let v1077 = (dot(v998, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
-  var v1074 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1077 * v1077));
-  v1074 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v1009);
-  let v1081 = smoothstep(0.0, 0.1, p.extra.z);
-  let v1082 = 1.0 - p.extra.z;
-  let v1086 = (((v1081 * v1082) * v1082) * 5.5) * v1012;
-  v1074 = v1074 * v1086;
-  let v1091 = (dot(v998, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
-  let v1092 = v1091 * v1091;
-  let v1094 = 1.0 - v1081;
-  var v1088 = mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), v1092) * v1094;
-  let v1098 = abs((wp.x - 323.0));
-  let v1099 = v1098 < 34.0;
-  let v1100 = wp.z > 465.0;
-  let v1101 = v1099 && v1100;
-  let v1102 = v353 > 2.0;
-  let v1103 = v1101 && v1102;
-  let v1104 = v353 < 3.0;
-  let v1105 = v1103 && v1104;
-  let v1106 = select(v353, 3.0, v1105);
-  let v1118 = max(((@fall(0.2, 0.6, (v1106 - 2.0)) * smoothstep(7.0, 24.0, v129)) * @fall(55.0, 70.0, wp.y)), (@fall(0.2, 0.6, abs((v1106 - 3.0))) * @fall(97.0, 113.0, wp.y)));
-  v1088 = v1088 + ((mix(vec3f(0.045, 0.06, 0.14), vec3f(0.24, 0.31, 0.6), v1092) * v1118) * v1094);
-  v1088 = v1088 + ((mix(vec3f(0.07, 0.075, 0.15), vec3f(0.42, 0.44, 0.78), v1091) * ((v1118 * max(@fall(2.4, 2.6, v353), (smoothstep(460.0, 470.0, wp.z) * @fall(34.0, 37.0, v1098)))) * smoothstep(12.0, 30.0, v1098))) * v1094);
-  v1088 = v1088 + ((((mix(vec3f(0.8, 0.44, 0.52), vec3f(1.25, 0.72, 0.8), v1091) * ((v95.w * 0.7) + 0.65)) / max(v95.x, 0.16)) * ((smoothstep(2.6, 2.85, v353) * @fall(3.1, 3.35, v353)) * smoothstep(1.08, 1.25, length(((wp - vec3f(322.0, 28.0, 454.0)) / vec3f(32.0, 13.0, 25.0)))))) * v1094);
-  let v1154 = v1001 * (p.extra.z + ((v1081 * 0.5) * v1082));
-  let v1156 = (v1154 + vec3f(0.01, 0.009, 0.016)) + v1088;
-  v999 = v999 + (v1156 * 1.8);
-  v999 = v999 + v1074;
-  let v1160 = vec3f(0.03637973, 0.01774621, 0.012866) * v1012;
-  v999 = v999 + v1160;
-  var v1162 = vec3f(0.0);
-  let v1163 = max(dot(v998, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
-  let v1168 = v1163 > 0.0;
-  if (v1168) {
-    v1162 = ((((vec3f(0.6, 0.7, 1.1) * (1.0 - p.sun)) * p.extra.w) + p.sun) * vec3f(4.6895, 3.1295, 1.992)) * v1163;
+  let v1034 = v39 * 0.85;
+  let v1038 = normalize(mix(ng, v9.xyz, v1034));
+  var v1039 = vec3f(0.0);
+  let v1043 = (v1038.y * 0.5) + 0.5;
+  var v1041 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v1043 * v1043) * ((v1043 * -2.0) + 3.0)));
+  var v1049 = 0.0;
+  var v1052 = vec3f(1.0);
+  let v1054 = normalize(v9.xyz);
+  let v1058 = smoothstep(45.0, 170.0, length((wp - eye))) * 0.4;
+  let v1060 = normalize(mix(v1038, v1054, v1058));
+  let v1053 = dot(v1060, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v1071 = @fall(0.5, 0.85, v1038.y);
+  v1039 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(dot(v1038, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.0) / max(dot(v1054, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v1058)) * v1071;
+  v1049 = smoothstep(-0.15, 0.8, v1053);
+  v1041 = v1041 * @tint(vec3f(0.48, 0.56, 0.78), (v1071 * @fall(-0.35, 0.25, v1053)));
+  let v1080 = @fall(80.0, 150.0, wp.y);
+  v1052 = @tint(vec3f(0.22, 0.62, 1.6), ((v1071 * @fall(-0.2, 0.45, v1053)) * v1080));
+  v1041 = v1041 * v1052;
+  let v1087 = normalize(mix(v1038, v1054, (v1058 * 0.6)));
+  let v1084 = max(dot(v1087, vec3f(0.9, 0.12, 0.42)), (dot(v1087, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v104 * 0.3);
+  v1039 = v1039 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v1084)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v1084)) * ((v104 * 1.1) + 1.0)) * ((v1071 * v1080) * smoothstep(0.0, 0.12, p.extra.z)));
+  v1041 = v1041 * (((dot(v1060, vec3f(-0.2, 0.25, -0.95)) * v1071) * 0.6) + 1.0);
+  let v1117 = (dot(v1038, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
+  var v1114 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1117 * v1117));
+  v1114 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v1049);
+  let v1121 = smoothstep(0.0, 0.1, p.extra.z);
+  let v1122 = 1.0 - p.extra.z;
+  let v1126 = (((v1121 * v1122) * v1122) * 5.5) * v1052;
+  v1114 = v1114 * v1126;
+  let v1131 = (dot(v1038, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
+  let v1132 = v1131 * v1131;
+  let v1134 = 1.0 - v1121;
+  var v1128 = mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), v1132) * v1134;
+  let v1138 = abs((wp.x - 323.0));
+  let v1139 = v1138 < 34.0;
+  let v1140 = wp.z > 465.0;
+  let v1141 = v1139 && v1140;
+  let v1142 = v353 > 2.0;
+  let v1143 = v1141 && v1142;
+  let v1144 = v353 < 3.0;
+  let v1145 = v1143 && v1144;
+  let v1146 = select(v353, 3.0, v1145);
+  let v1158 = max(((@fall(0.2, 0.6, (v1146 - 2.0)) * smoothstep(7.0, 24.0, v129)) * @fall(55.0, 70.0, wp.y)), (@fall(0.2, 0.6, abs((v1146 - 3.0))) * @fall(97.0, 113.0, wp.y)));
+  v1128 = v1128 + ((mix(vec3f(0.045, 0.06, 0.14), vec3f(0.24, 0.31, 0.6), v1132) * v1158) * v1134);
+  v1128 = v1128 + ((mix(vec3f(0.07, 0.075, 0.15), vec3f(0.42, 0.44, 0.78), v1131) * ((v1158 * max(@fall(2.4, 2.6, v353), (smoothstep(460.0, 470.0, wp.z) * @fall(34.0, 37.0, v1138)))) * smoothstep(12.0, 30.0, v1138))) * v1134);
+  v1128 = v1128 + ((((mix(vec3f(0.8, 0.44, 0.52), vec3f(1.25, 0.72, 0.8), v1131) * ((v95.w * 0.7) + 0.65)) / max(v95.x, 0.16)) * ((smoothstep(2.6, 2.85, v353) * @fall(3.1, 3.35, v353)) * smoothstep(1.08, 1.25, length(((wp - vec3f(322.0, 28.0, 454.0)) / vec3f(32.0, 13.0, 25.0)))))) * v1134);
+  let v1194 = v1041 * (p.extra.z + ((v1121 * 0.5) * v1122));
+  let v1196 = (v1194 + vec3f(0.01, 0.009, 0.016)) + v1128;
+  v1039 = v1039 + (v1196 * 1.8);
+  v1039 = v1039 + v1114;
+  let v1200 = vec3f(0.03637973, 0.01774621, 0.012866) * v1052;
+  v1039 = v1039 + v1200;
+  var v1202 = vec3f(0.0);
+  let v1203 = max(dot(v1038, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
+  let v1208 = v1203 > 0.0;
+  if (v1208) {
+    v1202 = ((((vec3f(0.6, 0.7, 1.1) * (1.0 - p.sun)) * p.extra.w) + p.sun) * vec3f(4.6895, 3.1295, 1.992)) * v1203;
   }
-  let v1175 = v189.xyz;
-  let v1176 = v0 * 0.6;
-  let v1179 = v999 * v95.x;
-  let v1181 = (v1179 + p.col.rgb) + v1162;
-  let v1183 = vec3f(0.3111805, 0.4368128, 0.7969165) * v0;
-  let v1185 = (v1183 * 0.05) + v738;
-  return ((v1175 * (1.0 - v1176)) * v1181) + v1185;
+  let v1215 = v189.xyz;
+  let v1216 = v0 * 0.6;
+  let v1219 = v1039 * v95.x;
+  let v1221 = (v1219 + p.col.rgb) + v1202;
+  let v1223 = vec3f(0.3111805, 0.4368128, 0.7969165) * v0;
+  let v1225 = (v1223 * 0.05) + v738;
+  return ((v1215 * (1.0 - v1216)) * v1221) + v1225;
 }` },
   channel: { textures: ["cloud","detail","noise","strata"], code: `fn @noise(m: MaterialRow, q: vec2f, s: f32, o: f32, x: vec2f, y: vec2f) -> vec4f { return ws_tex(m, $noise, q * s + o, x * s, y * s); }
 fn @fall(a: f32, b: f32, x: f32) -> f32 { return 1.0 - smoothstep(a, b, x); }
@@ -2657,74 +2834,91 @@ fn @look(p: PixelIn, m: MaterialRow, wp: vec3f, eye: vec3f, sn: vec3f, ng: vec3f
         let v858 = clamp(v764.w, 0.0, 0.5);
         v400 = v400 * ((1.0 + (v855 * 0.9)) - (v858 * 0.9));
       }
+      let v862 = p.dist < 11.0;
+      let v863 = v28 > 0.6;
+      let v864 = v862 && v863;
+      if (v864) {
+        let v867 = @fall(6.0, 11.0, p.dist) * v39;
+        let v865 = v867 * smoothstep(0.55, 0.8, ng.y);
+        let v873 = 1.0 - v403;
+        let v870 = (v714 * smoothstep(0.8, 0.93, v28)) * v873;
+        v400 = v400 * ((((dot(@noise(m, wp.xz, 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6)) - dot(@noise(m, (wp.xz + vec2f(-0.01394521, 0.00784418)), 1.052632, 0.0, p.ddx_pos.xz, p.ddy_pos.xz).yz, vec2f(0.4, 0.6))) * ((v870 * 1.1) + 0.45)) * v865) + 1.0);
+        let v887 = v870 > 0.02;
+        if (v887) {
+          let v888 = @stone(m, wp.xz, vec2f(-0.8715755, 0.4902612), 0.12, 0.8775826, 0.4794255, 71.0, (v870 * 0.6));
+          v400 = v400 * (((v888.d * v865) * -0.42) + 1.0);
+          let v897 = v400 * mix(vec3f(0.72, 0.68, 0.74), vec3f(1.26, 1.24, 1.2), v888.b);
+          v400 = mix(v400, (v897 * ((dot(v888.c, vec2f(-0.8715755, 0.4902612)) * 0.9) + 1.0)), (v888.a * v865));
+        }
+      }
     }
   }
-  let v873 = wp.y < 10.8;
-  if (v873) {
-    let v881 = 1.0 - v39;
-    v400 = mix(v400, (mix(vec3f(0.08690125, 0.05112205, 0.03287592), vec3f(0.2590273, 0.1767743, 0.1011452), ((v26 * 0.4) + 0.34)) * mix(0.55, 1.0, smoothstep(4.0, 9.0, wp.y))), (@fall(8.5, 10.8, wp.y) * v881));
+  let v914 = wp.y < 10.8;
+  if (v914) {
+    let v922 = 1.0 - v39;
+    v400 = mix(v400, (mix(vec3f(0.08690125, 0.05112205, 0.03287592), vec3f(0.2590273, 0.1767743, 0.1011452), ((v26 * 0.4) + 0.34)) * mix(0.55, 1.0, smoothstep(4.0, 9.0, wp.y))), (@fall(8.5, 10.8, wp.y) * v922));
   }
-  let v886 = v39 * 0.85;
-  var v885 = normalize(mix(ng, v9.xyz, v886));
-  let v889 = abs(v2.x);
-  let v890 = abs(v2.y);
-  let v892 = (v889 + v890) > 0.002;
-  if (v892) {
-    let v893 = v885.x * -1.0;
-    let v894 = vec3f(v885.z, 0.0, v893);
-    let v896 = normalize((v894 + vec3f(0.0001, 0.0, 0.0)));
-    let v897 = v896 * v2.x;
-    let v898 = v885 + v897;
-    let v899 = cross(v885, v896);
-    let v900 = v899 * v2.y;
-    v885 = normalize((v898 + v900));
+  let v927 = v39 * 0.85;
+  var v926 = normalize(mix(ng, v9.xyz, v927));
+  let v930 = abs(v2.x);
+  let v931 = abs(v2.y);
+  let v933 = (v930 + v931) > 0.002;
+  if (v933) {
+    let v934 = v926.x * -1.0;
+    let v935 = vec3f(v926.z, 0.0, v934);
+    let v937 = normalize((v935 + vec3f(0.0001, 0.0, 0.0)));
+    let v938 = v937 * v2.x;
+    let v939 = v926 + v938;
+    let v940 = cross(v926, v937);
+    let v941 = v940 * v2.y;
+    v926 = normalize((v939 + v941));
   }
-  let v904 = v885;
-  var v905 = vec3f(0.0);
-  let v909 = (v904.y * 0.5) + 0.5;
-  var v907 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v909 * v909) * ((v909 * -2.0) + 3.0)));
-  var v915 = 0.0;
-  var v918 = vec3f(1.0);
-  let v920 = normalize(v9.xyz);
-  let v922 = length((wp - eye));
-  let v924 = smoothstep(45.0, 170.0, v922) * 0.4;
-  let v926 = normalize(mix(v904, v920, v924));
-  let v919 = dot(v926, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v929 = dot(v904, vec3f(-0.9800037, 0.1960007, -0.03430013));
-  let v937 = @fall(0.5, 0.85, v904.y);
-  v905 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(v929, 0.0) / max(dot(v920, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v924)) * v937;
-  v915 = smoothstep(-0.15, 0.8, v919);
-  v907 = v907 * @tint(vec3f(0.48, 0.56, 0.78), (v937 * @fall(-0.35, 0.25, v919)));
-  let v946 = @fall(80.0, 150.0, wp.y);
-  v918 = @tint(vec3f(0.22, 0.62, 1.6), ((v937 * @fall(-0.2, 0.45, v919)) * v946));
-  v907 = v907 * v918;
-  let v953 = normalize(mix(v904, v920, (v924 * 0.6)));
-  let v950 = max(dot(v953, vec3f(0.9, 0.12, 0.42)), (dot(v953, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v103 * 0.3);
-  v905 = v905 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v950)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v950)) * ((v103 * 1.1) + 1.0)) * ((v937 * v946) * smoothstep(0.0, 0.12, p.extra.z)));
-  v907 = v907 * (((dot(v926, vec3f(-0.2, 0.25, -0.95)) * v937) * 0.6) + 1.0);
-  let v983 = (dot(v904, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
-  var v980 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v983 * v983));
-  v980 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v915);
-  let v987 = smoothstep(0.0, 0.1, p.extra.z);
-  let v988 = 1.0 - p.extra.z;
-  let v992 = (((v987 * v988) * v988) * 5.5) * v918;
-  v980 = v980 * v992;
-  let v997 = (dot(v904, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
-  let v1005 = v907 * (p.extra.z + ((v987 * 0.5) * v988));
-  v905 = v905 + (((v1005 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v997 * v997)) * (1.0 - v987))) * 1.8);
-  v905 = v905 + v980;
-  let v1011 = vec3f(0.03637973, 0.01774621, 0.012866) * v918;
-  v905 = v905 + v1011;
-  var v1013 = vec3f(0.0);
-  let v1014 = max(dot(v904, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
-  let v1019 = v1014 > 0.0;
-  if (v1019) {
-    let v1038 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
-    v1013 = (((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * @tint(vec3f(0.22, 0.6, 1.5), ((@fall(0.15, 0.65, v929) * @fall(0.35, 0.7, v904.y)) * v946))) * vec3f(4.6895, 3.1295, 1.992)) * v1014) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1038, vec2f(-0.8715755, 0.4902612)), dot(v1038, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v922)) * 0.5));
+  let v945 = v926;
+  var v946 = vec3f(0.0);
+  let v950 = (v945.y * 0.5) + 0.5;
+  var v948 = mix(vec3f(0.7, 0.31, 0.23), vec3f(0.62, 0.41, 0.54), ((v950 * v950) * ((v950 * -2.0) + 3.0)));
+  var v956 = 0.0;
+  var v959 = vec3f(1.0);
+  let v961 = normalize(v9.xyz);
+  let v963 = length((wp - eye));
+  let v965 = smoothstep(45.0, 170.0, v963) * 0.4;
+  let v967 = normalize(mix(v945, v961, v965));
+  let v960 = dot(v967, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v970 = dot(v945, vec3f(-0.9800037, 0.1960007, -0.03430013));
+  let v978 = @fall(0.5, 0.85, v945.y);
+  v946 = ((vec3f(5.3, 3.1, 1.28) * v9.w) * mix(clamp((max(v970, 0.0) / max(dot(v961, vec3f(-0.9800037, 0.1960007, -0.03430013)), 0.12)), 0.0, 2.0), 1.0, v965)) * v978;
+  v956 = smoothstep(-0.15, 0.8, v960);
+  v948 = v948 * @tint(vec3f(0.48, 0.56, 0.78), (v978 * @fall(-0.35, 0.25, v960)));
+  let v987 = @fall(80.0, 150.0, wp.y);
+  v959 = @tint(vec3f(0.22, 0.62, 1.6), ((v978 * @fall(-0.2, 0.45, v960)) * v987));
+  v948 = v948 * v959;
+  let v994 = normalize(mix(v945, v961, (v965 * 0.6)));
+  let v991 = max(dot(v994, vec3f(0.9, 0.12, 0.42)), (dot(v994, vec3f(0.42, -0.1, 0.9)) * @fall(40.0, 60.0, length((wp.xz - vec2f(256.0, 186.0)))))) + (v103 * 0.3);
+  v946 = v946 + ((mix((vec3f(1.7, 1.25, 1.15) * smoothstep(0.44, 0.72, v991)), vec3f(3.3, 2.3, 1.35), smoothstep(0.72, 0.98, v991)) * ((v103 * 1.1) + 1.0)) * ((v978 * v987) * smoothstep(0.0, 0.12, p.extra.z)));
+  v948 = v948 * (((dot(v967, vec3f(-0.2, 0.25, -0.95)) * v978) * 0.6) + 1.0);
+  let v1024 = (dot(v945, vec3f(-0.8197172, 0.3397925, 0.4610909)) * 0.5) + 0.5;
+  var v1021 = mix(vec3f(0.34, 0.2, 0.36), vec3f(1.5, 0.76, 0.52), (v1024 * v1024));
+  v1021 = mix(vec3f(0.24, 0.17, 0.38), vec3f(2.4, 1.36, 0.74), v956);
+  let v1028 = smoothstep(0.0, 0.1, p.extra.z);
+  let v1029 = 1.0 - p.extra.z;
+  let v1033 = (((v1028 * v1029) * v1029) * 5.5) * v959;
+  v1021 = v1021 * v1033;
+  let v1038 = (dot(v945, vec3f(0.62, -0.45, 0.64)) * 0.5) + 0.5;
+  let v1046 = v948 * (p.extra.z + ((v1028 * 0.5) * v1029));
+  v946 = v946 + (((v1046 + vec3f(0.01, 0.009, 0.016)) + (mix(vec3f(0.05, 0.03, 0.13), vec3f(0.12, 0.095, 0.21), (v1038 * v1038)) * (1.0 - v1028))) * 1.8);
+  v946 = v946 + v1021;
+  let v1052 = vec3f(0.03637973, 0.01774621, 0.012866) * v959;
+  v946 = v946 + v1052;
+  var v1054 = vec3f(0.0);
+  let v1055 = max(dot(v945, vec3f(-0.8443419, 0.2480254, 0.4749423)), 0.0) * smoothstep(0.0, 0.03, p.extra.z);
+  let v1060 = v1055 > 0.0;
+  if (v1060) {
+    let v1079 = (wp.xz + (vec2f(-3.404255, 1.914894) * (700.0 - wp.y))) * 0.003846154;
+    v1054 = (((((((vec3f(0.6, 0.7, 1.1) * mix(1.0, 0.45, smoothstep(0.5, 0.85, p.extra.z))) * (1.0 - p.sun)) * p.extra.w) + p.sun) * @tint(vec3f(0.22, 0.6, 1.5), ((@fall(0.15, 0.65, v970) * @fall(0.35, 0.7, v945.y)) * v987))) * vec3f(4.6895, 3.1295, 1.992)) * v1055) * (1.0 - (mix(0.22, smoothstep(0.52, 0.68, ws_tex(m, $cloud, ((vec2f(dot(v1079, vec2f(-0.8715755, 0.4902612)), dot(v1079, vec2f(-0.4902612, -0.8715755))) * vec2f(0.42, 0.6)) + vec2f((p.time * 0.006), 0.31)), vec2f(0.0), vec2f(0.0)).x), @fall(150.0, 240.0, v963)) * 0.5));
   }
-  let v1053 = v400.xyz;
-  let v1054 = v905 * v94.x;
-  let v1056 = (v1054 + p.col.rgb) + v1013;
-  return v1053 * v1056;
+  let v1094 = v400.xyz;
+  let v1095 = v946 * v94.x;
+  let v1097 = (v1095 + p.col.rgb) + v1054;
+  return v1094 * v1097;
 }` },
 };

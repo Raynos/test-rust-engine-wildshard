@@ -8,7 +8,7 @@ import { openRoom, type Patch } from '../../../tools/tsl/room.ts';
 import * as T from '../../../tools/tsl/tsl.ts';
 
 /** What a shader is written for: which ground, how it lies, and what the points know of it. `no`: parts it does without. */
-interface Place { name: string; up: T.Range; steep: T.Range; mat: T.Range; high: T.Range; sky?: T.Range; street?: boolean; hollow?: boolean; soils?: string[]; no?: string[] }
+interface Place { name: string; up: T.Range; steep: T.Range; mat: T.Range; high: T.Range; sky?: T.Range; street?: boolean; straw?: boolean; hollow?: boolean; soils?: string[]; no?: string[] }
 const place = (): Place => (globalThis as any).place;
 const from = resolve(process.argv[2]), three = resolve(import.meta.dirname, '../node_modules/three/build/three.module.js');
 
@@ -38,6 +38,9 @@ openRoom(`${from}/src`, three, {
     ['const upOf = (n: any) => mix(n.y, normalize(vSn).y, 0.85);', 'const upOf = (n: any) => mix(n.y, vSn.y, 0.85);'], ['const sn = normalize(vSn).toVar();', 'const sn = vSn;'], ['mix(n, normalize(vSn), flatness.mul(0.85))', 'mix(n, vSn, flatness.mul(0.85))'],
     ['const gd = length(wp.sub(cameraPosition)).toVar();', 'const gd = attribute("away", "float");'], ['smoothstep(5, 9, overGround(wp, n)).mul(0.75).add(0.25).toVar()', 'attribute("loud", "float")'],
     ...Object.entries(PARTS).map(([name, text]) => [text, `if (!(globalThis as any).without('${name}')) ${text}`] as const),
+    // (on Main Street's own ground there are no ruts but the street's, and all prints are the street's: so it needn't ask how the road runs)
+    ['flatness.assign(smoothstep(0.5, 0.9, ', 'flatness.assign((globalThis as any).place.street ? float(1) : smoothstep(0.5, 0.9, '],
+    ['const rutted = onRoad.mul(float(1).sub(street)).toVar();', 'const rutted = (globalThis as any).place.street ? float(0) : onRoad.mul(float(1).sub(street)).toVar();'], ['const inTown = step(0.5, street);', 'const inTown = (globalThis as any).place.street ? float(1) : step(0.5, street);'],
     ['const rd = roadTex.sample(wp.xz.div(500));', "const rd = (globalThis as any).without('road') ? vec4(0) : roadTex.sample(wp.xz.div(500));"], ...once,
   ],
   'src/base/grounds.ts': [
@@ -46,7 +49,11 @@ openRoom(`${from}/src`, three, {
   ],
   'src/base/street.ts': [
     ['export const onStreet = (wp: any) =>', 'const street = () => (globalThis as any).place.street;\nexport const onStreet = (wp: any) => !street() ? float(0) :'], ['export const nearHollow = (wp: any) =>', 'export const nearHollow = (wp: any) => !(globalThis as any).place.hollow ? float(0).greaterThan(1) :'],
-    ['  If(far.lessThan(13).and(', '  if (street()) If(far.lessThan(13).and('],
+    ['  If(far.lessThan(13).and(', '  if ((globalThis as any).place.straw) If(far.lessThan(13).and('],
+    // (six stalks of straw, written once)
+    ['        for (let i = 0; i < 6; i++) {\n          const r = dice(id, 5 + i).toVar();', '        for (let nth = 0; nth < 6; nth++) hay.assign(max(hay, (globalThis as any).outline("stalk", [id, q, lie, thin, float(nth)], (id: any, q: any, lie: any, thin: any, i: any) => {\n          const r = dice(id, i.add(5)).toVar();'],
+    ['lie.add((i - 2.5) * 0.21)', 'lie.add(i.sub(2.5).mul(0.21))'], ['vec2(dice(id, 11 + i), dice(id, 17 + i))', 'vec2(dice(id, i.add(11)), dice(id, i.add(17)))'],
+    ['          hay.assign(max(hay, blade.mul(r.mul(0.35).add(0.65))));\n        }', '          return [blade.mul(r.mul(0.35).add(0.65))];\n        })[0]));'],
     ['const dice = (id: any, k: number) => {', "const dice = (id: any, k: number) => (globalThis as any).outline('dice', [id, float(k)], (i: any, q: any) => [oneDie(i, q)])[0];\nconst oneDie = (id: any, k: any) => {"], ['vec3(id, k + SEED)', 'vec3(id, k.add(SEED))'],
   ],
   'src/base/light.ts': [
@@ -102,12 +109,12 @@ const MOST = 1480, tell = process.argv[3] === 'tell', FLAT = { up: [.75, 1] as T
 const places: (Place & { first?: string[] })[] = [
   { name: 'wall', up: [-1, .3], steep: [-1, .4], high: HIGH, mat: [0, 0], no: [...WALL, 'leaves'], first: ['joints'] },
   { name: 'slope', up: [-.2, 1], steep: [-.2, 1], high: HIGH, mat: [0, 1], no: ['road', 'hooves', 'joints', 'stones', 'scrub', 'ripples', 'leaves', 'scree'], first: ['boots', 'chips', 'broken'] },
-  { name: 'flat', ...FLAT, mat: [0, 1], no: ['joints', 'broken', 'scree', 'chips', 'hooves', 'scrub'], first: ['leaves', 'ripples', 'boots'] },
-  { name: 'soils', ...FLAT, mat: [0, 1], soils: ['stage', 'graves', 'sand'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'ripples', 'boots'], first: ['stones'] },
-  { name: 'slabs', ...FLAT, mat: [0, 1], soils: ['slick', 'cap', 'corral', 'clay'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'ripples', 'boots', 'road'], first: ['pocks', 'stones'] },
-  { name: 'street', ...FLAT, high: [150, 560], mat: [0, 1], street: true, no: ['joints', 'broken', 'leaves', 'chips', 'scrub', 'ripples', 'scree'], first: ['stones', 'boots', 'hooves'] },
-  { name: 'under', up: [-1, 1], steep: [-1, 1], high: HIGH, sky: [0, .3], mat: [2, 4], no: ['road', 'hooves', 'scrub', 'ripples', 'boots', 'clouds'], first: ['leaves', 'joints', 'chips', 'broken'] },
-  { name: 'channel', up: [-1, 1], steep: [-1, 1], high: HIGH, mat: [5, 5], no: ['road', 'hooves', 'chips', 'scrub', 'ripples', 'boots'], first: ['leaves', 'joints', 'broken'] },
+  { name: 'flat', ...FLAT, mat: [0, 1], straw: true, no: ['joints', 'broken', 'scree', 'chips', 'hooves', 'scrub'], first: ['leaves', 'ripples', 'boots'] },
+  { name: 'soils', ...FLAT, mat: [0, 1], soils: ['stage', 'graves', 'sand'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'ripples'], first: ['boots', 'stones'] },
+  { name: 'slabs', ...FLAT, mat: [0, 1], soils: ['slick', 'cap', 'corral', 'clay'], no: ['joints', 'broken', 'scree', 'chips', 'scrub', 'leaves', 'hooves', 'ripples', 'road'], first: ['boots', 'pocks', 'stones'] },
+  { name: 'street', up: [.99, 1], steep: [.99, 1], high: [247, 254], mat: [0, 1], street: true, straw: true, no: ['joints', 'broken', 'leaves', 'chips', 'scrub', 'ripples', 'scree'], first: ['stones', 'boots', 'hooves'] },
+  { name: 'under', up: [-1, 1], steep: [-1, 1], high: HIGH, sky: [0, .3], mat: [2, 4], no: ['road', 'hooves', 'scrub', 'ripples', 'clouds'], first: ['boots', 'leaves', 'joints', 'chips', 'broken'] },
+  { name: 'channel', up: [-1, 1], steep: [-1, 1], high: HIGH, mat: [5, 5], no: ['road', 'hooves', 'chips', 'scrub', 'ripples'], first: ['boots', 'leaves', 'joints', 'broken'] },
 ];
 
 const out: string[] = []; let told = '';
