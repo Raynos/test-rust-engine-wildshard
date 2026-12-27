@@ -692,40 +692,56 @@ pub fn told(pack: &Pack) -> Vec<String> {
     by.into_iter().filter_map(line).collect()
 }
 
-/// A line for each value of the points that is a whole number everywhere and doesn't fit the file, by material and name. It
-/// holds them as 16-bit floats, which take every whole number up to 2,048, and above that only each second, fourth and so on.
+/// A value of the points that is a whole number everywhere and doesn't fit the file.
+struct Large<'a> {
+    material: usize,
+    name: &'a str,
+    part: usize,
+    lost: usize,
+    points: usize,
+    /// One of the lost, and what becomes of it.
+    one: [f32; 2],
+}
+
+/// A line for each such value, by material and name. The file holds them as 16-bit floats, which take every whole number up
+/// to 2,048, and above that only each second, fourth and so on.
 pub fn too_large(pack: &Pack) -> Result<Vec<String>> {
     let j = &pack.json;
     let mut worn: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); j.meshes.len()];
-    j.instances.iter().for_each(|i| drop(worn[i.mesh].insert(i.material)));
-    j.fields.iter().for_each(|f| f.meshes.iter().for_each(|m| drop(worn[*m].insert(f.material))));
-    // How many of how many points, and one of them: what it is and what becomes of it.
-    let mut by: BTreeMap<(usize, &str, usize), (usize, usize, [f32; 2])> = BTreeMap::new();
+    for i in &j.instances {
+        worn[i.mesh].insert(i.material);
+    }
+    for f in &j.fields {
+        for &m in &f.meshes {
+            worn[m].insert(f.material);
+        }
+    }
+    let kept = |v: f32| half::decode(half::encode(v));
+    let mut found: Vec<Large> = Vec::new();
     for (m, worn) in j.meshes.iter().zip(&worn) {
         let own = m.extra.iter().flatten().map(|e| (e.name.as_str(), e.size as usize, e.data));
         for (name, size, data) in own.chain(m.col.map(|c| ("color", 4, c))) {
             let list = pack.floats(data, size, name)?;
-            for k in 0..size {
-                let values = || list.iter().skip(k).step_by(size).copied();
-                if values().any(|v| v.fract() != 0.0) {
-                    continue;
-                }
-                let kept = |v: f32| half::decode(half::encode(v));
-                let (n, all) = (values().filter(|v| kept(*v) != *v).count(), values().len());
-                let Some(v) = values().find(|v| kept(*v) != *v) else { continue };
+            for part in 0..size {
+                let values = || list.iter().skip(part).step_by(size).copied();
+                let mut off = values().filter(|v| kept(*v) != *v);
+                let Some(one) = off.next().filter(|_| values().all(|v| v.fract() == 0.0)) else { continue };
+                let (lost, points) = (1 + off.count(), values().len());
                 for &material in worn {
-                    let has = by.entry((material, name, k)).or_insert((0, 0, [v, kept(v)]));
-                    (has.0, has.1) = (has.0 + n, has.1 + all);
+                    match found.iter_mut().find(|f| (f.material, f.name, f.part) == (material, name, part)) {
+                        Some(f) => (f.lost, f.points) = (f.lost + lost, f.points + points),
+                        None => found.push(Large { material, name, part, lost, points, one: [one, kept(one)] }),
+                    }
                 }
             }
         }
     }
-    let line = |((material, name, k), (n, all, [v, kept])): ((usize, &str, usize), (usize, usize, [f32; 2]))| {
+    let line = |f: &Large| {
         format!(
-            "zone '{}', material '{}': '{name}'[{k}] is a whole number everywhere, and {n} of {all} points lose theirs, {v} becomes \
-             {kept}: the file holds whole numbers up to 2,048. Pack less into one value",
-            j.zone.slug, j.materials[material].name
+            "zone '{}', material '{}': '{}'[{}] is a whole number everywhere, and {} of {} points lose theirs, {} becomes {}: the \
+             file holds whole numbers up to 2,048. Pack less into one value",
+            j.zone.slug, j.materials[f.material].name, f.name, f.part, f.lost, f.points, f.one[0], f.one[1]
         )
     };
-    Ok(by.into_iter().map(line).collect())
+    Ok(found.iter().map(line).collect())
 }

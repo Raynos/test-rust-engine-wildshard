@@ -391,13 +391,19 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
 - No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
 
-### 3.13 For release 48: Brasscap's street
+### 3.13 For release 48: pictures that hold numbers
 
-Dark bands lie on it, on Macs too. The shader paints no road where the height in the roads' picture is 8 m or more off,
-and that height is the green of a colour picture. In blocks 3.1 % of the picture's texels are that far off with ASTC and
-3.0 % with BC7, in other places, so the bands change with the form of the blocks. Two runs with the same form are alike.
-`c3d67bd6` makes the heights an exact picture. It is on today's main as `brass-heights`, and needs Brasscap cooked
-again: together with the cook's cure for thin lines.
+**Brasscap's street.** Dark bands lie on it, on Macs too. The cause is `cook renew`: a file straight from the cook has
+none, the same file after `renew` has them. It stores each picture as a photo would be stored. But the roads' picture holds
+numbers: green is a height over 512 m, blue the way to the road's middle over 12 m. The shader paints no road where the
+height is 8 m or more off, and that is 4 of 255 steps. `numbers-48` keeps both as exact pictures. It needs Brasscap cooked
+again, and nobody has looked at the pair yet.
+
+**A rule for all zones.** On `numbers-48` the cook follows each picture through the shaders. It warns where a texel is
+multiplied into metres, compared or subtracted, and isn't marked `exact`. Brasscap's river bed, Cratefall, Driftwood,
+Nalati and Signal Dunes have such pictures; the other five have none. The kit refuses whole numbers over 2,048 at the
+corners of triangles, and the cook warns of them: they are stored as half floats, which skip some from there on. No zone
+online has any.
 
 ## 4. Open branches
 
