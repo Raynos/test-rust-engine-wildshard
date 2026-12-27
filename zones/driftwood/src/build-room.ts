@@ -5,7 +5,7 @@ import { DAY_PHASE, SEA } from '../shaders/common.ts';
 import { rng } from './chance.ts';
 import { loadKit } from './room/render/kit/pieces.ts';
 import { buildCliffRocks, drawnLand, layBedSolids } from './room/render/cliffRocks.ts';
-import { bakeLampMap } from './room/render/lampMap.ts';
+import { bakeLampMap, lampSites } from './room/render/lampMap.ts';
 import { Scatter } from './room/render/scatter.ts';
 import { buildShore } from './room/render/shore.ts';
 import { buildSites } from './room/render/sites.ts';
@@ -26,7 +26,7 @@ export async function buildRoom() {
     await loadKit();
     const sites = buildSites(land), scatter = new Scatter(land);
     const ground = { upper: (x: number, z: number) => land.upperAt(x, z), lower: (x: number, z: number) => land.lowerAt(x, z) };
-    const lamps = bakeLampMap([...sites, { lights: scatter.lights.map((l) => ({ ...l, r: l.r * .7 })), layer: 'lower' }] as any, ground);
+    const lamps = bakeLampMap([...lampSites(sites), { lights: scatter.lights.map((l) => ({ ...l, r: l.r * .7 })), layer: 'lower' }] as any, ground);
     const shore = buildShore(land), cliffs = buildCliffRocks(land), ways = buildWays(world), scene = new Group();
     scene.add(terrain.upper, terrain.roots, terrain.lower);
     for (const s of sites) (s.layer === 'upper' ? terrain.upper : terrain.lower).add(s.mesh);
