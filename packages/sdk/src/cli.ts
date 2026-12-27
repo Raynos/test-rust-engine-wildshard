@@ -15,7 +15,7 @@ import type { HeroRecipe } from './hero-kit.ts';
 import type { LifeRecipe } from './life-kit.ts';
 import { writePack, type Variant, type Vec3 } from './pack.ts';
 import { checkPack, checkTravel, closeSheets, countPack, overRoads, plantsIn, readPack, type OpenPack } from './read.ts';
-import { buildZone, findZone, repoRoot, reopen } from './run.ts';
+import { buildZone, findZone, repoRoot, reopen, slugOf } from './run.ts';
 import { drawPicture } from './picture.ts';
 import { fitsWorld } from './fits-world.ts';
 import { program } from './kit.ts';
@@ -174,6 +174,11 @@ function cook(root: string, ...given: string[]): number {
   return run.status ?? 1;
 }
 
+/** For what the cook alone can write: without one there is nothing to show for it. */
+function needsCook(root: string): void {
+  const { path, why } = program('cook', root); if (!path) throw new Error(`Only the cook writes this file, and there is none: ${why}.\n  Fix: use a system that the kit has a cook for, or say where one is with WSHARD_COOK`);
+}
+
 function check(): number {
   const { folder, file } = findZone(target), dir = mkdtempSync(join(tmpdir(), 'wshard-check-')), faults: string[] = [], theirs = !isOurs(repoRoot(folder));
   try {
@@ -307,10 +312,12 @@ async function hero(): Promise<number> {
 async function life(): Promise<number> {
   const { folder } = findZone(target), file = join(folder, 'people', 'index.ts'), root = repoRoot(folder), start = now();
   if (!existsSync(file)) throw new Error(`Nobody lives in ${basename(folder)}.\n  Fix: write ${file}, as docs/life-format.md says`);
-  if (!flags.room) throw new Error('They come out of a game.\n  Fix: add --room and the folder of the game');
-  const pack = resolve(flags.from ?? join(root, 'out', `${basename(folder)}.wspack`)); if (!existsSync(pack)) throw new Error(`They need ground to stand on, and there is no ${pack}.\n  Fix: build the zone first, or name its pack with --from`);
-  const [{ openRoom }, { groundOf }, { writeLife }] = await Promise.all([import('./hero-room.ts'), import('./ground.ts'), import('./life.ts')]), recipe = ((await import(file)) as { default: LifeRecipe }).default;
-  const open = readPack(pack), made = await recipe.make(await openRoom(flags.room, recipe.imports, flags.tools && resolve(flags.tools)), resolve(flags.room), groundOf(open), open), chunks = writeLife(made, (s) => console.log(`  ${s}`)), out = resolve(flags.out ?? join(root, 'out', `${made.zone}.wslife`));
+  needsCook(root);
+  const pack = resolve(flags.from ?? join(root, 'out', `${slugOf(findZone(target).file)}.wspack`)); if (!existsSync(pack)) throw new Error(`They need ground to stand on, and there is no ${pack}.\n  Fix: build the zone first, or name its pack with --from`);
+  const [{ openRoom }, { groundOf }, { writeLife }] = await Promise.all([import('./hero-room.ts'), import('./ground.ts'), import('./life.ts')]), recipe = ((await import(pathToFileURL(file).href)) as { default: LifeRecipe }).default;
+  // Most people are made in the zone's own code. Only some come out of a game, and then its code is opened first.
+  if (recipe.imports && !flags.room) throw new Error('They come out of a game.\n  Fix: add --room and the folder of the game');
+  const open = readPack(pack), made = await recipe.make(flags.room ? await openRoom(flags.room, recipe.imports, flags.tools && resolve(flags.tools)) : undefined, resolve(flags.room ?? folder), groundOf(open), open), chunks = writeLife(made, (s) => console.log(`  ${s}`)), out = resolve(flags.out ?? join(root, 'out', `${made.zone}.wslife`));
   mkdirSync(dirname(out), { recursive: true });
   const between = join(mkdtempSync(join(tmpdir(), 'wslife-')), 'chunks'); writeFileSync(between, chunks);
   try { return cook(root, 'life', between, out); } finally { rmSync(dirname(between), { recursive: true }); console.log(`  in ${((now() - start) / 1000).toFixed(1)} s`); }
@@ -318,7 +325,8 @@ async function life(): Promise<number> {
 
 /** What they say aloud, beside the finished `.wslife`. */
 function voice(): number {
-  const { folder } = findZone(target), root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${basename(folder)}.wsvoice`)), life = out.replace(/\.wsvoice$/, '') + '.wslife';
+  const { folder } = findZone(target), root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${slugOf(findZone(target).file)}.wsvoice`)), life = out.replace(/\.wsvoice$/, '') + '.wslife';
+  needsCook(root);
   if (!flags.from || !existsSync(flags.from)) throw new Error('The recordings are missing.\n  Fix: add --from and the folder with one Ogg Opus file a line, called as the line\'s page calls it');
   if (!existsSync(life)) throw new Error(`There is no ${life}.\n  Fix: make it first, with wshard life`);
   return cook(root, 'voice', life, resolve(flags.from), out);

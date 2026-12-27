@@ -36,7 +36,8 @@ export function createZone(slug: string): number {
   if (existsSync(folder)) throw new Error(`${folder} is already there.\n  Fix: choose another slug`);
   const sdk = ours ? 'workspace:*' : `file:${slashes(relative(folder, packedSdk(process.cwd())))}`;
   mkdirSync(folder, { recursive: true });
-  for (const name of ['zone.ts', 'tsconfig.json', ...(ours ? [] : ['credits.txt'])]) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
+  mkdirSync(join(folder, 'people'));
+  for (const name of ['zone.ts', 'tsconfig.json', 'people/index.ts', 'people/bodies.ts', ...(ours ? [] : ['credits.txt'])]) writeFileSync(join(folder, name), readFileSync(join(template, `${name}.txt`), 'utf8').replaceAll('SLUG', basename(folder)));
   const list = JSON.parse(readFileSync(join(template, 'package.json.txt'), 'utf8').replaceAll('SLUG', basename(folder)).replace('workspace:*', sdk)) as Record<string, unknown>;
   // The packed SDK brings the one three.js that fits it, the types and the compiler. A second three.js here would only be in its way.
   if (!ours) { list.name = basename(folder); list.dependencies = { '@engine2/sdk': sdk }; delete list.devDependencies; }

@@ -6,11 +6,11 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-/** Goes up whenever a file is added that older readers don't know. */
-export const FORM = 1;
+/** Goes up whenever a file is added that older readers don't know. 2: who lives there, and their voices. */
+export const FORM = 2;
 export const LIST = 'hand-in.json';
 /** The files beside `<slug>.wspack`. All but the first two may be missing: a zone without water has none. */
-export const BESIDE = ['wspack', 'traits', 'wshard', 'winds', 'water', 'loose', 'map', 'carries'] as const;
+export const BESIDE = ['wspack', 'traits', 'wshard', 'winds', 'water', 'loose', 'map', 'carries', 'wslife', 'wsvoice'] as const;
 const MUST = ['wspack', 'traits', 'wshard'] as const;
 /** Made out of the others, by whoever puts a world together. */
 export const MADE_LATER = ['tables', 'floor', 'shade', 'kinds'];
