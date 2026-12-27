@@ -7,11 +7,13 @@
 // SIZES=3456x2234,1920x1080 says how large the pictures get, 2560x1440 if left out, PLACES=bed70,f0 which of them are taken. Every size has the same 60 degrees up and
 // down, in the trailer's pictures and in ours, so a wider picture shows more at the sides and nothing is cut or stretched. Pictures of a named size carry it in their names.
 // film, page and flicker wait for their turn at the card (out/flight/running, or the file in CARD_LINE) and end after 280 s. DRY=1 checks everything up to the browser and opens none.
+// WORK=<folder>: the packed files of page stay there, so a DRY=1 run beforehand spares the turn half a minute.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Chrome, SHARP, sleep } from "./src/chrome.ts";
 import { Flick } from "./src/flick.ts";
 import { ownServer } from "./src/own.ts";
@@ -77,7 +79,17 @@ async function film(): Promise<void> {
   })().catch((e) => { console.log(String(e)); r.end(); })).listen(0, "127.0.0.1");
   await new Promise((up) => server.once("listening", up));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  if (dry) { for (const p of ["", "core/app.js", "core/sets.js", "shots/beside.js", "three/build/three.module.js"]) { const a = await fetch(url + p); if (!a.ok) throw new Error(`${p}: ${a.status}`); } console.log(`dry: ${modules.length} modules, ${names.length} places, everything is served`); return void server.close(); }
+  // Every script that the village by day can come to by imports, asked for as the browser would.
+  if (dry) {
+    const { VILLAGE } = await import(pathToFileURL(join(hub, "core/sets.js")).href) as { VILLAGE: string[] }, seen = new Set(["", "core/app.js", "shots/beside.js"].map((p) => url + p)), gone: string[] = [];
+    for (const one of seen) {
+      const a = await fetch(one, { headers: { "sec-fetch-dest": one === url ? "document" : "script" } }), text = await a.text();
+      if (!a.ok) { gone.push(`${one.slice(url.length)}: ${a.status}`); continue; }
+      for (const [, name] of text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"'\s]+)["']/g)) if (!name.startsWith("node:") && !(one.endsWith("/core/app.js") && /^\.\.\/modules\//.test(name) && !VILLAGE.includes(name.split("/")[2])) && !one.includes("/three/examples/")) seen.add(name === "three" ? `${url}three/build/three.module.js` : name.startsWith("three/addons/") ? `${url}three/examples/jsm/${name.slice(13)}` : new URL(name, one).href);
+    }
+    console.log(`dry: ${modules.length} modules, ${names.length} places, ${seen.size} files asked for, ${gone.length ? `NOT THERE: ${gone.join(", ")}` : "all are served"}`);
+    server.close(); if (gone.length) throw new Error("the trailer's code isn't whole"); return;
+  }
   await turn();
   const chrome = await Chrome.start({ width: 1280, height: 720, flags: ["--use-angle=metal", "--hide-scrollbars"] });
   let why = "";
@@ -86,11 +98,11 @@ async function film(): Promise<void> {
 }
 
 async function page(): Promise<void> {
-  const [build, data, name] = rest, out = folder(rest[3]), work = mkdtempSync(join(tmpdir(), "trailer-"));
+  const [build, data, name] = rest, out = folder(rest[3]), keep = process.env.WORK, work = keep ?? mkdtempSync(join(tmpdir(), "trailer-")), clear = () => { if (!keep) rmSync(work, { recursive: true, force: true }); };
   need(name, "a name for the pictures");
   const { serve } = await import("../pages/line.ts"), site = await serve(need(build, "the build"), need(data, "the data"), work);
   site.line(null, 0);
-  if (dry) { console.log(`dry: served at ${site.url}`); site.close(); return rmSync(work, { recursive: true, force: true }); }
+  if (dry) { console.log(`dry: served at ${site.url}`); site.close(); return clear(); }
   await turn();
   const chrome = await Chrome.start({ width: 1280, height: 720, flags: [site.trust, SHARP, "--hide-scrollbars"] });
   let tired = 0;
@@ -116,7 +128,7 @@ async function page(): Promise<void> {
     } }
     const wrong = chrome.console.filter((l) => l.level !== "warning").slice(0, 5);
     if (wrong.length) console.log("the page said", JSON.stringify(wrong));
-  } finally { await chrome.close(); site.close(); rmSync(work, { recursive: true, force: true }); }
+  } finally { await chrome.close(); site.close(); clear(); }
   if (tired) throw new Error(`${tired} pictures were taken before everything had come`);
 }
 
