@@ -2,7 +2,7 @@
 
 **Not online yet.** What still has to be measured stands as OPEN.
 
-All ten zone files are [48's](release-48.md), byte for byte, and so are the heroes and the music.
+Pine Hollow is cooked anew. The other nine zones, all heroes and the music are [48's](release-48.md), byte for byte.
 
 ## In
 
@@ -21,6 +21,9 @@ All ten zone files are [48's](release-48.md), byte for byte, and so are the hero
   simulated line of 66 Mbit/s with 50 ms, middle of six pairs in turns: "Fly early" comes after 4.7 s and not 5.1, the picture is sharp
   after 23.8 s and not 27.7, and all is there after 53.3 s and not 57.7. From the real line there is no number yet: our own
   transfers disturbed those runs. Low graphics in Safari's engine load as in 48
+- **In Pine Hollow nobody is held behind the cliff at the pond any more.** Rubble lies in the cleft there. OPEN: the walk's numbers
+- **High on an iPhone takes less memory.** It has as many pages of land as Low, one worker loads there, and when the menu changes the graphics
+  the old page first gives its memory back. Before that, an iPhone 13 ended the page while High was starting. OPEN: how it does now
 - **At rest the page writes and asks less.** Plants and lamps that haven't changed aren't sent to the card again: in the Village that
   were 87 KB and 71 writes in each picture
 - **The zones' tables are leaner:** 12.1 MB for all ten, and 16.7 before
@@ -31,7 +34,8 @@ All ten zone files are [48's](release-48.md), byte for byte, and so are the hero
 
 ## In the world
 
-- Loaded again by whoever comes back: the tables of all ten zones and the list of kinds, 3.3 MB, and the page itself. No zone
+- Loaded again by whoever comes back: Pine Hollow, OPEN MB with the tables of all ten zones, the list of kinds and the ways, and the
+  page itself
 - New are ten pictures of floors, 2.1 MB each. Only the low graphics load them, once one can fly, and only for the four nearest zones.
   Each knows the zone file it was made for, and the page refuses another's
 - The files' names end in `-49`. 48's names stay online for this one release, so a page of 48 that is still open goes on
@@ -39,12 +43,10 @@ All ten zone files are [48's](release-48.md), byte for byte, and so are the hero
 
 ## How it was checked
 
-- Page and server are of `d3a36abf`. What came after it changes only the Mac app, notes and the tools that check a release
-- Tests on that commit: 1,209 in Rust, 56 more on the graphics card, and 86 files of them in TypeScript. None failed
+- Page, server and app are of `460ee1aa`. OPEN
+- OPEN: tests on that commit. The 56 on the graphics card ran on `d3a36abf`; nothing in `crates/gpu` changed after it
 - OPEN: lints, pictures, play, coming back, weight, app
 
 ## Known faults
 
-- Those of release 48, but for the weighing: the page online is weighed with all of its own files now
-- Pine Hollow: the cleft at the pond's cliff (-75.6, -0.2, 136.2) still holds you, as in 48. A jump helps from most places, F always. A
-  first cure held nobody any more but didn't look good
+- Those of release 48, but for two: the cleft in Pine Hollow is closed, and the page online is weighed with all of its own files now

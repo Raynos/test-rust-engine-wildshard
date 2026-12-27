@@ -403,7 +403,9 @@ since the file stores half floats, which skip some from there on.
 ### 3.14 After release 49
 
 - **An Android phone.** Low graphics are in, and nobody has seen them on one. [docs/low.md](docs/low.md) says what we would like to know
-- **Pine Hollow's cleft at the pond's cliff.** A first cure held nobody any more, but didn't look good. It needs another shape and a cook
+- **Something far rests in two states.** The page of 48, on the same files with clock and wind held, now and then draws one far piece
+  differently though everything is loaded: a far rock seen from Sky Reach (0.45 % of the dots), far trees and red leaves seen from the
+  Village (1.45 %). Each time its other picture is the same as 49's. The Mac was busy. Nobody has looked for the cause
 - **A first visit on the real line.** The new way to load has its numbers from a simulated one only
 - **The Mac app compiles by itself,** outside the workspace. No test of the workspace sees when a change breaks it, so build it too
 
