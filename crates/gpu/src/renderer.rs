@@ -924,7 +924,7 @@ impl Renderer {
         // Safari begins the next picture when the card is done with this one, and only what the picture is sent with counts:
         // on an iPhone 13 a world sent after it left 60 pictures a second where one sent with it left 48.
         let apart = self.is_apart(view);
-        let ahead = apart && self.may_move(view.cell, view.pos, view.rotation) && self.last.is_some_and(|l| l.fov_y == view.fov_y);
+        let ahead = apart && self.may_move(view.cell, view.pos, view.rotation) && self.last.is_some_and(|l| l.fov_y > view.fov_y * 0.99);
         if ahead {
             let row = self.row(view);
             self.pools.write(&self.pools.frame, 0, &[row]);
@@ -1092,7 +1092,7 @@ impl Renderer {
     /// A picture without a new world: the last one, moved to where the camera is now, with everybody drawn anew. What else moves
     /// by itself stands still in it. `None` if there is no world that fits: then it takes a new one.
     pub fn draw_between(&mut self, view: &View) -> Option<FrameReport> {
-        if !self.has_room() || !self.is_apart(view) || self.last?.fov_y != view.fov_y {
+        if !self.has_room() || !self.is_apart(view) || self.last?.fov_y < view.fov_y * 0.99 {
             return None;
         }
         self.frame += 1;

@@ -962,6 +962,7 @@ fn publish(page: &Rc<Page>) {
                 ("send", get(&mode, "send")),
                 ("lead", get(&mode, "lead")),
                 ("behind", get(&mode, "behind")),
+                ("swift", get(&mode, "swift")),
                 ("early", get(&mode, "early")),
                 ("between", get(&mode, "between")),
                 ("repeat", get(&mode, "repeat")),

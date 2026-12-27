@@ -89,6 +89,10 @@ repeats what they say.
 | `lead`          | 1        | seconds at top speed that things are asked for |
 |                 |          | before they are needed. Near the ground top    |
 |                 |          | speed is 100 m/s, however slowly one goes      |
+| `swift`         | 1        | in fast flight (over 25 m/s) detail is chosen  |
+|                 |          | for a picture of only this part of its height, |
+|                 |          | 0.25 to 1, so that less is loaded. It slides   |
+|                 |          | there and back in 6 s. 1: as when one stands   |
 | `early`         | 0        | 1: a picture is sent first, and pages for the  |
 |                 |          | next are chosen while the card draws it. For   |
 |                 |          | Safari, whose worker waits for the card; 1 in  |
@@ -685,6 +689,7 @@ interface Results1 {
     worst_missed_in_a_row: number;
     skipped: number;             // not drawn: the graphics card was 4 frames behind
     drawn: number;               // the others. `count` and `fps` count both
+    moved: number;               // of those drawn: the world's last picture, moved. See `between`
     most_allocations: number;    // Rust memory allocations in the worst frame
     gap_ms: Spread; cpu_ms: Spread; gpu_ms: Spread;
     // Where cpu_ms went, for the frames that were drawn. move: the camera and who walks. stream: what to
@@ -771,9 +776,9 @@ interface Results1 {
 ```
 
 `flags` adds up: 1 a compile was started, 2 one finished, 4 a hidden first draw, 8 a group
-became ready, 16 the frame was skipped, 32 a group was first shown. `gpu_ms` is -1 in
-`series` until the card has answered, and for good unless its clock runs: see `clock`. The page keeps the
-last 131,072 frames and 16,384 compiles.
+became ready, 16 the frame was skipped, 32 a group was first shown, 64 the world's last picture
+was moved (`between`). `gpu_ms` is -1 in `series` until the card has answered, and for good unless
+its clock runs: see `clock`. The page keeps the last 131,072 frames and 16,384 compiles.
 
 `requestAnimationFrame` times show when our code ran, not what reached the glass. Judge
 dropped frames with `tools/flight`.
