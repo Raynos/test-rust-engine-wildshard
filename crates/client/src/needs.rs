@@ -85,7 +85,7 @@ pub enum Shaders {
     /// Those too that the ground wears. One stands on it and looks at it from a metre and a half, and its picture has
     /// far more in it than its points know: without it a floor of cut wood lost its rings.
     Ground,
-    /// Those of `Few`, and of what one looks through, as water is. Painted, Driftwood's sea was one flat colour: no
+    /// Those of `Few`, and of what one looks through, as water is. Painted, a sea was one flat colour: no
     /// waves, no light on its floor and no foam.
     Water,
     /// Those of both.
