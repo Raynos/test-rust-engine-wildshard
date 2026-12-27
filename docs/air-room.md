@@ -17,3 +17,23 @@ are added to the picture in `src/core/gfx.ts` 413 to 417.
 9. Their strength, 582 to 591: `1.6 * smoothstep(.05, .5, towards) * (1 - .5 smoothstep(.55, .92, towards))`; none with the sun behind.
 10. Added as `rays / (1 + .306 * (r + g + b)) * mix(.12, .88, smoothstep(.45, 14, depth))`, 416 and 417.
     Glow beside it: 0.085.
+
+## Contact shade
+
+Missing in the zone too. `src/core/contact.ts` 4 to 42 (`surfaceLight`), at full size, on the picture's light
+before anything of 1 to 10 is added (`gfx.ts` 413). It needs the picture's depth. No blur, no noise and nothing
+kept from frame to frame: its directions stand still.
+
+1. `z` is the depth in metres, `foot = z / focal` a pixel's width there in metres (`focal` in pixels).
+   `reach = clamp(.24 / foot, 3, 20)` pixels: 24 cm, but 3 pixels at least and 20 at most.
+2. Six pairs of looks, one on each side of the point. In whole pixels: `(1, 0)`, `(0, 1)`; with
+   `(a, b) = max(1, floor(reach * (.48, .34) + .5))` the pairs `(a, b)`, `(-b, a)`; with `(.91, .24)` in their
+   place `(a, -b)`, `(b, a)`. A phone does the first four.
+3. A pair `r` metres out: `delta = z - (depth on one side, on the other)`, `slope = delta / sqrt(delta^2 + r^2)`,
+   `falloff = 1 - smoothstep(.08, .42 + 2 r, abs(delta))`, and it is `max(0, dot(slope, falloff) - .075)`.
+   So a tilted plane cancels itself, and an edge against the sky falls out.
+4. `shade` is the six added up, over 6; on a phone the four, over 4.
+5. `light *= 1 - min(.53, .94 * shade) * far * dim * (1, .96, .9)`: at most 53 % darker, blue a little less.
+   `far = 1 - smoothstep(12, 42, z)`, `dim = 1 - smoothstep(.42, 2, luma)`: nothing past 42 m or on what is bright.
+
+That is 13 looks at the depth for a pixel, 9 on a phone. It runs before exposure, on sunlight and lamplight alike.
