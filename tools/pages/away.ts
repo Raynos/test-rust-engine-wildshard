@@ -19,6 +19,9 @@ if (!site || !data || !['chrome', 'safari'].includes(engine!)) throw new Error('
 const BACK_MS = 500, LAST_MS = 300;
 /** So long until one flies again on a new page, if the worker is refused at once each time. */
 const ANEW_MS = 5000;
+/** Where nothing lies under the camera one sees the sky. So the lower half of the first picture after a new load is held against the same
+ *  view some seconds later: 16 by 16 fields, and so far may a field's colours be off, of 255, in so many fields of 256. */
+const FAR_OFF = 60, FIELDS = 12;
 /** At the fourth silence in one visit the engine used to give up, and at the second it took smaller pools. */
 const RETURNS = 10;
 const work = temporary('away-'), safari = engine === 'safari', pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), own = join(work, 'site');
@@ -79,6 +82,11 @@ try {
     Object.defineProperty(document, "hidden", { get: () => hidden }); Object.defineProperty(document, "visibilityState", { get: () => hidden ? "hidden" : "visible" });
     const card = window.card = new BroadcastChannel("card"); let told = null; card.onmessage = ({ data }) => { if (data.sent !== undefined) told?.(data); };
     window.askCard = () => new Promise((ok) => { told = ok; card.postMessage("?"); setTimeout(ok, 2000, null); });
+    // The lower half of the picture in 16 by 16 fields, and what stood there as somebody first flew on this page.
+    window.view = () => { const from = document.querySelector("#view"), to = document.createElement("canvas"), n = 64; to.width = to.height = n; const x = to.getContext("2d", { willReadFrequently: true });
+      x.drawImage(from, 0, from.height / 2, from.width, from.height / 2, 0, 0, n, n); const all = x.getImageData(0, 0, n, n).data, fields = new Array(768).fill(0);
+      for (let i = 0; i < n * n; i++) for (let c = 0; c < 3; c++) fields[((i % n >> 2) + (i / n / 4 | 0) * 16) * 3 + c] += all[i * 4 + c] / 16; return fields; };
+    const flown = () => { if (window.menu?.mode() !== "flying") return void requestAnimationFrame(flown); window.first = { view: view(), fits: window.engine2.canFly(), at: window.engine2.place() }; }; requestAnimationFrame(flown);
     // The longest time without a new picture from now on.
     window.longest = (ms) => new Promise((ok) => { const n = () => window.loadingScreen.counts().frames, from = performance.now(); let was = n(), at = from, most = 0;
       const look = () => { const now = performance.now(), is = n(); if (is !== was) { most = Math.max(most, now - at); was = is; at = now; } if (now - from < ms) setTimeout(look, 10); else ok(Math.round(Math.max(most, now - at))); }; look(); }); }`);
@@ -142,9 +150,19 @@ try {
   await until(FLYING, 60_000);
   await ask('window.menu.goTo("village", [0, 0, 0, 60, 14, -40, 1.2, -0.2]).then(() => 0)');
   await sleep(3000);
-  type Place = { cell: number[]; x: number; y: number; z: number; heading: number };
-  const stood: Place = await ask('window.engine2.place()');
+  type Place = { cell: number[]; x: number; y: number; z: number; heading: number; walking: boolean };
+  let stood: Place = await ask('window.engine2.place()');
   for (const [refuses, ends, mutes, slow] of [[0, 'stays', 0, 0], [1, 'stays', 0, 0], [2, 'stays', 0, 300], [0, 'anew', 1, 0], [99, 'anew', 0, 0], [99, 'says so', 0, 0]] as const) {
+    // Once somebody stands on their feet, where one starts: there the next page lets them go on before all detail has come.
+    const walks = ends === 'anew' && refuses === 99;
+    if (walks) {
+      await ask('window.menu.goTo("village", [0, 0, 0, -74, 2.433, 88, -0.785, 0]).then(() => 0)');
+      await until(FLYING, 60_000);
+      await ask('(document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF", bubbles: true, cancelable: true })), document.body.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF", bubbles: true })), 0)');
+      if (!await until('window.engine2.place().walking', 30_000)) says(false, 'nobody gets on their feet at the start');
+      await sleep(2000);
+      stood = await ask('window.engine2.place()');
+    }
     await ask('(window.stays = true, away(true), 0)');
     await sleep(LAST_MS);
     await ask('(away(false), 0)');
@@ -163,6 +181,13 @@ try {
       says(off < 1 && turned < 0.1, `${what}: the next page goes on ${off.toFixed(2)} m from there, turned by ${turned.toFixed(2)}, and says ${JSON.stringify(await ask('window.states?.healed() ?? null'))}`);
       says(anew && flies && (mutes > 0 || Date.now() - from < ANEW_MS), `${what}: ${anew ? `the page loads itself anew after ${when}, ${await ask('window.renews?.loads') === 0 ? 'by fresh.html' : 'not by fresh.html'}` : 'the page stays as it is'}, ${flies ? `and one flies after ${after()}` : 'and nobody can fly'}`);
       if (!flies) break;
+      const goes = !walks || await until('window.engine2.place().walking', 10_000);
+      let low = Infinity;
+      for (const end = Date.now() + 6000; Date.now() < end; await sleep(50)) low = Math.min(low, (await ask('window.engine2.place()'))?.y ?? Infinity);
+      const { first, now } = await ask('({ first: window.first, now: window.view() })'), field = (all: number[], i: number) => all.slice(i * 3, i * 3 + 3);
+      const other = Array.from({ length: 256 }, (_, i) => Math.max(...field(first.view, i).map((c, k) => Math.abs(c - field(now, i)[k]!)))).filter((d) => d > FAR_OFF).length, shows = Math.max(...now) - Math.min(...now) > 20;
+      says(first.fits && shows && other <= FIELDS, `${what}: in the first picture in which one flies, ${other} of 256 fields of the lower half look other than 6 s later${shows ? '' : ', but that shows nothing either'}${first.fits ? '' : ', and the engine did not say yet that one can fly there'}`);
+      if (walks) says(goes && low > stood.y - 1, `${what}, on foot: ${goes ? `one walks again, and never came lower than ${(stood.y - low).toFixed(2)} m under the old place` : 'one is no longer on foot'}`);
     } else {
       const told = await until('window.stays === true && document.querySelector(".fault button")', 40_000);
       says(told, `${what}, for the third time in 5 minutes: ${told ? `after ${after()} it says "${await ask('document.querySelector(".fault h1").textContent')}", with a button` : 'it says nothing'}`);
