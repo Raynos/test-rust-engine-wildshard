@@ -59,7 +59,7 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   var Nd = normalize(N - detail * (0.48 + 0.42 * steep));
 ${toll ? `  // The raiders' toll painted on both walls of the Red Gate. The pigment fades across relief and drifts with the bed.
   let west = wp.z > -2.0; var panel = select(vec2f(wp.x - 198.04, wp.y + 1.49), vec2f(183.0 - wp.x, wp.y - 2.47), west) + 0.097 * (nHi.rg - 0.5) + 0.034 * (nFine.rg - 0.5) + 0.023 * (grit.tone.y - 0.5);
-  let gu = panel / vec2f(7.2, 4.32) + 0.5; if (abs(wp.z + 2.0) < 15.5 && max(abs(gu.x - 0.5), abs(gu.y - 0.5)) < 0.5) {
+  let gu = panel / vec2f(7.2, 4.32) + 0.5; if (abs(wp.z + 2.0) < 9.8 && max(abs(gu.x - 0.5), abs(gu.y - 0.5)) < 0.5) {
     let gs = vec2f(0.5, 1.0) / vec2f(7.2, 4.32); let paint = ws_tex(m, $toll, vec2f((gu.x + select(1.0, 0.0, west)) * 0.5, gu.y), p.ddx_pos.xy * gs, p.ddy_pos.xy * gs);
     let wash = smoothstep(0.38, 0.63, grit.tone.y * 0.26 + nFine.r * 0.39 + nHi.g * 0.34 + nMid.r * 0.14); let hold = smoothstep(0.12, 0.59, abs(N.z)) * mix(0.18, 1.0, cavity) * (1.0 - smoothstep(0.5, 0.88, abs(N.y)));
     a = mix(a, paint.rgb * (0.43 + 0.34 * lichen + 0.11 * nFine.b), paint.a * (0.16 + 0.79 * wash) * hold * (0.47 + 0.53 * smoothstep(0.33, 0.54, chip.tone.y * 0.64 + main.tone.y * 0.29 + 0.18 * nMid.g)));
