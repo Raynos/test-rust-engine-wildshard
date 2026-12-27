@@ -689,7 +689,7 @@ fn always(pack: &Pack, src: &[Source]) -> Result<Vec<(Tri, u8, usize)>> {
     for c in pack.json.colliders.iter().filter(|c| c.always) {
         for a in stands(pack, c)? {
             let place = |t: &[u32; 3]| t.map(|v| a.transform_point3(src[c.mesh].pos[v as usize]));
-            let kind = kind_of(&c.surface).unwrap_or(0);
+            let kind = kind_of(&c.surface).unwrap_or(0) | if c.on_foot { ON_FOOT } else { 0 };
             out.extend(src[c.mesh].tris.iter().map(|t| (place(t), kind, c.mesh)));
         }
     }

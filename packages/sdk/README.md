@@ -260,6 +260,14 @@ from hiding more than nine tenths, so far lights still show.
 Looking at the sun, the haze has the second colour; further away it goes over into the first.
 The higher the power, the closer round the sun it stays. It needs a sun in the same space.
 
+**How high the haze stands:** `zone.fog({ colour, density, height: 120 })`, in metres over y 0. Without
+`height` it ends with the zone's highest thing, and from far above one sees through less of it.
+
+**A night that nothing bright looks into:** `zone.fog({ colour, density, height: 120, beyond: 1 })`. For whoever is
+inside the zone, its haze, `low` and `sun` included, then also lies on what stands past the border, as thick as on the
+zone's own things there. Where the haze hides them wholly, only the sky behind is left. By day in thin haze the neighbours
+stay as pale as one's own last trees. From above `height` one looks out over it. The view from outside stays as it was.
+
 **Movers.** The motion sets the object's position and rotation, inside its own group. A mover
 inside a mover rides on it.
 
@@ -479,8 +487,12 @@ you stand on it, and one whose origin is far from its shape may never show at al
 - **Wide things:** `wshard check` fails if a thing begins to thin out nearer than its farthest
   point, or is gone less than 30 m past it. Cut it into blocks, or let it stay longer. The build
   says so too, as a warning.
+- **Small phones:** they load a thing less far than a computer does, and what isn't loaded isn't drawn. `loads` says up to where it is
+  loaded at full detail, if that should be further than `gone`: `{ gone: 128, thin: 95, loads: 430 }`. It costs memory, no drawing.
 - **Stand-ins:** what stays at the places of a thing that leaves is drawn near by too. It has to
   hide inside the thing: the build stops if more than 30 % of it lies outside, seen from the middle.
+  With `far(shape, 'auto', { starts: 95 })` it isn't drawn nearer than 95 m, as long as all the things it stands for are really
+  there. Give the thing's `thin`, or up to a tenth less; the build and the cook refuse anything else.
 - **Origins:** if the origin is not at the shape, `far(o, 'none', { gone, from: 'own middle' })`
   puts it into the middle; the shape stays where it is. Only for what stands alone. A shape and
   its stand-in, or a trunk and its crown, have to share one origin: the cook knows a pair by its

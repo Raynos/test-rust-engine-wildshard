@@ -14,6 +14,12 @@ pub const HEAD_WORDS: usize = 4;
 /// its full one, so a copy that lies wholly nearer isn't drawn at all. 0, as in every older file: always drawn. It is told here
 /// and not in types.rs, because each change there makes every player fetch all zones' tables again.
 pub const SHOWN: f32 = 2.0;
+/// `InstanceRun::thin_from` where `gone_at` is 0, so nothing thins these copies out: they stand in from afar for something that does,
+/// and nearer than so many metres they aren't drawn, as long as that is wholly there (`stream::fulls`). 0, as in every older file:
+/// drawn at every distance. An older page doesn't know it, and draws them at every distance too.
+pub fn starts(r: &InstanceRun) -> Option<f32> {
+    (r.gone_at <= 0.0 && r.thin_from > 0.0).then_some(r.thin_from)
+}
 const LINE_HEAD: usize = 12;
 pub const MAX_RUNS: usize = 1024;
 pub const MAX_PLACED: usize = 8192;

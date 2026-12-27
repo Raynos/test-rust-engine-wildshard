@@ -8,6 +8,7 @@ use crate::{
     pool::{Here, Sees},
     walk::{Line, Tri},
 };
+use format::solid::ON_FOOT;
 use glam::Vec3;
 use rapier3d::{
     control::{CharacterLength, KinematicCharacterController},
@@ -99,7 +100,7 @@ impl Scene {
             wide: self.wide,
         };
         let close = pool.close(near, &line);
-        pool.triangles(near, &close, &line, &mut |t, _| {
+        pool.triangles_on_foot(near, &close, &line, &mut |t, _| {
             self.count += self.put(self.count, t, 0) as u32;
         });
         self.still.clone_from(&self.bvh);
@@ -142,7 +143,11 @@ impl Scene {
         }
         let (co, _) = self.colliders.get_unknown_gen_mut(i).unwrap();
         *co.shape_mut().as_triangle_mut().unwrap() = tri;
-        co.user_data = kind as u128 | ((double as u128) << 8) | ((of as u128) << 16);
+        let on_foot = kind & ON_FOOT != 0;
+        co.user_data = (kind & !ON_FOOT) as u128
+            | ((double as u128) << 8)
+            | ((on_foot as u128) << 9)
+            | ((of as u128) << 16);
         self.bvh.insert(co.compute_aabb(), i);
         true
     }
@@ -164,7 +169,10 @@ impl Scene {
 }
 
 /// Whether a triangle doesn't count.
-fn hides(co: &Collider, sees: Sees) -> bool {
+fn hides(co: &Collider, sees: Sees, on_foot: bool) -> bool {
+    if co.user_data & 512 != 0 && !on_foot {
+        return true;
+    }
     let moves = co.user_data >> 16 != 0;
     sees == Sees::Still && moves || sees == Sees::Movers && !moves
 }
@@ -179,8 +187,8 @@ fn lying(body: &Body) -> Vec3 {
 }
 
 /// Whether a triangle counts for a body with its middle at `p`. One that lies is stopped from both sides.
-fn front(co: &Collider, p: Vector, lies: Vec3, sees: Sees) -> bool {
-    if hides(co, sees) {
+fn front(co: &Collider, p: Vector, lies: Vec3, sees: Sees, on_foot: bool) -> bool {
+    if hides(co, sees, on_foot) {
         return false;
     }
     if co.user_data & 256 != 0 || lies != Vec3::ZERO {
@@ -339,7 +347,7 @@ impl Here<'_> {
         let p = v(from - scene.origin);
         let mut queries = scene.queries();
         let lies = lying(body);
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p, lies, self.sees);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, lies, self.sees, body.on_foot);
         queries.filter = QueryFilter::default().predicate(&keep);
         // Ground and surface kind are sampled by the walker below. If
         // Parry sees a clear path, KCC would only repeat that cast and
@@ -416,6 +424,7 @@ impl Here<'_> {
     pub(crate) fn deepest(self, near: &[Near], body: &Body, at: Vec3) -> (f32, Vec3) {
         self.deepest_by(near, body, at, false)
     }
+    /// What holds only whoever is on foot never pushes: who comes in from its back would be put out again halfway.
     /// `straight`: out of a face that the body's line goes through the way is along its normal, never past its edge.
     fn deepest_by(self, near: &[Near], body: &Body, at: Vec3, straight: bool) -> (f32, Vec3) {
         let mut scene = self.scene.borrow_mut();
@@ -438,7 +447,7 @@ impl Here<'_> {
             let t = co.shape().as_triangle().unwrap();
             if lies != Vec3::ZERO {
                 let corners = [t.a, t.b, t.c].map(|p| g(p - pose.translation));
-                if !hides(co, self.sees)
+                if !hides(co, self.sees, false)
                     && let Some((dist, way)) = lies_in(corners, lies, body.radius)
                     && dist < deepest
                 {
@@ -449,7 +458,7 @@ impl Here<'_> {
             let normal = t.normal().unwrap();
             let rel = pose.translation - t.a;
             let side = normal.dot(rel);
-            if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees) {
+            if side < 0. && co.user_data & 256 == 0 || hides(co, self.sees, false) {
                 continue;
             }
             let plane = rapier3d::parry::shape::HalfSpace {
@@ -483,7 +492,7 @@ impl Here<'_> {
         let scene = self.scene.borrow();
         let p = v(at - scene.origin);
         let mut queries = scene.queries();
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p, Vec3::ZERO, self.sees);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, Vec3::ZERO, self.sees, false);
         queries.filter = QueryFilter::default().predicate(&keep);
         let (handle, h) = queries.cast_shape(
             &Pose::from_translation(p),
@@ -507,16 +516,22 @@ impl Here<'_> {
     /// Somebody on foot goes from `at` along `way`, and gives the part of it that is free with a
     /// skin's width to spare, and what they meet. `seen` is where the controller looked from: what
     /// was behind a surface there is left out here as well.
-    pub(crate) fn feel(self, seen: Vec3, at: Vec3, way: Vec3) -> (f32, Option<Vec3>) {
+    pub(crate) fn feel(
+        self,
+        body: &Body,
+        seen: Vec3,
+        at: Vec3,
+        way: Vec3,
+    ) -> (f32, Option<Vec3>) {
         let scene = self.scene.borrow();
         let mut queries = scene.queries();
         let p = v(seen - scene.origin);
-        let keep = |_: ColliderHandle, c: &Collider| front(c, p, Vec3::ZERO, self.sees);
+        let keep = |_: ColliderHandle, c: &Collider| front(c, p, Vec3::ZERO, self.sees, body.on_foot);
         queries.filter = QueryFilter::default().predicate(&keep);
         let hit = queries.cast_shape(
             &Pose::from_translation(v(at - scene.origin)),
             v(way),
-            &crate::walker::body().shape(),
+            &body.shape(),
             query::ShapeCastOptions {
                 target_distance: SKIN,
                 max_time_of_impact: 1.,
@@ -535,7 +550,7 @@ impl Here<'_> {
         let bounds = Aabb::from_half_extents(local, Vector::splat(0.015));
         let mut face = normal;
         for (_, co) in scene.queries().intersect_aabb_conservative(bounds) {
-            if hides(co, self.sees) {
+            if hides(co, self.sees, false) {
                 continue;
             }
             let t = co.shape().as_triangle().unwrap();

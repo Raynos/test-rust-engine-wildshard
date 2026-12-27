@@ -35,6 +35,9 @@ pub const COPIES: u32 = 2;
 
 /// Solid from both sides, in a triangle's kind.
 pub const DOUBLE: u8 = 0x80;
+/// In a triangle's kind: it holds whoever is on foot, and nobody else. No flyer, camera, boat or thing that is thrown
+/// notices it. For what stands unseen over a rail at a deadly drop. No file from before has it.
+pub const ON_FOOT: u8 = 0x40;
 /// Kinds of surface, by number.
 pub const KINDS: [&str; 10] =
     ["other", "ground", "rock", "stone", "wood", "metal", "road", "grass", "sand", "water"];

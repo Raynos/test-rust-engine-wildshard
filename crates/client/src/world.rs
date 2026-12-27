@@ -66,7 +66,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, record_page, space_row};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, beyond_of, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -94,6 +94,8 @@ const SWIFT_S: f64 = 6.0;
 /// When nothing has been on its way for so many seconds although something is missing, it has no
 /// room. Then what is there is all there will be: one can fly, and the view is complete.
 const NO_MORE: [f32; 2] = [1.0, 3.0];
+/// Seconds in which models grow in that got their room late: as in cut_copies.wgsl.
+const LATE_S: f32 = 0.5;
 /// Milliseconds after which one can fly whatever is still missing, once all that was to come is on the
 /// disk: with ground to stand on, and without. On a slow computer detail may arrive for ever.
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
@@ -166,6 +168,8 @@ struct Kind {
     codes: Vec<JsString>,
     /// Which of its shaders were asked for.
     own: Shaders,
+    /// Its look from afar comes with the near shaders: `needs::on_phone`.
+    far_with_near: bool,
     /// The blocks of tiles without which its sky has no clouds.
     clouds: Vec<u32>,
     /// What it has on the card.
@@ -386,6 +390,8 @@ pub struct World {
     pub frames: bool,
     /// Nothing may take time, for comparing pictures.
     pub still: bool,
+    /// For `View::whole_to`.
+    pub whole_to: f32,
     last_at: Option<WorldPos>,
     /// Left over by `update`, for `update_rest`.
     rest: Option<Step>,
@@ -513,6 +519,7 @@ impl World {
         };
         let mut jobs = 0;
         for k in &mut kinds {
+            k.far_with_near = p.phone;
             if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
                 k.traits = own.clone();
                 k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
@@ -598,7 +605,7 @@ impl World {
         let source = Source {
             places: layout.places.iter().map(place).collect(),
             infos: kinds.iter().map(|k| k.brief.head.info()).collect(),
-            needs: kinds.iter().map(|k| k.brief.needs).collect(),
+            needs: kinds.iter().map(|k| if p.phone { needs::on_phone(k.brief.needs) } else { k.brief.needs }).collect(),
         };
         let mut zones_of = vec![Vec::new(); kinds.len()];
         for (i, p) in layout.places.iter().enumerate() {
@@ -637,6 +644,7 @@ impl World {
             looks: Looks::default(),
             frames: true,
             still: false,
+            whole_to: 0.0,
             showed: vec![NO_PART; entries],
             pages_on: vec![[0; PART_STEPS]; layout.places.len()],
             opens: vec![NO_ENTRY; entries],
@@ -1034,10 +1042,12 @@ impl World {
     /// Between all the zones' own light, for shapes that belong to `side` x `side` of them.
     fn mean_space(&self, side: f32) -> ZoneRow {
         let lit = self.kinds.iter().map(|k| &k.brief).filter(|b| b.spaces > 0);
-        let rows = lit.map(|b| space_row(&b.space, &b.head.bounds));
+        let rows = lit.map(|b| (space_row(&b.space, &b.head.bounds), b.head.bounds));
         let mut sum = [0.0f32; size_of::<ZoneRow>() / 4];
         let mut warm = 0.0;
-        for mut row in rows {
+        for (mut row, bounds) in rows {
+            // How high one zone's haze stands is its own affair.
+            row.box_max[1] = bounds[4];
             // A zone whose haze has one colour has it towards the sun too, and no say in the power.
             if row.sun_fog[3] > 0.0 {
                 warm += 1.0;
@@ -1297,6 +1307,7 @@ impl World {
                 material,
                 from: from(s.cell),
                 share: s.share,
+                beyond: beyond_of(&k.brief, s.share),
             };
             shaders[i] = own.and_then(|_| k.sky_job());
             let shut = shut.map(|_| space_row(&k.brief.space, &k.brief.head.bounds));
@@ -1865,7 +1876,11 @@ impl World {
             }
         }
         let about = |k: u32| (self.kinds[k as usize].name.clone(), self.kinds[k as usize].brief.hash);
-        let Some(came) = self.floors.step(&kinds, about) else { return };
+        let came = self.floors.step(&kinds, about);
+        if let Some(grain) = self.floors.take_grain().and_then(format::coder::grain::read) {
+            (0..).zip(grain.tiles).for_each(|(n, tile)| r.pools.write_grain(n, tile));
+        }
+        let Some(came) = came else { return };
         if let Some(left) = came.left {
             self.kinds[left as usize].wear(r, None, self.tables.baked());
         }
@@ -2085,6 +2100,7 @@ impl World {
         });
         self.active = active;
         self.share_rooms(r);
+        self.whole_to = self.trees_there();
         let (places, threes, blocks) = self.block_counts;
         let mut left = &self.changed[..];
         while let Some(&first) = left.first() {
@@ -2121,6 +2137,22 @@ impl World {
         Some(self.facts_of(place).head.part_steps[step])
     }
 
+    /// Up to so many metres every tree is there that a plain shape stands in for from afar: `stream::fulls`. The streamer knows
+    /// what is loaded. Here is what the card leaves out all the same, in `place` of cut_copies.wgsl: a model whose parts have
+    /// no room in its zone, and one that is only just growing in because they got it late.
+    fn trees_there(&mut self) -> f32 {
+        let (kinds, places, rooms, late, time) = (&self.kinds, &self.layout.places, &self.rooms, &self.late, self.time);
+        let there = |place: u32, model: u32| {
+            let i = place as usize;
+            let (Some(room), Some(m)) = (rooms.of(i), kinds[places[i].kind as usize].facts.models.get(model as usize)) else {
+                return false;
+            };
+            let (end, (from, came)) = (m.first_part + m.parts, late[i]);
+            end <= room.parts.len && !(from != 0 && end >= from && (0.0..LATE_S).contains(&(time - came)))
+        };
+        self.brain.whole_to(there, self.still)
+    }
+
     /// Gives rooms to the zones that want one or a larger one, and writes only what that changes.
     fn share_rooms(&mut self, r: &Renderer) {
         let mut wants = std::mem::take(&mut self.wants);
@@ -2141,7 +2173,7 @@ impl World {
                 let away = self.cells_away(place);
                 // As in cut_copies.wgsl.
                 let (late, came) = self.late[place];
-                let slides = late > 0 && (0.0..0.5).contains(&(self.time - came));
+                let slides = late > 0 && (0.0..LATE_S).contains(&(self.time - came));
                 wants.push(Want {
                     place: i,
                     away,
@@ -2421,6 +2453,7 @@ impl Kind {
             },
             codes: Vec::new(),
             own: Shaders::All,
+            far_with_near: false,
             clouds: Vec::new(),
             at: At::default(),
             moved_at: f64::NAN,

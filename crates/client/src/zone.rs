@@ -141,18 +141,36 @@ pub struct Look {
     pub bits: u32,
 }
 
-/// `bounds` is the box round the whole zone.
+/// Of a space's fog: metres over y 0 to which it stands, or 0 if it ends with the zone's highest thing, and the share of it that
+/// also lies on what stands past the zone's border, seen from inside. Both are 0 in files from before: docs/format.md.
+fn air_of(s: &format::Space) -> [f32; 2] {
+    [s.reserved[0], s.reserved[1]]
+}
+
+/// `bounds` is the box round the whole zone. The box of the row, which its fog fills, may be higher: `air_of`.
 pub fn space_row(s: &format::Space, bounds: &[f32; 6]) -> ZoneRow {
     const FIXED: usize = std::mem::offset_of!(ZoneRow, box_min);
     let [a, b, c, d, e, f] = *bounds;
+    let high = air_of(s)[0];
     let mut row = ZoneRow {
         box_min: [a, b, c, 0.0],
-        box_max: [d, e, f, 0.0],
+        box_max: [d, if high > 0.0 { e.max(high) } else { e }, f, 0.0],
         sun_fog: s.sun_fog,
         ..Default::default()
     };
     bytemuck::bytes_of_mut(&mut row)[..FIXED].copy_from_slice(&bytemuck::bytes_of(s)[..FIXED]);
     row
+}
+
+/// `SkyView::beyond` of a zone whose sky has this share.
+pub fn beyond_of(b: &crate::brief::Brief, share: f32) -> [f32; 4] {
+    match air_of(&b.space)[1] * share {
+        part if part > 0.0 => {
+            let row = space_row(&b.space, &b.head.bounds);
+            [part, row.fog[3], row.sun_dir[3], row.box_max[1].max(1.0)]
+        }
+        _ => [0.0; 4],
+    }
 }
 
 /// The small facts about a zone that stay loaded while it is near.
@@ -1285,6 +1303,33 @@ mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn haze_ends_with_the_highest_thing_or_where_its_zone_says() {
+        let bounds = [-281.25, -2.0, -281.25, 281.25, 19.5, 281.25];
+        let top = |high| {
+            let mut space = Space::default();
+            space.reserved[0] = high;
+            let row = space_row(&space, &bounds);
+            assert_eq!((row.box_min, row.box_max[0], row.box_max[2]), ([-281.25, -2.0, -281.25, 0.0], 281.25, 281.25));
+            row.box_max[1]
+        };
+        // Files from before have a 0 there.
+        assert_eq!([0.0, 12.0, 120.0].map(top), [19.5, 19.5, 120.0]);
+        // And a zone that lies all below y 0 keeps its own top.
+        assert_eq!(space_row(&Space::default(), &[-1.0, -9.0, -1.0, 1.0, -3.0, 1.0]).box_max[1], -3.0);
+    }
+
+    #[test]
+    fn haze_lies_beyond_its_border_only_where_its_zone_says_so() {
+        let mut b: crate::brief::Brief = bytemuck::Zeroable::zeroed();
+        b.head.bounds = [-281.25, -2.0, -281.25, 281.25, 19.5, 281.25];
+        (b.space.fog, b.space.reserved[0]) = ([0.1, 0.2, 0.3, 0.02], 120.0);
+        assert_eq!(beyond_of(&b, 1.0), [0.0; 4]);
+        (b.space.reserved[1], b.space.sun_dir[3]) = (0.5, 7.0);
+        assert_eq!(beyond_of(&b, 0.5), [0.25, 0.02, 7.0, 120.0]);
+        assert_eq!(beyond_of(&b, 0.0), [0.0; 4]);
+    }
     use crate::front::{cut, front_len, way};
     use crate::links::kid_words;
     use crate::pieces::Pieces;

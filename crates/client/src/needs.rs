@@ -22,6 +22,7 @@ pub const LIVE: usize = 2;
 pub const TEX_WORDS: usize = 3;
 pub const KEPT: usize = 4;
 pub const SKIES: usize = 5;
+pub const FAR_LOOKS: usize = 6;
 /// On `PLANTS`.
 pub const FIELDS: usize = 0;
 pub const PLANT_SHAPES: usize = 1;
@@ -34,11 +35,11 @@ pub const PART_SHAPES: usize = 1;
 /// Bytes of the engine's own text in a job's shader, at most. `KEPT` has only the zone's part, so its budget is less by this
 /// for every job that may sit.
 pub const ENGINE_TEXT: u32 = 64 << 10;
-const JOBS: u32 = 80 + 24;
+const JOBS: u32 = 80 + 24 + 24;
 
 pub const BUDGETS: Needs = [
     [4_096, 0, 0, 0, 0, 0, 0, 0],
-    [8_192, 8_192, 680, 131_072, (32 << 20) - JOBS * ENGINE_TEXT, 24, 0, 0],
+    [8_192, 8_192, 680, 131_072, (32 << 20) - JOBS * ENGINE_TEXT, 24, 24, 0],
     [128, 2_048, 128, 767, 0, 0, 0, 0],
     [65_536, 98_304, 0, 0, 0, 0, 0, 0],
     [80, 0, 0, 0, 0, 0, 0, 0],
@@ -62,7 +63,8 @@ pub fn of(f: &Facts) -> Needs {
     // In fours, as textures are counted in rows of four words.
     t[TEX_WORDS] = n((f.textures.len() + f.mips.len()) * 4) + f.head.tiles.next_multiple_of(4);
     t[KEPT] = n(kept(f) + f.head.text as usize);
-    t[SKIES] = n(f.jobs.iter().filter(|j| rung_of(j) == TABLES).count());
+    t[SKIES] = n(f.jobs.iter().filter(|j| j.kind == SKY).count());
+    t[FAR_LOOKS] = n(f.jobs.iter().filter(|j| j.kind == FAR).count());
     let p = &mut needs[PLANTS];
     p[FIELDS] = n(f.fields.len());
     p[PLANT_SHAPES] = n(f.plant_shapes.len());
@@ -147,8 +149,18 @@ fn wears(f: &Facts, these: &[u32], job: u32) -> bool {
 
 /// With which seat a kind's shader is asked for. A sky is what one sees most of, and coming to a zone nobody should
 /// wait for it: so it goes with the tables, for the 5 x 5 cells around and further, not with the plants of the 3 x 3.
+///
+/// So does the look of a zone from afar, its houses' windows or the beds of its rock. It is one shader of a zone and all
+/// that anybody sees of its own ones past 240 m. In one line with the near ones, a zone far down in that line had none.
 pub fn rung_of(job: &Job) -> usize {
-    if job.kind == SKY { TABLES } else { SHADERS }
+    if job.kind == SKY || job.kind == FAR { TABLES } else { SHADERS }
+}
+
+/// A phone makes a zone's look from afar together with its near shaders, as it always has, and it counts as one of them:
+/// each shader stays in the memory of Safari's graphics process, which ends the page at 300 MB. See `params::own_of`.
+pub fn on_phone(mut needs: Needs) -> Needs {
+    needs[SHADERS][0] += std::mem::take(&mut needs[TABLES][FAR_LOOKS]);
+    needs
 }
 
 fn blocks(f: &FieldRow) -> u32 {
@@ -187,7 +199,7 @@ pub const NAMES: [[&str; 8]; RUNGS] = [
         "words about textures",
         "bytes of facts",
         "skies",
-        "",
+        "looks from afar",
         "",
     ],
     [
@@ -216,14 +228,17 @@ mod tests {
             ..Default::default()
         };
         let f = Facts {
-            jobs: vec![job(0), job(SKY), job(1)],
+            jobs: vec![job(0), job(SKY), job(1), job(FAR)],
             ..Default::default()
         };
+        assert_eq!([0, 1, 2, 3].map(|i| rung_of(&f.jobs[i])), [SHADERS, TABLES, SHADERS, TABLES]);
         let needs = of(&f);
-        assert_eq!((needs[TABLES][SKIES], needs[SHADERS][0]), (1, 2));
+        assert_eq!((needs[TABLES][SKIES], needs[TABLES][FAR_LOOKS], needs[SHADERS][0]), (1, 1, 2));
+        let phone = on_phone(needs);
+        assert_eq!((phone[TABLES][SKIES], phone[TABLES][FAR_LOOKS], phone[SHADERS][0]), (1, 0, 3));
         assert_eq!(needs[PLANTS], [0; 8], "plants only sit in the 3 x 3 cells");
         // All that have a seat for their tables can have their skies.
-        assert_eq!(BUDGETS[TABLES][SKIES], SEATS[TABLES]);
+        assert_eq!([SKIES, FAR_LOOKS].map(|n| BUDGETS[TABLES][n]), [SEATS[TABLES]; 2]);
     }
 
     #[test]
