@@ -400,6 +400,8 @@ mod tests {
                 "crowd: fs_crowd reads ws_sky_picture, Picture at 0 12, and gets None",
                 "crowd: fs_crowd_spirit reads ws_linear, Sampler at 0 10, and gets None",
                 "crowd: fs_crowd_spirit reads ws_sky_picture, Picture at 0 12, and gets None",
+                "crowd: fs_crowd_spot reads ws_linear, Sampler at 0 10, and gets None",
+                "crowd: fs_crowd_spot reads ws_sky_picture, Picture at 0 12, and gets None",
             ]
         );
         // Another stage's binding is none, nor one of another kind.
@@ -411,8 +413,8 @@ mod tests {
             }
         };
         let code = crate::crowd::code();
-        assert_eq!(lacks("crowd", &code, None, turned(VERTEX, Kind::Picture)).len(), 2);
-        assert_eq!(lacks("crowd", &code, None, turned(FRAGMENT, Kind::Tiles)).len(), 2);
+        assert_eq!(lacks("crowd", &code, None, turned(VERTEX, Kind::Picture)).len(), 3);
+        assert_eq!(lacks("crowd", &code, None, turned(FRAGMENT, Kind::Tiles)).len(), 3);
         assert_eq!(lacks("crowd", &code, None, turned(FRAGMENT, Kind::Picture)).len(), 0);
     }
 

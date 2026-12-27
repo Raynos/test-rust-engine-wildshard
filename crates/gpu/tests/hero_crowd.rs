@@ -413,7 +413,7 @@ fn shoot(scene: &Scene, groups: &[Group]) -> Option<(Vec<[u8; 4]>, [f32; 2])> {
         // What draws which lists, and whether that comes after the sky.
         let mut parts = vec![(
             &spot,
-            groups(&spot, [&[0, 5], &[0, 1, 3, 4], &[]]),
+            groups(&spot, [&[0, 5, 10, 12], &[0, 1, 3, 4], &[]]),
             None,
             false,
         )];
@@ -795,7 +795,7 @@ fn a_soft_spot_is_under_the_feet() {
         0.0,
     );
     let turn = Quat::from_rotation_x(-0.5);
-    let dark = |high: f32| {
+    let dark = |high: f32, haze| {
         let mut crowd = Crowd::default();
         let row = crowd
             .add(&stands(&w, Vec3::new(0.0, -5.0 + high, -9.0), Part::ALL))
@@ -805,6 +805,7 @@ fn a_soft_spot_is_under_the_feet() {
             turn,
             ground: -5.0,
             grey: 0.5,
+            haze,
             ..small()
         };
         let group = Group {
@@ -816,14 +817,17 @@ fn a_soft_spot_is_under_the_feet() {
         let (p, _) = shoot(&scene, &[group])?;
         Some((p.iter().map(|p| p[0]).min().unwrap(), p[0][0]))
     };
-    let Some((standing, around)) = dark(0.0) else {
+    let Some((standing, around)) = dark(0.0, false) else {
         return;
     };
-    let jumping = dark(1.0).unwrap().0;
+    let jumping = dark(1.0, false).unwrap().0;
     assert!(
         standing + 30 < around && standing + 10 < jumping && jumping < around,
         "{standing} {jumping} {around}"
     );
+    // The ground is sky past the border of a hazy zone, and a spot would stay on that.
+    let (past, around) = dark(0.0, true).unwrap();
+    assert_eq!(past, around, "a spot in the sky");
 }
 
 #[test]
