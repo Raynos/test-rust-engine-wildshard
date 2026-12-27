@@ -1,7 +1,7 @@
 // Trees: bark and boughs, from the room's src/world/forest.ts, and the wind both share.
 import type { Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
-import { DIM, SKYLIGHT } from './light.ts';
+import { AIR, DIM, SKYLIGHT } from './light.ts';
 
 /** One front of wind after another crosses the whole wood at 3 m/s, from the room's src/world/breeze.ts: how strong it is at a place. */
 export const BREEZE = (name: string): string => /* wgsl */ `
@@ -63,6 +63,7 @@ fn surface_pine_bough(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // New growth at the sunny ends, older inside; and no two trees are the same green.
   col *= mix(vec3f(0.9, 0.96, 1.05), vec3f(1.19, 1.08, 0.88), pine_bough_habit(p.origin).x) * mix(vec3f(0.85, 0.92, 0.88), vec3f(1.1, 1.07, 1.0), clamp((p.pos.y - p.origin.y) * 0.028, 0.0, 1.0));
   s.glow = col * light * 0.3183 + pine_bough_sheen(p, n, 0.82, z) + sunny * pine_bough_gloss(p, n, 0.82, sun);
+  ${AIR}
   // A middle crown stands inside the full one, unseen until that starts to leave (src/forest.ts).
   if (p.dist < $shown * (1.0 + 0.1 * p.seed)) { s.alpha = 0.0; }
   return s;
