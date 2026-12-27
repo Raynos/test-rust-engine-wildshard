@@ -1,6 +1,6 @@
 //! What to have loaded, in what order, and where it goes.
 
-use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, OWN, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
+use crate::brain::{Ask, Brain, CopyIn, MOST_PACE, NEAR_BY, NO_CAP, Node, NEAR_LACKS, NO_SLOT, Sabotage, NearChange, ON, Sooner, PAGE_BYTES, TICKETS, Ticket, TileChange, UNSEEN, USED, FIXED, WAITED, key};
 use crate::seats::{Needing, loads_to, tighter};
 use crate::meta::{self, BAND, ChildRef, MAX_KIDS, MAX_PAGES, MAX_PARENTS, MAX_TEX, NEAR, PICTURE, Record, SKY, TexRef};
 use crate::pool::{Asset, Pool, State};
@@ -240,7 +240,7 @@ impl Brain {
             user = self.nodes[user as usize].same_next;
         }
     }
-    fn number(&self, ticket: u32) -> u32 {
+    pub(crate) fn number(&self, ticket: u32) -> u32 {
         self.tickets[ticket as usize].serial * TICKETS as u32 + ticket
     }
 
@@ -318,14 +318,13 @@ impl Brain {
     /// Those of a group's textures that anything reads: see `Brain::read_only`.
     fn only_read<'a>(&self, content: usize, all: &'a [TexRef], room: &'a mut [TexRef; MAX_TEX]) -> &'a [TexRef] {
         let Some(reads) = self.reads.get(content).filter(|r| !r.is_empty() && all.len() <= MAX_TEX) else { return all };
-        let why = |t: &TexRef| {
+        let read = |t: &TexRef| {
             let tiles = t.block as usize..t.block as usize + t.count() as usize;
             // What nobody knows is loaded.
-            reads.get(tiles).map_or(u8::MAX, |r| r.iter().fold(0, |a, b| a | b))
+            reads.get(tiles).is_none_or(|r| r.iter().any(|&why| why != 0))
         };
-        let own = self.reads_near || all.iter().any(|t| !t.is_near() && why(t) & OWN != 0);
         let mut n = 0;
-        for t in all.iter().filter(|t| if t.is_near() { own } else { why(t) != 0 }) {
+        for t in all.iter().filter(|t| t.is_near() || read(t)) {
             room[n] = *t;
             n += 1;
         }

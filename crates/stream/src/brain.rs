@@ -58,9 +58,6 @@ pub enum Sabotage {
     MissingLooksCheap,
 }
 
-/// In `Brain::read_only`: a shader of the zone's own draws something with this tile.
-pub const OWN: u8 = 2;
-
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     pub page_slots: u32,
@@ -733,7 +730,6 @@ pub struct Brain {
     pub(crate) tex_lists: Chunks<TexRef>,
     /// For each kind of zone, what reads each of its tiles: see `Brain::read_only`. Empty: all of them are read.
     pub(crate) reads: Vec<Vec<u8>>,
-    pub(crate) reads_near: bool,
     /// What each zone file costs to draw. Empty for one that nobody told about.
     pub(crate) costs: Vec<Costs>,
     pub(crate) stands: Vec<Stands>,
@@ -1040,7 +1036,6 @@ impl Brain {
             ease_at: 0,
             live: [0.0; 2],
             reads: Vec::new(),
-            reads_near: true,
             live_lead: 0.0,
             kids_looked: 0,
             cut_wheel: Wheel::new(count),
@@ -1220,14 +1215,19 @@ impl Brain {
         self.fixed_pages
     }
     /// Where few of a zone's own shaders are made, most of its pictures are read by nobody. `reads` has a byte for each of
-    /// its tiles: 0 and it isn't asked for. With `near` off, neither are the near pages of a group that wears nothing which
-    /// a shader of its zone draws (`OWN`). For groups that come from now on.
-    pub fn read_only(&mut self, content: u32, reads: Vec<u8>, near: bool) {
+    /// its tiles: 0 and it isn't asked for. For groups that come from now on.
+    pub fn read_only(&mut self, content: u32, reads: Vec<u8>) {
         let at = content as usize;
         if self.reads.len() <= at {
             self.reads.resize(at + 1, Vec::new());
         }
-        (self.reads[at], self.reads_near) = (reads, near);
+        self.reads[at] = reads;
+    }
+    /// Of which kind of zone the answer to this ticket is a part. Nothing for an old one.
+    pub fn content_of(&self, ticket: u32) -> Option<u32> {
+        let i = ticket % TICKETS as u32;
+        let t = self.tickets[i as usize];
+        (t.open && self.number(i) == ticket).then(|| (self.asset(t.asset).key >> 32) as u32)
     }
     /// The slots of a loaded texture block and how sharp it is, for the texture table.
     pub fn tile_block(&self, content: u32, block: u32) -> Option<(&[u16], f32)> {

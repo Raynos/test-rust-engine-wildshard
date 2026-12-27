@@ -63,7 +63,7 @@ use crate::skies::{Own, Skies, shares_of_light};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
-use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, record_page, space_row};
+use crate::zone::{FAR, Facts, Job, PAGES_AT, PART_STEPS, SKY, Wears, record_page, space_row};
 
 const PAGE_WORDS: usize = PAGE_BYTES as usize / 4;
 use seated::{At, PLANT_SLOTS, Tables};
@@ -148,6 +148,8 @@ struct Kind {
     is_open: bool,
     /// Its file was opened without its fields of plants. They come once one can fly.
     is_bare: bool,
+    /// The materials that its own shaders draw, if near pages come only for those: see `World::only_read`.
+    wears_own: Option<Wears>,
     facts: Facts,
     codes: Vec<JsString>,
     /// Which of its shaders were asked for.
@@ -688,7 +690,8 @@ impl World {
     fn only_read(&mut self, kind: usize) {
         let k = &self.kinds[kind];
         if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
-            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts), self.worn == 1);
+            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts));
+            self.kinds[kind].wears_own = (self.worn > 1).then(|| self.own_shaders.wears_own(&self.kinds[kind].facts));
         }
     }
 
@@ -1886,14 +1889,21 @@ impl World {
                 return;
             };
             done += 1;
-            let brain = &mut self.brain;
+            let (brain, kinds) = (&mut self.brain, &self.kinds);
             let Some(made) = made else {
                 brain.arrived(ticket, None);
                 continue;
             };
             made.head(|head| match head {
                 None => brain.arrived(ticket, Some(Record::default())),
-                Some(h) => brain.arrived_with(ticket, Some(h.record()), h.coarser()),
+                Some(h) => {
+                    let own = brain.content_of(ticket).and_then(|k| kinds[k as usize].wears_own.as_ref());
+                    let h = match own {
+                        Some(own) => h.near_only_for(own),
+                        None => h,
+                    };
+                    brain.arrived_with(ticket, Some(h.record()), h.coarser())
+                }
             });
             self.came.hold(ticket, made);
         }
@@ -2277,6 +2287,7 @@ impl Kind {
             brief,
             is_open: false,
             is_bare: false,
+            wears_own: None,
             facts: Facts {
                 head: brief.head,
                 ..Facts::default()

@@ -2,7 +2,7 @@
 //!
 //! `phone <folder with world.wsworld, world.kinds and the .tables> [--pages N] [--tiles N] [--rows R]
 //! [--aspect A] [--turn SECONDS] [--mb-s N] [--behind HALVINGS]
-//! [--behind-most HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1|2] [--quick] [--zones A,B] [--holds]
+//! [--behind-most HALVINGS] [--fill SHARE] [--lead SECONDS] [--least-pace M_PER_S] [--finest METRES] [--worn 0|1] [--quick] [--zones A,B] [--holds]
 //! [--longer TIMES] [--pools laptop|small|iphone|tiny]`
 //!
 //! `--holds` also prints, for each place, what kinds of model and which models hold the pages: a hash of the name, as in the
@@ -245,7 +245,7 @@ mod native {
         least_pace: Option<f32>,
         /// `Config::finest`.
         finest: f32,
-        /// 1: only tiles that low graphics read; 2: and only the near pages.
+        /// 1: only tiles that low graphics read.
         worn: u32,
     }
 
@@ -291,7 +291,7 @@ mod native {
             let mut brain = Brain::new(config, world)?;
             if tries.worn > 0 {
                 for (k, zone) in world.zones.iter().enumerate() {
-                    brain.read_only(k as u32, zone.read.clone(), tries.worn == 1);
+                    brain.read_only(k as u32, zone.read.clone());
                 }
             }
             brain.set_picture(rows, aspect);

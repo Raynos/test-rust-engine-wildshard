@@ -42,7 +42,19 @@ pub const FAR: u32 = 16;
 pub const MOST_KIDS: usize = 32;
 pub const TEXTURES_AT: usize = 16 + MOST_KIDS * 32;
 pub const COARSER_AT: usize = TEXTURES_AT + MAX_TEX * 12;
-pub const PAGES_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+/// A bit for each material that the group's clusters wear; from the 256th on, all bits.
+pub const WEARS_AT: usize = COARSER_AT + MAX_PARENTS * 32;
+pub const PAGES_AT: usize = WEARS_AT + 32;
+/// See `WEARS_AT`.
+pub type Wears = [u32; 8];
+
+/// Adds a material to those that are worn.
+pub fn wear(wears: &mut Wears, material: usize) {
+    match wears.get_mut(material / 32) {
+        Some(w) => *w |= 1 << (material % 32),
+        None => *wears = [u32::MAX; 8],
+    }
+}
 
 /// Where a zone's file is. It's never in memory as a whole.
 pub trait Body {
@@ -625,7 +637,7 @@ fn add_fields(shard: &Shard, facts: &mut Facts) -> Result<(), String> {
 ///   number of its bit in `DrawEntry::hidden`;
 /// - its `group`, which we know, becomes the part that `source` was, for models;
 /// - clusters of other groups that share the page are marked with `SKIP`.
-pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), String> {
+pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32, wears: &mut Wears) -> Result<(), String> {
     let (group, kids) = (around.group, &around.kids);
     let (head, _) = page.split_at_mut(size_of::<PageHeader>() / 4);
     let head: &mut PageHeader = &mut cast_slice_mut(head)[0];
@@ -645,6 +657,9 @@ pub(crate) fn patch(page: &mut [u32], around: &Around, part: u32) -> Result<(), 
         if c.group != group {
             (c.source, c.triangle_count) = (SKIP, 0);
             continue;
+        }
+        if c.material != format::BAKED {
+            wear(wears, c.material.into());
         }
         let finer = c.source;
         c.group = NONE;
@@ -1317,7 +1332,10 @@ mod tests {
             space: 1,
             ..Default::default()
         };
-        let clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        let mut clusters = [cluster(4, 9), cluster(4, NONE), cluster(5, 9)];
+        for (c, material) in clusters.iter_mut().zip([40, format::BAKED, 7]) {
+            c.material = material;
+        }
         let kids = [kid(8), kid(9)];
 
         let mut page = page_with(&clusters);
@@ -1327,20 +1345,25 @@ mod tests {
             kid_parts: vec![NONE, 21],
             ..Default::default()
         };
-        patch(&mut page, &around, 20).unwrap();
+        let mut wears = Wears::default();
+        patch(&mut page, &around, 20, &mut wears).unwrap();
         let head: &PageHeader = &cast_slice(&page[..16])[0];
         assert_eq!(head.stamp.0, [PageUse::Model as u32, 20]);
         let c: &[Cluster] = cast_slice(&page[16..64]);
         assert_eq!((c[0].source, c[0].group, c[0].triangle_count), (1, 21, 5));
         assert_eq!((c[1].source, c[1].space), (NONE, 0));
         assert_eq!((c[2].source, c[2].triangle_count), (SKIP, 0));
+        // What another group on the page wears isn't its own, and the baked look is no material.
+        assert_eq!(wears, [0, 1 << 8, 0, 0, 0, 0, 0, 0]);
+        wear(&mut wears, 256);
+        assert_eq!(wears, [u32::MAX; 8], "more than there are bits for");
 
         // A finer group nobody listed would never be hidden, so the page is refused.
         let fewer = Around {
             kids: around.kids[..1].to_vec(),
             ..around
         };
-        assert!(patch(&mut page_with(&clusters), &fewer, NONE).is_err());
+        assert!(patch(&mut page_with(&clusters), &fewer, NONE, &mut wears).is_err());
     }
 
     /// `ZONE_FILE=/path/x.wshard cargo test -p client` also tries a real one, of either form.

@@ -291,6 +291,11 @@ impl Params {
         let sizes = share.sizes();
         // Eight tiles lie side by side in each layer of their picture.
         let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
+        // Half of them were read by nobody. All ten zones ask for some 2,600 at most without those.
+        let tiles = match self.worn > 0 && self.painted > 0 && self.tiles.is_none() {
+            true => (tiles / 2).max(tiles.min(3_072)),
+            false => tiles,
+        };
         gpu::rows::PoolSizes { pages: self.pages.unwrap_or(sizes.pages), tiles, ..sizes }
     }
 
@@ -333,6 +338,7 @@ impl Params {
         self.fps = 60.0;
         // Safari begins a picture only when the card is done with the last. A chip that has to wait in between slows its clock.
         self.early = true;
+        self.worn = 1;
     }
 
     /// `low`: what the page's setting says, and `picked` its switches, written like an address. The address goes before
@@ -578,6 +584,10 @@ mod tests {
         assert_eq!([of("?painted=0&low=1", false), of("?painted=0", true)], [(true, 0, 60.0); 2]);
         assert_eq!(of("?fps=0", true), (true, 1, 0.0));
         assert!(Params::parse("?low=2").is_err());
+        // Pictures that nothing reads need no room.
+        let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
+        assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1&worn=0", "iphone")], [6_144, 3_072, 6_144]);
+        assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
     }

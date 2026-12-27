@@ -12,14 +12,17 @@ use gpu::rows::{PageUse, TILE_BYTES};
 use stream::meta::{ChildRef, MAX_PARENTS, MAX_TEX, Record, TexRef};
 
 use crate::links::kid_from;
-use crate::zone::{COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT};
+use crate::zone::{COARSER_AT, MOST_KIDS, PAGES_AT, TEXTURES_AT, WEARS_AT, Wears};
 
 /// What stands before the pages of an answer: the groups below them, their textures, the groups above them.
+#[derive(Clone)]
 pub struct Head {
     kids: [ChildRef; MOST_KIDS],
     tex: [TexRef; MAX_TEX],
     ups: [ChildRef; MAX_PARENTS],
     counts: [usize; 3],
+    /// Its materials: `WEARS_AT`.
+    wears: Wears,
 }
 
 impl Head {
@@ -43,7 +46,7 @@ impl Head {
         }
         let mut ups = [ChildRef::default(); MAX_PARENTS];
         let coarser = (head[2] as usize).min(MAX_PARENTS);
-        let words = head[COARSER_AT / 4..].as_chunks::<8>().0;
+        let words = head[COARSER_AT / 4..WEARS_AT / 4].as_chunks::<8>().0;
         for (up, words) in ups[..coarser].iter_mut().zip(words) {
             *up = kid_from(words);
         }
@@ -52,7 +55,23 @@ impl Head {
             tex,
             ups,
             counts: [count, blocks, coarser],
+            wears: std::array::from_fn(|i| head[WEARS_AT / 4 + i]),
         }
+    }
+
+    /// Leaves out the group's near pages if nothing in it wears one of these materials.
+    pub fn near_only_for(mut self, own: &Wears) -> Head {
+        if self.wears.iter().zip(own).all(|(a, b)| a & b == 0) {
+            let mut n = 0;
+            for i in 0..self.counts[1] {
+                if !self.tex[i].is_near() {
+                    self.tex[n] = self.tex[i];
+                    n += 1;
+                }
+            }
+            self.counts[1] = n;
+        }
+        self
     }
 
     pub fn record(&self) -> Record<'_> {
@@ -131,7 +150,7 @@ mod here {
             &self.0
         }
         /// Tells `take` what stands before the pages. Nothing does before tiles.
-        pub fn head<R>(&self, take: impl FnOnce(Option<&Head>) -> R) -> R {
+        pub fn head<R>(&self, take: impl FnOnce(Option<Head>) -> R) -> R {
             if is_tiles(self.0.byte_length() as usize) {
                 return take(None);
             }
@@ -139,7 +158,7 @@ mod here {
             self.0
                 .subarray(0, PAGES_AT as u32)
                 .copy_to(bytemuck::cast_slice_mut(&mut head));
-            take(Some(&Head::read(&head)))
+            take(Some(Head::read(&head)))
         }
         pub fn stamp(&self, page: u32) -> Stamp {
             let from = PAGES_AT as u32 + page * PAGE_BYTES;
@@ -230,8 +249,8 @@ mod here {
             &self.bytes
         }
         /// Tells `take` what stands before the pages. Nothing does before tiles.
-        pub fn head<R>(&self, take: impl FnOnce(Option<&Head>) -> R) -> R {
-            take(self.head.as_deref())
+        pub fn head<R>(&self, take: impl FnOnce(Option<Head>) -> R) -> R {
+            take(self.head.as_deref().cloned())
         }
         pub fn stamp(&self, page: u32) -> Stamp {
             self.stamps.get(page as usize).copied().unwrap_or_default()

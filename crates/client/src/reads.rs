@@ -2,14 +2,30 @@
 //! Not in `needs.rs`: what is written there goes into the tables' fingerprint, and this changes no table.
 
 use crate::needs::Shaders;
-use crate::zone::Facts;
+use crate::zone::{Facts, Wears, wear};
 
 /// Texels of a tile without its edges, as in `zone.rs`.
 const TILE_SIDE: u32 = 120;
 
 impl Shaders {
+    /// The materials that a shader of the zone's own draws.
+    fn draws(self, f: &Facts) -> impl Iterator<Item = usize> {
+        let made = move |&m: &usize| {
+            let job = f.looks[m].job as usize;
+            job < f.jobs.len() && self.has(f, job) && !self.passes_by(f, m)
+        };
+        (0..f.looks.len()).filter(made)
+    }
+
+    /// The same as bits. Only groups that wear one of them need their near pages.
+    pub fn wears_own(self, f: &Facts) -> Wears {
+        let mut own = Wears::default();
+        self.draws(f).for_each(|m| wear(&mut own, m));
+        own
+    }
+
     /// Which of the zone's tiles something reads that is drawn with these shaders: 1 for skies, 2 for what a zone's own shader
-    /// draws (`stream::brain::OWN`), 4 for looks that keep their picture far away, 8 for the picture of the ground, 16 for what
+    /// draws, 4 for looks that keep their picture far away, 8 for the picture of the ground, 16 for what
     /// plants wait for. 0: loaded for nobody.
     pub fn tiles_read(self, f: &Facts) -> Vec<u8> {
         let mut read = vec![0u8; f.head.tiles as usize];
@@ -26,11 +42,7 @@ impl Shaders {
                 }
             }
         };
-        for (m, look) in f.looks.iter().enumerate() {
-            if (look.job as usize) < f.jobs.len() && self.has(f, look.job as usize) && !self.passes_by(f, m) {
-                mark(m, stream::brain::OWN);
-            }
-        }
+        self.draws(f).for_each(|m| mark(m, 2));
         f.spaces.iter().for_each(|s| mark(s.sky_material as usize, 1));
         f.keeps.iter().for_each(|&m| mark(m as usize, 4));
         // Plants of a field wait for these, whoever draws them.
