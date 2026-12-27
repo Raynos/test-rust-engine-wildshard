@@ -61,7 +61,7 @@ interface Figure {
   hair?: { root: readonly number[]; tip: readonly number[] };
 }
 /** `walks`: 1 on the way to the next one, 2 behind a door, where nobody sees them. */
-interface Stop { x: number; y: number; z: number; yaw: number; seconds: number; move: number; walks: number }
+interface Stop { x: number; y: number; z: number; yaw: number; seconds: number; move: number; walks: number; /** The movement begins with the way. */ together?: boolean }
 /** Something that somebody says, and the name of its recording. Empty: nobody has spoken it. */
 interface Line { says: string; sound: string }
 interface Person { id: string; name: string; role: string; figure: number; stops: Stop[]; ahead: number; talks: number; lines: Line[] }
@@ -156,14 +156,18 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     for (let i = 0; i < BONES; i++) { const e = blend(i).elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[i * 12 + r * 4 + c] = e[c * 4 + r]!; }
     return out;
   };
+  interface Going { x: number; z: number; yaw: number; speed: number; slant: number }
+  const go = ({ h, anim }: Doer, g: Going): void => { h.root.position.set(g.x, 0, g.z); h.root.rotation.y = g.yaw; anim.speed = g.speed; anim.moveAngle = g.slant; };
   /** One round of something, once it has settled in. Where its end doesn't meet its beginning, the last part goes over into it. */
-  const record = (key: string, d: Doer, seconds: number, loops: boolean, begin: () => void, o: { speed?: number; settle?: number; soft?: number; angle?: number; tool?: boolean } = {}): number => {
+  const record = (key: string, d: Doer, seconds: number, loops: boolean, begin: () => void, o: { speed?: number; settle?: number; soft?: number; angle?: number; tool?: boolean; /** Where they are and how they go, `t` seconds in: their pace changes. */ goes?: (t: number) => Going } = {}): number => {
     const had = known.get(key); if (had !== undefined) return had;
     const { anim } = d, many = Math.max(2, Math.round(seconds * (o.speed ? 16 : FPS))), dt = seconds / many, sub = Math.max(1, Math.round(dt * 60)), shots: Float32Array[] = [];
     anim.stopAll(); anim.setJob(null); anim.speed = o.speed ?? 0; anim.moveAngle = o.angle ?? 0; begin();
-    const settle = o.settle ?? 1.5; for (let t = 0; t < settle; t += 1 / 60) anim.update(1 / 60);
+    const settle = o.settle ?? 1.5, step = dt / sub, goes = (t: number): void => { if (o.goes) go(d, o.goes(t)); anim.update(o.goes ? step : 1 / 60); };
+    if (o.goes) for (let i = Math.ceil(settle / step); i > 0; i--) goes(-i * step); else for (let t = 0; t < settle; t += 1 / 60) goes(t);
     const soft = loops ? Math.round((o.soft ?? 0.5) / dt) : 0;
-    for (let i = 0; i < many + soft; i++) { shots.push(moment(d, o.tool ? anim.work : undefined)); for (let k = 0; k < sub; k++) anim.update(dt / sub); }
+    for (let i = 0; i < many + soft; i++) { shots.push(moment(d, o.tool ? anim.work : undefined)); for (let k = 0; k < sub; k++) if (o.goes) goes((i * sub + k) * step); else anim.update(step); }
+    if (o.goes) go(d, { x: 0, z: 0, yaw: 0, speed: 0, slant: 0 });
     for (let i = 0; i < soft; i++) { shots[i] = between(d, shots[many + i]!, shots[i]!, (i + 1) / (soft + 1)); }
     shots.length = many;
     moves.push({ name: key, seconds, loops, speed: o.speed ?? 0, moments: shots }); known.set(key, moves.length - 1);
@@ -176,6 +180,23 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     return 4 / Math.max(gone, 1e-3);
   };
   const walk = (key: string, d: Doer, speed: number, carry?: string, angle = 0): number => known.get(key) ?? record(key, d, strideOf(d, speed, angle), true, () => { if (carry) d.anim.play(carry); }, { speed, angle, settle: 2, soft: 0.12 });
+
+  /**
+   * The dance as the room moves it: each pair goes round the middle while the two turn round each other, so the pace of the
+   * feet and their way change all the time, and come again after `seconds`. Their steps fit into that a whole number of
+   * times, with a pace that is a little off for it.
+   */
+  const dance = (key: string, d: Doer, seconds: number, goes: (t: number) => Going): number => {
+    const { anim } = d, steps = (f: number): number => {
+      anim.stopAll(); anim.setJob(null); anim.play('dance'); let gone = 0, last = 0; const n = Math.round(seconds * 60);
+      for (let i = -n; i < n; i++) { const g = goes((i * seconds) / n); go(d, { ...g, speed: g.speed * f }); anim.update(seconds / n); if (i >= 0) gone += (((anim.phase - last) % 1) + 1) % 1; last = anim.phase; }
+      return gone;
+    };
+    const whole = Math.max(1, Math.round(steps(1))); let [low, high] = [0.5, 2];
+    for (let i = 0; i < 12; i++) { const f = (low + high) / 2; if (steps(f) < whole) low = f; else high = f; }
+    const f = (low + high) / 2; if (Math.abs(f - 1) > 0.2) left.push(`${key}: its pace is ${f.toFixed(2)} times the room's`);
+    return record(key, d, seconds, true, () => { anim.play('dance'); }, { speed: 0.9, settle: seconds * 2, soft: 0.12, goes: (t) => { const g = goes(t); return { ...g, speed: g.speed * f }; } });
+  };
 
   /** Where each bone turns in the resting body, and what it hangs on. */
   const joints = ({ h }: Doer): Bone[] => {
@@ -300,11 +321,15 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
       if (bad) { none('the way leaves the ground in this build of the zone'); continue; }
     } else if (p.dance) {
       // Twice round the middle they turn 9.05 times round each other there. Here it is 9 times, half a hundredth slower, so that the end meets the beginning.
-      const { round, turn } = room.DANCE, T = 2 * 2 * Math.PI / round, n = 240, move = walk(`${skirt} dance`, d, 1.2, 'dance', Math.PI / 2);
+      const { round, turn } = room.DANCE, T = 2 * 2 * Math.PI / round, n = 240, spins = 9 * 2 * Math.PI / T, { pair, side, wide } = p.dance, close = room.standAt({ ...p, dance: { ...p.dance, wide: 0 } }, 0), near = Math.hypot(close.x - p.at.x, close.z - p.at.z);
+      const move = dance(`${skirt} dance ${pair} ${side}`, d, T / 7, (t) => {
+        const a = t * round + pair * 2 * Math.PI, b = t * spins + side * Math.PI + pair, x = wide * round * Math.cos(a) + near * spins * Math.cos(b), z = -wide * round * Math.sin(a) - near * spins * Math.sin(b);
+        return { x: wide * Math.sin(a) + near * Math.sin(b), z: wide * Math.cos(a) + near * Math.cos(b), yaw: b + Math.PI, speed: Math.hypot(x, z), slant: Math.atan2(x, z) - b - Math.PI };
+      });
       for (let k = 0; k < n; k++) {
         const t = k * T / n, s = room.standAt(p, t), a = t * round + p.dance.pair * 2 * Math.PI, back = 9 * 2 * Math.PI * k / n - turn * t, [c, sn] = [Math.cos(back), Math.sin(back)];
         const mid = { x: p.at.x + p.dance.wide * Math.sin(a), z: p.at.z + p.dance.wide * Math.cos(a) }, dx = s.x - mid.x, dz = s.z - mid.z, x = mid.x + c * dx + sn * dz, z = mid.z - sn * dx + c * dz, h = floor(x, y, z, 3, 6);
-        if (h === undefined) { stops.length = 0; break; } stops.push(stop(x, h, z, s.yaw + back, T / n, move, 1));
+        if (h === undefined) { stops.length = 0; break; } stops.push({ ...stop(x, h, z, s.yaw + back, T / n, move, 1), together: true });
       }
       if (!stops.length) { none('nothing to dance on'); continue; }
     } else {
@@ -390,7 +415,7 @@ function plan(stops: Stop[]): Leg[] {
     if (s.walks !== 1) { out.push({ at: place(s), seconds: s.seconds, does: s.move, hidden: s.walks === 2 }); continue; }
     const way: Step[] = [{ ...place(s), seconds: s.seconds }];
     while (stops[i + 1]?.walks === 1 && stops[i + 1]!.move === s.move) { const n = stops[++i]!; way.push({ ...place(n), seconds: n.seconds }); }
-    way.push({ ...place(stops[(i + 1) % stops.length]!), seconds: 0 }); out.push({ way, does: s.move });
+    way.push({ ...place(stops[(i + 1) % stops.length]!), seconds: 0 }); out.push({ way, does: s.move, together: s.together });
   }
   return out;
 }
