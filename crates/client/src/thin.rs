@@ -173,7 +173,8 @@ mod tests {
 
     #[test]
     fn coarser_shapes_come_before_fewer_copies() {
-        let sizes = PoolSizes::IPHONE;
+        // The lists as a phone has them.
+        let sizes = PoolSizes { spots: 131_072, instances: 131_072, ..PoolSizes::SMALL };
         let s = Counts { portions: 30_000, copies_looked_at: 30_000, full: 0.95 };
         assert!(load(s, &sizes, 1000, 0.8) < FULL[0]);
         assert!(load(s, &sizes, 1000, 0.45) > FULL[1]);
