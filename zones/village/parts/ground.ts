@@ -8,7 +8,7 @@ import { groundMaterial, TALLEST } from '../shaders/index.ts';
 import { asChannel, landShade } from './shade.ts';
 
 /** In the film every blade shaded the next. Here none does, so what stands thick starts darker: measured against the film's own frames. */
-export const DEEP = { grass: 0.62, corn: 0.64, soil: 0.7, earth: 0.7 } as const;
+export const DEEP = { grass: 1, corn: 1, soil: 1, earth: 1 } as const;
 /** The meadow's colour, as dark as it starts here. */
 export const meadowShown = (x: number, z: number, dry: number, even = false): number[] => meadow(x, z, dry, even).map((v) => v * DEEP.grass);
 /** The meadow's colour: patches of young green, blue-green, gold and straw. `even` leaves out what changes from one metre to the next. */
