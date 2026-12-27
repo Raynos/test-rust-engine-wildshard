@@ -300,7 +300,8 @@ the cluster, and a zero), then zeros.
   for the target too.
 - **Glow** g: emission = colour x 16 (g/255)^2. With `UNLIT` that is the finished colour.
 - **Flags.** `VERTEX_COLOR` on a material means its shader reads the author's own point
-  colour. `NO_FOG` means the engine leaves its result alone. `LOOSE` on a cluster means
+  colour. `NO_FOG` means the engine leaves its result alone. `NEVER_PAINTED`: it wears its shader in
+  Low graphics too, where solid things are painted instead. `LOOSE` on a cluster means
   leaves: each is a closed piece of its own, and one that a coarser level leaves out
   shrinks to its middle while those that stay grow.
 - **Leaves that all scale alike:** then bits 8 to 14 of a `LOOSE` cluster's flags give the

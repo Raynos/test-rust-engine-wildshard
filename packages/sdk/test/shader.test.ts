@@ -94,6 +94,12 @@ test('a sky is a material with settings and textures, and what makes no sense fo
   await refuses((zone) => zone.sky({ ...grey, shader: surface(dome, { stars: paint(2, 2, () => [1, 2, 3]) }, { alpha: 'blend' }) }), /outside sky/, /alpha 'blend'/);
 });
 
+test('a shader can say that it is never painted', async () => {
+  const own = wgsl({ name: 'own', code: body('own') });
+  const open = await build((zone) => zone.add(box('a', surface(own, {}, { painted: false })), box('b', surface(own, {}, {}))));
+  assert.deepEqual(open.pack.materials.map((m) => m.painted ?? 'left out'), [false, 'left out']);
+});
+
 test('fog can be left off, on a shader and on an ordinary material', async () => {
   const own = wgsl({ name: 'own', code: body('own') });
   const open = await build((zone) => zone.add(box('a', surface(own, {}, { fog: false })), box('b', new THREE.MeshStandardMaterial({ fog: false })), box('c', new THREE.MeshStandardMaterial())));

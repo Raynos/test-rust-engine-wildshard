@@ -249,6 +249,7 @@ pub fn fill(
         if let Some(s) = &m.surface {
             r.kind = 1;
             r.shader = shaders[s.shader];
+            r.flags |= (m.painted == Some(false)) as u32 * material_flags::NEVER_PAINTED;
             for (i, v) in s.params.iter().enumerate() {
                 r.params[i / 4][i % 4] = *v;
             }

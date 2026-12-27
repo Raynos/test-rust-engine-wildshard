@@ -104,6 +104,7 @@ interface Material { name: string; side: "front" | "double"; alpha: "opaque" | "
   cutoff?: number;
   screen?: "refract" | "mirror";           // reads the picture behind it, or a flat mirror
   fog?: false;                             // the shader does its own fog, so the engine adds none
+  painted?: false;                         // wears its shader in Low graphics too, where solid things are painted
   takesShade?: false;                      // gets the whole sun, whatever stands before it
   standard?: { color: Vec3; rough: number; metal: number; emissive: Vec3; map?: number; normal?: number; vertexColor: boolean };
   surface?: { shader: number; params: number[] /* up to 32 */; textures: number[] } }

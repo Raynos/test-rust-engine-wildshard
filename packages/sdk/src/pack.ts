@@ -32,6 +32,7 @@ export interface Material {
   name: string; side: 'front' | 'double'; alpha: 'opaque' | 'mask' | 'blend' | 'add'; cutoff?: number;
   screen?: 'refract' | 'mirror';
   fog?: false;
+  /** `surface` only: wears its shader in Low graphics too. */ painted?: false;
   /** Gets the whole sun, whatever stands before it. */ takesShade?: false;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
   /** `surface` only: it keeps its picture far away. See `SurfaceOptions`. */ far?: { look: string; turns: number[] };

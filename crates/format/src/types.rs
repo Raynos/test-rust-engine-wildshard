@@ -112,6 +112,9 @@ pub mod material_flags {
     /// point says how much of it is this material. A zone has two such looks at most. `KEEPS[k]` is on every material
     /// of look `k`; the first of them speaks for all. See [`crate::far`].
     pub const KEEPS: [u32; 2] = [8, 16];
+    /// It wears its own shader even where Low graphics paint the rest: what is nothing without it, such as the sea's
+    /// underside. A page that doesn't know it paints it.
+    pub const NEVER_PAINTED: u32 = 32;
 }
 pub mod alpha {
     pub const OPAQUE: u8 = 0;

@@ -168,6 +168,8 @@ pub struct Facts {
     pub keeps: Vec<u32>,
     /// The materials that its ground wears: `is_ground`.
     pub grounds: Vec<u32>,
+    /// The materials that wear their own shader in Low graphics too: `material_flags::NEVER_PAINTED`.
+    pub never_painted: Vec<u32>,
     pub materials: Vec<MaterialRow>,
     pub looks: Vec<Look>,
     pub jobs: Vec<Job>,
@@ -266,6 +268,7 @@ impl Facts {
         put(cast_slice(&self.skies));
         put(cast_slice(&self.keeps));
         put(cast_slice(&self.grounds));
+        put(cast_slice(&self.never_painted));
         put(cast_slice(&self.materials));
         put(cast_slice(&self.looks));
         put(cast_slice(&self.jobs));
@@ -303,6 +306,7 @@ impl Facts {
             skies: take(b)?,
             keeps: take(b)?,
             grounds: take(b)?,
+            never_painted: take(b)?,
             materials: take(b)?,
             looks: take(b)?,
             jobs: take(b)?,
@@ -992,6 +996,8 @@ fn looks(shard: &Shard) -> Result<(Facts, Vec<String>), String> {
     };
     let grounds = shard.materials.iter().enumerate().filter(|(_, m)| wears(m));
     facts.grounds = grounds.map(|(i, _)| i as u32).collect();
+    let never = shard.materials.iter().enumerate().filter(|(_, m)| m.flags & material_flags::NEVER_PAINTED != 0 && m.shader != NONE);
+    facts.never_painted = never.map(|(i, _)| i as u32).collect();
     let part = |f: u32, wgsl: &str| -> ZoneShader {
         let f = &shard.shader_functions[f as usize];
         let name = String::from_utf8_lossy(&f.name);
@@ -1373,6 +1379,8 @@ mod tests {
             }],
             lamp_movers: vec![-1, 4],
             mounts: vec![[1, 3]],
+            grounds: vec![4],
+            never_painted: vec![0, 7],
             record: vec![9; 4096],
             ..Default::default()
         };

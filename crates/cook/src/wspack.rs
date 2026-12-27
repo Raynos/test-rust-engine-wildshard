@@ -136,6 +136,9 @@ json! {
         /// False if its shader does its own fog.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fog: Option<bool>,
+        /// False if it wears its own shader even where Low graphics paint the rest. `surface` only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        painted: Option<bool>,
         /// False if it gets the whole sun, whatever stands before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         takes_shade: Option<bool>,
@@ -726,6 +729,7 @@ impl PackBuilder {
                 cutoff: None,
                 screen: None,
                 fog: None,
+                painted: None,
                 takes_shade: None,
                 standard: Some(Standard {
                     color: [1.0; 3],
