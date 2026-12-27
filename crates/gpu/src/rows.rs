@@ -590,7 +590,8 @@ impl PoolSizes {
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
-        tiles: 16_384,
+        // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
+        tiles: 13_312,
         // 4 MiB. Brasscap's roads have 121.
         numbers: 256,
         placed: 393_216,
@@ -1089,7 +1090,7 @@ pub(crate) mod tests {
         let p = PoolSizes::LAPTOP;
         assert!(p.pages < 65_535, "a slot's number has 16 bits");
         assert!(p.pages as u64 * PAGE_BYTES as u64 <= 1_016 << 20);
-        assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
-        assert!(p.bytes() <= 1_580 << 20, "{} bytes", p.bytes());
+        assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 208 << 20);
+        assert!(p.bytes() <= 1_532 << 20, "{} bytes", p.bytes());
     }
 }
