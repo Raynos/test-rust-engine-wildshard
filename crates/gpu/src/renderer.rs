@@ -278,6 +278,8 @@ pub struct Renderer {
     pub apart: bool,
     /// The view of the world's last picture, while nobody is in that: `draw_between`.
     last: Option<View>,
+    /// For a test: the first pass goes on with the names it has, wherever the camera goes. The picture has to be the same.
+    pub keep_names: bool,
     /// Worlds drawn in two passes. Odd ones and even ones each have a table of names.
     worlds: u32,
     /// The card's counts are read back once in so many pictures.
@@ -498,6 +500,7 @@ impl Renderer {
             skip: 0,
             repeat: 1,
             last: None,
+            keep_names: false,
             worlds: 0,
             reads: 1,
             edges: false,
@@ -970,7 +973,7 @@ impl Renderer {
         let sunned = sun.is_some();
         let two = hiding && self.stop == 0 && self.repeat <= 1 && self.has_two_passes();
         if two {
-            self.worlds += 1;
+            self.worlds += !self.keep_names as u32;
             row.mist_from[3] = (self.worlds & 1) as i32;
         }
         self.pools.write(&self.pools.frame, 0, &[row]);

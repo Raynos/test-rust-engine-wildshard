@@ -463,6 +463,7 @@ impl App {
             }
             if let Some(r) = &mut self.renderer {
                 r.skip = n("skip").map_or(0, |bits| bits as u32);
+                r.keep_names = n("keepNames").is_some_and(|k| k != 0.0);
                 r.repeat = n("repeat").map_or(1, |n| n.clamp(1.0, 16.0) as u32);
                 r.show_counter(n("block").unwrap_or(0.0) as u32);
             }
