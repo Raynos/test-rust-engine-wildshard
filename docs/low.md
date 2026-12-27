@@ -37,6 +37,13 @@ the picture's size, the zones' own shaders, the sun's shadow and all plants. The
 had picked High starts from Low, and Custom changes only its switches: the zones' own shaders stay off. `low=0` in the
 address still gives High, for tests.
 
+**And fewer shaders at once.** Safari's graphics process has a limit of its own, 300 MB, and an iPhone 13 ended High
+there too. What was read of a shader stays in that process as long as its module lives. The ten zones have 125 shaders
+of their own beside their ten skies (counted), 5 to 20 each. So in High on iPhones and iPads 40 may sit at once, one
+in twelve of them free (`own=40`): the nearest zone's whole, and nearly always a second's. A zone sits with all of them
+or with none, and without them it keeps the look that Low has. What loses its seat is dropped. Six places in three
+zones looked the same with 40 as with 80 (compared in Chrome). Whether it is enough no phone has said yet.
+
 When the menu changes the graphics on a phone, the old page first stops its workers and gives the card's memory back
 (`engine2.leave`), and only then the new one loads. An iPhone 13 kept 320 to 410 MB of the old page all the same, since
 Safari goes on in the same process. So iPhones and iPads go by `fresh.html`, the only file without the two headers for

@@ -119,6 +119,14 @@ repeats what they say.
 | `shared`        | 0        | with `low`: 1 lets what is cut out of a        |
 |                 |          | picture keep the look that all zones share,    |
 |                 |          | with fewer shaders to make. A trial            |
+| `own`           | 80       | so many of the zones' own shaders at once, 1   |
+|                 |          | to 80; one in twelve stays free. 40 in high    |
+|                 |          | graphics in Safari on phones and tablets. If   |
+|                 |          | it is set, those of a zone without a seat are  |
+|                 |          | dropped                                        |
+| `litter`        | 0        | megabytes of garbage left whenever shaders     |
+|                 |          | were made or dropped, so that the browser      |
+|                 |          | clears up. A trial                             |
 | `painted`       | 0        | 1: the painted look also close by; of zones'   |
 |                 |          | own shaders only skies and what is cut out of  |
 |                 |          | a picture, as leaves are. 2: the ground's too  |
