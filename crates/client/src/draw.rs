@@ -11,7 +11,7 @@ use format::coder::bc7;
 use format::zone::Blocks;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
-use gpu::renderer::{DrawList, Renderer};
+use gpu::renderer::{DrawList, Renderer, Wakes};
 use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits, State};
@@ -312,6 +312,10 @@ struct App {
     ahead: Follows,
     route_time: f64,
     last_raf: f64,
+    /// `In::Hidden` at the last beat.
+    page: i32,
+    /// No frame is asked for, because the page is hidden.
+    rests: bool,
     /// The beat of the last picture that was sent to the card.
     drawn_raf: f64,
     /// Where the time of this frame went.
@@ -455,7 +459,7 @@ impl App {
             let Some(picture) = panel.dyn_ref::<ImageBitmap>().filter(has_size) else {
                 return;
             };
-            if let Some(r) = &mut self.renderer
+            if let Some(r) = self.renderer.as_mut().filter(|r| !r.is_waking() && !gpu::device::is_hidden())
                 && let Err(e) = r.set_panel(&panel, n("edge").unwrap_or(0.0) as u32)
             {
                 r.gpu.errors.borrow_mut().add(e);
@@ -1251,8 +1255,19 @@ impl App {
             self.ahead.go(self.time, dt.into(), server)
         };
 
-        if self.renderer.is_none() {
+        let Some(r) = &mut self.renderer else {
             return true; // a new device is on its way
+        };
+        if r.gpu.lost().is_some() {
+            return false;
+        }
+        match r.wakes(dt) {
+            Wakes::No => {}
+            Wakes::Waits => return true,
+            Wakes::Silent => {
+                r.gpu.lose(Some("silent: it hasn't answered since the page came back"));
+                return false;
+            }
         }
         self.resize();
         self.fly(raf, dt);
@@ -2076,6 +2091,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     if !on_purpose {
         gpu::device::sleep(PEACE_MS).await;
     }
+    gpu::device::seen().await;
     let (sizes, size, taken) = {
         let a = app.borrow();
         let sizes = a.params.sizes(a.taken.share);
@@ -2191,6 +2207,11 @@ async fn run(
         outstanding: if params.makers > Some(0) { 1 } else { params.compiles },
         ..Limits::default()
     };
+    let page = shared.clone();
+    let hidden = Closure::<dyn Fn() -> bool>::new(move || is_gone(page.load(In::Hidden)));
+    gpu::js::set(scope, "pageHidden", hidden.as_ref());
+    hidden.forget(); // lives as long as the worker
+    gpu::device::seen().await;
     let mut size;
     let mut renderer = loop {
         tell(scope, "pools", taken.share.name());
@@ -2358,6 +2379,8 @@ async fn run(
         ahead: Follows::default(),
         route_time: 0.0,
         last_raf: now_ms(),
+        page: shared.load(In::Hidden),
+        rests: false,
         drawn_raf: 0.0,
         parts: Parts::default(),
         rows: 0,
@@ -2429,6 +2452,17 @@ async fn run(
         let mut a = again.borrow_mut();
         a.beat = (a.beat.0 + 1.0, start);
         a.put(Now::Beat, a.beat.0);
+        let page = a.shared.load(In::Hidden);
+        // Until the page is seen again: `goes_on`.
+        a.rests = is_gone(page);
+        if a.rests {
+            return;
+        }
+        if std::mem::replace(&mut a.page, page) != page
+            && let Some(r) = &mut a.renderer
+        {
+            r.is_back();
+        }
         a.ask_for_frame();
         if !is_due(raf, a.drawn_raf, a.params.fps) {
             return;
@@ -2456,6 +2490,9 @@ async fn run(
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         if get(&e.data(), "leave").is_truthy() {
             return wasm_bindgen_futures::spawn_local(leave(asked.clone()));
+        }
+        if get(&e.data(), "seen").is_truthy() {
+            return asked.borrow_mut().goes_on();
         }
         if get(&e.data(), "awake").is_truthy() {
             let a = asked.borrow();
@@ -2487,6 +2524,14 @@ impl App {
         }
     }
 
+    /// The page is seen again.
+    fn goes_on(&mut self) {
+        // And if it is gone once more, it tells again the next time.
+        if !is_gone(self.shared.load(In::Hidden)) && std::mem::take(&mut self.rests) {
+            self.ask_for_frame();
+        }
+    }
+
     fn ask_for_frame(&self) {
         if let Some(f) = &self.on_frame {
             let _ = self
@@ -2494,6 +2539,11 @@ impl App {
                 .request_animation_frame(f.as_ref().unchecked_ref());
         }
     }
+}
+
+/// By what `In::Hidden` says.
+pub(crate) fn is_gone(page: i32) -> bool {
+    page & 1 != 0
 }
 
 /// The numbers under this name, or none if it is anything else.

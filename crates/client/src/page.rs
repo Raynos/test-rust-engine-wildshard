@@ -1163,6 +1163,9 @@ pub fn start() -> Result<(), JsValue> {
     listen(&document, "visibilitychange", move |_: web_sys::Event| {
         p.hidden.set(p.hidden.get() + d.hidden() as u32);
     });
+    if is_phone(&window) {
+        rests_unseen(&window, &document, &page);
+    }
 
     // Still there: the last visit ended before its picture was finished, and not by being left.
     let died = marks(&window, "getItem", &[START_MARK]);
@@ -1338,6 +1341,29 @@ pub fn start() -> Result<(), JsValue> {
         overlay.remove();
     }
     Ok(())
+}
+
+/// While a phone's page is hidden, the drawing worker sends nothing to the card. After the home button it drew 69 more pictures on an
+/// iPhone 13, then iOS stopped it in the middle of one, and it never woke. A message would come too late, so it is said in the memory
+/// that both share. Not on computers: there a page may load in a tab that nobody sees.
+fn rests_unseen(window: &Window, document: &Document, page: &Rc<Page>) {
+    let (p, d) = (page.clone(), document.clone());
+    let look = Rc::new(move |gone: bool| {
+        let (gone, was) = (gone || d.hidden(), p.shared.load(In::Hidden));
+        if gone != crate::draw::is_gone(was) {
+            p.shared.store(In::Hidden, was + 1);
+        }
+        if let (false, Some(w)) = (gone, &*p.worker.borrow()) {
+            let _ = w.post_message(&obj(&[("seen", true.into())]));
+        }
+    });
+    look(false);
+    let [seen, freeze, resume, hide, show] = [(); 5].map(|()| look.clone());
+    listen(document, "visibilitychange", move |_: web_sys::Event| seen(false));
+    listen(document, "freeze", move |_: web_sys::Event| freeze(true));
+    listen(document, "resume", move |_: web_sys::Event| resume(false));
+    listen(window, "pagehide", move |_: web_sys::Event| hide(true));
+    listen(window, "pageshow", move |_: web_sys::Event| show(false));
 }
 
 /// When its graphics process has died, Chrome may never give the drawing worker a frame again, nor

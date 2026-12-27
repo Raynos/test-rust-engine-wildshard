@@ -74,6 +74,21 @@ pub async fn sleep(ms: i32) {
     }
 }
 
+/// Is the page hidden, and is it on a phone, so that nothing should go to the card? iOS stops the drawing worker in the middle of
+/// whatever it does there, and an iPhone 13 never woke it again. Whoever draws sets `pageHidden` on the worker.
+pub fn is_hidden() -> bool {
+    let hidden = get(&js_sys::global(), "pageHidden");
+    hidden.dyn_ref::<js_sys::Function>().is_some_and(|f| f.call0(&JsValue::NULL).is_ok_and(|v| v.is_truthy()))
+}
+
+/// Settles once the page isn't hidden, see `is_hidden`.
+pub async fn seen() {
+    while is_hidden() {
+        sleep(HIDDEN_MS).await;
+    }
+}
+const HIDDEN_MS: i32 = 100;
+
 /// How the message begins when the card says nothing for too long: a new page may help.
 pub const NO_ANSWER: &str = "the graphics card hasn't answered";
 

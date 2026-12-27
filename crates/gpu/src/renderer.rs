@@ -202,6 +202,22 @@ struct Engine {
     panel: GpuTexture,
 }
 
+/// The card has been asked for a sign of life after the page came back.
+struct Waking {
+    heard: Rc<Cell<bool>>,
+    /// Seconds with the page in view.
+    waited: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wakes {
+    No,
+    Waits,
+    /// It has said nothing for `SILENT_S`: only a new device can help.
+    Silent,
+}
+const SILENT_S: f32 = 3.0;
+
 pub struct Renderer {
     pub gpu: Gpu,
     pub pools: Pools,
@@ -284,6 +300,8 @@ pub struct Renderer {
     worlds: u32,
     /// The card's counts are read back once in so many pictures.
     pub reads: u64,
+    /// The page has just come back, and the card hasn't answered yet.
+    back: Option<Waking>,
     /// The last step smooths the stairs that one sample for each pixel leaves: `ws_edged` in `wgsl/tone.wgsl`.
     pub edges: bool,
     /// What is cut out keeps the look that all zones share, wherever that can cut it. For low graphics, where that look has
@@ -503,6 +521,7 @@ impl Renderer {
             keep_names: false,
             worlds: 0,
             reads: 1,
+            back: None,
             edges: false,
             shares_cuts: false,
             apart: false,
@@ -689,9 +708,46 @@ impl Renderer {
             return Ok(());
         }
         self.told.set(written);
+        crate::device::seen().await;
         let ms = self.gpu.rest().await?;
         crate::js::piece("fill", name, n, of, bytes, ms);
         Ok(())
+    }
+
+    /// The page was away. What was under way at the card may never be answered, and an iPhone's own graphics process may not listen:
+    /// then this thread stands for good in the first call that waits for it, as `getMappedRange` does, while others are only posted.
+    /// So it is asked whether it has done all that it was sent, and until it says so nothing else goes to it: see `wakes`.
+    pub fn is_back(&mut self) {
+        self.reports.forget();
+        self.timers.lose();
+        let one = self.heroes.iter_mut().flatten().chain(&mut self.mount);
+        let many = self.others.iter_mut().chain(&mut self.steeds).flatten();
+        one.chain(many).for_each(HeroPainter::lose);
+        let heard = Rc::new(Cell::new(false));
+        let ear = heard.clone();
+        let ear = callback(move |_| ear.set(true));
+        self.frame_queue.work_done().tell(&ear, &ear);
+        self.back = Some(Waking { heard, waited: 0.0 });
+    }
+
+    pub fn is_waking(&self) -> bool {
+        self.back.is_some()
+    }
+
+    /// Before each picture, `seconds` after the last: may it be drawn, or has the card not answered since the page came back?
+    pub fn wakes(&mut self, seconds: f32) -> Wakes {
+        let Some(b) = &mut self.back else {
+            return Wakes::No;
+        };
+        b.waited += seconds;
+        if b.heard.get() {
+            self.back = None;
+            Wakes::No
+        } else if b.waited > SILENT_S {
+            Wakes::Silent
+        } else {
+            Wakes::Waits
+        }
     }
 
     /// The page is being left. Stops showing pictures, waits until the card has done what it was
@@ -1018,6 +1074,11 @@ impl Renderer {
         let submit = self.reports.done() + self.reports.in_flight() + 1;
         report.warmed = self.draw_warm(&encoder, frame, submit);
 
+        self.timers.renew(&self.gpu);
+        let gpu = &self.gpu;
+        let one = self.heroes.iter_mut().flatten().chain(&mut self.mount);
+        let many = self.others.iter_mut().chain(&mut self.steeds).flatten();
+        one.chain(many).for_each(|p| p.renew(gpu));
         if frame.is_multiple_of(self.reads.max(1)) {
             self.timers.record(
                 &encoder,
