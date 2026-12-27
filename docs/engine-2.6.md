@@ -9,7 +9,8 @@
 also run on an iPhone 13, on Android phones, on Windows and on the 16-inch Intel MacBook Pro of 2019, download faster, need
 less memory, and hold V2's own city without being as heavy as the original.
 
-It is done when all nine objectives below have their proof. Now: **about 80%**, the plain average of the nine.
+It is done when all nine objectives below have their proof. Now: **about 78%**, the plain average of the nine. It was 80 before the
+memory goal grew on 27 December.
 
 ## The nine objectives
 
@@ -19,8 +20,8 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 | 2 | Faster first download           | 100%  | 49              |
 | 3 | 120 FPS                         | 70%   | 50              |
 | 4 | Windows and the Intel Mac       | 100%  | 47              |
-| 5 | Less memory                     | 65%   | 50              |
-| 6 | A real iPhone 13                | 80%   | 49, 50          |
+| 5 | Less memory, 5 GB to 2.5        | 40%   | 50 and on       |
+| 6 | A real iPhone 13                | 90%   | 50              |
 | 7 | Android, low graphics           | 85%   | 49, one try     |
 | 8 | Nine Dragon City, from outside  | 65%   | after 50        |
 | 9 | Nine Dragon City, from inside   | 55%   | after 50        |
@@ -50,19 +51,19 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 
 ### 5. Less memory
 
-- **Done when:** an iPhone's page stays under 900 MB, and under 700 if that can be had. Computers need no more than now.
-- **Now:** 48 saved 118 MB of the card at the start and 130 in the wood. Built for 50: opening a zone takes about half of what
-  it did (36.6 MB in place of 65.9), and the pool of textures may be 50 MB smaller with the same picture.
-- **Next:** the browser runs for both, then a table of all that the iPhone's page holds, and three more cuts.
-- **The whole way down on computers** is [the memory plan](memory.md): 3.5 GB in all, then 2.5, then Jake's 1.5. Steps 1 to 3 are
-  online, step 4 begins with release 50, step 5 has only its first 50 MB. It goes on after the iPhone's page, also past 2.6.
+- **Done when:** a computer needs 2.5 GB in all at the heaviest place, about 5 today, and the iPhone's page stays under 700 MB.
+  Then nothing grows with time or with the number of zones, and a test keeps it so. Jake's 1.5 GB comes after that, with pairs.
+- **The plan:** [from 5 GB to 1.5](memory-plan.md), seven pieces of work with a budget for each. What was measured: [memory.md](memory.md).
+- **Now:** the alarm and the thin corners are online since 47, about 1 GB less in Pine Hollow's wood. 48 took off about 120 MB more. In
+  50, opening a zone takes about half of what it did, and the pictures' buffer is 50 MB smaller.
+- **Next:** weigh release 50 in full, cut the streamer's lists on the iPhone, and try the largest cut: corners of two numbers.
 
 ### 6. A real iPhone 13
 
 - **Done when:** three minutes of flight at 60 FPS, page under 900 MB, no visit that ends by itself. The last
   proof runs without the cable.
-- **Now, with low graphics:** 60 FPS on a rested phone (one run of one minute), 33 to 44 on one
-  that has worked for hours. 48 ended in four visits of four.
+- **Now, with low graphics:** release 50 flew three minutes at 60 FPS (59.5, 58.7, 61.8), page at most 857 MB, 33 visits without a
+  crash. That is one flight on a rested phone with its cable in. An older build made 33 to 44 on a phone that had worked for hours. 48 ended in four visits of four.
   With 49, ten loads in one tab all lived. Custom at its heaviest: five visits, all fine, 23 to 25 FPS.
 - **Next for 50:** a fresh process at each load (peak 826 MB in ten loads, 1,235 with 49's way), sharp skies in time, and High
   again with half as many shaders. The cause of a rare growth (once in 166 visits) is still unknown. Pictures that wait to be shown aren't it: 392 of them piled up in a test, and the page didn't grow.
@@ -103,6 +104,8 @@ It is done when all nine objectives below have their proof. Now: **about 80%**, 
 7. **The Night Market quarter beside V2:** Jake sees the pairs first. No other district is polished before that yes.
 8. **The city goes online** when size, speed and pictures hold.
 9. **Real devices:** the iPhone without its cable, an Android phone.
+
+**Beside all of these runs [the memory plan](memory-plan.md).** Its steps ride with whichever release they are ready for.
 
 ## After 2.6: all that is still open from Engine 2 and 2.5
 
