@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Chrome } from '../../../tools/flight/src/chrome.ts';
 import { serve } from './serve.ts';
-const [pack = 'pine-hollow', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2), ROAD = 0;
+const [pack = 'pine-hollow', out = 'pictures/zone', only = 'all', times] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(new URL('cameras.json', import.meta.url), 'utf8')), clock = times && existsSync(times) ? JSON.parse(readFileSync(times, 'utf8')) : {};
 const { port, close } = await serve();
 mkdirSync(out, { recursive: true });
@@ -16,9 +16,8 @@ try {
   if (!await chrome.waitFor('!!window.__ready || !!window.__error', 240_000)) throw new Error('the viewer did not start: ' + JSON.stringify(chrome.console));
   const error = await chrome.evaluate('window.__error ?? ""'); if (error) console.log('ERROR', error);
   for (const [name, c] of Object.entries<any>(cameras)) {
-    if (only === 'all' ? !!c.travel !== pack.endsWith('.travel') : !only.split(',').includes(name)) continue;
-    const down = (p: number[]) => [p[0], p[1] - ROAD, p[2]];
-    const seen = await chrome.evaluate(`(async () => { Object.assign(__cam, ${JSON.stringify({ eye: down(c.eye), at: down(c.at), fov: c.fov, clear: !!c.clear, time: clock[name] ?? 10 })}); await __draw(); await __draw(); return JSON.stringify(__stats); })()`);
+    if (only !== 'all' && !only.split(',').includes(name)) continue;
+    const seen = await chrome.evaluate(`(async () => { Object.assign(__cam, ${JSON.stringify({ eye: c.eye, at: c.at, fov: c.fov, clear: !!c.clear, time: clock[name] ?? 10 })}); await __draw(); await __draw(); return JSON.stringify(__stats); })()`);
     const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 90 });
     writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen);
   }

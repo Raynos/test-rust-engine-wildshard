@@ -13,10 +13,11 @@ import { SHORE_TORCH } from './room/game/stillwater.ts';
 import { prop } from './room/world/actors.ts';
 import { washGeometry } from './room/world/bank.ts';
 import { LIFT_PATH, placeCanopyLocs } from './room/world/canopy.ts';
+import { locPos } from './room/world/locs.ts';
 import { Heartpine, heartRoots } from './room/world/heartpine.ts';
 import { HINGES, setHinge } from './room/world/hinges.ts';
 import { ANCHORS, bakeLampLight, type Lamp } from './room/world/kit.ts';
-import { groundHeight, poi, waterLevel as riverAt } from './room/world/layout.ts';
+import { groundHeight, waterLevel as riverAt } from './room/world/layout.ts';
 import { footprints } from './room/world/plan.ts';
 import { buildSites } from './room/world/sites.ts';
 import { buildSites2, type Spinner } from './room/world/sites2.ts';
@@ -60,7 +61,7 @@ export async function sites(zone: Zone): Promise<{ triangles: number; pieces: nu
   const scene = new Group(), works = new WorldWorks({ physics, gfx: { scene, quality: { phone: false } }, spinners, lamps: add, ready: () => true } as never, {} as never, {} as never) as unknown as { cargo: Group; race: { drops: InstancedMesh; chips: InstancedMesh; sheet: Mesh }; owls: (t: number, dt: number, feet: Vector3, ...more: unknown[]) => void };
   placeCanopyLocs(); const top = LIFT_PATH.at(-1)!; works.cargo.position.set(top[0] + 2.1, top[1], top[2] - 2.9); works.cargo.visible = true;
   // The root on the pond's north shore has healed, and the warden's sketch of the tracks hangs in the lodge.
-  const pond = poi('pond_n'), spot = { x: pond.x + 1.4, y: 0, z: pond.z + 3.6 }; spot.y = groundHeight(spot.x, spot.z);
+  const pond = locPos('pond_n')!, spot = { x: pond.x + 1.4, y: 0, z: pond.z + 3.6 }; spot.y = groundHeight(spot.x, spot.z);
   const root = prop('quiet-root', spot, ROOT_TURN); root.position.set(spot.x, spot.y, spot.z); root.rotation.y = ROOT_TURN;
   const pin = ANCHORS['sketch:warden'], drawn = new Group(); drawn.add(trackSketch(pin));
   await Promise.all(pending);

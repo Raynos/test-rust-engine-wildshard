@@ -35,7 +35,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   zone.ambient(light(0.62, 0.7, 0.84), light(0, 0, 0), 0.85);
   zone.sky({ zenith: light(0.3, 0.5, 1.0), horizon: light(0.72, 0.8, 0.8), ground: light(...HAZE), shader: surface(sky) });
   // The room's haze thins with height by e every 50 m and never quite ends; this is its density split the same way.
-  zone.fog({ colour: light(...HAZE), density: 0.0026, low: { density: 0.0046, height: 50 } });
+  zone.fog({ colour: light(...HAZE), density: 0.0024, low: { density: 0.00426, height: 50 } });
   zone.halo(light(0.6, 0.62, 0.55));
   zone.exposure(1.36);
   zone.glow(0.085);
@@ -50,7 +50,7 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   dress(zone);
   // The two ways down into the mines are holes in the land.
   zone.scene.traverse((o) => { const m = o as Mesh; if (m.isMesh && m.geometry.getAttribute('splat')) cutHoles(m.geometry, LAND_HOLES); });
-  water(zone);
+  await water(zone);
   // The river and its pond. The mines go under them.
   zone.water.add({ high: waterLevel, bed: groundHeight });
   const giant = await heart(zone) + await crown(zone);
