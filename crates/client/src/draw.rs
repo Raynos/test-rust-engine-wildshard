@@ -1424,8 +1424,11 @@ impl App {
         let world = self.world.as_ref();
         self.parts.was(part::THINGS, now_ms());
         r.pools.write_for_nothing(&r.gpu, self.writes);
-        // Pictures for comparing are of one moment.
-        r.apart = self.between > 1 && !self.still;
+        // Pictures for comparing are of one moment. And what one sees through leaves no depth, so the water that somebody is in
+        // would lie under them: then each picture is drawn with its world.
+        let feet = self.camera.at.pos.y - touch::EYES;
+        let is_wet = self.walking && self.hero.water(r).is_some_and(|water| water > feet);
+        r.apart = self.between > 1 && !self.still && !is_wet;
         // What is drawn now is seen in the pictures after this one, so it is drawn from where the camera is in the middle of
         // them. If it goes another way after all, less than it has moved has to be drawn out at the picture's edge.
         let times = (self.between as f32 + 1.0) / 2.0 * (BEAT / dt).min(1.0);
