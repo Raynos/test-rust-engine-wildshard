@@ -22,6 +22,34 @@ pub struct Traits {
     pub must: Vec<String>,
     /// The mounts that it brings.
     pub mounts: Vec<Own>,
+    pub card: Card,
+}
+
+/// What a menu and a map say of a zone. The engine asks for none of it, and what can't be read isn't there.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Card {
+    /// A good place to be: metres in the zone, then the way one looks there.
+    pub view: Option<[f64; 5]>,
+    /// Where one is there, as in "on the island".
+    pub inside: Option<String>,
+    /// Seconds of its loop of music.
+    pub music: Option<f64>,
+    /// How the menu shows it, if not like any other: `early`, or `none` for no card.
+    pub menu: Option<String>,
+}
+impl Card {
+    /// Whether the line was one of these.
+    fn read(&mut self, what: &str, rest: &[&str]) -> bool {
+        let all = rest.join(" ");
+        match what {
+            "view" => self.view = rest.iter().map_while(|n| n.parse().ok()).collect::<Vec<f64>>().try_into().ok(),
+            "inside" => self.inside = Some(all),
+            "music" => self.music = all.parse().ok(),
+            "menu" => self.menu = Some(all),
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// The hero of a zone: their file is `name.wshero`.
@@ -41,6 +69,8 @@ pub struct Told {
     pub mounts: Vec<String>,
     /// The zone where people meet.
     pub home: Option<String>,
+    /// Seconds of the loop of music for the roads.
+    pub roads: Option<f64>,
     pub zones: Vec<(String, Traits)>,
 }
 
@@ -54,7 +84,8 @@ impl Traits {
     /// - `called What People Say`, `hero name What The Menu Says`
     /// - `field seed name` and then any of `whole metres`, `phone_reach metres`, `phone_whole metres`, `shapes count`,
     ///   `dark hexadecimal`: see `Needs`
-    /// - `menu early` or `menu none`: only the menus ask, `web/menu.js` and `lands.rs` in crates/app
+    /// - `menu early` or `menu none`, `view x y z yaw pitch`, `inside words`, `music seconds`: see `Card`. Only the menus and maps ask,
+    ///   `web/menu.js` and `lands.rs` in crates/app
     /// - `phones none`, or `phones iphone phone`, the pools of phones that carry it: only `web/menu.js` asks
     /// - `underfoot shader shader`: see `underfoot`
     /// - `must shade hides`: see `must`
@@ -109,6 +140,9 @@ impl Traits {
                 trials.push((line, words));
                 continue;
             }
+            if all.card.read(what, rest) {
+                continue;
+            }
             all.looks.own.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
         }
         // On top of all that is its own, wherever that stands.
@@ -129,11 +163,12 @@ impl Told {
         let home = net::heroes::home(text).map(String::from);
         let at = if text.starts_with("zone ") { Some(0) } else { text.find("\nzone ").map(|at| at + 1) };
         let head = &text[..at.unwrap_or(text.len())];
+        let roads = head.lines().find_map(|l| l.strip_prefix("music roads ")?.trim().parse().ok());
         if !head.trim().is_empty() && head.lines().next() != Some("world 1") {
             return Err("it doesn't begin with `world 1` or a zone".into());
         }
         let Some(first) = at.and_then(|at| text[at..].strip_prefix("zone ")) else {
-            return Ok(Told { heroes, mounts, home, zones: Vec::new() });
+            return Ok(Told { heroes, mounts, home, roads, zones: Vec::new() });
         };
         let one = |part: &str| {
             let (name, own) = part.split_once('\n').unwrap_or((part, ""));
@@ -142,7 +177,7 @@ impl Told {
             Ok((name, own))
         };
         let zones = first.split("\nzone ").map(one).collect::<Result<_, String>>()?;
-        Ok(Told { heroes, mounts, home, zones })
+        Ok(Told { heroes, mounts, home, roads, zones })
     }
 }
 
