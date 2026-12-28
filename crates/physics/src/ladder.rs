@@ -111,6 +111,11 @@ impl Face {
     fn has(&self, y: f32) -> bool {
         (self.foot.y - ENDS[0]..=self.head.y + ENDS[1]).contains(&y)
     }
+    /// Whether somebody there could take hold of it.
+    pub fn is_by(&self, p: Vec3) -> bool {
+        let [out, aside] = self.off(p);
+        self.has(p.y) && (-OVER_GAP..1.2).contains(&out) && aside.abs() < self.half + BESIDE
+    }
     fn side(&self) -> Vec3 {
         Vec3::new(self.out.z, 0.0, -self.out.x)
     }

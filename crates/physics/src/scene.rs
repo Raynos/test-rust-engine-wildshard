@@ -41,6 +41,8 @@ pub(crate) struct Scene {
     revision: u32,
     /// For many bodies: see `gather`.
     gathered: bool,
+    /// The search for a way out, see `free.rs`.
+    pub finder: crate::free::Finder,
 }
 /// Metres from the middle of a scene's cell to its sides.
 const CELL: f32 = 0.45;
