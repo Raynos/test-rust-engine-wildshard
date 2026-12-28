@@ -39,8 +39,9 @@ a zone.
 
 - **The city's railings and balustrades can still be walked through, and Sky Reach has no people yet.** Both are ready. Together they make the download
   about 10 MB heavier, and that is for Jake to say
-- **Up to 82 shapes still change in the first 8 seconds after PLAY** in Chrome, while one stands still (53.1: up to 28 in one visit). The first-visit test is
-  red for it. Nothing is missing in the picture meanwhile
+- **While one stands still, the sky whale and the freighter change their detail every few seconds,** up to 82 shapes at once, by about 2 pixels each. The
+  first-visit test is red for it in Chrome. Nothing is loading then and nothing is missing. 53 and 53.1 do the same: what 53.1's notes call shapes that
+  change after PLAY is nearly all this. The cure is the engine's and still to come
 - What stands under "Known" in [release 53.1](release-53.1.md) stands here too
 
 ## How it was checked
