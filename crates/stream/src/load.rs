@@ -72,6 +72,9 @@ const STEP: f64 = 32.0;
 pub(crate) const BLUR_COUNTS: f32 = 0.125;
 /// How much a missing sky counts for, in pixels: its coarse textures, and the sharper ones.
 const SKY_PX: [f32; 2] = [16.0, 4.0];
+/// How much a zone's whole picture counts for, in pixels, while one stands in that zone: as long as a tile of it is missing, no
+/// lamp there lights anything. So it comes right after the ladder, before all that is only finer.
+const LAMPS_PX: f32 = 64.0;
 /// Between the reaches of the two in `real.rs`: 844 m the coarse ones, 581 m the sharper ones.
 const SKY_SHARP: f32 = 1.25 * PITCH;
 /// In flight nobody waits for a good picture: the sharper ones come for the zone one is in, and for the one that is this many
@@ -641,7 +644,9 @@ impl Brain {
         if t.tiles & SKY != 0 {
             let more = self.cfg.tile_lead_s * self.speed + if have { 10.0 } else { 0.0 };
             // The sharper ones wait until the picture is that good, and so do those of zones further off.
-            let good = have || self.wanted_px() < SKY_PX[1];
+            // But nobody stands in the dark for that long: lamps wait only next door.
+            let here = t.tiles & WHOLE != 0 && at[0].abs().max(at[2].abs()) <= PITCH * 0.5;
+            let good = have || here || self.wanted_px() < SKY_PX[1];
             let is_coarse = t.reach > SKY_SHARP;
             let reach = if is_coarse && good { SKY_AHEAD } else { t.reach };
             let gap = at[0].abs().max(at[2].abs()) - reach - more;
@@ -943,6 +948,8 @@ impl Brain {
     fn tex_reach(&self, id: u32, t: &TexRef) -> f32 {
         let reach = if t.is_near() {
             self.live[1] * self.line_share
+        } else if t.tiles & WHOLE != 0 {
+            -LAMPS_PX
         } else if t.tiles & SKY != 0 {
             -SKY_PX[usize::from(t.reach <= SKY_SHARP)]
         } else {
@@ -1145,7 +1152,7 @@ impl Brain {
             let soon = self.sky_ahead(at) <= SKY_EDGE;
             // Until the picture was good once, and only in the zone that the camera was put into. So no way over a border changes.
             let is_new = !self.landed && self.places[n.cell as usize].origin.cell == self.put_in;
-            if to <= 0.0 && is_new && -reach >= SKY_PX[0] && self.cfg.sabotage != Sabotage::SkyWaits {
+            if to <= 0.0 && is_new && (SKY_PX[0]..LAMPS_PX).contains(&-reach) && self.cfg.sabotage != Sabotage::SkyWaits {
                 return (need_at, SKY_HERE, px);
             }
             return if to > 0.0 && !soon { (need_at, need_at, 0.0) } else { (need_at, IN_VIEW - f64::from(px.log2()), px) };

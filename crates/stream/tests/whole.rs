@@ -117,3 +117,33 @@ fn every_zones_lamps_light() {
         assert!(lights(&rig, &world, [-3, 0]));
     }
 }
+
+/// Whoever jumps into a zone with a great deal in it over a slow line stands under its lamps long before all of it is sharp.
+#[test]
+fn after_a_jump_the_lamps_light_before_the_fine_detail() {
+    let mut world = world(true);
+    let many = [3000, 1200, 2400, 700, 1000, 300, 400, 80, 30, 1];
+    let to = world.places.iter().position(|p| p.origin.cell == [0, 0]).unwrap();
+    world.zones[to] = Zone::exact(Kind { near: true, whole: true, ..LIGHT[0] }, 7, many, 1, 650);
+    let slow = Net { bytes_per_s: 4.0e6, ..net() };
+    let mut rig = Rig::new(with_tiles(6000), slow, &world, 1);
+    rig.brain.line_brings(slow.bytes_per_s as f32, 0.04);
+    stand(&mut rig, -3);
+    assert!(!lights(&rig, &world, [0, 0]), "else the jump shows nothing");
+    let (began, mut lit, mut fine) = (rig.now, f64::NAN, f64::NAN);
+    for f in 0..60 * 120 {
+        rig.frame(WorldPos::new(0, 0, HERE), [0.0; 3], f == 0, &mut |work| work());
+        let since = rig.now - began;
+        if lit.is_nan() && lights(&rig, &world, [0, 0]) {
+            lit = since;
+        }
+        let s = &rig.brain.stats;
+        if f > 60 && s.queued + s.in_flight == 0 {
+            fine = since;
+            break;
+        }
+    }
+    println!("lamps after {lit:.2} s, all of it after {fine:.2} s");
+    assert!(lit < 0.4 * fine, "lamps after {lit} s, all of it after {fine} s");
+    rig.check().unwrap();
+}
