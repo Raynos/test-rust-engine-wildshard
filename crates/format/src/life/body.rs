@@ -215,6 +215,21 @@ fn beyond(at: impl Fn(u32) -> [i32; 3], last: &[[u32; 3]; BACK], n: usize, edge:
 impl Body {
     /// `moves`: how many moments each movement has, and how many bones. `coarse`: they become [`Body::turns`], see [`few`].
     pub fn unpack(raw: &[u8], moves: &[(u32, u32)], coarse: Option<u32>) -> Result<Self> {
+        let (mut body, lie) = Self::still(raw, moves)?;
+        Moves::new(raw, lie, moves, body.bones as usize, coarse)?.all(&mut body);
+        Ok(body)
+    }
+    /// The same without the movements: they come one by one, from what is kept of `raw`.
+    pub fn open(mut raw: Vec<u8>, moves: &[(u32, u32)], coarse: Option<u32>) -> Result<(Self, Moves<Vec<u8>>)> {
+        let (body, lie) = Self::still(&raw, moves)?;
+        let from = lie[0].from.min(lie[1].from);
+        raw.drain(..from);
+        raw.shrink_to_fit();
+        let moves = Moves::new(raw, lie.map(|l| Lies { from: l.from - from, ..l }), moves, body.bones as usize, coarse)?;
+        Ok((body, moves))
+    }
+    /// All but the movements, and where those lie.
+    fn still(raw: &[u8], moves: &[(u32, u32)]) -> Result<(Self, [Lies; 2])> {
         let (head, planes) = raw.split_at_checked(12).ok_or(Error::Short("bodies"))?;
         let low = std::array::from_fn(|k| {
             f32::from_le_bytes(std::array::from_fn(|i| head[k * 4 + i]))
@@ -226,15 +241,17 @@ impl Body {
         if !(1..=MOST_BONES).contains(&most) {
             return Err(Error::Bad("a skeleton"));
         }
-        Ok(Self { low, bones: most, ..unpack(planes, most as usize, moves, coarse)? })
+        let (body, lie) = unpack(planes, most as usize, moves)?;
+        let lies = |p: Plane<'_>| Lies { from: p.bytes.as_ptr() as usize - raw.as_ptr() as usize, many: p.many, wide: p.wide, at: p.at };
+        Ok((Self { low, bones: most, ..body }, lie.map(lies)))
     }
     /// One shape alone, of the file for phones: its places lie in the box of all others.
     pub fn shape(raw: &[u8], bones: u32) -> Result<Self> {
-        unpack(raw, bones as usize, &[], None)
+        Ok(unpack(raw, bones as usize, &[])?.0)
     }
 }
 
-fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32>) -> Result<Body> {
+fn unpack<'a>(mut raw: &'a [u8], bones: usize, moves: &[(u32, u32)]) -> Result<(Body, [Plane<'a>; 2])> {
     let from = &mut raw;
     let mut next = || Plane::cut(from);
     let (mut counts, mut corner, mut place) = (next()?, next()?, next()?);
@@ -242,7 +259,7 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32
     let (mut bone, mut weight, mut uvs, mut normal) = (next()?, next()?, next()?, next()?);
     let mut colours = [next()?, next()?, next()?, next()?];
     let (mut stuff, mut kind, mut runs) = (next()?, next()?, next()?);
-    let (mut turn, mut shift) = (next()?, next()?);
+    let (turn, shift) = (next()?, next()?);
     let [triangles, corners, seats, lists, moments] = [
         counts.count()?,
         counts.count()?,
@@ -405,41 +422,106 @@ fn unpack(mut raw: &[u8], bones: usize, moves: &[(u32, u32)], coarse: Option<u32
     }
     drop(all);
 
-    // Movements: each moment goes on as the two before it did.
-    match coarse {
-        None => body.moments.reserve_exact((moments * bones * 12).min(MOST)),
-        // Here each movement has its own bones alone.
-        Some(_) => {
-            let own = moves.iter().fold(0usize, |n, &(many, own)| n.saturating_add((many as usize).saturating_mul(own as usize)));
-            body.turns.reserve_exact(own.saturating_mul(3).min(MOST));
+    Ok((body, [turn, shift]))
+}
+
+/// Movements, still packed. Unpacked they are tens of megabytes, and nobody but the card wants them: so they come out one
+/// moment at a time.
+#[derive(Debug)]
+pub struct Moves<B> {
+    raw: B,
+    /// Where turns and shifts lie in there, and how far they are read.
+    planes: [Lies; 2],
+    moves: Vec<(u32, u32)>,
+    bones: usize,
+    coarse: Option<u32>,
+    /// The next moment: of which movement, and which one there.
+    next: (usize, u32),
+    /// The two before it.
+    were: [Vec<i32>; 2],
+}
+#[derive(Clone, Copy, Debug)]
+struct Lies {
+    from: usize,
+    many: usize,
+    wide: usize,
+    at: usize,
+}
+impl<B: AsRef<[u8]>> Moves<B> {
+    /// `planes` with where in `raw` each begins.
+    fn new(raw: B, planes: [Lies; 2], moves: &[(u32, u32)], bones: usize, coarse: Option<u32>) -> Result<Self> {
+        let all = moves.iter().try_fold(0usize, |n, &(many, own)| n.checked_add((many as usize).checked_mul(own as usize)?));
+        let has = |k: usize, each: usize| all.and_then(|n| n.checked_mul(each)).is_some_and(|n| n <= planes[k].many);
+        // Nothing can go wrong after this.
+        if !has(0, 4) || !has(1, 3) {
+            return Err(Error::Bad("a plane ends early"));
+        }
+        Ok(Self { raw, planes, moves: moves.to_vec(), bones, coarse, next: (0, 0), were: [Vec::new(), Vec::new()] })
+    }
+    /// How many words come out in all.
+    pub fn words(&self) -> usize {
+        let of = |&(many, own): &(u32, u32)| match self.coarse {
+            Some(_) => many as usize * own as usize * 3,
+            None => many as usize * self.bones * 12,
+        };
+        self.moves.iter().map(of).sum()
+    }
+    /// Hands over the words of the next moment: each goes on as the two before it did. False: there was none.
+    pub fn moment(&mut self, mut put: impl FnMut(u32)) -> bool {
+        let (many, own) = loop {
+            match self.moves.get(self.next.0) {
+                None => return false,
+                Some(&(many, own)) if self.next.1 < many => break (many, own as usize),
+                Some(_) => self.next = (self.next.0 + 1, 0),
+            }
+        };
+        debug_assert!(self.next.1 < many);
+        let n = self.next.1;
+        self.next.1 += 1;
+        if n == 0 {
+            for w in &mut self.were {
+                w.clear();
+                w.resize(own * 7, 0);
+            }
+        }
+        let raw = self.raw.as_ref();
+        let [mut turn, mut shift] = self.planes.map(|l| Plane { bytes: &raw[l.from..][..l.many * l.wide], many: l.many, wide: l.wide, at: l.at });
+        let [one, two] = &mut self.were;
+        for (i, (w, v)) in one.iter().zip(two.iter_mut()).enumerate() {
+            let off = if i % 7 < 4 { &mut turn } else { &mut shift }.next().unwrap_or(0);
+            let guess = match n {
+                0 => 0,
+                1 => *w,
+                _ => w.wrapping_mul(2).wrapping_sub(*v),
+            };
+            *v = guess.wrapping_add(off);
+        }
+        (self.planes[0].at, self.planes[1].at) = (turn.at, shift.at);
+        self.were.swap(0, 1);
+        for b in self.were[0].as_chunks::<7>().0 {
+            match self.coarse {
+                Some(coarse) => few(b, coarse).into_iter().for_each(&mut put),
+                None => unturned(b).into_iter().for_each(|v| put(v.to_bits())),
+            }
+        }
+        if self.coarse.is_none() {
+            (own * 12..self.bones * 12).for_each(|_| put(0));
+        }
+        true
+    }
+    /// All of them at once, for the tools.
+    fn all(mut self, body: &mut Body) {
+        match self.coarse {
+            Some(_) => {
+                body.turns.reserve_exact(self.words());
+                while self.moment(|w| body.turns.push(w)) {}
+            }
+            None => {
+                body.moments.reserve_exact(self.words());
+                while self.moment(|w| body.moments.push(f32::from_bits(w))) {}
+            }
         }
     }
-    for &(many, own) in moves {
-        let own = own as usize;
-        let mut were = [vec![0i32; own * 7], vec![0i32; own * 7]];
-        for n in 0..many {
-            let [one, two] = &mut were;
-            for (i, (w, v)) in one.iter().zip(two.iter_mut()).enumerate() {
-                let off = if i % 7 < 4 { &mut turn } else { &mut shift }.next()?;
-                let guess = match n {
-                    0 => 0,
-                    1 => *w,
-                    _ => w.wrapping_mul(2).wrapping_sub(*v),
-                };
-                *v = guess.wrapping_add(off);
-            }
-            were.swap(0, 1);
-            if let Some(coarse) = coarse {
-                body.turns.extend(were[0].as_chunks::<7>().0.iter().flat_map(|b| few(b, coarse)));
-                continue;
-            }
-            for b in were[0].as_chunks::<7>().0 {
-                body.moments.extend(unturned(b));
-            }
-            body.moments.resize(body.moments.len() + (bones - own) * 12, 0.0);
-        }
-    }
-    Ok(body)
 }
 
 #[cfg(test)]
@@ -498,7 +580,7 @@ mod tests {
     }
     #[test]
     fn nonsense_is_refused() {
-        assert_eq!(unpack(&[], 4, &[], None), Err(Error::Short("bodies")));
-        assert!(unpack(&[255; 400], 4, &[], None).is_err());
+        assert_eq!(unpack(&[], 4, &[]).err(), Some(Error::Short("bodies")));
+        assert!(unpack(&[255; 400], 4, &[]).is_err());
     }
 }

@@ -7,7 +7,7 @@
 //!
 //! In here a [`Form`](super::Form)'s first three levels are numbers of [`Shape`], and only the last is a list of `BODY`.
 
-use super::{Body, KNOWN as LIFE, LEVELS, Life, MAGIC as WHOLE, Part, Shown, container, list, run, sound, tag, text};
+use super::{Body, KNOWN as LIFE, LEVELS, Life, MAGIC as WHOLE, Moves, Part, Shown, container, list, run, sound, tag, text};
 use crate::read::{Error, Result, Root};
 use crate::types::records;
 use crate::hash16;
@@ -97,6 +97,14 @@ pub fn mark(whole: &[u8]) -> [u32; 4] {
 impl Lite {
     /// Its `Shown::picture` are ASTC blocks, the largest size first.
     pub fn read(file: &[u8]) -> Result<(Life, Shown, Self)> {
+        let unpack = |raw: Vec<u8>, moves: &[_], coarse| Ok((Body::unpack(&raw, moves, Some(coarse))?, ()));
+        Self::with(file, unpack).map(|(life, shown, lite, ())| (life, shown, lite))
+    }
+    /// The same for a page: its movements wait until the card takes them.
+    pub fn open(file: &[u8]) -> Result<(Life, Shown, Self, Moves<Vec<u8>>)> {
+        Self::with(file, |raw, moves, coarse| Body::open(raw, moves, Some(coarse)))
+    }
+    fn with<T>(file: &[u8], unpack: impl FnOnce(Vec<u8>, &[(u32, u32)], u32) -> Result<(Body, T)>) -> Result<(Life, Shown, Self, T)> {
         if file.starts_with(&WHOLE) {
             return Err(Error::Bad("a file for phones"));
         }
@@ -105,7 +113,7 @@ impl Lite {
         let heads: Vec<Head> = list(&root, own::HEAD, file)?;
         let head = *heads.first().ok_or(Error::Short("the head"))?;
         sound((1..=64).contains(&head.coarse), "the steps of a shift")?;
-        let body = Body::unpack(&list(&root, tag::BODY, file)?, &life.moments(), Some(head.coarse))?;
+        let (body, moves) = unpack(list(&root, tag::BODY, file)?, &life.moments(), head.coarse)?;
         let shapes: Vec<Shape> = list(&root, own::SHAP, file)?;
         let fine: Vec<u8> = list(&root, own::FINE, file)?;
         for s in &shapes {
@@ -123,7 +131,7 @@ impl Lite {
         sound(sizes(head.picture, head.sizes).map(|s| s.1).sum::<usize>() == picture.len(), "its picture")?;
         let shown = Shown { code: text(&root, tag::WGSL, file)?, picture, body };
         let bones = shown.body.bones;
-        Ok((life, shown, Self { head, shapes, fine, bones }))
+        Ok((life, shown, Self { head, shapes, fine, bones }, moves))
     }
     /// The corners and indexes of a shape. They were counted when the file was made, and are again here.
     pub fn shape(&self, n: u32) -> Result<Body> {

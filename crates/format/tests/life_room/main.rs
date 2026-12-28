@@ -67,6 +67,28 @@ fn same(a: &Body, b: &Body) {
     assert_eq!((a.low.map(f32::to_bits), a.bones), (b.low.map(f32::to_bits), b.bones));
 }
 
+/// As a page has it: the movements come one moment after another, from what is kept of the packed ones. Returns the most that
+/// was held, with the packed ones.
+fn one_by_one(raw: &[u8], moves: &[(u32, u32)], coarse: Option<u32>, was: &Body) -> usize {
+    let own = raw.to_vec();
+    let ((mut is, mut rest), took) = most(|| Body::open(own, moves, coarse).unwrap());
+    assert!(is.moments.is_empty() && is.turns.is_empty());
+    let words = rest.words();
+    assert_eq!(words, was.moments.len() + was.turns.len());
+    let mut all = Vec::new();
+    while rest.moment(|w| all.push(w)) {}
+    assert_eq!(all.len(), words);
+    match coarse {
+        Some(_) => is.turns = all,
+        None => is.moments = all.into_iter().map(f32::from_bits).collect(),
+    }
+    same(&is, was);
+    // A file that says more movements than it has is refused at once, and not in the middle.
+    let more: Vec<_> = moves.iter().map(|&(many, bones)| (many, bones + 1)).collect();
+    assert!(Body::open(raw.to_vec(), &more, coarse).is_err());
+    took + raw.len()
+}
+
 /// Numbers that look like chance, and are the same each time.
 struct Dice(u32);
 impl Dice {
@@ -153,6 +175,7 @@ fn bodies_come_out_as_they_always_did_and_take_little_room() {
         same(&is, &was);
         let most = needs(&raw, &is);
         assert!(took <= most, "{took} bytes at once, and {most} are enough");
+        one_by_one(&raw, &MOVES, coarse, &was);
     }
     let [_, corners, seats, ..] = before::counts(&raw).unwrap();
     assert!(corners > 50_000 && seats > 200, "that was no test");
@@ -179,18 +202,25 @@ fn try_file(path: &Path) {
     let file = std::fs::read(path).unwrap();
     let raw = chunk(&file, tag::BODY);
     let ((life, shown, lite), took) = match name.ends_with("lite") {
-        true => most(|| Lite::read(&file).map(|(a, b, c)| (a, b, Some(c))).unwrap()),
-        false => most(|| Life::read(&file).map(|(a, b)| (a, b, None)).unwrap()),
+        true => most(|| Lite::open(&file).map(|(a, b, c, _)| (a, b, Some(c))).unwrap()),
+        false => most(|| Life::open(&file).map(|(a, b, _)| (a, b, None)).unwrap()),
     };
+    let whole = match name.ends_with("lite") {
+        true => Lite::read(&file).unwrap().1,
+        false => Life::read(&file).unwrap().1,
+    };
+    assert!(shown.body.moments.is_empty() && shown.body.turns.is_empty());
     let moves: Vec<_> = life.moves.iter().map(|m| (m.moments, life.skeletons[m.skeleton as usize].bones)).collect();
     let coarse = lite.as_ref().map(|l| l.head.coarse);
     let (was, old) = most(|| before::unpack(&raw, &moves, coarse).unwrap());
-    same(&shown.body, &was);
+    same(&whole.body, &was);
+    drop(whole);
+    let slow = one_by_one(&raw, &moves, coarse, &was);
     drop(was);
     let (is, new) = most(|| Body::unpack(&raw, &moves, coarse).unwrap());
     let enough = needs(&raw, &is);
     let mb = |n: usize| n as f64 / 1e6;
-    println!("{name}: {:.1} MB at once with its file; bodies alone {:.1}, before {:.1}", mb(took + file.len()), mb(new), mb(old));
+    println!("{name}: {:.1} MB at once with its file; bodies alone {:.1}, before {:.1}; as a page has them, with the packed ones {:.1}, now {:.1}", mb(took + file.len()), mb(new), mb(old), mb(new + raw.len()), mb(slow));
     assert!(new <= enough, "{name}: {new} bytes at once, and {enough} are enough");
     assert!(took + file.len() <= MOST_AT_ONCE, "{name}: {took} bytes at once");
     // And each of the finer shapes that a phone unpacks by itself.
