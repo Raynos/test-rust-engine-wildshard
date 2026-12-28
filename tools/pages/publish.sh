@@ -336,10 +336,13 @@ no_worse() {
   kept=$root/out/worse/$({ cat "${files[@]}" && cd "$work/commit/tools" && shasum -a 256 still/price.ts still/clock.ts still/clock.c still/places.json flight/src/others.ts; } | shasum -a 256 | cut -c1-16)
   mkdir -p "$kept"
   node "$work/commit/tools/pages/download.ts" "$was" "$work/was/data" "$work/site" "$work/data" "$kept/download.json" || true
+  # All in the card's line at once, or each would begin to wait only when the one before it is through. They still take their turns one by one.
   for place in start wood city-market; do
-    [ -s "$kept/weight-$place.json" ] || REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" --place=$place --out="$kept/weight-$place.json" || true
-    [ -s "$kept/price-$place.json" ] || LIMIT=560 LAST=470 JSON_OUT=$kept RUNNING=$root/out/flight/running OLD=$was:$work/was/data NEW=$work/site:$work/data node --no-warnings "$work/commit/tools/still/price.ts" "$place" "$work/price" || true
+    [ -s "$kept/weight-$place.json" ] || { REPO=$root node "$work/commit/tools/pages/weight.ts" "$work/site" "$was" "$work/data" "$work/was/data" --place=$place --out="$kept/weight-$place.json" >> "$work/weight-$place.txt" 2>&1 || true; } &
+    [ -s "$kept/price-$place.json" ] || { LIMIT=560 LAST=470 JSON_OUT=$kept RUNNING=$root/out/flight/running OLD=$was:$work/was/data NEW=$work/site:$work/data node --no-warnings "$work/commit/tools/still/price.ts" "$place" "$work/price-$place" >> "$work/price-$place.txt" 2>&1 || true; } &
   done
+  wait
+  for place in start wood city-market; do cat "$work/weight-$place.txt" "$work/price-$place.txt" 2>/dev/null || true; done
   [ -z "$phone" ] || said+=("--phone=$phone")
   [ -z "$jake" ] || said+=("--jake=$jake")
   [ -z "$named" ] || said+=("--was=$named")
