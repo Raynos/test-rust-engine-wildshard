@@ -85,6 +85,7 @@ struct MaterialRow { p: array<vec4f, 8>, tex: array<vec4u, 4> }
 struct VertexIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, origin: vec3f, seed: f32, time: f32, eye: vec3f }
 struct PixelIn { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, extra: vec4f, view: vec3f, dist: f32, sun: f32, sky: f32, time: f32, seed: f32, ddx_uv: vec2f, ddy_uv: vec2f, ddx_pos: vec3f, ddy_pos: vec3f, origin: vec3f, front: bool, px: vec2f, air: f32 }
 struct Surface { color: vec3f, alpha: f32, nrm: vec3f, rough: f32, glow: vec3f, metal: f32, lit: f32 }
+struct Far { bend: vec3f, tone: vec3f, sun: f32 }
 struct Copy { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, more: vec4f }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> zone: ZoneRow;

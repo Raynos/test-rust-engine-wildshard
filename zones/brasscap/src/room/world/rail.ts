@@ -6,8 +6,10 @@ import type { MeshBuilder } from '../chars/build.ts';
 import { shade } from '../chars/build.ts';
 import type { Col } from '../chars/build.ts';
 import { hash1 } from '../core/noise.ts';
+import { lighting } from '../render/lit.ts';
 import type { Dresser } from './dress.ts';
 import { BALLAST, RIVER_Y, trackPath } from './layout.ts';
+import { frame, surveyRail } from './rail-survey.ts';
 import * as THREE from 'three';
 import { telegraphPole } from './props/town.ts';
 import type { KeepOut } from './scatter.ts';
@@ -30,10 +32,10 @@ export interface Railroad {
   /** Arc lengths where the line enters or leaves the rock; `out` points into the open. */
   portals: { s: number; out: 1 | -1; x: number; z: number; yaw: number }[];
   kindAt(s: number): RailKind;
+  kinds: RailKind[];
 }
 
 const P: [number, number, number] = [0, 0, 0];
-const T: [number, number, number] = [0, 0, 0];
 
 /** A frame on the track: position, heading and the left-hand normal (n = (-tz, tx)). */
 export function trackFrame(s: number): ReturnType<typeof frame> {
@@ -56,14 +58,10 @@ export function nearestTrackS(x: number, z: number): number {
   return best;
 }
 
-function frame(s: number): { x: number; y: number; z: number; tx: number; tz: number; nx: number; nz: number; yaw: number } {
-  const path = trackPath();
-  path.at(s, P);
-  path.tangent(s, T);
-  const l = Math.hypot(T[0], T[2]) || 1;
-  const tx = T[0] / l;
-  const tz = T[2] / l;
-  return { x: P[0], y: P[1], z: P[2], tx, tz, nx: -tz, nz: tx, yaw: Math.atan2(tx, tz) };
+/** Rail survey sampled once per metre, including the wrap at the end of the loop. */
+export function trackKinds(kinds: RailKind[]): Railroad['kindAt'] {
+  const n = kinds.length;
+  return (s) => kinds[((Math.floor(s) % n) + n) % n]!;
 }
 
 export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
@@ -71,36 +69,8 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
   const L = path.length;
   const g = d.ground;
 
-  // ---------------------------------------------------------------- survey
-  const STEP = 1;
-  const n = Math.floor(L / STEP);
-  const kinds: RailKind[] = [];
-  for (let i = 0; i < n; i++) {
-    const f = frame(i * STEP);
-    const h = Math.max(g.heightAt(f.x, f.z), g.heightAt(f.x + f.nx * 2, f.z + f.nz * 2), g.heightAt(f.x - f.nx * 2, f.z - f.nz * 2));
-    const lo = Math.min(g.heightAt(f.x, f.z), g.heightAt(f.x + f.nx * 1.5, f.z + f.nz * 1.5), g.heightAt(f.x - f.nx * 1.5, f.z - f.nz * 1.5));
-    kinds.push(h > f.y + 5 ? 'tunnel' : lo < f.y - 1.3 ? 'trestle' : 'grade');
-  }
-  // close one-sample gaps and grow trestles a little onto the banks
-  for (let pass = 0; pass < 3; pass++) {
-    const src = kinds.slice();
-    for (let i = 0; i < n; i++) {
-      if (src[i] !== 'grade') continue;
-      if (src[(i + 1) % n] === 'trestle' || src[(i - 1 + n) % n] === 'trestle') kinds[i] = 'trestle';
-    }
-  }
-  const spans: RailSpan[] = [];
-  let start = 0;
-  while (kinds[start] === kinds[(start - 1 + n) % n] && start < n) start++;
-  for (let k = 0, i = start; k < n; ) {
-    const kind = kinds[i % n]!;
-    let len = 0;
-    while (len < n - k && kinds[(i + len) % n] === kind) len++;
-    spans.push({ kind, s0: i * STEP, s1: (i + len) * STEP });
-    i += len;
-    k += len;
-  }
-  const kindAt = (s: number): RailKind => kinds[(((Math.floor(s / STEP) % n) + n) % n)]!;
+  const { kinds, spans } = surveyRail(g);
+  const kindAt = trackKinds(kinds);
 
   // ---------------------------------------------------------------- ties
   d.kind(
@@ -168,7 +138,9 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
     // ballast under grade and tunnel; a trestle carries its ties on timber
     const bal: { p: [number, number, number]; col: Col; gloss: number }[][] = [];
     const flush = () => {
+      m.grainPush(3);
       if (bal.length > 1) m.grid(bal, false, false);
+      m.grainPop();
       bal.length = 0;
     };
     for (let r = 0; r <= rows; r++) {
@@ -180,8 +152,9 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
       }
       const f = frame(s);
       const v = 0.86 + 0.28 * hash1(Math.floor(s / SUB) * 1.37);
-      const stone: Col = k === 'tunnel' ? shade(0x5a4f49, v) : shade(0x67615f, v);
-      const edge: Col = k === 'tunnel' ? shade(0x4a403b, v) : shade(0x776b63, v);
+      // (cold under the rock, as the bore's own walls are: base/mat.ts)
+      const stone: Col = k === 'tunnel' ? shade(0x4a4d62, v) : shade(0x67615f, v);
+      const edge: Col = k === 'tunnel' ? shade(0x3a3e54, v) : shade(0x776b63, v);
       const top = -RAIL_H - 0.05;
       bal.push([
         { p: local(f, -4.3, -BALLAST - 0.35), col: edge, gloss: 0 },
@@ -214,6 +187,7 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
     portal(d, f.x, f.y, f.z, yaw, portals.length);
     keep.push({ x: f.x, z: f.z, r: 9 });
   }
+  if (portals.length > 1) lighting.uMouths.value.set(portals[0]!.x, portals[0]!.z, portals[1]!.x, portals[1]!.z);
 
   // ---------------------------------------------------------------- the wire, and a clear right of way
   for (let s = 0; s < L; s += 6) {
@@ -222,7 +196,10 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
     keep.push({ x: f.x, z: f.z, r: 5.2 });
   }
   let poleI = 0;
+  // (Brasscap Halt has a pole of its own, behind the house: the line's came up through its platform beside Sato)
+  const halt = nearestTrackS(264, 206);
   for (let s = 14; s < L; s += 42) {
+    if (Math.abs(s - halt) < 17) continue;
     if (kindAt(s) !== 'grade' || kindAt(s - 6) !== 'grade' || kindAt(s + 6) !== 'grade') continue;
     const f = frame(s);
     const side = poleI++ % 2 ? 1 : 1;
@@ -236,7 +213,7 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
 
   // ---------------------------------------------------------------- inside the bore
   // Timber sets hold the roof up, tall enough to clear a body riding the car
-  // roofs; every fourth one carries a lantern, so the dark has a rhythm.
+  // roofs; every second one carries a lantern, so the dark has a rhythm and the rock between is seen.
   d.kind(
     'tunnel_set',
     (m) => {
@@ -273,17 +250,17 @@ export function buildRailroad(d: Dresser, keep: KeepOut[]): Railroad {
     if (kindAt(s) !== 'tunnel' || kindAt(s - 9) !== 'tunnel' || kindAt(s + 9) !== 'tunnel') continue;
     const f = frame(s);
     d.put('tunnel_set', f.x, f.y, f.z, f.yaw, 1, 0.85 + 0.3 * hash1(s * 1.3));
-    if (setI++ % 4 === 0) {
+    if (setI++ % 2 === 0) {
       // lamp on alternate walls, hung inboard of the post
-      const side = (setI >> 2) % 2 ? 1 : -1;
+      const side = (setI >> 1) % 2 ? 1 : -1;
       const lx = 3.0 * side;
       d.put('tunnel_lamp', f.x + f.nx * lx, f.y, f.z + f.nz * lx, f.yaw + (side > 0 ? 0 : Math.PI));
       const ix = lx - 0.66 * side;
-      d.lamps.push({ pos: new THREE.Vector3(f.x + f.nx * ix, f.y + 3.3, f.z + f.nz * ix), color: 0xffa550, radius: 17, flicker: 0.14 });
+      d.lamps.push({ pos: new THREE.Vector3(f.x + f.nx * ix, f.y + 3.3, f.z + f.nz * ix), color: 0xffc48c, radius: 18, flicker: 0.14, intensity: 0.9 });
     }
   }
 
-  return { spans, portals, kindAt };
+  return { spans, portals, kindAt, kinds };
 }
 
 // ====================================================================== trestle

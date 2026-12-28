@@ -5,11 +5,12 @@ import type { Physics } from '../../cuts/types.ts';
 import { Kit, ANCHORS } from './kit.ts';
 import { crossings, groundHeight, poi, CRAG, WEIR } from './layout.ts';
 import type { Lamps } from './lamps.ts';
-import { crate, barrel, woodpile, bench, lampPost, hideRack, bridge } from './sites.ts';
+import { crate, barrel, woodpile, bench, lampPost, hideRack, bridge, trim } from './sites.ts';
 import { SITE_YAW, building } from './plan.ts';
 import { glazed, lining, logShell, stoneWall } from './shell.ts';
 import { furnish } from './rooms.ts';
 import { spot } from './placement.ts';
+import { HUNTERS_BLIND, blindLanding } from './rescue.ts';
 
 let seed = 4242; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 export interface Spinner { group: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number; id: string }
@@ -187,7 +188,7 @@ function watermill(physics: Physics, lamps: Lamps, spinners: Spinner[]): THREE.G
   k.lantern(0.8, fy - 0.55, 1.2, { intensity: 6, dist: 8 }); k.log('black', 0.8, fy - 0.24, 1.2, 0.8, fy - 0.45, 1.2, 0.012, { seg: 4 });
   k.log('black', 0, fy + 2.2, 0, 0, fy + 1.75, 0, 0.012, { seg: 4 }); k.lantern(0, fy + 1.62, 0, { intensity: 6, dist: 8 });
   // wheel pit, axle bearing, flume from upstream with three sluice gates
-  k.box('stone', 4.9, -0.6, 0, 0.7, 3.4, 5.2); k.box('stone', 6.9, -1.5, 0, 0.5, 2.2, 5.2, { solid: false });
+  k.box('stone', 4.9, -0.6, 0, 0.7, 3.4, 5.2); k.box('stone', 6.9, -1.85, 0, 0.5, 2.9, 5.2, { solid: false });
   k.log('rust', 3.2, 1.9, 0, 6.0, 1.9, 0, 0.16, { seg: 8 });
   for (let i = 0; i < 6; i++) { const z = -3 - i * 2.6; k.box('old', 5.9, 4.3 + i * 0.06, z, 1.1, 0.08, 2.6, { solid: false }); for (const s of [-1, 1]) k.box('old', 5.9 + s * 0.55, 4.55 + i * 0.06, z, 0.07, 0.5, 2.6, { solid: false }); if (i % 2 === 0) for (const s of [-1, 1]) k.log('bark', 5.9 + s * 0.5, -2.5, z, 5.9 + s * 0.5, 4.3 + i * 0.06, z, 0.11, { seg: 6 }); }
   for (let i = 0; i < 3; i++) { const z = -5 - i * 4.4; k.box('dark', 5.9, 4.95 + i * 0.1, z, 1.2, 0.9, 0.08, { solid: false }); k.log('rust', 5.9, 5.3, z, 5.9, 6.2, z, 0.03, { seg: 5 }); k.box('old', 5.9, 6.2, z, 1.5, 0.1, 0.12, { solid: false }); }
@@ -211,23 +212,95 @@ function watermill(physics: Physics, lamps: Lamps, spinners: Spinner[]): THREE.G
   w.log('dark', -0.9, 0, 0, 0.9, 0, 0, 0.2, { seg: 8 });
   const wheel = w.finish(null, 'millwheel'); const holder = new THREE.Group();
   const c = k.world(5.9, 1.9, 0); holder.position.copy(c); holder.rotation.y = yaw; holder.add(wheel); g.add(holder);
-  spinners.push({ group: wheel, axis: 'x', speed: 0.5, id: 'mill_wheel' });
+  spinners.push({ group: wheel, axis: 'x', speed: 0, id: 'mill_wheel' });
   return g;
+}
+
+const stockadeSpan = Math.PI * 2 - 0.76;
+const breach = 0.38 + stockadeSpan * 20 / 24;
+
+function ashcloakRepairs(k: Kit): void {
+  // The west wall burned through. Scab planks over the broken stockade, pinned to two
+  // untrimmed trunks. Distances here run along the curve of the original wall.
+  const at = (along: number, h: number, radius: number): [number, number, number] => {
+    const a = breach + along / 14.5, x = Math.sin(a) * radius, z = Math.cos(a) * radius;
+    return [x, k.ground(x, z) + h, z];
+  };
+  for (let i = 0; i < 6; i++) {
+    const height = 1.69 + i * 0.295;
+    k.beam(i === 2 ? 'old' : 'planks', ...at(-2.49 + Math.sin(i) * 0.18, height, 14.06),
+      ...at(2.46 - (i % 3) * 0.11, height - 0.19 + Math.cos(i * 2) * 0.02, 14.06), 0.12, 0.268);
+  }
+  k.beam('logs', ...at(-2.26, 1.02, 13.91), ...at(2.24, 3.34, 13.91), 0.13, 0.23);
+  for (const s of [-1, 1]) {
+    const d = s * 2.03, height = 4.66 + s * 0.35;
+    k.log('bark', ...at(d, -0.42, 13.87), ...at(d * 1.06, height, 13.87), 0.22, { seg: 7, r2: 0.14 });
+    k.log('planks', ...at(d * 1.06, height, 13.87), ...at(d * 1.06, height + 0.15, 13.87), 0.14, { seg: 7, r2: 0.08 });
+    for (const h of [1.14, 2.91]) {
+      k.log('rope', ...at(d * 1.03, h, 13.87), ...at(d * 1.03, h + 0.2, 13.87), 0.232);
+    }
+  }
+
+  // A forked signal pole and torn streamers pick out the way back through the gate.
+  const y = k.ground(0, 14.2);
+  for (const s of [-1, 1]) {
+    k.beam('old', 3.2 * s, y + 3.39, 14.2, 2 * s, y + 4.27, 14.2, 0.19, 0.2);
+    k.log('logs', s * 3.2, y + 4.3, 14.2, s * 3.37, y + 5.22, 14.2, 0.22, { seg: 7, r2: 0.015 });
+    k.log('rope', 3.2 * s, y + 3.93, 14.2, 3.2 * s, y + 4.19, 14.2, 0.29);
+    k.log('rust', 2.75 * s, y + 4.29, 14.21, 2.75 * s, k.ground(s * 3.2, 14.2) + 3.63, 14.6, 0.028, { seg: 4 });
+  }
+  // The hide strips double as wind telltales. One has lost half its fringe.
+  for (let i = 0; i < 3; i++) {
+    const x = -1.6 + i * 1.2;
+    for (const dx of [0.1, 0.8]) k.log('rope', x + dx, y + 4.07, 14.25, x + dx, y + 4.29, 14.22, 0.029, { seg: 5 });
+    for (let j = 0; j < 4; j++) {
+      const a = x + 0.1 + 0.175 * j, h = y + 2.8 + 0.025 * j;
+      const drop = (i === 2 ? 0.11 : 0.26) + 0.1 * Math.sin(j * 4 + i * 2);
+      k.tri('hide', [[a, h, 14.3], [a + 0.175, h + 0.025, 14.3], [a + 0.04, h - drop, 14.34]], false);
+    }
+  }
+  k.log('old', -3.17, y + 3.95, 14.22, -3.59, y + 6.39, 14.22, 0.081, { seg: 6, r2: 0.046 });
+  for (let i = 0; i < 2; i++) {
+    const h = y + 6.28 - i * 0.42, x = -3.56 + i * 0.08;
+    const fold = (t: number, bottom: number) => [x - t * (1.94 - i * 0.59 + bottom * 0.22),
+      h - 0.18 * t + 0.12 * Math.sin(6 * t) - bottom * 0.32 * (1 - t * 0.9), 14.22 + 0.22 * Math.sin(7 * t) - 0.2 * t];
+    for (let j = 0; j < 6; j++) k.quad('canvas', [fold(j / 6, 0), fold(j / 6, 1), fold((j + 1) / 6, 1), fold((j + 1) / 6, 0)]);
+  }
+
+  // Blackened kettle on a crooked pot hook. The legs sit inside the existing stone ring.
+  for (const [x, z] of [[-0.79, -0.04], [0.3, 0.74], [0.39, -0.7]]) {
+    k.log('char', x, k.ground(x, z), z, -x * 0.13, 1.96, -z * 0.13, 0.049, { seg: 6, r2: 0.032 });
+  }
+  k.log('rope', 0, 1.66, 0, 0, 1.79, 0, 0.099);
+  k.log('rust', 0, 1.69, 0, -0.06, 1.26, 0.04, 0.024);
+  k.limb('rust', [[-0.2, 0.97, -0.2, 0.018], [-0.17, 1.17, -0.15, 0.018], [-0.06, 1.27, 0.04, 0.018],
+    [0.14, 1.16, 0.17, 0.018], [0.2, 0.97, 0.2, 0.018]], { steps: 10, seg: 4 });
+  k.log('rust', 0, 0.64, 0, 0, 0.77, 0, 0.19, { r2: 0.32, seg: 12 });
+  k.log('rust', 0, 0.77, 0, 0, 1.01, 0, 0.32, { r2: 0.27, seg: 12 });
+  k.log('black', 0, 0.997, 0, 0, 1.024, 0, 0.29, { seg: 12 });
 }
 
 function ashcloakCamp(physics: Physics, lamps: Lamps): THREE.Group {
   const p = poi('poachers'); const y = groundHeight(p.x, p.z); const k = new Kit(p.x, y, p.z, 1.9); const gy = (x: number, z: number) => { const w = k.world(x, 0, z); return groundHeight(w.x, w.z) - y; };
   // palisade arc with a gate gap toward local +z
   // (logs set side by side, weathered grey, their points charred hard in the fire: 46 thin black spikes 1.7 m apart read as cones)
-  { const N = 190, span = 6.283 - 0.76;
+  { const N = 190, span = stockadeSpan;
     for (let i = 0; i < N; i++) {
       const a = 0.38 + (i / (N - 1)) * span, r = 14.5 + Math.sin(i * 0.41) * 0.22 + (rnd() - 0.5) * 0.1, x = Math.sin(a) * r, z = Math.cos(a) * r, g = gy(x, z), h = 2.9 + rnd() * 0.75, rr = 0.17 + rnd() * 0.05;
       const lx = (rnd() - 0.5) * 0.12, lz = (rnd() - 0.5) * 0.12, t = 0.42 + rnd() * 0.2;
-      k.log(i % 7 === 3 ? 'bark' : 'old', x, g - 0.5, z, x + lx, g + h, z + lz, rr, { seg: 6, r2: rr * 0.9 });
-      k.log('char', x + lx, g + h, z + lz, x + lx * 1.15, g + h + t, z + lz * 1.15, rr * 0.9, { seg: 6, r2: 0.025 });
+      const burned = Math.abs(a - breach) < 0.14, split = burned || i % 9 === 2 || i % 13 === 5;
+      const top = g + (burned ? h * 0.55 : h + 0.29 * Math.cos(i * 0.26) + (i % 12 === 0 ? 0.53 : 0));
+      k.log(burned ? 'char' : i % 7 === 3 ? 'bark' : 'old', x, g - 0.5, z, x + lx, top, z + lz, rr, { seg: 6, r2: rr * 0.9 });
+      k.log(split && !burned ? 'planks' : 'char', x + lx, top, z + lz, x + lx * 1.8, top + t * (split ? 0.28 : 1), z + lz * 1.8, rr * 0.9, { seg: 6, r2: split ? rr * 0.68 : 0.025 });
     }
     // two rails lashed across the inside
-    for (let i = 0; i < 24; i++) { const a0 = 0.38 + (i / 24) * span, a1 = 0.38 + ((i + 1) / 24) * span; for (const hh of [1.05, 2.35]) { const x0 = Math.sin(a0) * 14.22, z0 = Math.cos(a0) * 14.22, x1 = Math.sin(a1) * 14.22, z1 = Math.cos(a1) * 14.22; k.log('logs', x0, gy(x0, z0) + hh, z0, x1, gy(x1, z1) + hh, z1, 0.075, { seg: 5 }); } }
+    for (const h of [1.05, 2.35]) {
+      const rail = (i: number): [number, number, number] => {
+        const a = 0.38 + i / 24 * span, x = Math.sin(a) * 14.22, z = Math.cos(a) * 14.22;
+        return [x, gy(x, z) + h - (i === 20 ? h * 0.39 : 0), z];
+      };
+      for (let i = 0; i < 24; i++) k.log('logs', ...rail(i), ...rail(i + 1), 0.075, { seg: 5 });
+    }
   }
   for (let i = 0; i < 15; i++) { const a0 = 0.38 + (i / 15) * (6.283 - 0.76), a1 = 0.38 + ((i + 1) / 15) * (6.283 - 0.76), am = (a0 + a1) / 2; const len = 2 * 14.5 * Math.sin((a1 - a0) / 2) + 0.3; k.collider(Math.sin(am) * 14.4, gy(Math.sin(am) * 14.4, Math.cos(am) * 14.4) + 1.6, Math.cos(am) * 14.4, len, 3.4, 0.5, 'wood', am); }
   for (const s of [-1, 1]) { const x = s * 3.2, z = 14.2; k.log('logs', x, gy(x, z) - 0.5, z, x, gy(x, z) + 4.4, z, 0.26, { seg: 8, solid: true }); k.lantern(x * 0.86, gy(x, z) + 3.5, z + 0.4, { color: 0xff7038, intensity: 10, dist: 13 }); }
@@ -235,6 +308,7 @@ function ashcloakCamp(physics: Physics, lamps: Lamps): THREE.Group {
   for (let i = 0; i < 3; i++) k.quad('hide', [[-1.6 + i * 1.2, gy(0, 14.2) + 4.1, 14.25], [-0.7 + i * 1.2, gy(0, 14.2) + 4.1, 14.25], [-0.8 + i * 1.2, gy(0, 14.2) + 2.9, 14.3], [-1.5 + i * 1.2, gy(0, 14.2) + 2.8, 14.3]], true);
   // tents round a big fire, the chief's ledger tent, hound pens, loot
   k.campfire(0, 0, 0, 1.3); bench(k, 0, 0, 2.8, 0, 2.2); bench(k, -2.9, 0, -0.4, Math.PI / 2, 2); bench(k, 2.8, 0, -1, 1.2, 2);
+  k.lamps[k.lamps.length - 1].intensity *= 0.58;
   k.tent(-7.5, gy(-7.5, 4), 4, 3.2, 4, 2.2, 1.0, 'hide'); k.tent(-8, gy(-8, -4), -4, 3.2, 4, 2.2, 2.0, 'hide'); k.tent(7.5, gy(7.5, 5), 5, 3.2, 4, 2.2, -1.0, 'hide'); k.tent(1, gy(1, -9.5), -9.5, 4.4, 5, 2.8, 1.57, 'canvas');
   k.box('planks', 4.6, gy(4.6, -8.6) + 0.8, -8.6, 1.5, 0.08, 0.9); for (const [x, z] of [[4, -8.9], [5.2, -8.9], [4, -8.3], [5.2, -8.3]]) k.log('old', x, gy(x, z), z, x, gy(x, z) + 0.8, z, 0.04, { seg: 5 });
   k.box('pale', 4.6, gy(4.6, -8.6) + 0.87, -8.6, 0.5, 0.05, 0.36, { yaw: 0.3, solid: false }); k.lantern(5.1, gy(4.6, -8.6) + 1.0, -8.8, { intensity: 6, dist: 7, size: 0.12 }); k.collider(4.6, gy(4.6, -8.6) + 0.45, -8.6, 1.5, 0.9, 0.9);
@@ -251,7 +325,7 @@ function ashcloakCamp(physics: Physics, lamps: Lamps): THREE.Group {
   const py = gy(5.3, 11.3) + 3.4; k.box('old', 5.3, py, 11.3, 2.8, 0.12, 2.8); k.fence('char', [[4, py + 0.06, 12.6], [6.6, py + 0.06, 12.6], [6.6, py + 0.06, 10], [4, py + 0.06, 10]], 1.0);
   k.stairs('old', 2.6, gy(2.6, 9.6), 9.6, 4.0, py, 10.6, 0.9, { rail: true });
   lamps.add(k.lamps, k.fires, k.smokes);
-  return k.finish(physics, 'ashcloak');
+  return trim(k, k.finish(physics, 'ashcloak'), ashcloakRepairs);
 }
 
 /** Standing stones that hum: a ring of leaning monoliths with moon-lit runes, and a cracked altar. */
@@ -289,7 +363,8 @@ function blind(physics: Physics, lamps: Lamps, x: number, z: number, yaw: number
   k.box('old', 0, 3.4, 0, 2.9, 0.1, 2.9);
   k.logWall(-1.3, -1.3, 1.3, -1.3, 3.45, 1.0, 0.09, [], 'bark'); k.logWall(-1.3, -1.3, -1.3, 1.3, 3.45, 1.0, 0.09, [], 'bark'); k.logWall(1.3, -1.3, 1.3, 1.3, 3.45, 1.0, 0.09, [], 'bark');
   k.box('mosswood', 0, 5.7, 0, 3.6, 0.1, 3.6, { roll: 0.14, solid: false });
-  k.stairs('old', 0, 0, 4.4, 0, 3.4, 1.5, 0.8, { rail: true });
+  const landing=x===HUNTERS_BLIND.x && z===HUNTERS_BLIND.z ? blindLanding() : 0;
+  k.stairs('old', 0, landing, 4.4, 0, 3.4, 1.5, 0.8, { rail: true });
   // the hunters' fire: on the flattest free ground a few metres off the stair (src/world/placement.ts)
   { const c = Math.cos(yaw), sn = Math.sin(yaw), q = spot(x + 3.6 * c + 3.6 * sn, z - 3.6 * sn + 3.6 * c, { r: 2.4, max: 4, step: 0.5, pad: 0.3, avoid: [{ x, z, r: 2.4 }, { x: x + 4.4 * sn, z: z + 4.4 * c, r: 1.4 }] });
     const dx = q ? q.x - x : 3.6 * c + 3.6 * sn, dz = q ? q.z - z : -3.6 * sn + 3.6 * c, fx = dx * c - dz * sn, fz = dx * sn + dz * c;
@@ -314,7 +389,8 @@ export function buildSites2(physics: Physics, lamps: Lamps, spinners: Spinner[])
   const g = new THREE.Group(); g.name = 'sites2';
   ANCHORS['npc:jory'] = { x: -146.6, y: 0, z: 209.6, ground: true };
   g.add(lookout(physics, lamps), sawmill(physics, lamps), watermill(physics, lamps, spinners), ashcloakCamp(physics, lamps), listeningStones(physics, lamps));
-  g.add(blind(physics, lamps, 124, 152, 2.2), blind(physics, lamps, -146, 150, 0.6, false), blind(physics, lamps, -60, 52, -1.2));
+  const hide=HUNTERS_BLIND;
+  g.add(blind(physics, lamps, hide.x, hide.z, hide.yaw), blind(physics, lamps, -146, 150, 0.6, false), blind(physics, lamps, -60, 52, -1.2));
   g.add(beaverDam(physics, WEIR.x, WEIR.z, WEIR.yaw, WEIR.y));
   // where tracks meet the river: east track below the mill, the ring road twice
   // (each track bridge runs from the track's own graded ground on one bank to the other, on its line)

@@ -85,10 +85,11 @@ export class Lamps {
       if (s.lamp < 0) { s.light.intensity = 0; continue; }
       const l = this.lamps[s.lamp];
       const fl = l.flicker > 0 ? 1 + l.flicker * (Math.sin(this.t * 11.3 + s.lamp * 1.7) * 0.5 + Math.sin(this.t * 23.1 + s.lamp) * 0.3 + Math.sin(this.t * 4.3 + s.lamp * 0.3) * 0.4) : 1;
-      s.light.position.set(l.x, l.y, l.z); s.light.color.setHex(l.color); { const c = s.light.color, m = Math.max(c.r, c.g, c.b); c.r += (m - c.r) * 0.3; c.g += (m * 0.86 - c.g) * 0.42; c.b += (m * 0.62 - c.b) * 0.42; }   // firelight read as gold, never as red paint s.light.distance = l.dist; s.light.intensity = l.intensity * s.k * fl;
+      s.light.position.set(l.x, l.y, l.z); s.light.color.setHex(l.color); { const c = s.light.color, m = Math.max(c.r, c.g, c.b); c.r += (m - c.r) * 0.3; c.g += (m * 0.86 - c.g) * 0.42; c.b += (m * 0.62 - c.b) * 0.42; }   // firelight read as gold, never as red paint
+      s.light.distance = l.dist; s.light.intensity = l.intensity * s.k * fl;
     }
     // flames and chimney smoke near the camera
-    for (const f of this.fires) { const d2 = (f.x - cam.x) ** 2 + (f.z - cam.z) ** 2; if (d2 < 70 * 70) fx.flame(_v.set(f.x, f.y, f.z), f.size, dt); }
-    for (const f of this.smokes) { const d2 = (f.x - cam.x) ** 2 + (f.z - cam.z) ** 2; if (d2 < 160 * 160 && Math.random() < dt * 7) fx.smoke(_v.set(f.x, f.y, f.z), 1.5 * f.size, 6, [0.42, 0.41, 0.4], 0.07, 1.3); }
+    for (const f of this.fires) { if (f.size <= 0) continue; const d2 = (f.x - cam.x) ** 2 + (f.z - cam.z) ** 2; if (d2 < 70 * 70) fx.flame(_v.set(f.x, f.y, f.z), f.size, dt); }
+    for (const f of this.smokes) { if (f.size <= 0) continue; const d2 = (f.x - cam.x) ** 2 + (f.z - cam.z) ** 2; if (d2 < 160 * 160 && Math.random() < dt * 7) fx.smoke(_v.set(f.x, f.y, f.z), 2.1 * f.size, 8, [0.37, 0.36, 0.34], 0.135, 1.7); }
   }
 }

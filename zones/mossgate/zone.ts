@@ -13,39 +13,43 @@ const light = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]).multi
 const colour = (c: readonly number[]): Color => new Color(c[0], c[1], c[2]);
 
 export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, source: source.commit, ground: 0 }, async (zone) => {
-  const [{ buildRoom }, { convert }, { landMaps }, { heavens }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
-  const room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
+  const [{ buildRoom }, { convert }, { landMaps }, { heavens, ranges }, { HOLE_A, HOLE_B }, { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y }, { poolOf }] = await Promise.all([import('./src/build-room.ts'), import('./src/convert.ts'), import('./src/maps.ts'), import('./src/heavens.ts'), import('./src/room/world/heights.ts'), import('./src/room/world/layout.ts'), import('./src/pools.ts')]);
+  const { sameHour } = await import('./src/hour.ts'), room = buildRoom(), H = room.world.H, terrain = room.scene.getObjectByName('terrain')!.children[0] as Mesh, land = landMaps(H, (terrain.material as any).uniforms, room.world.maps.maskTex as Texture);
   // The room's gates stand at 250 m, the zone's at 0.
   const world = new Group(); world.name = 'world'; world.position.y = -UP;
   zone.sun({ towards: DAY.towards, colour: light(DAY.sun) });
   zone.ambient(light(DAY.sky), light(DAY.ground));
-  zone.sky({ zenith: colour(DAY.zenith), horizon: colour(DAY.horizon), ground: colour(DAY.fog), shader: surface(sky, { heavens: heavens() }) });
+  const { picture: far, wall, tall } = ranges(zone);
+  zone.sky({ zenith: colour(DAY.zenith), horizon: colour(DAY.horizon), ground: colour(DAY.fog), shader: surface(sky, { heavens: heavens(), ranges: far, wall, tall }) });
   // The room thins its air by a third as the eye climbs to the ridge; here the air itself thins with height.
   zone.fog({ colour: colour(AIR), density: 0, low: { density: HAZE, height: 330 }, most: MOST });
   zone.exposure(1);
   zone.halo(colour(DAY.fogSun));
   zone.grade((c) => roomGrade(c));
-  // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
+  // As the room has it: shadows that the sun throws live, and the dark corners of its last step, fitted to its own formula.
   zone.view([-14, -8, 52], -1.004, -0.096); zone.music(115.2);
   zone.underfoot('ground');
-  zone.hero('lamplighter'); zone.tryLook({ frame: { dark: .037, from: .3 } });
+  zone.hero('lamplighter'); zone.look({ sunShadows: true, frame: { dark: .037, from: .3 } });
   const earth = surface(ground, land.textures as any);
   const top = zone.ground((x, z) => H.h(x, z) - UP, { step: 500 / 320, surface: 'grass', name: 'land', material: earth });
   // The land is open over the shafts and at the mouths of the stairs. Its grid and its diagonals are the room's.
   const m = H.n - 1, all = top.geometry.index!.array; top.geometry.setIndex([...all].filter((_v, i) => !(H.hole[Math.floor(i / 6)] & (i % 6 < 3 ? HOLE_A : HOLE_B)))); if (all.length !== m * m * 6) throw new Error('the land has another grid than the room');
   zone.add(world);
+  sameHour();
   const { report, boar, dress } = convert(room, zone, land, earth, world);
   solids();
+  // Two pitches of its roads are steeper than a walker here climbs: ground for the feet only, never drawn.
+  const { geometry: footing, tell: lifted } = (await import('./src/footing.ts')).footing(H), sheet = solid(new Mesh(footing.translate(0, -UP, 0)), { surface: 'grass', always: true }); sheet.name = 'footing'; sheet.visible = false; zone.add(sheet);
   const { walkingHill } = await import('./src/walking-hill.ts'), hill = walkingHill((x, z) => Math.max(H.h(x, z), room.world.waterAt(x, z) - 1.2));
   for (const { name, mesh, poses } of hill.parts) zone.mover(`walking hill, ${name}`, dress(`walking hill ${name}`, mesh), { seconds: hill.lap, samples: hill.steps, pose: (t, o) => { const { p, q } = poses[Math.min(hill.steps, Math.round(t * hill.steps))]; o.position.set(p.x, p.y - UP, p.z); o.quaternion.copy(q); } });
   if (process.env.MOSSGATE_TELL) console.log(`the Walking Hill: ${hill.lap.toFixed(1)} s a round, ${hill.steps} poses, feet put right by ${hill.seam.toFixed(2)} m`);
   zone.mount('boar', { where: ['land'] });
   zone.loss('under the hills: fires that go in and out, the glowworms wheeling round the flame, and the water\'s glints');
   zone.loss('people, herds, beasts, chests, signs and rigs that the game puts in the land');
-  zone.loss('night, rain and the sleeping grey land: it is always half past eight on a clear morning with every fire lit');
-  zone.loss('the pen lines round things, glow round bright ones, and the dark frame of the picture');
+  zone.loss('night, rain and the sleeping grey land: it is always half past seven on a clear morning, the hour at which the room begins, with every fire lit');
+  zone.loss('the pen lines round things and glow round bright ones');
   zone.loss('the hills and woods beyond the square as solid land: the far ones are painted in the sky');
-  zone.loss('the banks and the village mirrored in the ponds');
+  zone.loss('in the ponds: whoever stands on the bank, and clouds; the banks themselves are mirrored from a picture');
   // Up from the Updraft Hall through the chimney in the rock, high over the quarry's pit and down onto its west rim.
   const rim = H.h(RIM.x, RIM.z) - UP;
   zone.winds.lift('updraft hall', { at: [FOOT.x, H.floorAt(FOOT.x, FOOT.z) - UP, FOOT.z], top: rim + 14, radius: 2.6, speed: 30, lands: [RIM.x, rim, RIM.z] });
@@ -58,7 +62,7 @@ export default defineZone({ slug: 'mossgate', name: 'Mossgate', seed: 2026, sour
   // Boars to ride: beside the road near each border, and one by the village's south gap. [name, x, z, facing]
   const spots = [['south', 4.5, 224, 0], ['north', -4.5, -224, Math.PI], ['east', 224, 4.5, Math.PI / 2], ['west', -224, -4.5, -Math.PI / 2], ['middle', -6, 41, .5]] as const;
   for (const [name, x, z, facing] of spots) { const craft = new Group(); craft.add(boar()); zone.ride(`boar ${name}`, { kind: 'animal', at: [x, H.h(x, z) - UP, z], facing, cruise: 25, boost: 40, craft }); }
-  if (process.env.MOSSGATE_TELL) console.table(report);
+  if (process.env.MOSSGATE_TELL) { console.table(report); console.table(lifted); }
 
   /** What the room's people stand on and walk into, as hidden shapes: boxes, posts and slopes. */
   function solids(): void {

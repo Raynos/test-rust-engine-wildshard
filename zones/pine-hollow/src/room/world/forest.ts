@@ -1,41 +1,83 @@
 // The forest: ~9k instanced trees with three LOD tiers, the giant firs, and the baked canopy shade.
 import * as THREE from 'three';
-import { patchMaterial, pbr, tex, shared, SUN_DIR, LEAF_LIGHT } from '../../cuts/gfx.ts';
+import { patchMaterial, pbr, tex, texPair, shared, SUN_DIR, LEAF_LIGHT } from '../../cuts/gfx.ts';
 import { trees, Species, GRID_HALF } from './layout.ts';
 import type { TreeInst } from './layout.ts';
 import { buildSpruce, buildPine, buildBirch, buildGiant, GIANT_CLEAR } from './treegen.ts';
 import type { TreeModel } from './treegen.ts';
 import { mulberry32 } from '../core/noise.ts';
+import { BREEZE } from './breeze.ts';
 import { crownFade, crownGate, cullOff, flattenCards, GIANT_CROWN, GIANT_FAR } from './lod.ts';
 import type { LodRange } from './lod.ts';
 
-const WIND_PARS = /* glsl */ `attribute float aWind; uniform float uTreeH;`;
+const TREE_VARYING = /* glsl */ `varying vec3 vTree;`;
+const WIND_PARS = /* glsl */ `attribute float aWind; uniform float uTreeH; ${TREE_VARYING} ${BREEZE}`;
 const windMain = (leaf: boolean) => /* glsl */ `
   {
     #ifdef USE_INSTANCING
-      vec3 phIp = instanceMatrix[3].xyz; float phSc = length( instanceMatrix[0].xyz );
+      vec3 phIp = instanceMatrix[3].xyz;
+      vec2 phDir = normalize((vec3(uWind.x,0.,uWind.y) * mat3(instanceMatrix)).xz);
     #else
-      vec3 phIp = modelMatrix[3].xyz; float phSc = 1.0;
+      vec3 phIp = modelMatrix[3].xyz;
+      vec2 phDir = normalize((vec3(uWind.x,0.,uWind.y) * mat3(modelMatrix)).xz);
     #endif
     float phase = phIp.x * 0.13 + phIp.z * 0.17;
-    float gust = sin( uTime * 0.55 + phase ) * 0.6 + sin( uTime * 1.3 + phase * 2.3 ) * 0.3;
+    float gust = phBreeze(phIp.xz);
     float hgt = clamp( transformed.y / uTreeH, 0.0, 1.0 );
+    vec2 habit = fract(phIp.xz * vec2(.18273,.16153) + phase*2.1);
+    vTree = vec3(position.y,habit);
+    // Keep the lower trunk, climbable giants and their attachments fixed.
+    // Young shoots and mature crowns share the same bend at both distances.
+    if(uTreeH<40.) {
+      float bow = smoothstep(.068,.78,hgt);
+      transformed.xz += (habit-.5)*uTreeH*.074*bow;
+    }
     float sway = hgt * hgt * gust * uWind.z * uTreeH * 0.012;
     ${leaf ? `
     float fl = sin( uTime * 2.6 + transformed.y * 0.8 + transformed.x * 1.1 + phase * 3.0 ) + 0.5 * sin( uTime * 4.3 + transformed.z * 1.7 + phase );
     transformed.y += fl * aWind * 0.07 * uWind.z;
     sway += fl * aWind * 0.05 * uWind.z + gust * aWind * 0.12 * uWind.z;` : `sway += gust * aWind * 0.1 * uWind.z;`}
-    transformed.x += sway * uWind.x; transformed.z += sway * uWind.y;
+    transformed.xz += sway * phDir;
   }
 `;
-const LEAF_NORMAL = LEAF_LIGHT;
+const LEAF_NORMAL = LEAF_LIGHT + /* glsl */ `
+  {
+    // Differentiate the sun-loving ends from older, rain-heavy interior growth.
+    float growth = clamp(vTree.x*.028,0.,1.);
+    diffuseColor.rgb *= mix(vec3(.9,.96,1.05), vec3(1.19,1.08,.88),vTree.y);
+    diffuseColor.rgb *= mix(vec3(.85,.92,.88),vec3(1.10,1.07,1.),growth);
+    diffuseColor.rgb *= 1.-.15*uWet;
+    roughnessFactor *= 1.-.31*uWet;
+  }
+`;
 // Bark in forest shade is lit almost evenly, so its relief has to be in its colour: the fissures between the
 // plates (the occlusion map, widened, and the photo's own darks) go near black and the plates stay light.
 const BARK_RELIEF = /* glsl */ `
   {
     float phCav = smoothstep( 0.66, 0.93, phNRA.a );
     float phBl = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
-    diffuseColor.rgb *= mix( 0.42, 1.2, phCav ) * ( 0.7 + 2.2 * min( phBl, 0.25 ) );
+    diffuseColor.rgb *= mix( 0.49, 1.23, phCav ) * ( 0.78 + 2.2 * min( phBl, 0.25 ) );
+    diffuseColor.rgb *= mix(vec3(.78,.9,.96),vec3(1.16,1.06,.92),vTree.z);
+    // Streaks of rain darken the wood above an uneven high-water mark.
+    // Moss uses the floor's actual albedo, in world coordinates across UV seams.
+    float belt = 1.-smoothstep(1.7,6.5,vTree.x);
+    float shade = phDapN(vPhWorld.xz*2.8 + vPhWorld.y*.41);
+    float runnel = smoothstep(.32,.81,shade*.75 + phCav*.25);
+    float wetBark = max((1.-runnel*.74)*uWet,belt*uSoil*.55);
+    diffuseColor.rgb *= 1.-.30*wetBark;
+    roughnessFactor *= 1.-.34*wetBark;
+    // Blend two upright projections so the growth wraps the bole without
+    // stretching into diagonal bands on surfaces parallel to one axis.
+    vec3 face = nonPerturbedNormal*mat3(viewMatrix);
+    vec3 velvet = mix(texture2D(tTreeMoss,vPhWorld.xy*.61).rgb,
+                      texture2D(tTreeMoss,vPhWorld.zy*.61).rgb,
+                      smoothstep(-.42,.42,abs(face.x)-abs(face.z)));
+    float moss = smoothstep(.37,.63,
+      .63*shade+.34*velvet.g+.18*phCav+.19*vTree.y - max(0.,vTree.x-.28)*.36);
+    float bloom = smoothstep(.82,1.08,velvet.g*1.3+shade*.53+.28*phCav);
+    diffuseColor.rgb = mix(diffuseColor.rgb,velvet*vec3(.31,.43,.21)*(.32+.53*phCav),.89*moss);
+    diffuseColor.rgb += vec3(.13,.15,.096)*bloom*belt*(1.-moss)*phCav;
+    roughnessFactor = mix(roughnessFactor,.85,moss);
   }
 `;
 
@@ -112,16 +154,17 @@ export class Forest {
       m.alphaToCoverage = true;
       const x = lod ? crownFade(lod) : null;   // lane T: a giant's near and far crown, cross-faded
       if (lod) m.name = 'leaf' + h;
-      patchMaterial(m, { softAlpha: true, nearFade: true, key: 'leaf' + h + (lod ?? ''), vertexPars: WIND_PARS + (x?.vertexPars ?? ''), vertexMain: windMain(true) + (x?.vertexMain ?? ''), fragmentPars: x?.fragmentPars, fragmentColor: x?.fragmentColor, fragmentNormal: LEAF_NORMAL, uniforms: { uTreeH: { value: h } } });
+      patchMaterial(m, { softAlpha: true, nearFade: true, key: 'leaf' + h + (lod ?? ''), vertexPars: WIND_PARS + (x?.vertexPars ?? ''), vertexMain: windMain(true) + (x?.vertexMain ?? ''), fragmentPars: TREE_VARYING + (x?.fragmentPars ?? ''), fragmentColor: x?.fragmentColor, fragmentNormal: LEAF_NORMAL, uniforms: { uTreeH: { value: h } } });
       this.leafMats.push(m);
       return m;
     };
+    const tTreeMoss = {value:texPair('ground_moss').map};
     const barkMat = (name: string, h: number) => {
       const m = pbr(name, { canopy: true });
       m.vertexColors = true;
       const orig = m.onBeforeCompile;
       m.normalScale.setScalar(1.8);
-      patchMaterial(m, { nra: true, canopy: true, occ: true, key: 'bark' + name + h, vertexPars: WIND_PARS, vertexMain: windMain(false), fragmentNormal: BARK_RELIEF, uniforms: { uTreeH: { value: h } } });
+      patchMaterial(m, { nra: true, canopy: true, occ: true, key: 'bark' + name + h, vertexPars: WIND_PARS, vertexMain: windMain(false), fragmentPars: TREE_VARYING+'uniform sampler2D tTreeMoss;', fragmentNormal: BARK_RELIEF, uniforms: { uTreeH: { value: h }, tTreeMoss } });
       void orig;
       this.barkMats.push(m);
       return m;
@@ -136,9 +179,13 @@ export class Forest {
       const lodMesh: THREE.InstancedMesh[][] = [];
       for (let l = 0; l < 2; l++) {
         const cap = l === 0 ? CAP0 : CAP1;
-        const b = new THREE.InstancedMesh(model[l].bark, barkMats[sp], cap);
+        // Both variants keep distinct crowns and share a middle-distance
+        // trunk, the pine's six main limbs and their two shadow batches.
+        const sharedBark = l === 1 && v > 0;
+        const b = sharedBark ? this.kinds[sp * Forest.VAR].lodMesh[1][0]
+          : new THREE.InstancedMesh(model[l].bark, barkMats[sp], l === 1 ? cap * Forest.VAR : cap);
         const f = new THREE.InstancedMesh(model[l].leaf, leafMats[sp], cap);
-        for (const m of [b, f]) { m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); }
+        for (const m of sharedBark ? [f] : [b, f]) { m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); }
         lodMesh.push([b, f]);
       }
       this.kinds.push({ model, lodMesh, cell: sp * Forest.VAR + v });
@@ -250,7 +297,9 @@ export class Forest {
       const [b, f] = k.lodMesh[1];
       const mb = new THREE.Mesh(model.bark, b.material), mf = new THREE.Mesh(model.leaf, f.material);
       const g = new THREE.Group(); g.add(mb, mf); scene.add(g);
-      cam.left = -H * 0.25; cam.right = H * 0.25; cam.bottom = 0; cam.top = H; cam.position.set(0, 0, 200); cam.lookAt(0, 0, 0); cam.position.set(0, 0, 200);
+      // Allow for the leader and the longest outer tips above and beside
+      // the measured trunk. The billboard dimensions match this window.
+      cam.left = -H * 0.36; cam.right = H * 0.36; cam.bottom = 0; cam.top = H * 1.15; cam.position.set(0, 0, 200); cam.lookAt(0, 0, 0); cam.position.set(0, 0, 200);
       cam.rotation.set(0, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
       rt.viewport.set(i * CW, 0, CW, CHh); rt.scissor.set(i * CW, 0, CW, CHh); rt.scissorTest = true;
       renderer.setRenderTarget(rt);
@@ -302,6 +351,7 @@ export class Forest {
     if (!force && Math.abs(cam.x - this.lastX) + Math.abs(cam.z - this.lastZ) + Math.abs(cam.y - this.lastY) < 2.5) return;
     this.lastX = cam.x; this.lastZ = cam.z; this.lastY = cam.y;
     const counts = new Int32Array(this.kinds.length * 2);
+    const trunks = new Int32Array(3);
     const bm = this.billboards.instanceMatrix.array as Float32Array, bc = this.billCell.array as Float32Array;
     let nb = 0;
     const high = cam.y > 60;
@@ -328,23 +378,28 @@ export class Forest {
             const c2 = counts[ki * 2 + lod]++;
             const [b, f] = k.lodMesh[lod];
             const dst = b.instanceMatrix.array as Float32Array, dst2 = f.instanceMatrix.array as Float32Array;
-            const o = c2 * 16, s = i * 16;
-            for (let e = 0; e < 16; e++) { const v = mats[s + e]; dst[o + e] = v; dst2[o + e] = v; }
+            const o = c2 * 16, stem = lod === 1 ? trunks[t.sp]++ * 16 : o, s = i * 16;
+            for (let e = 0; e < 16; e++) { const v = mats[s + e]; dst[stem + e] = v; dst2[o + e] = v; }
             continue;
           }
         }
         const o = nb * 16;
-        const w = t.s * 0.5;
+        const w = t.s * 0.72;
         const cr = Math.cos(t.rot), sr = Math.sin(t.rot);
         bm[o] = cr * w; bm[o + 1] = 0; bm[o + 2] = -sr * w; bm[o + 3] = 0;
-        bm[o + 4] = 0; bm[o + 5] = t.s; bm[o + 6] = 0; bm[o + 7] = 0;
+        bm[o + 4] = 0; bm[o + 5] = t.s * 1.15; bm[o + 6] = 0; bm[o + 7] = 0;
         bm[o + 8] = sr * w; bm[o + 9] = 0; bm[o + 10] = cr * w; bm[o + 11] = 0;
         bm[o + 12] = t.x; bm[o + 13] = t.y; bm[o + 14] = t.z; bm[o + 15] = 1;
         bc[nb] = ki; nb++;
       }
     }
     this.kinds.forEach((k, ki) => {
-      for (let l = 0; l < 2; l++) for (const m of k.lodMesh[l]) { m.count = counts[ki * 2 + l]; m.instanceMatrix.needsUpdate = true; }
+      for (let l = 0; l < 2; l++) {
+        const [b, f] = k.lodMesh[l];
+        f.count = counts[ki * 2 + l]; f.instanceMatrix.needsUpdate = true;
+        if (l === 1 && ki % Forest.VAR) continue;
+        b.count = l === 1 ? trunks[ki / Forest.VAR] : f.count; b.instanceMatrix.needsUpdate = true;
+      }
     });
     this.billboards.count = nb; this.billboards.instanceMatrix.needsUpdate = true; this.billCell.needsUpdate = true;
   }

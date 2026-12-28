@@ -4,9 +4,8 @@
 //
 // y: mesa tops (and higher) omit it and stand on the highest ground; the
 // canyon floor, benches and side canyons give it (the open-sky surface, read
-// from the bake). `pending` rows wait for the world system named (the mines
-// are being dug by others): they count toward their set but are not placed
-// until that system exists. collectibles.test.ts vets every placed row
+// from the bake). `under` rows stand on a mine's floor.
+// collectibles.test.ts vets every placed row
 // against the baked ground.
 
 /** A pay-out: money, XP (a fraction of a level, see questXp), items, a loot roll. */
@@ -47,8 +46,8 @@ export interface CollectSpot {
   yaw: number;
   /** Shown on pickup: a title, a place, an epitaph. */
   text: string;
-  /** Not placed until game[pending] exists. */
-  pending?: 'mines';
+  /** Under ground: on a mine's floor, not on the open land. */
+  under?: 'mines';
 }
 
 export const COLLECT_SETS: CollectSet[] = [
@@ -111,13 +110,13 @@ const E = Math.PI / 2;
 const W = -Math.PI / 2;
 const N = Math.PI;
 
-type Row = [x: number, z: number, y: number | undefined, yaw: number, text: string, pending?: 'mines'];
+type Row = [x: number, z: number, y: number | undefined, yaw: number, text: string, under?: 'mines'];
 
 function rows(set: string, list: Row[]): CollectSpot[] {
-  return list.map(([x, z, y, yaw, text, pending], i) => {
+  return list.map(([x, z, y, yaw, text, under], i) => {
     const s: CollectSpot = { id: `${set}_${String(i + 1).padStart(2, '0')}`, set, x, z, yaw, text };
     if (y !== undefined) s.y = y;
-    if (pending) s.pending = pending;
+    if (under) s.under = under;
     return s;
   });
 }
@@ -135,7 +134,7 @@ export const COLLECTIBLES: CollectSpot[] = [
     [160, 250, undefined, W, 'Boot Hill'],
     [50, 280, undefined, E, 'The Preacher'],
     [288.5, 444, undefined, N, 'Hollis Homestead'],
-    [300, 486, undefined, S, 'The High Rim'],
+    [316, 412, undefined, S, 'The High Rim'],
     [289.5, 219.5, 17, W, 'Below the Halt'],
     [345, 305, 18.1, N, "Rosa's Crossing"],
     [130, 385, 18.1, E, 'Gate Rock Flats'],
@@ -180,7 +179,7 @@ export const COLLECTIBLES: CollectSpot[] = [
     [338, 105, undefined, S, 'Longrope Lookout'],
     [402, 305, undefined, W, 'Lazy K Rimrock'],
     [260, 408, undefined, N, 'Hollis Point'],
-    [330, 476, undefined, N, 'Top of the High Rim'],
+    [357, 429, undefined, N, 'Under the High Rim'],
     [175, 285, 121.7, E, 'Perdition Ledge'],
   ]),
   // ------------------------------------------------------------ boot hill epitaphs (8)

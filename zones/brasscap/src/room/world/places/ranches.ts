@@ -3,16 +3,25 @@
 // Everything here stands on the mesa tops outside Brasscap. The game runs
 // routes through these yards (the stampede, the Rim Race, the wire ride, the
 // bottle fence), so each spread is laid out round its routes, never on them.
-import { either } from '../../../travel.ts';
-import { mbox, tbox } from '../props/joinery.ts';
+import { fieldStone } from '../props/nature.ts';
+import { PRUITT_WIRE } from '../place-data.ts';
+export { PRUITT_WIRE } from '../place-data.ts';
+import { IRON_DARK, IRON_RUST, baulk, hoop, mbox, pane, planks, quad, roofPlane, slab, staves, tbox, trod, wire } from '../props/joinery.ts';
 import type { MeshBuilder } from '../../chars/build.ts';
 import { mixCol, shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
-import { Rng } from '../../core/noise.ts';
+import { Rng, hash1 } from '../../core/noise.ts';
+import type { Fence } from '../../../cuts/types.ts';
 import type { Dresser } from '../dress.ts';
 import type { KeepOut } from '../scatter.ts';
-import { WOOD, barrel, campfire, cartWheel, crate, hitchingPost, lanternBody, tent, trough, well } from '../props/town.ts';
+import { WOOD, barrel, campfire, cartWheel, crate, fence, fenceBays, hitchingPost, lanternBody, made, tent, trough, well } from '../props/town.ts';
+import { coffeePot, cup, plates, turned } from './furniture.ts';
+import { apple, ashlar, basin, bushel, drunk, plankBench, rocker, sackOf, stick, towel, wallShelf } from './used.ts';
+import { shapeOf } from '../props/packs.ts';
 import { stairs } from './canyon.ts';
+import { barn, house, stoneChimney } from './homestead.ts';
+import { ranchPost, ranchRail, ranchYard } from './ranch-yard.ts';
+import { ranchCover } from './ranch-cover.ts';
 
 const E = Math.PI / 2; // facing east (+x)
 const W = -Math.PI / 2; // facing west
@@ -31,7 +40,6 @@ const CANVAS: Col = 0xcfc3a4;
 const DIRT: Col = 0x8a5a3c;
 const GLASS_LIT: Col = [3.4, 2.0, 0.75];
 const GLASS_DIM: Col = [1.5, 0.85, 0.34];
-const GLASS_DARK: Col = 0x2a3340;
 const FLAME: Col = [6.5, 3.4, 1.0];
 
 type V3 = [number, number, number];
@@ -40,6 +48,11 @@ const lerp3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] +
 /** One shared stream of variation: every plank a little different, the same every load. */
 let rg = new Rng(1873);
 const vary = (c: Col, lo = 0.82, span = 0.32): [number, number, number] => shade(c, lo + span * rg.next());
+
+/** Where a made model stands in: pass over the chances its plain shape would have drawn, so nothing after it moves. */
+const skip = (n: number): void => {
+  for (let i = 0; i < n; i++) rg.next();
+};
 
 /** Model in world coordinates, filed under the cell of (cx, cz). */
 function world(d: Dresser, cx: number, cz: number, fn: (m: MeshBuilder) => void): void {
@@ -62,6 +75,7 @@ function world(d: Dresser, cx: number, cz: number, fn: (m: MeshBuilder) => void)
 function boardsV(m: MeshBuilder, x0: number, x1: number, y0: number, y1: number, col: Col, bw = 0.3, topY?: (x: number) => number, z = 0): void {
   const n = Math.max(1, Math.round((x1 - x0) / bw));
   const w = (x1 - x0) / n;
+  m.grainPush(1, 0, 1, 0);
   for (let i = 0; i < n; i++) {
     const a = x0 + i * w;
     const b = a + w;
@@ -75,66 +89,59 @@ function boardsV(m: MeshBuilder, x0: number, x1: number, y0: number, y1: number,
     const i3 = m.vert(a, ya, z, c, 0);
     m.tri(i0, i1, i2);
     m.tri(i0, i2, i3);
+    // the joint between this board and the next: a line of dark
+    if (i > 0) pane(m, a - 0.007, a + 0.007, y0, Math.min(ya, topY ? topY(a - 0.01) : y1), z + 0.004, shade(col, 0.34));
   }
+  m.grainPop();
+}
+
+/**
+ * The roof of a lean-to, high in front and low behind, in the frame of its
+ * front: sheets of tin over rafters, boards seen from under, an edge to it.
+ */
+function leanRoof(m: MeshBuilder, w: number, y0: number, z0: number, y1: number, z1: number, col: Col): void {
+  const L = w;
+  const run = z1 - z0;
+  roofPlane(m, [L / 2, y0, z0], [-L, 0, 0], [0, y1 - y0, run], col, rg, true);
+  const at = (t: number): [number, number] => [y0 + (y1 - y0) * t - 0.02, z0 + run * t];
+  // boards laid across the rafters, no two of one tone
+  const n = Math.round(run / 0.34);
+  m.grainPush(1, 1, 0, 0);
+  for (let i = 0; i < n; i++) {
+    const [ya, za] = at(i / n);
+    const [yb, zb] = at((i + 1) / n);
+    const c = vary(mixCol(WOOD.raw, WOOD.dark, 0.5), 0.6, 0.3);
+    quad(m, [-L / 2, ya, za], [L / 2, ya, za], [L / 2, yb, zb], [-L / 2, yb, zb], c, c, shade(c, 1.12), shade(c, 1.12));
+  }
+  m.grainPop();
+  const nr = Math.max(3, Math.round(L / 0.85));
+  for (let i = 0; i <= nr; i++) {
+    const x = -L / 2 + 0.12 + ((L - 0.24) * i) / nr;
+    baulk(m, [x, y0 - 0.09, z0 + 0.05], [x, y1 - 0.09, z1 - 0.04], 0.07, 0.13, vary(WOOD.dark, 0.95, 0.25), { caps: 3 });
+  }
+  const edge = mixCol(WOOD.dark, WOOD.grey, 0.4);
+  baulk(m, [-L / 2, y1 - 0.02, z1], [L / 2, y1 - 0.02, z1], 0.04, 0.16, edge, { caps: 3 });
+  for (const sx of [-1, 1]) baulk(m, [(sx * L) / 2, y0 - 0.02, z0], [(sx * L) / 2, y1 - 0.02, z1], 0.04, 0.14, shade(edge, 0.9), { caps: 3 });
 }
 
 /** Horizontal clapboards, broken into lengths so no course is one flat strip. */
 function boardsH(m: MeshBuilder, x0: number, x1: number, y0: number, y1: number, col: Col, bh = 0.2, z = 0): void {
   const n = Math.max(1, Math.round((y1 - y0) / bh));
   const h = (y1 - y0) / n;
+  m.grainPush(1, 1, 0, 0);
   for (let i = 0; i < n; i++) {
     let a = x0;
+    const ya = y0 + i * h;
     while (a < x1 - 0.01) {
       const b = Math.min(x1, a + 1.4 + rg.next() * 2.2);
       const c = vary(col, 0.84, 0.26);
-      const ya = y0 + i * h;
-      const i0 = m.vert(a, ya, z + 0.025, shade(c, 0.8), 0);
-      const i1 = m.vert(b, ya, z + 0.025, shade(c, 0.8), 0);
-      const i2 = m.vert(b, ya + h, z, c, 0);
-      const i3 = m.vert(a, ya + h, z, c, 0);
-      m.tri(i0, i1, i2);
-      m.tri(i0, i2, i3);
+      quad(m, [a, ya, z + 0.028], [b, ya, z + 0.028], [b, ya + h, z], [a, ya + h, z], c, c, shade(c, 0.72), shade(c, 0.72));
       a = b;
     }
+    // the butts of the course, and the shadow under them
+    quad(m, [x0, ya, z - 0.002], [x1, ya, z - 0.002], [x1, ya, z + 0.028], [x0, ya, z + 0.028], shade(col, 0.32));
   }
-}
-
-/** Stacked logs with the ends running past the corners; `half` staggers alternate walls so they notch. */
-function logsH(m: MeshBuilder, x0: number, x1: number, y0: number, y1: number, col: Col, half: boolean): void {
-  const r = 0.16;
-  m.poly(
-    [
-      [x0, y0, -0.06],
-      [x1, y0, -0.06],
-      [x1, y1, -0.06],
-      [x0, y1, -0.06],
-    ],
-    0xa39474,
-    0,
-  );
-  for (let y = y0 + (half ? r * 2 : r); y < y1 + r * 0.5; y += r * 2) {
-    const c = vary(col, 0.8, 0.36);
-    const over = 0.22 + rg.next() * 0.16;
-    m.rod([x0 - over, y, -0.02], [x1 + over, y, -0.02], r, r * 0.94, 6, c, 0);
-  }
-}
-
-/** Sod bricks laid in courses, grass side down, a little ragged. */
-function sodWall(m: MeshBuilder, x0: number, x1: number, y0: number, y1: number, thick = 0.5): void {
-  const bh = 0.24;
-  const n = Math.max(1, Math.round((y1 - y0) / bh));
-  for (let i = 0; i < n; i++) {
-    let a = x0 - (i % 2) * 0.3;
-    const y = y0 + (i + 0.5) * ((y1 - y0) / n);
-    const batter = 0.1 * (1 - i / n); // sod walls lean in as they rise
-    while (a < x1 - 0.05) {
-      const b = Math.min(x1, a + 0.8 + rg.next() * 0.7);
-      const aa = Math.max(x0, a);
-      const c = rg.chance(0.16) ? mixCol(0x6b5a3c, 0x7c8048, 0.5) : vary(0x6f5a3e, 0.78, 0.36);
-      m.box((aa + b) / 2, y, -thick / 2 + batter + (rg.next() - 0.5) * 0.05, b - aa - 0.02, (y1 - y0) / n - 0.02, thick, c, 0);
-      a = b;
-    }
-  }
+  m.grainPop();
 }
 
 /**
@@ -168,359 +175,10 @@ function slope(m: MeshBuilder, e0: V3, e1: V3, r0: V3, r1: V3, courses: number, 
   }
 }
 
-export interface Feat {
-  /** Position along the wall (0 = middle; + is to the wall's own right seen from outside). */
-  u: number;
-  k: 'door' | 'open' | 'win';
-  w?: number;
-  h?: number;
-  /** Sill height above the floor (windows). */
-  y?: number;
-  /** 0 dark, 1 dim, 2 lit. */
-  lit?: 0 | 1 | 2;
-  shut?: Col;
-  /** Planks nailed across it. */
-  boarded?: boolean;
-}
-
-function windowAt(m: MeshBuilder, u: number, y: number, w: number, h: number, trim: Col, f: Feat): void {
-  const glass = f.lit === 2 ? GLASS_LIT : f.lit === 1 ? GLASS_DIM : GLASS_DARK;
-  m.box(u, y, 0.03, w + 0.2, h + 0.2, 0.08, trim, 0);
-  m.box(u, y, 0.06, w, h, 0.05, glass, f.lit ? 0 : 0.8);
-  m.box(u, y, 0.09, 0.05, h, 0.02, trim, 0);
-  m.box(u, y, 0.09, w, 0.05, 0.02, trim, 0);
-  m.box(u, y - h / 2 - 0.13, 0.1, w + 0.34, 0.07, 0.18, trim, 0);
-  if (f.shut !== undefined) {
-    const sw = w * 0.5;
-    for (const sx of [-1, 1]) {
-      const cx = u + sx * (w / 2 + 0.12 + sw / 2);
-      m.box(cx, y, 0.04, sw, h + 0.12, 0.05, vary(f.shut, 0.9, 0.2), 0);
-      m.box(cx, y + h * 0.3, 0.07, sw, 0.07, 0.02, shade(f.shut, 0.7), 0);
-      m.box(cx, y - h * 0.3, 0.07, sw, 0.07, 0.02, shade(f.shut, 0.7), 0);
-    }
-  }
-  if (f.boarded) {
-    for (const [dy, a] of [
-      [0.28, 0.1],
-      [-0.05, -0.16],
-      [-0.36, 0.07],
-    ] as [number, number][]) {
-      m.push().translate(u, y + dy * h, 0.13).rotate(0, 0, a);
-      tbox(m, 0, 0, 0, w + 0.55, 0.17, 0.03, vary(WOOD.grey, 0.75, 0.3));
-      m.pop();
-    }
-  }
-}
-
-function doorAt(m: MeshBuilder, u: number, y0: number, w: number, h: number, col: Col, trim: Col, open: boolean): void {
-  m.box(u, y0 + h / 2, 0.03, w + 0.22, h + 0.12, 0.08, trim, 0);
-  if (open) {
-    m.box(u, y0 + h / 2, 0.06, w, h, 0.05, 0x120d0a, 0);
-    m.push().translate(u - w / 2, y0, 0.1).rotate(0, -1.9, 0);
-    m.box(w / 2, h / 2, 0, w, h - 0.06, 0.05, shade(col, 0.9), 0);
-    m.box(w / 2, h * 0.75, 0.03, w * 0.9, 0.1, 0.02, shade(col, 0.65), 0);
-    m.box(w / 2, h * 0.25, 0.03, w * 0.9, 0.1, 0.02, shade(col, 0.65), 0);
-    m.pop();
-    return;
-  }
-  const n = 4;
-  for (let i = 0; i < n; i++) m.box(u - w / 2 + ((i + 0.5) * w) / n, y0 + h / 2, 0.06, w / n - 0.015, h - 0.06, 0.05, vary(col, 0.85, 0.25), 0);
-  m.box(u, y0 + h * 0.82, 0.095, w * 0.92, 0.11, 0.025, shade(col, 0.62), 0);
-  m.box(u, y0 + h * 0.2, 0.095, w * 0.92, 0.11, 0.025, shade(col, 0.62), 0);
-  m.push().translate(u, y0 + h * 0.51, 0.095).rotate(0, 0, Math.atan2(h * 0.62, w * 0.92));
-  m.box(0, 0, 0, Math.hypot(h * 0.62, w * 0.92) * 0.96, 0.1, 0.025, shade(col, 0.62), 0);
-  m.pop();
-  m.box(u + w * 0.36, y0 + h * 0.47, 0.12, 0.05, 0.14, 0.05, IRON, 0.6);
-}
-
 /** A hanging lantern; lit ones join the light list. */
 function lantern(d: Dresser, m: MeshBuilder, x: number, y: number, z: number, lit = true, radius = 10): void {
   lanternBody(m, x, y - 0.1, z, lit, 0.11);
   if (lit) d.lamps.push({ pos: m.xf(x, y - 0.1, z), color: 0xffa040, radius, flicker: 0.12 });
-}
-
-export interface HouseSpec {
-  w: number;
-  dep: number;
-  /** Eave height above the ground. */
-  h: number;
-  fl?: number;
-  pitch?: number;
-  /** 'side': ridge runs along the front (the classic porch house). 'front': gable faces the yard. */
-  gable?: 'side' | 'front';
-  style: 'board' | 'clap' | 'log' | 'sod';
-  wall: Col;
-  trim: Col;
-  roof: Col;
-  roofGloss?: number;
-  roofRust?: number;
-  door?: Col;
-  /** Front porch depth (0 = none), and its clear height. */
-  porch?: number;
-  porchH?: number;
-  /** Wrap the porch round one side: -1 = the building's own left (seen from inside looking out the front, local -x). */
-  side?: -1 | 0 | 1;
-  sideD?: number;
-  rail?: boolean;
-  /** Where the porch steps are (front: u along the front; side: u along the side wall). */
-  steps?: number[];
-  sideSteps?: number[];
-  front?: Feat[];
-  back?: Feat[];
-  left?: Feat[];
-  right?: Feat[];
-}
-
-/**
- * A house. Local frame: origin on the ground at the middle of the front wall,
- * front facing +z, the body running back along -z. Returns the ground height.
- */
-export function house(d: Dresser, x: number, z: number, yaw: number, s: HouseSpec): number {
-  const gy = d.ground.heightAt(x, z);
-  const { w, dep, h } = s;
-  const fl = s.fl ?? 0.36;
-  const pitch = s.pitch ?? 0.5;
-  const sideGable = s.gable !== 'front';
-  const rise = ((sideGable ? dep : w) / 2) * pitch;
-  const pd = s.porch ?? 0;
-  const dir = s.side ?? 0;
-  const sd = dir ? (s.sideD ?? 2) : 0;
-  const ph = s.porchH ?? 2.3;
-  const xl = -w / 2 - (dir === -1 ? sd : 0);
-  const xr = w / 2 + (dir === 1 ? sd : 0);
-  const steps = s.steps ?? (pd ? [0] : []);
-  const sideSteps = s.sideSteps ?? [];
-  const doorCol = s.door ?? shade(s.wall, 0.6);
-  // posts along the porch fronts (shared by the model and the rail colliders)
-  const np = Math.max(2, Math.round((xr - xl) / 2.7));
-  const postX = (i: number) => xl + 0.14 + ((xr - xl - 0.28) * i) / np;
-  const ns = Math.max(1, Math.round(dep / 2.7));
-  const postZ = (j: number) => -dep + 0.14 + ((dep - 0.14) * j) / ns;
-
-  d.place(
-    x,
-    z,
-    yaw,
-    (m) => {
-      // ---- footing
-      mbox(m, 0, fl / 2 - 0.4, -dep / 2, w + 0.14, fl + 0.8, dep + 0.14, shade(STONE, 0.62));
-
-      // ---- four walls, each modelled in its own outward-facing frame
-      const walls = [
-        { f: s.front, len: w, tx: 0, tz: 0, ry: 0, gable: !sideGable },
-        { f: s.back, len: w, tx: 0, tz: -dep, ry: Math.PI, gable: !sideGable },
-        { f: s.left, len: dep, tx: -w / 2, tz: -dep / 2, ry: -Math.PI / 2, gable: sideGable },
-        { f: s.right, len: dep, tx: w / 2, tz: -dep / 2, ry: Math.PI / 2, gable: sideGable },
-      ];
-      walls.forEach((wd, wi) => {
-        m.push().translate(wd.tx, 0, wd.tz).rotate(0, wd.ry, 0);
-        const L = wd.len;
-        const top = (u: number) => h + Math.max(0, 1 - Math.abs(u) / (L / 2)) * rise;
-        if (s.style === 'board') boardsV(m, -L / 2, L / 2, fl, h, s.wall, 0.3, wd.gable ? top : undefined);
-        else {
-          if (s.style === 'clap') boardsH(m, -L / 2, L / 2, fl, h, s.wall);
-          else if (s.style === 'log') logsH(m, -L / 2, L / 2, fl, h, s.wall, wi >= 2);
-          else sodWall(m, -L / 2 - 0.25, L / 2 + 0.25, fl - 0.3, h);
-          if (wd.gable) boardsV(m, -L / 2, L / 2, h, h, s.style === 'clap' ? s.wall : shade(WOOD.grey, 0.9), 0.3, top);
-        }
-        if (s.style === 'board' || s.style === 'clap') {
-          for (const sx of [-1, 1]) m.box((sx * L) / 2, (fl + h) / 2, 0.02, 0.17, h - fl, 0.1, s.trim, 0);
-          m.box(0, fl + 0.07, 0.03, L, 0.16, 0.07, shade(s.trim, 0.85), 0);
-        }
-        const zOut = s.style === 'log' ? 0.08 : s.style === 'sod' ? 0.06 : 0;
-        for (const f of wd.f ?? []) {
-          m.push().translate(0, 0, zOut);
-          if (f.k === 'win') {
-            const wh = f.h ?? 1.25;
-            windowAt(m, f.u, fl + (f.y ?? 0.95) + wh / 2, f.w ?? 1.0, wh, s.trim, f);
-          } else doorAt(m, f.u, fl, f.w ?? 1.05, f.h ?? 2.15, doorCol, s.trim, f.k === 'open');
-          m.pop();
-        }
-        m.pop();
-      });
-
-      // ---- roof
-      const LIFT = 0.06;
-      const ovG = 0.45;
-      const ry = h + rise + LIFT;
-      if (sideGable) {
-        const ovF = pd ? 0.08 : 0.5;
-        const ovB = 0.5;
-        const cols = Math.max(3, Math.round(w / 1.3));
-        const courses = Math.max(3, Math.round(dep / 2 / 1.0));
-        slope(m, [-w / 2 - ovG, h - ovF * pitch + LIFT, ovF], [w / 2 + ovG, h - ovF * pitch + LIFT, ovF], [-w / 2 - ovG, ry, -dep / 2], [w / 2 + ovG, ry, -dep / 2], courses, cols, s.roof, s.roofGloss, s.roofRust);
-        slope(m, [w / 2 + ovG, h - ovB * pitch + LIFT, -dep - ovB], [-w / 2 - ovG, h - ovB * pitch + LIFT, -dep - ovB], [w / 2 + ovG, ry, -dep / 2], [-w / 2 - ovG, ry, -dep / 2], courses, cols, s.roof, s.roofGloss, s.roofRust);
-        m.box(0, ry + 0.06, -dep / 2, w + ovG * 2 + 0.1, 0.12, 0.3, shade(s.roof, 0.66), 0);
-        m.box(0, h - ovB * pitch - 0.03, -dep - ovB, w + ovG * 2, 0.14, 0.05, shade(s.trim, 0.9), 0);
-        if (!pd) m.box(0, h - ovF * pitch - 0.03, ovF, w + ovG * 2, 0.14, 0.05, shade(s.trim, 0.9), 0);
-        for (const sx of [-1, 1]) {
-          const gx = sx * (w / 2 + ovG);
-          m.rod([gx, h - ovF * pitch, ovF], [gx, ry - 0.02, -dep / 2], 0.07, 0.07, 4, s.trim, 0);
-          m.rod([gx, h - ovB * pitch, -dep - ovB], [gx, ry - 0.02, -dep / 2], 0.07, 0.07, 4, s.trim, 0);
-        }
-      } else {
-        const ovE = 0.45;
-        const cols = Math.max(3, Math.round(dep / 1.3));
-        const courses = Math.max(3, Math.round(w / 2 / 1.0));
-        const zf = pd ? ovG * 0.6 : ovG;
-        for (const sx of [-1, 1]) {
-          const ex = sx * (w / 2 + ovE);
-          slope(m, [ex, h - ovE * pitch + LIFT, -dep - ovG], [ex, h - ovE * pitch + LIFT, zf], [0, ry, -dep - ovG], [0, ry, zf], courses, cols, s.roof, s.roofGloss, s.roofRust);
-          m.box(ex, h - ovE * pitch - 0.03, (zf - dep - ovG) / 2, 0.05, 0.14, dep + ovG + zf, shade(s.trim, 0.9), 0);
-          for (const gz of [zf, -dep - ovG]) m.rod([ex, h - ovE * pitch, gz], [0, ry - 0.02, gz], 0.07, 0.07, 4, s.trim, 0);
-        }
-        m.box(0, ry + 0.06, (zf - dep - ovG) / 2, 0.3, 0.12, dep + ovG + zf + 0.1, shade(s.roof, 0.66), 0);
-      }
-
-      // ---- porch
-      const ey = fl + ph + 0.2;
-      const hy = Math.min(h - 0.04, ey + 0.75);
-      if (pd) {
-        const nb = Math.round((xr - xl) / 0.42);
-        const bw = (xr - xl) / nb;
-        for (let i = 0; i < nb; i++) tbox(m, xl + (i + 0.5) * bw, fl - 0.05, pd / 2, bw - 0.025, 0.1, pd, vary(WOOD.grey, 0.74, 0.34));
-        tbox(m, (xl + xr) / 2, fl / 2 - 0.25, pd - 0.07, xr - xl, fl + 0.3, 0.08, shade(WOOD.dark, 0.72));
-        for (const ex of [xl + 0.05, xr - 0.05]) tbox(m, ex, fl / 2 - 0.25, pd / 2, 0.08, fl + 0.3, pd, shade(WOOD.dark, 0.72));
-        for (let i = 0; i <= np; i++) {
-          const px = postX(i);
-          m.box(px, fl + ph / 2, pd - 0.14, 0.13, ph, 0.13, vary(s.trim, 0.9, 0.2), 0);
-          for (const sx of [-1, 1]) {
-            if ((i === 0 && sx < 0) || (i === np && sx > 0)) continue;
-            m.rod([px, fl + ph - 0.42, pd - 0.14], [px + sx * 0.4, fl + ph - 0.02, pd - 0.14], 0.035, 0.035, 4, shade(s.trim, 0.85), 0);
-          }
-          if (i < np && s.rail !== false) {
-            const a = px;
-            const b = postX(i + 1);
-            if (!steps.some((u) => u > a && u < b)) {
-              for (const [ry2, t] of [
-                [0.92, 0.08],
-                [0.55, 0.06],
-                [0.2, 0.06],
-              ] as [number, number][])
-                m.box((a + b) / 2, fl + ry2, pd - 0.14, b - a, t, t, shade(s.trim, 0.95), 0);
-            }
-          }
-        }
-        m.box((xl + xr) / 2, fl + ph + 0.07, pd - 0.14, xr - xl, 0.15, 0.15, shade(s.trim, 0.88), 0);
-        for (const u of steps) tbox(m, u, fl / 2 - 0.1, pd + 0.24, 1.7, fl / 2 + 0.2, 0.46, vary(WOOD.grey, 0.7, 0.2));
-        const e0: V3 = [xl - 0.3, ey, pd + 0.3];
-        const e1: V3 = [xr + 0.3, ey, pd + 0.3];
-        const r0: V3 = dir === -1 ? [-w / 2, hy, 0] : [xl - 0.3, hy, 0];
-        const r1: V3 = dir === 1 ? [w / 2, hy, 0] : [xr + 0.3, hy, 0];
-        slope(m, e0, e1, r0, r1, 3, Math.max(3, Math.round((xr - xl) / 1.3)), s.roof, s.roofGloss, s.roofRust);
-        m.box((xl + xr) / 2, ey - 0.06, pd + 0.3, xr - xl + 0.6, 0.12, 0.05, shade(s.trim, 0.9), 0);
-      }
-      if (dir) {
-        const x0 = (dir * w) / 2;
-        const x1 = dir * (w / 2 + sd);
-        const nb = Math.round(dep / 0.42);
-        const bw = dep / nb;
-        for (let i = 0; i < nb; i++) tbox(m, (x0 + x1) / 2, fl - 0.05, -dep + (i + 0.5) * bw, sd, 0.1, bw - 0.025, vary(WOOD.grey, 0.74, 0.34));
-        tbox(m, x1 - dir * 0.07, fl / 2 - 0.25, -dep / 2, 0.08, fl + 0.3, dep, shade(WOOD.dark, 0.72));
-        tbox(m, (x0 + x1) / 2, fl / 2 - 0.25, -dep + 0.05, sd, fl + 0.3, 0.08, shade(WOOD.dark, 0.72));
-        const px = x1 - dir * 0.14;
-        for (let j = 0; j <= ns; j++) {
-          const pz = postZ(j);
-          m.box(px, fl + ph / 2, pz, 0.13, ph, 0.13, vary(s.trim, 0.9, 0.2), 0);
-          if (j < ns && s.rail !== false) {
-            const a = pz;
-            const b = postZ(j + 1);
-            // side steps are given as u along the side wall (0 = its middle)
-            if (!sideSteps.some((u) => -dep / 2 - dir * u > a && -dep / 2 - dir * u < b)) {
-              for (const [ry2, t] of [
-                [0.92, 0.08],
-                [0.55, 0.06],
-                [0.2, 0.06],
-              ] as [number, number][])
-                m.box(px, fl + ry2, (a + b) / 2, t, t, b - a, shade(s.trim, 0.95), 0);
-            }
-          }
-        }
-        // the last bay, from the corner of the house out to the front porch's end post
-        if (pd && s.rail !== false) {
-          for (const [ry2, t] of [
-            [0.92, 0.08],
-            [0.55, 0.06],
-            [0.2, 0.06],
-          ] as [number, number][])
-            m.box(px, fl + ry2, (pd - 0.14) / 2, t, t, pd - 0.14, shade(s.trim, 0.95), 0);
-        }
-        m.box(px, fl + ph + 0.07, (-dep + pd) / 2, 0.15, 0.15, dep + pd, shade(s.trim, 0.88), 0);
-        for (const u of sideSteps) tbox(m, x1 + dir * 0.24, fl / 2 - 0.1, -dep / 2 - dir * u, 0.46, fl / 2 + 0.2, 1.7, vary(WOOD.grey, 0.7, 0.2));
-        const ex = x1 + dir * 0.3;
-        const zFront = pd ? pd + 0.3 : 0.3;
-        slope(m, [ex, ey, zFront], [ex, ey, -dep - 0.3], [x0, hy, pd ? 0 : 0.3], [x0, hy, -dep - 0.3], 3, Math.max(3, Math.round(dep / 1.3)), s.roof, s.roofGloss, s.roofRust);
-        m.box(ex, ey - 0.06, (zFront - dep - 0.3) / 2, 0.05, 0.12, dep + 0.3 + zFront, shade(s.trim, 0.9), 0);
-      }
-    },
-    gy,
-  );
-
-  // ---- collision: the body, the decks (walkable), the steps, the rails
-  d.solid(x, z, yaw, gy, 0, (h + rise) / 2, -dep / 2, w / 2 + (s.style === 'sod' ? 0.3 : 0), (h + rise) / 2 + 0.5, dep / 2 + (s.style === 'sod' ? 0.3 : 0));
-  if (pd) {
-    d.solid(x, z, yaw, gy, (xl + xr) / 2, fl / 2 - 0.3, pd / 2, (xr - xl) / 2, fl / 2 + 0.3, pd / 2);
-    for (const u of steps) d.solid(x, z, yaw, gy, u, fl / 4 - 0.3, pd + 0.24, 0.85, fl / 4 + 0.3, 0.23);
-    if (s.rail !== false) {
-      for (let i = 0; i < np; i++) {
-        const a = postX(i);
-        const b = postX(i + 1);
-        if (steps.some((u) => u > a && u < b)) continue;
-        d.solid(x, z, yaw, gy, (a + b) / 2, fl + 0.5, pd - 0.14, (b - a) / 2, 0.5, 0.06);
-      }
-    }
-  }
-  if (dir) {
-    const x1 = dir * (w / 2 + sd);
-    d.solid(x, z, yaw, gy, (dir * (w + sd)) / 2, fl / 2 - 0.3, -dep / 2, sd / 2, fl / 2 + 0.3, dep / 2);
-    for (const u of sideSteps) d.solid(x, z, yaw, gy, x1 + dir * 0.24, fl / 4 - 0.3, -dep / 2 - dir * u, 0.23, fl / 4 + 0.3, 0.85);
-    if (s.rail !== false) {
-      const px = x1 - dir * 0.14;
-      for (let j = 0; j < ns; j++) {
-        const a = postZ(j);
-        const b = postZ(j + 1);
-        if (sideSteps.some((u) => -dep / 2 - dir * u > a && -dep / 2 - dir * u < b)) continue;
-        d.solid(x, z, yaw, gy, px, fl + 0.5, (a + b) / 2, 0.06, 0.5, (b - a) / 2);
-      }
-      if (pd) d.solid(x, z, yaw, gy, px, fl + 0.5, (pd - 0.14) / 2, 0.06, 0.5, (pd - 0.14) / 2);
-    }
-  }
-  return gy;
-}
-
-/**
- * A fieldstone chimney built against a wall. Local frame: origin at the foot of
- * the wall, the stack standing out along +z. Smoke rises from it when `smoke`.
- */
-export function stoneChimney(d: Dresser, x: number, z: number, yaw: number, o: { w?: number; shoulder: number; top: number; smoke?: boolean; col?: Col }): void {
-  const gy = d.ground.heightAt(x, z);
-  const bw = o.w ?? 1.6;
-  const col = o.col ?? STONE;
-  d.place(
-    x,
-    z,
-    yaw,
-    (m) => {
-      const CH = 0.32;
-      for (let y = -0.4; y < o.top; y += CH) {
-        const t = y < o.shoulder ? 0 : Math.min(1, (y - o.shoulder) / 0.9);
-        const wv = bw + (0.85 - bw) * t;
-        const dv = 0.8 + (0.62 - 0.8) * t;
-        let a = -wv / 2;
-        while (a < wv / 2 - 0.05) {
-          const b = Math.min(wv / 2, a + 0.3 + rg.next() * 0.4);
-          const c = vary(rg.chance(0.3) ? 0x9a8468 : col, 0.74, 0.4);
-          m.box((a + b) / 2, y + CH / 2, dv / 2 - 0.04 + (rg.next() - 0.5) * 0.04, b - a + 0.01, CH + 0.01, dv, c, 0);
-          a = b;
-        }
-      }
-      m.box(0, o.top + 0.06, 0.27, 1.05, 0.14, 0.8, shade(col, 0.6), 0);
-      m.box(0, o.top + 0.2, 0.27, 0.6, 0.16, 0.44, 0x1a1512, 0);
-      if (o.smoke) d.fires.push(m.xf(0, o.top - 0.75, 0.27));
-    },
-    gy,
-  );
-  d.solid(x, z, yaw, gy, 0, o.top / 2, 0.36, bw / 2, o.top / 2 + 0.3, 0.4);
 }
 
 // ====================================================================== fences and yards
@@ -542,6 +200,7 @@ interface FenceOpts {
   /** Rail heights above the ground. */
   rails?: number[];
   postH?: number;
+  worn?: boolean;
   col?: Col;
   /** Indices of spans (post i → i+1) left open as gateways. */
   gaps?: number[];
@@ -556,19 +215,38 @@ function poleFence(d: Dresser, pp: [number, number][], o: FenceOpts = {}): void 
   const postH = o.postH ?? 1.5;
   const col = o.col ?? WOOD.grey;
   const r = o.r ?? 0.05;
+  // what is drawn of each bay, for the bullets: its poles, and the posts at its ends
+  const poles: [number, number, number][][] = [];
+  const tops: number[] = [];
   world(d, pp[0]![0], pp[0]![1], (m) => {
     for (let i = 0; i < pp.length; i++) {
       const [ax, az] = pp[i]!;
       const ay = g.heightAt(ax, az);
       const ph = postH + (rg.next() - 0.5) * 0.14;
-      m.box(ax, ay + ph / 2 - 0.25, az, 0.15, ph + 0.5, 0.15, vary(col, 0.7, 0.3), 0);
+      tops.push(ph);
+      poles.push([]);
+      // a split post, dark where it goes into the ground, leaning a little as they all do
+      const lx = (rg.next() - 0.5) * 0.07;
+      const lz = (rg.next() - 0.5) * 0.07;
+      baulk(m, [ax, ay - 0.5, az], [ax + lx, ay + ph, az + lz], 0.17, 0.16, vary(col, 0.78, 0.26), { caps: 2, arris: true, k0: 0.6, k1: 1.08 });
+      if (o.worn) ranchPost(m, ax + lx, ay + ph, az + lz);
       if (i === pp.length - 1 || o.gaps?.includes(i)) continue;
       const [bx, bz] = pp[i + 1]!;
       const by = g.heightAt(bx, bz);
+      // the rails run on past the posts they are let into
+      const len = Math.hypot(bx - ax, bz - az);
+      const ux = ((bx - ax) / len) * 0.13;
+      const uz = ((bz - az) / len) * 0.13;
+      const dy = ((by - ay) / len) * 0.13;
       for (const rh of rails) {
-        const j0 = (rg.next() - 0.5) * 0.07;
-        const j1 = (rg.next() - 0.5) * 0.07;
-        m.rod([ax, ay + rh + j0, az], [bx, by + rh + j1, bz], r, r * 0.85, 4, vary(col, 0.8, 0.34), 0);
+        const j0 = (rg.next() - 0.5) * 0.08;
+        const j1 = (rg.next() - 0.5) * 0.08;
+        const thin = rg.chance(0.5);
+        poles[i]!.push([rh + j0, rh + j1, r * 0.92]);
+        const a: V3 = [ax - ux, ay + rh + j0 - dy, az - uz], b: V3 = [bx + ux, by + rh + j1 + dy, bz + uz];
+        const wood = vary(col, 0.82, 0.32);
+        if (o.worn) ranchRail(m, a, b, wood);
+        else trod(m, a, b, r * (thin ? 0.95 : 1.18), r * (thin ? 1.18 : 0.95), wood);
       }
     }
   });
@@ -578,33 +256,123 @@ function poleFence(d: Dresser, pp: [number, number][], o: FenceOpts = {}): void 
     const [ax, az] = pp[i]!;
     const [bx, bz] = pp[i + 1]!;
     const len = Math.hypot(bx - ax, bz - az);
-    const y = Math.min(g.heightAt(ax, az), g.heightAt(bx, bz));
-    d.solid((ax + bx) / 2, (az + bz) / 2, Math.atan2(-(bz - az), bx - ax), y, 0, 0.7, 0, len / 2, 0.75, 0.07);
+    const [ay, by] = [g.heightAt(ax, az), g.heightAt(bx, bz)];
+    const bay: Fence = { a: [ax, ay, az], b: [bx, by, bz], rails: poles[i]!, stakes: [[0, 0.085, tops[i]!], [len, 0.085, tops[i + 1]!]] };
+    d.solid((ax + bx) / 2, (az + bz) / 2, Math.atan2(-(bz - az), bx - ax), Math.min(ay, by), 0, 0.7, 0, len / 2, 0.75, 0.07, bay);
   }
 }
 
 /** A plank gate leaf hinged at the origin, swung along local +x. */
 function gateLeaf(m: MeshBuilder, len: number, col: Col = WOOD.grey): void {
-  for (const y of [0.3, 0.72, 1.14]) m.box(len / 2, y, 0, len, 0.12, 0.04, vary(col, 0.8, 0.3), 0);
-  for (const x of [0.06, len - 0.06]) m.box(x, 0.72, 0, 0.1, 1.1, 0.06, shade(col, 0.75), 0);
-  m.push().translate(len / 2, 0.72, 0.03).rotate(0, 0, Math.atan2(0.84, len));
-  m.box(0, 0, 0, Math.hypot(0.84, len), 0.1, 0.03, shade(col, 0.85), 0);
-  m.pop();
+  for (const y of [0.3, 0.72, 1.14]) tbox(m, len / 2, y, 0, len, 0.13, 0.04, vary(col, 0.8, 0.3));
+  for (const x of [0.06, len - 0.06]) tbox(m, x, 0.72, 0, 0.1, 1.1, 0.07, shade(col, 0.8));
+  baulk(m, [0.1, 0.3, 0.035], [len - 0.1, 1.14, 0.035], 0.035, 0.11, shade(col, 0.88), { caps: 0, seed: 3 });
+  // strap hinges, and the hoop of wire that holds it to its post
+  for (const y of [0.3, 1.14]) m.box(0.2, y, 0.03, 0.44, 0.05, 0.02, IRON, 0.4);
 }
 
 // ====================================================================== ranch clutter
 
+/** A pressed bale, metre long: it swells between its two twines and is drawn in under them, its corners rubbed round, its cut ends darker. */
 function hayBale(m: MeshBuilder, x: number, y: number, z: number, yaw = 0, tilt = 0): void {
   m.push().translate(x, y, z).rotate(0, yaw, tilt);
-  m.box(0, 0.23, 0, 1.0, 0.46, 0.5, vary(HAY, 0.8, 0.34), 0);
-  for (const sx of [-0.28, 0.28]) m.box(sx, 0.23, 0, 0.03, 0.48, 0.52, shade(ROPE, 0.7), 0);
+  if (made(m, 'hay_bale', 0, 0, 0, 0, [1, 1, 1], shade(0xffffff, 0.9 + 0.2 * hash1(x * 5.7 + z * 2.9 + y)))) {
+    m.pop();
+    return skip(297);
+  }
+  const base = vary(HAY, 0.92, 0.26);
+  // it is pressed in flakes a hand thick, each its own tone and a finger in or out of the next
+  const prof: [number, number][] = [
+    [-0.5, 0.92],
+    [-0.45, 1.0],
+    [-0.36, 1.03],
+    [-0.28, 0.94],
+    [-0.19, 1.03],
+    [-0.08, 1.05],
+    [0.03, 1.03],
+    [0.13, 1.05],
+    [0.21, 1.02],
+    [0.28, 0.94],
+    [0.37, 1.04],
+    [0.45, 1.0],
+    [0.5, 0.92],
+  ].map(([px, k], i): [number, number] => [px!, k! + (i % 3 ? (rg.next() - 0.5) * 0.035 : 0)]);
+  // round the section: the four faces and the rub between them, counter-clockwise seen from +x
+  const ring: [number, number][] = [
+    [0.19, -0.23],
+    [0.25, -0.17],
+    [0.25, 0.17],
+    [0.18, 0.23],
+    [-0.18, 0.23],
+    [-0.25, 0.17],
+    [-0.25, -0.17],
+    [-0.19, -0.23],
+  ];
+  const tone = [0.66, 0.92, 1.12, 1.16, 1.1, 0.9, 0.64, 0.5];
+  const at = (i: number, k: number): V3 => [prof[i]![0], 0.23 + ring[k % 8]![1] * (ring[k % 8]![1] < 0 ? 1 : prof[i]![1]), ring[k % 8]![0] * prof[i]![1]];
+  m.grainPush(1, 0.25, 1, 0.2);
+  for (let i = 0; i < prof.length - 1; i++) {
+    const flake = 0.8 + 0.4 * rg.next();
+    for (let k = 0; k < 7; k++) {
+      const c = shade(base, tone[k]! * flake * (0.94 + 0.12 * rg.next()));
+      const c2 = shade(c, 0.86 + 0.14 * rg.next());
+      quad(m, at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1), c, c2, c2, shade(c, 1.05));
+    }
+  }
+  m.grainPop();
+  m.grainPush(1, 0, 1, 0.3);
+  const end = shade(mixCol(HAY, 0x7a5c34, 0.4), 0.86);
+  m.poly(ring.map((_, k) => at(prof.length - 1, 7 - k)), end, 0);
+  m.poly(ring.map((_, k) => at(0, k)), shade(end, 0.92), 0);
+  // the cut ends of the stalks: short strokes every way, pale ones and dark ones
+  // (off the place and not the dice, so nothing after a bale moves)
+  for (const s of [-1, 1]) {
+    for (let q = 0; q < 14; q++) {
+      const h = (n: number): number => hash1(q * 7.3 + n * 3.1 + s * 11 + x * 5.7 + z * 2.9 + y);
+      const a = h(1) * Math.PI;
+      const l = 0.03 + 0.045 * h(2);
+      const [cy, cz] = [0.23 + (h(3) - 0.5) * 0.34, (h(4) - 0.5) * 0.36];
+      const [dy, dz] = [Math.sin(a), Math.cos(a)];
+      const w = 0.006 + 0.004 * h(5);
+      const px = s * 0.504;
+      const p = (u: number, v: number): V3 => [px, cy + dy * u + dz * v, cz + dz * u - dy * v];
+      const c = shade(0xd2b878, h(6) > 0.4 ? 0.8 + 0.4 * h(7) : 0.36);
+      if (s > 0) quad(m, p(-l, -w), p(-l, w), p(l, w), p(l, -w), c);
+      else quad(m, p(-l, w), p(-l, -w), p(l, -w), p(l, w), c);
+    }
+  }
+  m.grainPop();
+  // stalks that got away from the press
+  for (let q = 0; q < 18; q++) {
+    const i = 1 + Math.floor(rg.next() * (prof.length - 2));
+    const k = 1 + Math.floor(rg.next() * 5);
+    const [ax, ay, az] = at(i, k);
+    const [, by, bz] = at(i, k + 1);
+    const t = rg.next();
+    const py = ay + (by - ay) * t;
+    const pz = az + (bz - az) * t;
+    const s = 0.05 + 0.07 * rg.next();
+    const e = (rg.next() - 0.5) * 0.16;
+    m.poly([[ax - 0.006, py, pz * 0.99], [ax + 0.006, py, pz * 0.99], [ax + e, py + (py > 0.3 ? s * 0.7 : -s * 0.4), pz + Math.sign(pz || 1) * s * 0.6]], shade(0xd2b878, 0.8 + 0.4 * rg.next()), 0, 0, true);
+  }
+  for (const i of [3, 9]) {
+    for (let k = 0; k < 7; k++) {
+      const [ax, ay, az] = at(i, k);
+      const [, by, bz] = at(i, k + 1);
+      const o = (v: number, c: number): number => c + (v - c) * 1.035;
+      quad(m, [ax - 0.011, o(ay, 0.23), o(az, 0)], [ax + 0.011, o(ay, 0.23), o(az, 0)], [ax + 0.011, o(by, 0.23), o(bz, 0)], [ax - 0.011, o(by, 0.23), o(bz, 0)], shade(ROPE, 0.62));
+    }
+  }
   m.pop();
 }
 
 /** A loose heap of hay. */
 function hayHeap(m: MeshBuilder, x: number, y: number, z: number, r: number, h: number): void {
+  if (made(m, 'hay_heap', x, y, z, x * 3 + z, [r * 1.06, h * 1.2, r])) return skip(2);
+  m.grainPush(5);
   m.blob(x, y + h * 0.36, z, r, h * 0.62, r * 0.9, 7, 3, vary(HAY, 0.86, 0.2), 0);
   m.blob(x + r * 0.3, y + h * 0.62, z - r * 0.1, r * 0.62, h * 0.42, r * 0.6, 6, 3, vary(HAY, 0.98, 0.2), 0);
+  m.grainPop();
 }
 
 /** A weathered stack: a lumpy dome lofted in rings, dark and damp at the foot, bleached on the crown. */
@@ -620,7 +388,9 @@ function hayStack(m: MeshBuilder, r: number, h: number): void {
     [1, 0.1, 1.16],
   ];
   for (const [t, k, c] of prof) rings.push({ p: [(rg.next() - 0.5) * 0.25 * r * t, t * h - 0.1, (rg.next() - 0.5) * 0.25 * r * t], rx: r * k * (0.94 + rg.next() * 0.12), rz: r * k * (0.9 + rg.next() * 0.12), col: shade(HAY, c * (0.94 + rg.next() * 0.1)), twist: rg.next() * 0.4 });
+  m.grainPush(5);
   m.loft(rings, 9, false, true);
+  m.grainPop();
 }
 
 function wheel(m: MeshBuilder, x: number, y: number, z: number, r: number, yaw = 0, lean = 0): void {
@@ -643,7 +413,9 @@ function hayWagon(m: MeshBuilder): void {
     tbox(m, sx * 0.78, 1.95, 0, 0.05, 0.1, 3.4, vary(WOOD.grey, 0.8, 0.2));
   }
   hayHeap(m, 0, 1.0, -0.2, 0.95, 1.5);
+  m.grainPush(5);
   m.blob(0.1, 1.5, 1.0, 0.7, 0.5, 0.7, 6, 3, vary(HAY, 0.9, 0.2), 0);
+  m.grainPop();
   m.rod([0, 0.82, 1.7], [0, 0.12, 4.1], 0.055, 0.045, 4, WOOD.grey, 0);
   tbox(m, 0, 0.14, 4.0, 1.3, 0.07, 0.09, WOOD.grey);
   // a fork stuck in the load
@@ -652,6 +424,7 @@ function hayWagon(m: MeshBuilder): void {
 
 /** A stock saddle thrown over a rail (the rail runs along local z through the origin). */
 function saddle(m: MeshBuilder, x: number, y: number, z: number, yaw: number, blanket: Col): void {
+  if (made(m, 'saddle', x, y - 0.03, z, yaw)) return skip(1);
   m.push().translate(x, y, z).rotate(0, yaw, 0);
   m.taper(0, -0.14, 0, 0.74, 0.44, 0.7, 0.5, 1, blanket, 0);
   m.taper(0, -0.1, 0, 0.66, 0.4, 0.56, 0.52, 1, vary(LEATHER, 0.9, 0.2), 0.25);
@@ -691,7 +464,9 @@ function feedRack(m: MeshBuilder, len = 2.6): void {
     for (let i = 0; i <= n; i++) m.rod([-len / 2 + 0.1 + ((len - 0.2) * i) / n, 0.55, sz * 0.08], [-len / 2 + 0.1 + ((len - 0.2) * i) / n, 1.4, sz * 0.62], 0.022, 0.022, 3, vary(WOOD.tan, 0.8, 0.3), 0);
   }
   tbox(m, 0, 0.55, 0, len, 0.07, 0.2, WOOD.grey);
+  m.grainPush(5);
   m.blob(0, 1.2, 0, len * 0.42, 0.42, 0.44, 7, 3, vary(HAY, 0.9, 0.2), 0);
+  m.grainPop();
 }
 
 /** A salt block in a low box on a post, licked hollow. */
@@ -708,7 +483,7 @@ function woodpile(m: MeshBuilder, len: number, rows: number): void {
     for (let i = 0; i < n; i++) {
       const x = -len / 2 + 0.15 + (r % 2) * 0.15 + i * 0.3;
       const c = vary(0x8a6a48, 0.72, 0.4);
-      m.rod([x, 0.14 + r * 0.25, -0.3], [x, 0.14 + r * 0.25, 0.3], 0.13, 0.13, 5, c, 0);
+      stick(m, x, 0.14 + r * 0.25, 0, 0.6 + 0.1 * (hash1(r * 9 + i) - 0.5), 0.145, c, r * 31 + i);
     }
   }
   for (const sx of [-1, 1]) tbox(m, sx * (len / 2 + 0.05), 0.5, 0, 0.09, 1.2, 0.09, WOOD.dark);
@@ -735,15 +510,18 @@ function choppingBlock(m: MeshBuilder, x: number, z: number): void {
 
 /** A round stave stock tank brimming with water. */
 function stockTank(m: MeshBuilder, r: number, h: number): void {
-  const n = 14;
+  const n = 30;
+  staves(m, 0, 0, -0.2, h, r + 0.04, r + 0.04, n, WOOD.raw, 23, { k0: 0.66, k1: 1.06 });
+  for (const y of [0.16, h * 0.5, h - 0.12]) hoop(m, 0, 0, y, r + 0.055, n, 0.055, mixCol(IRON, IRON_RUST, 0.3));
+  // its rim, the wet boards inside, the water with the sky on it
+  const rim = mixCol(WOOD.tan, WOOD.grey, 0.5);
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
-    m.push().rotate(0, a, 0);
-    tbox(m, 0, h / 2 - 0.1, r, 2 * r * Math.tan(Math.PI / n) + 0.02, h + 0.2, 0.07, vary(WOOD.raw, 0.7, 0.36));
-    m.pop();
+    const b = ((i + 1) / n) * Math.PI * 2;
+    const p = (q: number, rr: number, y: number): V3 => [Math.cos(q) * rr, y, Math.sin(q) * rr];
+    quad(m, p(a, r + 0.04, h), p(a, r - 0.03, h), p(b, r - 0.03, h), p(b, r + 0.04, h), shade(rim, 0.9 + 0.2 * rg.next()));
+    quad(m, p(a, r - 0.03, h), p(a, r - 0.03, h - 0.16), p(b, r - 0.03, h - 0.16), p(b, r - 0.03, h), shade(WOOD.raw, 0.6), shade(WOOD.raw, 0.32), shade(WOOD.raw, 0.32), shade(WOOD.raw, 0.6));
   }
-  m.cyl(0, h * 0.25, h * 0.25 + 0.06, 0, r + 0.05, r + 0.05, n, IRON, 0.5);
-  m.cyl(0, h * 0.8, h * 0.8 + 0.06, 0, r + 0.05, r + 0.05, n, IRON, 0.5);
   m.cyl(0, h - 0.2, h - 0.12, 0, r - 0.02, r - 0.02, n, 0x3c5a66, 0.9);
 }
 
@@ -763,7 +541,11 @@ function ranchWindmill(d: Dresser, x: number, z: number, yaw: number, H = 10): v
         [1, 1],
         [-1, 1],
       ] as const;
-      for (const [sx, sz] of corners) m.rod([sx * B, -0.5, sz * B], [sx * T, H, sz * T], 0.1, 0.075, 4, vary(WOOD.grey, 0.75, 0.2), 0);
+      const TIMBER = mixCol(WOOD.grey, WOOD.dark, 0.42);
+      for (const [sx, sz] of corners) {
+        baulk(m, [sx * B, -0.5, sz * B], [sx * T, H, sz * T], 0.19, 0.19, vary(TIMBER, 0.86, 0.2), { caps: 2, arris: true, k0: 0.7, k1: 1.1 });
+        mbox(m, sx * B, 0.02, sz * B, 0.52, 0.34, 0.52, vary(STONE, 0.75, 0.25));
+      }
       const tiers = 4;
       for (let k = 0; k < tiers; k++) {
         const y0 = 0.5 + (k * (H - 1)) / tiers;
@@ -773,47 +555,67 @@ function ranchWindmill(d: Dresser, x: number, z: number, yaw: number, H = 10): v
         for (let c = 0; c < 4; c++) {
           const [ax, az] = corners[c]!;
           const [bx, bz] = corners[(c + 1) % 4]!;
-          m.rod([ax * r0, y0, az * r0], [bx * r1, y1, bz * r1], 0.035, 0.035, 3, vary(WOOD.grey, 0.8, 0.2), 0);
-          m.rod([ax * r1, y1, az * r1], [bx * r1, y1, bz * r1], 0.04, 0.04, 3, WOOD.grey, 0);
+          // a cross in every bay, a girt over it
+          const c0 = vary(TIMBER, 0.86, 0.24);
+          baulk(m, [ax * r0, y0, az * r0], [bx * r1, y1, bz * r1], 0.05, 0.1, c0, { caps: 0 });
+          baulk(m, [bx * r0, y0, bz * r0], [ax * r1, y1, az * r1], 0.05, 0.1, shade(c0, 0.9), { caps: 0 });
+          baulk(m, [ax * r1, y1, az * r1], [bx * r1, y1, bz * r1], 0.08, 0.12, shade(TIMBER, 1.05), { caps: 0 });
         }
       }
       // the platform under the head, and a ladder up one face
-      tbox(m, 0, H - 1.5, 0, 1.5, 0.07, 1.5, vary(WOOD.grey, 0.7, 0.2));
-      for (let y = 0.4; y < H - 1.6; y += 0.42) {
-        const rr = B - ((B - T) * (y + 0.5)) / (H + 0.5);
-        tbox(m, 0, y, rr + 0.02, 0.44, 0.04, 0.04, WOOD.dark);
+      const PY = H - 1.5;
+      planks(m, [0.8, PY, -0.8], [-1.6, 0, 0], [0, 0, 1.6], shade(WOOD.grey, 0.9), 3, { bw: 0.22, th: 0.06, uneven: 0.03, ends: 3, edges: true, under: true });
+      for (const sx of [-1, 1]) {
+        const foot = B - ((B - T) * 0.5) / (H + 0.5) + 0.06;
+        const head = B - ((B - T) * (PY + 0.5)) / (H + 0.5) + 0.06;
+        baulk(m, [sx * 0.23, 0, foot], [sx * 0.23, PY + 0.7, head - 0.06], 0.05, 0.07, shade(TIMBER, 1.1), { caps: 2 });
       }
-      // the wheel
-      m.push().translate(0, H + 0.25, 0.55);
-      const blades = 16;
+      for (let y = 0.4; y < H - 1.6; y += 0.36) {
+        const rr = B - ((B - T) * (y + 0.5)) / (H + 0.5);
+        tbox(m, 0, y, rr + 0.08, 0.5, 0.045, 0.045, shade(TIMBER, 1.2));
+      }
+      // ---- the wheel: eighteen curved vanes on two iron rings, the sky between them
+      m.push().translate(0, H + 0.25, 0.62);
+      const R0 = 0.62;
+      const R1 = 1.78;
+      const blades = 18;
+      const rust = mixCol(TIN, RUST, 0.55);
       for (let i = 0; i < blades; i++) {
         m.push().rotate(0, 0, (i / blades) * Math.PI * 2 + 0.1);
-        m.push().translate(0, 1.05, 0).rotate(0, 0.5, 0);
-        m.taper(0, 0, 0, 0.36, 1.3, 0.02, 0.45, 1, i % 4 === 3 ? mixCol(TIN, RUST, 0.5) : shade(TIN, i % 2 ? 1.05 : 0.85), 0.5);
-        m.pop();
+        const c = i % 5 === 3 ? rust : shade(mixCol(TIN, 0x5a4a46, 0.6), 0.66 + 0.26 * rg.next());
+        // each is set across the wind and dished: two flats with a bend up the middle
+        const wa = 0.085;
+        const wb = 0.235;
+        const p = (s: number, rr: number, w: number): V3 => [s * w, rr, s * w * 0.5 + (s === 0 ? -0.045 : 0)];
+        const lo = shade(c, 0.84);
+        m.poly([p(-1, R0, wa), p(0, R0, wa), p(0, R1, wb), p(-1, R1, wb)], c, 0.35, 0, true);
+        m.poly([p(0, R0, wa), p(1, R0, wa), p(1, R1, wb), p(0, R1, wb)], lo, 0.35, 0, true);
+        // a spoke to every third
+        if (i % 3 === 0) m.rod([0, 0.1, -0.06], [0, R1 - 0.1, -0.09], 0.02, 0.016, 4, IRON_DARK, 0.4);
         m.pop();
       }
+      for (const rr of [R0 + 0.06, R1 - 0.34]) {
+        const n = 24;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const b = ((i + 1) / n) * Math.PI * 2;
+          m.rod([Math.cos(a) * rr, Math.sin(a) * rr, -0.09], [Math.cos(b) * rr, Math.sin(b) * rr, -0.09], 0.018, 0.018, 3, i % 7 === 2 ? shade(RUST, 0.8) : IRON_DARK, 0.4);
+        }
+      }
       m.push().rotate(Math.PI / 2, 0, 0);
-      m.cyl(0, -0.02, 0.02, 0, 1.72, 1.72, 16, IRON, 0.4);
-      m.cyl(0, -0.03, 0.03, 0, 1.64, 1.64, 16, 0x15110f, 0);
-      m.cyl(0, -0.2, 0.25, 0, 0.13, 0.13, 6, IRON, 0.4);
+      m.cyl(0, -0.3, 0.12, 0, 0.13, 0.11, 8, IRON, 0.4);
+      m.cyl(0, 0.12, 0.17, 0, 0.07, 0.05, 8, 0xb8893a, 0.6);
       m.pop();
       m.pop();
-      m.box(0, H + 0.25, 0, 0.3, 0.34, 0.6, IRON, 0.4);
-      // tail vane
-      m.rod([0, H + 0.25, 0], [0, H + 0.25, -2.1], 0.03, 0.03, 3, IRON, 0.4);
-      m.poly(
-        [
-          [0, H - 0.3, -1.5],
-          [0, H + 0.8, -1.5],
-          [0, H + 0.55, -2.8],
-          [0, H - 0.05, -2.8],
-        ],
-        0x8c3a2a,
-        0.3,
-        0,
-        true,
-      );
+      // the gearbox on its turntable
+      m.box(0, H + 0.25, 0.02, 0.32, 0.4, 0.56, IRON, 0.4);
+      m.cyl(0, H - 0.06, H + 0.06, 0, 0.3, 0.3, 10, mixCol(IRON, IRON_RUST, 0.4), 0.3);
+      // the tail: a boom of two rods, a sheet of tin on ribs with a notch cut in its end
+      for (const y of [0.42, 0.1]) m.rod([0, H + y, -0.2], [0, H + 0.26 + (y - 0.26) * 1.4, -2.2], 0.022, 0.022, 4, IRON, 0.4);
+      const VANE: Col = 0x8c3a2a;
+      m.poly([[0, H - 0.18, -1.35], [0, H + 0.7, -1.35], [0, H + 0.86, -2.62], [0, H + 0.26, -2.36]], VANE, 0.25, 0, true);
+      m.poly([[0, H - 0.18, -1.35], [0, H + 0.26, -2.36], [0, H - 0.34, -2.62]], shade(VANE, 0.88), 0.25, 0, true);
+      for (const zz of [-1.42, -2.2]) tbox(m, 0, H + 0.26, zz, 0.035, zz < -2 ? 1.08 : 0.86, 0.04, shade(VANE, 0.7));
       // the sucker rod down to the pump
       m.rod([0, H, 0], [0, 0.9, 0], 0.02, 0.02, 3, IRON, 0.4);
       m.cyl(0, 0, 0.9, 0, 0.09, 0.07, 6, IRON, 0.5);
@@ -852,6 +654,7 @@ function cowSkull(m: MeshBuilder, x: number, y: number, z: number, s = 1): void 
 
 /** A feed sack slumped on the ground. */
 function sack(m: MeshBuilder, x: number, y: number, z: number, yaw = 0, col: Col = CANVAS): void {
+  if (sackOf(m, x, y, z, yaw, col, 1.04, true)) return void vary(col, 0.8, 0.25); // (one number spent, as the shape below does)
   m.push().translate(x, y, z).rotate(0, yaw, 0);
   m.blob(0, 0.2, 0, 0.36, 0.22, 0.26, 6, 3, vary(col, 0.8, 0.25), 0);
   m.box(0.34, 0.26, 0, 0.1, 0.1, 0.14, shade(col, 0.7), 0);
@@ -860,6 +663,7 @@ function sack(m: MeshBuilder, x: number, y: number, z: number, yaw = 0, col: Col
 
 /** An anvil on a stump. */
 function anvil(m: MeshBuilder, x: number, z: number, yaw = 0): void {
+  if (made(m, 'anvil', x, 0, z, yaw)) return skip(1);
   m.push().translate(x, 0, z).rotate(0, yaw, 0);
   m.cyl(0, -0.1, 0.52, 0, 0.3, 0.27, 8, vary(0x7a5c40, 0.8, 0.2), 0);
   m.taper(0, 0.6, 0, 0.3, 0.16, 0.24, 0.6, 0.7, IRON, 0.5);
@@ -910,8 +714,7 @@ function smithy(d: Dresser, x: number, z: number, yaw: number, lit: boolean): vo
         m.rod([sx * (w / 2 - 0.1), hf - 0.9, -0.1], [sx * (w / 2 - 1.0), hf - 0.08, -0.1], 0.06, 0.06, 4, WOOD.dark, 0);
       }
       tbox(m, 0, hf, -0.1, w + 0.3, 0.2, 0.2, shade(WOOD.dark, 0.9));
-      for (let i = 0; i < 4; i++) m.rod([-w / 2 + 0.4 + i * ((w - 0.8) / 3), hf + 0.08, 0.2], [-w / 2 + 0.4 + i * ((w - 0.8) / 3), hb + 0.08, -dep - 0.1], 0.05, 0.05, 4, shade(WOOD.dark, 0.8), 0);
-      slope(m, [-w / 2 - 0.4, hb + 0.02, -dep - 0.45], [w / 2 + 0.4, hb + 0.02, -dep - 0.45], [-w / 2 - 0.4, hf + 0.24, 0.7], [w / 2 + 0.4, hf + 0.24, 0.7], 2, 7, TIN, 0.45, 0.4);
+      leanRoof(m, w + 0.8, hb + 0.06, -dep - 0.45, hf + 0.28, 0.7, TIN);
 
       // ---- the forge: a stone hearth, coals, an iron hood and flue
       const fx = -w / 2 + 1.25;
@@ -975,7 +778,7 @@ function smithy(d: Dresser, x: number, z: number, yaw: number, lit: boolean): vo
         m.rod([sx, 0, 0.35], [sx, 0.75, 0], 0.04, 0.04, 4, WOOD.dark, 0);
       }
       m.push().translate(0, 0.75, 0).rotate(0, 0, Math.PI / 2);
-      m.cyl(0, -0.07, 0.07, 0, 0.4, 0.4, 10, 0x9a9388, 0.2);
+      m.cyl(0, -0.07, 0.07, 0, 0.4, 0.4, 16, 0x7a7066, 0.1);
       m.cyl(0, -0.36, 0.36, 0, 0.03, 0.03, 4, IRON, 0.4);
       m.pop();
       m.pop();
@@ -985,204 +788,10 @@ function smithy(d: Dresser, x: number, z: number, yaw: number, lit: boolean): vo
     },
     gy,
   );
-  d.solid(x, z, yaw, gy, 0, 1.3, -dep, w / 2, 1.6, 0.12);
-  for (const sx of [-1, 1]) d.solid(x, z, yaw, gy, sx * (w / 2 - 0.03), 1.3, -dep / 2, 0.12, 1.6, dep / 2);
+  shedWalls(d, x, z, yaw, gy, w, dep, hf, hb, 0.12);
   d.solid(x, z, yaw, gy, -w / 2 + 1.25, 0.6, -dep + 0.95, 0.8, 0.8, 0.7);
   d.solid(x, z, yaw, gy, w / 2 - 0.55, 0.45, -2.9, 0.42, 0.5, 1.6);
   d.solid(x, z, yaw, gy, 0.5, 0.4, -2.1, 0.3, 0.5, 0.3);
-}
-
-/**
- * The big red barn: gambrel roof with a hay hood, half-open sliding doors,
- * loft door and hoist, a lean-to down one side. Local frame: origin at the
- * middle of the front wall, front facing +z; the lean-to is on local -x.
- */
-function barn(d: Dresser, x: number, z: number, yaw: number): void {
-  const gy = d.ground.heightAt(x, z);
-  const w = 10;
-  const dep = 14;
-  const h = 4.4;
-  const KX = 3.0;
-  const KY = 7.0;
-  const RY = 8.5;
-  const RED: Col = 0x8a3526;
-  const TRIM: Col = 0xd6caae;
-  const ROOF: Col = 0x4d4038;
-  const top = (u: number): number => {
-    const a = Math.abs(u);
-    return a >= KX ? h + ((w / 2 - a) / (w / 2 - KX)) * (KY - h) : KY + ((KX - a) / KX) * (RY - KY);
-  };
-  d.place(
-    x,
-    z,
-    yaw,
-    (m) => {
-      const F = 0.3;
-      mbox(m, 0, -0.2, -dep / 2, w + 0.2, 1.0, dep + 0.2, shade(STONE, 0.66));
-      // ---- walls
-      boardsV(m, -w / 2, w / 2, F, h, RED, 0.25, top);
-      m.push().translate(0, 0, -dep).rotate(0, Math.PI, 0);
-      boardsV(m, -w / 2, w / 2, F, h, shade(RED, 0.9), 0.25, top);
-      for (const sx of [-1, 1]) m.box((sx * w) / 2, (F + h) / 2, 0.02, 0.2, h - F, 0.1, TRIM, 0);
-      m.pop();
-      for (const sx of [-1, 1]) {
-        m.push().translate((sx * w) / 2, 0, -dep / 2).rotate(0, (sx * Math.PI) / 2, 0);
-        boardsV(m, -dep / 2, dep / 2, F, h, shade(RED, 0.93), 0.35);
-        for (const u of [-4.4, 0, 4.4]) {
-          if (sx < 0 && u < 3) continue; // the lean-to covers these
-          windowAt(m, u, 2.7, 0.8, 0.8, TRIM, { u, k: 'win', lit: 0 });
-        }
-        m.pop();
-      }
-      for (const sx of [-1, 1]) m.box((sx * w) / 2, (F + h) / 2, 0.02, 0.2, h - F, 0.1, TRIM, 0);
-      m.box(0, h + 0.05, 0.03, w, 0.16, 0.06, TRIM, 0);
-
-      // ---- the great doorway: one leaf shut, the other slid back along its rail
-      const DW = 3.6;
-      const DH = 3.5;
-      m.box(0, F + DH / 2, 0.02, DW, DH, 0.05, 0x0e0a08, 0);
-      m.box(0, F + DH + 0.1, 0.05, DW + 0.4, 0.2, 0.08, TRIM, 0);
-      for (const sx of [-1, 1]) m.box(sx * (DW / 2 + 0.1), F + DH / 2, 0.05, 0.2, DH, 0.08, TRIM, 0);
-      m.box(0.9, F + DH + 0.32, 0.16, DW * 2 + 0.2, 0.07, 0.07, IRON, 0.4);
-      const leaf = (cx: number, zz: number): void => {
-        const lw = DW / 2;
-        boardsV(m, cx - lw / 2, cx + lw / 2, F + 0.06, F + DH, shade(RED, 0.84), 0.3, undefined, zz);
-        for (const y of [F + 0.14, F + DH - 0.08]) m.box(cx, y, zz + 0.02, lw, 0.16, 0.04, TRIM, 0);
-        for (const sx of [-1, 1]) m.box(cx + sx * (lw / 2 - 0.08), F + DH / 2, zz + 0.02, 0.16, DH, 0.04, TRIM, 0);
-        for (const sx of [-1, 1]) {
-          m.push().translate(cx, F + DH / 2, zz + 0.025).rotate(0, 0, sx * Math.atan2(lw - 0.3, DH - 0.3));
-          m.box(0, 0, 0, 0.14, Math.hypot(lw - 0.3, DH - 0.3), 0.03, TRIM, 0);
-          m.pop();
-        }
-        for (const sx of [-0.5, 0.5]) m.box(cx + sx * lw * 0.7, F + DH + 0.2, zz + 0.03, 0.08, 0.3, 0.04, IRON, 0.4);
-      };
-      leaf(-DW / 4, 0.1);
-      leaf(DW / 2 + DW / 4 + 0.1, 0.17);
-      // what shows in the gap: bales stacked inside, a lantern burning low
-      hayBale(m, 0.7, F, -0.25, 0.1);
-      hayBale(m, 1.2, F + 0.46, -0.3, -0.1);
-      hayBale(m, 0.6, F + 0.92, -0.32, 0.05);
-      m.box(1.5, 2.3, 0.05, 0.12, 0.2, 0.04, FLAME, 0);
-
-      // ---- the loft door, thrown open, and the hoist
-      m.box(0, 5.75, 0.02, 1.5, 1.7, 0.05, 0x0e0a08, 0);
-      m.box(0, 4.86, 0.08, 1.9, 0.1, 0.2, TRIM, 0);
-      for (const sx of [-1, 1]) {
-        m.box(sx * 0.82, 5.75, 0.05, 0.12, 1.8, 0.08, TRIM, 0);
-        m.push().translate(sx * 0.88, 4.92, 0.08).rotate(0, sx * -0.35, 0);
-        m.box(sx * 0.38, 0.84, 0, 0.75, 1.66, 0.05, shade(RED, 0.8), 0);
-        m.box(sx * 0.38, 0.84, sx > 0 ? 0.03 : 0.03, 0.75, 0.12, 0.03, TRIM, 0);
-        m.pop();
-      }
-      m.blob(0.1, 5.1, 0.12, 0.62, 0.3, 0.3, 6, 3, vary(HAY, 0.9, 0.2), 0);
-      tbox(m, 0, RY - 0.62, 0.95, 0.2, 0.24, 2.5, WOOD.dark);
-      m.rod([0, RY - 1.9, 0.05], [0, RY - 0.72, 1.5], 0.06, 0.06, 4, WOOD.dark, 0);
-      m.push().translate(0, RY - 0.92, 1.95).rotate(0, 0, Math.PI / 2);
-      m.cyl(0, -0.05, 0.05, 0, 0.16, 0.16, 8, IRON, 0.5);
-      m.pop();
-      m.rod([0, RY - 1.0, 1.95], [0, 4.62, 1.95], 0.018, 0.018, 4, ROPE, 0);
-      hayBale(m, 0, 4.1, 1.95, 0.35);
-      for (const sx of [-0.28, 0.28]) m.rod([sx, 4.56, 1.95], [0, 4.86, 1.95], 0.014, 0.014, 3, ROPE, 0);
-
-      // ---- the roof: four planes, the ridge thrown forward into a hood
-      const L = 0.06;
-      const EX = w / 2 + 0.4;
-      const EY = h - 0.52 + L;
-      const ZB = -dep - 0.5;
-      const ZF = 0.5;
-      const ZH = 1.7;
-      for (const sx of [-1, 1]) {
-        slope(m, [sx * EX, EY, ZB], [sx * EX, EY, ZF], [sx * KX, KY + L, ZB], [sx * KX, KY + L, ZF], 3, 8, ROOF);
-        slope(m, [sx * KX, KY + L, ZB], [sx * KX, KY + L, ZF], [0, RY + L, ZB], [0, RY + L, ZH], 3, 8, ROOF);
-        m.rod([sx * EX, EY - 0.04, ZF], [sx * KX, KY, ZF], 0.08, 0.08, 4, TRIM, 0);
-        m.rod([sx * KX, KY, ZF], [0, RY, ZH], 0.08, 0.08, 4, TRIM, 0);
-        m.rod([sx * EX, EY - 0.04, ZB], [sx * KX, KY, ZB], 0.08, 0.08, 4, TRIM, 0);
-        m.rod([sx * KX, KY, ZB], [0, RY, ZB], 0.08, 0.08, 4, TRIM, 0);
-        m.box(sx * EX, EY - 0.08, (ZB + ZF) / 2, 0.06, 0.14, ZF - ZB, shade(TRIM, 0.9), 0);
-      }
-      m.box(0, RY + 0.12, (ZB + ZH) / 2, 0.34, 0.12, ZH - ZB, shade(ROOF, 0.7), 0);
-      // cupola and weather vane
-      const cz = -dep * 0.5;
-      m.box(0, RY + 0.55, cz, 1.1, 0.9, 1.1, shade(RED, 0.9), 0);
-      for (let i = 0; i < 3; i++) {
-        m.box(0, RY + 0.35 + i * 0.22, cz, 1.16, 0.06, 0.8, 0x1a1512, 0);
-        m.box(0, RY + 0.35 + i * 0.22, cz, 0.8, 0.06, 1.16, 0x1a1512, 0);
-      }
-      m.taper(0, RY + 1.4, cz, 1.6, 0.8, 1.6, 0.04, 0.04, ROOF, 0);
-      m.rod([0, RY + 1.7, cz], [0, RY + 2.9, cz], 0.02, 0.02, 4, IRON, 0.5);
-      m.box(0, RY + 2.3, cz, 0.7, 0.03, 0.03, IRON, 0.5);
-      m.box(0, RY + 2.3, cz, 0.03, 0.03, 0.7, IRON, 0.5);
-      m.push().translate(0, RY + 2.7, cz).rotate(0, 0.7, 0);
-      m.box(0, 0, 0, 1.0, 0.03, 0.03, IRON, 0.5);
-      m.taper(0.5, 0, 0, 0.2, 0.2, 0.02, 0.1, 1, 0xb8893a, 0.7);
-      m.box(-0.42, 0, 0, 0.26, 0.24, 0.02, 0xb8893a, 0.7);
-      m.pop();
-
-      // ---- the lean-to down the east side: a tin roof on posts, stalls under it
-      const LZ0 = -3;
-      const LW = 3.3;
-      const lx = -w / 2 - LW;
-      slope(m, [lx - 0.35, 2.4, ZB + 0.2], [lx - 0.35, 2.4, LZ0 + 0.35], [-w / 2, 3.75, ZB + 0.2], [-w / 2, 3.75, LZ0 + 0.35], 2, 7, TIN, 0.45, 0.4);
-      const npost = 4;
-      for (let i = 0; i < npost; i++) {
-        const pz = LZ0 - 0.1 + (i * (-dep - LZ0 + 0.2)) / (npost - 1);
-        tbox(m, lx + 0.1, 1.0, pz, 0.18, 3.0, 0.18, vary(WOOD.dark, 0.8, 0.25));
-        m.rod([lx + 0.1, 2.52, pz], [-w / 2, 3.6, pz], 0.06, 0.06, 4, shade(WOOD.dark, 0.85), 0);
-        if (i < npost - 1) m.rod([lx + 0.1, 1.75, pz], [lx + 0.1, 2.45, pz - 0.7], 0.045, 0.045, 4, WOOD.dark, 0);
-      }
-      tbox(m, lx + 0.1, 2.46, (LZ0 - dep) / 2, 0.16, 0.16, dep + LZ0 + 0.4, shade(WOOD.dark, 0.9));
-      m.push().translate(-w / 2 - LW / 2, 0, -dep + 0.08).rotate(0, Math.PI, 0);
-      boardsV(m, -LW / 2, LW / 2, 0, 2.4, shade(RED, 0.8), 0.33, (u) => 2.45 + ((u + LW / 2) / LW) * 1.25);
-      m.pop();
-      m.push().translate(-w / 2 - LW / 2, 0, -dep + 0.1);
-      boardsV(m, -LW / 2, LW / 2, 0, 2.4, shade(RED, 0.5), 0.33, (u) => 2.45 + ((LW / 2 - u) / LW) * 1.25);
-      m.pop();
-      // a stall rail, bales, sacks, a plough, a wheel against the wall
-      m.rod([lx + 0.1, 1.1, -dep + 0.1], [lx + 0.1, 1.1, -dep + 4.6], 0.05, 0.05, 4, WOOD.grey, 0);
-      m.rod([lx + 0.1, 0.6, -dep + 0.1], [lx + 0.1, 0.6, -dep + 4.6], 0.05, 0.05, 4, WOOD.grey, 0);
-      m.rod([lx + 0.1, 1.1, -dep + 4.6], [-w / 2, 1.1, -dep + 4.6], 0.05, 0.05, 4, WOOD.grey, 0);
-      hayHeap(m, -w / 2 - 1.5, 0, -dep + 2.2, 1.2, 1.3);
-      for (const [bx, by, bz, a] of [
-        [-0.8, 0, -6.0, 0.1],
-        [-0.8, 0, -7.1, -0.05],
-        [-0.8, 0.46, -6.5, 0.2],
-        [-1.9, 0, -6.4, 1.5],
-      ] as [number, number, number, number][])
-        hayBale(m, -w / 2 + bx, by, bz, Math.PI / 2 + a);
-      sack(m, -w / 2 - 0.5, 0, -4.2, 0.3);
-      sack(m, -w / 2 - 0.55, 0.3, -4.5, 1.2);
-      sack(m, -w / 2 - 1.2, 0, -4.4, -0.5, 0xbfae8a);
-      wheel(m, -w / 2 - 0.18, 0.6, -8.6, 0.62, 0.05, 0.2);
-      // the plough
-      m.push().translate(lx + 1.0, 0, -9.0).rotate(0, 0.25, 0);
-      m.rod([0, 0.35, -0.9], [0, 0.5, 0.9], 0.045, 0.045, 4, WOOD.raw, 0);
-      for (const sx of [-1, 1]) m.rod([0, 0.4, -0.5], [sx * 0.3, 0.95, -1.5], 0.03, 0.03, 4, WOOD.raw, 0);
-      m.taper(0.05, 0.16, 0.1, 0.2, 0.34, 0.6, 0.3, 0.6, IRON, 0.6);
-      m.pop();
-      // a lantern by the door, a fork and a barrel
-      m.box(-2.5, 3.1, 0.2, 0.06, 0.06, 0.4, IRON, 0.3);
-      lantern(d, m, -2.5, 2.8, 0.38, true, 11);
-      m.rod([2.9, 0, 0.45], [3.1, 1.75, 0.12], 0.025, 0.025, 4, WOOD.tan, 0);
-      for (const sx of [-0.07, 0, 0.07]) m.rod([3.1 + sx, 1.75, 0.12], [3.13 + sx * 1.5, 2.1, 0.1], 0.012, 0.012, 3, IRON, 0.5);
-      barrel(m, 4.3, 0.55);
-      hayBale(m, -3.5, 0, 0.9, 0.1);
-      hayBale(m, -3.6, 0, 1.5, -0.1);
-      hayBale(m, -3.5, 0.46, 1.2, 0.3);
-      hayBale(m, -4.6, 0, 1.1, 1.4);
-    },
-    gy,
-  );
-  d.solid(x, z, yaw, gy, 0, RY / 2, -dep / 2, w / 2, RY / 2 + 0.5, dep / 2);
-  for (let i = 0; i < 4; i++) {
-    const pz = -3.1 + (i * (-dep + 3 + 0.2)) / 3;
-    const c = Math.cos(yaw);
-    const s = Math.sin(yaw);
-    const lx = -w / 2 - 3.2;
-    d.post(x + lx * c + pz * s, gy, z - lx * s + pz * c, 0.14, 2.6);
-  }
-  d.solid(x, z, yaw, gy, -w / 2 - 1.65, 1.2, -dep + 0.08, 1.65, 1.4, 0.1);
-  d.solid(x, z, yaw, gy, -w / 2 - 0.9, 0.5, -6.5, 0.8, 0.5, 1.0);
-  d.solid(x, z, yaw, gy, -3.7, 0.45, 1.2, 1.0, 0.45, 0.6);
 }
 
 /** The ranch gate: two tall posts, a cross pole, the name board swinging under it, a skull over all. */
@@ -1195,16 +804,18 @@ function ranchGate(d: Dresser, x: number, z: number, yaw: number, name: string, 
     yaw,
     (m) => {
       for (const sx of [-1, 1]) {
-        m.rod([sx * HW, -0.8, 0], [sx * HW * 0.99, 5.9, 0], 0.21, 0.15, 6, vary(0x6a5038, 0.85, 0.2), 0);
-        m.rod([sx * HW, 3.9, 0], [sx * (HW - 1.25), 5.1, 0], 0.07, 0.07, 4, 0x5a4330, 0);
+        m.rod([sx * HW, -0.8, 0], [sx * HW * 0.99, 5.9, 0], 0.22, 0.155, 9, vary(0x7a5c40, 0.85, 0.2), 0);
+        baulk(m, [sx * HW, 3.9, 0], [sx * (HW - 1.25), 5.1, 0], 0.13, 0.13, 0x6a4f38, { caps: 0 });
+        // an iron band where the ground damp stops
+        m.cyl(sx * HW, 0.7, 0.8, 0, 0.222, 0.222, 9, IRON, 0.4);
         // stones heaped at the foot
-        m.blob(sx * HW + 0.3, 0.1, 0.25, 0.4, 0.26, 0.34, 5, 2, vary(STONE, 0.7, 0.3), 0);
-        m.blob(sx * HW - 0.32, 0.08, -0.2, 0.34, 0.22, 0.3, 5, 2, vary(STONE, 0.7, 0.3), 0);
-        m.blob(sx * HW + 0.05, 0.08, -0.4, 0.3, 0.2, 0.3, 5, 2, vary(0x9a6a4a, 0.7, 0.3), 0);
+        fieldStone(m, sx * HW + 0.3, 0.1, 0.25, 0.4, 0.26, 0.34, vary(STONE, 0.7, 0.3));
+        fieldStone(m, sx * HW - 0.32, 0.08, -0.2, 0.34, 0.22, 0.3, vary(STONE, 0.7, 0.3));
+        fieldStone(m, sx * HW + 0.05, 0.08, -0.4, 0.3, 0.2, 0.3, vary(0x9a6a4a, 0.7, 0.3));
         // rope lashings where the pole sits
         m.cyl(sx * HW * 0.99, 5.0, 5.3, 0, 0.19, 0.18, 6, ROPE, 0);
       }
-      m.rod([-HW - 0.9, 5.22, 0], [HW + 0.9, 5.14, 0], 0.15, 0.12, 6, vary(0x6a5038, 0.9, 0.2), 0);
+      m.rod([-HW - 0.9, 5.22, 0], [HW + 0.9, 5.14, 0], 0.16, 0.125, 9, vary(0x7a5c40, 0.9, 0.2), 0);
       // the board, on two chains
       for (const sx of [-1, 1]) m.rod([sx * 1.55, 5.1, 0], [sx * 1.55, 4.62, 0], 0.02, 0.02, 4, IRON, 0.5);
       tbox(m, 0, 4.12, 0, 3.7, 1.02, 0.08, shade(WOOD.dark, 0.8));
@@ -1225,6 +836,39 @@ function ranchGate(d: Dresser, x: number, z: number, yaw: number, name: string, 
   for (const sx of [-1, 1]) d.post(x + sx * HW * Math.cos(yaw), gy - 0.5, z - sx * HW * Math.sin(yaw), 0.24, 4);
 }
 
+/** What stands about the Lazy K's barn, in its frame (homestead.ts `barn`): the stalls under the lean-to, bales and a fork by the door. */
+function barnGear(m: MeshBuilder): void {
+  const lx = -8.3;
+  hayHeap(m, -6.5, 0, -11.8, 1.2, 1.3);
+  for (const [bx, by, bz, a] of [
+    [-0.8, 0, -6.0, 0.1],
+    [-0.8, 0, -7.1, -0.05],
+    [-0.8, 0.46, -6.5, 0.2],
+    [-1.9, 0, -6.4, 1.5],
+  ] as [number, number, number, number][])
+    hayBale(m, -5 + bx, by, bz, Math.PI / 2 + a);
+  sack(m, -5.5, 0, -4.2, 0.3);
+  sack(m, -5.55, 0.3, -4.5, 1.2);
+  sack(m, -6.2, 0, -4.4, -0.5, 0xbfae8a);
+  wheel(m, -5.18, 0.6, -8.6, 0.62, 0.05, 0.2);
+  // the plough
+  m.push().translate(lx + 1.0, 0, -9.0).rotate(0, 0.25, 0);
+  trod(m, [0, 0.35, -0.9], [0, 0.5, 0.9], 0.055, 0.05, WOOD.raw);
+  for (const sx of [-1, 1]) trod(m, [0, 0.4, -0.5], [sx * 0.3, 0.95, -1.5], 0.035, 0.03, WOOD.raw);
+  m.taper(0.05, 0.16, 0.1, 0.2, 0.34, 0.6, 0.3, 0.6, IRON, 0.6);
+  m.pop();
+  // a fork leaning by the door, a barrel at the corner, bales nobody has carried in
+  if (!made(m, 'pitchfork', 3.0, 0, 0.14, 0)) {
+    m.rod([2.9, 0, 0.55], [3.1, 1.75, 0.2], 0.022, 0.022, 5, WOOD.tan, 0);
+    for (const sx of [-0.07, 0, 0.07]) m.rod([3.1 + sx, 1.75, 0.2], [3.13 + sx * 1.5, 2.1, 0.16], 0.01, 0.008, 3, IRON, 0.5);
+  }
+  barrel(m, 4.3, 0.55);
+  hayBale(m, -3.5, 0, 0.9, 0.1);
+  hayBale(m, -3.6, 0, 1.5, -0.1);
+  hayBale(m, -3.5, 0.46, 1.2, 0.3);
+  hayBale(m, -4.6, 0, 1.1, 1.4);
+}
+
 // ====================================================================== The Lazy K
 
 function buildLazyK(d: Dresser, keep: KeepOut[]): void {
@@ -1234,7 +878,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
 
   // ------------------------------------------------ the ranch house, facing west over the yard
   const HX = 448;
-  const HZ = either(248.75, 252);   // travel
+  const HZ = 248.75;
   house(d, HX, HZ, W, {
     w: 8.5,
     dep: 10.5,
@@ -1243,8 +887,8 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
     style: 'clap',
     wall: WHITE,
     trim: RED,
-    roof: SHINGLE,
-    door: 0x6a2c22,
+    door: 0x8a3428,
+    age: 0.35,
     porch: 2.6,
     side: -1,
     sideD: 2,
@@ -1269,31 +913,31 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
       { u: 1.8, k: 'door', w: 0.95 },
     ],
   });
-  stoneChimney(d, HX + 5.25, HZ + 4.25, S, { shoulder: 2.5, top: 7.1, smoke: true });
+  stoneChimney(d, HX + 5.25, HZ + 4.25, S, { shoulder: 2.5, top: 7.1, smoke: true, brick: true });
   keep.push({ x: HX + 4, z: HZ - 0.6, r: 0, hx: 8, hz: 7.4, yaw: 0 });
   // the porch: Kessler's chair, a barricade of bales, two lanterns
   d.place(HX, HZ, W, (m) => {
     const FL = 0.36;
     lantern(d, m, -1.0, FL + 2.1, 2.3, true, 11);
     lantern(d, m, -5.4, FL + 2.1, -2.2, true, 9);
-    // rocking chair
-    m.push().translate(2.6, FL, 1.1).rotate(0, 0.35, 0);
-    tbox(m, 0, 0.42, 0, 0.5, 0.05, 0.46, WOOD.raw);
-    tbox(m, 0, 0.8, -0.22, 0.5, 0.7, 0.05, WOOD.raw);
-    for (const sx of [-0.24, 0.24]) {
-      tbox(m, sx, 0.24, 0, 0.05, 0.44, 0.05, WOOD.dark);
-      tbox(m, sx, 0.04, 0, 0.05, 0.05, 0.8, WOOD.dark);
-      tbox(m, sx, 0.62, 0.02, 0.05, 0.05, 0.5, WOOD.dark);
-    }
-    m.pop();
+    rocker(m, 2.6, FL, 1.1, 0.35);
     // the siege: bales stacked behind the rail, a table tipped on its side
     hayBale(m, -2.6, FL, 2.05, 0.05);
     hayBale(m, -1.6, FL, 2.1, -0.04);
     hayBale(m, -2.1, FL + 0.46, 2.08, 0.1);
     m.push().translate(1.6, FL, 2.05).rotate(0, 0.08, 0);
-    tbox(m, 0, 0.5, 0, 1.5, 1.0, 0.07, vary(WOOD.raw, 0.8, 0.2));
-    for (const sx of [-0.65, 0.65]) tbox(m, sx, 0.5, -0.36, 0.07, 0.07, 0.7, WOOD.dark);
+    for (const [z, u] of [[0.035, 1], [-0.035, -1]] as const) planks(m, [u * 0.75, 0, z], [0, 1, 0], [-u * 1.5, 0, 0], shade(WOOD.raw, u > 0 ? 0.95 : 0.7), 7, { bw: 0.2, th: 0.07, ends: 0 });
+    for (const y of [0, 1]) tbox(m, 0, y ? 0.99 : 0.01, 0, 1.5, 0.02, 0.075, shade(WOOD.raw, 0.8));
+    for (const sx of [-0.65, 0.65]) for (const y of [0.14, 0.86]) tbox(m, sx, y, -0.4, 0.07, 0.07, 0.72, WOOD.dark);
+    // three shots have come through it
+    for (const [hx, hy] of [[-0.3, 0.62], [0.12, 0.4], [0.44, 0.71]] as const) m.box(hx, hy, 0.037, 0.03, 0.03, 0.004, 0x14100d, 0);
     m.pop();
+    // and more of them stacked on the ground against its corner, toward the bridge: what the painting shows first
+    hayBale(m, -5.75, 0, 3.0, 0.03);
+    hayBale(m, -4.7, 0, 2.98, -0.05);
+    hayBale(m, -5.45, 0, 3.53, 0.08);
+    hayBale(m, -5.3, 0.46, 3.02, -0.04);
+    hayBale(m, -4.2, 0, 3.6, 0.7);
     crate(m, 3.4, 1.9, FL, 0.6, 0.3);
     barrel(m, -3.7, 0.5, FL);
     // a box of shells and a scattergun leaning by the door
@@ -1309,20 +953,24 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
     m.cyl(-4.75, FL + 0.8, FL + 0.92, -8.6, 0.2, 0.26, 8, 0xc8c8c0, 0.6);
   });
 
+  {
+    const y = g.heightAt(HX, HZ);
+    d.solid(HX, HZ, W, y, -5.22, 0.45, 2.98, 1.05, 0.47, 0.28);
+    d.solid(HX, HZ, W, y, -5.0, 0.23, 3.55, 1.0, 0.23, 0.32);
+  }
+
   // ------------------------------------------------ the bunkhouse on the north rim (empty now: dark windows)
   const BX = 445;
   const BZ = 231;
   house(d, BX, BZ, S, {
     w: 9,
     dep: 6.4,
-    h: 2.9,
+    h: 3.05,
     pitch: 0.42,
     style: 'board',
     wall: WOOD.raw,
     trim: WOOD.dark,
-    roof: TIN,
-    roofGloss: 0.45,
-    roofRust: 0.3,
+    tin: true,
     porch: 1.8,
     porchH: 2.15,
     rail: false,
@@ -1396,7 +1044,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
     ],
     2.45,
   );
-  poleFence(d, pen, { rails: [0.4, 0.8, 1.2, 1.55], postH: 1.8 });
+  poleFence(d, pen, { rails: [0.4, 0.8, 1.2, 1.55], postH: 1.8, col: 0x8b6855, worn: true });
   keep.push({ x: 430.55, z: 233.25, r: 0, hx: 6.4, hz: 3.1, yaw: 0 });
   d.place(436.6, 236, 2.2, (m) => gateLeaf(m, 2.9));
   d.place(431, 231.5, 0, (m) => trough(m, 0, 0, 0));
@@ -1405,14 +1053,8 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
   d.solid(427.6, 233.4, 0.08, g.heightAt(427.6, 233.4), 0, 0.7, 0, 1.3, 0.8, 0.6);
   d.place(434.8, 232.2, 0, (m) => {
     saltLick(m, 0, 0);
-    // trodden straw and dung
-    for (const [dx, dz, r] of [
-      [-2.6, 1.6, 1.3],
-      [-7.5, -0.2, 1.0],
-      [-4.6, 2.4, 0.8],
-      [-10.6, 2.2, 1.1],
-    ] as [number, number, number][])
-      m.blob(dx, 0.01, dz, r, 0.05, r * 0.8, 7, 2, vary(HAY, 0.7, 0.2), 0);
+    // dung (the trodden straw is the ground's own, mat.ts: flat discs of it lay here like mats)
+    skip(4);
     for (const [dx, dz] of [
       [-3.4, 0.2],
       [-8.6, 1.8],
@@ -1431,7 +1073,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
 
   // ------------------------------------------------ the round breaking corral behind the house
   const CX = 468;
-  const CZ = either(248.5, 252.2);   // travel
+  const CZ = 248.5;
   const CR = 5.5;
   const ring: [number, number][] = [];
   for (let i = 0; i < 12; i++) {
@@ -1475,42 +1117,48 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
   d.solid(461.2, 254.6, 0.5, g.heightAt(461.2, 254.6), 0, 0.3, 0, 1.1, 0.4, 0.38);
 
   // ------------------------------------------------ the barn, south across the yard
-  barn(d, 422.5, 268, N);
+  barn(d, 422.5, 268, N, {
+    bale: (m, x, y, z, yaw) => hayBale(m, x, y, z, yaw),
+    lantern: (m, x, y, z) => lantern(d, m, x, y, z, true, 11),
+    dress: barnGear,
+  });
   keep.push({ x: 424, z: 275, r: 0, hx: 8.4, hz: 9, yaw: 0 });
 
   // ------------------------------------------------ the well in the yard
   d.place(432.5, 255.9, 0.5, (m) => {
     well(m, 0, 0);
     trough(m, -2.3, 0.4, 1.3);
-    m.cyl(1.5, 0, 0.34, 0.6, 0.17, 0.2, 7, WOOD.raw, 0);
-    m.cyl(1.5, 0.3, 0.31, 0.6, 0.17, 0.17, 7, 0x3c5a66, 0.9);
   });
+  ranchYard(d);
   d.solid(432.5, 255.9, 0.5, g.heightAt(432.5, 255.9), 0, 0.5, 0, 1.15, 0.7, 1.15);
   d.solid(432.5, 255.9, 0.5, g.heightAt(432.5, 255.9), -2.3, 0.3, 0.4, 0.4, 0.4, 1.1);
   keep.push({ x: 432, z: 256.2, r: 3.6 });
 
   // ------------------------------------------------ south of the house: woodpile, block and axe, the hay wagon
-  const PZ = either(253.45, 256.7);   // travel
-  d.place(450.3, PZ, N, (m) => woodpile(m, 3.0, 4));
-  d.solid(450.3, PZ, N, g.heightAt(450.3, PZ), 0, 0.5, 0, 1.6, 0.6, 0.35);
+  d.place(450.3, 253.45, N, (m) => woodpile(m, 3.0, 4));
+  d.solid(450.3, 253.45, N, g.heightAt(450.3, 253.45), 0, 0.5, 0, 1.6, 0.6, 0.35);
   d.place(448.8, 255.3, 0, (m) => choppingBlock(m, 0, 0));
   d.post(448.8, g.heightAt(448.8, 255.3), 255.3, 0.32, 0.5);
   d.place(444.3, 257.5, Math.PI + 0.25, (m) => hayWagon(m));
   d.solid(444.3, 257.5, Math.PI + 0.25, g.heightAt(444.3, 257.5), 0, 1.0, 0, 1.0, 1.1, 1.85);
-  d.place(446.6, 258.8, 0.4, (m) => {
+  // (close against the wagon, clear of the lane between it and the rock: runs from the post go through there)
+  d.place(442.55, 257.2, 0.4, (m) => {
     hayBale(m, 0, 0, 0, 0);
     hayBale(m, 0.2, 0, 0.62, 0.15);
     hayBale(m, 0.1, 0.46, 0.3, 1.5);
   });
-  d.solid(446.6, 258.8, 0.4, g.heightAt(446.6, 258.8), 0.1, 0.45, 0.3, 0.6, 0.5, 0.6);
+  d.solid(442.55, 257.2, 0.4, g.heightAt(442.55, 257.2), 0.1, 0.45, 0.3, 0.6, 0.5, 0.6);
   keep.push({ x: 445.5, z: 256.5, r: 5.5 });
 
   // ------------------------------------------------ the west feed ground: haystack, racks, salt
-  const YZ = either(238, 235.8);   // travel
-  d.place(420.5, YZ, 0.4, (m) => {
+  d.place(420.5, 238, 0.4, (m) => {
     hayStack(m, 2.25, 3.2);
+    m.grainPush(5);
     m.blob(-1.7, 0.2, 1.6, 1.0, 0.36, 0.8, 6, 2, shade(HAY, 0.74), 0);
+    m.grainPop();
+    m.grainPush(5);
     m.blob(1.2, 0.12, -2.0, 0.8, 0.26, 0.6, 6, 2, shade(HAY, 0.7), 0);
+    m.grainPop();
     // a tarp roped over the crown, stones on the ropes
     m.grid(
       [
@@ -1524,8 +1172,8 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
     for (const sz of [-1, 1]) {
       m.rod([-1.1, 2.55, sz * 0.7], [-2.5, 0.2, sz * 0.9], 0.016, 0.016, 3, ROPE, 0);
       m.rod([1.3, 2.55, sz * 0.7], [2.6, 0.2, sz * 0.9], 0.016, 0.016, 3, ROPE, 0);
-      m.blob(-2.5, 0.1, sz * 0.9, 0.22, 0.16, 0.2, 5, 2, vary(STONE, 0.7, 0.3), 0);
-      m.blob(2.6, 0.1, sz * 0.9, 0.22, 0.16, 0.2, 5, 2, vary(STONE, 0.7, 0.3), 0);
+      fieldStone(m, -2.5, 0.1, sz * 0.9, 0.22, 0.16, 0.2, vary(STONE, 0.7, 0.3));
+      fieldStone(m, 2.6, 0.1, sz * 0.9, 0.22, 0.16, 0.2, vary(STONE, 0.7, 0.3));
     }
     // a ladder against it
     for (const sx of [-0.25, 0.25]) m.rod([1.9 + sx * 0.2, 0, 2.3 + sx], [0.9 + sx * 0.2, 2.9, 1.0 + sx], 0.035, 0.035, 4, WOOD.grey, 0);
@@ -1534,7 +1182,10 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
       m.rod([1.85 - t, t * 2.9, 2.05 - t * 1.3], [1.95 - t, t * 2.9, 2.55 - t * 1.3], 0.022, 0.022, 3, WOOD.tan, 0);
     }
   });
-  d.post(420.5, g.heightAt(420.5, YZ), YZ, 2.0, 2.6);
+  // (round as `hayStack` lofts it, to its crown)
+  d.hull(420.5, 238, 0.4, g.heightAt(420.5, 238), [[-0.3, 0.92], [0.86, 1.02], [1.56, 0.88], [2.2, 0.65], [2.72, 0.4], [3.12, 0.08]].flatMap(([y, k]) =>
+    Array.from({ length: 9 }, (_, i) => [Math.cos((i / 4.5) * Math.PI) * 2.25 * k!, y!, Math.sin((i / 4.5) * Math.PI) * 2.25 * k!] as [number, number, number]),
+  ));
   keep.push({ x: 420.5, z: 238.5, r: 4.2 });
   d.place(424.6, 240.6, 0.35, (m) => feedRack(m, 2.8));
   d.solid(424.6, 240.6, 0.35, g.heightAt(424.6, 240.6), 0, 0.7, 0, 1.4, 0.8, 0.6);
@@ -1558,6 +1209,7 @@ function buildLazyK(d: Dresser, keep: KeepOut[]): void {
   keep.push({ x: 484, z: 247.2, r: 0, hx: 8, hz: 3.4, yaw: 0 });
   // the yard itself stays trodden bare
   keep.push({ x: 437, z: 244, r: 8 });
+  ranchCover(d);
 }
 
 // ====================================================================== The Rim Race
@@ -1631,8 +1283,8 @@ function turnMarker(d: Dresser, x: number, z: number, yaw: number, col: Col): vo
   d.place(x, z, yaw, (m) => {
     pennantPole(m, 4.6, col, 0.03);
     markerBarrel(m, 0.75, 0.2);
-    m.blob(-0.4, 0.08, 0.3, 0.3, 0.2, 0.26, 5, 2, vary(STONE, 0.7, 0.3), 0);
-    m.blob(-0.2, 0.06, -0.4, 0.24, 0.16, 0.22, 5, 2, vary(0x9a6a4a, 0.7, 0.3), 0);
+    fieldStone(m, -0.4, 0.08, 0.3, 0.3, 0.2, 0.26, vary(STONE, 0.7, 0.3));
+    fieldStone(m, -0.2, 0.06, -0.4, 0.24, 0.16, 0.22, vary(0x9a6a4a, 0.7, 0.3));
   });
   d.post(x + 0.75 * Math.cos(yaw) + 0.2 * Math.sin(yaw), d.ground.heightAt(x, z), z - 0.75 * Math.sin(yaw) + 0.2 * Math.cos(yaw), 0.4, 0.9);
   d.post(x, d.ground.heightAt(x, z), z, 0.09, 3);
@@ -1665,8 +1317,8 @@ function buildRimRace(d: Dresser, keep: KeepOut[]): void {
         // painted bands, a brace, stones at the foot
         for (let k = 0; k < 3; k++) m.cyl(x, p.dy + 0.5 + k * 0.7, p.dy + 0.85 + k * 0.7, 0, 0.165 - k * 0.006, 0.16 - k * 0.006, 6, k % 2 ? 0xe2d4b0 : 0xb53a2a, 0);
         m.rod([x, p.dy + 1.6, 0], [x + p.sx * 1.5, p.dy - 0.2, 0], 0.05, 0.05, 4, WOOD.grey, 0);
-        m.blob(x + 0.2, p.dy + 0.08, 0.3, 0.3, 0.2, 0.26, 5, 2, vary(STONE, 0.7, 0.3), 0);
-        m.blob(x - 0.25, p.dy + 0.06, -0.25, 0.26, 0.16, 0.24, 5, 2, vary(0x9a6a4a, 0.7, 0.3), 0);
+        fieldStone(m, x + 0.2, p.dy + 0.08, 0.3, 0.3, 0.2, 0.26, vary(STONE, 0.7, 0.3));
+        fieldStone(m, x - 0.25, p.dy + 0.06, -0.25, 0.26, 0.16, 0.24, vary(0x9a6a4a, 0.7, 0.3));
         // a pennant at each masthead
         m.poly(
           [
@@ -1785,9 +1437,9 @@ function buildRimRace(d: Dresser, keep: KeepOut[]): void {
     jy,
   );
   d.solid(JX, JZ, E, jy, 0, DECK / 2 - 0.3, 0, 1.2, DECK / 2 + 0.3, 1.2);
-  d.solid(JX, JZ, E, jy, 0, DECK + 0.5, 1.12, 1.2, 0.5, 0.06);
-  d.solid(JX, JZ, E, jy, 1.12, DECK + 0.5, 0, 0.06, 0.5, 1.2);
-  d.solid(JX, JZ, E, jy, -1.12, DECK + 0.5, 0.5, 0.06, 0.5, 0.7);
+  d.rails(JX, JZ, E, jy, 0, DECK + 0.5, 1.12, 1.2, 0.5, 0.06, [0.5, 0.95], 0.035);
+  d.rails(JX, JZ, E, jy, 1.12, DECK + 0.5, 0, 0.06, 0.5, 1.2, [0.5, 0.95], 0.035);
+  d.rails(JX, JZ, E, jy, -1.12, DECK + 0.5, 0.5, 0.06, 0.5, 0.7, [0.5, 0.95], 0.035);
   stairs(d, JX - 1.2, JZ + 0.55, W, jy + DECK, 1.1);
   keep.push({ x: JX - 0.5, z: JZ, r: 3.6 });
 
@@ -1823,7 +1475,7 @@ function buildRimRace(d: Dresser, keep: KeepOut[]): void {
       [-2.28, 0.72],
       [-1.95, 0.75],
     ] as [number, number][])
-      m.cyl(cx, 0.92, 1.0, cz, 0.04, 0.045, 6, 0xb0b4b8, 0.7);
+      cup(m, cx, 0.92, cz, cx * 9, true);
     // a saddle on a sawhorse, waiting
     m.push().translate(2.6, 0, 0.5).rotate(0, 0.6, 0);
     for (const sz of [-0.5, 0.5]) for (const sx of [-1, 1]) m.rod([sx * 0.4, 0, sz], [0, 1.0, sz * 0.9], 0.04, 0.04, 4, WOOD.grey, 0);
@@ -1880,6 +1532,15 @@ function buildRimRace(d: Dresser, keep: KeepOut[]): void {
 
 const EARTH: Col = 0x96482c;
 
+/** The back and the two sides of a shed as a body meets them, `t` thick to each side: the sides cut to the fall of its roof, from `hf` at the front to `hb`. */
+function shedWalls(d: Dresser, x: number, z: number, yaw: number, gy: number, w: number, dep: number, hf: number, hb: number, t: number): void {
+  d.solid(x, z, yaw, gy, 0, (hb - 0.4) / 2, -dep, w / 2, (hb + 0.4) / 2, t);
+  for (const sx of [-1, 1]) {
+    const u = sx * (w / 2 - 0.03);
+    d.prism(x, z, yaw, gy, [[-dep, -0.4], [0, -0.4], [0, hf], [-dep, hb]], u - t, u + t, true);
+  }
+}
+
 /**
  * A three-walled board shed under a tin roof that falls to the back. Local
  * frame: origin at the middle of the front (+z), the body running back -z.
@@ -1921,32 +1582,113 @@ export function shed(d: Dresser, x: number, z: number, yaw: number, o: { w: numb
         if (o.front !== 'door') m.rod([sx * (w / 2 - 0.1), hf - 0.8, -0.08], [sx * (w / 2 - 0.85), hf - 0.06, -0.08], 0.05, 0.05, 4, WOOD.dark, 0);
       }
       tbox(m, 0, hf, -0.08, w + 0.24, 0.17, 0.17, shade(WOOD.dark, 0.9));
-      const nr = Math.max(2, Math.round(w / 1.3));
-      for (let i = 0; i <= nr; i++) m.rod([-w / 2 + 0.2 + (i * (w - 0.4)) / nr, hf + 0.08, 0.3], [-w / 2 + 0.2 + (i * (w - 0.4)) / nr, hb + 0.08, -dep - 0.15], 0.045, 0.045, 4, shade(WOOD.dark, 0.8), 0);
-      slope(m, [-w / 2 - 0.35, hb + 0.03, -dep - 0.4], [w / 2 + 0.35, hb + 0.03, -dep - 0.4], [-w / 2 - 0.35, hf + 0.22, 0.6], [w / 2 + 0.35, hf + 0.22, 0.6], 2, Math.max(3, Math.round(w / 1.1)), o.roof ?? TIN, 0.45, 0.4);
+      leanRoof(m, w + 0.7, hb + 0.07, -dep - 0.4, hf + 0.26, 0.6, o.roof ?? TIN);
       if (o.front === 'door') {
         tbox(m, doorU, 2.1, 0.03, DW + 0.24, 0.14, 0.08, WOOD.dark);
         for (const sx of [-1, 1]) tbox(m, doorU + sx * (DW / 2 + 0.06), 1.0, 0.03, 0.12, 2.1, 0.08, WOOD.dark);
         m.box(doorU, 1.0, -0.1, DW, 2.1, 0.04, 0x120d0a, 0);
         // the door, standing ajar
         m.push().translate(doorU - DW / 2, 0, 0.06).rotate(0, -1.2, 0);
-        for (let i = 0; i < 3; i++) m.box(DW / 6 + (i * DW) / 3, 1.02, 0, DW / 3 - 0.015, 2.0, 0.045, vary(o.wall, 0.8, 0.25), 0);
-        m.box(DW / 2, 1.65, 0.035, DW * 0.92, 0.1, 0.025, shade(o.wall, 0.6), 0);
-        m.box(DW / 2, 0.4, 0.035, DW * 0.92, 0.1, 0.025, shade(o.wall, 0.6), 0);
+        for (let i = 0; i < 3; i++) tbox(m, DW / 6 + (i * DW) / 3, 1.02, 0, DW / 3 - 0.015, 2.0, 0.045, vary(o.wall, 0.8, 0.25));
+        tbox(m, DW / 2, 1.65, 0.035, DW * 0.92, 0.1, 0.025, shade(o.wall, 0.6));
+        tbox(m, DW / 2, 0.4, 0.035, DW * 0.92, 0.1, 0.025, shade(o.wall, 0.6));
         m.pop();
       }
     },
     gy,
   );
-  d.solid(x, z, yaw, gy, 0, hb / 2, -dep, w / 2, hb / 2 + 0.4, 0.1);
-  for (const sx of [-1, 1]) d.solid(x, z, yaw, gy, sx * (w / 2 - 0.03), hb / 2, -dep / 2, 0.1, hb / 2 + 0.4, dep / 2);
+  shedWalls(d, x, z, yaw, gy, w, dep, hf, hb, 0.1);
+  d.prism(x, z, yaw, gy, [[-dep - 0.4, hb], [0.6, hf + 0.19], [0.6, hf + 0.26], [-dep - 0.4, hb + 0.07]], -w / 2 - 0.35, w / 2 + 0.35, true);
   if (o.front === 'door') {
     const a = (doorU - DW / 2 + w / 2) / 2;
     const b = (w / 2 - doorU - DW / 2) / 2;
-    if (a > 0.05) d.solid(x, z, yaw, gy, -w / 2 + a, hf / 2, -0.03, a, hf / 2 + 0.3, 0.1);
-    if (b > 0.05) d.solid(x, z, yaw, gy, w / 2 - b, hf / 2, -0.03, b, hf / 2 + 0.3, 0.1);
+    if (a > 0.05) d.solid(x, z, yaw, gy, -w / 2 + a, hf / 2 - 0.1, -0.03, a, hf / 2 + 0.2, 0.1);
+    if (b > 0.05) d.solid(x, z, yaw, gy, w / 2 - b, hf / 2 - 0.1, -0.03, b, hf / 2 + 0.2, 0.1);
   }
   return gy;
+}
+
+/** The earth heaped over a root cellar `L` long, ring by ring. */
+const moundOf = (L: number): { p: [number, number, number]; rx: number; rz: number; col: Col }[] => {
+  const cz = -L / 2 - 0.98; // (its brow behind the stone face: at 0.5 it came through the doorway before the door)
+  return [
+    { p: [0, -0.7, cz], rx: 3.4, rz: L / 2 + 0.9, col: shade(EARTH, 0.8) },
+    { p: [0.05, 0.6, cz], rx: 3.0, rz: L / 2 + 0.5, col: shade(EARTH, 0.92) },
+    { p: [-0.05, 1.5, cz - 0.1], rx: 2.3, rz: L / 2 - 0.1, col: EARTH },
+    { p: [0, 2.15, cz - 0.15], rx: 1.4, rz: L / 2 - 0.9, col: mixCol(EARTH, 0x8a8a4a, 0.3) },
+    { p: [0, 2.45, cz - 0.2], rx: 0.4, rz: L / 2 - 1.9, col: mixCol(EARTH, 0x8a8a4a, 0.45) },
+  ];
+};
+
+/** Turf cut from a dry wash: brown under, its own dead grass on top. */
+const SOD: Col = 0x5c3a28;
+/**
+ * The bank laid in sods, as such a bank is: course on course round the mound `rings` draw, each block a spade's cut with
+ * its own slump, set back on the one below so that a ledge of dead grass shows. None across the stone face.
+ */
+function sods(m: MeshBuilder, rings: ReturnType<typeof moundOf>, seed: number): void {
+  const r = (k: number): number => hash1(seed + k * 3.31);
+  const at = (y: number, a: number, out: number): V3 => {
+    let i = 0;
+    while (i < rings.length - 2 && rings[i + 1]!.p[1] < y) i++;
+    const [p, q] = [rings[i]!, rings[i + 1]!];
+    const f = Math.min(1.1, (y - p.p[1]) / (q.p[1] - p.p[1]));
+    const mix = (u: number, v: number): number => u + (v - u) * f;
+    return [mix(p.p[0], q.p[0]) + Math.cos(a) * Math.max(0.1, mix(p.rx, q.rx) + out), y, mix(p.p[2], q.p[2]) + Math.sin(a) * Math.max(0.1, mix(p.rz, q.rz) + out)];
+  };
+  // (one side of a sod, its winding against the clock from outside: `at` runs with it, so the corners go in turned about)
+  const face = (a: V3, b: V3, c: V3, d: V3, lo: Col, hi: Col): void => quad(m, b, a, d, c, lo, lo, hi, hi);
+  const H = 0.27;
+  for (let c = 0; -0.3 + c * H < 2.3; c++) {
+    const y = -0.3 + c * H;
+    const [e0, e1] = [at(y, 0, 0), at(y, Math.PI / 2, 0)];
+    const round = 2 * Math.PI * Math.sqrt(((e0[0] - rings[0]!.p[0]) ** 2 + (e1[2] - rings[0]!.p[2]) ** 2) / 2);
+    // (cut with a spade, so no two of a length; the walk round the course ends where it ends)
+    let u = r(c * 97) * 0.4;
+    const end = u + round;
+    for (let j = 0; u < end - 0.15; j++) {
+      const k = c * 61 + j;
+      const len = Math.min(end - u, 0.34 + 0.5 * r(k));
+      const [a0, a1] = [(u / round) * 6.283, ((u + len - 0.012) / round) * 6.283];
+      u += len;
+      const am = (a0 + a1) / 2;
+      const mid = at(y, am, 0);
+      if (mid[2] > -0.66 && Math.abs(mid[0]) < 2.1) continue;
+      // each has slumped as it liked: out of its course, down at one end, worn round at the brow
+      const [o, h] = [-0.02 + 0.13 * r(k + 700), H * (0.86 + 0.26 * r(k + 900))];
+      const [s0, s1] = [0.09 * r(k + 1100), 0.09 * r(k + 1150)];
+      const [f0, f1] = [0.05 * r(k + 1200) - 0.02, 0.05 * r(k + 1250) - 0.02];
+      const foot = [at(y - 0.03 + f0, a0, o), at(y - 0.03, am, o + 0.05), at(y - 0.03 + f1, a1, o)] as const;
+      const waist = [at(y + h * 0.55 - s0, a0, o - 0.005), at(y + h * 0.5, am, o + 0.06), at(y + h * 0.55 - s1, a1, o - 0.005)] as const;
+      const brow = [at(y + h - s0, a0, o - 0.075), at(y + h, am, o - 0.03), at(y + h - s1, a1, o - 0.075)] as const;
+      const back = [at(y + H + 0.012, a0, -0.09), at(y + H + 0.03, am, -0.11), at(y + H + 0.012, a1, -0.09)] as const;
+      const e = shade(mixCol(SOD, EARTH, 0.35 * r(k + 300) ** 2), 0.72 + 0.4 * r(k + 500));
+      const dry = r(k + 1300);
+      const g = shade(mixCol(mixCol(0x94823f, 0x66693a, dry), SOD, 0.7 * r(k + 1500) ** 2), 0.78 + 0.36 * r(k + 1700));
+      for (const i of [0, 1] as const) {
+        face(foot[i]!, foot[i + 1]!, waist[i + 1]!, waist[i]!, shade(e, 0.55), e);
+        face(waist[i]!, waist[i + 1]!, brow[i + 1]!, brow[i]!, e, shade(mixCol(e, g, 0.55), 0.95));
+        face(brow[i]!, brow[i + 1]!, back[i + 1]!, back[i]!, g, shade(g, 0.7));
+      }
+      // its two ends, in the joint's own shade
+      face(at(y, a0, -0.1), foot[0], waist[0], at(y + h * 0.6, a0, -0.1), shade(e, 0.5), shade(e, 0.66));
+      face(foot[2], at(y, a1, -0.1), at(y + h * 0.6, a1, -0.1), waist[2], shade(e, 0.5), shade(e, 0.66));
+      // the turf's own grass, matted over the brow and hanging, a few blades of it still up
+      const blades = Math.round(len / 0.055);
+      for (let q = 0; q < blades; q++) {
+        const w = (q + r(k * 5 + q)) / blades;
+        const t = a0 + (a1 - a0) * w;
+        const by = y + h - (w < 0.5 ? s0 * (1 - 2 * w) : s1 * (2 * w - 1));
+        const wide = (0.03 + 0.03 * r(k * 7 + q)) / Math.max(0.6, round / 6.283);
+        const lean = (r(k * 11 + q) - 0.5) * 0.05;
+        const c0 = shade(g, 0.86 + 0.4 * r(k * 13 + q));
+        const up = r(k * 17 + q) > 0.72;
+        const tip = up ? at(by + 0.07 + 0.13 * r(k * 19 + q), t + lean, o + 0.02) : at(by - 0.05 - 0.13 * r(k * 19 + q), t + lean, o + 0.075);
+        const [l, rt] = [at(by + (up ? -0.01 : 0.012), t - wide, o - 0.045), at(by + (up ? -0.01 : 0.012), t + wide, o - 0.045)];
+        m.poly(up ? [rt, l, tip] : [l, rt, tip], c0, 0, 0, up);
+      }
+    }
+  }
 }
 
 /**
@@ -1966,18 +1708,13 @@ export function rootCellar(d: Dresser, x: number, z: number, yaw: number, o: { l
       // the mound: earth heaped over the vault, turfed with whatever would grow
       const cz = -L / 2 - 0.5;
       m.loft(
-        [
-          { p: [0, -0.7, cz], rx: 3.4, rz: L / 2 + 0.9, col: shade(EARTH, 0.8) },
-          { p: [0.05, 0.6, cz], rx: 3.0, rz: L / 2 + 0.5, col: shade(EARTH, 0.92) },
-          { p: [-0.05, 1.5, cz - 0.1], rx: 2.3, rz: L / 2 - 0.1, col: EARTH },
-          { p: [0, 2.15, cz - 0.15], rx: 1.4, rz: L / 2 - 0.9, col: mixCol(EARTH, 0x8a8a4a, 0.3) },
-          { p: [0, 2.45, cz - 0.2], rx: 0.4, rz: L / 2 - 1.9, col: mixCol(EARTH, 0x8a8a4a, 0.45) },
-        ],
-        9,
+        moundOf(L).map((r) => ({ ...r, rx: r.rx * 0.93, rz: r.rz * 0.95, col: SOD })),
+        14,
         false,
         true,
         0.2,
       );
+      sods(m, moundOf(L), x * 3.7 + z);
       // the stone face, coursed round the doorway
       const CH = 0.3;
       const FW = 3.3;
@@ -1988,13 +1725,49 @@ export function rootCellar(d: Dresser, x: number, z: number, yaw: number, o: { l
         while (a < half - 0.05) {
           const b = Math.min(half, a + 0.32 + rg.next() * 0.38);
           const mid = (a + b) / 2;
-          if (!(Math.abs(mid) < 0.72 && y < 1.75)) mbox(m, mid, y + CH / 2, -0.26 + (rg.next() - 0.5) * 0.05, b - a + 0.01, CH + 0.01, 0.52, vary(rg.chance(0.3) ? 0x9a8468 : STONE, 0.72, 0.4));
+          if (!(Math.abs(mid) < 0.72 && y < 1.75)) ashlar(m, mid, y + CH / 2, -0.26 + (rg.next() - 0.5) * 0.05, b - a - 0.016, CH - 0.016, 0.52, vary(rg.chance(0.3) ? 0x9a8468 : STONE, 0.72, 0.4), k * 13 + a * 5.1 + x, `Z${a <= -half + 0.01 ? 'x' : ''}${b >= half - 0.01 ? 'X' : ''}`);
           a = b;
         }
       }
       // wing walls stepping down either side of the dug way
       for (const sx of [-1, 1]) {
-        for (let k = 0; k < 3; k++) mbox(m, sx * 0.98, 0.42 - k * 0.24, 0.42 + k * 0.52, 0.42, 1.15 - k * 0.3, 0.56, vary(STONE, 0.7, 0.36));
+        for (let k = 0; k < 3; k++) {
+          // (coursed as the face is, down to the dug ground)
+          const col = vary(STONE, 0.86, 0.24);
+          let y = 0.995 - k * 0.39;
+          for (let c = 0; y > -0.2; c++) {
+            const h = 0.25 + 0.08 * hash1(k * 7 + c * 3 + sx);
+            ashlar(m, sx * (0.98 + 0.03 * (hash1(k + c * 5.7) - 0.5)), y - h / 2, 0.42 + k * 0.52, 0.42, h - 0.014, 0.53, shade(mixCol(col, 0x9a8468, 0.6 * hash1(k * 3 + c * 11 + sx)), 0.84 + 0.3 * hash1(k * 5 + c * 13)), k * 17 + c * 5 + sx * 3 + z, c ? 'xXZ' : 'xXYZ');
+            y -= h;
+          }
+        }
+      }
+      // the bank itself: stones that came out of the hole, lying where the turf has let them show, and what took root
+      {
+        const rings = moundOf(L);
+        const on = (t: number, a: number): V3 => {
+          const i = Math.min(rings.length - 2, Math.floor(t));
+          const f = t - i;
+          const [p, q] = [rings[i]!, rings[i + 1]!];
+          const mix = (u: number, v: number): number => u + (v - u) * f;
+          return [mix(p.p[0], q.p[0]) + Math.cos(a) * mix(p.rx, q.rx), mix(p.p[1], q.p[1]), mix(p.p[2], q.p[2]) + Math.sin(a) * mix(p.rz, q.rz)];
+        };
+        for (let i = 0; i < 30; i++) {
+          const [px, py, pz] = on(0.55 + 2.1 * hash1(i * 3.7 + x), i * 2.39996);
+          if (pz > -0.75) continue;
+          const s = 0.05 + 0.13 * hash1(i * 5.1) ** 2;
+          fieldStone(m, px * 0.985, py, pz, s * 1.4, s, s * 1.15, shade(i % 3 ? mixCol(EARTH, STONE, 0.55) : STONE, 0.72 + 0.4 * hash1(i * 7.3)));
+        }
+        // (thickest along the crown, where the rain stands; it leans down the bank)
+        for (let i = 0; i < 64; i++) {
+          const a = i * 2.39996 + 0.9;
+          const [px, py, pz] = on(0.7 + 3.1 * hash1(i * 2.9 + z) ** 0.8, a);
+          if (pz > -1.0) continue;
+          const kind = ['grass_a', 'grass_c', 'weeds', 'grass_b', 'grass_a', 'grass_c', 'sage', 'grass_b'][i % 8]!;
+          const k = 1.0 + 0.5 * hash1(i * 1.7);
+          if (made(m, kind, px, py - 0.04, pz, a * 3, [k, k, k])) continue;
+          for (let q = 0; q < 5; q++) m.rod([px, py - 0.04, pz], [px + Math.cos(q * 1.3 + i) * 0.1, py + 0.18 + 0.1 * hash1(q + i), pz + Math.sin(q * 1.3 + i) * 0.1], 0.012, 0.002, 3, 0x9a8a4a, 0);
+        }
       }
       // lintel, jambs, and the door leaning back into the bank
       tbox(m, 0, 1.84, -0.12, 2.1, 0.22, 0.4, vary(WOOD.dark, 0.85, 0.2));
@@ -2016,8 +1789,11 @@ export function rootCellar(d: Dresser, x: number, z: number, yaw: number, o: { l
     },
     gy,
   );
-  d.solid(x, z, yaw, gy, 0, 0.6, -L / 2 - 0.5, 2.5, 0.75, L / 2 + 0.3);
-  d.solid(x, z, yaw, gy, 0, 1.5, -L / 2 - 0.6, 1.5, 0.6, L / 2 - 0.6);
+  // (the mound as it is heaped: three blocks of earth had square shoulders a hand and more over the turf)
+  d.hull(x, z, yaw, gy, moundOf(L).flatMap(({ p, rx, rz }) => Array.from({ length: 9 }, (_, i): [number, number, number] => {
+    const a = ((i + 0.2) / 9) * Math.PI * 2;
+    return [p[0] + Math.cos(a) * rx, p[1], p[2] + Math.sin(a) * rz];
+  })));
   d.solid(x, z, yaw, gy, 0, 0.9, -0.26, 1.65, 1.2, 0.3);
   for (const sx of [-1, 1]) d.solid(x, z, yaw, gy, sx * 0.98, 0.2, 0.7, 0.22, 0.6, 0.7);
 }
@@ -2167,9 +1943,9 @@ function scarecrow(m: MeshBuilder): void {
 
 /**
  * A washing line between two T posts, hung with the week's wash. Runs along
- * local x from -len/2 to len/2; the far post stands `dy` higher or lower.
+ * local x from -len/2 to len/2; the far post stands `dy` higher or lower, the basket on ground at `foot`.
  */
-function washLine(m: MeshBuilder, len: number, dy: number): void {
+function washLine(m: MeshBuilder, len: number, dy: number, foot = 0): void {
   const H = 2.05;
   const ends: V3[] = [
     [-len / 2, 0, 0],
@@ -2218,8 +1994,8 @@ function washLine(m: MeshBuilder, len: number, dy: number): void {
   cloth(0.14, 0.3, -0.38, 0.06, 0.86, 0xcfc3a4, 0.22);
   cloth(0.5, 0.86, -0.38, 0.06, 1.2, 0xe6dfd0, 0.36); // the other sheet
   // the basket at the foot of the near post
-  m.cyl(-len / 2 + 0.7, 0, 0.3, 0.5, 0.26, 0.33, 8, vary(0xb09060, 0.85, 0.2), 0);
-  m.blob(-len / 2 + 0.7, 0.3, 0.5, 0.26, 0.1, 0.26, 6, 2, 0xdcd4c0, 0);
+  m.cyl(-len / 2 + 0.7, foot, foot + 0.3, 0.5, 0.26, 0.33, 8, vary(0xb09060, 0.85, 0.2), 0);
+  m.blob(-len / 2 + 0.7, foot + 0.3, 0.5, 0.26, 0.1, 0.26, 6, 2, 0xdcd4c0, 0);
 }
 
 /** The hen house: a little board box on legs with a ramp, nest boxes on the back. Door faces local +z. */
@@ -2289,8 +2065,11 @@ function paling(d: Dresser, pts: [number, number][], h = 1.35, gaps: number[] = 
     if (gaps.includes(i)) continue;
     const [ax, az] = pts[i]!;
     const [bx, bz] = pts[i + 1]!;
-    const y = Math.min(g.heightAt(ax, az), g.heightAt(bx, bz));
-    d.solid((ax + bx) / 2, (az + bz) / 2, Math.atan2(-(bz - az), bx - ax), y, 0, h / 2, 0, Math.hypot(bx - ax, bz - az) / 2, h / 2 + 0.1, 0.06);
+    const [ay, by] = [g.heightAt(ax, az), g.heightAt(bx, bz)];
+    const len = Math.hypot(bx - ax, bz - az);
+    // (stakes set this close are a wall to a bullet, as high as they stand)
+    const bay: Fence = { a: [ax, ay, az], b: [bx, by, bz], rails: [], stakes: [[len / 2, len / 2, h]] };
+    d.solid((ax + bx) / 2, (az + bz) / 2, Math.atan2(-(bz - az), bx - ax), Math.min(ay, by), 0, h / 2, 0, len / 2, h / 2 + 0.1, 0.06, bay);
   }
 }
 
@@ -2299,7 +2078,7 @@ function familyGrave(m: MeshBuilder, hat: boolean): void {
   m.blob(0, 0.04, 0.95, 0.5, 0.2, 1.0, 7, 2, shade(EARTH, 0.9), 0);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    m.blob(Math.cos(a) * 0.62, 0.05, 0.95 + Math.sin(a) * 1.15, 0.13 + rg.next() * 0.05, 0.1, 0.12, 5, 2, vary(STONE, 0.75, 0.35), 0);
+    fieldStone(m, Math.cos(a) * 0.62, 0.05, 0.95 + Math.sin(a) * 1.15, 0.13 + rg.next() * 0.05, 0.1, 0.12, vary(STONE, 0.75, 0.35));
   }
   m.push().rotate(-0.04, 0, 0.03);
   m.box(0, 0.7, 0, 0.11, 1.7, 0.07, vary(0xd8ccb4, 0.85, 0.15), 0);
@@ -2323,29 +2102,15 @@ function familyGrave(m: MeshBuilder, hat: boolean): void {
   }
 }
 
-/** A rocking chair facing local +z. */
-function rockingChair(m: MeshBuilder, x: number, y: number, z: number, yaw: number): void {
-  m.push().translate(x, y, z).rotate(0, yaw, 0);
-  tbox(m, 0, 0.42, 0, 0.5, 0.05, 0.46, WOOD.raw);
-  tbox(m, 0, 0.8, -0.22, 0.5, 0.7, 0.05, WOOD.raw);
-  for (const sx of [-0.24, 0.24]) {
-    tbox(m, sx, 0.24, 0, 0.05, 0.44, 0.05, WOOD.dark);
-    tbox(m, sx, 0.04, 0, 0.05, 0.05, 0.8, WOOD.dark);
-    tbox(m, sx, 0.62, 0.02, 0.05, 0.05, 0.5, WOOD.dark);
-  }
-  m.pop();
-}
-
 /** A bottle standing at (x, y, z). */
 function bottle(m: MeshBuilder, x: number, y: number, z: number, col: Col = 0x3f6a4a): void {
+  const k = 0.72 + 0.14 * hash1(x * 5 + z);
+  if (made(m, 'whisky', x, y, z, x * 7 + z * 3, [k, k, k], [[0.42, 0.62, 0.5], [0.5, 0.34, 0.3], [0.8, 0.7, 0.66]][Math.floor(hash1(x * 3 + z * 7) * 2.99)] as [number, number, number])) return;
   m.cyl(x, y, y + 0.2, z, 0.04, 0.04, 6, col, 0.8);
   m.cyl(x, y + 0.2, y + 0.3, z, 0.04, 0.015, 6, col, 0.8);
 }
 
 // ====================================================================== Pruitt Homestead
-
-/** Where the old wire off Telegraph Hill is made fast: the foot of the frame, and the height of its ring. */
-export const PRUITT_WIRE = { x: 154.5, z: 82.1, h: 3.9 };
 
 function buildPruitt(d: Dresser, keep: KeepOut[]): void {
   const g = d.ground;
@@ -2359,12 +2124,11 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
   house(d, HX, HZ, E, {
     w: 7.6,
     dep: 5.4,
-    h: 2.7,
+    h: 3.0,
     pitch: 0.55,
     style: 'log',
     wall: LOG,
     trim: WOOD.dark,
-    roof: SHINGLE,
     door: GREEN,
     porch: 2.2,
     porchH: 2.15,
@@ -2384,7 +2148,7 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
   keep.push({ x: HX - 1.6, z: HZ, r: 0, hx: 5.4, hz: 5.6, yaw: 0 });
   d.place(HX, HZ, E, (m) => {
     lantern(d, m, 0.95, FL + 2.0, 2.0, true, 11);
-    rockingChair(m, -2.5, FL, 1.0, 0.3);
+    rocker(m, -2.5, FL, 1.0, 0.3);
     // a quilt over the chair arm, her knitting on the boards
     m.box(-2.24, FL + 0.66, 1.02, 0.07, 0.3, 0.44, 0x8c3a2a, 0);
     m.blob(-1.9, FL + 0.08, 1.3, 0.09, 0.08, 0.09, 5, 2, 0xb8507a, 0);
@@ -2662,10 +2426,13 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
     m.pop();
   });
   poleFence(d, posts([[168.6, 111.6], [168.2, 116.4]], 2.4), railOpts);
-  // the stub's own collision, span by span down the fall of the ground
-  for (let i = 0; i < 5; i++) {
-    const a = 143.3 + i * 2.58;
-    d.solid(a + 1.29, 90, 0, Math.min(g.heightAt(a, 90), g.heightAt(a + 2.58, 90)), 0, 0.48, 0, 1.29, 0.5, 0.06);
+  // the stub's own collision, bay by bay down the fall of the ground, and the bay the game's stretch leaves undrawn
+  const at = (x: number, z: number): number => g.heightAt(x, z);
+  const [W0, W1, W2] = [143.3, 146.3, 156.2];
+  world(d, W0, 90, (m) => fence(m, W0, 90, W1, 90, at, 0));
+  for (const bay of [...fenceBays(W0, 90, W1, 90, at), ...fenceBays(W1, 90, W2, 90, at)]) {
+    const [a, b] = [bay.a[0], bay.b[0]];
+    d.solid((a + b) / 2, 90, 0, Math.min(bay.a[1], bay.b[1]), 0, 0.48, 0, (b - a) / 2, 0.5, 0.06, bay);
   }
   // the empties: a crate of them at the east end, a row waiting on the ground, last week's glass under the rail
   d.place(157.6, 88.9, 0.3, (m) => {
@@ -2710,7 +2477,7 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
     const H = PRUITT_WIRE.h;
     for (const sx of [-1, 1]) {
       m.rod([sx * 1.15, -0.6, 0], [sx * 0.07, H + 0.25, 0], 0.11, 0.08, 6, vary(WOOD.dark, 0.9, 0.2), 0);
-      m.blob(sx * 1.2, 0.08, 0.25, 0.3, 0.2, 0.28, 5, 2, vary(STONE, 0.7, 0.3), 0);
+      fieldStone(m, sx * 1.2, 0.08, 0.25, 0.3, 0.2, 0.28, vary(STONE, 0.7, 0.3));
     }
     m.rod([-0.62, H * 0.5, 0], [0.62, H * 0.5, 0], 0.06, 0.06, 5, vary(WOOD.grey, 0.8, 0.2), 0);
     m.cyl(0, H - 0.2, H + 0.08, 0, 0.14, 0.14, 6, ROPE, 0);
@@ -2723,7 +2490,7 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
       [0.3, 3.25],
       [0, 3.4],
     ] as [number, number][])
-      m.blob(sx, 0.16, sz, 0.3, 0.2, 0.26, 5, 2, vary(STONE, 0.7, 0.3), 0);
+      fieldStone(m, sx, 0.16, sz, 0.3, 0.2, 0.26, vary(STONE, 0.7, 0.3));
     // insulators left on a stub cross-arm from when this was the company's line
     tbox(m, 0, H - 0.75, 0.03, 1.1, 0.09, 0.09, WOOD.dark);
     for (const sx of [-0.45, 0.45]) m.cyl(sx, H - 0.7, H - 0.56, 0.03, 0.04, 0.03, 5, 0x8fb0a4, 0.8);
@@ -2752,7 +2519,9 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
     tbox(m, 0, 0.62, -3.02, 4.2, 0.08, 0.6, vary(WOOD.raw, 0.75, 0.2));
     tbox(m, 0, 0.42, -2.74, 4.2, 0.5, 0.06, vary(WOOD.raw, 0.8, 0.2));
     for (const sx of [-2.0, 0, 2.0]) tbox(m, sx, 0.3, -2.76, 0.09, 0.7, 0.09, WOOD.dark);
+    m.grainPush(5);
     m.blob(-0.5, 0.82, -3.0, 1.5, 0.26, 0.26, 7, 2, vary(HAY, 0.9, 0.2), 0);
+    m.grainPop();
     cow(m, -0.7, 0, -1.6, Math.PI, 0x8a5434, 0xe2d8c8);
     // the stool and pail, the tether
     m.cyl(0.35, 0.3, 0.36, -1.4, 0.17, 0.17, 7, WOOD.raw, 0);
@@ -2783,7 +2552,9 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
   keep.push({ x: 161.4, z: 84, r: 0, hx: 3.4, hz: 5.2, yaw: 0 });
   d.place(161.2, 78.9, 0.8, (m) => {
     hayStack(m, 1.5, 2.3);
+    m.grainPush(5);
     m.blob(1.3, 0.14, 0.9, 0.7, 0.26, 0.6, 6, 2, shade(HAY, 0.74), 0);
+    m.grainPop();
   });
   d.post(161.2, g.heightAt(161.2, 78.9), 78.9, 1.3, 1.8);
   keep.push({ x: 161.2, z: 78.9, r: 2.6 });
@@ -2791,23 +2562,21 @@ function buildPruitt(d: Dresser, keep: KeepOut[]): void {
 
 // ====================================================================== the Hollis homestead
 
-/** An apple tree in fruit: a forked trunk and three clumps. */
-function appleTree(m: MeshBuilder, seed: number, s = 1): void {
+/** An apple tree in fruit: a broad small crown on a forked trunk, and the fruit hung where its leaves are. */
+function appleTree(d: Dresser, x: number, z: number, yaw: number, seed: number, s: number): void {
+  const kind = seed % 2 ? 'cottonwood_a' : 'cottonwood_b';
+  d.put(kind, x, d.ground.heightAt(x, z), z, yaw, s, [0.94, 0.98, 0.72]);
+  const at = shapeOf(kind, 2)?.getAttribute('position');
+  if (!at) return;
   const r = new Rng(seed * 131 + 7);
-  const bark: Col = 0x5a4636;
-  m.rod([0, -0.2, 0], [0.1 * s, 1.3 * s, 0.05], 0.14 * s, 0.1 * s, 5, bark, 0);
-  for (const [x, y, z, q] of [
-    [-0.6, 2.2, 0.2, 0.95],
-    [0.65, 2.45, -0.3, 1.0],
-    [0.1, 2.95, 0.45, 0.8],
-  ] as [number, number, number, number][]) {
-    m.rod([0.1 * s, 1.25 * s, 0.05], [x * s * 0.8, (y - 0.3) * s, z * s * 0.8], 0.07 * s, 0.04 * s, 4, bark, 0);
-    m.blob(x * s, y * s, z * s, q * s, q * 0.72 * s, q * 0.95 * s, 6, 3, shade(0x5d7a3c, 0.82 + 0.3 * r.next()), 0);
-    for (let k = 0; k < 5; k++) {
-      const a = r.next() * Math.PI * 2;
-      m.blob(x * s + Math.cos(a) * q * s * 0.86, y * s - q * 0.3 * s + (r.next() - 0.5) * 0.5 * s, z * s + Math.sin(a) * q * s * 0.82, 0.075, 0.075, 0.075, 4, 2, k % 3 ? 0xb8402a : 0xc9a03a, 0.3);
+  d.place(x, z, yaw, (m) => {
+    for (let k = 0, n = 0; k < 400 && n < 16; k++) {
+      const i = Math.floor(r.next() * at.count);
+      const [px, py, pz] = [at.getX(i), at.getY(i), at.getZ(i)];
+      if (py < 2.6 || py > 6.4 || Math.hypot(px, pz) < 1.3) continue;
+      apple(m, px * s * 1.02, py * s - 0.05, pz * s * 1.02, seed * 20 + n++, 1.15);
     }
-  }
+  });
 }
 
 /**
@@ -2834,18 +2603,18 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
   house(d, HX, HZ, YAW, {
     w: Wd,
     dep: Dp,
-    h: FL + 2.55,
+    h: FL + 2.85,
     fl: FL,
     pitch: 0.55,
     style: 'clap',
     wall: WHITE,
     trim: shade(BLUE, 0.8),
-    roof: SHINGLE,
     door: BLUE,
     porch: PD,
     porchH: 2.25,
     rail: true,
     steps: [-0.9],
+    flakes: 1,
     front: [
       { u: -0.9, k: 'door', w: 0.95 },
       { u: 1.7, k: 'win', lit: 2, w: 1.0 },
@@ -2858,36 +2627,44 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
     HZ,
     YAW,
     (m) => {
-      // the stone base: three courses under the walls and the porch
-      const course = (x0: number, z0: number, x1: number, z1: number, seed: number): void => {
+      // the stone base: five courses under the walls and the porch
+      const course = (x0: number, z0: number, x1: number, z1: number, seed: number, face: string): void => {
         const len = Math.hypot(x1 - x0, z1 - z0);
-        const n = Math.round(len / 0.85);
+        const n = Math.round(len / 0.62);
         const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
         const r = new Rng(seed);
-        for (let row = 0; row < 3; row++) {
-          const h = (FL + 0.9) / 3;
+        // (the mortar, a finger back)
+        slab(m, (x0 + x1) / 2, (FL - 0.9) / 2, (z0 + z1) / 2, alongX ? len + 0.4 : 0.42, FL + 0.88, alongX ? 0.42 : len + 0.4, shade(0x8a7460, 0.6), 'xXzZ');
+        for (let row = 0; row < 5; row++) {
+          const h = (FL + 0.9) / 5;
           for (let k = 0; k < n; k++) {
             const t = (k + 0.5 + (row % 2 ? 0.25 : -0.25) * (k > 0 && k < n - 1 ? 1 : 0)) / n;
-            mbox(m, x0 + (x1 - x0) * t, -0.9 + (row + 0.5) * h, z0 + (z1 - z0) * t, alongX ? len / n - 0.04 : 0.46, h - 0.04, alongX ? 0.46 : len / n - 0.04, shade(STONE, 0.72 + 0.4 * r.next()));
+            ashlar(m, x0 + (x1 - x0) * t, -0.9 + (row + 0.5) * h, z0 + (z1 - z0) * t, alongX ? len / n - 0.03 : 0.46, h - 0.03, alongX ? 0.46 : len / n - 0.03, shade(STONE, 0.72 + 0.4 * r.next()), seed * 7 + row * 31 + k, face, row === 4);
           }
         }
       };
       const hw = Wd / 2 - 0.1;
-      course(-hw, -Dp + 0.1, hw, -Dp + 0.1, 11);
-      course(hw, -Dp + 0.1, hw, PD - 0.15, 12);
-      course(hw, PD - 0.15, -hw, PD - 0.15, 13);
-      course(-hw, PD - 0.15, -hw, -Dp + 0.1, 14);
+      course(-hw, -Dp + 0.1, hw, -Dp + 0.1, 11, 'zxX');
+      course(hw, -Dp + 0.1, hw, PD - 0.15, 12, 'X');
+      course(hw, PD - 0.15, -hw, PD - 0.15, 13, 'ZxX');
+      course(-hw, PD - 0.15, -hw, -Dp + 0.1, 14, 'x');
       // a boarded landing over the step, and what is on the porch
       tbox(m, -0.9, FL - 0.03, PD + 0.24, 1.9, 0.06, 0.52, vary(WOOD.grey, 0.8, 0.15));
       lantern(d, m, 0.3, FL + 2.0, PD - 0.3, true, 12);
-      rockingChair(m, 2.3, FL, 0.9, -0.5);
+      rocker(m, 2.3, FL, 0.9, -0.5);
+      // by the rocker: a crate stood on end, the coffee somebody left on it, the ring from every other morning
+      crate(m, 3.02, 0.78, FL, 0.46, 0.12);
+      drunk(m, 3.07, FL + 0.47, 0.8, WOOD.tan, 0.9);
+      if (!made(m, 'coffee_pot', 2.92, FL + 0.465, 0.68, 2.2)) coffeePot(m, 2.92, FL + 0.465, 0.68);
       // a chair kicked over, a rifle by the door, bottles along the rail: the Tin Hand have the house
       m.push().translate(0.6, FL + 0.22, 1.2).rotate(1.5, 0.6, 0);
-      tbox(m, 0, 0.44, 0, 0.42, 0.04, 0.42, WOOD.tan);
-      for (const sx of [-0.18, 0.18]) for (const sz of [-0.18, 0.18]) tbox(m, sx, sz < 0 ? 0.5 : 0.22, sz, 0.04, sz < 0 ? 1.0 : 0.44, 0.04, WOOD.dark);
+      if (!made(m, 'spindle_chair', 0, 0, 0, 0)) {
+        tbox(m, 0, 0.44, 0, 0.42, 0.04, 0.42, WOOD.tan);
+        for (const sx of [-0.18, 0.18]) for (const sz of [-0.18, 0.18]) tbox(m, sx, sz < 0 ? 0.5 : 0.22, sz, 0.04, sz < 0 ? 1.0 : 0.44, 0.04, WOOD.dark);
+      }
       m.pop();
       m.rod([-1.6, FL, 0.12], [-1.55, FL + 1.25, 0.05], 0.022, 0.018, 4, 0x2c201a, 0.3);
-      for (let k = 0; k < 5; k++) m.cyl(1.0 + k * 0.42, FL + 1.02, FL + 1.26, PD - 0.14, 0.04, 0.03, 5, k % 2 ? 0x4a5a3a : 0x6a4a2a, 0.7);
+      for (let k = 0; k < 4; k++) bottle(m, 1.42 + k * 0.37 + 0.12 * hash1(k * 5), FL + 0.978, PD - 0.14, k % 2 ? 0x4a5a3a : 0x6a4a2a);
       // a board swing on the porch beam for the children
       for (const sx of [-0.28, 0.28]) m.rod([-2.6 + sx, FL + 2.2, PD - 0.5], [-2.6 + sx, FL + 0.55, PD - 0.5], 0.012, 0.012, 3, ROPE, 0);
       tbox(m, -2.6, FL + 0.53, PD - 0.5, 0.7, 0.04, 0.22, WOOD.tan);
@@ -2902,6 +2679,27 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
     keep.push({ x: kx, z: kz, r: 0, hx: Wd / 2 + 1.2, hz: Dp / 2 + 2.6, yaw: YAW });
     const [cx, cz] = at(Wd / 2, -2.6);
     stoneChimney(d, cx, cz, YAW + Math.PI / 2, { shoulder: FL + 2.3, top: FL + 5.4, smoke: false });
+    // the wash bench beside it: the basin, the soap, a cup and its rings; over it the towel and the tub on their nails
+    const [ax, az] = at(Wd / 2 + 0.34, -0.86);
+    const by = Math.max(g.heightAt(...at(Wd / 2 + 0.34, -0.3)), g.heightAt(...at(Wd / 2 + 0.34, -1.4)));
+    d.place(ax, az, YAW + Math.PI / 2, (m) => {
+      plankBench(m, 1.3, 0.62, WOOD.grey, 0.38);
+      basin(m, -0.28, 0.62, 0.0);
+      drunk(m, 0.42, 0.62, 0.05, WOOD.grey, 0.7, true);
+      m.push().translate(0, 0, -0.27);
+      towel(m, 0.44, 1.62);
+      m.pop();
+      wallShelf(m.push().translate(-0.26, 1.42, -0.24), 0, 0, 0.62, 0.17);
+      m.pop();
+      m.push().translate(-0.42, 1.42, -0.15);
+      // the razor in its mug, a comb, and what is left of the mirror
+      if (!made(m, 'enamel_cup', 0, 0, 0, 2.4, [0.8, 0.8, 0.8])) cup(m, 0, 0, 0);
+      m.rod([0.01, 0.02, 0], [0.035, 0.15, 0.012], 0.004, 0.006, 4, 0xe0d8c0, 0.4);
+      m.poly([[0.16, 0.012, -0.05], [0.34, 0.012, -0.05], [0.33, 0.2, -0.074], [0.27, 0.27, -0.082], [0.18, 0.24, -0.078]], 0x9ab0b8, 0.98, undefined, true);
+      m.pop();
+    }, by);
+    d.packs.place('tub', ...at(Wd / 2 + 1.0, -2.0 + 2.55), YAW + 1.9);
+    d.solid(ax, az, YAW + Math.PI / 2, by, 0, 0.31, 0, 0.65, 0.31, 0.19);
   }
   // the woodpile and the block against the north-west wall
   {
@@ -2931,19 +2729,20 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
 
   // ------------------------------------------------ the orchard: nine trees in a paling, the gate left open
   const trees: [number, number, number][] = [];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) trees.push([301.1 + i * 2.5 + (j % 2) * 0.2, 435.1 + j * 2.5 + (i % 2) * 0.15, 0.82 + ((i * 3 + j * 5) % 4) * 0.07]);
+  // (each a horse's width and more from the paling: at 0.9 m the mare wedged between a trunk and the stakes)
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) trees.push([301.0 + i * 2.3 + (j % 2) * 0.2, 435.0 + j * 2.3 + (i % 2) * 0.15, 0.82 + ((i * 3 + j * 5) % 4) * 0.07]);
   trees.forEach(([x, z, sc], k) => {
     if (k === 4) {
       // one cut down for firewood by the visitors
       d.place(x, z, 0.7, (m) => {
-        m.cyl(0, -0.1, 0.35, 0, 0.15, 0.13, 6, 0x5a4636, 0);
-        m.cyl(0, 0.35, 0.36, 0, 0.13, 0.13, 6, 0xc9b088, 0);
-        m.rod([0.3, 0.12, 0.2], [1.9, 0.2, 0.9], 0.1, 0.06, 5, 0x5a4636, 0);
-        m.blob(2.2, 0.4, 1.0, 0.7, 0.4, 0.6, 6, 3, shade(0x5d7a3c, 0.7), 0);
+        // (sawn through, the last of it torn; its rings)
+        turned(m, [[0.21, -0.15, 0x6a5644], [0.155, 0.04, 0x75604c], [0.14, 0.33, 0x6a5644], [0.132, 0.345, 0x8a7458], [0.075, 0.35, 0xc9b088], [0.06, 0.351, 0x9a8058], [0.012, 0.352, 0xd0b890]], 11, 0x6a5644);
+        m.poly([[-0.1, 0.34, -0.06], [0.1, 0.34, -0.075], [0.03, 0.44, -0.075], [-0.02, 0.37, -0.068], [-0.06, 0.41, -0.066]], 0xb89c70, 0, 0, true);
       });
+      d.put('cottonwood_b', x + 0.5, g.heightAt(x, z) + 0.16, z + 0.2, 0.7, 0.33, [0.86, 0.8, 0.56], 0.33, 1.45);
       return;
     }
-    d.place(x, z, k * 1.7, (m) => appleTree(m, k + 1, sc));
+    appleTree(d, x, z, k * 1.7, k + 1, sc * 0.44);
     d.post(x, g.heightAt(x, z), z, 0.16, 1.4);
   });
   paling(
@@ -2951,13 +2750,17 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
     [
       [301.5, 433.5],
       [307.4, 433.5],
-      [307.4, 441.4],
+      [307.4, 436.3],
+      [307.4, 440.4],
+      [303.4, 441.4],
       [299.5, 441.4],
       [299.5, 433.5],
       [300.0, 433.5],
     ],
     1.2,
-    [],
+    // (a length down on the east side: whoever ran in by the gate stopped dead in that corner; and none across the
+    // foot of the cliff, which is fence enough: it climbed five metres of it)
+    [1, 3],
     WHITE,
   );
   d.place(303.4, 436.4, 0.4, (m) => {
@@ -2969,11 +2772,14 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
       [1.5, 1.1, false],
       [-1.6, 2.6, true],
     ] as [number, number, boolean][]) {
-      m.cyl(bx, 0, 0.3, bz, 0.2, 0.27, 8, 0xa88a58, 0);
-      if (full) for (let k = 0; k < 6; k++) m.blob(bx + Math.cos(k) * 0.12, 0.31, bz + Math.sin(k) * 0.12, 0.07, 0.07, 0.07, 4, 2, k % 3 ? 0xb8402a : 0xc9a03a, 0.3);
+      bushel(m, bx, 0, bz, 1.2, full);
     }
     const r = new Rng(77);
-    for (let k = 0; k < 16; k++) m.blob(-2.2 + r.next() * 5.5, 0.05, -1.4 + r.next() * 5.4, 0.065, 0.06, 0.065, 4, 2, k % 3 ? 0xa8382a : 0xb89a3a, 0.2);
+    for (let k = 0; k < 16; k++) {
+      const [ax, az] = [-2.2 + r.next() * 5.5, -1.4 + r.next() * 5.4];
+      const p = m.xf(ax, 0, az);
+      apple(m, ax, g.heightAt(p.x, p.z) - p.y + 0.035, az, k, 1.1, [r.next() * 3, k, r.next() * 3]);
+    }
   });
   keep.push({ x: 303.4, z: 437.4, r: 0, hx: 4.4, hz: 4.4, yaw: 0 });
 
@@ -3011,10 +2817,10 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
   d.solid(289.2, 432.4, 1.9, g.heightAt(289.2, 432.4), 0.2, 0.3, 1.1, 1.1, 0.4, 0.38);
 
   // ------------------------------------------------ the yard: wash still on the line, a cold fire where the gang cooked Ruth's hens
-  d.place(293.0, 431.6, 0.9, (m) => washLine(m, 6.2, 0.0));
+  d.place(293.0, 431.6, 0.9, (m) => washLine(m, 6.2, 0.0, d.lie(293.0, 431.6, 0.9, g.heightAt(293.0, 431.6))(-2.4, 0.5, 0.2)));
   d.post(293.0 + Math.sin(0.9 + Math.PI / 2) * 3.1, g.heightAt(295, 430), 431.6 + Math.cos(0.9 + Math.PI / 2) * 3.1, 0.08, 2);
   d.place(297.8, 428.6, 0, (m) => {
-    for (let k = 0; k < 8; k++) m.blob(Math.cos(k * 0.79) * 0.5, 0.07, Math.sin(k * 0.79) * 0.5, 0.17, 0.12, 0.15, 5, 2, shade(STONE, 0.6 + 0.3 * (k % 2)), 0);
+    for (let k = 0; k < 8; k++) fieldStone(m, Math.cos(k * 0.79) * 0.5, 0.07, Math.sin(k * 0.79) * 0.5, 0.17, 0.12, 0.15, shade(STONE, 0.6 + 0.3 * (k % 2)));
     m.blob(0, 0.05, 0, 0.36, 0.06, 0.36, 7, 2, 0x2a2420, 0);
     for (let k = 0; k < 3; k++) m.rod([Math.cos(k * 2.1) * 0.3, 0.06, Math.sin(k * 2.1) * 0.3], [-Math.cos(k * 2.1) * 0.25, 0.14, -Math.sin(k * 2.1) * 0.25], 0.05, 0.04, 4, 0x1c1714, 0);
     // feathers, bottles, a pair of upturned crates
@@ -3067,13 +2873,16 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
           [-0.68, -0.1, 0.85],
           [-0.45, 0.08, 1.1],
         ] as V3[]) {
-          m.cyl(jx, 0.9, 0.9 + 0.3 * s, jz, 0.1 * s, 0.085 * s, 7, shade(0x8a6a48, 0.8 + 0.3 * s), 0.3);
-          m.cyl(jx, 0.9 + 0.3 * s, 0.9 + 0.4 * s, jz, 0.04 * s, 0.035 * s, 5, 0x5a4636, 0.3);
+          const jug = shade(0x8a6a48, 0.8 + 0.3 * s);
+          m.push().translate(jx, 0.9, jz).scale(s);
+          turned(m, [[0.088, 0, shade(jug, 0.8)], [0.1, 0.03], [0.1, 0.19], [0.086, 0.25, shade(0x4a2c1c, 1)], [0.045, 0.3, shade(0x4a2c1c, 1.1)], [0.034, 0.33], [0.042, 0.36], [0.03, 0.362, 0x6a5038], [0.026, 0.4, 0x7a6044]], 10, jug, 0.42);
+          wire(m, [0.04, 0.33, 0], [0.105, 0.3, 0], 0.011, shade(0x4a2c1c, 1.1), 0.4);
+          wire(m, [0.105, 0.3, 0], [0.1, 0.22, 0], 0.011, shade(0x4a2c1c, 1.1), 0.4);
+          m.pop();
         }
-        for (let k = 0; k < 4; k++) m.cyl(-0.1 + k * 0.13, 0.9, 0.98, -0.14 + (k % 2) * 0.1, 0.04, 0.035, 6, TIN, 0.6);
-        m.cyl(0.55, 0.91, 1.12, 0.0, 0.2, 0.26, 8, 0xa88a58, 0);
-        for (let k = 0; k < 7; k++) m.blob(0.55 + Math.cos(k * 0.9) * 0.13, 1.14 + (k % 2) * 0.03, Math.sin(k * 0.9) * 0.13, 0.07, 0.07, 0.07, 4, 2, k % 3 ? 0xb8402a : 0xc9a03a, 0.3);
-        m.cyl(1.0, 0.91, 1.02, 0.08, 0.14, 0.14, 8, 0xd8c070, 0.2);
+        for (let k = 0; k < 4; k++) cup(m, -0.1 + k * 0.15, 0.9, -0.14 + (k % 2) * 0.12, 0.4 + k * 1.1, true);
+        bushel(m, 0.55, 0.906, 0.0);
+        if (!made(m, 'apples_cheese', 1.0, 0.906, 0.08, 0.7)) m.cyl(1.0, 0.91, 1.02, 0.08, 0.14, 0.14, 8, 0xd8c070, 0.2);
         m.box(0.2, 0.95, 0.12, 0.2, 0.09, 0.13, 0x4f6478, 0.5);
         // the press: a screw in a stout frame over a slatted tub, the pomace heaped by it, a keg under the spout
         m.push().translate(-2.25, 0, -0.1);
@@ -3096,8 +2905,9 @@ function buildHollis(d: Dresser, keep: KeepOut[]): void {
         m.box(0.1, 1.0, -0.62, 1.5, 0.5, 0.03, 0x24262a, 0);
         d.sign(m, 'Cider 5c', 0.1, 1.0, -0.6, 1.4, 0.42, { bg: '#24262a', ink: '#e8e0d0', border: '#5a5a5a', sub: 'Apples · Eggs · Ask Ruth' });
         // empties and a full keg waiting, windfalls in a crate
-        m.cyl(1.9, 0, 0.5, 0.4, 0.2, 0.2, 8, 0x6a5038, 0);
-        for (const y of [0.1, 0.38]) m.cyl(1.9, y, y + 0.03, 0.4, 0.21, 0.21, 8, IRON, 0.4);
+        const keg = d.lie(SX, SZ, Math.PI, sy)(1.9, 0.4, 0.15);
+        m.cyl(1.9, keg, keg + 0.5, 0.4, 0.2, 0.2, 8, 0x6a5038, 0);
+        for (const y of [keg + 0.1, keg + 0.38]) m.cyl(1.9, y, y + 0.03, 0.4, 0.21, 0.21, 8, IRON, 0.4);
         crate(m, 1.25, 0.5, 0, 0.5, 0.2, WOOD.tan);
         for (let k = 0; k < 5; k++) m.blob(1.15 + (k % 3) * 0.1, 0.52, 0.42 + (k % 2) * 0.12, 0.065, 0.065, 0.065, 4, 2, k % 2 ? 0xb8402a : 0xc9a03a, 0.3);
       },
@@ -3127,7 +2937,7 @@ function buildNeedlesCamp(d: Dresser, keep: KeepOut[]): void {
     for (const sx of [-0.8, 0.8]) m.rod([sx, 0, 0.1], [sx * 0.95, 1.1, 0.05], 0.03, 0.025, 4, WOOD.dark, 0);
     m.rod([-0.78, 1.05, 0.05], [0.78, 1.05, 0.05], 0.016, 0.016, 3, IRON, 0.4);
     m.rod([0, 1.05, 0.05], [0, 0.6, 0.05], 0.008, 0.008, 3, IRON, 0.4);
-    m.cyl(0, 0.36, 0.6, 0.05, 0.13, 0.1, 7, 0x3a3e44, 0.6);
+    coffeePot(m, 0, 0.29, 0.05, 0.6);
     // log seats, tin plates, a Dutch oven
     for (const [a, len] of [
       [0.5, 2.0],
@@ -3138,8 +2948,8 @@ function buildNeedlesCamp(d: Dresser, keep: KeepOut[]): void {
       const cz = Math.sin(a) * 1.9;
       m.rod([cx - (Math.sin(a) * len) / 2, 0.2, cz + (Math.cos(a) * len) / 2], [cx + (Math.sin(a) * len) / 2, 0.2, cz - (Math.cos(a) * len) / 2], 0.2, 0.18, 6, vary(0x6a5038, 0.85, 0.2), 0);
     }
-    m.cyl(0.9, 0, 0.2, -0.7, 0.2, 0.18, 8, IRON, 0.5);
-    for (let k = 0; k < 3; k++) m.cyl(-0.9 + k * 0.3, 0.02, 0.04, 1.0 + (k % 2) * 0.2, 0.12, 0.12, 7, TIN, 0.6);
+    if (!made(m, 'stockpot', 0.9, 0, -0.7, 0.4, [1.15, 0.8, 1.15])) m.cyl(0.9, 0, 0.2, -0.7, 0.2, 0.18, 8, IRON, 0.5);
+    for (let k = 0; k < 3; k++) plates(m, -0.9 + k * 0.3, 0.02, 1.0 + (k % 2) * 0.2);
   });
   keep.push({ x: 426.4, z: 52.4, r: 3.2 });
   // ---- two tents and a fly
@@ -3149,14 +2959,15 @@ function buildNeedlesCamp(d: Dresser, keep: KeepOut[]): void {
   d.solid(430.8, 49.8, -0.5, g.heightAt(430.8, 49.8), 0, 0.7, 0, 1.3, 0.7, 1.5);
   keep.push({ x: 421.8, z: 50.4, r: 2.6 });
   keep.push({ x: 430.8, z: 49.8, r: 2.6 });
-  // ---- the remuda's rope corral, saddles on a rail, the grub box
-  poleFence(d, posts([[419.6, 52.9], [423.6, 52.7], [423.9, 55.4], [419.8, 55.6], [419.6, 52.9]], 2.1), { rails: [0.6, 1.1], postH: 1.4, col: 0x7c6a56 });
-  d.place(421.7, 54.2, 0.3, (m) => {
+  // ---- the remuda's rope corral, saddles on a rail, the grub box (a man's width and more from the tent: it stood
+  // against its corner, and the gap that looked like a way through stopped him dead)
+  poleFence(d, posts([[419.6, 54.4], [423.6, 54.2], [423.9, 56.9], [419.8, 57.1], [419.6, 54.4]], 2.1), { rails: [0.6, 1.1], postH: 1.4, col: 0x7c6a56 });
+  d.place(421.7, 55.7, 0.3, (m) => {
     hayBale(m, 0, 0, 0, 0.2);
     hayBale(m, 0.9, 0, 0.4, 1.2);
     m.cyl(-1.1, 0, 0.36, -0.6, 0.3, 0.26, 8, TIN, 0.5);
   });
-  keep.push({ x: 421.7, z: 54.2, r: 3 });
+  keep.push({ x: 421.7, z: 55.7, r: 3 });
   d.place(434.2, 53.6, 1.2, (m) => {
     for (const sx of [-1.2, 1.2]) tbox(m, sx, 0.5, 0, 0.1, 1.0, 0.1, WOOD.dark);
     m.rod([-1.4, 1.0, 0], [1.4, 1.0, 0], 0.06, 0.06, 5, WOOD.grey, 0);
@@ -3168,6 +2979,8 @@ function buildNeedlesCamp(d: Dresser, keep: KeepOut[]): void {
   });
   d.solid(434.2, 53.6, 1.2, g.heightAt(434.2, 53.6), 0, 0.6, 0, 1.4, 0.6, 0.12);
   keep.push({ x: 434.2, z: 53.9, r: 2.4 });
+  // (the way out of the camp to the north-east: no boulder may settle across it)
+  keep.push({ x: 440.2, z: 60.4, r: 0, hx: 1.8, hz: 6.8, yaw: Math.atan2(8, 11) });
 
   // ---- the line rider's shack at the mouth of the pocket, wired to the pole outside its door
   const LX = 431.6;

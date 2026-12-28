@@ -1,8 +1,12 @@
 // The room's river, pond and waterfall, trimmed to the zone's square.
-import { BufferAttribute, Group, Mesh, PlaneGeometry, type BufferGeometry, type Points } from 'three';
+import { BufferAttribute, Group, Mesh, PlaneGeometry, RepeatWrapping, type BufferGeometry, type Points } from 'three';
 import type { Zone } from '@engine2/sdk';
-import { fallMaterial, SPRAY, sprayMaterial, waterMaterial } from '../shaders/water.ts';
+import { fallMaterial, SPRAY, sprayMaterial } from '../shaders/water.ts';
+import { waterMaterial } from '../shaders/river.ts';
+import { pending, tex } from './cuts/gfx.ts';
+import { SHORE_TORCH } from './room/game/stillwater.ts';
 import { groundHeight, WATERFALL } from './room/world/layout.ts';
+import { Terrain } from './room/world/terrain.ts';
 import { Water } from './room/world/water.ts';
 
 const EDGE = 250;
@@ -31,7 +35,9 @@ function close(g: BufferGeometry): void {
   g.setIndex(idx);
 }
 
-export function water(zone: Zone): void {
+export async function water(zone: Zone): Promise<void> {
+  // The room's picture of the woods round its pond: once round across, and up to 34 degrees.
+  const shore = tex('tex/stillwater.webp', true, false); shore.wrapS = RepeatWrapping; await Promise.all(pending);
   const [sheet, fall] = new Water().group.children as Mesh[], spray = fall.children[0] as Points, g = sheet.geometry, p = g.getAttribute('position'), idx = g.index!, kept: number[] = [];
   for (let t = 0; t < idx.count; t += 3) {
     const v = [0, 1, 2].map((k) => idx.getX(t + k));
@@ -39,7 +45,7 @@ export function water(zone: Zone): void {
   }
   g.setIndex(kept); close(g);
   zone.part('water', (part) => {
-    const river = new Mesh(g, waterMaterial({ x: WATERFALL.bottom[0], z: WATERFALL.bottom[1], wide: WATERFALL.width })), falls = new Mesh(fall.geometry, fallMaterial());
+    const river = new Mesh(g, waterMaterial({ x: WATERFALL.bottom[0], z: WATERFALL.bottom[1], wide: WATERFALL.width }, { shore, torch: [SHORE_TORCH.x, Terrain.heightAt(SHORE_TORCH.x, SHORE_TORCH.z) + 0.674, SHORE_TORCH.z] })), falls = new Mesh(fall.geometry, fallMaterial());
     river.name = 'river'; falls.name = 'waterfall';
     part.add(river, falls);
   });

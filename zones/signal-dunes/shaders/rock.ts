@@ -3,28 +3,43 @@ import type { Color, Texture } from 'three';
 import { surface, wgsl, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { AMBS, LIGHT, SUNC, TRI } from './common.ts';
 
+/** Place and normal in the frame of a stone that carries its beds with it. */
+const TURNED = (nrm: string): string => `let c = cos($yaw); let s0 = sin($yaw); let rel = p.pos - vec3f($atX, $atY, $atZ); let up = ${nrm};
+  let tp = vec3f(c * rel.x - s0 * rel.z, rel.y, s0 * rel.x + c * rel.z); let n = vec3f(c * up.x - s0 * up.z, up.y, s0 * up.x + c * up.z);`;
+
 /** What the beds and joints do far away, where only the colours at the points are known. The place is bent as below, or the cracks would move where the one takes over from the other. */
-const FAR = (name: string): string => /* wgsl */ `
+const FAR = (name: string, own: boolean): string => /* wgsl */ `
 fn far_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Far {
-  let n = p.nrm; let tp = p.pos; let t = ${name}_two(n, 5.0); let steep = 1.0 - abs(n.y); let on = smoothstep(0.18, 0.42, steep);
+  ${own ? TURNED('p.nrm') : 'let n = p.nrm; let tp = p.pos;'} let t = ${name}_two(n, 5.0); let steep = 1.0 - abs(n.y); let on = smoothstep(0.18, 0.42, steep);
   let nLo = ${name}_tri(p, m, t, tp, 0.017); let nMid = ${name}_tri(p, m, t, tp, 0.066);
-  let sy = (tp.y + dot(tp.xz, vec2f(0.034, 0.019)) + (nMid.b - 0.5) * 0.71 + (${name}_n(p, m, tp.xz * 0.021, p.ddx_pos.xz * 0.021, p.ddy_pos.xz * 0.021).r - 0.5) * 3.6) * $strata;
+  ${own ? 'let st = $strata;' : 'let red = tp.x > 100.0 && tp.z < 125.0 && (tp.z > -140.0 || tp.x > 249.0); let st = select(1.2, 1.0, red);'}
+  let sy = (tp.y + dot(tp.xz, vec2f(0.034, 0.019)) + (nMid.b - 0.5) * 0.71 + (${name}_n(p, m, tp.xz * 0.021, p.ddx_pos.xz * 0.021, p.ddy_pos.xz * 0.021).r - 0.5) * 3.6) * st;
   let bed = vec3f(tp.x, sy, tp.z); let vein = (nLo.rgb - 0.5) * vec3f(6.67, 1.84, 5.03) + (nMid.brg - 0.5) * vec3f(0.91, 0.25, 0.75);
   let s1 = vec3f(0.024, 0.030, 0.024); let s2 = vec3f(0.083, 0.106, 0.083);
   let main = ${name}_bed(p, m, t, n, (bed + vein) * s1, s1); let chip = ${name}_bed(p, m, t, n, (bed + vein * 0.34) * s2 + 0.37, s2);
-  let lichen = 0.97 + (mix(main.tone.y, chip.tone.y, 0.42) - 0.5) * 1.32 + (chip.tone.y - 0.54) * 0.51; let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 - 0.10, 0.06, 1.0);
-  // 1.33 is the mean of this over the picture. Three quarters of what a point keeps as glow is sun.
-  let dark = max(0.25, lichen) * (0.49 + 0.62 * cavity) * (0.42 + 0.72 * smoothstep(0.21, 0.91, cavity)) / 1.33;
-  return Far((main.slope * 0.94 + chip.slope * 0.64) * ((0.48 + 0.42 * steep) * on), vec3f(mix(1.0, dark, on)), 0.75);
+  let lichen = 0.97 + (mix(main.tone.y, chip.tone.y, 0.42) - 0.5) * 1.32 + (chip.tone.y - 0.54) * 0.51; let cavity = clamp(main.tone.x * 0.78 + chip.tone.x * 0.41 - 0.17, 0.06, 1.0);
+  // The points hold next to nothing of the beds' colour and the dark streaks, so both are here, over their mean. This is 1 on average.
+  let ux = vec2f(p.ddx_pos.y, 0.0) * st; let uy = vec2f(p.ddy_pos.y, 0.0) * st;
+  let band = smoothstep(0.245, 0.754, 0.55 * ${name}_n(p, m, vec2f(sy * 0.018, 0.31), ux * 0.018, uy * 0.018).r + 0.45 * ${name}_n(p, m, vec2f(sy * 0.074, 0.57), ux * 0.074, uy * 0.074).g + 0.29 * (nMid.r - 0.5) + 0.19 * (nLo.g - 0.5));
+  let ds = vec2f(0.17, 0.011); let side = select(2, 0, abs(n.x) > abs(n.z)); let run = smoothstep(0.53, 0.82, ${name}_n(p, m, ${name}_flat(side, tp) * ds, ${name}_flat(side, p.ddx_pos) * ds, ${name}_flat(side, p.ddy_pos) * ds).a + (nMid.a - 0.5) * 0.26) * steep;
+  let paint = mix(${own ? 'vec3f(0.617, 0.637, 0.704), vec3f(2.87, 2.783, 2.472)' : 'select(vec3f(0.813, 0.794, 0.781), vec3f(0.73, 0.704, 0.752), red), select(vec3f(1.911, 2.016, 2.086), vec3f(2.321, 2.458, 2.211), red)'}, band) * (vec3f(1.028, 1.025, 1.019) - run * vec3f(0.617, 0.543, 0.408));
+  // Far away a joint is narrower than a pixel and the light in it is lost: the cracks and the bend get deeper with the pixel's size.
+  let more = min(1.9 + 4.0 * min(length(p.ddx_pos), length(p.ddy_pos)), 4.0);
+  let dark = paint * (max(0.25, lichen) / 1.07 * pow((0.49 + 0.62 * cavity) * (0.42 + 0.72 * smoothstep(0.21, 0.91, cavity)) / 1.2, more));
+  let bend = (main.slope * 0.94 + chip.slope * 0.64) * ((0.48 + 0.42 * steep) * on * more);
+  return Far(${own ? 'vec3f(c * bend.x + s0 * bend.z, bend.y, c * bend.z - s0 * bend.x)' : 'bend'}, mix(vec3f(1.0), dark, on), 0.75);
 }`;
 
-/** The red and the tan rock are most of what stands far off, and their beds lie at other heights. */
-const KEPT: Record<number, string> = { 1: 'red', 1.2: 'tan' };
+/**
+ * A zone has two such looks. The Sleeper has one, and all other rock the other: only the height of the beds tells the red rock from the tan, and
+ * nearly all of the red stands in one block in the east. There and on the cut face south of it the look takes its beds, elsewhere the tan's.
+ */
+const KEPT: Record<number, string> = { 1: 'rock', 1.2: 'rock' };
 
 /** `own` stone carries its beds with it, as the Sleeper's do: its extra numbers are where its texture lies, less where it stands. */
 const make = (name: string, own: boolean, toll = false): Shader => wgsl({
-  name, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds', ...(toll ? ['toll'] : [])], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
-  code: /* wgsl */ `${LIGHT(name)}${TRI(name, true)}${own ? '' : FAR(name)}
+  name, matt: { far: 1.1875 }, params: { dark: '#70503f', light: '#be906b', dust: '#d19e70', strata: 1, dustAmount: 0.8, facet: 0.22, ...(own ? { atX: 0, atY: 0, atZ: 0, yaw: 0 } : {}) }, textures: ['noise', 'beds', ...(toll ? ['toll'] : [])], extra: own ? ['aOff', 'aDust'] : ['aDust', 'aHollow'],
+  code: /* wgsl */ `${LIGHT(name)}${TRI(name, true)}${FAR(name, own)}
 fn ${name}_n(p: PixelIn, m: MaterialRow, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { return ws_tex(m, $noise, uv, dx, dy); }
 fn ${name}_slope(axis: i32, t: vec2f) -> vec3f { return select(select(vec3f(t.x, t.y, 0.0), vec3f(t.x, 0.0, t.y), axis == 1), vec3f(0.0, t.y, t.x), axis == 0); }
 struct ${name}_Bed { slope: vec3f, tone: vec2f }
@@ -81,5 +96,7 @@ ${toll ? `  // The raiders' toll painted on both walls of the Red Gate. The pigm
 });
 export const rock = make('dunes_rock', false), stone = make('dunes_sleeper', true), painted = make('dunes_toll', false, true);
 export interface RockSettings { dark: Color; light: Color; dust: Color; strata: number; dustAmount: number; facet: number }
-export const rockMaterial = (name: string, s: RockSettings, maps: { noise: Texture; beds: Texture }, double: boolean, own?: { atX: number; atY: number; atZ: number; yaw: number }, toll?: Texture): SurfaceMaterial =>
-  surface(own ? stone : toll ? painted : rock, { ...s, noise: maps.noise, beds: maps.beds, ...own, ...(toll ? { toll } : {}) } as any, { name, ...(double ? { side: 'double' as const } : {}), ...(!own && KEPT[s.strata] ? { far: { look: KEPT[s.strata], turns: { noise: 0.017, beds: 0.024 } } } : {}) });
+export const rockMaterial = (name: string, s: RockSettings, maps: { noise: Texture; beds: Texture }, double: boolean, own?: { atX: number; atY: number; atZ: number; yaw: number; kept: boolean }, toll?: Texture): SurfaceMaterial => {
+  const { kept, ...stands } = own ?? {}, look = own ? (kept ? 'sleeper' : undefined) : KEPT[s.strata];
+  return surface(own ? stone : toll ? painted : rock, { ...s, noise: maps.noise, beds: maps.beds, ...stands, ...(toll ? { toll } : {}) } as any, { name, ...(double ? { side: 'double' as const } : {}), ...(look ? { far: { look, turns: { noise: 0.017, beds: 0.024 } } } : {}) });
+};

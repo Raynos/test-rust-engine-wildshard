@@ -3,16 +3,21 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Chrome, sleep } from '../../../tools/flight/src/chrome.ts';
+import { HOUR } from '../shaders/common.ts';
 import { serveRoom } from './serve-room.ts';
 
-const [dist, out, only = 'all', hour = '17'] = process.argv.slice(2);
+const [dist, out, only = 'all', hour = String(HOUR)] = process.argv.slice(2);
 const cameras = JSON.parse(readFileSync(process.env.CAMERAS ?? new URL('room-cameras.json', import.meta.url), 'utf8'));
 const { port, close } = await serveRoom(dist);
+// Each picture at each of SIZES, as PNG, with the size in its name. SIZES= (empty) gives one JPEG of 1280 x 720.
+const sizes = (process.env.SIZES ?? '3456x2234,1920x1080').split(',').filter(Boolean).map((s) => s.split('x').map(Number));
 mkdirSync(out, { recursive: true });
 
 // Clear weather, no fights, no talk, no screen furniture, and no hole cut through the trees to the hidden rider.
 const STAGE = `(() => {
   const g = __game, s = document.createElement('style'); s.textContent = '#ui{opacity:0!important}'; document.head.append(s);
+  // Under load the room draws fewer pixels, down to 0.55 of its size. Not in a picture to compare with.
+  g.engine.dynamicRes = false; g.engine.renderScale = 1; g.engine.buildTargets();
   g.menus.close(); g.combat.enc.clear(); g.combat.enc.scan = () => {}; g.weather.force('clear', { x: 0, z: 0, r: 10 }, 1e9); g.world.sky.rate = 0;
   let u = null; g.world.flora.group.traverse((o) => { if (!u && o.material?.uniforms?.uFocus) u = o.material.uniforms.uFocus; });
   if (u) { const v = u.value, set = v.set.bind(v); v.set = (x, y, z) => set(x, y, z, 0); v.w = 0; }
@@ -36,8 +41,11 @@ try {
     })()`;
     for (const until = Date.now() + 6000; Date.now() < until;) { await chrome.evaluate(hold); await sleep(60); }
     const seen = await chrome.evaluate(`(() => { const e = __game.engine, c = e.camera; let u = null; e.scene.traverse((o) => { u ??= o.material?.uniforms?.uCloud?.value; }); return JSON.stringify({ cloud: u?.toArray().map((v) => +v.toFixed(3)), weather: +__game.weather.cloud.toFixed(3), at: c.position.toArray().map((v) => +v.toFixed(1)), fov: +c.fov.toFixed(1), hour: __game.world.sky.hour, calls: e.drawCalls, triangles: e.triangles }); })()`);
-    const { data } = await chrome.send('Page.captureScreenshot', { format: 'jpeg', quality: 92 });
-    writeFileSync(join(out, `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen);
+    for (const size of sizes.length ? sizes : [null]) {
+      if (size) { await chrome.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false }); for (const until = Date.now() + 2500; Date.now() < until;) { await chrome.evaluate(hold); await sleep(60); } }
+      const { data } = await chrome.send('Page.captureScreenshot', size ? { format: 'png' } : { format: 'jpeg', quality: 92 });
+      writeFileSync(join(out, size ? `${name}-${size.join('x')}.png` : `${name}.jpg`), Buffer.from(data, 'base64')); console.log(name, seen, await chrome.evaluate(`(() => { const e = __game.engine; return e.quality.name + ' ' + e.sceneRT.width + 'x' + e.sceneRT.height; })()`));
+    }
   }
   if (chrome.console.length) console.log(chrome.console.slice(0, 5));
 } finally { await chrome.close(); close(); }

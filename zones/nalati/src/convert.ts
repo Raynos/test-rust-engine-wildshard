@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry. The room draws by the camera (three builds of a tree, grass in rings);
 // here every tree, rock and bush stands once, from its best build, and the engine does the rest.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Vector3, type Material, type ShaderMaterial, type Texture } from 'three';
-import { cutCards, far, kind, leaves, solid, surface, throwsShade, undergrowth, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
+import { around, cutCards, far, kind, leaves, solid, surface, throwsShade, undergrowth, type Shader, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import * as land from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
 import * as things from '../shaders/things.ts';
@@ -10,7 +10,7 @@ import { FLOWERS, bled, type Meadow } from './maps.ts';
 import { CLIFF_NAMES } from './room/world/cliffs.ts';
 import { rockKit } from './room/world/rocks.ts';
 import { rng } from './chance.ts';
-import { LAKE_Y, ROADS } from './room/world/layout.ts';
+import { LAKE, LAKE_Y, ROADS } from './room/world/layout.ts';
 import { DAY } from '../shaders/common.ts';
 import { roomGrade } from './grade.ts';
 import { halved } from './far-cards.ts';
@@ -24,12 +24,12 @@ type Settings = Record<string, any>;
 const LEAVES: Record<string, { gone: number; thin: number }> = {
   ...Object.fromEntries(['fern', 'herb', 'reeds', 'ledge grass', 'fallen blocks'].map((name) => [name, { thin: 250, gone: 500 }])),
 };
-/** A full crown and its trunk leave between these distances. The room's own far tree, crossed cards cut along their picture, stands inside them from the start. The shader hides it only
- *  as near as the engine runs a zone's shaders on every screen (27 m at least detail): further off it draws painted points, and what hides there shows.
- *  The cook closes its cards to a shape of four triangles, a spruce's by 2 km and a broad tree's by 4, so it never has to leave. */
-const FULL = { thin: 180, gone: 430 }, FAR_SHOWN = 24;
-/** A full cliff leaves, and how many points the plain one has that stays. */
-const CLIFF = { thin: 250, gone: 500 }, PLAIN = 140, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
+/** Up to where the room draws the full tree (world/flora.ts `stand`): past that it has crossed cards with the tree's own side view, here `far trees`. That view has a trunk and
+ *  boughs painted in, so a card inside a full tree shows as brown boards. The shader hides the cards as far as the full tree stands, and each tree changes over by itself.
+ *  With less detail on, the engine runs no zone's shaders past 27 m or more, and there the cards show inside the tree. The cook closes them to four triangles, so they never leave. */
+const TO: Record<string, number> = { spruce: 95, poplar: 90, elm: 150 }, whole = (tree: string): { shown: number; thin: number; gone: number } => { void TO[tree]; return { shown: 24, thin: 180, gone: 430 }; };   // as before N1: without the engine's `from`, nearer ones leave gaps
+/** The same for the walls and the scree (world/cliffs.ts: `midIn`), whose far build is the room's own. */
+const WALL = { shown: 24, thin: 250, gone: 500 }, ROCK = { thin: 130, gone: 300 }, ROCK_LAST = { thin: 600, gone: 1100 };
 const HALF = 250, f32 = (n: number): Float32Array => new Float32Array(n);
 export interface Report { [what: string]: { shapes: number; copies: number; triangles: number } }
 
@@ -57,6 +57,7 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     if (!m) made.set(key, (m = surface(s, { ...Object.fromEntries(s.textures.filter((t) => t in T && !(t in settings)).map((t) => [t, T[t as keyof typeof T]])), ...settings } as any, look as any)));
     return m;
   };
+  const last: (() => void)[] = [];
   const add = (name: string, g: BufferGeometry, m: Material): Mesh => { const mesh = new Mesh(g, m); mesh.name = name; world.add(mesh); tell(name, g.index!.count / 3, 1); return mesh; };
   const inside = (x: number, z: number, by = 0): boolean => Math.abs(x) < HALF - by && Math.abs(z) < HALF - by;
   const copies = (name: string, g: BufferGeometry, m: Material, at: readonly Matrix4[], tint?: (i: number, c: Color) => Color): InstancedMesh | null => {
@@ -82,19 +83,19 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
       return c.setRGB(v * (1 + .12 * q), v, v * (1 - .2 * q));
     };
     const crown = leaves(plain(leaf, 'aColor', ['uv', 'aTree']), { islands: true });
-    const look = (more: Settings): SurfaceMaterial => material(plants.leaf, { base: cut[tree.atlas], detail: map(`${tree.atlas}_nrm`), bend, ...more, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 });
+    const look = (more: Settings): SurfaceMaterial => material(more.shown ? plants.far_leaf : plants.leaf, { base: cut[tree.atlas], detail: map(`${tree.atlas}_nrm`), bend, ...more, ...(conifer ? { thin: .3, wrap: .45, limb: .05, flutter: .012, snowy: 1 } : { thin: .75, wrap: .5, limb: .09, flutter: .03 }) }, { side: 'double', alpha: 'mask', cutoff: .42 });
     const m = copies('leaves', crown, look({}), at, tint);
     if (m) kind(m, 'tree');
     const b = copies('wood', plain(wood, 'aColor', ['uv', 'aTree']), material(plants.bark, { base: map(`bark_${tree.bark}_base`), detail: map(`bark_${tree.bark}_nrm`), bend, limb: conifer ? .05 : .09 }), at, tint);
     if (b) kind(b, 'tree');
     if (!m || !b) return;
-    far(m, 'none', FULL); far(b, 'none', FULL);
-    const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown: FAR_SHOWN })), at, tint);
+    const { shown, ...go } = whole(name); far(m, 'none', go); far(b, 'none', go);
+    const cards = plain(tree.levels[2].leaf, 'aColor', ['uv', 'aTree']), rest = copies('far trees', leaves(conifer ? cards : halved(cards), { islands: true }), cutCards(look({ shown })), at, tint);
     if (rest) throwsShade(kind(rest, 'tree'), false);
   });
   // ---- reeds and lying rocks ----
   copies('reeds', plain((S[6].chunks[0].hi[0] ?? S[6].chunks[0].lo[0]).geometry, 'aColor', ['aData']), material(things.paint, { sway: .16, wrap: .7, sheen: .35, brush: 0 }, { side: 'double' }), matrices(S[6]));
-  const kit = rockKit()!, stone = material(land.rock), rocky = new Map<string, BufferGeometry>();
+  const kit = rockKit()!, WET = w.cliffs.sets[0].near.material.uniforms, fallen = { wetTop: WET.uWetTop.value.toArray() as number[], wetFoot: WET.uWetFoot.value.toArray() as number[] }, stone = material(land.rock, fallen), loose = material(land.rock, { ...fallen, joints: 0 }), rocky = new Map<string, BufferGeometry>();
   const rock = (name: string): BufferGeometry => { let g = rocky.get(name); if (!g) { const k = (kit as any)[name]; rocky.set(name, (g = plain(k.near ?? k.mid, 'aColor'))); } return g; };
   for (const v of [0, 1, 2]) {      // boulders, slabs and blocks
     const full = rockOf(S[7 + v]), at = matrices(S[7 + v]), rocks = copies('rocks', full, stone, at);
@@ -110,27 +111,30 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
   }
   // ---- cliffs, scree, fallen blocks, the crag, and grass on the ledges ----
   // Half of every wall is inside the hill, a different half each time: copies buried alike share a mesh without that part.
-  const whole = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
+  const all = !!process.env.NALATI_WHOLE, height = (x: number, z: number): number => (inside(x, z, 1) ? w.zone.heightAt(x, z) : -Infinity);   // (no ground past the edge to hide anything)
   // They have no backs. Those that stand along the zone's edge are seen from the road behind them as well.
-  const both = material(land.rock, {}, { side: 'double' }), RIM = 16;
+  const RIM = 16;
   for (const s of w.cliffs.sets) for (const rim of [false, true]) {
     const list = s.places.map((p: any) => p.m).filter((m: Matrix4) => inside(m.elements[12], m.elements[14]) && inside(m.elements[12], m.elements[14], RIM) !== rim);
     const wall = CLIFF_NAMES.some(name => s.near.geometry === kit[name]?.near);
-    if (list.length) for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, whole ? 0 : rim ? 4 : 8, height)) {
-      const full = copies('cliffs', g, rim ? both : stone, at);
+    if (!list.length) continue;
+    const kindOf = wall ? { ...fallen } : { ...fallen, joints: 0 }, sides = rim ? { side: 'double' } : {};
+    for (const { g, at } of unburied(plain(s.near.geometry, 'aColor'), list, all ? 0 : rim ? 4 : 8, height)) {
+      const full = copies('cliffs', g, material(land.rock, kindOf, sides), at);
       if (full && wall) kind(full, 'rock');
-      if (!full) continue;
-      // A cliff leaves, and a plain rock stays in its place.
-      far(full, 'none', CLIFF); const rest = copies('far cliffs', await plainRock(g, PLAIN), rim ? both : stone, at); if (rest) throwsShade(rest, false);
+      if (full) far(full, 'none', WALL);
     }
+    // Past that the room has a plain build at the very same places, 140 triangles a wall. The shader hides it as far as the full one stands.
+    const rest = copies('far cliffs', plain(s.far.geometry, 'aColor'), material(land.rock, { ...kindOf, shown: WALL.shown }, { ...sides, alpha: 'mask', cutoff: .5 }), list); if (rest) throwsShade(rest, false);
   }
   // (the room never draws these from more than its middle build)
-  copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), stone, w.cliffs.talusAt.map((t: any) => t.m));
+  copies('fallen blocks', plain((kit as any).block.mid, 'aColor'), loose, w.cliffs.talusAt.map((t: any) => t.m));
   const crag = w.cliffs.crag, peak = add('crag', plain(crag.full ?? crag.blocks, 'aColor'), material(land.rock, { granite: 1 })); peak.position.copy(crag.mesh.position);
   const tufts = copies('ledge grass', tuft(plain(kit.tuft!.mid, 'aColor')), material(plants.grass, {}, { side: 'double' }), w.cliffs.tuftAt.map((t: any) => t.m)); if (tufts) undergrowth(tufts);
   function tuft(g: BufferGeometry): BufferGeometry {
     const c = g.attributes.color as BufferAttribute;
     for (let i = 0; i < c.count; i++) { const t = c.getY(i), k = Math.min(1, t / .9); c.setXYZW(i, 3 * (.025 + .12 * k), 3 * (.036 + .16 * k), 3 * (.012 + .03 * k), t); }
+    g.setAttribute('aBlade', new BufferAttribute(f32(c.count * 4), 4));   // (its shader is the meadow's, which reads these there only)
     return g;
   }
   // ---- bushes ----
@@ -223,11 +227,15 @@ export async function convert(room: Room, zone: Zone, maps: Meadow, world: Objec
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2));
     g.setAttribute(mode === 2 ? 'aDown' : 'aDepth', new BufferAttribute(Float32Array.from(extra), mode === 2 ? 1 : 3)); g.setIndex(index.length ? index : [...(o.geometry.index!.array as ArrayLike<number> as number[])]); if (mode === 0) g.setAttribute('normal', new BufferAttribute(Float32Array.from(pos, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); else g.computeVertexNormals();
-    add('water', g, material(mode === 2 ? land.fall : land.water, mode === 2 ? {} : { ...set, brook: mode, shut: mode === 0 && Math.abs(src.getY(0) - LAKE_Y) < .5 ? 1 : 0 }, { alpha: 'blend', side: 'double' }));
+    const look = { alpha: 'blend', side: 'double' }; if (mode === 2) { add('water', g, material(land.fall, {}, look)); return; }
+    if (mode !== 0 || Math.abs(src.getY(0) - LAKE_Y) >= .5) { add('water', g, material(land.water, { ...set, brook: mode, bank: T.noise }, look)); return; }
+    // The cirque lake is made last, since it mirrors what stands round it.
+    last.push(() => { zone.scene.updateMatrixWorld(true); const { picture: bank, wall, tall } = around(zone, zone.scene, { name: 'the bank of the lake', from: [LAKE.x, LAKE_Y + .1, LAKE.z], radius: LAKE.r + 9, low: LAKE_Y, high: LAKE_Y + 44, width: 1024, height: 256, leave: (m) => /water|^solid/.test(m.name) }); add('water', g, material(land.water, { ...set, brook: 0, shut: 1, bank, wall, tall }, look)); });
   }
 
   vapours(zone, barrow, room, material, (g, m) => tell('smoke and fire', g.index!.count / 3, 1));
-  meadowPlants(zone, maps, material(plants.grass, {}, { side: 'double' }));
+  for (const make of last) make();
+  meadowPlants(zone, maps, material);
   return report;
 }
 const fract = (v: number): number => v - Math.floor(v);
@@ -275,55 +283,77 @@ function unburied(g: BufferGeometry, at: Matrix4[], groups: number, height: (x: 
 
 // ---- grass and flowers, as fields ----
 
-/** One plant from curved strips: every point has a colour (three times too bright, for the field's dark tint) and how far up it is. */
+/** One plant from strips. `own` are the four numbers its shader reads at each point, `up` how far up it is. */
 class Plant {
-  private p: number[] = []; private n: number[] = []; private c: number[] = []; private i: number[] = [];
-  blade(x: number, z: number, tall: number, wide: number, lean: number, turn: number, tone: readonly number[], tip: readonly number[], parts = 3): void {
-    const dx = Math.cos(turn), dz = Math.sin(turn), base = this.p.length / 3;
-    for (let k = 0; k <= parts; k++) {
-      const t = k / parts, w = wide * (.1 + .9 * Math.min(1, t / .3)) * (1 - Math.max(0, (t - .4) / .6) ** 1.5), out = lean * tall * t * t, y = tall * (t - .35 * Math.min(1, lean * lean) * t * t), col = tone.map((v, q) => v + (tip[q] - v) * t);
-      for (const s of k === parts ? [0] : [-1, 1]) { this.p.push(x + dx * out - dz * w * s, y, z + dz * out + dx * w * s); this.n.push(-dx * .6, .8, -dz * .6); this.c.push(...col, t); }
-      if (k) { const a = base + (k - 1) * 2; if (k === parts) this.i.push(a, a + 1, a + 2); else this.i.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    }
-  }
-  /** A round head of petals, a little domed, so it shows from the side too. */
-  head(x: number, y: number, z: number, r: number, petals: number, tone: readonly number[], heart: readonly number[]): void {
-    const mid = this.p.length / 3; this.p.push(x, y, z); this.n.push(0, 1, 0); this.c.push(...heart, 1);
-    for (let k = 0; k < petals * 2; k++) { const a = k / petals * Math.PI, q = k % 2 ? r * .55 : r; this.p.push(x + Math.cos(a) * q, y - q * .45, z + Math.sin(a) * q); this.n.push(0, 1, 0); this.c.push(...tone, 1); this.i.push(mid, mid + 1 + (k + 1) % (petals * 2), mid + 1 + k); }
-  }
-  mesh(m: Material, name: string): Mesh {
+  private p: number[] = []; private n: number[] = []; private c: number[] = []; private e: number[] = []; private i: number[] = [];
+  point(x: number, y: number, z: number, n: readonly number[], up: number, own: readonly number[]): number { this.p.push(x, y, z); this.n.push(...n); this.c.push(1, 1, 1, up); this.e.push(...own); return this.p.length / 3 - 1; }
+  /** Two sides, point by point from the foot up; one point at the end closes it. */
+  strip(rows: readonly (readonly number[])[]): void { for (let k = 1; k < rows.length; k++) { const [a, b] = rows[k - 1], [c, d] = rows[k]; this.i.push(a, b, c); if (d !== undefined) this.i.push(b, d, c); } }
+  fan(mid: number, rim: readonly number[]): void { rim.forEach((v, k) => this.i.push(mid, v, rim[(k + 1) % rim.length])); }
+  mesh(m: Material, name: string, extra: string): Mesh {
     const g = new BufferGeometry(), put = (k: string, a: number[], n: number): void => void g.setAttribute(k, new BufferAttribute(Float32Array.from(a), n));
-    put('position', this.p, 3); put('normal', this.n, 3); put('color', this.c, 4); g.setIndex(this.i); g.name = name;
+    put('position', this.p, 3); put('normal', this.n, 3); put('color', this.c, 4); put(extra, this.e, 4); g.setIndex(this.i); g.name = name;
     const mesh = new Mesh(g, m); mesh.name = name; return mesh;
   }
 }
-/** Blades to a clump, and clumps to a square metre: the room has 150 blades a square metre near the eye. */
-const BLADES = 9, CLUMPS = 18, REACH = 120;
-function meadowPlants(zone: Zone, maps: Meadow, m: Material): void {
-  const r = rng('meadow'), pick = (a: number, b: number): number => a + r() * (b - a);
-  // A plant is drawn at its height, its width with it, so short grass and tall grass are two plants: `real` is the height each is made for.
-  const clump = (k: number, real: number, tall: boolean): Mesh => {
-    const plant = new Plant(), way = pick(0, 6.28), hue = (k + .5) / 5;
-    for (let i = 0; i < BLADES; i++) {
-      // A fan: each blade is rooted on the side it leans to, the long ones outermost. Yellow-green to blue-green by the clump, a few gone to straw.
-      const out = r(), a = i / BLADES * 6.28 + pick(-.4, .4), d = .19 / real * Math.sqrt(out), straw = r() < (tall ? .16 : .05), v = pick(.8, 1.15), broad = r() ** 3;
-      const tone = (straw ? [1.5, 1.1, 1.0] : [1.1 - .26 * hue, 1.02 - .04 * hue, .74 + .36 * hue]).map((x) => x * v), tip = straw ? tone.map((x) => x * 1.2) : [tone[0] * 1.3 + .1, tone[1] * 1.24 + .1, tone[2] * .92];
-      plant.blade(Math.cos(a) * d, Math.sin(a) * d, tall ? 1.16 - out * .46 : .85 + out * .7, .019 * (.7 + 1.0 * broad) * (tall ? .75 : 1) / real, (tall ? .3 : .45) + out * (tall ? .4 : .65), r() < .75 ? a + pick(-.3, .3) : way, tone, tip, tall ? 4 : 3);
+/**
+ * The room's two rings (world/grass.ts, GRASS_LODS): fine blades thick to 7 to 11 m, then a few broad ones to 44 to 60 m, where the ground's own colour takes over. Both grow
+ * wider with distance, which the shader does. `near` is thinned out by the engine; the far ring's plants hide in the near one by themselves.
+ */
+const RINGS = [{ name: '', perM2: 150 / 8, whole: 8, reach: 11, wide: .012, spread: .19, blades: 8, parts: 4, from: 0 }, { name: 'far ', perM2: 22 / 7, whole: 48, reach: 60, wide: .03, spread: .22, blades: 7, parts: 2, from: 1 }];
+/** Flowers to a square metre in the near ring, and the far ring's share of them. */
+const HEADS = 12;
+function meadowPlants(zone: Zone, maps: Meadow, material: (s: Shader, settings?: Settings, look?: object) => SurfaceMaterial): void {
+  const r = rng('meadow'), pick = (a: number, b: number): number => a + r() * (b - a), smooth = (a: number, b: number, x: number): number => { const v = Math.min(1, Math.max(0, (x - a) / (b - a))); return v * v * (3 - 2 * v); };
+  // A plant is drawn at its height, its spread with it, so short grass and tall grass are two plants: `real` is the height each is made for.
+  const clump = (ring: typeof RINGS[number], real: number, tall: boolean, m: Material): Mesh => {
+    const plant = new Plant();
+    for (let i = 0; i < ring.blades; i++) {
+      // A fan: each blade is rooted on the side it leans to, the long ones outermost and lowest.
+      const out = (i * .618 + r() * .3) % 1, a = i / ring.blades * 6.283 + pick(-.4, .4), dx = Math.cos(a), dz = Math.sin(a), root = ring.spread / real * (.25 + .75 * out) * pick(.8, 1.2), high = tall ? 1.16 - out * .46 : .68 + out * .64, own = r();
+      const lean = (.12 + out * .4) * (tall ? .62 : 1), half = ring.wide * (.75 + own * .6) * (tall ? .93 : 1) * (.65 + .95 * r() ** 3), rows: number[][] = [];
+      for (let k = 0; k <= ring.parts; k++) {
+        const t = k / ring.parts, w = half * (.03 + .97 * smooth(0, .3, t)) * (1 - smooth(.4, 1, t) ** 1.5), go = root + lean * high * t ** (1.7 + .6 * out) * (1 + .28 * out), y = high * (t - .5 * lean * lean * t * t - .2 * out * t ** 3);
+        rows.push((k === ring.parts ? [0] : [-1, 1]).map((s) => plant.point(dx * go - dz * w * s / real, y, dz * go + dx * w * s / real, [-dx * .6, .8, -dz * .6], t, [w * s, y, own, out])));
+      }
+      plant.strip(rows);
     }
-    return plant.mesh(m, `${tall ? 'tall ' : ''}grass ${k}`);
+    return plant.mesh(m, `${ring.name}${tall ? 'tall ' : ''}grass`, 'aBlade');
   };
-  const share = (x: number, z: number): number => { const v = Math.min(1, Math.max(0, (maps.wild(x, z) - .35) / .3)); return v * v * (3 - 2 * v); }, tint = (x: number, z: number): [number, number, number] => maps.blade(x, z).map((v) => v * 3) as [number, number, number];
-  for (const tall of [false, true]) {
-    const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1;
-    zone.field(tall ? 'tall grass' : 'grass', [0, 1, 2, 3].map((k) => clump(k, tall ? 1 : .42, tall)), {
-      perM2: CLUMPS, reach: REACH, size: [LOW, HIGH], step: 1, upright: .7, tint,
+  const share = (x: number, z: number): number => smooth(.35, .65, maps.wild(x, z)), tint = (x: number, z: number): [number, number, number] => maps.blade(x, z).map((v) => v * 3) as [number, number, number];
+  for (const ring of RINGS) for (const tall of [false, true]) {
+    const LOW = tall ? .3 : .1, HIGH = tall ? 1.7 : 1, m = material(plants.grass, { kind: tall ? 2 : 1, from: ring.from }, { side: 'double' });
+    zone.field(`${ring.name}${tall ? 'tall grass' : 'grass'}`, [0, 1, 2, 3].map(() => clump(ring, tall ? 1 : .42, tall, m)), {
+      // (the far ring's tall grass has a map each 2 m, as the seed stalks below)
+      perM2: ring.perM2, whole: ring.whole, reach: ring.reach, size: [LOW, HIGH], step: tall && ring.from ? 2 : 1, upright: .7, tint,
       density: (x, z) => (maps.cover(x, z) - .19) / .3 * (tall ? share(x, z) : 1 - share(x, z)), tall: (x, z) => (maps.tall(x, z) - LOW) / (HIGH - LOW),
     });
   }
-  // Heads this wide in metres, on a stalk made for .5 m.
-  const SIZE = [.036, .042, .046, .056, .04, .038], PETALS = [5, 5, 9, 4, 5, 3];
-  FLOWERS.forEach((colour, k) => {
-    const plant = (): Mesh => { const f = new Plant(), h = pick(.95, 1.15), t = colour.map((v) => v * 3); f.blade(0, 0, h, .006, .15, pick(0, 6.28), [.2, .45, .12], [.3, .6, .2], 2); f.head(.13, h * .95, 0, SIZE[k] * 2, PETALS[k], t, k === 3 ? [.15, .12, .1] : [2.4, 1.1, .1]); return f.mesh(m, `flower ${k}`); };
-    zone.field(`flowers ${k}`, [plant(), plant()], { perM2: 12, reach: 110, size: [.25, 1.3], step: 1, density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return kindOf === k ? thick * 1.2 : 0; }, tall: (x, z) => (maps.tall(x, z) * 1.15 + .06 - .25) / 1.05 });
+  // Flowers and stalks gone to seed: flat shapes that the shader stands up before the eye, each on its bent stalk, as the room does. aPart: across, up, which part (0 stalk, 1 head,
+  // 2 seed stalk, 3 seed head), the point's height in the shape.
+  const PETALS = [5, 5, 13, 4, 5, 3], S = .06, up = [0, 1, 0], head = [1, 1.5].map((big) => material(plants.flower, { big }, { side: 'double' }));
+  const flower = (k: number): Mesh => {
+    const f = new Plant(), n = PETALS[k] * 4, at = (u: number, v: number): number => f.point(u * S, 1 + v * S, 0, up, 1, [u, v, 1, 1 + v * S]);
+    f.strip([[-1, 1].map((s) => f.point(s * S * .14, 0, 0, up, 0, [s * .14, 0, 0, 0])), [-1, 1].map((s) => f.point(s * S * .14, 1 - S * .6, 0, up, 1 - S, [s * .14, 1, 0, 1 - S * .6]))]);
+    f.fan(at(0, 0), Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832, q = .98 * (.5 + .5 * Math.abs(Math.cos(a * PETALS[k] * .5)) ** (k === 2 ? .6 : 2)); return at(Math.cos(a) * q, Math.sin(a) * q); }));
+    return f.mesh(head[k === 3 ? 1 : 0], `flower ${k}`, 'aPart');
+  };
+  // Where the grass is tall, a third of the flowers' places are stalks gone to seed.
+  const seeds = (x: number, z: number): number => (maps.wild(x, z) > .55 ? .35 : 0);
+  FLOWERS.forEach((colour, k) => zone.field(`flowers ${k}`, flower(k), {
+    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.1, 1.7], step: 1, tint: () => colour as [number, number, number],
+    // (one flower in ten of a drift is of another kind)
+    density: (x, z) => { const [thick, kindOf] = maps.drift(x, z); return thick * 1.2 * (kindOf === k ? .9 : .02) * (1 - seeds(x, z)); }, tall: (x, z) => (maps.tall(x, z) - .1) / 1.6,
+  }));
+  const stalk = (): Mesh => {
+    const f = new Plant(), W = .15, bow = (y: number): number => -.75 + .2 * y + .6 * smooth(.35, 1, y) ** 2, at = (x: number, y: number, part: number): number => f.point(x * W, y, 0, up, y, [x, y, part, y]);
+    f.strip([0, .3, .55, .75, .9, .945].map((y) => [at(bow(y) - .024, y, 2), at(bow(y) + .024, y, 2)]));
+    // the head hangs from the bowed tip, in steps
+    f.strip([0, .32, .36, .66, .7, 1].map((u) => { const x = .01 + .44 * u ** .7, y = .945 - .15 * u, o = .1 * (1 - .27 * Math.floor(u * 2.99)) * (1 - smooth(.86, 1, u)) * smooth(-.02, .1, u) + .02; return [at(x - .04 - .05 * (1 - u), y, 3), at(x + o, y, 3)]; }));
+    return f.mesh(head[0], 'seed stalk', 'aPart');
+  };
+  zone.field('seed stalks', stalk(), {
+    // (a map each 2 m: with 1 m here and for the far tall grass, Cratefall, Nalati, Village and Mossgate need 739 blocks of such maps at their corner, and 704 fit; so it is 691)
+    perM2: HEADS, whole: 48, reach: 60, shapes: 1, size: [.42, 1.2], step: 2, tint, density: (x, z) => seeds(x, z) * Math.min(1, Math.max(0, (maps.cover(x, z) - .36) / .3)), tall: (x, z) => maps.wild(x, z),
   });
 }

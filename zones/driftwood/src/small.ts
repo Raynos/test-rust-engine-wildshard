@@ -1,5 +1,5 @@
 // Takes the small loose pieces out of a merged shape and puts them in blocks. Such blocks are gone at 500 m, where a piece is a pixel or two. The room does the same: it draws no small thing further than 60 to 320 m.
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D } from 'three';
 
 /**
  * Metres across a block, and triangles in it. A block with more is halved each way, down to `LEAST` metres. Few and full blocks matter: every
@@ -36,8 +36,8 @@ function wallsOf(boxes: Map<number, number[]>, of: (t: number) => number, count:
   ids.forEach((id, i) => { const [area, n] = sums.get(root(i))!; if (area >= WALL && area >= n * WORTH) out.add(id); }); return out;
 }
 
-/** What stays in the shape, and its pieces that are no longer than `size` from corner to corner, in blocks. No piece is cut, so no slit opens. With `keepWalls`, loose pieces that make up a wall stay too. `across`: metres across a block. */
-export function apart(g: BufferGeometry, size: number, keepWalls = false, across = BLOCK): { rest: BufferGeometry; blocks: BufferGeometry[] } {
+/** What stays in the shape, and its pieces that are no longer than `size` from corner to corner, in blocks. No piece is cut, so no slit opens. With `keepWalls`, loose pieces that make up a wall stay too. `across`: metres across a block. `stays`: pieces of this box (least x y z, most x y z) stay, however small. */
+export function apart(g: BufferGeometry, size: number, keepWalls = false, across = BLOCK, stays?: (box: readonly number[]) => boolean): { rest: BufferGeometry; blocks: BufferGeometry[] } {
   const P = g.attributes.position.array as Float32Array, I = g.index!.array, count = P.length / 3, up = Int32Array.from({ length: count }, (_, i) => i), same = new Map<string, number>();
   const root = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   for (let i = 0; i < count; i++) { const k = `${Math.round(P[i * 3] * 500)} ${Math.round(P[i * 3 + 1] * 500)} ${Math.round(P[i * 3 + 2] * 500)}`, j = same.get(k); if (j === undefined) same.set(k, i); else up[root(i)] = root(j); }
@@ -50,7 +50,7 @@ export function apart(g: BufferGeometry, size: number, keepWalls = false, across
     for (const c of cubes.values()) if (c.length > FULL && across / 2 >= LEAST) cut(c, across / 2); else blocks.push(c);
   };
   const loose: number[] = [], long = (b: number[]): number => Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]), walls = !keepWalls ? new Set<number>() : wallsOf(new Map([...box].filter(([, b]) => long(b) <= size)), (r) => root(I[r]), I.length);
-  for (let t = 0; t < I.length; t += 3) { const r = root(I[t]); (long(box.get(r)!) > size || walls.has(r) ? rest : loose).push(t); }
+  for (let t = 0; t < I.length; t += 3) { const r = root(I[t]); (long(box.get(r)!) > size || walls.has(r) || stays?.(box.get(r)!) ? rest : loose).push(t); }
   cut(loose, across);
   return blocks.length ? { rest: part(g, rest), blocks: blocks.map((l) => part(g, l)) } : { rest: g, blocks: [] };
 }
@@ -63,4 +63,21 @@ export function tiles(g: BufferGeometry, across: number, over: number): BufferGe
     for (let a = Math.floor((x - over) / across); a <= Math.floor((x + over) / across); a++) for (let b = Math.floor((z - over) / across); b <= Math.floor((z + over) / across); b++) { const key = `${a} ${b}`, list = all.get(key); if (list) list.push(t); else all.set(key, [t]); }
   }
   return [...all.values()].map((l) => part(g, l));
+}
+
+/** From here on, in metres, the zone's middle is no good origin for a small thing. */
+const ASIDE = 30, PLAIN = new Matrix4();
+/**
+ * Small things leave by the distance from their origin. One that `keepShade` welded from copies in the zone's own metres has it at the zone's middle, and at
+ * Stiltwick, 240 m away, it would never be seen. It goes round its own middle here, and doesn't move. The shape has the thing's name ("thing 11 welded"), the
+ * object that of its group ("built copies welded"). Says which went, and where they stand.
+ */
+export function roundOwn(root: Object3D): string[] {
+  const went: string[] = [];
+  root.traverse((o) => {
+    const m = o as Mesh; if (!m.isMesh || (o as InstancedMesh).isInstancedMesh || !/^thing .*welded$/.test(m.geometry.name) || !m.matrix.equals(PLAIN)) return;
+    m.geometry.computeBoundingBox(); const at = m.geometry.boundingBox!.getCenter(new Vector3()); if (Math.hypot(at.x, at.z) < ASIDE) return;
+    m.geometry.translate(-at.x, -at.y, -at.z); m.position.copy(at); m.updateMatrix(); went.push(`${m.geometry.name} at ${at.toArray().map(Math.round).join(' ')}`);
+  });
+  return went;
 }

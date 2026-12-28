@@ -1,6 +1,6 @@
 # Cratefall
 
-A quarry works and its town, Brasswick, at ten past eight on a clear morning. Ported from the
+A quarry works and its town, Brasswick, at twenty past nine on a clear morning, the hour at which the room begins. Ported from the
 clean room at the commit in `source.json`; the room's code is in `src/room`, and only `zone.ts`,
 `src/*.ts`, `src/cuts` and `shaders` are this zone's own.
 
@@ -50,6 +50,9 @@ the same way. Nothing of the land was cut for it.
 - **Wet floors** mirror the lamps as streaks (`WET` in `shaders/world.ts`). Working out every lamp at every point costs too much,
   so the build lists for each 6 m of floor the twelve lamps that show most there, and the shader reads that list
   (`src/streaks.ts`, `src/patches.ts`).
+- **The lake and the lock** mirror their banks from a picture that the build paints (`around` in the kit, `src/convert.ts`).
+- **Hills, freight yard and mountains behind the rim** are a picture round the sky (`src/beyond.ts`), painted from the room's own land
+  and seen only by who is in this zone. Near hills loom a little less than in the room: neighbours stand there.
 - **Beams of daylight** in the arena and at the Benches are the room's own shapes, drawn by `beam` in `shaders/things.ts`.
 - **The bake's floors**: the vault's light is worked out for its own floor (`floorY` in `src/build-room.ts`). Without that line
   the shafts down to the arena, far below, count as its floor, and the halls go dark.
@@ -91,6 +94,11 @@ They stand there and nothing uses them yet. Read out of the running room; x, y, 
 the middle. One way. It starts at 5 m/s, gains 15 m/s² times the slope and loses 0.006 v², never
 goes under 4 m/s, and brakes over the last 16 m. It ends 2.9 m before the wire does.
 
+**Ground for the feet only**: the east band trail crosses a rib of rock at 110, 164 whose sides
+are 52 degrees steep. The room's hero climbs that, a walker here 50. `src/footing.ts` lays a sheet
+over it that is never drawn: 49.3 degrees at most, up to 36 cm over the land at the foot of the
+slopes and on the land everywhere else. The land itself is the room's.
+
 **Ladders and climbing walls**: 3.6 m/s up and 5.0 down on a ladder; 2.7 up, 3.4 down and 2.3
 sideways on a wall. The place is the foot of its middle; the side is the one you climb on.
 
@@ -126,7 +134,7 @@ points between the ends are in `PARK.rails` (`src/room/world/west/kitB.ts`).
 ## Not here
 
 People, robots, quests, weather and sound; the eye that adapts, the sun's rays round what stands
-before it, and shade in creases drawn over the finished picture; streaks of lamps on wet ground in the open; the far hills beyond the square, where the neighbours stand. The build
+before it, and shade in creases drawn over the finished picture; streaks of lamps on wet ground in the open; firs, lights and traffic beyond the square. The build
 prints the whole list.
 
 ## Its hero

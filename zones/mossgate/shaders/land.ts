@@ -1,5 +1,6 @@
 // The ground and the water.
-import { DAY, UP, hex, num, shader, v3 } from './common.ts';
+import { aroundWgsl } from '@engine2/sdk';
+import { DAY, GRAZING, UP, hex, num, shader, v3 } from './common.ts';
 
 /** `turf`, `far`: the turf's colour near and far. `lay`: road, mud, leaf litter, how deep in the wood. `low`: wash, marsh, hidden sky, broad noise. `earth`: the road's own colour, and how steep the walls are. `marks`: roots of real trunks, flowering meadow. */
 export const ground = shader({
@@ -105,9 +106,26 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // a road frays into the turf: roots bite its shoulders and tongues of grass reach in
   let shoulder = 1.0 - smoothstep(.57, .98, lay.r);
   let tongue = smoothstep(.37, .61, n2 * .65 + n1 * .35 + (n3.x - .5) * .22);
-  var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .1);
+  var road = smoothstep(.35, .6, lay.r + (n3.x - .5) * .25 + (n3.y - .5) * .16);
   road = smoothstep(.26, .78, road + shoulder * (n2 - .5) * .86) * (1.0 - shoulder * (.29 * smoothstep(.42, .66, n3.x * .43 + n2 * .57) + .67 * tongue));
   var dirt = soil.rgb * (.94 + .12 * n3.x) * mix(vec3f(1.0), vec3f(.83, .79, .84), shoulder * (1.0 - tongue));
+  if (road > 0.0 && p.dist < 140.0) {
+    // Two wheel ruts, and the darker earth at the sides of the worn crown.
+    let edge = 1.0 - smoothstep(.62, .9, lay.r);
+    dirt *= 1.0 - .26 * (1.0 - smoothstep(.02, .085, abs(lay.r + (n2 - .5) * .1 - .76))) * (1.0 - smoothstep(60.0, 140.0, p.dist)) * (.55 + .45 * n3.x);
+    dirt *= 1.0 - .12 * edge * smoothstep(.4, .6, n2);
+    if (p.dist < 110.0) {
+      // Trodden earth in patches a boot wide: ochre, a warm grey where it is packed hard, and a pale dry one.
+      let pq = w.xz * 2.7 + (@nz(m, vec2f(.8 * w.x + .6 * w.z, -.6 * w.x + .8 * w.z) * .31, f * .31).rg - .5) * 2.4;
+      let which = ws_hash2(floor(pq));
+      let off = abs(fract(pq) - .5);
+      let k = step(which, .52) * .85 * (1.0 - smoothstep(.4, .5, max(off.x, off.y))) * mix(.45, 1.0, 1.0 - smoothstep(9.0, 30.0, p.dist)) * (1.0 - smoothstep(55.0, 110.0, p.dist)) * mix(.3, 1.0, edge);
+      let light = dot(dirt, vec3f(.3, .5, .2));
+      let laid = mix(dirt, select(dirt * vec3f(1.12, 1.1, 1.0), mix(dirt, light * vec3f(1.03, .98, .93), .62) * .88, which < .3), k);
+      // Where a country has an earth of its own, only their light and dark show on it.
+      dirt = mix(laid, dirt * (dot(laid, vec3f(.3, .5, .2)) / max(light, .001)), ws_tex(m, $marks, uv, dx, dy).b);
+    }
+  }
   let pc = w.xz * 2.1;
   let ph = ws_hash2(floor(pc));
   let pd = fract(pc) - (vec2f(fract(ph * 7.3), fract(ph * 13.7)) * .6 + .2);
@@ -133,7 +151,7 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   c = mix(c, c * mix(vec3f(.33, .43, .7), vec3f(1.025, .982, .8), key), .9 * open);
   let sunny = .9 * open * smoothstep(.64, .91, n.y) * key;
   let litter = smoothstep(.08, .75, lay.b + (wash - .5) * .09);
-  let gap = (1.0 - lay.a) * key * .6;
+  let gap = (1.0 - lay.a) * key * ${num(GRAZING)};
   let swath = smoothstep(.35, .63, wash + .16 * (n2 - .5));
   c += turf * vec3f(.59, .37, .075) * (sunny * (1.0 - litter * (1.0 - gap)) * (.23 + .77 * swath));
   c *= 1.0 + vec3f(.16, .095, -.06) * (litter * gap * sunny * (.25 + .75 * swath));
@@ -178,8 +196,10 @@ fn surface_ground(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 export const FLOW = 1.2, FAST = 3.6;
 /** Ponds, the bog and the mill stream. uv: metres along and across the current, along it by the time the water takes. aDepth: how deep, murk (0 pond, 1 bog), speed. */
 export const water = shader({
-  name: 'water', uses: ['nz', 'end'], extra: ['aDepth'],
-  code: /* wgsl */ `
+  name: 'water', uses: ['nz', 'end'], textures: ['bank'], extra: ['aDepth'],
+  // mirrors: 0 nothing but the sky, 1 as the millpond and the tarn do, 2 as the pond in the hollow
+  params: { mirrors: 0, wall: [0, 0, 1, 1], tall: [0, 1, .01, 0] },
+  code: /* wgsl */ `${aroundWgsl('water', 'bank')}
 fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let f = @foot(p);
   let depth = p.extra.x;
@@ -202,7 +222,15 @@ fn surface_water(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let shelf = smoothstep(.32, .75, depth + (a.r - .5) * .24);
   var pond = mix(${hex(0x58c2b4)} * vec3f(.33, .8, .96), ${hex(0x1d5f86)} * vec3f(.78, 1.26, 1.54), shelf) * light;
   pond += sky * (.08 + gleam * .3 + .08 * fres);
-  pond = mix(pond, still, (.44 + .42 * fres + .08 * shelf) * step(speed, .1));
+  if ($mirrors > 0.0) {
+    // What stands round it, as a flat mirror shows it; the ripples push the place on the water about, not the ray, so far things stay calm.
+    let calm = 1.0 / (1.0 + p.dist * .035);
+    let bank = water_around(m, p.pos + vec3f(rip.x, 0.0, rip.y) * (.26 * calm), vec3f(-p.view.x, abs(p.view.y), -p.view.z), $wall, $tall, f / max(p.dist, .5));
+    let warm = smoothstep(.025, .16, bank.r - bank.b) * smoothstep(.11, .42, bank.r);
+    let over = vec3f(.13, .34, .71);
+    if ($mirrors > 1.5) { pond = mix(pond, mix(over, mix(bank.rgb * vec3f(.46, .68, .82), bank.rgb, warm), bank.a), .44 + .42 * fres + .08 * shelf); }
+    else { pond = mix(pond, mix(over, bank.rgb, bank.a) * vec3f(.76, .92, .99), .14 + .41 * fres + .11 * shelf); }
+  } else { pond = mix(pond, still, (.44 + .42 * fres + .08 * shelf) * step(speed, .1)); }
   // the bog: peat water, open channels of blue, and rafts of duckweed
   let dz = smoothstep(0.0, .7, depth);
   let weed = smoothstep(.56, .62, @nz(m, p.pos.xz * .045 + p.time * .0015, f * .045).r + (b.r - .5) * .12);

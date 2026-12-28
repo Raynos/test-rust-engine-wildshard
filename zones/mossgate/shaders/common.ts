@@ -5,12 +5,12 @@ import { wgsl, type WgslOptions } from '@engine2/sdk';
 
 /** The noise is drawn twice as large as the room's (src/maps.ts), which puts it a quarter of the room's 128 texels aside. Every look at it takes this off. */
 export const NOISE_ASIDE = 0.25 / 128;
-/** The room at half past eight in the morning, read from its running sky in the Hollow. Its light has no 1/pi in it. */
+/** The room at half past seven in the morning, the hour at which it begins, with the air of the Hollow. Its light has no 1/pi in it. src/hour.ts reads it from the room's sky, and the build stops if the two part. */
 export const DAY = {
-  sun: [2.5783, 2.3527, 1.8294], towards: [.684, .6032, .4101], sky: [.2548, .4426, .7518], ground: [.0818, .1261, .0376],
-  fog: [.5339, .7317, .8892], fogSun: [.9911, .9157, .7187], haze: .0015,
-  zenith: [.0254, .1945, .6929], horizon: [.5295, .7509, .9301], horizonSun: [.8488, .8808, .837], disk: [1, .9099, .7111],
-  cloudLit: [1, 1, 1], cloudShade: [.4309, .5534, .7327], cover: .42,
+  sun: [2.5584, 2.2964, 1.7316], towards: [.7902, .5191, .3257], sky: [.2479, .4298, .737], ground: [.0787, .1219, .0364],
+  fog: [.5331, .7273, .8843], fogSun: [1, .9077, .6956], haze: .0015,
+  zenith: [.0264, .2001, .6955], horizon: [.5399, .7546, .9282], horizonSun: [.8666, .8778, .7936], disk: [1, .8976, .6768],
+  cloudLit: [1, 1, 1], cloudShade: [.42, .543, .7273], cover: .42,
 } as const;
 /** The room's heights run from 0 to 500 with its gates at 250. The zone's gates are at 0. */
 export const UP = 250;
@@ -21,6 +21,8 @@ const luma = (c: V): number => c[0] * .299 + c[1] * .587 + c[2] * .114, mix = (a
 /** The air's own colour, away from the sun and towards it. */
 export const AIR = mix(mul(DAY.fog, [.31, .49, .68]), by(DAY.sky, .77), .24), WARM = by(mul(add(DAY.fogSun, by(DAY.fog, -1)), [.31, .49, .68]), .76);
 export const HAZE = DAY.haze * .83, MOST = .92;
+/** How far a low sun reaches in under the outer boughs (the room: render/look.ts `pastureLight`, with the tenth that its lamps take by day). */
+export const GRAZING = (() => { const t = Math.min(1, Math.max(0, (DAY.towards[1] - .43) / .39)); return (1 - .8 * t * t * (3 - 2 * t)) * .9; })();
 
 const n = (v: number): string => { const s = String(+v.toFixed(5)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const num = n, v3 = (v: V): string => `vec3f(${v.map(n).join(', ')})`;

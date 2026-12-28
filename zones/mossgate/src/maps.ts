@@ -36,7 +36,7 @@ export function asIs(t: Texture): Texture { t.flipY = false; return t; }
 export interface Land {
   textures: Record<'turf' | 'far' | 'lay' | 'low' | 'earth' | 'noise' | 'marks', Texture>;
   /** How likely a blade is to stand here, how lush the turf is, and the colour it takes from the ground. */
-  grass: (x: number, z: number) => { keep: number; lush: number; colour: C };
+  grass: (x: number, z: number) => { keep: number; lush: number; /** Where it stands in tussocks. */ clump: number; colour: C };
   /** Meadow flowers: how likely each of the three kinds is, how big they stand, and the colour of each. */
   flowers: (x: number, z: number) => { keep: number; big: number; kinds: [number, number, number]; petals: [C, C, C] };
 }
@@ -98,7 +98,6 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
   const earth = (x: number, z: number, p: Place): C => {
     let d = blend(DIRT_A, DIRT_B, smooth(.3, .7, p.n2) * .6 + p.n3 * .25);
     d = blend(d, times(COBBLE, .85 + .3 * p.n3), smooth(.55, .62, n(x * .23, z * .23, 2)) * .3 * p.road); d = blend(d, times(d, [1.3, 1, .68]), .75); d = times(d, 1 + .13 * smooth(.87, .98, p.road));
-    const q = n((.8 * x - .6 * z) * .31, (.6 * x + .8 * z) * .31, 0); d = times(d, .94 + .12 * q);
     const e = earthAt(p.u, p.v); d = blend(d, times(e, Math.min(1.6, Math.max(.55, (d[0] * .3 + d[1] * .5 + d[2] * .2) / .17))), e[3]);
     const shoulder = 1 - smooth(.57, .98, p.road), worn = smooth(.29, .63, p.n1 * .65 + p.n2 * .35), roots = smooth(.42, .66, p.n3 * .43 + p.n2 * .57);
     const clay = .81 + .33 * smooth(.34, .64, p.n2 * .7 + p.n1 * .3) - p.wear * (.07 + .24 * worn) - shoulder * (.07 + .11 * roots);
@@ -119,8 +118,8 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
   // a block covers half as much of the ground. Every other texel is the old one and those between are the mean, so it looks the same, a quarter of a texel aside: the shaders take that off again (`NOISE_ASIDE`).
   const small = noiseTex.image as { width: number; height: number }, wide = small.width * 2, tall = small.height * 2, fine = new Uint8Array(wide * tall * 4), raw = reader(noiseTex, true);
   for (let j = 0; j < tall; j++) for (let i = 0; i < wide; i++) raw((i / 2 + .5) / small.width, (j / 2 + .5) / small.height).forEach((v, c) => (fine[(j * wide + i) * 4 + c] = Math.round(v * 255)));
-  // Where the ground's shader strews fallen leaves and flower heads: the room's own masks, a metre a pixel.
-  const marks = new Uint8Array(S * S); for (let j = 0; j < S / 2; j++) for (let i = 0; i < S / 2; i++) { const m = maskAt((i + .5) / (S / 2), (j + .5) / (S / 2)); marks.set([byte(m[3]), byte(m[2]), 0, 255], (j * S / 2 + i) * 4); }
+  // Where the ground's shader strews fallen leaves and flower heads: the room's own masks, a metre a pixel. And how much of a road's colour is its country's.
+  const marks = new Uint8Array(S * S); for (let j = 0; j < S / 2; j++) for (let i = 0; i < S / 2; i++) { const m = maskAt((i + .5) / (S / 2), (j + .5) / (S / 2)); marks.set([byte(m[3]), byte(m[2]), byte(earthAt((i + .5) / (S / 2), (j + .5) / (S / 2))[3]), 255], (j * S / 2 + i) * 4); }
   const plants = reader(plantMask, false);
   const stands = (x: number, z: number): number => { if (Math.max(Math.abs(x), Math.abs(z)) > 249) return 0; for (const [a, b] of [[0, 0], [2.4, 0], [-2.4, 0], [0, 2.4], [0, -2.4]]) if (H.isHole(x + a, z + b)) return 0; return 1; };
   return {
@@ -128,7 +127,7 @@ export function landMaps(H: Heights, uniforms: Record<string, { value: any }>, p
     grass: (x, z) => {
       const p = place(x, z), m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.25, .6, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.6, .72, 1 - p.slope);
       const g = times(p.biome, mix(.84, 1.1, smooth(.44, .56, p.n2 * .75 + p.n1 * .45 - .08)));
-      return { keep: k * Math.min(1, p.biome[3] * 1.15), lush: p.biome[3], colour: blend(g, times(g, [1.12, 1.1, .8]), smooth(.58, .74, p.n1) * .55) };
+      return { keep: k * Math.min(1, p.biome[3] * 1.15), lush: p.biome[3], clump: smooth(.36, .7, n(x * .047, z * .047, 2) * .62 + n(x * .19, z * .19, 0) * .5), colour: blend(g, times(g, [1.12, 1.1, .8]), smooth(.58, .74, p.n1) * .55) };
     },
     flowers: (x, z) => {
       const p = place(x, z), b = p.biome, m = plants(p.u, p.v), k = stands(x, z) * (1 - smooth(.2, .5, m[0])) * (1 - smooth(.3, .7, m[1])) * smooth(.76, .84, 1 - p.slope);

@@ -1,14 +1,25 @@
 // Loads the baked rock of the zone and dresses it: layered red strata on the
 // faces, sand on the flats, soot in the tunnels, raw silver in the deep.
-import { fetch } from '../../cuts/files.ts';
 import * as THREE from 'three';
 import { noise2 } from '../core/noise.ts';
+import { BEDS, BEDS_TOP, COURSES, bedAt, bedTop, isHard } from './beds.ts';
 import type { RIVER_Y } from './layout.ts';
+import { SUN_DIR } from '../render/atmosphere.ts';
 import { lighting } from '../render/lit.ts';
+import { sunLine } from './haze.ts';
 import { castsStatic } from '../render/shadows.ts';
 import { Blocks, piece } from './blocks.ts';
+import type { Piece } from './blocks.ts';
+import { coarsen } from './coarse.ts';
+import { breather, roundedNormals } from './round-normals.ts';
+import { holdsStanding, stands } from '../render/standing.ts';
+
+import type { FarManifest } from '../../cuts/types.ts';
+import { loadGround } from './world-files.ts';
 
 export interface TerrainManifest {
+  far?: FarManifest;
+  stream?: { first: number[]; rock: string; sizes: number[] };
   cell: number;
   origin: [number, number, number];
   dims: [number, number, number];
@@ -31,78 +42,46 @@ export interface TerrainChunk {
 
 // ---------------------------------------------------------------- strata palette
 
+/**
+ * The beds' colours up the rock, 512 m in 2048 texels: beds.ts, which carves the
+ * ledges from the same rows. Within a bed each course (what one length of a
+ * block's face runs through) has its own tone, with a dark parting at its foot.
+ */
 export function strataTexture(): THREE.DataTexture {
   const N = 2048;
-  const H = 512;
-  const beds: [number, number][] = [
-    [0, 0x33202b],
-    [14, 0x4d2a30],
-    [40, 0x62302f],
-    [60, 0x7c382c],
-    [92, 0x93402b],
-    // (the cream bed lies 8 m lower than it did: at 119 to 127 it ran at the height of Perdition's
-    // street, and the cliff foot behind the pale church was a white wall with nothing to stand off)
-    [108, 0xa24a2e],
-    [111, 0xdcb08a],
-    [119, 0xd3a27a],
-    [122, 0xae4a2a],
-    [165, 0xb8552f],
-    [182, 0xc46236],
-    [200, 0xc96c3e],
-    [218, 0xd4875a],
-    [234, 0xcf7a4a],
-    [237, 0x6f2e22],
-    [251, 0x7c3524],
-    [254, 0xb5522e],
-    [300, 0xc4663a],
-    // (the top sixty metres of the town's mesas stay red rock under one thin cream bed: run pale from
-    // 334 up, half of every mesa over Main Street was a pink sheet where the targets paint orange)
-    [334, 0xc96e3e],
-    [358, 0xcf7c48],
-    [361, 0xdfae86],
-    [366, 0xdcaa80],
-    [370, 0x74321f],
-    [378, 0x80391f],
-    [382, 0xc05c36],
-    [436, 0xcc7748],
-    [440, 0x8a3823],
-    [470, 0xa8432a],
-    [512, 0x9a3d28],
-  ];
+  const H = BEDS_TOP;
   const data = new Uint8Array(N * 4);
-  const c0 = new THREE.Color();
-  const c1 = new THREE.Color();
+  const c = new THREE.Color();
+  const w = new THREE.Color();
   for (let i = 0; i < N; i++) {
-    const y = (i / N) * H;
-    let b = 0;
-    while (b < beds.length - 2 && beds[b + 1]![0] <= y) b++;
-    const [ya, ca] = beds[b]!;
-    const [yb, cb] = beds[b + 1]!;
-    const t = Math.min(1, Math.max(0, (y - ya) / (yb - ya)));
-    c0.setHex(ca, THREE.SRGBColorSpace);
-    c1.setHex(cb, THREE.SRGBColorSpace);
-    c0.lerp(c1, t);
-    // fine bedding: thin darker and paler seams
-    const fine = noise2(y / 1.3, 4.2);
-    const mid = noise2(y / 4.7, 9.1);
-    let k = 1 + 0.1 * fine + 0.1 * mid;
-    const seam = noise2(y / 0.55, 17.7);
-    if (seam > 0.62) k *= 0.8;
-    const pale = noise2(y / 2.1, 31.3);
-    if (pale > 0.7) c0.lerp(c1.setHex(0xe6c3a0, THREE.SRGBColorSpace), 0.5);
-    c0.multiplyScalar(k);
+    const y = ((i + 0.5) / N) * H;
+    const b = bedAt(y);
+    c.setHex(BEDS[b]!.c, THREE.SRGBColorSpace);
+    // a bed grades a little into the next over its last metre
+    const up = bedTop(b) - y;
+    if (up < 1 && b + 1 < BEDS.length) c.lerp(w.setHex(BEDS[b + 1]!.c, THREE.SRGBColorSpace), 0.5 * (1 - up));
+    let co = 0;
+    while (co + 1 < COURSES.length && COURSES[co + 1]!.y <= y) co++;
+    const inC = y - COURSES[co]!.y;
+    let k = 1 + 0.16 * (noise2(co * 3.7, 5.2)) + 0.07 * noise2(y / 1.3, 4.2);
+    if (isHard(b) && inC < 0.45) k *= 0.72;
+    c.multiplyScalar(k);
     // store sRGB-encoded so the sampler decodes back to linear
-    c0.convertLinearToSRGB();
-    data[i * 4] = Math.round(Math.min(1, c0.r) * 255);
-    data[i * 4 + 1] = Math.round(Math.min(1, c0.g) * 255);
-    data[i * 4 + 2] = Math.round(Math.min(1, c0.b) * 255);
-    data[i * 4 + 3] = 255;
+    c.convertLinearToSRGB();
+    data[i * 4] = Math.round(Math.min(1, c.r) * 255);
+    data[i * 4 + 1] = Math.round(Math.min(1, c.g) * 255);
+    data[i * 4 + 2] = Math.round(Math.min(1, c.b) * 255);
+    // how far the nearest parting of the courses is, below (+) or above (-), to two metres: the rock's lips are drawn by it
+    const over = co + 1 < COURSES.length ? COURSES[co + 1]!.y - y : 99;
+    data[i * 4 + 3] = Math.round((Math.max(-2, Math.min(2, inC < over ? inC : -over)) / 4 + 0.5) * 255);
   }
   const tex = new THREE.DataTexture(data, 1, N, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearFilter;
+  // (a parting is a third of a metre: from across the canyon it is the mean of its course, not a flicker)
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
@@ -114,105 +93,7 @@ export function strataTexture(): THREE.DataTexture {
  * block's whole a coarser body: the error allowed, in metres, by how near the block may be drawn
  * whole (blocks-logic.ts LEVELS).
  */
-export const terrainBase: { far: Record<number, number> | null } = { far: null };
-
-/**
- * A coarser body for each far block of the rock: its triangles simplified (meshoptimizer) to within
- * `err` metres of the full one, with the block's edge held where it is, so it meets its neighbours,
- * whole or in pieces, without a crack. The pieces stay full: only what is drawn from afar changes.
- * The baked chunks repeat a vertex where two meet; welded first, so a seam inside a block is free to go.
- */
-/**
- * The ground's rounded normals, one to a vertex (x, y, z in a signed byte each): the mean of the
- * faces that meet there, by area. The rock is drawn by its true facets; these are for what is not
- * faceted in life, loose sand and scree, and for telling ground from wall without the answer
- * jumping from one triangle to the next. The baked chunks repeat a vertex where two meet, so the
- * sums are pooled by place first: no seam shows at a chunk's edge.
- */
-function roundedNormals(pos: Float32Array, idx: Uint16Array, chunks: { vo: number; v: number; io: number; i: number }[]): Int8Array {
-  const n = pos.length / 3;
-  const acc = new Float32Array(n * 3);
-  for (const c of chunks) {
-    for (let t = c.io; t < c.io + c.i; t += 3) {
-      const a = c.vo + idx[t]!;
-      const b = c.vo + idx[t + 1]!;
-      const d = c.vo + idx[t + 2]!;
-      const ax = pos[a * 3]!, ay = pos[a * 3 + 1]!, az = pos[a * 3 + 2]!;
-      const ux = pos[b * 3]! - ax, uy = pos[b * 3 + 1]! - ay, uz = pos[b * 3 + 2]! - az;
-      const vx = pos[d * 3]! - ax, vy = pos[d * 3 + 1]! - ay, vz = pos[d * 3 + 2]! - az;
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      for (const k of [a, b, d]) {
-        acc[k * 3] += nx;
-        acc[k * 3 + 1] += ny;
-        acc[k * 3 + 2] += nz;
-      }
-    }
-  }
-  // pool the sums of vertices that stand at one place (to a sixteenth of a metre)
-  const first = new Map<number, number>();
-  const rep = new Uint32Array(n);
-  for (let i = 0; i < n; i++) {
-    const key = (Math.round(pos[i * 3]! * 16) + 8192) * 1073741824 + (Math.round(pos[i * 3 + 1]! * 16) + 4096) * 32768 + (Math.round(pos[i * 3 + 2]! * 16) + 8192);
-    const j = first.get(key);
-    if (j === undefined) {
-      first.set(key, i);
-      rep[i] = i;
-    } else {
-      rep[i] = j;
-      acc[j * 3] += acc[i * 3]!;
-      acc[j * 3 + 1] += acc[i * 3 + 1]!;
-      acc[j * 3 + 2] += acc[i * 3 + 2]!;
-    }
-  }
-  const out = new Int8Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const j = rep[i]!;
-    const x = acc[j * 3]!, y = acc[j * 3 + 1]!, z = acc[j * 3 + 2]!;
-    const l = Math.hypot(x, y, z) || 1;
-    out[i * 4] = Math.round((x / l) * 127);
-    out[i * 4 + 1] = Math.round((y / l) * 127);
-    out[i * 4 + 2] = Math.round((z / l) * 127);
-  }
-  return out;
-}
-
-async function coarsen(wholes: THREE.Object3D[], far: Record<number, number>): Promise<number> {
-  // @ts-expect-error three ships the simplifier without types
-  const { MeshoptSimplifier: S } = await import('three/addons/libs/meshopt_simplifier.module.js');
-  await S.ready;
-  const welds = new Map<ArrayLike<number>, Uint32Array>();
-  const weld = (pos: Float32Array): Uint32Array => {
-    let w = welds.get(pos);
-    if (w) return w;
-    w = new Uint32Array(pos.length / 3);
-    const seen = new Map<string, number>();
-    for (let i = 0; i < w.length; i++) {
-      const k = `${pos[i * 3]},${pos[i * 3 + 1]},${pos[i * 3 + 2]}`;
-      const j = seen.get(k);
-      if (j === undefined) seen.set(k, (w[i] = i));
-      else w[i] = j;
-    }
-    welds.set(pos, w);
-    return w;
-  };
-  let saved = 0;
-  for (const o of wholes) {
-    const err = far[o.userData.block as number];
-    if (!err) continue;
-    const geo = (o as THREE.Mesh).geometry;
-    const pos = geo.attributes.position!.array as Float32Array;
-    const w = weld(pos);
-    const src = geo.index!.array;
-    const { start, count } = geo.drawRange;
-    const idx = new Uint32Array(count);
-    for (let i = 0; i < count; i++) idx[i] = w[src[start + i]!]!;
-    const [out] = S.simplify(idx, pos, 3, 0, err, ['LockBorder', 'ErrorAbsolute']);
-    saved += (count - out.length) / 3;
-    geo.setIndex(new THREE.BufferAttribute(out, 1));
-    geo.setDrawRange(0, Infinity);
-  }
-  return saved;
-}
+export const terrainBase: { far: Record<number, number> | null; make?: () => THREE.Material } = { far: null };
 
 // ---------------------------------------------------------------- loading
 
@@ -223,36 +104,84 @@ export class Terrain {
   private heights!: Float32Array;
   /** The outside chunks gathered by far block, each drawn whole when all far (blocks.ts). */
   readonly blocks = new Blocks(false);
-  /** The baked sky visibility, 0..254 a probe (kept for culling: `skyAt`). */
+  /** The baked probes, four bytes each, sky visibility first (kept for culling: `skyAt`). */
   private sky: Uint8Array | null = null;
   material!: THREE.ShaderMaterial;
+
+  /** The two fields used for placing props. No terrain meshes or GPU objects cross threads. */
+  fields() {
+    return { manifest: this.manifest, heights: this.heights, sky: this.sky };
+  }
+
+  static fromFields(fields: ReturnType<Terrain['fields']>): Terrain {
+    const t = new Terrain();
+    t.manifest = fields.manifest;
+    t.heights = fields.heights;
+    t.sky = fields.sky;
+    return t;
+  }
 
   /** Paint roads onto the ground (see world/roads.ts). */
   setRoadMask(tex: THREE.Texture): void {
     this.material.uniforms.tRoads!.value = tex;
   }
 
-  async load(onProgress?: (f: number) => void): Promise<void> {
-    const base = `${'/'}world/`;
-    const bin = async (name: string) => (await fetch(base + name)).arrayBuffer();
-    this.manifest = (await (await fetch(base + 'manifest.json')).json()) as TerrainManifest;
-    onProgress?.(0.1);
-    const [posBuf, attBuf, idxBuf, hBuf, probeBuf] = await Promise.all([
-      bin('terrain.pos.bin'),
-      bin('terrain.att.bin'),
-      bin('terrain.idx.bin'),
-      bin('height.bin'),
-      bin('probe.bin'),
-    ]);
-    onProgress?.(0.6);
-    const m = this.manifest;
-    this.heights = new Float32Array(hBuf);
+  /** Only a new game on the train can start before the rest of the rock arrives. */
+  finishTrack?: () => Promise<void>;
+  finishGround?: () => Promise<void>;
 
-    // sky-visibility probes
-    const p = m.probe;
+  private requested?: ReturnType<typeof loadGround>;
+
+  /** Both title choices need the same fields and first mesh. Let placement
+   * use the fields as soon as they arrive, without waiting for the mesh. */
+  prime(opening: Promise<boolean>): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.requested = loadGround(undefined, opening, (m, height, probe) => {
+        this.manifest = m;
+        this.heights = new Float32Array(height);
+        this.sky = new Uint8Array(probe);
+        resolve();
+      }, false);
+      // Free a waiting worker if the fields fail. load() still awaits the
+      // original request, including a possible later failure of the mesh.
+      void this.requested.catch(reject);
+    });
+  }
+
+  async load(onProgress?: (f: number) => void): Promise<void> {
+    onProgress?.(0.1);
+    const { manifest: m, buffers, chunks, track, remainder } = await (this.requested ?? loadGround());
+    this.requested = undefined;
+    this.manifest = m;
+    const hBuf = buffers['height.bin']!;
+    const probeBuf = buffers['probe.bin']!;
+    onProgress?.(0.6);
+    this.heights = new Float32Array(hBuf);
     this.sky = new Uint8Array(probeBuf);
+    {
+      const { nx, nz, cell, x0, z0 } = m.height;
+      const line = sunLine(this.heights, nx, nz, cell, SUN_DIR);
+      const two = new Uint16Array(nx * nz * 2);
+      for (let i = 0; i < line.length; i++) {
+        two[i * 2] = THREE.DataUtils.toHalfFloat(line[i]!);
+        // (the ground there for sand to run over, or far below where it is a wall)
+        const h = this.heights[i]!;
+        let steep = 0;
+        for (const j of [i - 1, i + 1, i - nx, i + nx]) steep = Math.max(steep, Math.abs((this.heights[j] ?? h) - h));
+        two[i * 2 + 1] = THREE.DataUtils.toHalfFloat(steep > 1.6 ? -1000 : h);
+      }
+      const map = new THREE.DataTexture(two, nx, nz, THREE.RGFormat, THREE.HalfFloatType);
+      map.minFilter = map.magFilter = THREE.LinearFilter;
+      map.needsUpdate = true;
+      lighting.uSunLine.value = map;
+      lighting.uSunLineO.value.set(x0 - cell / 2, z0 - cell / 2);
+      lighting.uSunLineInv.value.set(1 / (nx * cell), 1 / (nz * cell));
+    }
+
+    // the probes: sky seen, and sunlight bounced three ways (base/light.ts reads them)
+    const p = m.probe;
     const probe = new THREE.Data3DTexture(this.sky, p.nx, p.ny, p.nz);
-    probe.format = THREE.RedFormat;
+    probe.format = THREE.RGBAFormat;
     probe.type = THREE.UnsignedByteType;
     probe.minFilter = THREE.LinearFilter;
     probe.magFilter = THREE.LinearFilter;
@@ -263,16 +192,40 @@ export class Terrain {
     lighting.uProbeO.value.set(p.x0 - p.cell / 2, p.y0 - p.cell / 2, p.z0 - p.cell / 2);
     lighting.uProbeInv.value.set(1 / (p.nx * p.cell), 1 / (p.ny * p.cell), 1 / (p.nz * p.cell));
 
-    // the rock's material is the render base's (loaded here, not imported, so the unit tests never load the base)
-    const { terrainNode } = await import('../../cuts/rock.ts');
-    this.material = terrainNode() as unknown as THREE.ShaderMaterial;
-    const pos = new Float32Array(posBuf);
-    const att = new Uint8Array(attBuf);
-    const idx = new Uint16Array(idxBuf);
+    // installBase already has the material. A second import made startup depend on a 48-byte re-export.
+    this.material = terrainBase.make!() as THREE.ShaderMaterial;
+    await this.addGround(buffers, chunks, Infinity);
+    if (track) this.finishTrack = async () => {
+      const rest = await track();
+      probe.needsUpdate = true;
+      await this.addGround(buffers, rest, 4);
+      this.finishTrack = undefined;
+    };
+    if (remainder) this.finishGround = async () => {
+      await this.finishTrack?.();
+      const rest = await remainder();
+      await this.addGround(buffers, rest, 4);
+      this.chunks.sort((a, b) => a.positions.byteOffset - b.positions.byteOffset);
+      this.finishGround = undefined;
+    };
+    onProgress?.(1);
+  }
+
+  /** `slice`: the most ms to work before a frame is let through. The country comes in while he plays. */
+  private async addGround(buffers: Record<string, ArrayBuffer>, chunks: TerrainManifest['chunks'], slice: number): Promise<void> {
+    const breathe = breather(slice);
+    const pos = new Float32Array(buffers['terrain.pos.bin']!);
+    const att = new Uint8Array(buffers['terrain.att.bin']!);
+    const idx = new Uint16Array(buffers['terrain.idx.bin']!);
     const t0 = performance.now();
-    const sn = roundedNormals(pos, idx, m.chunks);
-    console.info(`terrain: rounded normals for ${pos.length / 3} vertices in ${Math.round(performance.now() - t0)} ms`);
-    for (const c of m.chunks) {
+    const sn = await roundedNormals(pos, idx, chunks, breathe);
+    // the fourth byte of the normal: how much of the bright quarter of the sky the point sees
+    const west = new Uint8Array(buffers['terrain.west.bin']!);
+    for (const c of chunks) for (let i = c.vo; i < c.vo + c.v; i++) sn[i * 4 + 3] = west[i]!;
+    console.info(`terrain: rounded normals for ${chunks.reduce((n, c) => n + c.v, 0)} vertices in ${Math.round(performance.now() - t0)} ms`);
+    const made: { c: TerrainManifest['chunks'][number]; mesh: THREE.Mesh; positions: Float32Array; indices: Uint16Array; center: THREE.Vector3; radius: number }[] = [];
+    const inner: Piece[] = [];
+    for (const c of chunks) {
       const positions = pos.subarray(c.vo * 3, (c.vo + c.v) * 3);
       const indices = idx.subarray(c.io, c.io + c.i);
       const geo = new THREE.BufferGeometry();
@@ -287,28 +240,49 @@ export class Terrain {
       const radius = min.distanceTo(max) / 2;
       geo.boundingSphere = new THREE.Sphere(center, radius);
       const mesh = new THREE.Mesh(geo, this.material);
+      made.push({ c, mesh, positions, indices, center, radius });
+      // (what the land may hide of it is looked for here, a chunk at a time)
+      const own = piece(mesh, geo.boundingBox);
+      if (c.g === 0) this.blocks.add('ground', own);
+      else this.blocks.alone(own), inner.push(own);
+      const wait = breathe();
+      if (wait) await wait;
+    }
+    // (these join all at once: what is in the scene but in no block yet is drawn by itself, and that is another program)
+    for (const { c, mesh, positions, indices, center, radius } of made) {
+      const sphere = mesh.geometry.boundingSphere!;
       mesh.matrixAutoUpdate = false;
       mesh.userData.cost = c.g === 0 ? 'terrain' : 'terrain inside';
+      if (c.g === 1) mesh.userData.deep = true; // (render/letgo.ts)
       // the rock outside casts in both ranges, and the near pass may skip a chunk whose shadow
       // cannot be seen (shadows.ts); the inside of the mines casts nothing: its walls see no sky,
       // and with no sky there is no sun to shadow (base/light.ts), while from outside the rock over them
       // is nearer the sun
-      if (c.g === 0) castsStatic(mesh, geo.boundingSphere);
-      if (c.g === 0) this.blocks.add('ground', piece(mesh, geo.boundingBox));
+      if (c.g === 0) castsStatic(mesh, sphere);
+      stands(mesh);
       this.group.add(mesh);
       this.chunks.push({ mesh, interior: c.g === 1, center, radius, positions, indices });
     }
+    this.inside.push(...inner);
     const wholes = this.blocks.build(() => ({ type: 'mesh', made: (o) => castsStatic(o, (o as THREE.Mesh).geometry.boundingSphere!) }));
+    // (`?nohide` draws what the land hides all the same, to check that nothing seen is ever hidden)
+    if (!new URLSearchParams(location.search).has('nohide')) Blocks.land = (x, z) => this.heightAt(x, z);
     for (const whole of wholes) {
       whole.userData.cost = 'terrain';
+      stands(whole);
       this.group.add(whole);
     }
+    holdsStanding(this.group);
+    // (and what is done with them, their colliders first, has a frame to itself)
+    if (slice < Infinity) await new Promise((r) => setTimeout(r));
     if (terrainBase.far) {
       const t0 = performance.now();
-      const saved = await coarsen(wholes, terrainBase.far);
-      console.info(`terrain: far blocks coarsened by ${Math.round(saved / 1000)}k triangles in ${Math.round(performance.now() - t0)} ms`);
+      // (not waited for: the full blocks do till then)
+      void coarsen(wholes, terrainBase.far).then(
+        (saved) => console.info(`terrain: far blocks coarsened by ${Math.round(saved / 1000)}k triangles in ${Math.round(performance.now() - t0)} ms`),
+        (error) => console.warn('Terrain simplifier unavailable. Keeping full blocks.', error),
+      );
     }
-    onProgress?.(1);
   }
 
   /** Height of the highest surface at x, z (bilinear over the baked map). */
@@ -345,7 +319,7 @@ export class Terrain {
     const tx = fx - i;
     const ty = fy - j;
     const tz = fz - k;
-    const at = (a: number, b: number, c: number) => S[((k + c) * p.ny + (j + b)) * p.nx + (i + a)]!;
+    const at = (a: number, b: number, c: number) => S[(((k + c) * p.ny + (j + b)) * p.nx + (i + a)) * 4]!;
     const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
     const v = lerp(
       lerp(lerp(at(0, 0, 0), at(1, 0, 0), tx), lerp(at(0, 1, 0), at(1, 1, 0), tx), ty),
@@ -355,41 +329,14 @@ export class Terrain {
     return v / 255;
   }
 
+  /** The inside of the mines, chunk by chunk. */
+  private readonly inside: Piece[] = [];
   /** Hide underground chunks that the camera cannot be seeing; draw far blocks of the outside whole. */
   cull(cam: THREE.Vector3): void {
-    for (const c of this.chunks) {
-      if (!c.interior) continue;
-      c.mesh.visible = c.center.distanceTo(cam) < c.radius + 150;
+    for (const p of this.inside) {
+      const s = (p.o as THREE.Mesh).geometry.boundingSphere!;
+      p.want = s.center.distanceTo(cam) < s.radius + 150;
     }
     this.blocks.update(cam);
   }
-}
-
-/**
- * The desert beyond the baked apron: one great sheet of mesa-top sand running
- * out to the horizon so the zone never looks like an island. Its material is
- * the render base's (src/base/mat.ts `farGroundNode`).
- */
-export async function createFarGround(apronMin: number, apronMax: number): Promise<THREE.Mesh> {
-  const { farGroundNode } = await import('../../cuts/rock.ts');
-  const R = 30000;
-  const y = 248.5;
-  const xs = [-R, apronMin + 6, apronMax - 6, R];
-  const pos: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    for (let k = 0; k < 3; k++) {
-      if (i === 1 && k === 1) continue;
-      const x0 = xs[i]!;
-      const x1 = xs[i + 1]!;
-      const z0 = xs[k]!;
-      const z1 = xs[k + 1]!;
-      pos.push(x0, y, z0, x0, y, z1, x1, y, z1, x0, y, z0, x1, y, z1, x1, y, z0);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-  const mesh = new THREE.Mesh(geo, farGroundNode());
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -900;
-  return mesh;
 }

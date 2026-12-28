@@ -7,12 +7,12 @@ export const SUN_DIR = new THREE.Vector3(0.46, 0.56, -0.79).normalize();
 export const SUN_COLOR = new THREE.Color(1.0, 0.78, 0.52);
 export const shared = {
   uTime: { value: 0 }, uCanopy: { value: null as THREE.Texture | null }, uCanopyScale: { value: new THREE.Vector4(1 / 660, 0.5, 0, 0) },
-  uWind: { value: new THREE.Vector4(1, 0, 0.35, 0) }, uWet: { value: 0 }, uIndoors: { value: 0 }, uSight: { value: new THREE.Vector4(0, -1e4, 0, 0) },
+  uWind: { value: new THREE.Vector4(1, 0, 0.35, 0) }, uWet: { value: 0 }, uSoil: { value: 0.55 }, uCloud: { value: 0.18 }, uIndoors: { value: 0 }, uSight: { value: new THREE.Vector4(0, -1e4, 0, 0) },
   uOcc: { value: [] as THREE.Vector4[] }, uOccS: { value: new THREE.Vector4(0, -1e4, 0, 0) }, uOccS2: { value: new THREE.Vector4(0, -1e4, 0, 0) },
 };
 export interface PatchOpts {
   nra?: boolean; canopy?: boolean; vertexPars?: string; vertexMain?: string; fragmentPars?: string; fragmentColor?: string; fragmentNormal?: string; fragmentEnd?: string;
-  softAlpha?: boolean; nearFade?: boolean | number; occ?: boolean; uniforms?: Record<string, THREE.IUniform>; key?: string;
+  softAlpha?: boolean; nearFade?: boolean | number; occ?: boolean; uniforms?: Record<string, THREE.IUniform>; key?: string; rigging?: boolean;
 }
 const ASKED = new WeakMap<THREE.Material, PatchOpts>();
 /** What the room asked for when it made this material, or a material this one was copied from. */

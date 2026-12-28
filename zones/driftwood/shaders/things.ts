@@ -1,7 +1,7 @@
 // What stands on the land, on the sea's bed and in the Dry Deep: built things and stones, plants, leaves and prints in the sand
 // (the room: sites.ts, kit/atlas.ts, tiles.ts, scatter.ts, veg.ts, leafCards.ts, shore.ts).
 import { SEA, lin, n, raw, shader, v3, type Place } from './common.ts';
-import { tiles, type TileName } from './land.ts';
+import { SPOTS, tiles, type TileName } from './land.ts';
 import { CROWNS, KINGS, SHAFT } from '../src/room/render/deep/descent.ts';
 import { on } from '../src/room/world/layout.ts';
 
@@ -34,10 +34,15 @@ fn @chain(col: vec3f, nn: vec3f, p: PixelIn) -> vec3f {
   return min(col, vec3f(1.0)) * light * near * (.1 + .26 * smoothstep(.1, .2, f) + .2 * smoothstep(.72, .78, f));
 }`;
 
+/** Whether the net of light falls on what is built in the Deep, as in the room: there it lies on stone, not on boards, roofs, caps, bark, cloth or rope. */
+const NET_ON_BUILT = false;
+const NETTED = WORN.deep.flatMap((t, i) => (['paving', 'rock', 'cliff', 'deepstone'].includes(t) ? [`t == ${i + 1}u`] : [])).join(' || ');
+const netted = (place: Place): boolean => NET_ON_BUILT && place === 'deep';
+
 /** Extra numbers: the tile and one (128 more when its rows run along z), how far over a stair's tread, and whether the kit's atlas shades it. */
 const built = (place: Place) => shader({
-  name: `built_${place}`, place, uses: ['hash', 'noise', 'tile', 'glow', 'heart'], extra: ['aTile', 'aNose', 'aHas'], textures: [...WORN[place], 'kit', 'noise'],
-  code: tiles(WORN[place]) + (place === 'sea' ? CHAIN : '') + /* wgsl */ `
+  name: `built_${place}`, place, uses: ['hash', 'noise', 'tile', 'glow', 'heart', ...(netted(place) ? ['net' as const] : [])], extra: ['aTile', 'aNose', 'aHas'], textures: [...WORN[place], 'kit', 'noise'],
+  code: tiles(WORN[place]) + (place === 'sea' ? CHAIN : '') + (netted(place) ? SPOTS : '') + /* wgsl */ `
 fn surface_built_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let nn = normalize(p.nrm * select(-1.0, 1.0, p.front));
   var c = p.col.rgb;
@@ -79,7 +84,9 @@ fn surface_built_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
     let rim = step(7.57, r);
     c = vec3f(.196, .185, .503) * mix(mix(select(.92, 1.07, fract(w) >= .5), .86, rim), 1.1, 1.0 - step(1.32, r));
   }`}
-  let o = @cel(min(c, vec3f(1.0)), nn, p, m, .03, 0.0, .45);
+  var o = @cel(min(c, vec3f(1.0)), nn, p, m, .03, 0.0, .45);${netted(place) ? /* wgsl */ `
+  let t = u32(p.extra.x + .5) % 128u;
+  if (!hot && (t == 0u || ${NETTED})) { o += @spots(m, p, c, nn); }` : ''}
   let h = @heart(m, c, nn, p);
   return @end(@veil(o * (1.0 - h.a), mix(@glow(c, p)${place === 'sea' ? ' + @chain(c, nn, p)' : ''}, h.rgb, h.a), p, z), 1.0, nn);
 }`,
@@ -98,11 +105,22 @@ fn @wind(v: VertexIn, h: f32, wind: f32, sway: f32) -> vec3f {
   let q = ip.x * .31 + ip.z * .27;
   return vec3f((gust + flutter) * a * .8 + (sin(v.time * 1.6 + q) * .6 + sin(v.time * 2.7 + q * 1.7 + v.pos.x) * .4) * b, 0.0, (gust * .6 + flutter) * a * -.5 + cos(v.time * 1.3 + q * .7) * b * .6);
 }${more}`;
-/** A copy's opacity carries how its height compares with its breadth, for tall kelp. */
+/** A lantern jelly beats, and drifts in a small round. (In the room its round is up to 5.5 m wide; a shader may move a point by 2 m.) */
+const BEATS = /* wgsl */ `
+  if ($beat > 0.0) {
+    let ph = v.seed * 6.283;
+    let a = v.time * (.2 + .4 * fract(v.seed * 7.3)) + ph;
+    let beat = sin(v.time * 1.6 + ph * 3.0);
+    let to = vec3f(cos(a), 0.0, sin(a)) * 1.1 + vec3f(0.0, sin(v.time * .35 + ph) * .9 + max(beat, 0.0) * .25, 0.0) + (v.pos - v.origin) * vec3f(.1, -.14, .1) * beat;
+    return to * min(1.0, 1.88 / max(length(to), .001));
+  }`;
+/** A copy's opacity carries how its height compares with its breadth, for tall kelp. In the sea the lantern jellies wear it, too (`beat`): one shader less. */
 const plant = (place: Place) => shader({
-  name: `plant_${place}`, place, uses: ['noise', 'glow', 'heart'], textures: ['noise'], maxOffset: 1.5, params: { wind: 0, sway: 0, wrap: .03, dab: 0, rim: .3 },
+  name: `plant_${place}`, place, uses: ['noise', 'glow', 'heart'], textures: ['noise'], maxOffset: place === 'sea' ? 1.9 : 1.5, params: { wind: 0, sway: 0, wrap: .03, dab: 0, rim: .3, ...(place === 'sea' ? { beat: 0 } : {}) },
   code: WIND('plant') + /* wgsl */ `
-fn move_plant_${place}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return clamp(@wind(v, max(v.pos.y - v.origin.y, 0.0), $wind, $sway * v.col.a), vec3f(-.85), vec3f(.85)); }
+fn move_plant_${place}(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f {${place === 'sea' ? BEATS : ''}
+  return clamp(@wind(v, max(v.pos.y - v.origin.y, 0.0), $wind, $sway * v.col.a), vec3f(-.85), vec3f(.85));
+}
 fn surface_plant_${place}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   // a drawn plant's normals are chosen, and hold on both sides of a leaf
   let nn = normalize(p.nrm * select(-1.0, 1.0, p.front || $dab > 0.0));

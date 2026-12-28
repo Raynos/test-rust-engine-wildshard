@@ -1,9 +1,9 @@
 // Turns what the room built into what the engine can carry. The room swaps plants for plainer ones by distance and keeps its grass round the camera;
 // here every plant stands once, from its best build, the grass is a field, and the engine does the rest.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D, type ShaderMaterial, type Texture } from 'three';
+import { around, far, kind, leaves, shareRepeats, solid, surface, throwsShade, undergrowth, type Leaving, type Shader, type SurfaceMaterial, type Zone, fadesOut } from '@engine2/sdk';
 import * as air from '../shaders/air.ts';
-import { BROOK } from '../shaders/common.ts';
+import { BROOK, UP } from '../shaders/common.ts';
 import { poolOf } from './pools.ts';
 import * as landing from '../shaders/land.ts';
 import * as plants from '../shaders/plants.ts';
@@ -15,8 +15,8 @@ import { Boar } from './room/art/mounts.ts';
 import { streamRibbon } from './room/render/water.ts';
 import { runsDown, streamAt } from './pond.ts';
 import { CELL, GRID_N, HOLE_A, HOLE_B } from './room/world/heights.ts';
-import { ways } from './ways.ts';
-import { apart, crownSkin, outside, part, trunkAndCrown, unburied } from './small.ts';
+import { railFill, ways } from './ways.ts';
+import { apart, crownSkin, outside, part, trunkAndCrown, tucked, unburied } from './small.ts';
 import { BOG_WATER_Y, MILLPOND_Y, P, POND_Y, TARN_Y, WEIR_FOOT } from './room/world/layout.ts';
 
 type Room = ReturnType<typeof buildRoom>;
@@ -107,8 +107,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
       const full = plant(leaves(crown, { islands: true }), 'tree');
       // From 430 m on a skin stands for each crown of leaf masses. A pine's few tiers are cheap as they are.
       // A willow's or a coppice's crown is mostly gaps: what hides in it is too small to stand for it, so those few keep their own.
+      // Near by nothing of the skin may stand before the leaves, or the treetop looks melted: its points go in until none does, seen from 60 sides.
       const skin = crown.index!.count / 3 > 800 ? crownSkin(crown) : null;
-      if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(skin, 'tree'), false).name = `${name} from afar`; }
+      if (skin && outside(skin, crown).size > .75) { far(full, 'none', { thin: 200, gone: 430 }); throwsShade(plant(tucked(skin, crown), 'tree'), false).name = `${name} from afar`; }
     } } else { const all = plant(shape, thins ? 'plant' : undefined); if (name === 'orchard-grass') undergrowth(all); }
   }
   for (const m of feet.children as Mesh[]) tell('bank roots', m.geometry.index!.count / 3, 1);
@@ -155,7 +156,7 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     for (const b of blocks) { const s = new Mesh(b, m.material); s.name = `${m.name} small`; own.add(leave(s)); }
   }
 
-  water(); fires(); meadow(); under();
+  fires(); meadow(); under(); water();   // (water last: it mirrors all that stands round it)
   return { report, boar, dress };
 
   /** The room's saddled boar, standing at rest. Its nose looks to +z there, and to -z here. */
@@ -214,10 +215,16 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     });
     const race = streamAt({ pos: [...pos], index: [...index], cols: COLS });
     const pool = ([x, z]: readonly number[], r: number, y: number, murk: number): void => sheet(x - r, z - r, x + r, z + r, y, murk, poolOf((a, b) => H.h(a, b), [x, z], r, y), runsDown(race, y, (a, b) => H.h(a, b)));
-    pool(P.pond, 12.5, POND_Y, .05); pool(P.millpond, 27, MILLPOND_Y, .12); pool(P.tarn, 22, TARN_Y, 0);
+    const still = ([[P.pond, 12.5, POND_Y, .05, 2, 1024], [P.millpond, 27, MILLPOND_Y, .12, 1, 512], [P.tarn, 22, TARN_Y, 0, 1, 512]] as const).map(([at, r, y, murk, mirrors, width]) => { const from = index.length; pool(at, r, y, murk); return { at, r, y, mirrors, width, from, to: index.length }; });
     sheet(40, 40, 250, 250, BOG_WATER_Y, 1, () => true);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3)); g.setAttribute('uv', new BufferAttribute(Float32Array.from(uv), 2)); g.setAttribute('aDepth', new BufferAttribute(Float32Array.from(deep), 3)); g.setIndex(index); g.computeVertexNormals();
-    add('water', g, material(landing.water, {}, { alpha: 'blend', side: 'double' }));
+    const look = { alpha: 'blend', side: 'double' }, white = T.noise!, all = index.map((_, i) => i), of = (list: readonly number[]): BufferGeometry => { const part = g.clone(); part.setIndex(list.map((i) => index[i]!)); return part; };
+    add('water', of(all.filter((i) => !still.some((s) => i >= s.from && i < s.to))), material(landing.water, { bank: white }, look));
+    zone.scene.updateMatrixWorld(true);
+    for (const s of still) {
+      const y = s.y - UP, { picture: bank, wall, tall } = around(zone, zone.scene, { name: `the bank of the ${s.mirrors > 1 ? 'pond' : s.y > 300 ? 'tarn' : 'millpond'}`, from: [s.at[0]!, y + .1, s.at[1]!], radius: s.r + 5, low: y, high: y + (s.r + 5) * .9, width: s.width, height: s.width / 4, reach: 190, leave: (m) => /water|^solid/.test(m.name) });
+      add('water', of(all.slice(s.from, s.to)), material(landing.water, { bank, wall, tall, mirrors: s.mirrors }, look));
+    }
   }
 
   /** The braziers and beacons, all lit as they are when the land is awake, and the smoke of the village's chimneys. */
@@ -278,6 +285,9 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     // The root lift goes up and down by itself. It takes the light of the market, where it waits longest in the dark.
     const { x, z, top, bottom } = way.lift, deck = new Group(); way.deck.position.set(x, bottom, z); way.deck.updateMatrixWorld(true);
     way.deck.traverse((o: any) => { if (!o.isMesh) return; const paint = paintOf(o.material, 1), g = shapeOf(o.geometry, paint).applyMatrix4(o.matrixWorld); deck.add(new Mesh(('uMottle' in o.material.uniforms ? bake(g, false, true) : g).translate(-x, -bottom, -z), paint.m)); tell('root lift', g.index!.count / 3, 1); });
+    // The rail runs straight from post to post, so between two posts up to 0.35 m of deck lay outside it. Whoever got onto that strip was wiped off by the shaft. This fills it, unseen: as high as
+    // the rail beside the rail, and too steep outwards to stand on. The gap one steps on by stays open.
+    const fill = new Mesh(railFill(), new MeshBasicMaterial()); fill.name = 'root lift rail'; fill.visible = false; solid(fill, { surface: 'wood', always: true }); deck.add(fill);
     deck.position.set(x, bottom - HALF, z); zone.mover('root lift', deck, { seconds: 34, path: [[x, bottom - HALF, z], [x, top - HALF, z]], wait: 7, back: true });
     glowworms();
 
@@ -308,17 +318,19 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
   function meadow(): void {
     const [tuft, ...heads] = w.grass.group.children as Mesh[], at = new Group(); void at;
     const g = tuft.geometry, n = g.attributes.position.count, extra = new Float32Array(n * 4), blade = plain(g, new Color(1 / 3, 1 / 3, 1 / 3));
-    // (its height sets a tuft's size here; the room keeps short grass broader: .42 + half its height)
-    for (let i = 0; i < n; i++) { const t = g.attributes.aBlade.getX(i), side = g.attributes.aFold.getX(i), way = g.attributes.aFold.getY(i), wide = 1.5; extra.set([t, g.attributes.aBlade.getY(i), side, way], i * 4); blade.attributes.position.setXYZ(i, g.attributes.position.getX(i) * wide + Math.cos(0) * .22 * t * t, g.attributes.position.getY(i) * (1 - .06 * t * t), g.attributes.position.getZ(i) * wide); }
+    // The map says how tall a tussock is, by the room's own two noises. What differs from tuft to tuft is the shader's: how high it stands of that, its seed stalk, how broad
+    // it is and which way it is combed. For that each point carries its own height in the shape, by which the shader knows the tuft's size.
+    const ways = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const t = g.attributes.aBlade.getX(i), side = g.attributes.aFold.getX(i), way = g.attributes.aFold.getY(i), wide = 1.5; extra.set([t, g.attributes.aBlade.getY(i), side, g.attributes.position.getY(i) * (1 - .06 * t * t)], i * 4); ways[i] = way; blade.attributes.position.setXYZ(i, g.attributes.position.getX(i) * wide + Math.cos(0) * .22 * t * t, g.attributes.position.getY(i) * (1 - .06 * t * t), g.attributes.position.getZ(i) * wide); }
     // The normal of a blade says which way its flat side looks, for the two tones of its fold.
-    for (let i = 0; i < n; i++) { const way = extra[i * 4 + 3]; blade.attributes.normal.setXYZ(i, -Math.sin(way) * .7, .714, Math.cos(way) * .7); }
+    for (let i = 0; i < n; i++) { const way = ways[i]; blade.attributes.normal.setXYZ(i, -Math.sin(way) * .7, .714, Math.cos(way) * .7); }
     blade.setAttribute('aBlade', new BufferAttribute(extra, 4));
-    const LOWEST = .15, TALL = .575, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
+    const LOWEST = .144, TALL = .564, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
       // (whole to 45 m, as in the room, which has it gone at 54. What it loses in shade comes from this zone's own shaders, run with sun and without)
       whole: 45, inShade: { sunny: [.89, .831, .604], turned: .929 },
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
-      tall: (x, z) => top(.35 * (.75 + land.grass(x, z).lush * .4)) + .5 * (((x * 12.9898 + z * 78.233) % 1 + 1) % 1 - .5), height: (x, z) => w.H.h(x, z) - 250.03,
+      tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
     heads.forEach((h, k) => {
       const from = h.geometry, part = from.attributes.aPart, count = part.count, g2 = plain(from, new Color(1, 1, 1)), kindOf = from.attributes.aKind;

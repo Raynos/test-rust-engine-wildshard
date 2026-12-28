@@ -26,7 +26,7 @@ export interface BeastSpec {
   fur: { body: number; ruff: number; ridge: number; tail: number; /** how much longer the coat hangs under the belly: 0.6 is 60% longer */ belly?: number; /** how wide a lock is for its length (default 0.11: narrow, a sleek coat; 0.24 is a shaggy one) */ lock?: number; /** the coat below the knee and hock, as a share of the body's (default 0.42) */ shank?: number };
   /** the coat: how dark the back runs, the pale underside, how far it reaches, how pale the legs are */
   coat: { back: number; pale: RGB; under: number; legs: number; mask: number };
-  fangs?: boolean; tusks?: number;
+  fangs?: boolean; wolf?: boolean; closeCoat?: boolean; tusks?: number;
   /** long claws across the front of each paw: their length, metres */
   claws?: number;
   /** antler span, metres */
@@ -47,6 +47,13 @@ export interface BeastSpec {
   lichen?: RGB;
   /** a riding animal: no bark, no amber, a dark eye; saddled and bridled */
   tame?: boolean;
+  /** Wild animal after the Heartpine recovers, without bark, amber or tack. */
+  healthy?: boolean;
+  /** Optional replacement for the pointed ear plus nearby details in the same skin. */
+  earDetail?: (rig:RigBuilder, side:number, ear:string) => void;
+  /** Replace a leg while retaining its skeleton and hoof. */
+  foreleg?: (rig:RigBuilder, side:number, name:string, rings:Ring[], colors:RGB[]) => void;
+  hindleg?: BeastSpec['foreleg'];
   /** how high the tail lifts at a run, and how far the head hangs at rest */
   tailUp: number; headLow: number;
 }
@@ -58,15 +65,15 @@ export const WOLF: BeastSpec = {
   skull: [[0.66, 0.8, 0.05, 0.06], [0.71, 0.822, 0.074, 0.074], [0.775, 0.832, 0.077, 0.07], [0.835, 0.824, 0.064, 0.056], [0.875, 0.802, 0.042, 0.04], [0.95, 0.792, 0.035, 0.034], [1.015, 0.786, 0.029, 0.029], [1.04, 0.782, 0.014, 0.016]],
   jaw: [[0.76, 0.782, 0.05, 0.03], [0.86, 0.766, 0.034, 0.019], [0.96, 0.758, 0.026, 0.014], [1.012, 0.757, 0.016, 0.01]],
   bones: { hips: [0.66, -0.4], spine: [0.64, -0.08], chest: [0.62, 0.3], neck: [0.67, 0.44], head: [0.81, 0.7], jaw: [0.778, 0.79] },
-  front: { x: 0.098, top: [0.64, 0.37], mid: [0.43, 0.3], low: [0.19, 0.325], foot: [0.045, 0.335], r: [0.08, 0.052, 0.036, 0.032], deep: 1.5 },
-  rear: { x: 0.1, top: [0.66, -0.42], mid: [0.42, -0.3], low: [0.24, -0.5], foot: [0.045, -0.47], r: [0.11, 0.064, 0.036, 0.03], deep: 1.7 },
-  foot: [0.046, 0.11, 0.044],
+  front: { x: 0.098, top: [0.64, 0.37], mid: [0.43, 0.3], low: [0.19, 0.325], foot: [0.045, 0.335], r: [0.086, 0.058, 0.043, 0.032], deep: 1.5 },
+  rear: { x: 0.1, top: [0.66, -0.42], mid: [0.42, -0.3], low: [0.24, -0.5], foot: [0.045, -0.47], r: [0.113, 0.071, 0.044, 0.031], deep: 1.7 },
+  foot: [0.055, 0.123, 0.056],
   tail: { at: [0.69, -0.55], len: 0.5, r: 0.074, droop: 1.05 },
   ears: { at: [0.052, 0.885, 0.745], h: 0.105, w: 0.07, out: 0.25 },
-  eye: [0.052, 0.846, 0.838], eyeR: 0.0125,
-  fur: { body: 0.1, ruff: 0.15, ridge: 0.1, tail: 0.2, belly: 0.5, lock: 0.17, shank: 0.62 },
+  eye: [0.049, 0.842, 0.837], eyeR: 0.0105,
+  fur: { body: 0.084, ruff: 0.107, ridge: 0.094, tail: 0.18, belly: 0.38, lock: 0.10, shank: 0.62 },
   coat: { back: 0.34, pale: [0.52, 0.51, 0.48], under: 0.62, legs: 0.5, mask: 0.6 },   // (a grey wolf: pale legs, belly and muzzle under a darker back)
-  fangs: true, tailUp: 0.9, headLow: 0.1,
+  wolf: true, fangs: true, tailUp: 0.9, headLow: 0.1,
 };
 
 /** A wild boar: a wedge of a head carried low, a bristled hump over the shoulders, short legs on hooves. */
@@ -257,7 +264,9 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
     const flat0 = s.tame ? 0.54 : 0.82;
     // a sleek leg has no fur to hide its build: the top is rounded into the body, the knee, hock and fetlock
     // stand out as joints, and the cannon between them is lean
-    const joint = (u: number): number => s.tame ? 1 + 0.2 * Math.exp(-((u - 1) * (u - 1)) / 0.012) + 0.26 * Math.exp(-((u - 2) * (u - 2)) / 0.01) - 0.1 * Math.exp(-((u - 1.5) * (u - 1.5)) / 0.05)
+    const joint = (u: number): number => s.closeCoat ?
+      1 + .115*Math.exp(-((u-2)**2)/.035) - .11*Math.exp(-((u-2.44)**2)/.06)
+      + .22*Math.exp(-((u-2.91)**2)/.03) : s.tame ? 1 + 0.2 * Math.exp(-((u - 1) * (u - 1)) / 0.012) + 0.26 * Math.exp(-((u - 2) * (u - 2)) / 0.01) - 0.1 * Math.exp(-((u - 1.5) * (u - 1.5)) / 0.05)
       : s.hoof ? 1 + 0.1 * Math.exp(-((u - 1) * (u - 1)) / 0.02) + 0.42 * Math.exp(-((u - 2) * (u - 2)) / 0.03) - 0.16 * Math.exp(-((u - 2.4) * (u - 2.4)) / 0.03) + 0.4 * Math.exp(-((u - 2.8) * (u - 2.8)) / 0.01) : 1;
     for (const [dy, k] of [[0.9, 0.3], [0.62, 0.72], [0.3, 0.93]] as const) { rs.push({ p: V(x * (1 - 0.3 * dy), L.top[0] + L.r[0] * dy, L.top[1]), r: 1, sx: L.r[0] * flat0 * k, sy: L.r[0] * L.deep * k, b0: bi(n + 0), b1: bi(n + 0), w1: 0 }); cols.push(legC(0)); }
     for (let i = 0; i < 3; i++) for (let k = 0; k < sub; k++) {
@@ -267,7 +276,9 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
       cols.push(legC((i + t) / 3));
     }
     rs.push({ p: pts[3].clone(), r: 1, sx: L.r[3], sy: L.r[3], b0: bi(n + '2'), b1: bi(n + '2'), w1: 0 }); cols.push(legC(1));
-    R.rings(rs, s.tame ? 14 : 12, { shade: (_up, i) => s.tame ? cols[i] : mul(cols[i], 0.78) });   // skin under a coat is darker than the coat
+    const shape=L===s.front ? s.foreleg : s.hindleg;
+    if (shape) shape(R,sx,n,rs,cols);
+    else R.rings(rs, s.tame ? 14 : 12, { shade: (_up, i) => s.tame ? cols[i] : mul(cols[i], 0.78) });   // skin under a coat is darker than the coat
     legSpans.push([legV0, vcount(), L.mid[0] + (L.top[0] - L.mid[0]) * 0.3, L.top[0] + L.r[0] * 0.2]);
     // paw or hoof
     const [fw, fl, fh] = s.foot, fz = L.foot[1];
@@ -280,7 +291,19 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
     }
     else {
       R.blob(n + '2', V(x, fh * 0.62, fz - fl * 0.34), V(x, fh * 0.5, fz + fl * 0.66), [[0, fw * 0.55], [0.25, fw * 0.95], [0.7, fw], [0.93, fw * 0.75], [1, fw * 0.3]], { seg: 9, sy: fh / fw / 1.7, c: legC(1) });
-      if (s.claws) for (let ci = 0; ci < 5; ci++) { const tx = (ci - 2) / 2.3, back = Math.abs(tx) * fl * 0.1; R.blob(n + '2', V(x + tx * fw * 0.86, fh * 0.6, fz + fl * 0.56 - back), V(x + tx * fw * 0.98, fh * 0.06, fz + fl * 0.66 + s.claws - back), [[0, 0.013], [0.5, 0.01], [1, 0.003]], { seg: 5, c: [0.26, 0.22, 0.16] }); }
+      if (s.wolf) {
+        // Heel and metacarpals. Carry the skin over the top of the pad
+        // and fan it forward to the toes on the same bone as the foot.
+        if (s.closeCoat) R.blob(n+'2',V(x,.114,fz-.007),V(x,.024,fz+.044),
+          [[0,.023],[.28,.032],[.6,.043],[.85,.048],[1,.039]],{seg:16,sy:.79,c:mul(legC(1),.8)});
+        for (const i of [-1.5,-0.5,0.5,1.5]) {
+          const tx=x+i*fw*0.45, tz=fz+fl*(0.82-0.11*Math.abs(i));
+          R.blob(n+'2', V(tx,0.034,fz+fl*0.27),V(tx,0.018,tz),
+            [[0,0.013],[0.48,0.017],[0.83,0.013],[1,0.009]],{seg:7,c:mul(legC(1),0.72)});
+          R.blob(n+'2',V(tx,0.016,tz-0.006),V(tx,0.005,tz+0.013),
+            [[0,0.006],[1,0.001]],{seg:5,c:[0.025,0.019,0.014]});
+        }
+      } else if (s.claws) for (let ci = 0; ci < 5; ci++) { const tx = (ci - 2) / 2.3, back = Math.abs(tx) * fl * 0.1; R.blob(n + '2', V(x + tx * fw * 0.86, fh * 0.6, fz + fl * 0.56 - back), V(x + tx * fw * 0.98, fh * 0.06, fz + fl * 0.66 + s.claws - back), [[0, 0.013], [0.5, 0.01], [1, 0.003]], { seg: 5, c: [0.26, 0.22, 0.16] }); }
       else for (const tx of [-0.5, 0.5]) R.blob(n + '2', V(x + tx * fw, fh * 0.42, fz + fl * 0.52), V(x + tx * fw * 1.05, fh * 0.2, fz + fl * 0.74), [[0, 0.008], [1, 0.003]], { seg: 4, c: [0.03, 0.026, 0.022] });
     }
   }
@@ -293,18 +316,73 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
   R.rings(fine(s.skull).map((st) => ring(st, 'head')), 16, { shade: (up, i) => face(up, i / (s.tame ? 3 : 2)) });
   R.rings(fine(s.jaw).map((st) => ring(st, 'jaw')), 10, { shade: (up) => up > 0.2 ? [0.05, 0.03, 0.03] : mix(base, pale, s.coat.mask) });
   // the throat: skin from the neck to the jaw that rides with the head, so a lifted head opens no gap
-  { const j = s.jaw[0], z0 = s.neck[s.neck.length - 1][0] - 0.05, n0 = at(s.neck, z0); R.rings([[z0, n0[1] - n0[3] * 0.45, n0[2] * 0.8, n0[3] * 0.5], [(z0 + j[0]) / 2, j[1] + j[3] * 0.3, j[2] * 1.12, j[3] * 1.25], [j[0] + 0.05, j[1] + j[3] * 0.45, j[2] * 0.9, j[3] * 0.7]].map((st) => ring(st as St, 'head')), 10, { shade: () => mix(base, pale, s.coat.mask) }); }
+  if (!s.closeCoat) { const j = s.jaw[0], z0 = s.neck[s.neck.length - 1][0] - 0.05, n0 = at(s.neck, z0); R.rings([[z0, n0[1] - n0[3] * 0.45, n0[2] * 0.8, n0[3] * 0.5], [(z0 + j[0]) / 2, j[1] + j[3] * 0.3, j[2] * 1.12, j[3] * 1.25], [j[0] + 0.05, j[1] + j[3] * 0.45, j[2] * 0.9, j[3] * 0.7]].map((st) => ring(st as St, 'head')), 10, { shade: () => mix(base, pale, s.coat.mask) }); }
+  else {
+    R.rings([ring([.62,.727,.076,.064],'neck','head',.71),ring([.7,.756,.07,.06],'neck','head',.89),
+      ring([.765,.78,.053,.038],'head'),ring([.81,.782,.036,.02],'head')],16,
+      {shade:()=>mix(base,pale,.51),capStart:false});
+  }
   const nose = s.skull[s.skull.length - 1];
   R.blob('head', V(0, nose[1] + 0.006, nose[0] - 0.03), V(0, nose[1] - 0.002, nose[0] + 0.012), [[0, nose[2] * 1.0], [0.5, nose[2] * 1.5], [1, nose[2] * 0.9]], { seg: 8, sy: 0.85, c: [0.015, 0.012, 0.012] });
   for (const sx of [-1, 1]) {
     // eyes: a dark socket with a lit iris
     const e = V(sx * s.eye[0], s.eye[1], s.eye[2]);
-    R.blob('head', e.clone().add(V(-sx * 0.006, 0, -0.016)), e.clone().add(V(sx * 0.007, 0, 0.014)), [[0, s.eyeR * 0.9], [0.5, s.eyeR * 1.35], [1, s.eyeR * 0.5]], { seg: 7, c: [0.02, 0.016, 0.014] });
-    R.blob('head', e.clone().add(V(sx * 0.002, 0.001, -0.008)), e.clone().add(V(sx * 0.011, 0.001, 0.012)), [[0, s.eyeR * 0.5], [0.5, s.eyeR * 0.82], [1, s.eyeR * 0.3]], s.tame ? { seg: 6, c: [0.09, 0.07, 0.06] } : { seg: 6, g: 1, c: [0.1, 0.06, 0.02] });
+    if (s.eyeR > 0) {
+      R.blob('head', e.clone().add(V(-sx * 0.006, 0, -0.016)), e.clone().add(V(sx * 0.007, 0, 0.014)), [[0, s.eyeR * 0.9], [0.5, s.eyeR * 1.35], [1, s.eyeR * 0.5]], { seg: 7, c: [0.02, 0.016, 0.014] });
+      R.blob('head', e.clone().add(V(sx * 0.002, 0.001, -0.008)), e.clone().add(V(sx * 0.011, 0.001, 0.012)), [[0, s.eyeR * 0.5], [0.5, s.eyeR * 0.82], [1, s.eyeR * 0.3]], s.tame || s.healthy ? { seg: 6, c: [0.09, 0.07, 0.06] } : { seg: 6, g: 1, c: [0.1, 0.06, 0.02] });
+    }
+    if (s.wolf) {
+      if (s.closeCoat) {
+        // Smaller dark pupil over a honey iris with a wet upper catchlight.
+        const id = 'lid' + (sx < 0 ? 'l' : 'r');
+        const dot = (x:number,y:number,z:number,r:number,c:RGB) =>
+          R.blob('head', V(sx*x,y,z-.006),V(sx*(x+.002),y,z),[[0,r],[.6,r*.91],[1,r*.63]],{seg:12,c});
+        dot(.058,.842,.853,.009,[.24,.115,.032]);
+        dot(.059,.842,.855,.006,[.003,.002,.002]);
+        dot(.058,.845,.856,.0019,[1.5,1.5,1.42]);
+        R.bone(id,'head',sx*.057,.85,.839);
+        R.blob(id,V(sx*.041,.848,.852),V(sx*.074,.857,.832),
+          [[0,.003],[.45,.0075],[.83,.004],[1,.002]],{seg:10,c:mul(base,.66)});
+        // Muzzle, jowl, mouth corner and whisker roots.
+        R.blob('head',V(sx*.032,.797,.845),V(sx*.016,.783,1.02),
+          [[0,.017],[.26,.022],[.57,.019],[.86,.013],[1,.007]],{seg:15,sy:1.16,c:mix(base,pale,.23)});
+        R.blob('head',V(sx*.045,.777,.857),V(sx*.024,.768,1.011),
+          [[0,.003],[.25,.008],[.66,.005],[1,.002]],{seg:10,c:[.013,.009,.009]});
+        dot(.013,.785,1.048,.0056,[.003,.002,.002]);
+        for(let i=0;i<8;i++){
+          const u=i/8, y=.782+.008*S(29*u), z=.912+.084*u;
+          const x=.043-.015*u;
+          dot(x-.004,y,z,.0024,[.042,.03,.021]);
+          R.blob('head',V(sx*(x-.007),y,z),V(sx*(x+.046+.012*C(i)),y+.013*S(i)-.013,z-.031-.036*u),
+            [[0,.00083],[1,.00016]],{seg:4,c:mix(base,pale,.52)});
+        }
+      }
+      // Ivory brow sweeping up into a dark guard-hair stripe. Leave a narrow almond of iris.
+      const lid = e.clone().add(V(sx*0.004,0.006,0.006));
+      R.blob('head',lid.clone().add(V(-sx*0.022,-0.006,0.022)),lid.clone().add(V(sx*0.017,0.011,-0.022)),[[0,0.004],[0.46,0.009],[1,0.006]],{seg:9,c:mul(base,0.32)});
+      R.blob('head',V(sx*0.032,0.854,0.848),V(sx*0.055,0.865,0.786),[[0,0.005],[0.45,0.012],[1,0.006]],{seg:9,c:mix(base,pale,0.53)});
+      R.blob('head',V(sx*0.038,0.804,0.866),V(sx*0.061,0.802,0.748),[[0,0.012],[0.45,0.026],[1,0.026]],{seg:12,c:mix(base,pale,0.68)});
+    }
     // ears: a cupped triangle, dark inside
     const en = sx < 0 ? 'earl' : 'earr', E = s.ears, eb = V(sx * E.at[0], E.at[1], E.at[2]);
     const tip = eb.clone().add(V(sx * E.h * E.out, E.h, -E.h * 0.12)), fr = eb.clone().add(V(-sx * E.w * 0.3, -0.012, E.w * 0.42)), ou = eb.clone().add(V(sx * E.w * 0.62, -0.02, -E.w * 0.05)), bk = eb.clone().add(V(0, -0.012, -E.w * 0.5));
-    if (E.round) {
+    if (s.earDetail) s.earDetail(R,sx,en);
+    else if (s.wolf) {
+      // Rounded, dark backs curve around a pale inner rim. The bowl is inset
+      // behind two raised ridges that pick up the light as the ears swivel.
+      const ear = (u:number,v:number,w:number) =>
+        eb.clone().lerp(tip,v).add(V(sx*E.w*u,0,E.w*(w-u*0.39)));
+      const rim = mix(base,pale,0.34);
+      const lining = mix(back,[0.16,0.092,0.064],0.42);
+      R.blob(en,ear(0,-0.23,0), ear(0,1,0),[[0,0.033],[0.34,0.038],[0.67,0.026],[0.92,0.012],[1,0.004]],{seg:13,sy:0.51,c:mix(base,back,0.63)});
+      for (const side of [-1,1]) {
+        const a=ear(0.41*side,0.01,0.26), b=ear(0.34*side,0.42,0.24), c=ear(0,0.93,0.09);
+        R.panel([[a,en],[b,en],[ear(0,0.12,0.31),en],[ear(0,0.53,0.24),en]],lining);
+        R.panel([[b,en],[c,en],[ear(0,0.53,0.24),en]],lining);
+        R.blob(en,a,b,[[0,0.009],[1,0.007]],{seg:7,c:rim});
+        R.blob(en,b,c,[[0,0.007],[1,0.002]],{seg:7,c:mix(rim,base,0.7)});
+      }
+    } else if (E.round) {
       // a thick round ear: a furred disc standing on the skull, a dark hollow in its face
       const top = eb.clone().add(V(sx * E.h * E.out, E.h, -E.h * 0.1));
       R.blob(en, eb.clone().add(V(0, -0.03, 0)), top, [[0, E.w * 0.42], [0.45, E.w * 0.56], [0.8, E.w * 0.46], [1, E.w * 0.2]], { seg: 9, sy: 0.5, c: mix(base, back, 0.4) });
@@ -316,9 +394,9 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
     }
     if (s.fangs) {
       const m = at(s.skull, nose[0] - 0.07);
-      R.blob('head', V(sx * m[2] * 0.62, m[1] - m[3] * 0.82, m[0]), V(sx * m[2] * 0.6, m[1] - m[3] * 0.82 - 0.03, m[0] + 0.004), [[0, 0.0062], [1, 0.0012]], { seg: 5, c: [0.82, 0.78, 0.66] });
+      R.blob('head', V(sx * m[2] * 0.62, m[1] - m[3] * 0.82, m[0]), V(sx * m[2] * 0.6, m[1] - m[3] * 0.82 - (s.wolf ? 0.017 : 0.03), m[0] + 0.004), [[0, 0.0062], [1, 0.0012]], { seg: 5, c: [0.82, 0.78, 0.66] });
       const j = at(s.jaw, nose[0] - 0.095);
-      R.blob('jaw', V(sx * j[2] * 0.7, j[1] + j[3] * 0.6, j[0]), V(sx * j[2] * 0.68, j[1] + j[3] * 0.6 + 0.024, j[0] + 0.002), [[0, 0.0055], [1, 0.0012]], { seg: 5, c: [0.82, 0.78, 0.66] });
+      R.blob('jaw', V(sx * j[2] * 0.7, j[1] + j[3] * 0.6, j[0]), V(sx * j[2] * 0.68, j[1] + j[3] * 0.6 + (s.wolf ? 0.014 : 0.024), j[0] + 0.002), [[0, 0.0055], [1, 0.0012]], { seg: 5, c: [0.82, 0.78, 0.66] });
     }
     if (s.tusks) {
       const j = at(s.jaw, nose[0] - 0.13), k = s.tusks;
@@ -375,12 +453,20 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
   // ---- fur: lying tufts over the back, flanks, neck and tail. Each is one triangle rooted in the skin.
   const _n = V(0, 0, 0), _f = V(0, 0, 0), _x = V(0, 0, 0), _l = V(0, 0, 0);
   const tuft = (p: THREE.Vector3, n: THREE.Vector3, flow: THREE.Vector3, len: number, wid: number, bone: Bind, c: RGB, lift = 0.2): void => {
+    if (s.wolf) {
+      wid *= s.closeCoat ? 0.21 + rnd()*0.27 : 0.46 + rnd()*0.45;
+      flow = flow.clone(); // the tail shares its growth axis across every lock
+      flow.x += (rnd()-0.5)*0.44;
+      flow.y += (rnd()-0.5)*0.32;
+      flow.normalize();
+    }
     _x.crossVectors(n, flow).normalize().multiplyScalar(wid * 0.5);
     const a = p.clone().sub(_x).addScaledVector(n, -0.006), b = p.clone().add(_x).addScaledVector(n, -0.006);
     const tip = p.clone().addScaledVector(flow, len).addScaledVector(n, len * lift); tip.y -= len * 0.1;
     // a lock, not a spike: it leaves the skin steeply, then lies over; dark at the root, pale at the tip
     const mid = p.clone().addScaledVector(flow, len * 0.5).addScaledVector(n, len * (lift + 0.1)), k = 0.74 + 0.5 * rnd();
-    const m0 = mid.clone().addScaledVector(_x, -0.66), m1 = mid.clone().addScaledVector(_x, 0.66);
+    const fan=s.closeCoat ? 0.50 : 0.66;
+    const m0 = mid.clone().addScaledVector(_x, -fan), m1 = mid.clone().addScaledVector(_x, fan);
     _l.copy(n).addScaledVector(flow, 0.25); _l.y += 0.2; _l.normalize();   // lit as the coat it lies in, not as a card
     // (wound so the outside is the front face: a back face would turn the lent normal inwards)
     R.panel([[b, bone], [a, bone], [m1, bone], [m0, bone]], mul(c, k * 0.7), 0, _l);
@@ -398,11 +484,95 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
       tuft(V(C(a) * st[2], st[1] + S(a) * st[3], zz), _n, _f, L, 0.007 + L * (s.fur.lock ?? 0.11), bone(zz), s.lichen ? mul(s.lichen, 0.6 + 0.7 * rnd()) : coat(up));
     }
   };
+  if (s.wolf) for(const sx of [-1,1]) {
+    for(let i=0;i<220;i++){
+      const t=rnd(), along=rnd(), a=t*1.8-1.25;
+      const z=0.836-along*0.086;
+      _n.set(sx*C(a),S(a),0.15).normalize();
+      _f.set(sx*0.27,-0.41+t*0.31,-1).normalize();
+      tuft(V(sx*(0.038+0.021*along+0.018*C(a)),0.804+S(a)*0.031,z),_n,_f,0.032+0.025*along,0.006,'head',mix(base,pale,(1-t)*0.64),0.19);
+    }
+  }
+  if (s.closeCoat) {
+    // A short fringe bridges the turn of the haunch, with just enough
+    // weight on the thigh for the hairs to turn with the first kick.
+    for (const sx of [-1,1]) for(let i=0;i<370;i++){
+      const a=rnd()*1.9-1.04, t=rnd(), z=-.47+t*.24;
+      const leg = sx>0 ? 'rl0' : 'rr0';
+      const r=.126+.048*Math.cos((t-.31)*2.85);
+      _n.set(sx*C(a),S(a),-.25).normalize();
+      _f.set(.12*sx,-.49+.33*S(a),-.76).normalize();
+      tuft(V(sx*r*C(a),.656+.134*S(a),z),_n,_f,.036+.058*rnd(),.011,['hips',leg,.24+.39*(1-t)],coat(S(a)),.21);
+    }
+    // Hairs below the carpal joint follow the slope of the pastern.
+    for (const [n,L,sx] of legs) for (let i=0;i<310;i++) {
+      const a = rnd()*2*PI, t = rnd();
+      const y = L.low[0]*(1-t) + .056*t;
+      const z = L.low[1]*(1-t) + (L.foot[1] + .012)*t;
+      const r = L.r[2]*(1-t) + .034*t + .005*C(t*2*PI);
+      _n.set(C(a),.04,S(a)).normalize();
+      _f.set(0,-1,.19+.39*t).normalize();
+      tuft(V(sx*L.x+r*C(a),y,z+r*S(a)),_n,_f,.017+.019*rnd(),.009,n+'2',mul(legC(.7+.3*t),.71+.22*t),.185);
+    }
+    // Dark crown meeting the cream mask. Thicker cheek guards sweep
+    // back into the neck, leaving the eye and the bridge bare.
+    for(const sx of [-1,1]) for(let i=0;i<645;i++) {
+      const u=rnd(), a=rnd()*2.34-1.12;
+      const z=.841-u*.145, st=at(s.skull,z);
+      _n.set(sx*C(a),S(a),.13).normalize();
+      _f.set(sx*(.12+.38*u),-.23+.27*S(a),-1).normalize();
+      const tint = sm(.42-S(a)+.21*S(u*6.2),.14,.84);
+      const c = mix(mul(base,.52),pale,tint*.9);
+      tuft(V(sx*C(a)*st[2],st[1]+S(a)*st[3],z),_n,_f,.023+.047*u*rnd(),.008,'head',c,.19+.14*u);
+    }
+  }
   const F = s.fur;
   const span = s.trunk[s.trunk.length - 1][0] - s.trunk[0][0], big = span > 1.3 ? 36 : 32;   // a coat is many narrow locks, not a few flat triangles
   // ---- the hollowing: bark grown over the back in lapping plates, tucked at the front and lifted at the
   // back like shingles; under the lifted edge of some, the amber shows. No fur grows through them.
-  const plated = !s.tame && (s.skin ?? 'fur') === 'fur', pz1 = s.front.top[1] + span * 0.04, pz0 = s.rear.top[1] - span * 0.03;
+  const plated = !s.wolf && !s.healthy && !s.tame && (s.skin ?? 'fur') === 'fur', pz1 = s.front.top[1] + span * 0.04, pz0 = s.rear.top[1] - span * 0.03;
+  if (s.wolf && !s.healthy) {
+    // Sap spreads across the shoulder from one split, following the curve of
+    // the ribs. A ragged dark lip and a fine hot core share each segment.
+    const vein = (side:number, path:number[][], width:number) => {
+      for(let j=1;j<path.length;j++) {
+        const [z0,a0]=path[j-1], [z1,a1]=path[j];
+        const taper=1-(j-1)*0.74/(path.length-1);
+        const pt=(z:number, a:number, depth:number) => {
+          const st=at(s.trunk,z), shoulder=0.026*Math.exp(-((z-0.36)**2)/0.007);
+          return V(side*(st[2]+depth+shoulder)*S(a),st[1]+(st[3]+depth)*C(a),z);
+        };
+        const edge=(r:number,d:number,c:RGB,g:number)=>{
+          const s0=width*r*taper, s1=s0*0.72;
+          const dz=z1-z0, dy=0.19*(a1-a0), l=Math.hypot(dz,dy);
+          const p=(z:number,a:number,w:number)=>pt(z+w*dy/l,a-w*dz/(l*0.19),d);
+          R.panel([[p(z0,a0,s0),trunkW(z0)],[p(z0,a0,-s0),trunkW(z0)],
+            [p(z1,a1,s1),trunkW(z1)],[p(z1,a1,-s1),trunkW(z1)]],c,g);
+        };
+        if(s.closeCoat) {
+          const v = .84+.19*C(43*z1+16*a1);
+          edge(2.42*v,.021,[.079,.047,.021],-1);
+          edge(1.43*v,.025,[.18,.066,.009],.074);
+          edge(.71*v,.029,[.45,.095,.012],.32);
+          if (j%3===1) {
+            const a2 = a1+.16*S(z0*37.)+.1;
+            const end = pt(z1-.041,a2,.024);
+            R.panel([[pt(z1,a1,.029),trunkW(z1)],[pt(z1+.01,a1,.025),trunkW(z1)],[end,trunkW(z1-.041)]],[.38,.12,.026],.18);
+          }
+        } else {
+          edge(3.1,0.029,[0.093,0.047,0.019],-1);
+          edge(1.0,0.034,[0.59,0.12,0.018],0.5);
+        }
+      }
+    };
+    for(const side of [-1,1]){
+      vein(side,[[-0.31,0.34],[-0.18,0.44],[-0.13,0.38],[0.03,0.56],[0.105,0.51],[0.195,0.75],[0.24,0.68],[0.315,0.98],[0.302,1.27],[0.37,1.48],[0.35,1.82]],0.012);
+      vein(side,[[0.195,0.75],[0.175,1.1],[0.09,1.21],[0.065,1.63],[0.02,1.78]],0.008);
+      vein(side,[[0.24,0.68],[0.31,0.56],[0.33,0.31],[0.433,0.2]],0.009);
+      vein(side,[[-0.13,0.38],[-0.16,0.76],[-0.21,0.96]],0.007);
+      vein(side,[[0.315,0.98],[0.384,1.07],[0.438,0.91]],0.007);
+    }
+  }
   if (plated) {
     const pitch = span / 11, rows = Math.floor((pz1 - pz0) / pitch), cols = 7, wide = 1.4, u = span / 1.1;
     const P = (z: number, th: number, d: number): THREE.Vector3 => { const st = at(s.trunk, z), a = PI / 2 + th; return V(C(a) * (st[2] + d), st[1] + S(a) * (st[3] + d), z); };
@@ -454,11 +624,11 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
     tuft(V(x + C(a) * r * flat, y, z + S(a) * r * deep), _n, _f, len * (0.75 + 0.5 * rnd()), 0.006 + len * (F.lock ?? 0.1), n + i, t < 0.3 ? coat(0.1) : legC(Math.max(0, t) / 3), 0.1);
   }
   const belly = (up: number): number => 1 + (F.belly ?? 0) * sm(-up, 0.1, 0.8);
-  cover(s.trunk, s.trunk[1][0], s.trunk[s.trunk.length - 2][0], span / 44, big, (up, z) => plated && up > 0.12 && z > pz0 - span * 0.02 && z < pz1 ? 0 : (F.body + (F.ridge - F.body) * sm(up, 0.82, 0.98)) * belly(up), (z) => trunkW(z), 0.45);
-  cover(s.neck, s.neck[0][0], s.neck[s.neck.length - 1][0], span / 40, 22, (up) => s.lichen ? (up < 0.1 ? F.ruff * (0.5 - 0.5 * up) : up > 0.9 ? F.ridge : 0) : F.ruff * (up > 0.8 && F.body ? F.ridge / F.body * 0.8 : 1), (z) => { const t = c01((z - s.neck[0][0]) / (s.neck[s.neck.length - 1][0] - s.neck[0][0])); return t < 0.5 ? ['chest', 'neck', t * 2] : ['neck', 'head', (t - 0.5) * 1.2]; }, 0.7);
+  cover(s.trunk, s.trunk[1][0], s.trunk[s.trunk.length - 2][0], span / (s.closeCoat?72:44), s.closeCoat?54:big, (up, z) => plated && up > 0.12 && z > pz0 - span * 0.02 && z < pz1 ? 0 : (F.body + (F.ridge - F.body) * sm(up, 0.82, 0.98)) * belly(up), (z) => trunkW(z), 0.45);
+  cover(s.neck, s.neck[0][0], s.neck[s.neck.length - 1][0], span / (s.closeCoat?74:40), s.closeCoat?48:22, (up) => s.lichen ? (up < 0.1 ? F.ruff * (0.5 - 0.5 * up) : up > 0.9 ? F.ridge : 0) : F.ruff * (up > 0.8 && F.body ? F.ridge / F.body * 0.8 : 1), (z) => { const t = c01((z - s.neck[0][0]) / (s.neck[s.neck.length - 1][0] - s.neck[0][0])); return t < 0.5 ? ['chest', 'neck', t * 2] : ['neck', 'head', (t - 0.5) * 1.2]; }, 0.7);
   // cheek ruff
-  cover(s.skull, s.skull[1][0], s.skull[3][0], 0.03, 12, (up) => !s.lichen && up > -0.8 && up < 0.3 ? F.ruff * 0.55 : 0, () => 'head', 0.6);
-  if (F.tail > 0) for (let i = 0; i < 300; i++) {   // a brush: many narrow locks lying close along it
+  cover(s.skull, s.skull[1][0], s.skull[3][0], s.closeCoat?0.014:0.03, s.closeCoat?23:12, (up) => !s.lichen && up > -0.8 && up < 0.3 ? F.ruff * 0.55 : 0, () => 'head', 0.6);
+  if (F.tail > 0) for (let i = 0; i < (s.closeCoat?640:300); i++) {   // a brush: many narrow locks lying close along it
     const t = 0.12 + 0.86 * rnd(), a = rnd() * PI * 2, seg = Math.min(2, Math.floor(t * 3)), r = T.r * (0.6 + 0.5 * S(t * PI));
     _n.set(C(a), -S(a) * td.z, S(a) * td.y).normalize();
     tuft(t0.clone().addScaledVector(td, T.len * t).addScaledVector(_n, r), _n, td, F.tail * (0.55 + 0.4 * rnd()) * (1 - 0.35 * t), 0.014, ['tail', 'tail2', 'tail3'][seg], mix(base, back, 0.4 + 0.5 * t), 0.1);
@@ -551,6 +721,19 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
 
   const { mat, u } = skinMaterial(s.skin ?? 'fur');
   const mesh = R.build(mat);
+  // Shorten the bridge on the close animal, including teeth, lip and
+  // whiskers. Move the material coordinates with the skin at rest.
+  if (s.closeCoat) {
+    const { position, normal, aRest } = mesh.geometry.attributes;
+    for(let i=0;i<position.count;i++) {
+      const z=position.getZ(i);
+      if(z<=.86) continue;
+      const d=z-.86, zz=.86+d*.71;
+      position.setZ(i,zz); aRest.setZ(i,zz);
+      const n=V(normal.getX(i),normal.getY(i),normal.getZ(i)/.71).normalize();
+      normal.setXYZ(i,n.x,n.y,n.z);
+    }
+  }
   if (s.tame) {
     // With no coat to hide it, a shoulder or a haunch standing out of the barrel is lit as its own tube and shows
     // as flat facets on the flank. Toward its top a leg takes the barrel's own normal, so the two shade as one.
@@ -566,6 +749,7 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
   if (!s.tame) furShadowLod(mesh, furFrom);
   const Bn = R.by, h = B.spine[0];
   mesh.userData.barkH = 1.6; u.uFace.value = s.neck[s.neck.length - 1][0] - 0.06;
+  if (s.healthy) { u.uFace.value = -1e3; u.uVein.value = 0; }
   if (plated) u.uFace.value = -1e3;   // the bark is the plates; none is painted into the coat
   if (s.tame) { u.uFace.value = -1e3; u.uVein.value = 0; u.uSleek.value = 1; mat.roughness = 0.6; mat.envMap = envMap(); mat.envMapIntensity = 0.1; mesh.userData.seat = seat; }   // a groomed coat has a sheen
   const phase = [PI / 2, PI * 1.5, 0, PI]; // a walk: left hind, left fore, right hind, right fore
@@ -597,6 +781,11 @@ export function buildBeast(s: BeastSpec, base: RGB): SkinRig {
       } else if (p.aggro && !s.tame) {
         // hostile and not yet striking: the head comes down level with the back, the jaw parts, the body sinks a little
         ears = -0.35; headP = s.headLow + 0.3 * (1 - gallop * 0.6); jaw = 0.1 + 0.05 * S(p.time * 2.3); crouch = 0.06 * (1 - trot);
+      }
+      if (p.state === 'dying' && !p.dying && s.amberAntlers) {
+        const bow = ease(p.t/1.4) * (1-ease((p.t-2.2)/1.33));
+        headP = 0.83*bow - 0.09; crouch=0.14*bow; pitch=0.18*bow;
+        ears = -0.41*bow; headY=0.18*Math.sin(p.t*1.4);
       }
       if (p.dying > 0) { const d = ease(p.dying * 1.6); roll = d * 1.38; crouch = d * 0.5; headP = d * 0.6; jaw = 0.4 * d; ears = -0.6 * d; }
       const bounce = (gallop * S(g * 2) * 0.05 + (1 - gallop) * Math.abs(S(g + PI / 4)) * 0.014) * amp * h;

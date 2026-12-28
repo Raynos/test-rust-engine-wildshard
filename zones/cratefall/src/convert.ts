@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: its packed cells, sorted by paint; its loose parts; its stones, cloth and water.
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Object3D, Vector3, type Material, type Texture } from 'three';
-import { far, kind, leaves, shareRepeats, surface, type Shader, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
-import { WIDE, sift, type Goes } from './petty.ts';
+import { around, far, kind, leaves, shareRepeats, surface, type Shader, type Space, type SurfaceMaterial, throwsShade } from '@engine2/sdk';
+import { WIDE, rows, sift, type Goes } from './petty.ts';
 import { SQUARES, trimmed } from './firs.ts';
 import * as W from '../shaders/world.ts';
 import * as things from '../shaders/things.ts';
@@ -37,7 +37,7 @@ type Row = readonly [number, number, number];
 /** Part of a place the room shows only to those who go in: what of it isn't in there waits, unplaced, at the zone's middle. */
 const indoors = (o: Object3D | null): boolean => !!o && (!!o.userData.indoors || indoors(o.parent));
 
-export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; dress: (g: BufferGeometry, at: Place) => Mesh[]; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture; board: () => Object3D } {
+export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>, spaces: Record<Place, Space>): { report: Report; land: Mesh[]; loose: Map<Object3D, Object3D>; dress: (g: BufferGeometry, at: Place) => Mesh[]; material: (s: Shader, settings?: Record<string, any>, look?: object) => SurfaceMaterial; picture: (t: Texture | null) => Texture; board: () => Object3D } {
   const report: Report = {}, tell = (what: string, tris: number, copies: number, fresh = true): void => { const r = (report[what] ??= { stored: 0, placed: 0, shapes: 0 }); if (fresh) { r.stored += tris; r.shapes++; } r.placed += tris * copies; };
   const terrain = room.terrain as any, made = new Map<string, SurfaceMaterial>(), light = room.light.spaces;
   const material = (s: Shader, settings: Record<string, any> = {}, look: object = {}): SurfaceMaterial => {
@@ -46,7 +46,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     return m;
   };
   /** The room's lamps and glow as they are in one place. */
-  const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, glow: light[at].glow, stray: at === 'arena' ? .45 / 2.35 : 0, under: { outside: -12, vault: -80, locks: -80, workings: WORKINGS.y < 0 ? -80 : 100, arena: -190 }[at] });
+  const lamps = (at: Place): Record<string, any> => ({ lamp: maps.lamps[at], lamps: light[at].lamps, slag: light[at].slag, glow: light[at].glow, stray: at === 'arena' ? .45 / 2.35 : 0, under: { outside: -12, vault: -80, locks: -80, workings: WORKINGS.y < 0 ? -80 : 100, arena: -190 }[at] });
   /** How wet a place's floors are, as the room says for each, and the lamps they mirror. */
   const wet = (at: Place): Record<string, any> => (at === 'outside' ? { streak: maps.white } : { ...maps.streaks[at], gloss: { vault: .1, locks: 1, workings: 1, arena: .16 }[at] });
   const DOUBLE = { side: 'double' }, CUT = { ...DOUBLE, alpha: 'mask' };
@@ -108,13 +108,15 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
     // (A way down is seen from the air as well, straight down its open shaft: it stays in one piece at every distance, and gets coarser as the yard does.)
     if (way === '1') { const mesh = own.children[0] as Mesh; if (at !== 'arena') shadeless(mesh); worlds[at].add(mesh); tell(`${at} ${name}`, h.I.length / 3, 1); continue; }
     const found = shareRepeats(own, { ignore: layer < 64 ? ['aFoot', 'aEave', 'uv'] : ['aFoot', 'aEave'], shade: .16, error: .01 });
-    for (const mesh of [...own.children] as Mesh[]) {
+    const open = at === 'outside' && s !== '1' && layer < 64, stood = ([...own.children] as Mesh[]).map((mesh) => {
       const many = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null, x = new Matrix4(), places = many ? Array.from({ length: many.count }, (_, i) => { many.getMatrixAt(i, x); return x.clone(); }) : [HOME];
-      if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME); }
-      if (!mesh.geometry.index!.count) continue;
+      if (at === 'outside') { above(mesh.geometry, places, layer >= 100 ? 2 : 1); if (many) places.forEach((m, i) => { inward(mesh.geometry, m); many.setMatrixAt(i, m); }); else mesh.geometry = pressed(mesh.geometry, HOME, nameOf(layer) === 'rock' ? shell : side); }
+      return { mesh, many, places };
+    }).filter(({ mesh }) => mesh.geometry.index!.count), held = open ? rows(stood.map(({ mesh, places }) => ({ g: mesh.geometry, places }))) : [];
+    for (const [n, { mesh, many, places }] of stood.entries()) {
       if (s === '1') kind(mesh, 'static'); const what = `${at === 'outside' ? 'built' : at} ${name}${many ? ', copies' : ''}`;
       // Of what is built in the open, small and thin pieces go their own way: by 500 m they are gone.
-      const { stays, goes } = at === 'outside' && s !== '1' && layer < 64 ? sift(mesh.geometry, many ? places.length : 0) : { stays: mesh.geometry, goes: [] as Goes[] };
+      const { stays, goes } = open ? sift(mesh.geometry, many ? places.length : 0, held[n]) : { stays: mesh.geometry, goes: [] as Goes[] };
       for (const { g, wide } of goes) {
         let small: Mesh; if (many) { const set = new InstancedMesh(g, mesh.material, many.count); set.instanceMatrix.copy(many.instanceMatrix); set.instanceColor = many.instanceColor; small = set; }
         else { g.computeBoundingBox(); const mid = g.boundingBox!.getCenter(new Vector3()); small = new Mesh(g.translate(-mid.x, -mid.y, -mid.z), mesh.material); small.position.copy(mid); }
@@ -131,7 +133,7 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
   // (its index holds a coarser set and one for shadows as well, behind the one that is drawn)
   const lands: Mesh[] = [];
   /** Cuts the land away where a shaft comes up. */
-  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside }, { far: { look: 'land', turns: { noise: .011, rock: .0126 } } })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
+  terrain.group.traverse((o: any) => { if (!o.isMesh) return; const g = new BufferGeometry(); for (const k of ['position', 'normal']) g.setAttribute(k, floats(o.geometry.attributes[k])); g.setIndex(new BufferAttribute(Uint32Array.from(o.geometry.index.array.subarray(0, o.geometry.drawRange.count)), 1)); g.applyMatrix4(o.matrixWorld); const m = new Mesh(g, material(land, { lamp: maps.lamps.outside, lamps: light.outside.lamps, slag: light.outside.slag }, { far: { look: 'land', turns: { noise: .011, rock: .0126 } } })); m.name = 'land'; worlds.outside.add(m); lands.push(m); tell('land', g.index!.count / 3, 1); });
 
   // ---- everything else, by the material it was drawn with ----
   const shapes = new Map<string, { layer: number; g: BufferGeometry }[]>(), plains = new Map<string, BufferGeometry>(), pics = new Map<Texture, Texture>(), loose = new Map<Object3D, Object3D>(), box = new Vector3(), odd: Record<string, number> = {};
@@ -204,6 +206,8 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       return put(o, at, m.map ? 'signs and pictures' : 'fittings', plain(g, m.color, [], m.map), material(things.thing, { flow: +flow.toFixed(3), base: picture(m.map), rough: +m.roughness.toFixed(2), metal: +m.metalness.toFixed(2), shine: hot > 0 ? +(m.emissiveIntensity * Math.max(m.emissive.r, m.emissive.g, m.emissive.b)).toFixed(3) : 0 }, look));
     }
     if (m.type === 'MeshBasicMaterial' && m.blending === 1 && !m.transparent) return put(o, at, 'glow', plain(g, m.color), material(things.glow, { base: picture(m.map) }, m.side === 2 ? DOUBLE : {}));
+    if (m.type === 'ShaderMaterial' && Object.keys(m.uniforms).join() === 'uTime,uNoise') return put(o, at, 'falling slag', plain(g, new Color(1, 1, 1)), material(things.slagfall, {}, { ...DOUBLE, alpha: 'mask', cutoff: .5 }));
+    if (m.uniforms?.uHorizon) return put(o, at, 'quarry windows', plain(g, new Color(1, 1, 1)), material(things.pane, { horizon: picture(m.uniforms.uHorizon.value) }, { ...DOUBLE, fog: false }));
     if (m.uniforms?.uFlip) return put(o, at, 'beams of light', plain(g, m.uniforms.uColor.value), material(things.beam, { strength: m.uniforms.uK.value, flip: m.uniforms.uFlip.value }, { ...DOUBLE, alpha: 'add' }));
     if (m.uniforms?.uAbsorb) return void waters.push([o, at]);
     odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] = (odd[`${m.type} ${m.name} ${Math.round((g.index?.count ?? g.attributes.position.count) / 3)}t ${key.slice(0, 20)}`] ?? 0) + 1;
@@ -231,7 +235,10 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
       const lake = [...size].sort((q, r) => r[1] - q[1])[0]?.[0], kept = I.filter((_, k) => top(I[k - (k % 3)]) === lake); I.length = 0; for (const i of kept) I.push(i);
     }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(Float32Array.from(P), 3)); g.setAttribute('aDeep', new BufferAttribute(Float32Array.from(D), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals();
-    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), ...(bed ? { bank: [.3, .25, .17], banks: .46 } : o.name === 'Movers Run coolant' ? { bank: [.2, .22, .19], banks: .3 } : {}) }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
+    // What stands round it, for it to mirror. The lake's wall stands where the rock behind it rises, a basin's just past its corners.
+    const half = b.getSize(new Vector3()), wide = bed ? 50 : Math.hypot(half.x, half.z) / 2 + 2, tall = bed ? 40 : Math.max(8, wide);
+    const bank = around(spaces[at], worlds[at], { name: `bank of ${o.name || (bed ? 'the lake' : 'a basin')}`, from: [mid.x, y + .02, mid.z], radius: wide, low: y, high: y + tall, width: bed ? 2048 : 512, height: bed ? 256 : 128, near: .2, reach: bed ? 160 : 60, leave: (m) => m.name === 'water' });
+    const mesh = new Mesh(g, material(things.water, { shallow: tuple(u.uA.value), bed: tuple(u.uB.value), dye: u.uAbsorb.value.toArray(), shore: bed ? 1 : 0, round: bank.picture, wall: bank.wall, tall: bank.tall, air: [...room.light.spaces[at]!.fog] }, { alpha: 'blend' })); mesh.name = 'water'; worlds[at].add(mesh); tell('water', I.length / 3, 1);
   }
   if (process.env.CRATEFALL_TELL) { console.log('triangles left out:', gone); console.log('not carried over:', odd); }
   /** One of the room's packed shapes, ready to be hung on something that moves. */
@@ -243,11 +250,13 @@ export function convert(room: Room, maps: Maps, worlds: Record<Place, Object3D>)
 /** Only the land ends on the line itself. All else, the paving at the gates too, stops 2 cm before it: the cook holds
  *  what is on the line in place however far away, and a thing's edge there would count as the top of the land. */
 const EDGE = 249.98, side = (v: number): number => Math.min(EDGE, Math.max(-EDGE, v));
-/** What reaches past the square is pressed flat against it, which keeps every shape closed. */
-const press = (v: Vector3): Vector3 => v.set(side(v.x), v.y, side(v.z));
-function pressed(g: BufferGeometry, at: Matrix4): BufferGeometry {
+/** The same for boulders, of which several stand in one place on the line: what reaches past becomes a shell of 8 cm, the further out the further out.
+ *  Flat, their fronts and backs and those of their neighbours would all lie in one plane, and flicker. */
+const shell = (v: number): number => { const d = Math.abs(v) - EDGE + .08; return d > 0 ? Math.sign(v) * (EDGE - .08 + .08 * d / (d + 2)) : v; };
+/** What reaches past the square is pressed against it, which keeps every shape closed. */
+function pressed(g: BufferGeometry, at: Matrix4, to = side): BufferGeometry {
   const b = (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!)).clone().applyMatrix4(at); if (b.max.x <= EDGE && b.max.z <= EDGE && b.min.x >= -EDGE && b.min.z >= -EDGE) return g;
-  const out = g.clone(), P = out.attributes.position as BufferAttribute, v = new Vector3(), back = at.clone().invert(); for (let i = 0; i < P.count; i++) { press(v.fromBufferAttribute(P, i).applyMatrix4(at)).applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); } out.boundingBox = null; return out;
+  const out = g.clone(), P = out.attributes.position as BufferAttribute, v = new Vector3(), back = at.clone().invert(); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(at); v.set(to(v.x), v.y, to(v.z)).applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); } out.boundingBox = null; return out;
 }
 /** A copy that reaches past the square moves in by as much. */
 function inward(g: BufferGeometry, x: Matrix4): void {

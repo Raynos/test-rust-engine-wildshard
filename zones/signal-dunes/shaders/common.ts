@@ -1,16 +1,17 @@
-// The golden afternoon of the room, as numbers, and the noise lookups every shader here shares.
+// The room's light at the zone's one hour, as numbers, and the noise lookups every shader here shares.
 import '../src/cuts/browser.ts';
 import { Color } from 'three';
-import { MOODS } from '../src/room/render/atmosphere.ts';
+import { MOOD as M } from '../src/hour.ts';
 import { WIND_DIR } from '../src/room/world/zone.ts';
 
-const M = MOODS.golden;
 type Three = [number, number, number];
 const ce = Math.cos(M.sunEl);
 export const SUN_DIR: Three = [-Math.sin(M.sunAz) * ce, Math.sin(M.sunEl), -Math.cos(M.sunAz) * ce];
 /** The room multiplies a colour by its sunlight with no 1/pi, so the engine's lamp is pi times this. */
 export const SUN: Three = M.sun.map((v) => v * M.sunIntensity) as Three;
 export const { zenith: ZENITH, horizon: HORIZON, fog: FOG, fogSun: FOG_SUN, ambSky: AMB_SKY, ambGround: AMB_GROUND } = M;
+/** How much of the night there is, 0 to 1: a twentieth at dawn, none from noon to the golden afternoon. */
+export const STARS = M.stars;
 export const MOOD = M, WIND = { x: WIND_DIR[0], z: WIND_DIR[1], gust: M.wind };
 export const f = (v: number): string => { const s = String(+v.toFixed(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
 export const v3 = (v: readonly number[]): string => `vec3f(${v.map(f).join(', ')})`;

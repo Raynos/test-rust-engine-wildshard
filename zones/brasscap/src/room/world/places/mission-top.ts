@@ -7,32 +7,26 @@
 // cloister's north-west corner, against the nave's south wall. West round the
 // corner is the atrium and the great west front; through its door the nave
 // runs east to the sanctuary, under the tower where the Brass Bell hangs.
+import { fieldStone } from '../props/nature.ts';
+import { MISSION_TOP } from '../place-data.ts';
+export { MISSION_TOP } from '../place-data.ts';
 import * as THREE from 'three';
 import type { MeshBuilder } from '../../chars/build.ts';
 import { shade } from '../../chars/build.ts';
 import type { Col } from '../../chars/build.ts';
 import { hash1 } from '../../core/noise.ts';
+import type { Hinges } from '../hinges.ts';
 import type { Dresser } from '../dress.ts';
-import { MISSION, OCULUS } from '../mission.ts';
+import { MISSION } from '../mission.ts';
+import { TOWER_BELL } from '../mission-bell.ts';
 import type { KeepOut } from '../scatter.ts';
 import { lanternBody } from '../props/town.ts';
+import { gravePiece } from './graves.ts';
 import { mbox, plasterFace, slab } from '../props/joinery.ts';
-import { ADOBE, BONE, BRASS, CLOTH, EMBER, FLAME, IRON, STONE, STONE_D, STONE_L, TIMBER, TORCH, banner, candle, skull } from './mission.ts';
-
-/** Where things stand on the top (world x, z). Game code reads this for the boss, spawns and posts. */
-export const MISSION_TOP = {
-  /** Inside faces of the nave walls. */
-  nave: { x0: 86, x1: 102, z0: 215, z1: 223.4 },
-  /** The great door, in the west front. */
-  door: { x: 85.5, z: 219.2 },
-  /** The sanctuary step and the altar on it. */
-  altar: { x: 100.2, z: 219.2 },
-  tower: { x: 106.2, z: 219.2, half: 3.2 },
-  /** The atrium cross, west of the door. */
-  cross: { x: 78.6, z: 219.2 },
-  /** Cloister garth. */
-  garth: { x0: 84.5, x1: 98.5, z0: 228.5, z1: 247 },
-} as const;
+import { CLAY, LIME, brokenWindow, courtyard, gableBell, naveFace } from './mission-front.ts';
+import { ADOBE, BRASS, CLOTH, EMBER, FLAME, IRON, STONE, STONE_D, STONE_L, TIMBER, TORCH, banner, candle, skull, strip } from './mission.ts';
+import { buildGarth } from './garth.ts';
+import { buildWellHead } from './well-head.ts';
 
 const WALL = 0.9;
 const TILE: Col = 0x8f3f2a;
@@ -45,6 +39,7 @@ interface Opening {
   u1: number;
   y0: number;
   y1: number;
+  brokenArch?: boolean;
 }
 
 /**
@@ -52,50 +47,90 @@ interface Opening {
  * broken to any profile, with a stone footing, plaster that has fallen off in
  * sheets, and holes where windows and doors were.
  */
-function wall(d: Dresser, ax: number, az: number, bx: number, bz: number, y: number, height: (u: number) => number, openings: Opening[] = [], th = WALL, seed = 1): void {
+function wall(d: Dresser, ax: number, az: number, bx: number, bz: number, y: number, height: (u: number) => number, openings: Opening[] = [], th = WALL, seed = 1, finish?: 'nave' | 'gable' | 'dormitory'): void {
   const len = Math.hypot(bx - ax, bz - az);
   const yaw = Math.atan2(-(bz - az), bx - ax);
   const mx = (ax + bx) / 2;
   const mz = (az + bz) / 2;
   const n = Math.max(1, Math.round(len / 0.8));
   const cw = len / n;
+  const crown = openings.find(o => o.brokenArch);
+  const cuts = Array.from({ length: n + 1 }, (_, i) => i * cw);
+  // Cut the window to its measured jambs. Keep the original columns for collision.
+  if (crown) cuts.push(crown.u0, crown.u1);
+  cuts.sort((a, b) => a - b);
   d.place(
     mx,
     mz,
     yaw,
     (m) => {
-      for (let i = 0; i < n; i++) {
-        const u = (i + 0.5) * cw;
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const width = cuts[i + 1]! - cuts[i]!;
+        const u = cuts[i]! + width / 2;
         const x = u - len / 2;
-        const h = height(u);
+        let h = height(u);
+        if (crown) {
+          const past = Math.max(crown.u0 - u, u - crown.u1, 0);
+          h = Math.min(h, crown.y0 + 3.08 + Math.floor(past * 3) * 0.34);
+        }
+        const belfry = finish === 'gable' && h > 10 && x < -0.9;
+        if (belfry) {
+          h = 8.9;
+          m.push().translate(x, h, 0).rotate(0, -Math.PI / 2, 0);
+          gableBell(m);
+          m.pop();
+        }
         if (h <= 0.05) continue;
+        // The courtyard sees the gable end-on. Return the courses and
+        // limewash over the exposed ends of each step of the parapet.
+        if (finish === 'gable' && x < 0) {
+          const ledge = i ? height(u - cw) : 0;
+          if (h > ledge) {
+            m.push().translate(x - width / 2 - 0.014, 0, 0).rotate(0, -Math.PI / 2, 0);
+            naveFace(m, -th / 2, th / 2, ledge, h, 0, seed + i);
+            m.pop();
+          }
+        }
         const k = hash1(i * 3.71 + seed * 11.3);
-        const col = shade(ADOBE, 0.86 + 0.2 * k);
+        const col = shade(finish ? CLAY : ADOBE, 0.86 + 0.2 * k);
         const op = openings.find((o) => u > o.u0 && u < o.u1);
         const piece = (y0: number, y1: number): void => {
           if (y1 - y0 < 0.08) return;
           // the brick core where it shows (the broken top, the ends where the wall steps), and a skin of plaster on both faces:
           // stained at the foot, cracked, fallen under the crest and in patches to the courses behind
-          slab(m, x, (y0 + y1) / 2, 0, cw + 0.02, y1 - y0, th, shade(col, 0.86), y0 > 0.01 ? 'xXyY' : 'xXY');
-          for (const s of [1, -1] as const) plasterFace(m, x - cw / 2 - 0.01, x + cw / 2 + 0.01, y0, y1, (s * th) / 2, s, { plaster: PLASTER, brick: ADOBE, seed, crest: y1 > h - 0.01, bare: 0.3, stainH: 1.5 });
+          slab(m, x, (y0 + y1) / 2, 0, width + 0.02, y1 - y0, th, shade(col, 0.86), y0 > 0.01 ? 'xXyY' : 'xXY');
+          for (const s of [1, -1] as const) {
+            if (s === 1 && (finish === 'nave' || (finish === 'dormitory' && x > 1.4 && x < 6.6))) naveFace(m, x - width / 2, x + width / 2, y0, y1, th / 2, seed);
+            else plasterFace(m, x - width / 2 - 0.01, x + width / 2 + 0.01, y0, y1, (s * th) / 2, s, { plaster: finish ? LIME : PLASTER, brick: finish ? CLAY : ADOBE, seed, crest: y1 > h - 0.01, bare: finish ? 0.69 : 0.3, stainH: 1.5 });
+          }
         };
         if (op) {
           piece(0, Math.min(h, op.y0));
           if (h > op.y1 + 0.25) piece(op.y1, h);
         } else piece(0, h);
         // footing
-        if (!op || op.y0 > 0.3) mbox(m, x, 0.2, 0, cw + 0.02, 0.56, th + 0.24, shade(STONE_D, 0.9 + 0.2 * k));
+        if (!op || op.y0 > 0.3) mbox(m, x, 0.2, 0, width + 0.02, 0.56, th + 0.24, shade(STONE_D, 0.9 + 0.2 * k));
         // the broken top: a course or two of loose brick
-        if (!op || h > op.y1 + 0.25) {
-          if (k > 0.3) mbox(m, x + 0.08 * (k - 0.5), h + 0.09, 0.05 * (k - 0.5), cw * (0.5 + 0.4 * k), 0.18, th * 0.8, shade(ADOBE, 0.74 + 0.2 * k));
-          if (k > 0.72) mbox(m, x - 0.1, h + 0.27, 0, cw * 0.4, 0.18, th * 0.6, shade(ADOBE, 0.7));
+        if (!belfry && (!op || h > op.y1 + 0.25) && width > 0.22) {
+          if (finish === 'dormitory' && x > 1.4 && x < 6.6) {
+            // The exposed lintel has lost its front corner. Lay the broken
+            // pieces across the bed rather than leaving a level coping.
+            m.push().translate(x - 0.14, h + 0.052, -0.022).rotate(-0.074, k * 0.36, -0.11);
+            mbox(m, 0, 0, 0, width * 0.62, 0.167, 0.58, CLAY);
+            mbox(m, 0.328, -0.037, -0.074, 0.183, 0.119, 0.402, 0x77382b);
+            m.pop();
+            continue;
+          }
+          if (k > 0.3) mbox(m, x + 0.08 * (k - 0.5), h + 0.09, 0.05 * (k - 0.5), width * (0.5 + 0.4 * k), 0.18, th * 0.8, shade(finish ? CLAY : ADOBE, 0.74 + 0.2 * k));
+          if (k > 0.72) mbox(m, x - 0.1, h + 0.27, 0, width * 0.4, 0.18, th * 0.6, shade(finish ? CLAY : ADOBE, 0.7));
         }
       }
       // lintels and sills
       for (const o of openings) {
         const x = (o.u0 + o.u1) / 2 - len / 2;
         const w = o.u1 - o.u0;
-        if (height((o.u0 + o.u1) / 2) > o.y1 + 0.25) m.box(x, o.y1 + 0.1, 0, w + 0.5, 0.22, th + 0.1, TIMBER, 0);
+        if (o.brokenArch) brokenWindow(m, x, o.y0, w, th);
+        else if (height((o.u0 + o.u1) / 2) > o.y1 + 0.25) m.box(x, o.y1 + 0.1, 0, w + 0.5, 0.22, th + 0.1, TIMBER, 0);
         if (o.y0 > 0.3) mbox(m, x, o.y0 - 0.06, 0, w + 0.3, 0.14, th + 0.16, STONE_L);
       }
     },
@@ -127,8 +162,8 @@ function buttress(d: Dresser, x: number, z: number, yaw: number, y: number, h: n
     z,
     yaw,
     (m) => {
-      m.taper(0, 0, 0.75, 1.3, h * 0.55, 1.5, 0.9, 0.62, shade(ADOBE, 0.9), 0);
-      m.taper(0, h * 0.55, 0.47, 1.17, h * 0.45, 0.93, 0.85, 0.4, shade(ADOBE, 0.98), 0);
+      m.taper(0, 0, 0.75, 1.3, h * 0.55, 1.5, 0.9, 0.62, shade(CLAY, 0.9), 0);
+      m.taper(0, h * 0.55, 0.47, 1.17, h * 0.45, 0.93, 0.85, 0.4, shade(CLAY, 0.98), 0);
       mbox(m, 0, 0.22, 0.8, 1.5, 0.5, 1.7, STONE_D);
     },
     y,
@@ -149,6 +184,7 @@ function archX(m: MeshBuilder, x: number, spring: number, z: number, w: number, 
 
 /** A pew, whole or broken, running along local x. */
 function pew(m: MeshBuilder, x: number, z: number, yaw: number, broken = false): void {
+  if (!broken && gravePiece(m, 'pew', x, 0, z, yaw)) return;
   m.push().translate(x, 0, z).rotate(0, yaw, broken ? 0.5 : 0);
   m.box(0, 0.43, 0, 2.5, 0.07, 0.42, TIMBER, 0);
   m.box(0, 0.8, -0.2, 2.5, 0.7, 0.06, shade(TIMBER, 0.85), 0);
@@ -195,8 +231,8 @@ function bellTree(d: Dresser, x: number, z: number, yaw: number, y: number): voi
         m.taper(bx, 2.96 - drop - 0.22, 0, 0.2, 0.22, 0.2, 0.4, 0.4, BRASS, 0.4);
         m.blob(bx, 2.96 - drop - 0.2, 0.1, 0.025, 0.025, 0.01, 4, 2, [2.6, 1.9, 0.6], 0);
       }
-      m.box(-0.5, 2.5, 0.02, 0.2, 0.7, 0.02, CLOTH, 0);
-      m.box(0.75, 2.45, 0.02, 0.16, 0.5, 0.02, shade(CLOTH, 0.8), 0);
+      strip(m, -0.5, 2.5, 0.02, 0.2, 0.7, 0.02);
+      strip(m, 0.75, 2.45, 0.02, 0.16, 0.5, 0.02, shade(CLOTH, 0.8));
       skull(m, 0.03, 3.3, 0.02, 1.1);
     },
     y,
@@ -215,9 +251,11 @@ function church(d: Dresser, y: number): void {
   const north = (u: number): number => 5.9 + 0.5 * Math.sin(u * 0.9) + (u > 3 && u < 7.5 ? -2.4 * Math.sin(((u - 3) / 4.5) * Math.PI) : 0);
   const south = (u: number): number => (u > 6.2 && u < 10.8 ? 0.9 + 0.7 * hash1(Math.floor(u / 0.8) * 3.3) : 5.4 - 0.9 * Math.exp(-((u - 6.2) ** 2) / 6) - 1.2 * Math.exp(-((u - 10.8) ** 2) / 6) + 0.3 * Math.sin(u * 1.7));
   const windows = (us: number[]): Opening[] => us.map((u) => ({ u0: u - 0.65, u1: u + 0.65, y0: 2.4, y1: 4.6 }));
-  wall(d, N.x0 - WALL, N.z0 - WALL / 2, N.x1 + WALL, N.z0 - WALL / 2, y, north, windows([4.4, 9.4, 14.4]), WALL, 1);
-  wall(d, N.x0 - WALL, N.z1 + WALL / 2, N.x1 + WALL, N.z1 + WALL / 2, y, south, windows([3.6, 14.2]), WALL, 2);
-  for (const u of [1.8, 6.9, 11.9, 15.6]) buttress(d, N.x0 + u, N.z0 - WALL, Math.PI, y, 4.6);
+  const far = windows([4.4, 9.4, 14.4]);
+  far[1] = { u0: 8.05, u1: 10.75, y0: 0.85, y1: 6.6, brokenArch: true };
+  wall(d, N.x0 - WALL, N.z0 - WALL / 2, N.x1 + WALL, N.z0 - WALL / 2, y, north, far, WALL, 1, 'nave');
+  wall(d, N.x0 - WALL, N.z1 + WALL / 2, N.x1 + WALL, N.z1 + WALL / 2, y, south, windows([3.6, 14.2]), WALL, 2, 'nave');
+  for (const u of [1.8, 6.27, 11.9, 15.6]) buttress(d, N.x0 + u, N.z0 - WALL, Math.PI, y, 4.6);
   for (const u of [1.2, 12.4, 15.6]) buttress(d, N.x0 + u, N.z1 + WALL, 0, y, 4.2);
 
   // ---- the east wall, behind the altar: whole, with the tower built against its back
@@ -245,6 +283,7 @@ function church(d: Dresser, y: number): void {
     ],
     WALL + 0.1,
     4,
+    'gable',
   );
   d.place(
     fx,
@@ -261,11 +300,15 @@ function church(d: Dresser, y: number): void {
       archX(m, 0, 3.36, zf, 2.7, 0.4, STONE);
       // one leaf of the door still hangs; the other lies in the dust
       m.push().translate(-1.3, 0, zf - 0.3).rotate(0, 0.9, 0);
-      m.box(0.62, 1.55, 0, 1.24, 3.1, 0.1, TIMBER, 0);
-      for (let i = 0; i < 3; i++) m.box(0.62, 0.5 + i * 1.05, 0.06, 1.2, 0.09, 0.03, IRON, 0.3);
+      if (!gravePiece(m, 'nave_door', 0.62, 0, 0, 0)) {
+        m.box(0.62, 1.55, 0, 1.24, 3.1, 0.1, TIMBER, 0);
+        for (let i = 0; i < 3; i++) m.box(0.62, 0.5 + i * 1.05, 0.06, 1.2, 0.09, 0.03, IRON, 0.3);
+      }
       m.pop();
       m.push().translate(1.9, 0.08, 2.4).rotate(-Math.PI / 2 + 0.06, 0.3, 0);
-      m.box(0, 1.55, 0, 1.24, 3.1, 0.1, shade(TIMBER, 0.85), 0);
+      if (!gravePiece(m, 'nave_door', 0, 0, 0, 0)) {
+        m.box(0, 1.55, 0, 1.24, 3.1, 0.1, shade(TIMBER, 0.85), 0);
+      }
       m.pop();
       // the round window, its rim of brick, the sun coming through it
       for (let i = 0; i < 14; i++) {
@@ -285,8 +328,10 @@ function church(d: Dresser, y: number): void {
         mbox(m, sx * 3.45, 3.28, zf + 0.06, 1.1, 0.14, 0.3, STONE_L);
         archX(m, sx * 3.45, 5.05, zf, 0.66, 0.2, STONE, 7);
       }
-      m.taper(-3.45, 3.36, zf + 0.06, 0.36, 1.1, 0.26, 0.6, 0.7, PLASTER, 0);
-      m.blob(-3.45, 4.6, zf + 0.06, 0.12, 0.14, 0.12, 5, 3, PLASTER, 0);
+      if (!gravePiece(m, 'praying_saint', -3.45, 3.36, zf + 0.12, 0)) {
+        m.taper(-3.45, 3.36, zf + 0.06, 0.36, 1.1, 0.26, 0.6, 0.7, PLASTER, 0);
+        m.blob(-3.45, 4.6, zf + 0.06, 0.12, 0.14, 0.12, 5, 3, PLASTER, 0);
+      }
       // string courses and the cross on the gable
       mbox(m, 0, 5.2, zf, fw, 0.16, 0.2, STONE_L);
       mbox(m, 0, 8.25, zf, 5.8, 0.14, 0.2, STONE_L);
@@ -307,7 +352,8 @@ function church(d: Dresser, y: number): void {
     0,
     (m) => {
       const half = (N.z1 - N.z0) / 2 + 0.7;
-      for (let i = 0; i < 6; i++) {
+      // The last two vigas fell with the crown of the nave window.
+      for (let i = 0; i < 4; i++) {
         const x = len - 0.9 - i * 1.5;
         m.rod([x, 5.7 + 0.1 * hash1(i), -half], [x + 0.1 * (hash1(i * 3) - 0.5), 5.75, half], 0.13, 0.12, 6, shade(i % 3 ? TIMBER : SOOT, 0.9 + 0.3 * hash1(i * 2.2)), 0);
       }
@@ -316,7 +362,7 @@ function church(d: Dresser, y: number): void {
       for (let i = 0; i < 5; i++) m.box(len - 3.6 + i * 0.6, 6.02, -1.3, 0.56, 0.08, 3.6, shade(TILE, 0.85 + 0.25 * hash1(i * 6.1)), 0);
       // fallen: charred beams across the floor, at the sides, never in the middle
       m.rod([4.5, 0.14, -half + 0.9], [8.6, 0.16, -half + 1.7], 0.14, 0.12, 6, SOOT, 0);
-      m.rod([8.2, 0.14, half - 0.7], [11.4, 1.3, half - 0.5], 0.13, 0.12, 6, SOOT, 0);
+      m.rod([8.2, 0.14, half - 0.7], [11.4, 0.75, half - 0.5], 0.13, 0.12, 6, SOOT, 0);
       m.rod([2.2, 0.14, half - 1.5], [5.0, 0.14, half - 0.6], 0.12, 0.11, 6, shade(TIMBER, 0.7), 0);
       // rubble where the south wall came down
       for (let i = 0; i < 16; i++) {
@@ -380,9 +426,11 @@ function church(d: Dresser, y: number): void {
       mbox(m, 0, 0.09, 2.1, w, 0.18, 4.2, STONE);
       mbox(m, 0, 0.27, 1.8, w, 0.18, 3.6, STONE_L);
       // the altar: a stone table, its cloth, the Deacon's ledger and a hand bell
-      mbox(m, 0, 0.86, 1.8, 2.8, 1.0, 1.0, shade(STONE, 0.94));
-      mbox(m, 0, 1.39, 1.8, 3.1, 0.07, 1.16, STONE_L);
-      m.box(0, 1.2, 2.32, 2.6, 0.5, 0.03, CLOTH, 0);
+      if (!gravePiece(m, 'high_altar', 0, 0.36, 1.8, 0)) {
+        mbox(m, 0, 0.86, 1.8, 2.8, 1.0, 1.0, shade(STONE, 0.94));
+        mbox(m, 0, 1.39, 1.8, 3.1, 0.07, 1.16, STONE_L);
+        m.box(0, 1.2, 2.32, 2.6, 0.5, 0.03, CLOTH, 0);
+      }
       m.taper(0.9, 1.43, 1.8, 0.2, 0.24, 0.2, 0.4, 0.4, BRASS, 0.4);
       // the retablo: three tiers of carved wood, the gilt mostly gone, a figure in every niche but one
       m.box(0, 4.0, 0.22, 5.6, 7.0, 0.3, 0x6a3220, 0);
@@ -395,7 +443,8 @@ function church(d: Dresser, y: number): void {
           m.box(nx, ty + 1.0, 0.39, 1.1, 1.7, 0.08, tier === 2 ? 0x7a2a1e : 0x1d3a44, 0);
           m.box(nx, ty + 1.92, 0.4, 1.3, 0.14, 0.1, BRASS, 0.3);
           for (const s of [-1, 1]) m.cyl(nx + s * 0.66, ty + 0.1, ty + 1.9, 0.44, 0.07, 0.06, 6, shade(BRASS, 0.8), 0.3);
-          if (!(tier === 1 && c === 1)) {
+          if (tier === 1 && c === 1) continue;
+          if (tier === 2 || !gravePiece(m, 'praying_saint', nx, ty + 0.2, 0.62, 0)) {
             m.taper(nx, ty + 0.2, 0.46, 0.34, 0.95, 0.24, 0.6, 0.7, tier === 2 ? [1.8, 1.3, 0.5] : shade(PLASTER, 0.8 + 0.1 * c), 0);
             m.blob(nx, ty + 1.28, 0.46, 0.11, 0.13, 0.11, 5, 3, tier === 2 ? [2.2, 1.6, 0.6] : PLASTER, 0);
           }
@@ -403,9 +452,7 @@ function church(d: Dresser, y: number): void {
       }
       m.taper(0, 7.5, 0.3, 4.6, 1.2, 0.3, 0.3, 1, 0x6a3220, 0);
       m.blob(0, 8.0, 0.48, 0.34, 0.34, 0.04, 8, 2, [2.4, 1.7, 0.5], 0);
-      // the bell rope, down through the wall from the tower
-      m.rod([-2.9, 0.4, 0.5], [-2.9, 8.6, 0.3], 0.02, 0.02, 4, 0x9a8a70, 0);
-      m.blob(-2.9, 0.42, 0.5, 0.05, 0.09, 0.05, 4, 2, 0x9a8a70, 0);
+      // (the bell rope hangs at -3.02, 0.5, down through the wall from the tower: it moves, so it is in props/held.ts)
       // candle banks either side of the altar
       for (const sx of [-1, 1]) {
         for (let r = 0; r < 3; r++) m.box(sx * 2.9, 0.5 + r * 0.26, 1.0 + r * 0.22, 1.5, 0.05, 0.22, IRON, 0.3);
@@ -414,7 +461,11 @@ function church(d: Dresser, y: number): void {
           candle(m, sx * 2.9 - 0.65 + ((i / 3) | 0) * 0.26, 0.53 + r * 0.26, 1.0 + r * 0.22, 0.08 + 0.14 * hash1(i * 3.1 + sx), hash1(i * 7.7 + sx) > 0.2);
         }
       }
-      for (let i = 0; i < 9; i++) candle(m, -1.2 + i * 0.3, 1.43, 1.55 + 0.1 * (i % 2), 0.1 + 0.16 * hash1(i * 5.3));
+      for (let i = 0; i < 9; i++) {
+        const x = -1.2 + i * 0.3, z = 1.46 + 0.09 * (i % 2);
+        const h = 0.1 + 0.16 * hash1(i * 5.3);
+        if (!gravePiece(m, 'votive', x, 1.43, z, 0, [1, h / 0.22, 1])) candle(m, x, 1.43, z, h);
+      }
     },
     y,
   );
@@ -426,7 +477,6 @@ function church(d: Dresser, y: number): void {
 }
 
 // ====================================================================== the bell tower
-
 function tower(d: Dresser, y: number): void {
   const T = MISSION_TOP.tower;
   const W = T.half * 2;
@@ -454,32 +504,36 @@ function tower(d: Dresser, y: number): void {
       // the belfry: four corner piers, an arch on every side, the Brass Bell in the middle of it
       const by = 14.0;
       const bw = W - 0.9;
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) mbox(m, sx * (bw / 2 - 0.5), by + 1.7, sz * (bw / 2 - 0.5), 1.0, 3.4, 1.0, shade(ADOBE, 0.98));
-      for (let f = 0; f < 4; f++) {
-        m.push().rotate(0, (f * Math.PI) / 2, 0);
-        archX(m, 0, by + 2.3, bw / 2 - 0.5, bw - 2.2, 0.9, ADOBE, 9);
-        mbox(m, 0, by + 0.5, bw / 2 - 0.5, bw - 2.0, 0.16, 0.5, STONE_L);
-        m.pop();
+      if (!gravePiece(m, 'belfry', 0, by, 0, 0)) {
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) mbox(m, sx * (bw / 2 - 0.5), by + 1.7, sz * (bw / 2 - 0.5), 1.0, 3.4, 1.0, shade(ADOBE, 0.98));
+        for (let f = 0; f < 4; f++) {
+          m.push().rotate(0, (f * Math.PI) / 2, 0);
+          archX(m, 0, by + 2.3, bw / 2 - 0.5, bw - 2.2, 0.9, ADOBE, 9);
+          mbox(m, 0, by + 0.5, bw / 2 - 0.5, bw - 2.0, 0.16, 0.5, STONE_L);
+          m.pop();
+        }
+        mbox(m, 0, by + 4.25, 0, bw + 0.1, 1.0, bw + 0.1, shade(ADOBE, 0.92));
+        mbox(m, 0, by + 4.85, 0, bw + 0.5, 0.22, bw + 0.5, STONE_L);
+        // the bell: headstock, crown, waist, lip, and the low sun on its shoulder
+        m.box(0, by + 3.35, 0, bw - 1.2, 0.3, 0.34, TIMBER, 0);
+        d.hinges.piece(TOWER_BELL, m, true, () => {
+          m.cyl(0, by + 2.95, by + 3.25, 0, 0.3, 0.2, 8, shade(BRASS, 0.8), 0.5);
+          m.cyl(0, by + 1.85, by + 2.95, 0, 0.72, 0.42, 10, BRASS, 0.5);
+          m.cyl(0, by + 1.3, by + 1.85, 0, 1.0, 0.72, 10, shade(BRASS, 1.1), 0.5);
+          m.cyl(0, by + 1.18, by + 1.3, 0, 1.06, 1.0, 10, shade(BRASS, 0.9), 0.5);
+          m.blob(-0.66, by + 2.2, 0.3, 0.1, 0.34, 0.08, 4, 3, [3.4, 2.4, 0.8], 0);
+          m.blob(-0.9, by + 1.5, 0.36, 0.07, 0.16, 0.06, 4, 2, [3.0, 2.0, 0.6], 0);
+          m.cyl(0, by + 0.9, by + 1.3, 0, 0.09, 0.05, 5, IRON, 0.4);
+        });
+        // the dome and its cross; a corner of the cornice gone
+        m.cyl(0, by + 4.96, by + 6.3, 0, bw / 2 - 0.1, bw / 2 - 0.9, 8, shade(TILE, 0.95), 0);
+        m.cyl(0, by + 6.3, by + 7.2, 0, bw / 2 - 0.9, 0.5, 8, TILE, 0);
+        m.cyl(0, by + 7.2, by + 7.6, 0, 0.5, 0.2, 8, shade(TILE, 1.1), 0);
+        m.blob(0, by + 7.8, 0, 0.26, 0.26, 0.26, 6, 4, BRASS, 0.4);
+        m.box(0, by + 9.0, 0, 0.14, 2.2, 0.14, IRON, 0.3);
+        m.box(0, by + 9.4, 0, 1.1, 0.14, 0.14, IRON, 0.3);
+        mbox(m, bw / 2 + 0.1, by + 4.85, -bw / 2 - 0.1, 1.1, 0.3, 1.1, shade(ADOBE, 0.6));
       }
-      mbox(m, 0, by + 4.25, 0, bw + 0.1, 1.0, bw + 0.1, shade(ADOBE, 0.92));
-      mbox(m, 0, by + 4.85, 0, bw + 0.5, 0.22, bw + 0.5, STONE_L);
-      // the bell: headstock, crown, waist, lip, and the low sun on its shoulder
-      m.box(0, by + 3.35, 0, bw - 1.2, 0.3, 0.34, TIMBER, 0);
-      m.cyl(0, by + 2.95, by + 3.25, 0, 0.3, 0.2, 8, shade(BRASS, 0.8), 0.5);
-      m.cyl(0, by + 1.85, by + 2.95, 0, 0.72, 0.42, 10, BRASS, 0.5);
-      m.cyl(0, by + 1.3, by + 1.85, 0, 1.0, 0.72, 10, shade(BRASS, 1.1), 0.5);
-      m.cyl(0, by + 1.18, by + 1.3, 0, 1.06, 1.0, 10, shade(BRASS, 0.9), 0.5);
-      m.blob(-0.66, by + 2.2, 0.3, 0.1, 0.34, 0.08, 4, 3, [3.4, 2.4, 0.8], 0);
-      m.blob(-0.9, by + 1.5, 0.36, 0.07, 0.16, 0.06, 4, 2, [3.0, 2.0, 0.6], 0);
-      m.cyl(0, by + 0.9, by + 1.3, 0, 0.09, 0.05, 5, IRON, 0.4);
-      // the dome and its cross; a corner of the cornice gone
-      m.cyl(0, by + 4.96, by + 6.3, 0, bw / 2 - 0.1, bw / 2 - 0.9, 8, shade(TILE, 0.95), 0);
-      m.cyl(0, by + 6.3, by + 7.2, 0, bw / 2 - 0.9, 0.5, 8, TILE, 0);
-      m.cyl(0, by + 7.2, by + 7.6, 0, 0.5, 0.2, 8, shade(TILE, 1.1), 0);
-      m.blob(0, by + 7.8, 0, 0.26, 0.26, 0.26, 6, 4, BRASS, 0.4);
-      m.box(0, by + 9.0, 0, 0.14, 2.2, 0.14, IRON, 0.3);
-      m.box(0, by + 9.4, 0, 1.1, 0.14, 0.14, IRON, 0.3);
-      mbox(m, bw / 2 + 0.1, by + 4.85, -bw / 2 - 0.1, 1.1, 0.3, 1.1, shade(ADOBE, 0.6));
       // crows on the cornice
       for (let i = 0; i < 5; i++) {
         const a = hash1(i * 3.7) * Math.PI * 2;
@@ -515,7 +569,7 @@ function atrium(d: Dresser, y: number): void {
         m.rod([0, 3.74, s * 0.8], [0, 3.2, s * 0.8], 0.008, 0.008, 3, 0x9a8a70, 0);
         m.taper(0, 3.0, s * 0.8, 0.18, 0.2, 0.18, 0.4, 0.4, BRASS, 0.4);
       }
-      m.box(0.19, 2.2, 0, 0.02, 1.1, 0.3, CLOTH, 0);
+      strip(m, 0.19, 2.2, 0, 0.02, 1.1, 0.3);
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
         candle(m, Math.cos(a) * 1.05, 0.3, Math.sin(a) * 1.05, 0.07 + 0.15 * hash1(i * 4.7), i % 4 !== 1);
@@ -536,7 +590,7 @@ function atrium(d: Dresser, y: number): void {
     (m) => {
       for (let i = 0; i < 9; i++) {
         const a = (i / 9) * Math.PI * 2;
-        m.blob(Math.cos(a) * 0.8, 0.1, Math.sin(a) * 0.8, 0.2, 0.14, 0.17, 5, 2, shade(STONE_D, 0.8 + 0.3 * hash1(i)), 0);
+        fieldStone(m, Math.cos(a) * 0.8, 0.1, Math.sin(a) * 0.8, 0.2, 0.14, 0.17, shade(STONE_D, 0.8 + 0.3 * hash1(i)));
       }
       for (let i = 0; i < 4; i++) m.rod([Math.cos(i * 1.6) * 0.5, 0.08, Math.sin(i * 1.6) * 0.5], [-Math.cos(i * 1.6) * 0.3, 0.4, -Math.sin(i * 1.6) * 0.3], 0.07, 0.06, 5, SOOT, 0);
       m.blob(0, 0.2, 0, 0.42, 0.1, 0.42, 6, 2, EMBER, 0);
@@ -580,8 +634,10 @@ function cloister(d: Dresser, y: number): void {
       for (let i = 0; i < n - 1; i++) {
         if (i === 3) continue; // one arch has dropped out
         m.push().translate(ex, 0, G.z0 + 0.5 + (i + 0.5) * step).rotate(0, Math.PI / 2, 0);
-        archX(m, 0, 2.9, 0, step - 0.75, 0.6, ADOBE, 9);
-        mbox(m, 0, 2.9 + step / 2 + 0.36, 0, step + 0.1, 0.5, 0.6, shade(ADOBE, 0.9));
+        if (!gravePiece(m, 'cloister_arch', 0, 2.9, 0, 0)) {
+          archX(m, 0, 2.9, 0, step - 0.75, 0.6, ADOBE, 9);
+          mbox(m, 0, 2.9 + step / 2 + 0.36, 0, step + 0.1, 0.5, 0.6, shade(ADOBE, 0.9));
+        }
         m.pop();
       }
       // the walk's back wall and what is left of its roof poles
@@ -596,29 +652,10 @@ function cloister(d: Dresser, y: number): void {
           m.pop();
         }
       }
-      // ---- the garth: the padres' graves in a row, a dead tree, garden beds gone to thorn
-      for (let i = 0; i < 6; i++) {
-        const gx = G.x0 + 1.4 + i * 1.5;
-        const gz = G.z0 + 2.4;
-        m.box(gx, 0.08, gz + 0.9, 0.7, 0.16, 1.7, shade(0x9a7458, 0.9 + 0.1 * (i % 2)), 0);
-        mbox(m, gx, 0.55, gz, 0.12, 1.1, 0.1, STONE_L);
-        mbox(m, gx, 0.78, gz, 0.5, 0.12, 0.1, STONE_L);
-      }
-      const tx = G.x0 + 3.2;
-      const tz = G.z1 - 4.2;
-      m.rod([tx, -0.2, tz], [tx + 0.3, 2.4, tz - 0.2], 0.28, 0.2, 6, 0x4a3a30, 0);
-      m.rod([tx + 0.3, 2.4, tz - 0.2], [tx + 1.6, 4.0, tz + 0.5], 0.16, 0.07, 5, 0x4a3a30, 0);
-      m.rod([tx + 0.3, 2.4, tz - 0.2], [tx - 1.1, 4.4, tz - 0.8], 0.15, 0.06, 5, 0x443428, 0);
-      m.rod([tx + 0.9, 3.25, tz + 0.15], [tx + 1.0, 4.6, tz - 0.9], 0.07, 0.03, 4, 0x443428, 0);
-      m.rod([tx - 0.5, 3.6, tz - 0.55], [tx - 1.9, 3.9, tz + 0.3], 0.07, 0.03, 4, 0x4a3a30, 0);
-      // a hanged bell-man in it: the flock's warning to the next padre
-      m.rod([tx + 1.3, 3.65, tz + 0.35], [tx + 1.3, 2.7, tz + 0.35], 0.012, 0.012, 3, 0x9a8a70, 0);
-      m.taper(tx + 1.3, 1.5, tz + 0.35, 0.4, 1.2, 0.3, 0.7, 0.8, 0x4a3628, 0);
-      skull(m, tx + 1.3, 2.62, tz + 0.37, 1.1, BONE);
-      for (let i = 0; i < 3; i++) m.box(G.x0 + 7.5 + i * 2.2, 0.1, G.z0 + 9.5, 1.6, 0.2, 3.4, shade(0x7a5a44, 0.9 + 0.08 * i), 0);
     },
     y,
   );
+  buildGarth(d, y, G.x0, G.z0, G.z1);
   {
     const n = 6;
     const step = (G.z1 - G.z0 - 1) / (n - 1);
@@ -628,39 +665,10 @@ function cloister(d: Dresser, y: number): void {
   // the walk's back wall, east of the columns
   wall(d, ex + 3.2, G.z0 - 0.5, ex + 3.2, G.z1 + 0.5, y, (u) => 3.6 + 0.9 * Math.sin(u * 0.7) - (u > 8 && u < 11 ? 2.2 : 0), [{ u0: 4.2, u1: 5.6, y0: 0, y1: 2.3 }], 0.7, 5);
 
-  // ---- the well-head over the Cistern: a stone ring, an iron overthrow, the rope going down into the green
-  d.place(
-    OCULUS.x,
-    OCULUS.z,
-    0.4,
-    (m) => {
-      const N = 10;
-      const R = 1.62;
-      for (let i = 0; i < N; i++) {
-        const a = ((i + 0.5) / N) * Math.PI * 2;
-        m.push().translate(Math.cos(a) * R, 0, Math.sin(a) * R).rotate(0, -a, 0);
-        mbox(m, 0, 0.42, 0, 0.46, 0.84, (2 * Math.PI * R) / N + 0.04, shade(STONE, 0.88 + 0.2 * hash1(i * 2.9)));
-        mbox(m, 0, 0.88, 0, 0.56, 0.1, (2 * Math.PI * R) / N + 0.06, STONE_L);
-        // a footing course into the ground: where the yard falls away the ring stood on bare red rock
-        mbox(m, 0, -0.6, 0, 0.6, 1.2, (2 * Math.PI * R) / N + 0.1, shade(STONE, 0.78 + 0.12 * hash1(i * 5.3)));
-        m.pop();
-      }
-      // the dark, and a breath of the green light below
-      m.cyl(0, 0.02, 0.04, 0, R - 0.2, R - 0.2, 10, [0.05, 0.16, 0.12], 0);
-      for (const s of [-1, 1]) m.rod([s * 1.62, 0.9, 0], [s * 0.7, 2.9, 0], 0.035, 0.035, 4, IRON, 0.3);
-      m.rod([-0.7, 2.9, 0], [0.7, 2.9, 0], 0.035, 0.035, 4, IRON, 0.3);
-      m.cyl(0, 2.62, 2.78, 0, 0.16, 0.16, 8, IRON, 0.3);
-      m.rod([0, 2.62, 0], [0, 0.05, 0], 0.014, 0.014, 3, 0x9a8a70, 0);
-      m.box(0, 3.25, 0, 0.06, 0.6, 0.06, IRON, 0.3);
-      m.box(0, 3.35, 0, 0.36, 0.06, 0.06, IRON, 0.3);
-    },
-    y,
-  );
-  d.post(OCULUS.x, y, OCULUS.z, 1.86, 0.95);
-  d.lamps.push({ pos: new THREE.Vector3(OCULUS.x, y + 0.7, OCULUS.z), color: 0x6fe0b8, radius: 5.5, flicker: 0.05 });
+  buildWellHead(d, y);
 
   // ---- the dormitory range, south: stubs of wall, a doorway, a cell with its cot
-  wall(d, 80, 250.2, 96, 250.2, y, (u) => (u > 5 && u < 9.4 ? 0.7 : 2.6 + 1.1 * Math.sin(u * 0.8)), [{ u0: 11.6, u1: 12.9, y0: 0, y1: 2.2 }], 0.7, 6);
+  wall(d, 80, 250.2, 96, 250.2, y, (u) => (u > 5 && u < 9.4 ? 0.7 : 2.6 + 1.1 * Math.sin(u * 0.8)), [{ u0: 11.6, u1: 12.9, y0: 0, y1: 2.2 }], 0.7, 6, 'dormitory');
   wall(d, 86, 250.5, 86, 255.2, y, (u) => 2.4 - u * 0.3, [], 0.6, 7);
   wall(d, 92, 250.5, 92, 254.8, y, (u) => 1.9 - u * 0.25, [], 0.6, 8);
   d.place(89, 252.6, 0, (m) => {
@@ -760,6 +768,7 @@ export function buildMissionTop(d: Dresser, keep: KeepOut[]): void {
     70,
   );
   church(d, y);
+  courtyard(d, y);
   tower(d, y);
   atrium(d, y);
   cloister(d, y);

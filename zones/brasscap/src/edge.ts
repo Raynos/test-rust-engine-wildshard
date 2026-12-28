@@ -5,8 +5,9 @@ import { MIDDLE } from '../shaders/common.ts';
 /** A road's bank climbs or falls this much at most, so nothing further from 0 is hidden by it (zones/roads/bend.ts). */
 export const BANK = 12;
 /** Where a wall meets the rock it lies on the rock's own points on the border, so that both are one edge and can't part when detail changes.
- *  The rest of it keeps this far off the border: the cook holds everything on it in place, however far away. */
-const TUCK = .02;
+ *  The rest of it keeps this far off the border: the cook holds everything on it in place, however far away. The road ring's own cliffs
+ *  and lips stand 2 cm in (`IN` in tools/world/src/bank.ts), and two sheets of rock in one plane flicker. */
+const TUCK = .05;
 /** The gates' half width. The rock has narrow hollows under its ledges that run out through the cut; the wall closes them, but not the tunnel over the south road
  *  and the gap above it: one looks right through that from the north. */
 const GATE = 14;
@@ -17,24 +18,9 @@ const TALL = 7, OUT = 1.1, SECTION = 125, WIDE = 6.25;
 const LOW = -12.4;
 /** Beside a canyon the road's bank ends a little before the rock begins, and from inside one saw the sky under the road there. These plates close that:
  *  how deep each one goes, and its upper edge as places along the side and heights. That edge stays under the road, or inside the rock. */
-const UNDER_ROAD: Partial<Record<Side, [number, [number, number][]][]>> = {
-  west: [
-    [-5.88, [[-243.24, -2.73], [-242, -1.33], [-241.5, -1.13], [-241, -1.13]]],
-    [-6.48, [[-238.74, .17], [-237.34, .17]]],
-    [-11.08, [[-186.64, -9.43], [-186.5, -8.53], [-186, -4.03], [-185.5, -2.93], [-185, -2.93], [-184.5, -8.23], [-183.14, -9.33]]],
-    [LOW, [[78.66, -7.83], [79, -7.03], [79.5, -6.43], [80, -6.43], [80.5, -5.43], [81, -5.66], [81.36, -7.16]]],
-    [LOW, [[226.46, -7.17], [227, -6.91], [228, -6.43], [228.5, -10.23], [229, -8.63], [229.5, -8.63], [230, -8.83], [233.36, -11.23]]],
-  ],
-  east: [
-    [LOW, [[-196.44, -11.43], [-196, -11.13], [-195.5, -9.93], [-195, -6.93], [-194.5, -5.73], [-193.5, -5.73], [-193, -6.13], [-192.5, -6.63], [-192.14, -7.93]]],
-    [LOW, [[-168.24, -6.23], [-168, -5.63], [-167.5, -5.23], [-167, -5.23], [-166.5, -8.23], [-166.04, -11.43]]],
-    [LOW, [[-42.94, -5.53], [-42, -5.53], [-41.84, -5.83]]],
-    [LOW, [[242.46, -10.63], [243, -10.63], [243.5, -10.87], [244.5, -11.61]]],
-  ],
-  south: [[LOW, [[243.36, -10.93], [244, -10.93], [244.5, -11.09], [245, -11.3], [245.5, -11.44], [246.26, -11.64]]]],
-};
-/** A plate inside the rock, seen from the road. The rock's upright edge there steps back 0.25 m from far away, and one looked past it. */
-const IN_ROCK: typeof UNDER_ROAD = { south: [[74.4, [[209.8, 76.7], [211.5, 76.7]]]] };
+const UNDER_ROAD: Partial<Record<Side, [number, [number, number][]][]>> = {};
+/** A plate inside the rock, seen from the road, where the rock's upright edge steps back far away and one looked past it. */
+const IN_ROCK: typeof UNDER_ROAD = {};
 /** The canyon's floor runs out of the zone at the south-east corner. The cut leaves a scrap of it there, 5 m wide and 13 m under the road's bank, with rock on two
  *  sides and the canyon's mouths on the others: whoever slid in never got out on foot. Nothing belongs there, so rock fills it up to the bank. Heights by place, rows
  *  from north to south. The east and south rims lie on the border, on the bank's own points, so there is neither a step nor a slit; the others end inside the rock. */

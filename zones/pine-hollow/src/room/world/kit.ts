@@ -50,7 +50,7 @@ function shakes(): THREE.MeshStandardMaterial {
   });
 }
 
-export type MatId = 'logs' | 'bark' | 'root' | 'planks' | 'old' | 'dark' | 'stone' | 'blocks' | 'floor' | 'roof' | 'rust' | 'plate' | 'bronze' | 'pale' | 'mosswood' | 'canvas' | 'hide' | 'rope' | 'window' | 'glow' | 'ember' | 'coals' | 'molten' | 'moon' | 'black' | 'rock' | 'char' | 'silver' | 'silk' | 'moonpool' | 'glass' | 'steel' | 'sign' | 'dyeR' | 'dyeT' | 'dyeY' | 'wash';
+export type MatId = 'logs' | 'bark' | 'root' | 'planks' | 'old' | 'dark' | 'stone' | 'blocks' | 'floor' | 'roof' | 'rust' | 'plate' | 'bronze' | 'pale' | 'mosswood' | 'canvas' | 'hide' | 'rope' | 'window' | 'glow' | 'ember' | 'coals' | 'molten' | 'moon' | 'black' | 'rock' | 'char' | 'silver' | 'spar' | 'silk' | 'sail' | 'moonpool' | 'glass' | 'steel' | 'sign' | 'dyeR' | 'dyeT' | 'dyeY' | 'wash';
 interface MatSpec { make: () => THREE.Material; uv: number; tag: string; shadow?: boolean }
 const basic = (color: number, rough = 1, metal = 0, key = ''): THREE.Material => patchMaterial(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }), { canopy: true, key: 'kit' + key + color });
 const emissive = (r: number, g: number, b: number): THREE.Material => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), fog: true });
@@ -81,7 +81,7 @@ function ropeMaterial(): THREE.Material {
   }
   const t = new THREE.DataTexture(d, 64, 64, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 14);
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return patchMaterial(new THREE.MeshStandardMaterial({ color: 0x80705c, map: t, roughness: 1, metalness: 0 }), { canopy: true, key: 'kitrope' });
+  return patchMaterial(new THREE.MeshStandardMaterial({ color: 0x80705c, map: t, roughness: 1, metalness: 0 }), { canopy: true, key: 'kitrope', nearFade: 3.15, rigging: true });
 }
 /** Cloth for tents, awnings and hung hides: a plain weave with the damp, dirt and sun of a season outdoors.
  *  One tile is a metre. `weave` is how strongly the threads show (canvas shows them, a scraped hide barely). */
@@ -154,18 +154,22 @@ function signMaterial(): THREE.Material {
   return patchMaterial(new THREE.MeshStandardMaterial({ map: t, color: 0xd8d0c4, roughness: 0.85, metalness: 0 }), { canopy: true, key: 'kitsign' });
 }
 /** Molten metal: a bright melt drifting under a broken, darker crust (in world space, so runs join). */
-function molten(): THREE.Material {
+export function molten(front = { value: 1e4 }): THREE.Material {
   const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.24, 0.02), fog: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime;
+    sh.uniforms.uFront = front;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMoW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMoW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vMoW; uniform float uTime;
+      varying vec3 vMoW; uniform float uTime, uFront;
       float moH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
       float moN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( moH( i ), moH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( moH( i + vec2( 0.0, 1.0 ) ), moH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
-        vec2 q = vMoW.xz * 1.9 + vMoW.y * 1.3; float t = uTime;
+        vec2 q = vMoW.xz * 1.9 + vMoW.y * 1.3;
+        // Distance through the Great Forge channels from the mouth to either basin.
+        float d = uFront - (62.5 - vMoW.z + abs(vMoW.x + 30.)) + .24 * moN(q);
+        float fire = smoothstep(-.5, .35, d), t = uTime * step(-.5,d);
         float a = moN( q * 0.8 + vec2( t * 0.05, t * 0.03 ) ), b = moN( q * 2.9 - vec2( t * 0.04, t * 0.09 ) ), c = moN( q * 7.0 + vec2( t * 0.11, - t * 0.06 ) );
         float h = a * 0.55 + b * 0.3 + c * 0.15;
         // plates of crust that drift on the melt, split by cracks the heat shows through
@@ -173,14 +177,17 @@ function molten(): THREE.Material {
         float crust = smoothstep( 0.5, 0.62, h ) * ( 1.0 - crack * 0.9 );
         vec3 melt = mix( vec3( 1.0, 0.2, 0.02 ), vec3( 1.0, 0.7, 0.2 ), ( 1.0 - smoothstep( 0.2, 0.55, h ) ) ) * ( 1.5 + 1.4 * ( 1.0 - smoothstep( 0.16, 0.46, h ) ) ) * ( 0.93 + 0.07 * sin( t * 1.7 + q.x * 2.0 ) );
         diffuseColor.rgb = mix( melt, vec3( 0.075, 0.03, 0.018 ) + vec3( 0.45, 0.07, 0.0 ) * c * 0.3, crust );
+        vec3 slag = vec3(.043,.028,.019) + vec3(.65,.33,.012) * (.09 + .27 * crack) * (.2 + h);
+        diffuseColor.rgb = mix(slag, diffuseColor.rgb, fire) + vec3(1.8, .88, .23) * max(0., 1. - 3. * abs(d));
       }`);
   };
-  m.customProgramCacheKey = () => 'kit-molten2';
+  m.customProgramCacheKey = () => 'kit-molten3';
   return m;
 }
 /** Silverbough's wood: the pale plank texture bleached to weathered silver-grey once it has loaded. */
-function silverWood(): THREE.Material {
+function silverWood(spar = false): THREE.Material {
   const m = pbr('wood_pale', { color: 0xaaa090, roughness: 0.74 });   // (0xe8e3d8, then 0xbcb5a6, burned out to cream in the canopy's sun)
+  if (spar) patchMaterial(m, { canopy: true, occ: true, nra: true, key: 'spar', nearFade: 7.3, rigging: true });
   const img = new Image();
   img.onload = (): void => {
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
@@ -191,6 +198,41 @@ function silverWood(): THREE.Material {
   };
   img.src = './assets/tex/wood_pale_a.jpg';
   return m;
+}
+// Beam seams on the convex side of a leaf, golden stitching visible
+// from the street. UVs run across the petal and from socket to tip.
+// Only the loose outer panels can lift. Centre rib and tip are pinned.
+function leafSilk(): THREE.Material {
+  return patchMaterial(new THREE.MeshStandardMaterial({
+    color: 0xc7c7a0, roughness: .73, side: THREE.DoubleSide,
+  }), {
+    canopy: true, key: 'leafSilk',
+    vertexPars: 'varying vec2 vLeaf;',
+    vertexMain: `
+      vLeaf = uv;
+      float freeEdge = abs(uv.x * 2. - 1.) * sin(3.14159265 * uv.y);
+      float phase = dot(position.xz, uWind.xy)*1.6 - uTime*2.3;
+      transformed.y += freeEdge * (.028 + .06*uWind.z + .035*uWind.w)
+                     * (sin(phase) + .23*sin(2.8*phase + position.z));`,
+    fragmentPars: 'varying vec2 vLeaf;',
+    fragmentColor: `
+      float leaf = abs(vLeaf.x * 2. - 1.);
+      float seam = abs(leaf - .88);
+      float pix = clamp(fwidth(leaf),.001,.13);
+      float piping = 1. - smoothstep(.018,.023+pix,seam);
+      float border = smoothstep(.92,.95+pix,leaf);
+      float branch = abs(fract(vLeaf.y*6. - leaf*.57) - .5);
+      float vein = 1. - smoothstep(.022,.045 + min(.18,fwidth(branch)),branch);
+      float stitch = .5+.5*cos(6.28318*vLeaf.y*32.);
+      stitch = mix(stitch,.5,smoothstep(.006,.025,fwidth(vLeaf.y)));
+      diffuseColor.rgb *= mix(vec3(.44,.71,.69),vec3(1.12,1.05,.86),smoothstep(.18,.92,vLeaf.y));
+      diffuseColor.rgb *= 1. - .13*vein - .08*cos(leaf*11.);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.039,.105,.085),border);
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.72,.39,.116),piping*(.64+.36*stitch));`,
+    fragmentEnd: `
+      float sun = abs(dot(normal,mat3(viewMatrix)*phSunDir));
+      outgoingLight += diffuseColor.rgb * (.07 + sun*.21) * (1. - .6*uWet);`,
+  });
 }
 const SPECS: Record<MatId, MatSpec> = {
   logs: { make: () => pbr('wood_rough', { color: 0xb49478 }), uv: 1.4, tag: 'wood' },
@@ -229,8 +271,10 @@ const SPECS: Record<MatId, MatSpec> = {
   molten: { make: molten, uv: 1, tag: 'stone', shadow: false },
   moon: { make: () => emissive(0.85, 2.1, 2.5), uv: 1, tag: 'wood', shadow: false },
   // Silverbough: pale silver-grey elven wood, leaf-silk awnings, the moonwell's water
+  spar: { make: () => silverWood(true), uv: 1.3, tag: 'wood' },
+  sail: { make: leafSilk, uv: 1, tag: 'leaf' },
   silver: { make: () => silverWood(), uv: 3.4, tag: 'wood' },
-  silk: { make: () => { const m = basic(0x8e987c, 0.85, 0, 'sk') as THREE.MeshStandardMaterial; m.side = THREE.DoubleSide; return m; }, uv: 1, tag: 'leaf' },
+  silk: { make: () => { return patchMaterial(new THREE.MeshStandardMaterial({ color: 0x98ad93, roughness: .85, side: THREE.DoubleSide }), { canopy: true, key: 'banner', nearFade: 7.3, rigging: true }); }, uv: 1, tag: 'leaf' },
   moonpool: { make: moonWater, uv: 1, tag: 'stone' },
   // window glass. From outside it is a lit room behind a pane: a warm glow that hides most of the room (the
   // lodge's windows are its welcome from across the yard). From inside it is the day outside: a pale bright
@@ -423,13 +467,13 @@ export class Kit {
     return this;
   }
   /** Arbitrary quad (counter-clockwise seen from the front), UVs in metres. */
-  quad(mat: MatId, p: number[][], twoSided = false): this {
+  quad(mat: MatId, p: number[][], twoSided = false, panelUV?: number[][]): this {
     const a = this.a(mat); const k = 1 / SPECS[mat].uv;
     const pts = p.map((q) => this.world(q[0], q[1], q[2]));
     const e1 = pts[1].clone().sub(pts[0]), e2 = pts[3].clone().sub(pts[0]);
     // normal from the diagonals: a quad pinched to a point at one edge (a disc sector) still has one
     const n = pts[2].clone().sub(pts[0]).cross(pts[3].clone().sub(pts[1])).normalize();
-    const w = Math.max(e1.length(), pts[2].distanceTo(pts[3])), h = e2.length(); const uvs = [[0, 0], [w * k, 0], [w * k, h * k], [0, h * k]];
+    const w = Math.max(e1.length(), pts[2].distanceTo(pts[3])), h = e2.length(); const uvs = panelUV ?? [[0, 0], [w * k, 0], [w * k, h * k], [0, h * k]];
     const emit = (flip: boolean) => { const b = a.pos.length / 3; pts.forEach((q, i) => { a.pos.push(q.x, q.y, q.z); a.nor.push(flip ? -n.x : n.x, flip ? -n.y : n.y, flip ? -n.z : n.z); a.uv.push(uvs[i][0], uvs[i][1]); }); if (flip) a.idx.push(b, b + 2, b + 1, b, b + 3, b + 2); else a.idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
     emit(false); if (twoSided) emit(true);
     this.lensSheet(mat, pts, n);
@@ -606,7 +650,7 @@ export class Kit {
   /** A signboard pointing along `yaw` from a post at (x, z), its middle at height y: a plank cut to a point,
    *  the name painted on both faces. */
   signArm(x: number, y: number, z: number, yaw: number, text: string, len = 1.05, h = 0.21): this {
-    const row = signRow(text), a = this.a('sign'), dx = Math.sin(yaw), dz = Math.cos(yaw), nx = Math.cos(yaw), nz = -Math.sin(yaw), T = 0.022, L0 = -0.12, L1 = len;
+    const row = signRow(text), a = this.a('sign'), dx = Math.sin(yaw), dz = Math.cos(yaw), nx = Math.cos(yaw), nz = -Math.sin(yaw), T = 0.022, L0 = -0.023, L1 = len + .23;
     const outline: [number, number][] = [[L0, -h / 2], [L1 - 0.13, -h / 2], [L1, 0], [L1 - 0.13, h / 2], [L0, h / 2]];
     for (const side of [1, -1]) {
       const b = a.pos.length / 3;

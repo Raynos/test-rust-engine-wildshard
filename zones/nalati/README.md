@@ -20,14 +20,18 @@ commit in `source.json`; the room's code is in `src/room`.
 
 | Thing | Full one gone by | Then |
 | --- | ---: | --- |
-| Trees | 430 m | the room's own far cards; the cook closes them to four triangles, for good |
-| Cliffs | 500 m | a plain rock of about 140 points, for good |
+| Trees | 122 to 203 m | the room's own far cards, for good |
+| Cliffs | 95 m | the room's own far build, for good |
 | Loose rocks | 300 m | a plain rock of about 50 points, to 1.1 km |
 | Ferns, herbs, reeds, ledge grass, fallen blocks | 500 m | nothing |
 
-Shrubs and junipers have no mark, since the cook makes those cheap itself. Each stand-in lies inside what it stands for. A
-shader can hide it only within 27 m: further off the engine may already draw painted points, and what the shader hides there
-shows. The far trees were cones and a green sheet that relied on it, and both could be seen among the near trees.
+Each tree changes over where the room does it, at 95 m for a spruce, 90 for a poplar, 150 for an elm, and is gone at 1.35 times
+that. The cook closes the cards to four triangles. A wall changes over from 60 m on, the room does at 55.
+Shrubs and junipers have no mark, since the cook makes those cheap itself. The engine always draws a stand-in, near by too. The
+room's far cards have a trunk and boughs painted in, so inside a full tree they showed as brown boards. The shader hides them as
+far as the full tree stands. That holds where the engine runs a zone's shaders so far out: 240 m on a large screen, 132 m at 1080
+rows. With less detail on, it draws painted points from 27 m on, and there the cards still show. Only an engine that begins to draw
+a stand-in at a distance would cure that.
 The cards of the far trees are cut along their picture (`cutCards`), or they would stand there as boards.
 
 Its weight in a full grid is 80% of the budget from 400 m up and 88% from the ground, 3 over the goal of 85%. Before

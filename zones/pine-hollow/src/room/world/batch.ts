@@ -14,7 +14,7 @@
 // skinned and instanced meshes. Colliders and walk surfaces are physics bodies, built before this; untouched.
 import * as THREE from 'three';
 import type { CanopyOcclusion, TownCell } from './canopyocclusion.ts';
-import { chunkGeometry, cullOff, shadowReaches, sunCascade } from './lod.ts';
+import { chunkGeometry, cullOff, LAYER_SHADOW, shadowReaches, sunCascade } from './lod.ts';
 
 /** attributes a part may have; a part without the lamp bake gets zeros, which is what the shader reads when it is unset */
 const OK_ATTRS = new Set(['position', 'normal', 'uv', 'aLampLit']);
@@ -39,6 +39,8 @@ function batchable(m: THREE.Mesh): boolean {
 
 export interface BatchOpts {
   occlusion?: CanopyOcclusion;
+  /** Static above-ground architecture with opaque, undeformed faces. */
+  shareDepth?: boolean;
   /** cut a mesh of at least `min` triangles into chunks `cell` metres a side (lod.ts chunkGeometry) */
   chunk?: { cell: number; min: number };
 }
@@ -65,12 +67,24 @@ export function batchStatic(roots: THREE.Object3D[], name: string, o: BatchOpts 
     });
   }
   for (const m of taken) { m.removeFromParent(); m.geometry.dispose(); }
+  // A depth pass cannot see the difference between brick, timber and
+  // copper. Keep each original part's sphere and winding but submit all
+  // matching faces together. Only positions and indices need a second copy.
+  const depth = new Map<number,{geos:THREE.BufferGeometry[];side:THREE.Side}>();
   for (const s of sets.values()) {
     // one attribute set for all parts
     const names = new Map<string, number>();
     for (const g of s.geos) for (const k in g.attributes) names.set(k, g.attributes[k].itemSize);
     for (const g of s.geos) for (const [k, w] of names) if (!g.attributes[k] && ZERO_FILL.has(k)) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * w), w));
     const ok = s.geos.filter((g) => [...names.keys()].every((k) => g.attributes[k]));
+    if (o.shareDepth && !o.occlusion && s.cast && !cullOff('sitecasts') && !s.mat.alphaTest && !s.mat.alphaHash) {
+      const side=s.mat.shadowSide ?? (s.mat.side===THREE.FrontSide ? THREE.BackSide :
+        s.mat.side===THREE.BackSide ? THREE.FrontSide : THREE.DoubleSide);
+      let set=depth.get(side);
+      if(!set) depth.set(side,set={side,geos:[]});
+      set.geos.push(...ok);
+      s.cast=false;
+    }
     let nv = 0, ni = 0;
     for (const g of ok) { nv += g.attributes.position.count; ni += g.index!.count; }
     const bm = new THREE.BatchedMesh(ok.length, nv, ni, s.mat);
@@ -90,6 +104,27 @@ export function batchStatic(roots: THREE.Object3D[], name: string, o: BatchOpts 
     bm.userData.parts = ok.length; bm.userData.laneT = true;
     shadowCull(bm, spheres, boxes, o.occlusion, cells);
     out.add(bm);
+  }
+  for (const {geos,side} of depth.values()) {
+    const mat=new THREE.MeshBasicMaterial();
+    mat.shadowSide=side;
+    const mesh=new THREE.BatchedMesh(geos.length,geos.reduce((v,g)=>v+g.attributes.position.count,0),
+      geos.reduce((v,g)=>v+g.index!.count,0),mat);
+    mesh.name=name+':depth'+side;
+    mesh.layers.set(LAYER_SHADOW); mesh.castShadow=true; mesh.sortObjects=false;
+    const spheres: THREE.Sphere[]=[];
+    for(const g of geos) {
+      const face=new THREE.BufferGeometry();
+      face.setAttribute('position',g.attributes.position);
+      face.setIndex(g.index);
+      const part=mesh.addGeometry(face);
+      mesh.addInstance(part);
+      spheres.push(mesh.getBoundingSphereAt(part,new THREE.Sphere())!);
+    }
+    mesh.computeBoundingBox(); mesh.computeBoundingSphere();
+    mesh.userData.laneT=true;
+    shadowCull(mesh,spheres,[],undefined,[]);
+    out.add(mesh);
   }
   return out;
 }

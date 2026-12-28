@@ -9,6 +9,7 @@ import { logShell } from './shell.ts';
 import { furnish } from './rooms.ts';
 import { anchorHome } from './homeplan.ts';
 import { crossings, groundHeight, poi, POND } from './layout.ts';
+import { Terrain, TRACK_LAMPS } from './terrain.ts';
 import type { Lamps } from './lamps.ts';
 
 let seed = 99; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -104,6 +105,119 @@ export function canoe(k: Kit, x: number, y: number, z: number, yaw: number, len 
   for (const t of [0.3, 0.52, 0.74]) { const a = sec(t); const p = P(0, a[0][1] - 0.06, a[0][2]); k.box('dark', p[0], p[1], p[2], a[4][0] * 2, 0.04, 0.2, { yaw, solid: false }); }
 }
 
+/** Site trim shares the static material batches. Keep it out of physics, camera probes and the
+ * kit's random stream so a new carving cannot move a post or change another building. */
+export function trim(site: Kit, group: THREE.Group, draw: (detail: Kit) => void): THREE.Group {
+  const detail = new Kit(site.x, site.y, site.z, site.yaw);
+  kitHold(() => draw(detail));
+  return group.add(detail.finish(null, group.name + ':trim'));
+}
+
+function lodgeEntry(k: Kit, y: number): void {
+  // Cross gable over the stair. Each half dies into the main roof at the valley.
+  const peak = y + 5.38, foot = y + 2.85;
+  k.tri('dark', [[4.82, peak, 0], [4.82, foot, -2.23], [4.82, foot, 2.23]]);
+  // Split cedar boards set into the shadow of the bargeboards.
+  for (let i = -8; i <= 8; i++) {
+    const height = 2.37 - Math.abs(i) * 0.267;
+    k.box('dark', 4.86, foot + height / 2, i * 0.235, 0.06, height, 0.222, { solid: false });
+  }
+  k.log('old', -0.85, peak, 0, 5.91, peak, 0, 0.12, { seg: 7 });
+  k.beam('old', 4.95, foot, -2.23, 4.95, foot, 2.23, 0.3, 0.24);
+  for (const s of [-1, 1]) {
+    const end = s * 2.23, post = s * 1.48;
+    k.quad('roof', [[-0.88, peak, 0], [5.72, peak, 0], [5.72, foot, end], [2.38, foot, end]], true);
+    k.beam('dark', 5.67, peak, 0, 5.67, foot - 0.14, end * 1.06, 0.22, 0.24);
+    k.beam('old', 5.78, peak, 0, 5.78, foot - 0.11, end * 1.05, 0.06, 0.105);
+    k.beam('logs', 4.96, foot, post, 4.96, peak - 0.96, 0, 0.16, 0.17);
+    k.beam('old', 4.7, y + 2.08, post, 4.7, y + 2.78, post + s * 0.86, 0.16, 0.18);
+    for (const z of [post, s * 4.44, s * 7.4]) {
+      k.log('rust', 4.7, y + 0.02, z, 4.7, y + 0.22, z, 0.15);
+      k.log('old', 4.7, y + 2.52, z, 4.7, y + 2.72, z, 0.145, { r2: 0.23 });
+    }
+    // The pale rack is visible against the recessed face even with the porch lamps out.
+    k.limb('pale', [[5.1, y + 3.36, 0, 0.08], [5.22, y + 3.52, s * 0.5, 0.064],
+      [5.17, y + 3.74, s * 0.77, 0.046], [5.14, y + 4.13, s * 0.87, 0.006]], { seg: 6, steps: 9 });
+    for (const [z, h, len] of [[0.26, 3.43, 0.36], [0.52, 3.53, 0.62], [0.72, 3.68, 0.32]]) {
+      const broken = s < 0 && z === 0.72;
+      const rise = broken ? 0.16 : len + s * 0.024;
+      k.limb('pale', [[5.2, y + h, s * z, 0.047], [5.28, y + h + rise * 0.46, s * (z - 0.065), 0.032],
+        [5.29, y + h + rise, s * (z - 0.084), broken ? 0.023 : 0.003]], { seg: 5, steps: 4, cap: broken });
+    }
+    // Split wooden gutters, patched with iron straps and draining to either end.
+    for (const x of [5.28, 5.44]) k.beam('dark', x, y + 2.65, 0, x, y + 2.54, s * 8.39, 0.065, 0.15);
+    k.beam('old', 5.36, y + 2.59, 0, 5.36, y + 2.48, s * 8.39, 0.17, 0.04);
+    for (const z of [1.48, 4.44, 7.4]) k.beam('rust', 4.74, y + 2.76, s * z, 5.51, y + 2.54 - z * 0.014, s * z, 0.08, 0.06);
+  }
+  lodgeSkull(k, y);
+
+  // A soaked cloak hangs in folds from the peg rail beside the warden.
+  k.box('old', 1.94, y + 1.98, 2.4, 0.13, 0.2, 2.22, { solid: false });
+  for (const z of [1.55, 2.12, 2.69, 3.26]) k.log('rust', 1.99, y + 1.96, z, 2.21, y + 2.06, z, 0.031);
+  const fold = (i: number, t: number) => [2.16 + (i % 2) * 0.08 + t * 0.05,
+    y + 2.06 - t * (1.68 + 0.065 * Math.cos(i * 1.9)), 2.69 + (i - 4) * (0.025 + t * 0.096)];
+  for (let i = 0; i < 8; i++) {
+    for (const [a, b] of [[0, 0.2], [0.2, 0.9], [0.9, 1]]) k.quad(a === 0.9 ? 'canvas' : 'hide',
+      [fold(i, a), fold(i + 1, a), fold(i + 1, b), fold(i, b)], true);
+  }
+  // Replaced stair noses and a slatted boot scraper flush with the porch.
+  for (let i = 0; i < 4; i++) k.box('stone', 6.56 - i * 0.425, y * (i + 1) / 4 - 0.06, 0, 0.14, 0.14, 2.64, { solid: false });
+  k.box('dark', 4.44, y + 0.008, 0, 0.78, 0.016, 1.74, { solid: false });
+  for (let i = 0; i < 8; i++) k.box('old', 4.12 + i * 0.092, y + 0.023, 0, 0.072, 0.019, 1.7 - (i % 3) * 0.024, { solid: false });
+
+  // Flared rain hood and oil cup on the existing stair light. The crook returns into the header.
+  k.log('rust', 4.55, y + 2.49, 0, 4.55, y + 2.58, 0, 0.17, { r2: 0.058 });
+  k.log('rust', 4.55, y + 2.15, 0, 4.55, y + 2.22, 0, 0.045, { r2: 0.112 });
+  k.limb('rust', [[4.55, y + 2.57, 0, 0.022], [4.55, y + 2.68, 0, 0.019],
+    [4.61, y + 2.76, 0, 0.018], [4.68, y + 2.76, 0, 0.018]], { seg: 5, steps: 6 });
+  for (const s of [-1, 1]) {
+    k.beam('rust', 4.636, y + 2.24, s * 0.08, 4.636, y + 2.46, -s * 0.08, 0.012);
+    const z = s * 1.48;
+    // Iron binding at the brace joint, with a square washer under the peened head.
+    k.log('rust', 4.7, y + 2.08, z, 4.7, y + 2.17, z, 0.141);
+    k.box('dark', 4.84, y + 2.125, z, 0.022, 0.103, 0.103, { solid: false, pitch: 0.78 });
+    k.log('rust', 4.848, y + 2.125, z, 4.881, y + 2.125, z, 0.043, { seg: 6, r2: 0.031 });
+    // Pale splinters and a drying check on the inward facet, just above each iron shoe.
+    const grain = (u: number, h: number) => [4.832 - u * 0.038, y + h, z - s * u * 0.092];
+    k.tri('dark', [grain(0.31, 0.22), grain(0.52, 0.22), grain(0.63, s > 0 ? 0.83 : 0.61)]);
+    k.tri('pale', [grain(0.53, 0.23), grain(0.74, 0.26), grain(0.59, 0.41)]);
+    k.tri('pale', [grain(0.22, 0.29), grain(0.38, 0.33), grain(0.17, 0.49 + s * 0.06)]);
+  }
+}
+
+function lodgeSkull(k: Kit, y: number): void {
+  // Bevelled crosscut plaque. The dark reveal separates the bleached bone from the wood.
+  k.log('logs', 4.84, y + 3.39, 0, 5.05, y + 3.39, 0, 0.37, { seg: 10, r2: 0.37 });
+  k.log('old', 5.05, y + 3.39, 0, 5.1, y + 3.39, 0, 0.37, { seg: 10, r2: 0.32 });
+  k.log('dark', 5.09, y + 3.39, 0, 5.124, y + 3.39, 0, 0.293, { seg: 10 });
+  for (const s of [-1, 1]) {
+    const p = (x: number, h: number, z: number) => [x, y + h, s * z];
+    const crown = p(5.19, 3.57, 0), brow = p(5.32, 3.4, 0), bridge = p(5.34, 3.23, 0);
+    const temple = p(5.19, 3.49, 0.157), cheek = p(5.23, 3.22, 0.105);
+    const back = p(5.11, 3.37, 0.15), jaw = p(5.12, 3.16, 0.068);
+    const tip = p(5.37, 3.055, 0), tooth = p(5.32, 3.015, 0.046);
+    const heel = p(5.24, 3.05, 0.037), palate = p(5.29, 3.02, 0);
+    k.tri('pale', [crown, temple, brow]);
+    k.quad('pale', [crown, temple, back, p(5.1, 3.51, 0)], true);
+    k.quad('pale', [back, cheek, jaw, p(5.11, 3.15, 0)], true);
+    k.quad('pale', [bridge, cheek, tooth, tip], true);
+    k.quad('pale', [cheek, jaw, heel, tooth], true);
+    k.quad('pale', [jaw, heel, palate, p(5.11, 3.15, 0)], true);
+    k.tri('pale', [heel, tooth, palate]);
+    k.tri('dark', [tip, tooth, palate]);
+    // A raised orbital rim turns inward to a recessed socket.
+    const face = [brow, temple, back, cheek, bridge];
+    const rim = [p(5.312, 3.36, 0.069), p(5.3, 3.39, 0.158), p(5.25, 3.32, 0.182),
+      p(5.287, 3.267, 0.121), p(5.32, 3.286, 0.073)];
+    for (let i = 0; i < rim.length; i++) {
+      const j = (i + 1) % rim.length;
+      k.quad('pale', [face[i], face[j], rim[j], rim[i]], true);
+      k.tri('dark', [rim[i], rim[j], p(5.205, 3.32, 0.088)]);
+    }
+    k.log('pale', 5.15, y + 3.41, s * 0.17, 5.17, y + 3.43, s * 0.218, 0.096, { seg: 7, r2: 0.083 });
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 function lodge(physics: Physics, lamps: Lamps): THREE.Group {
   const p = poi('lodge'); const y = groundHeight(p.x, p.z);
@@ -125,7 +239,8 @@ function lodge(physics: Physics, lamps: Lamps): THREE.Group {
   for (const s of [-1, 1]) { k.log('pale', 1.9, fy + 2.75, s * 0.12, 2.05, fy + 3.0, s * 0.55, 0.035, { seg: 5, r2: 0.02 }); k.log('pale', 2.05, fy + 3.0, s * 0.55, 2.0, fy + 3.3, s * 0.72, 0.022, { seg: 5, r2: 0.01 }); k.log('pale', 2.0, fy + 2.9, s * 0.36, 2.1, fy + 3.18, s * 0.34, 0.02, { seg: 5, r2: 0.008 }); }
   // porch furniture
   bench(k, 2.3, fy, -4.6, Math.PI / 2, 1.9); barrel(k, 2.2, fy, 6.6); barrel(k, 2.9, fy, 6.9, 0.85); crate(k, 2.3, fy, -6.7, 0.7, 0.2); crate(k, 2.25, fy + 0.7, -6.7, 0.5, 0.5);
-  workbench(k, 2.2, fy, -2.65, Math.PI / 2, { len: 1.9 });   // the hunter's bench, on the wall between the window and the door
+  workbench(k, 2.2, fy, -2.65, Math.PI / 2, { len: 1.9, lamp: false });   // the hunter's bench, on the wall between the window and the door
+  k.anchor('sketch:warden', 1.95, -2.16, fy + 1.245);   // on the board under the saw
   // yard: fire circle with log benches, hunt board, stalls, woodpile, lamp posts
   k.campfire(11.5, 0, 1.5, 1.2);
   bench(k, 11.5, 0, 4.3, 0, 2.2); bench(k, 14.2, 0, 1.2, Math.PI / 2, 2.2); bench(k, 11.2, 0, -1.4, 0.2, 2.2);
@@ -144,7 +259,7 @@ function lodge(physics: Physics, lamps: Lamps): THREE.Group {
   signpost(k, 18.5, 0, 9, [[-0.2, 'Stillwater Dock'], [2.2, 'South Track'], [-1.32, 'Barrow Sawmill'], [3.67, 'The Heartpine']]);   // (bearings worked from the map, less the lodge's turn)
   k.anchor('npc:warden', 3.5, 2.1, fy).anchor('bench:lodge', 3.3, -2.65, fy).anchor('npc:huntmaster', 9.8, 5.2).anchor('board:hunt', 9.3, 7.2).anchor('npc:quartermaster', 10.9, -5.6);
   lamps.add(k.lamps, k.fires, k.smokes);
-  return k.finish(physics, 'lodge');
+  return trim(k, k.finish(physics, 'lodge'), detail => lodgeEntry(detail, fy));
 }
 
 function dock(physics: Physics, lamps: Lamps): THREE.Group {
@@ -237,9 +352,19 @@ export function bridge(physics: Physics, lamps: Lamps, ax: number, az: number, b
 function startCamp(physics: Physics, lamps: Lamps): THREE.Group {
   // where the ranger walks in: a wayside shrine-post, a cold fire, a lantern to pull the eye up the track
   const k = new Kit(2, groundHeight(2, 226), 226, 0);
-  signpost(k, 3.4, groundHeight(5.4, 220) - k.y, -6, [[3.05, 'Hollow Lodge'], [1.7, "Tanner's Camp"]]);   // up the track, and east
-  lampPost(k, -2.6, groundHeight(-0.6, 212) - k.y, -14, 1.57);
-  lampPost(k, 3.9, groundHeight(5.9, 196) - k.y, -30, -1.57);
+  signpost(k, 3.4, groundHeight(5.4, 220) - k.y, -6, [[3.91, 'Hollow Lodge'], [1.7, "Tanner's Camp"]]);   // up the track, and east
+  for(const [x,z,yaw] of TRACK_LAMPS) {
+    lampPost(k,x-k.x,groundHeight(x,z)-k.y,z-k.z,yaw);
+    // A few wedging stones on the uphill side. Sink each in the actual
+    // sloping mesh, clear of the cart ruts, with no change to the collider.
+    kitHold(()=>{
+      for(const [dx,dz,w,h,d] of [[-.077,.072,.19,.154,.136],[.051,.1,.131,.078,.09],
+          [.075,-.065,.128,.12,.092],[-.17,.14,.082,.049,.063]]){
+        const a=x+dx*Math.sign(yaw),b=z+dz;
+        k.stone('rock',a-k.x,Terrain.heightAt(a,b)-k.y-.008,b-k.z,w,h,d,yaw*.35);
+      }
+    });
+  }
   lamps.add(k.lamps, k.fires, k.smokes);
   return k.finish(physics, 'start');
 }
