@@ -518,7 +518,7 @@ mod tests {
             sight: Sight {
                 eye,
                 turn: Quat::IDENTITY,
-                fov_y: 1.0472,
+                fov_y: std::f32::consts::FRAC_PI_3,
                 size: [1600, 1000],
                 follows: Vec3::ZERO,
             },
