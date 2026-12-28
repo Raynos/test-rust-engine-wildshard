@@ -8,16 +8,16 @@ On a Mac, main memory and graphics memory are the same chips, so there is one su
 
 ## The marks
 
-| MB, in the wood                 |   Now | Mark 1 | Mark 2 | Mark 3 |
-|---------------------------------|------:|-------:|-------:|-------:|
-| Corners of triangles            | 2,000 |    650 |    300 |    100 |
-| Our fixed buffers               | 1,325 |  1,230 |    950 |    450 |
-| The page: programs and loaders  |   640 |    480 |    350 |    180 |
-| The driver's blocks for shaders |   495 |    420 |    330 |    330 |
-| Chrome's own                    |   260 |    260 |    260 |    260 |
-| Pictures we draw into           |   214 |    210 |    200 |    100 |
-| Finished pictures for the screen |  150 |    150 |    110 |     80 |
-| **All**                         | 5,084 |  3,400 |  2,500 |  1,500 |
+| MB, in the wood                 |   Now | Mark 1 |    Mark 2 | Mark 3 |
+|---------------------------------|------:|-------:|----------:|-------:|
+| Corners of triangles            | 2,000 |    650 |       300 |    100 |
+| Our fixed buffers               | 1,325 |  1,230 |       950 |    450 |
+| The page: programs and loaders  |   640 |    480 |       350 |    180 |
+| The driver's blocks for shaders |   495 |    420 | 330, open |    330 |
+| Chrome's own                    |   260 |    260 |       260 |    260 |
+| Pictures we draw into           |   214 |    210 |       200 |    100 |
+| Finished pictures for the screen |  150 |    150 |       110 |     80 |
+| **All**                         | 5,084 |  3,400 |     2,500 |  1,500 |
 
 - **"Now" is reckoned** from weighings of releases 45 to 48 and what 48 and 50 took away. The first job is one fresh weighing of
   release 50. The marks are budgets, not measurements.
@@ -45,20 +45,81 @@ The chip keeps every corner of every triangle that is in view until the picture 
    few materials need stands only in their shaders. Each step with pairs, above all at edges and far from the middle.
 3. **Fewer triangles.** What stands hidden behind trees isn't drawn at all. That is the stronger lever, and it counts for 120 FPS too.
 
-The 2,000 MB are reckoned, and too high perhaps: the old test drew triangles that share no corners. The wood is measured directly
-next. Until then the marks for this row are open: 56 bytes alone would bring it to about 1,400. Fewer than 56 is the aim, and not measured yet.
+The 2,000 MB are measured: the release gates weighed the wood 14 times between releases 47 and 50, and the middle is 1,912 MB for 7.4
+million triangles, the least 1,201 and the most 2,232. At the start it is about 850 MB for 2.8 million. Reckoned from that, 52 bytes
+for trees and 48 for the painted look take 550 to 760 MB off the wood, and 940 to 1,230 stay. That is a hope and not a promise, because the
+weight doesn't follow the bytes in a straight line, see below. Handing on less doesn't reach mark 1 (650) alone.
 
-### 2. Our fixed buffers: 1,325 to 950
+**Two causes looked for, and both are out.**
+
+- **Our triangles do share their corners.** Counted over release 51's ten zones with the engine's own choice of what is drawn: 1.20 corners a
+  triangle, at the start and in the wood. Own normals, colours and picture coordinates split about 15 %. A better order in the cook
+  would save about 28 MB in the wood, which isn't worth cooking all zones again.
+- **Pictures on their way at once hardly count.** On 26 December, release 45 with 144 bytes, the wood ended at 3,020 and 2,751 MB with
+  one ahead, 2,999 with two, 3,123 with four.
+
+**What is open: one picture needs about 525 to 580 MB in the wood by that count, and 1,912 are weighed.** At the start it is 220 to 245
+against 845. Even if no corner were shared it would be 1,120 and 460. The likely cause, not proven: the driver's store grows in large
+steps and is seldom given back.
+
+- After a jump into the wood it grows within 0.6 to 7 s, in two or three steps of any size from 140 to 2,500 MB, seen in 13 pages. The triangles
+  climb in the same time, and by the engine's own simulation they never overshoot.
+- On 27 December nine pages went from the wood to Cratefall. Three gave back 1,000 to 2,050 MB, in one or two steps of 930 to
+  1,220 MB. The other six kept it all.
+- At rest in the wood one page gave back 302 MB for good, and another 718 MB, of which 715 came again within a second.
+
+**Three more causes looked at by reading and calculating.** The other passes that draw shapes (hiding, trunks, shadows) need about 130 to 145 MB
+in the wood, and passes share one store. The size of the triangle list doesn't set it, as the list is the same everywhere and
+the weight isn't. What Chrome's own check of the draws hands on to the driver isn't looked up yet.
+
+**The next run** asks whether the arrival makes the store so large: once by jumping into the wood as always, once by looking at the sky there until
+all is loaded and then turning to the same view. If the second stays near 1,200 MB, the arrival is what has to change.
+
+### 2. Our fixed buffers: 1,325 to 1,005
 
 | Buffer                   | Now |  To | How                                 |
 |--------------------------|----:|----:|-------------------------------------|
 | Pages of shapes, 49,152  | 805 | 525 | tighter shapes, then a third fewer  |
-| Pictures, 13,312 tiles   | 218 | 218 | stays: the city needs about 12,700  |
-| Triangle list            | 164 | 100 | the smaller one was never full      |
+| Pictures, 13,312 tiles   | 218 | 235 | more for the city, see below        |
+| Triangle list            | 164 | 146 | the wood needs the rest, see below  |
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
 | Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
 
-The triangle list and the plants' maps come first: together about 95 MB, and no picture should change.
+The plants' maps and the triangle list come first: together about 49 MB, and no picture should change.
+
+**The triangle list can't go to 100 MB.** That the smaller one was never full is only true of the middle pool, which has fewer
+pages and so asks for fewer triangles. Three rides through the heavy places on 26 December, at 3456 x 2234, drew up to 10.8 million
+triangles in one picture. The list of today holds 13.5 million, the one of 100 MB would hold 8.3, and detail gives way at nine
+tenths. Reckoned from that, it can go to 36.5 million numbers, which is 146 MB: in the code 34.8 x 1024 x 1024, where today it says 39. Today's fullest places decide the last word. For
+every list one rule holds: no step of detail lower than today at any heavy place, measured with what the card really counts.
+
+**The new sum is 1,005 MB and not 942,** so mark 2 lacks about 60 MB, and mark 1 about as much. They have to come from the pages or from the
+loaders.
+
+**The city's textures don't fit into the pool of today.** Nine Dragon needed about 12,700 tiles, read in the page on 26 December
+from 410 m away, with that day's cook and that day's rule for skies. Of 13,312 tiles 85 % may be asked for, which is 11,315, and
+textures get less sharp over 97 % of that. Reckoned from this, every texture there keeps its sharpness only to about 90 % of its
+distance. Two pools hold 12,700 tiles in full:
+
+| Pool of tiles | Of them asked for |  MB | More than now |
+|---------------|------------------:|----:|--------------:|
+| 15,488        |              85 % | 254 |            36 |
+| 14,336        |              92 % | 235 |            17 |
+
+The second is the goal, if textures come no later with a reserve of 8 % instead of 15. That is not measured yet. Before the city goes
+online its tiles are counted again, with its whole new cook, on the computer and on the iPhone, whose pool allows 2,918.
+
+**Sharp again as soon as it fits.** Up to now textures got their sharpness back only when the tiles filled less than 80 %. Pine
+Hollow's wood fills 87 %, so whoever came from the city would have seen it less sharp for as long as they stayed. The cure and its test
+come with 53: a place after one with too many textures ends exactly as sharp as the same place alone.
+
+**Pages hold detail back, triangles don't.** In the same rides the detail fell to 0.85 in Sky Reach and Cratefall, and each time the
+pages were what was full. In the wood and over Brasscap it stayed at 1. So smaller pages are spent on detail in such places first, and
+only what is left is saved.
+
+**What `phone --tiles-fit` says about detail is too low.** It has no card that answers, so it reckons as if hills and trees hid nothing,
+and then the triangle list looks full where it isn't. Its tiles and its pages needed are right. Comparing two builds by its detail
+needs the card's share first.
 
 **One goes up, by decision (27 December):** the pool for tables of numbers has 448 places on computers in place of 256, 7.3 MB in place
 of 4.2. It isn't in the table above, since it is made only when a zone brings such a table. Brasscap's roads have about 240 tiles and
@@ -79,8 +140,35 @@ not explained yet: 851 MB after only the first MB was written.
 
 ### 4. The driver's blocks: 495 to 330
 
-The driver sets blocks of 8.4 MB aside by the hungriest shader. An empty page has 39, we have 59. A tool names the shaders that
-cost blocks, the worst are rewritten, and the release check refuses a shader that adds one.
+The driver sets blocks of 8.4 MB aside for the shaders. An empty page has 39, which is 328 MB, and we have up to 59. **So mark 2 is
+an empty page: nothing of ours may add a block. It stays the mark, but it is open whether it can be reached.**
+
+One large cost is found and gone: Brasscap's lamp colours as a `let` cost 17 blocks, as a `const` none ([memory.md](memory.md)). What is
+left, from the runs of 26 and 27 December with that cure in:
+
+| What                              | Blocks |  MB | Seen in runs       |
+|-----------------------------------|-------:|----:|--------------------|
+| An empty page                     |     39 | 328 | hue, stack         |
+| Counting steps run, nothing drawn |     50 | 419 | blocks-3, 5, 7     |
+| With the painted look             |     52 | 436 | the same           |
+| With leaves, rock and all others  |     53 | 445 | the same           |
+| Start and Brasscap's street       |     53 | 445 | wood-table-1, 2, 3 |
+| Driftwood's camp, then the wood   |     59 | 495 | wood-table-1, 2, 3 |
+
+- **The 11 before anything is drawn are the largest piece.** No counting step has a large array, the most that its threads share is 2.3
+  KB. The pipelines for drawing are made at the same time, so the blocks may belong to the making and not to the steps.
+- **The last 4 to 6 don't belong to the wood.** In three visits by way of Driftwood's camp they came at the camp and stayed. In nine visits
+  of a later build that went straight to the wood it had 55, the same as the start, and 59 came at Cratefall afterwards. So they come with the
+  shaders of other zones. Which one isn't known: drawn one by one, a triangle each, they added nothing in most runs.
+- **So the 495 MB at the top hold a visit to other zones.** A wood without one has 445 to 461.
+
+After release 52:
+
+1. Each counting step alone, on a page that makes everything one after the other and on one that makes it all at once.
+2. At Driftwood's camp the shaders come in one after the other with all their pixels, once forwards and once backwards.
+
+Until then no shader is rewritten for this, and there is no release check for blocks. If none of it can go, mark 2 lacks 115 MB here, or 165
+with the last 6, and they have to come from another row.
 
 ### 5. The iPhone 13: under 700 MB
 

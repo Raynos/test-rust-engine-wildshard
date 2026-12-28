@@ -157,6 +157,25 @@ Tiles are another matter. The wood needs 9,850 of them now, by `full.tiles` time
 Nine Dragon about 12,700. 8,192 tiles would allow 6,963. When they run short only the textures get less sharp, so that is
 a choice for step 5: 134 MB against textures that stay sharp to about 80 % of the distance.
 
+### What a buffer counts on a Mac
+
+The graphics process of an empty headless Chrome with one buffer of 419 MB, 27 December, one run a case, load about 400
+from other work:
+
+| What was done with the buffer                  |  MB |
+|------------------------------------------------|----:|
+| No buffer at all                               |  99 |
+| Made, never used                               |  97 |
+| 1 MB written, never bound                      | 100 |
+| Bound to a step that reads one word            | 515 |
+| 100 MB written by a step                       | 523 |
+| 100 MB written, bound, one word read           | 535 |
+| All of it written                              | 521 |
+| Bound as a list of triangles, one drawn        | 539 |
+| 1 MB written, bound, one word read             | 851 |
+
+So a buffer that is bound counts in full, whatever was written. The last row is not explained yet.
+
 ### What the leaner loaders brought
 
 What a zone takes of a loader's memory in MB, as `tables` measures it: it does what the page does, step by step. A
@@ -181,6 +200,16 @@ loader's memory never shrinks, so the most while a zone opens stays for the visi
 straight to its place, the tables of an open zone go and leave 20 bytes a page, and what is said of a finer group stands
 once. Every answer to every question is the same, for all of these zones. Not in the numbers: a zone that opened without
 its plants opens once more while the first is still there.
+
+The same in headless Chrome, before and after in turns, two runs each, 27 December, MB: the loaders' WebAssembly at the end,
+and the whole page process:
+
+| What                          |    Before |       Now |
+|-------------------------------|----------:|----------:|
+| One loader, its WebAssembly   | 107 / 103 |   74 / 73 |
+| Four loaders, together        | 265 / 268 | 217 / 210 |
+| Page at the start, four       | 546 / 575 | 528 / 489 |
+| Page in the wood, four        | 598 / 616 | 562 / 554 |
 
 ## Where it has to go, and the steps
 

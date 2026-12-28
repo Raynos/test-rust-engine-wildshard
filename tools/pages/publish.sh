@@ -39,7 +39,7 @@
 # iPhone have. It takes some minutes and four threads, so it runs alone and before all others.
 #
 # What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
-# the source, the app, the textures, who comes back, "Fly early", every zone alone. The start always is. Delete out/passed.txt to have all of them run.
+# the source, the app, the textures, who comes back, "Fly early", every zone alone. The start counts for an hour, and only for the same commit. Delete out/passed.txt to have all of them run.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -148,19 +148,24 @@ quiet() {
   done
   echo "The Mac didn't get calmer in 10 minutes, so the start is measured at load $(sysctl -n vm.loadavg)"
 }
-good=
-for run in 1 2 3; do
-  quiet
-  if node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt"; then good=1; break; fi
-  grep LOST "$work/start.txt" || true
-  sleep 10
-done
-grep "NOT JUDGED" "$work/start.txt" || true
-if [ -z "$good" ]; then
+starts_well() {
+  local run
+  for run in 1 2 3; do
+    quiet
+    if node "$work/commit/tools/pages/waterfall.ts" "$work/site" "$work/data" --no-card --visits 1 --limit 8 --hold > "$work/start.txt"; then
+      grep "NOT JUDGED" "$work/start.txt" || true
+      return 0
+    fi
+    grep LOST "$work/start.txt" || true
+    sleep 10
+  done
   cat "$work/start.txt"
   echo "Not uploaded: the start got worse in three runs. The last waterfall stands above."
-  exit 1
-fi
+  return 1
+}
+# So that a --try doesn't make the upload right after it wait for a calm Mac a second time.
+{ git rev-parse HEAD && shasum -a 256 < "$work/commit/tools/pages/waterfall.ts"; } > "$work/start.sums"
+lately=60 once start "${all[@]}" "$work/start.sums" -- starts_well
 
 # The page that is online now, for who comes back to it, and to weigh it beside the new one.
 mkdir "$work/was" "$work/was/site" "$work/was/data"

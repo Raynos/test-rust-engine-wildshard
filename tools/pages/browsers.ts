@@ -453,7 +453,7 @@ async function real(v: Visit) {
 try {
   await new Promise<void>((up, no) => { server.stdout.once('data', () => up()); server.once('exit', () => no(new Error('like.ts did not start'))); });
   if (card) for (let said = ''; ;) {
-    const before = takeTurn(join(root, 'out/flight/running'));
+    const before = takeTurn(join(process.env.REPO ?? root, 'out/flight/running'), undefined, 'picture');
     if (!before) break;
     if (before.other !== said) console.log(`waiting for ${said = before.other}`);
     await sleep(2000);

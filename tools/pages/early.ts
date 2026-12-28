@@ -286,7 +286,7 @@ async function counted(name: string, site: Site, came: string, look: () => Promi
 let bad = 0;
 try {
   if (!standIn) for (let said = ''; ;) {
-    const before = takeTurn(o.turn ?? join(root, 'out/flight/running'));
+    const before = takeTurn(o.turn ?? join(root, 'out/flight/running'), undefined, 'timing');
     if (!before) break;
     if (before.other !== said) console.log(`waiting for ${said = before.other}`);
     await sleep(2000);

@@ -327,7 +327,7 @@ try {
   const RUN = join(process.env.REPO ?? root, 'out/flight/running'), open = async ([dist, data]: readonly [string, string, string]) => { const s = await serve(dist, data, join(root, 'out/start'), !o['no-card']); sites.push(s); return s; };
   if (pages.length === 1) await open(pages[0]!);
   for (let heard = ''; !o['no-card'] && !heldByParent(RUN);) {
-    const before = takeTurn(RUN);
+    const before = takeTurn(RUN, undefined, 'timing');
     if (!before) break;
     if (before.other !== heard) console.log(`waiting for ${(heard = before.other).slice(0, 150)}`);
     await sleep(2000);
