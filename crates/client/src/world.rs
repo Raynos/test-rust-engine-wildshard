@@ -122,7 +122,7 @@ const SEEN_PX: f32 = 1.5;
 const NO_PART: u32 = u32::MAX;
 /// Copies stand in for no part. Their models' pages are always on before they are.
 const COPIES: u32 = 0;
-const NO_SLOT: u16 = u16::MAX;
+use stream::brain::NO_SLOT;
 /// `DrawEntry::kind`.
 const PAGE: u8 = 0;
 const ZONE_RECORD: u8 = 1;
@@ -1967,7 +1967,7 @@ impl World {
         drop(copies);
         self.budget.copied(self.brain.copies().len() as u32, copied - began);
         for (slot, byte, words) in self.pushed.due() {
-            let at = page_at(&self.brain, slot as u16);
+            let at = page_at(&self.brain, slot);
             r.pools.write_in_page(at, byte, words);
             r.pools.write_in_page(at, WIDE_AT, &[WIDE.to_bits()]);
         }
@@ -2748,7 +2748,7 @@ fn keep_open(r: &Renderer) -> u32 {
 
 /// The scheduler's name for a shader group.
 /// What a page's header says about its near page: see `NEAR_AT`.
-fn near_page(brain: &Brain, near: u16) -> u32 {
+fn near_page(brain: &Brain, near: u32) -> u32 {
     match near {
         NO_SLOT => 0,
         stream::NEAR_LACKS => gpu::rows::MISSING + 1,
@@ -2766,7 +2766,7 @@ fn entry_page(brain: &Brain, e: &DrawEntry) -> u32 {
 }
 
 /// The piece where the page in this slot of the streamer starts, or NONE.
-fn page_at(brain: &Brain, slot: u16) -> u32 {
+fn page_at(brain: &Brain, slot: u32) -> u32 {
     match brain.page_places() {
         _ if slot == NO_SLOT => NONE,
         [] => whole_page(slot as u32),
@@ -2807,8 +2807,9 @@ fn new_brain(
     config.budgets = needs::budgets(own, &sizes);
     let rooms = [config.page_slots, config.page_limit];
     if pieces {
-        // A page in pieces takes 9 to 13 KiB in the mean. Slots are only numbers, so there are more than ever fit.
-        config.page_slots = (rooms[0] * 2).min(65_000);
+        // A page in pieces takes 9 to 13 KiB in the mean. Slots are only numbers, so there are more than ever fit. But each
+        // costs the page some 300 bytes, so a large store has only a third more.
+        config.page_slots = (rooms[0] * 2).min(rooms[0].max(48_000) / 3 * 4);
         // What isn't there yet is closed by its place, in `place_pages`.
         (config.page_limit, config.pages_closed) = (config.page_slots, 0);
     }

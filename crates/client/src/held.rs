@@ -41,7 +41,7 @@ impl<const N: usize> Held<N> {
     }
 
     /// Rows for a kind in every table, or in none of them.
-    pub fn sit(&mut self, seat: u16, turn: u32, needs: [u32; N]) -> Result<[Rows; N], No> {
+    pub fn sit(&mut self, seat: u32, turn: u32, needs: [u32; N]) -> Result<[Rows; N], No> {
         let Some(None) = self.seats.get(seat as usize) else {
             return Err(No::Taken);
         };
@@ -61,13 +61,13 @@ impl<const N: usize> Held<N> {
 
     /// The rows of whoever sat down there in that turn. Nothing if somebody else has it by now, so
     /// what comes too late finds no place to be written to.
-    pub fn rows(&self, seat: u16, turn: u32) -> Option<&[Rows; N]> {
+    pub fn rows(&self, seat: u32, turn: u32) -> Option<&[Rows; N]> {
         let sitter = self.seats.get(seat as usize)?.as_ref()?;
         (sitter.turn == turn).then_some(&sitter.rows)
     }
 
     /// Gives all of its rows back. False if it was somebody else's turn.
-    pub fn leave(&mut self, seat: u16, turn: u32) -> bool {
+    pub fn leave(&mut self, seat: u32, turn: u32) -> bool {
         let Some(place) = self.seats.get_mut(seat as usize) else {
             return false;
         };

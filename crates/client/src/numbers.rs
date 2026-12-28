@@ -33,7 +33,7 @@ impl Numbers {
     }
 
     /// A tile comes into this slot. If it holds numbers: where they go. There is always more room, up to the most.
-    pub fn came(&mut self, slot: u16, numbers: bool) -> Option<u32> {
+    pub fn came(&mut self, slot: u32, numbers: bool) -> Option<u32> {
         // A tile that was given up half way never says that it left.
         self.left(slot);
         if !numbers {
@@ -52,14 +52,14 @@ impl Numbers {
         Some(place as u32)
     }
     /// The tile in this slot isn't in the table any more, so the next frame may write over it.
-    pub fn left(&mut self, slot: u16) {
+    pub fn left(&mut self, slot: u32) {
         let place = std::mem::replace(&mut self.places[slot as usize], NO_PLACE);
         if place != NO_PLACE {
             self.free.push(place);
         }
     }
     /// What the table of tiles says of a tile of numbers in this slot.
-    pub fn place(&self, slot: u16) -> u32 {
+    pub fn place(&self, slot: u32) -> u32 {
         match self.places[slot as usize] {
             NO_PLACE => NONE,
             p => p as u32,

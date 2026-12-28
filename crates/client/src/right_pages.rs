@@ -9,7 +9,7 @@ use gpu::rows::{NEAR_AT, NONE, PAGE_BYTES, PIECE_BYTES};
 /// near page.
 #[derive(Clone, Copy, Debug)]
 pub struct Should {
-    pub slot: u16,
+    pub slot: u32,
     pub at: u32,
     pub kib: u8,
     pub sum: u32,

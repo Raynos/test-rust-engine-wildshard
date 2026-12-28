@@ -1,7 +1,7 @@
 //! One fixed backing store. Costs are KiB. Sent tickets reserve the worst case,
 //! held tickets pay the loader's exact sizes, and copied slots own their charge
 //! through the frame fence. A coarse page stays live if a finer group cannot fit.
-use crate::{brain::TICKETS, meta::MAX_PAGES, pieces::{PIECE, PIECES, Pieces}, wheel::NONE};
+use crate::{brain::TICKETS, meta::MAX_PAGES, pool::Slot, pieces::{PIECE, PIECES, Pieces}, wheel::NONE};
 
 pub(crate) const FULL: u32 = 16;
 const GROUP: u32 = FULL * MAX_PAGES as u32;
@@ -15,7 +15,7 @@ pub(crate) struct Blocks {
     pub(crate) spare: u32,
     pub(crate) ticket: Vec<[u8; MAX_PAGES]>,
     pub(crate) slot: Vec<u8>,
-    pub(crate) released: Vec<u16>,
+    pub(crate) released: Vec<Slot>,
     pub(crate) resident: u32,
     pub(crate) lie: Option<Lie>,
 }
@@ -99,12 +99,12 @@ impl Blocks {
         self.limit.max(1) as f32 / self.mean(loaded, promised).max(1.0)
     }
     pub(crate) fn bytes(&self) -> usize {
-        self.slot.capacity() + self.released.capacity() * 2 + self.ticket.capacity() * MAX_PAGES
+        self.slot.capacity() + self.released.capacity() * 4 + self.ticket.capacity() * MAX_PAGES
             + self.lie.as_ref().map_or(0, |l| l.pieces.bytes() + l.at.len() * 4)
     }
     // Parked slots remain charged but can be evicted. As with page_limit,
     // avoid lowering quality just because the spare cache filled.
-    pub(crate) fn park(&mut self, slots: &[u16], parked: bool) {
+    pub(crate) fn park(&mut self, slots: &[Slot], parked: bool) {
         let n: u32 = slots
             .iter()
             .map(|&s| u32::from(self.slot[s as usize]))
@@ -134,7 +134,7 @@ impl Blocks {
             *old = n;
         }
     }
-    pub(crate) fn copied(&mut self, ticket: usize, part: usize, slot: u16, at: u32) {
+    pub(crate) fn copied(&mut self, ticket: usize, part: usize, slot: Slot, at: u32) {
         let n = std::mem::take(&mut self.ticket[ticket][part]);
         debug_assert!(n != 0 && self.slot[slot as usize] == 0);
         self.slot[slot as usize] = n;
@@ -148,10 +148,10 @@ impl Blocks {
             self.free += u32::from(std::mem::take(n));
         }
     }
-    pub(crate) fn wait(&mut self, slot: u16) {
+    pub(crate) fn wait(&mut self, slot: Slot) {
         self.waiting += u32::from(self.slot[slot as usize]);
     }
-    pub(crate) fn release(&mut self, slot: u16, waited: bool) {
+    pub(crate) fn release(&mut self, slot: Slot, waited: bool) {
         let n = u32::from(std::mem::take(&mut self.slot[slot as usize]));
         if waited {
             self.waiting -= n;
@@ -194,9 +194,9 @@ mod tests {
             assert!(!b.short(), "{k}");
             assert!(b.reserve(k, 1));
             let at = b.place(k, 0).unwrap();
-            b.copied(k, 0, k as u16, at);
+            b.copied(k, 0, k as Slot, at);
             b.close(k);
-            b.park(&[k as u16], true);
+            b.park(&[k as Slot], true);
         }
         assert!(b.short(), "1,296 of 1,600 KiB are taken, and 1,280 may be");
         b.release(0, false);
@@ -214,7 +214,7 @@ mod tests {
             assert!(b.reserve(k, 1));
             let at = b.place(k, 0).unwrap();
             assert!(at >= 42 * PIECES);
-            b.copied(k, 0, k as u16 + 2, at);
+            b.copied(k, 0, k as Slot + 2, at);
         }
         assert!(!b.reserve(60, 1));
         b.open(40, 90);

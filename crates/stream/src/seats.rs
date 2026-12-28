@@ -67,7 +67,7 @@ pub struct Seat {
     pub content: u32,
     /// [`FILE`] to [`SHADERS`].
     pub rung: u8,
-    pub seat: u16,
+    pub seat: u32,
     /// Another one each time a seat is given, so that a late answer can't be taken for a new one.
     pub turn: u32,
 }
@@ -121,7 +121,7 @@ struct Sitter {
     /// Among the nearest, so it should have a seat.
     chosen: bool,
     tries: u8,
-    seat: u16,
+    seat: u32,
     turn: u32,
     /// Groups on that need it.
     on: u32,
@@ -420,7 +420,7 @@ impl Seats {
                 }
                 if s.is != Is::Out {
                     take(c);
-                    if std::mem::replace(&mut taken[usize::from(s.seat)], true) {
+                    if std::mem::replace(&mut taken[s.seat as usize], true) {
                         return Err(format!("two kinds in seat {} of rung {rung}", s.seat));
                     }
                 }

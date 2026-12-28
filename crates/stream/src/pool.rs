@@ -4,35 +4,37 @@
 use crate::meta::MAX_PAGES;
 use crate::wheel::NONE;
 
+/// A slot's number. Where pages lie in pieces there are more than 65,535 of them.
+pub type Slot = u32;
+
 /// Slots of one size. A freed slot can be reused only once the GPU has finished the last
 /// frame that drew from it.
 pub struct Slots {
     pub(crate) blocks: Option<crate::blocks::Blocks>,
-    free: Vec<u16>,
-    waiting: Vec<(u16, u32)>,
+    free: Vec<Slot>,
+    waiting: Vec<(Slot, u32)>,
     first: usize,
     len: usize,
     /// These slots aren't there yet: `open`.
-    closed: std::ops::Range<u16>,
+    closed: std::ops::Range<Slot>,
 }
 
 impl Slots {
     pub fn new(n: u32) -> Self {
-        assert!(n <= 65_535, "slot numbers are 16 bits");
-        Self { blocks: None, free: (0..n as u16).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0, closed: 0..0 }
+        Self { blocks: None, free: (0..n).rev().collect(), waiting: vec![(0, 0); n as usize], first: 0, len: 0, closed: 0..0 }
     }
     /// Keeps the first `n` back until `open`. Before anything has taken one.
     pub fn close(&mut self, n: u32) {
         assert_eq!(self.free.len(), self.all(), "slots are closed before any is taken");
         assert!((n as usize) < self.all(), "some have to be there");
-        self.closed = 0..n as u16;
+        self.closed = 0..n;
         self.free.truncate(self.all() - n as usize);
     }
     /// The same with the last `n`.
     pub fn close_last(&mut self, n: u32) {
         assert_eq!(self.free.len(), self.all(), "slots are closed before any is taken");
         assert!((n as usize) < self.all(), "some have to be there");
-        self.closed = (self.all() - n as usize) as u16..self.all() as u16;
+        self.closed = self.all() as Slot - n..self.all() as Slot;
         self.free.drain(..n as usize);
     }
     /// All of them are there from now on.
@@ -46,17 +48,17 @@ impl Slots {
     pub fn taken(&self) -> usize {
         self.all() - self.closed() - self.free() - self.waiting()
     }
-    pub fn take(&mut self) -> Option<u16> {
+    pub fn take(&mut self) -> Option<Slot> {
         self.free.pop()
     }
     /// `drawn` is the last frame that may have used the slot.
-    pub fn give(&mut self, slot: u16, drawn: u32) {
+    pub fn give(&mut self, slot: Slot, drawn: u32) {
         if let Some(b) = &mut self.blocks { b.wait(slot); }
         let i = (self.first + self.len) % self.waiting.len();
         self.waiting[i] = (slot, drawn);
         self.len += 1;
     }
-    pub fn give_now(&mut self, slot: u16) {
+    pub fn give_now(&mut self, slot: Slot) {
         if let Some(b) = &mut self.blocks { b.release(slot, false); }
         self.free.push(slot);
     }
@@ -244,7 +246,7 @@ pub struct Asset {
     pub has_record: bool,
     /// The last answer brought nothing.
     pub lost: bool,
-    pub slots: [u16; MAX_PAGES],
+    pub slots: [Slot; MAX_PAGES],
     pub kids: u32,
     pub tex: u32,
     /// Its coarser groups, if the file names them.
@@ -296,7 +298,7 @@ impl Asset {
         tex_n: 0,
         has_record: false,
         lost: false,
-        slots: [u16::MAX; MAX_PAGES],
+        slots: [Slot::MAX; MAX_PAGES],
         kids: NONE,
         ups: NONE,
         ups_n: 0,
@@ -431,7 +433,7 @@ impl Pool {
         (id != NONE && !stays(&self.assets[id as usize])).then_some(id)
     }
     pub fn bytes(&self) -> usize {
-        self.assets.len() * (size_of::<Asset>() + 4) + self.table.keys.len() * 12 + self.slots.waiting.len() * 10
+        self.assets.len() * (size_of::<Asset>() + 4) + self.table.keys.len() * 12 + self.slots.waiting.len() * 12
             + self.slots.blocks.as_ref().map_or(0, |b| b.bytes())
     }
 }

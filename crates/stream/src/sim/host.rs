@@ -97,9 +97,9 @@ pub struct Gpu {
     last_drawn: Vec<u32>,
     /// What each tile slot holds, and the table that shaders look tiles up in: file and tile.
     /// By slot of a geometry page: the slot of its near page.
-    pub near: Vec<u16>,
+    pub near: Vec<u32>,
     pub tile_slots: Vec<Option<(u32, u32)>>,
-    pub tile_table: HashMap<(u32, u32), u16>,
+    pub tile_table: HashMap<(u32, u32), u32>,
     /// Tiles of whole pictures, which lie beside the pool.
     pub whole: HashSet<(u32, u32)>,
     /// Slots overwritten while a frame on its way to the screen still used them.
@@ -107,7 +107,7 @@ pub struct Gpu {
     /// The file whose tables are in each seat, by rung, and the last frame that drew from it.
     pub seats: [Vec<(u32, u32)>; RUNGS],
     /// By file and rung: the seat its zones are told to draw from.
-    pub seat_of: HashMap<(u32, u8), u16>,
+    pub seat_of: HashMap<(u32, u8), u32>,
 }
 
 /// The rung without which a tile has no place in its zone's list.
@@ -248,7 +248,7 @@ impl Host {
             let good = self.rng.unit() >= self.net.lost + self.net.broken && !gone;
             if good {
                 let done = self.gpu_done(brain.frame + 1);
-                let seat = &mut self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)];
+                let seat = &mut self.gpu.seats[usize::from(s.rung)][s.seat as usize];
                 self.gpu.overwrites += u32::from(seat.1 > done);
                 seat.0 = s.content;
                 self.gpu.seat_of.insert((s.content, s.rung), s.seat);
@@ -287,7 +287,7 @@ impl Host {
             self.tables.retain(|t| t.1 != *s);
             if self.gpu.seat_of.remove(&(s.content, s.rung)).is_some() {
                 // Until now anything of that zone may have been drawn.
-                self.gpu.seats[usize::from(s.rung)][usize::from(s.seat)].1 = brain.frame - 1;
+                self.gpu.seats[usize::from(s.rung)][s.seat as usize].1 = brain.frame - 1;
                 // The ground's picture hangs on the file, all other tiles on the tables.
                 let rung = usize::from(s.rung);
                 self.gpu.tile_table.retain(|t, _| t.0 != s.content || rung != hangs_on(t.1));
@@ -300,7 +300,7 @@ impl Host {
             self.tables.push((self.line_free + self.net.latency_s + self.net.jitter_s * f64::from(self.rng.unit()), *s));
         }
         for c in brain.copies().iter().filter(|c| !c.tiles) {
-            let s = usize::from(c.slot);
+            let s = c.slot as usize;
             let g = &mut self.gpu;
             // Whatever still points here was drawn last frame.
             let last = if g.users[s] > 0 { brain.frame - 1 } else { g.last_drawn[s] };
@@ -317,10 +317,10 @@ impl Host {
                 self.gpu.whole.insert(tile);
                 continue;
             }
-            self.gpu.tile_slots[usize::from(c.slot)] = Some(tile);
+            self.gpu.tile_slots[c.slot as usize] = Some(tile);
         }
         for c in brain.near_changes() {
-            self.gpu.near[usize::from(c.slot)] = c.near;
+            self.gpu.near[c.slot as usize] = c.near;
         }
         for c in brain.tile_changes() {
             if !c.loaded {
@@ -345,7 +345,7 @@ impl Host {
             let old = std::mem::replace(&mut self.gpu.entries[e as usize], new);
             for (x, step) in [(old, -1i32), (new, 1)] {
                 if x.kind == PAGE && x.slot != NO_SLOT {
-                    let s = usize::from(x.slot);
+                    let s = x.slot as usize;
                     self.gpu.users[s] = (i32::from(self.gpu.users[s]) + step) as u16;
                     if step < 0 {
                         self.gpu.last_drawn[s] = brain.frame - 1;
