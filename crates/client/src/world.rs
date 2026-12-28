@@ -330,6 +330,8 @@ pub struct World {
     /// Metres a second since then.
     speed: f32,
     told_stage: Stage,
+    /// See `Fetcher::look_from`.
+    told_still: u32,
     /// Since when nothing is missing in view, in milliseconds. Infinite while something is.
     whole_since: f64,
     /// The cell whose neighbours the loaders keep open, and how many bytes all of them together.
@@ -740,6 +742,7 @@ impl World {
             told_from: None,
             speed: 0.0,
             told_stage: Stage::Opens,
+            told_still: 0,
             whole_since: f64::INFINITY,
             told_near: None,
             keep_open: keep_open(r),
@@ -856,6 +859,8 @@ impl World {
         self.only_read(kind);
         self.stand_whole();
         self.brain.opened(kind as u32);
+        // Only from the next picture on it asks for what it needs of the zone.
+        self.busy_at = self.last_time;
         self.measure_grades(at.cell);
     }
 
@@ -2074,12 +2079,16 @@ impl World {
             true if now - self.whole_since < SHARP => Stage::Flies,
             true => Stage::Sharp,
         };
+        let still = match self.last_time - self.busy_at >= CALM {
+            true => self.kinds.iter().filter(|k| k.is_open).count() as u32,
+            false => 0,
+        };
         let time = (now - self.told_at) / 1000.0;
-        // Each new stage is said at once: the other zones wait for the flight.
-        if time < 0.5 && self.told_stage == stage {
+        // Each new stage is said at once: the other zones wait for the flight. So is that it stands still: PLAY waits for it.
+        if time < 0.5 && self.told_stage == stage && still <= self.told_still {
             return;
         }
-        self.told_stage = stage;
+        (self.told_stage, self.told_still) = (stage, still);
         let from = |p: WorldPos| {
             let [x, z] = p.cell.map(|c| c as f32 * CELL_METRES);
             p.pos + glam::Vec3::new(x, 0.0, z)
@@ -2094,7 +2103,7 @@ impl World {
             true => Vec::new(),
             false => self.closed_in_view(),
         };
-        let news = eye_out(eye.into(), speed.min(1_000.0), stage, &shown);
+        let news = eye_out(eye.into(), speed.min(1_000.0), stage, still, &shown);
         self.loaders.tell_first(&news);
         let near = Some((at.cell, self.keep_open));
         if self.told_near != near {

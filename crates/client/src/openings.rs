@@ -352,17 +352,9 @@ impl Openings {
         if coming >= TOGETHER || self.is_all() {
             return Vec::new();
         }
-        let from = [eye[0], eye[2]].map(|m| m / CELL_METRES);
-        let away = |c: &[i32; 2]| (c[0] as f32 - from[0]).hypot(c[1] as f32 - from[1]);
-        let mut all: Vec<(f32, usize)> = (0..self.cells.len())
-            .filter(|&k| !self.near[k] || matches!(self.is[k], Is::Shut(_)))
-            .filter_map(|k| Some((self.cells[k].iter().map(away).min_by(f32::total_cmp)?, k)))
-            .collect();
-        all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let (mut sum, mut found) = (0, Vec::new());
-        for (_, k) in all {
-            sum += bytes(k).map_or(GUESS, |b| b + TABLES);
-            if sum > most || coming + found.len() >= TOGETHER {
+        let mut found = Vec::new();
+        for k in self.furthest(eye, most, bytes) {
+            if coming + found.len() >= TOGETHER {
                 break;
             }
             if matches!(self.is[k], Is::Shut(from) if from <= now) {
@@ -371,6 +363,39 @@ impl Openings {
             }
         }
         found
+    }
+
+    /// Of these, how many aren't open yet. One whose opening failed doesn't count until it is tried again: nobody may have
+    /// to wait for a zone that isn't there.
+    pub fn coming_far(&self, eye: [f32; 3], now: f64, most: u64, bytes: impl Fn(usize) -> Option<u64>) -> usize {
+        let comes = |&k: &usize| match self.is[k] {
+            Is::Coming => true,
+            Is::Shut(from) => from <= now,
+            Is::Open => false,
+        };
+        self.furthest(eye, most, bytes).into_iter().filter(comes).count()
+    }
+
+    /// How many are open.
+    pub fn open(&self) -> usize {
+        self.is.iter().filter(|s| **s == Is::Open).count()
+    }
+
+    /// The kinds outside the 5 x 5 that are to be open, the nearest first.
+    fn furthest(&self, eye: [f32; 3], most: u64, bytes: impl Fn(usize) -> Option<u64>) -> Vec<usize> {
+        let from = [eye[0], eye[2]].map(|m| m / CELL_METRES);
+        let away = |c: &[i32; 2]| (c[0] as f32 - from[0]).hypot(c[1] as f32 - from[1]);
+        let mut all: Vec<(f32, usize)> = (0..self.cells.len())
+            .filter(|&k| !self.near[k] || matches!(self.is[k], Is::Shut(_)))
+            .filter_map(|k| Some((self.cells[k].iter().map(away).min_by(f32::total_cmp)?, k)))
+            .collect();
+        all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut sum = 0;
+        let fits = |k: &usize| {
+            sum += bytes(*k).map_or(GUESS, |b| b + TABLES);
+            sum <= most
+        };
+        all.into_iter().map(|(_, k)| k).take_while(fits).collect()
     }
 }
 
@@ -680,6 +705,8 @@ mod tests {
         round(0, 0).iter().for_each(|&k| o.opened(k as usize));
         o.failed(kind(1, 1) as usize, 5.0);
         assert_eq!(o.look([0.0; 3], [0.0; 2], 6.0, 0.0), []);
+        let far = |now| o.coming_far([0.0; 3], now, 10 << 20, |_| None);
+        assert_eq!([6.0, 15.0].map(far), [0, 1], "nobody waits for it before it is tried again");
         assert_eq!(o.look([0.0; 3], [0.0; 2], 15.0, 0.0), [kind(1, 1)]);
         assert_eq!(o.coming(), 1);
     }
@@ -694,6 +721,8 @@ mod tests {
         loop {
             let next = o.far(eye, 0.0, 200 << 20, |k| opened.borrow()[k]);
             assert!(next.len() <= TOGETHER);
+            let left = o.coming_far(eye, 0.0, 200 << 20, |k| opened.borrow()[k]);
+            assert_eq!(left == 0, next.is_empty(), "whoever waits for all of them is let in with the last one");
             if next.is_empty() {
                 break;
             }

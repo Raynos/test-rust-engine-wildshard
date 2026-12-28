@@ -269,17 +269,19 @@
   const HOST = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
-  /** Nothing is left to wait for: all of the world is here, and the first view is sharp. Everybody waits for that, phones as well. Something in that
-   *  view may be broken for good, so what is only not sharp yet holds nobody longer than this. */
+  /** Nothing is left to wait for: all of the world is here, and the first view is sharp, also what it shows of zones further out: those open
+   *  last, and only then it asks for more of them. Everybody waits for that, phones as well. Something in that view may be broken for good, so
+   *  what is only not sharp yet holds nobody longer than this after the last of it came. */
   const SHARP_MS = 30_000;
-  let hereAt = 0;
+  let hereAt = 0, further = 0;
   const enough = () => {
     if (!fit || lacks()) {
       hereAt = 0;
       return false;
     }
+    if (further !== (further = rest?.further ?? 0)) hereAt = 0;
     hereAt ||= clock();
-    return sharp || clock() - hereAt > SHARP_MS;
+    return (sharp && !further && rest?.stands !== false) || clock() - hereAt > SHARP_MS;
   };
   /** `{done, total}` of the first view, or null where nobody counts it. */
   let near = null, earlyKey = null;
@@ -1105,8 +1107,8 @@
       if (!rest) return FILES_FROM;
       // All of the world has to be here, and the picture has to stand. What came from the disk took no time.
       cameWith ??= rest.total ? 1 - rest.missing / rest.total : 1;
-      const line = cameWith > 0.9 ? 0 : 0.8, picture = fit ? 1 : 0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part;
-      return FILES_FROM + (1 - FILES_FROM) * (line * (rest.total ? 1 - rest.missing / rest.total : 1) + (1 - line) * picture);
+      const line = cameWith > 0.9 ? 0 : 0.8, more = rest.further ?? 0, picture = fit ? 1 : 0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part;
+      return FILES_FROM + (1 - FILES_FROM) * (line * (rest.total ? 1 - (rest.missing + more) / (rest.total + more) : 1) + (1 - line) * picture);
     }
     if (zones.every((z) => z.state === "done")) return FILES_TO + (1 - FILES_TO) * (0.25 * share(last.slice(0, 4)) + 0.75 * p.shapes.part);
     // Before every size is known, nobody can say which part of it is here, and the bar can't go back.
