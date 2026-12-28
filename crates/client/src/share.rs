@@ -45,6 +45,9 @@ const SUSPECTS: [&str; 4] = ["transient targets", "warm draws", "own shaders", "
 /// have been a browser that was closed by force, so it counts less than a card that was lost for sure.
 const ENDED: u32 = 1;
 const LOST: u32 = 2;
+/// So many visits in a row must end by themselves while they load before one begins smaller. One alone may have been somebody who
+/// closed the browser, which not every phone tells us.
+const MANY_ENDS: u32 = 2;
 /// With so many strikes, so many good visits must follow before a page tries again what it gave up last. A good visit had
 /// all in and then a minute without a loss. Nothing is given up for ever: a machine may have had one bad day.
 const WAITS: [u32; 5] = [0, 1, 3, 10, 30];
@@ -81,6 +84,10 @@ pub struct Taken {
     clears: bool,
     /// Something was given up, and no good visit has followed yet. What else is given up now belongs to the same strike.
     down: bool,
+    /// All that was given up went because visits ended, never because a card was lost. Then one finished picture is proof enough.
+    ended: bool,
+    /// The visit before tried to get something back, and hasn't said that it went well.
+    tried: bool,
     /// The size was picked by hand, and stays.
     picked: bool,
 }
@@ -88,6 +95,8 @@ pub struct Taken {
 const AGAIN: &str = "again";
 const PLAIN: &str = "plain";
 const DOWN: &str = "down";
+const BY_ENDS: &str = "ended";
+const TRIED: &str = "tried";
 
 impl Taken {
     /// `known`: what an earlier visit remembered.
@@ -107,37 +116,52 @@ impl Taken {
             good: number('g'),
             clears: false,
             down: rest.contains(&DOWN),
+            ended: rest.contains(&BY_ENDS),
+            tried: rest.contains(&TRIED),
             picked: known.is_some_and(|k| !k.contains(' ') && Share::named(k).is_some()),
         }
     }
 
     /// What a visit begins with, and what the next one must know from now on, if that is new: a visit may end without a word.
-    /// The arguments are those of `Share::fitting`.
-    pub fn begin(machine: Machine, clock: bool, known: Option<&str>, died: Option<&str>) -> (Taken, Option<String>) {
+    /// The arguments are those of `Share::fitting`. `ends`: so many visits in a row have ended before their picture was there, with
+    /// the last one, and nobody left those as far as the page could tell.
+    pub fn begin(machine: Machine, clock: bool, known: Option<&str>, died: Option<&str>, ends: u32) -> (Taken, Option<String>) {
         let most = Share::fitting(machine, None, None);
-        let mut taken = Taken::new(Share::fitting(machine, known, died), clock, known);
-        if died.and_then(Share::named).is_some() {
-            taken = taken.struck(ENDED);
+        let died = died.filter(|d| Share::named(d).is_some());
+        let before = Taken::new(Share::fitting(machine, known, None), clock, known);
+        if died.is_some() && (ends >= MANY_ENDS || before.tried) {
+            let taken = Taken { share: Share::fitting(machine, known, died), ..before }.struck(ENDED);
             return (taken, Some(taken.to_remember()));
+        }
+        let mut taken = Taken { tried: false, ..before };
+        // The same once more, and nothing larger.
+        if died.is_some() {
+            return (taken, None);
         }
         if taken.picked {
             return (taken, None);
         }
         let Some(more) = taken.more(most) else {
             taken.clears = taken.strikes > 0;
+            taken.ended &= taken.clears;
             return (taken, None);
         };
-        // From before pages counted. Then only a lost card took anything away for good.
-        if taken.strikes == 0 {
+        if taken.strikes == 0 && taken.ended {
+            // One step is back, and the next one follows at once.
+            (taken.strikes, taken.good) = (ENDED, WAITS[ENDED as usize]);
+        } else if taken.strikes == 0 {
+            // From before pages counted. Then only a lost card took anything away for good.
             taken.strikes = LOST;
         }
         if taken.good < WAITS[taken.strikes as usize] {
             return (taken, None);
         }
-        // However this try ends, the next visit doesn't try the same at once. Only if it goes well, it says so itself.
-        let rests = Taken { good: 0, down: false, ..taken }.to_remember();
+        // However this try ends, the next visit doesn't try the same at once. Only if it goes well, it says so itself. But whoever
+        // only left it early gets the same try again, where no card was ever lost.
+        let good = if taken.waits_for_a_picture() { taken.good } else { 0 };
+        let rests = Taken { good, down: false, tried: true, ..taken }.to_remember();
         // A loss leads straight back, without another try at the same.
-        (Taken { again: true, clears: true, down: false, good: 0, strikes: taken.strikes, ..more }, Some(rests))
+        (Taken { again: true, clears: true, down: false, good: 0, strikes: taken.strikes, ended: taken.ended, ..more }, Some(rests))
     }
 
     /// With what was given up last. None if `most` is all this machine ever gets, and it has that.
@@ -155,7 +179,8 @@ impl Taken {
     /// Going down several steps with no good visit between them counts once, also if the page loads itself again for each.
     fn struck(self, by: u32) -> Taken {
         let strikes = if self.down { self.strikes.max(by) } else { self.strikes + by };
-        Taken { strikes: strikes.min(WAITS.len() as u32 - 1), good: 0, clears: false, down: true, picked: false, ..self }
+        let ended = by == ENDED && (self.strikes == 0 || self.ended);
+        Taken { strikes: strikes.min(WAITS.len() as u32 - 1), good: 0, clears: false, down: true, ended, tried: false, picked: false, ..self }
     }
 
     /// The card said at once that the size is too large for it.
@@ -196,6 +221,16 @@ impl Taken {
             without: self.without + 1,
             ..self.struck(LOST)
         })
+    }
+
+    fn waits_for_a_picture(self) -> bool {
+        self.ended && self.strikes <= ENDED
+    }
+
+    /// All is in for the first time. Where only visits that ended took something away, and for the first time, that is proof
+    /// enough: the next visit gets it back. What to remember then.
+    pub fn pictured(self) -> Option<Taken> {
+        (self.waits_for_a_picture() && self.strikes > 0).then(|| self.proven())
     }
 
     /// The card has had its minute of peace, so the next loss counts as the first.
@@ -256,7 +291,9 @@ impl Taken {
         let count = |mark, n: u32| if n > 0 { format!(" {mark}{n}") } else { String::new() };
         let (strikes, good) = (count('s', self.strikes), count('g', self.good));
         let down = if self.down { " down" } else { "" };
-        format!("{} {EDITION}{without}{again}{plain}{strikes}{good}{down}", self.share.name())
+        let ended = if self.ended { " ended" } else { "" };
+        let tried = if self.tried { " tried" } else { "" };
+        format!("{} {EDITION}{without}{again}{plain}{strikes}{good}{down}{ended}{tried}", self.share.name())
     }
 
     /// For the loading screen and for the details that a player can copy.
@@ -371,12 +408,12 @@ mod tests {
         assert_eq!((name(Some(8.0), false), name(Some(4.0), false)), ("middle", "small"));
         // Too little memory still leads one down, and good visits back to the middle, never past it.
         let pc = with(Some(32.0), false);
-        let (taken, _) = Taken::begin(pc, false, None, None);
+        let (taken, _) = Taken::begin(pc, false, None, None, 0);
         assert_eq!(taken.smaller().unwrap().share.name(), "small");
         let mut known = Some(taken.smaller().unwrap().proven().to_remember());
         let mut names = vec![];
         for _ in 0..40 {
-            let (taken, news) = Taken::begin(pc, false, known.as_deref(), None);
+            let (taken, news) = Taken::begin(pc, false, known.as_deref(), None, 0);
             names.push(taken.share.name());
             known = Some(taken.proven().to_remember()).or(news);
         }
@@ -461,8 +498,10 @@ mod tests {
     enum End {
         /// All in, and a minute without a loss.
         Well,
-        /// Left before that.
+        /// Left before that, and the page heard it, or was hidden first.
         Early,
+        /// Left as soon as all was in.
+        Seen,
         /// The browser is gone while it loads, or the power is.
         Killed,
         /// The browser is gone after that. Nobody hears of it.
@@ -474,23 +513,42 @@ mod tests {
 
     /// What a page remembers, over many visits.
     struct Visitor {
-        memory: Option<f64>,
+        machine: Machine,
         known: Option<String>,
         died: Option<String>,
+        ends: u32,
     }
 
     impl Visitor {
         fn new(gb: f64) -> Visitor {
-            Visitor { memory: Some(gb), known: None, died: None }
+            Visitor { machine: computer(Some(gb)), known: None, died: None, ends: 0 }
+        }
+
+        fn iphone() -> Visitor {
+            Visitor { machine: Machine { phone: true, ..computer(None) }, ..Visitor::new(0.0) }
+        }
+
+        /// What the next visit begins with.
+        fn next(&self) -> Taken {
+            let ends = self.ends + u32::from(self.died.is_some());
+            Taken::begin(self.machine, false, self.known.as_deref(), self.died.as_deref(), ends).0
         }
 
         /// As `page.rs` and `draw.rs` do it. Returns what the visit began with.
         fn visit(&mut self, end: End) -> String {
-            let (mut taken, news) = Taken::begin(computer(self.memory), false, self.known.as_deref(), self.died.take().as_deref());
+            self.ends += u32::from(self.died.is_some());
+            let (mut taken, news) = Taken::begin(self.machine, false, self.known.as_deref(), self.died.take().as_deref(), self.ends);
             let began = format!("{}{}", taken.share.name(), if taken.plain { " plain" } else { "" });
             self.known = news.or(self.known.take());
+            if !matches!(end, Early | Killed) {
+                self.ends = 0;
+                if let (Well | Seen | KilledLater, Some(seen)) = (end, taken.pictured()) {
+                    taken = seen;
+                    self.known = Some(seen.to_remember());
+                }
+            }
             match end {
-                Early | KilledLater => {}
+                Early | Seen | KilledLater => {}
                 Killed => self.died = Some(taken.share.name().into()),
                 Well => self.known = Some(taken.proven().to_remember()),
                 Bears(size, plain) => {
@@ -515,7 +573,9 @@ mod tests {
         let mut m = Visitor::new(32.0);
         assert_eq!(m.visit(Well), "large");
         assert_eq!(m.visit(Killed), "large");
+        assert_eq!(m.visit(Killed), "large", "one alone says nothing");
         assert_eq!(m.visit(Well), "middle");
+        assert_eq!(m.visit(Well), "large");
         assert_eq!(m.visit(Well), "large");
         // All is forgotten.
         assert_eq!(m.known.as_deref(), Some(&*format!("large {EDITION}")));
@@ -538,7 +598,7 @@ mod tests {
         assert!(lost[2..].iter().all(|n| *n >= 9), "{lost:?}");
         let mut m = Visitor::new(32.0);
         let killed = [(); 4].map(|()| {
-            m.visit(Killed);
+            [Killed; 2].map(|end| m.visit(end));
             m.visits_until("large")
         });
         assert_eq!(killed[0], 1);
@@ -554,9 +614,7 @@ mod tests {
             m.visit(Bears(1, true));
             let mut tries = vec![];
             for n in 0..200 {
-                let known = m.known.clone();
-                let (taken, _) = Taken::begin(computer(m.memory), false, known.as_deref(), m.died.as_deref());
-                let large = taken.share.size == 0;
+                let large = m.next().share.size == 0;
                 m.visit(if large { end } else { Well });
                 if large {
                     tries.push(n);
@@ -574,7 +632,7 @@ mod tests {
     fn going_down_counts_once_over_several_reloads_too() {
         let mut known: Option<String> = None;
         for _ in 0..3 {
-            let (taken, _) = Taken::begin(computer(Some(32.0)), false, known.as_deref(), None);
+            let (taken, _) = Taken::begin(computer(Some(32.0)), false, known.as_deref(), None, 0);
             known = Some(taken.less().unwrap().to_remember());
         }
         assert_eq!(known.as_deref(), Some(&*format!("middle {EDITION} again plain s2 down")));
@@ -586,15 +644,59 @@ mod tests {
     #[test]
     fn a_visit_that_is_left_early_neither_helps_nor_harms() {
         let mut m = Visitor::new(32.0);
-        m.visit(Killed);
+        [Killed; 2].map(|end| m.visit(end));
         for _ in 0..5 {
             assert_eq!(m.visit(Early), "middle");
         }
         m.visit(Well);
+        // No proof, but no fault either.
         assert_eq!(m.visit(Early), "large");
-        // That was no proof, so it needs a good visit again.
-        assert_eq!(m.visit(Well), "middle");
         assert_eq!(m.visit(Well), "large");
+        // After a lost card it needs good visits again.
+        let mut m = Visitor::new(32.0);
+        [Bears(1, true), Well, Well].map(|end| m.visit(end));
+        assert_eq!(m.visit(Early), "large plain");
+        assert_eq!(m.visit(Well), "middle plain");
+    }
+
+    /// Whoever closes the browser while it loads gets the same game the next time.
+    #[test]
+    fn who_closes_the_page_while_it_loads_loses_nothing() {
+        let mut m = Visitor::iphone();
+        for end in [Early, Early, Early, Killed, Early, Seen, Killed, Well, Killed, Seen] {
+            assert_eq!(m.visit(end), "iphone");
+        }
+    }
+
+    #[test]
+    fn two_ends_in_a_row_take_one_size_and_one_picture_brings_it_back() {
+        let mut m = Visitor::iphone();
+        assert_eq!([Killed, Killed, Seen, Seen, Seen].map(|end| m.visit(end)), ["iphone", "iphone", "tiny", "iphone", "iphone"]);
+        // Leaving in between neither counts nor makes up for anything.
+        assert_eq!([Killed, Early, Killed, Early, Seen, Seen].map(|end| m.visit(end)), ["iphone", "iphone", "iphone", "tiny", "tiny", "iphone"]);
+        let mut m = Visitor::new(32.0);
+        assert_eq!([Killed, Killed, Killed, Seen, Seen, Seen].map(|end| m.visit(end)), ["large", "large", "middle", "small", "middle", "large"]);
+        // Picked by hand it holds just as long.
+        let mut m = Visitor { known: Some("phone".into()), ..Visitor::iphone() };
+        assert_eq!([Killed, Seen, Killed, Killed, Seen].map(|end| m.visit(end)), ["phone", "phone", "phone", "phone", "iphone"]);
+    }
+
+    /// A machine that bears only some size ends up there, and seldom tries a larger one in the end.
+    #[test]
+    fn a_crash_loop_ends_in_a_size_that_runs() {
+        for (mut m, bears) in [(Visitor::iphone(), "tiny"), (Visitor::new(32.0), "tiny"), (Visitor::new(32.0), "small")] {
+            let bears = Share::named(bears).unwrap().size;
+            let mut bad = vec![];
+            for _ in 0..300 {
+                let ends = m.next().share.size < bears;
+                m.visit(if ends { Killed } else { Well });
+                bad.push(ends);
+            }
+            let first = bad.iter().position(|bad| !bad).unwrap();
+            assert!(first <= 6, "it runs in visit {first}");
+            assert!(bad[first..].windows(2).all(|w| !(w[0] && w[1])), "never twice in a row again");
+            assert!(bad[200..].iter().filter(|bad| **bad).count() <= 4, "seldom in the end");
+        }
     }
 
     #[test]
@@ -618,7 +720,7 @@ mod tests {
             }
             m.visits_until(name);
         }
-        let phone = |known: &str| Taken::begin(Machine { phone: true, ..computer(None) }, false, Some(known), None).0.share.name();
+        let phone = |known: &str| Taken::begin(Machine { phone: true, ..computer(None) }, false, Some(known), None, 0).0.share.name();
         // Also one that got by with more before phones had a size of their own.
         for known in ["small", "phone", "iphone"] {
             assert_eq!(phone(&format!("{known} {EDITION} s1 g30")), "iphone");

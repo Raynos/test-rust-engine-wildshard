@@ -50,6 +50,8 @@ struct Page {
     machine: RefCell<String>,
     /// The size of the pools, by name.
     pools: RefCell<String>,
+    /// The same while the page starts, for `START_MARK`.
+    starts: RefCell<Option<String>>,
     /// The names of the kinds of zone, a line for each.
     zones: RefCell<String>,
     error: RefCell<String>,
@@ -98,6 +100,16 @@ struct Open {
 }
 
 impl Page {
+    /// Phones close a browser that was put away without a word. So while nobody sees the page, its end says nothing of its size.
+    fn mark_start(&self) {
+        let hidden = self.window.document().is_some_and(|d| d.hidden());
+        match &*self.starts.borrow() {
+            Some(_) if hidden => marks(&self.window, "removeItem", &[START_MARK]),
+            Some(name) => marks(&self.window, "setItem", &[START_MARK, name]),
+            None => JsValue::NULL,
+        };
+    }
+
     /// Stops all that draws and loads and gives its memory back, for a page that then loads itself again. In the same tab the old
     /// one's memory else still counts while the new one starts, and on an iPhone 13 both together were too much. Nothing can be
     /// drawn after it.
@@ -1273,8 +1285,10 @@ fn publish(page: &Rc<Page>) {
     set(&page.window, "engine2", &api);
 }
 
-/// Holds the size of the pools while a page starts. A page whose memory runs out can't take it away.
+/// Holds the size of the pools while a page starts and can be seen. A page whose memory runs out can't take it away.
 const START_MARK: &str = "engine2.starting";
+/// How many visits in a row have ended like that. A finished picture takes it away.
+const ENDS_MARK: &str = "engine2.ended";
 /// Holds the size that a lost card left us with, or that has run well for a while.
 const KNOWN_MARK: &str = "engine2.pools";
 /// When this tab loaded itself again, and how often within how many milliseconds is enough.
@@ -1326,6 +1340,7 @@ pub fn start() -> Result<(), JsValue> {
         card: RefCell::default(),
         machine: RefCell::default(),
         pools: RefCell::default(),
+        starts: RefCell::default(),
         error: RefCell::default(),
         zones: RefCell::default(),
         lost: RefCell::default(),
@@ -1358,6 +1373,7 @@ pub fn start() -> Result<(), JsValue> {
     controls(&document, &window, &canvas, &shared);
     let (p, d) = (page.clone(), document.clone());
     listen(&document, "visibilitychange", move |_: web_sys::Event| {
+        p.mark_start();
         p.hidden.set(p.hidden.get() + d.hidden() as u32);
         p.returns.set(p.returns.get() + !d.hidden() as u32);
         p.seen_from.set(p.shared.get(Now::Frames) as usize + 1);
@@ -1378,6 +1394,14 @@ pub fn start() -> Result<(), JsValue> {
     // Still there: the last visit ended before its picture was finished, and not by being left.
     let died = marks(&window, "getItem", &[START_MARK]);
     let known = marks(&window, "getItem", &[KNOWN_MARK]);
+    let before = marks(&window, "getItem", &[ENDS_MARK]).as_string().and_then(|n| n.parse::<u32>().ok());
+    let ends = before.unwrap_or(0).saturating_add(u32::from(died.is_string()));
+    if died.is_string() {
+        marks(&window, "setItem", &[ENDS_MARK, &ends.to_string()]);
+    }
+    // Until this page has a size of its own.
+    page.starts.replace(died.as_string());
+    page.mark_start();
     let off = canvas.transfer_control_to_offscreen()?;
     let loading = page.loading();
     let steps = loading.as_ref().map(|l| get(l, "port"));
@@ -1403,6 +1427,7 @@ pub fn start() -> Result<(), JsValue> {
             ("query", query.as_str().into()),
             ("steps", steps.unwrap_or_default()),
             ("died", died),
+            ("ends", (ends as f64).into()),
             ("known", known),
             ("phone", is_phone(&window).into()),
             ("low", get(&window, "lowGraphics")),
@@ -1476,9 +1501,15 @@ pub fn start() -> Result<(), JsValue> {
             marks(&p.window, "setItem", &[KNOWN_MARK, &name]);
         }
         if let Some(name) = text("pools") {
-            marks(&p.window, "setItem", &[START_MARK, &name]);
+            p.starts.replace(Some(name));
+            p.mark_start();
         }
-        if sharp.is_truthy() || (ready && sharp != JsValue::FALSE) || text("error").is_some() {
+        let is_whole = sharp.is_truthy() || (ready && sharp != JsValue::FALSE);
+        if is_whole {
+            marks(&p.window, "removeItem", &[ENDS_MARK]);
+        }
+        if is_whole || text("error").is_some() {
+            p.starts.take();
             marks(&p.window, "removeItem", &[START_MARK]);
         }
         if let Some(why) = text("error") {
@@ -1516,6 +1547,7 @@ pub fn start() -> Result<(), JsValue> {
     // the drawing worker gives that back first.
     let (gone, p) = (worker.clone(), page.clone());
     listen(&window, "pagehide", move |_: web_sys::Event| {
+        p.starts.take();
         marks(&p.window, "removeItem", &[START_MARK]);
         if p.is_dead.get() {
             return gone.terminate();
