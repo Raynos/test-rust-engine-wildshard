@@ -172,14 +172,37 @@ fn bind_on(device: &GpuDevice, layout: &GpuBindGroupLayout, resources: &[(u32, J
     device.create_bind_group(d.unchecked_ref())
 }
 
-/// A group with the pages in it. `Pools::grow_on` may make it anew, so ask for it each time.
-pub(crate) type Grounded = Held<JsValue, GpuBindGroup>;
+/// A group with the pages or the tiles in it. `Pools::grow_on` and `grow_tiles_on` may make it anew, so ask for it each time.
+pub(crate) type Grounded = Held<Later, GpuBindGroup>;
+
+/// What may become another one while pictures are drawn: the pages, and the tiles of pictures as they are and as colours.
+#[derive(Clone)]
+pub(crate) struct Later {
+    pages: JsValue,
+    tiles: [JsValue; 2],
+}
+
+/// Stand for the tiles in the lists that `bind` gets. These are no pictures, so a group that is made without `bind` is an error at once.
+const TILE_MARKS: [&str; 2] = ["tiles", "tiles as colours"];
+
+impl Later {
+    /// These parts, with what is there now in place of the marks.
+    fn into(&self, parts: &[(u32, JsValue)]) -> Vec<(u32, JsValue)> {
+        let mut parts = with_these_pages(parts, &self.pages);
+        for (_, part) in &mut parts {
+            let Some(mark) = part.as_string() else { continue };
+            let which = TILE_MARKS.iter().position(|m| *m == mark).expect("a mark of the tiles");
+            *part = self.tiles[which].clone();
+        }
+        parts
+    }
+}
 
 /// Makes all of those, also for whoever is made over many pictures and has no `Pools` at hand.
 #[derive(Clone)]
 pub(crate) struct Ground {
     device: GpuDevice,
-    holders: Holders<JsValue, GpuBindGroup>,
+    holders: Holders<Later, GpuBindGroup>,
     /// Stands for the pages in the lists that `bind` gets. No shader may read it, so a group that is made without `bind` is an
     /// error on every card at once, and not only where pages come late.
     pub mark: GpuBuffer,
@@ -190,7 +213,7 @@ impl Ground {
     /// one that lacks them though its layout has them is refused by every browser.
     pub fn bind(&self, layout: &GpuBindGroupLayout, parts: Vec<(u32, JsValue)>) -> Grounded {
         let (device, layout) = (self.device.clone(), layout.clone());
-        self.holders.hold(move |pages| bind_on(&device, &layout, &with_these_pages(&parts, pages)))
+        self.holders.hold(move |later| bind_on(&device, &layout, &later.into(&parts)))
     }
 }
 
@@ -198,8 +221,6 @@ impl Ground {
 const SKY_PICTURE: u32 = 12;
 /// That of the shadow picture.
 const SUN_PICTURE: u32 = 15;
-/// The tiles of pictures, as they are and as colours.
-const TILES: [u32; 2] = [9, 11];
 /// `ws_numbers` in `wgsl/shade.wgsl`.
 const NUMBERS: u32 = 17;
 /// `ws_whole_picture` there.
@@ -246,7 +267,7 @@ fn tile_formats(gpu: &Gpu) -> [&'static str; 2] {
         Blocks::Bc7 => ["bc7-rgba-unorm", "bc7-rgba-unorm-srgb"],
     }
 }
-/// How shaders see it: `TILES`.
+/// How shaders see it, as it is and as colours.
 fn views_of(gpu: &Gpu, tiles: &GpuTexture) -> Result<[JsValue; 2], String> {
     let [plain, srgb] = tile_formats(gpu).map(|format| {
         let d = obj(&[("dimension", "2d-array".into()), ("format", format.into())]);
@@ -308,7 +329,7 @@ impl Pools {
         let whole = |b: &GpuBuffer| JsValue::from(obj(&[("buffer", b.into())]));
         let ground = Ground {
             device: gpu.device.clone(),
-            holders: Holders::new(whole(&pages)),
+            holders: Holders::new(Later { pages: whole(&pages), tiles: [JsValue::NULL, JsValue::NULL] }),
             mark: buffer(gpu, "where the pages go", 4, COPY_DST)?,
         };
         let near_pages = store("near pages", 0)?;
@@ -372,7 +393,8 @@ impl Pools {
         let tiles = tiles_of(gpu, tiles_room)?;
         gpu.had_room(sizes.bytes() as f64).await?;
         first_use_of_tiles(gpu, &tiles, TILE_BYTES * TILES_PER_LAYER).await?;
-        let [tiles_plain, tiles_srgb] = views_of(gpu, &tiles)?;
+        let views = views_of(gpu, &tiles)?;
+        ground.holders.change(|later| later.tiles = views);
         let d = obj(&[
             ("magFilter", "linear".into()),
             ("minFilter", "linear".into()),
@@ -420,9 +442,9 @@ impl Pools {
                 (6, whole(&materials)),
                 (7, whole(&live)),
                 (8, whole(&tex_table)),
-                (TILES[0], tiles_plain),
+                (9, TILE_MARKS[0].into()),
                 (10, sampler.into()),
-                (TILES[1], tiles_srgb),
+                (11, TILE_MARKS[1].into()),
                 (13, empty_picture.clone()),
                 (14, whole(&lamps)),
                 (16, nearer.into()),
@@ -604,19 +626,13 @@ impl Pools {
     }
     /// Surfaces see another texture at this place from now on.
     fn rebind(&mut self, binding: u32, view: &JsValue) {
-        self.see_anew(binding, view);
-        self.bind_anew();
-        crate::js::step("memory", (self.bytes() as f64).into());
-    }
-    fn see_anew(&mut self, binding: u32, view: &JsValue) {
         for part in self.world_parts.iter_mut().filter(|p| p.0 == binding) {
             part.1 = view.clone();
         }
-    }
-    fn bind_anew(&mut self) {
         self.world_plain = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.empty_views);
         self.world = with_pictures(&self.ground, &self.world_layout, &self.world_parts, &self.seen_now);
         self.crowd_world = crowd_with(&self.ground, &self.crowd_layout, &self.world_parts, &self.seen_now[0]);
+        crate::js::step("memory", (self.bytes() as f64).into());
     }
 
     /// Room for a zone's picture that is always whole, `texture_form::WHOLE8`: so many tiles wide and high. Empty until
@@ -955,7 +971,7 @@ impl Pools {
                     return;
                 }
                 let Some(b) = self.comes.take() else { return };
-                self.ground.holders.swap(obj(&[("buffer", (&b).into())]).into());
+                self.ground.holders.change(|later| later.pages = obj(&[("buffer", (&b).into())]).into());
                 // (the page that stood there isn't destroyed: the last pictures may still name it)
                 self.pages = b;
                 self.late.bound();
@@ -1027,10 +1043,7 @@ impl Pools {
                 let was = std::mem::replace(&mut self.tiles, tiles);
                 self.tiles_room = self.sizes.tiles;
                 self.tiles_late.bound();
-                for (binding, view) in TILES.into_iter().zip(views) {
-                    self.see_anew(binding, &view);
-                }
-                self.bind_anew();
+                self.ground.holders.change(|later| later.tiles = views);
                 // Pictures on their way still read the old one.
                 let done = gpu.queue.on_submitted_work_done();
                 spawn_local(async move {

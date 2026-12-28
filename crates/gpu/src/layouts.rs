@@ -397,7 +397,8 @@ mod tests {
             "fn move_sea(v: VertexIn, m: MaterialRow, z: ZoneRow) -> vec3f { return vec3f(0.0, sin(v.time) * m.p[0].x + ws_live(0u), 0.0); }
             fn surface_sea(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
               let t = ws_tex(m, 0u, p.uv, p.ddx_uv, p.ddy_uv).rgb + ws_screen(p, p.uv);
-              return Surface(t + ws_live(0u), 1.0, p.nrm, 0.5, vec3f(0.0), 0.0, 0.0); }",
+              let whole = select(0.0, ws_whole_at(m, 0u, p.uv).x, ws_whole(m, 0u));
+              return Surface(t + ws_live(0u) + whole, 1.0, p.nrm, 0.5, vec3f(0.0), 0.0, 0.0); }",
             true,
         );
         let night = shader(
