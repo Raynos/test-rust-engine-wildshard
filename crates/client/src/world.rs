@@ -1401,7 +1401,8 @@ impl World {
             let row = ZoneRow { sun_col: [row.sun_col[0], row.sun_col[1], row.sun_col[2], k.brief.space.sun_col[3]], ..row };
             Some(Air::of(&row, table.and_then(|at| k.facts.grades.get(at..at + GRADE_WORDS))))
         };
-        self.heaven_row = self.heaven.step(here, inside, air, dt.filter(|_| !self.jumped), time);
+        let evening = |cell| self.kinds[kind_of(cell)? as usize].traits.looks.evening();
+        self.heaven_row = self.heaven.step(here, inside, air, evening, dt.filter(|_| !self.jumped), time);
         let mut shaders = [None; SKIES];
         self.sky_views = Default::default();
         (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);

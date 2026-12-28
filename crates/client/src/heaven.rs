@@ -29,6 +29,11 @@ const BRIGHTEST: f32 = 2.5;
 /// Metres from a zone's middle to where its neighbour begins to count, for its colours and for its haze. In between lies the strip.
 const LEANS_FROM: f32 = 40.0;
 const HAZE_FROM: f32 = 170.0;
+/// The sky over a zone that is lit for the evening: the same with the same clouds, dimmer and a little violet. It comes on from so many
+/// metres before that zone's border on, and is whole so many metres past it.
+const DUSK_FROM: f32 = CELL_METRES;
+const DUSK_WHOLE: f32 = 200.0;
+const VIOLET: Vec3 = Vec3::new(1.04, 0.88, 1.10);
 /// Seconds in which most of a change is through, so that one who flies very fast sees none.
 const SLOWLY: f32 = 0.8;
 
@@ -132,6 +137,25 @@ struct Colours {
     power: f32,
     thick: f32,
     sun: Vec3,
+    dusk: Vec3,
+}
+
+/// `evening`: for a zone that is lit for the evening, how much of the light its sky has. What the darkest one near makes of it.
+fn dusk(cell: [i32; 2], at: [f32; 2], evening: impl Fn([i32; 2]) -> Option<f32>) -> Vec3 {
+    let mut darkest = Vec3::ZERO;
+    for x in -2..=2 {
+        for z in -2..=2 {
+            let Some(light) = evening([cell[0] + x, cell[1] + z]) else { continue };
+            let whole = CELL_METRES * 0.5 - DUSK_WHOLE;
+            let [dx, dz] = [(x, at[0]), (z, at[1])].map(|(n, at)| ((n as f32 * CELL_METRES - at).abs() - whole).max(0.0));
+            let t = (1.0 - dx.hypot(dz) / (DUSK_FROM + DUSK_WHOLE)).clamp(0.0, 1.0);
+            let own = (light * VIOLET).map(f32::ln) * (t * t * (3.0 - 2.0 * t));
+            if own.y < darkest.y {
+                darkest = own;
+            }
+        }
+    }
+    darkest
 }
 
 fn logs(c: Vec3) -> Vec3 {
@@ -139,12 +163,15 @@ fn logs(c: Vec3) -> Vec3 {
 }
 
 fn lean(own: Vec3, world: Vec3) -> Vec3 {
+    // A very pure blue has no red at all on the way back through the curve, and a cloud lit by it would be green. So no colour of three
+    // counts as less than half of what it is in the world's sky at that brightness.
+    let own = own.max(world * (0.5 * own.max_element() / world.max_element()));
     LEANS * (own / world).clamp(Vec3::splat(DARKEST), Vec3::splat(BRIGHTEST)).map(f32::ln)
 }
 
 impl Colours {
     /// `of`: the air of the zone in a cell, or nothing where the world ends. There the rest counts for all.
-    fn at(cell: [i32; 2], at: [f32; 2], of: impl Fn([i32; 2]) -> Option<Air>) -> Option<Colours> {
+    fn at(cell: [i32; 2], at: [f32; 2], of: impl Fn([i32; 2]) -> Option<Air>, evening: impl Fn([i32; 2]) -> Option<f32>) -> Option<Colours> {
         // Every zone's once: the places are the same wherever the blend starts.
         let near = crate::skies::shares_from(0.0, cell, at, |_| true).map(|(c, _)| (c, of(c)));
         let of = |c: [i32; 2]| near.iter().find(|n| n.0 == c).and_then(|n| n.1);
@@ -168,6 +195,7 @@ impl Colours {
             power: odd.x,
             thick: odd.y,
             sun: mean(HAZE_FROM, |a| a.sun).normalize_or(Vec3::Y),
+            dusk: dusk(cell, at, evening),
         })
     }
 
@@ -182,16 +210,17 @@ impl Colours {
             power: self.power + (to.power - self.power) * k,
             thick: self.thick + (to.thick - self.thick) * k,
             sun: mix(self.sun, to.sun).normalize_or(to.sun),
+            dusk: mix(self.dusk, to.dusk),
         }
     }
 
     /// What heaven.wgsl reads, but for its last row.
     fn rows(&self, time: f32) -> Heaven {
         let exp = |v: Vec3| v.map(f32::exp);
-        let (zenith, horizon, strength) = (exp(self.zenith), exp(self.horizon), exp(self.strength));
+        let [zenith, horizon, strength] = [self.zenith, self.horizon, self.strength].map(|c| exp(c + self.dusk));
         // On a cloud falls the sun, and the light of all the sky.
-        let round = exp((self.zenith + self.horizon) * 0.5);
-        let sunny = exp((self.horizon + self.strength) * 0.5);
+        let round = exp((self.zenith + self.horizon) * 0.5 + self.dusk);
+        let sunny = exp((self.horizon + self.strength) * 0.5 + self.dusk);
         // It stands high where little gets through it, and else only as a thin line.
         let ends = 40.0 - 26.0 * self.thick;
         let blown = (time * std::f32::consts::TAU / 1200.0).sin() * 600.0 / std::f32::consts::PI;
@@ -218,8 +247,17 @@ pub struct Sky {
 
 impl Sky {
     /// Moves on by `dt` seconds, or at once with None, and gives what heaven.wgsl reads.
-    pub fn step(&mut self, cell: [i32; 2], at: [f32; 2], of: impl Fn([i32; 2]) -> Option<Air>, dt: Option<f32>, time: f32) -> Heaven {
-        if let Some(to) = Colours::at(cell, at, of) {
+    /// `of` and `evening`: what the zone in a cell brings to it, and `Look::evening`.
+    pub fn step(
+        &mut self,
+        cell: [i32; 2],
+        at: [f32; 2],
+        of: impl Fn([i32; 2]) -> Option<Air>,
+        evening: impl Fn([i32; 2]) -> Option<f32>,
+        dt: Option<f32>,
+        time: f32,
+    ) -> Heaven {
+        if let Some(to) = Colours::at(cell, at, of, evening) {
             let k = dt.map_or(1.0, |dt| 1.0 - (-dt / SLOWLY).exp());
             self.now = Some(self.now.map_or(to, |now| now.towards(to, k)));
         }
@@ -279,7 +317,7 @@ mod tests {
         let of = |c: [i32; 2]| Some(if c[0] == 0 { day } else { night });
         let at = |x: f32| {
             let cell = (x / CELL_METRES).round();
-            Sky::default().step([cell as i32, 0], [x - cell * CELL_METRES, 0.0], of, None, 0.0)
+            Sky::default().step([cell as i32, 0], [x - cell * CELL_METRES, 0.0], of, |_| None, None, 0.0)
         };
         let (first, last) = (at(0.0), at(CELL_METRES));
         assert!(last[0][2] / first[0][2] > 0.3 && last[0][2] < first[0][2], "{first:?} {last:?}");
@@ -296,19 +334,45 @@ mod tests {
         }
     }
 
+    /// A city in its evening: from a whole zone's width before its border on the sky dims, with no step of a metre that could be seen, and
+    /// the other way from it all is day.
+    #[test]
+    fn the_evening_comes_on_over_a_whole_zone_before_its_border() {
+        let day = Air::of(&row(1.0, Vec3::Y), None);
+        let at = |x: f32| {
+            let cell = (x / CELL_METRES).round();
+            let evening = |c: [i32; 2]| (c == [3, 0]).then_some(0.4);
+            Sky::default().step([cell as i32, 0], [x - cell * CELL_METRES, 30.0], |_| Some(day), evening, None, 0.0)
+        };
+        let border = 2.5 * CELL_METRES;
+        let (first, last) = (at(0.0), at(3.0 * CELL_METRES));
+        assert_eq!(at(border - CELL_METRES - 1.0), first);
+        assert!((last[0][1] / first[0][1] - 0.4 * VIOLET.y).abs() < 1e-3 && last[7] == first[7], "{last:?}");
+        assert_eq!(at(border + DUSK_WHOLE + 1.0), last);
+        let mut before = first;
+        for x in 0..(3.0 * CELL_METRES) as i32 {
+            let now = at(x as f32);
+            for k in [0, 1, 5, 6] {
+                let step = (before[k][1] / now[k][1]).ln();
+                assert!((-1e-4..0.003).contains(&step), "row {k} at {x} m: {step}");
+            }
+            before = now;
+        }
+    }
+
     #[test]
     fn who_is_put_elsewhere_has_its_sky_at_once_and_a_flyer_a_moment_later() {
         let (a, b) = (Air::of(&row(1.0, Vec3::Y), None), Air::of(&row(0.05, Vec3::X), None));
         let of = |c: [i32; 2]| Some(if c[0] == 0 { a } else { b });
         let mut s = Sky::default();
-        let day = s.step([0, 0], [0.0; 2], of, None, 0.0);
-        let soon = s.step([5, 0], [0.0; 2], of, Some(1.0 / 60.0), 0.0);
+        let day = s.step([0, 0], [0.0; 2], of, |_| None, None, 0.0);
+        let soon = s.step([5, 0], [0.0; 2], of, |_| None, Some(1.0 / 60.0), 0.0);
         assert!((soon[0][2] / day[0][2] - 1.0).abs() < 0.03);
-        let there = s.step([5, 0], [0.0; 2], of, None, 0.0);
+        let there = s.step([5, 0], [0.0; 2], of, |_| None, None, 0.0);
         assert!(there[0][2] < day[0][2] * 0.8);
         for _ in 0..900 {
-            s.step([0, 0], [0.0; 2], of, Some(1.0 / 60.0), 0.0);
+            s.step([0, 0], [0.0; 2], of, |_| None, Some(1.0 / 60.0), 0.0);
         }
-        assert!((s.step([0, 0], [0.0; 2], of, Some(0.0), 0.0)[0][2] - day[0][2]).abs() < 1e-3);
+        assert!((s.step([0, 0], [0.0; 2], of, |_| None, Some(0.0), 0.0)[0][2] - day[0][2]).abs() < 1e-3);
     }
 }

@@ -39,6 +39,9 @@ export interface LookOptions {
   /** Below the horizon one sees what the zone's own sky shader paints there, such as a sea of cloud. Left out, the world's sky is there too,
    *  as it is above the horizon for everybody: a zone's own sky only tints that. */
   below?: boolean;
+  /** For a zone that is lit for the evening: so much of its light the sky has over it, .05 to 1, with the same clouds and a little violet. It
+   *  comes on slowly, from a whole zone's width before the border on. */
+  evening?: number;
 }
 
 /** How the menu shows a zone. */
@@ -152,6 +155,7 @@ export class Traits {
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));
     if (o.shafts !== undefined) put('shafts', within('shafts', o.shafts, 0, 4));
     if (o.below) put('below', 1);
+    if (o.evening !== undefined) put('evening', within('evening', o.evening, .05, 1));
     this.looks.set(before, lines);
   }
   /** What each field says of itself, in the order of the zone's file: a field is known there by its seed, which is the zone's and its place. */

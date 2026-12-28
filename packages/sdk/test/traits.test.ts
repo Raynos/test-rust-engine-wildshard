@@ -10,9 +10,9 @@ test('a zone that says nothing of itself says that', () => {
 
 test('a look becomes lines of text, and what is only a trial says so', () => {
   const z = zone();
-  z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4, outside: .45, shafts: 1.3, below: true });
+  z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4, outside: .45, shafts: 1.3, below: true, evening: .4 });
   z.tryLook({ frame: { dark: .118, from: .3 } });
-  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'shafts 1.3', 'below 1', 'trial frame 0.118 0.3']);
+  assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'shafts 1.3', 'below 1', 'evening 0.4', 'trial frame 0.118 0.3']);
 });
 
 test('a look may have a lens, a glow and shadows of its own', () => {

@@ -48,6 +48,8 @@ pub struct Look {
     pub shafts: f32,
     /// Below the horizon it shows what its own sky's shader paints there, a sea of cloud. Above it all zones have the world's sky.
     pub below: bool,
+    /// It is lit for the evening, and so much of the light the sky has over it; 0 is day, like everywhere.
+    pub evening: f32,
 }
 
 impl Look {
@@ -62,6 +64,7 @@ impl Look {
             "glow_from" => [self.glow_from] = numbers(rest).filter(|[n]| *n > 0.0)?,
             "tall" => self.tall = numbers(rest)? != [0.0],
             "below" => self.below = numbers(rest)? != [0.0],
+            "evening" => [self.evening] = numbers(rest).filter(|[n]| (0.05..=1.0).contains(n))?,
             "lens" => {
                 let [exposure, key, share, most] = numbers(rest).filter(|n: &[f32; 4]| n.iter().all(|n| *n > 0.0))?;
                 self.lens = Some(Lens { exposure, key, share, most });
@@ -129,6 +132,7 @@ impl Looks {
             outside: or(trial.outside, own.outside),
             shafts: or(trial.shafts, own.shafts),
             below: trial.below || own.below,
+            evening: or(trial.evening, own.evening),
         }
     }
 
@@ -156,6 +160,11 @@ impl Looks {
     /// Whether a zone has shadows from the picture however high one flies.
     pub fn stands_high(&self) -> bool {
         self.now(ALL.load(Relaxed)).tall
+    }
+
+    /// How much of its light the sky has over a zone that is lit for the evening.
+    pub fn evening(&self) -> Option<f32> {
+        Some(self.now(ALL.load(Relaxed)).evening).filter(|&e| e > 0.0)
     }
 
     /// Whether a zone's own sky is seen below the horizon.

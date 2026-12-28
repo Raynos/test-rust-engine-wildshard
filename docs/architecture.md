@@ -388,6 +388,8 @@ fn haze_NAME(light: vec3f, p: PixelIn, m: MaterialRow, z: ZoneRow) -> vec3f   //
   neighbour's. Its haze lies along the horizon, so its land goes over into the sky without an edge, and the sun goes to where its
   light comes from. crates/client/src/heaven.rs works the colours out, through the zone's own exposure and table and back through
   the engine's curve, in which the sky is always drawn. Nothing of a zone's stands in the sky: no hills, no towers.
+  A zone that is lit for the evening says `evening` in `zone.look`: so much of its light the sky has over it, the same clouds in it,
+  and it dims slowly from a whole zone's width before the border on.
 - **A sky shader** is an ordinary `surface_NAME`, and is seen in two places only: below the horizon in a zone that says `below`
   in `zone.look`, as Sky Reach does for its sea of cloud, and in a space that has the same one as the zone's first, as the sea has.
   `nrm` is the direction you look, so `view` is `-nrm`. It returns finished light with `lit` 1. It belongs to a material like any
