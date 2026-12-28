@@ -22,6 +22,9 @@ use std::collections::BTreeMap;
 
 /// Metres between the solid shape and the drawn one, at most.
 pub const ERROR: f32 = 0.08;
+/// And for the shapes that an author gives as solid whatever is drawn. They are simple already. They are simplified by themselves:
+/// together with the land they would change which of its corners go, and a narrow way between rocks far from any of them could shut.
+const OWN_ERROR: f32 = 0.01;
 /// Metres to which points of land are rounded. Points of models four times finer, since
 /// they may stand larger.
 const STEP: f32 = 1.0 / 128.0;
@@ -946,10 +949,11 @@ pub fn solid(
     let trunks = trunks(pack, src, &bare)?;
     let own = trunks.len();
     land.extend(trunks);
-    land.extend(always(pack, src)?.into_iter().map(|(t, kind, _)| (t, kind)));
+    let given: Vec<(Tri, u8)> = always(pack, src)?.into_iter().map(|(t, kind, _)| (t, kind)).collect();
 
     let span = crate::clock::span("solid: land");
-    let land = simpler(&large(&land, |t| t.0), ERROR as f64, true);
+    let mut land = simpler(&large(&land, |t| t.0), ERROR as f64, true);
+    land.extend(simpler(&large(&given, |t| t.0), OWN_ERROR as f64, true));
     drop(span);
     let span = crate::clock::span("solid: models");
     let shapes: Vec<Shape> = models

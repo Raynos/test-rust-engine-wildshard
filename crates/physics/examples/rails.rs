@@ -8,6 +8,7 @@ use glam::Vec3;
 use physics::{Ask, Body, Near, Touch};
 use physics::{EYES, Walker, Wish};
 use std::collections::BTreeMap;
+#[allow(dead_code)] // Nothing moves here.
 mod zone;
 
 const CELL: f32 = format::GROUND_CELL;
