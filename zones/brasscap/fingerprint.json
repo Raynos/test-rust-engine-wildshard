@@ -13,7 +13,7 @@
     "world/edge, stone": [16, 69208],
     "world/land, stone": [134, 1024019],
     "world/mine, stone": [9, 6543],
-    "world/rock leaf, stone": [1, 59.1]
+    "world/rock leaf, stone": [3, 1316]
   },
   "movers": {
     "axle #": [28],
@@ -69,7 +69,7 @@
     "soils": [19041],
     "street": [1200],
     "under": [64737],
-    "wall": [493453],
+    "wall": [495053],
     "water and cloth": [528]
   },
   "meshes": {
@@ -246,7 +246,7 @@
     "world/reeds": [9280, 320],
     "world/rifle_sign": [1511, 1],
     "world/river": [3803, 1],
-    "world/rock leaf": [18, 1],
+    "world/rock leaf": [1618, 3],
     "world/rooms to enter": [150670, 13],
     "world/sack": [24174, 51],
     "world/sack_open": [338, 1],
