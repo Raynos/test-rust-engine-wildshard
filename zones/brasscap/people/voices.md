@@ -1,6 +1,6 @@
 # Brasscap's recorded lines
 
-The 49 recordings that its people use lie in `voices/`.
+The 57 recordings that its people use lie in `voices/`.
 
 **Source, the same for each file:** spoken by Fish Audio Drama 3, on a computer of our own. Each voice was first made by
 VoxCPM2 (OpenBMB) from a description in words, so none is a real person's. The words are the room's own.
@@ -90,6 +90,14 @@ changed stand in `web/credits.txt`.
 | `104_46` | Leander Cobb     | 11875 | `c608b0fb4e07` |
 | `104_47` | Virgil Stokes    |  7967 | `d6e115e9e884` |
 | `104_48` | Amparo Leal      | 10377 | `6a9bae7e73e4` |
+| `21_20`  | Emmett Wicks     | 30520 | `1d7b6fc71757` |
+| `26_01`  | Hester Pruitt    | 26899 | `78d2ae201fa3` |
+| `27_02`  | Big Mags Dolan   | 35650 | `7413e68469a0` |
+| `27_20`  | Big Mags Dolan   | 34693 | `5d791cee3179` |
+| `30_01`  | Emmett Wicks     | 34715 | `4f0f7a1bf9ad` |
+| `34_01`  | Pim              | 27853 | `93f4cc2a1eff` |
+| `41_01`  | Gideon Fitch     | 34991 | `abb43058deaf` |
+| `6_21`   | Old Jubal        | 41826 | `7265726b90aa` |
 | `71_01`  | Ada Larkin       | 21181 | `cdd0509f445b` |
 | `71_02`  | Ada Larkin       | 23300 | `a105f7e37107` |
 | `71_04`  | Ada Larkin       | 17979 | `c4fe779756a7` |

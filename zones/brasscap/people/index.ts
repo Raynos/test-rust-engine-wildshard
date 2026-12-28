@@ -456,6 +456,9 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
     const does = act.startsWith('sit') ? record(`${who.skirt} ${act} on a chair`, who.d, Math.max(2, Math.min(6, room.clipDuration(act) || 3)), true, () => { anim.seat = { y: 0.4725, z: 0 }; anim.play(act); }) : shared(who.skirt, who.d, act); anim.seat = null;
     post(id, at as number[], who, does, { name: '', lines: [] }, 40 + i);
   }
+  // Out of the game's story, what makes sense to whoever never played it.
+  const TOLD: Readonly<Record<string, readonly string[]>> = { mags: ['27_02', '27_20'], wicks: ['30_01', '21_20'], pruitt: ['26_01'], fitch: ['41_01'], pim: ['34_01'], jubal: ['6_21'] };
+  for (const [id, more] of Object.entries(TOLD)) { const p = people.find((o) => o.id === id); if (!p) throw new Error(`${id} isn't in the town`); for (const sound of more) { const text = room.VOICED[sound]?.text as string | undefined; if (!text) throw new Error(`${sound} was never recorded`); p.lines.push({ says: text, sound }); } }
   // What two of them say about their own homecoming is recorded too, and their other line comes first there: here each has both in turn.
   for (const [id, name] of [['wen', 'Wen Li'], ['bread', 'Sofia Petrakis']] as const) {
     const p = people.find((o) => o.id === id), more = p && voiced(room.homeTalk(name).text); if (!p || !more) continue; const own = p.lines;
