@@ -679,7 +679,10 @@ fn over_the_top_of_a_wall_nobody_goes_down_the_next_one_with_the_key_still_held(
                 assert!(w.feet().z < 5.3, "{degrees} from {z}: {w:?}");
             }
             assert!((w.feet().y - 8.0).abs() < 0.05, "{degrees} from {z}: {w:?}");
-            go(&mut w, &t, Vec3::ZERO, false);
+            // Anew or only turned straight at it: both lead down.
+            if z != 3.0 {
+                go(&mut w, &t, Vec3::ZERO, false);
+            }
             let mut held = 0;
             for _ in 0..420 {
                 go(&mut w, &t, Vec3::Z, false);
@@ -688,6 +691,100 @@ fn over_the_top_of_a_wall_nobody_goes_down_the_next_one_with_the_key_still_held(
             assert!(
                 held > 60 && w.feet().y < 0.05,
                 "{degrees} from {z}: {held} {w:?}"
+            );
+        }
+    }
+}
+
+/// With the key held they turn on top of a wall by the mouse, slowly or at once, right there or some steps further, and come
+/// back to it. Whatever way they turn: nobody falls there, and nobody stands at its head for longer than a second with a key
+/// that points down it.
+#[test]
+fn whoever_turns_round_on_top_of_a_wall_climbs_down_it() {
+    let block = block(Vec3::new(3.0, -1.0, -40.0), Vec3::new(30.0, 8.0, 40.0));
+    let mut t = land(&[floor(0.0), block].concat(), false);
+    t.put_winds(
+        HERE[0].zone,
+        Winds::read("winds 1\nwall a 3 0 0 3 8 0 -1 0 38").expect("a list"),
+    );
+    // Degrees a second, or all in one step, and seconds before they begin.
+    for turns in [60.0f32, 90.0, 180.0, 360.0, 1e6] {
+        for waits in [0.0f32, 0.1, 0.5, 1.5] {
+            for (side, last) in [
+                (1.0f32, 180.0f32),
+                (-1.0, 180.0),
+                (1.0, 150.0),
+                (-1.0, 140.0),
+            ] {
+                let case = format!("{turns} degrees a second after {waits} s, {side} to {last}");
+                let mut w = on(Vec3::new(2.2, 0.0, 0.0));
+                for _ in 0..30 {
+                    go(&mut w, &t, Vec3::ZERO, false);
+                }
+                for _ in 0..900 {
+                    go(&mut w, &t, Vec3::X, false);
+                    if w.feet().y > 7.95 && w.climbing().is_none() {
+                        break;
+                    }
+                }
+                assert!(w.feet().y > 7.95, "{case}: {w:?}");
+                let (mut stands, mut held, mut secs) = (0.0f32, 0, 0.0f32);
+                while w.feet().y > 0.05 && secs < 40.0 {
+                    let by = ((secs - waits).max(0.0) * turns).min(last) * side;
+                    let (sin, cos) = by.to_radians().sin_cos();
+                    let (way, was) = (Vec3::new(cos, 0.0, sin), w.feet());
+                    go(&mut w, &t, way, false);
+                    secs += DT;
+                    let went = w.feet() - was;
+                    let down = cos < -0.75 && was.x < 4.0;
+                    stands = if down && went.length() < 0.001 {
+                        stands + DT
+                    } else {
+                        0.0
+                    };
+                    assert!(stands < 1.1, "{case}: stands at the edge, {w:?}");
+                    let holds = w.climbing().is_some();
+                    held += usize::from(holds);
+                    let falls = -went.y / DT;
+                    assert!(
+                        holds || was.y < 1.0 || falls < 4.6,
+                        "{case}: falls {falls} m/s, {w:?}"
+                    );
+                }
+                assert!(held > 60 && w.feet().y < 0.05, "{case}: {held} {w:?}");
+            }
+        }
+    }
+}
+
+/// Whoever turns round on top of a wall and goes straight back climbs down it, with no moment without a key between.
+#[test]
+fn up_a_wall_and_straight_back_down_it() {
+    let t = tower(WALL, vec![]);
+    for degrees in [0.0f32, 30.0, -30.0] {
+        for waits in [0, 6, 90] {
+            let mut w = on(Vec3::new(2.2, 0.0, 0.0));
+            for _ in 0..30 {
+                go(&mut w, &t, Vec3::ZERO, false);
+            }
+            for _ in 0..600 {
+                go(&mut w, &t, Vec3::X, false);
+                if w.feet().y > 7.95 && w.climbing().is_none() {
+                    break;
+                }
+            }
+            for _ in 0..waits {
+                go(&mut w, &t, Vec3::X, false);
+            }
+            assert!(w.feet().y > 7.95, "{degrees} after {waits}: {w:?}");
+            let mut held = 0;
+            for _ in 0..600 {
+                go(&mut w, &t, -slanting(1.0, degrees), false);
+                held += usize::from(w.climbing().is_some_and(|c| c.how == How::Wall));
+            }
+            assert!(
+                held > 60 && w.feet().y < 0.05,
+                "{degrees} after {waits}: {held} {w:?}"
             );
         }
     }
@@ -718,7 +815,10 @@ fn from_the_top_of_a_wall_straight_on_up_the_next_one() {
                 }
             }
             let waits = secs - top.unwrap_or(0.0);
-            assert!(waits < 1.2, "{deep} m deep, {degrees} degrees: {waits:.2} s, {w:?}");
+            assert!(
+                waits < 1.2,
+                "{deep} m deep, {degrees} degrees: {waits:.2} s, {w:?}"
+            );
         }
     }
 }
@@ -740,7 +840,11 @@ fn at_the_end_of_a_wall_they_let_go() {
                 if w.climbing().is_none() {
                     break;
                 }
-                waits = if (w.feet().z - z).abs() < 0.001 { waits + DT } else { 0.0 };
+                waits = if (w.feet().z - z).abs() < 0.001 {
+                    waits + DT
+                } else {
+                    0.0
+                };
             }
             assert!((0.9..1.2).contains(&waits), "{side}: {waits} s, {w:?}");
             for _ in 0..180 {

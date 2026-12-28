@@ -41,11 +41,13 @@ const IN_FROM_LADDER: [f32; 3] = [0.36, 0.5, 0.7];
 const ON: f32 = 0.1;
 /// Seconds after a jump off a ladder in which nobody takes hold again.
 const FREE: f32 = 0.35;
-/// Whoever came over the top of a wall is on their own feet for so many seconds, or lets go of the keys once, before they
-/// climb down a wall. Else a key held at a slant leads over the top, down the next wall and up again without an end. Up the
-/// next one they go at once. So long they also stop at the head of a wall that they would climb down, or they would fall
-/// there.
+/// Whoever came over the top of a wall is on their own feet for so many seconds before the key that led them there leads
+/// them down a wall. Else a key held at a slant leads over the top, down the next wall and up again without an end. Up the
+/// next one they go at once. If they come to the head of one sooner, they stop there, or they would fall, until they press
+/// that key anew or turn.
 const STANDS: f32 = 1.0;
+/// Cosine of how far they may turn meanwhile without going another way: 10 degrees.
+const SAME: f32 = 0.985;
 /// Kept free of the edge on the way round it.
 const SPARE: f32 = 0.03;
 /// Metres by which the top may be uneven.
@@ -122,8 +124,17 @@ pub(crate) struct Climb {
     /// Seconds of walking against a ladder, and until they may take hold of one.
     wants: f32,
     free: f32,
-    /// Since they came over the top of a wall: seconds on their own feet.
-    topped: Option<f32>,
+    topped: Option<Topped>,
+}
+
+/// Somebody came over the top of a wall, and since then has pressed the same way.
+#[derive(Clone, Copy, Debug)]
+struct Topped {
+    /// Seconds on their own feet, and the way.
+    stood: f32,
+    way: Vec3,
+    /// They have come to the head of a wall and stop there: `Climb::drop` is about that.
+    stops: bool,
 }
 
 /// What a step of climbing leads to.
@@ -210,11 +221,16 @@ impl Climb {
     /// Takes hold of a ladder or of a wall that is marked, if they go for one.
     pub fn takes(&mut self, touch: Here, near: &[Near], body: &Body, who: &Comes, dt: f32) {
         self.free = (self.free - dt).max(0.0);
-        if let Some(stood) = &mut self.topped {
-            *stood += if who.ground { dt } else { 0.0 };
-            if *stood >= STANDS || who.way == Vec3::ZERO {
+        if let Some(t) = &mut self.topped {
+            t.stood += if who.ground { dt } else { 0.0 };
+            if who.way.normalize_or_zero().dot(t.way) < SAME {
+                let down = t.stops || Held::leads_down(touch, near, who);
+                self.drop = self.drop.filter(|_| !down);
                 self.topped = None;
-            } else if who.ground && Held::leads_down(touch, near, who) {
+            } else if t.stops && self.drop.is_none() || !t.stops && t.stood >= STANDS {
+                self.topped = None;
+            } else if !t.stops && who.ground && Held::leads_down(touch, near, who) {
+                t.stops = true;
                 self.drop = Some(who.way);
             }
         }
@@ -304,7 +320,10 @@ impl Climb {
             p.into = turn(p.into);
             p.pushes = turn(p.pushes);
         }
-        self.drop = self.drop.map(turn);
+        self.drop = self.drop.map(&turn);
+        if let Some(t) = &mut self.topped {
+            t.way = turn(t.way);
+        }
     }
 
     /// Where they go who want to go `way`: not down a deep drop right behind an edge, until they let
@@ -347,7 +366,11 @@ impl Climb {
         if pull.since >= pull.takes {
             let (into, pushes) = (pull.into, pull.pushes);
             *self = Self {
-                topped: pull.wall.then_some(0.0),
+                topped: pull.wall.then_some(Topped {
+                    stood: 0.0,
+                    way: way.normalize_or_zero(),
+                    stops: false,
+                }),
                 ..Self::default()
             };
             if into != pushes {
