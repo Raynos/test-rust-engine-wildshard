@@ -49,10 +49,13 @@ enum Kept {
     Sent,
 }
 
+/// Which line is on its way, and where it comes in: None if the net has failed.
+type Way = (usize, Inbox<Option<Vec<u8>>>);
+
 pub struct Voices {
     url: String,
     stage: Stage,
-    ways: [Option<(usize, Inbox<Option<Vec<u8>>>)>; AT_ONCE],
+    ways: [Option<Way>; AT_ONCE],
     came: u32,
     rests: u8,
     /// Seconds since it was made.
