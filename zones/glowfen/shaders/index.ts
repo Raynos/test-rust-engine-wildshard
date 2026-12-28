@@ -44,7 +44,7 @@ fn surface_fen_sky(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
 /** The zone's two looks that go on in the far shapes: what the moon lights, and what shines by itself. */
 export const FROM_OUTSIDE = { fen: { look: 'fen', turns: {} }, lights: { look: 'lights', turns: {} } };
 /** The share of a thing that the mist leaves at least to an eye far outside, and how many times brighter land and water are for it: a night fen between zones in the sun. */
-const KEPT = '0.6', MOONLIT = '16.0';
+const KEPT = '0.45', MOONLIT = '16.0';
 /** The room's mist over so many metres. */
 const mist = (name: string): string => `fn ${name}_mist(dist: f32) -> f32 { let deep = dist * ${MIST.density}; return 1.0 - exp(-deep * deep); }`;
 /**
