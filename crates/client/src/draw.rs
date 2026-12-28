@@ -14,7 +14,7 @@ use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, FrameReport, Renderer, Wakes};
 use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow, whole_page};
-use gpu::scheduler::{Blame, Handle, Limits, State};
+use gpu::scheduler::{Blame, Handle, Limits};
 use gpu::wgsl::{Uses, Variant};
 use js_sys::{Array, Float64Array, JsString};
 use net::{Follows, Stance};
