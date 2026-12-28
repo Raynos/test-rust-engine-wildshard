@@ -18,7 +18,7 @@ type Through = (corners: readonly (readonly [number, number, number])[]) => bool
 export function contests(heightAt: (x: number, z: number) => number, physics: Physics): Group {
   const all = new Group(), lit = makeLit({ rim: .45 }) as unknown as Material; all.name = 'contests';
   const add = (name: string, parts: BufferGeometry[], through: Through = () => true): void => {
-    if (!parts.length) return; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts, false)! : parts[0], lit); mesh.name = name; mesh.layers.enable(LAYER_SHADOW_NEAR); mesh.userData.through = through; all.add(mesh);
+    if (!parts.length) return; const mesh = new Mesh(parts.length > 1 ? mergeGeometries(parts, false)! : parts[0], lit); mesh.name = name; mesh.layers.enable(LAYER_SHADOW_NEAR); mesh.userData.through = through; mesh.userData.near = 0; all.add(mesh);
   };
   const put = (g: BufferGeometry, x: number, y: number, z: number, yaw = 0): BufferGeometry => g.applyMatrix4(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, yaw), ONE));
   for (const def of ACTIVITIES) {
