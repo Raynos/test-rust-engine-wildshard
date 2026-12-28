@@ -185,6 +185,14 @@ fn list(cell: [i32; 2]) -> usize {
     ((cell[0] & 7) | (cell[1] & 7) << 3) as usize
 }
 
+/// What a room goes by when it hears somebody.
+#[derive(Clone, Copy)]
+struct Here {
+    bot_key: Option<[u8; 16]>,
+    heroes: u32,
+    reach: Reach,
+}
+
 impl Slot {
     fn empty() -> Slot {
         Slot {
@@ -224,11 +232,10 @@ impl Slot {
         wire: &mut dyn Wire,
         said: &[u8],
         now: u32,
-        bot_key: Option<[u8; 16]>,
-        heroes: u32,
-        reach: Reach,
+        here: Here,
         stats: &mut Stats,
     ) -> bool {
+        let Here { bot_key, heroes, reach } = here;
         let quiet = now.wrapping_sub(self.spoke);
         if !self.has_said_hello {
             let Some(hello) = Hello::read(said) else {
@@ -447,7 +454,11 @@ impl Room {
 
     fn hear(&mut self, now: u32) {
         let mut said = [0; 128];
-        let reach = self.yards.as_ref().map(|y| y.reach).unwrap_or_default();
+        let here = Here {
+            bot_key: self.bot_key,
+            heroes: self.heroes,
+            reach: self.yards.as_ref().map(|y| y.reach).unwrap_or_default(),
+        };
         self.going.retain_mut(|(wire, since)| {
             let more = (0..HEARS).try_for_each(|_| wire.hear(&mut said).map(drop));
             more.is_ok() && now.wrapping_sub(*since) < GOES_MS
@@ -466,9 +477,7 @@ impl Room {
                             &mut **wire,
                             &said[..len],
                             now,
-                            self.bot_key,
-                            self.heroes,
-                            reach,
+                            here,
                             &mut self.stats,
                         )
                     }
