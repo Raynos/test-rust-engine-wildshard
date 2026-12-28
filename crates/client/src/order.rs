@@ -2798,7 +2798,8 @@ mod tests {
         assert_eq!(planned(false, 0.0), [0.0; 4], "as before");
         // A metre of error counts up to 1,000 m, and four times as far where the copy is four times as large.
         assert_eq!(planned(true, 0.0), [19.0, 5.0, 16.0, 0.0]);
-        assert_eq!(planned(true, 2_000.0), [0.0, 13.0, 0.0, 0.0]);
+        // From between the copies: 900 m to both ends, 500 m to the one behind. Further than two cells off nothing is planned.
+        assert_eq!(planned(true, 1_100.0), [8.0, 4.0, 5.0, 0.0]);
     }
 
     #[test]
