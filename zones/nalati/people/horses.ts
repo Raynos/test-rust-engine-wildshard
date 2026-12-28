@@ -71,6 +71,8 @@ function apart<T extends Horse>(all: T[], stands: Stands, grazes: number): { pla
   const late = all.map((): number[] => []), make = (a: number): Planned => planOf(all[a]!.trace, all[a]!.pace, stands, grazes, all[a]!.walks, late[a]!), first = all.map((_, a) => make(a)), whole = Math.ceil(Math.max(...first.map((p) => p.last)) + 8);
   const rods = (a: number, p: Planned): number[][] => placesOf(p.plan, p.last, whole).map((q) => [-0.7, -0.35, 0, 0.35, 0.7].flatMap((d) => [q.x + Math.sin(q.yaw) * d * all[a]!.size, q.z + Math.cos(q.yaw) * d * all[a]!.size]));
   const now = first.map((p, a) => ({ p, rods: rods(a, p) })), wide = (a: number, b: number): number => 0.27 * (all[a]!.size + all[b]!.size);
+  // Who can meet whom at all: their traces come within a few metres of each other.
+  const box = all.map((h) => h.trace.reduce((q, t) => [Math.min(q[0]!, t.x), Math.min(q[1]!, t.z), Math.max(q[2]!, t.x), Math.max(q[3]!, t.z)], [Infinity, Infinity, -Infinity, -Infinity])), near = all.map((_, a) => all.map((_, b) => b).filter((b) => b !== a && box[a]![0]! < box[b]![2]! + 3 && box[b]![0]! < box[a]![2]! + 3 && box[a]![1]! < box[b]![3]! + 3 && box[b]![1]! < box[a]![3]! + 3));
   // How long two are in each other, in fifths of a second, the deeper the worse, and from when on.
   const meet = (p: number[][], q: number[][], w: number): { much: number; times: number; deep: number; from: number } => {
     let much = 0, times = 0, deep = 0, from = -1;
@@ -83,11 +85,11 @@ function apart<T extends Horse>(all: T[], stands: Stands, grazes: number): { pla
     let worst: [number, number] | undefined; for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) if (of(a, b).times && !stuck.has(`${a} ${b}`) && (!worst || of(a, b).much > of(...worst).much)) worst = [a, b]; if (!worst) break;
     const t = of(...worst).from / 5; let best: { a: number; n: number; by: number; much: number; now: { p: Planned; rods: number[][] } } | undefined;
     for (const a of worst) for (const [n, begins] of now[a]!.p.begins.entries()) {
-      if (begins < t - 25 || begins > t + 10) continue; const was = late[a]![n] ?? 0, had = all.reduce((s, _, b) => s + (b === a ? 0 : of(a, b).much), 0);
-      for (const by of [-10, -8, -6, -4.5, -3, -2, -1, -0.5, 0.5, 1, 2, 3, 4.5, 6, 8, 10]) { late[a]![n] = was + by; const p = make(a); if (p.last > whole - 1 || Math.abs(was + by) > 16) continue; const r = rods(a, p), much = all.reduce((s, _, b) => s + (b === a ? 0 : meet(r, now[b]!.rods, wide(a, b)).much), 0) - had; if (much < -0.05 && (!best || much < best.much)) best = { a, n, by: was + by, much, now: { p, rods: r } }; }
+      if (begins < t - 25 || begins > t + 10) continue; const was = late[a]![n] ?? 0, had = near[a]!.reduce((s, b) => s + of(a, b).much, 0);
+      for (const by of [-10, -8, -6, -4.5, -3, -2, -1, -0.5, 0.5, 1, 2, 3, 4.5, 6, 8, 10]) { late[a]![n] = was + by; const p = make(a); if (p.last > whole - 1 || Math.abs(was + by) > 16) continue; const r = rods(a, p), much = near[a]!.reduce((s, b) => s + meet(r, now[b]!.rods, wide(a, b)).much, 0) - had; if (much < -0.05 && (!best || much < best.much)) best = { a, n, by: was + by, much, now: { p, rods: r } }; }
       late[a]![n] = was;
     }
-    if (!best) { stuck.add(worst.join(' ')); continue; } moved++; stuck.clear(); const { a } = best; late[a]![best.n] = best.by; now[a] = best.now; for (let b = 0; b < all.length; b++) if (b !== a) { const m = meet(now[a]!.rods, now[b]!.rods, wide(a, b)); pairs[Math.min(a, b)]![Math.max(a, b)] = m; }
+    if (!best) { stuck.add(worst.join(' ')); continue; } moved++; const { a } = best; for (const s of [...stuck]) if (s.split(' ').includes(`${a}`)) stuck.delete(s); late[a]![best.n] = best.by; now[a] = best.now; for (const b of near[a]!) { const m = meet(now[a]!.rods, now[b]!.rods, wide(a, b)); pairs[Math.min(a, b)]![Math.max(a, b)] = m; }
   }
   // The last rest and the first are at the same place, so they are one.
   const plans = all.map((h, a) => { const { p } = now[a]!, rest = whole - p.last; (p.plan[0] as { seconds: number }).seconds += rest; return { ...h, ...p, ahead: p.plan.length === 1 ? 0 : rest }; });
