@@ -585,7 +585,7 @@ pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
 
 /// The picture of what hides, from the depth of the world's first pass, which has a sample for each of its own.
 pub fn whole_pyramid() -> String {
-    PYRAMID.replacen("vec2i(id.xy) * 4;", "vec2i(id.xy) * 8;", 1).replace("<= 4; ", "<= 8; ")
+    PYRAMID.replacen("const SQUARE = 4;", "const SQUARE = 8;", 1)
 }
 
 /// Which steps of the cut ask what is hidden, and so have a second bind group.
