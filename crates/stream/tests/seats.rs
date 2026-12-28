@@ -1,6 +1,7 @@
 //! Zones' tables sit in a fixed number of seats. The picture must stay whole however few there
 //! are, however late or lost their tables, and however many kinds of zone the world has.
 
+use stream::costs::{Costs, GroupCost};
 use stream::layout::mix;
 use stream::meta::Placement;
 use stream::pos::WorldPos;
@@ -144,6 +145,34 @@ fn wanted_again_on_its_way_out() {
     }
     fly(&mut rig, &Flight { name: "to and fro", stops, laps: 1 }, 12_000).unwrap();
     assert!(rig.host.tables_came > 20, "{}", rig.host.tables_came);
+}
+
+/// The costs of a kind are megabytes, so nobody keeps them beside the brain. They come back whole once it leaves its seat, and
+/// then they are gone from here.
+#[test]
+fn costs_come_back_from_whoever_leaves() {
+    let world = world_of(81, 4);
+    let mut rig = Rig::new(config([20, 8, 2, 3, 2]), Net::local(), &world, 1);
+    let of = |k: u32| Costs { groups: vec![GroupCost::default(); 5 + k as usize], ..Costs::default() };
+    rig.host.costs = (0..81).map(of).collect();
+    let mut cam = Camera::new(&there_and_back(1500.0, 40.0, 4));
+    let (mut back, mut left) = (0, [0; RUNGS]);
+    while !cam.done {
+        cam.step(rig.world.surface(&cam.pos));
+        rig.frame(cam.pos, cam.vel, cam.jumped, &mut |work| work());
+        rig.brain.tables_gone().iter().for_each(|s| left[usize::from(s.rung)] += 1);
+        for kind in 0..81 {
+            let Some(costs) = rig.brain.take_costs(kind, false) else { continue };
+            // One that was called off had none here.
+            assert!(costs == of(kind) || costs == Costs::default(), "of kind {kind}");
+            back += u32::from(costs == of(kind));
+            assert!(rig.brain.take_costs(kind, false).is_none(), "twice of kind {kind}");
+        }
+    }
+    println!("{left:?} left their seats, costs came back {back} times");
+    assert!(back > 10, "{back}");
+    let seated: Vec<u32> = (0..81).filter(|&k| rig.brain.take_costs(k, true) == Some(of(k))).collect();
+    assert!(!seated.is_empty() && seated.len() <= 3, "{seated:?} sit at the end");
 }
 
 /// However many kinds there are, the same memory, and as many tables on the card.
