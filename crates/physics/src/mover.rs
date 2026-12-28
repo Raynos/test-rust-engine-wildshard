@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use format::{ClipKey, Mover};
 use glam::{Mat3, Quat, Vec3};
 
-const TRACK: u8 = 0;
+pub(crate) const TRACK: u8 = 0;
 const SMOOTH: u8 = 1;
 /// Movers carried by movers carried by movers. More than this is a mistake in the file.
 const DEEPEST: usize = 8;

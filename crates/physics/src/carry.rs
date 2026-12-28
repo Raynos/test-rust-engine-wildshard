@@ -7,13 +7,13 @@
 
 use crate::aboard::meets;
 use crate::body::{Body, Hit};
-use crate::mover::{Pose, pose};
+use crate::mover::{Pose, TRACK, pose};
 use crate::pool::{Here, Near, Pages, Sees, Touch};
 use crate::walk::{Line, Tri};
 use crate::walker::STEP;
 use format::solid::KINDS;
 use format::{ClipKey, Mover};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
 
 /// A mover is the one that a shape belongs to if its round and its place at time 0 differ by no more than this, in
@@ -56,6 +56,25 @@ const HOLDS: f32 = 0.25;
 const MOVES: f32 = 0.1;
 /// Metres above their feet at which somebody still steps onto such a ledge.
 const STEPS_UP: f32 = 0.5;
+
+/// A lift rests at a stop for so many seconds or longer. What waits for less can't be waited for.
+const RESTS: f32 = 2.0;
+/// It hasn't moved while it is within so many metres, and stops that lie this far apart are two.
+const STILL: f32 = 0.02;
+const APART: f32 = 1.0;
+/// Somebody waits at a stop who is so near the deck to the side, and so far under its underside or over that.
+const WAITS: f32 = 3.0;
+const HIGH: [f32; 2] = [-1.0, 2.5];
+
+/// A place where a lift rests, for somebody who waits there or stands on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    /// Where the deck's own middle is as long as it rests, counted as `Near::at`.
+    pub at: Vec3,
+    /// It is there now, and goes on in so many seconds. If not, it comes in so many.
+    pub here: bool,
+    pub seconds: f32,
+}
 
 /// Which one: its zone, where that is, and its place in the zone's list.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +122,9 @@ struct Carrier {
     keys: Vec<ClipKey>,
     /// All that it ever reaches.
     reach: [Vec3; 2],
+    /// Where it rests, and from when to when, in parts of its round. One that goes on over the round's end begins
+    /// below 0.
+    rests: Vec<([f32; 2], Pose)>,
 }
 
 type Sight = (Vec<Tri>, Vec<[Vec3; 2]>, [Vec3; 2]);
@@ -253,6 +275,7 @@ impl Carries {
                 at = m.parent;
             }
             c.reach = c.reaches();
+            c.rests = c.stops();
         }
         let lost = self
             .all
@@ -282,6 +305,41 @@ fn numbers<'a>(words: impl Iterator<Item = &'a str>) -> Option<Vec<f32>> {
 impl Carrier {
     fn pose(&self, seconds: f64) -> Pose {
         pose(&self.chain, &self.keys, 0, seconds)
+    }
+
+    /// Where it rests on its round. Nothing for what never rests, never leaves, turns or is carried itself.
+    fn stops(&self) -> Vec<([f32; 2], Pose)> {
+        let [m] = &self.chain[..] else {
+            return Vec::new();
+        };
+        if m.kind != TRACK || m.period <= 0.0 || m.wave_metres != 0.0 || m.spin_turns != 0.0 {
+            return Vec::new();
+        }
+        let mut all: Vec<([f32; 2], Pose)> = Vec::new();
+        for k in &self.keys {
+            let p = Pose {
+                turn: Quat::from_array(k.rot),
+                pos: k.pos.into(),
+            };
+            match all.last_mut() {
+                Some((when, at)) if at.pos.distance(p.pos) < STILL => when[1] = k.time,
+                _ => all.push(([k.time; 2], p)),
+            }
+        }
+        // The rest at the end of a round goes on at its beginning.
+        if let [first, .., last] = &mut all[..]
+            && first.1.pos.distance(last.1.pos) < STILL
+        {
+            first.0[0] = last.0[0] - 1.0;
+            all.pop();
+        }
+        all.retain(|(when, _)| (when[1] - when[0]) * m.period >= RESTS);
+        let leaves = |a: &([f32; 2], Pose)| a.1.pos.distance(all[0].1.pos) > APART;
+        if all.iter().any(leaves) {
+            all
+        } else {
+            Vec::new()
+        }
     }
 
     /// Between two keys it goes straight, so the keys say how far it gets.
@@ -341,6 +399,50 @@ impl Pages {
     pub(crate) fn time(&self) -> Option<f64> {
         self.moves.map(|m| m.seconds)
     }
+    /// The stop of a lift at which somebody waits whose feet are there, or on whose deck they stand while it rests:
+    /// the nearest, and of several lifts that share it the one that is there or comes next. It follows from the
+    /// clock, so everybody sees the same.
+    pub fn stop_at(&self, near: &[Near], feet: Vec3) -> Option<Stop> {
+        let seconds = self.moves?.seconds;
+        let mut best: Option<([i32; 2], Stop)> = None;
+        for n in near {
+            for c in self.carries(n.zone).map_or(&[][..], |c| &c.all) {
+                for ([from, to], p) in &c.rests {
+                    let at = p.pos + n.at;
+                    let own = p.turn.inverse() * (feet - at);
+                    let off = (own - own.clamp(c.min, c.max)).with_y(0.0).length();
+                    let high = own.y - c.min.y;
+                    if off > WAITS || high < HIGH[0] || high > HIGH[1] {
+                        continue;
+                    }
+                    let m = &c.chain[0];
+                    let period = m.period as f64;
+                    let now = (seconds / period + m.phase as f64).rem_euclid(1.0) as f32;
+                    let now = if now - 1.0 >= *from { now - 1.0 } else { now };
+                    let here = (*from..*to).contains(&now);
+                    let part = if here {
+                        to - now
+                    } else {
+                        (from - now).rem_euclid(1.0)
+                    };
+                    let stop = Stop {
+                        at,
+                        here,
+                        seconds: part * m.period,
+                    };
+                    // Within a quarter of a metre they are equally near.
+                    let rank = [(off * 4.0).round() as i32, i32::from(!here)];
+                    let is_better =
+                        best.is_none_or(|(r, b)| rank < r || rank == r && stop.seconds < b.seconds);
+                    if is_better {
+                        best = Some((rank, stop));
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
     /// How many a zone has, the box round one of them, and its triangles, both in its own metres.
     pub(crate) fn decks(&self, zone: u32) -> usize {
         self.carries(zone).map_or(0, |c| c.all.len())
