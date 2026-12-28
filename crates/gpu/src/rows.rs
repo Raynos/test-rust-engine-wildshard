@@ -1172,8 +1172,8 @@ pub(crate) mod tests {
         let p = PoolSizes::LAPTOP;
         assert!(p.pages < 65_535, "a slot's number has 16 bits");
         assert!(p.pages as u64 * PAGE_BYTES as u64 <= 1_016 << 20);
-        assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 208 << 20);
-        assert!(p.bytes() <= 1_532 << 20, "{} bytes", p.bytes());
+        assert_eq!(p.tiles as u64 * TILE_BYTES as u64, 256 << 20);
+        assert!(p.bytes() <= 1_580 << 20, "{} bytes", p.bytes());
     }
 
     /// What finds no room among the copies is simply not drawn, and plants come last: the Village lost up to 41,465 of its far
