@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import type { Group, Mesh, Object3D, SkinnedMesh } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { person, readWebp, writeWebp, type Bone, type Corners, type Ground, type Leg, type Life, type LifeRecipe, type Move, type Page, type Pixels, type Place, type Step } from '@engine2/sdk/life';
+import { SKY } from '../shaders/common.ts';
 import { GUESTS, KEEPERS, POSTS } from './posts.ts';
+import { ROOMS } from './rooms.ts';
 
 const STAGE = 4, REST_GRIP = 0.28, WORK_GRIP = 0.72, FPS = 8, WALK = 1.45;
 /** How each of the street's looks walks there: `WALKS` in townlife.ts. */
@@ -497,10 +499,19 @@ function plan(stops: Stop[]): Leg[] {
   }
   return out;
 }
+/** The rooms and their lamps, written into the shading. A lamp is as bright as in ../src/light.ts, `lampLight`, which paints the walls round it. */
+function roomed(text: string): string {
+  const n = (v: number): string => { const s = String(+v.toPrecision(5)); return /[.e]/.test(s) ? s : `${s}.0`; }, v3 = (v: readonly number[]): string => `vec3f(${v.map(n).join(', ')})`, lamps = ROOMS.flatMap((r) => r.lamps);
+  const linear = (hex: number): number[] => [16, 8, 0].map((s) => { const c = ((hex >> s) & 255) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  let first = 0;
+  const rooms = ROOMS.map((r) => `Indoors(${v3(r.mid)}, ${v3(r.half)}, ${v3(r.front)}, vec2f(${r.fill.map(n).join(', ')}), ${first}u, ${first += r.lamps.length}u)`);
+  const shed = lamps.map((l) => { const k = 0.44 * (l.radius / 3) ** 2 * 2.2 * l.intensity * (1 - l.flicker * 0.5) * 2.4 * (Math.max(l.radius, 2) / 2) ** -0.4; return `Lamp(${v3(l.at)}, ${n(l.radius)}, ${v3(linear(l.color).map((c) => c * k))})`; });
+  return text.replaceAll('@rooms_many', String(rooms.length)).replace('@rooms', rooms.join(', ')).replace('@lamps_many', String(shed.length)).replace('@lamps', shed.join(', ')).replace('@ground', SKY.ground.map(n).join(', '));
+}
 export function asLife(h: Had): Life {
   return {
     zone: 'brasscap', skeletons: [h.skeleton], corners: h.corners, moves: h.moves, picture: h.picture,
-    shading: readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'),
+    shading: roomed(readFileSync(new URL('look.wgsl', import.meta.url), 'utf8')),
     // Those with a body of their own have a near one and a far one, those from the wardrobe four.
     forms: h.shapes.map(({ levels }) => ({ levels: levels.length === 3 ? [levels[0]!, levels[0]!, levels[2]!] : levels, until: levels.length === 3 ? [14, 14, 14] as const : [4.5, 9, 17] as const, tall: 1.75, round: 1.6, shade: [70, 110] as const })),
     // As `look.wgsl` reads them: the dyes, or the hair at its roots and tips, the iris and the ring round it; both eyes; the skin and the locks in the picture.
