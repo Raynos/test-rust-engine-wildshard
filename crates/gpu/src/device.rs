@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use js_sys::Object;
+use js_sys::{JsString, Object};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
@@ -11,6 +11,7 @@ use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
 use crate::js::{get, list, message, now_ms, obj, set};
 use crate::machine::{self, Ours};
 use crate::rows::{Card, PoolSizes, Setup, TILES_PER_LAYER};
+use crate::wgsl::SUN_READ;
 use format::zone::Blocks;
 
 const KEPT_ERRORS: usize = 8;
@@ -214,9 +215,22 @@ fn early_adapter() -> Option<js_sys::Promise> {
     Some(asked)
 }
 
+/// What is different here in every text that reads the world: `Gpu::texts`.
+#[derive(Clone, Copy)]
+pub(crate) struct Texts {
+    in_two: bool,
+    sunless: bool,
+}
+
 /// A module of any shader that reads the world, as this card needs it.
-pub(crate) fn world_module(device: &GpuDevice, in_two: bool, code: JsValue) -> GpuShaderModule {
-    let code = match code.as_string().filter(|_| in_two) {
+pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> GpuShaderModule {
+    let code = match code.dyn_into::<JsString>() {
+        // With the page's own strings: a zone's texts are none of ours, and a phone copies none for this.
+        Ok(code) if texts.sunless => SUN_READ.iter().fold(code, |code: JsString, (from, to)| code.replace(from, to)).into(),
+        Ok(code) => code.into(),
+        Err(other) => other,
+    };
+    let code = match code.as_string().filter(|_| texts.in_two) {
         Some(code) => crate::wgsl::in_two(&code).into(),
         None => code,
     };
@@ -241,6 +255,11 @@ impl Card {
 }
 
 impl Gpu {
+    /// What `world_module` needs to know. Whoever makes shaders later keeps it.
+    pub(crate) fn texts(&self) -> Texts {
+        Texts { in_two: self.in_two, sunless: self.setup.sunless }
+    }
+
     /// With `alpha` the light target can carry `ZoneRow::look` in its alpha. Tries for some
     /// seconds if there is no card.
     pub async fn open(

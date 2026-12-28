@@ -22,6 +22,13 @@ SHOTS=path.json Q_old='&trunks=0' Q_again='&trunks=0' \
   node stills.ts <folder> old=<page>:<data> new=<page>:<data> again=<page>:<data>
 ```
 
+A phone's first pictures have short steps of their own until the whole ones are made (`wgsl::first_steps`). Nobody may see them give
+way, and if they never do, the picture must be the same:
+
+```sh
+SHOTS=path.json node whole.ts <folder> <page>:<data>      # GREEN or RED for the first pose of each walk
+```
+
 A material that says "keep my picture" (`far_NAME` in docs/architecture.md) must show it at every
 distance. The gate for that measures it in real pictures of the places in `keeps.json`:
 

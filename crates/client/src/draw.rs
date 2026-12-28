@@ -475,6 +475,8 @@ impl App {
                 (self.taken.clock, self.switching) = (on, true);
                 r.gpu.lose(None);
             }
+        } else if get(data, "inhabit").is_truthy() {
+            self.live.at_once();
         } else if get(data, "stop").is_truthy() {
             self.end_play(false);
         } else if let Some(mode) = n("mode") {
@@ -2165,7 +2167,7 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2302,7 +2304,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {

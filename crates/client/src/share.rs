@@ -219,6 +219,7 @@ impl Taken {
             fresh: 0,
             slept: false,
             makers: 0,
+            sunless: false,
         }
     }
 

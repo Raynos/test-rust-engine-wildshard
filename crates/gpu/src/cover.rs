@@ -103,7 +103,7 @@ impl Cover {
         let fresh = buffer(gpu, "fresh hiders' draw", DRAW_BYTES as u64, usage)?;
         pools.write(&fresh, 0, &[POINTS, 0, 0, 0]);
 
-        let (device, in_two) = (gpu.device.clone(), gpu.in_two);
+        let (device, texts) = (gpu.device.clone(), gpu.texts());
         let layout_of = |l: &GpuBindGroupLayout| {
             let d = obj(&[("bindGroupLayouts", list(&[l]))]);
             device.create_pipeline_layout(d.unchecked_ref())
@@ -123,7 +123,7 @@ impl Cover {
             }
             let (layout, device) = (layout_of(layout), device.clone());
             Order::new(name, move || -> (Promise, _) {
-                let m = world_module(&device, in_two, code().into());
+                let m = world_module(&device, texts, code().into());
                 set(&step, "module", &m);
                 let d = obj(&[("layout", layout.into()), ("compute", step.into())]);
                 let p = device.create_compute_pipeline_async(d.unchecked_ref());
@@ -133,7 +133,7 @@ impl Cover {
         let (layout, card) = (layout_of(&draw_layout), device.clone());
         let draw = move || {
             let device = card;
-            let m = world_module(&device, in_two, wgsl::cover_draw().into());
+            let m = world_module(&device, texts, wgsl::cover_draw().into());
             let d = obj(&[
                 ("layout", layout.into()),
                 ("vertex", obj(&[("module", (&m).into())]).into()),

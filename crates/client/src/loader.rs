@@ -1890,6 +1890,25 @@ impl Loader {
         }
     }
 
+    /// Puts into the page's report how many of these questions wait for their zone to open, for room, for the line and
+    /// for somebody to make the answer. The last number are those that aren't open here any more.
+    fn tell_late(&self, late: &[u32]) {
+        let mut at = [0u32; 5];
+        for key in late.as_chunks::<2>().0 {
+            let is_shut = self.shut.borrow().iter().any(|a| question(a) == *key);
+            let is_asked = self.waiting.borrow().iter().any(|w| w.key == *key);
+            let place = match () {
+                _ if is_shut => 0,
+                _ if is_asked => 2,
+                _ if self.reader.desk.borrow().is_later(*key) => 1,
+                _ if self.jobs.has(*key) => 3,
+                _ => 4,
+            };
+            at[place] += 1;
+        }
+        self.steps.tell("waited", js_sys::Float64Array::from(&at.map(f64::from)[..]).into());
+    }
+
     pub fn answer(&self, ask: &Array, bytes: Result<&[u8], String>) {
         // Solid shapes aren't for the card.
         let is_solid = ask.get(4).as_f64() == Some(SOLID as f64);
@@ -2231,6 +2250,7 @@ async fn open(
 /// `{line, share, open}`: see `Fetcher::replaced`.
 ///
 /// `[turn, ticket, rank]` is the new rank of a question that was asked earlier.
+/// `{late: [turn, ticket, ..]}` are questions that have been open for long: see `Loader::tell_late`.
 /// The first worker also takes `{stuck: [count, seconds]}` for the page's report, and what `eye_out` makes, and sends six numbers now and then while
 /// something comes: bytes a second, bytes missing of the coarse looks, 1 if nothing at all is
 /// missing, seconds until an answer begins, bytes missing of all that comes by itself, and how many
@@ -2334,6 +2354,9 @@ pub async fn start(data: &JsValue) {
         let said = |name| get(&e.data(), name);
         if !said("stuck").is_undefined() {
             return loader.steps.tell("stuck", said("stuck"));
+        }
+        if let Ok(late) = said("late").dyn_into::<Uint32Array>() {
+            return loader.tell_late(&late.to_vec());
         }
         if let Some(fetcher) = &fetcher {
             let share = said("share").as_f64().unwrap_or(0.0) as usize;

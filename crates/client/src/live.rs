@@ -561,6 +561,13 @@ impl Live {
         self.server = Some(call_server(now, refused));
     }
 
+    /// What kept their worker from starting is gone: `loading.js` has a service worker again. So the next try is now.
+    pub fn at_once(&mut self) {
+        if let Folk::Rests(_) = self.folk {
+            (self.folk, self.broke) = (Folk::Waits, 0);
+        }
+    }
+
     /// Whether the page has inhabitants of its own, and how many.
     fn inhabit(&mut self, now: f64, a: &Around, answers: bool, none: bool) {
         match &mut self.folk {

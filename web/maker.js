@@ -22,7 +22,8 @@ const once = (map, key, make) => {
 };
 const group = (d, entries) => once(groups, entries, () => d.createBindGroupLayout({ entries: JSON.parse(entries) }));
 
-async function make(d, { kind, what }) {
+/** Returns what went wrong with the throw-away run of a step, or nothing. */
+async function make(d, { kind, what, spare }) {
   const layout = once(layouts, what.layout.join(), () => d.createPipelineLayout({ bindGroupLayouts: what.layout.map((g) => group(d, g)) }));
   const whole = { ...what, layout }, modules = new Map();
   for (const stage of ["vertex", "fragment", "compute"]) {
@@ -33,7 +34,7 @@ async function make(d, { kind, what }) {
   // Only in Safari has a card its own process that everybody waits for, and it stands still for 0.15 to 0.6 s when something
   // is drawn for the first time with a new pipeline. That too the system remembers for all, and the longest wait in a first
   // visit on an iPhone 13 went from 0.7 s to 0.1 s.
-  if (what.compute) return;
+  if (what.compute) return spare && run(d, pipeline, what.layout);
   d.pushErrorScope("validation");
   const drawn = draw(d, pipeline, whole, what.layout), wrong = await d.popErrorScope();
   await drawn;
@@ -44,7 +45,8 @@ async function make(d, { kind, what }) {
 const fill = (d, entries) => once(filled, entries, () => {
   const { TEXTURE_BINDING, STORAGE_BINDING, RENDER_ATTACHMENT } = GPUTextureUsage;
   const resource = ({ buffer, sampler, texture, storageTexture }) => {
-    if (buffer) return { buffer: d.createBuffer({ size: 65536, usage: buffer.type?.includes("storage") ? GPUBufferUsage.STORAGE : GPUBufferUsage.UNIFORM }) };
+    // What a step writes is the largest of a fixed size: `Lists` in cut.wgsl has 133 KB.
+    if (buffer) return { buffer: d.createBuffer({ size: buffer.type === "storage" ? 262_144 : 65536, usage: buffer.type?.includes("storage") ? GPUBufferUsage.STORAGE : GPUBufferUsage.UNIFORM }) };
     if (sampler) return d.createSampler(sampler.type === "comparison" ? { compare: "less" } : sampler.type === "non-filtering" ? {} : { magFilter: "linear", minFilter: "linear" });
     const { viewDimension: dimension = "2d", sampleType = "float", format, multisampled } = texture ?? storageTexture;
     const is = format ?? { depth: "depth32float", uint: "r32uint", sint: "r32sint", "unfilterable-float": "r32float" }[sampleType] ?? "rgba8unorm";
@@ -54,6 +56,21 @@ const fill = (d, entries) => once(filled, entries, () => {
   };
   return d.createBindGroup({ layout: group(d, entries), entries: JSON.parse(entries).map((e) => ({ binding: e.binding, resource: resource(e) })) });
 });
+
+/** A step that takes over from another while somebody flies runs here once first, on nothing but zeros of this card's own, so that its
+ *  first real run stops no picture. The step is good without this too, so what goes wrong is only told. */
+async function run(d, pipeline, layout) {
+  d.pushErrorScope("validation");
+  const encoder = d.createCommandEncoder(), pass = encoder.beginComputePass();
+  pass.setPipeline(pipeline);
+  layout.forEach((entries, i) => pass.setBindGroup(i, fill(d, entries)));
+  pass.dispatchWorkgroups(1);
+  pass.end();
+  d.queue.submit([encoder.finish()]);
+  const wrong = await d.popErrorScope();
+  await d.queue.onSubmittedWorkDone();
+  return wrong?.message;
+}
 
 /** One triangle on a picture of 16 x 16 that nobody sees. */
 async function draw(d, pipeline, { vertex, fragment, depthStencil, multisample }, layout) {
@@ -80,12 +97,12 @@ self.onmessage = async ({ data }) => {
     open().catch(() => {}).then(() => self.postMessage({ here: true })); // what went wrong is heard below
     return;
   }
-  let why = "";
+  let why = "", note;
   try {
-    await make(await open(), data);
+    note = await make(await open(), data);
   } catch (error) {
     why = String(error?.message ?? error);
   }
   // Whatever went wrong, the card that draws makes it too and says so itself.
-  self.postMessage({ id: data.id, why });
+  self.postMessage({ id: data.id, why, ...(note && { note }) });
 };

@@ -20,6 +20,7 @@ use web_sys::{MessageChannel, MessagePort};
 use crate::board::{
     self, ALL_FAILED, Board, Claim, Late, MOST_QUESTIONS, Memory, NEWS, SLOTS, Taken,
 };
+use crate::desk::Key;
 use crate::loader::{Held, Loader, hear, question};
 use crate::pieces::Ask;
 use crate::plan::{Bench, Job, Kit, Wrong};
@@ -238,6 +239,14 @@ impl Jobs {
     pub fn waits(&self, kind: usize) -> bool {
         let is_in = |all: &[Ready]| all.iter().any(|r| r.kind == kind);
         is_in(&self.ready.borrow()) || is_in(&self.left.borrow())
+    }
+
+    /// All its pieces are here, and the answer isn't made yet.
+    pub fn has(&self, key: Key) -> bool {
+        let is_in = |all: &[Ready]| all.iter().any(|r| question(&r.ask) == key);
+        is_in(&self.ready.borrow())
+            || is_in(&self.left.borrow())
+            || self.out.borrow().iter().any(|all| is_in(all))
     }
 
     /// Whether this question has cost two loaders already.

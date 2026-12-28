@@ -23,6 +23,8 @@
   const ROWS = 12, ROW_MS = 5000;
   /** Without anything new for so long, the player can copy what we know, while it goes on. */
   const SILENT_MS = 30_000;
+  /** How often the page looks whether its service worker is there, how long it waits for one to take over, and how often it asks for one. */
+  const GUARD_LOOK_MS = 2000, GUARD_MS = 30_000, GUARD_TRIES = 5;
   /** After so long the page loads itself again, once in each tab. */
   /** A phone wakes up with all lost that was under way. What still gets something this long after that wasn't lost, and what is asked
    *  for again without anything coming for so long never will: then only a new start helps. */
@@ -71,8 +73,10 @@
   try {
     const began = Number(sessionStorage.getItem(BEGAN));
     if (began && Date.now() - began < 60_000) earlier = Math.max(0, performance.timeOrigin - began);
-    if (crossOriginIsolated) sessionStorage.removeItem(BEGAN);
-    else if (!began) sessionStorage.setItem(BEGAN, String(performance.timeOrigin));
+    if (crossOriginIsolated) {
+      sessionStorage.removeItem(BEGAN);
+      localStorage.setItem("isolated-at", String(Date.now())); // for `first.html`: it may load the page again
+    } else if (!began) sessionStorage.setItem(BEGAN, String(performance.timeOrigin));
   } catch { /* no storage: the clock starts again */ }
   /** Milliseconds since the page was opened. */
   const clock = () => performance.now() + earlier;
@@ -370,7 +374,7 @@
   /** Some browsers empty the store by themselves, and then all of the world comes again. So each visit writes down how much of it
    *  is kept, and the next one compares. It stands in two places: Safari empties `localStorage` along with the store, but not
    *  what the tab has in its history. `{world, bytes, touched, lost}`: `lost` is how often it was emptied. */
-  let kept = null, compared = false, keeps = true, writtenAt = -Infinity, askedToKeep = false, emptied = "";
+  let kept = null, compared = false, keeps = true, writtenAt = -Infinity, askedToKeep = false, emptied = "", isEmptied = false;
   /** What the browser says: whether it promises to keep it, how much it allows and how much there is. */
   let room = null, promise = "not asked";
   try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch { /* no storage, or not ours */ }
@@ -417,6 +421,23 @@
     const size = (n) => (n >= 1e10 ? `${count(n / 1e9)} GB` : Number.isFinite(n) ? mb(n) : "unknown"), { persisted, quota, usage } = room ?? {};
     return `store    persisted ${persisted === undefined ? "unknown" : persisted ? "yes" : "no"}, asked ${promise}, quota ${size(quota)}, usage ${size(usage)}, world ${kept ? mb(kept.bytes) : "none"}, emptied ${kept?.lost || 0} times`;
   }
+  /** The browser has deleted everything while the page runs. What the loader says it keeps is in no store any more, and the next visit
+   *  shouldn't be surprised by that. */
+  function wasEmptied() {
+    emptied = `The browser deleted all that this page keeps, ${took(clock())} after its start. Touched before: ${navigator.userActivation?.hasBeenActive ? "yes" : "no"}`;
+    [keeps, isEmptied] = [false, true];
+    write({ world: worldHash(), touched: !!kept?.touched, bytes: 0, lost: (kept?.lost || 0) + 1 });
+    note(emptied);
+    void askRoom().catch(() => {}).then(() => send("emptied", `build ${build}, engine ${engine}\n${emptied}\n${storeSaid()}\nbrowser  ${browser}`));
+  }
+  /** Once somebody has touched the page, Safari keeps things. So all that is still open here goes into a new store, for the next visit:
+   *  see `keep_again` in fetcher.rs. */
+  async function keepAgain() {
+    if (!isEmptied || !navigator.userActivation?.hasBeenActive) return;
+    isEmptied = false;
+    await askToKeep().catch(() => {});
+    channel.port1.postMessage("afresh");
+  }
   /** The player has removed the world by hand, so nobody has lost it. */
   hear.removed = () => write(null);
   askRoom().catch(() => {});
@@ -445,6 +466,12 @@
     size(bytes, zone) { if (zone) zone.size = lengths.get(zone.file) ?? bytes; },
     /** The whole world goes to the disk, or as much as the browser gives room for. */
     short(bytes) { keeps = false; hint(`This computer's disk has room for ${mb(bytes)} of the world. More of it loads again as you fly.`); },
+    /** The answer to `keepAgain`. */
+    afresh([blocks, seconds, why]) {
+      keeps = !why;
+      note(why ? `No new store: ${why}` : `A new store, ${count(blocks)} blocks copied in ${took(seconds * 1000)}`);
+      guard += why ? `; no new store: ${why}` : `; a new store, ${count(blocks)} blocks in ${took(seconds * 1000)}`;
+    },
     not_kept(why) {
       keeps = false;
       note(`The browser's store said no: ${why}`);
@@ -788,12 +815,19 @@
   const muchSaid = () => [`loaded   ${mb(much.came)}, ${times(much)} the ${mb(much.needed)} the world needs${much.stopped ? ", so downloading is paused" : ""}`, ...String(much.text ?? "").trim().split("\n").map((l) => `         ${l}`)].join("\n");
   const channel = new MessageChannel(), reopened = { times: 0, ms: 0 };
   let unanswered = null;
+  // Where they waited, by `tell_late` in loader.rs, and the second of the first ones.
+  const lay = [0, 0, 0, 0, 0], LAY = ["a zone to open", "room", "the line", "the work on the answer", "a loader that was busy"];
+  let layFrom = 0;
   channel.port1.onmessage = ({ data }) => {
     if (data.step === "reopened") return void (reopened.times++, reopened.ms += data.value);
+    if (data.step === "waited") {
+      layFrom ||= performance.now();
+      return data.value.forEach((n, i) => { lay[i] += n; });
+    }
     if (data.step === "stuck") {
       const first = !unanswered;
       unanswered = data.value;
-      if (first && !faulty) send("stuck", report());
+      if (first && !faulty) setTimeout(() => send("stuck", report()), 1_000); // by then all have said where they waited
       return;
     }
     // Before this message: a file that the server gives again makes something missing once more.
@@ -801,7 +835,7 @@
     // `flows` is about the whole line; a zone that isn't open yet says itself that it goes on.
     if (data.step === "flows") restBroke = false;
     if (data.step === "broken" && (gone || zones[data.zone]?.opened)) restBroke = true;
-    if (gone && !faulty && ["rest", "part", "too_much", "changed", "unread", "back", "left", "replaced", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
+    if (gone && !faulty && ["rest", "part", "too_much", "changed", "unread", "back", "left", "replaced", "afresh", "slower", "faster"].includes(data.step)) LOADER[data.step](data.value, zones[data.zone]);
     if (!gone && !faulty) LOADER[data.step]?.(data.value, zones[data.zone] ?? reading());
   };
   // The service worker waits for the page's own files (`tools/pages/isolate.js`).
@@ -810,6 +844,40 @@
     if (data.slower) LOADER.slower({ wait: data.slower, quiet: true }); else if (slower) LOADER.faster();
   });
   navigator.serviceWorker?.startMessages();
+  /** Safari deletes all that a page keeps while it runs, if nobody has ever touched its site: the service worker, the caches, the store
+   *  and `localStorage`. Measured on an iPhone, some 5 s after the start. Online the headers for shared memory come from the service
+   *  worker alone, so each worker that starts later is refused then, like that of the inhabitants. So the page looks whether its
+   *  service worker is still there and asks for it anew, without a load and without a word on the screen. One touch, and Safari
+   *  keeps everything from then on. */
+  let guard = "", guarding = false, guarded = 0, hasGuard = false;
+  async function looksAfter() {
+    const all = navigator.serviceWorker, there = async () => !!(all.controller && (await all.getRegistration())?.active);
+    if (guarding || guarded === GUARD_TRIES) return;
+    guarding = true;
+    try {
+      if (await there()) return void (hasGuard = true);
+      const from = clock(), number = (await all.getRegistrations()).length;
+      guarded++;
+      note(hasGuard ? "The browser has deleted the service worker, so the page asks for it anew" : "No service worker is in control, so the page asks for one");
+      if (hasGuard) wasEmptied();
+      hasGuard = false;
+      await all.register("./isolate.js");
+      // One that was there already takes over nobody by itself.
+      void all.ready.then((r) => r.active?.postMessage("take over"));
+      while (!(hasGuard = await there()) && clock() - from < GUARD_MS) await new Promise((go) => setTimeout(go, 100));
+      guard += `; after ${took(from)} ${number} registered, asked for one, ${hasGuard ? `in control ${took(clock() - from)} later` : `none in control ${GUARD_MS / 1000} s later`}`;
+      if (hasGuard) window.engine2?.inhabit?.();
+    } catch (e) { guard += `; refused: ${e?.message ?? e}`; } finally { guarding = false; }
+  }
+  function standsGuard() {
+    if (!navigator.serviceWorker || !crossOriginIsolated || !document.getElementById("files") || window.held) return;
+    const [way] = performance.getEntriesByType("navigation");
+    guard = `${navigator.serviceWorker.controller ? "in control" : "none in control"}${way ? `, the page came as ${way.type}, ${way.workerStart > 0 ? "from a service worker" : "from none"}, with ${count(way.transferSize)} bytes` : ""}`;
+    const look = () => (void looksAfter(), void keepAgain());
+    look();
+    setInterval(look, GUARD_LOOK_MS);
+    for (const touch of ["pointerdown", "keydown"]) addEventListener(touch, () => { askToKeep().catch(() => {}); look(); }, { capture: true, once: true, passive: true });
+  }
   function goOn() {
     if (slower) return;                      // it would end what is under way, and ask for it once more
     waits = false;
@@ -1315,14 +1383,14 @@
       ...(versions ? [`versions ${versions}`] : []), ...(chip ? [`chip     ${chip}`] : []),
       `window   ${innerWidth} x ${innerHeight} at ${devicePixelRatio}`,
       `time     ${new Date().toISOString()}, after ${took(clock())}`, `doing    ${gone ? "flying" : running.join(", ") || "starting"}`,
-      `quiet    ${took(clock() - news)} since anything new`, seenSaid(), ...(helper ? [`helper   ${helper}`] : []), ...(near ? [`near     ${mb(near.done)} of ${mb(near.total)} of the first view`] : []), ...passSaid(), ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
+      `quiet    ${took(clock() - news)} since anything new`, seenSaid(), ...(helper ? [`helper   ${helper}`] : []), ...(near ? [`near     ${mb(near.done)} of ${mb(near.total)} of the first view`] : []), ...passSaid(), ...(guard ? [`worker   ${guard}`] : []), ...[...heard.values()].map(([when, text]) => `heard    ${text}, ${took(clock() - when)} ago`),
       `memory   ${memory()}`, storeSaid(), ...(emptied ? [`         ${emptied}`] : []), ...(course.length ? ["flight   the last minute:", ...course] : []), ...(full() ? [`full     ${full()}`] : []),
       `lost     ${losses.length ? `the graphics card, ${losses.length === 1 ? "once" : `${losses.length} times`}` : "nothing"}`, ...losses.slice(-4).map((l) => `         ${l}`),
       ...(lostBefore.length ? ["lost on earlier visits:", ...lostBefore.map((l) => `         ${l}`)] : []),
       ...(much ? [muchSaid()] : []),
       ...lateSaid(),
       ...(reopened.times ? [`reopened ${reopened.times} zones, in ${took(reopened.ms)} altogether`] : []),
-      ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`] : []),
+      ...(unanswered ? [`stuck    ${count(unanswered[0])} questions to the loaders were open for 3 s or more while nothing was downloaded, the longest for ${took(unanswered[1] * 1000)}`, ...(layFrom ? [`         from ${took(layFrom)} on; they waited for ${LAY.map((w, i) => lay[i] && `${w}: ${count(lay[i])}`).filter(Boolean).join(", ")}`] : [])] : []),
       ...(error ? [`error    ${plain(error)}`] : []),
       "latest first:", ...latest.map(line), ...(start.length ? ["how it began:", ...start.map(line)] : []),
       facts()].join("\n");
@@ -1571,7 +1639,8 @@
     [/has changed since this world was made/, "The files don't fit together", ["A zone was made again after the world file. Open this page again; if that doesn't help, make the world file again."]],
     [/no room on disk for whole zone files/, "This page needs room on the disk", ["A private window doesn't give it. Open this page in a normal window.", "In a normal window: close other tabs with this page, make about 1 GB of room on the disk, and open this page again."]],
     [/wshard.*status 404/, "A zone file is missing", ["The world names a zone that isn't on the server. Make that zone, or make the world file again without it."]],
-    [/wsworld.*status 404/, "The world file is missing", ["Look at the world's name in the address."]],
+    [/wsworld.*status 404/, "The world file is missing", /[?&]world=/.test(location.search) ? ["Look at the world's name in the address."] : [
+      "The server doesn't have the file that this world begins with. A new version may be coming online just now: wait a minute.", RELOAD, "If it says the same again, copy the details and send them to us."]],
     [/loader \d+ broke: not a word/, "A part of the engine stopped answering", [`The browser may have ended it, often for lack of memory. Close other tabs and ${apps}.`, RELOAD, "If it happens again, copy the details and send them to us."]],
     [/loader \d+ broke|\.js didn't start/, "A part of the engine didn't arrive", ["The line may have broken off just then.", RELOAD, "If it happens again, copy the details and send them to us."]],
     [/shared memory/i, "This page can't get shared memory", ["The engine needs memory that all its parts share, and the browser gave none.", "Open it in a normal window, not in a private one.", BROWSER]],
@@ -1720,6 +1789,7 @@
   });
   askAboutLast();
   if (phone) window.keepAwake?.("loading", true);
+  standsGuard();
   // Whoever leaves on purpose has no question about it.
   addEventListener("pagehide", forget);
   if (phone) document.addEventListener("visibilitychange", () => {

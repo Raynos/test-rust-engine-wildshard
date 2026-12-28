@@ -9,7 +9,7 @@ const code = readFileSync(join(import.meta.dirname, '../../crates/gpu/src/makers
 
 /** `refuses`: this script can't be a worker. `mute`: so many answers of the card, and of helpers, get lost. */
 /** `takes`: milliseconds in which the card makes one. `number`: that of `makers=`. */
-function world({ refuses = (_: string): boolean => false, muteCard = 0, muteHelper = 0, takes = 0, number = 1 } = {}) {
+function world({ refuses = (_: string): boolean => false, muteCard = 0, muteHelper = 0, takes = 0, number = 1, cannot = '' } = {}) {
   const started: string[] = [], told: string[] = [], left: number[] = [], timers: { at: number; run: () => void }[] = [];
   let now = 0, made = 0, away = false;
   const begun: number[] = [];
@@ -33,7 +33,7 @@ function world({ refuses = (_: string): boolean => false, muteCard = 0, muteHelp
       queueMicrotask(() => {
         if (this.dead) return;
         if (m.features) return this.onmessage({ data: { here: true } });
-        if (muteHelper-- <= 0) this.onmessage({ data: { id: m.id, why: '' } });
+        if (muteHelper-- <= 0) this.onmessage({ data: { id: m.id, why: m.what.vertex.module === cannot ? 'it says no' : '' } });
       });
     }
     terminate() { this.dead = true; }
@@ -51,7 +51,7 @@ function world({ refuses = (_: string): boolean => false, muteCard = 0, muteHelp
   };
   const layout = device.createPipelineLayout({ bindGroupLayouts: [device.createBindGroupLayout({ entries: [] })] });
   const got: string[] = [];
-  const asks = (name: string) => { void device.createRenderPipelineAsync({ layout, vertex: { module: device.createShaderModule({ code: name }) } }).then(() => got.push(name)); };
+  const asks = (name: string, spare = false) => { void device.createRenderPipelineAsync({ layout, ...(spare && { spare }), vertex: { module: device.createShaderModule({ code: name }) } }).then(() => got.push(name)); };
   return { device, started, told, left, begun, got, asks, passes, made: () => made, puts: (on: boolean) => { away = on; } };
 }
 
@@ -185,4 +185,99 @@ test('while the page is hidden, or the card has not answered since, nothing goes
     assert.deepEqual(w.got, ['a', 'b']);
     assert.ok(!w.told.some((t) => /failed|fell/.test(t)), w.told.join());
   }
+});
+
+test('what has a stand-in comes from the helper as all else does', async () => {
+  const w = world();
+  w.asks('a');
+  w.asks('whole', true);
+  w.asks('b');
+  await w.passes(100);
+  assert.deepEqual(w.got, ['a', 'whole', 'b']);
+});
+
+test('without any helper it never comes, and the card that draws never makes it', async () => {
+  for (const how of [{ number: 6 }, { refuses: () => true }]) {
+    const w = world(how);
+    w.device.flies = true;
+    w.asks('whole', true);
+    for (const name of ['a', 'b']) w.asks(name);
+    await w.passes(600_000);
+    assert.deepEqual([w.got, w.made()], [['a', 'b'], 2]);
+    // Nor is a helper hired for it for ever: two to begin with, each in two ways at most, and then one for each new try.
+    assert.ok(w.started.length <= 8, `${w.started.length}`);
+  }
+});
+
+test('if the helper dies over it, it waits for the next one, and nothing else waits for it', async () => {
+  const w = world({ muteHelper: 1 });
+  w.asks('whole', true);
+  w.asks('a');
+  await w.passes(14_000);
+  assert.deepEqual(w.got, []);
+  await w.passes(2000);
+  assert.deepEqual([...w.got].sort(), ['a', 'whole']);
+  assert.deepEqual(w.started, ['./maker.js', './maker.js']);
+});
+
+test('one that no helper lives through is left, and the others come', async () => {
+  // It falls silent whenever it is asked for this one.
+  const w = world({ muteHelper: 100 });
+  w.asks('whole', true);
+  await w.passes(600_000);
+  const hired = w.started.length;
+  await w.passes(600_000);
+  assert.equal(w.started.length, hired, 'no more helpers for it');
+  assert.deepEqual([w.got, w.made()], [[], 0]);
+});
+
+test('one that the helper cannot make stays away, and the helper goes on', async () => {
+  const w = world({ cannot: 'whole' });
+  w.asks('whole', true);
+  w.asks('a');
+  await w.passes(100);
+  assert.deepEqual([w.got, w.made(), w.started.length], [['a'], 1, 1]);
+  assert.match(w.told.at(-1)!, /^one stays short: it says no/);
+});
+
+test('for a test they come a minute late, and all else at once', async () => {
+  const w = world({ number: 8 });
+  w.asks('whole', true);
+  w.asks('a');
+  await w.passes(59_000);
+  assert.deepEqual([w.got, w.device.alone], [['a'], undefined]);
+  await w.passes(2000);
+  assert.deepEqual(w.got, ['a', 'whole']);
+});
+
+/** The helper itself (`web/maker.js`) with a card that only writes down what it is asked. `wrong`: what it says of anything that runs. */
+async function helper(jobs: { spare?: true }[], wrong?: string) {
+  const did: string[] = [], said: any[] = [], sizes: number[] = [], self: any = { postMessage: (m: any) => said.push(m) };
+  const pass = { setPipeline() {}, setBindGroup: (i: number) => did.push(`bind ${i}`), dispatchWorkgroups: (n: number) => did.push(`run ${n}`), end() {} };
+  const device = {
+    lost: new Promise(() => {}), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createShaderModule: () => ({}), createBindGroup: () => ({}),
+    createBuffer: (b: { size: number }) => (sizes.push(b.size), {}), createComputePipelineAsync: async () => (did.push('make'), 'step'), createCommandEncoder: () => ({ beginComputePass: () => pass, finish: () => ({}) }),
+    pushErrorScope() {}, popErrorScope: async () => (wrong ? { message: wrong } : null), queue: { submit() {}, onSubmittedWorkDone: async () => {} },
+  };
+  const gpu = { requestAdapter: async () => ({ requestDevice: async () => device }) }, usage = { STORAGE: 1, UNIFORM: 2 };
+  new Function('self', 'navigator', 'GPUBufferUsage', 'GPUTextureUsage', readFileSync(join(import.meta.dirname, '../../web/maker.js'), 'utf8'))(self, { gpu }, usage, {});
+  await self.onmessage({ data: { features: [], limits: {} } });
+  const layout = [JSON.stringify([{ binding: 0, buffer: {} }]), JSON.stringify([{ binding: 0, buffer: { type: 'storage' } }])];
+  for (const [id, job] of jobs.entries()) await self.onmessage({ data: { id, kind: 'createComputePipelineAsync', what: { layout, compute: { module: 'text' } }, ...job } });
+  return { did, sizes, said: said.filter((m) => !m.here) };
+}
+
+test('a step that takes over while somebody flies runs once in the helper first, and no other does', async () => {
+  const { did, said, sizes } = await helper([{}, { spare: true }]);
+  assert.deepEqual(did, ['make', 'make', 'bind 0', 'bind 1', 'run 1']);
+  assert.deepEqual(said, [{ id: 0, why: '' }, { id: 1, why: '' }]);
+  // The lists that `cull` writes have a fixed size, and the card refuses a run with less.
+  const rows = readFileSync(join(import.meta.dirname, '../../crates/gpu/src/rows.rs'), 'utf8'), sheets = Number(rows.match(/pub const SHEETS: u32 = (\d+);/)![1]);
+  const words = rows.match(/pub const LIST_WORDS: u32 = (\d+) \+ (\d+) \+ 4 \* SHEETS \+ LIST_STEPS;/)!, steps = rows.match(/const LIST_STEPS: u32 = (\d+) \* (\d+);/)!;
+  assert.ok(sizes[1]! >= 4 * (Number(words[1]) + Number(words[2]) + 4 * sheets + Number(steps[1]) * Number(steps[2])), `${sizes}`);
+});
+
+test('if that trial goes wrong the step is taken all the same', async () => {
+  const { said } = await helper([{ spare: true }], 'too small');
+  assert.deepEqual(said, [{ id: 0, why: '', note: 'too small' }]);
 });

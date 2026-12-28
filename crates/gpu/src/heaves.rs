@@ -35,7 +35,7 @@ struct Heave {
 
 pub(crate) struct Heaves {
     device: GpuDevice,
-    in_two: bool,
+    texts: crate::device::Texts,
     layout: JsValue,
     pub world: GpuBindGroup,
     all: Vec<Heave>,
@@ -61,7 +61,7 @@ impl Heaves {
         let d = obj(&[("bindGroupLayouts", js_sys::Array::from_iter(both).into())]);
         Heaves {
             device: gpu.device.clone(),
-            in_two: gpu.in_two,
+            texts: gpu.texts(),
             layout: gpu.device.create_pipeline_layout(d.unchecked_ref()).into(),
             world: bind(gpu, &world, &parts.iter().map(|&(n, b)| (n, whole(b))).collect::<Vec<_>>()),
             all: Vec::with_capacity(KEPT),
@@ -86,7 +86,7 @@ impl Heaves {
             self.all.remove(0);
         }
         let code = heave_code(&code.as_string().unwrap_or_default());
-        let module = crate::device::world_module(&self.device, self.in_two, code.into());
+        let module = crate::device::world_module(&self.device, self.texts, code.into());
         let step = obj(&[("module", (&module).into()), ("entryPoint", "heave".into())]);
         let d = obj(&[("layout", self.layout.clone()), ("compute", step.into())]);
         let promise = self.device.create_compute_pipeline_async(d.unchecked_ref());

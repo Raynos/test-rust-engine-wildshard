@@ -37,7 +37,12 @@ const LOST_MS = 3000;
 const DRAWS_MS = 1000;
 /** `waiting`: all jobs that nobody has the pipeline of yet. `own`: those that this card makes without a helper. */
 const helpers = [], queue = [], waiting = new Set(), own = [];
-/** 6 and 7 are for tests: as if every helper failed, and as if only the first ones did. */
+/** Something stands in for these already (`When::Better` in gently.rs). For them no picture may stop, so this card never makes one that no
+ *  helper has made. They wait for the next helper, and one that so many helpers failed at never comes. */
+const spares = [], TRIES = 3;
+/** 6 to 8 are for tests: as if every helper failed, as if only the first ones did, and with the spares asked for so late that by then
+ *  a picture that stands still has all it needs. */
+const LATE_MS = 60_000;
 const most = number > 5 ? 1 : number;
 /** Nothing goes to the card now, says device.rs: a phone's page is hidden, or back without a word from the card yet. */
 const RESTS_LOOK_MS = 100;
@@ -78,6 +83,12 @@ const makeOwn = () => {
   });
 };
 const alsoOwn = (job) => {
+  if (job.spare) {
+    if (job.tries < TRIES) spares.push(job);
+    else waiting.delete(job);
+    if (!broken) give();
+    return;
+  }
   own.push(job);
   self.postMessage?.({ own_left: own.length });
   makeOwn();
@@ -94,7 +105,7 @@ const failed = (helper, why) => {
   if (++fails > 1) alone();
   tell(`${broken ? "given up" : "failed once"}: ${why}`);
   const { job } = helper;
-  if (job) (job.taken = give), alsoOwn(job);
+  if (job) (job.taken = give), job.tries++, alsoOwn(job);
   else give();
 };
 /** The browser refuses the script as a worker, because the page has lost its service worker: then it goes the other way, `anyway.js`. */
@@ -141,6 +152,12 @@ const done = (helper, data) => {
     helper.job = null;
     give();
   };
+  if (data.note) tell(`made, but it did not run for a trial: ${data.note}`);
+  if (data.why && job.spare) {
+    waiting.delete(job);
+    tell(`one stays short: ${data.why}`);
+    return job.taken();
+  }
   if (data.why) return alsoOwn(job);
   times = 0;
   job.ok(data.why);
@@ -148,6 +165,7 @@ const done = (helper, data) => {
 let looks = 0;
 const give = () => {
   if (broken) for (const job of queue.splice(0)) (job.taken = () => {}), alsoOwn(job);
+  else queue.push(...spares.splice(0));
   if (queue.length && rests()) {
     clearTimeout(looks);
     looks = setTimeout(give, RESTS_LOOK_MS);
@@ -169,7 +187,7 @@ const give = () => {
 };
 
 /** Everything of a pipeline without the card's own things, or null if one of them is unknown here. */
-const plain = (kind, d) => {
+const plain = (kind, d, spare) => {
   const layout = layouts.get(d.layout);
   if (!layout || layout.includes(undefined)) return null;
   const what = { ...d, layout };
@@ -179,15 +197,15 @@ const plain = (kind, d) => {
     if (module === undefined) return null;
     what[stage] = { ...d[stage], module };
   }
-  return { id: ++next, kind, what };
+  return { id: ++next, kind, what, ...(spare && { spare }) };
 };
 for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) {
   const make = device[kind];
   device[kind] = function (given) {
     // As it is now: whoever asks may write the next shader into the same description while this one waits.
-    const d = { ...given };
+    const { spare, ...d } = given;
     for (const stage of ["vertex", "fragment", "compute"]) if (d[stage]) d[stage] = { ...d[stage] };
-    const from = performance.now(), job = { what: plain(kind, d), own: 0, taken: () => {} };
+    const from = performance.now(), job = { what: plain(kind, d, spare), own: 0, tries: 0, spare, taken: () => {} };
     const made = new Promise((ok, no) => {
       const end = (what, why) => {
         if (!waiting.delete(job)) return; // asked for twice, and this is the second answer
@@ -206,8 +224,9 @@ for (const kind of ["createRenderPipelineAsync", "createComputePipelineAsync"]) 
       };
     });
     waiting.add(job);
-    if (job.what) queue.push(job), give();
-    else alsoOwn(job); // a helper couldn't make it
+    if (job.what && spare && number === 8) setTimeout(() => (queue.push(job), give()), LATE_MS);
+    else if (job.what) queue.push(job), give();
+    else if (!spare) alsoOwn(job); // a helper couldn't make it
     return made;
   };
 }
@@ -236,4 +255,4 @@ device.woke = () => {
     give();
   }, LOST_MS);
 };
-if (number > 5) alone();
+if (number === 6 || number === 7) alone();

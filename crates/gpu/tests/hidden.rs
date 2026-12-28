@@ -34,13 +34,15 @@ const STILL: Flat = Flat {
     weight: WHOLE,
 };
 
-/// Which of them `cull` keeps, and what it counts as hidden: clusters and triangles.
-fn keeps(flats: &[Flat], on: bool) -> Option<(Vec<bool>, [u32; 2])> {
+/// Which of them `cull` keeps, and what it counts as hidden: clusters and triangles. `first`: the first pictures' own.
+fn keeps(flats: &[Flat], on: bool, first: bool) -> Option<(Vec<bool>, [u32; 2])> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
     let steps = gpu::wgsl::cut_steps(&PoolSizes::LAPTOP);
     let (entry, code) = steps.into_iter().find(|s| s.0 == "cull").unwrap();
+    let short = gpu::wgsl::first_steps(&PoolSizes::LAPTOP).into_iter().find(|s| s.1 == entry).unwrap().2;
+    let code = if first { short } else { code };
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
         source: wgpu::ShaderSource::Wgsl(code.into()),
@@ -170,14 +172,14 @@ fn keeps(flats: &[Flat], on: bool) -> Option<(Vec<bool>, [u32; 2])> {
         layout: &pipeline.get_bind_group_layout(0),
         entries: &entries.collect::<Vec<_>>(),
     });
-    let hidden = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let hidden = (!first).then(|| device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(1),
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
             resource: wgpu::BindingResource::TextureView(&cover),
         }],
-    });
+    }));
     let back = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: 4 * (260 + 64 * 8),
@@ -189,7 +191,9 @@ fn keeps(flats: &[Flat], on: bool) -> Option<(Vec<bool>, [u32; 2])> {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
-        pass.set_bind_group(1, &hidden, &[]);
+        if let Some(hidden) = &hidden {
+            pass.set_bind_group(1, hidden, &[]);
+        }
         pass.dispatch_workgroups(1, 1, 1);
     }
     encoder.copy_buffer_to_buffer(&lists, 0, &back, 0, 4 * 260);
@@ -273,13 +277,16 @@ fn only_what_is_wholly_behind_is_left_out() {
     let shows = [
         false, false, true, true, false, false, true, false, true, false, false,
     ];
-    let Some((kept, hidden)) = keeps(&flats, true) else {
+    let Some((kept, hidden)) = keeps(&flats, true, false) else {
         return eprintln!("no graphics card, so nothing was tested");
     };
     assert_eq!(kept, shows);
     let gone = shows.iter().filter(|s| !**s).count() as u32;
     assert_eq!(hidden, [gone, gone * 10]);
-    let (kept, hidden) = keeps(&flats, false).expect("a card");
-    assert!(kept.iter().all(|k| *k), "turned off, all stay: {kept:?}");
-    assert_eq!(hidden, [0, 0]);
+    // The first pictures' own leaves nothing out, whatever the frame says.
+    for (on, first) in [(false, false), (false, true), (true, true)] {
+        let (kept, hidden) = keeps(&flats, on, first).expect("a card");
+        assert!(kept.iter().all(|k| *k), "turned off, all stay: {kept:?}");
+        assert_eq!(hidden, [0, 0]);
+    }
 }

@@ -19,7 +19,7 @@ use crate::trunks::{ASKED, SLOTS, Trunks};
 use crate::crowd::CrowdPainter;
 use crate::names::NamesPainter;
 use crate::device::{ErrorLog, Gpu};
-use crate::gently::{LOT, Later, Making, Order, When};
+use crate::gently::{LOT, Later, Making, Order, SPARE, When};
 use crate::heaves::Heaves;
 use crate::hero::{HeroPainter, SEATS};
 use crate::js::{FrameQueue, callback, get, list, message, now_ms, obj, set, with_halves};
@@ -179,6 +179,8 @@ struct Engine {
     asked: GpuBindGroupLayout,
     /// One for each of `wgsl::cut_steps`.
     cut: Vec<Later>,
+    /// Stand in for some of those until they are there: `wgsl::first_steps`. The others are never there.
+    first_cut: Vec<Later>,
     /// The baked look, one for each `Variant::bits`.
     baked: Vec<Later>,
     /// The same from one text, only where that one has to do for the first pictures: `wgsl::every_look`.
@@ -1054,7 +1056,7 @@ impl Renderer {
         }
         let view = if ahead { next } else { view };
         let mut row = self.row(view);
-        let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there();
+        let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there() && self.engine.asks_what_hides();
         row.soft[3] = hiding as u32 as f32;
         let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
         let sunned = sun.is_some();
@@ -1341,13 +1343,13 @@ impl Renderer {
                 pass = encoder.begin_compute_pass_with_descriptor(self.cull_last.unchecked_ref());
                 pass.set_bind_group(1, Some(&screen.seen));
             }
-            // Of the first picture's only the one that lets plants grow may still be on its way.
+            // Only the one that lets plants grow may be missing. For others that are on their way there are the first pictures' own.
             let own = match (part, &self.engine.culls) {
                 (Part::First, Some(two)) if step == 4 => &two[0],
                 (Part::Second, Some(two)) if step == 4 => &two[1],
                 _ => &self.engine.cut[step],
             };
-            let Some(pipeline) = own.get() else { continue };
+            let Some(pipeline) = own.get().or_else(|| self.engine.first_cut[step].get()) else { continue };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, Some(&self.pools.cut[step].1));
             if let (Part::Second, Some(second)) = (part, &self.targets.second) {
@@ -1404,7 +1406,7 @@ impl Renderer {
     /// Is it time for another shadow picture? Then this is the record it is drawn with. The eye's own gets told
     /// where the picture lies.
     fn sun_due(&mut self, view: &View, row: &mut FrameRow, frame: u64) -> Option<FrameRow> {
-        let to_sun = view.sun.filter(|_| self.entries > 0);
+        let to_sun = view.sun.filter(|_| self.entries > 0 && !self.gpu.setup.sunless);
         if let Some(old) = self.sun.take_if(|s| to_sun.is_none() || s.edge != view.sun_edge) {
             self.timers.forget(&[Pass::Sun]);
             self.pools.show_sun(&self.gpu, None);
@@ -2056,6 +2058,11 @@ impl Targets {
 }
 
 impl Engine {
+    /// Are all steps there that leave out what is hidden? Those of the first pictures draw it all.
+    fn asks_what_hides(&self) -> bool {
+        self.cut.iter().zip(&self.first_cut).all(|(whole, first)| whole.is_there() || !first.is_there())
+    }
+
     async fn new(gpu: &Gpu, pools: &Pools, making: &mut Making, bloom: bool) -> Result<Engine, String> {
         let device = &gpu.device;
         let layout_of = |l: &GpuBindGroupLayout| {
@@ -2063,8 +2070,8 @@ impl Engine {
             device.create_pipeline_layout(d.unchecked_ref())
         };
         let module = {
-            let (device, in_two) = (device.clone(), gpu.in_two);
-            move |code: JsString| crate::device::world_module(&device, in_two, code.into())
+            let (device, texts) = (device.clone(), gpu.texts());
+            move |code: JsString| crate::device::world_module(&device, texts, code.into())
         };
         let pipeline_layout = layout_of(&pools.world_layout);
 
@@ -2090,25 +2097,38 @@ impl Engine {
         };
         let [glow_layout, tone_layout, warp_layout] = [Painter::Glow, Painter::Tone, Painter::Warp].map(|p| layout(gpu, &p.group("", false, 0)));
         let mut orders = Vec::new();
-        let steps = wgsl::cut_steps(&pools.sizes);
-        let steps = steps.into_iter().zip(&pools.cut).zip(wgsl::ASKS);
-        for (((name, code), (layout, _)), asks) in steps {
+        let step = |at: usize, name: String, code: String, when: When| {
             let (module, device) = (module.clone(), device.clone());
-            let layouts = [layout, &asked].map(JsValue::from);
-            let layouts: Vec<_> = layouts.iter().take(1 + asks as usize).collect();
+            let layouts = [&pools.cut[at].0, &asked].map(JsValue::from);
+            let layouts: Vec<_> = layouts.iter().take(1 + wgsl::ASKS[at] as usize).collect();
             let d = obj(&[("bindGroupLayouts", list(&layouts))]);
             let layout = device.create_pipeline_layout(d.unchecked_ref());
-            // Until plants grow, a picture has none.
-            let when = if name == "grow" { When::Rest } else { When::First };
-            orders.push((when, Order::new(name, move || {
+            let order = Order::new(name, move || {
                 let m = module(code.into());
                 let d = obj(&[
                     ("layout", layout.into()),
                     ("compute", obj(&[("module", (&m).into())]).into()),
                 ]);
+                if when == When::Better {
+                    set(&d, SPARE, &true.into());
+                }
                 let p = device.create_compute_pipeline_async(d.unchecked_ref());
                 (p.unchecked_into(), m)
-            })));
+            });
+            (when, order)
+        };
+        // Where a helper makes them, the first pictures have shorter ones of their own.
+        let mut firsts = making.is_aside().then(|| wgsl::first_steps(&pools.sizes)).into_iter().flatten().peekable();
+        let mut betters = Vec::new();
+        for (at, (name, code)) in wgsl::cut_steps(&pools.sizes).into_iter().enumerate() {
+            if let Some((_, name, short)) = firsts.next_if(|f| f.0 == at) {
+                orders.push(step(at, format!("{name} of the first pictures"), short, When::First));
+                betters.push((at, step(at, name.into(), code, When::Better)));
+                continue;
+            }
+            // Until plants grow, a picture has none.
+            let when = if name == "grow" { When::Rest } else { When::First };
+            orders.push(step(at, name.into(), code, when));
         }
         let cut = orders.len();
         let has_early = making.is_aside() && gpu.setup.floors;
@@ -2189,7 +2209,7 @@ impl Engine {
         let when = if making.is_aside() { When::Rest } else { When::First };
         orders.push((when, Order::new("final colours", over(wgsl::TONE.into(), &tone_layout, &gpu.canvas_format))));
         if making.is_aside() {
-            orders.push((When::First, Order::new("first colours", over(wgsl::first_tone(), &tone_layout, &gpu.canvas_format))));
+            orders.push((When::First, Order::new("first colours", over(wgsl::first_tone(gpu.setup.samples), &tone_layout, &gpu.canvas_format))));
         }
         let is_small = gpu.setup.sky_smaller > 1;
         if is_small {
@@ -2222,11 +2242,18 @@ impl Engine {
             }
         }
 
+        // After all that one sees come in, and before what finds out what is hidden (`Cover`), for which they are.
+        let whole_ones: Vec<usize> = betters.iter().map(|b| b.0).collect();
+        orders.extend(betters.into_iter().map(|b| b.1));
+
         let trunks = if Trunks::fit(pools) { Trunks::PIPELINES } else { 0 };
         let all = orders.len() + Cover::pipelines(gpu) + trunks;
         let mut steps = making.make(orders, 0, all).await?;
+        let betters = steps.split_off(steps.len() - whole_ones.len());
         let mut done = steps.split_off(cut + early);
         let early = steps.split_off(cut);
+        let mut first_cut = vec![Later::default(); cut];
+        whole_ones.into_iter().zip(betters).for_each(|(at, whole)| first_cut[at] = std::mem::replace(&mut steps[at], whole));
         let culls = two.then(|| [done.pop(), done.pop()].map(|p| p.expect_throw("cull"))).map(|[second, first]| [first, second]);
         let warp = done.pop_if(|_| between);
         let small_sky = done.pop_if(|_| is_small);
@@ -2254,6 +2281,7 @@ impl Engine {
             pipeline_layout,
             asked,
             cut: steps,
+            first_cut,
             baked,
             early,
             cuts: gpu.setup.floors,

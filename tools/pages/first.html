@@ -19,11 +19,13 @@
     history.replaceState(history.state, "", link);
   }
   // Once only, so a browser that refuses doesn't reload for ever. Where storage is refused, the window's
-  // name lives through a load as well.
+  // name lives through a load as well. The mark says when, and it counts only until a page has had shared memory (`loading.js`
+  // writes that down): then the service worker was lost later, and it may try again. That page can't take the mark away itself:
+  // Chrome gives it a copy of the tab's storage, and what comes after it sees the old one (measured with Chrome 159).
   const tried = "isolated-by-reload";
   const mark = {
-    get: () => { try { return !!sessionStorage.getItem(tried); } catch { return window.name === tried; } },
-    set: () => { try { sessionStorage.setItem(tried, "1"); } catch { window.name = tried; } },
+    get: () => { try { return Number(sessionStorage.getItem(tried)) > Number(localStorage.getItem("isolated-at")); } catch { return window.name === tried; } },
+    set: () => { try { sessionStorage.setItem(tried, String(Date.now())); } catch { window.name = tried; } },
     clear: () => { try { sessionStorage.removeItem(tried); } catch { if (window.name === tried) window.name = ""; } },
   };
   /** What stands here while the server refuses to send more: `wait.html`. */

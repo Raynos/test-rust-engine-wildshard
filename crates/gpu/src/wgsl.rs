@@ -23,6 +23,9 @@ const CUT_PAGES: &str = include_str!("wgsl/cut_pages.wgsl");
 const CUT_COPIES: &str = include_str!("wgsl/cut_copies.wgsl");
 const CUT_PARTS: &str = include_str!("wgsl/cut_parts.wgsl");
 const HIDDEN: &str = include_str!("wgsl/hidden.wgsl");
+const HIDDEN_POINTS: &str = include_str!("wgsl/hidden_points.wgsl");
+const HIDES_NOTHING: &str = include_str!("wgsl/hides_nothing.wgsl");
+const HIDES_NO_POINTS: &str = include_str!("wgsl/hides_no_points.wgsl");
 const PASSES: &str = include_str!("wgsl/passes.wgsl");
 const COVER: &str = include_str!("wgsl/cover.wgsl");
 const TRUNKS: &str = include_str!("wgsl/trunks.wgsl");
@@ -43,12 +46,14 @@ pub const TONE: &str = concat!(
     include_str!("wgsl/tone.wgsl")
 );
 /// Of `TONE` only what a picture needs that is as large as the screen and has no test tool in it: a phone makes it sooner.
-/// Until the whole one is there. In such a picture both give the same colours.
-pub fn first_tone() -> String {
+/// Until the whole one is there. In such a picture both give the same colours. `samples` of a pixel: with one there is no edge where
+/// two spaces are mixed, so each pixel says its own look, and nobody asks those beside it.
+pub fn first_tone(samples: u32) -> String {
     let (mut out, mut is_out) = (String::with_capacity(TONE.len()), false);
     for line in TONE.split_inclusive('\n') {
         match line.trim() {
             "//@LATER" => is_out = true,
+            "//@SAMPLES" => is_out = samples == 1,
             "//@FIRST" => is_out = false,
             _ if is_out => {}
             _ => out.push_str(line),
@@ -470,6 +475,19 @@ pub(crate) const FILL_ROW: &str = "const FILL_ROW = 4096u;\n";
 /// compute shader: pages, copies of models, their parts, plants, clusters, what to do if not all
 /// fits, sizes of the draw lists, the order in them, indices. The first five may run twice.
 pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11] {
+    steps(sizes, [HIDDEN, HIDDEN_POINTS])
+}
+
+/// Those of `cut_steps` that ask what is hidden and without which there is no picture, each with its place there, but without that
+/// question: what answers it isn't made yet when the first pictures are drawn. A phone makes them in half the time. They read and
+/// write the same as the whole ones, and where `Frame::soft` says that nothing is hidden, what they do is the same too.
+pub fn first_steps(sizes: &crate::rows::PoolSizes) -> [(usize, &'static str, String); 3] {
+    let mut all = steps(sizes, [HIDES_NOTHING, HIDES_NO_POINTS]).map(Some);
+    [0, 1, 4].map(|at| all[at].take().map(|(name, code)| (at, name, code)).expect("each once"))
+}
+
+/// `hides`: the texts that say what is hidden, for balls and for the points of a cluster.
+fn steps(sizes: &crate::rows::PoolSizes, [hidden, points]: [&str; 2]) -> [(&'static str, String); 11] {
     let sizes = format!(
         "const INDICES = {}u;\nconst SEEN = {}u;\nconst PLACED = {}u;\n\
          const SPOTS = {}u;\nconst CHORES = {}u;\n{FILL_ROW}",
@@ -478,11 +496,11 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
     [
         (
             "main",
-            format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
+            format!("{WORLD}{CUT}{hidden}{CELL_TABLE}{OFFER}{CUT_PAGES}"),
         ),
         (
             "place",
-            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{CUT_COPIES}"),
+            format!("{WORLD}{HELPERS}{CUT}{hidden}{CELL_TABLE}{CUT_COPIES}"),
         ),
         (
             "choose",
@@ -490,9 +508,9 @@ pub fn cut_steps(sizes: &crate::rows::PoolSizes) -> [(&'static str, String); 11]
         ),
         (
             "grow",
-            format!("{WORLD}{HELPERS}{CUT}{HIDDEN}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
+            format!("{WORLD}{HELPERS}{CUT}{hidden}{CELL_TABLE}{OFFER}{PLANT}{GROW}"),
         ),
-        ("cull", format!("{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{CULL}")),
+        ("cull", format!("{WORLD}{CUT}{hidden}{points}{CELL_TABLE}{CULL}")),
         ("crowd", format!("{sizes}{WORLD}{CUT}{CROWD}")),
         ("share", format!("{sizes}{WORLD}{CUT}{SHARE}")),
         ("sheets", format!("{WORLD}{CUT}{IN_ORDER}")),
@@ -507,7 +525,7 @@ pub fn cull_in_two(sizes: &crate::rows::PoolSizes) -> [String; 2] {
     let key = "  let name = ws_key(placed.cluster, inst);\n";
     let first = format!("{key}  if ((c.flags & SEE_THROUGH) != 0u || !ws_has(ws_showed(), name)) {{ return; }}\n");
     let second = "  ws_put(ws_shows_now(), name);\n  if ((c.flags & SEE_THROUGH) == 0u && ws_has(DRAWN, name)) { return; }\n";
-    let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
+    let whole = format!("const INDICES = {}u;\n{WORLD}{CUT}{HIDDEN}{HIDDEN_POINTS}{CELL_TABLE}{PASSES}{CULL}", sizes.indices).replacen("  //@names\n", "  names: array<atomic<u32>>,\n", 1);
     [
         whole
             .replacen("const ASKS = true;", "const ASKS = false;", 1)
@@ -701,7 +719,8 @@ pub fn own() -> Vec<Own> {
     put("pyramid".into(), PYRAMID.into(), Painter::Pyramid);
     put("bloom".into(), BLOOM.into(), Painter::Glow);
     put("tone".into(), TONE.into(), Painter::Tone);
-    put("tone of the first pictures".into(), first_tone(), Painter::Tone);
+    put("tone of the first pictures".into(), first_tone(4), Painter::Tone);
+    put("tone of the first pictures, one sample a pixel".into(), first_tone(1), Painter::Tone);
     for (pools, sizes) in [
         ("large", PoolSizes::LAPTOP),
         ("middle", PoolSizes::MIDDLE),
@@ -712,6 +731,9 @@ pub fn own() -> Vec<Own> {
     ] {
         for (step, code) in cut_steps(&sizes) {
             put(format!("{step}, {pools} pools"), code, Painter::Cut);
+        }
+        for (_, step, code) in first_steps(&sizes) {
+            put(format!("{step} of the first pictures, {pools} pools"), code, Painter::Cut);
         }
     }
     let [first, second] = cull_in_two(&PoolSizes::LAPTOP);
@@ -724,6 +746,23 @@ pub fn own() -> Vec<Own> {
     let two: Vec<_> = two.collect();
     all.extend(two);
     all
+}
+
+/// Lines that are there for the shadow picture, each with what stands there for a page that never draws one: `Setup::sunless`.
+/// `ws_sun` in entry.wgsl begins to read it at the first and ends at the second, and all between becomes a comment. By the third
+/// the step `fill` would list triangles for it. The lines have no mark of their own, so what a zone's cook has made stays as it is.
+pub const SUN_READ: [(&str, &str); 3] = [
+    (
+        "  if (to_sun.w == 0.0 || (u32(look) & 1u) == 0u || distance(own_sun, to_sun.xyz) > 1e-4) { return baked; }\n",
+        "  return baked;   /*\n",
+    ),
+    ("  return mix(sun / 16.0, baked, part);\n", "  */\n"),
+    ("  let any_order = ws_frame.soft.w < 0.0;\n", "  let any_order = false;\n"),
+];
+
+/// The same text without a shadow picture. The page does it with its own strings.
+pub fn without_sun(code: &str) -> String {
+    SUN_READ.iter().fold(code.to_string(), |code, (from, to)| code.replacen(from, to, 1))
 }
 
 /// What stands in front of a module with half floats, and the line of entry.wgsl that they change.
@@ -759,6 +798,35 @@ mod tests {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(code)));
         module
+    }
+
+    /// Whatever a phone draws the world with does without the shadow picture, a zone's own shaders too.
+    #[test]
+    fn a_phone_reads_no_shadow_picture() {
+        let zone = [shader("sea", true), shader("wood", false)];
+        let alphas = [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add];
+        let zones = alphas.iter().map(|&a| (format!("a zone's group, {a:?}"), group(&zone, a)));
+        let more = [("a zone's sky".to_string(), sky(Some(&zone[1])))];
+        let mut had = 0;
+        for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
+            let less = without_sun(&code);
+            let (reads, lists) = (code.contains("(ws_sun_picture, "), code.contains("\nfn fill("));
+            assert_eq!(SUN_READ.map(|(from, _)| code.matches(from).count()), [reads, reads, lists].map(usize::from), "{name}");
+            if less == code {
+                continue;
+            }
+            had += 1;
+            let module = check(&less);
+            let info = module_info(&module);
+            for (h, v) in module.global_variables.iter() {
+                let is_suns = v.name.as_ref().is_some_and(|n| n.starts_with("ws_sun_"));
+                let used = (0..module.entry_points.len()).any(|i| !info.get_entry_point(i)[h].is_empty());
+                assert!(!is_suns || !used, "{name} still reads {:?}", v.name);
+            }
+        }
+        assert!(had > 12, "{had}");
+        // What a leaf gets of the sun stands before it, and stays.
+        assert!(without_sun(&group(&[], Alpha::Solid)).split("/*").next().unwrap().contains("if (ws_in_crown) { baked = min("));
     }
 
     /// A look that keeps its picture, and the painted look without one, which must not pay for it.
@@ -990,12 +1058,33 @@ mod tests {
         {
             assert_eq!(code.contains("fn ws_hidden("), asks, "{entry}");
         }
+        let whole = cut_steps(&crate::rows::PoolSizes::IPHONE);
+        for (at, name, code) in first_steps(&crate::rows::PoolSizes::IPHONE) {
+            // The first pictures' own are the same step, need the same, and never look at what hides.
+            assert_eq!((whole[at].0, ASKS[at]), (name, true));
+            let ([first, all], used) = ([&code, &whole[at].1].map(|c| check(c)), |module: &naga::Module| {
+                let info = module_info(module);
+                let used = |h: naga::Handle<naga::GlobalVariable>| !info.get_entry_point(0)[h].is_empty();
+                let of = |v: &naga::GlobalVariable| v.binding.as_ref().map(|b| (b.group, b.binding));
+                module.global_variables.iter().filter(|(h, _)| used(*h)).filter_map(|(_, v)| of(v)).collect::<std::collections::BTreeSet<_>>()
+            });
+            let mut all = used(&all);
+            assert!(all.remove(&(1, 0)), "{name} asks the picture of what hides");
+            assert_eq!(used(&first), all, "{name}");
+            assert_eq!(first.entry_points[0].name, name);
+        }
         for code in [cover(), cover_draw(), trunks(), PYRAMID.into()] {
             check(&code);
         }
         check(TONE);
-        check(&first_tone());
-        assert!(!first_tone().contains("ws_scaled") && first_tone().contains("ws_edged"));
+        for samples in [1, 4] {
+            let first = first_tone(samples);
+            check(&first);
+            assert!(!first.contains("ws_scaled") && first.contains("ws_edged"));
+            // Neither asks the pixels beside its own for their look but where edges are mixed.
+            assert_eq!(first.contains("const beside"), samples > 1);
+            assert_eq!(first.contains("ws_nearest_look(here)"), samples > 1);
+        }
         check(BLOOM);
     }
 
@@ -1098,7 +1187,7 @@ mod tests {
     fn every_shader_of_the_engine_becomes_a_pipeline() {
         let all = own();
         let one = all.iter().filter(|o| !o.name.ends_with("pages in two")).count();
-        assert_eq!(one, 99, "a text more or less than before: is every one that the engine makes a module of in `own`?");
+        assert_eq!(one, 118, "a text more or less than before: is every one that the engine makes a module of in `own`?");
         for Own { name, code, given, .. } in all {
             pipeline(&code, given).unwrap_or_else(|e| panic!("{name}: {e}"));
         }

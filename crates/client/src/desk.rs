@@ -151,6 +151,11 @@ impl<Q: Clone> Desk<Q> {
         self.open.insert(q.key, q);
     }
 
+    /// It has to wait until others have gone.
+    pub fn is_later(&self, key: Key) -> bool {
+        self.later.iter().any(|q| q.key == key)
+    }
+
     /// The most urgent question that waits, if there is room for it now. It is open from then on.
     pub fn take_next(&mut self) -> Option<Q> {
         let ranks = self.later.iter().enumerate();
