@@ -25,12 +25,12 @@ const PLANKS = { flag: 4, row: 0.3, joint: 0.012, spread: 0.36, jointShade: 0.6 
 
 /** So many corners back an equal one is looked for: far enough for one thing, and too near for two that only touch. */
 const BACK = 400;
-/** From so many metres for each metre of its size a thing is under 11 pixels large, on the tallest picture that counts, and leaves. In their shard small things leave
- *  much sooner. What would stay past `LARGE` never leaves: it gets coarser with the plot. */
-const LEAVES = 150, LARGE = 900;
+/** From `THINS` metres for each metre of its size a thing is under 12 pixels large, on the tallest picture that counts: from there one after the other leaves, and at
+ *  `LEAVES` the last. In their shard small things leave much sooner. What would stay past `LARGE` never leaves: it gets coarser with the plot. */
+const THINS = 145, LEAVES = 190, LARGE = 1100;
 function leaves(m: InstancedMesh): void {
   m.geometry.computeBoundingSphere(); const at = new Matrix4(); let most = 0; for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, at); most = Math.max(most, at.getMaxScaleOnAxis()); }
-  const gone = Math.max(60, Math.round(2 * m.geometry.boundingSphere!.radius * most * LEAVES)); if (gone <= LARGE) far(m, 'none', { gone, thin: Math.round(gone * 0.7) });
+  const gone = Math.max(60, Math.round(2 * m.geometry.boundingSphere!.radius * most * LEAVES)); if (gone <= LARGE) far(m, 'none', { gone, thin: Math.round((gone * THINS) / LEAVES) });
 }
 /** What the builder draws itself, a fence or a bridge, is stored once as well. Longer runs, such as a row of fences, would hide the single fence. */
 const SHARED = { shade: 0.2, most: 500 };

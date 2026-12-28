@@ -66,3 +66,10 @@ test('the pack holds the thing once, with its places and tints', async () => {
   const tints = [...open.f32(open.pack.instances[0].tint!, 4)];
   assert.ok(Math.max(...tints) <= 1.0001 && Math.min(...tints) < .6, 'the brightest copy has tint 1, since the engine keeps no more');
 });
+
+test('with a limit the single thing is found, not the row it stands in', () => {
+  // Three rows of four lamps each, all rows alike.
+  const row = (x: number): THREE.BufferGeometry[] => [0, 4, 8, 12].flatMap((z) => lamp(place(x, z))), size = lamp(place(0, 0)).reduce((s, g) => s + g.index!.count / 3, 0);
+  const made = (most?: number): ReturnType<typeof shareRepeats> => { const root = new THREE.Group(); root.add(new THREE.Mesh(mergeGeometries([...row(0), ...row(20), ...row(40)]), material)); return shareRepeats(root, most ? { most } : {}); };
+  assert.equal(made().copies, 3, 'the longest run is the row'); assert.equal(made(size).copies, 12); assert.equal(made(size).after, size);
+});
