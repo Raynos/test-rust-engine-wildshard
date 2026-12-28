@@ -35,6 +35,10 @@ pub(crate) const QUERY_RESOLVE: u32 = 0x200;
 pub struct Pools {
     pub sizes: PoolSizes,
     queue: web_sys::GpuQueue,
+    names: crate::device::Names,
+    /// The next write into the whole picture and into the numbers is the first into a new texture.
+    new_whole: Cell<bool>,
+    new_numbers: Cell<bool>,
     /// Bytes sent to the card so far.
     written: Cell<f64>,
     writes: Cell<f64>,
@@ -208,11 +212,13 @@ fn crowd_with(ground: &Ground, layout: &GpuBindGroupLayout, parts: &[(u32, JsVal
     let parts: Vec<_> = all.filter(|p| of_world.has(p.0)).collect();
     ground.bind(layout, parts)
 }
+const NUMBERS_NAME: &str = "tiles of numbers";
+const WHOLE_NAME: &str = "a whole picture of numbers";
 /// A pool for tiles of numbers, and how shaders see it.
-fn numbers_of(gpu: &Gpu, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String> {
+fn numbers_of(gpu: &Gpu, label: &str, size: [u32; 3]) -> Result<(GpuTexture, JsValue), String> {
     let [w, h, layers] = size.map(JsValue::from);
     let d = obj(&[
-        ("label", "tiles of numbers".into()),
+        ("label", label.into()),
         ("size", Array::of3(&w, &h, &layers).into()),
         ("format", "r8unorm".into()),
         ("usage", (0x1 | 0x2 | 0x4).into()), // COPY_SRC | COPY_DST | TEXTURE_BINDING
@@ -373,7 +379,7 @@ impl Pools {
         }
         let sampler = gpu.device.create_sampler_with_descriptor(d.unchecked_ref());
         // One texel, until a zone brings numbers.
-        let (_, no_numbers) = numbers_of(gpu, [1; 3])?;
+        let (_, no_numbers) = numbers_of(gpu, "no numbers", [1; 3])?;
 
         // Room for the sky's picture, and for the mirror, which `ws_screen` will read. The layout
         // is part of every compiled shader, so it has to hold them from the start.
@@ -459,6 +465,9 @@ impl Pools {
         Ok(Pools {
             sizes,
             queue: gpu.queue.clone(),
+            names: gpu.names(),
+            new_whole: Cell::default(),
+            new_numbers: Cell::default(),
             written: Cell::default(),
             writes: Cell::default(),
             nothing: RefCell::default(),
@@ -549,7 +558,9 @@ impl Pools {
         if self.numbers_room >= room {
             return Ok(());
         }
-        let (texture, view) = numbers_of(gpu, [512, 256, room.div_ceil(TILES_PER_LAYER)])?;
+        let size = [512, 256, room.div_ceil(TILES_PER_LAYER)];
+        let (texture, view) = self.names.by(NUMBERS_NAME, || numbers_of(gpu, NUMBERS_NAME, size))?;
+        self.new_numbers.set(true);
         if let Some((_, old)) = &self.numbers {
             set(&self.tile_origin, "x", &0.into());
             set(&self.tile_origin, "y", &0.into());
@@ -589,13 +600,17 @@ impl Pools {
         self.drop_whole();
         let size = [tiles[0] * TILE_ADDS / 4, tiles[1] * TILE_ADDS];
         let d = obj(&[
-            ("label", "a whole picture of numbers".into()),
+            ("label", WHOLE_NAME.into()),
             ("size", Array::of2(&size[0].into(), &size[1].into()).into()),
             ("format", "rgba8unorm".into()),
             ("usage", (0x2 | 0x4).into()), // COPY_DST | TEXTURE_BINDING
         ]);
-        let made = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
-        let view = made.create_view().map_err(|e| message(&e))?.into();
+        let (made, view) = self.names.by(WHOLE_NAME, || {
+            let made = gpu.device.create_texture(d.unchecked_ref()).map_err(|e| message(&e))?;
+            let view = made.create_view().map_err(|e| message(&e))?.into();
+            Ok::<_, String>((made, view))
+        })?;
+        self.new_whole.set(true);
         self.whole = Some((made, size));
         self.rebind(WHOLE, &view);
         Ok(())
@@ -624,14 +639,15 @@ impl Pools {
         ]);
         let size = Array::of2(&(TILE_ADDS / 4).into(), &TILE_ADDS.into());
         let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
-        let _ = queue.write_texture(to.unchecked_ref(), from, layout.unchecked_ref(), size.unchecked_ref());
+        let write = || queue.write_texture(to.unchecked_ref(), from, layout.unchecked_ref(), size.unchecked_ref());
+        let _ = if self.new_whole.take() { self.names.by(WHOLE_NAME, write) } else { write() };
     }
 
     /// The picture of a zone's floors, `format::coder::floor::Floor::blocks`. Does nothing without `Setup::floors`.
     pub fn write_floor(&self, layer: u32, blocks: &[u8]) {
         if let Some(f) = &self.floors {
             self.count(blocks.len());
-            f.write(&self.queue, layer, blocks);
+            self.names.by("floors", || f.write(&self.queue, layer, blocks));
         }
     }
 
@@ -639,7 +655,7 @@ impl Pools {
     pub fn write_grain(&self, tile: u32, texels: &[u8]) {
         if let Some(f) = &self.floors {
             self.count(texels.len());
-            f.write_grain(&self.queue, tile, texels);
+            self.names.by("grain", || f.write_grain(&self.queue, tile, texels));
         }
     }
 
@@ -742,12 +758,11 @@ impl Pools {
         self.aim_tile(slot, 0);
         set(&self.numbers_layout, "offset", &at.into());
         let queue = self.queue.unchecked_ref::<crate::js::FrameQueue>();
-        let _ = queue.write_texture(
-            to.unchecked_ref(),
-            from,
-            self.numbers_layout.unchecked_ref(),
-            self.tile_size.unchecked_ref(),
-        );
+        let write = || {
+            let (lies, size) = (self.numbers_layout.unchecked_ref(), self.tile_size.unchecked_ref());
+            queue.write_texture(to.unchecked_ref(), from, lies, size)
+        };
+        let _ = if self.new_numbers.take() { self.names.by(NUMBERS_NAME, write) } else { write() };
     }
 
     fn aim_tile(&self, slot: u32, at: u32) {

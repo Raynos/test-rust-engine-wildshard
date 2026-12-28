@@ -872,10 +872,10 @@ mod card {
                 ("maxAnisotropy", 4.into()),
             ]);
             let sheet = match &lite {
-                Some((l, _)) => blocks_of(&t, &queue, &l.head, sheet, blocks)?,
+                Some((l, _)) => t.names.by("picture of bodies", || blocks_of(&t, &queue, &l.head, sheet, blocks))?,
                 None => {
                     let bind = |view| t.bind(&looks_layout, &[view, smooth.clone()]);
-                    picture((&t.device, &queue), &sheet, &halve, bind).await?
+                    picture((&t, &queue, "picture of bodies"), &sheet, &halve, bind).await?
                 }
             };
             let view: JsValue = sheet.create_view().map_err(|e| message(&e))?.into();

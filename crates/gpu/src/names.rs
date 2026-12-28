@@ -121,10 +121,8 @@ mod card {
                 ("mipLevelCount", LEVELS.into()),
                 ("usage", (TEXTURE_COPY_DST | SAMPLED).into()),
             ]);
-            let picture = t
-                .device
-                .create_texture(d.unchecked_ref())
-                .map_err(|e| message(&e))?;
+            let made = t.names.by("names", || t.device.create_texture(d.unchecked_ref()));
+            let picture = made.map_err(|e| message(&e))?;
             let seen = picture.create_view().map_err(|e| message(&e))?;
             let smooth = t.sampler(&[("mipmapFilter", "linear".into())]);
             let [world, own] = [0, 1].map(|n| t.layout(&Painter::Names.group("", false, n)));
@@ -184,7 +182,8 @@ mod card {
                 ]);
                 let lies = obj(&[("bytesPerRow", (wide * 2).into())]);
                 let size: Object = Array::of2(&wide.into(), &high.into()).unchecked_into();
-                let _ = queue.write_texture(&to, &Uint8Array::from(&bytes[..]), &lies, &size);
+                let write = || queue.write_texture(&to, &Uint8Array::from(&bytes[..]), &lies, &size);
+                let _ = gpu.names().by("names", write);
             }
         }
 

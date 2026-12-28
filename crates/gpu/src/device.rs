@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use js_sys::{JsString, Object};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
 
 use crate::js::{get, list, message, now_ms, obj, set};
@@ -95,6 +95,35 @@ pub fn is_hidden() -> bool {
 /// From now on `hidden` says so.
 pub fn hides(hidden: impl Fn() -> bool + 'static) {
     HIDDEN.set(Some(Box::new(hidden)));
+}
+
+/// Whoever says by name what the card refuses. The browser's own words name nothing: "destination texture is not valid".
+#[derive(Clone)]
+pub(crate) struct Names {
+    device: GpuDevice,
+    errors: Rc<RefCell<ErrorLog>>,
+}
+impl Names {
+    /// Does it, and writes the name before whatever the card says about it. The world goes on meanwhile.
+    pub fn by<T>(&self, name: &'static str, job: impl FnOnce() -> T) -> T {
+        self.device.push_error_scope(GpuErrorFilter::Validation);
+        self.device.push_error_scope(GpuErrorFilter::OutOfMemory);
+        let done = job();
+        let answers = [self.device.pop_error_scope(), self.device.pop_error_scope()];
+        let errors = self.errors.clone();
+        spawn_local(async move {
+            for answer in answers {
+                // A card that is lost gives no answer, and says so elsewhere.
+                if let Ok(e) = JsFuture::from(answer).await
+                    && !e.is_null()
+                    && !e.is_undefined()
+                {
+                    errors.borrow_mut().add(format!("{name}: {}", message(&e)));
+                }
+            }
+        });
+        done
+    }
 }
 
 /// Settles once the page isn't hidden, see `is_hidden`.
@@ -496,6 +525,10 @@ impl Gpu {
             errors: errors.clone(),
             made: Made::default(),
         })
+    }
+
+    pub(crate) fn names(&self) -> Names {
+        Names { device: self.device.clone(), errors: self.errors.clone() }
     }
 
     /// From here to `had_room`, note whether the card has memory for what is made.

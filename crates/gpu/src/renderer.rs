@@ -906,7 +906,8 @@ impl Renderer {
         ]);
         let queue = self.gpu.queue.unchecked_ref::<crate::js::FrameQueue>();
         let table = js_sys::Uint8Array::from(table);
-        if let Err(e) = queue.write_texture(&to, &table, &layout, &grade_size(1)) {
+        let write = || queue.write_texture(&to, &table, &layout, &grade_size(1));
+        if let Err(e) = self.gpu.names().by("grades", write) {
             self.gpu.errors.borrow_mut().add(message(&e));
         }
     }

@@ -499,6 +499,8 @@ mod card {
         /// The format of the light that is drawn to, and samples of a pixel.
         pub light: &'static str,
         pub samples: u32,
+        /// For what is made while somebody plays: a refusal says which one it was.
+        pub names: crate::device::Names,
         texts: crate::device::Texts,
         made: crate::device::Made,
     }
@@ -508,6 +510,7 @@ mod card {
                 device: gpu.device.clone(),
                 light: gpu.light_format,
                 samples: gpu.setup.samples,
+                names: gpu.names(),
                 texts: gpu.texts(),
                 made: gpu.made.clone(),
             }
@@ -720,7 +723,7 @@ mod card {
                 ("maxAnisotropy", 4.into()),
             ]);
             let nearer = t.sampler(&[("compare", "less-equal".into())]);
-            let to = (&tools.make.device, &tools.queue);
+            let to = (&tools.make, &tools.queue, "hero's picture");
             let picture = picture(to, &file[hero.picture.clone()], &halve, |view| {
                 t.bind(&halve_layout, &[view, smooth.clone()])
             })
@@ -1039,7 +1042,7 @@ mod card {
     /// The WebP on the card, with all its smaller sizes. Its alpha says where paint goes and not how clear
     /// it is, so nothing may multiply the colours by it.
     pub(crate) async fn picture(
-        (device, queue): (&GpuDevice, &web_sys::GpuQueue),
+        (make, queue, name): (&Maker, &web_sys::GpuQueue, &'static str),
         webp: &[u8],
         halve: &GpuRenderPipeline,
         bind: impl Fn(JsValue) -> GpuBindGroup,
@@ -1065,20 +1068,20 @@ mod card {
         let mips = w.min(h).ilog2().min(7) + 1;
         let size = Array::of2(&w.into(), &h.into());
         let d = obj(&[
-            ("label", "hero's picture".into()),
+            ("label", name.into()),
             ("size", (&size).into()),
             ("mipLevelCount", mips.into()),
             ("format", PICTURE.into()),
             ("usage", (SAMPLED | DRAWN_TO | PICTURE_COPY_DST).into()),
         ]);
-        let picture = device
-            .create_texture(d.unchecked_ref())
-            .map_err(text)?;
-        let to = obj(&[("texture", (&picture).into())]);
-        queue
-            .unchecked_ref::<FrameQueue>()
-            .copy_picture(&obj(&[("source", bitmap)]), &to, &size)
-            .map_err(text)?;
+        let device = &make.device;
+        // Safari may write it as numbers, and then a refusal speaks of `writeTexture`.
+        let picture = make.names.by(name, || {
+            let picture = device.create_texture(d.unchecked_ref()).map_err(text)?;
+            let to = obj(&[("texture", (&picture).into())]);
+            let copied = queue.unchecked_ref::<FrameQueue>().copy_picture(&obj(&[("source", bitmap)]), &to, &size);
+            copied.map_err(text).map(|_| picture)
+        })?;
         let encoder = device.create_command_encoder();
         let mip = |n: u32| -> Result<JsValue, String> {
             let d = obj(&[("baseMipLevel", n.into()), ("mipLevelCount", 1.into())]);

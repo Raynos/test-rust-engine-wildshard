@@ -46,12 +46,12 @@ const fill = (d, entries) => once(filled, entries, () => {
   const { TEXTURE_BINDING, STORAGE_BINDING, RENDER_ATTACHMENT } = GPUTextureUsage;
   const resource = ({ buffer, sampler, texture, storageTexture }) => {
     // What a step writes is the largest of a fixed size: `Lists` in cut.wgsl has 133 KB.
-    if (buffer) return { buffer: d.createBuffer({ size: buffer.type === "storage" ? 262_144 : 65536, usage: buffer.type?.includes("storage") ? GPUBufferUsage.STORAGE : GPUBufferUsage.UNIFORM }) };
+    if (buffer) return { buffer: d.createBuffer({ label: "maker's zeros", size: buffer.type === "storage" ? 262_144 : 65536, usage: buffer.type?.includes("storage") ? GPUBufferUsage.STORAGE : GPUBufferUsage.UNIFORM }) };
     if (sampler) return d.createSampler(sampler.type === "comparison" ? { compare: "less" } : sampler.type === "non-filtering" ? {} : { magFilter: "linear", minFilter: "linear" });
     const { viewDimension: dimension = "2d", sampleType = "float", format, multisampled } = texture ?? storageTexture;
     const is = format ?? { depth: "depth32float", uint: "r32uint", sint: "r32sint", "unfilterable-float": "r32float" }[sampleType] ?? "rgba8unorm";
     const usage = storageTexture ? STORAGE_BINDING : TEXTURE_BINDING | (multisampled || sampleType === "depth" ? RENDER_ATTACHMENT : 0);
-    return d.createTexture({ size: [4, 4, dimension.startsWith("cube") ? 6 : 1], format: is, usage, dimension: dimension === "3d" ? "3d" : "2d", sampleCount: multisampled ? 4 : 1 })
+    return d.createTexture({ label: "maker's empty picture", size: [4, 4, dimension.startsWith("cube") ? 6 : 1], format: is, usage, dimension: dimension === "3d" ? "3d" : "2d", sampleCount: multisampled ? 4 : 1 })
       .createView({ dimension });
   };
   return d.createBindGroup({ layout: group(d, entries), entries: JSON.parse(entries).map((e) => ({ binding: e.binding, resource: resource(e) })) });
@@ -74,7 +74,7 @@ async function run(d, pipeline, layout) {
 
 /** One triangle on a picture of 16 x 16 that nobody sees. */
 async function draw(d, pipeline, { vertex, fragment, depthStencil, multisample }, layout) {
-  const picture = (format) => d.createTexture({ size: [16, 16], format, usage: GPUTextureUsage.RENDER_ATTACHMENT, sampleCount: multisample?.count ?? 1 });
+  const picture = (format) => d.createTexture({ label: "maker's picture nobody sees", size: [16, 16], format, usage: GPUTextureUsage.RENDER_ATTACHMENT, sampleCount: multisample?.count ?? 1 });
   const made = [], view = (format) => { made.push(picture(format)); return made.at(-1).createView(); };
   const encoder = d.createCommandEncoder(), pass = encoder.beginRenderPass({
     colorAttachments: (fragment?.targets ?? []).map((t) => ({ view: view(t.format), loadOp: "clear", storeOp: "discard" })),
@@ -82,7 +82,7 @@ async function draw(d, pipeline, { vertex, fragment, depthStencil, multisample }
   });
   pass.setPipeline(pipeline);
   layout.forEach((entries, i) => pass.setBindGroup(i, fill(d, entries)));
-  const corners = () => d.createBuffer({ size: 65536, usage: GPUBufferUsage.VERTEX });
+  const corners = () => d.createBuffer({ label: "maker's corners", size: 65536, usage: GPUBufferUsage.VERTEX });
   (vertex.buffers ?? []).forEach((b, i) => { if (b) pass.setVertexBuffer(i, once(filled, `corners ${i}`, corners)); });
   pass.draw(3);
   pass.end();
