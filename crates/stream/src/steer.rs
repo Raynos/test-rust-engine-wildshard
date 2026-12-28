@@ -2215,6 +2215,36 @@ mod tests {
         }
     }
 
+    /// Whoever stands still for a while gets no other quality any more, and that would have woken everybody. Shared out
+    /// otherwise, the same quality still means another reach for each part. Whoever has slept through it does something new
+    /// when all are woken once more.
+    #[test]
+    fn nobody_sleeps_on_when_detail_is_shared_anew() {
+        let world = heavy();
+        // Two pools that are too small for all of it.
+        for limit in [2_300, 2_550] {
+            let mut rig = visit(&world, limit);
+            let rest = |rig: &mut crate::sim::flight::Rig, seconds: u32| {
+                for _ in 0..seconds * 120 {
+                    stand(rig, 0.0, false);
+                }
+                rig.check().unwrap();
+                let s = &rig.brain.stats;
+                assert_eq!((s.queued, s.in_flight), (0, 0), "it isn't at rest after {seconds} s");
+                (s.quality, s.pages_needed, crate::check::off(&rig.brain, 0.5))
+            };
+            let was = rest(&mut rig, 30);
+            rig.brain.open_pages(limit, 0.0);
+            let now = rest(&mut rig, 20);
+            rig.brain.wake(true, true);
+            let woken = rest(&mut rig, 20);
+            let all = format!("{limit} pages: {was:?}, then {now:?}, and all woken {woken:?}");
+            println!("LATE {all}");
+            assert!(was.0 < 1.0 && now.1 != was.1, "nothing is shared otherwise, so this shows nothing: {all}");
+            assert_eq!(now, woken, "some sleep on: {all}");
+        }
+    }
+
     /// Where the pool stays far too small, detail that comes back faster doesn't swing: it comes to rest and stays.
     #[test]
     fn lumps_stay_as_they_are_where_there_is_no_room() {

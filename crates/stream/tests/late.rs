@@ -1,7 +1,6 @@
 //! Pages that aren't there at first (`Config::pages_closed`): none is given out before `Brain::open_pages`, and with them
 //! detail comes that had no room before.
 
-use stream::check;
 use stream::layout::mix;
 use stream::meta::Placement;
 use stream::pos::WorldPos;
@@ -58,40 +57,4 @@ fn closed_pages_are_used_only_once_they_are_open() {
     assert!(u32::from(after) < CLOSED, "nothing uses the new pages");
     let now = rig.brain.stats.quality;
     assert!(now > was * 2.0 && now > 0.5, "detail was {was} and is {now}");
-}
-
-/// Whoever stands still for a while gets no other quality any more, and that would have woken everybody.
-#[test]
-fn nobody_sleeps_on_when_detail_is_shared_anew() {
-    let world = world();
-    let net = Net { bytes_per_s: 200.0e6, latency_s: 0.01, jitter_s: 0.0, segment: 1, ..Net::local() };
-    let at = WorldPos::new(0, 0, [10.0, 30.0, 20.0]);
-    let stand = |rig: &mut Rig, seconds: u32| {
-        for _ in 0..seconds * 120 {
-            rig.frame(at, [0.0; 3], false, &mut |work| work());
-        }
-        rig.check().unwrap();
-        (rig.brain.stats.quality, rig.brain.stats.pages_needed, check::off(&rig.brain, 0.5))
-    };
-    let (mut shared, mut seen) = (0, Vec::new());
-    for closed in [9_000, 8_000, 7_000, 6_000] {
-        let limit = (SLOTS - closed) / 100 * 85;
-        let cfg = Config { page_slots: SLOTS, pages_closed: closed, page_limit: limit, tile_slots: 6000, tile_limit: 5500, back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
-        let mut rig = Rig::new(cfg, net, &world, 1);
-        rig.brain.look([1.0, 0.0, 0.0]);
-        let was = stand(&mut rig, 40);
-        // In a pool that can't even hold the coarsest nobody ever rests, and one with room for all shares nothing out. Neither says
-        // anything here: this test once stood on the first kind and blamed the sleepers for it.
-        if was.2.0 > 0 || was.0 >= 0.5 {
-            seen.push(format!("{closed} closed, not looked at: {was:?}"));
-            continue;
-        }
-        // The same room, shared otherwise.
-        rig.brain.open_pages(limit, 0.0);
-        let now = stand(&mut rig, 10);
-        seen.push(format!("{closed} closed: {was:?}, then {now:?}"));
-        assert_eq!(now.2.0, 0, "some sleep on: {}", seen.join("\n"));
-        shared += u32::from(now.1 != was.1);
-    }
-    assert!(shared > 0, "nothing was shared anew in any of them, so this shows nothing: {}", seen.join("\n"));
 }
