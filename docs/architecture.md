@@ -298,7 +298,8 @@ isn't drawn at all while the tree is there. In the file it is the `thin_from` of
   (cheap_haze.wgsl, `wgsl::with_cheap_haze`): what is all but gone keeps the fog's colour there. Only a zone whose haze leaves less than
   0.002 along its own width gives the sky back, and only for such a one a picture of the sky is painted (`FrameRow::gives_sky`).
 - **Textures:** row 0 is v = 0. The SDK flips pictures as three.js would. UV repeat and
-  offset are baked into the points.
+  offset are baked into the points. In low graphics `ws_tex` reads only the mip that is nearer, where
+  high ones mix two (`wgsl::with_one_mip`): the page changes the text as it makes the shader, so no zone is cooked anew.
 - **Placements** never mirror: every `xf` has a positive determinant, and mirrored copies get
   a mirrored mesh. Front faces are counter-clockwise.
 - **`tint`** multiplies the point colour, and `tint.a` is opacity. A shader sees

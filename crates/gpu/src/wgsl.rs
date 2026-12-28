@@ -837,6 +837,21 @@ pub fn with_cheap_haze(code: &str) -> String {
     HAZE_READ.iter().fold(code.to_string(), |code, (from, to)| code.replacen(from, to, 1))
 }
 
+/// The end of `ws_tex` in shade.wgsl, and what stands there in low graphics: only the mip that is nearer, and no mixing. Each
+/// mip is three reads of a table that wait for each other, before the picture itself.
+pub const TEX_READ: (&str, &str) = (
+    concat!(
+        "  let low = u32(lod);\n  let a = ws_tile(first_mip, mips, flags, at, low);\n  let between = fract(lod);\n",
+        "  if (between < 0.02) { return a; }\n  return mix(a, ws_tile(first_mip, mips, flags, at, low + 1u), between);\n"
+    ),
+    "  return ws_tile(first_mip, mips, flags, at, u32(lod + 0.5));\n",
+);
+
+/// The same text with one mip instead of two. The page does it with its own strings.
+pub fn with_one_mip(code: &str) -> String {
+    code.replacen(TEX_READ.0, TEX_READ.1, 1)
+}
+
 /// The marks round what a zone's shader does in high graphics alone, and what it does in low ones instead. `high()` of
 /// packages/sdk/src/graphics.ts writes them: `/*ws_high*/ this /*ws_low or that*/`, with nothing between them and the text.
 /// To whoever doesn't know them, the cook's own reader and older pages, they are comments, and it is the high text.
@@ -983,6 +998,29 @@ mod tests {
             assert_eq!(format!("{before}{}{gone}{}{after}", HAZE_READ[0].0, HAZE_READ[1].0), code, "{name}");
         }
         assert!(had > 12, "{had}");
+    }
+
+    /// In low graphics whoever reads a texture through `ws_tex` reads one mip of it, and nothing else of the text changes.
+    #[test]
+    fn low_graphics_read_one_mip() {
+        let zone = [shader("sea", true), shader("wood", false)];
+        let alphas = [Alpha::Solid, Alpha::Mask, Alpha::Blend, Alpha::Add];
+        let zones = alphas.iter().map(|&a| (format!("a zone's group, {a:?}"), group(&zone, a)));
+        let more = [("a zone's sky".to_string(), sky(Some(&zone[1]))), ("a zone's look from afar".to_string(), super::far(&[]))];
+        let mut had = 0;
+        for (name, code) in own().into_iter().map(|o| (o.name, o.code)).chain(zones).chain(more) {
+            let has = code.contains("fn ws_tex(") as usize;
+            assert_eq!(code.matches(TEX_READ.0).count(), has, "{name}");
+            let less = with_one_mip(&code);
+            assert_eq!(less.replacen(TEX_READ.1, TEX_READ.0, 1), code, "{name}");
+            if has == 1 {
+                had += 1;
+                check(&less);
+                let body = less.split_once("fn ws_tex(").unwrap().1.split_once("\n}\n").unwrap().0;
+                assert!(body.matches("ws_tile(").count() == 1 && !body.contains("mix("), "{name}");
+            }
+        }
+        assert!(had > 5, "{had}");
     }
 
     /// A zone's shader says what it does in high graphics alone. There its text is the one without any mark, to the byte, in

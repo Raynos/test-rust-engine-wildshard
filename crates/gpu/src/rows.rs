@@ -552,8 +552,8 @@ pub struct Setup {
     /// There is never a shadow picture, so no shader has the code that reads it: `wgsl::without_sun`. On phones: each kind of
     /// picture that a text can read costs Safari time when it makes the shader, whether it is ever read or not.
     pub sunless: bool,
-    /// Low graphics: a cheap haze past a border, `wgsl::with_cheap_haze` and `FrameRow::gives_sky`. And a zone's shaders do without
-    /// what they keep for high ones: `wgsl::for_graphics`.
+    /// Low graphics: a cheap haze past a border, `wgsl::with_cheap_haze` and `FrameRow::gives_sky`. One mip of each texture, not two:
+    /// `wgsl::with_one_mip`. And a zone's shaders do without what they keep for high ones: `wgsl::for_graphics`.
     pub low: bool,
     /// What a pool has beyond `PAGES_AT_FIRST` comes only when somebody needs it: `late.rs`.
     pub late: bool,

@@ -11,7 +11,7 @@ use web_sys::{GpuAdapter, GpuDevice, GpuErrorFilter, GpuQueue, GpuShaderModule};
 use crate::js::{get, list, message, now_ms, obj, set};
 use crate::machine::{self, Ours};
 use crate::rows::{Card, PoolSizes, Setup, TILES_PER_LAYER};
-use crate::wgsl::{HAZE_READ, SUN_READ, stays};
+use crate::wgsl::{HAZE_READ, SUN_READ, TEX_READ, stays};
 use format::zone::Blocks;
 
 const KEPT_ERRORS: usize = 8;
@@ -268,7 +268,7 @@ pub(crate) fn world_module(device: &GpuDevice, texts: Texts, code: JsValue) -> G
     let code = match code.dyn_into::<JsString>() {
         Ok(code) => {
             let code = if texts.sunless { less(code, &SUN_READ) } else { code };
-            let code = if texts.low { less(code, &HAZE_READ) } else { code };
+            let code = if texts.low { less(less(code, &HAZE_READ), &[TEX_READ]) } else { code };
             for_graphics(code, texts.low).into()
         }
         Err(other) => other,
