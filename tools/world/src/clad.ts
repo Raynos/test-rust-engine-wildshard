@@ -149,7 +149,7 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
   return { walls, tufts, first, bare: open.size * CELL * CELL, face: all * CELL * CELL, gone };
 }
 
-export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; /** The middles of the walls that the zone itself has. */ own?: [number, number, number][]; pieces: Piece[]; tuft: number | null; flank?: true;
+export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; /** The middles of the walls that the zone itself has. */ own?: [number, number, number][]; pieces: Piece[]; tuft: number | null; flank?: true; shell?: true;
   /** Instead of `colour` and `extra`: what a point gets at so many metres round the zone, at this height, and so open to the sky (1 without `flank`). */
   paint?: (a: number, y: number, open: number) => { colour: number[]; extra: Record<string, number[]> } }
 /** The numbers of a rock that stands in pillars. */
@@ -163,7 +163,7 @@ export function wornBy(open: OpenPack, rule = open.pack.zone.cliffs): Worn | nul
   const { materials, instances, meshes } = open.pack, rock = materials.findIndex((m) => last(m.name) === rule.rock), tuft = rule.tuft ? instances.findIndex((g) => last(meshes[g.mesh]!.name) === rule.tuft) : -1;
   if (rock < 0) throw new Error(`The zone has no material ${rule.rock} for its ring's cliffs`);
   if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
-  return { rock, ...(rule.pillars ? { paint: pillarsOf(rule.pillars) } : {}), colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft, ...(rule.flank ? { flank: true } : {}) };
+  return { rock, ...(rule.pillars ? { paint: pillarsOf(rule.pillars) } : {}), colour: rule.colour, extra: rule.extra, lay: rule.wall, own: rule.wall ? instances.filter((g) => last(meshes[g.mesh]!.name) === rule.wall!.near).flatMap((g) => { const m = open.f32(g.xf, 12), h = rule.wall!.halfway ?? LAY.halfway; return Array.from({ length: m.length / 12 }, (_, i) => [0, 4, 8].map((r) => m[i * 12 + r + 1]! * h + m[i * 12 + r + 3]!) as [number, number, number]); }) : [], pieces: rule.wall ? piecesOf(open, rule.wall) : [], tuft: tuft < 0 ? null : tuft, ...(rule.flank ? { flank: true } : {}), ...(rule.shell ? { shell: true } : {}) };
 }
 /** A sheet of the ring's, and which of its triangles walls may stand on. */
 export interface Plane { pos: number[]; uv: number[]; tris: number[]; road?: number[] }

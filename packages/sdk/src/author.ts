@@ -465,7 +465,7 @@ export class Zone extends Space {
    *  rock. Names are those of the zone's materials and meshes, without the folders before them. */
   cliffs(wear: Cliffs): void {
     if (this.cliffWear) throw new ZoneError('zone.cliffs()', 'it was said twice', 'say all of it in one call');
-    if (!wear.rock && (wear.colour || wear.extra || wear.wall || wear.tuft || wear.flank || wear.pillars)) throw new ZoneError('zone.cliffs()', 'it names no rock', 'give the name of a material of the zone with `rock`');
+    if (!wear.rock && (wear.colour || wear.extra || wear.wall || wear.tuft || wear.flank || wear.shell || wear.pillars)) throw new ZoneError('zone.cliffs()', 'it names no rock', 'give the name of a material of the zone with `rock`');
     this.cliffWear = wear;
   }
   /** The shaders that the ground wears, by name. The low graphics paint everything plainly, and for these floors they make one picture of what the shader

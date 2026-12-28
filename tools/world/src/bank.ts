@@ -83,13 +83,15 @@ export interface Beside {
   flat?: boolean;
   /** Its tall cliffs stand out over the bank in a shape of their own: flank.ts. Given all points along the side, it has a column for each that takes part. */
   shape?: (ups: Upright[]) => Flank;
+  /** Behind such a shape the line itself is closed as well, by a plain sheet: the land there is open. */
+  shell?: boolean;
 }
 
 /**
  * `edge` is the ring's own edge: places along the side and their heights, in order. The third number is the height of a point
  * that the land has there as well, on its own edge; `joined` says whether the land runs straight from one of those to the next.
  */
-export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below, flat, shape }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
+export function bankFor(side: Side, edge: readonly (readonly [number, number, (number | null)?])[], { ground, cliff, wall, below, flat, shape, shell }: Beside, joined: (a: readonly [number, number], b: readonly [number, number]) => boolean = () => false): Bank {
   const wide = side === 'west' || side === 'east', sign = side === 'west' || side === 'north' ? -1 : 1, held = (v: number): number => Math.max(0.02 - SIDE, Math.min(SIDE - 0.02, v));
   // A side stops just short of the corner, or its end would lie on the other side's line. What stands out over the verge goes on past the
   // corner by as much, to where the other side's cliff stands: there the two share their last upright, or a slit would stay open between them.
@@ -179,6 +181,12 @@ export function bankFor(side: Side, edge: readonly (readonly [number, number, (n
     if (gate && (i === before || i === after)) uprights.set(i, column);
     last = column;
   });
+  // With points of its own, so that the shape in front stays one closed sheet with the rim it had.
+  if (shell && flank) for (let i = 1; i < stops.length; i++) {
+    if ((!flank.column(i) && !flank.column(i - 1)) || ends(i)) continue;
+    const [a, b, c, d] = [i - 1, i].flatMap((k) => { const { s, ring, top, back } = stops[k]; return [point(out.cliff, s, 0, ring, [s, 0]), point(out.cliff, s, back, top, [s, 1])]; });
+    face(out.cliff, a, c, b, 'out'); face(out.cliff, c, d, b, 'out');
+  }
   if (gate) for (let i = before + 1, from = uprights.get(before)!; i <= after; i++) {
     const { s, ring } = stops[i], tall = ring - VOID + hang(side, s), to = i === after ? uprights.get(after)! : Array.from({ length: FREE_ROWS + 1 }, (_, k) => { const down = layer(s, k, tall); return point(out.cliff, s, -OUT - under(s, k, down, tall), ring - 0.02 - (tall - 0.02) * down, [s, down]); });
     fill(from, to, 'in'); from = to;
