@@ -26,13 +26,13 @@ const LEANS: f32 = 0.25;
 /// A zone's colours count as at most so many times darker or brighter than the world's.
 const DARKEST: f32 = 1.0 / 60.0;
 const BRIGHTEST: f32 = 2.5;
-/// Metres from a zone's middle to where its neighbour begins to count, for its colours and for its haze. In between lies the strip.
+/// Metres from a zone's middle to where its neighbour begins to count, for its colours and its sun, and for its haze. In between lies the strip.
 const LEANS_FROM: f32 = 40.0;
 const HAZE_FROM: f32 = 170.0;
 /// The sky over a zone that is lit for the evening: the same with the same clouds, dimmer and a little violet. It comes on from so many
 /// metres before that zone's border on, and is whole so many metres past it.
 const DUSK_FROM: f32 = CELL_METRES;
-const DUSK_WHOLE: f32 = 200.0;
+const DUSK_WHOLE: f32 = 80.0;
 const VIOLET: Vec3 = Vec3::new(1.04, 0.88, 1.10);
 /// Seconds in which most of a change is through, so that one who flies very fast sees none.
 const SLOWLY: f32 = 0.8;
@@ -194,7 +194,7 @@ impl Colours {
             warm: mean(HAZE_FROM, |a| logs(a.warm)),
             power: odd.x,
             thick: odd.y,
-            sun: mean(HAZE_FROM, |a| a.sun).normalize_or(Vec3::Y),
+            sun: mean(LEANS_FROM, |a| a.sun).normalize_or(Vec3::Y),
             dusk: dusk(cell, at, evening),
         })
     }
@@ -329,7 +329,7 @@ mod tests {
                 assert!(step < 0.012, "row {k} at {x} m: {step}");
             }
             let turn = Vec3::from_slice(&before[3]).dot(Vec3::from_slice(&now[3])).min(1.0).acos();
-            assert!(turn < 0.035, "the sun at {x} m: {turn}");
+            assert!(turn < 0.015, "the sun at {x} m: {turn}");
             before = now;
         }
     }
