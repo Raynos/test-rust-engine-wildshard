@@ -95,7 +95,7 @@ fn ws_corner(index: u32) -> Varying {
   let placed = ws_seen[index >> 6u];
   let c = ws_cluster(placed.cluster);
   let inst = ws_instances[placed.instance];
-  let space = (inst.space & 0xffffu) + c.space;
+  let space = (inst.space & 0x7fffu) + c.space;
   let material = placed.material & 0xffffu;
   let z = ws_zones[space];
   ws_first_live = ws_own(z).x;
@@ -308,6 +308,7 @@ fn ws_in_light(v: Varying, seen: PixelIn) -> PixelIn {
 //@SCREEN
 //@HOLE
   p = ws_in_light(v, p);
+  ws_underside = p.nrm.y < 0.0 && (ws_instances[v.ids.w].space & GROWN) != 0u;
   ws_ground(select(0.0, v.extra.x, v.ids.y == BAKED), v.uv, p.dist, z);
 //@FAR
   var light = vec3f(0.0);

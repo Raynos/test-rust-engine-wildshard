@@ -113,7 +113,7 @@ fn grow(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) threa
   let sun = dot(vec4f((b >> vec4u(24u)) & vec4u(15u)), mixed) * 17.0;
   let sky = dot(vec4f(b >> vec4u(28u)), mixed) * 17.0;
   // Only the zone's first space: the clusters of a plant carry the field's own already, and `vs` adds it to this.
-  inst.space = cell.spaces | (u32(sun + 0.5) << 16u) | (u32(sky + 0.5) << 24u);
+  inst.space = cell.spaces | GROWN | (u32(sun + 0.5) << 16u) | (u32(sky + 0.5) << 24u);
   inst.cell = ws_with_dark(cell.cell, ws_fields[f + 20u], min(sun / 255.0, 1.0));
   inst.seed = ws_unit(ws_pcg(plant.last));
   ws_instances[mine] = inst;

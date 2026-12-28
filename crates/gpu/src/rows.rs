@@ -120,9 +120,12 @@ pub struct InstanceRow {
 }
 
 impl InstanceRow {
+    /// In `space`, above the number: `grow` made it, a plant of a field. The same as `GROWN` in world.wgsl.
+    pub const GROWN: u32 = 0x8000;
+
     /// The first space of its zone, with how much of sun and sky gets to it.
     pub fn space(first: u32, light: [u8; 2]) -> u32 {
-        debug_assert!(first < 1 << 16);
+        debug_assert!(first < InstanceRow::GROWN);
         first | (light[0] as u32) << 16 | (light[1] as u32) << 24
     }
     /// Its cell, for something that no shade darkens: `ws_dark` in world.wgsl reads the upper halves.

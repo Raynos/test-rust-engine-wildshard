@@ -359,6 +359,9 @@ fn ws_glow(across: vec4f) -> vec3f { return across.rgb * (across.a / max(ws_brig
 var<private> ws_glows: bool = false;
 // A leaf of a crown whose share of sun isn't what the cook stored: `ws_sun` in entry.wgsl.
 var<private> ws_in_crown: bool = false;
+// The underside of a plant of a field: it gets the light of its top. `BOTH_SIDES` in wgsl.rs says why, for what is cut out by
+// its picture. The coarsest shapes of a plant have no holes any more, and a fern of one triangle was a black splinter.
+var<private> ws_underside: bool = false;
 // The baked look: what the build painted onto the points. `baked.a` is how bright it glows, or how many
 // times its colour.
 // `finish` is how rough and how metallic it is.
@@ -371,7 +374,7 @@ fn ws_baked(baked: vec4f, alpha: f32, unlit: bool, finish: vec2f, p: PixelIn) ->
     let seen = mix(glow, ground.rgb * ws_ground_light, ground.a);
     return Surface(seen, alpha, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0);
   }
-  return Surface(mix(baked.rgb * ws_far_tone, ground.rgb, ground.a), alpha, normalize(p.nrm - ws_far_bend), finish.x, glow, finish.y, 0.0);
+  return Surface(mix(baked.rgb * ws_far_tone, ground.rgb, ground.a), alpha, normalize(select(p.nrm, vec3f(p.nrm.x, -p.nrm.y, p.nrm.z), ws_underside) - ws_far_bend), finish.x, glow, finish.y, 0.0);
 }
 // A standard material keeps these two in its row; everything else gets a plain matt finish.
 fn ws_finish(ids: vec4u) -> vec2f {
