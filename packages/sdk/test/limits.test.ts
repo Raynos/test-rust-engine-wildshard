@@ -70,7 +70,7 @@ test('meadows: how many, how fine, how dense, and all of their maps together', (
   assert.match(of(field({ w: 4096, h: 100, step: .5 }))[0]!, /is 4096 x 100 samples, and 2,048 is the longest side\. Set its samples 1\.00 m apart instead of 0\.5 m/);
   assert.match(of(field({ perM2: 300 }))[0]!, /300 plants in a square metre, and 256/);
   assert.deepEqual(of(...Array(11).fill(field())), [], '32 blocks each');
-  assert.match(of(...Array(12).fill(field()))[0]!, /384, and 352 is the most, so 32 too many/);
+  assert.match(of(...Array(12).fill(field()))[0]!, /384, and 381 is the most, so 3 too many/);
   assert.match(of(...Array(33).fill(field({ w: 2, h: 2 })))[0]!, /^Fields of plants: 33/);
   assert.match(limits(parcel(), zone({ textures: [{ name: 'bark', w: 9000, h: 10 }] }))[0]!, /"bark" is 9000 x 10/);
 });

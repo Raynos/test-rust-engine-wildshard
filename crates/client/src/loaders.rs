@@ -64,7 +64,8 @@ struct Start {
     board: JsValue,
     /// Makes ways to the loading screen, if there is one.
     steps: Option<Box<dyn Fn(u32) -> MessagePort>>,
-    /// `Params::rests`, where they can.
+    /// `Params::rests`, where they can. The app's threads never end, so there nobody asks.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     rests: Option<f64>,
 }
 

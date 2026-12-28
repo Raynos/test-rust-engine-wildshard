@@ -103,7 +103,7 @@ pub fn lite(file: &[u8]) -> Result<Made> {
                 fixed + turns + blocks,
                 many.iter().sum::<usize>(),
                 bodies.len()
-            ).into());
+            ));
         }
     };
     let moves: Vec<Vec<Vec<[f64; 7]>>> = acts.par_iter().zip(&many).map(|(a, &m)| a.with(m)).collect();
@@ -176,7 +176,7 @@ pub fn lite(file: &[u8]) -> Result<Made> {
     }
     let on_card = on_card(&small, &few, &lite);
     if on_card > MOST_ON_CARD {
-        return Err(format!("{on_card} bytes on the card, and {MOST_ON_CARD} may be").into());
+        return Err(format!("{on_card} bytes on the card, and {MOST_ON_CARD} may be"));
     }
     let most = |level: usize| bodies.iter().map(|b| b[level].1.len()).max().unwrap_or(0);
     let said = format!(

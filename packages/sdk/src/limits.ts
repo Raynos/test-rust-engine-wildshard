@@ -22,7 +22,7 @@ export const WSHARD = { warn: 40e6, aim: 24e6, most: 150e6 } as const;
 export const TABLES = { materials: 834, lamps: 834, live: 69 } as const;
 /** Fields of plants: how many, samples along a side of a map, plants in a square metre, and blocks of 128 x 64 samples for all maps
  *  together. Of blocks a zone may take half of what there is, so that two such zones can stand side by side. */
-export const FIELDS = { many: 32, side: 2048, perM2: 256, blocks: 352, block: [128, 64] } as const;
+export const FIELDS = { many: 32, side: 2048, perM2: 256, blocks: 381, block: [128, 64] } as const;
 /** What picks the lamps of a cluster looks at so many of a zone, in all its spaces together (`cull.wgsl`). One after that would never shine,
  *  and nothing would say so. */
 export const LAMPS = 255;
