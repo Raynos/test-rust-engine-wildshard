@@ -25,13 +25,11 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
 
 ## Known
 
-- **The city's riverside costs more:** 64 FPS and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a frame on the card and 10.9 before. The start on the
-  Night Market costs the same, 43 to 45 FPS. The new city was loaded twice, the one online once
+- **The city's riverside costs more:** 64 pictures a second and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a picture on the card and 10.9 before. The start on the
+  Night Market costs the same, 43 to 45 pictures a second. The new city was loaded twice, the one online once
 - **On phones the city is the one from before,** so its railings can still be walked through there
-- **On an iPhone 13 the page once climbed from 809 to 1,021 MB inside the city's east gate, and fell back at once.** Seen on 53.5, without a crash; the cause isn't found yet.
-  At Driftwood's shore it falls under 30 FPS for some seconds
-- **In Driftwood's Deep the ceiling has a hole on phones,** through which one sees the island above, and at another spot a rock spire and a patch of ground are missing.
-  The cure is planned for release 55
+- **On an iPhone 13 the page goes up to 983 MB, and falls under 30 pictures a second for some seconds.** Measured on 53.4. The cure was announced for 54 and comes later
+- **At one spot in Driftwood's Deep a rock spire and a patch of ground behind it are missing on phones.** The cure comes with release 55
 - Four pairs of cells far out in the world have changed places, because at four corners the zones needed one shader more than fits
 - What stands under "Known" in [release 53.5](release-53.5.md) stands here too, but for the city's railings on computers
 
@@ -39,9 +37,14 @@ Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. All three were green at 18:58: in after
-  26 and 24 seconds, at 60 and 58 FPS, and all ten zones looked at
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones: green on 28 December at 18:58, on the
+  first run, and the ten pictures were looked at
+- The city's border read again: shut at 250 m, but for the two road gates. A spot 0.5 m wide, 12 m up in the east, is open, and it was before
+- Every file of the world by its sum: only the city is new, all other zones are what is online
+- The download by its sums: 731.5 MB for computers, 2.5 more than 53.5; 578.1 for phones, as before
 
 ## Not run before the release
 
+- Journeys by the menu weren't through when the release was handed over
+- How long the new city shows coarse shapes in a jump. One tool says 78 for it and 70 for the old one, both with 512 KB a frame
 - Long walks, the page in every browser and size, who comes back after 53.5, the Mac app
