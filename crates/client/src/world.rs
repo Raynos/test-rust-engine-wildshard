@@ -2071,7 +2071,8 @@ impl World {
         };
         let time = (now - self.told_at) / 1000.0;
         // Each new stage is said at once: the other zones wait for the flight. So is that it stands still: PLAY waits for it.
-        if time < 0.5 && self.told_stage == stage && still <= self.told_still {
+        // And so is a jump: whoever waits there must not go by what was said of the place before.
+        if time < 0.5 && !self.jumped && self.told_stage == stage && still <= self.told_still {
             return;
         }
         (self.told_stage, self.told_still) = (stage, still);

@@ -102,7 +102,15 @@
 /* Without the page: behind the loading screen's back, and while a zone comes behind its picture. */
 #menu[data-mode=waiting] { visibility: hidden; }
 #menu[data-mode=arriving] .page, #menu[data-mode=arriving] .shade { opacity: 0; }
-#menu[data-mode=arriving] { pointer-events: none; }
+/* Nothing below hears the mouse: nobody steers what they can't see. */
+#menu[data-mode=arriving] { cursor: default; }
+/* On the way to another place its name lies on its picture, and a bar only while something is still to come. */
+#menu .trip { position: absolute; left: var(--left); right: var(--right); bottom: calc(var(--bottom) + 18px); display: none; text-shadow: 0 1px 14px rgba(3, 8, 15, .8); }
+#menu[data-mode=arriving]:not(.live) .trip { display: block; }
+#menu .trip b { display: block; font: 700 clamp(30px, 4.4vw, 64px)/1 var(--wide); letter-spacing: .05em; text-transform: uppercase; }
+#menu .trip .bar { width: min(320px, 60vw); height: 3px; margin-top: 12px; background: var(--faint); }
+#menu .trip .bar i { display: block; height: 100%; background: var(--cyan); transform: scaleX(0); transform-origin: 0 0; transition: transform .25s linear; }
+#menu .trip small { display: block; min-height: 1.55em; margin-top: 6px; font-size: 12px; }
 #menu .page, #menu .shade { transition: opacity .25s ease; }
 #menu[data-flies] .come span { color: var(--cyan); }
 
