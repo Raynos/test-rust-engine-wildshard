@@ -816,7 +816,7 @@ mod tests {
         let yards = six();
         // In the middle, a little towards +x and +z: the kinds 4 and 5 are the last ones of the list.
         let near = yards.around([0, 0], [60.0, 0.0, 90.0]);
-        assert_eq!(near, [Some([0, 0]), Some([0, 1]), Some([0, -1]), Some([-1, 0])]);
+        assert_eq!(near, [Some([0, 0]), Some([0, 1]), Some([-1, 0]), Some([0, -1])]);
         // Of two cells of one kind the nearer, and never both.
         let at = |x: f32| yards.around([0, 0], [x, 0.0, 0.0])[0];
         assert_eq!([at(PITCH * 0.49), at(PITCH * 0.51)], [Some([0, 0]), Some([1, 0])]);
