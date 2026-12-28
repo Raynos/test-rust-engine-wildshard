@@ -283,6 +283,8 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
     if (p.at.length < 2) continue; const w = lit(p.at[0].where), rows = rowsOf(p.at[0].of, 'built', p.lower ? 'deep' : 'air', kitHigh, p.at[0]), back = p.at[0].m.clone().invert(), W = rows.width, turn = new Matrix3().getNormalMatrix(back);
     for (let i = 0; i < rows.n; i++) { v.fromArray(rows.data, i * W).applyMatrix4(back).toArray(rows.data, i * W); v.fromArray(rows.data, i * W + 3).applyMatrix3(turn).normalize().toArray(rows.data, i * W + 3); }
     if (back.determinant() < 0) for (let t = 0; t < rows.n; t += 3) { const a = rows.data.slice((t + 1) * W, (t + 2) * W); rows.data.copyWithin((t + 1) * W, (t + 2) * W, (t + 3) * W); rows.data.set(a, (t + 2) * W); }
+    // (the hut's cloth lies 0 to 12 cm over two dark boards: from afar and in the low graphics the coarser cloth let them through as blotches)
+    if (key.startsWith('nana-hut ')) for (let t = 0; t < rows.n; t += 3) { const under = [0, 1, 2].every((k) => Math.abs(Math.abs(rows.data[(t + k) * W]) - 2.7) < .01 && rows.data[(t + k) * W + 1] > 2.2); if (under) for (let k = 0; k < 3; k++) rows.data[(t + k) * W + 1] -= .12; }
     retile(rows, p.lower ? 'deep' : 'air', w); const g = lighter(rows.geometry(), w !== 'air'), look = make(things.BUILT[w], {}, BOTH), by = new Map<Where, Matrix4[]>();
     for (const c of p.at) { let l = by.get(c.where); if (!l) by.set(c.where, (l = [])); l.push(c.m); let cut = gone.get(c.of); if (!cut) gone.set(c.of, (cut = [])); cut.push([c.from, c.to]); }
     // (one more boulder: it fills a corner between two of Mossback's cliff rocks that a walker could squeeze into)
