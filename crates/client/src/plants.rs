@@ -119,11 +119,11 @@ const FURTHER: usize = 1;
 const STEPS: usize = 2;
 
 /// Tells a zone's fields how far they stand whole, and how dark they are in shade. `needs`: by their seeds.
-pub fn stand_whole(needs: &[(u32, Needs)], near_only: bool, fields: &mut [FieldRow]) {
+pub fn stand_whole(needs: &[(u32, Needs)], small: bool, fields: &mut [FieldRow]) {
     for f in fields {
         let own = needs.iter().find(|n| n.0 == f.seed).map_or(Needs::default(), |n| n.1);
-        let far = if near_only { Needs { whole: own.phone_whole, ..Needs::default() } } else { own };
-        match own.phone_reach.filter(|_| near_only) {
+        let far = if small { Needs { whole: own.phone_whole, ..Needs::default() } } else { own };
+        match own.phone_reach.filter(|_| small) {
             Some(0.0) => f.per_m2 = 0.0,
             Some(metres) => f.reach = f.reach.min(metres),
             None => {}

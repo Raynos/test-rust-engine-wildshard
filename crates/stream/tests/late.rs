@@ -59,3 +59,33 @@ fn closed_pages_are_used_only_once_they_are_open() {
     let now = rig.brain.stats.quality;
     assert!(now > was * 2.0 && now > 0.5, "detail was {was} and is {now}");
 }
+
+/// The last tiles come later, where the last pages are the first.
+#[test]
+fn closed_tiles_are_used_only_once_they_are_open() {
+    const ALL: u32 = 3_000;
+    const OPEN: u32 = 600;
+    let world = world();
+    let net = Net { bytes_per_s: 60.0e6, latency_s: 0.03, jitter_s: 0.01, segment: 1, ..Net::local() };
+    let cfg = Config { page_slots: SLOTS, page_limit: SLOTS / 100 * 92, tile_slots: ALL, tiles_closed: ALL - OPEN, tile_limit: OPEN / 100 * 92, back_px_per_s: 0.8, view_first: true, ..Config::laptop() };
+    let mut rig = Rig::new(cfg, net, &world, 1);
+    let highest = |rig: &mut Rig, seconds: u32| {
+        let (mut highest, mut fullest) = (0, 0.0f32);
+        for f in 0..seconds * 120 {
+            let t = f as f32 / 120.0;
+            let (at, speed) = ((t * 0.8).sin() * 125.0, (t * 0.8).cos() * 100.0);
+            rig.brain.look([1.0, 0.0, 0.0]);
+            rig.frame(WorldPos::new(0, 0, [at, 30.0, 20.0]), [speed, 0.0, 0.0], false, &mut |work| work());
+            highest = rig.brain.copies().iter().filter(|c| c.tiles).map(|c| u32::from(c.slot)).fold(highest, u32::max);
+            fullest = fullest.max(rig.brain.stats.full[1]);
+            rig.check().unwrap();
+        }
+        (highest, fullest)
+    };
+    let (before, full) = highest(&mut rig, 15);
+    assert!(before < OPEN, "a tile went to slot {before} before that was there");
+    assert!(full > 0.9, "more tiles have to be wanted than are there, but they are {full} full");
+    rig.brain.open_tiles(ALL / 100 * 92);
+    let (after, _) = highest(&mut rig, 30);
+    assert!(after >= OPEN, "nothing uses the new tiles");
+}

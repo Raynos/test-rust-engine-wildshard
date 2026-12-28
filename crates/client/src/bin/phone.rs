@@ -1138,6 +1138,7 @@ mod native {
         let small = Share::asked(text("--pools").map_or("small", String::as_str))?.sizes();
         let sizes = PoolSizes {
             pages: num("--pages", f64::from(small.pages))? as u32,
+            first: num("--first", f64::from(small.first))? as u32,
             tiles: num("--tiles", f64::from(small.tiles))? as u32,
             ..small
         };

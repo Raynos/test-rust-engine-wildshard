@@ -406,6 +406,7 @@ struct App {
     /// Frames in which far zones had to go short.
     crowded: f64,
     copies_lowest: f32,
+    triangles_drawn_most: u32,
     pace: Pace,
     canvas: Canvas,
     /// The canvas gets no more pixels than this.
@@ -1899,7 +1900,8 @@ impl App {
                 self.pace.took(s.frame, s.total);
             }
             self.triangles = s.triangles;
-            let full = s.full(&r.pools.sizes, r.pools.sizes.triangles());
+            self.triangles_drawn_most = self.triangles_drawn_most.max(s.triangles);
+            let full = s.full(&r.pools.sizes, r.pools.sizes.aims());
             self.hiding
                 .counted(s.frame, s.hidden + s.hidden_in_cull, s.hidden_copies, full);
             // In two passes trunks don't hide anything of their own.
@@ -1952,7 +1954,7 @@ impl App {
         }
         // Once a frame, or detail would go twice as fast where two answers come together.
         if let (Some(w), Some(s)) = (&mut self.world, &newest) {
-            w.counted(s);
+            w.counted(s, &r.pools.sizes);
         }
         Some(())
     }
@@ -2061,6 +2063,7 @@ impl App {
             (Now::Refused, t.refused as f64),
             (Now::BakedLists, baked_lists as f64),
             (Now::TrianglesMost, r.pools.sizes.triangles() as f64),
+            (Now::TrianglesDrawnMost, self.triangles_drawn_most as f64),
             (Now::GpuErrors, r.gpu.errors.borrow().count as f64),
             (Now::WasmBytes, alloc::memory_bytes() as f64),
             (Now::CellX, at.cell[0] as f64),
@@ -2156,6 +2159,7 @@ impl App {
             (Now::StreamAspect, w.config().aspect as f64),
             (Now::PlantBlocks, w.plant_blocks() as f64),
             (Now::PlantBlocksLost, w.plants_lost as f64),
+            (Now::PlantMapsShort, w.maps_short as f64),
             (Now::NumbersLost, w.numbers.lost as f64),
             (Now::SeatsFile, seats[0] as f64),
             (Now::SeatsTables, seats[1] as f64),
@@ -2613,6 +2617,7 @@ async fn run(
         lost_rows: 0.0,
         crowded: 0.0,
         copies_lowest: 1.0,
+        triangles_drawn_most: 0,
         pace: if params.hold > 0.0 { Pace::held(params.hold) } else { Pace::new(params.ms) },
         canvas: Canvas::default(),
         most_pixels: taken.share.pixels(),

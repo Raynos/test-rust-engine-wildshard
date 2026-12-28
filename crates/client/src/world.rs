@@ -16,7 +16,7 @@ use gpu::pools::Pools;
 use gpu::renderer::{DrawList, Renderer};
 use gpu::rows::{
     CELL_METRES, CellRow, EntryRow, FIELD_BLOCK_ROWS, FIELD_BLOCK_WORDS, FIELD_BLOCKS_AT,
-    FIELD_MAPS, FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
+    FIELD_ROWS, FieldJob, InstanceRow, LampRow, Looks, MaterialRow, Mist, ModelRow,
     NONE, PAGE_BYTES, PageUse, PlacedRow, PlantShapeRow, SHUT_SPACES, SKIES, SkyView,
     TILE_BYTES, ZoneRow,
 };
@@ -372,6 +372,8 @@ pub struct World {
     /// This frame's blocks of plants, and how many found no room.
     jobs: Vec<FieldJob>,
     pub plants_lost: u32,
+    /// `Now::PlantMapsShort`.
+    pub maps_short: u64,
     /// Seats filled so far, on all rungs.
     pub seats_filled: u32,
     /// The place the camera is in, or was in last.
@@ -760,6 +762,7 @@ impl World {
             grades_wait: false,
             jobs: Vec::with_capacity(r.pools.sizes.jobs as usize),
             plants_lost: 0,
+            maps_short: 0,
             seats_filled: 0,
             kinds,
             layout,
@@ -817,7 +820,7 @@ impl World {
     /// Tells all fields of plants how far they stand whole, whenever some came or the tables are new.
     fn stand_whole(&mut self) {
         for k in &mut self.kinds {
-            plants::stand_whole(&k.traits.fields, self.tables.near_only(), &mut k.facts.fields);
+            plants::stand_whole(&k.traits.fields, self.tables.is_small(), &mut k.facts.fields);
         }
     }
 
@@ -863,6 +866,13 @@ impl World {
         if self.brain.cfg.pages_closed > 0 && r.pools.first_page() == 0 {
             let shapes = shape_slots(&self.layout, self.kinds.len());
             self.brain.open_pages(steering::page_limit(&r.pools.sizes, shapes, 0));
+        }
+        if self.brain.cfg.tiles_closed > 0 {
+            if r.pools.tiles_room() == r.pools.sizes.tiles {
+                self.brain.open_tiles(steering::tile_limit(&r.pools.sizes, 0));
+            } else if steering::wants_all_tiles(self.brain.stats.full[1]) {
+                r.pools.grow_tiles(&r.gpu);
+            }
         }
     }
 
@@ -1514,10 +1524,10 @@ impl World {
 
     /// What the graphics card counted a few frames ago, by which the streamer corrects its own
     /// reckoning.
-    pub fn counted(&mut self, s: &GpuSample) {
+    pub fn counted(&mut self, s: &GpuSample, sizes: &gpu::rows::PoolSizes) {
         let short = s.lost > 0 || s.short > 0;
         self.brain
-            .drawn(s.looked_at as f32, s.triangles as f32, short);
+            .drawn(s.looked_at as f32, crate::steering::told(s.triangles as f32, sizes), short);
     }
 
     /// What the streamer let in although a full world wouldn't, in plain words.
@@ -2731,6 +2741,8 @@ fn new_brain(
     let mut config = steering::config(&sizes, shapes, detail, (back, view));
     let closed = r.pools.first_page();
     (config.pages_closed, config.page_limit) = (closed, steering::page_limit(&sizes, shapes, closed));
+    config.tiles_closed = sizes.tiles - r.pools.tiles_room();
+    config.tile_limit = steering::tile_limit(&sizes, config.tiles_closed);
     (config.lead_s, config.tile_lead_s) = (config.lead_s * lead, config.tile_lead_s * lead);
     config.behind_in_flight = behind;
     config.budgets = needs::budgets(own, &sizes);

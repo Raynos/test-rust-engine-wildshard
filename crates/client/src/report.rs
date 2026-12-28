@@ -235,6 +235,8 @@ pub enum Now {
     Picture,
     PictureLowest,
     TrianglesMost,
+    /// The most that one picture has drawn so far.
+    TrianglesDrawnMost,
     /// The streamer's own account of itself, `stream::Stats` by name.
     Margin,
     ViewTris,
@@ -277,6 +279,8 @@ pub enum Now {
     /// Blocks of 64 plants looked at, and how many found no room.
     PlantBlocks,
     PlantBlocksLost,
+    /// Blocks of the maps of plants round the camera that had no room so far, once for each picture without them.
+    PlantMapsShort,
     /// Tiles of numbers that found no room so far.
     NumbersLost,
     /// Zones that show models, and those that should but found no room for them.
@@ -869,10 +873,12 @@ pub fn results(f: &Facts) -> String {
         ("copy_portions", Now::CopyPortions),
         ("copy_detail_lowest", Now::CopyDetailLowest),
         ("triangles_most", Now::TrianglesMost),
+        ("triangles_drawn_most", Now::TrianglesDrawnMost),
         ("picture", Now::Picture),
         ("picture_lowest", Now::PictureLowest),
         ("plant_blocks", Now::PlantBlocks),
         ("plant_blocks_lost", Now::PlantBlocksLost),
+        ("plant_maps_short", Now::PlantMapsShort),
         ("numbers_lost", Now::NumbersLost),
         ("model_rooms", Now::ModelRooms),
         ("model_rooms_short", Now::ModelRoomsShort),

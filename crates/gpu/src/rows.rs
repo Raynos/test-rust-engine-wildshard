@@ -12,8 +12,10 @@ pub const PAGE_BYTES: u32 = 16_384;
 /// So many pages are 128 MiB, the most that every card binds at once. Where they are more than the card binds, they lie
 /// in two buffers: `wgsl::in_two`.
 pub const PAGES_A_PIECE: u32 = 8_192;
-/// So many pages are there from the start, 805 MB. A larger pool gets the rest when somebody needs it: `late.rs`.
-pub const PAGES_AT_FIRST: u32 = 49_152;
+/// So many pages of a computer's are there from the start, 746 MB. It gets the rest when somebody needs it: `late.rs`.
+pub const PAGES_AT_FIRST: u32 = 45_504;
+/// And so many tiles of pictures, 168 MB.
+pub const TILES_AT_FIRST: u32 = 10_240;
 /// Tiles are 128 x 128 ASTC 4x4, eight to a layer of the pool texture.
 pub const TILE_BYTES: u32 = 16_384;
 pub const TILES_PER_LAYER: u32 = 8;
@@ -29,6 +31,14 @@ pub const WARM_CLUSTERS: u32 = 8;
 /// Of the second round of hiders, see `trunks.rs`: so many shaders, each with two lists of so many clusters.
 pub const HIDE_SLOTS: usize = 16;
 pub const HIDE_ROOM: usize = 256;
+/// Indices of one of them.
+pub const HIDE_INDICES: usize = 288;
+/// Clusters of the land that may hide others. The nearest ones come from the first pages of the cut.
+pub const HIDERS: u32 = 65_536;
+/// The same on phones, which have less memory.
+pub const FEW_HIDERS: u32 = 8_192;
+/// What each step of the cut leaves for the next: eight numbers, and then what each rank wanted. See `Steps` in cut.wgsl.
+pub const STEP_BYTES: u32 = 32 + 128 * 4;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -554,7 +564,7 @@ pub struct Setup {
     pub low: bool,
     /// To compare: low graphics mix two mips, as high ones always do.
     pub two_mips: bool,
-    /// What a pool has beyond `PAGES_AT_FIRST` comes only when somebody needs it: `late.rs`.
+    /// What a pool has beyond `PoolSizes::first` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
     pub refuses: bool,
@@ -607,7 +617,11 @@ pub const FLOOR_LAYERS: u32 = 4;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PoolSizes {
     pub pages: u32,
+    /// So many of them are there from the start, if there are more.
+    pub first: u32,
     pub tiles: u32,
+    /// So many of them are there from the start, if there are more. Eight lie in a layer.
+    pub tiles_first: u32,
     /// Tiles of pictures that hold numbers at most: a byte a texel, as many bytes as the others. Not in `bytes`, since there
     /// is only room for as many as came, in steps of `NUMBERS_STEP`: see `Pools::make_numbers`.
     pub numbers: u32,
@@ -632,6 +646,9 @@ pub struct PoolSizes {
     pub live: u32,
     pub tex_table: u32,
     pub indices: u32,
+    /// Triangles by which detail is given away, or 0: as many as there is room for. The streamer reckons too high, so with
+    /// this at the room of a shorter list far things would get coarser although they still fit.
+    pub aims: u32,
     pub draw_lists: u32,
     /// Blocks of 64 plants looked at in a frame. At most 65,535, a workgroup for each.
     pub jobs: u32,
@@ -716,9 +733,11 @@ impl PoolSizes {
         // 1,016 MB. A city of eight storeys of streets wants more than the 49,152 before: its houses were bare from 30 m on. No zone
         // is asked for more detail for it, `client::steering::rows` ends at the same number.
         pages: 62_000,
+        first: PAGES_AT_FIRST,
         // 2,048 layers of eight, the most that a picture may have. 92 % may be needed at once, 15,073: a city beside other zones
         // takes more than the 11,315 of the pool before.
         tiles: 16_384,
+        tiles_first: TILES_AT_FIRST,
         // 32 MiB if all were there, and as many as a texture has layers for. The roads of one zone have 121, for 4 MiB, and a
         // quarter of a city's lamps 694.
         numbers: 2_048,
@@ -744,12 +763,13 @@ impl PoolSizes {
         // `ZoneRow::own` has no room for more.
         live: 1_024,
         tex_table: 204_800,
-        indices: 39 * 1024 * 1024,
+        // The most that was counted in one picture is 10.84 million triangles, a little below nine tenths of these.
+        indices: 35 * 1024 * 1024,
+        aims: 13_500_416,
         draw_lists: 256,
         jobs: 16_384,
-        // As many as `needs::BUDGETS` in crates/client allows. The fullest corner of the ten zones wants 713, and a twelfth stays
-        // free for coming and going.
-        field_words: FIELD_MAPS + 832 * FIELD_BLOCK_WORDS,
+        // The maps of plants round the camera only: 274 blocks at most in the world of release 51, and a quarter more.
+        field_words: FIELD_MAPS + 340 * FIELD_BLOCK_WORDS,
     };
     /// For a card that refused more. Ten zones at 1,330 rows of pixels want 40,000 pages, and 7,250
     /// tiles at any detail: too few tiles take detail away as well, and that gains nothing. About
@@ -757,7 +777,9 @@ impl PoolSizes {
     pub const MIDDLE: PoolSizes = PoolSizes {
         pages: 32_000,
         tiles: 12_288,
+        tiles_first: 12_288,
         indices: 24 * 1024 * 1024,
+        aims: 0,
         ..Self::LAPTOP
     };
     /// For phones, for less than 8 GB, or for a card that refused more.
@@ -768,6 +790,7 @@ impl PoolSizes {
         part_shapes: PARTS_SEATED[1] / 2 * 3,
         instances: 262_144,
         indices: 14 * 1024 * 1024,
+        aims: 0,
         // The maps of plants round the camera only: 244 blocks at most in the ten zones.
         field_words: FIELD_MAPS + 288 * FIELD_BLOCK_WORDS,
         ..Self::LAPTOP
@@ -821,10 +844,24 @@ impl PoolSizes {
     /// many buffers. 0: all lie in one. And whether that first one comes `late`, for whoever lets it.
     pub fn first_piece(&self, binds: f64, buffers: f64, late: bool) -> (u32, bool) {
         let fits = |pages: u32| pages as f64 * PAGE_BYTES as f64 <= binds;
-        if late && self.pages > PAGES_AT_FIRST && fits(PAGES_AT_FIRST) && buffers >= 9.0 {
-            return (self.pages - PAGES_AT_FIRST, true);
+        if late && self.pages > self.first && fits(self.first) && buffers >= 9.0 {
+            return (self.pages - self.first, true);
         }
         (if self.pages > PAGES_A_PIECE && !fits(self.pages) { PAGES_A_PIECE } else { 0 }, false)
+    }
+
+    /// Tiles that aren't there at first, and come once somebody needs them: `Pools::grow_tiles`.
+    pub fn late_tiles(&self) -> u32 {
+        self.tiles.saturating_sub(self.tiles_first)
+    }
+
+    /// Blocks of the plants' maps that there is room for.
+    pub fn map_blocks(&self) -> u32 {
+        self.field_words.saturating_sub(FIELD_MAPS) / FIELD_BLOCK_WORDS
+    }
+
+    pub fn aims(&self) -> u32 {
+        self.aims.max(self.triangles())
     }
 
     /// The most that has to be bound at once, and lie in one buffer. `first`: `first_piece`.
@@ -833,27 +870,77 @@ impl PoolSizes {
         (pages as f64 * PAGE_BYTES as f64).max(self.indices as f64 * 4.0)
     }
 
+    /// Every buffer that is made at the start and never grows, with its rows and the bytes of each. `Pools::new` takes its
+    /// sizes from here and from nowhere else, and `MARKS` says what they may come to.
+    pub fn buffers(&self) -> [Room; 32] {
+        let room = |name, rows, each: usize| Room { name, rows, each: each as u32 };
+        let steps = STEP_BYTES as usize;
+        // Smaller sizes have no trunks that hide.
+        let large = self.pages >= Self::LAPTOP.pages;
+        let trunks = if large { 2 * HIDE_SLOTS as u32 * HIDE_ROOM as u32 } else { 0 };
+        [
+            room("pages", self.pages, PAGE_BYTES as usize),
+            room("near pages", self.pages, 4),
+            room("indices", self.indices, 4),
+            room("model parts", self.parts, size_of::<PartRow>()),
+            room("fields", self.field_words, 4),
+            room("instances", self.instances, size_of::<InstanceRow>()),
+            room("seen", self.seen, size_of::<SeenRow>()),
+            room("placed", self.placed, size_of::<PlacedRow>()),
+            room("copies", self.spots, 16),
+            room("cut", self.entries, size_of::<EntryRow>()),
+            room("cut tables", self.table_words(), 4),
+            room("copies' parts", self.chores, 16),
+            room("order in the lists", ORDER_CLEARED + self.seen, 4),
+            room("spaces", self.spaces, size_of::<ZoneRow>()),
+            room("texture table", self.tex_table, 4),
+            room("materials", self.materials, size_of::<MaterialRow>()),
+            room("lamps", self.lamps, size_of::<LampRow>()),
+            room("field jobs", self.jobs, size_of::<FieldJob>()),
+            room("lists", LIST_WORDS, 4),
+            room("live values", self.live, 4),
+            room("draws", self.draw_lists, size_of::<DrawArgs>()),
+            room("frame", 1, size_of::<FrameRow>()),
+            room("copies step", 1, steps),
+            room("parts step", 1, steps),
+            room("clusters step", 1, steps),
+            room("fill step", 1, steps),
+            room("fresh steps", 3, steps),
+            room("second round", 1, 32),
+            room("hiders", if large { HIDERS } else { FEW_HIDERS }, size_of::<PlacedRow>()),
+            room("trunks", if large { WARM_CLUSTERS + trunks } else { 0 }, size_of::<SeenRow>()),
+            room("trunks' indices", trunks * HIDE_INDICES as u32, 4),
+            room("tiles", self.tiles, TILE_BYTES as usize),
+        ]
+    }
+
+    /// The row of [`PoolSizes::buffers`] with this name.
+    pub fn room(&self, name: &str) -> Room {
+        *self.buffers().iter().find(|r| r.name == name).unwrap_or_else(|| panic!("no buffer is called {name}"))
+    }
+
     pub fn bytes(&self) -> u64 {
-        let n = |count: u32, size: usize| count as u64 * size as u64;
-        n(self.pages, PAGE_BYTES as usize)
-            + n(self.tiles, TILE_BYTES as usize)
-            + n(self.pages, 4)
-            + n(self.placed, size_of::<PlacedRow>())
-            + n(self.seen, size_of::<SeenRow>() + 4)
-            + n(ORDER_CLEARED, 4)
-            + n(self.entries + self.spots + self.chores, 16)
-            + n(self.parts, size_of::<PartRow>())
-            + n(self.lamps, size_of::<LampRow>())
-            + n(self.table_words(), 4)
-            + n(self.instances, size_of::<InstanceRow>())
-            + n(self.spaces, size_of::<ZoneRow>())
-            + n(self.materials, size_of::<MaterialRow>())
-            + n(
-                self.live + self.tex_table + self.indices + self.field_words,
-                4,
-            )
-            + n(self.jobs, size_of::<FieldJob>())
-            + 2 * n(self.draw_lists, size_of::<DrawArgs>())
+        self.buffers().iter().map(Room::bytes).sum()
+    }
+
+    /// The same with the tiles of numbers, which come later or never.
+    pub fn most_bytes(&self) -> u64 {
+        self.bytes() + self.numbers as u64 * TILE_BYTES as u64
+    }
+}
+
+/// One buffer of [`PoolSizes::buffers`], or the texture of all tiles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub name: &'static str,
+    pub rows: u32,
+    /// Bytes.
+    pub each: u32,
+}
+
+impl Room {
+    pub fn bytes(&self) -> u64 {
+        self.rows as u64 * self.each as u64
     }
 }
 
@@ -1459,18 +1546,29 @@ pub(crate) mod tests {
         assert!((c.x / c.w - 1.0).abs() < 1e-4 && (c.y / c.w - 1.0).abs() < 1e-4);
     }
 
+    /// What the buffers of each size may come to, in MB of 1,000,000 bytes: what they came to when they last got smaller.
+    /// Whoever needs more takes it from another row. A mark goes down with every cut, and up only by a decision that
+    /// stands in docs/memory-plan.md.
+    const MARKS: [(&str, PoolSizes, u64); 6] = [
+        ("large", PoolSizes::LAPTOP, 1599),
+        ("middle", PoolSizes::MIDDLE, 984),
+        ("small", PoolSizes::SMALL, 698),
+        ("phone", PoolSizes::PHONE, 477),
+        ("iphone", PoolSizes::IPHONE, 399),
+        ("tiny", PoolSizes::TINY, 181),
+    ];
+
     #[test]
     fn only_a_large_pool_on_a_fitting_card_gets_pages_later() {
         let [large, middle, iphone] = [PoolSizes::LAPTOP, PoolSizes::MIDDLE, PoolSizes::IPHONE];
         let mb = |n: f64| n * 1_048_576.0;
-        // What stays in one buffer from the start is as large as the whole pool was before.
-        assert_eq!(large.first_piece(mb(4_096.0), 10.0, true), (12_848, true));
-        assert_eq!(large.biggest(12_848), mb(768.0));
+        assert_eq!(large.first_piece(mb(4_096.0), 10.0, true), (16_496, true));
+        assert_eq!(large.biggest(16_496), mb(711.0));
         // Without room for a ninth buffer all lie in one, and where one holds too little, in two that are both there at once.
         assert_eq!(large.first_piece(mb(4_096.0), 8.0, true), (0, false));
         assert_eq!(large.first_piece(mb(4_096.0), 10.0, false), (0, false));
         assert_eq!(large.first_piece(mb(512.0), 10.0, true), (PAGES_A_PIECE, false));
-        assert_eq!(large.first_piece(mb(800.0), 10.0, true), (12_848, true));
+        assert_eq!(large.first_piece(mb(800.0), 10.0, true), (16_496, true));
         for s in [middle, iphone] {
             assert_eq!(s.first_piece(mb(4_096.0), 10.0, true), (0, false));
         }
@@ -1504,5 +1602,59 @@ pub(crate) mod tests {
         for code in [include_str!("wgsl/grow.wgsl"), include_str!("wgsl/cut_copies.wgsl")] {
             assert!(code.contains("let mine = ws_frame.counts.z + atomicAdd(&ws_chores_next.instances, 1u);") && code.contains("if (mine >= arrayLength(&ws_instances))"));
         }
+    }
+
+    #[test]
+    fn no_size_takes_more_memory_than_its_mark() {
+        let mut over = String::new();
+        for (name, sizes, mark) in MARKS {
+            assert!(sizes.pages < 65_535, "a slot's number has 16 bits");
+            // Else the next one grows unseen by as much as this one got smaller.
+            assert!(mark * 1_000_000 < sizes.most_bytes() + 3_000_000, "{name}: {} bytes, so its mark goes down", sizes.most_bytes());
+            if sizes.most_bytes() > mark * 1_000_000 {
+                over += &format!("{name}: {:.1} MB, and its mark is {mark}\n", sizes.most_bytes() as f64 / 1e6);
+                let mut all = sizes.buffers();
+                all.sort_by_key(|r| std::cmp::Reverse(r.bytes()));
+                over += &format!("  {:20} {:9} x {TILE_BYTES:5}\n", "tiles of numbers", sizes.numbers);
+                for r in all.iter().filter(|r| r.bytes() >= 100_000) {
+                    over += &format!("  {:20} {:9} x {:5} = {:6.1} MB\n", r.name, r.rows, r.each, r.bytes() as f64 / 1e6);
+                }
+            }
+        }
+        assert!(over.is_empty(), "{over}");
+    }
+
+    /// Buffers with a name that the table doesn't have. Together they are below 2 MB, but for figures.
+    const BESIDE: &[&str] = &[
+        "hero", "hero's light", "water round the hero", "hero's shadow at first", "under the shadow", "ground under the hero",
+        "names", "moves", "test", "looks", "empty tiles", "hiders' draw", "fresh hiders' draw", "trunks' draws",
+        "fresh trunks' draws", "frame of the sun", "times", "readback", "nothing",
+        // Figures have a budget of their own, 25 MB on computers: docs/memory-plan.md, piece 6.
+        "hero corners", "hero indexes", "kind of a crowd", "crowd", "moments of a crowd", "bones of a crowd",
+        "where the pages go", "pages that came later", "ground under a crowd", "light of a crowd", "whose light", "order of a crowd",
+        "shafts", "bodies", "corners of bodies", "indexes of bodies", "moments of bodies", "bones of bodies", "order of bodies",
+        "light of bodies", "whose light, of bodies", "shadows of bodies", "under the shadows of bodies", "lens", "eye",
+    ];
+
+    /// So that nobody makes a buffer that no budget knows of.
+    #[test]
+    fn every_buffer_stands_in_the_table_or_beside_it() {
+        let table = PoolSizes::LAPTOP.buffers();
+        assert!(table.iter().enumerate().all(|(i, r)| table[..i].iter().all(|o| o.name != r.name)), "a name stands there twice");
+        let mut unknown = Vec::new();
+        for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let path = file.unwrap().path();
+            let Ok(code) = std::fs::read_to_string(&path) else { continue };
+            for start in ["buffer(gpu, \"", "buffer(\n", "filled(\"", "filled(\n", "filled(gpu, pools, \"", "empty(\"", "empty(\n"] {
+                for call in code.split(start).skip(1) {
+                    let call = if start.ends_with('"') { call } else { call.split_once('"').map_or("", |c| c.1) };
+                    let name = call.split('"').next().unwrap();
+                    if !table.iter().any(|r| r.name == name) && !BESIDE.contains(&name) {
+                        unknown.push(format!("{}: {name}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(unknown.is_empty(), "no budget for {unknown:#?}");
     }
 }

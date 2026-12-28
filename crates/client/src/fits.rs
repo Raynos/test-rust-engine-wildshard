@@ -1,10 +1,11 @@
 //! Does a whole world fit into the tables of the page? The program that makes `name.kinds` refuses a world that
 //! doesn't, so that nobody finds out in the page. Only the page's own numbers count here, not the size of a card.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use format::field::FieldRow;
 use format::{GROUND_CELL as PITCH, NONE};
-use gpu::rows::{CELLS, PoolSizes};
+use gpu::rows::{CELL_METRES, CELLS, PoolSizes};
 use stream::seats::{Needs, PLANTS, SHADERS, most_of};
 
 use crate::brief::Brief;
@@ -12,6 +13,7 @@ use crate::layout::Layout;
 use crate::needs::{self, BUDGETS, NAMES};
 use crate::order::REACH;
 use crate::params::PHONES_OWN;
+use crate::patches;
 
 /// A table fuller than this gets a warning: a few more kinds of zone, and nothing loads.
 const NEARLY: f32 = 0.7;
@@ -340,6 +342,69 @@ fn near_only(rung: usize) -> bool {
     matches!(rung, PLANTS | SHADERS)
 }
 
+/// Where the card holds the most blocks of the plants' maps, for it holds only those round the camera.
+#[derive(Debug, Default, PartialEq)]
+pub struct Maps {
+    pub blocks: u32,
+    pub cell: [i32; 2],
+    /// Metres from the middle of that zone.
+    pub at: [f32; 2],
+    /// Which kinds they are of, and how many of each.
+    pub of: Vec<(u32, u32)>,
+    /// The most of each kind with the camera in it and no other round it.
+    pub alone: Vec<u32>,
+}
+
+/// Looks every 12.5 m. `fields`: those of each kind.
+pub fn maps(layout: &Layout, fields: &[&[FieldRow]]) -> Maps {
+    const STEPS: usize = 46;
+    let at = |n: usize| [n % STEPS, n / STEPS].map(|k| (k as f32 / (STEPS - 1) as f32 - 0.5) * CELL_METRES);
+    let round = (0..9).map(|n| [n % 3 - 1, n / 3 - 1]);
+    // For each kind, each neighbour and each place of the camera, which blocks are held: a bit for each.
+    let kinds: Vec<Vec<Vec<u64>>> = fields.iter().map(|f| {
+        let places = round.clone().flat_map(|a: [i32; 2]| (0..STEPS * STEPS).map(move |n| (a, n)));
+        let bits = places.map(|(a, n)| {
+            let eye = [0, 1].map(|k| at(n)[k] + a[k] as f32 * CELL_METRES);
+            let held: Vec<bool> = patches::held(f, eye).collect();
+            held.chunks(64).map(|c| c.iter().rev().fold(0, |b, &h| b << 1 | h as u64)).collect()
+        });
+        bits.collect()
+    }).collect();
+    let count = |bits: &[u64]| bits.iter().map(|b| b.count_ones()).sum::<u32>();
+    let alone = kinds.iter().map(|k| (0..STEPS * STEPS).map(|n| count(&k[4 * STEPS * STEPS + n])).max().unwrap_or(0));
+    let mut most = Maps { alone: alone.collect(), ..Default::default() };
+    let there: HashMap<[i32; 2], u32> = layout.places.iter().map(|p| (p.cell, p.kind)).collect();
+    let mut seen = HashSet::new();
+    for p in &layout.places {
+        // As `World::eyes_in`: the camera is in this cell, and each neighbour sees it from its own middle.
+        let near: Vec<Option<u32>> = round.clone().map(|a| there.get(&[0, 1].map(|k| p.cell[k] - a[k])).copied()).collect();
+        if !seen.insert(near.clone()) {
+            continue;
+        }
+        let mut own: Vec<u32> = near.iter().flatten().copied().collect();
+        own.sort_unstable();
+        own.dedup();
+        for n in 0..STEPS * STEPS {
+            let of = own.iter().map(|&kind| {
+                // Zones of a kind share their maps.
+                let mut all: Vec<u64> = Vec::new();
+                for (a, _) in near.iter().enumerate().filter(|(_, k)| **k == Some(kind)) {
+                    let bits = &kinds[kind as usize][a * STEPS * STEPS + n];
+                    all.resize(bits.len(), 0);
+                    all.iter_mut().zip(bits).for_each(|(x, b)| *x |= b);
+                }
+                (kind, count(&all))
+            });
+            let of: Vec<_> = of.filter(|k| k.1 > 0).collect();
+            let blocks = of.iter().map(|k| k.1).sum();
+            if blocks > most.blocks {
+                most = Maps { blocks, cell: p.cell, at: at(n), of, alone: most.alone };
+            }
+        }
+    }
+    most
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,6 +586,23 @@ mod tests {
         assert_eq!((said.refused, said.warnings.len()), (None, 2));
         assert!(said.warnings[0].ends_with(&format!(": elm {}, ash 11 at 1 borders", phone - 10)), "{:?}", said.warnings);
         assert!(said.warnings[1].contains(" at 2 of 10 corners "), "{:?}", said.warnings);
+    }
+
+    #[test]
+    fn the_place_with_the_most_blocks_of_maps_is_found() {
+        let field = |side: u32| FieldRow { origin: [-250.0; 2], step: 500.0 / (side - 1) as f32, reach: 100.0, w: side, h: side, ..Default::default() };
+        let (much, little) = ([field(1001)], [field(251)]);
+        let one = maps(&line(&[0]), &[&much]);
+        assert_eq!((one.blocks, &one.of), (one.alone[0], &vec![(0, one.alone[0])]));
+        // By hand: what is held at that place is what the card asks for there.
+        assert_eq!(one.blocks as usize, patches::held(&much, one.at).filter(|h| *h).count());
+        let all = crate::maps::blocks([1001, 1001]);
+        assert!(one.blocks > all / 8 && one.blocks < all);
+        // Neighbours of another kind add theirs at the border, and one of the same kind shares its blocks.
+        let two = maps(&line(&[0, 1]), &[&much, &little]);
+        assert!(two.blocks >= one.blocks && two.alone == [one.blocks, two.alone[1]]);
+        assert!(maps(&line(&[0, 0]), &[&much]).blocks <= all);
+        assert_eq!(maps(&Layout::default(), &[]), Maps::default());
     }
 
     #[test]

@@ -146,8 +146,12 @@ repeats what they say.
 | `pools`         | fits     | one of the sizes in the table below            |
 | `pages`         |          | so many pages in place of what that size has;  |
 |                 |          | iPhones have 8192                              |
+| `first`         | 45504    | so many of a computer's pages are there from   |
+|                 |          | the start, and the others with `late`          |
 | `tiles`         |          | the same for tiles of pictures                 |
-| `late`          | 1        | a computer's last 12,848 pages come when a     |
+| `firsttiles`    | 10240    | so many of a computer's tiles are there from   |
+|                 |          | the start. The others come when they fill up   |
+| `late`          | 1        | a computer's last 16,496 pages come when a     |
 |                 |          | zone near needs them; 0 at the start, in one   |
 |                 |          | buffer; 2 in any case; 3 the card has no room  |
 | `ahead`         | 4        | Frames the card may be behind, 1 to 4          |
@@ -208,12 +212,12 @@ twice, or when the last visit died while loading, and the next visit starts with
 
 | Size     | Card memory | Taken when                            |
 | -------- | ----------: | ------------------------------------- |
-| `large`  |    1,382 MB | nothing is known                      |
-| `middle` |      965 MB | the card isn't Apple's, 8 GB, or a loss |
-| `small`  |      723 MB | less than 8 GB                        |
+| `large`  |    1,295 MB | nothing is known; 1,565 near the city |
+| `middle` |      950 MB | the card isn't Apple's, 8 GB, or a loss |
+| `small`  |      692 MB | less than 8 GB                        |
 | `phone`  |      472 MB | a phone whose card isn't Apple's      |
 | `iphone` |      395 MB | an iPhone, or a phone nobody knows    |
-| `tiny`   |      176 MB | never by itself: the last way out     |
+| `tiny`   |      177 MB | never by itself: the last way out     |
 
 The report names the size (`pools`), and in how many buffers its pages lie. In the last three every list holds at
 least twice the most that the ten zones put into it. If one is full all the same, what is farthest is left out, the

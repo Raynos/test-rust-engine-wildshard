@@ -140,6 +140,25 @@ also the room that nobody has written into. Measured on 27 December in the graph
 419 MB and one run a case: 97 MB while it was never bound, 515 after one word was read, 521 with all of it written. One case is
 not explained yet: 851 MB after only the first MB was written.
 
+**Where it stands for 53.1 (28 December).** Between the table above and this one lies release 53: the city got 12,848 pages more, and
+tables of numbers got 2,048 places. So the sum had gone up before anything was cut.
+
+| Buffer                       |    53 |  53.1 | How                          |
+|------------------------------|------:|------:|------------------------------|
+| Pages, 62,000                | 1,016 |   746 | 270 come only near the city  |
+| Pictures, 16,384 tiles       |   268 |   268 |                              |
+| Triangle list                |   164 |   147 | 35 x 1024 x 1024 numbers     |
+| Maps of grass and plants     |    55 |    22 | 340 blocks instead of 832    |
+| Parts, lists, tables         |   112 |   112 |                              |
+| Tables of numbers, at most   |    34 |    34 | only as many as zones bring  |
+| **All**                      | 1,649 | 1,329 | with the city near: 1,599    |
+
+`PoolSizes::buffers` is that table in the code, and `MARKS` beside it are the sums that no size may go over. The mark of computers is
+1,599 with the city's pages and all tables of numbers, and that of the middle pool is 984: both went up on 28 December, by what 53 had decided.
+**950 needs
+fewer pages or fewer tiles:** those two alone are 1,073 MB. Beside the table stands the picture of the sun's shadow, 38 MB on computers, only while
+one is in a zone that asks for it (reckoned, not weighed).
+
 ### 3. The page itself: 640 to 350
 
 - **The four loaders hold about 300 MB** and never give any back, as such memory only grows. Once a visit is loaded, three of them

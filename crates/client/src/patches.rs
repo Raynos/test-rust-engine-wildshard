@@ -1,5 +1,4 @@
-//! Which blocks of the maps of plant fields a small card holds: those that the plants' reach will soon
-//! touch. A big card holds the maps of all kinds that sit, and none of this runs.
+//! Which blocks of the maps of plant fields the card holds: those that the plants' reach will soon touch.
 
 use std::ops::RangeInclusive;
 
@@ -104,6 +103,12 @@ pub fn moves(fields: &[FieldRow], blocks: &[u32], eyes: &[[f32; 2]]) -> [Vec<u32
     }
     wanted.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     [gone, wanted.into_iter().map(|w| w.1).collect()]
+}
+
+/// Whether the card may hold each block, one field after another, with the camera at this place in the zone.
+pub fn held(fields: &[FieldRow], eye: [f32; 2]) -> impl Iterator<Item = bool> {
+    let blocks = fields.iter().flat_map(|f| (0..maps::blocks([f.w, f.h])).map(move |n| (f, n)));
+    blocks.map(move |(f, n)| away(f, n, eye) - f.reach <= AHEAD + KEEP)
 }
 
 /// The ones to load now, in order, when only so many fit. `wanted` has the nearest first.

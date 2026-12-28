@@ -70,6 +70,8 @@ pub(super) struct Tables {
     later: Later<Seat>,
     /// The card has no room for the maps of all kinds that sit, only for what is near the camera.
     near: bool,
+    /// A phone's pools, or a small computer's.
+    small: bool,
     /// Frames since a seat was last filled.
     quiet: u32,
     /// Kinds whose zones have to be written again, and whether their light has changed.
@@ -203,8 +205,7 @@ impl Tables {
             baked[bits as usize] = *next;
             *next += 1;
         }
-        let blocks = (sizes.field_words.saturating_sub(FIELD_MAPS) / FIELD_BLOCK_WORDS)
-            .min(p[needs::MAP_BLOCKS]);
+        let blocks = sizes.map_blocks().min(p[needs::MAP_BLOCKS]);
         let most = SEATS.iter().sum::<u32>() as usize;
         let shapes = Rows {
             first: 0,
@@ -260,6 +261,7 @@ impl Tables {
             bare: Vec::new(),
             later: Later::new(most),
             near: blocks < p[needs::MAP_BLOCKS],
+            small: sizes.pages <= gpu::rows::PoolSizes::SMALL.pages,
             quiet: 0,
             sits: SEATS.map(|n| Vec::with_capacity(n as usize)),
             stale: Vec::with_capacity(most),
@@ -306,6 +308,11 @@ impl Tables {
     /// Only the maps near the camera are on the card.
     pub fn near_only(&self) -> bool {
         self.near
+    }
+
+    /// Whether meadows are drawn as phones draw them: `plants::stand_whole`.
+    pub fn is_small(&self) -> bool {
+        self.small
     }
 
     /// Nothing is on its way into a seat, and the streamer has looked at all places since it last
@@ -602,6 +609,7 @@ impl World {
                 let block = std::mem::replace(&mut rows.blocks[n as usize], AWAY);
                 self.tables.blocks.push(block);
             }
+            self.maps_short += wanted.len().saturating_sub(self.tables.blocks.len()) as u64;
             let which = patches::that_fit(wanted, self.tables.blocks.len());
             if which.is_empty() {
                 continue;
@@ -1284,6 +1292,6 @@ const fn rows_fit() -> bool {
         && BUDGETS[MODELS][needs::MODEL_ROWS] / 2 * ROWS_FOR_TWO <= sizes.models
         && BUDGETS[MODELS][needs::PART_SHAPES] / 2 * ROWS_FOR_TWO <= sizes.part_shapes
         && 8 + OWN_LISTS[0] + OWN_LISTS[1] + 3 <= sizes.draw_lists
+        // Rows for the blocks of all maps, and room for the blocks round the camera: `tables` counts whether those fit.
         && FIELD_BLOCK_ROWS / ROWS_FOR_TWO * 2 >= BUDGETS[PLANTS][needs::MAP_BLOCKS]
-        && (sizes.field_words - FIELD_MAPS) / FIELD_BLOCK_WORDS >= BUDGETS[PLANTS][needs::MAP_BLOCKS]
 }

@@ -120,6 +120,15 @@ impl<P, G> Holders<P, G> {
     }
 }
 
+impl<P: Clone, G> Holders<P, G> {
+    /// As `swap`, where only a part of it is another.
+    pub fn change(&self, how: impl FnOnce(&mut P)) -> usize {
+        let mut piece = self.0.piece.borrow().clone();
+        how(&mut piece);
+        self.swap(piece)
+    }
+}
+
 impl<P, G> Held<P, G> {
     /// As it is now. Not to be kept beyond the picture it is for.
     pub fn now(&self) -> Ref<'_, G> {
@@ -192,6 +201,17 @@ mod tests {
         for (held, who) in [(&world, "world"), (&same, "world"), (&hero, "hero"), (&crowd, "crowd")] {
             assert_eq!(*held.now(), format!("{who} of 2"));
         }
+    }
+
+    /// Pages and tiles come each at their own time, and neither may bring back an old one of the other.
+    #[test]
+    fn what_comes_later_leaves_the_rest_as_it_is() {
+        let holders = Holders::new(("one page", "few tiles"));
+        let trunks = holders.hold(|p| format!("{} and {}", p.0, p.1));
+        assert_eq!(holders.change(|p| p.1 = "all tiles"), 1);
+        assert_eq!(*trunks.now(), "one page and all tiles");
+        assert_eq!(holders.change(|p| p.0 = "all pages"), 1);
+        assert_eq!(*trunks.now(), "all pages and all tiles");
     }
 
     fn panic_after_first() -> String {
