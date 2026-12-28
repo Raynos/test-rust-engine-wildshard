@@ -45,12 +45,15 @@ pub struct Spots {
     inside: Vec<[u32; 2]>,
 }
 
+/// By cube of the zone: middle and radius of the ball round what stands in it, and the size of the largest.
+type Cubes = BTreeMap<[i32; 3], [f32; 5]>;
+
 impl Spots {
     /// `models`: a piece and a model that is in it, by the numbers of the file, in the order of the pieces:
     /// `Pieces::models`.
     pub fn of(clumps: &[Clump], models: &[[u32; 2]]) -> Spots {
         // By model and cube. None: it rides on something.
-        let mut all: BTreeMap<u32, Option<BTreeMap<[i32; 3], [f32; 5]>>> = BTreeMap::new();
+        let mut all: BTreeMap<u32, Option<Cubes>> = BTreeMap::new();
         for c in clumps {
             if c.rides != 0 || !c.at.iter().chain([&c.radius, &c.big]).all(|v| v.is_finite()) {
                 all.insert(c.curve, None);
