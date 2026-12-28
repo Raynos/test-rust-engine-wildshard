@@ -50,7 +50,9 @@ export default defineZone({ slug: 'pine-hollow', name: 'Pine Hollow', seed: 2026
   // The room's crags are plain blocks with the granite laid on by place, from three sides, and moss where they face up.
   zone.cliffs({ rock: 'granite 1' });
   zone.underfoot('pine_ground', 'pine_heartwood');
-  zone.hero('hunter'); zone.look({ back: 0.75, sunShadows: true, shafts: 1.3 });
+  // Up to 280 m towards the sun things throw a live shadow, as in the room, whose own picture ends at 278 at most: the bare wood of a giant tree
+  // 296 m away would lay the path at the cabin in the dark.
+  zone.hero('hunter'); zone.look({ back: 0.75, sunShadows: true, shadowsFrom: 280, shafts: 1.3 });
   zone.mustHave('shade', 'hides');
   // The room's plain light that nothing dims, and the dark corners of its last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.tryLook({ shade: 'undimmed', frame: { dark: 0.288, from: 0.15 } });
