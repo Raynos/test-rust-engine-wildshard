@@ -158,7 +158,8 @@ and then it doesn't quit either: two threads each waited for a lock that the oth
    app, because that was only tried when the page was frozen. `publish.sh` stops at it too.
 3. Write `docs/release-NN.md`. Its numbers have to be measured on the final files.
 4. `web/build.sh`, make the tables with that build, then `publish.sh ... --try`. It runs all checks in three browsers and
-   uploads nothing. It wants turns at the graphics card.
+   uploads nothing. It wants turns at the graphics card. If it says WORSE, make the release lighter, or ask Jake: nobody
+   else may write `--jake`. What was measured stays in `out/worse`, so a second try doesn't measure the same again.
 5. The same without `--try`. It fills the release `online-demo` and starts the workflow that puts the page online.
 
 **To go back to the release before:** `tools/pages/go-back.sh online-44.1 --try`, then without `--try`. It compares every sum with
@@ -396,7 +397,9 @@ and the page takes about 1.3 GB beside it. The goal of 22 December was 1.5 GB fo
   (`Varying` in `entry.wgsl`), and Apple's chips keep them until the picture is done. Handing on two numbers would take
   about a tenth by calculation. An early try with 48 to 50 bytes took 113 to 868 MB less in five of six places.
 - **Not split up yet:** 1.0 GB of other graphics memory, and the page's own 1.3 GB.
-- No release was ever stopped for its weight. From 46 on each is weighed, and none may be heavier than the last.
+- Until 53 no release was ever stopped for its weight. Each was weighed, and each time a new limit let it through. Now
+  `publish.sh` says no by itself if a release is worse than the one online in memory, download or cost of a picture, at three
+  places; a missing number is a no too. Only Jake's own sentence opens it (`--jake`, `--notes`), and it goes into the notes.
 
 ### 3.13 Pictures that hold numbers
 

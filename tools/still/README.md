@@ -5,8 +5,8 @@ This is how the wood of Pine Hollow and all ten zones were priced on 25 and 26 D
 Everything runs headless and without sound.
 
 A side is `page:data`: the folder of a built page and the folder with its zone files.
-The pages are served by the repo's own server: `cargo build --release -p server`, or
-`SERVER=<path>`.
+The pages are served as fast as the disk (`tools/pages/plain.ts`). `JSON_OUT=<folder>`
+writes the good loads of each place there, for `tools/pages/worse.ts`.
 
 ```sh
 cd tools/still
