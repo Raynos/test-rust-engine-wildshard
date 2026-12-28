@@ -142,7 +142,7 @@ try {
     const digit = (t: number): string => DIGITS[Math.min(63, Math.max(0, Math.ceil((t - low) / step)))]!, tops = told.tops.map((t) => (t === null ? '.' : digit(t))).join('');
     const stands = ground(told.stands).map((s) => (s === null ? '..' : digit(s[0]) + DIGITS[s[1]]!)).join('');
     // Which build it shows: tools/world/test/rooms.test.ts compares it, so a map of an older zone doesn't go out.
-    const print = join(zones, name, 'fingerprint.json'), build = existsSync(print) ? `build ${createHash('sha256').update(readFileSync(print)).digest('hex').slice(0, 16)}\n` : '';
+    const from = join(zones, name, 'fingerprint.json'), build = existsSync(from) ? `build ${createHash('sha256').update(readFileSync(from)).digest('hex').slice(0, 16)}\n` : '';
     writeFileSync(join(zones, name, 'map.txt'), `map 1\ncolour #${mean.map((v) => srgb(v).toString(16).padStart(2, '0')).join('')}\nwide ${Math.max(...told.routes.map((r) => r.width), 0)}\nroads ${roads}\nlow ${low}\nstep ${step}\ntops ${tops}\nstands ${stands}\n${build}`);
     bytes += statSync(out).size;
     console.log(`${name}: ${(statSync(out).size / 1024).toFixed(0)} KB, road ${roads.length} letters, ${low} m to ${Math.max(...there)} m`);
