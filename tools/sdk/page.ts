@@ -10,7 +10,6 @@ const CUTS: [string, RegExp, string][] = [
   ['loading.js', /if \(sent\.has\(kind\) \|\| \["127\.0\.0\.1", "localhost"\]\.includes\(location\.hostname\)\) return "";/, 'return "";'],
   ['index.html', /\n *var ask = new XMLHttpRequest\(\);\n *ask\.open\("POST", "https:[^"]+"\);\n *ask\.setRequestHeader\([^\n]+\n *ask\.send\(text\);/, ''],
   ['index.html', /\n *if \([^\n]+a\.href = `https:\/\/github\.com\/[^\n]+/, ''],
-  ['menu.js', /\(\) => location\.assign\("https:[^"]+"\)/, '() => {}'],
 ];
 /** Addresses that stay, since nobody asks for them: names of a format, and the manual that wasm-bindgen names in its comments. */
 const NAMES = /^https?:\/\/(?:www\.w3\.org|pieces\.invalid|developer\.mozilla\.org\/en-US\/docs)\//;

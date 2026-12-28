@@ -13,7 +13,7 @@ function within(look: (from: string, to: string) => void): void {
 }
 
 test("an author's page knows no address, and has nothing of our zones", () => within((from, to) => {
-  assert.ok(foreign(from).length >= 4, 'our own page has some');
+  assert.ok(foreign(from).length >= 3, 'our own page has some');
   writeFileSync(join(from, 'client.js'), '// See https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/typeof#description\n');
   pageForAuthors(from, to, 'CREDITS\n');
   assert.deepEqual(foreign(to), []);
@@ -24,6 +24,6 @@ test("an author's page knows no address, and has nothing of our zones", () => wi
 }));
 
 test('a page that changed, or that has a new address, is refused', () => {
-  within((from, to) => { writeFileSync(join(from, 'menu.js'), 'let a;'); assert.throws(() => pageForAuthors(from, to, ''), /menu\.js has .* 0 times, and not once/); });
+  within((from, to) => { writeFileSync(join(from, 'loading.js'), 'let a;'); assert.throws(() => pageForAuthors(from, to, ''), /loading\.js has .* 0 times, and not once/); });
   within((from, to) => { writeFileSync(join(from, 'touch.js'), 'fetch("https://mill.example/x")'); assert.throws(() => pageForAuthors(from, to, ''), /touch\.js: https:\/\/mill\.example\/x/); });
 });
