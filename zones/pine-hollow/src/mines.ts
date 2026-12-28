@@ -1,6 +1,6 @@
 // Brakkenhold: the dwarves' halls, market, forge, foundry and deep mines under the hollow, and the caves between them. All of it is the
 // room's own building code; ways.ts opens it to the surface. It is a space of its own: no sun, no sky, only lamps.
-import { BufferAttribute, Color, Group, Mesh, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, type Material, type Object3D, MeshStandardMaterial, type ShaderMaterial, type Texture } from 'three';
+import { type Box3, BufferAttribute, Color, Group, Mesh, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, type Material, type Object3D, MeshStandardMaterial, type ShaderMaterial, type Texture } from 'three';
 import { exact, far, solid, throwsShade, type SurfaceMaterial, type Zone } from '@engine2/sdk';
 import { behindMaterial, caveMaterial, crystalMaterial, lamplitMaterial, moltenMaterial, webMaterial } from '../shaders/mines.ts';
 import { grade } from '../shaders/sky.ts';
@@ -18,8 +18,11 @@ import { marketLight } from './room/world/marketlight.ts';
 import { Y_MKT } from './room/world/mineplan.ts';
 import { CART_PATH, DEEP_LIFT_PATH, buildMines } from './room/world/mines.ts';
 
-/** Nothing down here shows from far: the longest view, across the foundry, is about 90 m, or 99 along the great hall. A phone in Low draws 390 rows and loads up to a fifth of the metres given, 34 of 170: the hall's end wall was missing there. So the walls load further than they are drawn. */
-const ROCK = { gone: 170, thin: 136, loads: 520 }, FINE = [{ wide: 0.13, gone: 120, thin: 80 }, { wide: Infinity, gone: 170, thin: 120, loads: 520 }];
+/** Nothing down here shows from far: the longest view, across the foundry, is about 90 m, or 99 along the great hall. */
+const ROCK = { gone: 170, thin: 136 }, FINE = [{ wide: 0.13, gone: 120, thin: 80 }, { wide: Infinity, gone: 170, thin: 120 }];
+/** A phone in Low draws 390 rows and loads up to a fifth of the metres given, 34 of 170: at the end of the great hall and of the stair behind it stood night sky.
+ *  The six pieces of rock along that one line load as if they were gone at 520 m; drawn they are as far as the others. */
+const NAVE = { ...ROCK, loads: 520 }, inNave = ({ min, max }: Box3): boolean => min.x > 98 && max.x < 125 && min.y > -38 && max.y < -11 && min.z > -142 && max.z < -5;
 /** The shade its stalls throw on the market's floor, ten texels a metre. */
 function marketShade(made: Object3D): Texture {
   const t = marketLight(made.getObjectByName('mines:market')!, Y_MKT), { data, width, height } = t.image as { data: Uint8Array; width: number; height: number }, all = new Uint8Array(width * height * 4);
@@ -46,7 +49,7 @@ export async function mines(zone: Zone): Promise<{ rock: number; props: number; 
   const pair = (n: string): { map: Texture; nra: Texture } => texPair(n), [r, b, f, p] = ['rock_cave', 'stone_blocks', 'stone_floor', 'pebbles'].map(pair); await Promise.all(pending);
   const stone = caveMaterial({ rockA: r.map, rockN: r.nra, blockA: b.map, blockN: b.nra, flagA: f.map, flagN: f.nra, pebbleA: p.map, pebbleN: p.nra, market: marketShade(made) }) as unknown as Material;
   let left = 0;
-  for (const m of rocks) { const g = rockShape(m.geometry); if (g) { slim(g, 0.09, { normal: 0.05, color: 0.2, aCave: 0.08 }); left += g.index!.count / 3; const one = new Mesh(g, stone); one.name = m.name; const at = g.boundingBox!.getCenter(one.position); g.translate(-at.x, -at.y, -at.z); group.add(far(one, 'none', ROCK)); } }
+  for (const m of rocks) { const g = rockShape(m.geometry); if (g) { slim(g, 0.09, { normal: 0.05, color: 0.2, aCave: 0.08 }); left += g.index!.count / 3; const one = new Mesh(g, stone); one.name = m.name; const from = inNave(g.boundingBox!) ? NAVE : ROCK, at = g.boundingBox!.getCenter(one.position); g.translate(-at.x, -at.y, -at.z); group.add(far(one, 'none', from)); } }
   furnish(rest); group.add(...split(rest, { cell: 56, fine: FINE, name: 'mines' }));
   under.add(solid(group, { surface: 'stone' }));
   under.add(throwsShade(far(new Mesh(shell(), behindMaterial() as unknown as Material), 'none', { gone: 480, thin: 370 }), false));
