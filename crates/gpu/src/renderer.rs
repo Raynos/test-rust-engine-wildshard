@@ -314,9 +314,7 @@ pub struct Renderer {
     on_done: Vec<Function>,
     /// `MOST_IN_FLIGHT`, or less for a test.
     pub most_in_flight: u64,
-    /// To find out what costs what. 1: a picture is only cleared. 2: pages are chosen too, but nothing is drawn.
-    pub stop: u32,
-    /// The same for single parts of a picture, each a bit of [`part`]: they are left out.
+    /// To find out what costs what: single parts of a picture, each a bit of [`part`]: they are left out.
     pub skip: u32,
     /// So many times a picture's pages are chosen and drawn, in one go. An iPhone's card lowers its clock when it has pauses, so
     /// only without any does the time of a picture tell what is in it.
@@ -415,7 +413,7 @@ impl Renderer {
         let errors = self.gpu.errors.clone();
         self.gpu.device.destroy();
         let (frame, ahead) = (self.frame, self.most_in_flight);
-        let (stop, reads, edges, skip, shares) = (self.stop, self.reads, self.edges, self.skip, self.shares_cuts);
+        let (reads, edges, skip, shares) = (self.reads, self.edges, self.skip, self.shares_cuts);
         let mut pipelines = self.pipelines;
         let bloom = !self.engine.glow.is_empty();
         let alpha = self.gpu.light_format == "rgba16float";
@@ -429,7 +427,7 @@ impl Renderer {
         fresh.frame = frame;
         fresh.pipelines.says_flies();
         fresh.most_in_flight = ahead;
-        (fresh.stop, fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts) = (stop, reads, edges, skip, shares);
+        (fresh.reads, fresh.edges, fresh.skip, fresh.shares_cuts) = (reads, edges, skip, shares);
         if gently {
             fresh.reports.be_patient();
         }
@@ -553,7 +551,6 @@ impl Renderer {
             warm_pass,
             reports,
             most_in_flight: MOST_IN_FLIGHT,
-            stop: 0,
             skip: 0,
             repeat: 1,
             last: None,
@@ -1085,9 +1082,9 @@ impl Renderer {
         let mut row = self.row(view);
         let hiding = view.hiding && self.entries > 0 && with(part::HIDING) && self.cover.is_there() && self.engine.asks_what_hides();
         row.soft[3] = hiding as u32 as f32;
-        let sun = if self.stop == 0 { self.sun_due(view, &mut row, frame) } else { None };
+        let sun = self.sun_due(view, &mut row, frame);
         let sunned = sun.is_some();
-        let two = hiding && view.two_passes && self.stop == 0 && self.repeat <= 1 && self.has_two_passes();
+        let two = hiding && view.two_passes && self.repeat <= 1 && self.has_two_passes();
         if two {
             self.worlds += !self.keep_names as u32;
             row.mist_from[3] = (self.worlds & 1) as i32;
@@ -1109,22 +1106,20 @@ impl Renderer {
         }
         if two {
             self.draw_first(&encoder, view, frame, apart);
-        } else if self.stop != 1 {
+        } else {
             self.cut(&encoder, hiding, false, self.trunks.as_ref().zip(groups.as_deref()));
         }
-        if self.stop == 0 {
-            if people && !apart {
-                self.ask_for_waves();
-                self.prepare_people(&encoder);
-            }
-            self.draw_sky_picture(&encoder, view, frame);
-            let part = if two { Part::Second } else { Part::Whole };
-            self.draw_world(&encoder, view, frame, apart, part, &mut report);
-            if glow {
-                self.draw_glow(&encoder, shafts);
-            }
-            self.measure(&encoder, view.settle, false);
+        if people && !apart {
+            self.ask_for_waves();
+            self.prepare_people(&encoder);
         }
+        self.draw_sky_picture(&encoder, view, frame);
+        let part = if two { Part::Second } else { Part::Whole };
+        self.draw_world(&encoder, view, frame, apart, part, &mut report);
+        if glow {
+            self.draw_glow(&encoder, shafts);
+        }
+        self.measure(&encoder, view.settle, false);
         self.last = apart.then_some(*view);
         if !apart {
             self.draw_tone(&encoder, &self.targets.tone_bind);
@@ -1175,7 +1170,7 @@ impl Renderer {
 
     /// Is the world drawn by itself, and everybody in it only into the picture that is shown?
     fn is_apart(&self, view: &View) -> bool {
-        self.apart && self.stop == 0 && self.part >= 1.0 && !view.names && self.engine.warp.as_ref().is_some_and(Later::is_there)
+        self.apart && self.part >= 1.0 && !view.names && self.engine.warp.as_ref().is_some_and(Later::is_there)
     }
 
     /// The world's last picture, moved to where the camera is now, with everybody in it: what is shown.
@@ -1744,7 +1739,7 @@ impl Renderer {
     /// Whether this picture has shafts of sun: `View::shafts`. What they need is made where the camera first is in a zone that has
     /// them, also with the sun behind it, and nothing waits for it.
     fn has_shafts(&mut self, view: &View) -> bool {
-        let wanted = view.shafts.is_some() && self.stop == 0 && !self.targets.glow.is_empty() && self.engine.glows();
+        let wanted = view.shafts.is_some() && !self.targets.glow.is_empty() && self.engine.glows();
         let (gpu, t) = (&self.gpu, &self.targets);
         let pictures = |steps: &Steps| {
             let depth = if gpu.setup.two_passes() { t.passing.last() } else { None };
@@ -1834,7 +1829,7 @@ impl Renderer {
         let Ok(tone) = encoder.begin_render_pass(self.tone_pass.unchecked_ref()) else {
             return;
         };
-        if self.stop == 0 && self.skip & part::TONE == 0 {
+        if self.skip & part::TONE == 0 {
             let first = || self.engine.first_tone.as_ref()?.get();
             if let Some(pipeline) = self.engine.tone.get().or_else(first) {
                 tone.set_pipeline(pipeline);

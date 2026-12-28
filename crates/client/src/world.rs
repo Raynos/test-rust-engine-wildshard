@@ -356,19 +356,13 @@ pub struct World {
     view: bool,
     /// `Params::own`.
     own_most: Option<u32>,
-    /// `Params::litter`.
-    litter: u32,
-    /// Shaders that were made and then dropped with their seat, and how many were made or dropped when garbage was last left.
-    dropped: u64,
-    littered: u64,
     /// `Params::swift`, and whether one flies that fast: from `SWIFT[1]` metres a second on, until it is less than `SWIFT[0]`.
     /// Whoever knows the pools sets it.
     pub swift: f32,
     is_swift: bool,
     /// When detail has slid to where it belongs since that changed. 0: it has.
     slides_until: f64,
-    /// `Params::slice`, `Params::lead` and `Params::behind`.
-    slice: u32,
+    /// `Params::lead` and `Params::behind`.
     lead: f32,
     behind: f32,
     grades: Grades,
@@ -657,7 +651,7 @@ impl World {
             zones_of[p.kind as usize].push(i as u32);
         }
         let shapes = shape_slots(&layout, kinds.len());
-        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.slice, p.lead, p.behind), p.own)?;
+        let mut brain = new_brain(&source, r, shapes, p.detail, (p.back, p.view), (p.lead, p.behind), p.own)?;
         shut_out(&mut brain, &kinds);
         brain.mist_over(p.mist / 100.0, far_errors(&layout));
         let entries = brain.entries().len();
@@ -750,13 +744,9 @@ impl World {
             detail: p.detail,
             back: p.back,
             view: p.view,
-            slice: p.slice,
             lead: p.lead,
             behind: p.behind,
             own_most: p.own,
-            litter: p.litter,
-            dropped: 0,
-            littered: 0,
             swift: 1.0,
             is_swift: false,
             slides_until: 0.0,
@@ -907,7 +897,7 @@ impl World {
         self.solid_inbox.borrow_mut().clear();
         self.map_inbox.borrow_mut().clear();
         let shapes = shape_slots(&self.layout, self.kinds.len());
-        let ahead = (self.slice, self.lead, self.behind);
+        let ahead = (self.lead, self.behind);
         self.brain = new_brain(&self.source, r, shapes, self.detail, (self.back, self.view), ahead, self.own_most)?;
         shut_out(&mut self.brain, &self.kinds);
         // Whoever flies already has seen it all.
@@ -1349,23 +1339,11 @@ impl World {
             }
         }
         let coming = r.pipelines.scheduler().counts();
-        if self.litter > 0 && coming.queued + coming.compiling == 0 {
-            self.leave_garbage(r.pipelines.scheduler().totals().finished + self.dropped);
-        }
         if coming.queued == 0 {
             return;
         }
         for (n, k) in self.kinds.iter().enumerate().filter(|(_, k)| !k.jobs.is_empty()) {
             k.hurry(r, self.kind_away(n as u32));
-        }
-    }
-
-    /// What a shader was read into goes only when the browser next looks for garbage, and Safari doesn't see how much that is.
-    /// A large block that nobody keeps may have it look now. `done`: shaders made and dropped so far.
-    fn leave_garbage(&mut self, done: u64) {
-        if std::mem::replace(&mut self.littered, done) != done {
-            #[cfg(target_arch = "wasm32")]
-            drop(js_sys::ArrayBuffer::new(self.litter << 20));
         }
     }
 
@@ -2741,7 +2719,7 @@ fn new_brain(
     shapes: u32,
     detail: f32,
     (back, view): (f32, bool),
-    (slice, lead, behind): (u32, f32, f32),
+    (lead, behind): (f32, f32),
     own: Option<u32>,
 ) -> Result<Brain, String> {
     let sizes = r.pools.sizes;

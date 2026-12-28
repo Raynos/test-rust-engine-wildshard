@@ -67,7 +67,7 @@ pub fn parts_in_view(layout: &Layout, kinds: &[&Brief]) -> Option<(u32, [i32; 2]
         cells[((c[1] - most.0) * wide + c[0] - least.0) as usize] = kind;
     }
     let side = ((far / PITCH).ceil() as i32 + 1).min(wide.max(high));
-    let mut worst = None;
+    let mut worst: Option<(u32, [i32; 2], f32)> = None;
     for up in HEIGHTS {
         // The kernel: what each kind asks for in a cell so many cells away.
         let mut asks: Vec<(i32, i32, Vec<u32>)> = Vec::new();

@@ -53,20 +53,11 @@ impl Asked {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// Only the moving picture.
-    Scene,
-    /// The same picture while new shaders keep arriving.
-    Compile,
-}
-
 /// `Params::late`: from here on the last pages come whether anybody needs them or not.
 pub const LATE_AT_ONCE: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
-    pub mode: Mode,
     /// Shard files under `/data/`, without `.wshard`. Without any, the made-up test world.
     pub zones: Vec<String>,
     /// A world file there, without `.wsworld`, which names its own shards.
@@ -78,23 +69,12 @@ pub struct Params {
     pub copies: i32,
     /// How long to measure, in seconds; 0 goes on for ever.
     pub secs: f64,
-    /// Time to settle after loading, before measuring.
-    pub warmup: f64,
-    /// New shader groups a second. 0 means as fast as they will go.
-    pub rate: f64,
     pub pipelines: usize,
     pub shaders: usize,
     pub ops: usize,
-    /// Clusters of trees, rocks and towers in each zone.
-    pub props: usize,
-    pub seed: Option<u32>,
-    /// Makes the first pipelines new as well, instead of the same ones every time.
-    pub cold: bool,
     /// Where the real shaders fade out, in metres. The contract's 240, or `None` to draw
     /// them at any distance, which is the heaviest case.
     pub live: Option<f32>,
-    /// Draw new groups on screen, in place of old ones, once they are ready.
-    pub swap: bool,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub scale: f32,
@@ -142,7 +122,6 @@ pub struct Params {
     /// Percent of the picture's height that an outline of a far zone may be wrong by against the sky when a flight
     /// begins. A zone with a worse one waits in mist until it's right. 0: none does.
     pub mist: f32,
-    pub autopilot: bool,
     pub overlay: bool,
     /// The loading screen; `web/loading.js` reads it for itself.
     pub loading: bool,
@@ -175,9 +154,6 @@ pub struct Params {
     /// Pixels of error by which detail comes back in a second where there is room. 0: slowly, and only
     /// in flight. `Config::back_px_per_s`.
     pub back: f32,
-    /// Microseconds that the choice of pages may take of a picture, of a laptop's fast core: `Config::slice_ns`. What is
-    /// left over goes on in the next one. 0: all at once.
-    pub slice: u32,
     /// Things are asked for so many seconds of flight at top speed before they are needed: `Config::lead_s`. Near the ground
     /// that is 100 m/s, so a second of it is 100 m, also for somebody who walks.
     pub lead: f32,
@@ -208,8 +184,6 @@ pub struct Params {
     /// So many of the zones' own shaders may be there at once, and those of a zone that loses its seat are dropped. Without it
     /// `needs::BUDGETS` says how many sit, and they stay as long as there is room. See `OnBrowser::own`.
     pub own: Option<u32>,
-    /// So many megabytes of garbage are left whenever shaders were made or dropped. A trial: `World::leave_garbage`.
-    pub litter: u32,
     /// Zones wear the painted look also close by, and only what can't do without gets its own shader: `needs::Shaders`.
     pub painted: u32,
     /// So many times smaller each way the sky is drawn: `gpu::rows::Setup::sky_smaller`.
@@ -249,15 +223,12 @@ pub struct Params {
     /// To find out what costs what, see `FrameView::test`.
     pub hide: u32,
     pub within: u32,
-    /// `Renderer::stop` and `Renderer::reads`.
-    pub stop: u32,
+    /// `Renderer::reads`.
     pub reads: u32,
     /// `Renderer::edges`.
     pub edges: bool,
     /// `Renderer::shares_cuts`, for low graphics.
     pub shared: bool,
-    /// `View::blades`.
-    pub blades: f32,
     /// The glow round things brighter than white.
     pub bloom: bool,
     /// Kills the graphics device this long after measuring starts, to test recovery.
@@ -271,22 +242,15 @@ pub struct Params {
 impl Default for Params {
     fn default() -> Self {
         Params {
-            mode: Mode::Scene,
             zones: Vec::new(),
             world: None,
             made: String::new(),
             copies: 1,
             secs: 0.0,
-            warmup: 2.0,
-            rate: 8.0,
             pipelines: 48,
             shaders: 8,
             ops: 150,
-            props: 2100,
-            seed: None,
-            cold: false,
             live: None,
-            swap: true,
             width: None,
             height: None,
             scale: 1.0,
@@ -311,7 +275,6 @@ impl Default for Params {
             sky: 1.0,
             shown: 7.5,
             mist: 0.0,
-            autopilot: true,
             overlay: true,
             loading: true,
             noclip: true,
@@ -327,7 +290,6 @@ impl Default for Params {
             plants: 1.0,
             detail: 1.0,
             back: 0.8,
-            slice: 0,
             lead: 1.0,
             behind: 0.0,
             swift: None,
@@ -339,7 +301,6 @@ impl Default for Params {
             low: false,
             phone: false,
             own: None,
-            litter: 0,
             painted: 0,
             skies: 1,
             floors: false,
@@ -360,11 +321,9 @@ impl Default for Params {
             ms: 6.0,
             hide: 0,
             within: 0,
-            stop: 0,
             reads: 1,
             edges: false,
             shared: false,
-            blades: 0.0,
             bloom: false,
             lose: None,
             lose_at: Vec::new(),
@@ -469,7 +428,6 @@ impl Params {
         // Four samples took three quarters of the time there: a wood went from 14 pictures a second to 58.
         self.aa = 1;
         self.edges = true;
-        self.blades = 1.0;
         // The size stays as it is picked, or the picture would get soft and sharp by itself.
         (self.density, self.ms) = (1.0, 0.0);
         self.sun = 0;
@@ -494,7 +452,7 @@ impl Params {
         Params::read(ours, told.next_back().unwrap_or(low), picked)
     }
 
-    /// Reads `?mode=compile&rate=8`. Beside an option of ours, one it doesn't know is an error, so a
+    /// Reads `?mode=scene&secs=30`. Beside an option of ours, one it doesn't know is an error, so a
     /// typing mistake can't quietly spoil a measurement.
     pub fn parse(query: &str) -> Result<Params, String> {
         Params::on_page(query, false, "")
@@ -516,8 +474,7 @@ impl Params {
         }
         if p.real() || any(&["zone=", "world="]) {
             // A real zone starts out as the contract says it should look.
-            (p.live, p.bloom, p.autopilot) = (Some(240.0), true, false);
-            p.warmup = 0.0; // it settles first anyway
+            (p.live, p.bloom) = (Some(240.0), true);
         }
         // They come out of the browser's store, where anything may stand. What makes no sense is as if it weren't there.
         for (name, value) in picked.split('&').filter_map(|s| s.split_once('=')) {
@@ -547,30 +504,18 @@ impl Params {
             _ => None,
         };
         match name {
-            "mode" => {
-                self.mode = match value {
-                    "scene" => Mode::Scene,
-                    "compile" => Mode::Compile,
-                    _ => return None,
-                }
-            }
+            "mode" => (value == "scene").then_some(())?, // the made-up test world: `read`
             "zone" => {
                 self.zones = value.split(',').map(file_name).collect::<Option<_>>()?;
             }
             "world" => self.world = Some(file_name(value)?),
             "copies" => self.copies = between(value, 1, 9)?,
             "secs" => self.secs = between(value, 0.0, 86_400.0)?,
-            "warmup" => self.warmup = between(value, 0.0, 600.0)?,
-            "rate" => self.rate = between(value, 0.0, 120.0)?,
             "pipelines" => self.pipelines = between(value, 1, 192)?,
             "shaders" => self.shaders = between(value, 1, 8)?,
             "ops" => self.ops = between(value, 12, 1200)?,
-            "props" => self.props = between(value, 0, 4000)?,
-            "seed" => self.seed = Some(value.parse().ok()?),
-            "cold" => self.cold = on()?,
             "live" if value == "all" => self.live = None,
             "live" => self.live = Some(between(value, 1.0, 1e6)?),
-            "swap" => self.swap = on()?,
             "w" => self.width = Some(between(value, 16, 8192)?),
             "h" => self.height = Some(between(value, 16, 8192)?),
             // A size from the address stands as it is.
@@ -591,13 +536,6 @@ impl Params {
             "sky" => self.sky = between(value, 1.0, 4.0)?,
             "mist" => self.mist = between(value, 0.0, 10.0)?,
             "shown" => self.shown = between(value, 0.5, 100.0)?,
-            "cam" => {
-                self.autopilot = match value {
-                    "auto" => true,
-                    "free" => false,
-                    _ => return None,
-                }
-            }
             "worn" => self.worn = between(value, 0, 2)?,
             "apart" => self.apart = on()?,
             "loaders" => self.loaders = Some(between(value, 1, 4)?),
@@ -638,15 +576,10 @@ impl Params {
             "aa" => self.aa = value.parse().ok().filter(|n| matches!(n, 1 | 4))?,
             "plants" => self.plants = between(value, 0.0, 4.0)?,
             "detail" => self.detail = between(value, 0.25, 4.0)?,
-            "longer" => {
-                let n: f32 = between(value, 0.1, 4.0)?;
-                stream::shaders::LONGER.store(n.to_bits(), std::sync::atomic::Ordering::Relaxed);
-            }
             "back" => self.back = between(value, 0.0, 4.0)?,
             "view" => self.view = on()?,
             "low" => _ = on()?, // `on_page` has read it before all others
             "own" => self.own = Some(between(value, 1, 80)?),
-            "litter" => self.litter = between(value, 0, 256)?,
             "painted" => self.painted = between(value, 0, 4)?,
             "floors" => self.floors = on()?,
             "grain" => self.grain = on()?,
@@ -665,7 +598,6 @@ impl Params {
             "fresh" => self.fresh = between(value, 0, 9_999)?,
             "clock" => self.clock = on()?,
             "ms" => self.ms = between(value, 0.0, 100.0)?,
-            "slice" => self.slice = between(value, 0, 100_000)?,
             "lead" => self.lead = between(value, 0.0, 4.0)?,
             "behind" => self.behind = between(value, 0.0, 2.0)?,
             "swift" => self.swift = Some(between(value, 0.25, 1.0)?),
@@ -673,12 +605,10 @@ impl Params {
             "between" => self.between = between(value, 0.0, 4.0)? as u32,
             "hide" => self.hide = between(value, 0, 3)?,
             "within" => self.within = between(value, 0, 80)?,
-            "stop" => self.stop = between(value, 0, 2)?,
             "reads" => self.reads = between(value, 1, 60)?,
             "bloom" => self.bloom = on()?,
             "edges" => self.edges = on()?,
             "shared" => self.shared = on()?,
-            "blades" => self.blades = between(value, 0.0, 4.0)?,
             "lose" => self.lose = Some(between(value, 0.0, 86_400.0)?),
             "lose_at" => {
                 let all = value.split(',').map(|v| between(v, 0.0, 86_400.0));
@@ -901,9 +831,9 @@ mod tests {
         assert_eq!(p, Params::parse("?world=world").unwrap());
         assert!(p.real() && Params::parse("?menu=0").unwrap().real());
         assert!(p.view && !Params::parse("?view=0").unwrap().view);
-        let p = Params::parse("?mode=compile&rate=12&secs=60&live=240&cam=free&cold").unwrap();
-        assert_eq!((p.mode, p.rate, p.secs), (Mode::Compile, 12.0, 60.0));
-        assert_eq!((p.live, p.autopilot, p.cold), (Some(240.0), false, true));
+        let p = Params::parse("?mode=scene&secs=60&live=240&noclip=0").unwrap();
+        assert_eq!((p.real(), p.secs, p.live, p.noclip), (false, 60.0, Some(240.0), false));
+        assert!(Params::parse("?mode=compile").is_err() && Params::parse("?mode=scene&stop=1").is_err());
         let lacks = Params::parse("?lacks=astc,limits").unwrap().lacks;
         assert!(lacks.has("texture-compression-astc") && lacks.has("limits") && !lacks.has("shader-f16"));
     }
@@ -1104,7 +1034,6 @@ mod tests {
         let p = Params::parse("?bloom=0&zone=glowfen.travel,village&copies=3").unwrap();
         assert_eq!(p.zones, ["glowfen.travel", "village"]);
         assert_eq!((p.live, p.bloom, p.copies), (Some(240.0), false, 3));
-        assert!(!p.autopilot);
     }
 
     #[test]

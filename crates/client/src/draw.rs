@@ -14,7 +14,7 @@ use gpu::js::{get, now_ms, obj};
 use gpu::renderer::{DrawList, Renderer, Wakes};
 use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow};
-use gpu::scheduler::{Blame, Handle, Limits, State};
+use gpu::scheduler::{Blame, Handle, Limits};
 use gpu::wgsl::{Uses, Variant};
 use js_sys::{Array, Float64Array, JsString};
 use net::{Follows, Stance};
@@ -42,7 +42,7 @@ use crate::cast::Cast;
 use crate::reach::{Reach, What};
 use crate::needs::Shaders;
 use crate::others::Other;
-use crate::params::{Asked, Choice, LATE_AT_ONCE, Mode, Params};
+use crate::params::{Asked, Choice, LATE_AT_ONCE, Params};
 use crate::people::Me;
 use crate::report::{Now, Parts, flag, frame, job, part, pass};
 use crate::share::{Machine, Share, Taken};
@@ -95,6 +95,10 @@ const TOUCHED_MS: f64 = 500.0;
 const TOUCHED: [f32; 2] = [0.045, 0.02];
 /// Seconds between a shader group arriving and being needed: the look-ahead of a dive.
 const DEADLINE: f64 = 5.35;
+/// The made-up picture settles for so long after loading before it is measured. A real zone settles first anyway.
+const WARMUP_MS: f64 = 2_000.0;
+/// Clusters of trees, rocks and towers in each of its zones.
+const PROPS: usize = 2_100;
 /// Groups of shader text kept ready to use.
 const STOCK: usize = 24;
 /// Where the time stands in a still picture, in seconds, unless `testMode` says `stillAt`: some faults only grow with the time a page runs.
@@ -206,10 +210,6 @@ impl scene::Sink for ToPools<'_> {
     }
 }
 
-fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, String> {
-    let none = vec![gpu::rows::NONE; r.pools.sizes.pages as usize];
-    r.pools.write_near_pages(0, &none);
-    r.pools.write_live(0, &[0.0; 16]);
 /// What the renderer is set up with, at the start and whenever it opens again. The made-up picture has its pages at the first slots,
 /// so without a world they have to be there.
 fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
@@ -230,8 +230,12 @@ fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
     }
 }
 
+fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, String> {
+    let none = vec![gpu::rows::NONE; r.pools.sizes.pages as usize];
+    r.pools.write_near_pages(0, &none);
+    r.pools.write_live(0, &[0.0; 16]);
     let moves = |_: usize, function: usize| crate::shadergen::moves(function);
-    let s = scene::build(&mut ToPools(r), p.pipelines, &moves, p.props, 1);
+    let s = scene::build(&mut ToPools(r), p.pipelines, &moves, PROPS, 1);
     let lists: Vec<DrawList> = groups
         .iter()
         .map(|&group| DrawList {
@@ -270,9 +274,6 @@ struct App {
     /// Only if made-up shaders are wanted.
     source: Option<Source>,
     groups: Vec<Option<Handle>>,
-    /// Streamed groups that aren't on screen yet, oldest first.
-    coming: VecDeque<Handle>,
-    next_list: usize,
     camera: Camera,
     autopilot: bool,
     autopilot_asks: i32,
@@ -358,7 +359,6 @@ struct App {
     flies: bool,
     settled_at: Option<f64>,
     measuring_since: Option<f64>,
-    streamed: u64,
     done: bool,
     lose: Option<f64>,
     new_size: (u32, u32),
@@ -1060,63 +1060,17 @@ impl App {
         }
     }
 
-    /// Asks for shaders, and puts ready ones on screen. Returns true on a first use.
-    fn shaders(&mut self, now: f64) -> bool {
-        let (Some(r), Some(source)) = (&mut self.renderer, &self.source) else {
-            return false;
-        };
+    /// Asks for the made-up picture's shaders.
+    fn shaders(&mut self, now: f64) {
+        let (Some(r), Some(source)) = (&mut self.renderer, &self.source) else { return };
         source.refill();
         let due = now / 1000.0 + DEADLINE;
-        // First the ones the picture needs.
-        if let Some(empty) = self.groups.iter().position(Option::is_none) {
-            if let Some(t) = source.take()
-                && let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, Uses::ALL, &t.code, due)
-            {
-                self.groups[empty] = Some(h);
-                r.set_group(empty, Some(h));
-            }
-            return false;
-        }
-        if self.params.mode == Mode::Compile
-            && !self.done
-            && let Some(since) = self.measuring_since
+        if let Some(empty) = self.groups.iter().position(Option::is_none)
+            && let Some(t) = source.take()
+            && let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, Uses::ALL, &t.code, due)
         {
-            let wanted = match self.params.rate {
-                0.0 => self.streamed + 1,
-                rate => ((now - since) / 1000.0 * rate) as u64 + 1,
-            };
-            let waiting = r.pipelines.scheduler().counts().queued as usize;
-            let room = self.params.rate > 0.0 || waiting < 32;
-            if self.streamed < wanted
-                && room
-                && self.coming.len() < self.coming.capacity()
-                && let Some(t) = source.take()
-            {
-                self.streamed += 1;
-                if let Ok(h) = r.pipelines.request(t.hash, Variant::SOLID, Uses::ALL, &t.code, due) {
-                    self.coming.push_back(h);
-                }
-            }
-        }
-        // They mostly finish in order, so looking at the front is enough.
-        let Some(&h) = self.coming.front() else {
-            return false;
-        };
-        match r.pipelines.state(h) {
-            State::Ready => {
-                self.coming.pop_front();
-                if self.params.swap {
-                    r.set_group(self.next_list, Some(h));
-                    self.groups[self.next_list] = Some(h);
-                    self.next_list = (self.next_list + 1) % self.groups.len();
-                }
-                self.params.swap
-            }
-            State::Dropped => {
-                self.coming.pop_front();
-                false
-            }
-            _ => false,
+            self.groups[empty] = Some(h);
+            r.set_group(empty, Some(h));
         }
     }
 
@@ -1204,9 +1158,8 @@ impl App {
             tell(&self.scope, "known", &self.taken.to_remember());
         }
         match self.measuring_since {
-            None if now - settled >= self.params.warmup * 1000.0 => {
+            None if now - settled >= if self.world.is_some() { 0.0 } else { WARMUP_MS } => {
                 self.measuring_since = Some(now);
-                self.streamed = 0;
                 self.put(Now::From, self.rows as f64);
                 self.put_seat(Now::FromSeat);
                 self.put(Now::To, 0.0);
@@ -1328,7 +1281,7 @@ impl App {
         self.fly(raf, dt);
         self.wave();
         self.put(Now::Pass, pass::SHADERS);
-        let first_use = self.shaders(start);
+        self.shaders(start);
         self.put(Now::Pass, pass::MOVE);
         let choice = self.choice();
         let me = self.me(choice);
@@ -1694,7 +1647,8 @@ impl App {
                 world.as_deref().map_or(1.0, World::reach) / PLANT_ERROR,
                 if self.bare { 0.0 } else { self.params.plants },
             ),
-            blades: self.params.blades,
+            // In low graphics a pixel, or thin ones would flicker without `aa`.
+            blades: if self.params.low { 1.0 } else { 0.0 },
         };
         if let Some(w) = world.as_mut().filter(|_| !moves) {
             let (width, height) = r.size();
@@ -1881,7 +1835,6 @@ impl App {
             (flag::WARMED, report.warmed),
             (flag::READY, report.work.became_ready > 0),
             (flag::SKIPPED, !report.drawn),
-            (flag::FIRST_USE, first_use),
             (flag::MOVED, report.drawn && self.whole_ago > 0),
         ] {
             flags |= if on { bit } else { 0 };
@@ -2205,7 +2158,6 @@ async fn restart(app: Rc<RefCell<App>>) {
         a.put(Now::Height, size.1 as f64);
         (sizes, size, a.taken)
     };
-    // The made-up picture has its pages at the first slots, so they have to be there.
     let has_world = app.borrow().world.is_some();
     let (block, setup) = (old.counter_block(), Setup { slept, ..setup_of(&params, &taken, has_world) });
     let blame = if taken.own_shaders() {
@@ -2300,12 +2252,7 @@ async fn run(
     crate::looks::try_out(&params);
     if params.real() {
         params.pipelines = 0;
-        params.swap = false; // streamed test shaders have no place in a real zone
     }
-    let seed = params
-        .seed
-        .unwrap_or_else(|| (js_sys::Math::random() * 2f64.powi(31)) as u32);
-    tell(scope, "seed", &seed.to_string());
     let canvas: OffscreenCanvas = get(data, "canvas").unchecked_into();
     let memory = get(&navigator, "deviceMemory").as_f64();
     // The files come in while the card gets ready.
@@ -2358,7 +2305,7 @@ async fn run(
     // Where nearly all is painted, the first picture needs no zone's own shaders. A phone makes one in 1 to 5 s, eight of them
     // came before that picture, and where no helper makes them everything stood still for each.
     renderer.pipelines.hold(renderer.makes_aside() && Shaders::of(taken.own_shaders(), params.painted) != Shaders::All);
-    (renderer.stop, renderer.reads) = (params.stop, u64::from(params.reads));
+    renderer.reads = u64::from(params.reads);
     renderer.edges = params.edges;
     renderer.shares_cuts = params.shared && params.floors;
     tell(scope, "card", &renderer.gpu.name);
@@ -2403,33 +2350,21 @@ async fn run(
     };
 
     let recipe = Recipe {
-        fixed_seed: if params.cold {
-            seed ^ 0x5555_5555
-        } else {
-            1000
-        },
-        fixed: params.pipelines as u32,
-        seed,
         shaders: params.shaders as u32,
         ops: params.ops as u32,
     };
-    let source = if world.is_none() || params.mode == Mode::Compile {
+    let source = if world.is_none() {
         Some(Source::new(&recipe).map_err(|e| gpu::js::message(&e))?)
     } else {
         None
     };
-    let above = scene::ground(0.0, CELL_METRES as f64 * 0.4) + 12.0;
     let camera = match &world {
         // A place where no zone is now would only show sky.
         Some(w) => match params.at.as_ref().map(camera_at) {
             Some(c) if w.places().iter().any(|p| p.cell == c.at.cell) => c,
             _ => w.start(),
         },
-        None if params.autopilot => route(0.0),
-        None => {
-            let at = Vec3::new(0.0, above, CELL_METRES * 0.4);
-            Camera::new(WorldPos::new([0, 0], at), 0.0, 0.0)
-        }
+        None => route(0.0),
     };
     for (n, v) in [
         (Now::Width, size.0 as f64),
@@ -2463,11 +2398,9 @@ async fn run(
         world,
         source,
         groups,
-        coming: VecDeque::with_capacity(512),
-        next_list: 0,
         camera,
         // The autopilot's lap is round the made-up scene.
-        autopilot: params.autopilot && !params.real(),
+        autopilot: !params.real(),
         autopilot_asks: 0,
         noclip: params.noclip,
         walking: params.walk,
@@ -2523,7 +2456,6 @@ async fn run(
         flies: false,
         settled_at: None,
         measuring_since: None,
-        streamed: 0,
         done: false,
         lose: params.lose,
         new_size: size,

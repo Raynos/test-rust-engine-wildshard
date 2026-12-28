@@ -12,45 +12,26 @@ use crate::shadergen;
 
 /// What a source worker is asked to make.
 pub struct Recipe {
-    /// The first `fixed` groups use this seed, and the rest use the other.
-    pub fixed_seed: u32,
-    pub fixed: u32,
-    pub seed: u32,
     pub shaders: u32,
     pub ops: u32,
 }
 
 impl Recipe {
     pub fn to_js(&self) -> JsValue {
-        let all = [
-            self.fixed_seed,
-            self.fixed,
-            self.seed,
-            self.shaders,
-            self.ops,
-        ];
-        all.into_iter().map(JsValue::from).collect::<Array>().into()
+        [self.shaders, self.ops].into_iter().map(JsValue::from).collect::<Array>().into()
     }
 
     fn from_js(v: &JsValue) -> Recipe {
         let a: &Array = v.unchecked_ref();
         let n = |i| a.get(i).as_f64().unwrap_or(0.0) as u32;
         Recipe {
-            fixed_seed: n(0),
-            fixed: n(1),
-            seed: n(2),
-            shaders: n(3),
-            ops: n(4),
+            shaders: n(0),
+            ops: n(1),
         }
     }
 
     fn group(&self, index: u32) -> String {
-        let seed = if index < self.fixed {
-            self.fixed_seed
-        } else {
-            self.seed
-        };
-        let seed = seed.wrapping_add(index.wrapping_mul(7919));
+        let seed = 1000u32.wrapping_add(index.wrapping_mul(7919));
         let shaders = shadergen::group(seed, self.shaders as usize, self.ops as usize);
         wgsl::group(&shaders, Alpha::Solid)
     }

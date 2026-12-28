@@ -108,8 +108,6 @@ pub mod flag {
     pub const READY: u32 = 8;
     /// Nothing was drawn because the graphics card was too far behind.
     pub const SKIPPED: u32 = 16;
-    /// A new pipeline was drawn on screen for the first time.
-    pub const FIRST_USE: u32 = 32;
     /// The world's last picture was moved, with everybody drawn anew: `Params::between`.
     pub const MOVED: u32 = 64;
 }

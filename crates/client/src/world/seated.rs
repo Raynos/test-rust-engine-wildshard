@@ -853,7 +853,6 @@ impl World {
             let goes = state == State::Queued || self.own_most.is_some() && state != State::Dropped;
             if goes && !all.any(|&other| other == h) {
                 r.pipelines.cancel(h);
-                self.dropped += u64::from(state != State::Queued);
             }
         }
     }

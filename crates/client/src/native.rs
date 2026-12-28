@@ -120,7 +120,7 @@ pub enum Said {
 }
 
 /// The words that may be of use to somebody.
-const WORDS: [&str; 15] = [
+const WORDS: [&str; 14] = [
     "offer",
     "talk_look",
     "talk",
@@ -134,7 +134,6 @@ const WORDS: [&str; 15] = [
     "card",
     "pools",
     "known",
-    "seed",
     "zones",
 ];
 
