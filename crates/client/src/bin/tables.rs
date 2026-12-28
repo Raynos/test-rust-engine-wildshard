@@ -35,6 +35,7 @@ use client::traits::{Told, Traits};
 use client::zone::{Body, Head, Zone, check_all};
 use format::Shard;
 use format::field::Fields;
+use format::solid::{SHAPES, Solid, SolidPage};
 use gpu::rows::PoolSizes;
 use ruzstd::encoding::CompressionLevel;
 
@@ -47,6 +48,51 @@ const MOST_KEPT: usize = 10_000_000;
 /// never get the other then, by `client::params::files_for`. One loader opens it, that of its kind, but what that took for a moment
 /// stays with it. The exception goes once a front is read in parts.
 const HEAVY: [usize; 2] = [64_000_000, 16_000_000];
+
+/// Metres round a player in which a page keeps solid pages, as `AROUND` in `feet.rs`, and how many a zone may have there. The page has room
+/// for 1,696 in all, a neighbour's too. With more it would load the same ones again and again.
+const SOLID_ROUND: f32 = 150.0;
+const MOST_SOLID: usize = 1_600;
+
+/// The most solid pages that are wanted at once in a zone, and where: looked at every 25 m, and every 50 upwards.
+fn most_solid(solid: &Solid) -> (usize, [f32; 3]) {
+    let of = |p: &SolidPage| (p.kind != SHAPES).then_some((p.min, p.max));
+    let boxes: Vec<_> = solid.pages.iter().enumerate().filter_map(|(i, p)| Some((i, p, of(p)?))).collect();
+    let steps = |half: i32, step: usize| (-half..=half).step_by(step).map(|m| m as f32);
+    let places = steps(275, 25).flat_map(|x| steps(300, 50).flat_map(move |y| steps(275, 25).map(move |z| [x, y, z])));
+    let mut wanted = vec![0; solid.pages.len()];
+    let mut most = (0, [0.0; 3]);
+    for (n, at) in (1..).zip(places) {
+        let mut count = 0;
+        for (i, page, (min, max)) in &boxes {
+            let far: f32 = (0..3).map(|k| (at[k] - at[k].clamp(min[k], max[k])).powi(2)).sum();
+            if far > SOLID_ROUND * SOLID_ROUND {
+                continue;
+            }
+            for page in std::iter::once(*i).chain(solid.needs(page).iter().map(|&p| p as usize)) {
+                count += (wanted[page] != n) as usize;
+                wanted[page] = n;
+            }
+        }
+        if count > most.0 {
+            most = (count, at);
+        }
+    }
+    most
+}
+
+/// Whether all that is solid round a player fits into the page's memory, wherever they stand.
+fn check_solid(name: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let (most, [x, y, z]) = most_solid(&Solid::trusted(bytes).map_err(|e| e.to_string())?);
+    println!("{name}: at most {most} solid pages round a player");
+    if most > MOST_SOLID {
+        return Err(format!("too many solid shapes: {most} pages within {SOLID_ROUND} m of {x}, {y}, {z}, and {MOST_SOLID} are the most"));
+    }
+    Ok(())
+}
 
 /// The plainer file of the zone in this file.
 fn plainer(path: &Path) -> PathBuf {
@@ -161,6 +207,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     let most = MOST.load(Relaxed) - before;
     let kept = NOW.load(Relaxed) - before;
     let known = zone.bytes() as usize + size_of_val(&pieces.list[..]);
+    let solid = zone.solid(0)?;
     drop((zone, pieces));
     taken.push([most, kept]);
 
@@ -174,6 +221,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     if known > kept || known < kept / 10 * 9 {
         return Err(format!("`Zone::bytes` says {:.1} MB", mb(known)));
     }
+    check_solid(name, &solid)?;
     let [opening, keeps] = limits(path, head_of);
     if most > opening || kept > keeps {
         let mut why = format!(
@@ -646,6 +694,23 @@ mod tests {
         put("world.head", "world 1\nhome mill\nhero spirit\nmount horse\n");
         assert!(head().is_err());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_zone_with_more_solid_pages_than_fit_round_a_player_is_refused() {
+        use bytemuck::Zeroable;
+        use format::solid::{SolidHead, VERSION};
+        // Boxes of one metre in one place, and as many again 400 m off: nobody has both round them.
+        let of = |there: u32, off: u32| {
+            let box_at = |x: f32| SolidPage { min: [x, 0.0, 0.0], max: [x + 1.0, 1.0, 1.0], ..Zeroable::zeroed() };
+            let pages: Vec<SolidPage> = (0..there + off).map(|i| box_at(if i < there { -200.0 } else { 200.0 })).collect();
+            let head = SolidHead { version: VERSION, pages: pages.len() as u32, ..Zeroable::zeroed() };
+            [bytemuck::bytes_of(&head), bytemuck::cast_slice(&pages)].concat()
+        };
+        let most = MOST_SOLID as u32;
+        assert_eq!(check_solid("mill", &[]), Ok(()), "none at all");
+        assert_eq!(check_solid("mill", &of(most, most)), Ok(()));
+        assert!(check_solid("mill", &of(1, most + 1)).unwrap_err().contains("too many solid shapes: 1601 pages"));
     }
 
     #[test]
