@@ -532,8 +532,11 @@ impl Today {
         let look: &[Look] = cast_slice(&look);
         let far = look.first().ok_or(Error::Bad("look from afar"))?.far;
         let mut groups = Groups::default();
-        let mut pieces = Vec::new();
-        let mut of_group = Vec::new();
+        // Room for all at once: a list that grows leaves holes as large as itself in a memory that never shrinks.
+        let many = |tag| front.parts.iter().filter(|p| p.tag == tag).map(|p| p.count as usize).sum::<usize>().min(size as usize / 64);
+        let mut pieces = Vec::with_capacity(many(part::PACK));
+        let mut of_group = Vec::with_capacity(many(part::GRUP));
+        groups.records.reserve_exact(many(part::GRUP));
         let (mut first_tile, mut first_solid) = (0, 0);
         for step in (0..STEPS).rev().chain([TILES, SOLIDS]) {
             let first = groups.records.len();
@@ -559,7 +562,6 @@ impl Today {
                 _ => {}
             }
             let mut good = Ok(());
-            pieces.reserve_exact(list.len());
             list.each(|i, entry| {
                 let of = match step {
                     TILES => Of::Tile(i as u32),
@@ -1664,7 +1666,10 @@ fn tables_of(head: &ZoneHead, groups: &Groups, rows: &[Row], ball: &dyn Fn(usize
             at[p as usize] += 1;
         }
     }
-    let mut edges = roots.to_vec();
+    drop(at);
+    // Every parent and every kid once.
+    let mut edges = Vec::with_capacity(roots.len() + 2 * below.len());
+    edges.extend_from_slice(roots);
     let mut far_edges = edges.len() as u32;
     let mut out = Vec::with_capacity(n);
     for (g, r) in groups.records.iter().enumerate() {
