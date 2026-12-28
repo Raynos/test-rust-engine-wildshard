@@ -267,7 +267,8 @@ mod tests {
                     bones: if two > 0 { [first, 1 - first, 0, 0] } else { [first, 0, 0, 0] },
                     weights: [one, two, 0, 0],
                     normal: octa([a.cos(), 0.0, a.sin()]),
-                    uv: [(k * 4096 / round) as i32, (y * 4096 / high) as i32],
+                    // What a short float can say.
+                    uv: [(k * 4096 / round) as i32 & !3, (y * 4096 / high) as i32 & !3],
                     colour: [200, 100, (y * 255 / high) as i32, 255],
                     stuff: [9, 0, 77],
                     kind: 1,

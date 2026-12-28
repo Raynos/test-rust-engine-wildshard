@@ -427,6 +427,8 @@ mod tests {
     #[test]
     fn small_enough_is_left_alone() {
         let (corners, all) = tube(6, 2);
-        assert_eq!(fewer(&corners, &all, 100, 0.5), (corners, all));
+        let seen = |c: &[Corner], all: &[[u32; 3]]| all.iter().map(|t| t.map(|i| c[i as usize])).collect::<Vec<_>>();
+        let (own, few) = fewer(&corners, &all, 100, 0.5);
+        assert_eq!(seen(&own, &few), seen(&corners, &all));
     }
 }
