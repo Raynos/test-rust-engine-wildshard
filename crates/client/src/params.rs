@@ -441,7 +441,7 @@ impl Params {
     fn go_low(&mut self) {
         self.low = true;
         // Water has its own shader here too: painted it is one smooth colour, without waves, foam or light on it. On an iPhone 13
-        // that costs nothing in Driftwood's bay, and 2 to 3 of 45 pictures a second with its shore all over the screen.
+        // that costs nothing in a wide bay, and 2 to 3 of 45 pictures a second with its shore all over the screen.
         self.painted = 3;
         self.floors = true;
         self.grain = true;
