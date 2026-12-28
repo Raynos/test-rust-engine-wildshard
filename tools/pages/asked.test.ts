@@ -31,7 +31,7 @@ function release() {
   put(join(page, 'music.js'), "const path = `data/music-${name}.m4a`;");
   put(join(page, 'menu.css'), 'a { background: url(./menu/village.webp) }');
   put(join(page, 'engine_bg.wasm'), Buffer.from('\0\x01./data/horse.wshero./data/moves.wshero\x02'));
-  for (const f of ['worker.js', 'menu/village.webp', 'menu/dunes.webp', 'menu/dunes-wide.webp']) put(join(page, f), '');
+  for (const f of ['worker.js', 'menu/village.webp', 'menu/village-wide.webp', 'menu/dunes.webp', 'menu/dunes-wide.webp']) put(join(page, f), '');
   put(join(data, 'world.wsworld'), world(['village', 'dunes']));
   for (const f of ['village.wshard', 'dunes.wshard', 'rook.wshero', 'horse.wshero', 'moves.wshero', 'music-roads.m4a']) put(join(data, f), '');
   put(join(data, 'world.traits'), 'world 1\nhome village\nmusic roads 12.5\nhero rook\nzone dunes\ntraits 1\nhero other Other\n');
@@ -57,7 +57,7 @@ test('a page may ask for page.html before it is laid out to go online', () => {
 test('each file that is taken away is missed, and nothing else', () => {
   for (const [where, name] of [
     ['data', 'horse.wshero'], ['data', 'moves.wshero'], ['data', 'rook.wshero'], ['data', 'dunes.wshard'], ['data', 'music-roads.m4a'],
-    ['page', 'worker.js'], ['page', 'menu/dunes-wide.webp'], ['page', 'menu/village.webp'],
+    ['page', 'worker.js'], ['page', 'menu/dunes-wide.webp'], ['page', 'menu/village.webp'], ['page', 'menu/village-wide.webp'],
   ] as const) {
     const r = release(), { [where]: folder } = r;
     rmSync(join(folder, name));
@@ -100,7 +100,7 @@ test('an empty list of heroes, zones or music is no pass', () => {
   const r = release();
   put(join(r.data, 'world.traits'), 'zone dunes\ntraits 1\nhero rook Rook\n');
   put(join(r.page, 'music.js'), 'const path = `data/music-${name}.m4a`;');
-  assert.deepEqual(r.wrong().map((w) => w.split(':')[0]), ['no heroes found', 'no home found', 'no music found', 'menu/village-wide.webp is missing. Its name is put together']);
+  assert.deepEqual(r.wrong().map((w) => w.split(':')[0]), ['no heroes found', 'no home found', 'no music found']);
 });
 
 test("the repo's own page and engine: every way to put a name together is known, and the known ones are found", () => {

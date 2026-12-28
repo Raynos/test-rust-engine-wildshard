@@ -92,8 +92,7 @@ const NAMES: Record<string, (k: Known) => string[]> = {
   'data/*.wshero': (k) => k.heroes.map((h) => `data/${h}.wshero`),
   'data/music-*.m4a': (k) => k.music.map((m) => `data/music-${m}.m4a`),
   'menu/above-*.webp': (k) => k.zones.map((z) => `menu/above-${z}.webp`),
-  // The wide picture of the zone where one begins is loading.webp.
-  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, ...(z === k.home ? [] : [`menu/${z}-wide.webp`])]),
+  'menu/**.webp': (k) => k.zones.flatMap((z) => [`menu/${z}.webp`, `menu/${z}-wide.webp`]),
   // `live.rs` starts one of these two.
   '*.js': () => ['live.js', 'folk.js'],
 };

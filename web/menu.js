@@ -61,8 +61,9 @@
   const says = (zone, what) => traits.get(zone)?.find(([w]) => w === what)?.slice(1);
   const nameOf = (kind) => says(kind, "called")?.join(" ") ?? kind.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   const inside = (kind) => says(kind, "inside")?.join(" ") ?? `in ${nameOf(kind)}`;
-  const homeWide = matchMedia("(max-aspect-ratio: 62/100)").matches ? "./loading-tall.webp" : "./loading.webp"; // as in index.html
-  const picture = (kind, wide) => (wide && isHome(kind) ? homeWide : `./menu/${kind}${wide ? "-wide" : ""}.webp`);
+  // Before the world says which zones it has, there is no name yet: then it is the picture that index.html begins with.
+  const begin = matchMedia("(max-aspect-ratio: 62/100)").matches ? "./loading-tall.webp" : "./loading.webp";
+  const picture = (kind, wide) => (kind ? `./menu/${kind}${wide ? "-wide" : ""}.webp` : begin);
 
   // ---- what the menu knows -------------------------------------------------------------------
 
