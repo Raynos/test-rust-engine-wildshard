@@ -11,7 +11,7 @@ use format::coder::bc7;
 use format::zone::Blocks;
 use glam::{Quat, Vec2, Vec3};
 use gpu::js::{get, now_ms, obj};
-use gpu::renderer::{DrawList, Renderer, Wakes};
+use gpu::renderer::{DrawList, FrameReport, Renderer, Wakes};
 use gpu::reports::Silence;
 use gpu::rows::{CELL_METRES, InstanceRow, Looks, MaterialRow, PlacedRow, Setup, SkyView, View, ZoneRow};
 use gpu::scheduler::{Blame, Handle, Limits};
@@ -54,6 +54,32 @@ use crate::waiting::Call;
 use crate::who::Who;
 use crate::world::{Loading, World};
 use crate::{alloc, scene, spawn_worker};
+
+/// Who says where all others are in this picture.
+#[derive(Clone, Copy)]
+enum Whose {
+    Nobody,
+    MadeUp,
+    Live,
+}
+
+impl Whose {
+    fn of<'a>(self, live: &'a Live, made_up: &'a MadeUp) -> &'a [Other] {
+        match self {
+            Whose::Nobody => &[],
+            Whose::MadeUp => made_up.all(),
+            Whose::Live => live.others(),
+        }
+    }
+}
+
+/// From where a picture is taken: behind the hero, if there is one on foot.
+#[derive(Clone, Copy)]
+struct Eye {
+    here: WorldPos,
+    turn: Quat,
+    fov_y: f32,
+}
 
 /// Somebody who has called a mount.
 #[derive(Clone, Copy)]
@@ -1240,29 +1266,8 @@ impl App {
     /// `start` is when the browser called us.
     fn frame(&mut self, raf: f64, start: f64) -> bool {
         let allocations = alloc::count();
-        let gap = (raf - self.last_raf) / 1000.0;
-        let dt = gap.clamp(0.0, 0.1) as f32;
-        self.last_raf = raf;
         self.parts.begin(start);
-        self.time = if self.still {
-            self.still_at
-        } else {
-            self.time + dt as f64
-        };
-        let jumped = std::mem::take(&mut self.elsewhere);
-        self.shown_time = if self.still {
-            self.shown = Shown::default();
-            self.time
-        } else {
-            self.shown.go(self.time, gap, jumped)
-        };
-        self.clock = if self.still {
-            self.still_at
-        } else {
-            let server = self.live.time(raf);
-            self.ahead.go(self.time, dt.into(), server)
-        };
-
+        let dt = self.next_times(raf);
         let Some(r) = &mut self.renderer else {
             return true; // a new device is on its way
         };
@@ -1306,19 +1311,115 @@ impl App {
                 return false;
             }
         }
+        let Some((report, all_ready)) = self.picture(raf, dt, choice, &me) else {
+            return true;
+        };
+
+        let mut flags = 0;
+        for (bit, on) in [
+            (flag::STARTED, report.work.started),
+            (flag::FINISHED, report.work.finished > 0),
+            (flag::WARMED, report.warmed),
+            (flag::READY, report.work.became_ready > 0),
+            (flag::SKIPPED, !report.drawn),
+            (flag::MOVED, report.drawn && self.whole_ago > 0),
+        ] {
+            flags |= if on { bit } else { 0 };
+        }
+        self.write_place();
+        self.write_now(report.baked_lists);
+        self.progress(start, all_ready);
+        self.answer(report.drawn, all_ready);
+        self.put(Now::Sent, self.sent as f64);
+
+        let mut row = [0.0; frame::COLUMNS];
+        row[frame::RAF] = raf;
+        row[frame::START] = start;
+        row[frame::GPU] = -1.0;
+        row[frame::GPU_WARM] = -1.0;
+        row[frame::FLAGS] = flags as f64;
+        row[frame::NUMBER] = if report.drawn { self.sent as f64 } else { 0.0 };
+        row[frame::SUBMIT] = report.submitted;
+        row[frame::IN_FLIGHT] = report.in_flight as f64;
+        row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
+        let end = now_ms();
+        self.parts.was(part::REST, end);
+        row[frame::PART..].copy_from_slice(&self.parts.ms);
+        row[frame::CPU] = end - start;
+        Shared::put_row(&self.shared.frames, self.rows % self.shared.frames_kept(), &row);
+        self.rows += 1;
+        self.put(Now::Frames, self.rows as f64);
+        true
+    }
+
+    /// The times of this frame, and the seconds since the last one.
+    fn next_times(&mut self, raf: f64) -> f32 {
+        let gap = (raf - self.last_raf) / 1000.0;
+        let dt = gap.clamp(0.0, 0.1) as f32;
+        self.last_raf = raf;
+        self.time = if self.still {
+            self.still_at
+        } else {
+            self.time + dt as f64
+        };
+        let jumped = std::mem::take(&mut self.elsewhere);
+        self.shown_time = if self.still {
+            self.shown = Shown::default();
+            self.time
+        } else {
+            self.shown.go(self.time, gap, jumped)
+        };
+        self.clock = if self.still {
+            self.still_at
+        } else {
+            let server = self.live.time(raf);
+            self.ahead.go(self.time, dt.into(), server)
+        };
+        dt
+    }
+
+    /// The picture, step by step, and whether all of the world was in it. Only without a renderer there is none. Each step finds
+    /// the renderer itself, since it changes the rest of the engine beside it.
+    fn picture(&mut self, raf: f64, dt: f32, choice: Choice, me: &Me) -> Option<(FrameReport, bool)> {
+        let (whose, refused) = self.hear_others(raf, dt, me);
+        self.shared.put(Now::Pass, pass::WORLD);
+        let eye = self.put_people(whose, refused, choice, dt)?;
+        self.reach_out(eye, raf, dt)?;
+        self.write_names(whose, eye)?;
+        let moves = self.move_world(eye, raf)?;
+        let (view, copies, part) = self.look_at(eye, dt, moves)?;
+        self.parts.was(part::THINGS, now_ms());
+        self.shared.put(Now::Pass, pass::DRAW);
+        let report = self.send_picture(&view, raf, dt, moves)?;
+        self.parts.was(part::DRAW, now_ms());
+        self.shared.put(Now::Pass, pass::REST);
+        let all_ready = self.rest_of_world(&report)?;
+        self.hear_card(copies, view.copies_to, part)?;
+        self.count_submits(&report)?;
+        self.keep_jobs()?;
+        Some((report, all_ready))
+    }
+
+    /// Whether whoever visits is in the world by now.
+    fn lets_in(&self) -> bool {
+        self.flies || self.settled_at.is_some()
+    }
+
+    /// Where everybody else is now, and why the server lets nobody in, or 0.
+    fn hear_others(&mut self, raf: f64, dt: f32, me: &Me) -> (Whose, f64) {
         // Up to the picture before: the list of all others belongs to this one.
         for (i, ms) in self.live.most().into_iter().enumerate() {
             self.shared
                 .now
                 .set_index((Now::OthersStep as usize + i) as u32, ms);
         }
-        let lets_in = self.flies || self.settled_at.is_some();
+        let lets_in = self.lets_in();
         // Less than nobody: the server has said why. See the small map.
         let refused = f64::from(self.live.refused());
         let began = now_ms();
         self.parts.was(part::MOVE, began);
         self.shared.put(Now::Pass, pass::OTHERS);
-        let others: &[Other] = if lets_in && self.params.crowd > 0 {
+        let whose = if lets_in && self.params.crowd > 0 {
             let feet = self.camera.at.moved(Vec3::NEG_Y * touch::EYES);
             let (solid, base) = (&self.feet, self.feet.middle());
             let ground = |at: WorldPos, far: f32| {
@@ -1329,7 +1430,8 @@ impl App {
             if self.params.names {
                 self.made_up.are_called();
             }
-            self.made_up.go(many, feet, dt, ground)
+            self.made_up.go(many, feet, dt, ground);
+            Whose::MadeUp
         } else if lets_in && let Some(w) = &self.world {
             let feet = &self.feet;
             let decks = |cell, number| match number {
@@ -1350,14 +1452,22 @@ impl App {
                 dt,
                 clock: self.clock,
             };
-            self.live.go(raf, &me, &decks, &around)
+            self.live.go(raf, me, &decks, &around);
+            Whose::Live
         } else {
-            &[]
+            Whose::Nobody
         };
         let heard = now_ms();
         self.others_ms = self.others_ms.max(heard - began);
         self.parts.was(part::OTHERS, heard);
-        self.shared.put(Now::Pass, pass::WORLD);
+        (whose, refused)
+    }
+
+    /// Everybody whom one sees, oneself too, and from where one sees them.
+    fn put_people(&mut self, whose: Whose, refused: f64, choice: Choice, dt: f32) -> Option<Eye> {
+        let lets_in = self.lets_in();
+        let others = whose.of(&self.live, &self.made_up);
+        let r = self.renderer.as_mut()?;
         self.feet.put_ships(others);
         // Only people: nobody who is played by the computer is told of as one.
         let is_person = |o: &&Other| !o.empty && o.name.is_none_or(|n| !n.is_a_bots());
@@ -1445,6 +1555,14 @@ impl App {
                 tell(&self.scope, "warning", &why);
             }
         }
+        Some(Eye { here, turn, fov_y })
+    }
+
+    /// Who lives here, the doors, and what E does.
+    fn reach_out(&mut self, eye: Eye, raf: f64, dt: f32) -> Option<()> {
+        let lets_in = self.lets_in();
+        let Eye { here, turn, fov_y } = eye;
+        let r = self.renderer.as_mut()?;
         let on_feet = self.walking && self.feet.mounted().is_none() && !self.autopilot;
         let looks = self.camera.rotation() * Vec3::NEG_Z;
         // Nobody begins a talk behind the black sheet.
@@ -1507,6 +1625,14 @@ impl App {
         }
         self.shared.put(Now::Bodies, shown[0].into());
         self.shared.put(Now::BodyTriangles, shown[1].into());
+        Some(())
+    }
+
+    /// The names over their heads.
+    fn write_names(&mut self, whose: Whose, eye: Eye) -> Option<()> {
+        let Eye { here, fov_y, .. } = eye;
+        let others = whose.of(&self.live, &self.made_up);
+        let r = self.renderer.as_mut()?;
         let [_, high] = r.picture().map(|n| n as f32);
         // The picture may have fewer pixels than the screen.
         let less = high / self.shared.load(In::Height).max(1) as f32;
@@ -1521,6 +1647,13 @@ impl App {
         if let Some(why) = self.over_heads.go(r, others, hint, here, scale) {
             tell(&self.scope, "warning", &why);
         }
+        Some(())
+    }
+
+    /// What the world needs for this picture. Returns whether the last one is only moved, and then the world stands still.
+    fn move_world(&mut self, eye: Eye, raf: f64) -> Option<bool> {
+        let Eye { here, turn, .. } = eye;
+        let r = self.renderer.as_mut()?;
         // The last picture once more, from here? Then the world stands still for it, and nothing is chosen or copied.
         let moves = self.whole_ago + 1 < self.between && !self.still && r.has_room() && r.may_move(here.cell, here.pos, turn);
         if let Some(w) = &mut self.world
@@ -1546,6 +1679,13 @@ impl App {
                 w.update(r, [here, eye], times, &mut self.parts, self.early);
             }
         }
+        Some(moves)
+    }
+
+    /// How the world is looked at now, with what detail copies have, and in what part of the pixels.
+    fn look_at(&mut self, eye: Eye, dt: f32, moves: bool) -> Option<(View, f32, f32)> {
+        let Eye { here, turn, fov_y } = eye;
+        let r = self.renderer.as_mut()?;
         let mut world = self.world.as_mut();
         let cells = world.as_deref().map_or(scene::CELLS, World::cells);
         let one = SkyView {
@@ -1656,9 +1796,13 @@ impl App {
             let px = height as f32 * 0.5 / (view.fov_y * 0.5).tan();
             w.grow(r, here, detail_from, planes, px, view.plants.1);
         }
-        let world = self.world.as_ref();
-        self.parts.was(part::THINGS, now_ms());
-        self.shared.put(Now::Pass, pass::DRAW);
+        Some((view, copies, part))
+    }
+
+    /// Hands the picture to the card.
+    fn send_picture(&mut self, view: &View, raf: f64, dt: f32, moves: bool) -> Option<FrameReport> {
+        let (here, turn) = (WorldPos { cell: view.cell, pos: view.pos }, view.rotation);
+        let r = self.renderer.as_mut()?;
         r.pools.write_for_nothing(&r.gpu, self.writes);
         // Pictures for comparing are of one moment. And what one sees through leaves no depth, so the water that somebody is in
         // would lie under them: then each picture is drawn with its world.
@@ -1688,16 +1832,21 @@ impl App {
         let least = if raf - self.touched.1 < TOUCHED_MS { TOUCHED } else { [0.0; 2] };
         let beside = [beside[0].max(least[0]), beside[1].max(least[1])];
         let fov_y = wider(view.fov_y, width as f32 / height as f32, beside);
-        let next = View { cell: at.cell, pos: at.pos, rotation, fov_y, ..view };
-        let moved = if moves { r.draw_between(&view) } else { None };
+        let next = View { cell: at.cell, pos: at.pos, rotation, fov_y, ..*view };
+        let moved = if moves { r.draw_between(view) } else { None };
         self.whole_ago = if moved.is_some() { self.whole_ago + 1 } else { 0 };
-        let report = moved.unwrap_or_else(|| r.draw(&view, &next, self.sent + 1));
-        self.parts.was(part::DRAW, now_ms());
-        self.shared.put(Now::Pass, pass::REST);
+        let report = moved.unwrap_or_else(|| r.draw(view, &next, self.sent + 1));
         self.sent += report.drawn as u32;
         if report.drawn {
             self.drawn_raf = raf;
         }
+        Some(report)
+    }
+
+    /// What the world does once the picture is on its way. Returns whether all of it was in there.
+    fn rest_of_world(&mut self, report: &FrameReport) -> Option<bool> {
+        let r = self.renderer.as_mut()?;
+        let world = self.world.as_ref();
         let all_ready = world.map_or(report.baked_lists == 0, |w| w.settled(r)) && self.thin.is_calm();
         // The picture after a new world has time for it: that draws none.
         let later = r.apart && report.drawn && self.whole_ago == 0;
@@ -1711,7 +1860,6 @@ impl App {
                 tell(&self.scope, "warning", &why);
             }
         }
-        let world = self.world.as_ref();
         let ready = r.pipelines.scheduler().counts().ready;
         self.most_pipelines = self.most_pipelines.max(ready);
         let errors = r.gpu.errors.borrow().count;
@@ -1721,11 +1869,17 @@ impl App {
                 tell(&self.scope, "gpu_error", text);
             }
         }
+        Some(all_ready)
+    }
 
-        // Where to put this frame's times when the graphics card answers.
+    /// What the card has measured and counted since then, for the rows of those frames and for whatever goes by it. The times of
+    /// this frame come the same way later.
+    fn hear_card(&mut self, copies: f32, copies_to: f32, part: f32) -> Option<()> {
+        let r = self.renderer.as_mut()?;
         let number = r.frame_number();
         self.row_of_frame[number as usize % 64] = (number, self.rows);
         let mut newest = None;
+        let world = self.world.as_ref();
         while let Some(s) = r.take_sample() {
             let (n, row) = self.row_of_frame[s.frame as usize % 64];
             self.lost_rows += s.lost as f64;
@@ -1764,7 +1918,7 @@ impl App {
             self.copies_lowest = self.copies_lowest.min(copies);
             for (now, v) in [
                 (Now::CopyDetail, copies),
-                (Now::CopiesTo, view.copies_to),
+                (Now::CopiesTo, copies_to),
                 (Now::CopyDetailLowest, self.copies_lowest),
                 (Now::Picture, self.part.unwrap_or(part)),
                 (Now::PictureLowest, self.pace.smallest),
@@ -1790,6 +1944,13 @@ impl App {
         if let (Some(w), Some(s)) = (&mut self.world, &newest) {
             w.counted(s);
         }
+        Some(())
+    }
+
+    /// Which submits the card has finished, and what went out with this one.
+    fn count_submits(&mut self, report: &FrameReport) -> Option<()> {
+        let r = self.renderer.as_mut()?;
+        let number = r.frame_number();
         while self.done_seen < r.submits_done() {
             self.done_seen += 1;
             let (frame, row) = self.frame_of_submit[self.done_seen as usize % 64];
@@ -1812,6 +1973,12 @@ impl App {
             };
             self.written = written;
         }
+        Some(())
+    }
+
+    /// What became of the shaders that were asked for.
+    fn keep_jobs(&mut self) -> Option<()> {
+        let r = self.renderer.as_mut()?;
         while let Some(j) = r.pipelines.next_record() {
             let mut row = [0.0; job::COLUMNS];
             row[job::ASKED] = j.asked;
@@ -1827,42 +1994,7 @@ impl App {
             Shared::put_row(&self.shared.jobs, self.job_rows % job::ROWS, &row);
             self.job_rows += 1;
         }
-
-        let mut flags = 0;
-        for (bit, on) in [
-            (flag::STARTED, report.work.started),
-            (flag::FINISHED, report.work.finished > 0),
-            (flag::WARMED, report.warmed),
-            (flag::READY, report.work.became_ready > 0),
-            (flag::SKIPPED, !report.drawn),
-            (flag::MOVED, report.drawn && self.whole_ago > 0),
-        ] {
-            flags |= if on { bit } else { 0 };
-        }
-        self.write_place();
-        self.write_now(report.baked_lists);
-        self.progress(start, all_ready);
-        self.answer(report.drawn, all_ready);
-        self.put(Now::Sent, self.sent as f64);
-
-        let mut row = [0.0; frame::COLUMNS];
-        row[frame::RAF] = raf;
-        row[frame::START] = start;
-        row[frame::GPU] = -1.0;
-        row[frame::GPU_WARM] = -1.0;
-        row[frame::FLAGS] = flags as f64;
-        row[frame::NUMBER] = if report.drawn { self.sent as f64 } else { 0.0 };
-        row[frame::SUBMIT] = report.submitted;
-        row[frame::IN_FLIGHT] = report.in_flight as f64;
-        row[frame::ALLOCS] = (alloc::count() - allocations) as f64;
-        let end = now_ms();
-        self.parts.was(part::REST, end);
-        row[frame::PART..].copy_from_slice(&self.parts.ms);
-        row[frame::CPU] = end - start;
-        Shared::put_row(&self.shared.frames, self.rows % self.shared.frames_kept(), &row);
-        self.rows += 1;
-        self.put(Now::Frames, self.rows as f64);
-        true
+        Some(())
     }
 
     /// For `engine2.place()`: the map on the page follows every frame.

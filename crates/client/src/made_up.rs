@@ -67,7 +67,7 @@ impl MadeUp {
         feet: WorldPos,
         dt: f32,
         ground: impl Fn(WorldPos, f32) -> Option<f32>,
-    ) -> &[Other] {
+    ) {
         let many = many.min(MOST);
         let middle = *self.middle.get_or_insert(feet);
         self.grounds.resize(many, [0.0, 0.0, OVER]);
@@ -97,6 +97,10 @@ impl MadeUp {
             self.all.push(o);
         }
         self.turn = (self.turn + LOOK) % many.max(1);
+    }
+
+    /// All of them, as `go` put them last.
+    pub fn all(&self) -> &[Other] {
         &self.all
     }
 }
@@ -214,7 +218,8 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut before: Vec<Other> = Vec::new();
         for frame in 0..600 {
-            let now = crowd.go((200, 9), middle, dt, ground).to_vec();
+            crowd.go((200, 9), middle, dt, ground);
+            let now = crowd.all().to_vec();
             assert_eq!(now.len(), 200);
             for (a, b) in before.iter().zip(&now) {
                 assert_eq!(a.id, b.id);
@@ -228,10 +233,12 @@ mod tests {
             before = now;
         }
         assert!(before.iter().filter(|o| o.ride.is_some()).count() > 5);
-        assert!(crowd.go((0, 0), middle, dt, ground).is_empty());
+        crowd.go((0, 0), middle, dt, ground);
+        assert!(crowd.all().is_empty());
         assert!(before.iter().all(|o| o.name.is_none()));
         crowd.are_called();
-        let named = crowd.go((200, 9), middle, dt, ground);
+        crowd.go((200, 9), middle, dt, ground);
+        let named = crowd.all();
         let differ = |i: usize| named[i].name.is_some() && named[i].name != named[i / 2].name;
         assert!((1..200).all(differ));
     }
