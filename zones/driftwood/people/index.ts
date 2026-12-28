@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import type { BufferAttribute, BufferGeometry, Object3D } from 'three';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { person, readWebp, steps, Walker, wallsOf, writeWebp, type Bone, type Corners, type Form, type Ground, type Leg, type Life, type LifeRecipe, type Look, type Move, type OpenPack, type P3, type Page, type Place, type Step } from '@engine2/sdk/life';
-import { DAY, DEEP, SEA, v3 } from '../shaders/common.ts';
+import { DAY, SEA, v3 } from '../shaders/common.ts';
+import { deepPalette } from '../src/room/render/palettes.ts';
 import { together, type Skin } from './charts.ts';
 import { sailing } from './sailors.ts';
 
@@ -82,7 +83,13 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
 
   // ---- bodies, and what they do
   /** `add`: things that they carry, on bones of their own or on one of the skeleton's. */
-  const bring = async (id: string, deep: boolean, speaks: number, add?: (b: Body) => Uint32Array[]): Promise<Body> => {
+  // Each place of the Deep has a light of its own. Whoever is there has that of where they stand: its number, from 1.
+  const deeps: { sun: number[]; ambSky: number[]; ambGround: number[]; rim: number[] }[] = [];
+  const litAs = (x: number, z: number): number => {
+    const p = deepPalette(x, z), l = { sun: p.sun.toArray(), ambSky: p.sky.toArray(), ambGround: p.ground.toArray(), rim: p.rim.toArray() }, off = (o: typeof l): number => Math.max(...(['sun', 'ambSky', 'ambGround', 'rim'] as const).flatMap((k) => l[k].map((v, i) => Math.abs(v - o[k][i]!))));
+    const like = deeps.findIndex((o) => off(o) < 0.03); return like < 0 ? deeps.push(l) : like + 1;
+  };
+  const bring = async (id: string, deep: number, speaks: number, add?: (b: Body) => Uint32Array[]): Promise<Body> => {
     const kit = await room.loadChar(id, 'phone', id, false), body = new room.CharBody(kit), bones = body.bones as Object3D[], rest = bones.map((b) => new Vector3().setFromMatrixPosition(b.matrixWorld)), f = kit.face, TOOL = bones.length;
     const g = body.mesh.geometry as BufferGeometry, get = (n: string): BufferAttribute => g.getAttribute(n) as BufferAttribute, [P, N, U, J, W, M] = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', '_mark'].map(get) as BufferAttribute[], base = sheet.length;
     const toward = new Vector3(0, 0.26, 0.97), n = new Vector3(), four = (a: BufferAttribute, v: number): number[] => [a.getX(v), a.getY(v), a.getZ(v), a.getW(v)], uv = new Float32Array(P!.count * 2); let tall = 0;
@@ -126,7 +133,7 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
     body.root.updateMatrixWorld(true); const more = add?.(me) ?? [], whole = (l: Uint32Array): Uint32Array => Uint32Array.from([...l.map((v) => v + base), ...more.flatMap((m) => [...m])]), [a, b] = [whole(near), whole(far)];
     forms.push({ levels: [a, a, a, b], until: [FAR_FROM, FAR_FROM, FAR_FROM], tall, round: 1.6, shade: [40, 70], skeleton });
     const rgb = (c: any): number[] => body.skin[c].value.toArray(), eye = f.eye as number[];
-    looks.push([eye, [f.mouth[0], f.mouth[1], f.brow, f.mark ? MARKS[f.mark] ?? 0 : 0], [f.plaster?.[0] ?? 0, f.plaster?.[1] ?? 0, f.plaster ? 1 : 0, f.browW ?? 1], [...f.fit, deep ? 1 : 0], [...rgb('uIris0'), FACES.indexOf(MOOD[id] ?? 'smile')], [...rgb('uIris1'), speaks], rgb('uLine'), rgb('uBrow')]);
+    looks.push([eye, [f.mouth[0], f.mouth[1], f.brow, f.mark ? MARKS[f.mark] ?? 0 : 0], [f.plaster?.[0] ?? 0, f.plaster?.[1] ?? 0, f.plaster ? 1 : 0, f.browW ?? 1], [...f.fit, deep], [...rgb('uIris0'), FACES.indexOf(MOOD[id] ?? 'smile')], [...rgb('uIris1'), speaks], rgb('uLine'), rgb('uBrow')]);
     if (f.mark && !MARKS[f.mark]) left.push(`${id}: the mark "${f.mark}" of the face isn't drawn`);
     return me;
   };
@@ -155,7 +162,7 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
     const stand = n.raised !== undefined ? feet.land(n.at[0], n.at[1], n.raised + 0.4, 4) : feet.land(n.at[0], n.at[1], (deep ? terrain.lowerAt(n.at[0], n.at[1]) : terrain.upperAt(n.at[0], n.at[1])) + 0.8, 2);
     if (stand === undefined) { left.push(`${n.name}: nothing to stand on at ${n.at[0].toFixed(1)}, ${n.at[1].toFixed(1)}`); continue; }
     const blocks = (n.idle as any[][]), said = blocks.flat().filter((l) => l.who === n.id).map((l) => faces.get(l.id) ?? 'smile'), most = [...new Set(said)].sort((a, b) => said.filter((s) => s === b).length - said.filter((s) => s === a).length)[0] ?? 'smile';
-    const b = await bring(id, deep, Math.max(0, FACES.indexOf(most as 'smile')) || (most === 'neutral' ? 0 : 1)), plan: Leg[] = [], stops = (room.ROUNDS[n.id]?.stops ?? [{ x: n.at[0], z: n.at[1], face: n.yaw, secs: 60, pose: 'idle' }]).map((s: any) => ({ ...s })) as any[];
+    const b = await bring(id, deep ? litAs(n.at[0], n.at[1]) : 0, Math.max(0, FACES.indexOf(most as 'smile')) || (most === 'neutral' ? 0 : 1)), plan: Leg[] = [], stops = (room.ROUNDS[n.id]?.stops ?? [{ x: n.at[0], z: n.at[1], face: n.yaw, secs: 60, pose: 'idle' }]).map((s: any) => ({ ...s })) as any[];
     const legs = (s: any, at: P3, only: boolean): Leg[] => {
       // With a log behind them, their hips go back onto it.
       const back = s.pose === 'sit' ? seat(s) : 0;
@@ -194,11 +201,11 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
   const { picture, uv, used } = together(skins, SHEET); skins.forEach((s, k) => { for (let v = 0; v < s.uv.length / 2; v++) { sheet.uv[(s.base + v) * 2] = uv[k]![v * 2]! * 8 - 4; sheet.uv[(s.base + v) * 2 + 1] = uv[k]![v * 2 + 1]! * 8 - 4; } });
   for (const l of left) console.log(`  left out: ${l}`);
   console.log(`  ${actors.length} actors, ${actors.reduce((n, a) => n + (a.says?.length ?? 0), 0)} lines; the picture is ${picture.width} x ${picture.height}, ${(used * 100).toFixed(0)} in 100 of it used; ${(moves.reduce((n, m) => n + m.moments.length * m.moments[0]!.length * 4, 0) / 1e6).toFixed(1)} MB of moments`);
-  const wgsl = readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), light = (l: typeof DAY | typeof DEEP, lift: readonly number[], least: number): string => [v3(l.sun), v3(l.ambSky), v3(l.ambGround), v3(l.rim), v3(lift), least.toFixed(2)].join(', ');
+  const wgsl = readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), light = (l: Pick<typeof DAY, 'sun' | 'ambSky' | 'ambGround' | 'rim'>, lift: readonly number[], least: number): string => [v3(l.sun), v3(l.ambSky), v3(l.ambGround), v3(l.rim), v3(lift), least.toFixed(2)].join(', ');
   return {
     zone: 'driftwood', skeletons, corners: sheet.done(), forms, looks, moves, actors, picture: new Uint8Array(writeWebp(picture, 86).bytes),
     // Figures in the dark take a warm light of their own (`uCharLift` in sky.ts).
-    shading: wgsl.replace('@day', light(DAY, [0, 0, 0], 0)).replace('@deep', light(DEEP, [0.27, 0.216, 0.157], 0.35)),
+    shading: wgsl.replace('@day', light(DAY, [0, 0, 0], 0)).replace('@deep', deeps.map((l) => `Light(${light(l, [0.27, 0.216, 0.157], 0.35)})`).join(', ')).replace('@many', String(deeps.length)),
     // As theme.css and hud.css have it for a wide screen, in the words of `web/talk.js`.
     box: {
       font: 'ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif', wide: '640 0.92', foot: '0.05', pad: '16 20 14', round: '16', box: '#121834e6', shade: '0.35', edge: '2 solid #fff4d680', side: '2 solid #fff4d680',

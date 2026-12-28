@@ -21,7 +21,7 @@ type V2 = readonly [number, number];
 
 export interface With {
   room: Room; sheet: Sheet; ground: Ground; walker: Walker; stays: Stays;
-  bring(id: string, deep: boolean, speaks: number, add?: (b: Body) => Uint32Array[]): Promise<Body>;
+  bring(id: string, deep: number, speaks: number, add?: (b: Body) => Uint32Array[]): Promise<Body>;
   actors: Life['actors']; posts: { id: string; at: P3 }[]; forms: Form[]; looks: Look[]; moves: Move[]; skeletons: Bone[][]; left: string[];
 }
 
@@ -90,7 +90,7 @@ export async function sailing(w: With): Promise<void> {
   }), bad = parts.find((p) => typeof p === 'string'); if (bad) { left.push(`all sailors: ${bad as string}`); return; }
 
   for (const [i, def] of (room.SAILORS as any[]).entries()) {
-    const state = sim.list.find((s: any) => s.def.id === def.id), b = await w.bring(def.id, false, 1, (me) => {
+    const state = sim.list.find((s: any) => s.def.id === def.id), b = await w.bring(def.id, 0, 1, (me) => {
       // The weapon on the back and the rod in the hand, as sailorView.ts hangs them.
       const onto = (sock: string, m: Matrix, bone: number, g: any): Uint32Array => thing(sheet, g, new Matrix4().multiplyMatrices(me.body.sock[sock].matrixWorld, m), bone), back = me.body.sock.back.parent;
       const weapon = new Matrix4().compose(new Vector3(0.12, 0.3, 0.09), new Quaternion().setFromEuler(new Euler(-Math.PI / 2 - 0.12, 0, 0.5)), new Vector3(1, 1, 1));
