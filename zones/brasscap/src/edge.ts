@@ -143,5 +143,33 @@ export function walls(side: Side, found: readonly Cut[]): Wall[] {
     z.forEach((b, j) => x.forEach((a, i) => w.points.push(a, rows[j][i], b)));
     for (let j = 0; j + 1 < z.length; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i; w.index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
   }
+  if (side === 'south') out.push(behindRim(cuts, false), behindRim(cuts, true));
   return out.filter((w) => w.index.length);
+}
+
+/** From where to where the south's rim gets strips of rock behind it. It drops by 30 m within a step there, more than once, and in the coarser shapes land and wall end apart from each other.
+ *  `ledge`: rock thinner than this, with air under it, is a ledge. */
+const STRIP = { from: 180, to: 230, every: .25, out: .1, thick: .06, deep: 3, wide: .3, steep: 1.5, under: .05, ledge: 4 } as const;
+/**
+ * A strip of rock just outside the south's border, right behind the wall's face, which shows to both sides: whichever of land and wall ends lower in a coarser
+ * shape, one looks onto rock there and not into the sky. Where the rim falls steeply it reaches a foot past it to the side, elsewhere it stays under it.
+ * One follows the topmost rim, and one (`below`) the rock under the ledges, so that the hollows between them stay open.
+ */
+export function behindRim(cuts: readonly Cut[], below: boolean): Wall {
+  const w: Wall = { points: [], index: [], mouth: false, leaf: true }, n = Math.round((STRIP.to - STRIP.from) / STRIP.every), out = MIDDLE + STRIP.out + (below ? .02 : 0);
+  const rim = (s: number): number => {
+    const l = cuts.filter((c) => !upright(c) && c.a[0] <= s && c.b[0] >= s).map((c) => ({ y: c.a[1] + (c.b[1] - c.a[1]) * (s - c.a[0]) / (c.b[0] - c.a[0]), under: c.under })).sort((p, q) => q.y - p.y);
+    let i = 0; if (below) while (l[i + 2] && l[i].under && !l[i + 1].under && l[i].y - l[i + 1].y < STRIP.ledge) i += 2;
+    return l[i]?.y ?? NaN;
+  };
+  for (let i = 0; i <= n; i++) {
+    const s = STRIP.from + i * STRIP.every, near = Array.from({ length: 25 }, (_, k) => rim(s + (k / 12 - 1) * STRIP.wide)).filter(Number.isFinite), top = Math.max(...near), foot = Math.min(...near);
+    const high = top - foot > STRIP.steep ? top : rim(s) - STRIP.under, low = foot - STRIP.deep;
+    if (!Number.isFinite(high) || !Number.isFinite(low)) throw new Error(`The south's rim has no height at ${s} m`);
+    for (const d of [out + STRIP.thick, out]) w.points.push(s, low, d, s, high, d);
+    if (!i) continue;
+    // The face towards the road, and the one towards the land.
+    const a = i * 4 - 4, b = i * 4; w.index.push(a, b, b + 1, a, b + 1, a + 1, a + 2, b + 3, b + 2, a + 2, a + 3, b + 3);
+  }
+  return w;
 }
