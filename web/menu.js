@@ -850,10 +850,10 @@
   /** What the engine draws with is settled when it starts, so a choice loads the page again. `phone.js` reads it.
    *  Low and High set every switch, and Custom only says that one of them stands elsewhere. */
   function graphicsRow() {
-    const was = window.graphics, asked = option("low"), box = make("div");
+    const was = window.graphics, box = make("div");
     if (!was) return [];
     box.style.display = "contents";
-    const want = { low: !was.high || asked === null ? was.low : !["0", "false"].includes(asked), own: { ...was.own } };
+    const want = { low: was.high ? was.isLow() : was.low, own: { ...was.own } };
     const word = () => JSON.stringify([want.low, Object.entries(want.own).sort()]), before = word();
     const load = () => {
       try {

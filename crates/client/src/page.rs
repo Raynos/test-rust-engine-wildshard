@@ -929,7 +929,11 @@ async fn goes_fresh(window: Window) {
     }
 }
 
+/// `phone.js` has decided it for the whole page. Only a page without it is asked here.
 fn is_phone(window: &Window) -> bool {
+    if let Some(said) = get(&get(window, "graphics"), "phone").as_bool() {
+        return said;
+    }
     let navigator = window.navigator();
     crate::params::is_phone(&navigator.user_agent().unwrap_or_default(), navigator.max_touch_points())
 }

@@ -44,10 +44,10 @@
   const build = document.querySelector("meta[name=build]").content.replace("@build@", "unknown");
   const engine = (document.querySelector("meta[name=engine]")?.content ?? "").replace("@engine@", "unknown");
   const mac = /Mac/.test(navigator.platform);
-  // Chrome on an iPhone is Safari inside, and an iPad calls itself a Mac.
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (mac && navigator.maxTouchPoints > 1);
+  // Chrome on an iPhone is Safari inside.
+  const ios = !!window.graphics?.apple;
   const chrome = !ios && /Chrome\//.test(navigator.userAgent);
-  const android = /Android/.test(navigator.userAgent), phone = ios || android, apps = phone ? "apps" : "programs";
+  const android = /Android/.test(navigator.userAgent), phone = !!window.graphics?.phone, apps = phone ? "apps" : "programs";
 
   const count = (n) => Math.round(n).toLocaleString("en");
   const mb = (bytes) => `${bytes < 1e8 ? (bytes / 1e6).toFixed(1) : count(bytes / 1e6)} MB`;
