@@ -71,6 +71,8 @@ impl Counting {
 }
 /// Over this share of a limit, give way.
 const FULL: f32 = 1.0;
+/// Below this share of its distances whoever stands and looks misses detail.
+const SHORT: f32 = 0.98;
 /// Under this, take some back. The gap is what keeps it from swinging.
 const ROOMY: f32 = 0.84;
 /// Where to land coming down.
@@ -1897,6 +1899,13 @@ impl Brain {
         self.stats.full[..of].iter().enumerate().filter(|(i, _)| *i != TILES).map(|(_, f)| *f).fold(0.0, f32::max)
     }
 
+    /// The camera rests, and detail gives way for want of pages: under `ROOMY` it would come back by itself, and nothing else is as full.
+    pub fn is_short_of_pages(&self) -> bool {
+        let s = &self.stats;
+        let gives_way = s.quality.min(s.models) < SHORT;
+        gives_way && self.rests() && s.full[0] > ROOMY && s.full[0] >= self.fullest(6).max(s.full[6])
+    }
+
     /// When the textures don't fit, they alone get less sharp, slowly. Half as far out they need up
     /// to a quarter of the tiles. So it is known how many more they can need at most when they get sharper again, and they do
     /// as soon as those fit: else whoever comes from a place with too many of them would never see them sharp in this one.
@@ -2244,6 +2253,25 @@ mod tests {
             assert!(was.0 < 1.0 && now.1 != was.1, "nothing is shared otherwise, so this shows nothing: {all}");
             assert_eq!(now, woken, "some sleep on: {all}");
         }
+    }
+
+    /// Only whoever stands still and lacks pages asks for more, and with enough of them nobody does.
+    #[test]
+    fn who_rests_with_too_few_pages_is_short_of_them() {
+        let world = heavy();
+        let short = |limit: u32| {
+            let mut rig = visit(&world, limit);
+            for _ in 0..30 * 120 {
+                stand(&mut rig, 0.0, false);
+            }
+            let at_rest = rig.brain.is_short_of_pages();
+            stand(&mut rig, 0.1, false);
+            assert!(!rig.brain.is_short_of_pages(), "{limit}: it turns");
+            (at_rest, rig.brain.stats.quality)
+        };
+        let (few, enough) = (short(2_300), short(11_000));
+        assert!(few.0 && !enough.0, "{few:?} {enough:?}");
+        assert!(few.1 < 0.98 && enough.1 == 1.0, "{few:?} {enough:?}");
     }
 
     /// Where the pool stays far too small, detail that comes back faster doesn't swing: it comes to rest and stays.

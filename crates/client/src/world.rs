@@ -386,7 +386,7 @@ pub struct World {
     pub edge: Option<Edge>,
     /// By kind: it has been in the 5 x 5. Before that its detail may be refused, see `Openings::is_near`.
     was_near: Vec<bool>,
-    /// A kind has come near that needs all pages: `steering::wants_all_pages`.
+    /// A kind has come near that needs all pages, `steering::wants_all_pages`, or a view has been short of them.
     wants_pages: bool,
     /// The places that show more than their far shape, or did until just now. Frames look at these, and
     /// never at all there are.
@@ -857,9 +857,10 @@ impl World {
         self.measure_grades(at.cell);
     }
 
-    /// Asks for the pages that aren't there at first once somebody near needs them, and lets the streamer use them as soon as they
-    /// are bound. For one frame or two that it still draws without them nothing changes.
+    /// Asks for the pages that aren't there at first once somebody near needs them, or once detail gives way at rest for want of them, and
+    /// lets the streamer use them as soon as they are bound. For one frame or two that it still draws without them nothing changes.
     fn open_pages(&mut self, r: &mut Renderer) {
+        self.wants_pages |= self.brain.cfg.pages_closed > 0 && self.brain.is_short_of_pages();
         if self.wants_pages {
             r.pools.grow(&r.gpu);
         }
