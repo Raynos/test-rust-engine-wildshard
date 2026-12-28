@@ -39,7 +39,7 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 | Shadows in the sun, the dance, light indoors     | built             |
 | Price: 0.3 ms on a computer, 1 ms on a phone     | not measured      |
 | Phones: all people in 3 MB on the card           | found             |
-| People of Nine Dragon City                       | after the city    |
+| People of Nine Dragon City                       | started           |
 
 - **Done when:** in each zone the people stand, walk and talk as in its room, a picture beside the room says so, and E is never silent.
 
@@ -72,8 +72,10 @@ The plan with its rules and budgets: [npc-plan.md](npc-plan.md). Friendly people
 | Memory that doesn't creep in the first minutes   | started           |
 | No jumps between models, no holes, no flicker    | started           |
 | 120 FPS over all 6,561 squares, after 30 minutes | started           |
+| The city opens in parts, within 32 MB            | planned           |
 
 - **Done when:** the whole world flies at 120 FPS without a jump one can see, and a computer holds 1.5 GB in all.
+- The city's own exception for a loader's memory (64 MB, every other zone has 32) goes once it opens in parts.
 - 2.5 GB is Engine 2.6's goal. Only the last step to 1.5 is here, and it costs detail one can see, so Jake decides by pairs.
 
 ### Zones by others

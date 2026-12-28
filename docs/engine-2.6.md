@@ -117,12 +117,11 @@ memory goal grew on 27 December.
    With it: Driftwood's real water on phones, the dive into the Deep, and the cure for iPhones: Safari deletes what a site has stored
    when nobody touches the page in its first seconds. From 52 on, the second visit after a release loads nothing of the world again.
    A loader that iOS doesn't wake gets a successor, which opens the store anew. Today it only counts as dead after 30 s, with a button.
-   Its engine is green since 27 December, 17:35; the zones are being built on it. 52 doesn't wait for Sky Reach: if the other nine are
-   done first, Sky Reach stays as in 51, with the same file, and its original comes as 52.1.
+   **Online since 28 December, 01:43,** with nine zones. Sky Reach stayed as in 51, with the same file: its original asked for more than an
+   iPhone 13 holds. A lighter one comes with 53, if it is as sharp as the one online.
 5. **Friendly people** of the clean rooms, and E to talk: one system, with each room's own look. No enemies, quests or shops. [The plan](npc-plan.md).
    Brasscap first. Its 103 people take 3.3 MB, a made-up zone got people without new Rust. Open: their price, pictures, voices on a phone.
-   Six zones have theirs as files, 14.5 MB so far. Not on phones until their picture lies packed on the card: Brasscap's alone would
-   take 11 MB there, of the 3 MB that all people together may have on a phone.
+   **Online with 52** in seven zones, on phones too, in a lighter form.
 6. **No zone in the engine.** Two reviews of 27 December gave the engine 6 of 10: it streams real zone files, but mounts, heroes, some
    light, one meadow, the menu, the map and the music are lists by zone name. A test counts the names in `crates/` and `web/`: 325 at the
    start, 275 with 51, 6 in the branch for 52, whose tests are running. After that:
