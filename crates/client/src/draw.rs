@@ -528,20 +528,7 @@ impl App {
         } else if get(data, "stop").is_truthy() {
             self.end_play(false);
         } else if get(data, "checkPages").is_truthy() {
-            let all = self.world.as_ref().map(World::should_lie).unwrap_or_default();
-            match self.renderer.as_ref().and_then(|r| r.pools.reader(&r.gpu)) {
-                Some(reader) if !all.is_empty() => {
-                    let scope = self.scope.clone();
-                    wasm_bindgen_futures::spawn_local(async move {
-                        let said = match crate::right_pages::check(reader, all).await {
-                            Ok((looked, wrong, first)) => obj(&[("id", id.into()), ("pages", looked.into()), ("wrong", wrong.into()), ("first", first.into())]),
-                            Err(e) => obj(&[("id", id.into()), ("refused", e.into())]),
-                        };
-                        let _ = scope.post_message(&said);
-                    });
-                }
-                _ => self.refuse(id, "only with ?pieces=2, and a world"),
-            }
+            self.check_pages(id);
         } else if let Some(mode) = n("mode") {
             let mode = mode as u32;
             if let Some(w) = &mut self.world {
@@ -608,6 +595,29 @@ impl App {
                 }
             }
         }
+    }
+
+    /// For tests: do the pages on the card hold what they should?
+    #[cfg(target_arch = "wasm32")]
+    fn check_pages(&self, id: u32) {
+        let all = self.world.as_ref().map(World::should_lie).unwrap_or_default();
+        match self.renderer.as_ref().and_then(|r| r.pools.reader(&r.gpu)) {
+            Some(reader) if !all.is_empty() => {
+                let scope = self.scope.clone();
+                wasm_bindgen_futures::spawn_local(async move {
+                    let said = match crate::right_pages::check(reader, all).await {
+                        Ok((looked, wrong, first)) => obj(&[("id", id.into()), ("pages", looked.into()), ("wrong", wrong.into()), ("first", first.into())]),
+                        Err(e) => obj(&[("id", id.into()), ("refused", e.into())]),
+                    };
+                    let _ = scope.post_message(&said);
+                });
+            }
+            _ => self.refuse(id, "only with ?pieces=2, and a world"),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn check_pages(&self, id: u32) {
+        self.refuse(id, "only in a browser");
     }
 
     fn refuse(&self, id: u32, why: &str) {

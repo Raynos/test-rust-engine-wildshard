@@ -189,11 +189,11 @@ mod tests {
     fn there_is_only_room_for_what_comes() {
         let mut n = Numbers::new(2_000, 600);
         assert_eq!((n.came(1, false), n.room()), (None, 0), "a world of colours takes nothing");
-        assert!((0..256).all(|s| n.came(s, true) == Some(s as u32)) && n.room() == 256);
+        assert!((0..256).all(|s| n.came(s, true) == Some(s)) && n.room() == 256);
         n.left(7);
         assert_eq!((n.came(900, true), n.room()), (Some(7), 256), "a free place comes first");
         assert_eq!((n.came(901, true), n.room()), (Some(256), 512));
-        assert!((0..256).filter(|s| *s != 7).all(|s| n.place(s) == s as u32), "nobody moves");
+        assert!((0..256).filter(|s| *s != 7).all(|s| n.place(s) == s), "nobody moves");
         assert_eq!((1_000..1_343).filter(|s| n.came(*s, true).is_some()).count(), 343);
         assert_eq!((n.room(), n.lost, n.came(1_400, true), n.lost), (600, 0, None, 1));
     }

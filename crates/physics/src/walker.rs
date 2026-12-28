@@ -1844,8 +1844,8 @@ mod tests {
         for across in [false, true] {
             let (t, x) = (lane(across), made::beside_slats(THIN.radius));
             let mut w = stands(v(x, 0.0, 1.5));
-            for k in 0..7 {
-                w.crumbs.feet[k] = v(x, 0.0, -1.5 + 0.5 * k as f32);
+            for (k, foot) in w.crumbs.feet.iter_mut().enumerate().take(7) {
+                *foot = v(x, 0.0, -1.5 + 0.5 * k as f32);
             }
             w.crumbs.count = 7;
             let steps = (1..200).find(|_| {

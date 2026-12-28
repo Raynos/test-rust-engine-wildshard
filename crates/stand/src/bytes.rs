@@ -238,6 +238,13 @@ lists! {
 }
 
 impl Uint8Array {
+    /// Writes another list of bytes into this one, from number `at` on.
+    #[track_caller]
+    pub fn set(&self, from: &JsValue, at: u32) {
+        let from: &Uint8Array = from.unchecked_ref();
+        assert!(at + from.length() <= self.length(), "it fits in");
+        self.view().write(at as usize, &from.to_vec());
+    }
     /// Its buffer is `bytes` itself.
     pub(crate) fn owning(bytes: Vec<u8>) -> Uint8Array {
         let len = bytes.len();
