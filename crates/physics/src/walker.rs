@@ -5,12 +5,10 @@
 
 use crate::body::Body;
 use crate::carry::{Carried, On, Ride};
-use crate::climb::{Climb, Climbing, How, Leads};
-use crate::free::{Found, LEGS, PASSES, Quest, Sure, Way};
+use crate::climb::{Climb, Climbing, Leads};
 use crate::glide::Glide;
 use crate::ladder::Comes;
 use crate::pool::{Here, Near, Touch};
-use crate::rails::leads_past;
 use crate::swim::Swim;
 use crate::wind::{Blown, Goes};
 use glam::{Quat, Vec3};
@@ -29,12 +27,12 @@ const WALK: f32 = 5.0;
 const RUN: f32 = 10.0;
 pub(crate) const GRAVITY: f32 = 22.0;
 /// Speed upwards of a jump: 1.3 m high.
-pub(crate) const JUMP: f32 = 7.6;
+const JUMP: f32 = 7.6;
 const JUMPS: u8 = 2;
 /// Metres per second falling at most.
 const FALL: f32 = 60.0;
 /// What it climbs without a jump, and how far down it stays on the ground.
-pub(crate) const CLIMB: f32 = 0.5;
+const CLIMB: f32 = 0.5;
 /// Cosine of the steepest slope it can stand on, 50 degrees.
 pub(crate) const STANDS: f32 = 0.6428;
 /// Seconds in which speed follows the keys on the ground and in the air, and the eyes a step.
@@ -83,51 +81,6 @@ const TRIES: u8 = 6;
 const HEADROOM: f32 = 0.08;
 /// Put back this near to where it was put back before is the same place, in metres.
 const AGAIN: f32 = 3.0;
-/// Whoever stays within so many metres gets nowhere. After so many seconds of trying it is looked at whether anything
-/// leads out of there, and after so many more they are led out if nothing does.
-const STAYS: f32 = 4.0;
-const SWIMS: f32 = 2.2;
-const ASKS: f32 = 1.0;
-const HOLDS: f32 = 2.0;
-/// The same if something seems to lead out: seconds for which something stopped them, on at least so many of eight sides.
-/// First only a way that is easy still counts as one, then none.
-const STOPPED: [f32; 2] = [1.5, 5.0];
-const SIDES: [u32; 2] = [3, 6];
-/// It counts as a side on which they are stopped after so many seconds on end.
-const PRESSES: f32 = 0.2;
-/// Within so many metres, for so many seconds, stopped on so many sides: there is no room like that. Something
-/// holds them, wherever a way seems to lead.
-const PINS: f32 = 0.2;
-const PINNED: f32 = 2.0;
-const PINNED_ON: u32 = 4;
-/// Every so many seconds it is looked whether they are where the way out can be got on, and after so many times in vain
-/// another one is looked for from where they are.
-const SETS_OUT: f32 = 0.1;
-const MISSES: u8 = 12;
-/// So many of their last crumbs, by which they may get on it, are looked at each time.
-const CRUMBS_BACK: usize = 3;
-/// And of the way itself so many places in one step.
-const PLACES: usize = 2;
-/// Led out so often within so many metres, and held again, nothing leads out of there.
-const LEADS: u8 = 3;
-const NEAR: f32 = 8.0;
-/// Metres between the crumbs that mark the way they came, and as many of those as they go back if nothing leads out.
-const CRUMB: f32 = 0.5;
-const BACK: f32 = 5.0;
-/// Of who comes in through the back of a surface, or up a step, so much fits everywhere on that way. A door doesn't let
-/// it through.
-const THIN: Body = Body::capsule(0.12, 0.9).on_foot();
-/// So often it may be found in a pit until it goes back to where it came from without a way.
-const SHUT: u8 = 3;
-/// Whoever hasn't stood on anything for so many seconds, and got nowhere, isn't in a jump.
-const AIRBORNE: f32 = 2.0;
-/// They are stopped if they get less than this part of their way. Each second in which they get on takes so much off
-/// those in which they were stopped.
-const GETS: f32 = 0.4;
-const EASES: f32 = 0.5;
-/// Metres a second on the way out: up, and on the level and down. And how soon it gets faster.
-const LED: [f32; 2] = [2.5, 4.0];
-const LED_HASTE: f32 = 12.0;
 
 /// What the keys ask for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -155,81 +108,6 @@ pub struct Counts {
     pub freed: u32,
     /// Times it jumped by itself, because it hung in the air.
     pub hopped: u32,
-    /// Times it was led out of where it was held, by a way that a body fits through.
-    pub led: u32,
-}
-
-/// How long somebody has got nowhere, and what is known of a way out.
-#[derive(Clone, Copy, Debug, Default)]
-struct Bound {
-    /// Where they came to be held.
-    post: Vec3,
-    /// Seconds of trying, those in which something stopped them, and the sides on which it did, as bits.
-    tries: f32,
-    stopped: f32,
-    sides: u8,
-    /// Seconds since they last stood on something.
-    air: f32,
-    /// The side on which something stops them now, and for how many seconds.
-    onto: u8,
-    stops: f32,
-    /// Where they haven't got away from at all, for how many seconds, and on which sides they were stopped there.
-    pin: Vec3,
-    pins: f32,
-    pinned: u8,
-    /// How often it was found in a pit there.
-    shut: u8,
-    /// Seconds since it was last looked whether they can set out, and how often they couldn't.
-    waits: f32,
-    /// So many places have been looked at this time for whether the way can be got on there.
-    looked: u8,
-    misses: u8,
-    /// What is asked for them now, and what came of it.
-    quest: Option<Quest>,
-    found: Found,
-}
-
-/// On the way out.
-#[derive(Clone, Copy, Debug)]
-struct Led {
-    way: Way,
-    /// Where they set out to it.
-    from: Vec3,
-    /// The place that comes next, and metres a second.
-    next: u8,
-    speed: f32,
-    /// It is the way they came.
-    back: bool,
-}
-
-/// The way they came, without its loops.
-#[derive(Clone, Copy, Debug, Default)]
-struct Crumbs {
-    feet: [Vec3; LEGS],
-    count: u8,
-    /// All of it: it begins where they began.
-    whole: bool,
-}
-impl Crumbs {
-    fn all(&self) -> &[Vec3] {
-        &self.feet[..usize::from(self.count)]
-    }
-    fn drop(&mut self, at: Vec3) {
-        if self.all().last().is_some_and(|p| p.distance_squared(at) < CRUMB * CRUMB) {
-            return;
-        }
-        if let Some(k) = self.all().iter().position(|p| p.distance_squared(at) < CRUMB * CRUMB) {
-            self.count = k as u8 + 1;
-            return;
-        }
-        if usize::from(self.count) == LEGS {
-            self.feet.copy_within(1.., 0);
-            self.count -= 1;
-            self.whole = false;
-        }
-        self.feet[usize::from(self.count)] = at;
-        self.count += 1;
-    }
 }
 
 /// All places are its feet, in metres from the same point as `Near::at`.
@@ -286,18 +164,13 @@ pub struct Walker {
     climb: Climb,
     swim: Swim,
     carried: Carried,
-    bound: Bound,
-    led: Option<Led>,
-    /// Where they were last led out from, and how many times on end that was near there.
-    left: Option<(Vec3, u8)>,
-    crumbs: Crumbs,
     pub counts: Counts,
 }
 
 pub(crate) fn body() -> Body {
     Body::capsule(RADIUS, TALL)
 }
-pub(crate) fn middle(feet: Vec3) -> Vec3 {
+fn middle(feet: Vec3) -> Vec3 {
     feet + Vec3::Y * (TALL * 0.5)
 }
 
@@ -445,26 +318,6 @@ fn step_up(touch: Here, own: &Body, from: Vec3, level: Vec3) -> Option<Vec3> {
     None
 }
 
-impl Led {
-    /// Up something it goes hand over hand.
-    fn climbing(&self, feet: Vec3, heads: Vec3) -> Option<Climbing> {
-        let left = &self.way.feet[usize::from(self.next)..usize::from(self.way.count)];
-        let leg = *left.first()? - feet;
-        if leg.y < 0.3 * leg.length() || leg.y < 0.05 {
-            return None;
-        }
-        let aside = left.iter().map(|p| (*p - feet).with_y(0.0)).find(|p| p.length() > 0.2);
-        Some(Climbing {
-            how: How::Wall,
-            part: 0.5,
-            high: 2.0 * leg.y,
-            speed: [self.speed, 0.0],
-            into: aside.unwrap_or(heads).normalize_or(Vec3::Z),
-            edge: [0.4, leg.y],
-        })
-    }
-}
-
 impl Walker {
     /// With its eyes at `eyes`. It falls from there.
     pub fn new(eyes: Vec3, velocity: Vec3) -> Self {
@@ -504,10 +357,6 @@ impl Walker {
             climb: Climb::default(),
             swim: Swim::No,
             carried: Carried::default(),
-            bound: Bound { post: feet, ..Bound::default() },
-            led: None,
-            left: None,
-            crumbs: Crumbs { whole: true, ..Crumbs::default() },
             counts: Counts::default(),
         }
     }
@@ -556,7 +405,7 @@ impl Walker {
 
     /// How it is on its way up a ledge, a ladder or a wall, if it is.
     pub fn climbing(&self) -> Option<Climbing> {
-        self.climb.climbing(self.feet).or_else(|| self.led.and_then(|l| l.climbing(self.feet, self.heads)))
+        self.climb.climbing(self.feet)
     }
     /// Something that moves carries it, and its speed counts from that.
     pub fn rides_along(&self) -> bool {
@@ -619,13 +468,6 @@ impl Walker {
         self.blown.shift(by);
         self.climb.shift(by);
         self.carried.shift(by);
-        self.bound = Bound { post: self.bound.post - by, quest: None, found: Found::Looks, ..self.bound };
-        if let Some(l) = &mut self.led {
-            l.way.feet.iter_mut().for_each(|p| *p -= by);
-            l.from -= by;
-        }
-        self.crumbs.feet.iter_mut().for_each(|p| *p -= by);
-        self.left = self.left.map(|(p, n)| (p - by, n));
         (self.nowhere, self.sure) = (None, None);
     }
 
@@ -874,278 +716,6 @@ impl Walker {
     }
 
     fn stride(&mut self, touch: Here, near: &[Near], wish: Wish) {
-        if self.is_led(touch, near) {
-            return;
-        }
-        let from = self.feet;
-        self.strides(touch, near, wish);
-        self.tries_to_leave(touch, near, wish, from);
-    }
-
-    /// A step of the way out, if it is on one.
-    fn is_led(&mut self, touch: Here, near: &[Near]) -> bool {
-        let Some(mut led) = self.led.take() else {
-            return false;
-        };
-        let to = led.way.feet[usize::from(led.next)];
-        let left = to - self.feet;
-        let ahead = left.normalize_or_zero();
-        let most = if ahead.y > 0.1 { LED[0] } else { LED[1] };
-        led.speed = (led.speed + LED_HASTE * STEP).min(most);
-        let leg = left.clamp_length_max(led.speed * STEP);
-        // Something else came in between, or they were pushed off it. The leg is asked for in one piece, as the way was
-        // looked for: whoever comes out of a rock has sides of it in them on the way.
-        let is_shut = |from: Vec3, leg: Vec3| touch.sweep(near, &PASSES, middle(from), leg).is_some();
-        if !led.back && is_shut(self.feet, leg) && is_shut(led.from, to - led.from) {
-            self.bound = Bound { post: self.feet, ..Bound::default() };
-            return false;
-        }
-        self.feet += leg;
-        (self.velocity, self.ground, self.pit) = (leg / STEP, Some(Vec3::Y), None);
-        (self.jumps, self.wedged, self.leans, self.stalled, self.tries) = (0, 0.0, 0.0, 0.0, 0);
-        (self.anchor, self.hangs, self.nowhere) = (self.feet, self.feet, None);
-        if left.length() < 0.005 {
-            led.from = to;
-            led.next += 1;
-        }
-        self.bound = Bound { post: self.feet, ..Bound::default() };
-        if led.next < led.way.count {
-            self.led = Some(led);
-        } else {
-            self.velocity = self.velocity.with_y(0.0);
-        }
-        true
-    }
-
-    fn is_pinned(&self) -> bool {
-        self.bound.pins > PINNED && self.bound.pinned.count_ones() >= PINNED_ON
-    }
-
-    /// Asks for a way out, or goes on asking.
-    fn asks(&mut self, touch: Here, near: &[Near], sure: Sure) -> Found {
-        // What was found out for who was less sure of it holds all the same, if they can't leave.
-        let more = |q: Quest| q.sure < sure || !q.pinned && self.is_pinned();
-        // And if it is clear by now that they can't just walk away, nobody needs to know where jumps would lead.
-        let too_much = |q: Quest| touch.scene.borrow().finder.walks_for(q);
-        if self.bound.quest.is_none_or(|q| {
-            more(q) && (self.bound.found == Found::Leaves || self.bound.found == Found::Looks && too_much(q))
-        }) {
-            let again = self.left.map_or(0, |l| l.1);
-            let pinned = self.is_pinned();
-            let hangs = self.bound.air > AIRBORNE;
-            let quest = Quest { from: self.feet, sure, again, pinned, hangs, swims: self.swim != Swim::No };
-            let found = if again < LEADS { Found::Looks } else { Found::Nothing(false) };
-            (self.bound.quest, self.bound.found, self.bound.looked) = (Some(quest), found, 0);
-        }
-        if self.bound.found == Found::Looks
-            && let Some(quest) = self.bound.quest
-        {
-            let mut finder = std::mem::take(&mut touch.scene.borrow_mut().finder);
-            self.bound.found = finder.go(touch, near, quest);
-            touch.scene.borrow_mut().finder = finder;
-        }
-        self.bound.found
-    }
-
-    /// It is in a pit: whether no way out was found, or not soon enough, so that it has to go back to where it came
-    /// from in one jump.
-    fn has_no_way(&mut self) -> bool {
-        self.bound.shut += 1;
-        matches!(self.bound.found, Found::Nothing(_)) || self.bound.shut > SHUT
-    }
-
-    /// Onto the way out, if it is known and they are where one gets on it.
-    fn sets_out(&mut self, touch: Here, near: &[Near]) {
-        let Found::Way(mut way) = self.bound.found else {
-            return;
-        };
-        let count = usize::from(way.count);
-        let is_free = |from: Vec3, to: Vec3| {
-            touch.sweep(near, &PASSES, middle(from), to - from).is_none() && !leads_past(touch, near, &[from, to])
-        };
-        // The last place that they can get to from here, or one of its first by way of where they were a moment ago.
-        let mut on = None;
-        for _ in 0..PLACES {
-            let k = usize::from(self.bound.looked);
-            self.bound.looked += 1;
-            if k < count {
-                on = Some(count - 1 - k).filter(|k| is_free(self.feet, way.feet[*k]));
-                if on.is_some() {
-                    break;
-                }
-                continue;
-            }
-            if k == count + CRUMBS_BACK {
-                // They are somewhere else by now, and may come by again.
-                (self.bound.misses, self.bound.looked) = (self.bound.misses + 1, 0);
-                if self.bound.misses > MISSES {
-                    (self.bound.quest, self.bound.misses) = (None, 0);
-                }
-                return;
-            }
-            let last = CRUMBS_BACK * usize::from(self.bound.misses % 2) + k - count;
-            let crumb = self.crumbs.all().iter().rev().nth(last).copied();
-            if let Some(crumb) = crumb.filter(|c| is_free(self.feet, *c)) {
-                let to = way.feet[..count.min(CRUMBS_BACK)].iter().rposition(|p| is_free(crumb, *p));
-                if let Some(to) = to.filter(|to| *to > 0 || count < LEGS) {
-                    // It takes the place of the one before, or goes in front of all.
-                    if to == 0 {
-                        way.feet.copy_within(..count, 1);
-                        way.count += 1;
-                    }
-                    way.feet[to.max(1) - 1] = crumb;
-                    on = Some(to.max(1) - 1);
-                }
-            }
-            break;
-        }
-        let Some(next) = on else {
-            return;
-        };
-        self.led = Some(Led { way, from: self.feet, next: next as u8, speed: 0.0, back: false });
-        self.leaves();
-        self.climb = Climb::default();
-        self.counts.led += 1;
-    }
-
-    fn leaves(&mut self) {
-        self.left = Some((self.feet, self.left.map_or(1, |l| l.1.saturating_add(1))));
-    }
-
-    /// Nothing leads out: back the way they came, as far as it is still open. They may have come in through a surface
-    /// that stops nobody from behind.
-    fn goes_back(&mut self, touch: Here, near: &[Near], surely: bool, room: bool) {
-        // They began in there, or were put there.
-        let within = self.crumbs.whole && self.crumbs.all().first().is_none_or(|p| p.distance(self.feet) < STAYS);
-        if within && room {
-            return;
-        }
-        if within && surely | self.left.is_some() {
-            if let Some(to) = nearest(touch, near, self.feet, self.began)
-                && to.distance(self.feet) > 1.0
-                && !leads_past(touch, near, &[self.feet, to])
-            {
-                self.counts.rescued += 1;
-                self.put_back(to);
-            }
-            return;
-        }
-        let mut way = Way { feet: [Vec3::ZERO; LEGS], count: 0 };
-        let (mut at, mut long) = (self.feet, 0.0);
-        for to in self.crumbs.all().iter().rev() {
-            if long > BACK && (!room || at.distance(self.feet) > NEAR) {
-                break;
-            }
-            // It has shut behind them.
-            if touch.sweep(near, &THIN, middle(*to), at - *to).is_some() || leads_past(touch, near, &[at, *to]) {
-                return;
-            }
-            long += at.distance(*to);
-            at = *to;
-            way.feet[usize::from(way.count)] = at;
-            way.count += 1;
-        }
-        // Out of a room, and not about in it.
-        if at.distance(self.feet) > if room { NEAR } else { 1.0 } {
-            self.led = Some(Led { way, from: self.feet, next: 0, speed: 0.0, back: true });
-            self.leaves();
-            self.climb = Climb::default();
-            self.counts.freed += 1;
-        }
-    }
-
-    /// After a step: whether they try to get away and don't. Then something leads them out.
-    fn tries_to_leave(&mut self, touch: Here, near: &[Near], wish: Wish, from: Vec3) {
-        let rides = self.blown.is_carried() || self.carried.is_on();
-        if rides {
-            self.crumbs = Crumbs::default();
-        } else {
-            self.crumbs.drop(self.feet);
-        }
-        self.left = self.left.filter(|l| l.0.distance(self.feet) < NEAR);
-        let goes = rides || self.climb.climbing(self.feet).is_some() || self.glide.is_open();
-        // Whoever swims about isn't held, however small the pool.
-        let swum = self.swim != Swim::No && (self.feet - self.bound.post).with_y(0.0).length() > SWIMS;
-        if goes || swum || self.feet.distance(self.bound.post) > STAYS {
-            self.bound = Bound { post: self.feet, ..Bound::default() };
-            return;
-        }
-        let Some(way) = wish.way.with_y(0.0).try_normalize() else {
-            return;
-        };
-        self.bound.tries += STEP;
-        self.bound.pins += STEP;
-        if self.feet.distance(self.bound.pin) > PINS {
-            (self.bound.pin, self.bound.pins, self.bound.pinned) = (self.feet, 0.0, 0);
-        }
-        if (self.feet - from).dot(way) < GETS * WALK * STEP {
-            let turn = way.z.atan2(way.x) / std::f32::consts::FRAC_PI_4;
-            self.bound.stopped += STEP;
-            // Whoever only just turns there hasn't got going yet.
-            let side = 1 << (turn.round().rem_euclid(8.0) as u32 % 8);
-            self.bound.stops = if side == self.bound.onto { self.bound.stops + STEP } else { 0.0 };
-            self.bound.onto = side;
-            let side = if self.bound.stops > PRESSES { side } else { 0 };
-            (self.bound.sides, self.bound.pinned) = (self.bound.sides | side, self.bound.pinned | side);
-        } else {
-            self.bound.stops = 0.0;
-            self.bound.stopped -= EASES * STEP;
-            if self.bound.stopped < 0.0 {
-                (self.bound.stopped, self.bound.sides) = (0.0, 0);
-            }
-        }
-        self.bound.air = if self.ground.is_some() { 0.0 } else { self.bound.air + STEP };
-        // Whoever was led out already near here, or put back, has shown that they are held.
-        let sooner = if self.left.is_some() { 0.5 } else { 1.0 };
-        if self.bound.tries < ASKS * sooner {
-            return;
-        }
-        let stopped = |k: usize| self.bound.stopped > STOPPED[k] * sooner && self.bound.sides.count_ones() >= SIDES[k];
-        let surely = stopped(1);
-        // Whoever is getting on just now, or falls, is left alone until something stops them again.
-        let still = self.bound.stops > PRESSES && self.feet.distance(from) < 0.5 * WALK * STEP;
-        let held = still && (stopped(0) || self.bound.shut > 1 || self.is_pinned());
-        // Who swims may only be slow. It is looked for in time, and they set out once it is sure.
-        let swims = self.swim != Swim::No;
-        if swims && !stopped(0) {
-            return;
-        }
-        let sure = if surely || swims {
-            Sure::Yes
-        } else if held || self.bound.sides.count_ones() >= SIDES[0] - 1 {
-            Sure::Nearly
-        } else {
-            Sure::No
-        };
-        // In a jump it isn't asked yet: it should begin where they stand.
-        let jumps = self.ground.is_none() && self.swim == Swim::No && self.bound.air < AIRBORNE;
-        let looks = self.bound.quest.is_some() && self.bound.found == Found::Looks;
-        let known = self.bound.found;
-        let found = if jumps && !looks { known } else { self.asks(touch, near, sure) };
-        let first = self.bound.quest.is_some_and(|q| q.sure == Sure::No);
-        if swims && !surely || !held && !(first && still && self.bound.tries > HOLDS) {
-            return;
-        }
-        // What was only just found is gone in the next step, so that none does both.
-        if found != known {
-            return;
-        }
-        // Not in every step, and never much in one.
-        if self.bound.looked == 0 {
-            self.bound.waits += STEP;
-            if self.bound.waits < SETS_OUT {
-                return;
-            }
-            self.bound.waits = 0.0;
-        }
-        match found {
-            Found::Way(_) => self.sets_out(touch, near),
-            Found::Nothing(room) if held => self.goes_back(touch, near, surely && !room, room),
-            _ => {}
-        }
-    }
-
-    fn strides(&mut self, touch: Here, near: &[Near], wish: Wish) {
         if self.climbs(touch, near, wish) {
             return;
         }
@@ -1241,7 +811,6 @@ impl Walker {
                     self.tries = if again { self.tries + 1 } else { 1 };
                     if self.tries >= TRIES
                         && let Some(back) = self.came_from(touch, near)
-                        && self.has_no_way()
                     {
                         self.backtrack(back);
                         return;
@@ -1284,7 +853,6 @@ impl Walker {
                 self.stalled = 0.;
                 if let Some(back) = self.came_from(touch, near)
                     && (self.in_a_pit(touch, near) || touch.inside(near, middle(self.feet)))
-                    && self.has_no_way()
                 {
                     self.backtrack(back);
                     return;
@@ -1328,6 +896,11 @@ impl Walker {
         }
     }
 
+    /// Where they were before, unless they would come there past what holds only whoever is on foot.
+    fn came_from(&self, touch: Here, near: &[Near]) -> Option<Vec3> {
+        self.trail[1].filter(|to| !crate::rails::leads_past(touch, near, self.feet, *to))
+    }
+
     fn backtrack(&mut self, back: Vec3) {
         let counts = Counts {
             freed: self.counts.freed + 1,
@@ -1338,15 +911,8 @@ impl Walker {
             firm: Some(back),
             began: self.began,
             back: self.back,
-            crumbs: self.crumbs,
-            left: Some((back, self.left.map_or(1, |l| l.1.saturating_add(1)))),
             ..Self::new(back + Vec3::Y * EYES, Vec3::ZERO)
         };
-    }
-
-    /// Where they came from, if what holds only whoever is on foot doesn't stand between.
-    fn came_from(&self, touch: Here, near: &[Near]) -> Option<Vec3> {
-        self.trail[1].filter(|to| !leads_past(touch, near, &[self.feet, *to]))
     }
 
     /// Back to the last firm ground, or to whatever is on top here.

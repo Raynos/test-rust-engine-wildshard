@@ -128,21 +128,21 @@ pub fn road(list: &[Tri]) -> Touch {
     land_of(list, 6)
 }
 fn land_of(list: &[Tri], surface: u8) -> Touch {
-    // As many as one page holds.
-    let pages: Vec<_> = (list.chunks(500))
-        .map(|list| {
-            let all = || list.iter().flatten().copied();
-            let min = all().reduce(Vec3::min).unwrap().to_array();
-            let max = all().reduce(Vec3::max).unwrap().to_array();
-            let page = SolidPage {
+    let all = || list.iter().flatten().copied();
+    let min = all().reduce(Vec3::min).unwrap().to_array();
+    let max = all().reduce(Vec3::max).unwrap().to_array();
+    zone(
+        &[(
+            SolidPage {
                 min,
                 max,
                 ..page(LAND, 0)
-            };
-            (page, raw_of(LAND, list, surface))
-        })
-        .collect();
-    zone(&pages, &[], &[])
+            },
+            raw_of(LAND, list, surface),
+        )],
+        &[],
+        &[],
+    )
 }
 
 pub struct Rng(pub u32);
