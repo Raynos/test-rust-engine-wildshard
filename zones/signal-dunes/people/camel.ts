@@ -8,7 +8,7 @@ import type { Room } from './town.ts';
 import { RATE, thinned, turned, type Bit } from './trace.ts';
 
 /** Whether they are in the file. They stay out until the people of the zone were looked at beside that game. */
-export const camels = { there: false };
+export const camels = { there: true };
 /** Triangles of one: close, in the middle twice, and far. */
 const MANY = [5600, 2900, 1450, 300] as const;
 /** The road's pace. */
