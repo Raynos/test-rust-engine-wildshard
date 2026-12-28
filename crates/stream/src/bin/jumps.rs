@@ -12,7 +12,7 @@
 use stream::sim::{flight::Rig, host::Net, model::World};
 use stream::{Config, Fill, WorldPos, check, real::RealZone};
 
-/// The sizes in crates/gpu/src/rows.rs, 16,384 tiles for computers, and what Low takes on an iPhone.
+/// The sizes in crates/gpu/src/rows.rs, 13,312 tiles for computers, and what Low takes on an iPhone.
 const STORES: &str = "49152:16384,49152:13312,32000:12288,24000:8192,16384:6144,12288:6144,8192:3072";
 /// File, pages of the store, and how many stay queued there at most: Sky Reach needs 9,167 pages at its coarsest, and an iPhone has
 /// 8,192. The same in release 49. It goes once that zone is cooked leaner: nothing else may be added here.
