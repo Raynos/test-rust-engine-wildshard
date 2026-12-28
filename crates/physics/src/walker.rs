@@ -999,10 +999,18 @@ impl Walker {
         // may take the way for slipping, and give none at all. Then it goes level, if nothing else is in the way, and
         // the snap brings it down.
         let part = |to: Vec3| (to - centre).dot(level) / level.length_squared();
-        if face.is_some() && way.y < 0.0 && level != Vec3::ZERO && part(movement.to) < 0.01 {
-            let other = touch.control(near, &self.body(), centre, level, &kcc, &mut |_| {});
-            if part(other.to) > 0.5 {
-                movement = other;
+        if face.is_some() && level != Vec3::ZERO {
+            // Who brushes a post slides past it. But there it may meet the floor as well, and end. Then the same from a hair
+            // above the floor.
+            let floor = movement.touched.is_some_and(|(_, n)| n.y > 0.9999);
+            let ends = floor && part(movement.to) < 0.5;
+            if ends || way.y < 0.0 && part(movement.to) < 0.01 {
+                let over = Vec3::Y * if ends { 2.0 * SKIN } else { 0.0 };
+                let least = if ends { part(movement.to) + 0.1 } else { 0.5 };
+                let other = touch.control(near, &self.body(), centre + over, level, &kcc, &mut |_| {});
+                if part(other.to) > least {
+                    movement = other;
+                }
             }
         }
         self.feet = start + (movement.to - centre);
