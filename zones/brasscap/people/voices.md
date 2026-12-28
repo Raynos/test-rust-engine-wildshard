@@ -1,6 +1,6 @@
 # Brasscap's recorded lines
 
-The 35 recordings that its people use. None is in this repo, and none is online yet. Nobody has listened to them yet.
+The 35 recordings that its people use lie in `voices/`.
 
 **Source, the same for each file:** spoken by Fish Audio Drama 3, on a computer of our own. Each voice was first made by
 VoxCPM2 (OpenBMB) from a description in words, so none is a real person's. The words are the room's own.
