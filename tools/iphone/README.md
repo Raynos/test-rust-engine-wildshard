@@ -40,7 +40,8 @@ node tools/iphone/serve.ts --stop
 **What the numbers mean**
 
 - `page MB` and `card MB`: what iOS counts against its limit (`physFootprint`) for the page's process and for the
-  graphics process, the highest in that step. Read over the cable twice a second.
+  graphics process, the highest in that step. Read over the cable every two seconds. The reading
+  takes processor time on the phone, so the pictures a second beside it are too low.
 - `fps`: pictures that the engine handed over in a second. What reached the glass isn't measured.
 - `ENDED`: the page's process went away or the page was loaded again, with the step in which it happened. Below it stands
   what iOS says about that, if it wrote a report.
