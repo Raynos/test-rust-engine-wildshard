@@ -1,0 +1,44 @@
+# Release 54
+
+Built and checked on 28 December 2026, not yet online.
+
+Nine Dragon City anew, with railings, on top of [release 53.5](release-53.5.md).
+
+## New for players
+
+- **Nine Dragon City anew, on computers:** its railings and balustrades hold whoever leans on them, the two road gates are lined, the wall that looks out of the city stands in
+  daylight, and the lamps of the west quay lie in the river as long broken bars
+- **Nobody falls through the landings of Coffin Row's stair tower any more, on computers.** 0 of 648 walks by a program, and 339 of 711 in the city online. Only this
+  tower was walked
+- **Fewer black places in flight through the city.** On a flight at 40 m/s with 1 MB a frame, at most 0.0 % of the picture was black; in the city online 2.0 %. One run each
+- **Pine Hollow's path at the cabin** is as bright as in its room again
+
+## Loading again
+
+- The page and the lists of the whole world
+- On computers Nine Dragon City, once: 227 MB. **It is 2.7 MB larger than before, with Jake's yes of 28 December.** Phones keep the city they have
+
+## Going online
+
+- The people's server is built anew
+- The way back is 53.5, page and server together
+
+## Known
+
+- **The city's riverside costs more:** 64 pictures a second and 71 before, at 3456 x 2234 on this Mac, 12.7 ms a picture on the card and 10.9 before. The start on the
+  Night Market costs the same, 43 to 45 pictures a second. The new city was loaded twice, the one online once
+- **On phones the city is the one from before,** so its railings can still be walked through there
+- **On an iPhone 13 the page goes up to 983 MB, and falls under 30 pictures a second for some seconds.** Measured on 53.4. The cure was announced for 54 and comes later
+- **At one spot in Driftwood's Deep a rock spire and a patch of ground behind it are missing on phones.** The cure comes with release 55
+- Four pairs of cells far out in the world have changed places, because at four corners the zones needed one shader more than fits
+- What stands under "Known" in [release 53.5](release-53.5.md) stands here too, but for the city's railings on computers
+
+## How it was checked
+
+As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
+
+- SMOKE
+
+## Not run before the release
+
+- Long walks, the page in every browser and size, who comes back after 53.5, the Mac app
