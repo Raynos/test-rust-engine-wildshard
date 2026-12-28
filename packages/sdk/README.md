@@ -98,7 +98,7 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `strands(object)` | Hanging plants: beads go before strands |
 | `undergrowth(object)` | Small plants in a crowd, not of `kind` 'plant' |
 | `zone.look({ shade, frame, ... })` | How its light and picture are finished |
-| `zone.tryLook({ ... })` | The same, only shown with `?looks=1` |
+| `zone.tryLook({ ... })` | The same, only shown with `?looks=1`. `false` and 0 count |
 | `zone.winds.stream(name, { along, ... })` | Air that carries along a line |
 | `zone.winds.lift(name, { at, top, ... })` | A column of air that lifts |
 | `zone.winds.blast(name, { from, to, ... })` | Throws people in an arc |

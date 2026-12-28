@@ -466,7 +466,8 @@ export class Zone extends Space {
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
   look(options: LookOptions): void { this.traits.look(options, false); }
-  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. */
+  /** The same for what isn't decided yet: it shows only with `?looks=1` in the page's address, instead of what `look` says of it. There a `false` and a 0 switch off
+   *  what `look` has. `?looks=2` adds the live shadows and the even glow, to see them without writing anything. */
   tryLook(options: LookOptions): void { this.traits.look(options, true); }
   /** What this zone's files must hold. Without it a zone would go online too bright or too costly, and nothing would say so: `tables` and `prepare.ts` stop then. */
   mustHave(...what: Needed[]): void { this.traits.mustHave(...what); }

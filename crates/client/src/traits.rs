@@ -66,6 +66,7 @@ impl Traits {
             return Err("it doesn't begin with `traits 1`".into());
         }
         let mut all = Traits::default();
+        let mut trials = Vec::new();
         for line in lines {
             let mut words: Vec<&str> = line.split_whitespace().collect();
             if words.first() == Some(&"zone") {
@@ -104,8 +105,16 @@ impl Traits {
                 }
                 _ => {}
             }
-            let to = if is_trial { &mut all.looks.trial } else { &mut all.looks.own };
-            to.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
+            if is_trial {
+                trials.push((line, words));
+                continue;
+            }
+            all.looks.own.read(what, rest).ok_or_else(|| format!("odd line: {line}"))?;
+        }
+        // On top of all that is its own, wherever that stands.
+        all.looks.trial = all.looks.own;
+        for (line, words) in trials {
+            all.looks.trial.read(words[0], &words[1..]).ok_or_else(|| format!("odd line: {line}"))?;
         }
         Ok(all)
     }
@@ -157,7 +166,9 @@ mod tests {
         let lens = Some(Lens { exposure: 1.0, key: 0.057, share: 0.516, most: 1.5 });
         let own = Look { shade: 2.0, back: 0.75, shadows: true, tall: true, glow_from: 3.432, lens, crowns: 0.8, even: true, wide: 1.4, outside: 0.45, shafts: 1.3, below: true, evening: 0.4, frame: [0.246, 0.0] };
         assert_eq!(looks.own, own);
-        assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..Look::default() });
+        assert_eq!(looks.trial, Look { frame: [0.18, 0.3], ..own });
+        let off = Traits::read("traits 1\ntrial wide 0\ntrial lens 0\nwide 1.4\nlens 1 0.057 0.516 1.5\n").unwrap().looks;
+        assert_eq!((off.own.wide, off.trial), (1.4, Look::default()), "a trial can switch something off");
     }
 
     #[test]

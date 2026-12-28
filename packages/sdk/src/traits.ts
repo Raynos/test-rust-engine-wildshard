@@ -146,6 +146,9 @@ export class Traits {
       return n;
     };
     const o = options;
+    // A trial lies on top of the zone's own look, so there a "no" and a 0 count too. In its own they are as if nothing were said.
+    const least = (n: number): number => isTrial ? 0 : n;
+    const yes = (what: string, on: boolean | undefined): void => { if (on || (isTrial && on === false)) put(what, on ? 1 : 0); };
     if (o.shade !== undefined) {
       if (!(o.shade in SHADES)) throw new ZoneError(who, `shade is '${o.shade}'`, `choose one of ${Object.keys(SHADES).join(', ')}`);
       put('shade', SHADES[o.shade]);
@@ -155,15 +158,15 @@ export class Traits {
       if (o.back === 1) throw new ZoneError(who, 'back is 1', "say shade: 'undimmed' if nothing may dim the light");
       put('back', within('back', o.back, 0, 1));
     }
-    if (o.sunShadows) put('shadows', 1);
-    if (o.crowns !== undefined) put('crowns', within('crowns', o.crowns, .001, .999));
+    yes('shadows', o.sunShadows);
+    if (o.crowns !== undefined) put('crowns', within('crowns', o.crowns, least(.001), .999));
     if (o.frame) put('frame', within('frame.dark', o.frame.dark, 0, 1), within('frame.from', o.frame.from, 0, 1));
-    if (o.evenGlow) put('even', 1);
-    if (o.tall) {
-      if (!o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
-      put('tall', 1);
+    yes('even', o.evenGlow);
+    if (o.tall !== undefined) {
+      if (o.tall && !o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
+      yes('tall', o.tall);
     }
-    if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, .001, 100));
+    if (o.glowFrom !== undefined) put('glow_from', within('glowFrom', o.glowFrom, least(.001), 100));
     if (o.lens) put('lens', within('lens.exposure', o.lens.exposure, .001, 100), within('lens.key', o.lens.key, .001, 10), within('lens.share', o.lens.share, .001, 1), within('lens.most', o.lens.most, .001, 3.75));
     if (o.wideGlow !== undefined) put('wide', within('wideGlow', o.wideGlow, 0, 10));
     if (o.outside !== undefined) put('outside', within('outside', o.outside, .01, 1));

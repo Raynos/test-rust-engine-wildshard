@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defineZone, Zone } from '../src/author.ts';
+import { Traits } from '../src/traits.ts';
 
 const zone = (): Zone => new Zone('meadow', 1);
 
@@ -13,6 +14,14 @@ test('a look becomes lines of text, and what is only a trial says so', () => {
   z.look({ shade: 'sky', sunShadows: true, crowns: .8, evenGlow: true, wideGlow: 1.4, outside: .45, shafts: 1.3, below: true, evening: .4 });
   z.tryLook({ frame: { dark: .118, from: .3 } });
   assert.deepEqual(z.traits.text().trimEnd().split('\n'), ['traits 1', 'shade 2', 'shadows 1', 'crowns 0.8', 'even 1', 'wide 1.4', 'outside 0.45', 'shafts 1.3', 'below 1', 'evening 0.4', 'trial frame 0.118 0.3']);
+});
+
+test('a trial can switch off what the look has, and a look of its own says nothing by a no', () => {
+  const lines = (say: (t: Traits) => void): string[] => { const t = new Traits(); say(t); return [...(t as unknown as { looks: Map<string, string[]> }).looks.values()].flat(); };
+  const off = { sunShadows: false, tall: false, evenGlow: false, crowns: 0, glowFrom: 0, wideGlow: 0 };
+  assert.deepEqual(lines((t) => t.look(off, true)), ['trial shadows 0', 'trial crowns 0', 'trial even 0', 'trial tall 0', 'trial glow_from 0', 'trial wide 0']);
+  assert.deepEqual(lines((t) => t.look({ sunShadows: false, tall: false, evenGlow: false, wideGlow: 0 }, false)), ['wide 0']);
+  assert.throws(() => lines((t) => t.look({ crowns: 0 }, false)), /crowns is 0/);
 });
 
 test('a look may have a lens, a glow and shadows of its own', () => {

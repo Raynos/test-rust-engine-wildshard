@@ -224,8 +224,8 @@ pub struct Params {
     pub trunks: u32,
     /// The world in two passes, the second only what the first doesn't hide: `Setup::passes`. 1: where that pays, 2: always.
     pub passes: u32,
-    /// Every zone's own light and picture, whoever has looked at it, and how strong the wide glow is. For trials: `looks::try_out`.
-    pub looks: bool,
+    /// 1: what zones are trying out in light and picture, 2: and shadows and an even glow in all of them. And how strong the wide glow is: `looks::try_out`.
+    pub looks: u32,
     pub wide: f32,
     /// The shadow picture: 0 never, 1 where a zone asks for it, 2 the same but drawn anew each time.
     pub sun: u32,
@@ -347,7 +347,7 @@ impl Default for Params {
             hiding: true,
             trunks: 20,
             passes: 0,
-            looks: false,
+            looks: 0,
             wide: 1.0,
             sun: 1,
             frame: true,
@@ -657,7 +657,7 @@ impl Params {
             "frame" => self.frame = on()?,
             "shafts" => self.shafts = Some(on()?),
             "mips" => self.mips = between(value, 1, 2)?,
-            "looks" => self.looks = on()?,
+            "looks" => self.looks = between(value, 0, 2)?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
             "lacks" => self.lacks = Lacks::named(value)?,
