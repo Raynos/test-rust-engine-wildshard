@@ -328,7 +328,8 @@ export function convert(room: Room, zone: Zone, land: Land, ground: SurfaceMater
     const LOWEST = .144, TALL = .564, top = (h: number): number => (h - LOWEST) / (TALL - LOWEST), name = (m: Mesh, s: string): Mesh => { m.name = s; m.geometry.name = s; return m; };
     zone.field('grass', name(new Mesh(blade, material(plants.blade, {}, { side: 'double' })), 'tuft'), {
       // (whole to 45 m, as in the room, which has it gone at 54. What it loses in shade comes from this zone's own shaders, run with sun and without)
-      whole: 45, inShade: { sunny: [.89, .831, .604], turned: .929 },
+      // Of the cook's coarser tufts the second is as good as the first. The last is one small triangle, and for low grass it came in from 20 m on: a bare lawn.
+      whole: 45, shapes: 2, inShade: { sunny: [.89, .831, .604], turned: .929 },
       perM2: 13.8, reach: 60, size: [LOWEST, TALL], step: 1, density: (x, z) => land.grass(x, z).keep, tint: (x, z) => land.grass(x, z).colour.map((v) => v * 3) as [number, number, number],
       tall: (x, z) => { const t = land.grass(x, z); return top(.35 * (.75 + t.lush * .4) * (.55 + .85 * t.clump)); }, height: (x, z) => w.H.h(x, z) - 250.03,
     });
