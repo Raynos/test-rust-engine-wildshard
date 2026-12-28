@@ -963,6 +963,34 @@ fn what_never_rests_has_no_stops() {
     }
 }
 
+/// A ferry between two quays and a cart up a gentle slope rest as long as a lift does, but aren't one. A lift that leans is.
+#[test]
+fn only_what_goes_up_and_down_is_a_lift() {
+    for (far, is_lift) in [
+        (Vec3::X * 60.0, false),
+        (Vec3::new(60.0, 20.0, 0.0), false),
+        (Vec3::new(5.0, 20.0, 0.0), true),
+    ] {
+        let there = Vec3::Y * 0.2 + far;
+        let keys = [
+            key(0., Vec3::Y * 0.2),
+            key(0.2, Vec3::Y * 0.2),
+            key(0.5, there),
+            key(0.7, there),
+            key(1., Vec3::Y * 0.2),
+        ];
+        let m = Mover {
+            period: 40.0,
+            ..mover(&keys)
+        };
+        let text = deck(keys[0].pos.into(), false).replace("mover deck 20 ", "mover deck 40 ");
+        let mut t = with(&floor(0.0), &text, &[m], &keys);
+        t.set_time(1.0);
+        let stop = t.stop_at(&HERE, Vec3::new(1.0, 0.2, 0.0));
+        assert_eq!(stop.is_some(), is_lift, "{far}: {stop:?}");
+    }
+}
+
 /// Discs one over the other that all go up one storey at a time and rest between, and the last starts again below: a
 /// zone may have such columns, up and down. Whoever rides to the end of one stays there when their disc is gone,
 /// since the next has come.

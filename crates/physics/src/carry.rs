@@ -307,12 +307,19 @@ impl Carrier {
         pose(&self.chain, &self.keys, 0, seconds)
     }
 
-    /// Where it rests on its round. Nothing for what never rests, never leaves, turns or is carried itself.
+    /// Where a lift rests on its round. Nothing for what never rests, never leaves, turns or is carried itself, and nothing
+    /// for what goes further aside than up: a train, a ferry or a cart isn't a lift, though it rests at stops, too.
     fn stops(&self) -> Vec<([f32; 2], Pose)> {
         let [m] = &self.chain[..] else {
             return Vec::new();
         };
         if m.kind != TRACK || m.period <= 0.0 || m.wave_metres != 0.0 || m.spin_turns != 0.0 {
+            return Vec::new();
+        }
+        let at = || self.keys.iter().map(|k| Vec3::from(k.pos));
+        let low = at().reduce(Vec3::min).unwrap_or_default();
+        let goes = at().reduce(Vec3::max).unwrap_or_default() - low;
+        if goes.with_y(0.0).length() > goes.y {
             return Vec::new();
         }
         let mut all: Vec<([f32; 2], Pose)> = Vec::new();
