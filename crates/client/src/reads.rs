@@ -84,8 +84,10 @@ impl Shaders {
             }
         };
         let cut_out = |&m: &usize| Variant::from_bits(f.jobs[f.looks[m].job as usize].kind as u8).alpha == Alpha::Mask;
-        self.draws(f).for_each(|m| mark(m, 2));
-        self.draws(f).filter(cut_out).for_each(|m| mark(m, 32));
+        // A sky's material stands in the table like any other, with a look and a shader, but no triangle wears it.
+        let worn = |&m: &usize| !f.spaces.iter().zip(&f.skies).any(|(s, &job)| job != format::NONE && s.sky_material as usize == m);
+        self.draws(f).filter(worn).for_each(|m| mark(m, 2));
+        self.draws(f).filter(worn).filter(cut_out).for_each(|m| mark(m, 32));
         // Where that look isn't made, all of it wears the painted one from afar too: `Zone::show_far`.
         if f.jobs
             .iter()
@@ -168,7 +170,8 @@ mod tests {
                 ..Default::default()
             },
             materials: [0, 1, 2].map(wears).to_vec(),
-            looks: vec![look(0, 0), look(1, 1), look(NONE, 0)],
+            looks: vec![look(0, 0), look(1, 1), look(0, 0)],
+            skies: vec![2],
             jobs: [0, 1, SKY, FAR]
                 .map(|kind| Job {
                     kind,
@@ -224,7 +227,7 @@ mod tests {
         size(&mut f, 4096, 2048);
         assert_eq!(Shaders::All.tiles_read(&f, OwnSky::Small)[2], 0);
         assert_eq!(Shaders::All.tiles_read(&f, OwnSky::All)[2], 1 | 64);
-        f.skies.clear();
+        f.skies = vec![2];
         assert_eq!(OwnSky::of(&f, false), OwnSky::None);
         size(&mut f, 120, 120);
         // With all shaders the leaf's holes are read at any distance, and so is what nobody is known to read.
