@@ -37,7 +37,40 @@ fn edge_on(b: BodyIn, way: vec3f, own: vec3f, sky: f32) -> vec3f {
 }
 // The surface's own folds are in `sky` already. Cloth alone falls off on the side that looks away; of the edge skin has
 // 0.8, hair 0.45 and an eye none.
+// ---- indoors. The zone's lamps are painted onto its walls and floors, so whoever stands between them brings the same lamps along, and
+// what comes in of the sky (that game's `roofed`, `Lamps`). It all goes into `glow`: the light the zone knows there is none.
+struct Indoors { mid: vec3f, half: vec3f, front: vec3f, fill: vec2f, first: u32, end: u32 }
+struct Lamp { at: vec3f, radius: f32, color: vec3f }
+const ROOMS = array<Indoors, @rooms_many>(@rooms);
+const LAMPS = array<Lamp, @lamps_many>(@lamps);
+const ROOM_TINT = vec3f(1.08, 0.98, 0.92);
+const SKY_ABOVE = vec3f(0.62, 0.41, 0.54);
+const SKY_BELOW = vec3f(@ground);
+fn in_a_room(b: BodyIn, made: BodyOut, room: Indoors, at: vec3f) -> BodyOut {
+  var o = made;
+  let up = b.nrm.y * 0.5 + 0.5;
+  let away = max(-dot(b.nrm.xz, normalize(b.to_sun.xz)), 0.0);
+  let down = max(-b.nrm.y, 0.0);
+  let bounced = BOUNCED.x * away * away + BOUNCED.y * down * down + BOUNCED.z * (1.0 - away * away - down * down);
+  let fill = mix(room.fill.y, room.fill.x, smoothstep(-1.0, 1.1, dot(at - room.mid, room.front)));
+  var light = (mix(SKY_BELOW, SKY_ABOVE, up * up * (3.0 - 2.0 * up)) * SKY_TIMES + BOUNCE * bounced) * ROOM_TINT * (fill * o.sky);
+  for (var i = room.first; i < room.end; i++) {
+    let lamp = LAMPS[i];
+    let to = lamp.at - at;
+    let far = max(length(to), 0.35);
+    let left = max(1.0 - pow(far / lamp.radius, 4.0), 0.0);
+    light += lamp.color * (max(dot(b.nrm, to) / far, 0.0) * left * left * pow(far, -1.6));
+  }
+  o.glow += o.color * (1.0 - 0.5 * o.metal) * light;
+  o.sky = 0.0;
+  return o;
+}
+
 fn in_that_light(b: BodyIn, made: BodyOut, kind: u32) -> BodyOut {
+  let at = body_place(b) + 250.0;
+  for (var i = 0u; i < @rooms_manyu; i++) {
+    if (all(abs(at - ROOMS[i].mid) < ROOMS[i].half)) { return in_a_room(b, made, ROOMS[i], at); }
+  }
   var o = made;
   let sky = o.sky;
   let away = max(-dot(b.nrm.xz, normalize(b.to_sun.xz)), 0.0);

@@ -642,6 +642,10 @@ impl Listed {
         let mut words = line.split_whitespace();
         let zone = words.next()?.to_owned();
         let words: Vec<_> = words.collect();
+        // Those who call out there have lines of their own.
+        if words.first() == Some(&"call") {
+            return None;
+        }
         Some(Self { zone, speaks: words.contains(&"voice"), phones: words.contains(&"phones") })
     }
     /// Somebody is there for whoever comes with such a machine.

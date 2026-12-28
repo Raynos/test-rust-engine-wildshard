@@ -29,6 +29,15 @@ const MOOD: Record<string, (typeof FACES)[number]> = {
 /** Second places of the same people, for one step of the story each. */
 const ONLY_THEN = new Set(['nana_rock', 'nana_strand', 'lumen_wall']);
 
+/**
+ * What they say besides their day's chatter: what the game keeps for the night and for the time after its story, wherever it holds by day too.
+ * Marin is home on this island, so what is said once she's back is right here. What needs a dark sky, or something one did oneself, stays out.
+ */
+const ALSO: Readonly<Record<string, readonly string[]>> = {
+  nana: ['nana.night1', 'nana_rock.day1', 'nana.mq13_crown'], pip: ['pip.night1', 'pip.mq13_crown'], marin: ['marin.mq13_crown'], fitch: ['fitch.mq05_lamp', 'fitch.mq13_crown'],
+  odessa: ['odessa.mq09_gull'], lumen: ['lumen.mq13_crown'], dorrit: ['dorrit.night1'], caskie: ['caskie.night1'], clover: ['clover.night1'], hob: ['hob.night1'], sela: ['sela.night1'], tansy: ['tansy.night1'], pell: ['pell.night1'],
+};
+
 const imports = `
 export { loadChar, bodyOf } from './src/render/chars/load';
 export { CharBody } from './src/render/chars/body';
@@ -36,7 +45,7 @@ export { Pose, sample } from './src/render/chars/clips';
 export { seatBehind } from './src/render/chars/folk';
 export { NPCS } from './src/sim/quests/content/npcs';
 export { ROUNDS } from './src/game/life/rounds';
-export { WHO } from './src/story';
+export { WHO, block, hasBlock } from './src/story';
 export { LOOKS } from './src/story/looks.gen';
 export { Sailors, moorFor, STOPS, stopById } from './src/game/life/sailors';
 export { SailorView } from './src/game/life/sailorView';
@@ -161,7 +170,7 @@ async function make(room: Room, folder: string, ground: Ground, pack: OpenPack):
     // On the game's own ground there, or on what is built over it. Where they stand on a deck the game says how high to look.
     const stand = n.raised !== undefined ? feet.land(n.at[0], n.at[1], n.raised + 0.4, 4) : feet.land(n.at[0], n.at[1], (deep ? terrain.lowerAt(n.at[0], n.at[1]) : terrain.upperAt(n.at[0], n.at[1])) + 0.8, 2);
     if (stand === undefined) { left.push(`${n.name}: nothing to stand on at ${n.at[0].toFixed(1)}, ${n.at[1].toFixed(1)}`); continue; }
-    const blocks = (n.idle as any[][]), said = blocks.flat().filter((l) => l.who === n.id).map((l) => faces.get(l.id) ?? 'smile'), most = [...new Set(said)].sort((a, b) => said.filter((s) => s === b).length - said.filter((s) => s === a).length)[0] ?? 'smile';
+    const blocks = [...(n.idle as any[][]), ...(ALSO[n.id] ?? []).map((k) => { if (!room.hasBlock(`folk.${k}`)) throw new Error(`nobody says folk.${k}`); return room.block(`folk.${k}`) as any[]; })], said = (n.idle as any[][]).flat().filter((l) => l.who === n.id).map((l) => faces.get(l.id) ?? 'smile'), most = [...new Set(said)].sort((a, b) => said.filter((s) => s === b).length - said.filter((s) => s === a).length)[0] ?? 'smile';
     const b = await bring(id, deep ? litAs(n.at[0], n.at[1]) : 0, Math.max(0, FACES.indexOf(most as 'smile')) || (most === 'neutral' ? 0 : 1)), plan: Leg[] = [], stops = (room.ROUNDS[n.id]?.stops ?? [{ x: n.at[0], z: n.at[1], face: n.yaw, secs: 60, pose: 'idle' }]).map((s: any) => ({ ...s })) as any[];
     const legs = (s: any, at: P3, only: boolean): Leg[] => {
       // With a log behind them, their hips go back onto it.
