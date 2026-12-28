@@ -2,7 +2,7 @@
 // thousand small loose pieces stay a thousand pieces. So small things are gathered into blocks that end at 500 m, where
 // a metre is four pixels high.
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Vector3, type InstancedMesh, type Object3D } from 'three';
-import { far, type SurfaceMaterial } from '@engine2/sdk';
+import { far, kind, type SurfaceMaterial } from '@engine2/sdk';
 
 /** Metres by which the two winds home from the Heights are gone. Thin lines can't be made coarser. */
 export const HOME_WINDS_GONE = 3000;
@@ -10,14 +10,21 @@ export const HOME_WINDS_GONE = 3000;
 const SMALL = 1.6;
 /** Ropes, rails, hanging strands and chains leave as well, however long: thinner than this they are half a pixel wide at 500 m. */
 const SLENDER = .12;
+/** On what moves, a line thinner than this goes too, a pixel wide at 500 m: the big ship has 800 spars and stays, and the cook can't join them. */
+const SLENDER_MOVING = .25;
 /** Of what stands many times over, the small pieces end at 500 m, one copy after the other over the last hundred. */
 const COPIES = { gone: 500, thin: 400 };
 /** About how many triangles a block holds. Each needs a place in the zone's coarse groups, and a thousand find none. */
 const BLOCK = 3000;
 /** The cook keeps a block of more than 10 m from middle to corner whole until it ends. */
 const LEAST = 10.5;
+/** Copies are spread over the blocks only while that stores no more than this many triangles again. */
+const SPREAD = 600;
 /** Only plain things. Lamps stay: they are what you see of a village from afar. */
 const PLAIN = new Set(['wood', 'stone', 'metal', 'cloth', 'foliage', 'hide']);
+/** What the room itself draws only up close goes as well, however big (src/tiers.ts), and so do most shoots of a crown. */
+const goes = (mesh: Mesh): boolean => { const m = mesh.material as SurfaceMaterial; return !!m.shader && (PLAIN.has(m.shader.module.name) || (mesh.userData.close === true && m.shader.module.name === 'canopy')); };
+const named = (mesh: Mesh, m: SurfaceMaterial): Mesh => { mesh.name = m.shader.module.name === 'canopy' ? 'leaves up close' : `small ${m.shader.module.name}`; return m.shader.module.name === 'canopy' ? kind(mesh, 'tree') : mesh; };
 
 /** Metres by which a block is gone, and where the cook lets it start to thin out. A wide one it keeps whole for longer: see `whole` in crates/cook/src/cook.rs. */
 const GONE = 500, THIN = 175;
@@ -62,23 +69,25 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
     o.children.forEach(walk);
   };
   walk(root);
-  let apart = 0; const pieces = new Map<BufferGeometry, Piece[]>(), gone: Mesh[] = [], undo: (() => void)[] = [];
+  let apart = 0, spread = 0, spreadShapes = 0; const pieces = new Map<BufferGeometry, Piece[]>(), gone: Mesh[] = [], undo: (() => void)[] = [];
   for (const mesh of list) {
-    const material = mesh.material as SurfaceMaterial; if (!material.shader || !PLAIN.has(material.shader.module.name)) continue;
+    const material = mesh.material as SurfaceMaterial, close = mesh.userData.close === true; if (!goes(mesh)) continue;
     const g = mesh.geometry, all = pieces.get(g) ?? piecesOf(g); pieces.set(g, all);
     // What stands many times over stays a shape with copies: the cook ends those by themselves.
     if (mesh.name === 'roots' || ((mesh as InstancedMesh).isInstancedMesh && (mesh as InstancedMesh).count * g.index!.count > 60_000)) continue;
     const world = new Matrix4().multiplyMatrices(home, mesh.matrixWorld), many = (mesh as InstancedMesh).isInstancedMesh ? mesh as InstancedMesh : null, at = new Matrix4(), copies = many?.count ?? 1;
     const places = Array.from({ length: copies }, (_, i) => { if (many) many.getMatrixAt(i, at); return many ? new Matrix4().multiplyMatrices(world, at) : world; });
-    const most = Math.max(...places.map((m) => m.getMaxScaleOnAxis())), small = all.filter((p) => little(p, most));
+    const most = Math.max(...places.map((m) => m.getMaxScaleOnAxis())), small = close ? all : all.filter((p) => little(p, most));
     if (small.length === 0) continue;
-    if (many && small.length < all.length) {     // the big pieces stay, copy for copy, and the small ones get a shape with the same places
-      const of = small.reduce((n, p) => n + p.tris.length, 0); if (of * copies < 400) continue;
+    const stored = small.reduce((n, p) => n + p.tris.length, 0);
+    if (many && (close || small.length < all.length || stored * (copies - 1) > SPREAD)) {     // the big pieces stay, copy for copy, and the small ones get a shape with the same places
+      const of = small.reduce((n, p) => n + p.tris.length, 0); if (of * copies < 400 && !close) continue;
       const cut = (from: readonly Piece[]): BufferGeometry => picked([{ geometry: g, tris: from.flatMap((p) => p.tris), to: new Matrix4(), tint: null }]), two = many.clone(false) as InstancedMesh; two.geometry = cut(small); two.name = `small ${material.shader.module.name}, copies`;
       // Round their own middle: they shrink towards it, and at the very same places the big pieces would count as their stand-in from afar.
       two.geometry.computeBoundingBox(); const c = two.geometry.boundingBox!.getCenter(new Vector3()); if (c.length() < .05) c.y += .1; two.geometry.translate(-c.x, -c.y, -c.z); const shift = new Matrix4().makeTranslation(c.x, c.y, c.z); for (let i = 0; i < copies; i++) { two.getMatrixAt(i, at); two.setMatrixAt(i, at.multiply(shift)); }
-      undo.push(() => { mesh.parent!.add(far(two, 'none', COPIES)); mesh.geometry = cut(all.filter((p) => !small.includes(p))); }); apart += of * copies; continue;
+      undo.push(() => { mesh.parent!.add(far(two, 'none', COPIES)); if (small.length === all.length) mesh.removeFromParent(); else mesh.geometry = cut(all.filter((p) => !small.includes(p))); }); apart += of * copies; continue;
     }
+    if (many) { spread += (copies - 1) * small.reduce((n, p) => n + p.tris.length, 0); spreadShapes++; }
     places.forEach((to, i) => {
       const tint = many?.instanceColor ? new Color().fromArray(many.instanceColor.array, i * 3) : null, into = loose.get(material) ?? []; if (into.length === 0) loose.set(material, into);
       for (const p of small) into.push({ geometry: g, tris: p.tris, to, tint, middle: p.middle.clone().applyMatrix4(to) });
@@ -90,12 +99,13 @@ export function gatherSmall(root: Object3D): { blocks: number; triangles: number
   for (const f of undo) f();
   let triangles = 0, blocks = 0, stay = 0;
   for (const [material, all] of loose) for (const from of halved(all)) {
-    const g = picked(from), mesh = new Mesh(g, material); mesh.name = `small ${material.shader.module.name}`; g.computeBoundingSphere();
+    const g = picked(from), mesh = named(new Mesh(g, material), material); g.computeBoundingSphere();
     triangles += g.index!.count / 3; blocks++;
     root.add(mesh);
     // What stands close together and nowhere else would thin out from 175 m on. It stays for good instead.
     if (g.boundingSphere!.radius > LEAST) { mesh.updateMatrixWorld(true); leaves(mesh, undefined, true); } else { mesh.name += ' that stays'; stay += g.index!.count / 3; }
   }
+  if (process.env.SKY_REACH_TELL) console.log('copies spread into blocks', spreadShapes, 'shapes, triangles more than stored once', spread);
   return { blocks, triangles, stay, copies: apart };
 }
 
@@ -110,10 +120,10 @@ export function gatherMoving(root: Object3D): { shapes: number; triangles: numbe
     o.children.forEach((c) => walk(c, mover));
   };
   const take = (mesh: Mesh, mover: Object3D): void => {
-    const material = mesh.material as SurfaceMaterial; if (!material.shader || !PLAIN.has(material.shader.module.name) || !mesh.geometry.index) return;
+    const material = mesh.material as SurfaceMaterial; if (!goes(mesh) || !mesh.geometry.index) return;
     const g = mesh.geometry, all = piecesOf(g), many = (mesh as InstancedMesh).isInstancedMesh ? mesh as InstancedMesh : null, to = mover.matrixWorld.clone().invert().multiply(mesh.matrixWorld), at = new Matrix4();
     let most = to.getMaxScaleOnAxis(); if (many) { most = 0; for (let i = 0; i < many.count; i++) { many.getMatrixAt(i, at); most = Math.max(most, at.premultiply(to).getMaxScaleOnAxis()); } }
-    const small = all.filter((p) => little(p, most)); if (!small.length) return;
+    const small = mesh.userData.close ? all : all.filter((p) => little(p, most, SLENDER_MOVING)); if (!small.length) return;
     const triangles = small.reduce((s, p) => s + p.tris.length, 0);
     if (small.length === all.length) { far(mesh, 'none'); out.triangles += triangles * (many?.count ?? 1); left.add(mesh); return; }     // it is a shape of its own already
     if (many) return;
@@ -125,7 +135,7 @@ export function gatherMoving(root: Object3D): { shapes: number; triangles: numbe
   const made: (() => void)[] = [];
   for (const [mover, by] of loose) for (const [material, list] of [...by]) {
     const triangles = list.reduce((s, l) => s + l.tris.length, 0); if (triangles < 100) { by.delete(material); continue; }     // not worth a shape
-    made.push(() => { const mesh = new Mesh(picked(list), material); mesh.name = `small ${material.shader.module.name}`; mover.add(leaves(mesh)); left.add(mesh); out.shapes++; out.triangles += triangles; });
+    made.push(() => { const mesh = named(new Mesh(picked(list), material), material); mover.add(leaves(mesh)); left.add(mesh); out.shapes++; out.triangles += triangles; });
   }
   for (const f of made) f(); for (const f of todo) f();
   // A whole thing under 5 m goes as well. (Joining what stays into one shape was tried: it made the sky ship heavier from afar.)
@@ -151,9 +161,9 @@ function halved(list: Loose[]): Loose[][] {
 
 /** `width`: surface over the round of its longest line. For a rope that hangs in a bow it is a little more than its thickness, for a sail much more. */
 interface Piece { tris: number[]; size: number; width: number; middle: Vector3 }
-const little = (p: Piece, grown: number): boolean => p.size * grown < SMALL || p.width * grown < SLENDER;
+const little = (p: Piece, grown: number, slender = SLENDER): boolean => p.size * grown < SMALL || p.width * grown < slender;
 /** The loose pieces of a shape: triangles that share places, to a millimetre. */
-function piecesOf(g: BufferGeometry): Piece[] {
+export function piecesOf(g: BufferGeometry): Piece[] {
   const p = g.attributes.position, ix = g.index!.array, ids = new Map<string, number>(), at = new Int32Array(p.count), up: number[] = [];
   for (let i = 0; i < p.count; i++) { const k = `${Math.round(p.getX(i) * 1000)} ${Math.round(p.getY(i) * 1000)} ${Math.round(p.getZ(i) * 1000)}`; let v = ids.get(k); if (v === undefined) { v = up.length; ids.set(k, v); up.push(v); } at[i] = v; }
   const top = (x: number): number => { while (up[x] !== x) x = up[x] = up[up[x]]; return x; };
@@ -169,6 +179,8 @@ function piecesOf(g: BufferGeometry): Piece[] {
   return [...out.values()];
 }
 
+/** A geometry of its own from some triangles of another. */
+export const chosen = (geometry: BufferGeometry, tris: number[]): BufferGeometry => picked([{ geometry, tris, to: new Matrix4(), tint: null }]);
 /** One geometry of chosen triangles, each moved to its place, with every point's data. */
 function picked(from: readonly Taken[]): BufferGeometry {
   const names = Object.keys(from[0].geometry.attributes), data = new Map<string, number[]>(names.map((n) => [n, []])), index: number[] = [], v = new Vector3(), turn = new Matrix4(); let count = 0;

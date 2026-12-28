@@ -14,6 +14,7 @@ import { leaves } from './room/render/leafAtlas.ts';
 import { noise2 } from './noise.ts';
 import { land as lighter, simplified } from './slim.ts';
 import { biggest, leaves as leavesEarly } from './leave.ts';
+import { trees } from './crowns.ts';
 import { clumps, looseBlades, type Tuft } from './lawn.ts';
 
 type Geo = BufferGeometry;
@@ -49,7 +50,7 @@ export function convert(root: Object3D, zone: Zone): Report {
     mesh.name = `${from.name || name}`;
     mesh.position.copy(from.position); mesh.quaternion.copy(from.quaternion); mesh.scale.copy(from.scale);
     if (!from.matrixAutoUpdate) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(from.matrix); }
-    mesh.visible = from.visible;
+    mesh.visible = from.visible; if (from.userData.close) mesh.userData.close = true;
     from.parent!.add(mesh);
     report.meshes++; count(m.shader.module.name, geometry.index!.count / 3 * (many?.count ?? 1));
     return mesh;
@@ -74,7 +75,7 @@ export function convert(root: Object3D, zone: Zone): Report {
   const terrain = (mesh: Mesh): void => {
     const g = mesh.geometry, u = (mesh.material as ShaderMaterial).uniforms, n = g.attributes.position.count, out = trimmed(g);
     // Ledges and turf hang on a whole island. The room draws them within 205 m; here they leave at 500 m, into the rock.
-    const slabs = g.userData.slabs as number, all = out.index!.array as Uint32Array, less = (from: number, to: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), .1, .1), 1);
+    const slabs = g.userData.slabs as number, all = out.index!.array as Uint32Array, less = (from: number, to: number): BufferAttribute => new BufferAttribute(lighter(out.attributes.position.array as Float32Array, all.slice(from, to), .1, .1, g.attributes.aMat as BufferAttribute), 1);
     out.setIndex(less(slabs, all.length));
     const colour = f32(n * 3), uv = f32(n * 2), c = g.attributes.color, look = landLook(u);
     for (let i = 0; i < n; i++) { colour.set(look(g, i), i * 3); uv.set([Math.min(c.getX(i), .999) + (c.getY(i) > .5 ? 2 : 0), c.getW(i)], i * 2); }
@@ -85,9 +86,10 @@ export function convert(root: Object3D, zone: Zone): Report {
     place(mesh, out, look2, 'island');
   };
 
-  const crowns = new Map<Geo, Geo>();
+  const crowns = new Map<Geo, Geo[]>();
   const canopy = (mesh: Mesh): void => {
-    const known = crowns.get(mesh.geometry); if (known) { kind(place(mesh, known, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree'); return; }
+    const hang = (shapes: Geo[]): void => { for (const g of shapes) kind(place(mesh, g, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree'); };
+    const known = crowns.get(mesh.geometry); if (known) { hang(known); return; }
     const g = mesh.geometry, n = g.attributes.position.count, out = trimmed(g), c = g.attributes.color.array, s = g.attributes.aStem.array, colour = f32(n * 4), leaf = f32(n * 2);
     for (let i = 0; i < n; i++) {
       colour.set([linear(c[i * 4]), linear(c[i * 4 + 1]), linear(c[i * 4 + 2]), c[i * 4 + 3] / 255], i * 4);
@@ -95,8 +97,9 @@ export function convert(root: Object3D, zone: Zone): Report {
     }
     out.setAttribute('uv', g.attributes.uv); out.setAttribute('color', new BufferAttribute(colour, 4)); out.setAttribute('aLeaf', new BufferAttribute(leaf, 2));
     // Loose boughs of mixed sizes: near by nothing changes, and the cook fits one closed far shape to each crown. Without the mark it slides their points and gets stuck at 28 triangles a tree, 8 km away.
-    crowns.set(g, looseLeaves(out, { islands: true }));
-    kind(place(mesh, crowns.get(g)!, material(land.canopy, true, {}, { alpha: 'mask', cutoff: .4 }), 'leaves'), 'tree');
+    // The shoots the room draws only up close leave (src/tiers.ts); the others are the crown from afar.
+    const shapes = mesh.userData.close ? [out] : trees(out).map((t) => looseLeaves(t, { islands: true }));
+    crowns.set(g, shapes); hang(shapes);
   };
 
   // ---- grass: every tuft in the zone is one shape with one material ----
