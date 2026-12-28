@@ -305,7 +305,7 @@ async function make(room: Room, folder: string, ground: Ground): Promise<Life> {
   void wardrobe;
   const outfits = new Map<string, number>(), standard = new Map<string, Doer>();
   const extra = new Map<string, { at: number; list: Uint32Array }>();
-  const wearing = (look: any, seed: number, wish: object, held?: { key: string; mesh: Mesh; bone: number; at: Matrix4 }[]): { figure: number; d: Doer; skirt: string } => {
+  const wearing = (look: any, seed: number, wish: object, held?: { key: string; mesh: Mesh; bone: number; at: Matrix4 }[]): { figure: number; d: Doer; skirt: string; tall: number } => {
     const spec = room.dressed(gang.info, look, seed, wish), foe = new room.Foe(gang, 'town', look, seed, spec), g = gang.geometry(spec), key = `${spec.body} ${spec.wears.join()} ${held?.map((h) => h.key).join() ?? ''}`;
     let shape = outfits.get(key);
     if (shape === undefined) {
