@@ -1783,7 +1783,7 @@
   hear.port = channel.port2;
   window.loadingScreen = hear;
   // While it covers the picture, nobody steers what they can't see.
-  for (const name of ["keydown", "wheel"]) addEventListener(name, (e) => { if (root.isConnected) e.stopImmediatePropagation(); }, { capture: true, passive: true });
+  for (const name of ["keydown", "wheel"]) addEventListener(name, (e) => { if (root.isConnected && !(name === "wheel" && e.target.closest?.("#menu"))) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   root.addEventListener("mousemove", (e) => e.stopPropagation());
 
   p.share.start(0);
