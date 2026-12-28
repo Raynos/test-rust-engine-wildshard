@@ -12,8 +12,8 @@ use gpu::rows::{CELL_METRES, GRADE_SIDE, Heaven, ZoneRow};
 /// The trailer's sky, for the engine's curve: what its own film curve makes of `SKY` in zones/village/shaders/index.ts.
 const ZENITH: Vec3 = Vec3::new(0.053, 0.183, 0.567);
 const HORIZON: Vec3 = Vec3::new(0.335, 0.568, 0.939);
-const WARM: Vec3 = Vec3::new(1.214, 0.954, 0.616);
-const GLOW: Vec3 = Vec3::new(1.35, 1.05, 0.65);
+const WARM: Vec3 = Vec3::new(1.25, 0.90, 0.50);
+const GLOW: Vec3 = Vec3::new(1.40, 1.02, 0.55);
 const LIT: Vec3 = Vec3::new(1.70, 1.37, 0.99);
 const SHADE: Vec3 = Vec3::new(0.313, 0.430, 0.666);
 /// The village's sunlight, with its exposure.

@@ -34,10 +34,9 @@ fn ws_heaven(d: vec3f, s: f32) -> vec3f {
   let glow = ws_frame.heaven[4];
   let sd = max(dot(d, sun.xyz), 0.0);
   let az = dot(d.xz, sun.xz) / max(length(d.xz) * length(sun.xz), 1e-4) * 0.5 + 0.5;
-  let low = mix(horizon, ws_frame.heaven[2].rgb, pow(az, 6.0));
+  let low = mix(horizon, ws_frame.heaven[2].rgb, pow(az, 16.0));
   var c = mix(low, zenith, 1.0 - pow(1.0 - clamp(d.y, 0.0, 1.0), 2.6));
-  let near = sd * sd * sd;
-  c += glow.rgb * (near * near * near * 0.22 + pow(sd, 90.0) * 0.5 + pow(sd, 1400.0) * 2.2);
+  c += glow.rgb * (pow(sd, 20.0) * 0.22 + pow(sd, 90.0) * 0.5 + pow(sd, 1400.0) * 2.2);
   var cover = 0.0;
   if (d.y > 0.012) {
     let k = ws_heaps(d, s);
