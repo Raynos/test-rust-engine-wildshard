@@ -131,6 +131,8 @@ pub struct Params {
     pub gently: Option<bool>,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
+    /// What is wanted takes its neighbours along: `order::ALONG`. See `Params::rides`.
+    pub along: bool,
     /// Until one can fly, only what that needs is asked for.
     pub only: bool,
     /// Until one can fly, so many times as much counts an outline that is wrong against the sky.
@@ -302,6 +304,7 @@ impl Default for Params {
             gap: None,
             gently: None,
             stands: true,
+            along: true,
             only: false,
             sky: 1.0,
             shown: 7.5,
@@ -412,6 +415,10 @@ impl Params {
     /// little is loaded ahead.
     pub fn knows(&self) -> bool {
         self.stands && !self.phone && self.gently != Some(true)
+    }
+    /// Whether requests take neighbours along. Where and why not, as above.
+    pub fn rides(&self) -> bool {
+        self.along && !self.phone && self.gently != Some(true)
     }
 
     /// What goes by the machine and not by the graphics that are picked, except where the address has said it. `browser`: what
@@ -576,6 +583,7 @@ impl Params {
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "gently" => self.gently = Some(value != "0"),
             "stands" => self.stands = on()?,
+            "along" => self.along = on()?,
             "only" => self.only = on()?,
             "sky" => self.sky = between(value, 1.0, 4.0)?,
             "mist" => self.mist = between(value, 0.0, 10.0)?,
@@ -969,10 +977,11 @@ mod tests {
         let knows = |query: &str, name: &str, phone| {
             let mut p = Params::on_page(query, false, "").unwrap();
             p.on_machine(name, phone);
-            p.knows()
+            [p.knows(), p.rides()]
         };
-        assert_eq!([knows("", &others[0], false), knows("?low=1", &others[0], false), knows("", &safari[3], false)], [true; 3]);
-        assert_eq!([knows("?stands=1", &others[1], true), knows("?stands=0", &others[0], false), knows("?gently=1", &others[0], false)], [false; 3]);
+        assert_eq!([knows("", &others[0], false), knows("?low=1", &others[0], false), knows("", &safari[3], false)], [[true; 2]; 3]);
+        assert_eq!([knows("?stands=1&along=1", &others[1], true), knows("?gently=1", &others[0], false)], [[false; 2]; 2]);
+        assert_eq!([knows("?stands=0", &others[0], false), knows("?along=0", &others[0], false)], [[false, true], [true, false]]);
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }

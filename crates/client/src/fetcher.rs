@@ -275,7 +275,7 @@ impl Fetcher {
         workers: Vec<MessagePort>,
         (keeper, stash): (Keeper, Option<Stash>),
         tally: Tally,
-        (first, files, gap, gently): (&[u32], JsValue, Option<f64>, bool),
+        (first, files, gap, [gently, along]): (&[u32], JsValue, Option<f64>, [bool; 2]),
     ) -> Rc<Fetcher> {
         let kinds = places.len();
         let mut line = Line::new(kinds);
@@ -284,6 +284,7 @@ impl Fetcher {
         line.open_first(f64::INFINITY);
         line.sharpens(true);
         line.gently(gently);
+        line.takes_along(along);
         line.set_left(tally.left());
         line.set_room(keeper.room());
         if let Some(kb) = gap {
@@ -1010,6 +1011,7 @@ impl Fetcher {
         }
         let fronts = self.openings.borrow().holds() && !shown.is_empty();
         self.line.borrow_mut().fronts_first(fronts);
+        self.line.borrow_mut().flies(flies && !jumped);
         self.open_ahead();
         // Only the first time: later nobody waits for a whole view.
         let until = match self.view_until.get() {

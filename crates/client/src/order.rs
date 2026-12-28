@@ -66,6 +66,14 @@ const QUIET: f64 = 0.5;
 /// sharp, for what it lacks and for what is loaded ahead: with 256 KB there, 40 MB of a visit came twice. Third: once it
 /// is sharp, for what nobody sees missing.
 const GAPS: [u64; 3] = [16 << 10, 40 << 10, 256 << 10];
+/// A request for what is wanted takes its missing neighbours in the file along, up to so many bytes in all, and no more than
+/// come in so many seconds. The picture asks for neighbours one after another, and a server counts requests: a first visit
+/// took 4,600 of them in release 52. First: until the picture is sharp, and only what is needed from here anyway, see
+/// `NEEDED`. Second: once it is sharp, whatever is to be on the disk. Replayed with this, that visit takes about 3,000, and
+/// 8 to 9 MB more come before the picture is sharp.
+const ALONG: [(u64, f64); 2] = [(128 << 10, 0.01), (256 << 10, 0.05)];
+/// Metres at which a metre of error is needed in a picture of 1,434 rows, as in `REACH` for 1,964.
+const NEEDED: f32 = 0.73 * REACH;
 /// Once the picture is sharp, so many requests at once for what nobody sees missing. The streamer asks for a hundred
 /// pieces at a time and for the next ones as these come: with more requests each would go alone. With 8 beside what is
 /// loaded ahead, all that is near was here 2 to 5 s later than with 8 alone; with 16 it is here as early.
@@ -162,6 +170,10 @@ struct File {
     not_before: f64,
     /// By piece: among the first to be needed that fit on disk together.
     fits: Vec<bool>,
+    /// By piece: the picture needs it from where the camera is, see `NEEDED`.
+    needed: Vec<bool>,
+    /// By piece: the request that has it now took it along, see `ALONG`.
+    rides: Vec<bool>,
     /// By piece: when the streamer last used it, in seconds. Below zero: never.
     used: Vec<f32>,
     /// By piece: it was here at some time on this visit, so to load it would be to load it again.
@@ -270,8 +282,9 @@ pub struct Fetch {
 /// A request under way over the line.
 struct Coming {
     number: u32,
-    /// Bytes that are still to come of it.
+    /// Bytes that are still to come of it: of what was asked for, and of what rides along.
     left: u64,
+    rides: u64,
     wanted: bool,
     /// Somebody sees that it is missing.
     is_seen: bool,
@@ -326,6 +339,9 @@ pub struct Line {
     fronts: bool,
     /// Somebody waits for the picture to get sharp: see `sharpens`.
     sharpens: bool,
+    /// See `takes_along` and `flies`.
+    along: bool,
+    flies: bool,
     /// The server has asked for a pause.
     paused: bool,
 }
@@ -394,6 +410,8 @@ impl Line {
             damaged: vec![0; n],
             short: vec![0; n],
             fits: vec![false; n],
+            needed: vec![false; n],
+            rides: vec![false; n],
             used: vec![-1.0; n],
             came: (0..n).map(|i| here.get(i) == Some(&true)).collect(),
             stashed: vec![false; n],
@@ -507,6 +525,16 @@ impl Line {
         self.sharpens = is;
     }
 
+    /// Requests for what is wanted take neighbours along: see `ALONG`.
+    pub fn takes_along(&mut self, is: bool) {
+        self.along = is;
+    }
+
+    /// One can fly where the camera is. Until then, and after each jump, nothing rides along.
+    pub fn flies(&mut self, is: bool) {
+        self.flies = is;
+    }
+
     /// Zones are being opened that the first picture shows, so they get most of the line.
     pub fn fronts_first(&mut self, is: bool) {
         self.fronts = is;
@@ -558,7 +586,7 @@ impl Line {
             for (i, p) in f.pieces.iter().enumerate() {
                 let told = told.next_if(|t| t.0 == i);
                 if !is_around && !p.first {
-                    (f.fits[i], f.ahead[i]) = (false, f32::INFINITY);
+                    (f.fits[i], f.ahead[i], f.needed[i]) = (false, f32::INFINITY, false);
                     continue;
                 }
                 let away = |place: &[f32; 3]| {
@@ -574,6 +602,7 @@ impl Line {
                         size: 1.0,
                     },
                 };
+                f.needed[i] = p.error > 0.0 && near.metres <= NEEDED * p.error;
                 // The coarse looks of the zones around, then the rest of them, and then the coarse looks of
                 // the others, the nearest first.
                 let turn: u8 = match (is_around, p.first) {
@@ -991,25 +1020,91 @@ impl Line {
         from..to
     }
 
+    /// Somebody waits for ground, or may stand on it in a moment.
+    fn waits_for_ground(&self) -> bool {
+        let is_ground = |&(z, i): &(usize, usize)| self.files[z].wanted[i] <= GROUND_SOON;
+        !self.grounds.0.is_empty() || self.waiting.iter().any(is_ground)
+    }
+
+    /// What a request for `own` takes along too: see `ALONG`. What is wanted still has its turn as if nothing rode along: of
+    /// its neighbours that are wanted a request takes all that would go into one request, or none.
+    fn with_riders(&self, zone: usize, piece: usize, own: Range<usize>) -> Range<usize> {
+        let f = &self.files[zone];
+        let left = self.left.saturating_sub(self.on_way);
+        // Near the visit's limit the bytes are for what is wanted.
+        let may = self.along && self.flies && !self.gently && !self.fronts && self.limit == Limit::None && left >= MOST[1];
+        // What hurries has the line to itself, and the second store costs no request.
+        if !may || f.stashed[piece] || f.wanted[piece] <= HURRIES || self.waits_for_ground() {
+            return own;
+        }
+        let (most, lasts) = ALONG[!self.sharpens as usize];
+        let most = most.min((self.rate * lasts) as u64);
+        let end = |i: usize| f.pieces[i].at + f.pieces[i].len as u64;
+        let holds = |r: &Range<usize>| end(r.end - 1) - f.pieces[r.start].at <= most;
+        // With this neighbour, if it may come.
+        let with = |run: &Range<usize>, i: usize| {
+            let asks = f.states[i] == State::Missing && !f.stashed[i] && f.short[i] == 0 && !f.rests(i, self.now);
+            if !asks || f.short[piece] > 0 {
+                return None;
+            }
+            let one = match f.wanted[i] < f32::INFINITY {
+                true => {
+                    let all = self.run_of(zone, i, true);
+                    // Of a longer row the rest would come later than the whole.
+                    let is_all = [all.start, all.end - 1].iter().all(|&k| self.run_of(zone, k, true) == all);
+                    is_all.then_some(all)?
+                }
+                // The coarse looks go by themselves, and nothing comes twice only because it lies there.
+                false if f.pieces[i].first || f.came[i] || !f.fits[i] => return None,
+                false if self.sharpens && !f.needed[i] => return None,
+                false => i..i + 1,
+            };
+            let both = run.start.min(one.start)..run.end.max(one.end);
+            holds(&both).then_some(both)
+        };
+        let mut run = own;
+        // One after another on both sides, so that what was asked for lies in the middle.
+        loop {
+            let after = (run.end < f.pieces.len() && end(run.end - 1) == f.pieces[run.end].at)
+                .then(|| with(&run, run.end))
+                .flatten();
+            let grew = after.is_some();
+            run = after.unwrap_or(run);
+            let before = (run.start > 0 && end(run.start - 1) == f.pieces[run.start].at)
+                .then(|| with(&run, run.start - 1))
+                .flatten();
+            if !grew && before.is_none() {
+                return run;
+            }
+            run = before.unwrap_or(run);
+        }
+    }
+
     /// Fills a request with the neighbours of a piece. None if there is no free request.
     fn ask(&mut self, zone: usize, piece: usize, wanted: bool) -> Option<Fetch> {
         if !self.may_ask(zone, piece, wanted) {
             return None;
         }
+        let own = self.run_of(zone, piece, wanted);
         let Range {
             start: from,
             end: to,
-        } = self.run_of(zone, piece, wanted);
+        } = match wanted {
+            true => self.with_riders(zone, piece, own.clone()),
+            false => own.clone(),
+        };
         let f = &mut self.files[zone];
         let stashed = f.stashed[piece];
-        let end = f.pieces[to - 1].at + f.pieces[to - 1].len as u64;
-        let bytes = f.pieces[from].at..end;
+        let end = |i: usize| f.pieces[i].at + f.pieces[i].len as u64;
+        let bytes = f.pieces[from].at..end(to - 1);
+        let asked_for = end(own.end - 1) - f.pieces[own.start].at;
         self.on_way += bytes.end - bytes.start;
         // What is here already and lies between comes along once more, and nobody takes it.
         let mut again = false;
         for i in from..to {
             if f.states[i] == State::Missing {
                 (f.states[i], f.asked_by[i]) = (State::Asked, self.asked + 1);
+                f.rides[i] = !own.contains(&i);
                 again |= f.came[i];
             }
         }
@@ -1024,7 +1119,8 @@ impl Line {
         if !stashed {
             self.coming.push(Coming {
                 number: self.asked,
-                left: bytes.end - bytes.start,
+                left: asked_for,
+                rides: bytes.end - bytes.start - asked_for,
                 wanted,
                 is_seen: wanted && f.wanted[piece] < 0.0,
             });
@@ -1061,7 +1157,8 @@ impl Line {
         ((self.rate * lasts) as u64).clamp(LEAST, most)
     }
 
-    /// Bytes still to come of the requests for what is wanted, or for what is loaded ahead.
+    /// Bytes still to come of the requests for what is wanted, or for what is loaded ahead, without what rides along: that
+    /// holds up nothing that is wanted.
     fn under_way(&self, wanted: bool) -> u64 {
         let these = self.coming.iter().filter(|c| c.wanted == wanted);
         these.map(|c| c.left).sum()
@@ -1069,7 +1166,8 @@ impl Line {
 
     /// Whether so much is under way that nothing is loaded ahead beside what is wanted.
     fn is_filled(&self) -> bool {
-        self.under_way(true) + self.under_way(false) >= self.fills()
+        let along: u64 = self.coming.iter().map(|c| c.rides).sum();
+        self.under_way(true) + self.under_way(false) + along >= self.fills()
     }
 
     fn fills(&self) -> u64 {
@@ -1147,7 +1245,8 @@ impl Line {
         f.came[piece] = true;
         let (by, len) = (f.asked_by[piece], f.pieces[piece].len as u64);
         if let Some(c) = self.coming.iter_mut().find(|c| c.number == by) {
-            c.left = c.left.saturating_sub(len);
+            let of = if f.rides[piece] { &mut c.rides } else { &mut c.left };
+            *of = of.saturating_sub(len);
         }
         // What comes from the second store says nothing about the line.
         if !f.stashed[piece] {
@@ -2418,6 +2517,254 @@ mod tests {
             .filter(|&i| wanted(i))
             .for_each(|i| l.want(0, i, i as f32));
         l
+    }
+
+    /// Pieces of 20 KB as in `scattered`, on a line of 200 Mbit/s, where one can fly and neighbours ride along.
+    fn riding(near: f32, sharpens: bool, wanted: impl Fn(usize) -> bool) -> Line {
+        let mut l = scattered(near, wanted);
+        l.is_like(25e6, 0.1);
+        l.takes_along(true);
+        l.flies(true);
+        l.sharpens(sharpens);
+        l
+    }
+
+    #[test]
+    fn what_is_needed_anyway_rides_along() {
+        // A piece at 50 m is needed from here, and one at 5 km isn't.
+        let asked = |near: f32, sharpens: bool, change: &dyn Fn(&mut Line)| {
+            let mut l = riding(near, sharpens, |i| i == 50);
+            change(&mut l);
+            let f = l.next(0.0).unwrap();
+            assert!(f.wanted && f.pieces.contains(&50));
+            f.pieces
+        };
+        let nothing = |_: &mut Line| {};
+        assert_eq!(asked(50.0, true, &nothing), 48..54, "128 KB until the picture is sharp");
+        assert_eq!(asked(5_000.0, true, &nothing), 50..51, "and nothing that isn't needed yet");
+        assert_eq!(asked(5_000.0, false, &nothing).len(), 12, "then 256 KB of anything");
+        let slow = |l: &mut Line| l.rate = 6.25e6;
+        assert_eq!(asked(50.0, true, &slow).len(), 3, "62 KB at 50 Mbit/s");
+        for sharpens in [true, false] {
+            let alone = |why: &str, change: &dyn Fn(&mut Line)| {
+                assert_eq!(asked(50.0, sharpens, change), 50..51, "{why}");
+            };
+            alone("a phone's line", &|l| l.takes_along(false));
+            alone("whoever loads gently", &|l| l.gently(true));
+            alone("a line that nobody knows", &|l| l.rate = 0.0);
+            alone("while zones open that the first picture shows", &|l| l.fronts_first(true));
+            alone("past the first limit", &|l| l.set_limit(Limit::Careful));
+            alone("near the last one", &|l| l.set_left(1 << 20));
+            alone("what one has to see to fly", &|l| l.want(0, 50, 2.0 * HURRIES));
+            alone("no room on the disk", &|l| l.set_room(0));
+            alone("what came before", &|l| l.files[0].came.fill(true));
+            alone("the coarse look", &|l| {
+                l.order.clear();
+                l.files[0].pieces.iter_mut().for_each(|p| p.first = true);
+            });
+            alone("answers that ended in it", &|l| l.files[0].short[50] = 1);
+            // On one side only.
+            let left = asked(50.0, sharpens, &|l| l.files[0].states[51] = State::Here);
+            let right = asked(50.0, sharpens, &|l| l.files[0].states[49] = State::Asked);
+            assert_eq!((left.end, right.start), (51, 50));
+            assert!(left.len() > 5 && right.len() > 5);
+        }
+    }
+
+    #[test]
+    fn after_a_jump_nothing_rides_along_until_the_ground_stands() {
+        let mut l = riding(50.0, false, |i| i % 30 == 10);
+        l.flies(false);
+        assert_eq!(l.next(0.0).unwrap().pieces.len(), 1);
+        l.flies(true);
+        // Somebody may stand there in a moment, and then does.
+        for rank in [GROUND_SOON, GROUND] {
+            l.want(0, 99, rank);
+            assert_eq!(l.with_riders(0, 40, 40..41), 40..41);
+        }
+        let ground = l.next(0.0).unwrap();
+        assert_eq!(ground.pieces, 99..100, "it comes alone");
+        assert_eq!(l.with_riders(0, 40, 40..41), 40..41, "it's under way");
+        finish(&mut l, &ground);
+        assert!(l.next(0.0).unwrap().pieces.len() > 5);
+    }
+
+    #[test]
+    fn what_rides_along_holds_up_nothing() {
+        let mut l = riding(50.0, true, |i| i == 50);
+        let f = l.next(0.0).unwrap();
+        assert_eq!((f.pieces.len(), l.under_way(true)), (6, 20 << 10));
+        assert_eq!(l.coming[0].rides, 100 << 10);
+        // It comes, one piece after the other, and the count comes out even.
+        for i in f.pieces.clone() {
+            assert_eq!(l.came(0, i), i == 50, "only one of them was wanted");
+        }
+        assert_eq!((l.under_way(true), l.coming[0].rides), (0, 0));
+        l.over(&f, false, 0.0);
+        assert_eq!(l.on_way, 0);
+    }
+
+    /// Dice that fall the same way each time.
+    fn dice(seed: u64) -> impl FnMut(u64) -> u64 {
+        let mut dice = seed * 7_919 + 1;
+        move |n| {
+            dice ^= dice << 13;
+            dice ^= dice >> 7;
+            dice ^= dice << 17;
+            dice % n
+        }
+    }
+
+    #[test]
+    fn what_is_wanted_is_never_asked_for_later_because_something_rides_along() {
+        let (mut fewer, mut all) = (0, 0);
+        for seed in 0..2_000 {
+            // By piece, after how many answers it was asked for. And how many requests that took.
+            let visit = |along: bool| {
+                let mut roll = dice(seed);
+                let sharpens = roll(2) == 0;
+                let mut l = riding(50.0, sharpens, |_| false);
+                l.takes_along(along);
+                l.is_like([1.25e6, 6.25e6, 25e6][roll(3) as usize], 0.05);
+                // Only what is wanted counts here.
+                l.order.clear();
+                let share = 2 + roll(12);
+                for i in 0..100 {
+                    match roll(share) {
+                        0 => l.want(0, i, roll(90) as f32),
+                        1 if roll(3) == 0 => l.want(0, i, -0.01 * (1 + roll(90)) as f32),
+                        2 if roll(3) == 0 => l.files[0].states[i] = State::Here,
+                        3 if roll(9) == 0 => l.files[0].came[i] = true,
+                        _ => {}
+                    }
+                }
+                let wanted: Vec<usize> = (0..100).filter(|&i| l.files[0].wanted[i] < f32::INFINITY).collect();
+                let (mut asked, mut under_way) = (vec![usize::MAX; 100], std::collections::VecDeque::new());
+                let mut requests = 0;
+                for turn in 0..200 {
+                    while let Some(f) = l.next(0.0) {
+                        requests += 1;
+                        f.pieces.clone().for_each(|i| asked[i] = asked[i].min(turn));
+                        under_way.push_back(f);
+                    }
+                    let Some(f) = under_way.pop_front() else {
+                        break;
+                    };
+                    finish(&mut l, &f);
+                }
+                (wanted.into_iter().map(|i| (i, asked[i])).collect::<Vec<_>>(), requests)
+            };
+            let ((old, before), (new, after)) = (visit(false), visit(true));
+            for (o, n) in old.iter().zip(&new) {
+                assert!(o.0 == n.0 && n.1 <= o.1, "seed {seed}, piece {}: {} for {}", o.0, n.1, o.1);
+            }
+            assert!(after <= before, "seed {seed}");
+            (fewer, all) = (fewer + after, all + before);
+        }
+        assert!(fewer < all, "{fewer} requests for {all}");
+    }
+
+    #[test]
+    fn nothing_that_rides_along_comes_twice_also_when_a_request_breaks_off() {
+        for seed in 0..2_000 {
+            let mut roll = dice(seed);
+            let mut l = riding(50.0, seed % 2 == 0, |_| false);
+            l.order.clear();
+            let (mut now, mut under_way): (f64, Vec<Fetch>) = (0.0, Vec::new());
+            let mut came = [0; 100];
+            for turn in 0..400 {
+                // In the end nothing breaks any more.
+                let ends = turn >= 200;
+                now += 1.0;
+                l.flies(roll(8) > 0);
+                if !ends {
+                    l.want(0, roll(100) as usize, roll(90) as f32 - 5.0);
+                }
+                while let Some(f) = l.next(now) {
+                    for i in f.pieces.clone() {
+                        assert_eq!(came[i], 0, "seed {seed}: {i} is here");
+                        let twice = under_way.iter().any(|u| u.pieces.contains(&i));
+                        assert!(!twice, "seed {seed}: {i} is on its way");
+                    }
+                    under_way.push(f);
+                }
+                if under_way.is_empty() {
+                    continue;
+                }
+                let f = under_way.swap_remove(roll(under_way.len() as u64) as usize);
+                // As far as it came it counts, and only the rest is asked for again.
+                let breaks = !ends && roll(3) == 0;
+                let some = if breaks { roll(f.pieces.len() as u64) as usize } else { f.pieces.len() };
+                for i in f.pieces.clone().take(some) {
+                    l.came(0, i);
+                    came[i] += 1;
+                }
+                l.over(&f, breaks, now);
+            }
+            assert!(under_way.is_empty() && l.coming.is_empty(), "seed {seed}");
+            let lost = (0..100).filter(|&i| l.files[0].wanted[i] < f32::INFINITY).count();
+            assert_eq!(lost, 0, "seed {seed}: somebody waits still");
+            assert!(came.iter().all(|&n| n < 2));
+        }
+    }
+
+    /// All that a phone asks for on made-up visits, as one number.
+    fn a_phones_visits(gently: bool) -> u64 {
+        let mut sum = 0xcbf2_9ce4_8422_2325u64;
+        for seed in 0..300 {
+            let mut roll = dice(seed);
+            let mut at = 100;
+            let mut pieces = Vec::new();
+            for _ in 0..200 {
+                let len = 1 + roll(40 << 10) as u32;
+                let model = roll(3) == 0;
+                let ball = match model {
+                    true => [0.0, 0.0, 0.0, 800.0],
+                    false => [roll(1_600) as f32 - 800.0, 0.0, roll(1_600) as f32 - 800.0, 20.0],
+                };
+                pieces.push(Piece { at, len, ball, error: roll(1_000) as f32 * 1e-3, first: at < 200_000 });
+                at += len as u64 + if roll(20) == 0 { 5_000 } else { 0 };
+            }
+            let mut l = Line::new(1);
+            l.add(0, pieces, &[], vec![[0.0; 3]]);
+            l.set_room(1 << 30);
+            l.gently(gently);
+            l.sharpens(true);
+            l.view_first(20.0);
+            l.is_like(6.25e6, 0.05);
+            l.aim([0.0; 3], 0.0);
+            let mut under_way = Vec::new();
+            for turn in 0..150 {
+                let now = turn as f64 * 0.5;
+                l.sharpens(turn < 60);
+                if turn % 40 == 39 {
+                    l.aim([roll(800) as f32, 0.0, 0.0], 50.0);
+                }
+                for _ in 0..roll(12) {
+                    l.want(0, roll(200) as usize, roll(100) as f32 - 20.0);
+                }
+                while let Some(f) = l.next(now) {
+                    for v in [f.bytes.start, f.bytes.end, f.wanted as u64] {
+                        sum = (sum ^ v).wrapping_mul(0x100_0000_01b3);
+                    }
+                    under_way.push(f);
+                }
+                if !under_way.is_empty() {
+                    let f: Fetch = under_way.swap_remove(roll(under_way.len() as u64) as usize);
+                    finish(&mut l, &f);
+                }
+            }
+        }
+        sum
+    }
+
+    /// The numbers have to come from a run on 1963c9e1, before models had places and neighbours rode along: the function above
+    /// uses nothing that isn't there.
+    #[test]
+    #[ignore = "the two numbers aren't there yet"]
+    fn a_phone_asks_for_the_same_to_the_byte() {
+        const BEFORE: [u64; 2] = [0, 0];
+        assert_eq!([true, false].map(a_phones_visits), BEFORE);
     }
 
     #[test]

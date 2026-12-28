@@ -2229,7 +2229,7 @@ async fn open(
                 lines,
                 (keeper, stash),
                 tally,
-                (&now, known, get(data, "gap").as_f64(), get(data, "gently").is_truthy()),
+                (&now, known, get(data, "gap").as_f64(), ["gently", "along"].map(|k| get(data, k).is_truthy())),
             ));
             (files, Some(layout))
         }

@@ -28,6 +28,12 @@ What goes ahead comes by how soon somebody could need it. A piece of the land li
 so the loader that opens a zone tells the first one where all its copies are (`spots.rs`, from the zone's tables), and the
 nearest one counts. What rides on something, and what nobody has told of, counts as standing everywhere. Phones aren't told.
 
+A server counts requests, and the pieces of a zone are small so that little comes that isn't needed. So a request of a
+computer for what is wanted takes missing neighbours in the file along (`ALONG` in `order.rs`): until the picture is sharp
+only those that it needs from there anyway, up to 128 KB or a hundredth of a second of the line, and then any that are to be
+on the disk, up to 256 KB or a twentieth. Not before one can fly, nor while somebody waits for ground. What is wanted is
+asked for when it was before, or sooner. `?stands=0` and `?along=0` turn the two off.
+
 **The drawing worker** starts in the `<head>`, before its code is there. The engine is compiled while it
 comes. The worker first says that it is there, and only then gets the engine. If its script doesn't come it
 is started twice more, and then the screen says so (Safari reports that without a word). It starts the

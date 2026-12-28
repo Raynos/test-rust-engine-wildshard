@@ -175,6 +175,8 @@ repeats what they say.
 |                 |          | 1 on phones, tablets and in low graphics       |
 | `stands`        | 1        | 0: what goes ahead counts a zone's models as   |
 |                 |          | standing everywhere in it. Phones always do    |
+| `along`         | 1        | 0: what is wanted comes without its missing    |
+|                 |          | neighbours in the file, as always on phones    |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |
