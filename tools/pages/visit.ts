@@ -139,7 +139,7 @@ function pageToTry(): [page: string, data: string] {
     const change = (name: string, how: (was: string) => string) => { const file = join(page, name), was = readFileSync(file, 'utf8'), now = how(was); if (now === was) throw new Error(`--break ${o.break} finds nothing to break in ${name}`); writeFileSync(file, now); };
     // Of one worker that is stuck nobody hears a word. Of the other one hears everything, but it draws no more.
     if (o.break === 'never') change('worker.js', () => 'self.onmessage = () => {};\npostMessage({ here: true });\n');
-    else if (o.break === 'early') change('loading.js', (was) => was.replace('if (!fit || lacks()) return !(hereAt = 0);', 'if (fit) return true;'));
+    else if (o.break === 'early') change('loading.js', (was) => was.replace('if (!fit || lacks()) ', 'if (fit) return true;\n    if (!fit || lacks()) '));
     else if (o.break === 'shape') change('loading.js', (was) => was.replace('return sharp || clock() - hereAt > SHARP_MS;', 'return true;'));
     else change('worker.js', (was) => `{
       let ended = false;
@@ -207,12 +207,14 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     p.on('console', (m: any) => { if (['error', 'warning'].includes(m.type())) said.push(`console: ${m.text().slice(0, 300)}`); });
     p.on('crash', () => said.push('the page crashed'));
     /** Everything that the page saw since the last question. One that hangs doesn't answer. */
-    const look = async () => { const now: Look[] | null = await Promise.race([p.evaluate('window.looks?.splice(0) ?? []').catch(() => null), sleep(3000).then(() => null)]); looks.push(...now ?? []); return !!now; };
+    const look = () => Promise.race([p.evaluate('window.looks?.splice(0) ?? []').then((now: Look[]) => { looks.push(...now); return true; }, () => false), sleep(3000).then(() => false)]);
     const until = async (seconds: number, done: (l: Look) => boolean) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) { const from = looks.length; await look(); if (looks.slice(from).some((l) => l.fault || done(l)) || said.includes('the page crashed')) break; } return looks.find(done); };
     const red = async (what: string) => {
       const file = join(out, `${name}.png`), answers = await look(), l = looks.at(-1), taken = await p.screenshot({ path: file, timeout: 5000 }).then(() => true, () => false);
       console.log(`WRONG ${name}: ${what}`);
       if (!answers) console.log('        the page itself doesn\'t answer any more; this is what it said last');
+      const turns = looks.filter((x, i) => i === 0 || x.mode !== looks[i - 1]!.mode || x.isolated !== looks[i - 1]!.isolated);
+      console.log(`        what it was: ${turns.map((x) => `${since(x.at)} s ${x.mode} (${Math.floor(x.share * 100)}%)`).join(', ')}`);
       if (l) console.log(`        it is ${l.mode}, the engine says ${l.state}, ${Math.floor(l.share * 100)}% is here, ${l.frames} pictures so far${l.isolated ? '' : ', no shared memory'}`);
       for (const line of [...(l ? [l.fault, l.says] : []).filter(Boolean).map((s) => `the page: "${s}"`), ...new Set(said)].slice(0, 14)) console.log(`        ${line}`);
       if (taken) console.log(`        picture: ${file}`);
@@ -229,6 +231,7 @@ async function visit(name: 'chrome' | 'safari', engine: string, site: Site | nul
     clearInterval(marks);
     if (begins && o.break === 'pictures' && !standIn) await p.evaluate('new BroadcastChannel("visit.ts").postMessage("end")');
     if (begins) for (const end = begins.at + watch * 1000 + 500; Date.now() < end; await sleep(500)) if (!(await look())) break;
+    if (site) writeFileSync(join(out, `${name}-asked.json`), JSON.stringify({ began, in: begins?.at, asked: site.asked }));
     const zones = (site?.asked ?? []).filter((a) => a.name.endsWith('.wshard')), why = judge(looks, pressed, zones.map((a) => a.at), watch) || (site ? counted(name, site, looks) : '');
     if (why) return await red(`${why}${begins ? '' : `, ${limit} s`}`);
     const size = p.viewportSize()!, middle = { x: size.width / 2 - 100, y: size.height / 2 - 100, width: 200, height: 200 };
@@ -258,7 +261,6 @@ function counted(name: string, site: Site, looks: Look[]): string {
   console.log(`      ${all.length} requests for ${(all.reduce((sum, a) => sum + a.sent, 0) / 1e6).toFixed(0)} MB, ${all.filter((a) => a.cut).length} broken off, ${refused.length} refused; ${[...sums].map(([what, n]) => `${what} ${n}`).join(', ')}`);
   // All that was asked for from the first refusal until the server answered again, and by whom.
   const pauses = pausesIn(all), after = (at: number) => `${((at - began) / 1000).toFixed(1)} s`;
-  if (o.refuse) writeFileSync(join(out, `${name}-asked.json`), JSON.stringify({ began, asked: all }));
   for (const p of pauses) {
     console.log(`      refused from ${after(p.from)} on, and answered again ${p.to < Infinity ? `after ${after(p.to)}` : 'never'}. Asked for meanwhile:`);
     for (const a of p.asked) console.log(`        ${after(a.at)} ${askerOf(a.name)}: ${a.name} ${a.range || 'whole'}, ${a.status}`);
