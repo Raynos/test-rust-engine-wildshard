@@ -6,6 +6,7 @@ import { Bin, WIDE } from './bin.ts';
 import { DEEP } from './heaven.ts';
 import { Boxes, later, LIFTS, waysOf } from './hidden.ts';
 import { hasFronts, room, type City, type Solid } from './room.ts';
+import { gates } from './gates.ts';
 import { box, goesTill, isSimple, stand as put, type Simple } from './simple.ts';
 import { simpler } from './simpler.ts';
 import { sunk } from './sunk.ts';
@@ -132,7 +133,7 @@ export function plain(city: City, into: Group, materials: Record<Part, Material>
   // ---- the land ----
   const tris: number[][][] = [], land = city.land; if (land.mesh) land.mesh((t: number[][]) => tris.push(t)); else room.landTris(land, (t: number[][]) => tris.push(t));
   const known = new Map<string, number>(), pos: number[] = [], index: number[] = []; for (const t of tris) for (const v of t) { const w = v.map((x, a) => Math.round((a === 1 ? x : Math.max(-250, Math.min(250, x))) * 1024) / 1024), k = w.join(); let i = known.get(k); if (i === undefined) { known.set(k, (i = pos.length / 3)); pos.push(...w); } index.push(i); }
-  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(new BufferAttribute(new Uint32Array(index), 1)); told['land, before'] = index.length / 3; const ground = sunk(simpler(g, .12)); ground.computeVertexNormals(); const m = new Mesh(ground, materials.land); m.name = 'land'; into.add(m); told.land = ground.index!.count / 3;
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(new BufferAttribute(new Uint32Array(index), 1)); told['land, before'] = index.length / 3; const ground = gates(sunk(simpler(g, .12))); ground.computeVertexNormals(); const m = new Mesh(ground, materials.land); m.name = 'land'; into.add(m); told.land = ground.index!.count / 3;
   edges(into, materials.land);
   const sheets = room.sheetsOf(city.water) as { pos: Float32Array; idx: Uint32Array }, w = new BufferGeometry(); w.setAttribute('position', new BufferAttribute(sheets.pos, 3)); w.setAttribute('normal', new BufferAttribute(sheets.pos.map((_, i) => +(i % 3 === 1)), 3)); w.setIndex(new BufferAttribute(sheets.idx, 1)); const wet = new Mesh(w, materials.water); wet.name = 'water'; into.add(wet); told.water = sheets.idx.length / 3;
   void WIDE; return told;
