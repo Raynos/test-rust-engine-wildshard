@@ -3,6 +3,18 @@
 > Written by: Claude. Makes the `layout.json` that `cook world` reads, and gives each zone
 > its roads.
 
+## 0. Take in a zone from outside
+
+```bash
+node tools/world/take-in.ts mill-hand-in.tgz --check   # says what is wrong, and writes nothing
+node tools/world/take-in.ts mill-hand-in.tgz
+```
+
+It checks the parcel as its author's tool did, cooks the pack anew, and lays each file where the steps below and
+a release look for it: the pack, the cooked zone and the small files in `out/`, pictures and thanks in
+`zones/<slug>/`, and a line for its hero and its own mounts at the end of `world.head`. Nothing out of the
+parcel is run. Read its `credits.txt` and look at the zone before it goes out.
+
 ## 1. Give a zone its roads
 
 ```bash
