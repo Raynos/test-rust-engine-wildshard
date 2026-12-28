@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
+import { lettersOf } from './online.ts';
 
 const root = join(import.meta.dirname, '../..'), WEB = join(root, 'web'), words = process.argv.slice(2), at = words.indexOf('--out');
 const out = at < 0 ? join(root, 'out/thumbs') : words.splice(at, 2)[1]!, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +31,7 @@ const KINDS = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mos
 /** Two more a row: with as many kinds as cells in a row each column would be one kind. The village stands in the middle. */
 const kindAt = (i: number): number => (i + 2 * Math.floor(i / 9) + 6) % KINDS.length;
 /** The world's cells, as `online.ts` writes them into the page: nine times nine, the village in the middle. */
-const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: [...Array(81)].map((_, i) => kindAt(i).toString(36)).join('') });
+const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: lettersOf([...Array(81)].map((_, i) => kindAt(i))) });
 /** In place of the engine: `is` is what one does, and the keys change it as they do in the engine. */
 const STAND_IN = `export default async () => {};
 export const page_main = () => {

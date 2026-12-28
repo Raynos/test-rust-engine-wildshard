@@ -173,7 +173,8 @@
     try {
       const { names, cells, turns, traits: said } = JSON.parse(list.textContent);
       if (said) traits = readTraits(said);
-      const stands = Int32Array.from(cells, (letter) => (letter === "." ? -1 : parseInt(letter, 36)));
+      // Two letters for each cell.
+      const stands = Int32Array.from(cells.match(/../g) ?? [], (two) => (two === ".." ? -1 : parseInt(two, 36)));
       if (names.length && Number.isInteger(Math.sqrt(stands.length)) && stands.every((kind) => kind >= -1 && kind < names.length)) return { names, stands, turns };
     } catch { /* not ours: the world file says it as well */ }
     return null;

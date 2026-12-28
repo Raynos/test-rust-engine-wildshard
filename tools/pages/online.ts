@@ -43,12 +43,28 @@ export function inWorld(sent: Buffer): InWorld | null {
   const tables: Record<string, { stride: number; from: number; rows: number }> = {};
   for (let at = 128; at < file.readUInt32LE(12); at += 32) tables[file.toString('latin1', at, at + 4)] = { stride: file.readUInt32LE(at + 4), from: file.readUInt32LE(at + 8), rows: file.readUInt32LE(at + 12) };
   const { SHRD: zones, CELL: places } = tables;
-  if (!zones || !places || zones.rows > 36) return null;
-  const names = [...Array(zones.rows)].map((_, i) => file.toString('utf8', zones.from + i * zones.stride + 40, zones.from + i * zones.stride + 80).replace(/\0.*$/s, ''));
-  const cells = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind.toString(36) : '.')).join('');
+  if (!zones || !places) return null;
+  const rows = [...Array(zones.rows)].map((_, i) => file.subarray(zones.from + i * zones.stride, zones.from + (i + 1) * zones.stride));
+  const names = rows.map((row) => row.toString('utf8', 40, 80).replace(/\0.*$/s, ''));
+  const stands = [...Array(places.rows)].map((_, i) => file.readUInt32LE(places.from + i * places.stride)).map((kind) => (kind < zones.rows ? kind : -1));
+  return { names, rows, stands, turns: [...Array(places.rows)].map((_, i) => file[places.from + i * places.stride + 4]! & 3) };
+}
+
+/** Two letters for each cell, row after row: the zone's number with 36 digits, or two dots for none. `web/menu.js` reads them. */
+export function lettersOf(stands: readonly number[]): string {
+  const most = Math.max(...stands);
+  if (most >= 36 ** 2) throw new Error(`the world has more than ${36 ** 2} kinds of zone, and two letters can't name them: online.ts and web/menu.js need three`);
+  return stands.map((kind) => (kind < 0 ? '..' : kind.toString(36).padStart(2, '0'))).join('');
+}
+
+/** Which zones the world has, the bytes of each one's file, and which one stands in each cell, so that neither the
+ *  menu nor the loading screen has to ask for that. */
+function zonesOf(sent: Buffer, data: string): { names: string[]; sizes: number[]; cells: string; turns?: number[]; traits?: string } | null {
+  const world = inWorld(sent);
+  if (!world) return null;
+  const { names, turns } = world, cells = lettersOf(world.stands);
   const sizes = names.map((n) => join(data, `${n}.wshard`)).map((f) => (existsSync(f) ? statSync(f).size : 0));
-  // Quarter turns, for the map. None in today's world, and then nothing is said.
-  const turns = [...Array(places.rows)].map((_, i) => file[places.from + i * places.stride + 4]! & 3);
+  // Of the quarter turns nothing is said if there are none, as in today's world.
   // What the zones say of themselves: the menu shows it before anything else has come.
   const traits = lying(data, 'world.traits');
   return { names, sizes, cells, ...(turns.some(Boolean) ? { turns } : {}), ...(existsSync(traits) ? { traits: readFileSync(traits, 'utf8') } : {}) };

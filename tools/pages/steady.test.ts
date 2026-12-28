@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
 import { after, test } from 'node:test';
+import { lettersOf } from './online.ts';
 
 const WEB = join(import.meta.dirname, '../../web'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const pw = process.env.PLAYWRIGHT ? createRequire(import.meta.url)(process.env.PLAYWRIGHT) : null;
@@ -19,7 +20,7 @@ const KINDS = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mos
 /** Two more a row: with as many kinds as cells in a row each column would be one kind. The village stands in the middle. */
 const kindAt = (i: number): number => (i + 2 * Math.floor(i / 9) + 6) % KINDS.length;
 /** The world's cells, as `online.ts` writes them into the page. */
-const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: [...Array(81)].map((_, i) => kindAt(i).toString(36)).join('') });
+const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: lettersOf([...Array(81)].map((_, i) => kindAt(i))) });
 /** The start of a world file with the same cells, for a page that nobody has written them into. */
 function world() {
   const head = Buffer.alloc(384), names = Buffer.alloc(KINDS.length * 128), cells = Buffer.alloc(81 * 64);

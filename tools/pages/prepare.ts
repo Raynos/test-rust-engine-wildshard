@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { constants, zstdCompress, zstdDecompressSync } from 'node:zlib';
 import { inCode, leanOf } from './fits.ts';
 import { TODAY, called, lay, today, wrongNames } from './names.ts';
-import { LATE, online } from './online.ts';
+import { inWorld, LATE, online } from './online.ts';
 import { lacksShade, shaded } from './shade.ts';
 import { lacksTraits } from './together.ts';
 
@@ -27,11 +27,10 @@ for (const folder of ['site', 'data']) {
 cpSync(dist, join(out, 'site'), { recursive: true });
 
 const names = [`${world}.wsworld`];
-const file = readFileSync(join(data, names[0]!)).toString('latin1');
+const zones = inWorld(readFileSync(join(data, names[0]!)));
+if (!zones) throw new Error(`${names[0]} is no world: the page would find no zone`);
 for (const name of readdirSync(data)) {
-  // The whole name: "all-glowfen" doesn't name "glowfen".
-  const whole = new RegExp(`(?<![\\w-])${name.slice(0, -'.wshard'.length)}(?![\\w-])`);
-  if (name.endsWith('.wshard') && whole.test(file)) names.push(name);
+  if (name.endsWith('.wshard') && zones.names.includes(name.slice(0, -'.wshard'.length))) names.push(name);
   // What is needed first, all in one file.
   if (/^begin\..*\.bin$/.test(name)) names.push(name);
   // Heroes and music, each when somebody needs it. Music is never in git: `tools/music` makes it.
@@ -70,7 +69,7 @@ for (const zone of names.filter((n) => n.endsWith('.wshard'))) {
   if (!existsSync(join(data, name))) { console.log(`no ${name}: the page has to work it out itself`); continue; }
   const tables = readFileSync(join(data, name)), hash = tables.subarray(16, 48);
   if (!wasm.includes(inCode(tables.readBigUInt64LE(8)))) throw new Error(`${name} was made by other code than this page's: make it again with this build's program tables`);
-  if (!file.includes(hash.toString('latin1'))) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
+  if (!zones.rows[zones.names.indexOf(own)]!.includes(hash)) throw new Error(`${name} is of another ${zone} than the one in ${names[0]}`);
   names.push(name);
 }
 // The pictures of floors, which only the low graphics load: `cook floor` makes them, each for one zone file, and the page
