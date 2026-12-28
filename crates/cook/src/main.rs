@@ -227,9 +227,9 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", world.report);
             Ok(())
         }
-        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=")) => {
+        [input, output, how @ ..] if how.iter().all(|h| h == "rounded" || h == "shut" || h.starts_with("near=") || h.starts_with("shut=") || h.starts_with("held=") || h.starts_with("light=") || h.starts_with("lists=") || h.starts_with("merged=")) => {
             let light = how.iter().find_map(|h| h.strip_prefix("light=")).map(read).transpose()?.map(std::sync::Arc::new);
-            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, ..Default::default() };
+            let mut options = cook::Options { progress: true, rounded: how.iter().any(|h| h == "rounded"), light, lists: lists(how)?, merged: merged(how)?, ..Default::default() };
             // `near=x,z,60`: a quick look at what lies round that place, see `near`. The borders of so little don't matter.
             options.near = how.iter().find_map(|h| h.strip_prefix("near=")).map(cook::near::Near::read).transpose()?;
             // `held=<file>`: the open borders that an earlier cook named, one a line as it said them, held from the start.
@@ -247,7 +247,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{report}");
             Ok(())
         }
-        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
+        _ => Err("usage: cook <in.wspack> <out.wshard> [rounded] [shut or shut=<the file it made before>] [held=<open borders>] [near=x,z,metres for a trial] [lists=0.75,1.3: how wide lists of copies are] [merged=60000,20000: with how few triangles together copies join the zone's shape, far off and at once] | cook check <file.wshard> | cook border <file.wshard> | cook holes <in.wspack>... \
                   | cook compare <old.wshard> <new.wshard> [anyway] \
                   | cook world <layout.json> <out.wsworld> | cook pieces <in.wspack> \
                   | cook repack <in.wshard> <out.wshard> [alone] | cook renew <in.wshard> <out.wshard> [its pack, for smaller pictures] [--near-first] \
@@ -264,6 +264,13 @@ fn lists(how: &[String]) -> Result<[f64; 2], String> {
     let Some(said) = how.iter().find_map(|h| h.strip_prefix("lists=")) else { return Ok(cook::Options::default().lists) };
     let two: Vec<f64> = said.split(',').map_while(|n| n.parse().ok()).filter(|n| (0.05..=4.0).contains(n)).collect();
     <[f64; 2]>::try_from(two).map_err(|_| format!("lists={said}: two numbers from 0.05 to 4 are expected"))
+}
+
+/// `merged=6000,2000`, or what is usual: see `cook::Options::merged`.
+fn merged(how: &[String]) -> Result<[usize; 2], String> {
+    let Some(said) = how.iter().find_map(|h| h.strip_prefix("merged=")) else { return Ok(cook::Options::default().merged) };
+    let two: Vec<usize> = said.split(',').map_while(|n| n.parse().ok()).collect();
+    <[usize; 2]>::try_from(two).map_err(|_| format!("merged={said}: two numbers of triangles are expected"))
 }
 
 /// Reads every pack. The worst verdict counts.
