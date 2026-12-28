@@ -106,6 +106,8 @@ const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
 const NEAR_M: f32 = 30.0;
 /// The same behind a still picture, where nobody has to look on while the rest of the street comes.
 const UNSEEN_M: f32 = 100.0;
+/// And so many milliseconds after the jump it goes anyway, if there is ground to stand on. What is missing then is coarse.
+const UNSEEN_MOST: f64 = 10_000.0;
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
 /// Milliseconds without anything missing in view before the loaders hear that the picture is sharp. While it gets there,
@@ -1675,7 +1677,8 @@ impl World {
             // From the first step on it is a flight like any other.
             || self.let_go && self.has_moved;
         self.let_go |= self.flown && !self.fit_here && looks && self.brain.stands_near(NEAR_M);
-        self.street_here = self.unseen && (self.street_here || came && self.has_near_shaders(r) && self.brain.stands_near(UNSEEN_M));
+        let waited = now_ms() - self.placed_at > UNSEEN_MOST && self.brain.stands_on_something();
+        self.street_here = self.unseen && (self.street_here || came && self.has_near_shaders(r) && (waited || self.brain.stands_near(UNSEEN_M)));
         self.flown |= self.fit_here;
         self.brain.flies(self.fit_here);
         self.fit_here
