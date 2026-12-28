@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { clock } from './clock.ts';
+import { atRest } from './rest.ts';
 import { family, used, watch } from '../flight/src/others.ts';
 import { heldByParent, takeTurn } from '../flight/src/steps.ts';
 import { plain } from '../pages/plain.ts';
@@ -46,11 +47,8 @@ try {
     await send('Page.navigate', { url: `${address[n]}?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + n.toUpperCase()] ?? ''}` });
     let state = ''; for (let i = 0; i < 400; i++) { await sleep(100); state = await ev('window.engine2?.state()').catch(() => ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${n} does not run: ${state}`);
     await ev('engine2.overlay(false)'); await ev('void engine2.testMode({ size: 1, still: true })'); for (const name of NAMES) { await ev(`void engine2.pose(${JSON.stringify(POSE[name])})`);
-    // At rest: nothing is on its way any more, and the detail has stood still for 3 s. The city needs 30 to 40 s for that, since its detail
-    // climbs in small steps long after the last file is there. 18 s were allowed once, and its price was never valid.
-    let rest = 0, stood = NaN; const from = Date.now();
-    while (rest < 10 && Date.now() - from < 90_000) { await sleep(300); const s = (await look()).stream; rest = s.brain.queued + s.brain.in_flight + s.brain.easing < 20 && s.detail === stood ? rest + 1 : 0; stood = s.detail; }
-    console.log(`${name} ${n} at rest after ${((Date.now() - from) / 1000).toFixed(0)} s, detail ${stood}`); if (rest < 10) { restless.add(`${name} ${nth}`); console.log(name, n, 'NOT AT REST'); }
+    const { rests, detail, seconds } = await atRest(async () => (await look()).stream);
+    console.log(`${name} ${n} at rest after ${seconds.toFixed(0)} s, detail ${detail}`); if (!rests) { restless.add(`${name} ${nth}`); console.log(name, n, 'NOT AT REST'); }
     for (const [mode, test] of [['as it is', {}]] as [string, object][]) {
       await ev(`void engine2.testMode(${JSON.stringify({ size: 1, still: true, ...test })})`); await sleep(900);
       const blocks: { share: number; all: number; calm: number; parts: number[]; tri: number; mhz: number }[] = []; let clean = 0;
