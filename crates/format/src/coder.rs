@@ -128,14 +128,46 @@ impl Coder for Echo {
     }
 }
 
-/// Which token a slot belongs to, and of each token its share and where it starts.
+/// So many bits of a slot aren't in [`Table::near`].
+const STEP: u32 = 3;
+
+/// Of each token its share, and where it starts in the upper half. After the last one comes where all ends.
+///
+/// There are thousands of these and each loader has its own, so a table doesn't hold the token of each of the 2,048 slots, but of
+/// every eighth. From there it is hardly ever further than one token: only the rarest have less than eight slots.
 #[derive(Clone)]
 struct Table {
-    slot: [u8; SCALE as usize],
-    token: [u32; 128],
+    near: [u8; (SCALE >> STEP) as usize],
+    token: [u32; TOKENS + 1],
+}
+impl Table {
+    /// The shares add up to `SCALE`, and none is 0.
+    fn new(shares: &Shares) -> Self {
+        let mut t = Table { near: [0; (SCALE >> STEP) as usize], token: [SCALE << 16; TOKENS + 1] };
+        let mut at = 0;
+        for (i, n) in shares.iter().map(|n| *n as u32).enumerate() {
+            t.token[i] = n | at << 16;
+            // Those that begin with this token.
+            t.near[at.div_ceil(1 << STEP) as usize..(at + n).div_ceil(1 << STEP) as usize].fill(i as u8);
+            at += n;
+        }
+        t
+    }
+    /// The token that a slot belongs to, and what `token` says of it.
+    #[inline(always)]
+    fn find(&self, slot: u32) -> (u32, u32) {
+        let mut v = self.near[(slot % SCALE >> STEP) as usize] as usize;
+        let mut of = self.token[v.min(TOKENS)];
+        while let Some(&next) = self.token.get(v + 1)
+            && next >> 16 <= slot
+        {
+            (v, of) = (v + 1, next);
+        }
+        (v as u32, of)
+    }
 }
 
-/// The tables, ready to read with. About 2.6 KB for each different one.
+/// The tables, ready to read with. About 0.6 KB for each different one.
 pub struct Tables {
     /// The contexts that they are for.
     contexts: std::ops::Range<usize>,
@@ -235,14 +267,7 @@ impl Tables {
                 return Err(BAD);
             }
             let n = *known.entry(s).or_insert_with(|| {
-                let mut t = Table { slot: [0; SCALE as usize], token: [0; 128] };
-                let mut at = 0;
-                for (i, n) in s.iter().map(|n| *n as usize).enumerate() {
-                    t.slot[at..at + n].fill(i as u8);
-                    t.token[i] = n as u32 | (at as u32) << 16;
-                    at += n;
-                }
-                different.push(t);
+                different.push(Table::new(s));
                 different.len() - 1
             });
             of.push(n as u16);
@@ -252,7 +277,7 @@ impl Tables {
 
     /// Bits that a token costs.
     pub fn cost(&self, set: u8, context: usize, token: usize) -> f32 {
-        (SCALE as f32 / (self.table(set, context).token[token & 127] & 0xffff).max(1) as f32).log2()
+        (SCALE as f32 / (self.table(set, context).token[token] & 0xffff).max(1) as f32).log2()
     }
 
     fn table(&self, set: u8, context: usize) -> &Table {
@@ -416,15 +441,14 @@ impl Coder for Decoder<'_> {
         let t = self.tables[context];
         let x = self.state[0];
         let s = x & (SCALE - 1);
-        let v = t.slot[s as usize];
-        let of = t.token[v as usize & 127];
+        let (v, of) = t.find(s);
         let y = (of & 0xffff).wrapping_mul(x >> BITS).wrapping_add(s).wrapping_sub(of >> 16);
         // The next word is read whether it is needed or not, so there is no branch to guess wrong.
         let w = self.words.get(self.at..self.at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32);
         let need = y < 1 << 16;
         self.at += need as usize * 2;
         self.state = [self.state[1], if need { y << 16 | w } else { y }];
-        v as u32
+        v
     }
     #[inline(always)]
     fn bits(&mut self, _: u32, n: u32) -> u32 {
@@ -443,5 +467,43 @@ impl Coder for Decoder<'_> {
         self.held >>= n;
         self.n -= n;
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Against a list of the token of every slot, for each table there is and for some that are as uneven as can be.
+    #[test]
+    fn every_slot_finds_its_token() {
+        let own = |file: &[u8]| {
+            let raw = ruzstd::decoding::StreamingDecoder::new(&file[4..]).map(|mut d| {
+                let mut all = vec![];
+                std::io::Read::read_to_end(&mut d, &mut all).unwrap();
+                all.len() / 2 / TOKENS
+            });
+            unpack_shares(&file[4..], raw.unwrap()).unwrap()
+        };
+        let mut all: Vec<Shares> = [TABLES_FILE, LINKED_FILE, PANELS_FILE].into_iter().flat_map(own).collect();
+        all.extend_from_slice(picture::Opener::ours().shares());
+        for big in 0..TOKENS {
+            let mut one = [1; TOKENS];
+            one[big] = SCALE as u16 - (TOKENS as u16 - 1);
+            all.push(one);
+        }
+        assert!(all.len() > 4_000);
+        for shares in &all {
+            let t = Table::new(shares);
+            let slots = shares.iter().enumerate().flat_map(|(i, n)| std::iter::repeat_n(i as u32, *n as usize));
+            let mut from = 0;
+            for (slot, i) in slots.enumerate() {
+                if slot > 0 && shares[..i as usize].iter().map(|n| *n as usize).sum::<usize>() == slot {
+                    from = slot as u32;
+                }
+                assert_eq!(t.find(slot as u32), (i, u32::from(shares[i as usize]) | from << 16), "slot {slot}");
+            }
+        }
+        assert!(size_of::<Table>() <= 548);
     }
 }
