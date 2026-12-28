@@ -48,9 +48,9 @@ test('a release that has everything passes, with a packed world file too', () =>
   assert.deepEqual(r.wrong(), []);
 });
 
-test('a page may ask for page.html before it is laid out to go online', () => {
+test('a page may ask for page.html and its service worker before it is laid out to go online', () => {
   const r = release();
-  put(join(r.page, 'states.js'), 'made("page.html")');
+  put(join(r.page, 'states.js'), 'made("page.html"); all.register("./isolate.js")');
   assert.deepEqual(r.wrong(), []);
 });
 

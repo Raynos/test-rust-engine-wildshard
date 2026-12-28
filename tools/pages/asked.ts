@@ -18,6 +18,7 @@ import { lying, plain as named } from './names.ts';
 export const MAY_LACK: Record<string, string> = {
   'client_bg.js': 'the name by which the built engine asks for its functions, and no file',
   'life_bg.js': 'the name by which the built engine asks for its functions, and no file',
+  'isolate.js': 'online.ts writes it as the page goes online, and loading.js asks for it only where it is',
   'page.html': 'online.ts writes it as the page goes online, and states.js asks for it only where it is',
 };
 
