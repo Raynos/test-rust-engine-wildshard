@@ -162,6 +162,14 @@ async function visit(name: string, engine: string, [size, width, height]: readon
     await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); ${before}`);
     const p = await context.newPage(), errors: string[] = [];
     p.on('pageerror', (e: Error) => errors.push(`error in the page: ${e.message.slice(0, 200)}`));
+    // Safari's engine says "due to access control checks" of a file of the page's own address when the page is left while that file
+    // still comes, 5 ms before the next one begins. The next page asks for it anew, and it is no error. Without a next page it is one.
+    let cut = 0;
+    p.on('pageerror', (e: Error) => { if (/ due to access control checks\.?$/.test(e.message)) cut = Date.now(); });
+    p.on('framenavigated', () => {
+      for (let i = errors.length; Date.now() - cut < 250 && i--;) if (/ due to access control checks\.?$/.test(errors[i]!)) errors.splice(i, 1);
+      cut = 0;
+    });
     p.on('console', (m: any) => { if (m.type() === 'error' && !/\.(tables|kinds)$/.test(m.location()?.url ?? '')) errors.push(`the console: ${m.text().slice(0, 200)}`); });
     p.on('response', (r: any) => { if (r.status() >= 400 && !/\.(tables|kinds)$/.test(r.url())) errors.push(`${r.status()} ${r.url()}`); });
     p.on('crash', () => errors.push('the page crashed'));
