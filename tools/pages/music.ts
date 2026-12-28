@@ -200,15 +200,15 @@ for (const engine of ENGINES.filter((e) => !only || e === only)) {
     check('each file is fetched once', asked.length === before && new Set(asked).size === asked.length, asked);
     // 200 metres in a second through the zones.
     await v.page.evaluate(() => {
-      const w = window as any, kinds = ['nalati', 'brasscap', 'glowfen'];
+      const w = window as any, kinds = ['nalati', 'brasscap', 'mossgate'];
       let far = 562.5 + 200;
       w.flight = setInterval(() => { far += 20; const cell = Math.round(far / 562.5); w.here = { ...w.here, cell: [cell, 0], x: far - cell * 562.5, kind: kinds[cell % 3] }; }, 100);
     });
     await v.page.waitForTimeout(9000);
     check('whoever crosses zones in seconds hears the road, and fetches nothing', plays('roads')(await v.now()) && asked.length <= before + 1, asked.slice(before));
     await v.page.evaluate(() => clearInterval((window as any).flight));
-    await v.go({ cell: [5, 0], x: 0, kind: 'glowfen' });
-    await v.until('and the zone where one stops', plays('glowfen'));
+    await v.go({ cell: [5, 0], x: 0, kind: 'mossgate' });
+    await v.until('and the zone where one stops', plays('mossgate'));
     // A cell without a piece of its own.
     await v.go({ kind: 'nine-dragon' });
     await v.until('a zone without music has that of the roads', plays('roads'));

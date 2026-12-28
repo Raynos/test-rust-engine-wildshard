@@ -114,7 +114,8 @@ ln -s "$data"/* "$work/in/"
 if [ -e "$work/page/music.js" ]; then
   music=$(full "${MUSIC:-out/music}")
   node "$work/commit/tools/music/whole.ts" "$music" || { echo "Not uploaded: $music isn't the music of this page. tools/music/render.ts makes it."; exit 1; }
-  ln -sf "$music"/music-*.m4a "$work/in/"
+  # A zone that stands in no cell of the world keeps its piece at home.
+  for piece in "$music"/music-*.m4a; do of=$(basename "$piece" .m4a); [ -e "$work/commit/zones/${of#music-}/not-in-the-world.txt" ] || ln -sf "$piece" "$work/in/"; done
 fi
 # Whatever the page may ask for has to be there, also what only one key in one zone needs. Once before the packing, which
 # takes a while, and once with exactly what goes online.

@@ -353,7 +353,7 @@ lines("road-200", "Along a road at 200 m/s, 8 m up: late files show here first."
 {
   const legs: { name: string; from: number; to: number; look?: boolean }[] = [], points: Point[] = [];
   let t = 0;
-  for (const [zones, x, z] of [["sky-reach + driftwood", 0, 1], ["village + nalati", 0, 0], ["pine-hollow + mossgate", 0, -1], ["brasscap + glowfen", 2, -1], ["cratefall + signal-dunes", 1, -3]] as const) {
+  for (const [zones, x, z] of [["sky-reach + driftwood", 0, 1], ["village + nalati", 0, 0], ["pine-hollow + mossgate", 0, -1], ["brasscap + cratefall", 2, -1], ["cratefall + signal-dunes", 1, -3]] as const) {
     const at = road(x), last = zones.startsWith("cratefall");
     let south = z * CELL + 450, y = 1.7, pitch = 0;
     const go = (name: string, seconds: number, speed: number, up: number, down: number, look = false) => {

@@ -122,6 +122,10 @@ test compares them. A merge can put a zone back to an older state without a conf
 same test fails if a zone gets a travel version or roads of its own again. After taking a zone from a newer
 room: `node tools/world/src/rooms.ts --write <zone>`.
 
+**A zone that stands in no cell** has a `not-in-the-world.txt` in its folder (Glowfen since 53.1). Its source, its tests and its
+finished file stay, but the page and the Mac app get no picture, music or thanks of it. Its cells went to the other zones with
+`without.py`, which moves nothing else and keeps the rules above. Leave `<zone>.*` out of the data folder, and make `world.*` anew.
+
 `old-zones.json` names zones that go out for one release in the state of an earlier one, with their finished file of
 then, while the source here is newer. Most often it is `{}`. `src/old.ts` says what the words mean and who reads them.
 

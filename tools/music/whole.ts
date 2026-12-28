@@ -5,7 +5,7 @@
 // Without a browser and without a sound. Ends with 1 if something is missing, too long, or left over.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { lengths } from './lengths.ts';
+import { lengths, rests } from './lengths.ts';
 
 const root = join(import.meta.dirname, '../..'), [folder = join(root, 'out/music')] = process.argv.slice(2);
 const script = readFileSync(join(root, 'web/music.js'), 'utf8'), EDGE = Number(/EDGE = ([\d.]+)/.exec(script)![1]), MOST = 1.5e6;
@@ -22,7 +22,7 @@ for (const [name, secs] of loops) {
   const long = data.readUInt32BE(head + 20) / data.readUInt32BE(head + 16);
   if (Math.abs(long - secs - 2 * EDGE) > 0.1) wrong.push(`${name} has ${long.toFixed(2)} s, not ${(secs + 2 * EDGE).toFixed(2)}: render it again`);
 }
-for (const name of there) wrong.push(`${name} is in no list`);
+for (const name of there) { if (rests(name.slice('music-'.length, -'.m4a'.length))) console.log(`${name} stays here: its zone stands in no cell of the world`); else wrong.push(`${name} is in no list`); }
 for (const w of wrong) console.log(`WRONG ${w}`);
 console.log(`${wrong.length ? `${wrong.length} wrong` : "all right"}: ${loops.size} pieces, ${(bytes / 1e6).toFixed(1)} MB`);
 process.exitCode = wrong.length ? 1 : 0;

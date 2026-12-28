@@ -1,0 +1,5 @@
+This zone stands in no cell of the world since release 53.1. Its source and its finished file stay.
+
+This file keeps its pictures, its thanks and its music out of the page and the Mac app: web/zones.sh, crates/app/build.rs,
+tools/music/lengths.ts and tools/pages/publish.sh look for it. To bring the zone back: delete this file, and put the zone
+into the world's plan (tools/world/README.md).

@@ -15,9 +15,11 @@ const WEB = join(import.meta.dirname, '../../web'), sleep = (ms: number) => new 
 const pw = process.env.PLAYWRIGHT ? createRequire(import.meta.url)(process.env.PLAYWRIGHT) : null;
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1';
-const KINDS = ['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
+const KINDS = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
+/** Two more a row: with as many kinds as cells in a row each column would be one kind. The village stands in the middle. */
+const kindAt = (i: number): number => (i + 2 * Math.floor(i / 9) + 6) % KINDS.length;
 /** The world's cells, as `online.ts` writes them into the page. */
-const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: [...Array(81)].map((_, i) => ((i + 10) % 10).toString(36)).join('') });
+const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: [...Array(81)].map((_, i) => kindAt(i).toString(36)).join('') });
 /** The start of a world file with the same cells, for a page that nobody has written them into. */
 function world() {
   const head = Buffer.alloc(384), names = Buffer.alloc(KINDS.length * 128), cells = Buffer.alloc(81 * 64);
@@ -28,7 +30,7 @@ function world() {
     rows.forEach((n, k) => head.writeUInt32LE(n as number, 132 + i * 32 + k * 4));
   });
   KINDS.forEach((k, i) => names.write(k, i * 128 + 40));
-  for (let i = 0; i < 81; i++) cells.writeUInt32LE((i + 5) % KINDS.length, i * 64);
+  for (let i = 0; i < 81; i++) cells.writeUInt32LE(kindAt(i), i * 64);
   return Buffer.concat([head, names, cells]);
 }
 /** The engine: `ready()` lets one fly, and `comes()` says how far the world is. */

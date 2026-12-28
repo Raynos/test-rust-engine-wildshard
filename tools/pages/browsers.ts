@@ -58,7 +58,7 @@ function world(kinds: string[], side: number): Buffer {
     [stride, from, rows].forEach((n, k) => head.writeUInt32LE(n as number, 132 + i * 32 + k * 4));
   });
   kinds.forEach((k, i) => names.write(k, i * 128 + 40));
-  for (let i = 0; i < side * side; i++) cells.writeUInt32LE((i + Math.floor(kinds.length / 2)) % kinds.length, i * 64);
+  for (let i = 0; i < side * side; i++) cells.writeUInt32LE((i + 2 * Math.floor(i / side) + 6) % kinds.length, i * 64);
   return Buffer.concat([head, names, cells]);
 }
 
@@ -97,7 +97,7 @@ if (!card) {
   writeFileSync(join(page, 'worker.js'), 'postMessage({ here: true });\n');
   writeFileSync(join(data, 'village.wshard'), Buffer.alloc(5_000_000));   // only its size is asked for
   writeFileSync(join(data, 'world.traits'), 'world 1\nhome village\nhero spirit\nhero rook\n');
-  const zones = ['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
+  const zones = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
   writeFileSync(join(data, 'world.wsworld'), world(zones, 9));
   // The colours, roads and heights on the menu's map, as the program tables puts them together.
   writeFileSync(join(data, 'world.map'), zones.map((z) => `zone ${z}\n${readFileSync(join(root, 'zones', z, 'map.txt'), 'utf8')}`).join(''));

@@ -39,7 +39,6 @@ const ZONES: Record<string, Zone> = {
   'signal-dunes': { cell: [-1, 0], flat: [[41, -11.305, 14], [60, -10.258, -5]] },
   cratefall: { cell: [-1, -1], flat: [[24, .594, 41], [43, 1.305, 60]], lift: { name: 'course-lift', at: [-78.9, 8, 99.6], period: 7.5, stops: [], top: 0, apart: [1.1, 0, 0], long: 16 } },
   driftwood: { cell: [1, 1], flat: [[-146, 1.094, 223], [-127, .031, 242]], water: [37, -2.602, 187], way: [18, -1.6, 205], sea: true, crate: [-65.6, 2.4, 100.2], more: [[-65.5, 3.3, 100.2]], lift: { name: 'the Grinning Gull', at: [60.13, -1.3, -143.3], period: 82.65, stops: [[39.5, 39.6]], top: 6, apart: [0, 0, 1.3], long: 16 } },
-  glowfen: { cell: [3, -1], flat: [[114, 2.992, 167], [133, 1.945, 148]], lift: { name: 'raft', at: [8.6, .23, 64.5], period: 110, stops: [[105, 109.7]], top: .16, apart: [.9, 0, 0], long: 16 } },
 };
 const zones = process.argv[2]!.split(','), fault = process.argv[3] ?? '', { PAGE, DATA, SERVER, OUT, TURN } = process.env as Record<string, string>;
 const SOFT = !!process.env.SOFT; // software drawing, off the card: only to try the script
@@ -412,7 +411,7 @@ async function withCrates(zone: string, z: Zone, a: Tab, b: Tab): Promise<V | nu
 async function third(zone: string, z: Zone, a: Tab, b: Tab, crate: V | null) {
   const [p, q] = z.flat, pa = mid(p, q, .3), pb = mid(p, q, .36), side: V = [-(q[2] - p[2]), 0, q[0] - p[0]], far = 4.5 / Math.hypot(...side), eye = (y: number): V => [(pa[0] + pb[0]) / 2 + side[0] * far, (pa[1] + pb[1]) / 2 + y, (pa[2] + pb[2]) / 2 + side[2] * far], e = eye(1.6), look = yawTo(e, mid(pa, pb, .5)), up = (v: V): V => [v[0], v[1] + EYES + .6, v[2]];
   await Promise.all([a.pose(z.cell, up(pa), look + Math.PI), b.pose(z.cell, up(pb), look + Math.PI)]); await Promise.all([a.lands(80), b.lands(80)]);
-  const own = ['village', 'glowfen'].includes(zone) ? ['rook', 'hunter'] : ['auto', 'auto'], be = (names: string[]) => Promise.all([a, b].map((x, i) => x.ev(`void engine2.hero("${names[i]}")`)));
+  const own = zone === 'village' ? ['rook', 'hunter'] : ['auto', 'auto'], be = (names: string[]) => Promise.all([a, b].map((x, i) => x.ev(`void engine2.hero("${names[i]}")`)));
   await be(fault === 'pale' ? ['spirit', 'spirit'] : own);
   const t = new Tab('C'); await t.open(true); const slow = !!process.env.SLOW; if (slow) say(`${cores(true)} processes of ours go to the slow cores`); const from = Date.now();
   await t.ev(`void engine2.pose([0,${z.cell},${e},${look},0])`); let first = 0; const start: string[] = [];

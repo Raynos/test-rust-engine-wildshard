@@ -17,6 +17,10 @@ fn main() {
     let mut thanks = Vec::new();
     for folder in std::fs::read_dir(&zones).expect("the zones' folder") {
         let folder = folder.expect("a zone's folder").path();
+        // It stands in no cell of the world, so nothing of it goes in.
+        if folder.join("not-in-the-world.txt").exists() {
+            continue;
+        }
         let zone = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         if let Ok(text) = std::fs::read_to_string(folder.join("credits.txt")) {
             thanks.push((zone.to_string(), text));

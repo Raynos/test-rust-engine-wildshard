@@ -26,9 +26,11 @@ mkdirSync(out, { recursive: true });
 // ---- what is served ----------------------------------------------------------------------------
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const KINDS = ['village', 'sky-reach', 'glowfen', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
+const KINDS = ['village', 'sky-reach', 'nalati', 'brasscap', 'pine-hollow', 'mossgate', 'signal-dunes', 'cratefall', 'driftwood'];
+/** Two more a row: with as many kinds as cells in a row each column would be one kind. The village stands in the middle. */
+const kindAt = (i: number): number => (i + 2 * Math.floor(i / 9) + 6) % KINDS.length;
 /** The world's cells, as `online.ts` writes them into the page: nine times nine, the village in the middle. */
-const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: [...Array(81)].map((_, i) => ((i + 10) % 10).toString(36)).join('') });
+const ZONES = JSON.stringify({ names: KINDS, sizes: KINDS.map(() => 1e6), cells: [...Array(81)].map((_, i) => kindAt(i).toString(36)).join('') });
 /** In place of the engine: `is` is what one does, and the keys change it as they do in the engine. */
 const STAND_IN = `export default async () => {};
 export const page_main = () => {
@@ -87,7 +89,7 @@ const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 /** What one does, the buttons that belong to it, and a picture for the photo. */
 const STATES: [string, object, string[], string][] = [
   ['on foot', { walking: true, way: 2, steed: 'horse' }, ['FLY', 'JUMP', 'RIDE'], 'loading-tall.webp'],
-  ['on foot, no mount here', { walking: true, way: 2, steed: '' }, ['BOARD', 'FLY', 'JUMP'], 'menu/glowfen-wide.webp'],
+  ['on foot, no mount here', { walking: true, way: 2, steed: '' }, ['BOARD', 'FLY', 'JUMP'], 'menu/mossgate-wide.webp'],
   ['on foot, somebody near', { walking: true, way: 2, steed: 'horse', offers: 'Talk' }, ['FLY', 'JUMP', 'TALK'], 'menu/brasscap-wide.webp'],
   ['flying', { way: 1 }, ['DOWN', 'LAND', 'UP'], 'menu/sky-reach-wide.webp'],
   ['riding', { walking: true, riding: true, way: 2, mount: 2, rides: 'jumps' }, ['GET OFF', 'JUMP'], 'menu/nalati-wide.webp'],
