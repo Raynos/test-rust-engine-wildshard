@@ -73,8 +73,10 @@
   try {
     const began = Number(sessionStorage.getItem(BEGAN));
     if (began && Date.now() - began < 60_000) earlier = Math.max(0, performance.timeOrigin - began);
-    if (crossOriginIsolated) for (const name of [BEGAN, "isolated-by-reload"]) sessionStorage.removeItem(name); // the second is `first.html`'s: it may try again
-    else if (!began) sessionStorage.setItem(BEGAN, String(performance.timeOrigin));
+    if (crossOriginIsolated) {
+      sessionStorage.removeItem(BEGAN);
+      localStorage.setItem("isolated-at", String(Date.now())); // for `first.html`: it may load the page again
+    } else if (!began) sessionStorage.setItem(BEGAN, String(performance.timeOrigin));
   } catch { /* no storage: the clock starts again */ }
   /** Milliseconds since the page was opened. */
   const clock = () => performance.now() + earlier;
