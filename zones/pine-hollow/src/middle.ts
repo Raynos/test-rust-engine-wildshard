@@ -5,6 +5,10 @@ import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 /** Sprays round a spruce, from its foot to its tip. */
 const TIERS = [7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 5, 5, 4, 3, 3];
 const TURN = 0.381966, WIDE = 0.5, DROP = 0.079;
+/** How big these sprays are against the outline of the full crown, from the foot to the tip. They cover as much then as its many small ones do at that height, for this crown takes over from it in one go. */
+const FIT = [0.9, 1.08, 1.2, 1.14, 0.96, 0.7, 0.62, 0.56, 0.6];
+/** The closed tip of a spruce: from this height up, and how wide, against the whole crown. */
+const TIP = { from: 0.915, wide: 0.1 };
 
 /** A crown from its lists. */
 function built(pos: number[], nor: number[], uv: number[], col: number[], wind: number[], index: number[]): BufferGeometry {
@@ -40,10 +44,10 @@ export function wideSprays(near: BufferGeometry, cell: readonly number[]): Buffe
   const { min, mid, half, tall, radius, colour } = crownOf(near);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], wind: number[] = [], index: number[] = [];
   TIERS.forEach((count, j) => {
-    const h = (j + 0.19) / TIERS.length, reach = radius(h);
+    const h = (j + 0.19) / TIERS.length, reach = radius(h), f = h * (FIT.length - 1), fit = FIT[Math.floor(f)] + (FIT[Math.floor(f) + 1] - FIT[Math.floor(f)]) * (f % 1);
     for (let k = 0; k < count; k++) {
       const angle = Math.PI * 2 * (k / count + TURN * j + 0.023 * Math.sin(j * 5.7)), dir = [Math.cos(angle), Math.sin(angle)], side = [-dir[1], dir[0]];
-      const roll = Math.sin(k * 8.336 + j * 12.78 + dir[1] * 3), size = Math.min(reach * 1.08, 1.22 * (1 - h) ** 0.7), y = Math.min(0.952, Math.max(0.016, h + 0.01 * roll));
+      const roll = Math.sin(k * 8.336 + j * 12.78 + dir[1] * 3), size = Math.min(reach * 1.08, 1.22 * (1 - h) ** 0.7) * fit, y = Math.min(0.952, Math.max(0.016, h + 0.01 * roll));
       const lift = j === TIERS.length - 1 ? 1 - y : Math.min(DROP * (1 + 0.16 * dir[0]), 0.99 - y);
       const at = (along: number, across: number, rise: number, u: number, v: number, sway: number): void => {
         const x = mid[0] + half[0] * (dir[0] * along + side[0] * across) * size, z = mid[1] + half[1] * (dir[1] * along + side[1] * across) * size, up = min.y + tall * (y + rise);
@@ -55,6 +59,15 @@ export function wideSprays(near: BufferGeometry, cell: readonly number[]): Buffe
       index.push(a, a + 1, a + 2, a, a + 2, a + 3);
     }
   });
+  // Three upright sprays through one another.
+  for (let k = 0; k < 3; k++) {
+    const dir = [Math.cos(k * Math.PI / 3), Math.sin(k * Math.PI / 3)], a = pos.length / 3;
+    for (const [across, up] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+      const x = mid[0] + half[0] * TIP.wide * dir[0] * across, y = min.y + tall * (TIP.from + (1 - TIP.from) * up), z = mid[1] + half[1] * TIP.wide * dir[1] * across;
+      pos.push(x, y, z); nor.push(-dir[1] * 0.6, 0.8, dir[0] * 0.6); uv.push(cell[0] + cell[2] * (0.5 + 0.3 * across), cell[1] + cell[3] * (0.98 - 0.96 * up)); col.push(...colour(x, y, z)); wind.push(1);
+    }
+    index.push(a, a + 1, a + 2, a, a + 2, a + 3);
+  }
   return built(pos, nor, uv, col, wind, index);
 }
 
