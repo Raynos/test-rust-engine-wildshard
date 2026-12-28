@@ -34,7 +34,7 @@ pictures a second. All at 2938 x 1670 on an M5 Max.
 - **The Mac app isn't smooth either.** Its ten minutes in full screen, 2992 x 1876, missed 2,301 beats of 74,102, 3.1%. In the
   slowest corner it takes 5.14 ms of the card and Chrome 4.65, both at 2560 x 1600 (section 2, "The Mac app").
 - **The download is too big.** The ten zone files have 390.7 MB in 44.1 and about 2 MB more in 45 and 46, whose files are the same. The goal is 240. A first
-  visit doesn't wait for all of it: "Fly early" comes within 6 s at 50 Mbit/s.
+  visit waits for all of it, and since 53.1 nothing lets one in before.
 - **The phone:** 49 brings low graphics for it. Trials of them flew on an iPhone 13; the release itself was only tried at a phone's
   size on a Mac, and no Android phone has drawn it ([docs/low.md](docs/low.md)). Standing still after a jump, 15 of 29,184
   views have land that is too coarse, all in Sky Reach (counted, not filmed). After stopping in full flight it is 8 of 96

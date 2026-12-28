@@ -15,7 +15,7 @@
 //   --size computer           computer or phone (all 1206 x 2622 pixels of an iPhone 17 Pro); Safari's engine takes phone by itself
 //   --limit 240               seconds for one visit
 //   --each 4                  with two pages: so many pairs of visits, at least 3
-//   --until ready             fly: ends as soon as one can fly
+//   --until ready             in: ends as soon as one gets into the world
 //   --judge                   fails when a goal isn't met
 //   --hold                    fails when a goal isn't met that was met before (HELD); publish.sh asks for that. With two pages:
 //                             when the new one misses it in most visits and the old one, in turns with it, doesn't, at any load
@@ -142,7 +142,7 @@ async function browse(browser: 'safari' | 'chrome', site: Site, picture: string,
         await sleep(100);
         why = crashed || of('fault') || '';
         if (why) break;
-        if (of('can fly') && (o.until === 'fly' || of('state') === 'running')) { ended = Date.now(); break; }
+        if (o.until === 'in' ? of('ready') : of('can fly') && of('state') === 'running') { ended = Date.now(); break; }
       }
       // What was still on its way comes too, but nobody waits for it for ever.
       for (let quiet = 0; ended && quiet < 10 && Date.now() - began < limit; await sleep(200)) quiet = site.asked.some((a) => !a.cut && a.status === 206 && a.to && Date.now() - a.to < 400) ? 0 : quiet + 1;
@@ -171,7 +171,7 @@ const ZONES = new Map(pages.flatMap(([, data]) => readdirSync(data).filter((n) =
   return [hash.toString('hex'), n.slice(0, -7)] as const;
 })));
 const ZONE = /^data\/(.*)\.(wshard|tables)$/;
-interface Facts { rows: Row[]; marks: [name: string, goal: string, now: string, ok: boolean | null][]; line: string; end: number; /** Bytes on the line until one could fly. */ until: number }
+interface Facts { rows: Row[]; marks: [name: string, goal: string, now: string, ok: boolean | null][]; line: string; end: number; /** Bytes on the line until one got into the world. */ until: number }
 
 function understand(v: Visit): Facts {
   const t = (at: number) => (at - v.began) / 1000, rows: Row[] = [];
@@ -204,12 +204,12 @@ function understand(v: Visit): Facts {
   for (const key of ['write', 'read', 'flush']) { const d = ends('disk').filter((x) => x.name === key); group(`disk: ${key}`, d, () => `${mb(d.reduce((s, x) => s + (x.more?.bytes ?? 0), 0))}, ${Math.round(d.reduce((s, x) => s + (x.more?.ms ?? 0), 0))} ms, longest ${Math.round(Math.max(...d.map((x) => x.more?.longest ?? 0)))} ms`); }
 
   const screen = (name: string) => v.events.filter((x) => x.e[0] === 'screen' && x.e[1] === name).map((x) => ({ at: x.e[2], value: x.e[4]?.value }));
-  const fly = screen('can fly').find((s) => s.value)?.at, whole = screen('state').find((s) => s.value === 'running')?.at, early = screen('early').find((s) => s.value)?.at, ready = screen('ready').find((s) => s.value)?.at;
+  const fly = screen('can fly').find((s) => s.value)?.at, ready = screen('ready').find((s) => s.value)?.at, whole = screen('state').find((s) => s.value === 'running')?.at;
   const zones = sent.filter((a) => ZONE.test(a.name)), world = sent.filter((a) => a.name.startsWith('data/')), last = Math.max(0, ...world.map((a) => a.to!));
-  const until = whole ?? fly ?? (v.ended || v.began + limit);
+  const until = whole ?? ready ?? (v.ended || v.began + limit);
   /** Until then somebody looks at the loading screen. */
-  const waits = fly ?? until;
-  for (const [name, at] of [['one can fly', fly], ['"Fly early" works', early], ['Play works', ready], ['all is sharp', whole]] as const) if (at) add(`* ${name}`, at, at);
+  const waits = ready ?? until;
+  for (const [name, at] of [['the engine can draw it', fly], ['one gets in', ready], ['the engine is at rest', whole]] as const) if (at) add(`* ${name}`, at, at);
 
   // How full the line was, from the first second to the last byte.
   const bins = [...v.site.filled].filter(([at]) => at >= v.began && at < v.began + limit), room = mbit ? mbit * 125 * BIN : 0;
@@ -247,8 +247,7 @@ function understand(v: Visit): Facts {
     [PAGE, `${OWN} s`, Number.isFinite(firstWorld) ? `${(t(firstWorld) - before(v)).toFixed(2)} s` : 'never', null],
     [ASKED, `${TOGETHER} s`, Number.isFinite(after(v)) ? `${after(v).toFixed(3)} s` : 'never', after(v) <= TOGETHER],
     ['Zones start to come', '', Number.isFinite(firstZone) ? s(firstZone) : 'never', null],
-    ['One can fly', '', s(early ?? fly), null],
-    ['All is there', '', s(ready ?? whole), null],
+    ['One gets in', '', s(ready), null],
     ['Last byte of the world', '', last ? s(last) : 'never', null],
     ['Line full, second 1 to last byte', '90%', room ? `${Math.round(full(v.began + 1000, last) * 100)}%` : 'no limit', room ? full(v.began + 1000, last) >= 0.9 : null],
     ['  this program itself stood still', '', `${(v.hung.reduce((s, [, ms]) => s + ms, 0) / 1000).toFixed(1)} s`, null],
@@ -261,13 +260,12 @@ function understand(v: Visit): Facts {
     // The page itself has to come, or nobody would ever get the next release.
     ['Downloads of page and engine', '0.03', mb(own), own < 30_000],
     ['Downloads of the world', '0', mb(world.reduce((x, a) => x + a.sent, 0)), !world.length],
-    ['One can fly', '3 s', s(early ?? fly), !!(early ?? fly) && (early ?? fly)! - v.began <= 3000],
-    ['All is there', '', s(ready ?? whole), null],
+    ['One gets in', '', s(ready), null],
     ['Longest task of the page', '50 ms', `${Math.round(longest)} ms`, longest <= 50],
     ['Longest time nothing changes', '1 s', `${(still / 1000).toFixed(1)} s`, still <= 1000],
     ...memory,
   ];
-  // Which loader had how much to read until one could fly: one that has most of it makes the others wait.
+  // Which loader had how much to read until one got in: one that has most of it makes the others wait.
   const loaders = Object.entries(Object.groupBy(v.events.filter((x) => x.e[0] === 'disk' && x.e[1] === 'read' && x.e[2] < waits), (x) => x.thread)).map(([thread, list]) => {
     const each: Record<string, number> = {};
     for (const x of list!) for (const [file, bytes] of Object.entries(x.e[4]?.files ?? {})) each[file] = (each[file] ?? 0) + (bytes as number);
@@ -284,11 +282,11 @@ function understand(v: Visit): Facts {
   const ledger = [heaps.length ? `Heaps at most: ${heaps.join(', ')}` : '', top ? `On the card at most ${books(top)}` : '', top && cards.at(-1) !== top ? `On the card at the end ${books(cards.at(-1)!)}` : '', written ? `Most written to the card in a fifth of a second: ${mb(written[1])} at ${t(written[0]).toFixed(1)} s` : '',
     ...v.made.map((m) => `${m.what === 'card' ? 'graphics' : 'page'} ${t(m.at).toFixed(1)} s, ${(m.bytes / 1e6).toFixed(0)} MB: ${m.parts.slice(0, 9).map(([n, x]) => `${n} ${x.toFixed(0)}`).join(', ')}`)];
   const notes = [chart && `Line, one sign for ${each / 1000} s: |${chart}|`, again.length ? `Twice: ${again.join(', ')}` : '', worst ? `Longest task at ${t(worst.from).toFixed(1)} s ${worst.name}` : '', still > 1000 ? `Nothing changes from ${t(stillAt).toFixed(1)} s on` : '', v.why ? `STOPPED: ${v.why}` : '', ...ends('error').slice(0, 5).map((e) => `error in ${e.thread}: ${e.more?.why}`), ...loaders, memories.length ? `Memory in MB, page + graphics: ${memories.join(', ')}` : '', ...ledger];
-  return { rows: rows.sort((a, b) => a.from - b.from || a.to - b.to), marks, line: notes.filter(Boolean).join('\n'), end: Math.max(...rows.map((r) => r.to)), until: early ?? fly ? bins.filter(([at]) => at < (early ?? fly)!).reduce((s, [, x]) => s + x, 0) : NaN };
+  return { rows: rows.sort((a, b) => a.from - b.from || a.to - b.to), marks, line: notes.filter(Boolean).join('\n'), end: Math.max(...rows.map((r) => r.to)), until: ready ? bins.filter(([at]) => at < ready).reduce((s, [, x]) => s + x, 0) : NaN };
 }
 
 /** The goals whose numbers are worth setting side by side, by short names. */
-const SIDE: Record<string, string> = { 'World starts to come': 'world starts', 'One can fly': 'one can fly', 'All is there': 'all is there', 'Last byte of the world': 'last byte', 'Longest task of the page': 'longest task', 'Longest time nothing changes': 'nothing moves', 'Most memory, page and workers': 'memory, page', 'Most memory, graphics process': 'memory, card' };
+const SIDE: Record<string, string> = { 'World starts to come': 'world starts', 'One gets in': 'one gets in', 'Last byte of the world': 'last byte', 'Longest task of the page': 'longest task', 'Longest time nothing changes': 'nothing moves', 'Most memory, page and workers': 'memory, page', 'Most memory, graphics process': 'memory, card' };
 /** The goals that were met before and aren't in this visit. */
 const missed = (f: Facts) => f.marks.filter(([goal, , now]) => HELD[goal] && !HELD[goal](now));
 /** The world came late only because the browser itself started late: the page asked for it at once. */
@@ -298,7 +296,7 @@ function said(visits: Visit[], facts: Facts[]): Said {
   const v = visits[0]!, phone = (o.size ?? (v.browser === 'safari' ? 'phone' : 'computer')) === 'phone', numbers: Record<string, number> = {};
   facts.forEach((f, i) => {
     const again = i ? 'again ' : '';
-    if (f.until > 0) numbers[`${again}until flying, MB`] = f.until / 1e6;
+    if (f.until > 0) numbers[`${again}until one is in, MB`] = f.until / 1e6;
     for (const [name, , now] of f.marks) { const m = /^([\d.]+) (s|ms|MB)$/.exec(now); if (SIDE[name] && m) numbers[`${again}${SIDE[name]}, ${m[2]}`] = Number(m[1]); }
   });
   // Without a card the engine stops soon, and is meant to.

@@ -152,7 +152,7 @@
         if (fault) told("fault", fault.innerText.slice(0, 500));
       }
       const p = window.loadingScreen?.progress?.();
-      if (p) for (const n of ["early", "ready", "got", "total"]) if (n in p) told(n, p[n]);
+      if (p) for (const n of ["ready", "got", "total"]) if (n in p) told(n, p[n]);
       told("can fly", !!window.engine2?.canFly?.());
       told("state", window.engine2?.state?.() ?? "none");
     }, 100);

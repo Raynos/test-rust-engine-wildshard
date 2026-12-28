@@ -2,7 +2,7 @@
 //
 //   PLAYWRIGHT=/path/to/playwright-core node tools/pages/broke.ts <built page> <shard files> [chrome|safari] [--turn <file>]
 //
-// One first visit in each engine: it flies early and presses F. When the first one asks for the world's winds, be it the
+// One first visit in each engine: it presses PLAY once all is here, and then F. When the first one asks for the world's winds, be it the
 // feet or the inhabitants, the line breaks: what is on its way ends, and whoever asks in the next five seconds gets an
 // error at once. After that all four small files of the world have to come, somebody has to live there, the map has to be there, and one walks.
 // It needs the real graphics card, so it stands in the shared line (out/flight/running).
@@ -45,8 +45,8 @@ async function visit(name: string, engine: string): Promise<string[]> {
       return false;
     };
     void p.goto(site.url).catch(() => {});
-    if (!(await until(120, "(() => { const b = document.querySelector('#menu .early'); return !!b && !b.disabled && b.checkVisibility(); })()"))) return [...wrong, 'one can\'t fly 120 s later'];
-    await p.locator('#menu .early').click({ timeout: 5000 });
+    if (!(await until(240, "((b) => !!b && !b.disabled && b.checkVisibility() && !!window.loadingScreen?.progress?.().ready)(document.querySelector('#menu .play'))"))) return [...wrong, 'PLAY isn\'t ready 240 s later'];
+    await p.locator('#menu .play').click({ timeout: 5000 });
     if (!(await until(20, "document.getElementById('menu').dataset.mode === 'flying'"))) return [...wrong, 'it was pressed, and nobody flies'];
     await p.keyboard.press('KeyF', { delay: 90 });
     for (const end = Date.now() + 60_000; !began() && Date.now() < end; ) await sleep(200);

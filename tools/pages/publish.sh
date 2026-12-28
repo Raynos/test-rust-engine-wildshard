@@ -24,8 +24,9 @@
 # (tools/pages/browsers.ts says more). `twice.ts` lets each browser repeat once, stops at what goes wrong both
 # times, and knows the known faults. `loads.ts` counts how often the page loads itself. `back.ts` comes back
 # to it: after the browser's cache has run out, and from the page that is online now. `waterfall.ts` sees that
-# the start doesn't get worse. `early.ts` opens the finished page with the real engine, in Chrome and in Safari's
-# engine, and presses "Fly early": it needs the graphics card, and waits for its turn there.
+# the start doesn't get worse. `visit.ts` opens the finished page with the real engine, in Chrome and in Safari's
+# engine, presses PLAY at once and waits like everybody: nothing may let one in before all of the world is here, and then
+# no shape of the first view may change. It needs the graphics card, and waits for its turn there.
 # `alone.ts` opens every zone alone and in the world, on the card too. `weight.ts` weighs the memory of the page that is online
 # now and of this one in turns, and says no if this one is heavier. All three are left out with --no-card.
 # A release that is heavier on purpose needs --heavier with the megabytes and the reason in words, and prints both.
@@ -40,7 +41,7 @@
 # iPhone have. It takes some minutes and four threads, so it runs alone and before all others.
 #
 # What these have passed with exactly the same page, data, tools and browsers, they aren't put through again (passed.sh): the browsers,
-# the source, the app, the textures, who comes back, "Fly early", every zone alone. The start counts for an hour, and only for the same commit. Delete out/passed.txt to have all of them run.
+# the source, the app, the textures, who comes back, a first visit, every zone alone. The start counts for an hour, and only for the same commit. Delete out/passed.txt to have all of them run.
 # All of it in braces: bash reads a script while it runs, and somebody may change this one meanwhile.
 {
 set -euo pipefail
@@ -301,19 +302,19 @@ comes_back() {
   }
 }
 on_the_card() {
-  # A first visit as a person has it: the button has to come, and the world has to go on after it.
+  # A first visit as a person has it: PLAY waits until all is here, and then the world stands there finished.
   if [ -z "$card" ]; then
-    echo "NOT LOOKED AT: whether \"Fly early\" comes and works with the real engine, every zone alone and in the world, and whether the page got heavier (--no-card)."
+    echo "NOT LOOKED AT: a first visit with the real engine, every zone alone and in the world, and whether the page got heavier (--no-card)."
     return
   fi
-  once early "${all[@]}" -- first_visit
+  once visit "${all[@]}" -- first_visit
   once alone "${all[@]}" -- every_zone
   if [ -n "$was" ]; then echo "allowed: ${heavier:-nothing}" > "$work/allowed.sums"; once weight "${all[@]}" "$work/online.sums" "$work/allowed.sums" -- no_heavier; else echo "NOT LOOKED AT: whether the page got heavier. Nothing is online to weigh it against."; fi
 }
 first_visit() {
-  node "$work/commit/tools/pages/early.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
-    mkdir -p out/early && cp -R "$work/commit/out/early/." out/early/ || true
-    echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/early."
+  node "$work/commit/tools/pages/visit.ts" "$work/site" "$work/data" --turn "$root/out/flight/running" || {
+    mkdir -p out/visit && cp -R "$work/commit/out/visit/." out/visit/ || true
+    echo "Not uploaded: a first visit goes wrong. The page's own words stand above, the pictures are in out/visit."
     exit 1
   }
 }

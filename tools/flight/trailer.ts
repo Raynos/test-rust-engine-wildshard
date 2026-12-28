@@ -110,7 +110,7 @@ async function page(): Promise<void> {
     const till = async (what: string, ms: number) => { for (const end = Date.now() + ms; ; await sleep(200)) { if (await chrome.evaluate(`!!(${what})`, 8000).catch(() => false)) return; if (Date.now() > end) throw new Error(`after ${ms / 1000} s still not: ${what}`); } };
     await chrome.exactSize(SIZES[0].w, SIZES[0].h);
     await chrome.goto(`${site.url}?menu=1`);     // a page that a tool drives makes no menu unless it is asked for: web/menu.js, navigator.webdriver
-    const button = '[...document.querySelectorAll("#menu .early, #menu .play")].find((b) => b.checkVisibility() && !b.disabled)';
+    const button = '[...document.querySelectorAll("#menu .play")].find((b) => b.checkVisibility() && !b.disabled && loadingScreen.progress().ready)';
     await till(button, 240_000).catch(async (e) => { throw new Error(`${e.message}\n${await chrome.evaluate('document.getElementById("menu")?.innerText + " | " + document.body.innerText.slice(0, 600)', 8000).catch((x) => x)}`); });
     await chrome.evaluate(`${button}.click(), 0`, 8000, true);
     await till('document.getElementById("menu").dataset.mode === "flying" && engine2.canFly()', 150_000);
