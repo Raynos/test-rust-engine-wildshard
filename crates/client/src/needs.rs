@@ -207,6 +207,7 @@ fn kept(f: &Facts) -> usize {
         + size_of_val(&f.field_tiles[..])
         + size_of_val(&f.field_blocks[..])
         + size_of_val(&f.costs[..])
+        + f.costs_read.as_ref().map_or(0, |c| c.bytes())
         + size_of_val(&f.stands[..])
 }
 

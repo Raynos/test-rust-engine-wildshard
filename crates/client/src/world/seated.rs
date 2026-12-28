@@ -373,7 +373,7 @@ impl World {
             let costs = match there {
                 false => None,
                 // The brain has them from now on, and gives them back.
-                true if is_models => Costs::from_words(&std::mem::take(&mut facts.costs)),
+                true if is_models => facts.costs_read.take(),
                 true => Some(Costs::default()),
             };
             if costs.is_some() && is_models {
@@ -411,8 +411,8 @@ impl World {
     pub(super) fn costs_back(&mut self, content: u32, seated: bool) {
         let costs = self.brain.take_costs(content, seated);
         let facts = &mut self.kinds[content as usize].facts;
-        if let Some(costs) = costs.filter(|_| facts.costs.is_empty()) {
-            facts.costs = costs.to_words();
+        if facts.costs_read.is_none() {
+            facts.costs_read = costs;
         }
     }
 

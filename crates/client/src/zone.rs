@@ -221,8 +221,10 @@ pub struct Facts {
     pub field_tiles: Vec<Tile>,
     /// A field and a texture block that its plants can't show without: `RealZone::field_blocks`.
     pub field_blocks: Vec<[u32; 2]>,
-    /// What its shapes cost to draw: `Costs::to_words`.
+    /// What its shapes cost to draw: `Costs::to_words`. Only with the loader.
     pub costs: Vec<u32>,
+    /// The same where they were sent to. The streamer has them while the zone's models sit.
+    pub costs_read: Option<Costs>,
     /// Where the copies of its models stand: `Stands::to_words`.
     pub stands: Vec<u32>,
 }
@@ -359,7 +361,11 @@ impl Facts {
             plant_pages: take(b)?,
             field_tiles: take(b)?,
             field_blocks: take(b)?,
-            costs: take(b)?,
+            costs: Vec::new(),
+            costs_read: match packed::number(b)? as usize {
+                0 => None,
+                bytes => Some(Costs::from_source(bytes.min(b.left()), |out| b.read(out))?),
+            },
             stands: take(b)?,
         })
     }
@@ -1372,6 +1378,7 @@ mod sea_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stream::costs::{Clump, Curves, GroupCost, STEPS};
 
     #[test]
     fn haze_ends_with_the_highest_thing_or_where_its_zone_says() {
@@ -1515,6 +1522,13 @@ mod tests {
         assert_eq!(Facts::from_packed(&mut &bytes[..]), Some(facts));
         let short = &mut &bytes[..bytes.len() - 1];
         assert_eq!(Facts::from_packed(short), None);
+        // The costs come out as they are used, and count as much as before.
+        let group = GroupCost { clumps: 1, ..GroupCost::default() };
+        let costs = Costs { groups: vec![group; 3], clumps: vec![Clump::default()], curves: Curves::of(&[[[1.0, 2.0]; STEPS]]), ..Costs::default() };
+        let sent = Facts { costs: costs.to_words(), stands: vec![5, 6], ..Default::default() };
+        let came = Facts::from_packed(&mut &all_bytes(&sent)[..]).expect("they are whole");
+        assert_eq!(costs.bytes(), sent.costs.len() * 4);
+        assert_eq!((came.costs_read.map(|c| c.to_words()), came.stands), (Some(sent.costs), sent.stands));
     }
 
     #[test]
