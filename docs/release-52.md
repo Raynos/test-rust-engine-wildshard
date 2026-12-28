@@ -37,6 +37,8 @@ everywhere. On top of [51.3](release-51.3.md).
 ## Known small faults
 
 - **Brasscap,** high up on the southern rim, 155 m above the ground: a dip of 19 cm. No sky shows through
+- **The map in the game** no longer draws the roads inside the nine new zones as lines. The pictures from above show the paths. Comes back with 52.1
+- **Brasscap's train:** a loose crate doesn't stay on its fourth car. On all other cars and lifts it does
 - **Driftwood:** the windows of Nana's hut shine bright red in high graphics. The net of light on the sea ends in straight steps at the lower
   edge of the picture
 - **Cratefall:** the shadow of Ines on the wall beside her is pitch black. In low graphics the ring in the square's paving shines too bright
