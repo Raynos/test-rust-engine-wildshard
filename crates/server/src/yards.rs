@@ -31,7 +31,7 @@ const STEPS: u32 = 3;
 const _: () = assert!((Tumble::STEP * STEPS as f32 * 1000.0 - net::TICK_MS as f32).abs() < 0.01);
 /// Metres round a body, and below it, in which its ground is fetched before it moves.
 const GROUND: [f32; 2] = [2.0, 4.0];
-const NONE: u8 = u8::MAX;
+const NONE: u16 = u16::MAX;
 
 /// A kind of zone that has loose things.
 struct Kind {
@@ -54,7 +54,7 @@ pub struct Yards {
     pages: Pages,
     kinds: Vec<Kind>,
     /// For each cell the place in `kinds`, or `NONE`.
-    cells: Vec<u8>,
+    cells: Vec<u16>,
     half: i32,
     yards: HashMap<[i32; 2], Yard>,
     /// Goes up with every step of every yard.
@@ -119,8 +119,25 @@ pub struct Knows {
     pub cell: [i32; 2],
     pub until: u32,
 }
-/// Of so many cells at once somebody hears: one of each kind that has loose things.
+/// Of so many cells at once somebody hears: the nearest that have loose things.
 pub const CELLS: usize = 4;
+
+/// Sees to it that a place in `knows` is there for each of these cells. What is known of a cell keeps its place, however
+/// near the others come, and what is of none of them is forgotten: it is told anew when it comes near again.
+pub fn keep(knows: &mut [Option<Knows>; CELLS], cells: &[Option<[i32; 2]>; CELLS]) {
+    for k in knows {
+        if k.is_some_and(|k| !cells.contains(&Some(k.cell))) {
+            *k = None;
+        }
+    }
+}
+
+/// What is known of a cell, or a free place for it, after `keep`.
+pub fn place_of(knows: &mut [Option<Knows>; CELLS], cell: [i32; 2]) -> Option<&mut Option<Knows>> {
+    let its = knows.iter().position(|k| k.is_some_and(|k| k.cell == cell));
+    let i = its.or_else(|| knows.iter().position(Option::is_none))?;
+    Some(&mut knows[i])
+}
 
 impl Yards {
     /// From the folder with the zone files. What went wrong is told in words.
@@ -153,16 +170,10 @@ impl Yards {
             .filter(|l| !l.1.is_empty())
         {
             let Some(zone) = named(&name) else { continue };
-            // The others go on: one zone more must not take the crates of all.
-            let why = if loose.len() > MOST_THINGS {
-                format!("it has {}, and {MOST_THINGS} is the most", loose.len())
-            } else if kinds.len() == CELLS {
-                format!("{CELLS} zones before it have some, and that is the most")
-            } else {
-                String::new()
-            };
-            if !why.is_empty() {
-                left_out.push(format!("{name}: nobody can push its loose things: {why}"));
+            // The others go on: one zone more must not take the crates of all. `limits.ts` refuses such a zone.
+            if loose.len() > MOST_THINGS {
+                let many = loose.len();
+                left_out.push(format!("{name}: nobody can push its loose things: it has {many}, and {MOST_THINGS} is the most"));
                 continue;
             }
             let mut decks = carries.iter_mut().filter(|c| c.0 == name).map(|c| &mut c.1);
@@ -173,7 +184,7 @@ impl Yards {
             if let Some(at) = carries.iter().position(|c| c.0 == name) {
                 pages.put_carries(zone as u32, carries.swap_remove(at).1);
             }
-            place[zone] = kinds.len() as u8;
+            place[zone] = kinds.len() as u16;
             kinds.push(Kind {
                 zone: zone as u32,
                 solid,
@@ -214,7 +225,7 @@ impl Yards {
         carries: Option<Carries>,
         water: Option<Water>,
     ) -> bool {
-        let fits = !loose.is_empty() && loose.len() <= MOST_THINGS && self.kinds.len() < CELLS;
+        let fits = !loose.is_empty() && loose.len() <= MOST_THINGS;
         if !fits || cells.len() != self.cells.len() || self.kinds.iter().any(|k| k.zone == zone) {
             return false;
         }
@@ -226,7 +237,7 @@ impl Yards {
             self.pages.put_water(zone, w);
         }
         for (to, _) in self.cells.iter_mut().zip(cells).filter(|c| *c.1 == zone) {
-            *to = self.kinds.len() as u8;
+            *to = self.kinds.len() as u16;
         }
         self.kinds.push(Kind {
             zone,
@@ -246,7 +257,7 @@ impl Yards {
         }
     }
 
-    fn of(pages: Pages, kinds: Vec<Kind>, cells: Vec<u8>) -> Yards {
+    fn of(pages: Pages, kinds: Vec<Kind>, cells: Vec<u16>) -> Yards {
         let side = (cells.len() as f64).sqrt() as i32;
         Yards {
             pages,
@@ -265,11 +276,13 @@ impl Yards {
 
     /// A world whose every cell is the same zone, which is in `touch` already, for tests.
     pub fn made(touch: Touch, zone: u32, side: usize) -> Yards {
-        let kind = Kind {
-            zone,
-            solid: Solids::There,
-        };
-        Self::of(touch.into_pages(), vec![kind], vec![0; side * side])
+        Self::made_of(touch, &[zone], vec![0; side * side])
+    }
+
+    /// The same with several zones: `cells` has the place in `zones` of each.
+    pub fn made_of(touch: Touch, zones: &[u32], cells: Vec<u16>) -> Yards {
+        let kind = |&zone: &u32| Kind { zone, solid: Solids::There };
+        Self::of(touch.into_pages(), zones.iter().map(kind).collect(), cells)
     }
 
     /// Where all loose things of the world stand at first, in one cell of each kind, for trials.
@@ -413,20 +426,29 @@ impl Yards {
             .retain(|_, y| !y.strewn.is_empty() || y.tumble.is_some() || !is_told(y));
     }
 
-    /// The cells whose things somebody hears of: of each kind the nearest, within what a page has solid.
+    /// The cells whose things somebody hears of, the nearest first, within what a page has solid. Of each kind only the
+    /// nearest: a page shows the same in all cells of a kind.
     pub fn around(&self, cell: [i32; 2], at: [f32; 3]) -> [Option<[i32; 2]>; CELLS] {
-        let mut best = [None::<(f32, [i32; 2])>; CELLS];
+        let mut best = [None::<(f32, usize, [i32; 2])>; 9];
+        let mut count = 0;
         for (dx, dz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
             let c = [cell[0] + dx, cell[1] + dz];
-            let Some(best) = self.kind(c).and_then(|k| best.get_mut(k)) else {
-                continue;
-            };
+            let Some(kind) = self.kind(c) else { continue };
             let far = (dx as f32 * PITCH - at[0]).hypot(dz as f32 * PITCH - at[2]);
-            if best.is_none_or(|b| far < b.0) {
-                *best = Some((far, c));
+            match best[..count].iter_mut().flatten().find(|b| b.1 == kind) {
+                Some(b) if far < b.0 => *b = (far, kind, c),
+                Some(_) => {}
+                None => {
+                    best[count] = Some((far, kind, c));
+                    count += 1;
+                }
             }
         }
-        best.map(|b| b.map(|b| b.1))
+        best[..count].sort_by(|a, b| {
+            let far = |b: &Option<(f32, usize, [i32; 2])>| b.map_or(f32::INFINITY, |b| b.0);
+            far(a).total_cmp(&far(b))
+        });
+        std::array::from_fn(|i| best[i].map(|b| b.2))
     }
 
     /// What `who` has to hear about a cell, if anything, into `to`. `yours`: their own clock at their last place.
@@ -743,6 +765,34 @@ mod tests {
         let mut wants = Vec::new();
         kind.fetch(&mut pages, &near, [0.0; 3], &mut wants);
         assert!(pages.has_shapes(3).is_some() && wants.is_empty());
+    }
+
+    /// Six kinds in 3 x 3 cells, the same in two that lie side by side.
+    fn six() -> Yards {
+        Yards::made_of(Touch::new(), &[10, 11, 12, 13, 14, 15], vec![0, 1, 2, 3, 4, 4, NONE, 5, NONE])
+    }
+
+    #[test]
+    fn somebody_hears_of_the_nearest_whatever_number_its_kind_has() {
+        let yards = six();
+        // In the middle, a little towards +x and +z: the kinds 4 and 5 are the last ones of the list.
+        let near = yards.around([0, 0], [60.0, 0.0, 90.0]);
+        assert_eq!(near, [Some([0, 0]), Some([0, 1]), Some([0, -1]), Some([-1, 0])]);
+        // Of two cells of one kind the nearer, and never both.
+        let at = |x: f32| yards.around([0, 0], [x, 0.0, 0.0])[0];
+        assert_eq!([at(PITCH * 0.49), at(PITCH * 0.51)], [Some([0, 0]), Some([1, 0])]);
+        assert_eq!(yards.around([5, 5], [0.0; 3]), [None; CELLS]);
+    }
+
+    #[test]
+    fn what_is_known_of_a_cell_stays_when_another_comes_nearer() {
+        let of = |cell, until| Some(Knows { cell, until });
+        let mut knows = [of([0, 0], 7), of([1, 0], 8), None, of([0, 1], 9)];
+        keep(&mut knows, &[Some([0, 1]), Some([2, 0]), Some([0, 0]), None]);
+        assert_eq!(knows, [of([0, 0], 7), None, None, of([0, 1], 9)]);
+        assert_eq!(place_of(&mut knows, [0, 1]).copied(), Some(of([0, 1], 9)));
+        *place_of(&mut knows, [2, 0]).unwrap() = of([2, 0], 1);
+        assert_eq!(knows, [of([0, 0], 7), of([2, 0], 1), None, of([0, 1], 9)]);
     }
 
     /// `WORLD_DATA=<folder with the zone files> cargo test -p server real_files -- --ignored --nocapture`

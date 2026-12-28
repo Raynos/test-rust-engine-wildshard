@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LAMPS, FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, warnings, type HandedIn } from '../src/limits.ts';
+import { LAMPS, FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
 import type { OpenPack } from '../src/read.ts';
 
 /** Only what `limits` looks at. */
@@ -79,6 +79,13 @@ test('meadows: how many, how fine, how dense, and all of their maps together', (
   assert.match(of(...Array(12).fill(field()))[0]!, /384, and 381 is the most, so 3 too many/);
   assert.match(of(...Array(33).fill(field({ w: 2, h: 2 })))[0]!, /^Fields of plants: 33/);
   assert.match(limits(parcel(), zone({ textures: [{ name: 'bark', w: 9000, h: 10 }] }))[0]!, /"bark" is 9000 x 10/);
+});
+
+test('a zone has no more loose things than the server keeps in step', () => {
+  const said = (many: number): string[] => limits(parcel({ 'mill.loose': 3000 }), zone(), '', 0, `loose 1\nbox crate 0.4 0.4 0.4 0 0.4 0 40\n${'at 1 0 1 0 0 0 1 1\n'.repeat(many)}`);
+  assert.deepEqual(said(THINGS), []);
+  assert.match(said(THINGS + 1)[0]!, /^Things that can be pushed over: 65, and 64 is the most, so 1 too many/);
+  assert.equal(THINGS, Number(/MOST_THINGS: usize = (\d+)/.exec(readFileSync(join(import.meta.dirname, '../../../crates/net/src/things.rs'), 'utf8'))?.[1]));
 });
 
 test('a zone has no more lamps than the picture looks at', () => {

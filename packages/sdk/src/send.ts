@@ -61,7 +61,8 @@ export async function handIn(target: string, { check, build }: { check: () => nu
 
   // Sizes, and what has to be there: whoever takes it in asks the same.
   const sizes = [...files].map(([path, b]) => ({ path, bytes: b.byteLength }));
-  faults.push(...limits(sizes, open, traits)); notes.push(...warnings(sizes, open));
+  const loose = existsSync(at('loose')) ? readFileSync(at('loose'), 'utf8') : '';
+  faults.push(...limits(sizes, open, traits, 0, loose)); notes.push(...warnings(sizes, open));
 
   // Nothing of the author's own computer goes along.
   const mine = [...new Set([homedir(), root, folder, tmpdir(), HOME.replace(/[\\/]$/, '')])];

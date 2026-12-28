@@ -29,6 +29,8 @@ export const LAMPS = 255;
 /** What to say when there are more. */
 export const tooManyLamps = (n: number): string => `The zone has ${n} lamps, and only the first ${LAMPS} shine: ${n - LAMPS} too many. Join lamps that hang close together into one, as bright as all of them and in their middle, and leave out those that nobody sees.`;
 export const SPACES = 255, TEXTURE = 8192, SLUG = 32;
+/** Things in a zone that can be pushed over. One message to a page has room for so many, and the server leaves out a zone with more. */
+export const THINGS = 64;
 
 const size = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 100) / 10} KB`);
 const count = (n: number): string => n.toLocaleString('en-US');
@@ -64,10 +66,11 @@ function kindOf(path: string, slug: string): Kind | undefined {
  * `files`: all that goes into the parcel. Its list, `hand-in.json`, and what lies in `cook/` (files that the cook's options name) may be in it.
  * Of `credits.txt` it only sees whether something is in it: whether each work is named there is for a person to read.
  * `traits`: the text of the zone's `.traits`. With it, the hero and the music that the zone names have to be there too.
+ * `loose`: the text of its `.loose`.
  * `wshard`: how many bytes the zone's file may have, if the world's layout gives it more than others. It never comes from the parcel, and
  * `wshard hand-in` never passes it.
  */
-export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', wshard = 0): string[] {
+export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', wshard = 0, loose = ''): string[] {
   const may = (kind: Kind): number => (kind === 'wshard' ? Math.max(FILES.wshard, Math.min(wshard, WSHARD.most)) : FILES[kind]);
   const out: string[] = [], { pack: p } = open, { slug } = p.zone, there = new Map<string, HandedIn>(), kinds = new Set<Kind>();
   const most = (what: string, has: number, may: number, fix: string): void => { if (has > may) out.push(`${what}: ${count(has)}, and ${count(may)} is the most, so ${count(has - may)} too many. ${fix}`); };
@@ -87,14 +90,15 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
   const made = [...there.keys()].filter((f) => MADE.test(f)), credits = there.get('credits.txt');
   if (made.length && !credits?.bytes) out.push(`credits.txt is ${credits ? 'empty' : 'missing'}, and ${made.join(', ')} ${made.length > 1 ? 'need' : 'needs'} a source and a licence there. Write a line for each, also for what you made yourself, such as: ${made[0]!.split('/').at(-1)}: "Name of the work" by its maker, https://where-it-is-from.example, CC BY 4.0.`);
   else if (credits?.bytes === 0) out.push('credits.txt is empty. Write whom the zone thanks, or leave the file out.');
+  // A world has the words of all its zones in one text, with a line `zone name` before each.
+  if (/^\s*zone(\s|$)/m.test(traits)) out.push(`${slug}.traits has a line that begins with "zone", and there the words of another zone would begin. Build it again, and leave the file as it is.`);
   const says = (word: string): string[] => traits.split('\n').map((l) => l.trim().split(/\s+/)).filter(([w]) => w === word).map(([, first]) => first ?? '');
   for (const hero of says('hero')) if (![...there.keys()].some((f) => f.split('/').at(-1) === `${hero}.wshero`)) out.push(`${hero}.wshero is missing, and the zone says that ${hero} lives there. \`wshard hero\` makes it, or take zone.hero('${hero}') out.`);
   if (says('music').length && !kinds.has('m4a')) out.push('The music is missing: the zone says how long its loop is, and there is no .m4a. Put it in, or take zone.music() out.');
-  // A world has the words of all its zones in one text, with a line `zone name` before each.
-  if (/^\s*zone(\s|$)/m.test(traits)) out.push(`${slug}.traits has a line that begins with "zone", and there the words of another zone would begin. Build it again, and leave the file as it is.`);
 
   most('Materials', p.materials.length, TABLES.materials, 'Let things share a material, and put what differs into their colours.');
   if (p.lights.length > LAMPS) out.push(tooManyLamps(p.lights.length));
+  most('Things that can be pushed over', loose.match(/^at /gm)?.length ?? 0, THINGS, 'Let fewer copies be loose: give those that nobody comes close to another name, or leave a rule of zone.loose() out.');
   most('Live values', p.live.length, TABLES.live, 'Put several into one, or leave some out.');
   most('Spaces', p.spaces.length, SPACES, 'Join rooms that have the same light.');
   for (const t of p.textures) if (Math.max(t.w, t.h) > TEXTURE) out.push(`The picture "${t.name}" is ${t.w} x ${t.h}, and ${TEXTURE} is the longest side. Make it smaller.`);

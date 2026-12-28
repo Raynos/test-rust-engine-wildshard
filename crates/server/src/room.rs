@@ -7,7 +7,7 @@
 use crate::check::{Check, Verdict};
 use crate::live::RESTARTS;
 use crate::wire::{Gone, Wire};
-use crate::yards::{CELLS, Knows, Walks, Yards};
+use crate::yards::{self, CELLS, Knows, Walks, Yards};
 use net::say::Writer;
 use net::state::{OLDEST, Packed};
 use net::{
@@ -530,14 +530,11 @@ impl Room {
             return Ok(());
         }
         let yours = slot.time.map_or(0, |t| t.0);
-        for (knows, cell) in slot
-            .knows
-            .iter_mut()
-            .zip(yards.around(k.state.cell, k.state.feet))
-        {
-            let Some(cell) = cell else {
-                *knows = None;
-                continue;
+        let cells = yards.around(k.state.cell, k.state.feet);
+        yards::keep(&mut slot.knows, &cells);
+        for cell in cells.into_iter().flatten() {
+            let Some(knows) = yards::place_of(&mut slot.knows, cell) else {
+                break;
             };
             if !wire.is_free()? {
                 break;
