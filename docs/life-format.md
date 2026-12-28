@@ -46,6 +46,9 @@ person({
 })
 ```
 
+A place is in metres of the zone. `yaw` is where one looks there, in radians: 0 is +z, south, and a quarter turn is +x, east.
+`zone.view` and `zone.spawn` count from north instead.
+
 | Thing | What it is |
 | --- | --- |
 | Form | A shape at four levels, how far each is wanted, how tall it is |

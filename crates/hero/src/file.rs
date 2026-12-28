@@ -5,13 +5,13 @@ use std::ops::Range;
 
 const MAGIC: u32 = 0x4f52_4548;
 const VERSION: u32 = 1;
-const HEAD: usize = 128;
+pub(crate) const HEAD: usize = 128;
 /// Bytes of a corner.
 pub const VERTEX: usize = 28;
 const LEVEL: usize = 16;
 const BONE: usize = 112;
 const PAINT: usize = 16;
-const CLIP: usize = 80;
+pub(crate) const CLIP: usize = 80;
 const TRACK: usize = 8;
 const NONE: u16 = 0xffff;
 /// A body has no more bones than this.

@@ -27,6 +27,12 @@ pub fn life(mut chunks: &[u8]) -> Result<(Vec<u8>, String)> {
         let line = own.map(|o| format!(", line {}", shown.code[..o].matches('\n').count() + 1));
         format!("the shading of its bodies{}: {}", line.unwrap_or_default(), e.says)
     })?;
+    if let Some(why) = crate::even::fault(&code, &shown.code) {
+        return Err(format!("the shading of its bodies, {why}"));
+    }
+    if hero::strict::webp_size(&shown.picture).is_none() {
+        return Err("the picture on its bodies is missing or no WebP, and a page always reads one".into());
+    }
     // Every movement, and which of them one would see slide or jump.
     let (mut moves, mut wrong, mut largest) = (String::new(), Vec::new(), (0.0, ""));
     for (m, f) in life.moves.iter().zip(feet_of(&life, &shown)) {

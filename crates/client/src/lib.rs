@@ -100,6 +100,7 @@ pub mod stash;
 pub mod stays;
 pub mod steering;
 pub mod steps;
+pub mod strict;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 pub mod store;
 pub mod tally;

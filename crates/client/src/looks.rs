@@ -53,6 +53,9 @@ pub struct Look {
 }
 
 impl Look {
+    /// All that `read` knows.
+    pub const WORDS: [&str; 14] = ["shade", "back", "crowns", "wide", "frame", "shadows", "even", "tall", "glow_from", "lens", "outside", "shafts", "below", "evening"];
+
     /// One line of a zone's traits. None if its numbers are wrong; a word of a later version is left out.
     pub fn read(&mut self, what: &str, rest: &[&str]) -> Option<()> {
         let share = |n: &f32| (0.0..1.0).contains(n);
