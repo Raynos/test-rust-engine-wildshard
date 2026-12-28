@@ -18,7 +18,7 @@ async function toWebp({ png, quality }: { png: string; quality: number }): Promi
 
 /** Writes both files, and the map beside the built zone, so that nothing has to be built again for it. */
 export async function makeMap(target: string): Promise<number> {
-  const { folder, file } = findZone(target), slug = slugOf(file), root = repoRoot(folder), cooked = join(root, 'out', `${slug}.wshard`), above = program('above', root);
+  const { folder, file } = findZone(target), slug = await slugOf(file), root = repoRoot(folder), cooked = join(root, 'out', `${slug}.wshard`), above = program('above', root);
   if (!above.path) throw new Error(`The map is drawn from above by a program that isn't here: ${above.why}.\n  Fix: use a system that the kit has it for, or say where one is with WSHARD_ABOVE`);
   if (!existsSync(cooked)) throw new Error(`There is no ${cooked} to draw a map from.\n  Fix: npx wshard build ${target}`);
   const work = mkdtempSync(join(tmpdir(), 'above-'));

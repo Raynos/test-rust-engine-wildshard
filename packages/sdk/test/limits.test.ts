@@ -42,6 +42,8 @@ test('only the world\'s layout gives a zone more than 80 MB, and never more than
 
 test('what is missing is named, also what the zone itself speaks of', () => {
   assert.deepEqual(limits(parcel({ 'mill.map': -1, 'menu/card.webp': -1 }), zone()).map((s) => s.split('. ')[0]), ['mill.map is missing', 'menu/card.webp is missing']);
+  // Without a card in the menu it needs no picture for one.
+  assert.deepEqual(limits(parcel({ 'menu/card.webp': -1 }), zone(), 'traits 1\nmenu none\n'), []);
   const said = limits(parcel(), zone(), 'traits 1\nhero miller Miller\nmusic 96.5\n');
   assert.equal(said.length, 2); assert.match(said[0]!, /^miller\.wshero is missing, and the zone says that miller lives there/); assert.match(said[1]!, /^The music is missing/);
 });
@@ -118,9 +120,9 @@ test('the numbers are the engine\'s own', () => {
   const share = (name: string): number => Math.floor(usable(most(name)) / 9);
   assert.deepEqual(TABLES, { materials: share('MATERIALS'), live: share('LIVE') });
   assert.equal(FIELDS.blocks, Math.floor(usable(most('MAP_BLOCKS')) / 2));
+  assert.ok(LAMPS <= share('LAMPS'));
   assert.ok(FIELDS.many <= most('FIELDS') / 4 && SPACES <= share('SPACES'), 'what an author may have always fits');
   // Nobody has a list of their own: the page and the cook take theirs from there.
-  assert.ok(LAMPS <= share('LAMPS'));
   assert.doesNotMatch(/BUDGETS: Needs = \[([\s\S]*?)\n\];/.exec(rust('client/src/needs.rs'))![1]!, /\d{2}/);
   assert.match(rust('cook/src/needs.rs'), /use format::limits::LIMITS;/);
   assert.equal(FIELDS.many, number(field, /MAX_FIELDS: usize = (\d+)/)); assert.equal(FIELDS.side, number(field, /MAX_SIDE: u32 = (\d+)/));

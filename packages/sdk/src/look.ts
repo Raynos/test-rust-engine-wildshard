@@ -7,7 +7,7 @@ import { basename, extname, join, relative, sep } from 'node:path';
 import { Chrome } from '../../shader/src/check/index.ts';
 import { pageFolder } from './kit.ts';
 import { FILES } from './limits.ts';
-import { findZone, repoRoot, slugOf } from './run.ts';
+import { findZone, heroPlaces, repoRoot, slugOf } from './run.ts';
 import { voiceFault } from './voice-file.ts';
 
 const KINDS: Record<string, string> = {
@@ -30,7 +30,7 @@ export function at(path: string, { page, folder, out, slug }: Shown): { file: st
     // Beside a world stands who has people in it, and whether they speak. Here that is this zone or nobody.
     if (own === slug && ending === 'folk') return existsSync(join(out, `${slug}.wslife`)) ? { text: `${slug}${existsSync(join(out, `${slug}.wsvoice`)) ? ' voice' : ''}${existsSync(join(out, `${slug}.wslite`)) ? ' phones' : ''}\n` } : undefined;
     if (own === slug && BESIDE.includes(ending!)) return file(join(out, name!));
-    if (ending === 'wshero') return file(join(out, 'heroes', name!), join(folder, 'heroes', name!));
+    if (ending === 'wshero') return file(...heroPlaces(own!, out, folder));
     if (name === `music-${slug}.m4a`) return file(join(folder, name), join(out, name), join(out, 'music', name));
     return undefined;
   }
@@ -88,7 +88,7 @@ const WIDE = [1920, 1241] as const, CARD = 760;
 const QUALITIES = [88, 80, 70, 60, 50, 40];
 
 export async function look(target: string, { port, pictures }: { port?: number; pictures: boolean }): Promise<number> {
-  const { folder, file } = findZone(target), root = repoRoot(folder), slug = slugOf(file), out = join(root, 'out'), page = pageFolder(root);
+  const { folder, file } = findZone(target), root = repoRoot(folder), slug = await slugOf(file), out = join(root, 'out'), page = pageFolder(root);
   if (!page.path) throw new Error(`The page to look with isn't here: ${page.why}`);
   if (!existsSync(join(out, `${slug}.wshard`))) throw new Error(`There is no ${join(out, `${slug}.wshard`)} to look at.\n  Fix: npx wshard build ${target}`);
   const shown: Shown = { page: page.path, folder, out, slug }, traits = existsSync(join(out, `${slug}.traits`)) ? readFileSync(join(out, `${slug}.traits`), 'utf8') : '', view = viewIn(traits);

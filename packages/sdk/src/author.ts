@@ -150,7 +150,7 @@ export interface RideOptions {
   /** How it is ridden, which the engine knows. A `'board'` only lies there to look at: whoever has one brings it along. */
   kind: Ride['kind']; at: Point; facing?: number;
   /** What it looks like, built round its own origin and looking to -z. */
-  craft?: Object3D;
+  craft: Object3D;
 }
 export interface RouteOptions { from: Gate; to: Gate; width: number; points: readonly Point[] }
 
@@ -506,8 +506,14 @@ export interface ZoneIdentity {
   open?: { side: 'west' | 'east' | 'north' | 'south'; from: number; to: number; why: string }[];
 }
 export interface ZoneDefinition { identity: ZoneIdentity; build: (zone: Zone) => void | Promise<void> }
+/** Letters of a slug at most. */
+export const SLUG = 32;
+/** What the page calls its own files: the world's, and the music of the roads. */
+const NO_SLUGS: readonly string[] = ['world', 'roads'];
 export function defineZone(identity: ZoneIdentity, build: ZoneDefinition['build']): ZoneDefinition {
   if (!/^[a-z][a-z0-9-]*$/.test(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'its slug is not usable as a file name', 'use small letters, digits and dashes, starting with a letter');
+  if (identity.slug.length > SLUG) throw new ZoneError(`zone '${identity.slug}'`, `its slug has ${identity.slug.length} letters, and ${SLUG} is the most`, 'give a shorter one; its name may stay long');
+  if (NO_SLUGS.includes(identity.slug)) throw new ZoneError(`zone '${identity.slug}'`, 'the page has files of this name that belong to no zone', 'give it another one');
   if (identity.name !== undefined && (!identity.name.trim() || /[\0-\x1f\x7f\u2028\u2029]/.test(identity.name))) throw new ZoneError(`zone '${identity.slug}'`, `its name is ${JSON.stringify(identity.name)}`, 'give one line of text, or leave the name out');
   const b = identity.budget, between = (v: number | undefined, low: number, high: number): boolean => v === undefined || (Number.isInteger(v) && v >= low && v <= high);
   if (b && !(between(b.groups, 8, 12) && between(b.steps, 1200, 1600) && b.why?.trim())) throw new ZoneError(`zone '${identity.slug}'`, `its budget is ${JSON.stringify(b)}`, "give groups from 8 to 12, steps from 1200 to 1600, and why: what it needs them for");

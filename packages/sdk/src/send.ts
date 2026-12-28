@@ -10,7 +10,7 @@ import { HOME, isPacked, program } from './kit.ts';
 import { limits, warnings } from './limits.ts';
 import { softNotes } from './soft.ts';
 import { readPack } from './read.ts';
-import { findZone, repoRoot } from './run.ts';
+import { findZone, heroPlaces, repoRoot } from './run.ts';
 
 /** What `wshard new` writes into credits.txt, until its author does. */
 export const TO_WRITE = 'TO WRITE:';
@@ -53,8 +53,8 @@ export async function handIn(target: string, { check, build }: { check: () => nu
     const from = places.find((p) => existsSync(p));
     if (from) files.set(path, readFileSync(from)); else notes.push(`${path} was looked for in ${places.map((p) => relative(root, p)).join(' and ')}, because ${what}`);
   };
-  for (const [, name] of traits.matchAll(/^hero (\S+)/gm)) has(`${name}.wshero`, [join(out, 'heroes', `${name}.wshero`), join(out, `${name}.wshero`), join(folder, 'heroes', `${name}.wshero`)], `the zone says zone.hero('${name}')`);
-  for (const [, name] of traits.matchAll(/^mount (\S+) like /gm)) has(`${name}.wshero`, [join(out, 'heroes', `${name}.wshero`), join(out, `${name}.wshero`), join(folder, 'heroes', `${name}.wshero`)], `the zone says zone.mount('${name}') with numbers of its own`);
+  for (const [, name] of traits.matchAll(/^hero (\S+)/gm)) has(`${name}.wshero`, heroPlaces(name!, out, folder), `the zone says zone.hero('${name}')`);
+  for (const [, name] of traits.matchAll(/^mount (\S+) like /gm)) has(`${name}.wshero`, heroPlaces(name!, out, folder), `the zone says zone.mount('${name}') with numbers of its own`);
   if (/^music /m.test(traits)) {
     const name = `music-${slug}.m4a`;
     has(name, [join(folder, name), join(out, name), join(out, 'music', name)], 'the zone says zone.music(...)');

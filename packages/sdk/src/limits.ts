@@ -1,6 +1,7 @@
 // What a zone may cost, and which files it has to bring. `wshard hand-in` asks before it packs a zone, and whoever takes it in asks
 // again, so that both say the same. It only looks at sizes and lists: what is wrong inside the pack is `checkPack`'s to say, and the
 // cook counts the steps of shaders.
+import { SLUG } from './author.ts';
 import type { OpenPack } from './read.ts';
 
 /** A file as it is handed in: its path from the parcel's root, with `/`, and its length in bytes. */
@@ -29,7 +30,7 @@ export const FIELDS = { many: 32, side: 2048, perM2: 256, blocks: 381, block: [1
 export const LAMPS = 255;
 /** What to say when there are more. */
 export const tooManyLamps = (n: number): string => `The zone has ${n} lamps, and only the first ${LAMPS} shine: ${n - LAMPS} too many. Join lamps that hang close together into one, as bright as all of them and in their middle, and leave out those that nobody sees.`;
-export const SPACES = 255, TEXTURE = 8192, SLUG = 32;
+export const SPACES = 255, TEXTURE = 8192;
 /** Things in a zone that can be pushed over. One message to a page has room for so many, and the server leaves out a zone with more. */
 export const THINGS = 64;
 
@@ -89,7 +90,8 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
     if (f.bytes === 0 && kind !== 'credits.txt') out.push(`${f.path} is empty. Make it again.`);
     else if (f.bytes > may(kind)) out.push(`${f.path} has ${size(f.bytes)}, and ${size(may(kind))} is the most, so it has to lose ${size(f.bytes - may(kind))}. ${SMALLER[kind]}`);
   }
-  for (const [kind, how] of NEEDED) if (!kinds.has(kind)) out.push(`${kind.includes('/') ? kind : `${slug}.${kind}`} is missing. ${how}`);
+  const hasCard = !/^menu none$/m.test(traits);
+  for (const [kind, how] of NEEDED) if (!kinds.has(kind) && (hasCard || kind !== 'menu/card.webp')) out.push(`${kind.includes('/') ? kind : `${slug}.${kind}`} is missing. ${how}`);
   // Both are made from the first, and nobody would ask for them alone.
   for (const kind of ['wslite', 'wsvoice'] as const) if (kinds.has(kind) && !kinds.has('wslife')) out.push(`${slug}.${kind} is there, and ${slug}.wslife isn't, who lives in the zone. \`wshard life\` makes it, or leave both out.`);
   const made = [...there.keys()].filter((f) => MADE.test(f)), credits = there.get('credits.txt');

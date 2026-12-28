@@ -16,7 +16,7 @@ import type { LifeRecipe } from './life-kit.ts';
 import { writePack, type Vec3 } from './pack.ts';
 import { standInFaults, standIns, startFaults } from './standins.ts';
 import { checkPack, closeSheets, countPack, plantsIn, readPack, type OpenPack } from './read.ts';
-import { buildZone, findZone, repoRoot, reopen, slugOf } from './run.ts';
+import { buildZone, findZone, repoRoot, reopen, sayCalled, slugOf } from './run.ts';
 import { drawPicture } from './picture.ts';
 import { fitsWorld } from './fits-world.ts';
 import { program } from './kit.ts';
@@ -113,7 +113,7 @@ async function build(): Promise<number> {
   const last = flags.rough || process.env.WSHARD_FINGERPRINT === 'off' ? null : compareWithLast(folder, reopen(built), { accept: flags.accept, keep: flags.out === undefined });
   if (last?.fault) { console.error(last.fault); return 1; }
   const { hash } = writePack(out, pack, data); written = out; for (const what of ['winds', 'water', 'traits', 'loose'] as const) save(what, built[what], out);
-  saveMap(folder, out);
+  saveMap(folder, out); if (flags.out === undefined) sayCalled(folder, pack.zone.slug);
   await saveCarries(readPack(out), folder, out);
   describe(readPack(out));
   console.log(`  ran the zone in ${((ran - start) / 1000).toFixed(2)} s, wrote ${out} in ${((now() - ran) / 1000).toFixed(2)} s, sha256 ${hash.slice(0, 16)}`);
@@ -234,7 +234,7 @@ function check(): number {
     faults.push(...checkPack(open), ...tooNearFaults(tooNear(open)), ...standInFaults(standIns(open)), ...startFaults(open), ...hidden(repoRoot(folder), join(dir, 'a.wspack')));
     if (!flags.rough) { const last = compareWithLast(folder, open, { accept: flags.accept, keep: false }); if (last.fault) faults.push(last.fault); else if (last.note) console.log(last.note); }
     if (theirs) { const fits = fitsWorld(open); faults.push(...fits.faults); print('In a world', fits.notes); }
-    const voices = voiceFault(join(repoRoot(folder), 'out', `${slugOf(file)}.wsvoice`), basename(folder)); if (voices) faults.push(voices);
+    const voices = voiceFault(join(repoRoot(folder), 'out', `${open.pack.zone.slug}.wsvoice`), basename(folder)); if (voices) faults.push(voices);
   } finally { rmSync(dir, { recursive: true, force: true }); }
   print('Faults', faults);
   return faults.length ? 1 : 0;
@@ -348,7 +348,7 @@ async function life(): Promise<number> {
   const { folder } = findZone(target), file = join(folder, 'people', 'index.ts'), root = repoRoot(folder), start = now();
   if (!existsSync(file)) throw new Error(`Nobody lives in ${basename(folder)}.\n  Fix: write ${file}, as docs/life-format.md says`);
   needsCook(root);
-  const pack = resolve(flags.from ?? join(root, 'out', `${slugOf(findZone(target).file)}.wspack`)); if (!existsSync(pack)) throw new Error(`They need ground to stand on, and there is no ${pack}.\n  Fix: build the zone first, or name its pack with --from`);
+  const pack = resolve(flags.from ?? join(root, 'out', `${await slugOf(findZone(target).file)}.wspack`)); if (!existsSync(pack)) throw new Error(`They need ground to stand on, and there is no ${pack}.\n  Fix: build the zone first, or name its pack with --from`);
   const [{ openRoom }, { groundOf }, { writeLife }] = await Promise.all([import('./hero-room.ts'), import('./ground.ts'), import('./life.ts')]), recipe = ((await import(pathToFileURL(file).href)) as { default: LifeRecipe }).default;
   // Most people are made in the zone's own code. Only some come out of a game, and then its code is opened first.
   if (recipe.imports && !flags.room) throw new Error('They come out of a game.\n  Fix: add --room and the folder of the game');
@@ -360,8 +360,8 @@ async function life(): Promise<number> {
 }
 
 /** What they say aloud, beside the finished `.wslife`. */
-function voice(): number {
-  const { folder } = findZone(target), root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${slugOf(findZone(target).file)}.wsvoice`)), life = out.replace(/\.wsvoice$/, '') + '.wslife';
+async function voice(): Promise<number> {
+  const { folder } = findZone(target), root = repoRoot(folder), out = resolve(flags.out ?? join(root, 'out', `${await slugOf(findZone(target).file)}.wsvoice`)), life = out.replace(/\.wsvoice$/, '') + '.wslife';
   needsCook(root);
   if (!flags.from || !existsSync(flags.from)) throw new Error('The recordings are missing.\n  Fix: add --from and the folder with one Ogg Opus file a line, called as the line\'s page calls it');
   if (!existsSync(life)) throw new Error(`There is no ${life}.\n  Fix: make it first, with wshard life`);

@@ -21,7 +21,12 @@ fn main() {
         if folder.join("not-in-the-world.txt").exists() {
             continue;
         }
-        let zone = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        // A zone that isn't called as its folder is says so in it: `sayCalled` of packages/sdk/src/run.ts.
+        let called = std::fs::read_to_string(folder.join(".slug"));
+        let zone = match &called {
+            Ok(name) => name.trim(),
+            Err(_) => folder.file_name().and_then(|n| n.to_str()).unwrap_or_default(),
+        };
         if let Ok(text) = std::fs::read_to_string(folder.join("credits.txt")) {
             thanks.push((zone.to_string(), text));
         }
@@ -34,6 +39,9 @@ fn main() {
         }
     }
     all.sort();
+    if let Some(two) = all.windows(2).find(|two| two[0].0 == two[1].0) {
+        panic!("two zones are called the same: {} and {}", two[0].1.display(), two[1].1.display());
+    }
     let mut out = String::from("static ALL: &[(&str, &[u8])] = &[\n");
     for (name, path) in all {
         writeln!(out, "    ({name:?}, include_bytes!({:?})),", path.display().to_string()).expect("a line");

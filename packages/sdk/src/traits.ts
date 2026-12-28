@@ -2,7 +2,7 @@
 // the zone's, `name.traits`, so a zone needn't be cooked again for it. What the lines mean is said at `Traits::read` in crates/client/src/traits.rs.
 import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
-import { ownMount, type OwnMount } from './winds.ts';
+import { MOUNTS, ownMount, type OwnMount } from './winds.ts';
 
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
 export interface LookOptions {
@@ -62,6 +62,9 @@ const SHADES = { undimmed: 1, sky: 2 } as const;
 /** `shade`: how much light each model and field loses in shade, `name.shade`. `hides`: copies that say up to where their shader hides them. */
 export type Needed = 'shade' | 'hides';
 const NEEDED: readonly Needed[] = ['shade', 'hides'];
+/** Names of bodies that the page has itself: a file `name.wshero` of a zone's own would take the place of one that everybody has. */
+export const TAKEN: readonly string[] = [...MOUNTS, 'moves', 'spirit'];
+
 export class Traits {
   private readonly looks = new Map<string, string[]>();
   private lives: string | undefined;
@@ -69,13 +72,18 @@ export class Traits {
   called = '';
   private readonly mounts: string[] = [];
   /** See `Zone.mount`. */
-  mount(name: string, own: OwnMount): void { this.mounts.push(...ownMount(name, own)); }
+  mount(name: string, own: OwnMount): void {
+    const lines = ownMount(name, own);
+    if (TAKEN.includes(name)) throw new ZoneError(`zone.mount('${name}')`, 'the page has a file of this name that every zone uses', 'give yours another name');
+    this.mounts.push(...lines);
+  }
   /** See `Zone.hero`. */
   hero(name: string, options: HeroOptions = {}): void {
     const who = `zone.hero('${name}')`, called = options.called ?? name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
     if (this.lives) throw new ZoneError(who, 'the zone has a hero already', 'a zone has one');
     if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new ZoneError(who, 'it is the name of a file', 'use small letters, digits and dashes');
     if (name === 'spirit') throw new ZoneError(who, 'the spirit is on the roads and in every zone without a hero', 'leave the line out');
+    if (TAKEN.includes(name)) throw new ZoneError(who, 'the page has a body of this name that every zone uses', 'give yours another name');
     if (!called.trim() || /[\0-\x1f\x7f\u2028\u2029]/.test(called)) throw new ZoneError(who, `it is called '${called}'`, 'give one line of text');
     this.lives = `hero ${name} ${called.trim()}`;
   }
@@ -143,6 +151,7 @@ export class Traits {
       put('shade', SHADES[o.shade]);
     }
     if (o.back !== undefined) {
+      if (o.shade !== undefined) throw new ZoneError(who, 'it says shade and back', 'both are about light in the shade, and `shade` alone would count under the open sky: say one of them');
       if (o.back === 1) throw new ZoneError(who, 'back is 1', "say shade: 'undimmed' if nothing may dim the light");
       put('back', within('back', o.back, 0, 1));
     }
@@ -151,7 +160,6 @@ export class Traits {
     if (o.frame) put('frame', within('frame.dark', o.frame.dark, 0, 1), within('frame.from', o.frame.from, 0, 1));
     if (o.evenGlow) put('even', 1);
     if (o.tall) {
-      if (o.shade !== undefined) throw new ZoneError(who, 'it says shade and back', 'both are about light in the shade, and `shade` alone would count under the open sky: say one of them');
       if (!o.sunShadows) throw new ZoneError(who, 'tall is said without sunShadows', 'it is about the live shadows: say both, or neither');
       put('tall', 1);
     }
