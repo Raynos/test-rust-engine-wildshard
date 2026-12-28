@@ -39,14 +39,16 @@ a zone.
 
 - **The city's railings and balustrades can still be walked through, and Sky Reach has no people yet.** Both are ready. Together they make the download
   about 10 MB heavier, and that is for Jake to say
+- **Up to 82 shapes still change in the first 8 seconds after PLAY** in Chrome, while one stands still (53.1: up to 28 in one visit). The first-visit test is
+  red for it. Nothing is missing in the picture meanwhile
 - What stands under "Known" in [release 53.1](release-53.1.md) stands here too
 
 ## How it was checked
 
 As Jake wished on 28 December: five minutes before the release, the rest is mended forward.
 
-- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. What they said is
-  added here before the release
+- A real first visit in Chrome and in Safari's engine, two players who see each other, and one look into each of the ten zones. Two players: green. The
+  ten zones: green. The first visit: green in Safari's engine, red in Chrome for the changing shapes under "Known" and nothing else
 - Every file of the world by its sum, all tables by this page's own tools, and that page, engine, world and server belong together
 
 ## Not run before the release
