@@ -33,12 +33,13 @@ export function openPack(file: Uint8Array): OpenPack {
 export const readPack = (path: string): OpenPack => openPack(readFileSync(path));
 
 // ---- The shape of the JSON. '?' marks a field that may be missing. ----
-type Shape = 'string' | 'number' | 'whole' | 'boolean' | 'ref' | 'vec3' | 'box' | readonly string[] | { list: Shape } | { either: null; or: Shape } | { [field: string]: Shape };
+type Shape = 'string' | 'number' | 'whole' | 'boolean' | 'object' | 'ref' | 'vec3' | 'box' | readonly string[] | { list: Shape } | { either: null; or: Shape } | { [field: string]: Shape };
 const list = (of: Shape): { list: Shape } => ({ list: of });
 const GATES = ['north', 'south', 'east', 'west', 'middle'] as const;
 const FORM: Shape = { points: 'whole', corners: 'ref', triangles: list('whole') };
 const PACK: Shape = {
-  zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' }, 'open?': list({ side: ['west', 'east', 'north', 'south'], from: 'number', to: 'number', why: 'string' }) },
+  zone: { slug: 'string', name: 'string', seed: 'number', source: 'string', bounds: 'box', ground: 'number', 'budget?': { groups: 'whole', steps: 'whole', why: 'string' }, 'open?': list({ side: ['west', 'east', 'north', 'south'], from: 'number', to: 'number', why: 'string' }),
+    'cliffs?': { 'rock?': 'string', 'colour?': list('number'), 'extra?': 'object', 'wall?': { near: 'string', 'far?': 'string', kinds: 'whole', 'gap?': 'number', 'out?': 'number', 'halfway?': 'number', 'tufts?': 'whole', 'ribs?': 'number', 'strata?': 'boolean' }, 'tuft?': 'string', 'clouds?': 'string' } },
   meshes: list({ name: 'string', pos: 'ref', idx: 'ref', 'nrm?': 'ref', 'uv?': 'ref', 'col?': 'ref', 'extra?': list({ name: 'string', size: 'whole', data: 'ref' }), 'leaves?': { each: 'whole', steps: list(list('number')) }, 'foliage?': { fine: FORM, plain: FORM, rows: 'ref', 'tubes?': 'boolean' }, 'panels?': { walls: 'ref', rows: 'ref', laws: list('whole') } }),
   materials: list({
     name: 'string', side: ['front', 'double'], alpha: ['opaque', 'mask', 'blend', 'add'], 'cutoff?': 'number', 'screen?': ['refract', 'mirror'], 'fog?': 'boolean', 'painted?': 'boolean', 'meanwhile?': ['nothing', 'whole'], 'takesShade?': 'boolean', 'ownLight?': 'boolean',

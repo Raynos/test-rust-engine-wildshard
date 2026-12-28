@@ -29,6 +29,7 @@ export default defineZone({ slug: 'nalati', name: 'Nalati', seed: 2026, source: 
   // As the room has it: a plain light of sky and ground that nothing dims, shadows that the sun throws live, and the dark corners of its
   // last step, fitted to its own formula.
   zone.view([30, 24, 120], 0.359, -0.039); zone.music(120);
+  zone.cliffs({ rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass' });
   zone.underfoot('ground');
   zone.hero('rider'); zone.look({ shade: 'undimmed', sunShadows: true, frame: { dark: .354, from: .2 } });
   const height = (x: number, z: number): number => room.world.zone.heightAt(x, z);

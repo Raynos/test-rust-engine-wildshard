@@ -11,7 +11,7 @@ import { isKnownMount, MOUNTS, Winds, type MountName, type MountPlace, type OwnM
 import { ZoneError } from './errors.ts';
 import type { Grade } from './grade.ts';
 import type { Motion, Point } from './movers.ts';
-import type { Box, Far, Gate, Kind, Ride, SunOffset, Vec3 } from './pack.ts';
+import type { Box, Cliffs, Far, Gate, Kind, Ride, SunOffset, Vec3 } from './pack.ts';
 import { Noise, Random } from './random.ts';
 import { cutGrid, layGround, Road, withRoads, type RoadOptions } from './road.ts';
 import { LiveValue, type SurfaceMaterial } from './shader.ts';
@@ -397,6 +397,8 @@ export class Zone extends Space {
   readonly lives: LiveValue[] = [];
   readonly spawns: { pos: Vec3; facing: number }[] = [];
   readonly rides: { name: string; options: RideOptions }[] = [];
+  /** See `cliffs`. */
+  cliffWear?: Cliffs;
   readonly routes: { name: string; options: RouteOptions }[] = [];
   /** Air that carries somebody, and ground without a way on. `wshard winds` writes it into a file of its own, without a cook. */
   readonly winds = new Winds();
@@ -459,6 +461,13 @@ export class Zone extends Space {
   menu(options: MenuOptions): void { this.traits.menu(options); }
   /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
   music(seconds: number): void { this.traits.music(seconds); }
+  /** What the cliffs wear that the road ring cuts into the zone's land: the name of one of its own materials, and its own pieces of wall. Without it they are plain
+   *  rock. Names are those of the zone's materials and meshes, without the folders before them. */
+  cliffs(wear: Cliffs): void {
+    if (this.cliffWear) throw new ZoneError('zone.cliffs()', 'it was said twice', 'say all of it in one call');
+    if (!wear.rock && (wear.colour || wear.extra || wear.wall || wear.tuft)) throw new ZoneError('zone.cliffs()', 'it names no rock', 'give the name of a material of the zone with `rock`');
+    this.cliffWear = wear;
+  }
   /** The shaders that the ground wears, by name. The low graphics paint everything plainly, and for these floors they make one picture of what the shader
    *  draws and lay it there in its place: one stands on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
   underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }

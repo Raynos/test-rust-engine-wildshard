@@ -177,3 +177,12 @@ test('a zone says where its land is meant to be open at the line, with a reason'
   for (const open of [undefined, []]) assert.equal((await build(() => {}, {}, undefined, { open })).pack.zone.open, undefined);
   for (const wrong of [{ why: ' ' }, { from: 32, to: 20 }, { to: 251 }, { from: -251 }]) assert.throws(() => defineZone({ slug: 'test', open: [{ ...river, ...wrong }] }, () => {}), /it is open at/);
 });
+
+test('a zone says what its cliffs wear beside the roads, once and with a rock', async () => {
+  const wear = { rock: 'slate', colour: [0, 0, 0, 1] as [number, number, number, number], extra: { aTone: [0.5] } };
+  const open = await build((zone) => { zone.add(box('a', new THREE.MeshStandardMaterial())); zone.cliffs(wear); });
+  assert.deepEqual(open.pack.zone.cliffs, wear);
+  assert.equal((await build((zone) => zone.add(box('a', new THREE.MeshStandardMaterial())))).pack.zone.cliffs, undefined);
+  await refuses((zone) => { zone.cliffs(wear); zone.cliffs(wear); }, /zone\.cliffs/, /twice/);
+  await refuses((zone) => zone.cliffs({ tuft: 'grass' }), /zone\.cliffs/, /names no rock/);
+});

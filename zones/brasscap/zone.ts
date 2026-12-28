@@ -34,6 +34,8 @@ export default defineZone({ slug: 'brasscap', name: 'Brasscap', seed: 1881, sour
   zone.grade((c) => roomGrade(c));
   // The dark corners of the room's last step, fitted to its own formula. Not decided yet: only with ?looks=1.
   zone.view([-21, 3.4, -196], 3.088, 0.011); zone.music(101.052625);
+  // As the zone's own cut edge has it (src/convert.ts): no lamp's light, open sky, and the sun wherever it reaches.
+  zone.cliffs({ rock: 'wall', colour: [0, 0, 0, 1], extra: { aTone: [.5], aWest: [0], aSky: [.62], aShade: [0] } });
   zone.underfoot('flat', 'soils', 'slope', 'slabs', 'corral', 'street', 'channel', 'under'); // all of shaders/land.ts that one stands on; its 'wall' stands upright
   zone.hero('drifter'); zone.tryLook({ frame: { dark: .18, from: 0 } });
   zone.add(world);

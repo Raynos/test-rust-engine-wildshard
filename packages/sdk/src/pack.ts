@@ -15,8 +15,25 @@ export interface Budget { groups: number; steps: number; why: string }
 /** Where the zone's shape is meant to be open at the line 250 m out, where the road ring begins: from where to where along that side, and what for. */
 export interface MeantOpen { side: 'west' | 'east' | 'north' | 'south'; from: number; to: number; why: string }
 
+/** What a zone's cliffs wear where the road ring is cut into its land: `zone.cliffs()`. Only the tool that lays the ring reads it, and takes it out. */
+export interface Cliffs {
+  /** The material of the bare face, and the points' colour it is given there. A shader that asks its points for more gets it from `extra`, the same at every one. */
+  rock?: string; colour?: [number, number, number, number]; extra?: Record<string, number[]>;
+  /** Its pieces of wall, x along the face, y up it, z out of it, and what stands in for them from afar. `kinds`: so many different ones.
+   *  Without them the face stays the sheet it is: right for a zone whose own cliffs are land, with everything on them painted. */
+  wall?: { near: string; far?: string; kinds: number } & Partial<Lay>;
+  /** What grows on their tops. */
+  tuft?: string;
+  /** For a zone of islands: this shader of its land paints cloud over bare rock, as much as the second value of its first list of `extra` says. */
+  clouds?: string;
+}
+/** How the walls lie. `gap`: one every so many metres over the face, at scale 1. `out`: so far its middle stands out of the sheet. `halfway`: so far up its middle
+ *  is from its foot. `tufts`: so many on each. */
+export interface Lay { gap: number; out: number; halfway: number; tufts: number;
+  /** Ribs run up the face, where the walls are so much larger, and stand out by as much more. Without it none does. */ ribs?: number; /** Beds, gullies and stains lie over the face: `strata` tints each wall by its place. */ strata?: true }
+
 export interface Pack {
-  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget; /** Left out: shut all round. */ open?: MeantOpen[] };
+  zone: { slug: string; name: string; seed: number; source: string; bounds: Box; ground: number; /** Left out: 8 groups of 1,200 steps for its shaders. */ budget?: Budget; /** Left out: shut all round. */ open?: MeantOpen[]; /** Left out: plain cliffs. */ cliffs?: Cliffs };
   meshes: Mesh[]; materials: Material[]; textures: Texture[]; shaders: ShaderModule[];
   instances: Instances[]; spaces: Space[]; openings: Opening[]; movers: Mover[];
   lights: Light[]; live: Live[]; colliders: Collider[]; spawns: Spawn[];
@@ -43,6 +60,7 @@ export interface Material {
   screen?: 'refract' | 'mirror';
   fog?: false;
   /** `surface` only: wears its shader in Low graphics too. */ painted?: false;
+  /** `surface` with `mask` only: what stands there until its shader is ready. See `SurfaceOptions`. */ meanwhile?: 'nothing' | 'whole';
   /** Gets the whole sun, whatever stands before it. */ takesShade?: false;
   /** `surface` only: its shader works out its own light. See `SurfaceOptions`. */ ownLight?: true;
   standard?: Standard; surface?: { shader: number; params: number[]; textures: number[] };
@@ -60,7 +78,6 @@ export interface Space {
   halo: Vec3; exposure: number; glow?: number; /** u8x4, 32 x 32 x 32: the last colour step. */ grade?: Ref; /** What the zone's own mist hides at a distance: metres, and a share. */ mist?: [number, number]; /** The cook gives corners the light that suits the faces around them. */ faceLight?: true; box: Box;
 }
 export interface Opening { from: number; to: number; quad: Vec3[] }
-  /** `surface` with `mask` only: what stands there until its shader is ready. See `SurfaceOptions`. */ meanwhile?: 'nothing' | 'whole';
 export interface Mover {
   name: string; kind: 'track' | 'switch' | 'craft'; parent: number; period: number; phase: number;
   keys: Ref; ease: 'linear' | 'smooth';

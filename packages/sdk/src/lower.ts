@@ -351,7 +351,7 @@ export function lower(identity: ZoneIdentity, zone: Zone, source: string, rough 
   const budget = identity.budget && { groups: identity.budget.groups ?? 8, steps: identity.budget.steps ?? 1200, why: identity.budget.why.trim() }, most = budget?.steps ?? 1200;
   for (const s of table.shaders) if (s.nodes > most) throw new ZoneError(`shader '${s.name}'`, `it takes ${s.nodes} steps, and the most is ${most}`, `share repeated sums in a helper, write tables as arrays of plain numbers, or paint what never changes into a texture${most < 1600 ? '; or ask for more with budget in defineZone()' : ''}`);
   const pack: Pack = {
-    zone: { slug: identity.slug, name: identity.name ?? identity.slug, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0, ...(budget && { budget }), ...(identity.open?.length && { open: identity.open.map((o) => ({ side: o.side, from: o.from, to: o.to, why: o.why.trim() })) }) },
+    zone: { slug: identity.slug, name: identity.name ?? identity.slug, seed: zone.seed, source, bounds: extent, ground: identity.ground ?? 0, ...(budget && { budget }), ...(identity.open?.length && { open: identity.open.map((o) => ({ side: o.side, from: o.from, to: o.to, why: o.why.trim() })) }), ...(zone.cliffWear && { cliffs: zone.cliffWear }) },
     meshes, materials: table.materials, textures: table.textures, shaders: table.shaders, instances, spaces, openings,
     movers: movers.map((m) => ({ ...m, keys: data.add(m.keys, 8) })),
     lights, live: zone.lives.map((l) => ({ name: l.name, value: l.value })), colliders, spawns: zone.spawns, fields,

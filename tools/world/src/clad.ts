@@ -2,36 +2,13 @@
 //
 // A side of the ring has nothing but a smooth sheet. The zone has pieces of wall, each some metres across, that it stands on its own steep ground; the
 // same pieces stand here, plumb, their backs in the sheet. They are copies of what the pack has already, so they cost places and no shapes.
-import type { Pack } from '../../../packages/sdk/src/pack.ts';
+import type { Cliffs, Lay, Pack } from '../../../packages/sdk/src/pack.ts';
 import type { OpenPack } from '../../../packages/sdk/src/read.ts';
 import { PITCH, SIDE } from '../../../zones/roads/bend.ts';
 import type { Room, Shape } from './faults.ts';
 import type { Side } from './solid.ts';
 
-/** What a zone wears on the ring. Its names are those of its meshes and materials, without the folders before them. */
-export interface Clad {
-  /** The material of the bare face, and the points' colour it is given there. A shader that asks its points for more gets it from `extra`, the same at every one. */
-  rock: string; colour?: [number, number, number, number]; extra?: Record<string, number[]>;
-  /** Its pieces of wall, x along the face, y up it, z out of it, and what stands in for them from afar. `kinds`: so many different ones.
-   *  Without them the face stays the sheet it is: right for a zone whose own cliffs are land, with everything on them painted. */
-  wall?: { near: string; far?: string; kinds: number } & Partial<Lay>;
-  /** What grows on their tops. */
-  tuft?: string;
-}
-/** How the walls lie. `gap`: one every so many metres over the face, at scale 1. `out`: so far its middle stands out of the sheet. `halfway`: so far up its middle
- *  is from its foot. `tufts`: so many on each. */
-export interface Lay { gap: number; out: number; halfway: number; tufts: number;
-  /** Ribs run up the face, where the walls are so much larger, and stand out by as much more. Without it none does. */ ribs?: number; /** Beds, gullies and stains lie over the face: `strata` tints each wall by its place. */ strata?: true }
 const LAY: Lay = { gap: 5, out: 1.3, halfway: 4, tufts: 2 };
-export const CLAD: Record<string, Clad> = {
-  // Its room has no pieces of wall: the land's own shader paints big jointed blocks wherever it is steep, by place and slope alone.
-  mossgate: { rock: 'ground' },
-  // Its room's crags are plain blocks with the granite laid on by place, from three sides, and moss where they face up.
-  'pine-hollow': { rock: 'granite 1' },
-  // As the zone's own cut edge has it (convert.ts): no lamp's light, open sky, and the sun wherever it reaches.
-  brasscap: { rock: 'wall', colour: [0, 0, 0, 1], extra: { aTone: [.5], aWest: [0], aSky: [.62], aShade: [0] } },
-  nalati: { rock: 'rock', colour: [.75, .5, .15, 1], wall: { near: 'cliffs', far: 'far cliffs', kinds: 2, ribs: .8, strata: true }, tuft: 'ledge grass' },
-};
 
 const last = (name: string): string => name.slice(name.lastIndexOf('/') + 1);
 /** A number of 0 to 1 that hangs on the place alone. */
@@ -58,7 +35,7 @@ export interface Piece { near: number; far: number | null; /** Of the wall, at s
 /** Squares by which a face counts as covered. */
 const CELL = 0.5, square = (a: number, b: number): number => (Math.floor(a / CELL) + 4096) * 8192 + Math.floor(b / CELL) + 4096;
 /** The fullest piece of each kind: the zone cuts away what each group of copies has in the hill, and here a whole one is needed. */
-export function piecesOf(open: OpenPack, { near, far, kinds }: NonNullable<Clad['wall']>): Piece[] {
+export function piecesOf(open: OpenPack, { near, far, kinds }: NonNullable<Cliffs['wall']>): Piece[] {
   const { pack } = open, named = (n: string): number[] => pack.instances.flatMap((g, i) => (last(pack.meshes[g.mesh]!.name) === n ? [i] : []));
   const fars = far ? named(far) : [], places = new Map<number, Set<string>>(), at = (g: number): Set<string> => { let l = places.get(g); if (!l) { const m = open.f32(pack.instances[g]!.xf, 12); places.set(g, (l = new Set(Array.from({ length: m.length / 12 }, (_, i) => Array.from(m.subarray(i * 12, i * 12 + 12), (x) => x.toFixed(3)).join())))); } return l; },
     // (the far form of a piece stands wherever that piece does, and perhaps at other places as well)
@@ -173,9 +150,9 @@ export function wallsOn(side: Side, sheet: Sheet, pieces: readonly Piece[], seed
 }
 
 export interface Worn { /** The number of the material of the bare face. */ rock: number; colour?: number[]; extra?: Record<string, number[]>; lay?: Partial<Lay>; /** The middles of the walls that the zone itself has. */ own?: [number, number, number][]; pieces: Piece[]; tuft: number | null }
-/** What the zone's own pack has of its rule, or nothing where there is no rule for it. */
-export function wornBy(open: OpenPack, rule = CLAD[open.pack.zone.slug]): Worn | null {
-  if (!rule) return null;
+/** What the zone's own pack has of what `zone.cliffs()` names, or nothing where it names no rock: its cliffs stay plain. */
+export function wornBy(open: OpenPack, rule = open.pack.zone.cliffs): Worn | null {
+  if (!rule?.rock) return null;
   const { materials, instances, meshes } = open.pack, rock = materials.findIndex((m) => last(m.name) === rule.rock), tuft = rule.tuft ? instances.findIndex((g) => last(meshes[g.mesh]!.name) === rule.tuft) : -1;
   if (rock < 0) throw new Error(`The zone has no material ${rule.rock} for its ring's cliffs`);
   if (rule.tuft && tuft < 0) throw new Error(`The zone has no ${rule.tuft} for its ring's cliffs`);
