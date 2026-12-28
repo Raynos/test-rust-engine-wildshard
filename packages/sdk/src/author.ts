@@ -473,6 +473,8 @@ export class Zone extends Space {
   underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
   /** Low graphics make the shaders' `far_` looks too, which they otherwise leave out: for a town, whose windows are in there. It costs phones time in every picture. */
   keepsAfar(): void { this.traits.keepsAfar(); }
+  /** Low graphics draw this zone's ground (`underfoot`) with its own shader, which else is a picture there: for wet streets that mirror the lamps. It costs phones time in every picture. */
+  keepsGround(): void { this.traits.keepsGround(); }
   /** How one says that somebody is there: "on the island". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */

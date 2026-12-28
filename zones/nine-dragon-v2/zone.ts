@@ -116,5 +116,7 @@ export default defineZone({ slug: 'nine-dragon-v2', name: 'Nine Dragon City', se
   zone.underfoot('land', 'paved');
   // its windows are in the houses' far looks, and phones leave those out unless asked
   zone.keepsAfar();
+  // the wet paving mirrors the lamps, on phones too
+  zone.keepsGround();
   if (process.env.NINE_TELL) { console.table(told); console.log(cut ?? '', 'left out at the western gate', way, 'things', out, 'signs', named, held, houses, boxed, pictures, 'moves', moves, behind, more, stands, counted, hid, 'stored', Object.values(told).reduce((s, r) => s + r.stored, 0), 'placed', Object.values(told).reduce((s, r) => s + r.placed, 0)); }
 });

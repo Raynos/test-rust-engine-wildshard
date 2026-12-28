@@ -20,6 +20,8 @@ pub struct Traits {
     pub underfoot: Vec<String>,
     /// Low graphics make its looks that keep their picture far away too: `Facts::afar_in_low`.
     pub afar_in_low: bool,
+    /// Low graphics draw its ground with its own shader: a wet street that mirrors its lamps. Painted, it has none of them.
+    pub ground_in_low: bool,
     /// What its files must hold, since without it nothing on the screen would say what is wrong. Only tools ask.
     pub must: Vec<String>,
     /// The mounts that it brings.
@@ -91,6 +93,7 @@ impl Traits {
     /// - `phones none`, or `phones iphone phone`, the pools of phones that carry it: only `web/menu.js` asks
     /// - `underfoot shader shader`: see `underfoot`
     /// - `afar low`: see `afar_in_low`
+    /// - `ground low`: see `ground_in_low`
     /// - `must shade hides`: see `must`
     /// - `mount name like horse`, and then `mount name word numbers` for what is different: see `Own::hears`
     /// - `trial ...`: one of these that shows only with `?looks=1`
@@ -122,6 +125,10 @@ impl Traits {
                 }
                 ("afar", ["low"]) => {
                     all.afar_in_low = true;
+                    continue;
+                }
+                ("ground", ["low"]) => {
+                    all.ground_in_low = true;
                     continue;
                 }
                 ("must", what) => {
@@ -228,6 +235,7 @@ mod tests {
         let said = Traits::read("traits 1\nunderfoot mill_ground bog\n").unwrap();
         assert_eq!(said.underfoot, ["mill_ground", "bog"]);
         assert!(!said.afar_in_low && Traits::read("traits 1\nafar low\n").unwrap().afar_in_low);
+        assert!(!said.ground_in_low && Traits::read("traits 1\nground low\n").unwrap().ground_in_low);
         // What only menus and maps ask for changes nothing else, and an odd one there spoils nothing.
         let card = Card { view: Some([1.0, 2.0, 3.0, 0.5, -0.1]), inside: Some("in the mill".into()), music: Some(120.0), menu: None };
         let more = "traits 1\nview 1 2 3 0.5 -0.1\nmusic 120\ninside in the mill\n";

@@ -171,6 +171,8 @@ struct Kind {
     is_open: bool,
     /// Its file was opened without its fields of plants. They come once one can fly.
     is_bare: bool,
+    /// Its file is the plainer one for phones: `Kind::shaders`.
+    plain: bool,
     /// The materials that its own shaders draw, if near pages come only for those: see `World::only_read`.
     wears_own: Option<Wears>,
     facts: Facts,
@@ -571,6 +573,7 @@ impl World {
         let mut jobs = 0;
         for k in &mut kinds {
             k.far_with_near = p.phone;
+            k.plain = crate::params::is_plain(&p.made, &k.name);
             if let Some((_, own)) = traits.zones.iter().find(|t| t.0 == k.name) {
                 k.traits = own.clone();
                 k.hero = own.hero.as_ref().and_then(|h| Who::named(&h.name));
@@ -823,10 +826,11 @@ impl World {
     /// the zone's own shaders read.
     fn only_read(&mut self, kind: usize) {
         let k = &self.kinds[kind];
-        if self.worn > 0 && self.own_shaders != Shaders::All && k.is_open {
-            self.brain.read_only(kind as u32, self.own_shaders.tiles_read(&k.facts, k.paints_sky()));
-            self.kinds[kind].wears_own = (self.worn > 1).then(|| self.own_shaders.wears_own(&self.kinds[kind].facts));
-        } else if self.own_shaders == Shaders::All && k.is_open {
+        let own = k.shaders(self.own_shaders);
+        if self.worn > 0 && own != Shaders::All && k.is_open {
+            self.brain.read_only(kind as u32, own.tiles_read(&k.facts, k.paints_sky()));
+            self.kinds[kind].wears_own = (self.worn > 1).then(|| own.wears_own(&self.kinds[kind].facts));
+        } else if own == Shaders::All && k.is_open {
             let mut reads = Shaders::All.tiles_read(&k.facts, k.paints_sky());
             if !self.apart {
                 // Nothing told apart, only what is loaded for nobody.
@@ -1372,7 +1376,7 @@ impl World {
                 r.pipelines.draw_with(h, frame);
             }
             if away <= BESIDE {
-                k.keep_sky(r, self.own_shaders, away);
+                k.keep_sky(r, k.shaders(self.own_shaders), away);
             }
         }
         let coming = r.pipelines.scheduler().counts();
@@ -2705,6 +2709,13 @@ impl Kind {
         row
     }
 
+    /// Which of its own shaders are made where the world makes these. A plainer file holds nothing that low graphics don't read, so what
+    /// is painted there is painted in high ones too: `cook unread`. And a zone may ask for its ground's: `Traits::ground_in_low`.
+    fn shaders(&self, own: Shaders) -> Shaders {
+        let own = if self.plain && own == Shaders::All { Shaders::Water } else { own };
+        if self.traits.ground_in_low { own.and_ground() } else { own }
+    }
+
     /// One whose file isn't open yet.
     fn shut((name, brief): (String, Brief)) -> Kind {
         Kind {
@@ -2714,6 +2725,7 @@ impl Kind {
             hero: None,
             is_open: false,
             is_bare: false,
+            plain: false,
             wears_own: None,
             facts: Facts {
                 head: brief.head,

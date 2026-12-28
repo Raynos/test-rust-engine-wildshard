@@ -780,12 +780,15 @@ pub fn files_for(made: String, low: bool, phone: bool) -> String {
     if low || phone { leaner(made) } else { made }
 }
 
-/// The address of a zone's own file. It has no sum in its name. A plainer one is there if its tables are.
+/// Whether a page that goes by these names takes a plainer file for this zone. It is there if its tables are.
+pub fn is_plain(made: &str, name: &str) -> bool {
+    beside(made, name, "tables").rsplit('/').next().is_some_and(|n| n.starts_with(LEAN))
+}
+
+/// The address of a zone's own file. It has no sum in its name.
 pub fn zone(made: &str, name: &str) -> String {
-    let tables = beside(made, name, "tables");
-    let lean = tables.rsplit('/').next().is_some_and(|n| n.starts_with(LEAN));
     let own = format!("./data/{name}.wshard");
-    if lean { own.replacen("/data/", &["/data/", LEAN].concat(), 1) } else { own }
+    if is_plain(made, name) { own.replacen("/data/", &["/data/", LEAN].concat(), 1) } else { own }
 }
 
 /// The same for what goes with the world file at this address.
@@ -926,9 +929,6 @@ mod tests {
         assert_eq!(of("?fbclid=low", true), low);
     }
 
-    fn makers_of(name: &str, phone: bool) -> u32 {
-        OnBrowser::of(name, phone, false).makers
-    }
     #[test]
     fn only_phones_in_low_graphics_hold_so_many_pictures() {
         let of = |query: &str, phone| {
@@ -940,6 +940,9 @@ mod tests {
         assert_eq!([of("?low=1&hold=0", true), of("?low=1&hold=30&density=1", true)], [(Some(0.0), 1.5), (Some(30.0), 1.0)]);
     }
 
+    fn makers_of(name: &str, phone: bool) -> u32 {
+        OnBrowser::of(name, phone, false).makers
+    }
     fn loaders_of(name: &str, less: bool) -> u32 {
         OnBrowser::of(name, false, less).loaders
     }
