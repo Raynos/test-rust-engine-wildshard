@@ -38,6 +38,8 @@ fn surface_${name}(p: PixelIn, m: MaterialRow, z: ZoneRow) -> Surface {
   let eye = p.pos + p.view * p.dist;
   let to = @side(p.origin, eye);
   let c = dot(to, p.nrm) * select(-1.0, 1.0, p.front);   // (the engine turns the normal of a back face)
+  // (the painted look, which the cook sees from 400 m: no card shines there, and one colour all over is nothing to cut its long strips for)
+  if (p.dist > 300.0) { return Surface(vec3f(0.0), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }
   // (a strip that is closed still covers a pixel here and there)
   if (@which(to) != @which(p.nrm) || ${elsewhere('eye')}) { return Surface(vec3f(0.0), 1.0, p.nrm, 1.0, vec3f(0.0), 0.0, 1.0); }
   let x = p.uv.x * sign(c) / (2.0 * p.extra.y) + .5;
@@ -75,7 +77,9 @@ export function shafts(w: { sea: Space; deep: Space }, bed: (x: number, z: numbe
   let s = 4321; const next = (): number => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
   const cards = Array.from({ length: 18 }, () => [next() * 64 - 32, next() * 64 - 32, next(), next()]);
   for (const kind of ['sea', 'deep'] as const) {
-    const { wide, top } = WAY[kind], deep = kind === 'deep', across = 64 * wide, most = deep ? 250 : 262, material = make(look(kind), {}, { alpha: 'add', fog: false, side: 'double' });
+    const { wide, top } = WAY[kind], deep = kind === 'deep', across = 64 * wide, most = deep ? 250 : 262, material = make(look(kind), {}, { alpha: 'add', fog: false, side: 'double', ownLight: true });
+    // (`ownLight`: a beam takes no light, so nothing is to be cut for it. Six of the cards had come out of the cook with up to 20,325 triangles:
+    // 527 pages in the Deep, a twelfth of what a phone has)
     // (`rounder`: near its middle a card's directions lie decimetres apart, and a coarser shape makes one of several. In the Deep the cards were gone from 100 m on)
     cards.forEach(([cx, cz, a, b], i) => {
       const places: Matrix4[] = [], first = -Math.ceil(300 / across + .5) * across;

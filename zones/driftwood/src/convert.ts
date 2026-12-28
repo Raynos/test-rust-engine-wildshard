@@ -131,6 +131,10 @@ const ROOTED = .03;
 const YARD = 60;
 /** The same of a wide sheet, such as the Deep's floor. */
 const TILE_ACROSS = 62.5;
+/** The Deep's ground lies in tiles, and a tile loads the less far the fewer lines a screen has and the lower its detail is: gone at 500 m, it came only from 93 m on in the
+ * iPhone form, at a detail of .55, and a rock spire with the ground behind it was missing. So those that close the view, by rising so many metres, load further. */
+const GROUND_LOADS = 900, CLOSES = 25;
+const closing = (g: BufferGeometry): Partial<Leaving> => { g.computeBoundingBox(); return g.boundingBox!.max.y - g.boundingBox!.min.y > CLOSES ? { gone: 500, thin: 400, loads: GROUND_LOADS } : {}; };
 /** How far the grounds nobody sees from afar may move where points go, in metres. */
 const SLIM = .08;
 /** The same for the islands' own ground. */
@@ -431,7 +435,7 @@ export function convert(room: Room, spaces: Record<Where, Space>, make: Maker, s
       const loose = list.some((o) => /^(buildings|shore|lift|cliff)/.test(o.name)), wide = !m.transparent && !ring && list.some((o) => /^(ground|roots)/.test(o.name)), { rest, blocks } = loose ? apart(g, YARD / 2) : { rest: g, blocks: [] }, all = [...wide ? tiles(rest, TILE_ACROSS, 1.5) : [rest], ...blocks].filter((p) => p.index!.count);
       // (from beside the zone the shoals are near when its middle is far, so what lies in the sea goes by its own middle: the water over it is closed by then)
       const own = where === 'sea' && !m.transparent && !ring && !list.some((o) => /^sea from below/.test(o.name));
-      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
+      const ones = all.map((p) => { if (own) { p.computeBoundingBox(); p.boundingBox!.getCenter(v); } else v.set(x, y, z); const one = new Mesh(p.translate(-v.x, -v.y, -v.z), m); one.name = `${where}: ${[...new Set(list.map((o) => o.name.replace(LOW, '')))].join(', ')}`; one.position.copy(v); far(one, 'none', own ? undefined : where === 'deep' && wide && /^ground/.test(list[0].name) ? { ...together(where, one.geometry), ...closing(one.geometry) } : together(where, one.geometry)); if (list.some((o) => /^(roots|sea from below|open sea floor|ceiling)/.test(o.name))) throwsShade(one, false); if (list.every((o) => SILENT.test(o.name))) castsShadow(one, false); if (list.every((o) => THROUGH.test(o.name))) open(one); return one; });
       let solid = false; for (const o of list) { const i = solids.indexOf(o); if (i >= 0) { solids.splice(i, 1); solid = true; } else if (solids.includes(o.parent as Object3D)) solid = true; o.removeFromParent(); } if (solid) solids.push(...ones); spaces[where].add(...ones);
     }
   }
