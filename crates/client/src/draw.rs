@@ -379,6 +379,8 @@ struct App {
     sun_edge: Option<u32>,
     /// `Params::frame`, or what `testMode` says instead.
     frames: bool,
+    /// Shafts of sun where a zone has them: `Params::has_shafts`.
+    shafts: bool,
     names: bool,
     /// Colours that a zone's own shader lacks: `View::show_missing` and `View::lose_near`.
     show_missing: bool,
@@ -500,6 +502,8 @@ impl App {
             self.sun = n("sun").map_or(self.params.sun, |s| s as u32);
             self.sun_edge = n("sunEdge").map(|e| e as u32).filter(|e| [1024, 2048, 4096].contains(e));
             self.frames = n("frame").map_or(self.params.frame, |f| f != 0.0);
+            // The same page with and without them, to find out what they cost. Where `Params::has_shafts` says no there are none.
+            self.shafts = self.params.has_shafts() && n("shafts").is_none_or(|s| s != 0.0);
             self.part = n("size").filter(|&s| s > 0.0).map(|s| s as f32);
             self.between = n("between").map_or(self.params.between, |b| b.clamp(0.0, 4.0) as u32);
             // The same: a place in one pass and in two, beside each other.
@@ -1656,7 +1660,7 @@ impl App {
             settle: self.still || world.as_deref().is_some_and(World::arrives),
             // 32 MB, or 8 for a card that has less room.
             sun_edge: self.sun_edge.unwrap_or(if small { 2048 } else { 4096 }),
-            shafts: world.as_deref().and_then(World::shafts),
+            shafts: world.as_deref().and_then(World::shafts).filter(|_| self.shafts),
             high: (world.as_deref())
                 .filter(|w| !self.walking && !w.stands_high())
                 .map_or(0.0, |w| w.surface(self.camera.at)),
@@ -2519,6 +2523,7 @@ async fn run(
         sun: params.sun,
         sun_edge: None,
         frames: params.frame,
+        shafts: params.has_shafts(),
         names: false,
         show_missing: false,
         lose_near: false,

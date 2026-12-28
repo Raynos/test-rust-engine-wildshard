@@ -221,6 +221,8 @@ pub struct Params {
     pub sun: u32,
     /// The picture gets darker towards its corners, in zones whose original does.
     pub frame: bool,
+    /// Shafts of sun, in zones whose original has them, if the address says something of them: `Params::has_shafts`.
+    pub shafts: Option<bool>,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
     /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone. Without a word
@@ -334,6 +336,7 @@ impl Default for Params {
             wide: 1.0,
             sun: 1,
             frame: true,
+            shafts: None,
             lacks: Lacks::default(),
             fresh: 0,
             makers: None,
@@ -361,6 +364,12 @@ const LOW_PAGES: u32 = 49_152;
 const SWITCHES: [&str; 4] = ["density", "sun", "bloom", "aa"];
 
 impl Params {
+    /// Whether anything is made and drawn for shafts of sun. Never in low graphics, and on phones only for who asks for it, until
+    /// their price is known there.
+    pub fn has_shafts(&self) -> bool {
+        !self.low && self.shafts.unwrap_or(!self.phone)
+    }
+
     pub fn sizes(&self, share: Share) -> gpu::rows::PoolSizes {
         let sizes = share.sizes();
         // Eight tiles lie side by side in each layer of their picture.
@@ -617,6 +626,7 @@ impl Params {
             "trunks" => self.trunks = between(value, 0, 1000)?,
             "passes" => self.passes = between(value, 0, 2)?,
             "frame" => self.frame = on()?,
+            "shafts" => self.shafts = Some(on()?),
             "looks" => self.looks = on()?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
@@ -987,6 +997,23 @@ mod tests {
         let mut p = Params::parse("?pages=12288&loaders=4&gently=0&makers=0").unwrap();
         p.on_machine(&iphone, true);
         assert_eq!((p.sizes(Share::named("iphone").unwrap()).pages, p.loaders, p.gently, p.makers), (12_288, Some(4), Some(false), Some(0)));
+    }
+
+    #[test]
+    fn low_graphics_have_no_shafts_of_sun_and_phones_none_unasked() {
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1";
+        let has = |query: &str, low, phone| {
+            let mut p = Params::on_page(query, low, "").unwrap();
+            if phone {
+                p.on_machine(iphone, true);
+            }
+            p.has_shafts()
+        };
+        let asked = |low, phone| ["", "?shafts=0", "?shafts=1"].map(|q| has(q, low, phone));
+        assert_eq!(asked(false, false), [true, false, true]);
+        assert_eq!(asked(false, true), [false, false, true]);
+        assert_eq!([asked(true, false), asked(true, true)], [[false; 3]; 2]);
+        assert!(!has("?low&shafts=1", false, false));
     }
 
     #[test]

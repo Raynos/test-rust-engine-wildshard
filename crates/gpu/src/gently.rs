@@ -55,6 +55,19 @@ impl Later {
     }
 }
 
+/// One that no picture waits for, made beside everything else. What goes wrong with it costs nobody a picture: it never comes.
+pub(crate) fn beside(order: Order<'static>) -> Later {
+    let to = Later::default();
+    let (there, (promise, _module)) = (to.clone(), (order.start)());
+    spawn_local(async move {
+        match JsFuture::from(promise).await {
+            Ok(p) => drop(there.0.set(p)),
+            Err(e) => post(&obj(&[("helper", format!("{} never comes: {}", order.name, message(&e)).into())])),
+        }
+    });
+    to
+}
+
 /// When one of them is made, if not all are made before anything else.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum When {

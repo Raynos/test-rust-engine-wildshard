@@ -43,5 +43,7 @@ the shafts in view.
 
 **Open.** The room moves the mist with the wind, by two sines; that is cheap and can come along. Its
 second pass, rays drawn from the bright spots towards the sun, is not part of this. It is there by
-itself: `zone.look({ shafts: 1.3 })`, crates/gpu/src/wgsl/shafts.wgsl. The haze's warm side alone
-left the cliffs and the falls green where the room has them golden.
+itself: `zone.look({ shafts: 1.3 })`, crates/gpu/src/wgsl/shafts.wgsl. What it needs is made only once
+somebody is in such a zone, and never in the low graphics. `?shafts=0` leaves it out, and on phones only
+`?shafts=1` has it, until its price is known there. The haze's warm side alone left the cliffs and the
+falls green where the room has them golden.
