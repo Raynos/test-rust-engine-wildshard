@@ -1,12 +1,23 @@
 # What has to be in this zone's cooked file. tools/whole/README.md says how it is read.
 space outside
+mover flock near
+mover flock far
+mover sails
 mover board-north
 mover board-south
 mover board-east
 mover board-west
 mover board-middle
-mover sails
-mover flock near
-mover flock far
 walk north-south | 0,-0.09,-246.03 0,-0.12,0 3,-0.08,40 -4,-0.1,110 3,-0.11,180 0,-0.05,240 0,-0.1,246.67
 walk west-east | -246.67,-0.1,0 -240,-0.07,0 -180,-0.03,-4 -105,-0.08,6 -45,-0.08,-2 45,-0.1,2 110,-0.07,-6 180,-0.1,5 240,-0.07,0 246.67,-0.06,0
+walk footpath from the tall grass to the green | -98,3.58,114 -86,1.38,98 -74,0.63,88 -60,0.33,80 -47,0.43,64 -38,-0.04,48 -29,-0.08,35 -19,-0.04,24 -13,-0.05,19
+walk from the green to the crossroads | -13,-0.05,19 -6,-0.02,10 0,-0.05,3
+walk footpath to the south-west | -98,3.58,114 -122,9.68,140 -158,3,172 -200,2.63,204 -209.32,3,212.33
+walk footpath to the north-west | -46,-0.11,-2 -72,2.25,-40 -84,4.06,-84 -130,2.25,-136 -186,2.94,-180 -223.05,1.82,-221.32
+walk footpath to the north-east | 58,-0.07,1 96,-0.92,-38 142,0.92,-96 149.66,2.65,-108.9
+walk footpath to the south-east | -1,-0.09,92 38,-1.21,118 98,-0.34,140 168,7.86,182 203.53,4.1,210.42
+walk from the footpath to the windmill | -84,4.06,-84 -96,6.41,-98 -104,6.99,-103
+place the crossroads | 2,-0.07,0 | outside
+place the green | -15,-0.02,9 | outside
+place north meadow | 8,-0.01,-74 | outside
+place south meadow | 24,0.07,74 | outside
