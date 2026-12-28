@@ -152,7 +152,6 @@ impl Traits {
         }
         Ok(all)
     }
-
 }
 
 impl Told {
