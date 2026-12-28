@@ -35,7 +35,7 @@
   /** So many zones the big map shows from left to right when it is first opened, but none smaller than so many CSS pixels. */
   const ACROSS = 7, SMALLEST = 110;
   const NEAREST = 1.7;                                       // CSS pixels for a metre, at most
-  const OVER = 25, STEP_DOWN = 2;                            // metres over what stands there, in the air and on foot
+  const OVER = 25, STEP_DOWN = 2, STEEP = 40;               // metres over what stands there, in the air and on foot; no fall onto or into more
   const NEVER_COMES = 60_000;
   const touch = matchMedia("(hover: none) and (pointer: coarse)").matches, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const PLAIN = { colour: "#4a5a60", wide: 0, roads: "", more: [], low: 0, step: 0, tops: "", stands: "" };
@@ -665,8 +665,12 @@
     const [px, pz] = [x - cell[0] * CELL, z - cell[1] * CELL].map((v) => clamp(v, -HALF + 1, HALF - 1)), turn = turnAt(...cell);
     const own = onFoot ? standAt(kind, turn, px, pz) : null;
     if (own) return [0, ...cell, ...own, me?.heading ?? 0, 0];
-    // A zone nobody has looked at from above may be as high as any.
-    return [0, ...cell, px, (factsOf(kind).tops ? topAt(kind, turn, px, pz) ?? 20 : 280) + OVER, pz, me?.heading ?? 0, -0.3];
+    // A zone nobody has looked at from above may be as high as any. All zones meet at height 0, and nobody is set down lower than over that:
+    // in a gorge as deep as Nine Dragon's one came out 160 m under the street and saw only walls. On foot, with no place to
+    // stand near by, one would fall into it or onto a cliff, and stands at the zone's own place instead.
+    const top = factsOf(kind).tops ? topAt(kind, turn, px, pz) ?? 20 : 280;
+    if (onFoot && Math.abs(top) > STEEP && spot) return [0, ...cell, ...spot];
+    return [0, ...cell, px, Math.max(0, top) + OVER, pz, me?.heading ?? 0, -0.3];
   }
   const press = (code) => { for (const type of ["keydown", "keyup"]) document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true })); };
   /** By way of the menu: behind the zone's still picture until it is all there. Then you go on as you were. */

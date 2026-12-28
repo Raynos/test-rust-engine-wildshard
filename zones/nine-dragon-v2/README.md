@@ -21,6 +21,11 @@ Why, how and in which order: [docs/nine-dragon.md](../../docs/nine-dragon.md).
 
 `NINE_NEAR="60 -9.7 250 124"` builds only the fronts and districts within 60 m of that place (V2's coordinates).
 
+## The map
+
+After each new `map.txt` run `node tools/street-map.ts`. It keeps only the standing places at the height of the start and
+the four gates. Without it a click on the map sets people down by the river, 187 m below, in every second square.
+
 ## The full list of things
 
 The commits hold the things of the Night Market quarter only: 517 of 5,817. The full list is 32 MB and is kept apart from
