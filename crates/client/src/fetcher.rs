@@ -20,6 +20,7 @@ use crate::hands::Hands;
 use crate::kept::{FRONT, Keeper, MOST};
 use crate::openings::{FAR_MOST, Openings};
 use crate::order::{Cutter, Fetch, Line, Piece, cell_of};
+use crate::spots::Spots;
 use crate::pause::{self, Pause};
 use crate::shelf::Id;
 use crate::stash::Stash;
@@ -28,7 +29,7 @@ use crate::tally::{Limit, Tally, Why};
 
 /// What a worker says to the fetcher, as the first thing in a list. A kind comes next.
 pub mod says {
-    /// Address, null, the pieces, and which of them the worker has in memory. Without
+    /// Address, where the zone's models stand (`Spots`) or null, the pieces, and which of them the worker has in memory. Without
     /// pieces the worker has the whole file already. Then perhaps a byte of the file and what begins there: the start
     /// of a piece, which came along with the front.
     pub const ADD: u32 = 0;
@@ -588,6 +589,8 @@ impl Fetcher {
                     let here: Vec<bool> = here.collect();
                     if line.pieces(kind).is_empty() {
                         line.add(kind, pieces, &here, self.places[kind].clone());
+                        let words = said.get(3).dyn_into::<Uint32Array>().ok();
+                        line.stands(kind, words.and_then(|w| Spots::from_words(&w.to_vec())));
                     } else {
                         line.found(kind, &here); // by a worker that took over
                     }

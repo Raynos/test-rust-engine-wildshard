@@ -24,6 +24,10 @@ one connection, and a small answer waits behind all that. For the same reason th
 present one: while something near is wanted, nothing goes ahead for a moment every ten seconds, and the next answer shows
 it. All have `no-store`. How long a whole first visit takes, old and new in turns: `tools/pages/nocache.ts`.
 
+What goes ahead comes by how soon somebody could need it. A piece of the land lies where it lies. A model may stand anywhere,
+so the loader that opens a zone tells the first one where all its copies are (`spots.rs`, from the zone's tables), and the
+nearest one counts. What rides on something, and what nobody has told of, counts as standing everywhere. Phones aren't told.
+
 **The drawing worker** starts in the `<head>`, before its code is there. The engine is compiled while it
 comes. The worker first says that it is there, and only then gets the engine. If its script doesn't come it
 is started twice more, and then the screen says so (Safari reports that without a word). It starts the

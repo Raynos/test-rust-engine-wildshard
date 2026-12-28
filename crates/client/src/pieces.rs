@@ -51,7 +51,7 @@ pub struct Pieces {
 }
 
 /// A ball round two balls.
-fn around(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+pub(crate) fn around(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     let d = [0, 1, 2].map(|k| b[k] - a[k]);
     let far = d.iter().map(|v| v * v).sum::<f32>().sqrt();
     if far + b[3] <= a[3] {
@@ -198,6 +198,26 @@ impl Pieces {
             true => Ok(self),
             false => Err("the parts of the file aren't in order".into()),
         }
+    }
+
+    /// Each piece that has something of a model in it, and the model's number, in the order of the pieces. Of a zone file only: a
+    /// shard's pieces are too large to stand anywhere in particular.
+    pub fn models(&self, start: &Start) -> Result<Vec<[u32; 2]>, String> {
+        let shard = &start.shard()?;
+        let mut out = Vec::new();
+        for p in start.today.iter().flat_map(|t| t.pieces()) {
+            let (Of::Group(g) | Of::Near(g)) = p.of else {
+                continue;
+            };
+            let model = shard.tables.groups.get(g).map_or(0, |g| g.model);
+            let piece = self.at(p.entry.offset, p.entry.len as usize);
+            if let Some((piece, _)) = piece.filter(|_| model != 0) {
+                out.push([piece as u32, model.into()]);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
     }
 
     /// How many of the first ones are segments of pages.

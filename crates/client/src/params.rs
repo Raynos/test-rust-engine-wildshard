@@ -129,6 +129,8 @@ pub struct Params {
     pub gap: Option<u32>,
     /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `loads_gently`.
     pub gently: Option<bool>,
+    /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
+    pub stands: bool,
     /// Until one can fly, only what that needs is asked for.
     pub only: bool,
     /// Until one can fly, so many times as much counts an outline that is wrong against the sky.
@@ -299,6 +301,7 @@ impl Default for Params {
             packs: None,
             gap: None,
             gently: None,
+            stands: true,
             only: false,
             sky: 1.0,
             shown: 7.5,
@@ -403,6 +406,12 @@ impl Params {
     pub fn swift_on(&self, share: Share) -> f32 {
         let less = self.low && has_few(share.sizes());
         self.swift.unwrap_or(if less { 0.5 } else { 1.0 })
+    }
+
+    /// Whether its loaders say where models stand. Not on a phone, which asks for the same in the same order as before, nor where
+    /// little is loaded ahead.
+    pub fn knows(&self) -> bool {
+        self.stands && !self.phone && self.gently != Some(true)
     }
 
     /// What goes by the machine and not by the graphics that are picked, except where the address has said it. `browser`: what
@@ -566,6 +575,7 @@ impl Params {
             "packs" => self.packs = Some(between(value, 1, 64)?),
             "gap" => self.gap = Some(between(value, 0, 64)?),
             "gently" => self.gently = Some(value != "0"),
+            "stands" => self.stands = on()?,
             "only" => self.only = on()?,
             "sky" => self.sky = between(value, 1.0, 4.0)?,
             "mist" => self.mist = between(value, 0.0, 10.0)?,
@@ -955,6 +965,14 @@ mod tests {
         };
         assert_eq!([rests("", &others[0], false), rests("?low=1", &others[0], false), rests("", &others[1], true)], [Some(10.0), Some(0.0), Some(0.0)]);
         assert_eq!([rests("?rests=0", &others[0], false), rests("?rests=10", &safari[3], false)], [Some(0.0), Some(10.0)], "the address goes before it");
+        // Phones, and whoever loads gently, ask for the same as before.
+        let knows = |query: &str, name: &str, phone| {
+            let mut p = Params::on_page(query, false, "").unwrap();
+            p.on_machine(name, phone);
+            p.knows()
+        };
+        assert_eq!([knows("", &others[0], false), knows("?low=1", &others[0], false), knows("", &safari[3], false)], [true; 3]);
+        assert_eq!([knows("?stands=1", &others[1], true), knows("?stands=0", &others[0], false), knows("?gently=1", &others[0], false)], [false; 3]);
         // The address goes before it.
         assert_eq!([Params::parse("").unwrap().makers, Params::parse("?makers=0").unwrap().makers], [None, Some(0)]);
     }

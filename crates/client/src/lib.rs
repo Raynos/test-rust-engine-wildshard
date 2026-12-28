@@ -85,6 +85,7 @@ pub mod shelf;
 pub mod shown;
 pub mod rest;
 pub mod skies;
+pub mod spots;
 pub mod steeds;
 #[cfg(target_arch = "wasm32")]
 pub mod stash;

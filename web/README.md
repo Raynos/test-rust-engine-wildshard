@@ -173,6 +173,8 @@ repeats what they say.
 | `gently`        | 0        | 1: at most 4 requests of 4 MB go ahead, and    |
 |                 |          | none beside what is wanted; in Safari's engine |
 |                 |          | 1 on phones, tablets and in low graphics       |
+| `stands`        | 1        | 0: what goes ahead counts a zone's models as   |
+|                 |          | standing everywhere in it. Phones always do    |
 | `pipelines`     | 48       | Draw lists, each with its own group            |
 | `shaders`       | 8        | Shaders in a group                             |
 | `ops`           | 150      | Rough length of each made-up shader            |

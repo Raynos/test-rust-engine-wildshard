@@ -46,6 +46,7 @@ use crate::pieces::{Ask, PACKS, PACKS_IN_MEMORY, Pieces, pages_of, unpacked, unp
 use crate::plan::Wrong;
 use crate::ready;
 use crate::shelf;
+use crate::spots::{Spots, clumps_in};
 use crate::stash::Stash;
 use crate::steps::{self, Steps, Watch, let_go, part_in, sleep, within};
 use crate::store::{self, Hash};
@@ -918,6 +919,8 @@ struct Opened {
     cached: bool,
     /// The start of a piece that came along with the front, and where in the file that is.
     ahead: Option<(u64, Vec<u8>)>,
+    /// Where its models stand, for the fetcher: `Spots::to_words`.
+    spots: Option<Vec<u32>>,
 }
 
 /// Milliseconds until plants that couldn't be had are asked for again.
@@ -1110,8 +1113,13 @@ async fn open_front(
             links
         }
     };
+    // The line has the pieces already if it was open before.
+    let tells = loader.stands && !loader.closing.borrow().was_open(kind as u32);
+    let models = tells.then(|| kept.pieces.models(&start)).transpose()?;
     let opened = Zone::from_start(start, Box::new(kept.clone()), links);
     let (zone, facts, codes) = opened.map_err(|e| format!("{url}: {e}"))?;
+    let clumps = clumps_in(&facts.costs);
+    let spots = models.zip(clumps).map(|(m, c)| Spots::of(c, &m).to_words());
     if let Some(bytes) = rest {
         let bare = Bare {
             kind,
@@ -1138,6 +1146,7 @@ async fn open_front(
         bytes,
         cached,
         ahead,
+        spots,
     })
 }
 
@@ -1185,6 +1194,7 @@ async fn open_whole(
             kept: None,
         },
         ahead: None,
+        spots: None,
         size: bytes,
         facts,
         codes,
@@ -1225,6 +1235,8 @@ pub struct Loader {
     in_pieces: Cell<bool>,
     /// How many bytes a piece has: see `Pieces::cut`.
     packs: Cell<u32>,
+    /// Tells the fetcher where models stand: `Params::stands`.
+    stands: bool,
     /// Those that are open here, by kind, and which of them to close.
     pub zones: RefCell<HashMap<usize, Held>>,
     closing: RefCell<Closing>,
@@ -1828,11 +1840,12 @@ impl Loader {
         };
         let has = |i| opened.held.kept.as_ref().is_some_and(|k| k.has(i));
         let here: Vec<u8> = (0..pieces.len()).map(|i| has(i) as u8).collect();
+        let spots = opened.spots.as_ref().map(|words| Uint32Array::from(&words[..]));
         let add = Array::of5(
             &says::ADD.into(),
             &(kind as u32).into(),
             &url.as_str().into(),
-            &JsValue::NULL,
+            &spots.into(),
             &pieces_out(pieces),
         );
         add.push(&Uint8Array::from(&here[..]));
@@ -2374,6 +2387,7 @@ pub async fn start(data: &JsValue) {
         closing: RefCell::default(),
         in_pieces: Cell::default(),
         packs: Cell::new(PACKS),
+        stands: get(data, "stands").is_truthy(),
         to_open: RefCell::default(),
         bare: RefCell::default(),
         bare_ones: RefCell::default(),

@@ -62,6 +62,8 @@ struct Start {
     packs: Option<u32>,
     gap: Option<u32>,
     gently: bool,
+    /// `Params::knows`.
+    stands: bool,
     shares: u32,
     /// Where they leave work for each other.
     board: JsValue,
@@ -95,6 +97,7 @@ impl Start {
             ("packs", self.packs.into()),
             ("gap", self.gap.into()),
             ("gently", self.gently.into()),
+            ("stands", self.stands.into()),
             ("share", share.into()),
             ("shares", self.shares.into()),
             ("steps", port.into()),
@@ -122,6 +125,7 @@ impl Loading {
             packs: p.packs,
             gap: p.gap,
             gently: p.gently.unwrap_or(false),
+            stands: p.knows(),
             shares,
             board: crate::jobs::board(shares),
             steps: steps.dyn_ref::<MessagePort>().map(split),

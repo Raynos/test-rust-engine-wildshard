@@ -20,6 +20,7 @@ use std::ops::Range;
 use gpu::rows::CELL_METRES;
 
 use crate::openings::FAR_MOST;
+use crate::spots::{Near, Spots};
 use crate::tally::{Limit, Why};
 
 /// Requests at once: for what is wanted, and for what is loaded ahead. Wanted pieces are small and
@@ -154,6 +155,8 @@ struct File {
     damaged: Vec<u8>,
     /// The middles of the places where the zone stands, in metres from where the flight began.
     places: Vec<[f32; 3]>,
+    /// Where its models stand. None: nobody has said, so they stand everywhere in it.
+    spots: Option<Spots>,
     /// After failures: how many in a row, and nothing is asked before this time.
     failed: usize,
     not_before: f64,
@@ -402,6 +405,11 @@ impl Line {
         };
     }
 
+    /// Where the models of a zone stand that was just added. The next `aim` knows.
+    pub fn stands(&mut self, zone: usize, spots: Option<Spots>) {
+        self.files[zone].spots = spots;
+    }
+
     /// The zone is being opened, or that failed. [`Line::add`] ends it too.
     pub fn opens(&mut self, zone: usize, opens: bool) {
         self.files[zone].opens = opens;
@@ -545,7 +553,10 @@ impl Line {
                 places.select_nth_unstable_by(NEAREST, |a, b| apart(a).total_cmp(&apart(b)));
                 places.truncate(NEAREST);
             }
+            let spots = f.spots.as_ref().filter(|_| is_around);
+            let mut told = spots.map(|s| s.near(eye, &places)).into_iter().flatten().peekable();
             for (i, p) in f.pieces.iter().enumerate() {
+                let told = told.next_if(|t| t.0 == i);
                 if !is_around && !p.first {
                     (f.fits[i], f.ahead[i]) = (false, f32::INFINITY);
                     continue;
@@ -556,7 +567,13 @@ impl Line {
                         .sum();
                     d.sqrt() - p.ball[3]
                 };
-                let near = places.iter().map(away).fold(f32::INFINITY, f32::min);
+                let near = match told {
+                    Some((_, near)) => near,
+                    None => Near {
+                        metres: places.iter().map(away).fold(f32::INFINITY, f32::min),
+                        size: 1.0,
+                    },
+                };
                 // The coarse looks of the zones around, then the rest of them, and then the coarse looks of
                 // the others, the nearest first.
                 let turn: u8 = match (is_around, p.first) {
@@ -566,7 +583,7 @@ impl Line {
                 };
                 f.ahead[i] = match turn {
                     0 => -p.error,
-                    1 => (near - REACH * p.error).max(0.0) / speed,
+                    1 => (near.metres - REACH * p.error).max(0.0) * near.size / speed,
                     _ => nearest,
                 };
                 // Of two that are needed at the same time, the coarser one comes first: without it the
@@ -2401,6 +2418,40 @@ mod tests {
             .filter(|&i| wanted(i))
             .for_each(|i| l.want(0, i, i as f32));
         l
+    }
+
+    #[test]
+    fn a_model_is_planned_by_its_nearest_copy() {
+        use stream::costs::Clump;
+        let at = |model: u32, x: f32, big: f32| Clump {
+            at: [x, 0.0, 0.0],
+            curve: model,
+            big,
+            ..Clump::default()
+        };
+        let planned = |told: bool, eye: f32| {
+            // Of models: they may stand anywhere within 3 km.
+            let piece = |i: u64| Piece {
+                at: 100 + i * 20 * KB as u64,
+                len: 20 * KB,
+                ball: [0.0, 0.0, 0.0, 3_000.0],
+                error: 0.1,
+                first: false,
+            };
+            let mut l = Line::new(1);
+            l.add(0, (0..4).map(piece).collect(), &[], vec![[0.0; 3]]);
+            let clumps = [at(1, 2_000.0, 0.0), at(2, 600.0, 0.0), at(3, 2_000.0, 2.0)];
+            // Nobody has said a word about the last one.
+            l.stands(0, told.then(|| Spots::of(&clumps, &[[0, 1], [1, 2], [2, 3]])));
+            l.set_room(1 << 30);
+            l.aim([eye, 0.0, 0.0], 100.0);
+            assert_eq!(l.order.len(), 4, "all of it comes, wherever it stands");
+            l.files[0].ahead.clone()
+        };
+        assert_eq!(planned(false, 0.0), [0.0; 4], "as before");
+        // A metre of error counts up to 1,000 m, and four times as far where the copy is four times as large.
+        assert_eq!(planned(true, 0.0), [19.0, 5.0, 16.0, 0.0]);
+        assert_eq!(planned(true, 2_000.0), [0.0, 13.0, 0.0, 0.0]);
     }
 
     #[test]
