@@ -1252,9 +1252,9 @@ impl Brain {
     }
 
     /// Is it still the first picture, or the first after a jump? Then nothing moves smoothly yet
-    /// that a large copy could disturb.
+    /// that a large copy could disturb. Nor does it where nobody sees it.
     pub(crate) fn opening(&self) -> bool {
-        self.settling && self.stats.seen_px.iter().any(|&px| px >= OPEN_PX)
+        self.unseen || self.settling && self.stats.seen_px.iter().any(|&px| px >= OPEN_PX)
     }
 
     pub(crate) fn copy_in(&mut self, bytes: u32) {

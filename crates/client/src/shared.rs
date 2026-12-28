@@ -55,6 +55,8 @@ pub enum In {
     /// On phones: goes up by one when the page is hidden, and by one when it is seen again. So while it is odd nothing goes to the
     /// card, and whoever finds it changed knows that the page was away, even if nobody ran meanwhile. See `gpu::device::is_hidden`.
     Hidden,
+    /// 1 while a still picture lies over the canvas, on the way to another place. Then no hand moves the camera, and what is missing comes at full width.
+    Unseen,
     Name,
     Count = In::Name as isize + MOST_LETTERS as isize,
 }

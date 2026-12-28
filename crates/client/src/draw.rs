@@ -689,6 +689,11 @@ impl App {
 
     fn fly(&mut self, raf: f64, dt: f32) {
         let input = self.shared.take_input();
+        let unseen = self.shared.load(In::Unseen) == 1;
+        if let Some(w) = &mut self.world {
+            w.is_unseen(unseen);
+        }
+        let input = if unseen { Input::default() } else { input };
         if self.playing.is_some() {
             return self.fly_route(raf);
         }
@@ -1344,7 +1349,9 @@ impl App {
         self.write_place();
         self.write_now(report.baked_lists);
         self.progress(start, all_ready);
-        self.answer(report.drawn, all_ready);
+        // Behind a still picture it is enough that the street stands.
+        let has_street = self.world.as_ref().is_some_and(World::has_street);
+        self.answer(report.drawn, all_ready || has_street);
         self.put(Now::Sent, self.sent as f64);
 
         let mut row = [0.0; frame::COLUMNS];

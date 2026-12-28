@@ -11,7 +11,11 @@
     .find((n) => n.startsWith(`${name}-`) && n.endsWith(`.${ending}`) && !n.slice(name.length + 1).includes("-")) ?? name + "." + ending;
   /** The one world, `data/world.wsworld`, which the engine opens by itself. */
   const WORLD = "world";
-  const POLL_MS = 200, SWAP_MS = 450, COVER_MOST_MS = 2500, COARSE_MOST_MS = 5000, GROUND_MOST_MS = 12_000, STEERS_MOST_MS = 30_000;
+  const POLL_MS = 200, SWAP_MS = 450, STEERS_MOST_MS = 30_000;
+  /** The picture of a journey stays no longer than this if there is ground to stand on. Without that no longer than the second after the last of it came. */
+  const TRIP_MOST_MS = 10_000, LAST_MS = 30_000;
+  /** So near by one goes without a picture in between: all of it is here already. That way takes no longer than the second number. */
+  const NEAR_M = 100, NEAR_MOST_MS = 2500, CELL_M = 562.5;
   /** `engine2.progress().way`. The third, 1, flies but stops at solid things. */
   const NOCLIP = 0, WALKING = 2, NOTE_MS = 1600, BACK_MOST_MS = 5 * 60_000;
   const DRIFT_S = 80, DRIFT_M = 7, DRIFT_STEPS = 40;
@@ -293,6 +297,9 @@
   root.dataset.mode = mode;
 
   const art = make("div", "art");
+  // Over the still picture on the way to another place: where one goes, and how much of it is still to come.
+  const tripName = make("b"), tripFill = make("i"), tripBar = make("div", "bar", tripFill), tripLeft = make("small"), trip = make("div", "trip", tripName, tripBar, tripLeft);
+  trip.setAttribute("role", "status");
   const tag = make("div", "tag", "Fly anywhere. The world never stops to load.");
   const playName = make("b", "", "Play"), playFact = make("small");
   const play = button("play", () => (mode === "paused" ? resume(true) : go()), playName, playFact);
@@ -353,7 +360,7 @@
   zones.classList.add("away");
   const choosesZones = () => !zones.hidden && !zones.classList.contains("away");
   const page = make("div", "page", make("div", "mark", "WILD", make("b", "", "SHARD")), tag, make("div", "middle", nav, board), zones);
-  root.append(art, make("div", "shade"), page);
+  root.append(art, make("div", "shade"), trip, page);
   // Neither reaches the engine: it turns the camera when the mouse is dragged anywhere on the page.
   root.addEventListener("mousemove", (e) => e.stopPropagation());
 
@@ -395,6 +402,9 @@
 
   /** Lays the still picture of a zone over all the others. */
   async function still(kind) {
+    set(tripName, kind ? nameOf(kind) : "");
+    set(tripLeft, "");
+    tripBar.hidden = true;
     if (art.lastChild?.dataset.kind === kind) return;
     const img = make("img");
     img.alt = "";
@@ -428,29 +438,27 @@
     if (other || !art.firstChild) void show();
   }
 
-  /** Sends the camera to a place and waits until it looks right there, but never long. While the world
-   *  is still arriving, the ground near by comes later than that. `soon`: only until one can fly there, as PLAY does with
-   *  the first view. The detail comes in flight. */
-  async function stand(pose, soon = false) {
+  /** Sends the camera to a place and waits until what stands there within 100 m is sharp, which the engine says: `World::has_street`. `near`: never long,
+   *  since somebody looks on. */
+  async function stand(pose, near = false) {
     atStart = false;
-    const mine = turn, most = whole() ? COVER_MOST_MS : COARSE_MOST_MS, settled = engine().pose(pose).then(() => true, () => true);
-    let coming = false, note = null, from = null;
-    const began = performance.now(), since = () => performance.now() - began;
-    // The engine says when the ground there is missing, and when it has come. If it never says so,
-    // the time alone decides.
-    while (mine === turn && mode !== "gone" && since() < (coming ? GROUND_MOST_MS : most)) {
+    const mine = turn, loading = window.loadingScreen, began = performance.now();
+    let was = -1, news = began, most = 0;
+    if (!near) engine().unseen?.(true);
+    const settled = engine().pose(pose).then(() => true, () => true);
+    while (mine === turn && mode !== "gone") {
       if (await Promise.race([settled, sleep(50)])) break;
-      const there = engine().canFly?.() ?? true;
-      if (!there) coming = true;
-      else if (coming) break;
-      if (coming && since() > most) note ??= say("The ground here is still arriving.");
-      if (!soon) continue;
-      // The engine has the camera there, and has drawn from there: what it says now is about that place.
-      const { cell, at, frames } = engine().progress(), isThere = there && cell[0] === pose[1] && cell[1] === pose[2] && Math.hypot(...at.map((x, i) => x - pose[3 + i])) < 1;
-      from = isThere ? from ?? frames : null;
-      if (isThere && frames - from >= 3) break;
+      const left = loading?.left?.() ?? 0, now = performance.now(), took = now - began;
+      if (took > (near ? NEAR_MOST_MS : TRIP_MOST_MS) && (near || (engine().canFly?.() ?? true))) break;
+      if (was !== (was = left)) news = now;
+      if (now - news > LAST_MS) break;
+      most = Math.max(most, left);
+      tripBar.hidden = !left;
+      tripFill.style.transform = `scaleX(${most ? 1 - left / most : 0})`;
+      set(tripLeft, left ? `${Math.max(1, Math.round(left / 1e6))} MB to come` : "");
     }
-    note?.remove();
+    // Whoever has gone elsewhere meanwhile has a picture of their own up.
+    if (mine === turn) engine().unseen?.(false);
   }
   /** Nothing to wait for: the engine drew this view before it let anybody fly. */
   const homeAlready = (kind) => atStart && isHome(kind) && isHome(here().kind);
@@ -473,6 +481,7 @@
 
   function setMode(next) {
     mode = root.dataset.mode = next;
+    if (next !== "arriving") engine()?.unseen?.(false);
     const open = next === "title" || next === "paused";
     root.hidden = ["flying", "touring", "measuring", "map"].includes(next);
     page.inert = !open;
@@ -554,9 +563,22 @@
     note.remove();
   }
 
+  /** Metres from the camera to a place. */
+  function awayTo([, x, z, ...at]) {
+    const now = engine()?.progress?.();
+    return now?.at ? Math.hypot(...now.at.map((v, i) => v - at[i] + (i === 0 ? now.cell[0] - x : i === 2 ? now.cell[1] - z : 0) * CELL_M)) : Infinity;
+  }
   /** Puts the camera into a zone, behind its still picture until the zone is all there. */
-  async function arrive(kind, from, pose = spot(kind, from), soon = false) {
+  async function arrive(kind, from, pose = spot(kind, from)) {
     const mine = ++turn;
+    if (entered && steers() && awayTo(pose) < NEAR_M) {
+      root.classList.add("live");
+      setMode("arriving");
+      engine().stop();
+      await stand(pose, true);
+      if (mine === turn) fly();
+      return;
+    }
     setMode("arriving");
     await still(kind);
     root.classList.remove("live");
@@ -564,7 +586,7 @@
     await untilItSteers();
     if (mine !== turn) return;
     engine().stop();
-    await stand(pose, soon);
+    await stand(pose);
     if (mine !== turn) return;
     root.classList.add("live");
     await fade();
@@ -1086,6 +1108,8 @@
     // "Downloading is paused" lies over the menu too, and has keys of its own.
     if (e.target.closest?.("#panels") || window.loadingScreen?.pausedKey?.(e)) return;
     if (mode === "map") return;
+    // Nobody steers what they can't see.
+    if (mode === "arriving") return void e.stopImmediatePropagation();
     if (mode === "measuring") {
       e.stopImmediatePropagation();
       if (e.code === "Escape") window.benchmark.stop();
@@ -1206,7 +1230,7 @@
    *  unless there is no zone any more: only then is it a journey, with the still picture over it. */
   async function goBack({ kind, pose, way, rides }) {
     const { cell, at } = engine().progress(), isThere = cell?.[0] === pose[1] && cell[1] === pose[2] && Math.hypot(...at.map((x, i) => x - pose[3 + i])) < 1;
-    if (isThere) fly(); else await arrive(kind ?? chosen, null, pose, true);
+    if (isThere) fly(); else await arrive(kind ?? chosen, null, pose);
     const now = engine().progress().way;
     if (mode !== "flying" || !(way >= 0) || way === now && !rides) return;
     const code = rides ? "KeyB" : way === WALKING ? "KeyF" : "KeyN";

@@ -104,6 +104,10 @@ const LATE_S: f32 = 0.5;
 const PATIENCE: [f64; 2] = [10_000.0, 30_000.0];
 /// Whoever has jumped may go on as soon as all is there within so many metres, whatever is missing further off.
 const NEAR_M: f32 = 30.0;
+/// The same behind a still picture, where nobody has to look on while the rest of the street comes.
+const UNSEEN_M: f32 = 100.0;
+/// And so many milliseconds after the jump it goes anyway, if there is ground to stand on. What is missing then is coarse.
+const UNSEEN_MOST: f64 = 10_000.0;
 /// Seconds without anything on its way before a view counts as complete.
 const CALM: f64 = 0.3;
 /// Milliseconds without anything missing in view before the loaders hear that the picture is sharp. While it gets there,
@@ -298,6 +302,9 @@ pub struct World {
     /// After a jump: whoever is here may go on, as all is there within `NEAR_M`. Not at the start of a visit: that waits
     /// for the whole view, `flown`.
     let_go: bool,
+    /// Something lies over the picture, and all is there within `UNSEEN_M` since the camera was put here.
+    unseen: bool,
+    street_here: bool,
     flown: bool,
     /// The camera has moved since it was put here.
     has_moved: bool,
@@ -727,6 +734,8 @@ impl World {
             frames_here: 0,
             fit_here: false,
             let_go: false,
+            unseen: false,
+            street_here: false,
             flown: false,
             has_moved: false,
             only: p.only,
@@ -949,6 +958,7 @@ impl World {
         self.last_at = None;
         (self.fit_here, self.frames_here, self.idle_for) = (false, 0, 0.0);
         self.let_go = false;
+        self.street_here = false;
         self.fill(r).await
     }
 
@@ -1667,6 +1677,8 @@ impl World {
             // From the first step on it is a flight like any other.
             || self.let_go && self.has_moved;
         self.let_go |= self.flown && !self.fit_here && looks && self.brain.stands_near(NEAR_M);
+        let waited = now_ms() - self.placed_at > UNSEEN_MOST && self.brain.stands_on_something();
+        self.street_here = self.unseen && (self.street_here || came && self.has_near_shaders(r) && (waited || self.brain.stands_near(UNSEEN_M)));
         self.flown |= self.fit_here;
         self.brain.flies(self.fit_here);
         self.fit_here
@@ -1729,6 +1741,16 @@ impl World {
         self.last_time - self.busy_at >= CALM && self.frames_here > 3 && r.can_draw() && self.has_shaders(r)
     }
 
+    /// Something lies over the picture, or no longer.
+    pub fn is_unseen(&mut self, is: bool) {
+        self.unseen = is;
+        self.brain.is_unseen(is);
+    }
+    /// Whether a still picture over this one may go: what lies further off gets sharp in flight. Never true without one. Ask it after `fit_to_fly`.
+    pub fn has_street(&self) -> bool {
+        self.street_here
+    }
+
     /// Is the picture still coming together after a jump? Nobody has seen this place yet.
     pub fn settles(&self) -> bool {
         !self.brain.is_settled()
@@ -1767,6 +1789,7 @@ impl World {
         self.frames_here = if jump { 0 } else { self.frames_here + 1 };
         self.fit_here &= !jump;
         self.let_go &= !jump;
+        self.street_here &= !jump;
         self.has_moved = !jump && (self.has_moved || step != glam::Vec3::ZERO);
         if jump {
             self.placed_at = now_ms();
@@ -2121,7 +2144,8 @@ impl World {
         };
         let time = (now - self.told_at) / 1000.0;
         // Each new stage is said at once: the other zones wait for the flight. So is that it stands still: PLAY waits for it.
-        if time < 0.5 && self.told_stage == stage && still <= self.told_still {
+        // And so is a jump: whoever waits there must not go by what was said of the place before.
+        if time < 0.5 && !self.jumped && self.told_stage == stage && still <= self.told_still {
             return;
         }
         (self.told_stage, self.told_still) = (stage, still);
