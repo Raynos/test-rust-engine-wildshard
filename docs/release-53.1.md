@@ -2,12 +2,13 @@
 
 Built and checked on 28 December 2026, not yet online.
 
-What Jake wished after playing [release 53](release-53.md): the keys on the screen, no half loaded world, one sky.
+What Jake wished after playing [release 53](release-53.md): the keys on the screen, no half loaded world round the start, one sky.
 
 ## New for players
 
-- **PLAY waits until everything is here** and the first view is sharp, on phones too. It can be pressed at once and then starts by itself. The
-  button for flying early is gone. Only when the download has stopped can one go in with what is there
+- **PLAY waits until everything around you is here** and the first view is sharp, on phones too. It can be pressed at once and then starts by
+  itself. The button for flying early is gone. Only when the download has stopped can one go in with what is there. Zones far off still come
+  when one gets near them, so from the Village most of Nine Dragon City does
 - **On computers the corner shows all numbers and every key again,** always those that count just now: flying, walking, swimming or riding.
   Settings, Corner: keys and numbers, FPS, or off
 - **One sky over the whole world.** Zones only tint it, so the sun and the clouds no longer jump at a border. Sky Reach has a sea of cloud below
