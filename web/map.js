@@ -666,7 +666,7 @@
     const own = onFoot ? standAt(kind, turn, px, pz) : null;
     if (own) return [0, ...cell, ...own, me?.heading ?? 0, 0];
     // A zone nobody has looked at from above may be as high as any. All zones meet at height 0, and nobody is set down lower than over that:
-    // in a gorge as deep as Nine Dragon's one came out 160 m under the street and saw only walls. On foot, with no place to
+    // in a gorge 190 m deep one came out 160 m under the street and saw only walls. On foot, with no place to
     // stand near by, one would fall into it or onto a cliff, and stands at the zone's own place instead.
     const top = factsOf(kind).tops ? topAt(kind, turn, px, pz) ?? 20 : 280;
     if (onFoot && Math.abs(top) > STEEP && spot) return [0, ...cell, ...spot];

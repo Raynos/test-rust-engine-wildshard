@@ -12,6 +12,7 @@ use format::solid::SLOT;
 use glam::Vec3;
 use physics::{Ask, Body, EYES, HORSE, Near, Rider, Touch, Walker, Wish};
 
+#[allow(dead_code)] // Nothing moves here.
 mod zone;
 
 /// Who goes: on foot or on the horse.
