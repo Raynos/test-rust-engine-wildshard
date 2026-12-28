@@ -1,7 +1,7 @@
 #!/bin/bash
 # Puts a built page and a world online with GitHub Pages. Only files that changed are uploaded.
 #
-#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--server] [--no-card] [--phone=<file>] [--jake='<day> <sentence>' --notes=<file>] [--gate=<program>] [--old=<folder>]     (default: dist out all)
+#   tools/pages/publish.sh [built page] [shard files] [world] [--try] [--people] [--server] [--no-card] [--phone=<file>] [--jake='<day> <sentence>' --notes=<file>] [--was=<release online>] [--gate=<program>] [--old=<folder>]     (default: dist out all)
 #
 # A page that was built for a server where people see each other (docs/people.md) only goes up with --people.
 # If its code or its list of heroes isn't the one of the page online, the server of now would turn it away (docs/network.md): then it
@@ -51,8 +51,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-try= people= newserver= card=1 gate= old= phone= jake= notes= rest=()
-for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --server ]; then newserver=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier}" != "$word" ]; then echo "--heavier is gone: only Jake's own word lets a heavier release through, see --jake in the head of this file."; exit 1; elif [ "${word#--phone=}" != "$word" ]; then phone=${word#--phone=}; elif [ "${word#--jake=}" != "$word" ]; then jake=${word#--jake=}; elif [ "${word#--notes=}" != "$word" ]; then notes=${word#--notes=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
+try= people= newserver= card=1 gate= old= phone= jake= notes= named= rest=()
+for word in "$@"; do if [ "$word" = --try ]; then try=1; elif [ "$word" = --people ]; then people=1; elif [ "$word" = --server ]; then newserver=1; elif [ "$word" = --no-card ]; then card=; elif [ "${word#--heavier}" != "$word" ]; then echo "--heavier is gone: only Jake's own word lets a heavier release through, see --jake in the head of this file."; exit 1; elif [ "${word#--phone=}" != "$word" ]; then phone=${word#--phone=}; elif [ "${word#--jake=}" != "$word" ]; then jake=${word#--jake=}; elif [ "${word#--notes=}" != "$word" ]; then notes=${word#--notes=}; elif [ "${word#--was=}" != "$word" ]; then named=${word#--was=}; elif [ "${word#--gate=}" != "$word" ]; then gate=${word#--gate=}; elif [ "${word#--old=}" != "$word" ]; then old=${word#--old=}; else rest+=("$word"); fi; done
 set -- ${rest[@]+"${rest[@]}"}
 if [ -n "$jake" ] && { [ -z "$notes" ] || [ ! -f "$notes" ]; }; then echo "--jake wants --notes=<the release's notes>: what Jake said goes into them."; exit 1; fi
 if [ -z "$try$card" ]; then echo "Not uploaded: with --no-card nobody knows whether this release is heavier or slower than the one online. It can only be tried that way."; exit 1; fi
@@ -342,6 +342,7 @@ no_worse() {
   done
   [ -z "$phone" ] || said+=("--phone=$phone")
   [ -z "$jake" ] || said+=("--jake=$jake")
+  [ -z "$named" ] || said+=("--was=$named")
   # Nothing is written into the notes by a mere trial.
   [ -z "$jake" ] || [ -n "$try" ] || said+=("--notes=$notes")
   node "$work/commit/tools/pages/worse.ts" "$kept" ${said[@]+"${said[@]}"} || {
