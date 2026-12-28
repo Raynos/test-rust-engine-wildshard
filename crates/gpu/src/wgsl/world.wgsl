@@ -50,6 +50,8 @@ struct MaterialRow { p: array<vec4f, 8>, tex: array<u32, 16> }
 // `space` is the first space of its zone, then baked sun and sky << 16 and << 24. Whole numbers in
 // `seed` say that a tree hasn't its full width yet: its rows are narrower, but not lower. `ws_copy_wide`.
 // The upper halves of `cell` say how much darker its place makes finished light: `ws_home`, `ws_dark`.
+// In a copy's `space`, above the number of its zone's first: a plant that `grow` made, and nothing that a file holds.
+const GROWN = 0x8000u;
 struct InstanceRow { r0: vec4f, r1: vec4f, r2: vec4f, tint: vec4f, cell: vec2i, space: u32, seed: f32 }
 // A cluster in one place that may be drawn. `cluster` is the word in the page pool where its
 // record starts. `material` has the weight of its detail << 16, 65535 being its own shape.

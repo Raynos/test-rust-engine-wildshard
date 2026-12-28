@@ -298,7 +298,7 @@ fn a_plant_names_its_zones_first_space_and_its_clusters_the_rest() {
         };
         for (i, p) in plants.iter().enumerate() {
             assert!(p.transform[5] > 0.0, "plant {i} of a field in space {space} isn't there");
-            assert_eq!(p.space, InstanceRow::space(FIRST, [255; 2]), "plant {i} of a field in space {space}");
+            assert_eq!(p.space, InstanceRow::space(FIRST, [255; 2]) | InstanceRow::GROWN, "plant {i} of a field in space {space}");
         }
     }
 }
