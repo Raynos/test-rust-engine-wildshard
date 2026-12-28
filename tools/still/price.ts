@@ -38,7 +38,10 @@ try {
   const theirs = () => { const own = family(spawnSync('/bin/ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout, process.pid); const m = new Map<string, number>(); for (const [id, u] of used(spawnSync('/usr/sbin/ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'AGXDeviceUserClient'], { encoding: 'utf8', maxBuffer: 64 << 20 }).stdout)) if (!own.has(u.pid) && u.name !== 'WindowServer') m.set(id, u.ms); return m; };
   const restless = new Set<string>();
   type Got = { nth: number; place: string; n: string; mode: string; all: number; calm: number; parts: number[]; clean: number; of: number; tri: number; mhz: number }; const got: Got[] = [];
-  const MINE = (process.env.ORDER ?? 'old,new,new,old,old,new').split(','); let nth = 0; for (const n of MINE) { nth++;
+  const MINE = (process.env.ORDER ?? 'old,new,new,old,old,new').split(','); let nth = 0;
+  // For worse.ts only what nobody disturbed counts, and only a place that came to rest. A load that was spoilt is made up for at the end, as long as there is time.
+  const good = (name: string, n: string) => got.filter((g) => g.place === name && g.n === n && g.clean >= 3 && !restless.has(`${name} ${g.nth}`)).map((g) => g.all), short = () => ['old', 'new'].filter((n) => NAMES.some((name) => good(name, n).length < 3));
+  for (let n; (n = MINE.shift() ?? (process.env.JSON_OUT ? short()[0] : undefined)); ) { nth++;
     if (Date.now() - t0 > Number(process.env.LAST ?? 240) * 1000) { console.log('no time for another load'); break; }
     await send('Page.navigate', { url: `${address[n]}?menu=0&world=world&ms=0&view=1&w=${W}&h=${H}&clock=1${process.env['Q_' + n.toUpperCase()] ?? ''}` });
     let state = ''; for (let i = 0; i < 400; i++) { await sleep(100); state = await ev('window.engine2?.state()').catch(() => ''); if (state === 'running' || state === 'error') break; } if (state !== 'running') throw new Error(`${n} does not run: ${state}`);
@@ -65,10 +68,9 @@ try {
   } }
   for (const name of NAMES) {
   const of = (n: string) => got.filter((g) => g.place === name && g.n === n && g.mode === 'as it is'), a = of('old'), b = of('new'), say = (x: number) => (x >= 0 ? '+' : '') + x.toFixed(2);
-  console.log(`${name}: new less old in pairs ${b.map((g, i) => (a[i] ? `${say(g.all - a[i]!.all)} (calm ${say(g.calm - a[i]!.calm)}${g.clean >= 3 && a[i]!.clean >= 3 ? '' : ', disturbed'})` : '')).join(' ')}`); if (!a.length || a.length !== b.length) bad++;
+  console.log(`${name}: new less old in pairs ${b.map((g, i) => (a[i] ? `${say(g.all - a[i]!.all)} (calm ${say(g.calm - a[i]!.calm)}${g.clean >= 3 && a[i]!.clean >= 3 ? '' : ', disturbed'})` : '')).join(' ')}`); if (!a.length || !b.length) bad++;
   }
-  // For worse.ts: only what nobody disturbed counts, and only a place that came to rest.
-  if (process.env.JSON_OUT) for (const name of NAMES) { const of = (n: string) => got.filter((g) => g.place === name && g.n === n && g.clean >= 3 && !restless.has(`${name} ${g.nth}`)).map((g) => g.all); if (of('old').length >= 3 && of('new').length >= 3) writeFileSync(join(process.env.JSON_OUT, `price-${name}.json`), JSON.stringify({ place: name, old: of('old'), new: of('new') })); else { console.log(`${name}: too few good loads, no number for worse.ts`); bad++; } }
+  if (process.env.JSON_OUT) for (const name of NAMES) if (short().length) { console.log(`${name}: too few good loads, no number for worse.ts`); bad++; } else writeFileSync(join(process.env.JSON_OUT, `price-${name}.json`), JSON.stringify({ place: name, old: good(name, 'old'), new: good(name, 'new') }));
   ws.close();
 } catch (e) { console.log('BROKE OFF', String(e).slice(0, 700)); bad++; }
 const w = await others(); if (w.length) console.log('others:', w.join('; ')); card.end();
