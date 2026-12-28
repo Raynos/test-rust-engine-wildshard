@@ -24,7 +24,7 @@ class Tiles {
   }
 }
 
-export function onePicture(sheet: Sheet, worn: readonly Worn[], levels: readonly Uint32Array[], keep: Keeps): { picture: Pixels; slopes: number; said: string[] } {
+export function onePicture(sheet: Sheet, worn: readonly Worn[], levels: readonly Uint32Array[], keep: Keeps): { picture: Pixels; slopes: number; /** So many rows are taken. */ foot: number; said: string[] } {
   const groups = [worn.filter((w) => w.part === 'skin'), worn.filter((w) => w.part !== 'skin')], skins = new Set(groups[0]!.flatMap((w) => [...w.index])), data = new Uint8Array(WIDE * WIDE * 4), said: string[] = [], uv = Float32Array.from(sheet.uv), of = (v: number): number => sheet.like.get(v) ?? v;
   const run = (list: readonly Worn[], mine: (v: number) => boolean, regionsOf: (w: Worn, X: number, Y: number) => Region[], more: boolean): { colours: Pixels; slopes: Pixels | null; uv: Float32Array; foot: number } => {
     const tiles = new Tiles(), slopes = new Tiles(), at = list.map((w) => { const i = tiles.add(w.from); if (more) slopes.add(w.more!); return i; }), regions: Region[] = [], place = new Map<number, [number, number, Pixels]>();
@@ -47,7 +47,7 @@ export function onePicture(sheet: Sheet, worn: readonly Worn[], levels: readonly
   data.set(skin.colours.data.subarray(0, skin.foot * WIDE * 4)); data.set(rest.colours.data.subarray(0, (WIDE - top) * WIDE * 4), top * WIDE * 4);
   for (let y = 0; y < low; y++) for (let x = 0; x < WIDE; x++) for (let k = 0; k < 4; k++) { let sum = 0, n = 0; for (let v = y / keep.slopes; v < (y + 1) / keep.slopes - 1e-6; v = Math.floor(v) + 1) { const share = Math.min(Math.floor(v) + 1, (y + 1) / keep.slopes) - v; sum += skin.slopes!.data[(Math.min(skin.foot - 1, Math.floor(v)) * WIDE + x) * 4 + k]! * share; n += share; } data[((skin.foot + y) * WIDE + x) * 4 + k] = Math.round(sum / n); }
   for (let v = 0; v < sheet.length; v++) { const s = skins.has(of(v)), from = s ? skin.uv : rest.uv; sheet.uv[v * 2] = from[v * 2]!; sheet.uv[v * 2 + 1] = from[v * 2 + 1]! + (s ? 0 : top / WIDE); }
-  return { picture: { data, width: WIDE, height: WIDE }, slopes: skin.foot / WIDE, said: [...said, `rows: ${skin.foot} of skin, ${low} of its slopes, ${rest.foot} of the rest, ${WIDE - top - rest.foot} free`] };
+  return { picture: { data, width: WIDE, height: WIDE }, slopes: skin.foot / WIDE, foot: top + rest.foot, said: [...said, `rows: ${skin.foot} of skin, ${low} of its slopes, ${rest.foot} of the rest, ${WIDE - top - rest.foot} free`] };
 }
 /** Whether a piece of cloth has a pattern: how far its dots are from what lies round them, by the strongest twentieth of them. */
 function patterned(p: Pixels, box: readonly [number, number, number, number]): boolean {

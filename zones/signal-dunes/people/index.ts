@@ -134,6 +134,8 @@ if (!camels.there) continue; const c = await herd.one(p.def.seed), plan = herd.p
 
   const mood = room.MOODS.golden, v3 = (v: number[], by = 1): string => `vec3f(${v.slice(0, 3).map((n) => (n * by).toFixed(5)).join(', ')})`;
   const light = `const SUN = ${v3(mood.sun, mood.sunIntensity)};\nconst AMB_SKY = ${v3(mood.ambSky)};\nconst AMB_GROUND = ${v3(mood.ambGround)};\nconst HORIZON = ${v3(mood.horizon)};\nconst ZENITH = ${v3(mood.zenith)};\n`;
+  // Room for the whole shadow of whoever reaches farther than others: the two guards, with what they hold up.
+  const wide: Record<string, number> = { 'kettle-guard-7': 1.3, 'ochre-guard-8': 1.3 }; for (const a of actors) if (wide[a.id]) forms[a.form]!.shadow = wide[a.id];
   return {
     zone: 'signal-dunes', skeletons, corners: sheet.done(), forms, looks: [[]], moves, actors, shading: light + readFileSync(new URL('look.wgsl', import.meta.url), 'utf8'), picture: pictureOf(room),
     // As `signal.css` there has it: paper, with a dark band for the name.

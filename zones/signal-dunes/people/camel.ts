@@ -8,7 +8,7 @@ import type { Room } from './town.ts';
 import { RATE, thinned, turned, type Bit } from './trace.ts';
 
 /** Whether they are in the file. They stay out until the people of the zone were looked at beside that game. */
-export const camels = { there: false };
+export const camels = { there: true };
 /** Triangles of one: close, in the middle twice, and far. */
 const MANY = [5600, 2900, 1450, 300] as const;
 /** The road's pace. */
@@ -38,7 +38,7 @@ export class Herd {
       const P = this.#sheet.position, S = this.#sheet.stuff, big = low.filter((_, i) => { const t = [0, 1, 2].map((k) => low[i - i % 3 + k]!); return t.every((c) => [0, 2, 5, 6].includes(Math.round(S[c * 3]! * 8)) && (P[c * 3 + 1]! < 2.45 || P[c * 3 + 2]! > 0.8)); }), legs = (c: number): boolean => P[c * 3 + 1]! < 1.1 || head(c);
       for (const [i, many] of MANY.entries()) levels.push(i === 3 ? await fewer(this.#sheet, big, many, legs, 2, true) : await fewer(this.#sheet, i === 0 ? near : i === 1 ? low : levels[1]!, many, head, [1.8, 1.8, 1.4][i]));
       if (this.#skeleton < 0) { this.#model = v; this.#skeleton = this.#skeletons.push(new Rig(v.mesh, v.root).joints((v.bones as { name: string }[]).map((b) => b.name))) - 1; } else v.root.removeFromParent();
-      form = this.#forms.push({ levels, until: [6, 14, 34], tall: 3.1, round: 2.1, shade: [70, 110], skeleton: this.#skeleton }) - 1; this.#bodies.set(g, form);
+      form = this.#forms.push({ levels, until: [6, 14, 34], tall: 3.1, round: 2.1, shade: [70, 110], shadow: 1.8, skeleton: this.#skeleton }) - 1; this.#bodies.set(g, form);
     }
     return { form, size, talks: this.#does('stands', 3) };
   }
