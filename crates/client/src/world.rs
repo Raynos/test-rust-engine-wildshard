@@ -63,7 +63,7 @@ use crate::report::{Parts, part};
 use crate::floors::{self, Floors, Worn};
 use crate::rooms::{News, Room, Rooms, Rows, Took, Want};
 use crate::heaven::{self, Air};
-use crate::skies::{Own, Skies, Sky};
+use crate::skies::{LENS_STARTS, Own, Skies, shares_from};
 use crate::steering;
 use crate::steps::group_name;
 use crate::waiting::{Call, REACH, Taken};
@@ -403,6 +403,8 @@ pub struct World {
     heaven: heaven::Sky,
     heaven_row: gpu::rows::Heaven,
     heaven_look: f32,
+    /// The zones round the camera and how much of the lens of each it has: `LENS_STARTS`.
+    lens_shares: [([i32; 2], f32); SKIES],
     floors: Floors,
     /// What the renderer gets of them.
     sky_views: [SkyView; SKIES],
@@ -682,6 +684,7 @@ impl World {
             heaven: Default::default(),
             heaven_row: Default::default(),
             heaven_look: 0.0,
+            lens_shares: Default::default(),
             floors: Floors::new(p),
             sky_views: Default::default(),
             to_sun: None,
@@ -1080,8 +1083,8 @@ impl World {
             if self.kinds[n].traits.looks.seen(0.0) == 1.0 {
                 continue;
             }
-            let is_it = |s: &&Sky| self.place_at.get(&s.cell).is_some_and(|&p| self.layout.places[p as usize].kind as usize == n);
-            let share = self.skies.shown.iter().filter(is_it).map(|s| s.share).sum();
+            let is_it = |s: &&([i32; 2], f32)| self.place_at.get(&s.0).is_some_and(|&p| self.layout.places[p as usize].kind as usize == n);
+            let share = self.lens_shares.iter().filter(is_it).map(|s| s.1).sum();
             let k = &mut self.kinds[n];
             let seen = k.traits.looks.seen(share);
             if seen == k.seen {
@@ -1408,7 +1411,9 @@ impl World {
         (self.to_sun, self.sun_share, self.stands_high, self.shafts) = (None, 0.0, false, None);
         let mut frames = [([0.0; 2], 0.0); SKIES];
         let mut wide = 0.0;
-        let mut lenses = [(None, 0.0); SKIES];
+        self.lens_shares = shares_from(LENS_STARTS, here, inside, |cell| kind_of(cell).is_some());
+        let lens = |(cell, share)| (kind_of(cell).and_then(|n| self.kinds[n as usize].traits.looks.lens()), share);
+        let lenses = self.lens_shares.map(lens);
         for (i, s) in self.skies.shown.iter().enumerate() {
             let Some(kind) = kind_of(s.cell).filter(|_| s.share > 0.0) else {
                 continue;
@@ -1446,7 +1451,6 @@ impl World {
             let frame = if self.frames { k.traits.looks.frame() } else { [0.0; 2] };
             frames[i] = (frame, s.share);
             wide += k.traits.looks.wide() * s.share;
-            lenses[i] = (k.traits.looks.lens(), s.share);
         }
         self.move_seen(r);
         r.set_skies(shaders);

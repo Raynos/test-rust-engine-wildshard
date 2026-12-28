@@ -10,6 +10,9 @@ use gpu::rows::CELL_METRES;
 
 /// Metres from a zone's centre to where the blend starts. It ends as far inside the next one.
 const STARTS: f32 = 250.0;
+/// The same for a zone's lens, and for how far the eye is open for who looks in from outside. It changes the light of the whole picture,
+/// so on the narrow strip of the road one would see it as a step: here it goes over in 300 m.
+pub const LENS_STARTS: f32 = 131.0;
 /// Seconds a sky needs to come or go at the least, for jumps and very fast flight.
 const LEAST: f32 = 0.3;
 /// The same for one that comes late, before everybody's eyes.
