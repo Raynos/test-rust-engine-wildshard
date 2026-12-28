@@ -14,6 +14,7 @@ import { cutAcross, endBehindWalls } from './src/edge.ts';
 import * as air from './shaders/air.ts';
 import { mistFloor, mistWalls } from './src/mist.ts';
 import { gatherMoving, gatherSmall } from './src/leave.ts';
+import { lookFromAfar, partByDistance } from './src/tiers.ts';
 import { coarser, land } from './src/slim.ts';
 import { boats } from './src/boats.ts';
 import { winds } from './src/winds.ts';
@@ -25,11 +26,12 @@ const SUN = [1, .25, -.185] as const;
 const light = (r: number, g: number, b: number): Color => new Color(r, g, b).multiplyScalar(Math.PI);
 
 export default defineZone({ slug: 'sky-reach', name: 'Sky Reach', seed: 4177, source: source.commit, ground: 0 }, (zone) => {
-  const room = buildRoom(Number(process.env.SKY_REACH_GRASS ?? 1)), world = new Group(), loops = new Map<Object3D, Loop>();
+  const grass = Number(process.env.SKY_REACH_GRASS ?? 1), afar = lookFromAfar(buildRoom(grass)), room = buildRoom(grass), world = new Group(), loops = new Map<Object3D, Loop>();
   // Movers first: they are found by their place in the room's own scene.
   applyMotions(room.scene, motions as unknown as Motions, (name, object, loop) => { loops.set(object, loop); zone.mover(name, moves(object), {
     seconds: loop.seconds, keys: loop.keys.map(([at, x, y, z, ...q]) => ({ at, position: [x, y, z] as const, rotation: new Quaternion(...q).normalize() })), ...(loop.spin ? { spin: loop.spin } : {}),
   }); });
+  const parted = partByDistance(room.scene, afar); if (process.env.SKY_REACH_TELL) console.log('the room\'s own distances, in triangles', parted);
   world.name = 'world';
   world.position.y = -ROAD;      // the room's roads run at y 250; the engine's run at 0
   world.add(...room.scene.children);

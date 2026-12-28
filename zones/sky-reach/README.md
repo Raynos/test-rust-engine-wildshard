@@ -40,6 +40,12 @@ Floating islands over a sea of clouds, from the clean room at the commit in `sou
 - Known blemishes: a hard straight edge in the shade on Harrowmere, a rectangular darker patch on Goatfell. The one sill
   that shared a plane with the east road's planks has moved back by 2 cm, like the other three.
 
+- **What ends at 500 m:** what the room itself stops drawing from 100 to 200 m on (`src/tiers.ts` asks a second room, seen from afar),
+  if it is no wider than a metre, and loose pieces under 1.6 m, ropes and rails (`src/leave.ts`). Of a crown the shoots stay that the
+  room shows from afar, and each tree has a crown of its own (`src/crowns.ts`), so that the cook can close it: before, no shell fitted
+  an orchard, and leaves were half of the zone's weight from 8 km on.
+- **Paths** live in the lawns' points. `land` in `src/slim.ts` keeps those that carry them; `tools/paths.ts` counts what is lost.
+
 Open, by worth:
 
 1. The islands' own shapes: 28% of the triangles at 2 km, 33% at 4 and 8 km. Each is one closed shell. It isn't their colour

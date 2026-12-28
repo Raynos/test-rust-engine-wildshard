@@ -56,6 +56,8 @@ export function simplified(g: BufferGeometry, error: number, keep: readonly stri
   return out;
 }
 
+/** How many metres of error a point is worth whose path or rock is wholly wrong. */
+const WEAR = .25;
 /** A solid shape with fewer triangles: nobody feels a few cm underfoot on a hillside. Unused points are dropped. */
 export function coarser(verts: Float32Array, index: Uint32Array, error: number): { verts: Float32Array; index: Uint32Array } {
   if (!SLIM || index.length < 600) return { verts, index };
@@ -66,15 +68,18 @@ export function coarser(verts: Float32Array, index: Uint32Array, error: number):
 
 /**
  * The islands: lawns keep their shape to `top` metres, since feet and plants stand on them, cliffs and undersides to `side`. The edges
- * between the two stay as they are, so nothing can open there.
+ * between the two stay as they are, so nothing can open there. `wears`: rock and path of each point, which the shader paints from. Without it a
+ * path over flat ground went with the points that carried it: half of all paths, and the one at the west gate.
  */
-export function land(verts: Float32Array, index: Uint32Array, top: number, side: number): Uint32Array {
+export function land(verts: Float32Array, index: Uint32Array, top: number, side: number, wears?: BufferAttribute): Uint32Array {
   const lawn: number[] = [], cliff: number[] = [];
   for (let i = 0; i < index.length; i += 3) {
     const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3], ux = verts[b] - verts[a], uy = verts[b + 1] - verts[a + 1], uz = verts[b + 2] - verts[a + 2], vx = verts[c] - verts[a], vy = verts[c + 1] - verts[a + 1], vz = verts[c + 2] - verts[a + 2];
     const y = uz * vx - ux * vz, size = Math.hypot(uy * vz - uz * vy, y, ux * vy - uy * vx); (y > .72 * size ? lawn : cliff).push(index[i], index[i + 1], index[i + 2]);
   }
   const less = (list: number[], error: number): Uint32Array => (list.length ? Simplifier.simplify(Uint32Array.from(list), verts, 3, 0, error, ['ErrorAbsolute', 'LockBorder'] as never)[0] : new Uint32Array(0));
-  const parts = [less(lawn, top), less(cliff, side)], out = new Uint32Array(parts.reduce((s, p) => s + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+  const worn = (list: number[]): Uint32Array => { if (!list.length || !wears) return less(list, top); const n = verts.length / 3, a = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 2] = wears.getX(i); a[i * 2 + 1] = wears.getY(i); }
+    return Simplifier.simplifyWithAttributes(Uint32Array.from(list), verts, 3, a, 2, [WEAR, WEAR], null, 0, top, ['ErrorAbsolute', 'LockBorder'] as never)[0]; };
+  const parts = [worn(lawn), less(cliff, side)], out = new Uint32Array(parts.reduce((s, p) => s + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
   return out;
 }
