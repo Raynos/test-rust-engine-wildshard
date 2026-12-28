@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { LAMPS, FIELDS, FILES, limits, SLUG, SPACES, TABLES, TEXTURE, THINGS, warnings, type HandedIn } from '../src/limits.ts';
+import { BESIDE } from '../src/hand-in.ts';
 import type { OpenPack } from '../src/read.ts';
 
 /** Only what `limits` looks at. */
@@ -79,6 +80,19 @@ test('meadows: how many, how fine, how dense, and all of their maps together', (
   assert.match(of(...Array(12).fill(field()))[0]!, /384, and 381 is the most, so 3 too many/);
   assert.match(of(...Array(33).fill(field({ w: 2, h: 2 })))[0]!, /^Fields of plants: 33/);
   assert.match(limits(parcel(), zone({ textures: [{ name: 'bark', w: 9000, h: 10 }] }))[0]!, /"bark" is 9000 x 10/);
+});
+
+test('who lives in the zone comes along, with their voices', () => {
+  const all = { 'mill.wslife': FILES.wslife, 'mill.wslite': FILES.wslite, 'mill.wsvoice': FILES.wsvoice, 'credits.txt': 300 };
+  assert.deepEqual(limits(parcel(all), zone()), []);
+  for (const e of ['wslife', 'wslite', 'wsvoice'] as const) assert.match(limits(parcel({ ...all, [`mill.${e}`]: FILES[e] + 1 }), zone()).join('\n'), new RegExp(`^mill\\.${e} has [\\d.]+ MB, and ${FILES[e] / 1e6}\\.0 MB is the most[^\n]*$`));
+  assert.match(limits(parcel({ 'mill.wslite': 9 }), zone()).join('\n'), /^mill\.wslite is there, and mill\.wslife isn't/);
+  assert.match(limits(parcel({ 'mill.wslife': 9, 'mill.wsvoice': 9, 'credits.txt': 0 }), zone()).join('\n'), /credits\.txt is empty, and mill\.wsvoice needs a source and a licence/);
+});
+
+test('every file that an archive can hold has a size, and the other way round', () => {
+  const [own, others] = [Object.keys(FILES).filter((k) => !k.includes('.')), ['m4a', 'wshero']];
+  assert.deepEqual(own.filter((k) => !others.includes(k)).sort(), [...BESIDE].sort());
 });
 
 test('a zone has no more loose things than the server keeps in step', () => {

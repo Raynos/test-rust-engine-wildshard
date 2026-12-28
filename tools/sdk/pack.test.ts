@@ -63,7 +63,7 @@ test('a stranger goes by the page, with the network closed', { skip }, async () 
       assert.deepEqual(foreign(join(kit, 'page')), []);
       assert.deepEqual(readdirSync(join(at, 'mill/menu')).sort(), ['above.webp', 'card.webp', 'wide.webp']);
       const { list, files } = openHandIn(readFileSync(join(at, 'out/mill-hand-in.tgz')));
-      assert.deepEqual([...files.keys()].sort(), ['credits.txt', 'menu/above.webp', 'menu/card.webp', 'menu/wide.webp', 'mill.map', 'mill.traits', 'mill.winds', 'mill.wshard', 'mill.wspack']);
+      assert.deepEqual([...files.keys()].sort(), ['credits.txt', 'menu/above.webp', 'menu/card.webp', 'menu/wide.webp', 'mill.map', 'mill.traits', 'mill.winds', 'mill.wshard', 'mill.wslife', 'mill.wslite', 'mill.wspack']);
       assert.equal(list.slug, 'mill');
     }
     // The zone's own list of what it needs installs as well.

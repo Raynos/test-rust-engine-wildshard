@@ -6,10 +6,10 @@ import type { OpenPack } from './read.ts';
 /** A file as it is handed in: its path from the parcel's root, with `/`, and its length in bytes. */
 export interface HandedIn { path: string; bytes: number }
 
-/** The most of each kind of file, in bytes. Chosen, not given by the engine: ours need 509, 70, 1.5 and 2 MB at most, and of the rest half of
- *  these or less. A zone is loaded while somebody flies towards it, so its file is what counts most. */
+/** The most of each kind of file, in bytes. Chosen, not given by the engine: ours need 509, 70, 1.5 and 2 MB at most, who lives there 4.4, the same
+ *  for phones 5.3, their voices 2.1, and of the rest half of these or less. A zone is loaded while somebody flies towards it, so its file is what counts most. */
 export const FILES = {
-  wspack: 800e6, wshard: 80e6, m4a: 3e6, wshero: 3e6,
+  wspack: 800e6, wshard: 80e6, m4a: 3e6, wshero: 3e6, wslife: 5e6, wslite: 6e6, wsvoice: 3e6,
   winds: 200e3, water: 200e3, loose: 200e3, carries: 200e3, traits: 20e3, map: 20e3,
   'menu/card.webp': 120e3, 'menu/wide.webp': 300e3, 'menu/above.webp': 200e3, 'credits.txt': 20e3,
 } as const;
@@ -40,13 +40,15 @@ const SMALLER: Record<Kind, string> = {
   wspack: 'Place copies of one shape instead of new shapes, and leave out numbers on points that no shader reads.',
   wshard: '`wshard inspect` lists what the pack holds. Triangles and points cost the most: place copies, and give fine detail to shaders.',
   m4a: 'Make the loop shorter, or save it with fewer bits a second.', wshero: 'Give the hero fewer triangles, fewer movements or a smaller picture.',
+  wslife: 'Let more people share a body, and give bodies fewer triangles, fewer movements or smaller pictures.', wslite: 'It is made from the .wslife: let more people share a body there, and give bodies fewer triangles.',
+  wsvoice: 'Let fewer lines be spoken, or say them shorter.',
   winds: 'Give streams fewer points.', water: 'Describe the water in coarser rows.', loose: 'Let fewer things be pushed over.', carries: 'Give what carries people a simpler solid shape.',
   traits: 'Say less in it: it holds a few short lines.', map: 'Make it again with the map tool.',
   'menu/card.webp': 'Save the picture smaller or with less quality.', 'menu/wide.webp': 'Save the picture smaller or with less quality.', 'menu/above.webp': 'Save the picture smaller or with less quality.',
   'credits.txt': 'Keep to names, works and licences.',
 };
 /** What always has a maker and a licence. */
-const MADE = /\.(m4a|wshero)$/;
+const MADE = /\.(m4a|wshero|wsvoice)$/;
 const NEEDED: [Kind, string][] = [
   ['wspack', '`wshard build` writes it.'], ['wshard', '`wshard build` writes it if it finds the cook.'], ['traits', '`wshard build` writes it.'],
   ['map', 'It is what the map draws: put `map.txt` into the zone\'s folder and build again.'],
@@ -81,12 +83,14 @@ export function limits(files: readonly HandedIn[], open: OpenPack, traits = '', 
     there.set(f.path, f);
     if (f.path === 'hand-in.json' || f.path.startsWith('cook/')) continue;
     const kind = kindOf(f.path, slug);
-    if (!kind) { out.push(`${f.path} is no file that a zone brings. Leave it out${/\.(wspack|wshard|winds|water|loose|carries|traits|map)$/.test(f.path) ? `, or build again: the zone's own files are called ${slug}` : ''}.`); continue; }
+    if (!kind) { out.push(`${f.path} is no file that a zone brings. Leave it out${/\.(wspack|wshard|winds|water|loose|carries|traits|map|wslife|wslite|wsvoice)$/.test(f.path) ? `, or build again: the zone's own files are called ${slug}` : ''}.`); continue; }
     kinds.add(kind);
     if (f.bytes === 0 && kind !== 'credits.txt') out.push(`${f.path} is empty. Make it again.`);
     else if (f.bytes > may(kind)) out.push(`${f.path} has ${size(f.bytes)}, and ${size(may(kind))} is the most, so it has to lose ${size(f.bytes - may(kind))}. ${SMALLER[kind]}`);
   }
   for (const [kind, how] of NEEDED) if (!kinds.has(kind)) out.push(`${kind.includes('/') ? kind : `${slug}.${kind}`} is missing. ${how}`);
+  // Both are made from the first, and nobody would ask for them alone.
+  for (const kind of ['wslite', 'wsvoice'] as const) if (kinds.has(kind) && !kinds.has('wslife')) out.push(`${slug}.${kind} is there, and ${slug}.wslife isn't, who lives in the zone. \`wshard life\` makes it, or leave both out.`);
   const made = [...there.keys()].filter((f) => MADE.test(f)), credits = there.get('credits.txt');
   if (made.length && !credits?.bytes) out.push(`credits.txt is ${credits ? 'empty' : 'missing'}, and ${made.join(', ')} ${made.length > 1 ? 'need' : 'needs'} a source and a licence there. Write a line for each, also for what you made yourself, such as: ${made[0]!.split('/').at(-1)}: "Name of the work" by its maker, https://where-it-is-from.example, CC BY 4.0.`);
   else if (credits?.bytes === 0) out.push('credits.txt is empty. Write whom the zone thanks, or leave the file out.');
