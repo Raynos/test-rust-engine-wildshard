@@ -1,7 +1,7 @@
 // Turns what the room built into what the engine can carry: the room's metres become the zone's, the light it kept in
 // volumes and lamp lists goes into the points, and every shape gets the shader that draws its stuff.
 import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type Material, type Object3D, type Texture } from 'three';
-import { apart, castsShadow, exact, far, kind, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
+import { apart, castsShadow, exact, far, kind, solid, surface, type Shader, type SurfaceMaterial } from '@engine2/sdk';
 import { MIDDLE } from '../shaders/common.ts';
 import * as land from '../shaders/land.ts';
 import * as things from '../shaders/things.ts';
@@ -296,6 +296,8 @@ export function convert(room: Room, world: Object3D, T: Record<string, Texture>)
     mesh.name = b.name; if (!b.casts) castsShadow(mesh, false); world.add(mesh); tell(b.plant ? 'plants' : 'copies of things', b.g.index!.count / 3, b.at.length);
     if (!b.plant && b.past < 1e8) far(mesh, 'none');
     if (b.plant) kind(mesh, /cottonwood|juniper|mesquite|willow/.test(b.name) ? 'tree' : 'plant'); else if (/stone|pebble/.test(b.name)) kind(mesh, 'rock');
+    // Pebbles of 8 cm. In the room nobody bumps into them; as solid things they wedged somebody who fell between a cliff's foot and those lying over it.
+    if (b.name === 'stones') solid(mesh, false);
   }
 
   function river(o: Mesh): void {
