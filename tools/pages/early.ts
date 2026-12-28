@@ -56,8 +56,12 @@ const REST = o.refuse ? 420 : 150;
  * (the night after, 200 Mbit/s, all of it within half a minute): 39.1 took 3,034, 2,899 and 2,934, release 40 took
  * 2,903, 2,978 and 2,621. Single visits scatter from there to 3,154, which release 40 took in a run of `publish.sh`,
  * so limits from one visit and from three were too tight. This one is the 3,154 and a tenth more.
- * In visits with half a turn, release 39 took 6,200 and more in the first minute alone, and GitHub Pages refused. */
-const REQUESTS: Record<string, [number, number]> = { chrome: [3200, 3150], safari: [3469, 1900] };
+ * In visits with half a turn, release 39 took 6,200 and more in the first minute alone, and GitHub Pages refused.
+ *
+ * Until 52.1, 5,000 in Chrome with a disk: the zones of release 52 are 486 MB and not 416, in more and smaller parts, and its visits took
+ * 4,711, 4,765 and 4,660, all of it in half a minute at 200 Mbit/s. That is below the 6,200 that GitHub Pages refused, and a page that is
+ * refused waits and asks again. 52.1 loads larger parts, and then this goes back to 3,200. */
+const REQUESTS: Record<string, [number, number]> = { chrome: [5000, 3150], safari: [3469, 1900] };
 const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright-core'), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..'), out = join(root, 'out/early'), work = temporary('early-');
 mkdirSync(out, { recursive: true });
