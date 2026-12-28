@@ -889,6 +889,8 @@ pub struct Brain {
     snap_until: f64,
     /// Since a jump, until all is there: nobody has seen this place yet, so quality needn't slide.
     pub(crate) settling: bool,
+    /// A still picture lies over this one, so a large copy disturbs nobody.
+    pub(crate) unseen: bool,
     /// Seconds that the camera has neither moved nor turned.
     pub(crate) rested_s: f32,
     /// Seconds in one place, turning or not.
@@ -1201,6 +1203,7 @@ impl Brain {
             rested_s: 0.0,
             stood_s: f32::MAX,
             settling: true,
+            unseen: false,
             landed: false,
             put_in: [0; 2],
             lacking: NONE,
@@ -1370,6 +1373,10 @@ impl Brain {
             (a.state == State::Live).then(|| a.shows(self.now, self.cfg.ease_s))
         };
         mips.into_iter().filter_map(shows).fold(0.0, f32::max)
+    }
+    /// Whether something lies over the picture. As long as it does, all that comes is copied as fast as after a jump, also once what is near is sharp.
+    pub fn is_unseen(&mut self, is: bool) {
+        self.unseen = is;
     }
     /// Has it finished with the last jump? From then on nothing changes at once any more.
     pub fn is_settled(&self) -> bool {

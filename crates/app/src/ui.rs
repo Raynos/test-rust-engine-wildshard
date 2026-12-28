@@ -28,8 +28,10 @@ use crate::talk::Talk;
 
 /// One picture fades into the next.
 const SWAP: Duration = Duration::from_millis(450);
-/// The still picture stays until the engine's own is all there and sharp. What never gets so holds nobody longer than this.
-const COVER_MOST: Duration = Duration::from_secs(30);
+/// The still picture stays until the engine's own is sharp within 100 m, and no longer than this if there is ground to stand on.
+const COVER_MOST: Duration = Duration::from_secs(10);
+/// And than this without.
+const GROUND_MOST: Duration = Duration::from_secs(30);
 /// If the ground there has yet to come, it says so after this.
 const GROUND_NOTE: Duration = Duration::from_millis(2500);
 /// A new engine may take longer.
@@ -869,6 +871,8 @@ impl Front {
 
     /// The next step on the way to a place.
     fn come(&mut self, s: &mut Scene, now: Instant) {
+        let covers = |a: &Arrival| a.step == Step::Come && a.pose.is_some();
+        s.engine.unseen(self.arrival.as_ref().is_some_and(covers));
         let Some(mut a) = self.arrival.take() else {
             return;
         };
@@ -878,6 +882,7 @@ impl Front {
                 if let Some(pose) = &a.pose {
                     self.drifts = false;
                     s.engine.stop();
+                    s.engine.unseen(true);
                     self.asked += 1;
                     a.id = self.asked;
                     s.engine.go(a.id, pose);
@@ -894,6 +899,7 @@ impl Front {
                 a.lacks |= !can;
                 let most = match a.pose {
                     None => START_MOST,
+                    Some(_) if !can => GROUND_MOST,
                     Some(_) => COVER_MOST,
                 };
                 if is_there || since >= most {
@@ -911,7 +917,7 @@ impl Front {
                     }
                     (a.step, a.since) = (Step::Uncover, now);
                 } else if a.lacks && since >= GROUND_NOTE && self.note.is_none() {
-                    self.say("The ground here is still arriving.", now + COVER_MOST);
+                    self.say("The ground here is still arriving.", now + GROUND_MOST);
                 }
             }
             Step::Uncover if since >= SWAP => {

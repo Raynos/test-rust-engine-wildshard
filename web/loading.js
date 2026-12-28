@@ -255,7 +255,7 @@
   const broken = new Map();
   let jobsSeen = 0, toldAt = 0, topRate = 0, frames = 0, lastFrame = 0, pause = 0, back = false, sentToCard = 0, ended = 0, corner = null, machine = "", saved = 0, flight = 0, silent = false;
   /** What of the world is still to come: `{missing, total, rate}`. Null where whole files are loaded first. */
-  let rest = null, restTold = false, restHeard = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
+  let rest = null, restTold = false, kindsKnown = false, cameWith = null, restRate = 0, restBroke = false;
   /** The speed that has held its own since `at`, within a quarter, and how often it was told. */
   let steady = { rate: 0, at: 0, times: 0, is: false };
   /** This visit downloaded more than the world needs: `{stopped, came, needed, text}`. While it is `stopped`
@@ -524,7 +524,7 @@
     rest(all) {
       if (!all.total) return onlyNeeded();
       stored(all);
-      [rest, restTold, restHeard] = [all, true, true];
+      [rest, restTold] = [all, true];
       news = clock();
       if (all.rate) grewAt = clock();         // bytes come, though perhaps none of those that are counted
       if (all.rate && !much?.stopped) goesAt(all.rate);
@@ -1761,14 +1761,8 @@
     const wait = whole ? 0 : left(clock());
     return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", prepares: !gone ? prepares(clock()) : ownLooks ? "Preparing the look" : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
-  /** The camera is about to be put somewhere else: what was said until now is about the old place. */
-  hear.goes = () => { restHeard = false; };
-  /** What the place needs that the camera was put to, by the same count as PLAY's. `left`: bytes still to come. The engine itself says when the picture
-   *  stands still. If the download has stopped, what is here has to do. */
-  hear.there = () => {
-    const left = (rest?.missing ?? 0) + (rest?.further ?? 0);
-    return { left, ready: !rest?.total || !!much?.stopped || (restHeard && !left && rest.stands !== false) };
-  };
+  /** Bytes still to come, around and further off. For the menu's journeys. */
+  hear.left = () => (rest?.missing ?? 0) + (rest?.further ?? 0);
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {
     if (early()) leave();

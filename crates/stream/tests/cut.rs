@@ -548,6 +548,25 @@ fn moving_things_never_stop_the_loading() {
     assert!(pages == 0 && matches!(stall, Stall::Uploads { .. }), "{pages} pages, {stall:?}");
 }
 
+/// While a still picture lies over the canvas nobody sees a large copy. So all comes at full width until the place stands, and the same is there then.
+#[test]
+fn a_place_that_nobody_sees_yet_stands_sooner() {
+    let world = small_world(3);
+    let arrive = |unseen: bool| {
+        let cfg = small();
+        let mut rig = Rig::new(cfg, Net::local(), &world, 3);
+        rig.brain.is_unseen(unseen);
+        let took = rig.settle(WorldPos::new(0, 0, [10.0, 30.0, 0.0]), 60.0);
+        rig.check().expect("whole");
+        let most = rig.brain.stats.copied_bytes;
+        assert!(most <= cfg.open_bytes + cfg.frame_bytes, "{most}");
+        (took, rig.brain.stats.copied_pages, rig.brain.stats.quality)
+    };
+    let (seen, unseen) = (arrive(false), arrive(true));
+    println!("seen {seen:?}, unseen {unseen:?}");
+    assert!(unseen.0 < seen.0 && unseen.2 == seen.2, "seen {seen:?}, unseen {unseen:?}");
+}
+
 #[test]
 fn a_dead_connection_is_reported_and_a_poor_one_is_not() {
     let world = small_world(1);
