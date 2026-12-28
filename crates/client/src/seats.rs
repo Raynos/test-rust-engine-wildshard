@@ -81,7 +81,7 @@ impl Seats {
         }
     }
     /// What to bring now, after all are drawn: one shape a picture at the most, the middle ones first.
-    pub fn next(&mut self) -> Option<Comes> {
+    pub fn next_up(&mut self) -> Option<Comes> {
         let mut out = None;
         for kind in [MIDDLE, FINE] {
             let (seats, wishes) = (&mut self.all[kind], &mut self.wishes[kind]);
@@ -129,7 +129,7 @@ mod tests {
         s.begin();
         wants.iter().for_each(|&(shape, off)| s.want(shape, off));
         drawn.iter().for_each(|&d| s.draws(d));
-        let c = s.next();
+        let c = s.next_up();
         if let Some(c) = c {
             s.came(c, true);
         }
@@ -178,7 +178,7 @@ mod tests {
         let mut s = Seats::of(vec![MIDDLE; 2], [1, 1]);
         s.begin();
         s.want(0, 1.0);
-        let c = s.next().unwrap();
+        let c = s.next_up().unwrap();
         s.came(c, false);
         assert!(s.is_ready(0) && !s.has(0));
         assert_eq!(picture(&mut s, &[(0, 1.0), (1, 9.0)], &[]).map(|c| c.shape), Some(1));

@@ -158,7 +158,7 @@ impl Actors {
     }
     /// The next shape that the card needs, after `show`. Say then whether it `came`.
     pub fn comes(&mut self) -> Option<Comes> {
-        self.seats.as_mut()?.next()
+        self.seats.as_mut()?.next_up()
     }
     pub fn came(&mut self, c: Comes, is_there: bool) {
         if let Some(s) = &mut self.seats {
