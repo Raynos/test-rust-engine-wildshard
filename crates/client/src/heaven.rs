@@ -9,14 +9,14 @@ use crate::brief::GRADE_WORDS;
 use glam::{Mat3, Vec3};
 use gpu::rows::{CELL_METRES, GRADE_SIDE, Heaven, ZoneRow};
 
-/// The trailer's sky, for the engine's curve: what its own film curve makes of `SKY` in zones/village/shaders/index.ts.
+/// The trailer's sky, for the engine's curve: what the film curve of the zone that it shows makes of `SKY` in that zone's shaders.
 const ZENITH: Vec3 = Vec3::new(0.053, 0.183, 0.567);
 const HORIZON: Vec3 = Vec3::new(0.335, 0.568, 0.939);
 const WARM: Vec3 = Vec3::new(1.25, 0.90, 0.50);
 const GLOW: Vec3 = Vec3::new(1.40, 1.02, 0.55);
 const LIT: Vec3 = Vec3::new(1.70, 1.37, 0.99);
 const SHADE: Vec3 = Vec3::new(0.313, 0.430, 0.666);
-/// The village's sunlight, with its exposure.
+/// That zone's sunlight, with its exposure.
 const SUNLIGHT: Vec3 = Vec3::new(3.6, 3.24, 2.66);
 /// How strongly what is over white glows round the sun.
 pub const GLOWS: f32 = 0.1;
@@ -48,7 +48,7 @@ pub struct Air {
     /// How much of what stands at the far side of the zone its haze hides.
     thick: f32,
     sun: Vec3,
-    /// How strong its sunlight is, against the village's, and of which colour.
+    /// How strong its sunlight is, against `SUNLIGHT`, and of which colour.
     strength: Vec3,
 }
 
