@@ -360,10 +360,8 @@ mod tests {
                         self.send(Way::Down(i), Says::Ask(kind, n));
                     }
                 }
-                (Way::Up(_), Says::Answer(n)) => {
-                    if self.book.answered((0, n)) == Answer::Awaited {
-                        *self.answers.entry(n).or_default() += 1;
-                    }
+                (Way::Up(_), Says::Answer(n)) if self.book.answered((0, n)) == Answer::Awaited => {
+                    *self.answers.entry(n).or_default() += 1;
                 }
                 _ => {}
             }
