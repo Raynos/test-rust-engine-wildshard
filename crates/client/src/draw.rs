@@ -210,6 +210,26 @@ fn fill(r: &mut Renderer, p: &Params, groups: &[Option<Handle>]) -> Result<u32, 
     let none = vec![gpu::rows::NONE; r.pools.sizes.pages as usize];
     r.pools.write_near_pages(0, &none);
     r.pools.write_live(0, &[0.0; 16]);
+/// What the renderer is set up with, at the start and whenever it opens again. The made-up picture has its pages at the first slots,
+/// so without a world they have to be there.
+fn setup_of(p: &Params, taken: &Taken, has_world: bool) -> Setup {
+    Setup {
+        sky_smaller: p.skies,
+        floors: p.floors,
+        between: p.between > 1,
+        passes: p.passes > 0 && taken.has_room_for_passes(),
+        lacks: p.lacks,
+        fresh: p.fresh,
+        sunless: p.phone,
+        low: p.low,
+        two_mips: p.mips > 1,
+        late: p.late > 0 && has_world,
+        refuses: p.late > LATE_AT_ONCE,
+        makers: p.makers.unwrap_or(0),
+        ..taken.setup(p.aa)
+    }
+}
+
     let moves = |_: usize, function: usize| crate::shadergen::moves(function);
     let s = scene::build(&mut ToPools(r), p.pipelines, &moves, p.props, 1);
     let lists: Vec<DrawList> = groups
@@ -2187,7 +2207,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     };
     // The made-up picture has its pages at the first slots, so they have to be there.
     let has_world = app.borrow().world.is_some();
-    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, two_mips: params.mips > 1, late: params.late > 0 && has_world, refuses: params.late > LATE_AT_ONCE, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { slept, ..setup_of(&params, &taken, has_world) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2325,7 +2345,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, two_mips: params.mips > 1, late: params.late > 0 && loading.is_some(), refuses: params.late > LATE_AT_ONCE, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
+        let setup = setup_of(&params, &taken, loading.is_some());
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {
