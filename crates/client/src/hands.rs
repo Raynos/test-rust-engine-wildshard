@@ -394,10 +394,16 @@ mod tests {
             self.send(Way::Down(0), Says::Way(i));
         }
 
-        /// `Loaders::has_died`. What it had said to the fetcher may still be heard until that one knows.
+        /// `Loaders::has_died`. The page hears of it behind all that this loader said to it, such as answers that it gave
+        /// for others. Where words can be lost these are, too. What it had said to the fetcher may still be heard until
+        /// that one knows. Not every one has a successor: `AGAIN`.
         fn dies(&mut self, i: usize) {
+            let last = self.ways.remove(&Way::Up(i)).unwrap_or_default();
+            if self.fault != Fault::LosesAndSeeks {
+                last.into_iter().for_each(|says| self.hear(Way::Up(i), says));
+            }
             self.page.ends(i);
-            let to_it = [Way::Down(i), Way::Up(i), Way::FromFetcher(i)];
+            let to_it = [Way::Down(i), Way::FromFetcher(i)];
             self.ways.retain(|w, _| !to_it.contains(w));
             self.waiting[i].clear();
             (self.works[i], self.hears[i]) = (false, false);
@@ -407,7 +413,9 @@ mod tests {
                     self.send(Way::Down(0), Says::Ask(kind, n));
                 }
             }
-            self.start_one(i);
+            if self.chance(3) > 0 {
+                self.start_one(i);
+            }
         }
 
         /// Whether this loader may not work on a kind: it is another's.
@@ -479,6 +487,12 @@ mod tests {
             }
             let way = full[self.chance(full.len())];
             let says = self.ways.get_mut(&way).unwrap().pop_front().unwrap();
+            self.hear(way, says);
+            true
+        }
+
+        /// What a message does where it comes to.
+        fn hear(&mut self, way: Way, says: Says) {
             match (way, says) {
                 (Way::Down(i), _) if !self.hears[i] => {} // it has no ears for that yet
                 (Way::Down(i), Says::Seek(n)) => {
@@ -546,7 +560,6 @@ mod tests {
                 (Way::Up(_), Says::Answer(n)) => self.is_answered(n),
                 _ => {}
             }
-            true
         }
 
         /// Asks, ends and starts at any time, and with `dies` one of those that are there dies now and then. Returns how
