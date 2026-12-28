@@ -438,11 +438,11 @@ mod tests {
     }
 
     /// Pages that come later go into every group that has any, and change nothing else. A crowd's has none: the first page with a
-    /// late pool stopped at that, at its start.
+    /// late pool stopped at that, at its start. The shafts of sun read none either, and are looked through all the same.
     #[test]
     fn late_pages_go_into_every_group_and_nowhere_else() {
         let (mut with, mut without) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-        for (name, code, painter, _) in everything().into_iter().filter(|e| e.3) {
+        for (name, code, painter, _) in everything().into_iter().filter(|e| e.3 || e.2 == Painter::Shafts) {
             let module = naga::front::wgsl::parse_str(&code).unwrap();
             for entry in module.entry_points.iter().filter(|e| painter.runs(&e.name)) {
                 // The world's group is always the first one. Binding 1 is something else in a painter's own.
@@ -465,7 +465,9 @@ mod tests {
                 }
             }
         }
-        assert!(without.contains("Crowd") && without.contains("Bodies"), "{without:?}");
+        for who in ["Crowd", "Bodies", "Shafts"] {
+            assert!(without.contains(who) && !with.contains(who), "{who} has pages: {with:?}");
+        }
         for who in ["World", "Hero", "HeroLight", "Heave", "CrowdSteps", "BodiesShade", "BodiesFalls", "Cut", "Cover", "CoverDraw", "Trunks"] {
             assert!(with.contains(who) && !without.contains(who), "{who} draws without the late pages: {with:?}");
         }
