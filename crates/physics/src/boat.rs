@@ -11,7 +11,7 @@ use glam::Vec3;
 use rapier3d::control::{CharacterLength::Absolute, KinematicCharacterController};
 use std::f32::consts::TAU;
 
-/// The Sandpiper of Driftwood.
+/// A small sailing boat, which floats.
 pub static BOAT: Mount = Mount {
     number: 6,
     // With all sails, and without.
@@ -38,7 +38,7 @@ pub static BOAT: Mount = Mount {
         above: 0.55,
         spars: &[],
     }),
-    // The way that the wind's streaks go on Driftwood's water (`zones/driftwood/shaders/water.ts`).
+    // The way that the wind's streaks go on the water of the zone that she comes from.
     sails: Some(Sails {
         blows: [0.8, 0.6],
         left: 0.55,

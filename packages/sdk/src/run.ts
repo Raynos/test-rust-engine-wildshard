@@ -30,7 +30,7 @@ export const reopen = ({ pack, data }: Lowering): OpenPack => openPack(Buffer.co
 /** Every fault the reader finds in a fresh build. */
 export const faultsOf = (built: Lowering): string[] => checkPack(reopen(built));
 
-/** The folder and the zone.ts in it, from a folder, a file or a slug such as `glowfen`. */
+/** The folder and the zone.ts in it, from a folder, a file or a slug such as `my-zone`. */
 export function findZone(name: string): { folder: string; file: string } {
   const home = dirname(fileURLToPath(import.meta.url));     // so a slug works from any folder
   for (const guess of [resolve(name), join(repoRoot(process.cwd()), 'zones', name), join(repoRoot(home), 'zones', name)]) {

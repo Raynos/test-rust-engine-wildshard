@@ -3,7 +3,7 @@
 import { Matrix4, Vector3, type BufferGeometry } from 'three';
 
 /** Rays to the sky from a point, metres off the surface, and how far shade reaches: the cook's own numbers. */
-export const RAYS = 48, LIFT = .02, SKY_REACH = 250, SUN_REACH = 2000;
+export const RAYS = 48, LIFT = .02, SKY_FAR = 250, SUN_REACH = 2000;
 /** Evenly spread directions, the same at every point. */
 export const SKY: readonly Vector3[] = Array.from({ length: RAYS }, (_, i) => { const y = 1 - (i + .5) * 2 / RAYS, r = Math.sqrt(1 - y * y); return new Vector3(r * Math.cos(i * 2.399963), y, r * Math.sin(i * 2.399963)); });
 /** Four rays in a narrow cone round the sun, whose edge makes shadows a little soft. */
@@ -22,7 +22,7 @@ export function sunAt(shades: Shades, spots: readonly Vector3[], n: Vector3, ray
 }
 /** The share of the sky, 0 to 1. */
 export function skyAt(shades: Shades, spots: readonly Vector3[], n: Vector3, p = new Vector3()): number {
-  let all = 0, open = 0; SKY.forEach((d, k) => { const w = d.dot(n); if (w <= .05) return; all += w; if (!shades.blocked(p.copy(spots[k % spots.length]).addScaledVector(n, LIFT), d, SKY_REACH, -1)) open += w; }); return all ? open / all : 1;
+  let all = 0, open = 0; SKY.forEach((d, k) => { const w = d.dot(n); if (w <= .05) return; all += w; if (!shades.blocked(p.copy(spots[k % spots.length]).addScaledVector(n, LIFT), d, SKY_FAR, -1)) open += w; }); return all ? open / all : 1;
 }
 
 

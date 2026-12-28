@@ -1,12 +1,12 @@
-//! Nothing in `crates/` and `web/` names a zone: not in a table, not in a file's name, not in a comment. What a zone
-//! needs of its own it says in its TypeScript, so that a stranger's zone gets the same as ours. Tests may name zones.
+//! Nothing in `crates/`, `web/` and `packages/` names a zone: not in a table, not in a file's name, not in a comment. What a
+//! zone needs of its own it says in its TypeScript, so that a stranger's zone gets the same as ours. Tests may name zones,
+//! and so may the guides in `packages/`, whose examples are ours.
 //!
-//! `no_zone_names.txt` lists what is still there from before, with how often. The list may only get shorter: a new name
-//! fails, and so does a number that is too high, until somebody writes the lower one.
-//! `cargo test -p format --test no_zone_names -- --nocapture` says where each one stands,
-//! and shows the list as it would be now.
+//! `no_zone_names.txt` lists the comments that may, each with its words: where a hero's or a mount's numbers come from. Code
+//! never may, listed or not. A new name fails, and so does a line in the list that is no longer there.
+//! `cargo test -p format --test no_zone_names -- --nocapture` shows the list as it would be now.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const LIST: &str = "crates/format/tests/no_zone_names.txt";
@@ -93,62 +93,73 @@ fn walk(folder: &Path, take: &mut impl FnMut(&Path)) {
     }
 }
 
-/// How often each file has a zone's name, its own name counted too, and a line for each place.
-fn found(root: &Path) -> (BTreeMap<String, usize>, Vec<String>) {
+/// Does what stands at `at` in this line belong to a comment? Each line of a long one begins with a star.
+fn is_comment(line: &str, at: usize) -> bool {
+    let before = &line[..at];
+    let slashes = before.match_indices("//").any(|(i, _)| !before[..i].ends_with(':'));
+    slashes || before.contains("<!--") || before.rfind("/*").is_some_and(|i| !before[i..].contains("*/")) || ["* ", "# "].iter().any(|s| line.trim_start().starts_with(s))
+}
+
+/// Where a zone is named: `file: the whole line`, and whether that is code. A file's own name counts as code.
+fn found(root: &Path) -> BTreeSet<(String, bool)> {
     let zones = zones(root);
     assert!(zones.len() > 1, "zones/ has no zones, so this test would find nothing");
-    let (mut all, mut lines) = (BTreeMap::new(), Vec::new());
-    for part in ["crates", "web"] {
+    let mut all = BTreeSet::new();
+    for part in ["crates", "web", "packages"] {
         walk(&root.join(part), &mut |path| {
             let file = path.strip_prefix(root).expect("inside").to_string_lossy().replace('\\', "/");
             let text = std::fs::read(path).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
             let text = without_tests(&text);
+            if part == "packages" && file.ends_with(".md") {
+                return;
+            }
             for name in &zones {
-                for _ in places(&file, name) {
-                    *all.entry(file.clone()).or_default() += 1;
-                    lines.push(format!("{file}: its own name"));
+                if !places(&file, name).is_empty() {
+                    all.insert((format!("{file}: its own name"), true));
                 }
                 for at in places(&text, name) {
-                    *all.entry(file.clone()).or_default() += 1;
-                    let line = text[..at].matches('\n').count() + 1;
-                    lines.push(format!("{file}:{line}: {}", name.join("-")));
+                    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+                    let line = text[start..].lines().next().unwrap_or_default();
+                    all.insert((format!("{file}: {}", line.trim()), !is_comment(line, at - start)));
                 }
             }
         });
     }
-    (all, lines)
+    all
 }
 
 #[test]
 fn nothing_in_the_engine_names_a_zone() {
     let root = root();
     let list = std::fs::read_to_string(root.join(LIST)).expect(LIST);
-    let entry = |line: &str| {
-        let (many, file) = line.split_once(' ')?;
-        Some((file.trim().to_string(), many.parse::<usize>().ok()?))
-    };
-    let listed = list.lines().filter(|l| !l.is_empty() && !l.starts_with('#'));
-    let allowed: BTreeMap<String, usize> = listed.map(|l| entry(l).unwrap_or_else(|| panic!("{LIST}: {l}"))).collect();
-    let (now, lines) = found(&root);
-    println!("\n{}", lines.join("\n"));
-    println!("The list as it would be now, {} names in {} files:", now.values().sum::<usize>(), now.len());
-    now.iter().for_each(|(file, many)| println!("  {many} {file}"));
+    let allowed: BTreeSet<&str> = list.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let now = found(&root);
+    println!("The list as it would be now:");
+    now.iter().filter(|l| !l.1).for_each(|(line, _)| println!("{line}"));
 
     let mut wrong = Vec::new();
-    for (file, many) in &now {
-        let may = allowed.get(file).copied().unwrap_or(0);
-        if *many > may {
-            wrong.push(format!("{file} names a zone {many} times, and {may} are listed. Let the zone say it in its zone.ts"));
-            wrong.extend(lines.iter().filter(|l| l.starts_with(&format!("{file}:"))).map(|l| format!("    {l}")));
+    for (line, is_code) in &now {
+        if *is_code {
+            wrong.push(format!("{line}\n    names a zone in code. Let the zone say it in its zone.ts"));
+        } else if !allowed.contains(&line[..]) {
+            wrong.push(format!("{line}\n    names a zone, and isn't in {LIST}"));
         }
     }
-    for (file, may) in &allowed {
-        let many = now.get(file).copied().unwrap_or(0);
-        if many < *may {
-            wrong.push(format!("{file}: {many} are left of {may}. Write that into {LIST}, so that none comes back"));
-        }
-    }
+    let gone = allowed.iter().filter(|l| !now.contains(&(l.to_string(), false)));
+    wrong.extend(gone.map(|l| format!("{l}\n    isn't there any more. Take it out of {LIST}")));
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+#[test]
+fn a_comment_is_told_from_code() {
+    let is = |line: &str| is_comment(line, line.find("glowfen").unwrap());
+    for line in ["// as in glowfen", "    a(); // glowfen", "/** glowfen */", " * glowfen", "<!-- glowfen -->", "# glowfen", "a(/* glowfen */);"] {
+        assert!(is(line), "{line}");
+    }
+    // A real rule in place of a comment that is listed.
+    for line in ["if zone == \"glowfen\" {", "x(\"glowfen\"); // odd", "/* odd */ x(\"glowfen\")", "fetch(\"https://glowfen\")", "*x = glowfen;", "#[path = \"glowfen\"]"] {
+        assert!(!is(line), "{line}");
+    }
 }
 
 #[test]

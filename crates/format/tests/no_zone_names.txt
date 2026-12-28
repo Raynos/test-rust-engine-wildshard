@@ -1,4 +1,24 @@
-# How often each file still names a zone, its own name counted too. This list only gets shorter: see no_zone_names.rs.
-1 crates/gpu/src/wgsl/small_sky.wgsl
-3 crates/physics/src/boat.rs
-2 crates/stream/src/bin/jumps.rs
+# Comments that may name a zone: where the numbers of a hero or a mount come from. Code never may: see no_zone_names.rs.
+packages/sdk/heroes/boar-paint.ts: /** One channel of Mossgate's noise, which repeats (its src/world/maps.ts). `per`: waves across it. */
+packages/sdk/heroes/boar-paint.ts: // What Mossgate's shader draws on a boar: an uneven wash, and short pen strokes down the coat, in patches with bare
+packages/sdk/heroes/boar.ts: //   node packages/sdk/src/cli.ts hero boar --room <Mossgate's folder>
+packages/sdk/heroes/boar.ts: // The riding boar of Mossgate, a mount for every hero: `out/heroes/boar.wshero`. He stands, walks, trots, gallops,
+packages/sdk/heroes/boat.ts: //   node packages/sdk/src/cli.ts hero boat --room <Driftwood's folder>
+packages/sdk/heroes/boat.ts: // The Sandpiper, the small sailing boat of Driftwood, a mount for every hero: `out/heroes/boat.wshero`. Its feet are the
+packages/sdk/heroes/camel-paint.ts: // The camel's colours at one place of its resting body. Signal Dunes has no picture of it: its shader works each pixel
+packages/sdk/heroes/camel.ts: //   node packages/sdk/src/cli.ts hero camel --room <Signal Dunes' folder>
+packages/sdk/heroes/camel.ts: // The riding camel of Signal Dunes, a mount for every hero: `out/heroes/camel.wshero`. It stands, walks, paces at two
+packages/sdk/heroes/elk-paint.ts: // What Pine Hollow's shader makes of a groomed coat: darker and lighter in hand-wide patches, with fine hair in it (the
+packages/sdk/heroes/elk.ts: //   node packages/sdk/src/cli.ts hero elk --room <Pine Hollow's folder>
+packages/sdk/heroes/elk.ts: // The canopy elk of Pine Hollow, a mount for every hero: `out/heroes/elk.wshero`. He stands, walks, trots, canters,
+packages/sdk/heroes/horse.ts: //   node packages/sdk/src/cli.ts hero horse --room <Nalati's folder>
+packages/sdk/heroes/horse.ts: // The horse of Nalati, a mount for every hero: `out/heroes/horse.wshero`. A hero file like the others, so the same
+packages/sdk/heroes/manta.ts: //   node packages/sdk/src/cli.ts hero manta --room <Driftwood's folder>
+packages/sdk/heroes/manta.ts: // Skimmer, the manta of Driftwood, a mount for every hero under water: `out/heroes/manta.wshero`. Its feet are the middle of
+packages/sdk/heroes/ship.ts: //   node packages/sdk/src/cli.ts hero ship --room <Sky Reach's folder>
+packages/sdk/heroes/ship.ts: // The Kestrel, the windskiff of Sky Reach, a mount for every hero: `out/heroes/ship.wshero`. Its feet are the middle of the
+packages/sdk/heroes/spirit.ts: //   node packages/sdk/src/cli.ts hero spirit --like zones/cratefall/heroes/rook.ts --room <Cratefall's folder> --also <Sky Reach's folder> \
+packages/sdk/src/hero-board.ts: // Sky Reach's angles (its humanoid.ts, "side-on surf stance"), each from the bone before it. All its bones rest along the axes.
+packages/sdk/src/hero-board.ts: // The hoverboard under Rook: the first one of Sky Reach, made by that game's own code, and how one stands on it.
+packages/sdk/src/hero-cloth.ts: // The drifter's picture. Brasscap has none of her clothes: its shader mixes them from a colour a corner, a weave and
+packages/sdk/src/hero-walk.ts: // Mossgate swings the legs from the hip by a sine, a stride of 6 m on legs of half a metre, so there the feet glide.

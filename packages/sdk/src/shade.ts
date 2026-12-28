@@ -6,7 +6,7 @@ import { castsShadow, marksOf, offsetOfLight, solid, takesShade, throwsShade, ki
 import { ZoneError } from './errors.ts';
 import { leavesOf } from './leaves.ts';
 import type { SunOffset } from './pack.ts';
-import { LIFT, Shades, SKY as sky, SKY_REACH, SUN_REACH, skyAt, startOf, sunAt, sunRays, type Start } from './rays.ts';
+import { LIFT, Shades, SKY as sky, SKY_FAR, SUN_REACH, skyAt, startOf, sunAt, sunRays, type Start } from './rays.ts';
 
 export interface ShadeOptions {
   /** Which copies to look at. All that stay where they are, if left out. */
@@ -83,7 +83,7 @@ export function keepShade(space: Space, { only, carries, weldedAs, share = .12, 
   const many: { mesh: InstancedMesh; first: number; marks: Marks }[] = [], one = new Matrix4();
   const { shades, sun, start, power, ambient, full } = standing(space, (mesh, first, marks) => { if (!only || only(mesh)) many.push({ mesh, first, marks }); });
   if (!(full > 0)) return report;
-  const open = (p: Vector3, n: Vector3, but: number, above = false): number => { let all = 0, seen = 0; for (const d of sky) { const w = d.dot(n); if (w > .05 && !(above && d.y < .1)) { all += w; if (!shades.blocked(p, d, SKY_REACH, but)) seen += w; } } return all ? seen / all : 1; };
+  const open = (p: Vector3, n: Vector3, but: number, above = false): number => { let all = 0, seen = 0; for (const d of sky) { const w = d.dot(n); if (w > .05 && !(above && d.y < .1)) { all += w; if (!shades.blocked(p, d, SKY_FAR, but)) seen += w; } } return all ? seen / all : 1; };
   const p = new Vector3(), q = new Vector3(), n = new Vector3(), up = new Vector3(0, 1, 0), turn = new Matrix4();
   for (const { mesh, first, marks } of many) {
     const name = mesh.name || mesh.geometry.name || 'copies', told = (report.of[name] ??= { copies: 0, welded: 0, off: [] }), all = spread(mesh.geometry), alone = !!carries?.(mesh), weld: number[] = [];

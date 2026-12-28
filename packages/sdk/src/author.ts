@@ -462,7 +462,7 @@ export class Zone extends Space {
   /** The shaders that the ground wears, by name. The low graphics paint everything plainly, and for these floors they make one picture of what the shader
    *  draws and lay it there in its place: one stands on the ground and sees it from a metre and a half. `wshard check` says if a shader sounds like ground and isn't named. */
   underfoot(...shaders: string[]): void { this.traits.underfoot(...shaders); }
-  /** How one says that somebody is there: "in the village". Without it, "in" and the zone's name. */
+  /** How one says that somebody is there: "on the island". Without it, "in" and the zone's name. */
   inside(words: string): void { this.traits.inside(words); }
   /** How the engine finishes the zone's light and picture: shade, live shadows of the sun, dark corners, glow. `wshard traits` writes it, without a cook. */
   look(options: LookOptions): void { this.traits.look(options, false); }
