@@ -2,8 +2,11 @@
 
 What the map (`web/map.js`) shows of a zone is made here, once, from the zone's own file, and needs no graphics card:
 
-    cargo run --release -p format --example above -- out/above <shard files>/*.wshard
+    cargo run --release -p format --example above -- out/above <large files>/*.wshard
     node tools/map/pictures.ts out/above
+
+It reads the file as `cook` writes it (`<zone>.large.wshard`), before `cook renew` packs it for the page; a packed one ends
+with "Version". The file's name has to be the zone's.
 
 The first line looks at each zone from straight above and writes what it sees in columns of 27 cm: colour, slope,
 height, light. The second gives it sun from the north-west with real shadows, and writes
