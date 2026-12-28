@@ -396,7 +396,7 @@ bounds that may pass 250 m. `crates/format` owns the exact layout and writes it 
 | --- | ---: |
 | Page | 16,384 bytes |
 | Page pool, laptop | 49,152 slots; fail above 41,779 |
-| Texture tile pool | 13,312 slots |
+| Texture tile pool, laptop | 16,384 slots; fail above 13,926 |
 | Always-loaded records | 40 MiB |
 | Cluster | up to 64 points, 96 triangles |
 | Detail tiers | T0 to T9; error doubles from 1/64 m |

@@ -780,7 +780,7 @@ mod tests {
         assert!(Params::parse("?low=2").is_err());
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
-        assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [13_312, 6_656, 13_312]);
+        assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [16_384, 8_192, 16_384]);
         // But a phone needs its whole pool.
         assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1", "phone"), tiles("?low=1", "small")], [6_144; 4]);
         assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
@@ -858,8 +858,8 @@ mod tests {
         }
         // All others have what they had.
         let full = (Some(4), Some(false), Some(0));
-        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 13_312, 4), full));
-        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 6_656, 1), (Some(1), Some(true), Some(0))));
+        assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 16_384, 4), full));
+        assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 8_192, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
         assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 6_144, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.

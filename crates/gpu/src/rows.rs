@@ -623,8 +623,8 @@ impl PoolSizes {
     /// The numbers in architecture.md section 7.
     pub const LAPTOP: PoolSizes = PoolSizes {
         pages: 49_152,
-        // The ten zones ask for 10,700 at most at 2,234 rows, and 85 % of these is 11,315.
-        tiles: 13_312,
+        // In fast flight at 2,234 rows release 52's zones ask for up to 12,851 at once, and 85 % of these is 13,926.
+        tiles: 16_384,
         // 7 MiB. Any two zones have to fit side by side, and `tables check` counts them.
         numbers: 448,
         placed: 393_216,

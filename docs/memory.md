@@ -24,6 +24,9 @@ by the size of its regions in macOS's `footprint -v`: a buffer or a texture of o
 | Chrome's other processes                  |    86 | measured               |
 | **All**                                   | 4,368 |                        |
 
+Since 52.1 the pool of textures on computers has 16,384 tiles and not 13,312, which is 50 MB more in the first line, by the code: 16 KB
+and a little more for each tile. Why stands in [the plan](memory-plan.md).
+
 - **The page weighs 0.6 GB, not 1.3.** 580 to 670 MB in every run at rest, 851 at most while loading. Where 1.2 to 1.4
   came from is not found. A long flight through many zones has not been weighed yet.
 - **The 996 MB without a name** were the driver's blocks, our targets and Chrome's own. One region of 47 MB has no name.

@@ -180,8 +180,8 @@ impl Config {
         Self {
             page_slots: 49_152,
             page_limit: 41_779,
-            tile_slots: 13_312,
-            tile_limit: 11_315,
+            tile_slots: 16_384,
+            tile_limit: 13_926,
             nodes: 73_728,
             entries: 114_688,
             kid_chunks: 98_304,

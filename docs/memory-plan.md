@@ -80,7 +80,7 @@ all is loaded and then turning to the same view. If the second stays near 1,200 
 | Buffer                   | Now |  To | How                                 |
 |--------------------------|----:|----:|-------------------------------------|
 | Pages of shapes, 49,152  | 805 | 525 | tighter shapes, then a third fewer  |
-| Pictures, 13,312 tiles   | 218 | 235 | more for the city, see below        |
+| Pictures, 16,384 tiles   | 268 | 268 | 50 more since 52.1, see below       |
 | Triangle list            | 164 | 146 | the wood needs the rest, see below  |
 | Maps of grass and plants |  50 |  19 | only round the camera, as on phones |
 | Parts, lists, tables     |  88 |  80 | the fullest place, plus a quarter   |
@@ -109,6 +109,11 @@ distance. Two pools hold 12,700 tiles in full:
 The second is the goal, if textures come no later with a reserve of 8 % instead of 15. That is not measured yet. Before the city goes
 online its tiles are counted again, with its whole new cook, on the computer and on the iPhone, whose pool allows 5,836
 (2,918 before release 52: see `low.md`).
+
+**Since 52.1 the pool has 16,384 tiles again, 50 MB more.** With 13,312 four zones of release 52 lost sharpness in the worst moment of a
+flight at 100 m/s on a screen of 3456 x 2234: Cratefall kept 0.27 of it, Pine Hollow 0.48, Signal Dunes 0.54, Nalati 0.70. With 16,384
+Cratefall and Pine Hollow keep all of it (`phone --tiles-fit`, 28 December). Of these 13,926 may be asked for, which is room for the
+city's 12,700 too, so neither pool of the table above is needed.
 
 **Sharp again as soon as it fits.** Up to now textures got their sharpness back only when the tiles filled less than 80 %. Pine
 Hollow's wood fills 87 %, so whoever came from the city would have seen it less sharp for as long as they stayed. The cure and its test
