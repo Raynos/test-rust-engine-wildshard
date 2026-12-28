@@ -258,7 +258,7 @@ async function standIn(v: Visit) {
   await p.evaluate('window.ready()');
   v.say('flies by itself', (await v.until(`${MODE} === 'flying' && !document.getElementById('loading')`, 5000)) ? [] : [`it is ${await p.evaluate(MODE)}`]);
   const place: string = await p.evaluate('JSON.stringify(window.menuWorld.place())');
-  v.say('where the player is', place === '{"cell":[0,0],"x":10,"y":2,"z":20,"kind":"pine-hollow","walking":false}' ? [] : [place]);
+  v.say('where the player is', place === '{"cell":[0,0],"x":10,"y":2,"z":20,"kind":"village","walking":false}' ? [] : [place]);
   await p.evaluate(`window.loadingScreen.port.postMessage({ step: 'too_much', value: { stopped: true, came: 1434e6, needed: 717e6, text: '' } })`);
   await v.until(`document.getElementById('paused')`, 3000);
   await v.check('downloading is paused', ['#paused p'], ['#paused button']);

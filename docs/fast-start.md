@@ -46,8 +46,8 @@ picture begins with the player's own zone, and each other zone goes to the card 
 **The zones' shaders** compile at most 4 at once. While nobody flies all 4 may start in one frame, and after
 that one a frame. Eight at once until the first flight is planned, not built.
 
-**One moment.** *Play:* all of the world is on this computer, and the first view is sharp. PLAY may be pressed at any time
-before and waits for it. Nobody goes in earlier, unless the download itself has stopped. `tools/pages/visit.ts` holds that.
+**One moment.** *Play:* everything in the 5 x 5 cells round the player is on this computer, and the picture is
+sharp. Nobody gets in before that, except where the download has stopped. `tools/pages/visit.ts` holds that.
 
 **The next visit** finds the service worker, so it loads once, and reads the zones from disk. The world and
 the fronts are read as soon as the loaders run.
@@ -55,8 +55,8 @@ the fronts are read as soon as the loaders run.
 **Without a disk** (private windows) the first loader keeps 64 MB of pieces in memory for all, and what came
 once is read from the browser's cache instead of the line, if there is one (`stash.rs`).
 
-**Planned, not built: the begin file** (`data/begin.<hash>.bin`), one request with all that the first view
-needs: the world, and each zone's front, tables and first look, the nearest first. `online.ts` and
+**Planned, not built: the begin file** (`data/begin.<hash>.bin`), one request with all that the first
+picture needs: the world, and each zone's front, tables and first look, the nearest first. `online.ts` and
 `isolate.js` already take one if it lies there, but nothing writes it and the engine doesn't read it.
 
 **Main thread:** only words and buttons. Pictures are decoded aside, no file is parsed there.
