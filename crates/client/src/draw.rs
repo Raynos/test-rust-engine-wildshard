@@ -2181,7 +2181,7 @@ async fn restart(app: Rc<RefCell<App>>) {
     };
     // The made-up picture has its pages at the first slots, so they have to be there.
     let has_world = app.borrow().world.is_some();
-    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, late: params.late > 0 && has_world, refuses: params.late > LATE_AT_ONCE, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
+    let (block, setup) = (old.counter_block(), Setup { slept, sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, two_mips: params.mips > 1, late: params.late > 0 && has_world, refuses: params.late > LATE_AT_ONCE, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) });
     let blame = if taken.own_shaders() {
         blame
     } else {
@@ -2319,7 +2319,7 @@ async fn run(
         size = wanted_size(shared, &params, taken.share.pixels());
         let (canvas, sizes) = (canvas.clone(), params.sizes(taken.share));
         let (bloom, grades) = (params.bloom, params.real());
-        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, late: params.late > 0 && loading.is_some(), refuses: params.late > LATE_AT_ONCE, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
+        let setup = Setup { sky_smaller: params.skies, floors: params.floors, between: params.between > 1, passes: params.passes > 0 && taken.has_room_for_passes(), lacks: params.lacks, fresh: params.fresh, sunless: params.phone, low: params.low, two_mips: params.mips > 1, late: params.late > 0 && loading.is_some(), refuses: params.late > LATE_AT_ONCE, makers: params.makers.unwrap_or(0), ..taken.setup(params.aa) };
         match Renderer::open(canvas, sizes, limits, size, bloom, grades, setup).await {
             Ok(r) => break r,
             Err(e) => match taken.smaller() {

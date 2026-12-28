@@ -233,6 +233,8 @@ pub struct Params {
     pub frame: bool,
     /// Shafts of sun, in zones whose original has them, if the address says something of them: `Params::has_shafts`.
     pub shafts: Option<bool>,
+    /// Mips that low graphics read a texture from: 1, or 2 as high ones always do, to compare. `Setup::one_mip`.
+    pub mips: u32,
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
     /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone. Without a word
@@ -350,6 +352,7 @@ impl Default for Params {
             sun: 1,
             frame: true,
             shafts: None,
+            mips: 1,
             lacks: Lacks::default(),
             fresh: 0,
             makers: None,
@@ -653,6 +656,7 @@ impl Params {
             "passes" => self.passes = between(value, 0, 2)?,
             "frame" => self.frame = on()?,
             "shafts" => self.shafts = Some(on()?),
+            "mips" => self.mips = between(value, 1, 2)?,
             "looks" => self.looks = on()?,
             "wide" => self.wide = between(value, 0.0, 4.0)?,
             "sun" => self.sun = between(value, 0, 2)?,
@@ -1049,6 +1053,20 @@ mod tests {
         assert_eq!(asked(false, true), [false, false, true]);
         assert_eq!([asked(true, false), asked(true, true)], [[false; 3]; 2]);
         assert!(!has("?low&shafts=1", false, false));
+    }
+
+    /// One mip is for low graphics alone, and the address can take it back there. High ones mix two whatever it says.
+    #[test]
+    fn only_low_graphics_read_one_mip_and_the_address_can_give_two() {
+        let one = |query: &str, low| {
+            let p = Params::on_page(query, low, "").unwrap();
+            let share = Share::named("laptop").unwrap();
+            let setup = crate::share::Taken::new(share, false, None).setup(p.aa);
+            gpu::rows::Setup { low: p.low, two_mips: p.mips > 1, ..setup }.one_mip()
+        };
+        assert_eq!(["", "?mips=1", "?mips=2", "?low=0"].map(|q| one(q, true)), [true, true, false, false]);
+        assert_eq!(["", "?mips=1", "?mips=2", "?low"].map(|q| one(q, false)), [false, false, false, true]);
+        assert!(["?mips=0", "?mips=3"].iter().all(|q| Params::on_page(q, true, "").is_err()));
     }
 
     #[test]

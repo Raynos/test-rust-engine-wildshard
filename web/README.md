@@ -75,6 +75,8 @@ repeats what they say.
 |                 |          | zone that says so has; 0 on phones, where 1    |
 |                 |          | switches them on. Never in the low graphics,   |
 |                 |          | and none without `bloom`                       |
+| `mips`          | 1        | 2: the low graphics mix two mips of a texture, |
+|                 |          | as the full ones always do, to compare         |
 | `detail`        | 1        | share of the full distance at which every step |
 |                 |          | of detail is shown, 0.25 to 2                  |
 | `low`           |          | 1: the low graphics, 0: the full ones; without |

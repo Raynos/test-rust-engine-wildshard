@@ -553,8 +553,10 @@ pub struct Setup {
     /// picture that a text can read costs Safari time when it makes the shader, whether it is ever read or not.
     pub sunless: bool,
     /// Low graphics: a cheap haze past a border, `wgsl::with_cheap_haze` and `FrameRow::gives_sky`. One mip of each texture, not two:
-    /// `wgsl::with_one_mip`. And a zone's shaders do without what they keep for high ones: `wgsl::for_graphics`.
+    /// `Setup::one_mip`. And a zone's shaders do without what they keep for high ones: `wgsl::for_graphics`.
     pub low: bool,
+    /// To compare: low graphics mix two mips, as high ones always do.
+    pub two_mips: bool,
     /// What a pool has beyond `PAGES_AT_FIRST` comes only when somebody needs it: `late.rs`.
     pub late: bool,
     /// For a test: the card says then that it has no room.
@@ -594,6 +596,10 @@ impl Setup {
     /// Only with one sample for each pixel: there is no one depth of four.
     pub fn keeps_depth(&self) -> bool {
         self.between && self.samples == 1
+    }
+    /// Whether a texture is read from the nearer mip alone: `wgsl::with_one_mip`.
+    pub fn one_mip(&self) -> bool {
+        self.low && !self.two_mips
     }
 }
 

@@ -1321,7 +1321,7 @@
     `memory ${navigator.deviceMemory ?? "unknown"} GB or more`, `cores ${navigator.hardwareConcurrency ?? "unknown"}`, "the drawing worker said nothing"].join("\n");
 
   /** The address with our own options only. What others hang on a shared link may stand for a person. */
-  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders rests late overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame shafts looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
+  const OPTIONS = "mode zone world copies secs warmup rate pipelines shaders ops props seed cold live swap w h scale pools cap cam ahead loaders rests late overlay loading menu noclip walk hero change crowd riders names aa plants detail back view hiding sun frame shafts mips looks lacks clock ms hide within bloom lose lose_at lose_why packs low own renew";
   function address() {
     const named = [...query].filter(([name]) => OPTIONS.split(" ").includes(name)).map((option) => option.join("="));
     return location.origin + location.pathname + (named.length ? `?${named.join("&")}` : "");

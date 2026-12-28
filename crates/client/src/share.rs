@@ -221,6 +221,7 @@ impl Taken {
             makers: 0,
             sunless: false,
             low: false,
+            two_mips: false,
             late: false,
             refuses: false,
         }
