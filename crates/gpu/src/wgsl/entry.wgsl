@@ -72,6 +72,9 @@ const BAKED = 0xffffu;   // the material number of the engine's own look
 const TWO_SIDED = 1u;    // of a cluster: seen from both sides, as blades and leaves are
 const BARE = 32u;        // in `ids.z`: its near page isn't here yet, so it wears the painted look
 const HAS_UV = 64u;      // a cluster whose points keep a texture's u and v
+const SEEN_THROUGH = 16u; // of a cluster: one sees through it
+// How dark a mark is that only darkens what lies under it, as a footprint does. How dark it was is in its own shader alone.
+const SHADE_ONLY = 0.27;
 
 // One point's numbers, as stored. Positions are in grid steps.
 struct Stored { pos: vec3f, nrm: vec3f, uv: vec2f, col: vec4f, light: vec2f }
@@ -139,6 +142,8 @@ fn ws_corner(index: u32) -> Varying {
   // Finished light was painted for full sun. A copy in the shade of something else gets less.
   if ((c.flags & UNLIT) != 0u) { baked = vec4f(baked.rgb * (1.0 - ws_dark(inst, v.nrm, z.sun_dir.xyz)), baked.a); }
   v.col = vec4f(baked.rgb, inst.tint.a);
+  // Paint knows a colour, and not how far one sees through it. Black that one sees through is a soft mark, and whole it would be a hole.
+  if ((c.flags & SEEN_THROUGH) != 0u && all(own.col.rgb <= vec3f(0.0))) { v.col.a *= SHADE_ONLY; }
   if (z.light.y >= 2.0) { baked = ws_glow_across(baked); }
   var near = ws_near_page[placed.cluster / PAGE_WORDS];
   // For test tools: a fault on purpose, in one page of twenty.
