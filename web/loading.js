@@ -269,11 +269,18 @@
   const HOST = /(^|\.)github\.io$/.test(location.hostname) ? "GitHub" : "The server";
   /** One can fly, says the drawing worker, and whether all is sharp. */
   let fit = false, sharp = false, fitAt = 0;
-  /** A phone in low graphics. Nobody there waits for all of the world, 380 MB: this screen leaves as soon as one can fly,
-   *  as it does on a computer once all is here, and the rest comes in flight. */
-  const light = !!window.graphics?.phone && (query.get("low") ? query.get("low") !== "0" && query.get("low") !== "false" : !!window.graphics.low);
-  /** Nothing is left to wait for. */
-  const enough = () => (fit && !lacks()) || (light && stands());
+  /** Nothing is left to wait for: all of the world is here, and the first view is sharp. Everybody waits for that, phones as well. Something in that
+   *  view may be broken for good, so what is only not sharp yet holds nobody longer than this. */
+  const SHARP_MS = 30_000;
+  let hereAt = 0;
+  const enough = () => {
+    if (!fit || lacks()) {
+      hereAt = 0;
+      return false;
+    }
+    hereAt ||= clock();
+    return sharp || clock() - hereAt > SHARP_MS;
+  };
   /** `{done, total}` of the first view, or null where nobody counts it. */
   let near = null, earlyKey = null;
   const coming = [];                        // [time, groups to come], once a second
@@ -509,7 +516,6 @@
      *  from the start sharp enough. */
     near({ done, total }) {
       if (near?.done !== done) [news, near] = [clock(), { done, total }];
-      if (light && enough()) leave();
     },
     /** Zones are open, and the rest of their files comes by itself until all of it is there. */
     rest(all) {
@@ -709,7 +715,7 @@
     if (!rest || rest.total) hadBytes = got();
     [rest, restTold, news] = [{ missing: 0, total: 0 }, true, clock()];
     for (const z of zones) if (z.rest?.[0]) z.rest = [0, z.rest[1] - z.rest[0]];
-    if (fit) leave();
+    if (enough()) leave();
   }
   /** In flight the mouse is locked and can't click, so the button names its key. */
   const key = (b, letter) => { b.append(make("kbd", "", letter)); return b; };
@@ -990,7 +996,10 @@
     if (typeof data.machine === "string") machine = data.machine;
     if (typeof data.helper === "string") return void (helper = data.helper);
     if (typeof data.own_left === "number") return void (ownLooks = data.own_left);
-    if (typeof data.sharp === "boolean") sharp = data.sharp;
+    if (typeof data.sharp === "boolean") {
+      sharp = data.sharp;
+      if (enough()) leave();
+    }
     if (typeof data.takes === "string") {
       takes = data.takes.replace(/^pools /, "");
       // Beside the version, so that a screenshot tells it too: with a smaller size far things are much coarser.
@@ -1165,6 +1174,7 @@
   // ---- painting ------------------------------------------------------------------------------
 
   function paint() {
+    if (enough()) return leave();              // the time for getting sharp may be over, and nothing says that
     if (gone || faulty) return;
     look();
     const now = clock(), n = numbers ?? {};
@@ -1257,11 +1267,11 @@
   function offer(text, name, run) {
     el("keys").replaceChildren(button(name, run), make("span", "", text));
   }
-  /** Every zone is here in simple form. The wait may go on: then the screen leaves by itself. */
+  /** Downloading has stopped, and it may never be all here. Only then can one go in with what there is. */
   function offerEarly() {
     earlyKey = button("", () => (window.menu?.fly ? window.menu.fly() : leave()));
     earlyKey.className = "early";
-    earlyKey.append(make("i"), make("b", "", light ? "Play" : "Fly early"), make("small"));
+    earlyKey.append(make("i"), make("b", "", "Play"), make("small"));
     el("keys").replaceChildren(earlyKey, make("span"));
     paintEarly();
   }
@@ -1271,8 +1281,8 @@
     const can = early(), [fill, , says] = earlyKey.children;
     if (earlyKey.disabled === can) earlyKey.disabled = !can;
     fill.style.transform = `scaleX(${can || !near ? 0 : (near.done / near.total).toFixed(4)})`;
-    set(earlyKey.nextSibling, much?.stopped ? "" : light ? "It starts by itself." : "Or wait: it starts by itself when all is here.");
-    set(says, can && much?.stopped ? "With what is here so far." : can || !near ? "Without waiting for the download. It gets sharper while you fly." : nearSays());
+    set(earlyKey.nextSibling, "");
+    set(says, can || !near ? "With what is here so far." : nearSays());
   }
   const nearSays = () => `First view: ${Math.floor(near.done / near.total * 100)}%, ${near.done < near.total ? `${mb(near.total - near.done)} to go` : "almost ready"}`;
 
@@ -1551,15 +1561,13 @@
       asked = false;
       el("keys").replaceChildren();
     } else if (inParts) {
-      if (allHere()) return void (earlyKey?.isConnected && el("keys").replaceChildren());
-      if (offered) return paintEarly();
-      if (!early() && !near?.total) return;
-      offered = true;
-      offerEarly();
+      if (offered && early()) return paintEarly();
+      offered = early();
+      if (offered) offerEarly();
+      else if (earlyKey?.isConnected) el("keys").replaceChildren();
     } else if (!offered && n.frames && p.shaders.state === "done") {
       // Every zone shows its far look from the first frame on, and now with its own shaders.
       offered = true;
-      if (light && enough()) return leave();
       if (early()) offerEarly();
     }
   }
@@ -1739,16 +1747,16 @@
     return Object.entries(parts).filter(([, s]) => s.from).map(([name, s]) => ({ name, from_ms: Math.round(s.from), to_ms: s.to || ended ? Math.round(s.to || ended) : null }));
   };
   /** The same numbers as on the screen, for the menu. `ready`: one can fly and all of the world is here, also after an early start.
-   *  `light`: nobody waits for all of it, only until `enough`, and `share` and `near` are about that. */
+   *  `early`: it stopped coming, and one can fly with what is here. */
   let whole = false;
   /** There is a picture one can fly in. */
   const stands = () => (inParts ? fit && (much?.stopped || !(near?.done < near?.total)) : offered) && !gone && !faulty;
-  /** One can fly, and it saves waiting for the download. */
-  const early = () => stands() && !allHere();
+  /** One can fly, but the download has stopped. Otherwise everybody waits for all of it. */
+  const early = () => !!much?.stopped && stands() && !allHere();
   hear.progress = () => {
     whole ||= gone && !lacks();
     const wait = whole ? 0 : left(clock());
-    return { light, enough: whole || (light && gone), share: whole ? 1 : light && !gone ? (near?.total ? near.done / near.total : 0) : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", prepares: !gone ? prepares(clock()) : ownLooks ? "Preparing the look" : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
+    return { share: whole ? 1 : gone && total() ? got() / total() : shown, got: got(), total: total(), left: wait === null ? null : Math.max(0, wait / 1000), trouble: zones.find((z) => z.trouble)?.trouble ?? (much?.stopped ? "Downloading is paused" : slower ? `${HOST} has asked us to slow down` : restBroke ? "The download broke off" : ""), ready: whole, sharp: whole && sharp, early: early(), near: near && !early() && !allHere() ? nearSays() : "", moving: p.moves.state === "on" ? `Moving the saved zones: ${p.moves.much()}` : "", prepares: !gone ? prepares(clock()) : ownLooks ? "Preparing the look" : "", fault: faulty, rate: rest?.missing ? restRate : 0, parts: every().map((s) => s.tell()) };
   };
   /** Starts early if one can fly already, and says whether it did. For the menu. */
   hear.begin = () => {

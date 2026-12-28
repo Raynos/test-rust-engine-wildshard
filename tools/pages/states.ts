@@ -29,7 +29,7 @@ const ENGINE = `export default async () => {}; export const page_main = () => {
   // On a computer the engine paints its numbers into the picture, at the upper left: 250 points wide in short.
   if (!matchMedia("(hover: none)").matches) document.body.insertAdjacentHTML("beforeend", '<div id="painted" style="position:fixed;left:8px;top:8px;width:250px;height:27px;background:#000a;color:#fff;font:12px/27px monospace">60 fps   longest 17 ms   line 42 ms</div>');
   document.getElementById("loading")?.remove();
-  setTimeout(() => window.loadingScreen?.({ ready: "yes" }), 0);
+  setTimeout(() => window.loadingScreen?.({ ready: "yes", sharp: true }), 0);
 };`;
 /** Time runs four times as fast until so many milliseconds are gained. If it jumped, the page would think that it had slept, and say nothing for 5 s. */
 const hurry = (ms: number) => `const real = Date.now, from = real(); Date.now = () => { const t = real(); return t + Math.min(${ms}, (t - from) * 3); }; await new Promise((r) => setTimeout(r, ${ms / 3 + 100}));`;

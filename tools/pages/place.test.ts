@@ -26,7 +26,7 @@ const ENGINE = `export default async () => {}; export const page_main = () => {
     place: () => ({ cell: cell(), kind: "cratefall", x: at()[0], y: at()[1], z: at()[2], heading: pose[6], pitch: pose[7], walking: way === 2, eye: at(), people: 1 }),
     progress: () => ({ cell: cell(), at: at(), way, rides: false, heading: pose[6], frames: frames() }), says: () => "running", results: () => ({}) };
   document.getElementById("loading")?.remove();
-  setTimeout(() => window.loadingScreen?.({ ready: "yes" }), 0);
+  setTimeout(() => window.loadingScreen?.({ ready: "yes", sharp: true }), 0);
   // The first view is there, and the rest of the world never comes.
   if (sessionStorage.getItem("rest never comes")) {
     loadingScreen.progress = () => ({ early: true, enough: false, ready: false, light: false, share: .3, got: 1, total: 3, left: null });

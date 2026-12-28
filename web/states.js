@@ -212,6 +212,8 @@
     @media (max-width: 760px), (max-height: 500px) { #states { padding: 5px 11px 5px 10px; font-size: 11.5px; } #states b { font-size: 14.5px; letter-spacing: .04em; } }
     /* In a smaller window on a computer it would lie on the numbers at the left and on the version at the right: so under both, beside the small map. */
     @media (min-width: 761px) and (max-width: 1400px) and (min-height: 501px) { html:not([data-thumbs]) { --say: 44px; --wide: min(720px, 100vw - 412px); } }
+    /* With the long list of numbers and keys at the left there is room between it and the version, in a window wide enough. */
+    @media (min-width: 1240px) and (min-height: 501px) { html[data-corner]:not([data-thumbs]) { --say: 14px; --wide: min(720px, 100vw - 924px); } }
     /* Under the buttons and the small map, unless \`touch.js\` knows a better place. */
     @media (max-width: 760px) and (max-aspect-ratio: 1/1) { #states { --say-else: calc(env(safe-area-inset-top, 0px) + 204px); } }
     @media (max-height: 500px) and (min-aspect-ratio: 1/1) { #states { max-width: var(--wide, min(400px, 100vw - 330px)); } }

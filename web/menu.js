@@ -104,6 +104,8 @@
   let finger = touch;
   addEventListener("pointerdown", (e) => { finger = e.pointerType === "touch"; }, true);
   const numbers = () => saved.numbers ?? !touch;
+  /** On a computer the corner shows everything and what the keys do, unless one asks for the one line. */
+  const long = () => saved.long ?? true;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SAVED)) ?? {}; } catch { /* none, or no storage */ }
   // The first pages saved true for the only hero there was, and false for the spirit.
@@ -116,20 +118,12 @@
   const steers = () => (steered ||= engine()?.canFly?.() ?? whole());
   /** Kept, because `canFly` turns false again on the way to a place whose ground isn't there yet. */
   let steered = false;
-  /** Somebody flies, or did: early, or because all is here. */
+  /** Somebody flies, or did. */
   let entered = false;
-  /** All of the world is on this computer. PLAY waits for that. Without a loading screen the engine says it. On a phone in
-   *  low graphics the first view is enough, `light`: the rest comes in flight, and there is no second button. */
-  const allHere = () => {
-    const now = window.loadingScreen?.progress?.();
-    return !!engine() && (now?.enough || (now?.ready ?? steers()));
-  };
-  const light = () => !!window.loadingScreen?.progress?.().light;
-  /** The same, before `loading.js` is here to say it: then there never is a second button. */
-  const oneButton = !!window.graphics?.phone && (option("low") ? !["0", "false"].includes(option("low")) : !!window.graphics.low);
-  /** Every zone is there in simple form, and the rest is still coming: enough to fly early. A place away
-   *  from the start only if the engine takes a camera already. */
-  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !light() && !allHere() && (isHome(chosen) || steers());
+  /** All of the world is here, and the first view is sharp. PLAY waits for that, on every device. Without a loading screen the engine says it. */
+  const allHere = () => !!engine() && (window.loadingScreen?.progress?.().ready ?? steers());
+  /** The download has stopped, and one can fly with what is here. A place away from the start only if the engine takes a camera already. */
+  const early = () => !!engine() && !!window.loadingScreen?.progress?.().early && !allHere() && (isHome(chosen) || steers());
   const canFly = () => entered || allHere();
 
   function readTraits(text) {
@@ -305,8 +299,6 @@
   play.prepend(fill);                                        // PLAY fills up while the world comes
   const come = make("div", "come"), comeText = make("span", "", "Loading");
   come.append(comeText);
-  const soon = button("early", () => go(true), make("b", "", "Fly early"), make("small", "", make("span", "", "Without waiting for the download. "), "It gets sharper while you fly."), make("small"));
-  soon.hidden = true;
 
   const items = {};
   const item = (name, build, run) => {
@@ -344,11 +336,9 @@
   withOthers.hidden = !location.hostname.endsWith(".github.io");
   set(items["Play with others"].fact, "online");
   // The list stands on its lower edge, so whatever comes or goes below PLAY would push it from under a finger: on a phone "Fly by itself"
-  // came to where PLAY had been. So all below PLAY is there from the start, grey while it can't be pressed. "Fly early" comes and goes
-  // above it, where nothing takes its place.
-  const nav = make("nav", "", soon, play, come, withOthers, moves, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
+  // came to where PLAY had been. So all below PLAY is there from the start, grey while it can't be pressed.
+  const nav = make("nav", "", play, come, withOthers, moves, item("Fly by itself", null, flyByItself), item("Benchmark", null, measure), item("Controls", controlsSheet), item("Settings", settingsSheet));
   items["Fly by itself"].button.disabled = items.Benchmark.button.disabled = true;
-  root.toggleAttribute("data-two", !oneButton);
   set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
   const board = make("section", "sheet");
   board.hidden = true;
@@ -421,7 +411,7 @@
   }
 
   /** What PLAY does, under its name. */
-  const startFact = () => (isShut(chosen) ? needsMore(chosen) : window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : light() ? "Starts with the first view" : "Starts once everything is here");
+  const startFact = () => (isShut(chosen) ? needsMore(chosen) : window.held ? (refused ? "Starts with what is saved" : "Loads the world again") : allHere() ? (kinds.size > 1 || isHome(chosen) ? `Start ${inside(chosen)}` : "") : "Starts once everything is here");
   /** PLAY is off for other reasons too, and those stay. */
   function shutPlay(on) {
     if (on === play.hasAttribute("data-shut")) return;
@@ -491,11 +481,12 @@
     page.inert = !open;
     document.getElementById("loading")?.toggleAttribute("inert", next === "title");
     engine()?.overlay?.((next === "flying" || next === "touring") && numbers() && !touch);
+    document.documentElement.toggleAttribute("data-corner", numbers() && !touch && long());
     if (!open) closeSheet(false);
   }
 
-  /** From the title into the world, or first to the loading screen until all of it is here. `now`: early,
-   *  as soon as there is something to fly in. */
+  /** From the title into the world, or first to the loading screen until all of it is here. `now`: with what there is, if the
+   *  download has stopped. */
   function go(now = false) {
     if (isShut(chosen)) return;
     // The saved world was removed, and nothing has begun since: from here it all comes anew.
@@ -520,7 +511,7 @@
     if (entered) return;
     entered = true;
     if (saved.mouse) engine().mouseSpeed?.(saved.mouse);
-    engine().short?.(!saved.long);
+    engine().short?.(!long());
     if (saved.hero !== undefined) engine().hero?.(saved.hero);
     engine().callMe?.(myName());
   }
@@ -610,7 +601,7 @@
     set(cardsHelp, "Enter goes there, Esc resumes");
     // It would count the download as well.
     items.Benchmark.button.disabled = !allHere();
-    set(items.Benchmark.fact, allHere() ? "one minute" : light() ? "with the first view" : "when all is here");
+    set(items.Benchmark.fact, allHere() ? "one minute" : "when all is here");
     root.classList.add("live");
     setMode("paused");
     if (row.length > CARDS) [row, first] = [line(cell), 0];
@@ -806,10 +797,10 @@
     if (touch) rows.push(choices("Flying speed", saved.flies ?? "usual", [["Slow", "slow"], ["Usual", "usual"], ["Fast", "fast"]], (to) => { saved.flies = to; save(); }));
     if (!engine() || engine().overlay) {
       if (touch) rows.push(choices("All numbers", numbers(), [["On", true], ["Off", false]], (on) => { saved.numbers = on; save(); }));
-      else rows.push(choices("Numbers in the corner", numbers() && (saved.long ? "all" : "short"), [["Short", "short"], ["All", "all"], ["Off", false]], (on) => {
+      else rows.push(choices("Corner", numbers() && (long() ? "all" : "short"), [["Keys and numbers", "all"], ["FPS", "short"], ["Off", false]], (on) => {
         Object.assign(saved, { numbers: !!on, long: on === "all" });
         save();
-        engine()?.short?.(!saved.long);
+        engine()?.short?.(!long());
       }));
     }
     rows.push(...graphicsRow());
@@ -1138,15 +1129,8 @@
     const now = window.loadingScreen?.progress?.();
     if (!now) return;
     const s = Math.round(now.left ?? -1), time = s < 0 ? "" : s < 2 ? " · a moment left" : s < 100 ? ` · ~${s} s left` : ` · ~${Math.round(s / 60)} min left`;
-    set(comeText, now.trouble || now.moving || now.prepares || (now.light ? now.near || "Loading" : null) || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
+    set(comeText, now.trouble || now.moving || now.prepares || `${Math.floor(now.share * 100)}%${now.total ? ` · ${count(now.got / 1e6)} of ${count(now.total / 1e6)} MB${time}` : " is here"}`);
     fill.style.transform = `scaleX(${now.share.toFixed(4)})`;
-    // Before it works it says what it waits for, where the loading screen knows that.
-    const can = early(), waits = can || now.light || !now.near ? "" : now.near;
-    soon.hidden = !can && !waits;
-    soon.disabled = !can;
-    soon.children[1].hidden = !!waits;
-    soon.children[2].hidden = !waits;
-    set(soon.children[2], waits);
   }
   async function start() {
     const loading = window.loadingScreen;
@@ -1179,7 +1163,7 @@
     while (!allHere()) {
       if (mode === "gone") return;
       if (engine()?.state() === "error") return leave();
-      // Whoever flew already goes on as soon as one can fly there, in every kind of graphics: the first view, and never all of the world.
+      // The download has stopped: whoever flew already goes on with what is here.
       if (back?.pose && !entered && mode === "waiting" && early() && loading.begin()) {
         enter();
         void goBack(back);
@@ -1190,8 +1174,6 @@
       }
       await sleep(POLL_MS);
     }
-    if (document.activeElement === soon) play.focus({ preventScroll: true });
-    soon.hidden = true;
     items.Benchmark.button.disabled = !window.benchmark;
     set(items.Benchmark.fact, IS_LONG ? "three minutes" : "one minute");
     // Asked now, before the title sends the camera anywhere: from then on `canFly` speaks of that place.
@@ -1205,7 +1187,7 @@
       root.dataset.ready = "";
       set(comeText, "Ready to fly");
     })();
-    if (entered) return;                                     // flying early already, or in the pause
+    if (entered) return;                                     // flying already with what there was, or in the pause
     enter();
     if (later && mode === "waiting") {
       setMode("title");
