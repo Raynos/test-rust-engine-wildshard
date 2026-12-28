@@ -641,7 +641,9 @@ impl PoolSizes {
         indices: 39 * 1024 * 1024,
         draw_lists: 256,
         jobs: 16_384,
-        field_words: 12 * 1024 * 1024,
+        // As many as `needs::BUDGETS` in crates/client allows. The fullest corner of the ten zones wants 713, and a twelfth stays
+        // free for coming and going.
+        field_words: FIELD_MAPS + 832 * FIELD_BLOCK_WORDS,
     };
     /// For a card that refused more. Ten zones at 1,330 rows of pixels want 40,000 pages, and 7,250
     /// tiles at any detail: too few tiles take detail away as well, and that gains nothing. About

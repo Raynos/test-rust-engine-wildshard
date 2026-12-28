@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn only_neighbours_that_do_not_fit_together_are_named() {
         let mut needs = [Needs::default(); 4];
-        for (n, blocks) in needs.iter_mut().zip([256, 153, 500, 600]) {
+        for (n, blocks) in needs.iter_mut().zip([256, 153, 520, 600]) {
             n[PLANTS][MAP_BLOCKS] = blocks;
         }
         // 256 is more than a quarter of the budget, and yet there is room for its neighbours.
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(crowded(&line(&[0, 1, 2]), &needs), [""; 0]);
         assert_eq!(
             crowded(&line(&[1, 1, 0, 2]), &needs),
-            ["756 blocks of field maps in the 2 x 2 zones from [1, 0] on, and 704 fit"]
+            ["776 blocks of field maps in the 2 x 2 zones from [1, 0] on, and 763 fit"]
         );
         // Two of a kind share one seat.
         assert_eq!(crowded(&line(&[3, 3, 3]), &needs), [""; 0]);

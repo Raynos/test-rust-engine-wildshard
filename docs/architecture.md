@@ -540,7 +540,7 @@ still downloaded ahead at full speed, seen or not.
 | Shapes of models' parts *(3)* | 98,304 | 9,334 |
 | Movers' poses; which parts are on | by cell in reach: `rooms.rs` | |
 | *2:* plants' fields, shapes, pages | 128, 2,048, 128 | 9, 108, 10 |
-| *2:* blocks of field maps | 767 | **256, over 191**; all ten zones: 585 |
+| *2:* blocks of field maps | 832 | **304, over 208**; fullest corner: 713 |
 | *4:* own pipelines with a draw list | 80 | 20 |
 | Skies; looks from afar, with a draw list | 24; 24 | 1; 1 |
 | *0 and 1:* what stays of fronts, links; all loaders | 40 MB, 60 on computers | 3.8 MB |

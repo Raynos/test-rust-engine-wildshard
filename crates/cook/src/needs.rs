@@ -26,7 +26,7 @@ pub const NAMES: [&str; 14] = [
 ];
 /// How many there are for all seats. A zone may take a ninth, so that 3 x 3 can always sit, or a quarter
 /// of what only the nearest four get.
-const BUDGET: [u32; 14] = [8192, 4096, 8192, 680, 131_072, 32 << 20, 128, 2048, 128, 767, 80, 12, 65_536, 98_304];
+const BUDGET: [u32; 14] = [8192, 4096, 8192, 680, 131_072, 32 << 20, 128, 2048, 128, 832, 80, 12, 65_536, 98_304];
 const QUARTER: std::ops::RangeInclusive<usize> = 6..=11;
 
 /// Samples of a field map that one block on the card adds: it shares its last row and column with the next.
@@ -123,9 +123,9 @@ mod tests {
     fn what_is_over_its_share_is_named() {
         let mut n = [0; 14];
         assert!(over(&n).is_empty());
-        (n[9], n[0]) = (191, 910);
+        (n[9], n[0]) = (208, 910);
         assert!(over(&n).is_empty());
-        (n[9], n[0]) = (192, 911);
+        (n[9], n[0]) = (209, 911);
         assert_eq!(over(&n).len(), 2);
     }
 }
