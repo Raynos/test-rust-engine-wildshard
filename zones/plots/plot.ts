@@ -10,11 +10,13 @@ export interface PlotOptions {
   water?: 'lagoon' | 'lava';
   /** What its lanes are laid with. Left out, slabs. */
   lanes?: 'planks';
-  /** Where the menu begins, as in `zone.view`. Left out, where people start. */
-  view?: { at: Rgb; yaw: number; pitch: number };
-  /** Beside the picture the menu shows. */
-  inside?: string;
+  /** Where the menu begins: from one of the four places that their shard takes its cards from. */
+  view: keyof typeof VIEWS;
+  /** How one says that somebody is there. */
+  inside: string;
 }
+/** Eye, and what it looks at. Its lens there is 45 degrees high and ours 60, so ours stand nearer, and the landmark is as large. */
+const VIEWS = { plaza: [[0, 1.7, -46], [0, 9, 0]], raised: [[0, 10, -57], [0, 14, 0]], approach: [[0, 20, -86], [0, 10, 0]], high: [[0, 50, -125], [0, 0, -10]] } as const;
 /** Metres of `u` that one kind of wall takes. */
 const BAND = 32, UNDER = 0.045;
 const KINDS = ['plain', 'roof', 'timber', 'plain', 'awning', 'stone', 'banner'] as const;
@@ -106,7 +108,7 @@ function build(zone: Zone, plot: Plot, o: PlotOptions): void {
   if (parts.size) throw new Error(`${o.slug} has materials nobody knows: ${[...parts.keys()].join(', ')}`);
 
   const { x, y, z, yaw } = plot.spawn; zone.spawn([x, y, z], yaw);
-  const v = o.view ?? { at: [x, y + 1.7, z] as Rgb, yaw, pitch: 0 }; zone.view(v.at, v.yaw, v.pitch);
-  zone.underfoot('plot_floor'); zone.look({ shade: 'undimmed', sunShadows: true }); if (o.inside) zone.inside(o.inside);
+  const [eye, to] = VIEWS[o.view]; zone.view(eye, Math.PI, Math.atan2(to[1] - eye[1], to[2] - eye[2]));
+  zone.underfoot('plot_floor'); zone.look({ shade: 'undimmed', sunShadows: true }); zone.inside(o.inside);
   zone.loss('people, creatures and games: left out; only the place is here');
 }
