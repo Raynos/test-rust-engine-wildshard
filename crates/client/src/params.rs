@@ -357,9 +357,10 @@ impl Params {
         let sizes = share.sizes();
         // Eight tiles lie side by side in each layer of their picture.
         let tiles = self.tiles.map_or(sizes.tiles, |n| n.next_multiple_of(8));
-        // Half of them were read by nobody. All ten zones ask for some 2,600 at most without those.
+        // Half of them were read by nobody. A phone needs up to 5,153 without those, in 57 places of the ten zones on
+        // 27 December 2026, and it may need 95 % of its pool. So only what is larger than a phone's pool is halved.
         let tiles = match self.worn > 0 && self.painted > 0 && self.tiles.is_none() {
-            true => (tiles / 2).max(tiles.min(3_072)),
+            true => (tiles / 2).max(tiles.min(6_144)),
             false => tiles,
         };
         // An iPhone 13 has 60 pictures a second with so many in low graphics, and its page stays under 900 MB. In high ones it was
@@ -779,7 +780,9 @@ mod tests {
         assert!(Params::parse("?low=2").is_err());
         // Pictures that nothing reads need no room.
         let tiles = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).tiles;
-        assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1&worn=0", "iphone")], [6_144, 3_072, 6_144]);
+        assert_eq!([tiles("", "large"), tiles("?low=1", "large"), tiles("?low=1&worn=0", "large")], [13_312, 6_656, 13_312]);
+        // But a phone needs its whole pool.
+        assert_eq!([tiles("", "iphone"), tiles("?low=1", "iphone"), tiles("?low=1", "phone"), tiles("?low=1", "small")], [6_144; 4]);
         assert_eq!([tiles("?low=1", "tiny"), tiles("?low=1&tiles=4000", "tiny")], [1_024, 4_000]);
         // Only the iPhone's share has fewer pages then, unless the address says how many.
         let pages = |query: &str, size| Params::on_page(query, false, "").unwrap().sizes(Share::named(size).unwrap()).pages;
@@ -850,15 +853,15 @@ mod tests {
         for (browser, touch_points) in [(&iphone, 5), (&mac, 5)] {
             assert_eq!(of(browser, touch_points, true, false, high), (("iphone", 8_192, 6_144, 1), gentle));
             assert_eq!(of(browser, touch_points, true, false, custom), (("iphone", 8_192, 6_144, 1), gentle));
-            assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 3_072, 1), gentle));
-            assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 3_072, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, true, ""), (("iphone", 8_192, 6_144, 1), gentle));
+            assert_eq!(of(browser, touch_points, true, true, "density=2&sun=1&aa=4"), (("iphone", 8_192, 6_144, 1), gentle));
         }
         // All others have what they had.
         let full = (Some(4), Some(false), Some(0));
         assert_eq!(of(&mac, 0, true, false, ""), (("large", 49_152, 13_312, 4), full));
         assert_eq!(of(&mac, 0, true, true, ""), (("large", 49_152, 6_656, 1), (Some(1), Some(true), Some(0))));
         assert_eq!(of(android, 5, false, false, high), (("phone", 16_384, 6_144, 1), full));
-        assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 3_072, 1), full));
+        assert_eq!(of(android, 5, false, true, ""), (("phone", 16_384, 6_144, 1), full));
         // Nor do more of the zones' own shaders stay than a few: only there, and not in low graphics, which make hardly any.
         let own = |browser: &str, phone, query: &str| {
             let mut p = Params::parse(query).unwrap();

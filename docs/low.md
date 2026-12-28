@@ -24,13 +24,19 @@ when it is lost twice, or when the last visit died while loading.
 | `iphone` | 12,288 | 6,144 | 395 MB | iPhones, and phones nobody knows   |
 | `tiny`   |  4,096 | 1,024 | 176 MB | nobody: the last way out, in lumps |
 
-With the low graphics `iphone` has **8,192 pages** and 3,072 tiles, about 278 MB in all (reckoned). An iPhone 13
-flies at 60 pictures a second with so many, and its page stays under 900 MB. `phone` keeps its 16,384 pages.
+With the low graphics `iphone` has **8,192 pages** and all its 6,144 tiles, about 328 MB in all (reckoned). An iPhone 13
+flies at 60 pictures a second with so many pages, and its page stays under 900 MB. `phone` keeps its 16,384 pages.
+
+**Low had 3,072 tiles until release 52.** With that release's zones 52 of 57 places in the ten zones needed more than
+those give, and their textures got less sharp, down to the least there is. The fullest place, Cratefall from above, needs
+5,153, and 5,120 tiles allow 4,864 at once. So 6,144 it is, which allow 5,836: all 57 are sharp and at rest then, by the
+counter (`phone`, 27 December 2026). That is 50 MB more. An iPhone 13's page had 831 MB at most with 3,072 tiles, in one
+visit of five minutes, so it would have about 881. **No phone has measured that yet.**
 
 **High on an iPhone takes the same pages.** With 12,288 of them and four loaders, an iPhone 13 ended the page for its
 memory while High was starting: the last reading was 1,416 MB. So on a phone or a tablet `iphone` has 8,192 pages
 with any graphics, one worker loads there, and it goes ahead as little as in Low (`Params::on_machine`). High has
-6,144 tiles, since its shaders read twice as many pictures: about 328 MB in all (reckoned). What it draws finer is
+the same 6,144 tiles, though its shaders read twice as many pictures. What it draws finer is
 the picture's size, the zones' own shaders, the sun's shadow and all plants. The land's shapes are Low's.
 
 **iPhones and iPads have no High for now** (`HIGH_ON_IPHONES` in `web/phone.js`). Their settings offer Low and Custom, whoever

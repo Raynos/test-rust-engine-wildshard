@@ -107,7 +107,8 @@ distance. Two pools hold 12,700 tiles in full:
 | 14,336        |              92 % | 235 |            17 |
 
 The second is the goal, if textures come no later with a reserve of 8 % instead of 15. That is not measured yet. Before the city goes
-online its tiles are counted again, with its whole new cook, on the computer and on the iPhone, whose pool allows 2,918.
+online its tiles are counted again, with its whole new cook, on the computer and on the iPhone, whose pool allows 5,836
+(2,918 before release 52: see `low.md`).
 
 **Sharp again as soon as it fits.** Up to now textures got their sharpness back only when the tiles filled less than 80 %. Pine
 Hollow's wood fills 87 %, so whoever came from the city would have seen it less sharp for as long as they stayed. The cure and its test
