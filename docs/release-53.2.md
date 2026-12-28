@@ -39,8 +39,6 @@ a zone.
 
 - **The city's railings and balustrades can still be walked through, and Sky Reach has no people yet.** Both are ready. Together they make the download
   about 10 MB heavier, and that is for Jake to say
-- **On an iPhone 13 53.1 flew at about 36 pictures a second where 53 had 55.** Seen in two visits, the cause isn't known yet, and this release has no cure
-  for it
 - What stands under "Known" in [release 53.1](release-53.1.md) stands here too
 
 ## How it was checked
