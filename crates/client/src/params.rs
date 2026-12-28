@@ -112,7 +112,7 @@ pub struct Params {
     /// Workers that load, 1 to 4. Fewer only to measure what they are good for.
     pub loaders: Option<u32>,
     /// After so many seconds in which nobody asked for anything all loaders but one end: see `rest`. 0: never. `None`: by the
-    /// browser, `rests_of`.
+    /// browser, `OnBrowser::rests`.
     pub rests: Option<f64>,
     /// Frames the graphics card may be behind.
     pub ahead: u64,
@@ -127,7 +127,7 @@ pub struct Params {
     pub packs: Option<u32>,
     /// KB that nobody wants between two pieces of one request, at most.
     pub gap: Option<u32>,
-    /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `loads_gently`.
+    /// Little is loaded ahead at once: `Line::gently`. Where nobody says anything about it the browser decides: `OnBrowser::gently`.
     pub gently: Option<bool>,
     /// The line that loads ahead knows where a zone's models stand: `Spots`. See `Params::knows`.
     pub stands: bool,
@@ -206,7 +206,7 @@ pub struct Params {
     /// It runs on a phone or a tablet: `on_machine`. High graphics there are drawn finer, but take no more memory.
     pub phone: bool,
     /// So many of the zones' own shaders may be there at once, and those of a zone that loses its seat are dropped. Without it
-    /// `needs::BUDGETS` says how many sit, and they stay as long as there is room. See `own_of`.
+    /// `needs::BUDGETS` says how many sit, and they stay as long as there is room. See `OnBrowser::own`.
     pub own: Option<u32>,
     /// So many megabytes of garbage are left whenever shaders were made or dropped. A trial: `World::leave_garbage`.
     pub litter: u32,
@@ -238,7 +238,7 @@ pub struct Params {
     /// What the card counts as not having, so that any Mac shows what a lesser one would.
     pub lacks: Lacks,
     /// So many helpers make every pipeline before the card that draws does. 0: that one makes them alone. Without a word
-    /// about it the browser's engine decides: `makers_of`.
+    /// about it the browser's engine decides: `OnBrowser::makers`.
     pub makers: Option<u32>,
     /// Every shader is new to this card, another time for each number but 0.
     pub fresh: u32,
@@ -428,13 +428,13 @@ impl Params {
     /// it calls itself.
     pub fn on_machine(&mut self, browser: &str, phone: bool) {
         self.phone = phone;
-        let less = self.low || phone;
-        self.makers.get_or_insert(makers_of(browser, phone));
-        self.loaders.get_or_insert(loaders_of(browser, less));
-        self.rests.get_or_insert(rests_of(browser, less));
-        self.gently.get_or_insert(loads_gently(browser, less));
+        let on = OnBrowser::of(browser, phone, self.low);
+        self.makers.get_or_insert(on.makers);
+        self.loaders.get_or_insert(on.loaders);
+        self.rests.get_or_insert(on.rests);
+        self.gently.get_or_insert(on.gently);
         // The painted look has few shaders anyway.
-        self.own = self.own.or_else(|| own_of(browser, phone).filter(|_| self.painted == 0));
+        self.own = self.own.or(on.own.filter(|_| self.painted == 0));
     }
 
     /// Real zones, and not the made-up test world.
@@ -478,7 +478,7 @@ impl Params {
         self.early = true;
         self.worn = 2;
         // What takes a hot phone its pictures in flight is the loading. So less is asked for ahead, and plants stand as far out as
-        // one can tell them apart. For how many loaders do it see `loaders_of`.
+        // one can tell them apart. For how many loaders do it see `OnBrowser::loaders`.
         (self.lead, self.plants) = (0.25, 0.35);
     }
 
@@ -712,52 +712,55 @@ fn has_few(sizes: gpu::rows::PoolSizes) -> bool {
     sizes.pages <= gpu::rows::PoolSizes::IPHONE.pages
 }
 
-/// How many workers load in the browser that calls itself `name`. What takes a hot iPhone 13 its pictures in flight is the
-/// loading, so one does it there. Each has a memory of its own too, which never shrinks. The browser's name decides, because they
-/// start before the card is known. `less`: low graphics, or a phone with any.
-pub fn loaders_of(name: &str, less: bool) -> u32 {
-    if less && is_safaris(name) { 1 } else { 4 }
+/// What the browser and the machine decide, where neither the address nor the settings have said it. All of it that is special
+/// about a browser stands here. The browser's name decides, because the workers start before the card is known. Every browser on an
+/// iPhone is Safari inside, and Chrome's name has Safari's engine in it too, but also its own: `is_safaris`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OnBrowser {
+    /// How many workers load. What takes a hot iPhone 13 its pictures in flight is the loading, so one does it there. Each has a
+    /// memory of its own too, which never shrinks.
+    pub loaders: u32,
+    /// After how many quiet seconds all loaders but one end: see `rest`. Only where ten fresh jumps out of ten had all their
+    /// groups after it, and that is Chrome's engine on a computer in high graphics. An iPhone has one loader, so nothing could end
+    /// there. Safari on a Mac has four, but there it isn't proved.
+    pub rests: f64,
+    /// Whether little is loaded ahead at once: on an iPhone, for the same reason. How much a full line takes from a hot one's
+    /// pictures nobody has measured yet.
+    pub gently: bool,
+    /// How many helpers make the shaders. In Safari's engine the picture stands still while its card makes one: an iPhone 13 flew
+    /// 57 s after a first visit began, and with a helper after 9. A Mac gets no helper: nobody has shown that it gains, and in the
+    /// one visit that was tried all was sharp far later with it.
+    pub makers: u32,
+    /// How many of the zones' own shaders may be there at once, if fewer than elsewhere. Safari ends a page whose graphics process
+    /// takes 300 MB, and there each shader stays with all that was read of it: an iPhone 13 came to 290 MB. The largest of the ten
+    /// zones has 20 of its own beside its sky. One twelfth stays free, so 40 hold that one and, but for one pair, any second zone.
+    /// What has no seat keeps its painted look.
+    pub own: Option<u32>,
 }
 
-/// After how many quiet seconds all loaders but one end in the browser that calls itself `name`: see `rest`. Only where ten fresh
-/// jumps out of ten had all their groups after it, and that is Chrome's engine on a computer in high graphics. `less`: low
-/// graphics, or a phone with any. An iPhone has one loader, so nothing could end there. Safari on a Mac has four, but there it
-/// isn't proved.
-pub fn rests_of(name: &str, less: bool) -> f64 {
-    if !less && name.contains("Chrome/") { 10.0 } else { 0.0 }
+impl OnBrowser {
+    /// `name`: what the browser calls itself. `low`: with the low graphics.
+    pub fn of(name: &str, phone: bool, low: bool) -> OnBrowser {
+        let (safaris, less) = (is_safaris(name), low || phone);
+        OnBrowser {
+            loaders: if less && safaris { 1 } else { 4 },
+            rests: if !less && name.contains("Chrome/") { 10.0 } else { 0.0 },
+            gently: less && safaris,
+            makers: (phone && safaris) as u32,
+            own: (phone && safaris).then_some(PHONES_OWN),
+        }
+    }
 }
 
-/// Whether little is loaded ahead at once in the browser that calls itself `name`: on an iPhone, for the same
-/// reason. How much a full line takes from a hot one's pictures nobody has measured yet.
-pub fn loads_gently(name: &str, less: bool) -> bool {
-    less && is_safaris(name)
-}
+/// See `OnBrowser::own`.
+pub const PHONES_OWN: u32 = 40;
 
-/// Whether the browser that calls itself `name` runs on a phone or a tablet. An iPad says that it's a Mac, but no Mac has a
-/// touch screen.
+/// Whether the browser that calls itself `name` runs on a phone or a tablet, where no page has said so: `phone.js` decides it
+/// once for all of the page and the engine, and knows a few more tablets. An iPad says that it's a Mac, but no Mac has a touch
+/// screen.
 pub fn is_phone(name: &str, touch_points: i32) -> bool {
     let named = |n: &str| name.contains(n);
     ["iPhone", "iPad", "Android"].into_iter().any(named) || named("Macintosh") && touch_points > 1
-}
-
-/// How many helpers make the shaders in the browser that calls itself `name`. In Safari's engine the picture stands still
-/// while its card makes one: an iPhone 13 flew 57 s after a first visit began, and with a helper after 9. Every browser on
-/// an iPhone is Safari inside. Chrome's name has Safari's engine in it too, but also its own.
-/// `phone`: see `is_phone`. A Mac gets no helper: nobody has shown that it gains, and in the one visit that was tried all
-/// was sharp far later with it.
-pub fn makers_of(name: &str, phone: bool) -> u32 {
-    (phone && is_safaris(name)) as u32
-}
-
-/// See `own_of`.
-pub const PHONES_OWN: u32 = 40;
-
-/// How many of the zones' own shaders may be there at once in the browser that calls itself `name`, if fewer than elsewhere.
-/// Safari ends a page whose graphics process takes 300 MB, and there each shader stays with all that was read of it: an
-/// iPhone 13 came to 290 MB. The largest of the ten zones has 20 of its own beside its sky. One twelfth stays free, so 40
-/// hold that one and, but for one pair, any second zone. What has no seat keeps its painted look.
-pub fn own_of(name: &str, phone: bool) -> Option<u32> {
-    (phone && is_safaris(name)).then_some(PHONES_OWN)
 }
 
 fn is_safaris(name: &str) -> bool {
@@ -942,6 +945,19 @@ mod tests {
         assert_eq!([swift("?low=1&swift=1", "iphone"), swift("?swift=.7", "phone")], [1.0, 0.7]);
         // Somebody else's options aren't ours, and take nothing away.
         assert_eq!(of("?fbclid=low", true), low);
+    }
+
+    fn makers_of(name: &str, phone: bool) -> u32 {
+        OnBrowser::of(name, phone, false).makers
+    }
+    fn loaders_of(name: &str, less: bool) -> u32 {
+        OnBrowser::of(name, false, less).loaders
+    }
+    fn rests_of(name: &str, less: bool) -> f64 {
+        OnBrowser::of(name, false, less).rests
+    }
+    fn loads_gently(name: &str, less: bool) -> bool {
+        OnBrowser::of(name, false, less).gently
     }
 
     #[test]

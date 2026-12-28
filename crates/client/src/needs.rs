@@ -168,7 +168,7 @@ pub fn rung_of(job: &Job) -> usize {
 }
 
 /// A phone makes a zone's look from afar together with its near shaders, as it always has, and it counts as one of them:
-/// each shader stays in the memory of Safari's graphics process, which ends the page at 300 MB. See `params::own_of`.
+/// each shader stays in the memory of Safari's graphics process, which ends the page at 300 MB. See `params::OnBrowser`.
 pub fn on_phone(mut needs: Needs) -> Needs {
     needs[SHADERS][0] += std::mem::take(&mut needs[TABLES][FAR_LOOKS]);
     needs
