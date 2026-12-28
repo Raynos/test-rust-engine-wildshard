@@ -3,8 +3,8 @@
 //! writes it into the card's rows.
 
 use crate::params::Params;
+use format::Space;
 use glam::Vec3;
-use gpu::rows::ZoneRow;
 use crate::traits::numbers;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -143,10 +143,10 @@ static WIDER: AtomicU32 = AtomicU32::new(1f32.to_bits());
 
 /// Which of a zone's spaces somebody is in, in its metres: the smallest whose box they stand in, or the open one, the first.
 /// A hall under the ground has a sun and an air of its own, and the haze that lies low over the land would fill it.
-pub fn space_round(spaces: &[ZoneRow], at: Vec3) -> usize {
-    let [low, high] = [|r: &ZoneRow| r.box_min, |r: &ZoneRow| r.box_max];
-    let size = |r: &ZoneRow| (0..3).map(|k| high(r)[k] - low(r)[k]).product::<f32>();
-    let holds = |r: &ZoneRow| (0..3).all(|k| (low(r)[k]..=high(r)[k]).contains(&at[k]));
+/// It takes the file's own spaces. Their rows on the card all have the box of the whole zone, for the air: see `space_row`.
+pub fn space_round(spaces: &[Space], at: Vec3) -> usize {
+    let size = |s: &Space| (0..3).map(|k| s.box_max[k] - s.box_min[k]).product::<f32>();
+    let holds = |s: &Space| (0..3).all(|k| (s.box_min[k]..=s.box_max[k]).contains(&at[k]));
     let halls = spaces.iter().enumerate().skip(1);
     let round = halls.filter(|(_, r)| holds(r));
     round
@@ -211,14 +211,10 @@ mod tests {
 
     #[test]
     fn whoever_is_in_a_hall_has_the_halls_light() {
-        let row = |low: [f32; 3], high: [f32; 3]| ZoneRow {
-            box_min: [low[0], low[1], low[2], 0.0],
-            box_max: [high[0], high[1], high[2], 1.0],
-            ..bytemuck::Zeroable::zeroed()
-        };
-        let open = row([-280.0, -13.0, -280.0], [280.0, 195.0, 280.0]);
-        let deep = row([-250.0, -249.0, -250.0], [250.0, -40.0, 250.0]);
-        let vault = row([180.0, -71.0, -90.0], [220.0, -39.0, 80.0]);
+        let space = |box_min, box_max| Space { box_min, box_max, ..Default::default() };
+        let open = space([-280.0, -13.0, -280.0], [280.0, 195.0, 280.0]);
+        let deep = space([-250.0, -249.0, -250.0], [250.0, -40.0, 250.0]);
+        let vault = space([180.0, -71.0, -90.0], [220.0, -39.0, 80.0]);
         let zone = [open, deep, vault];
         for (at, space) in [
             ([200.0, 2.0, 0.0], 0),
@@ -230,5 +226,8 @@ mod tests {
             assert_eq!(space_round(&zone, Vec3::from(at)), space, "{at:?}");
         }
         assert_eq!(space_round(&[], Vec3::ZERO), 0);
+        // Why it can't ask the rows: a hall's holds everybody in the zone.
+        let row = crate::zone::space_row(&vault, &[-280.0, -249.0, -280.0, 280.0, 195.0, 280.0]);
+        assert_eq!((row.box_min, row.box_max[1]), ([-280.0, -249.0, -280.0, 0.0], 195.0));
     }
 }
