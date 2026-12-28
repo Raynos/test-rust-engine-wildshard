@@ -95,11 +95,23 @@ function shapeFaults(value: unknown, shape: Shape, at: string, out: string[]): v
   }
 }
 
+/** Bytes that a pack's arrays may have, counted once for each time that something names them. Ours come to 2.0 GB, a whole city, and else to 0.5 at most. */
+export const NAMED = 4e9;
+function named(p: Pack): number {
+  const of = (ref: Ref | undefined, size: number): number => Math.max(0, ref?.n ?? 0) * size; let all = 0;
+  for (const m of p.meshes) { all += of(m.pos, 12) + of(m.nrm, 12) + of(m.uv, 8) + of(m.col, 16) + of(m.idx, 4); for (const e of m.extra ?? []) all += of(e.data, 4 * Math.max(1, e.size)); }
+  for (const g of p.instances) all += of(g.xf, 48) + of(g.tint, 16);
+  for (const t of p.textures) all += of(t.rgba, 4);
+  return all;
+}
+
 /** Everything wrong with a pack, in plain words. An empty list means the cook should accept it. */
 export function checkPack(open: OpenPack): string[] {
   const { pack: p } = open, out: string[] = [];
   shapeFaults(p, PACK, '', out);
   if (out.length) return out;
+  // Before any of it is read: a small file may name the same bytes a hundred thousand times, and all of it is unpacked for each.
+  const all = named(p); if (all > NAMED) return [`its shapes, copies and pictures come to ${(all / 1e9).toFixed(1)} GB when each is unpacked, and ${NAMED / 1e9} is the most. Place copies of one shape, and let materials share a picture`];
   const say = (text: string): void => { if (out.length < 50) out.push(text); };
   const link = (at: string, i: number | undefined, to: readonly unknown[], none = false): void => { if (i !== undefined && !(none && i === -1) && (i < 0 || i >= to.length)) say(`${at} is ${i}, and there are ${to.length}`); };
   const floats = (at: string, ref: Ref, per: number, n?: number): Float32Array => {

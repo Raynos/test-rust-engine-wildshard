@@ -3,6 +3,7 @@
 import type { FieldOptions } from './author.ts';
 import { ZoneError } from './errors.ts';
 import { MOUNTS, ownMount, type OwnMount } from './winds.ts';
+import { LONGEST } from './music-file.ts';
 
 /** How the engine finishes a zone's light and picture. Left out, all of it is off, and nothing is dimmed or added. */
 export interface LookOptions {
@@ -101,7 +102,7 @@ export class Traits {
   }
   /** See `Zone.music`. */
   music(seconds: number): void {
-    if (!(seconds > 0 && seconds < 3600)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, 'give the seconds of its loop');
+    if (!(seconds > 0 && seconds <= LONGEST)) throw new ZoneError('zone.music()', `it lasts ${seconds} s`, `give the seconds of its loop, ${LONGEST} at most`);
     this.once('zone.music()', 'music', String(seconds));
   }
   /** See `Zone.menu`. */

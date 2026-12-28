@@ -5,6 +5,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, extname, join, relative, sep } from 'node:path';
 import { Chrome } from '../../shader/src/check/index.ts';
+import { lacks } from './hero-code.ts';
+import { decodeHero } from './hero.ts';
 import { pageFolder } from './kit.ts';
 import { FILES } from './limits.ts';
 import { findZone, heroPlaces, repoRoot, slugOf } from './run.ts';
@@ -83,6 +85,17 @@ export function viewIn(traits: string): number[] | undefined {
 /** The address for one zone. Without a hero of its own one looks through one's own eyes: the kit has no body. */
 export const addressOf = (served: string, { slug }: Shown, traits: string, more = ''): string => `${served}?zone=${slug}&hero=${/^hero ([\w-]+)/m.exec(traits)?.[1] ?? 0}${more}`;
 
+/** What to know of the zone's own hero before one looks: that they aren't made yet, or what they can do only online. */
+export function heroSays({ out, folder }: Pick<Shown, 'out' | 'folder'>, traits: string): string | undefined {
+  const name = /^hero ([\w-]+)/m.exec(traits)?.[1]; if (!name) return undefined;
+  const file = [out, folder].map((f) => join(f, 'heroes', `${name}.wshero`)).find((f) => existsSync(f));
+  if (!file) return `NOT SEEN: ${name}.wshero isn't there yet. Make it with \`npx wshard hero ${basename(folder)}/heroes/${name}.ts\``;
+  try {
+    const { lent } = lacks(decodeHero(readFileSync(file)));
+    return lent.length ? `Your hero borrows some movements from the engine, and those show only online: ${lent.join(', ')}. Here one walks or falls instead.` : undefined;
+  } catch (e) { return `NOT SEEN: ${file} can't be read: ${(e as Error).message}`; }
+}
+
 /** The pictures of the menu: the same view twice, 1,920 x 1,241 behind it and 760 x 491 on the card. */
 const WIDE = [1920, 1241] as const, CARD = 760;
 const QUALITIES = [88, 80, 70, 60, 50, 40];
@@ -99,6 +112,7 @@ export async function look(target: string, { port, pictures }: { port?: number; 
   }
   // The zone can be looked at all the same: what they say is there to read.
   const voices = voiceFault(join(out, `${slug}.wsvoice`), basename(folder)); if (voices) console.log(`NOT HEARD: ${voices}`);
+  const own = heroSays(shown, traits); if (own) console.log(own);
   const served = await serve(shown, port ?? 8200);
   console.log(`${slug} is at ${addressOf(served.address, shown, traits)}\nOpen it in Chrome. After another build load the page again. Ctrl+C ends this. Nobody but this computer sees it, and the page asks nobody else.`);
   await new Promise<void>((r) => { process.once('SIGINT', r); process.once('SIGTERM', r); });

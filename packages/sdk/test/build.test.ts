@@ -122,6 +122,7 @@ test('the reader catches fields and numbers the contract does not allow', async 
   assert.match(spoilt((p) => { p.instances[0].material = 9; }), /material is 9, and there are 1/);
   assert.match(spoilt((p) => { p.meshes[0].pos.n = 5; }), /index past its 5 points/);
   assert.match(spoilt((p) => { p.meshes[0].pos.at = 8; }), /does not fit/);
+  assert.match(spoilt((p) => { p.meshes = Array(40).fill({ ...p.meshes[0], pos: { at: 0, n: 1e7 } }); }), /come to 4\.8 GB when each is unpacked, and 4 is the most/);
   assert.match(spoilt((p) => { p.instances[0].kind = 'bush' as 'tree'; }), /"bush", not one of/);
 });
 

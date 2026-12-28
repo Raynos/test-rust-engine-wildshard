@@ -431,6 +431,7 @@ export class Zone extends Space {
     this.lives.push(live);
     return live;
   }
+  /** Where people start. `facing` in radians, as in `view`: 0 looks north, to -z, and more turns to the left. */
   spawn(at: Point, facing = 0): void { this.spawns.push({ pos: place('zone.spawn', at), facing }); }
   /** Something to ride, waiting for anyone. */
   ride(name: string, options: RideOptions): void {
@@ -459,7 +460,8 @@ export class Zone extends Space {
   /** How the menu shows the zone, if not like any other: with `early` its card says so, and with `card: false` it has none.
    *  `wshard traits` writes it, without a cook, and `tables` takes it into the world. So this line is the one switch. */
   menu(options: MenuOptions): void { this.traits.menu(options); }
-  /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds, as `tools/music` says it. */
+  /** The zone has music of its own, `music-<zone>.m4a`: a loop of so many seconds. In the file a quarter of a second more of it stands before
+   *  and after: the SDK's README says how to make one. */
   music(seconds: number): void { this.traits.music(seconds); }
   /** What the cliffs wear that the road ring cuts into the zone's land: the name of one of its own materials, and its own pieces of wall. Without it they are plain
    *  rock. Names are those of the zone's materials and meshes, without the folders before them. */

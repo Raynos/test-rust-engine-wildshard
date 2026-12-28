@@ -5,7 +5,9 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { addressOf, at, ONLY_HERE, part, serve, viewIn, type Shown } from '../src/look.ts';
+import { heroOf } from '../src/hero-code.ts';
+import { encodeHero, JOINTS } from '../src/hero.ts';
+import { addressOf, at, heroSays, ONLY_HERE, part, serve, viewIn, type Shown } from '../src/look.ts';
 
 async function within(files: Record<string, string>, look: (shown: Shown, top: string) => Promise<void> | void): Promise<void> {
   const top = mkdtempSync(join(tmpdir(), 'look-'));
@@ -49,6 +51,18 @@ test('it answers this computer only, with what keeps the page here', () => withi
     assert.deepEqual(served.asked.map((q) => q.status), [200, 403, 405, 404, 206, 416]);
     await assert.rejects(serve(shown, Number(new URL(served.address).port)), /Something else listens on port/);
   } finally { await served.close(); }
+}));
+
+test('it says what of the zone\'s hero shows only online, or that they are not made yet', () => within({ 'repo/out/heroes/broken.wshero': 'h' }, (shown) => {
+  assert.equal(heroSays(shown, 'traits 1\n'), undefined);
+  assert.match(heroSays(shown, 'traits 1\nhero miller Miller\n')!, /^NOT SEEN: miller\.wshero isn't there yet\. Make it with `npx wshard hero mill\/heroes\/miller\.ts`$/);
+  assert.match(heroSays(shown, 'traits 1\nhero broken Miller\n')!, /^NOT SEEN: .*broken\.wshero can't be read/);
+  const still = { name: 'idle', seconds: 1, loops: true, speed: 0, moments: [Float32Array.from(JOINTS.flatMap(() => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]))] }, made = (names: string[]): void => writeFileSync(join(shown.out, 'heroes/miller.wshero'), encodeHero(heroOf({
+    name: 'Miller', bones: JOINTS.map((name, i) => ({ name, joint: [0, i / 10, 0], ...(i ? { parent: i - 1 } : {}) })), levels: [0, 1, 2, 3].map(() => Uint32Array.of(0, 1, 2)), moves: names.map((name) => ({ ...still, name })),
+    corners: { position: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), uv: new Float32Array(6), bones: new Uint8Array(12), weights: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), colour: new Float32Array(12), stuff: new Float32Array(9), kind: new Uint16Array(3) },
+  })));
+  made(['idle', 'swim', 'tread']); assert.match(heroSays(shown, 'traits 1\nhero miller Miller\n')!, /show only online: glide, hover, dive\. Here one walks or falls instead\.$/);
+  made(['idle', 'swim', 'tread', 'glide', 'hover', 'dive']); assert.equal(heroSays(shown, 'traits 1\nhero miller Miller\n'), undefined);
 }));
 
 test('no rule for the page names anybody but its own server', () => assert.doesNotMatch(ONLY_HERE, /https?:|wss?:|\*/));

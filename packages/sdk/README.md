@@ -25,7 +25,7 @@ the version in `rust-toolchain.toml`.
 | `wshard inspect <pack>` | Lists what a pack holds |
 | `wshard compare <old> <new>` | Finds surface that is gone, new or moved |
 | `wshard places <old> <new> <list>` | Finds named places that moved or were covered |
-| `wshard hero <name> --room <folder>` | Records a body and its movements ([format](../../docs/hero-format.md)) |
+| `wshard hero <recipe.ts>` | Makes the zone's [hero](../../docs/hero-format.md) |
 
 - `--rough` draws shaders that aren't ported yet in grey and lists them as losses.
 - `inspect --png look.png --from 6,4,82 --to 2,1,40` draws a picture, and `--glb look.glb`
@@ -82,13 +82,13 @@ export default defineZone({ slug: 'pine-watch', name: 'Pine Watch', seed: 7 }, (
 | `zone.mover(name, object, motion)` | Something that moves |
 | `flock(space, name, random, { shape, ... })` | Fish or birds on their round |
 | `zone.live(name, value)` | A number the game can change |
-| `zone.spawn(at, facing)` | Where people start |
+| `zone.spawn(at, facing)` | Where people start, and where they look |
 | `zone.ride(name, { kind, at, craft })` | Something to ride |
 | `zone.route(name, { from, to, ... })` | A road's centre line |
-| `zone.hero(name, { called })` | Whom one is here on foot |
+| `zone.hero(name, { called })` | Whom one is here: see A hero below |
 | `zone.view([x, y, z], yaw, pitch)` | From where the menu shows it |
 | `zone.menu({ early, card, phones })` | Its card says "Early version"; or no card; `phones` says which carry it |
-| `zone.music(seconds)` | How long the loop of its piece is |
+| `zone.music(seconds)` | How long its loop is: see Music below |
 | `zone.inside(words)` | "in the mill", if "in Mill" is wrong |
 | `zone.underfoot(...shaders)` | What the ground wears: phones keep it |
 | `solid(object, { onFoot: true })` | Holds only people on foot: over a rail |
@@ -127,6 +127,30 @@ A space has the same calls as the zone, from `part` to `mover`.
 
 **Tried in one zone only** so far, so look closely: `glowFrom`, `evenGlow`, `inShade` of a field, `phones` and `early` in
 `zone.menu`, and `zone.swapMaterials`. `shade` and `back` in `zone.look` are two ways to say one thing: say one of them.
+**Where 0 looks.** `facing` in `zone.spawn` and `yaw` in `zone.view` are radians: 0 looks north, to -z, and more turns to the
+left, so `Math.PI / 2` looks west, to -x. `pitch` is up if it is above 0. Bodies are different: whoever lives in a zone looks
+south, to +z, with a `yaw` of 0, and their quarter turn looks east, to +x.
+
+**Music.** A zone may have one piece of its own, a loop: `music-<zone>.m4a` in its folder, AAC in stereo with 32,000 samples a
+second, 3 MB at most. A loop has 300 seconds at most; at 96 kbit a second about 250 fit into the 3 MB. The page begins a quarter of a second into the file and
+goes back there after `seconds`, so the file holds a little more than the loop: before it the loop's last quarter of a second
+once more, and after it the first. `zone.music(seconds)` is the loop alone. With ffmpeg, from a loop of 96 s (95.75 is its
+length less a quarter):
+
+```text
+ffmpeg -i loop.wav -filter_complex "[0:a]asplit=3[a][b][c];[a]atrim=start=95.75,asetpts=PTS-STARTPTS[x];[c]atrim=end=0.25[z];[x][b][z]concat=n=3:v=0:a=1" -ar 32000 -ac 2 -c:a aac -b:a 96k mill/music-mill.m4a
+```
+
+The file may be longer than its loop by one second, no more, and may hold nothing but the sound, no picture of an album. Take the file as this line makes it: others are refused.
+`wshard hand-in` counts its packets and says what isn't right.
+
+What still rings at the loop's end has to sound over its beginning, or one hears it stop. Ours are as loud as -20 LUFS.
+
+**A hero.** On foot one is a spirit, or whom the zone says: `zone.hero('mill-walker')` asks for `mill-walker.wshero`. Choose a
+name that no other zone has, such as one with your zone's in it. `wshard new` puts a recipe into `heroes/`, a body of rounded
+sticks that walks, runs, jumps, falls and lands, all in the zone's own code. [The page about heroes](../../docs/hero-format.md)
+lists every movement that the engine looks for. Swimming and gliding show only online, unless your hero brings their
+own. A hero has 3 MB at most, and needs a line in `credits.txt`, also if you made it.
 
 **Ground.** `height` is `(x, z) => y`. Of the options only `material` is a must.
 
@@ -140,7 +164,7 @@ A space has the same calls as the zone, from `part` to `mover`.
 | `name` | `'ground'` | Its name in lists |
 
 Half the `step` makes four times the triangles; `thinLand` below leaves out those that the land doesn't need. `colour`
-multiplies the material's colour, and the material needs `vertexColors: true` for it:
+multiplies the material's colour, and a material of three.js needs `vertexColors: true` for it:
 
 ```ts
 const moss = zone.noise('moss');
@@ -149,6 +173,9 @@ zone.ground(height, {
   colour: (x, z) => (moss.fbm(x / 20, z / 20) > 0.5 ? '#5d6b35' : '#6e5a41'),
 });
 ```
+
+A shader of your own gets that colour as `p.col.rgb`, linear, and has to use it itself. The same goes for the `colour` and
+`vergeColour` of a road.
 
 Shadows on the ground are only as fine as its points, 2 m apart by default: a trunk's or a post's shadow
 can break up. `inspect --png` draws them sharper than the engine does.
@@ -425,7 +452,8 @@ const material = surface(moss, { scale: 0.6, grain: image('grain.png') }, { side
   hills showing from under its near edge. Moving things are left out. `ws_screen` holds only the sky, so still
   water needs this to show its bank.
 - `fog: false` in the last argument of `surface()` leaves the haze off.
-- Data that differs for each copy goes in the copy's tint, which arrives as `p.col`.
+- `p.col` is the colour of the point, such as the ground's `colour`, times the copy's tint: white where there is neither. Data
+  that differs for each copy goes in the tint.
 - A graph compiler only has to return the `Shader` type, and `surface()` takes it. It also
   takes a bare `ShaderModule`, with `{ params: [...], textures: [...] }`.
 
