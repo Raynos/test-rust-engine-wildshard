@@ -67,7 +67,7 @@ const CORN_AFAR = 0.9;
 
 export function plants(zone: Zone): void {
   const r = rng('blades') as (() => number) & { range(a: number, b: number): number }, four = [0, 1, 2, 3];
-  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, sway: 1, grown: true, tip: 1, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, sway: 0.62, grown: true, tip: 0.85, air: AIR.corn });
+  const grass = bladeMaterial('grass', AIR.grass), stalk = plantMaterial('stalk', { through: 0.6, lift: 0.4, sway: 1, grown: true, tip: 1, air: AIR.grass }), corn = plantMaterial('corn', { through: 0.5, lift: 0.4, sway: 0.62, grown: true, tip: 0.85, corn: true, air: AIR.corn });
   const tall = (x: number, z: number): number => map('grows', 3, x, z) * 1.2, span = (lo: number, hi: number, at: (x: number, z: number) => number) => ({ size: [lo, hi] as const, tall: (x: number, z: number) => (at(x, z) - lo) / (hi - lo) });
   // The maps say things in steps that no eye sees: their last digits are noise, and noise is what a player would download.
   const steps = (n: number, f: (x: number, z: number) => number) => (x: number, z: number): number => Math.round(f(x, z) * n) / n;
@@ -144,7 +144,7 @@ export function plants(zone: Zone): void {
   // Last, so that the fields before it keep their places. A blade is one triangle and a plant four: the cook's last step keeps four, so
   // the lawn goes on beyond it. With more to a plant it ended at a line 20 m away.
   const cut = rng('lawn') as typeof r;
-  add('lawn', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.6, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
+  add('lawn', four.map((k) => { const t = new Tuft(); for (let i = 0; i < 4; i++) blade(t, i, k, cut, { spread: 0.4, tall: [0.6, 1.35], width: [0.018, 0.03], parts: 1, bright: 1.2, lean: [0.1, 0.7], vary: true }); return t.mesh(`lawn ${k}`, grass, true); }), {
     perM2: 80, reach: 160, density: steps(16, (x, z) => sward(x, z) * lawn(x, z)), tint: meadowTint(true), ...span(0.05, 0.3, steps(128, tall)),
   });
   // At your feet you see blades that bend. These stand all only a few metres round you, a quarter of them at twice that, and cost nothing farther off.
@@ -170,7 +170,7 @@ export function plants(zone: Zone): void {
     ...span(0.08, 0.95, steps(64, (x, z) => { const h = tall(x, z); return h * (1 + (noise(x * 0.62 + 2, z * 0.62 + 2) - 0.5) * smooth(0.12, 0.45, h)); })),
   });
   // The same for the corn: from 35 m on a tuft of `wheat` has a quarter of its outline left, and seen flat over the land its field was a third darker than the trailer's.
-  const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4 });
+  const ears = rng('ears') as typeof r, straws = swellMaterial(AIR.corn, 'far corn', { through: 0.5, lift: 0.4, corn: 1 });
   add('far wheat', four.map((k) => {
     const t = new Tuft();
     for (let i = 0; i < 4; i++) { const a = ears() * 6.28, d = 0.45 * Math.sqrt(ears()), tone = CORN_AFAR * ears.range(0.78, 1.22); t.stem(Math.cos(a) * d, Math.sin(a) * d, { tall: ears.range(0.75, 1.2), lean: ears.range(0.06, 0.2), turn: ears() * 6.28, width: SWELL.half * 0.45 * ears.range(0.85, 1.15), parts: 1, foot: by([0.42, 0.31, 0.11], tone), tip: by(EAR, tone) }); }
