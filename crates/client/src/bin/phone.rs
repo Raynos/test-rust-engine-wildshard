@@ -473,7 +473,11 @@ mod native {
                     }
                 }
             }
+            let is_short = self.brain.is_short_of_pages();
             let Some(late) = &mut self.late else { return };
+            if is_short {
+                late.left.get_or_insert(LATE_PICTURES);
+            }
             match &mut late.left {
                 None => {}
                 Some(0) => {
