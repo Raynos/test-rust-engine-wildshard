@@ -1,7 +1,7 @@
 {
   "light": {
     "barrow": [0, 0.507, 0],
-    "outside": [4.34, 1.14, 1.77]
+    "outside": [4.23, 1.31, 1.75]
   },
   "lamps": {},
   "ways": {
@@ -39,8 +39,10 @@
     "bark_spruce_base.webp": [524288, 0.323, 1],
     "broadleaf_base.webp": [2097152, 0.407, 0.43],
     "conifer_base.webp": [2097152, 0.259, 0.351],
+    "hills": [1048576, 0.572, 0.395],
+    "knolls": [1048576, 0.513, 0.334],
     "meadow": [1048576, 0.517, 0.0998],
-    "ranges": [2097152, 0.685, 0.507],
+    "ranges": [2097152, 0.704, 0.505],
     "river stones": [1048576, 0.676, 1],
     "roads and shores": [1048576, 0.965, 0.154],
     "soil relief": [65536, 0.505, 1],
@@ -48,17 +50,21 @@
     "texture-6": [65536, 0.521, 0.499],
     "texture-7": [65536, 0.553, 0.366],
     "texture-9": [1, 0.538, 1],
+    "the bank of the lake": [262144, 0.333, 0.585],
     "what lies where": [1048576, 0.0733, 0.0146]
   },
   "plants": {
-    "flowers 0": [74480],
-    "flowers 1": [62192],
-    "flowers 2": [49044],
-    "flowers 3": [29741],
-    "flowers 4": [47070],
-    "flowers 5": [44551],
-    "grass": [2968909],
-    "tall grass": [665494]
+    "far grass": [518381],
+    "far tall grass": [116037],
+    "flowers 0": [68531],
+    "flowers 1": [58929],
+    "flowers 2": [47778],
+    "flowers 3": [31147],
+    "flowers 4": [45544],
+    "flowers 5": [42986],
+    "grass": [3092613],
+    "seed stalks": [133821],
+    "tall grass": [693223]
   },
   "materials": {
     "bark": [739052],
@@ -67,11 +73,12 @@
     "cave": [52270],
     "ember": [80],
     "fall": [688],
+    "far_leaf": [124282],
     "grass": [30510],
     "ground": [124992],
-    "leaf": [5563578],
+    "leaf": [5439296],
     "paint": [241349],
-    "rock": [4425495],
+    "rock": [4313390],
     "vapour": [1148],
     "water": [17390]
   },
@@ -90,7 +97,7 @@
     "world/cloth": [6686, 1],
     "world/crag": [17200, 1],
     "world/fallen blocks": [263520, 732],
-    "world/far cliffs": [242197, 962],
+    "world/far cliffs": [130092, 962],
     "world/far rocks": [47726, 487],
     "world/far trees": [124282, 1742],
     "world/fern": [738504, 6838],
