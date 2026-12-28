@@ -20,8 +20,17 @@ const URGENT_ONLY: u32 = 2;
 pub const SLOT: u32 = 512 << 10;
 /// Words of a slot's head, and before the first of them.
 const HEAD: u32 = 16;
+/// What all jobs of a zone take (`plan::Kit`) goes with each of them, up to so many bytes. A larger one lies on a
+/// shelf once. The city's has 522,632, which left no room in a slot for the job itself: so one loader did all of
+/// the city alone, and the other three stood still (2026-12-28).
+pub const LARGE: usize = 128 << 10;
+/// Shelves, and the bytes of one. The browser only takes memory for what has been written to.
+const SHELVES: u32 = 2;
+const SHELF: u32 = 2 << 20;
+/// Bytes of all heads, which come first: the board's own, the slots' and the shelves'.
+const HEADS: u32 = 4 * HEAD * (1 + SLOTS + SHELVES);
 /// Bytes of the whole board. It is the same for any number of zones.
-pub const SIZE: u32 = 4 * HEAD * (1 + SLOTS) + SLOTS * SLOT;
+pub const SIZE: u32 = HEADS + SLOTS * SLOT + SHELVES * SHELF;
 /// The word that goes up when there is something new for others.
 pub const NEWS: u32 = 0;
 /// These count up on the board and not in each loader, so that one that is started anew uses no number again.
@@ -47,6 +56,14 @@ pub const PART_COUNT: usize = 3;
 const SUMS: u32 = 6;
 /// The sum of all that and of whose job it is, but for the urgency, which does no harm if it is wrong.
 const WHOLE: u32 = 9;
+
+// What a shelf's head has, by word.
+/// The number of the zone whose kit lies there. 0: nothing does. Below 0: a loader is writing, see `mark`.
+const WHOSE: u32 = 0;
+const LENGTH: u32 = 1;
+const SUM: u32 = 2;
+/// The state's number when it was written. The one that has been there longest goes first.
+const SINCE: u32 = 3;
 
 // The lowest three bits of a state. The next three are its owner. Then `TAKEN` has three for who took it, and
 // `READY` one for `CAREFUL`, and the rest is a number that goes up. `FAILED` has one for `LEFT` and then one for
@@ -76,6 +93,19 @@ pub const ALL_FAILED: [u32; MOST_QUESTIONS] = {
     }
     all
 };
+
+/// Can loaders hand on work for a zone whose kit has so many bytes? If not, the one that has it open does all of it
+/// alone, and nothing but its slowness shows that. `tables` asks for each zone, and stops.
+pub fn takes(kit: usize) -> Result<(), String> {
+    if kit <= SHELF as usize {
+        return Ok(());
+    }
+    let (is, most) = (kit as f64 / 1e6, SHELF as f64 / 1e6);
+    Err(format!(
+        "its lists of models, materials and lights have {is:.2} MB, and {most:.2} are the most that loaders can hand on: \
+         one of them would load the whole zone alone, four times slower. Fewer models, or a larger `SHELF` in board.rs"
+    ))
+}
 
 /// Memory that several workers see. Whatever one wrote before `store` or `turn`, others see once they have
 /// loaded that value.
@@ -150,6 +180,11 @@ fn whole(owner: i32, zone: u32, parts: [u32; PART_COUNT], sums: [u32; PART_COUNT
     })
 }
 
+fn words_of(bytes: &[u8]) -> Vec<u32> {
+    let (words, _) = bytes.as_chunks::<4>();
+    words.iter().map(|w| u32::from_le_bytes(*w)).collect()
+}
+
 fn owner(state: i32) -> i32 {
     state >> OWNER_AT & 7
 }
@@ -159,7 +194,19 @@ fn head(slot: u32, what: u32) -> u32 {
 }
 
 fn place(slot: u32) -> u32 {
-    4 * HEAD * (1 + SLOTS) + slot * SLOT
+    HEADS + slot * SLOT
+}
+
+/// The same for a shelf.
+fn shelf_head(shelf: u32, what: u32) -> u32 {
+    head(SLOTS + shelf, what)
+}
+fn shelf_place(shelf: u32) -> u32 {
+    HEADS + SLOTS * SLOT + shelf * SHELF
+}
+/// Stands in `WHOSE` while this loader writes.
+fn mark(share: u32) -> i32 {
+    -1 - share as i32
 }
 
 impl<M: Memory> Board<M> {
@@ -196,14 +243,62 @@ impl<M: Memory> Board<M> {
     /// The others have ended, and nothing is open there any more.
     pub fn others_ended(&self) {
         let others = (0..LOADERS).filter(|&s| s != self.share);
-        others.for_each(|s| self.memory.store(OPEN + s, 0));
+        others.for_each(|s| {
+            self.memory.store(OPEN + s, 0);
+            self.leaves_shelves(s);
+        });
     }
 
     /// This one has died, and nothing is open there any more.
     pub fn one_ended(&self, share: u32) {
         if share < LOADERS && share != self.share {
             self.memory.store(OPEN + share, 0);
+            self.leaves_shelves(share);
         }
+    }
+
+    /// What this one, which has ended, was writing is nothing.
+    fn leaves_shelves(&self, share: u32) {
+        (0..SHELVES).for_each(|s| {
+            self.memory.turn(shelf_head(s, WHOSE), mark(share), 0);
+        });
+    }
+
+    fn shelf_of(&self, zone: u32) -> Option<u32> {
+        (0..SHELVES).find(|&s| self.memory.load(shelf_head(s, WHOSE)) == zone as i32)
+    }
+
+    /// Lays a zone's kit on a shelf if it isn't there yet. False: not now, somebody else is writing.
+    pub fn lay_by(&self, zone: u32, kit: &[u8]) -> bool {
+        if self.shelf_of(zone).is_some() {
+            return true;
+        }
+        let load = |s, what| self.memory.load(shelf_head(s, what));
+        let all = (0..SHELVES).map(|s| (load(s, WHOSE), load(s, SINCE), s));
+        let oldest = all.filter(|a| a.0 >= 0).min_by_key(|a| (a.0 != 0, a.1));
+        let Some((was, _, s)) = oldest.filter(|_| kit.len() <= SHELF as usize) else {
+            return false;
+        };
+        if !self.memory.turn(shelf_head(s, WHOSE), was, mark(self.share)) {
+            return false;
+        }
+        self.memory.write(shelf_place(s), kit);
+        let since = self.next(STATES) as i32;
+        for (what, value) in [(LENGTH, kit.len() as i32), (SUM, sum(kit) as i32), (SINCE, since)] {
+            self.memory.store(shelf_head(s, what), value);
+        }
+        self.memory.turn(shelf_head(s, WHOSE), mark(self.share), zone as i32)
+    }
+
+    /// A zone's kit from its shelf. None if it isn't there any more.
+    pub fn laid_by(&self, zone: u32) -> Option<Vec<u32>> {
+        let s = self.shelf_of(zone)?;
+        let load = |what| self.memory.load(shelf_head(s, what)) as u32;
+        let (length, right) = (load(LENGTH), load(SUM));
+        let mut out = vec![0; length.min(SHELF) as usize];
+        self.memory.read(shelf_place(s), &mut out);
+        // Somebody may have written another one meanwhile.
+        (load(WHOSE) == zone && sum(&out) == right).then(|| words_of(&out))
     }
 
     /// Bytes of the zones that the other loaders have open.
@@ -351,9 +446,7 @@ impl<M: Memory> Board<M> {
         (sum(&out) == t.sums[part]).then_some(out)
     }
     pub fn words(&self, t: &Taken, part: usize) -> Option<Vec<u32>> {
-        let bytes = self.bytes(t, part)?;
-        let (words, _) = bytes.as_chunks::<4>();
-        Some(words.iter().map(|w| u32::from_le_bytes(*w)).collect())
+        self.bytes(t, part).map(|b| words_of(&b))
     }
 
     /// Ends a job. `numbers` are the questions that its owner has to see to itself. False: it took so long that
@@ -464,9 +557,53 @@ mod tests {
 
     fn memory() -> Arc<Real> {
         Arc::new(Real {
-            words: (0..HEAD * (1 + SLOTS)).map(|_| 0.into()).collect(),
+            words: (0..HEADS / 4).map(|_| 0.into()).collect(),
             bytes: (0..SIZE).map(|_| 0.into()).collect(),
         })
+    }
+
+    #[test]
+    fn a_large_kit_lies_there_once_for_all() {
+        assert!(takes(SHELF as usize).is_ok() && takes(SHELF as usize + 4).unwrap_err().contains("2.10 MB"));
+        assert!(LARGE < SLOT as usize / 2, "what goes with each job leaves room for the job");
+        let all = memory();
+        let [a, b] = [0, 1].map(|share| Board::new(all.clone(), share));
+        let kit = |zone: u32| vec![zone as u8; SHELF as usize - 4 * zone as usize];
+        let is = |zone| b.laid_by(zone) == Some(words_of(&kit(zone)));
+        assert!(b.laid_by(1).is_none());
+        assert!(!a.lay_by(1, &[0; SHELF as usize + 4]), "it doesn't fit");
+        assert!(a.lay_by(1, &kit(1)) && b.lay_by(2, &kit(2)) && is(1) && is(2));
+        let written = all.words[STATES as usize].load(SeqCst);
+        assert!(b.lay_by(1, &[]) && is(1), "what is there isn't written again");
+        assert_eq!(all.words[STATES as usize].load(SeqCst), written);
+        assert!(a.lay_by(3, &kit(3)) && is(3) && is(2) && b.laid_by(1).is_none(), "the oldest goes");
+    }
+
+    /// Whoever ends in the middle of writing takes no shelf along, and nobody reads half of a kit.
+    #[test]
+    fn a_kit_is_whole_or_not_there() {
+        let all = memory();
+        let kit = |zone: u32| vec![zone as u8; 4_000];
+        for at in 0..16 {
+            let b = Board::new(all.clone(), 1);
+            [1, 2].iter().for_each(|&z| assert!(b.lay_by(z, &kit(z))));
+            let other = Board::new(all.clone(), 2);
+            let what = || [3, 4].iter().for_each(|&z| assert!(other.lay_by(z, &kit(z))));
+            let between = Between {
+                real: all.clone(),
+                uses: Cell::new(at),
+                what: RefCell::new(Some(Box::new(what))),
+            };
+            let a = Board::new(between, 0);
+            let read = a.laid_by(2);
+            assert!(read.is_none_or(|r| r == words_of(&kit(2))), "before use {at}");
+            (0..SHELVES).for_each(|s| all.words[shelf_head(s, WHOSE) as usize].store(0, SeqCst));
+        }
+        (0..SHELVES).for_each(|s| all.words[shelf_head(s, WHOSE) as usize].store(mark(1), SeqCst));
+        let first = Board::new(all, 0);
+        assert!(!first.lay_by(5, &kit(5)), "both are being written");
+        first.one_ended(1);
+        assert!(first.lay_by(5, &kit(5)) && first.laid_by(5) == Some(words_of(&kit(5))));
     }
 
     #[test]

@@ -18,7 +18,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{MessageChannel, MessagePort};
 
 use crate::board::{
-    self, ALL_FAILED, Board, Claim, Late, MOST_QUESTIONS, Memory, NEWS, SLOTS, Taken,
+    self, ALL_FAILED, Board, Claim, LARGE, Late, MOST_QUESTIONS, Memory, NEWS, SLOTS, Taken,
 };
 use crate::desk::Key;
 use crate::loader::{Held, Loader, hear, question};
@@ -171,6 +171,7 @@ pub struct Jobs {
     /// By number of the zone, last used first.
     kits: RefCell<Vec<(u32, Kit)>>,
     pub bench: RefCell<Bench>,
+    said_too_large: Cell<bool>,
     /// Milliseconds spent on answers that the drawing worker wasn't told yet, and since when it works on one.
     worked: Cell<f64>,
     since: Cell<Option<f64>>,
@@ -194,6 +195,7 @@ impl Jobs {
             zones: Cell::new(0),
             kits: RefCell::default(),
             bench: RefCell::default(),
+            said_too_large: Cell::new(false),
             worked: Cell::new(0.0),
             since: Cell::new(None),
         }
@@ -483,11 +485,23 @@ impl Loader {
             return false;
         };
         let words = job.to_words();
+        let kit: &[u8] = cast_slice(zone.kit_words());
+        let is_large = kit.len() > LARGE;
+        if is_large && !board.lay_by(*id, kit) {
+            return false;
+        }
         let parts = [
             cast_slice(&words),
-            cast_slice(zone.kit_words()),
+            if is_large { &[] } else { kit },
             &job.bytes[..],
         ];
+        let size: usize = parts.iter().map(|p| p.len()).sum();
+        if size > board::SLOT as usize && !self.jobs.said_too_large.replace(true) {
+            // Once is enough: somebody has to see it, and it would come with every job.
+            let what = format!("a job of {size} bytes, which is too large to hand on: zone {}", all[0].kind);
+            web_sys::console::warn_1(&what.as_str().into());
+            self.steps.tell("left", what.as_str().into());
+        }
         board.give(claim, (all[0].urgency, all[0].was_left), *id, parts)
     }
 
@@ -502,7 +516,13 @@ impl Loader {
             kits[..=i].rotate_right(1);
         } else if let Some(kit) = job
             .as_ref()
-            .and_then(|_| Kit::from_words(&board.words(&taken, 1)?))
+            .and_then(|_| {
+                let with_it = board.words(&taken, 1)?;
+                match with_it.is_empty() {
+                    true => Kit::from_words(&board.laid_by(taken.zone)?),
+                    false => Kit::from_words(&with_it),
+                }
+            })
         {
             kits.truncate(KITS - 1);
             kits.insert(0, (taken.zone, kit));

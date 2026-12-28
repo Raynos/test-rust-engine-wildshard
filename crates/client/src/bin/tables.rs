@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
+use client::board;
 use client::brief::{self, Brief};
 use client::fits;
 use client::front::{self, Start};
@@ -208,6 +209,7 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     let kept = NOW.load(Relaxed) - before;
     let known = zone.bytes() as usize + size_of_val(&pieces.list[..]);
     let solid = zone.solid(0)?;
+    let kit = zone.kit_words().len() * 4;
     drop((zone, pieces));
     taken.push([most, kept]);
 
@@ -221,6 +223,8 @@ fn check_memory(name: &str, taken: &mut Vec<[usize; 2]>) -> Result<u32, String> 
     if known > kept || known < kept / 10 * 9 {
         return Err(format!("`Zone::bytes` says {:.1} MB", mb(known)));
     }
+    println!("{name}: {:.2} MB of lists go to the loaders that help", mb(kit));
+    board::takes(kit)?;
     check_solid(name, &solid)?;
     let [opening, keeps] = limits(path, head_of);
     if most > opening || kept > keeps {
